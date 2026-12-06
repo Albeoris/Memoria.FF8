@@ -50,8 +50,9 @@ public static partial class ModelExchange
                 JsonElement node = nodes[index];
                 (Vector3 position, Quaternion rotation, Vector3 scale) = GlbReader.ReadNodeTransform(node);
                 string name = node.TryGetProperty("name", out JsonElement nameValue) ? nameValue.GetString() ?? "" : "";
-                int native = node.TryGetProperty("extras", out JsonElement extras) && extras.ValueKind == JsonValueKind.Object && extras.TryGetProperty("FF8_bone_index", out JsonElement id) ? id.GetInt32() : -1;
-                bones[index] = new(name, parents[index], position, rotation, scale) { NativeIndex = native };
+                bool hasExtras = node.TryGetProperty("extras", out JsonElement extras) && extras.ValueKind == JsonValueKind.Object;
+                int native = hasExtras && extras.TryGetProperty("FF8_bone_index", out JsonElement id) ? id.GetInt32() : -1;
+                bones[index] = new(name, parents[index], position, rotation, scale) { NativeIndex = native, RigId = hasExtras ? GlbReader.Property(node, "memoria_rig") : null };
             }
             VrmSpringBones springs = VrmSpringBones.Read(root, parents)!;
             EditableModel rig = new("Spring rig", "field", bones, [], [], [], default) { ExchangeManifest = manifest };

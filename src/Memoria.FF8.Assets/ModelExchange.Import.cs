@@ -674,7 +674,7 @@ public static partial class ModelExchange
             return indices;
         }
 
-        private static string? Property(JsonElement node, string key)
+        public static string? Property(JsonElement node, string key)
         {
             return node.TryGetProperty("extras", out JsonElement extras) && extras.TryGetProperty(key, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
         }

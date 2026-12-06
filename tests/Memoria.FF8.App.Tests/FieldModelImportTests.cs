@@ -1,5 +1,8 @@
+using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json.Nodes;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
@@ -211,6 +214,57 @@ public sealed class FieldModelImportTests
     }
 
     [Fact]
+    public void LinkedSpringImportUsesTheOnlyGeometryDestinationAndInstallsASidecar()
+    {
+        byte[] glb = LinkedSpringGlb();
+        ModelAssetImportInventory inventory = RecreateGame.InspectBrowserModelImport(glb);
+        FieldSpringBoneAsset spring = Assert.IsType<FieldSpringBoneAsset>(ModelExchange.ReadFieldSpringBoneAsset(glb));
+        Assert.Equal(2, inventory.Objects.Count);
+        Assert.Empty(inventory.Clips);
+        ModelAssetObject geometry = Assert.Single(inventory.Objects, item => item.GeometrySelected);
+        string target = Assert.IsType<string>(RecreateGame.ResolveBrowserSpringTarget(spring, inventory, "field/sample/1"));
+        Assert.Equal(Target, target);
+
+        FieldModel native = Native();
+        EditableModel edited = ModelMods.Preview(ModelExchange.FromField(native), new(target, geometry.Model, true, []));
+        ModelModInstallPlan plan = ModelModInstaller.Plan([new(target, edited, true, [])], [new(target, spring)]);
+        ModelModOutput sidecar = Assert.Single(plan.Files, file => file.RelativePath.EndsWith(".springs.glb", StringComparison.Ordinal));
+        Assert.Equal($"models/{target}.springs.glb", sidecar.RelativePath);
+        Assert.False(ModelExchange.ReadFieldSpringBoneAsset(sidecar.Content)!.HasModelContent);
+
+        ModCatalogSnapshot catalog = new(0, [], plan.Files.Select(file => new ModFile("sample", ModFormat.Memoria, file.RelativePath, 0, () => file.Content)));
+        ModelMods models = ModelMods.Empty.WithDraft(plan);
+        Assert.True(FieldSpringBoneMods.TryPrepare(catalog, out FieldSpringBoneMods springs, out IReadOnlyList<ModDiagnostic> diagnostics, models.Variants));
+        Assert.Empty(diagnostics);
+        FieldModel resolved = springs.Apply(target, native, models.Apply(target, native));
+        Assert.NotNull(resolved.EditableOverride);
+        Assert.Equal(1, Assert.Single(resolved.SpringBones).Bone);
+        Assert.Empty(springs.Apply("field/sample/1", native, native).SpringBones);
+    }
+
+    [Fact]
+    public void LinkedSpringImportRequiresAnExplicitTargetForCompetingContentOrUnownedJoints()
+    {
+        byte[] glb = LinkedSpringGlb();
+        ModelAssetImportInventory inventory = RecreateGame.InspectBrowserModelImport(glb);
+        FieldSpringBoneAsset spring = Assert.IsType<FieldSpringBoneAsset>(ModelExchange.ReadFieldSpringBoneAsset(glb));
+        ModelAssetObject other = Assert.Single(inventory.Objects, item => !item.GeometrySelected);
+        ModelAssetImportInventory twoMeshes = inventory with { Objects = [inventory.Objects[0], other with { GeometrySelected = true }] };
+        ModelAssetImportInventory twoRigs = inventory with { Objects = [inventory.Objects[0], other with { RigId = other.Target }] };
+        ModelAssetImportInventory otherClip = inventory with
+        {
+            Clips = [new(other.Target + "/clips/embedded/0", other.Target, other.RigId, "clip", "", "", ModelExchange.FromField(Native()).Animations[0], 2, 1f / 30)]
+        };
+        EditableBone[] foreignNodes = spring.Nodes.Select(node => node with { RigId = other.Target }).ToArray();
+
+        Assert.Null(RecreateGame.ResolveBrowserSpringTarget(spring, twoMeshes, Target));
+        Assert.Null(RecreateGame.ResolveBrowserSpringTarget(spring, twoRigs, Target));
+        Assert.Null(RecreateGame.ResolveBrowserSpringTarget(spring, otherClip, Target));
+        Assert.Null(RecreateGame.ResolveBrowserSpringTarget(spring with { Nodes = foreignNodes }, inventory, Target));
+        Assert.Equal(other.Target, RecreateGame.ResolveBrowserSpringTarget(spring with { Destination = new(1, other.Target, "geometry") }, twoMeshes, Target));
+    }
+
+    [Fact]
     public void AuthoredInverseBindsSurvivePackageReloadAndDriveTheEditedSkin()
     {
         FieldModel native = Native();
@@ -241,6 +295,40 @@ public sealed class FieldModelImportTests
         Assert.Equal("spring", Assert.Single(controller.SelectedAssets));
         controller.ToggleAsset("geometry");
         Assert.Contains("geometry", controller.SelectedAssets);
+    }
+
+    private static byte[] LinkedSpringGlb()
+    {
+        EditableModel stock = ModelExchange.FromField(Native());
+        ModelAssetObject geometry = new(Target, "original", "", Target, stock);
+        ModelAssetObject alias = new("field/sample/1", "original", "", Target, stock, GeometrySelected: false);
+        byte[] glb = ModelAssetExchange.ExportGlb(new([geometry, alias], []));
+        int length = BinaryPrimitives.ReadInt32LittleEndian(glb.AsSpan(12));
+        JsonObject root = JsonNode.Parse(glb.AsSpan(20, length))!.AsObject();
+        JsonArray nodes = root["nodes"]!.AsArray();
+        int Joint(int native) => Enumerable.Range(0, nodes.Count).Single(index => nodes[index]?["extras"]?["FF8_bone_index"]?.GetValue<int>() == native);
+        root["extensionsUsed"] = new JsonArray("VRMC_springBone");
+        root["extensions"] = new JsonObject
+        {
+            ["VRMC_springBone"] = new JsonObject
+            {
+                ["specVersion"] = "1.0",
+                ["springs"] = new JsonArray(new JsonObject
+                {
+                    ["joints"] = new JsonArray(new JsonObject { ["node"] = Joint(1) }, new JsonObject { ["node"] = Joint(2) })
+                })
+            }
+        };
+        byte[] json = Encoding.UTF8.GetBytes(root.ToJsonString());
+        int aligned = (json.Length + 3) & ~3;
+        byte[] updated = new byte[glb.Length - length + aligned];
+        glb.AsSpan(0, 20).CopyTo(updated);
+        BinaryPrimitives.WriteInt32LittleEndian(updated.AsSpan(8), updated.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(updated.AsSpan(12), aligned);
+        json.CopyTo(updated.AsSpan(20));
+        updated.AsSpan(20 + json.Length, aligned - json.Length).Fill((byte)' ');
+        glb.AsSpan(20 + length).CopyTo(updated.AsSpan(20 + aligned));
+        return updated;
     }
 
     private static FieldModel Native()

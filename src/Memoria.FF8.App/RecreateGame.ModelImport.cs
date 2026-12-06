@@ -92,9 +92,8 @@ internal sealed partial class RecreateGame
             modelBrowser.ResetAssets();
             modelBrowser.SetAssetTab(false);
             browserImportSpring = springAsset;
-            string[] declaredTargets = inventory.Objects.Select(item => item.Target).Distinct(StringComparer.Ordinal).ToArray();
-            browserImportSpringTarget = springAsset?.Destination?.ModelId ?? (declaredTargets.Length == 1 ? declaredTargets[0] : entry.Id);
-            if (springAsset is { Destination: null } && declaredTargets.Length > 1)
+            browserImportSpringTarget = ResolveBrowserSpringTarget(springAsset, inventory, entry.Id);
+            if (springAsset is not null && browserImportSpringTarget is null)
             {
                 springError = LocalizeAuthored("model.import.spring-ambiguous", "This assembly has several model targets. Export one rig or supply an exact spring destination.");
             }
@@ -143,13 +142,13 @@ internal sealed partial class RecreateGame
         }
     }
 
-    private void AddSpringImportRow(string target, FieldSpringBoneAsset? asset, string? error)
+    private void AddSpringImportRow(string? target, FieldSpringBoneAsset? asset, string? error)
     {
         if (error is null)
         {
             try
             {
-                if (!target.StartsWith("field/", StringComparison.OrdinalIgnoreCase) || !ModelMods.IsModelId(target))
+                if (target is null || !target.StartsWith("field/", StringComparison.OrdinalIgnoreCase) || !ModelMods.IsModelId(target))
                 {
                     throw new NotSupportedException("Select an exact field model entry for Spring Bones.");
                 }
@@ -200,6 +199,53 @@ internal sealed partial class RecreateGame
         }
         // Export edition records the provider; each selected target validates its retained rig and native clip contract.
         return ModelAssetExchange.InspectGlb(bytes);
+    }
+
+    internal static string? ResolveBrowserSpringTarget(FieldSpringBoneAsset? asset, ModelAssetImportInventory inventory, string selectedTarget)
+    {
+        if (asset?.Destination is { } destination)
+        {
+            return destination.ModelId;
+        }
+        if (inventory.Objects.Count == 1)
+        {
+            return inventory.Objects[0].Target;
+        }
+        if (asset is null || inventory.Objects.Count == 0)
+        {
+            return selectedTarget;
+        }
+
+        // Linked exports can retain other field addresses for the same rig after their clips are removed.
+        ModelAssetObject[] geometry = inventory.Objects.Where(item => item.GeometrySelected).Take(2).ToArray();
+        if (geometry.Length != 1)
+        {
+            return null;
+        }
+        ModelAssetObject owner = geometry[0];
+        if (inventory.Objects.Any(item => item.RigId != owner.RigId) || inventory.Clips.Any(clip => clip.ModelTarget != owner.Target))
+        {
+            return null;
+        }
+        if (asset.Springs.Springs.Any(chain => chain.Joints.Any(joint => !UsesRig(joint.Node)) || chain.Center is int center && !UsesRig(center)) ||
+            asset.Springs.Colliders.Any(collider => !UsesRig(collider.Node)) ||
+            asset.SurfaceCenter is int surfaceCenter && !UsesRig(surfaceCenter))
+        {
+            return null;
+        }
+        return owner.Target;
+
+        bool UsesRig(int index)
+        {
+            for (int node = index; node >= 0; node = asset.Nodes[node].Parent)
+            {
+                if (asset.Nodes[node].RigId is { } rig)
+                {
+                    return rig == owner.RigId;
+                }
+            }
+            return false;
+        }
     }
 
     internal static void ValidateSingleUnidentifiedModelMapping(ReadOnlySpan<byte> bytes)
