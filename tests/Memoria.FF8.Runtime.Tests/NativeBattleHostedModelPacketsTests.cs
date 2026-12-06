@@ -246,6 +246,63 @@ public sealed class NativeBattleHostedModelPacketsTests
         Assert.Equal(triangle.ProjectedCoordinates, command.ProjectedCoordinates);
     }
 
+    [Theory]
+    [InlineData("off_B6D070", "hosted-model-070", (byte)0)]
+    [InlineData("off_B6D070", "hosted-model-070", (byte)1)]
+    [InlineData("off_B6D094", "hosted-model-094", (byte)0)]
+    [InlineData("off_B6D094", "hosted-model-094", (byte)1)]
+    public void Prepared_mixed_raw_masks_match_generic_writes_and_keep_both_quad_padding_ranges(string nativeBank, string hostedBank, byte buffer)
+    {
+        NativeBattleGeometryPrimitive triangle = Triangle(0x80);
+        NativeBattleGeometryPrimitive quad = Quad(0x81);
+        NativeBattlePrimitiveProcess process = Process() with { PacketBank = nativeBank, PacketBuffer = buffer };
+        NativeBattlePrimitiveReference first = new(hostedBank, buffer, 0);
+        NativeBattleHostedModelPackets generic = new();
+        NativeBattleHostedModelPackets prepared = new();
+        ImmutableArray<NativeBattleGfPacketByteState> known = Enumerable.Repeat(NativeBattleGfPacketByteState.Known, 40).ToImmutableArray();
+        NativeBattleGeometryPrimitive seed = quad with { PhysicalWriteMask = known, Words = quad.Words.SetItem(7, quad.Words[7] | 0xD3000000u).SetItem(9, quad.Words[9] | 0xAE000000u) };
+        foreach (NativeBattleHostedModelPackets packets in new[] { generic, prepared })
+        {
+            packets.Append(process, NativeBattleLogicalOrdering.Clear(), [seed, seed]);
+            packets.ResetFrame();
+        }
+        int[] padding = [30, 62, 70];
+        byte[][] originalPadding = padding.Select(offset => prepared.Read(first with { ByteOffset = offset }, sizeof(ushort))).ToArray();
+        NativeBattleLogicalOrdering expected = generic.Append(process, NativeBattleLogicalOrdering.Clear(), Raw(copyMasks: true));
+        NativeBattleLogicalOrdering actual = prepared.Append(process, NativeBattleLogicalOrdering.Clear(), Raw(copyMasks: false));
+        Assert.Equal(72, prepared.GetCursor(process));
+        ImmutableArray<byte> lengths = Lengths().SetItem(0x2C, 9);
+        Assert.Equal(JsonSerializer.Serialize(expected.Traverse(lengths)), JsonSerializer.Serialize(actual.Traverse(lengths)));
+        Assert.Equal(JsonSerializer.Serialize(generic.Capture()), JsonSerializer.Serialize(prepared.Capture()));
+        for (int index = 0; index < padding.Length; index++)
+        {
+            Assert.Equal(originalPadding[index], prepared.Read(first with { ByteOffset = padding[index] }, sizeof(ushort)));
+        }
+
+        NativeBattleHostedModelPackets fresh = new();
+        fresh.Append(process, NativeBattleLogicalOrdering.Clear(), Raw(copyMasks: false));
+        foreach (int offset in padding)
+        {
+            Assert.Throws<NotSupportedException>(() => fresh.Read(first with { ByteOffset = offset }, sizeof(ushort)));
+        }
+
+        NativeBattleModelPrimitiveBatch Raw(bool copyMasks)
+        {
+            NativeBattleModelPrimitiveBatch.Builder builder = new();
+            int emission = builder.BeginEmission(new("mixed-actor", null, null, default, false, false));
+            foreach (NativeBattleGeometryPrimitive primitive in new[] { triangle, quad })
+            {
+                ImmutableArray<NativeBattleGfPacketByteState> mask = primitive.PhysicalWriteMask!.Value;
+                if (copyMasks)
+                {
+                    mask = ImmutableArray.Create(mask.AsSpan());
+                }
+                builder.AddRaw(primitive.Bucket, primitive.Words.AsSpan(), primitive.VertexPayload4.AsSpan(), primitive.ProjectedCoordinates!.Value.AsSpan(), mask, default, emission);
+            }
+            return builder.Freeze();
+        }
+    }
+
     [Fact]
     public void Invalid_trailing_primitive_mask_and_range_leave_the_active_bytes_cursor_and_OT_unchanged()
     {
@@ -432,6 +489,18 @@ public sealed class NativeBattleHostedModelPacketsTests
         BinaryPrimitives.WriteUInt16LittleEndian(polygon.AsSpan(4), 2);
         BinaryPrimitives.WriteUInt16LittleEndian(polygon.AsSpan(14), page);
         NativeBattleRawMesh mesh = new([new(new(-10, -10, 1000), 0), new(new(10, -10, 1000), 0), new(new(0, 10, 1000), 0)], [new(false, polygon.ToImmutableArray())]);
+        return Assert.Single(NativeBattleRawGeometryPackets.Emit5099D0([mesh], [Identity], new(Identity, 1000, 160, 108), 0x808080, 1, null, 17, 4, null, viewport: new(-100, -100, 420, 316)));
+    }
+
+    private static NativeBattleGeometryPrimitive Quad(ushort page)
+    {
+        byte[] polygon = new byte[20];
+        BinaryPrimitives.WriteUInt16LittleEndian(polygon, 0x8000);
+        BinaryPrimitives.WriteUInt16LittleEndian(polygon.AsSpan(2), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(polygon.AsSpan(4), 2);
+        BinaryPrimitives.WriteUInt16LittleEndian(polygon.AsSpan(6), 3);
+        BinaryPrimitives.WriteUInt16LittleEndian(polygon.AsSpan(14), page);
+        NativeBattleRawMesh mesh = new([new(new(-10, -10, 1000), 0), new(new(10, -10, 1000), 0), new(new(-10, 10, 1000), 0), new(new(10, 10, 1000), 0)], [new(true, polygon.ToImmutableArray())]);
         return Assert.Single(NativeBattleRawGeometryPackets.Emit5099D0([mesh], [Identity], new(Identity, 1000, 160, 108), 0x808080, 1, null, 17, 4, null, viewport: new(-100, -100, 420, 316)));
     }
 

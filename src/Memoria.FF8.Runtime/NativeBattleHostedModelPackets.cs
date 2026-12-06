@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
@@ -81,20 +82,21 @@ internal sealed class NativeBattleHostedModelPackets
         for (int index = 0; index < primitives.Count; index++)
         {
             ImmutableArray<NativeBattleGfPacketByteState>? mask = primitives.ReadPhysicalWriteMask(index);
-            int length = ValidatePrimitive(primitives.ReadWords(index), mask);
+            int length = ValidatePrimitiveWords(primitives.ReadWords(index));
+            bool quad = length == 40;
+            prepareKnownWrites = prepareKnownWrites && (quad || length == 32) && mask == NativeBattleGeometryPackets.RawPhysicalWriteMask(quad);
+            if (!prepareKnownWrites && mask is { } arbitraryMask)
+            {
+                ValidateMask(arbitraryMask, length);
+            }
             ValidateRange(end, length);
             placements?.Add(RawReference(bank, end));
             end = checked(end + length);
             largestPacket = Math.Max(largestPacket, length);
             if (prepareKnownWrites)
             {
-                bool quad = length == 40;
-                prepareKnownWrites = (quad || length == 32) && mask == NativeBattleGeometryPackets.RawPhysicalWriteMask(quad);
-                if (prepareKnownWrites)
-                {
-                    knownWriteRuns += quad ? 2 : 1;
-                    knownWriteEnd = end - sizeof(ushort);
-                }
+                knownWriteRuns += quad ? 2 : 1;
+                knownWriteEnd = end - sizeof(ushort);
             }
         }
         using NativeBattleLogicalOrdering.Builder links = new(ordering);
@@ -127,7 +129,14 @@ internal sealed class NativeBattleHostedModelPackets
                 {
                     links.PrependModel(Reference(bank, cursor), primitives, index, primitives.ReadVertexPayload4(index).IsEmpty ? (ushort)1 : (ushort)0, moduleDraw, textureSourceOwner);
                 }
-                WriteLinkedPrimitive(memory, ref prepared, cursor, words, primitives.ReadPhysicalWriteMask(index), links.LastHeaderLink, scratch);
+                if (prepareKnownWrites)
+                {
+                    WriteLinkedRawPrimitive(memory, ref prepared, cursor, words.AsSpan(), links.LastHeaderLink, scratch);
+                }
+                else
+                {
+                    WriteLinkedPrimitive(memory, cursor, words, primitives.ReadPhysicalWriteMask(index), links.LastHeaderLink, scratch);
+                }
                 cursor += words.Length * sizeof(uint);
             }
             return Commit(bank, end, links, memory);
@@ -139,7 +148,30 @@ internal sealed class NativeBattleHostedModelPackets
         }
     }
 
-    private static void WriteLinkedPrimitive(NativeBattleWorkingMemory memory, scoped ref NativeBattleWorkingMemory.NativeBattlePreparedKnownWrites prepared, int address, NativeBattleImmutableSlice<uint> words, ImmutableArray<NativeBattleGfPacketByteState>? physicalWriteMask, uint headerLink, scoped Span<byte> scratch)
+    private static void WriteLinkedRawPrimitive(NativeBattleWorkingMemory memory, scoped ref NativeBattleWorkingMemory.NativeBattlePreparedKnownWrites prepared, int address, scoped ReadOnlySpan<uint> words, uint headerLink, scoped Span<byte> scratch)
+    {
+        BinaryPrimitives.WriteUInt32LittleEndian(scratch, (words[0] & 0xFF000000u) | (headerLink & 0xFFFFFFu));
+        if (BitConverter.IsLittleEndian)
+        {
+            MemoryMarshal.AsBytes(words[1..]).CopyTo(scratch[sizeof(uint)..]);
+        }
+        else
+        {
+            for (int index = 1; index < words.Length; index++)
+            {
+                BinaryPrimitives.WriteUInt32LittleEndian(scratch[(index * sizeof(uint))..], words[index]);
+            }
+        }
+
+        // The admitted FT3 and FT4 masks both leave bytes 30–31 untouched. FT4 also leaves bytes 38–39.
+        WriteKnownRun(memory, ref prepared, address, scratch[..30]);
+        if (words.Length == 10)
+        {
+            WriteKnownRun(memory, ref prepared, address + 32, scratch[32..38]);
+        }
+    }
+
+    private static void WriteLinkedPrimitive(NativeBattleWorkingMemory memory, int address, NativeBattleImmutableSlice<uint> words, ImmutableArray<NativeBattleGfPacketByteState>? physicalWriteMask, uint headerLink, scoped Span<byte> scratch)
     {
         if (physicalWriteMask is not { } mask)
         {
@@ -160,18 +192,11 @@ internal sealed class NativeBattleHostedModelPackets
         {
             linkEnd++;
         }
-        WriteKnownRun(memory, ref prepared, address, scratch[..linkEnd]);
+        memory.Write(address, scratch[..linkEnd]);
         for (int offset = linkEnd; offset < mask.Length;)
         {
             int end = MaskRunEnd(mask, offset);
-            if (mask[offset] == NativeBattleGfPacketByteState.Known)
-            {
-                WriteKnownRun(memory, ref prepared, address + offset, scratch[offset..end]);
-            }
-            else
-            {
-                ApplyMaskedRun(memory, address + offset, scratch[offset..end], mask[offset]);
-            }
+            ApplyMaskedRun(memory, address + offset, scratch[offset..end], mask[offset]);
             offset = end;
         }
     }
@@ -321,16 +346,21 @@ internal sealed class NativeBattleHostedModelPackets
 
     private static int ValidatePrimitive(NativeBattleImmutableSlice<uint> words, ImmutableArray<NativeBattleGfPacketByteState>? physicalWriteMask)
     {
-        if (words.IsDefaultOrEmpty || words.Length < 1 + (words[0] >> 24))
-        {
-            throw new InvalidDataException("Hosted model packet requires complete authored command words.");
-        }
-        int length = checked(words.Length * sizeof(uint));
+        int length = ValidatePrimitiveWords(words);
         if (physicalWriteMask is { } mask)
         {
             ValidateMask(mask, length);
         }
         return length;
+    }
+
+    private static int ValidatePrimitiveWords(NativeBattleImmutableSlice<uint> words)
+    {
+        if (words.IsDefaultOrEmpty || words.Length < 1 + (words[0] >> 24))
+        {
+            throw new InvalidDataException("Hosted model packet requires complete authored command words.");
+        }
+        return checked(words.Length * sizeof(uint));
     }
 
     private static void ValidateMask(ImmutableArray<NativeBattleGfPacketByteState> mask, int length)
