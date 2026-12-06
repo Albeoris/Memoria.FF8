@@ -41,6 +41,8 @@ internal sealed partial record UiPreferences
     public int BattleSpeedPercent { get; init; } = 100;
     public int FastForwardMultiplier { get; init; } = 3;
     public int MusicVolume { get; init; } = 100;
+    public string Ff7TitleMusic { get; init; } = TitleMusicTrack.Default;
+    public string Ff8TitleMusic { get; init; } = TitleMusicTrack.Default;
     public int SoundVolume { get; init; } = 100;
     public int VoiceVolume { get; init; } = 100;
     public int TextScale { get; init; } = 100;

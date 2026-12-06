@@ -8,11 +8,11 @@ public sealed partial class MenuController
 
     private UiElement BuildMain()
     {
-        bool navigationLeft = Presentation == MenuPresentation.Classic && FontPreferences.ActiveAppearanceStyle.NavigationLeft;
+        bool navigationLeft = MainPartyNavigationLeft;
         int partyColumn = navigationLeft ? 1 : 0;
         var page = Grid([1.05f, 6.55f, 1], navigationLeft ? [1.1f, 3] : [3, 1.1f], 6);
         Place(page, Help(), 0, partyColumn);
-        MenuCharacter[] party = CharacterChoices.Where(character => character.InParty).ToArray();
+        MenuCharacter?[] party = MainPartyCards();
         MenuCharacter[] reserveCharacters = CharacterChoices.Where(character => !character.InParty).ToArray();
         int activeCards = Math.Max(3, party.Length);
         int activeColumns = activeCards > 4 ? 2 : 1;
@@ -31,9 +31,8 @@ public sealed partial class MenuController
             MenuCharacter? character = party.ElementAtOrDefault(index);
             var row = Grid([1], activeColumns > 1 ? [0.75f, 2.5f] : [0.75f, 1.7f, 1.15f, 2.7f], 5);
             Place(row, Portrait(character), 0);
-            if (activeColumns > 1)
+            if (activeColumns > 1 && character is { } member)
             {
-                MenuCharacter member = character!;
                 var identity = Grid([1, 1], [1], 0);
                 var heading = Grid([1], [3, 1], 4);
                 Place(heading, Label(member.Name, 19), 0);
@@ -42,7 +41,7 @@ public sealed partial class MenuController
                 Place(identity, HitPointLabel(FormatSystemText("ui.buildmain.label.hp.template", "HP {0}", Hp(member)), 16, member), 1);
                 Place(row, identity, 0, 1);
             }
-            else
+            else if (activeColumns == 1)
             {
                 Place(row, Label(character?.Name ?? "", activeCards == 4 ? 25 : 28), 0, 1);
                 Place(row, Label(character is null ? "" : FormatSystemText("ui.buildmain.label.lv", "Lv {0}", Number(character.Level)), activeCards == 4 ? 21 : 23), 0, 2);
@@ -71,7 +70,7 @@ public sealed partial class MenuController
             }
             else
             {
-                Place(partyArea, status, index / activeColumns, index % activeColumns);
+                Place(partyArea, MainPartySlot(index, status), index / activeColumns, index % activeColumns);
             }
         }
         if (activeColumns == 1 || reserveRows > 0)

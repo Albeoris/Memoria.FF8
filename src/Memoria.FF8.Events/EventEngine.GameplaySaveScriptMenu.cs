@@ -89,7 +89,9 @@ public sealed partial class EventEngine
         if (saved.PendingPartyRefresh && !saved.CombatPartyIndependent)
         {
             int[] entryParty = saved.EntryLocation.Select(slot => slot.RuntimeBinding == 255 ? 255 : actors[Scene.NativeActorObjectIds[slot.RuntimeBinding!.Value]].CharacterId).ToArray();
-            byte[] currentParty = vitals.PreparePartyMenuFieldSlots(entryParty, vitals.CombatParty);
+            // Root menu reordering only changes combat slot order after a committed field selection.
+            byte[] combatInFieldOrder = vitals.CombatParty.OrderBy(row => Scene.Party.IndexOf(row)).ToArray();
+            byte[] currentParty = vitals.PreparePartyMenuFieldSlots(entryParty, combatInFieldOrder);
             if (!Scene.Party.SequenceEqual(currentParty.Select(row => (int)row)))
             {
                 throw new InvalidDataException("Pending script-menu party refresh contradicts the canonical committed combat selection.");

@@ -12,4 +12,6 @@ public interface IGameArchiveSource
 public interface IGameFileSource
 {
     string ResolveFile(string relativeDataPath);
+
+    bool FileExists(string relativeDataPath) => File.Exists(ResolveFile(relativeDataPath));
 }

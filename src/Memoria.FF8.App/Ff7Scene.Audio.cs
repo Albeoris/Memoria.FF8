@@ -121,7 +121,7 @@ internal sealed partial class Ff7Scene
 
     private void BeginMusicDecode(string name, PcmMusicRepeat repeat, Action<PreparedPcmMusic, string> start)
     {
-        string path = Path.Combine(installation.GetRequired(Ff7ResourceRole.Music).Path, name.ToLowerInvariant() + ".ogg");
+        string path = MusicFilePath(name);
         if (!File.Exists(path))
         {
             throw new NotSupportedException("FFVII music playback requires the selected installation's original OGG track.");
@@ -130,6 +130,8 @@ internal sealed partial class Ff7Scene
         Ff7MusicCache cache = musicCache ??= new();
         musicDecoder.Queue(MusicDecodeOwner, token => cache.ReadAsync(mediaToolsDirectory, path, repeat, token), result => start(result.Music, result.Fingerprint));
     }
+
+    private string MusicFilePath(string name) => Path.Combine(installation.GetRequired(Ff7ResourceRole.Music).Path, name.ToLowerInvariant() + ".ogg");
 
     private void RefreshNativeGains()
     {

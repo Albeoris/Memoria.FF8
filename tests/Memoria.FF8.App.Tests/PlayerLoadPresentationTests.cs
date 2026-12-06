@@ -78,6 +78,7 @@ public sealed class PlayerLoadPresentationTests
         Assert.Equal(edition, assets.Resources.Source.Edition);
         NativeMusicCatalog catalog = new(assets.Resources);
         Assert.Equal(18u, catalog.MenuSound((int)MenuSound.ItemUsed));
+        Assert.Equal(36u, catalog.MenuSound((int)MenuSound.SaveBlocksReady));
         Assert.Equal(37u, catalog.MenuSound((int)MenuSound.SaveLoadComplete));
         PcmMixer mixer = new();
         using PcmAudioOutput output = new(mixer);
@@ -92,8 +93,10 @@ public sealed class PlayerLoadPresentationTests
             return samples;
         }
         short[] reward = Render(MenuSound.ItemUsed);
+        short[] blocks = Render(MenuSound.SaveBlocksReady);
         short[] saveLoad = Render(MenuSound.SaveLoadComplete);
         Assert.False(reward.AsSpan().SequenceEqual(saveLoad));
+        Assert.False(blocks.AsSpan().SequenceEqual(saveLoad));
     }
 
     internal static string InstalledDirectory(GameDataEdition edition)

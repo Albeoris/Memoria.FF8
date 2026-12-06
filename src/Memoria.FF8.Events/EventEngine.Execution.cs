@@ -92,6 +92,10 @@ public sealed partial class EventEngine
         {
             NativePartySwitchInput.Validate(action);
         }
+        if (action.Kind == PlayerActionKind.ReorderPartySlots)
+        {
+            NativePartyReorderInput.Validate(action);
+        }
         if (NativeJunctionMenuInput.IsMenuAction(action.Kind))
         {
             NativeJunctionMenuInput.Validate(action);

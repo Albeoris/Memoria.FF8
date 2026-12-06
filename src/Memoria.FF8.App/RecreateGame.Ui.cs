@@ -150,6 +150,7 @@ internal sealed partial class RecreateGame
             world.EditGameplayTuning(tuning);
         }, field => world?.GameplayTuningUnavailableReason(field) ?? resourceHost.GameplayPolicy.UnavailableReason(field), () => world?.GameplayTuningStatus ?? "Changes apply to this playthrough.");
         gameMenus.ConnectPreferences(ReadCurrentUiPreferences, ApplyLiveMenuAction);
+        gameMenus.ConnectTitleMusic(ReadTitleMusicTracks, ApplyTitleMusicSetting);
         gameMenus.HasNewGamePlusLevelRules = () => session.State.NewGamePlus is not null;
         gameMenus.ConnectQuickSaveRetention(count => playerSaves.PreviewQuickSaveCount(count), CommitQuickSaveRetention);
         gameMenus.ConnectNaming(ReadDebugNames, (subject, name) => world!.Rename(subject, name));
@@ -524,6 +525,16 @@ internal sealed partial class RecreateGame
                 return;
             }
             StartNewGameSession();
+            return;
+        }
+        if (action.Kind == MenuController.PartyReorderAction)
+        {
+            PlayerActionResult result = world!.Apply(MenuController.MainPartyReorderInput(action));
+            if (!result.Accepted)
+            {
+                gameMenus!.SetActionSound(MenuSound.Error);
+            }
+            fieldSeconds = 0;
             return;
         }
         if (action.Kind == "party-switch")

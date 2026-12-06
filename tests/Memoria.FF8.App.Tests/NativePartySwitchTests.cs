@@ -464,7 +464,41 @@ public sealed class NativePartySwitchTests
         Assert.Equal(new[] { 0, 1, 2 }, resumed.Scene.Party);
     }
 
-    private static (GameSession Session, EventEngine Engine) OpenNormalMenu(NativeCharacterVitals vitals, byte[] program)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RootReorderPublishesOnlyCombatSlotsAndKeepsAnyPendingSwitchResult(bool afterSwitch)
+    {
+        NativeCharacterVitals seeded = CreateParty(locked: 0);
+        NativeCharacterVitals party = afterSwitch ? seeded : (seeded with { CombatParty = [0, 255, 2] }).RebuildParty();
+        byte[] program = NormalMenuProgram();
+        (GameSession session, EventEngine engine) = OpenNormalMenu(party, program, afterSwitch ? (byte)2 : (byte)0);
+        if (afterSwitch)
+        {
+            Assert.True(engine.Apply(new PlayerAction(PlayerActionKind.SwitchPartyMembers, 1, Quantity: 3)).Accepted);
+        }
+        int[] field = engine.Scene.Party.ToArray();
+        ushort returnResult = engine.PartyMenu!.NativeReturnResult;
+        PlayerAction action = new(PlayerActionKind.ReorderPartySlots, 0, Quantity: 1);
+        PlayerActionResult result = engine.Apply(JsonSerializer.Deserialize<PlayerAction>(JsonSerializer.Serialize(action))!);
+
+        Assert.True(result.Accepted, result.Detail);
+        Assert.Equal(1, result.FramesAdvanced);
+        Assert.Equal(new byte[] { afterSwitch ? (byte)3 : (byte)255, 0, 2 }, session.CharacterVitals!.CombatParty);
+        Assert.Equal(session.CharacterVitals.CombatParty, engine.PartyMenu!.TemporaryCombatParty);
+        Assert.Equal(field, engine.Scene.Party);
+        Assert.Equal(returnResult, engine.PartyMenu.NativeReturnResult);
+        Assert.Equal(party.Records.Select(record => record.Junction), session.CharacterVitals.Records.Select(record => record.Junction));
+
+        JsonElement checkpoint = engine.Capture();
+        GameSession resumedSession = new(JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State))!);
+        EventEngine resumed = new(resumedSession);
+        resumed.LoadField(74, program, [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
+        resumed.Restore(checkpoint);
+        Assert.True(JsonElement.DeepEquals(checkpoint, resumed.Capture()));
+    }
+
+    private static (GameSession Session, EventEngine Engine) OpenNormalMenu(NativeCharacterVitals vitals, byte[] program, byte menuSelection = 2)
     {
         using GameAssets assets = new(TestResources.GameDirectory);
         GameSession session = GameSession.CreateColdProcess();
@@ -473,10 +507,10 @@ public sealed class NativePartySwitchTests
         session.InitializeNewGameEconomy(assets.ReadNewGameEconomy());
         session.InitializeNewGameShotAvailability(assets.ReadNewGameShotAvailability());
         session.InitializeNewGameInputConfiguration(assets.ReadNewGameInputConfiguration());
-        session.SetNativeEventOwners(session.WorldControls! with { Menu209 = 2 });
+        session.SetNativeEventOwners(session.WorldControls! with { Menu209 = menuSelection });
         EventEngine engine = new(session);
         engine.LoadField(74, program, [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
-        session.SetNativeEventOwners(session.WorldControls! with { Menu209 = 2 });
+        session.SetNativeEventOwners(session.WorldControls! with { Menu209 = menuSelection });
         engine.Scene.Party.Clear();
         engine.Scene.Party.AddRange([0, 1, 2]);
         for (int callback = 0; engine.PartyMenu?.Phase != NativePartyMenuPhase.Active; callback++)

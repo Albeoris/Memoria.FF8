@@ -50,8 +50,9 @@ public sealed class NativeMusicCatalog
 
     private static CatalogData ReadData(IGameNativeMemorySource memory)
     {
-        byte[] musicPointers = memory.Read(0xB7F758, 117 * 4);
-        string[] musicFiles = Enumerable.Range(0, 117).Select(index => ReadFilename(memory, BinaryPrimitives.ReadUInt32LittleEndian(musicPointers.AsSpan(index * 4, 4)))).ToArray();
+        const int musicCount = 117;
+        byte[] musicPointers = memory.Read(0xB7F758, musicCount * 4);
+        string[] musicFiles = Enumerable.Range(0, musicCount).Select(index => ReadFilename(memory, BinaryPrimitives.ReadUInt32LittleEndian(musicPointers.AsSpan(index * 4, 4)))).ToArray();
         byte[] worldPointers = memory.Read(WorldMusicFileTable, 6 * WorldMusicFileEntrySize);
         string[] worldFiles = Enumerable.Range(0, 6).Select(index => ReadFilename(memory, BinaryPrimitives.ReadUInt32LittleEndian(worldPointers.AsSpan(index * WorldMusicFileEntrySize, 4)))).ToArray();
         return new CatalogData(memory.SourceHash, memory.Read(0xB7EB10, 128 * 4), memory.Read(0xB7ED10, 128 * 4), memory.Read(0xB7F92C, 128 * 4), memory.Read(0xB8EE6C, 36), BinaryPrimitives.ReadInt32LittleEndian(memory.Read(0xB8EE68, 4)), memory.Read(0xB80F9C, 0x58), memory.Read(0xB87D28, 48), memory.Read(0xB8A418, 160 * 7 * sizeof(uint)), musicFiles, worldFiles);
@@ -170,17 +171,33 @@ public sealed class NativeMusicCatalog
 
     public string MusicFileResolved(int music)
     {
+        return FindMusicFile(music) ?? throw new InvalidDataException("Original music table has no supported segment filename.");
+    }
+
+    public IEnumerable<(int Id, string Filename)> MusicFiles()
+    {
+        for (int id = 0; id < data.MusicFiles.Length; id++)
+        {
+            if (FindMusicFile(id) is { } filename)
+            {
+                yield return (id, filename);
+            }
+        }
+    }
+
+    private string? FindMusicFile(int music)
+    {
         string? stream = NativeMusicRouting.GetStreamFileName(music);
         if (stream is not null)
         {
             return Path.Combine("Data", "Music", "stream", stream);
         }
         ArgumentOutOfRangeException.ThrowIfNegative(music);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(music, 117);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(music, data.MusicFiles.Length);
         string name = data.MusicFiles[music];
         if (Path.GetFileName(name) != name || !name.EndsWith(".sgt", StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidDataException("Original music table has no supported segment filename.");
+            return null;
         }
         return Path.Combine("Data", "Music", "dmusic", name);
     }

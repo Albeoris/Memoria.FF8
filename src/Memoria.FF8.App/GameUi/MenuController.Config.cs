@@ -59,6 +59,10 @@ public sealed partial class MenuController
         {
             return PlayerSettingsCategories();
         }
+        if (ScreenId == TitleMusicScreen)
+        {
+            return TitleMusicEntries();
+        }
         if (ScreenId == "config-graphics-api")
         {
             MenuSetting graphicsApi = MenuSettings.Definitions.Single(setting => setting.Id == "Graphics backend");
@@ -76,6 +80,14 @@ public sealed partial class MenuController
         List<MenuEntry> entries = [];
         foreach (string id in ids)
         {
+            if (id == TitleMusicScreen)
+            {
+                if (CanSetTitleMusic)
+                {
+                    entries.Add(new(id, TitleMusicLabel, TitleMusicHelp, Action: new("title-music-open")));
+                }
+                continue;
+            }
             if (id == "language")
             {
                 if (readLanguages is not null)

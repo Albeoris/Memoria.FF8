@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Memoria.FF8.Audio;
+using Memoria.FF8.GameUi;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -29,6 +30,9 @@ public sealed class Ff7TitleMusicTests
         Set("audioEnabled", true);
         Set("audioOutput", output);
         Set("musicDecoder", decoder);
+        Set("titleMusicSelection", TitleMusicTrack.Default);
+        UiPreferences preferences = new();
+        Set("dialoguePreferences", (Func<UiPreferences>)(() => preferences));
         decoder.Queue(owner, _ => Task.FromResult(prepared), track => start.Invoke(scene, [track]));
         Assert.True(SpinWait.SpinUntil(() => decoder.ReadyCount == 1, TimeSpan.FromSeconds(5)));
         Update();
@@ -42,6 +46,11 @@ public sealed class Ff7TitleMusicTests
         Assert.Equal(position, playback.CaptureFramePosition(0));
         Assert.False(decoder.IsPending(owner));
         Assert.Null(Get("musicSource"));
+        preferences = preferences with { Ff7TitleMusic = TitleMusicTrack.Off };
+        Update();
+        Assert.Null(Get("musicPlayback"));
+        Assert.False(decoder.IsPending(owner));
+        AssertFrame(mixer, 0);
 
         object? Get(string name) => typeof(Ff7Scene).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene);
         void Set(string name, object value) => typeof(Ff7Scene).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(scene, value);

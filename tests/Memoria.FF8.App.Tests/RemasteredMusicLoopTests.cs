@@ -7,6 +7,40 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class RemasteredMusicLoopTests
 {
+    [Fact]
+    public async Task TitleRepeatsAnUntaggedTrackAndCanBeSilencedImmediately()
+    {
+        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_REMASTERED_DIR");
+        Assert.SkipUnless(Directory.Exists(directory), "Set MEMORIA_FF8_REMASTERED_DIR to the installed Remastered resources.");
+        string tools = MediaToolsInstallation.ResolveDirectory();
+        Assert.SkipUnless(File.Exists(MediaToolsInstallation.ResolveExecutable(tools, "ffmpeg")), "Set MEMORIA_FF8_MEDIA_TOOLS to the FFmpeg directory.");
+
+        PcmMixer mixer = new();
+        using FieldAudioPresentation presentation = new(directory!, tools) { OutputFactory = () => new(mixer) };
+        presentation.PlayTitleMusic(7);
+        GameplaySaveAudioPosition position = await WaitForMusic(presentation);
+        Assert.Equal(0, position.LoopStart);
+        short[] frame = new short[2];
+        short[] block = new short[8192];
+        for (long frames = position.LoopEnd; frames > 0;)
+        {
+            int count = (int)Math.Min(block.Length / 2, frames);
+            mixer.Render(block.AsSpan(0, count * 2));
+            frames -= count;
+        }
+        mixer.Render(frame);
+        position = Assert.Single(Assert.Single(presentation.CapturePlaybackPositions()!.Music).Positions);
+        Assert.Equal(1, position.Position);
+
+        presentation.PlayTitleMusic(17);
+        await WaitForMusic(presentation);
+        Assert.Equal(17, Assert.Single(presentation.CapturePlaybackPositions()!.Music).MusicId);
+        presentation.PlayTitleMusic(null);
+        Assert.Empty(presentation.CapturePlaybackPositions()!.Music);
+        mixer.Render(frame);
+        Assert.Equal(new short[2], frame);
+    }
+
     [Theory]
     [InlineData(5, true)]
     [InlineData(26, true)]

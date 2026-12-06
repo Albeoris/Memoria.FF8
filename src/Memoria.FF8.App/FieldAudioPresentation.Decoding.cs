@@ -34,7 +34,7 @@ internal sealed partial class FieldAudioPresentation
         }
     }
 
-    private void QueueStreamMusic(string path, int slot, int track, int volume)
+    private void QueueStreamMusic(string path, int slot, int track, int volume, bool repeatUntagged)
     {
         musicKinds[slot] = MusicKind.Stream;
         musicIds[slot] = track;
@@ -49,7 +49,7 @@ internal sealed partial class FieldAudioPresentation
                 {
                     byte[] encoded = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
                     PcmAudio decoded = await DecodeAsync("pipe:0", encoded, token).ConfigureAwait(false);
-                    return PreparedPcmMusic.FromVorbis(decoded, encoded, PcmMusicRepeat.OnlyTagged);
+                    return PreparedPcmMusic.FromVorbis(decoded, encoded, repeatUntagged ? PcmMusicRepeat.WholeTrackIfUntagged : PcmMusicRepeat.OnlyTagged);
                 }
                 PcmAudio pcm = await DecodeAsync(path, null, token).ConfigureAwait(false);
                 return new PreparedPcmMusic(pcm, new(0, pcm.Bytes.Length), repeats: true);

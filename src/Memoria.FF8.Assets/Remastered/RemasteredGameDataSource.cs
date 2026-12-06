@@ -268,6 +268,15 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IResourc
         }
     }
 
+    public bool FileExists(string relativeDataPath)
+    {
+        lock (archiveGate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            return FindDataFile(new ResourceKey(relativeDataPath).Path, out _) is not null;
+        }
+    }
+
     private string ResolveFileCore(string relativeDataPath)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -276,18 +285,7 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IResourc
         {
             return cached;
         }
-        string mountedRelative = relative;
-        if (relative.StartsWith("music/dmusic/", StringComparison.OrdinalIgnoreCase) && Path.GetExtension(relative).Equals(".sgt", StringComparison.OrdinalIgnoreCase))
-        {
-            mountedRelative = "music/dmusic/ogg/" + Path.GetFileNameWithoutExtension(relative) + ".ogg";
-        }
-        else if (relative.Equals("music/eyes_on_me.wav", StringComparison.OrdinalIgnoreCase))
-        {
-            mountedRelative = "music/dmusic/ogg/eyes_on_me.ogg";
-        }
-        string localized = $"data/lang-{language}/{mountedRelative}";
-        string path = Contains(localized) ? localized : "data/" + mountedRelative;
-        ExternalFile file = FindExternalFile(path) ?? throw new FileNotFoundException($"Data resource '{relative}' is unavailable.");
+        ExternalFile file = FindDataFile(relative, out string path) ?? throw new FileNotFoundException($"Data resource '{relative}' is unavailable.");
         if (file.PhysicalPath is { } physicalPath && OperatingSystem.IsWindows())
         {
             using Stream check = file.OpenRead();
@@ -302,6 +300,26 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IResourc
         }
         files.Add(relative, target);
         return target;
+    }
+
+    private ExternalFile? FindDataFile(string relative, out string path)
+    {
+        string mountedRelative = relative;
+        if (relative.StartsWith("music/dmusic/", StringComparison.Ordinal) && Path.GetExtension(relative) == ".sgt")
+        {
+            mountedRelative = "music/dmusic/ogg/" + Path.GetFileNameWithoutExtension(relative) + ".ogg";
+        }
+        else if (relative == "music/eyes_on_me.wav")
+        {
+            mountedRelative = "music/dmusic/ogg/eyes_on_me.ogg";
+        }
+        path = $"data/lang-{language}/{mountedRelative}";
+        if (FindExternalFile(path) is { } localized)
+        {
+            return localized;
+        }
+        path = "data/" + mountedRelative;
+        return FindExternalFile(path);
     }
 
     public void Dispose()

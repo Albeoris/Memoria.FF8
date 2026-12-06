@@ -23,6 +23,9 @@ settings.section.triple-triad.help	Board dimensions, cards, Random redraws and m
 settings.section.mods.help	Installed packages, requested enable state and resource status.	Consultez les paquets installés, leur activation et l’état des ressources.	Überprüfe installierte Pakete, Aktivierung und Ressourcenstatus.	Controlla i pacchetti installati, l’attivazione e lo stato delle risorse.	Consulta los paquetes instalados, su activación y el estado de los recursos.	インストール済みのパッケージ、有効化設定、リソースの状態を確認します。	Просмотрите установленные пакеты, их состояние и доступность ресурсов.
 settings.page.config-frame-limits	Frame rate limits	Limites de fréquence d’images	Bildratenbegrenzung	Limiti della frequenza fotogrammi	Límites de fotogramas	フレームレート上限	Лимиты частоты кадров
 settings.page.config-text	Advanced text and fonts	Texte et polices avancés	Erweiterte Texteinstellungen	Testo e caratteri avanzati	Opciones avanzadas de texto	テキストとフォントの詳細設定	Дополнительные настройки текста
+settings.page.config-title-music	Title screen music	Musique de l’écran titre	Musik im Titelbildschirm	Musica della schermata del titolo	Música de la pantalla de título	タイトル画面の音楽	Музыка титульного экрана
+settings.title-music.default	Default	Par défaut	Standard	Predefinita	Predeterminada	既定	По умолчанию
+settings.title-music.selected	Selected	Sélectionnée	Ausgewählt	Selezionata	Seleccionada	選択中	Выбрано
 settings.page.config-combat	Battle rules	Règles de combat	Kampfregeln	Regole di battaglia	Reglas de combate	バトルルール	Боевые правила
 settings.page.config-speed	Game speed	Vitesse de jeu	Spielgeschwindigkeit	Velocità di gioco	Velocidad del juego	ゲーム速度	Скорость игры
 settings.page.config-magic	Magic and Guardian Forces	Magie et G-Forces	Magie und Guardian Forces	Magie e Guardian Force	Magia y Guardianes de la Fuerza	魔法とG.F.	Магия и GF

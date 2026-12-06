@@ -265,6 +265,7 @@ public sealed partial class MenuController
         }
         _history.Clear();
         _characterSelectionDestination = "";
+        ResetMainPartyReorder();
         if (demo && CurrentScreen.Layout == MenuLayout.BattleHud && Character?.InParty != true)
         {
             _characterId = Data.Characters.FirstOrDefault(character => character.InParty)?.Id ?? "";
@@ -358,6 +359,7 @@ public sealed partial class MenuController
         _view = null;
         _history.Clear();
         _characterSelectionDestination = "";
+        ResetMainPartyReorder();
     }
 
     public void Navigate(MenuInput input)
@@ -417,6 +419,10 @@ public sealed partial class MenuController
         if (IsSelectingCharacter)
         {
             NavigateCharacterSelection(input);
+            return;
+        }
+        if (NavigateMainPartyReorder(input))
+        {
             return;
         }
         if (NavigateClassicJunction(input))
@@ -587,6 +593,7 @@ public sealed partial class MenuController
     public void Push(string screenId)
     {
         CancelSliderRepeat();
+        ResetMainPartyReorder();
         if (screenId == BattleLoadoutScreen && battleLoadoutEditor is null)
         {
             Execute(new("loadout-open"));
@@ -633,6 +640,10 @@ public sealed partial class MenuController
     public void Back()
     {
         CancelSliderRepeat();
+        if (CancelMainPartyReorder())
+        {
+            return;
+        }
         if (DismissSettingsModal())
         {
             SoundRequested?.Invoke(MenuSound.Cancel);
@@ -911,6 +922,7 @@ public sealed partial class MenuController
         {
             return;
         }
+        ResetMainPartyReorder();
         var entries = Entries;
         if (index < 0 || index >= entries.Count)
         {
@@ -1028,7 +1040,7 @@ public sealed partial class MenuController
     public void Execute(MenuAction action)
     {
         _view = null;
-        if (ExecuteAppearanceAction(action) || ExecuteLanguageAction(action) || ExecuteNewGamePlus(action) || ExecuteGuardianForceReset(action))
+        if (ExecuteAppearanceAction(action) || ExecuteLanguageAction(action) || ExecuteNewGamePlus(action) || ExecuteGuardianForceReset(action) || ExecuteTitleMusicAction(action))
         {
             return;
         }

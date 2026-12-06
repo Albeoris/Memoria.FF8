@@ -357,6 +357,17 @@ internal sealed partial class WorldMapScene : IDisposable
         {
             throw new ArgumentOutOfRangeException(nameof(action), "World action duration must be between one and 30000 simulation frames.");
         }
+        if (action.Kind == PlayerActionKind.ReorderPartySlots)
+        {
+            NativePartyReorderInput.Validate(action);
+            PlayerTrigger reorderTrigger = new(PlayerTriggerKind.WorldMap, session.State.FieldId, State.Frame, null, null);
+            if (HasPendingBattle?.Invoke() == true || CurrentDialogue is not null || session.CharacterVitals is not { } party)
+            {
+                return new PlayerActionResult(false, reorderTrigger, 0, "The current world menu does not permit party reordering.");
+            }
+            session.SetCharacterVitals(NativePartyReorderInput.Apply(party, action));
+            return new PlayerActionResult(true, reorderTrigger, 0);
+        }
         if (action.Kind == PlayerActionKind.SwitchPartyMembers)
         {
             NativePartySwitchInput.Validate(action);

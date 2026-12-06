@@ -88,6 +88,15 @@ public sealed partial class MenuController
 
     private UiElement BuildPlayerSettingsRow(MenuEntry entry, int index)
     {
+        if (entry.Id == TitleMusicScreen)
+        {
+            return BuildSettingsActionRow(entry, index, CurrentTitleMusicLabel() + " ›");
+        }
+        if (ScreenId == TitleMusicScreen)
+        {
+            string current = entry.Id == TitleMusicSelection ? SystemText("settings.title-music.selected", "Selected") : "";
+            return BuildSettingsActionRow(entry, index, current);
+        }
         if (ScreenId == "config-graphics-api" && entry.Action?.Value == GraphicsHostReadiness.Backend)
         {
             return BuildSettingsActionRow(entry, index, labelColor: new UiColor(139, 226, 151));

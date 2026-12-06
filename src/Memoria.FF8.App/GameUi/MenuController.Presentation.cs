@@ -94,8 +94,8 @@ public sealed partial class MenuController
         var page = VectorRows([80, 0, 32], [3.2f, 1], 12);
         page.Id = "vector-main";
         string title = ShowMainScreenTitle ? CurrentScreen.Title : SelectedEntry?.Label ?? SystemText("ui.buildvectormain.caption.menu", "Menu");
-        Place(page, VectorHeader(title, SelectedEntry?.Help ?? CurrentScreen.Help), 0);
-        MenuCharacter[] active = CharacterChoices.Where(member => member.InParty).ToArray();
+        Place(page, VectorHeader(title, MainPartyReorderFocused ? MainPartyReorderHelp() : SelectedEntry?.Help ?? CurrentScreen.Help), 0);
+        MenuCharacter?[] active = MainPartyCards();
         MenuCharacter[] reserve = CharacterChoices.Where(member => !member.InParty).ToArray();
         bool fourMembers = active.Length == 4;
         bool showReserves = reserve.Length > 0;
@@ -112,12 +112,12 @@ public sealed partial class MenuController
         Place(party, cards, 1);
         for (int index = 0; index < active.Length; index++)
         {
-            UiElement card = activeColumns == 2 ? VectorDensePartyCard(active[index]) : VectorPartyCard(active[index], false, fourMembers);
+            UiElement card = active[index] is { } member ? activeColumns == 2 ? VectorDensePartyCard(member) : VectorPartyCard(member, false, fourMembers) : VectorPanel(null, new UiElement(), 4);
             if (!card.Focusable)
             {
                 card.Id = "party-status-" + index;
             }
-            Place(cards, card, index / activeColumns, index % activeColumns);
+            Place(cards, MainPartySlot(index, card), index / activeColumns, index % activeColumns);
         }
         if (showReserves)
         {

@@ -50,8 +50,10 @@ public sealed class ClassicPlayerSaveTests : IDisposable
             menu.AdvanceClassicPresentation(tick);
             Assert.Equal(ClassicSaveStage.Checking, menu.ClassicStage);
         }
+        Assert.Equal(new[] { MenuSound.Confirm }, sounds);
         menu.AdvanceClassicPresentation(tick);
         Assert.Equal(ClassicSaveStage.Blocks, menu.ClassicStage);
+        Assert.Equal(new[] { MenuSound.Confirm, MenuSound.SaveBlocksReady }, sounds);
         Assert.Equal(new[] { 1, 2, 3 }, menu.VisibleEntries.Select(entry => entry.Slot));
         Send(menu, new InputFrame(0, 0, false, false, false, false, MenuVertical: -1));
         Assert.Equal(3, menu.SelectedSlot);
@@ -73,6 +75,7 @@ public sealed class ClassicPlayerSaveTests : IDisposable
         Assert.Empty(menu.ClassicOutgoingPage);
         Assert.Equal(new[] { 4, 5, 6 }, menu.VisibleEntries.Select(entry => entry.Slot));
         Assert.Equal(6, menu.SelectedSlot);
+        Assert.Single(sounds, sound => sound == MenuSound.SaveBlocksReady);
     }
 
     [Fact]
@@ -139,6 +142,7 @@ public sealed class ClassicPlayerSaveTests : IDisposable
         StoreSlot(store, 4);
         StoreSlot(store, 0);
         OpenBlocks(menu, PlayerSaveMenuMode.Load);
+        Assert.Equal(new[] { MenuSound.Confirm, MenuSound.SaveBlocksReady }, sounds);
         Assert.Equal(4, menu.SelectedSlot);
         menu.RequestPage(-1);
         Advance(menu, PlayerSaveMenu.ClassicPageFrames);
@@ -166,6 +170,15 @@ public sealed class ClassicPlayerSaveTests : IDisposable
         menu.Update(Confirm(), _ => Assert.Fail("Unexpected save."), slot => loaded = slot);
         Assert.Equal(4, loaded);
         Assert.False(menu.IsOpen);
+    }
+
+    [Fact]
+    public void ClassicLoadWithNoLoadableBlocksKeepsTheFolderConfirmationCue()
+    {
+        PlayerSaveMenu menu = Create(out PlayerSaveStore store);
+        StoreSlot(store, 0);
+        OpenBlocks(menu, PlayerSaveMenuMode.Load);
+        Assert.Equal(new[] { MenuSound.Confirm }, sounds);
     }
 
     [Fact]

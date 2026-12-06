@@ -4,6 +4,8 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
+    internal bool UsesModWorkspaceLayout => IsModDestination(ScreenId) || IsModDiagnosticsScreen || IsWorkshopAuthoringScreen || IsCatalogOverlayScreen || ScreenId is "mods-search" or "mods-catalog-search" or "mods-preview" or "mods-library-details" or "mod-settings";
+
     public float TextScale
     {
         get
@@ -48,7 +50,7 @@ public sealed partial class MenuController
         {
             RestorePlayerSettingsSelection();
         }
-        bool modWorkspace = IsModDestination(ScreenId) || IsModDiagnosticsScreen || IsWorkshopAuthoringScreen || IsCatalogOverlayScreen || ScreenId is "mods-search" or "mods-catalog-search" or "mods-preview" or "mods-library-details" or "mod-settings";
+        bool modWorkspace = UsesModWorkspaceLayout;
         bool classicJunction = IsClassicJunctionScreen;
         var root = new UiPanel { Id = "menu-root", DrawBackground = false, Padding = IsItemImageOpen || classicJunction ? 0 : modWorkspace ? 8 : IsJunctionDashboard || IsBattleLoadoutEditor ? 16 : PresentationProvider.Padding(this), CaptionHeight = 0 };
         var anchored = new UiAnchorPanel { Padding = classicJunction ? new UiThickness(60, 45) : default };
@@ -133,6 +135,11 @@ public sealed partial class MenuController
                 ?? available.FirstOrDefault(element => IsModDiagnosticsScreen && element.Id == ModDiagnosticBack)
                 ?? available.FirstOrDefault(element => IsModDiagnosticsScreen && element.Id == ModDiagnosticsTab)
                 ?? available.FirstOrDefault());
+            return _view;
+        }
+        if (MainPartyReorderFocused)
+        {
+            _view.Focus(focusables.FirstOrDefault(element => element.Id == MainPartySlotId(mainPartyFocus!.Value)));
             return _view;
         }
         _view.Focus(IsSelectingCharacter ? focusables.FirstOrDefault(element => element.Id == selectedCharacterId) : focusables.OfType<UiList>().FirstOrDefault(list => list.Id == commandListId) ?? focusables.FirstOrDefault(element => element.Id == SelectedEntry?.Id) ?? focusables.FirstOrDefault());
@@ -339,7 +346,7 @@ public sealed partial class MenuController
     private UiElement Help()
     {
         MenuEntry? entry = SelectedEntry;
-        string help = LanguageChangeInProgress ? LanguageChangeStatus() : ScreenId == "main" && !ShowMainScreenTitle && !IsSelectingCharacter && entry?.Action?.Kind != "quit-game" ? FormatSystemText("ui.help.help.main.template", "{0} Menu", (entry?.Label ?? SystemText("ui.help.help.main", "Main"))) : entry?.Help ?? CurrentScreen.Help;
+        string help = LanguageChangeInProgress ? LanguageChangeStatus() : MainPartyReorderFocused ? MainPartyReorderHelp() : ScreenId == "main" && !ShowMainScreenTitle && !IsSelectingCharacter && entry?.Action?.Kind != "quit-game" ? FormatSystemText("ui.help.help.main.template", "{0} Menu", (entry?.Label ?? SystemText("ui.help.help.main", "Main"))) : entry?.Help ?? CurrentScreen.Help;
         string caption = ScreenId == "main" && ShowMainScreenTitle ? CurrentScreen.Title : SystemText("ui.help.panel.help", "HELP");
         UiElement text = Label(Message.Length > 0 ? Message : help, IsOriginalMenuPage ? 22 : 18, UiTextFlow.Wrap);
         return Panel(caption, ScreenId == "main" ? WithMeteorEmblem(text) : text);
@@ -382,7 +389,7 @@ public sealed partial class MenuController
             Id = "commands",
             Paginated = true,
             Focusable = Entries.Count > 0,
-            Enabled = !IsSelectingCharacter,
+            Enabled = !IsSelectingCharacter && !(MainPartyReorderFocused && mainPartySource is not null),
             Items = entries.Select(entry => entry.Label).ToList(),
             Images = entries.Select(EntryImage).ToList(),
             TrailingImages = entries.Select(EntryMarker).ToList(),

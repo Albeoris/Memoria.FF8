@@ -23,6 +23,7 @@ public sealed class MenuData
     public string? ChocoboWorldUnavailableReason { get; set; }
     public bool SharedMagicStock { get; set; }
     public int PartyCapacity { get; set; } = 3;
+    internal byte[]? MainPartySlots { get; set; }
     public BattlePartySelectionRestriction PartyRestriction { get; set; }
     public bool InvincibilityOncePerBattlePreferenceLocked { get; set; }
     public bool ExperienceGainsPreferenceLocked { get; set; }

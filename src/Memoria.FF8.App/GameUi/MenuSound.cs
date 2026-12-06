@@ -13,6 +13,7 @@ public enum MenuSound
     Recovery = 10,
     StatusRecovery = 11,
     GuardianForceAbilityLearned = 16,
+    SaveBlocksReady = GuardianForceAbilityLearned,
     Junction = 17,
     SaveLoadComplete = 19,
     BattleLimitCursor = 21

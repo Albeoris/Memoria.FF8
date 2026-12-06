@@ -131,7 +131,7 @@ public static class MenuCatalog
         Add("config", "Config", "Choose a settings category.", true, c => c.ConfigEntries(), main: true);
         foreach ((string id, SettingsPage page) in SettingsPlacement.Pages)
         {
-            Add(id, "Config / " + page.Label, page.Help, true, c => c.ConfigEntries());
+            Add(id, "Config / " + page.Label, page.Help, id != MenuController.TitleMusicScreen, c => c.ConfigEntries());
         }
         _ = SettingsPlacement.All;
         Add("new-game-options", "New Game", "Choose difficulty, ATB mode and gameplay assistance. More settings are available in Config.", true, c => c.ConfigEntries());

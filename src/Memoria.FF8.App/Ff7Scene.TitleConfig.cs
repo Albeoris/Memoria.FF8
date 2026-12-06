@@ -16,6 +16,10 @@ internal sealed partial class Ff7Scene
         {
             titleConfigMenu = new(ReadTitleConfigData, ApplyTitleConfigAction) { Ff7Settings = true, MenuCrest = new(UiImageKind.Meteor, 0), IsSettingsTitle = () => true };
             titleConfigMenu.ConnectPreferences(() => PresentationPreferences, ApplyTitleConfigAction);
+            if (setDialoguePreferences is { } writePreferences)
+            {
+                titleConfigMenu.ConnectTitleMusic(ReadTitleMusicTracks, selection => writePreferences((dialoguePreferences?.Invoke() ?? new UiPreferences()) with { Ff7TitleMusic = selection }));
+            }
             ConnectMenuControls(titleConfigMenu);
         }
         titleConfigMenu.Presentation = PresentationPreferences.MenuPresentation;

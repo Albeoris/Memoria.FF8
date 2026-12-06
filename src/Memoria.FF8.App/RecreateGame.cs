@@ -585,14 +585,14 @@ internal sealed partial class RecreateGame : GamePresentationHost
             ReplacePlayerSession(resourceHost?.CreateColdSession() ?? GameWorld.CreateColdProcess(options));
             titleSelection = 0;
             drainUiButtons = true;
-            fieldAudio?.PlayTitleMusic();
+            PlayTitleMusic();
             base.Update(gameTime);
             metrics.Update(updateStarted);
             return;
         }
         if (session.State.Scene == SceneKind.Title)
         {
-            fieldAudio?.PlayTitleMusic();
+            PlayTitleMusic();
             OfferDisplayLanguageIfNeeded();
         }
         UpdateAutoSaveRequest(gameTime.ElapsedGameTime);

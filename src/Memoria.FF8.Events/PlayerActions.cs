@@ -48,7 +48,8 @@ public enum PlayerActionKind
     ExchangeJunctions = 40,
     OpenCallShop,
     OpenJunkShop,
-    CloseAbilityShop
+    CloseAbilityShop,
+    ReorderPartySlots
 }
 
 public enum PlayerTriggerKind
@@ -190,6 +191,15 @@ public sealed partial class EventEngine
             {
                 bool menuCallback = PartyMenu is { Kind: NativeFieldMenuKind.Normal, Phase: NativePartyMenuPhase.Active };
                 accepted = ApplyPartySwitchMenuAction(action);
+                if (accepted && menuCallback)
+                {
+                    advanced = 1;
+                }
+            }
+            else if (action.Kind == PlayerActionKind.ReorderPartySlots)
+            {
+                bool menuCallback = partyMenu is { Kind: NativeFieldMenuKind.Normal, Phase: NativePartyMenuPhase.Active };
+                accepted = ApplyPartyReorder(action);
                 if (accepted && menuCallback)
                 {
                     advanced = 1;

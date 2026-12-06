@@ -481,7 +481,7 @@ public sealed partial class MenuController
     private string PlayerSettingsCategory() => ScreenId switch
     {
         "config-frame-limits" or "config-graphics-api" => "config-graphics",
-        "language" or "config-text" or "font-picker" => "config-interface",
+        "language" or "config-text" or "font-picker" or TitleMusicScreen => "config-interface",
         "config-keyboard" or "config-controller" or "config-controller-settings" => "config-controls",
         "config-speed" or "config-combat" or "config-magic" or "config-exploration" or "config-chocobo" => "config-gameplay",
         "ff7-enemy-integration" => "config-mods",

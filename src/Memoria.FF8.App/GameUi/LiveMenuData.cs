@@ -109,6 +109,10 @@ public static class LiveMenuData
             vitals.Validate();
             state.WorldControls?.Validate();
             byte[] partyRows = vitals.GetBattlePartyRows(result.PartyCapacity);
+            if (junction is null && state.Scene is SceneKind.Field or SceneKind.WorldMap)
+            {
+                result.MainPartySlots = vitals.CombatParty.ToArray();
+            }
             ProjectionCache projection = new(vitals, catalog, state.WorldControls, junction?.ReadRules, state.BattleLoadouts);
             Dictionary<string, MenuMagic>? baselineMagic = junction?.Baseline?.Magic.ToDictionary(magic => magic.Id, StringComparer.Ordinal);
             Dictionary<int, (string Name, string Description)> magicMetadata = [];

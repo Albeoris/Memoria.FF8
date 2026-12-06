@@ -331,10 +331,19 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
         TryOutput(() => PlayMusic(NativeStartupCredits.MusicId, 0, 127, -1));
     }
 
-    public void PlayTitleMusic()
+    public void PlayTitleMusic(int? track)
     {
-        // The Successor uses the installed game's music catalog and ordinary music output.
-        TryOutput(() => PlayMusic(96, 0, 127, -1));
+        TryOutput(() =>
+        {
+            if (track is int id)
+            {
+                PlayMusic(id, 0, 127, -1, identityResolved: true, repeatUntaggedStream: true);
+            }
+            else if (musicKinds[0] != MusicKind.None)
+            {
+                StopMusicSlot(0);
+            }
+        });
     }
 
     public void PlayUiSound(GameUi.MenuSound cue)
@@ -405,7 +414,7 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
         return samples.TryGetValue(index, out SoundSample? sample) ? sample : new SoundSample(GlobalAudioFormat.Read(gameFiles.Resources, index));
     }
 
-    internal void PlayMusic(int track, int slot, int? volume, int fieldId, int startPoint = 0, bool forceRestart = false, bool identityResolved = false, bool noIntro = false)
+    internal void PlayMusic(int track, int slot, int? volume, int fieldId, int startPoint = 0, bool forceRestart = false, bool identityResolved = false, bool noIntro = false, bool repeatUntaggedStream = false)
     {
         if (volume is not (>= 0 and <= 127))
         {
@@ -432,7 +441,7 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
         }
         else
         {
-            QueueStreamMusic(path, slot, track, volume.Value);
+            QueueStreamMusic(path, slot, track, volume.Value, repeatUntaggedStream);
         }
     }
 

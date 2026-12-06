@@ -27,7 +27,7 @@ internal sealed partial class RecreateGame
         RestoreCrossover(null);
         titleSelection = 0;
         drainUiButtons = true;
-        fieldAudio?.PlayTitleMusic();
+        PlayTitleMusic();
     }
 
     internal void ExitGame()

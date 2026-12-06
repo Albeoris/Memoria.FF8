@@ -92,6 +92,10 @@ internal sealed partial class PlayerSaveMenu
             if (ClassicCheckFrame == ClassicCheckFrames)
             {
                 ClassicStage = ClassicSaveStage.Blocks;
+                if (IsSaving || Entries.Any(entry => entry.CanLoad))
+                {
+                    SoundRequested?.Invoke(MenuSound.SaveBlocksReady);
+                }
             }
         }
         if (ClassicPageMoving)
