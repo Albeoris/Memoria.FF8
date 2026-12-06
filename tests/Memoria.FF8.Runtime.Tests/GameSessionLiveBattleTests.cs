@@ -62,7 +62,7 @@ public sealed class GameSessionLiveBattleTests
     public void LiveObservationRepublishesSameCallbackCommandsAndDetachesExternalArrays()
     {
         NativeCharacterVitals vitals = MagicSystemFixture.Stock(MagicSystemFixture.Create(), 0, 1, 5);
-        BattleSession battle = CreateBattle(vitals, NativeCardInventory.CreateNewGame());
+        BattleSession battle = CreateBattle(vitals, NativeCardInventory.CreateNewGame(), NativeExamTimerState.FromReachedSet(600));
         GameSession session = GameSession.CreateColdProcess();
         session.SetLiveBattle(battle);
         long? before = battle.NativeHostCallbacks;
@@ -74,7 +74,9 @@ public sealed class GameSessionLiveBattleTests
         previous.Vitals.Records[0].MagicInventory[0] = new(1, 2);
         byte originalCard = previous.Cards!.Cards[0];
         previous.Cards.Cards[0] = (byte)(originalCard ^ 1);
+        previous.Timer!.Alternatives[0] = previous.Timer.Alternatives[0] with { Remaining = 2 };
         Assert.Same(previous, session.LiveBattle);
+        Assert.Equal(600, session.ExamTimer!.RequireRemaining());
         Assert.Equal(8, battle.MagicVitals!.GetMagicCount(0, 1));
         Assert.Equal(originalCard, battle.ObserveLiveState().Cards!.Cards[0]);
 
@@ -85,6 +87,7 @@ public sealed class GameSessionLiveBattleTests
         Assert.Equal(8, current.Vitals!.GetMagicCount(0, 1));
         Assert.Equal(2, previous.Vitals.GetMagicCount(0, 1));
         Assert.Equal(originalCard, current.Cards!.Cards[0]);
+        Assert.Equal(600, current.Timer!.RequireRemaining());
         Assert.Equal(BattleAtbMode.TurnBased, session.PrepareSnapshot().Battle!.Mode);
     }
 
@@ -159,7 +162,7 @@ public sealed class GameSessionLiveBattleTests
         Assert.Null(first.NativeRetainedMemory?.EffectMemory?.Arena);
     }
 
-    private static BattleSession CreateBattle(NativeCharacterVitals? vitals = null, NativeCardInventory? cards = null)
+    private static BattleSession CreateBattle(NativeCharacterVitals? vitals = null, NativeCardInventory? cards = null, NativeExamTimerState? timer = null)
     {
         BattleDefinition definition = new()
         {
@@ -173,6 +176,7 @@ public sealed class GameSessionLiveBattleTests
             NativeMusicProcess = new(new(1, null, null, null, 0, null), 0, null),
             NativeGlobalSoundProcess = NativeGlobalSoundProcess.FromBufferlessColdProcess(),
             NativeGlobalRandom = new(123),
+            NativeExamTimerAtEntry = timer,
             MagicVitals = vitals,
             NativeCards = cards,
             Combatants =

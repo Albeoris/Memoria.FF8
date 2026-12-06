@@ -6,6 +6,29 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeExamTimerTests
 {
     [Fact]
+    public void EquivalentTimerPublicationPreservesPlaytimeAndAcceptsClockAndDisplayChanges()
+    {
+        GameSession session = GameSession.CreateColdProcess();
+        session.StartNewGame();
+        GameState initial = session.State;
+        NativeExamTimerState timer = session.ExamTimer!;
+        session.SetExamTimer(timer with { Alternatives = timer.Alternatives.ToArray() });
+        Assert.Same(initial, session.State);
+
+        NativeExamTimerState displayed = timer.SetDisplayIntensity4A6CB0(4096);
+        Assert.True(timer.HasSameClock(displayed));
+        session.SetExamTimer(displayed);
+        Assert.Equal((byte)128, session.ExamTimer!.ReadDisplayColor4A6EB0());
+        Assert.Same(initial.Playtime, session.State.Playtime);
+
+        NativeExamTimerState advanced = displayed.AdvanceCallbacks(NativeTimerCallbackKind.Battle, 1);
+        Assert.False(displayed.HasSameClock(advanced));
+        session.SetExamTimer(advanced);
+        Assert.Equal(advanced.ClockCalls, session.State.Playtime!.ClockCalls);
+        Assert.Equal(advanced.ClockCalls, session.ExamTimer!.ClockCalls);
+    }
+
+    [Fact]
     public void NativeUiWritersPreserveCountdownCorrelationsAndUnknownBlinkStopsOnlyTheVisualConsumer()
     {
         NativeExamTimerState timer = NativeExamTimerState.FromReachedSet(600) with { Alternatives = [new(0, 0, 599), new(131071, 131071, 600)] };

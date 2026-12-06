@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
@@ -22,9 +23,9 @@ public sealed record BattleLiveObservation
     public ImmutableArray<BattleGuardianForceVital> GuardianForces { get; init; } = [];
     public bool OmegaProof { get; init; }
 
-    internal BattleLiveObservation DetachInventory()
+    internal BattleLiveObservation DetachMutableValues()
     {
-        return this with { Vitals = Vitals?.DeepCopy(), Cards = Cards?.DeepCopy() };
+        return this with { Timer = Timer is { } timer ? timer with { Alternatives = timer.Alternatives.ToArray() } : null, Vitals = Vitals?.DeepCopy(), Cards = Cards?.DeepCopy() };
     }
 
     internal static BattleLiveObservation FromSnapshot(BattleSnapshot snapshot)
@@ -81,6 +82,38 @@ public sealed partial class BattleSession
     // The battle owns these inventory versions. Mutations publish new versions, as in its private battle forks.
     internal BattleLiveObservation ObserveLiveStateForPublication() => ReadLiveState(detachInventory: false);
 
+    internal bool MatchesLivePublication(BattleLiveObservation accepted)
+    {
+        NativeExamTimerState? timer = NativeExamTimer;
+        if (accepted.EncounterId != definition.EncounterId || accepted.NativeEntry != (definition.NativeEntry is not null) || accepted.DebugOutcome != DebugOutcome || accepted.NativeResult != NativeResult ||
+            (timer is null ? accepted.Timer is not null : accepted.Timer is not { } previousTimer || !timer.HasSameSnapshot(previousTimer)) ||
+            !ReferenceEquals(accepted.Vibration, NativeVibrationProcess) || !ReferenceEquals(accepted.Sound, NativeGlobalSoundProcess) || !ReferenceEquals(accepted.Music, NativeMusicProcess) ||
+            !ReferenceEquals(accepted.Vitals, magicVitals) || !ReferenceEquals(accepted.Cards, nativeCards) || accepted.OmegaProof != nativeScriptState.UnlockedTutorials.Contains(127) ||
+            !accepted.EnemyDefeats.AsSpan().SequenceEqual(CollectionsMarshal.AsSpan(enemyDefeats)) || !accepted.StockDraws.AsSpan().SequenceEqual(CollectionsMarshal.AsSpan(originalStockDrawOperations)) ||
+            !accepted.Items.AsSpan().SequenceEqual(nativeItems) || accepted.MaximumHitPoints.Length != combatants.Count || accepted.GuardianForces.Length != guardianForces.Count)
+        {
+            return false;
+        }
+        for (int index = 0; index < combatants.Count; index++)
+        {
+            BattleCombatant actor = combatants[index];
+            BattleLiveMaximumHp remembered = accepted.MaximumHitPoints[index];
+            (bool maximum, bool eligible) = ReadMaximumHitPointEligibility(actor);
+            if (remembered.Id != actor.Id || remembered.MagicRecordId != actor.MagicRecordId || remembered.Maximum != maximum || remembered.Eligible != eligible)
+            {
+                return false;
+            }
+        }
+        foreach (BattleGuardianForceVital force in accepted.GuardianForces)
+        {
+            if (!guardianForces.TryGetValue(force.Id, out BattleGuardianForceVital? current) || force != current)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private BattleLiveObservation ReadLiveState(bool detachInventory)
     {
         return new()
@@ -106,10 +139,15 @@ public sealed partial class BattleSession
 
     private BattleLiveMaximumHp ObserveMaximumHitPoints(BattleCombatant actor)
     {
+        (bool maximum, bool eligible) = ReadMaximumHitPointEligibility(actor);
+        return new(actor.Id, actor.MagicRecordId, maximum, eligible);
+    }
+
+    private (bool Maximum, bool Eligible) ReadMaximumHitPointEligibility(BattleCombatant actor)
+    {
         bool maximum = actor.IsActive && !actor.Suspended && actor.IsPlayer && actor.NativePlayerStatRules is not null && actor.GuardianFormVitals is null && actor.MaximumHp == 9999;
-        bool admittedAlly = actor.Slot is { Side: BattleSide.Allies } slot;
         int recordCount = definition.MagicVitals?.Records.Length ?? NativeCharacterVitals.NativeRecordCount;
-        return BattleLiveObservation.MaximumHp(actor.Id, actor.MagicRecordId, maximum, admittedAlly, recordCount);
+        return (maximum, maximum && actor.Slot is { Side: BattleSide.Allies } && actor.MagicRecordId is int row && (uint)row < recordCount);
     }
 
     public byte EntrySeed => definition.NativeSeed;

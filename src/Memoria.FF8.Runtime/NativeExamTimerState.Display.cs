@@ -40,7 +40,12 @@ public sealed partial record NativeExamTimerState
     {
         Validate();
         other.Validate();
-        return ClockCalls == other.ClockCalls && Normalize(Alternatives.Select(item => item with { DisplayBlink = null })).SequenceEqual(Normalize(other.Alternatives.Select(item => item with { DisplayBlink = null })));
+        return ClockCalls == other.ClockCalls && (Alternatives.AsSpan().SequenceEqual(other.Alternatives) || Normalize(Alternatives.Select(item => item with { DisplayBlink = null })).SequenceEqual(Normalize(other.Alternatives.Select(item => item with { DisplayBlink = null }))));
+    }
+
+    internal bool HasSameSnapshot(NativeExamTimerState other)
+    {
+        return ReferenceEquals(this, other) || ClockCalls == other.ClockCalls && Alternatives.AsSpan().SequenceEqual(other.Alternatives) && (this with { Alternatives = other.Alternatives }) == other;
     }
 
     public ushort? DisplayIntensity814 { get; init; }

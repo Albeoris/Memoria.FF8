@@ -58,6 +58,38 @@ public sealed class OriginalAchievementBattleStateTests
     }
 
     [Fact]
+    public void RepeatedNativePublicationKeepsOwnedFactsAndAcceptsSameCallbackStockChanges()
+    {
+        NativeCharacterVitals vitals = MagicSystemFixture.Stock(Vitals(), 0, 1, 5);
+        NativeCardInventory cards = Cards(false);
+        NativeEconomy economy = Economy(false);
+        GameSession session = Session(vitals, cards, economy);
+        BattleSession battle = Battle(cards: cards, items: economy.Items, magicVitals: vitals);
+        session.SetLiveBattle(battle);
+        long? callbacks = battle.NativeHostCallbacks;
+        GameState priorState = session.State;
+        BattleLiveObservation detached = session.LiveBattle!;
+        byte card = detached.Cards!.Cards[0];
+        detached.Cards.Cards[0] = (byte)(card ^ 1);
+        detached.Vitals!.Records[0].MagicInventory[0] = new(1, 2);
+
+        session.SetLiveBattle(battle);
+        Assert.Same(priorState, session.State);
+        BattleLiveObservation repeated = session.LiveBattle!;
+        Assert.NotSame(detached, repeated);
+        Assert.Equal(card, repeated.Cards!.Cards[0]);
+        Assert.Equal(5, repeated.Vitals!.GetMagicCount(0, 1));
+
+        Assert.Equal(3, battle.Combatants[0].AddMagic(1, 3));
+        session.SetLiveBattle(battle);
+        Assert.Equal(callbacks, battle.NativeHostCallbacks);
+        Assert.NotSame(priorState, session.State);
+        Assert.Equal(8, session.LiveBattle!.Vitals!.GetMagicCount(0, 1));
+        Assert.Equal(5, repeated.Vitals.GetMagicCount(0, 1));
+        Assert.Equal(priorState.PendingOriginalAchievementObservations, session.State.PendingOriginalAchievementObservations);
+    }
+
+    [Fact]
     public void SyntheticAndDebugBattlesDoNotProduceNativeSnapshotObservations()
     {
         GameSession synthetic = Session(Vitals());
@@ -154,7 +186,7 @@ public sealed class OriginalAchievementBattleStateTests
             NativeItemInventory = items,
             Combatants =
             [
-                new() { Id = "party", Name = "Party", IsPlayer = true },
+                new() { Id = "party", Name = "Party", IsPlayer = true, MagicRecordId = magicVitals is null ? null : 0 },
                 new() { Id = "enemy", Name = "Enemy", SceneSlot = 0, CurrentHp = debugVictory ? 0 : 100, NativeStatus0 = debugVictory ? (ushort)1 : (ushort)0, NativeTemplate = new(1, Enumerable.Repeat(level, 101).ToArray()) { Information254 = 0 } }
             ]
         }, BattleAtbMode.TurnBased);

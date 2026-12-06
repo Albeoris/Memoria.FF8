@@ -489,8 +489,9 @@ public sealed partial class GameSession : IEventServices
     {
         ArgumentNullException.ThrowIfNull(timer);
         timer.Validate();
-        ValidateLiveEventMemoryOwners(State with { ExamTimer = timer }, State.EventMemory);
-        State = AdvanceNativePlaytime(State with { ExamTimer = timer });
+        GameState candidate = State.ExamTimer is { } current && current.HasSameSnapshot(timer) ? State : State with { ExamTimer = timer };
+        ValidateLiveEventMemoryOwners(candidate, State.EventMemory);
+        State = AdvanceNativePlaytime(candidate);
     }
 
     public void InitializeNewGameCharacterVitals(NativeCharacterVitals vitals)

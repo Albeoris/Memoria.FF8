@@ -232,16 +232,18 @@ public sealed partial class GameSession
     private BattleSession? liveBattle;
     private BattleLiveObservation? acceptedBattleObservation;
     private BattleLiveObservation? exposedBattleObservation;
+    private GameState? acceptedBattlePublicationState;
 
     public bool HasActiveBattle => liveBattle is not null || State.Battle is not null;
     public BattleLiveObservation? LiveBattle => acceptedBattleObservation is { } accepted
-        ? exposedBattleObservation ??= accepted.DetachInventory()
+        ? exposedBattleObservation ??= accepted.DetachMutableValues()
         : null;
 
     private void AcceptBattleObservation(BattleLiveObservation? observation)
     {
         acceptedBattleObservation = observation;
         exposedBattleObservation = null;
+        acceptedBattlePublicationState = liveBattle is not null && observation is not null ? State : null;
     }
 
     private GameState CaptureLiveBattle(GameState source)
@@ -302,6 +304,13 @@ public sealed partial class GameSession
             liveBattle = null;
             SetOwnedBattle(null);
             AcceptBattleObservation(null);
+            return;
+        }
+        if (ReferenceEquals(liveBattle, active) && ReferenceEquals(State, acceptedBattlePublicationState) && liveFieldMemory is null && State.PendingBattleEncounter is not null &&
+            acceptedBattleObservation is { NativeEntry: true, Vitals: not null, Cards: not null } accepted && active.MatchesLivePublication(accepted))
+        {
+            // Public readers still receive a fresh detached observation after each publication.
+            exposedBattleObservation = null;
             return;
         }
         BattleLiveObservation observation = active.ObserveLiveStateForPublication();

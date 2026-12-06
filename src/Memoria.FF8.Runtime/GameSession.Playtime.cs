@@ -9,7 +9,8 @@ public sealed partial class GameSession
             return candidate;
         }
         NativeExamTimerState timer = candidate.ExamTimer ?? throw new InvalidDataException("Native playtime requires its exact4701B0 admitted call count.");
-        return candidate with { Playtime = playtime.AdvanceTo(timer.ClockCalls) };
+        NativePlaytimeState advanced = playtime.AdvanceTo(timer.ClockCalls);
+        return ReferenceEquals(playtime, advanced) ? candidate : candidate with { Playtime = advanced };
     }
 
     private static void ValidateNativePlaytime(GameState state)
