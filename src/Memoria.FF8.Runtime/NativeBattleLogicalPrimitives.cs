@@ -827,8 +827,9 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                 else if (insertion.Storage is NativeBattlePlacedModelPrimitives placement)
                 {
                     NativeBattleModelPrimitiveBatch batch = placement.Batch;
-                    int row = insertion.Index;
-                    PrependCore(batch.ReadBucket(row), insertion.Reference, batch.ReadWords(row), insertion.Flags20, batch.ReadVertexPayload4(row), insertion.ModuleDraw, batch.ReadProjectedCoordinates(row), insertion.TextureSourceOwner, batch.ReadPilot(row), batch.ReadPresentationActorId(row), batch.ReadScreenCoverage(row), batch.ReadSceneCapture(row), batch.ReadModelTextureOwner(row), placement, row);
+                    ref readonly NativeBattleModelPrimitiveRow row = ref batch.ReadRow(insertion.Index);
+                    ref readonly NativeBattleModelEmission emission = ref batch.ReadRawEmission(row.Emission);
+                    PrependCore(row.Bucket, insertion.Reference, batch.ReadWords(in row), insertion.Flags20, batch.ReadVertexPayload4(in row), insertion.ModuleDraw, batch.ReadProjectedCoordinates(in row), insertion.TextureSourceOwner, batch.ReadRawPilot(in row, in emission), emission.PresentationActorId, null, emission.SceneCapture, emission.ModelTextureOwner, placement, insertion.Index);
                 }
                 else
                 {

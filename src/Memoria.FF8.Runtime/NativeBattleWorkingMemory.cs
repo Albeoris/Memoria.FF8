@@ -197,9 +197,16 @@ internal sealed partial class NativeBattleWorkingMemory : IDisposable
         WriteKnownCore(offset, source);
     }
 
-    private void WriteKnownCore(int offset, ReadOnlySpan<byte> source)
+    private void WriteKnownCore(int offset, ReadOnlySpan<byte> source, bool prepared = false)
     {
-        SaveBytes(offset, source.Length, source, false);
+        if (prepared)
+        {
+            SavePreparedBytes(offset, source);
+        }
+        else
+        {
+            SaveBytes(offset, source.Length, source, false);
+        }
         InvalidatePointers();
         source.CopyTo(data.AsSpan(offset));
         Array.Fill(known, true, offset, source.Length);

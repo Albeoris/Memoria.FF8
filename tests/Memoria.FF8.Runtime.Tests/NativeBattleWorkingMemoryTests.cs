@@ -529,6 +529,36 @@ public sealed class NativeBattleWorkingMemoryTests
     }
 
     [Fact]
+    public void Prepared_known_writes_journal_changed_bytes_and_unknown_lanes_across_vector_boundaries()
+    {
+        using NativeBattleWorkingMemory memory = new(96);
+        byte[] original = Enumerable.Range(0, 64).Select(index => (byte)(index + 1)).ToArray();
+        memory.Write(0, original);
+        memory.MarkUnknown(7, 1);
+        memory.MarkUnknown(31, 1);
+        memory.MarkUnknown(37, 1);
+        byte[] update = original[..40];
+        update[2] = 123;
+        update[16] = 126;
+        update[38] = 129;
+
+        memory.BeginCheckpoint();
+        var prepared = memory.PrepareKnownWrites(0, 40, writeRuns: 1);
+        Assert.True(prepared.IsPrepared);
+        prepared.Write(0, update);
+        Assert.Equal(6, memory.JournalEntryCount);
+        Assert.True(memory.IsKnown(0, update.Length));
+        Assert.Equal(update, memory.BorrowRawReadOnly(0, update.Length).ToArray());
+        memory.RollbackCheckpoint();
+
+        byte[] restored = new byte[original.Length];
+        bool[] known = new bool[original.Length];
+        memory.ReadWithKnownness(0, restored, known);
+        Assert.Equal(original, restored);
+        Assert.Equal(new[] { 7, 31, 37 }, Enumerable.Range(0, known.Length).Where(index => !known[index]));
+    }
+
+    [Fact]
     public void Captured_extent_tracks_physical_stores_not_reserved_capacity_and_rollback_restores_it()
     {
         using NativeBattleWorkingMemory memory = new(1024, initialCapacity: 512);
