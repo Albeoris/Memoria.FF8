@@ -99,6 +99,41 @@ public sealed class NativeBattleEffect187OpeningGridTests
         Assert.Throws<NotSupportedException>(() => captured.Context120.Read(0x4C, 4));
     }
 
+    [Fact]
+    public void Shared_grid_positions_leave_corner_specific_padding_in_the_native_registers()
+    {
+        NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { GeometryRegisters = NativeBattleGeometry.LoadMatrix(NativeBattleGeometryRegisters.Unknown(), NativeBattleCuragaMatrices.Identity8DD770() with { Z = 20000 }, true, true, null), ScriptedGraphics = NativeBattleScriptedGraphicsMemory.FromColdProcess().InitializeGeom56BAA0() };
+        NativeBattleEffectArena context = NativeBattleEffectArena.CreateUnknown(120);
+        context.WriteUInt32(0, 256);
+        context.WriteUInt32(4, 32);
+        context.WriteUInt32(8, 32);
+        context.WriteUInt32(12, 255);
+        context.WriteUInt32(16, 113);
+        context.WriteUInt32(0x74, 0x404040);
+        context.WriteUInt16(0x5A, 0x6050);
+        context.WriteUInt16(0x62, 0x2010);
+        context.WriteUInt16(0x6A, 0x4030);
+        context.WriteByte(0x72, 0x70);
+
+        NativeBattleCameraProjection projection = new(NativeBattleCuragaMatrices.Identity8DD770(), 100, 160, 108);
+        NativeBattleEffect187OpeningGridStep step = NativeBattleEffect187OpeningGrid.Draw647B10(memory, context, projection, new(187, 0x24FD990, 2, 13, 0));
+
+        Assert.All(step.Batch.Attempts, attempt => Assert.NotNull(attempt.Primitive));
+        Assert.Equal(new byte?[] { 0x10, 0x20 }, step.Memory.GeometryRegisters!.V1.AsSpan(6, 2).ToArray());
+        Assert.Equal(new byte?[] { 0x30, 0x40 }, step.Memory.GeometryRegisters.V2.AsSpan(6, 2).ToArray());
+        Assert.Equal(new[] { false, false }, step.Memory.ScriptedColorRegisters!.NormalInputKnown!.Value.AsSpan(6, 2).ToArray());
+        Assert.Equal((byte)0x70, context.ReadByte(0x72));
+        Assert.Throws<NotSupportedException>(() => context.ReadByte(0x73));
+
+        NativeBattlePilotVisualGeometry first = step.Batch.Attempts[0].Primitive!.PilotGeometry!;
+        NativeBattlePilotVisualGeometry right = step.Batch.Attempts[1].Primitive!.PilotGeometry!;
+        NativeBattlePilotVisualGeometry below = step.Batch.Attempts[32].Primitive!.PilotGeometry!;
+        Assert.Equal(first.B, right.A);
+        Assert.Equal(first.D, right.C);
+        Assert.Equal(first.C, below.A);
+        Assert.Equal(first.D, below.B);
+    }
+
     [Theory]
     [InlineData(0x6479D0u, 32)]
     [InlineData(0x647E40u, 16)]
