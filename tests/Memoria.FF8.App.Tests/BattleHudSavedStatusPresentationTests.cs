@@ -71,7 +71,7 @@ public sealed class BattleHudSavedStatusPresentationTests
                 new() { Id = "enemy", Name = "Enemy" }
             ]
         }, BattleAtbMode.Normal);
-        BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { });
+        BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
         UiView view = hud.BuildView();
         view.Resize(960, 672);
         SavePreview(view, game, "status-palette-comparison.png");
