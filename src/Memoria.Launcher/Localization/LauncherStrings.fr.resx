@@ -492,6 +492,12 @@ Si la récupération de la mise à jour a échoué, conservez le dossier .memori
   <data name="Core.UpdatePageHelp" xml:space="preserve">
     <value>Maintenez le moteur à jour. Les jeux installés restent jouables hors ligne.</value>
   </data>
+  <data name="Updates.ManualDownload" xml:space="preserve">
+    <value>Ouvrir les téléchargements de la version</value>
+  </data>
+  <data name="Updates.ManualDownloadRequired" xml:space="preserve">
+    <value>Installez cette version depuis sa page de téléchargement.</value>
+  </data>
   <data name="Updates.RecompLauncherManaged" xml:space="preserve">
     <value>RecompLauncher gère les mises à jour de Memoria.</value>
   </data>

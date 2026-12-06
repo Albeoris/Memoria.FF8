@@ -59,20 +59,29 @@ try {
     $userFile = if ($mac) { Join-Path $installed 'player-note.txt' } else { Join-Path $root 'Mods/player-note.txt' }
     $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($userFile))
     [IO.File]::WriteAllText($userFile, 'player file survives upgrade')
-    if ($DistributionFormat -ceq 'Bridge') {
+    if ($DistributionFormat -ceq 'Bridge' -or $PreviousArchivePath) {
         $sdkVersion = (& dotnet --version).Trim()
         $sdkEntry = & dotnet --list-sdks | Where-Object { $_.StartsWith("$sdkVersion [", [StringComparison]::Ordinal) } | Select-Object -First 1
         if (!$sdkEntry) { throw "Cannot find .NET SDK $sdkVersion." }
         $sdkDirectory = $sdkEntry.Substring($sdkVersion.Length + 2).TrimEnd(']')
         $hostModel = Join-Path $sdkDirectory "$sdkVersion/Microsoft.NET.HostModel.dll"
+    }
+    if ($DistributionFormat -ceq 'Bridge') {
         $layout = & (Join-Path $PSScriptRoot '../Get-DistributionLayout.ps1') -RuntimeIdentifier $RuntimeIdentifier -DistributionFormat Bridge
-        & dotnet run --file (Join-Path $PSScriptRoot 'Run-ReleasedUpdater.cs') -- $root $archive $RuntimeIdentifier $hostModel $ExpectedBuildId $layout.Label $work
+        & dotnet run --file (Join-Path $PSScriptRoot 'Run-ReleasedUpdater.cs') -- $root $archive $RuntimeIdentifier $hostModel $ExpectedBuildId $layout.Label $work $DistributionFormat
         if ($LASTEXITCODE) { throw 'The shipped v0.10.2 updater rejected or failed to install the bridge.' }
     }
     else {
         if (!$Updater) { throw 'The modern package receipt must supply its updater entry.' }
         $source = Join-Path $work 'extracted candidate'
-        Expand-TestPackage $archive $source
+        if ($PreviousArchivePath) {
+            & dotnet run --file (Join-Path $PSScriptRoot 'Run-ReleasedUpdater.cs') -- $root $archive $RuntimeIdentifier $hostModel $ExpectedBuildId $Updater $source $DistributionFormat
+            if ($LASTEXITCODE) { throw 'The packaged bridge could not verify and extract the modern updater.' }
+        }
+        else {
+            # The first modern nightly can precede publication of the bridge.
+            Expand-TestPackage $archive $source
+        }
         $executable = [IO.Path]::GetFullPath((Join-Path $source $Updater))
         if (![IO.Path]::GetRelativePath($source, $executable).Equals($Updater.Replace('/', [IO.Path]::DirectorySeparatorChar), [StringComparison]::Ordinal) -or $Updater.StartsWith('..')) {
             throw 'Invalid updater path in package receipt.'

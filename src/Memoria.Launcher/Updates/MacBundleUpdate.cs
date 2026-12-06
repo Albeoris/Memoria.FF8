@@ -52,7 +52,21 @@ internal static class MacBundleUpdate
             {
                 VerifyExact(bundle, PackageManifest.Read(bundle));
             }
-            Directory.Delete(work, recursive: true);
+            foreach (string path in Directory.EnumerateFileSystemEntries(work))
+            {
+                if (path == UpdateResume.IntentPath(root))
+                {
+                    continue;
+                }
+                if (Directory.Exists(path))
+                {
+                    Directory.Delete(path, recursive: true);
+                }
+                else
+                {
+                    File.Delete(path);
+                }
+            }
         }
         Directory.CreateDirectory(work);
         return work;

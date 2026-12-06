@@ -492,6 +492,12 @@ Memoria は現在のゲームを独立したセーブに保存し、再開しま
   <data name="Core.UpdatePageHelp" xml:space="preserve">
     <value>エンジンを最新の状態に保てます。インストール済みのゲームはオフラインでも遊べます。</value>
   </data>
+  <data name="Updates.ManualDownload" xml:space="preserve">
+    <value>リリースのダウンロードを開く</value>
+  </data>
+  <data name="Updates.ManualDownloadRequired" xml:space="preserve">
+    <value>ダウンロードページからこのリリースをインストールしてください。</value>
+  </data>
   <data name="Updates.RecompLauncherManaged" xml:space="preserve">
     <value>Memoria の更新は RecompLauncher が管理します。</value>
   </data>

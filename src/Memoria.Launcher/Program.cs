@@ -20,11 +20,26 @@ internal static class Program
     internal static UpdateResume? Resume { get; private set; }
     internal static ErrorIncident? StartupIncident { get; private set; }
     internal static string? MigrationWarning { get; private set; }
+    internal static string? UpdateWarning { get; private set; }
     internal static bool RestartRequested { get; set; }
 
     [STAThread]
     private static int Main(string[] arguments)
     {
+        if (arguments.FirstOrDefault() is TargetVersionUpdate.InstallCommand or TargetVersionUpdate.ApplyCommand)
+        {
+            try
+            {
+                TargetVersionUpdate.Run(arguments);
+                return 0;
+            }
+            catch (Exception exception)
+            {
+                UpdateBootstrapWorkspace.RecordStartupFailure(arguments, exception);
+                Console.Error.WriteLine("Memoria update failed: " + exception.Message);
+                return 1;
+            }
+        }
         RecompLauncherEnvironment.ConfigureTemporaryDirectory();
         Ui.Initialize(LauncherSettings.Load(LauncherSettings.DefaultPath).InterfaceLanguage);
         if (arguments.FirstOrDefault() == CrashReportArgument)
@@ -146,6 +161,21 @@ internal static class Program
             }
             else
             {
+                if (LauncherCapabilities.CanUpdate && arguments is [UpdateBootstrapWorkspace.FinishCommand, string workspace, ..])
+                {
+                    try
+                    {
+                        if (UpdateBootstrapWorkspace.ReadCompletion(root, workspace) is string failure)
+                        {
+                            UpdateWarning = Ui.Get("Updates.Failed", failure);
+                        }
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or System.Text.Json.JsonException)
+                    {
+                        UpdateWarning = Ui.Get("Updates.Failed", exception.Message);
+                    }
+                    arguments = arguments[2..];
+                }
                 if (LauncherCapabilities.CanUpdate && UpdateInstaller.NeedsRecovery(root))
                 {
                     UpdateInstaller.StartHelperAsync(Path.TrimEndingDirectorySeparator(root), recovery: true).GetAwaiter().GetResult();

@@ -105,6 +105,11 @@ internal sealed partial class LauncherWindow : Window
         {
             cancel.IsVisible = true;
             List<string> warnings = [];
+            if (Program.UpdateWarning is string updateWarning)
+            {
+                warnings.Add(updateWarning);
+                ShowManualUpdate(null);
+            }
             LauncherSettings settings = LauncherSettings.Load(LauncherSettings.DefaultPath);
             closeAfterLaunch.IsChecked = settings.CloseAfterLaunch;
             closeAfterLaunch.IsCheckedChanged += (_, _) => SaveSelection(includeWithoutInstallation: true);

@@ -46,7 +46,7 @@ internal static class UpdatePackageCache
         {
             using CancellationTokenSource metadataTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             metadataTimeout.CancelAfter(TimeSpan.FromSeconds(30));
-            UpdateRelease? latest = await client.GetAsync(UpdateChannel.Nightly, metadataTimeout.Token);
+            UpdateRelease? latest = release.UpdaterEntry is not null ? await client.GetBootstrapAsync(UpdateChannel.Nightly, metadataTimeout.Token) : await client.GetAsync(UpdateChannel.Nightly, metadataTimeout.Token);
             if (latest?.DirectDownloadUri is null || (latest.Sha256 == release.Sha256 && latest.Size == release.Size))
             {
                 throw;
@@ -76,7 +76,7 @@ internal static class UpdatePackageCache
         string cache = DirectoryFor(root);
         UpdateInstaller.RejectLinks(cache);
         Directory.CreateDirectory(cache);
-        string extension = release.RuntimeIdentifier == "win-x64" ? ".zip" : ".tar.gz";
+        string extension = release.UpdaterEntry is not null || release.RuntimeIdentifier == "win-x64" ? ".zip" : ".tar.gz";
         string filename = string.Create(CultureInfo.InvariantCulture, $"package-{release.AssetId}-{release.Size}-{release.Sha256.ToLowerInvariant()}{extension}");
         string archive = Path.Combine(cache, filename);
         UpdateInstaller.RejectLinks(archive);

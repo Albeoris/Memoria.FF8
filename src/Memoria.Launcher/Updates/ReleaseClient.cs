@@ -23,11 +23,14 @@ internal sealed record UpdateRelease(UpdateChannel Channel, string Tag, string N
     public string RuntimeIdentifier { get; init; } = "win-x64";
     public Uri? DirectDownloadUri { get; init; }
     public string? EngineCompatibilityVersion { get; init; }
+    public string? UpdaterEntry { get; init; }
+    public Uri? ReleasePage { get; init; }
+    public bool RequiresManualInstall { get; init; }
     public Uri DownloadUri => DirectDownloadUri ?? new($"https://api.github.com/repos/Albeoris/Memoria.FF8/releases/assets/{AssetId}");
     public bool HasArtifact => (DirectDownloadUri is not null || AssetId > 0) && Size > 0 && Sha256.Length == 64 && Sha256.All(Uri.IsHexDigit);
 }
 
-internal sealed class ReleaseClient(HttpClient client, string? runtimeIdentifier = null)
+internal sealed partial class ReleaseClient(HttpClient client, string? runtimeIdentifier = null)
 {
     private const string RepositoryApi = "https://api.github.com/repos/Albeoris/Memoria.FF8";
     private const string ReleaseDownloadRoot = "https://github.com/Albeoris/Memoria.FF8/releases/download/";
@@ -181,7 +184,7 @@ internal sealed class ReleaseClient(HttpClient client, string? runtimeIdentifier
         };
     }
 
-    private async Task<UpdateRelease?> GetReleaseAsync(string endpoint, UpdateChannel channel, string? expectedTag, CancellationToken cancellationToken)
+    private async Task<UpdateRelease?> GetReleaseAsync(string endpoint, UpdateChannel channel, string? expectedTag, CancellationToken cancellationToken, bool inspectArtifactManifest = false)
     {
         using HttpRequestMessage request = CreateRequest(new Uri($"{RepositoryApi}/releases/{endpoint}"), "application/vnd.github+json");
         using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
@@ -209,6 +212,10 @@ internal sealed class ReleaseClient(HttpClient client, string? runtimeIdentifier
         if (!release.TryGetProperty("assets", out JsonElement assets) || assets.ValueKind != JsonValueKind.Array)
         {
             throw new InvalidDataException("The release does not contain an update archive. Try checking again after publication finishes.");
+        }
+        if (inspectArtifactManifest && await GetTaggedArtifactAsync(channel, tag, assets, cancellationToken).ConfigureAwait(false) is { } current)
+        {
+            return current;
         }
         JsonElement? selected = null;
         foreach (JsonElement asset in assets.EnumerateArray())
@@ -268,8 +275,7 @@ internal sealed class ReleaseClient(HttpClient client, string? runtimeIdentifier
         bool created = false;
         try
         {
-            using HttpRequestMessage request = CreateRequest(release.DownloadUri, "application/octet-stream");
-            using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage response = await SendReleaseDownloadAsync(release.DownloadUri, "application/octet-stream", cancellationToken).ConfigureAwait(false);
             EnsureSuccess(response);
             if (response.Content.Headers.ContentLength is long contentLength && contentLength != release.Size)
             {

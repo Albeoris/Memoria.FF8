@@ -492,6 +492,12 @@ Wenn die Update-Wiederherstellung fehlgeschlagen ist, behalte den Ordner .memori
   <data name="Core.UpdatePageHelp" xml:space="preserve">
     <value>Halte die Engine aktuell. Installierte Spiele bleiben offline spielbar.</value>
   </data>
+  <data name="Updates.ManualDownload" xml:space="preserve">
+    <value>Release-Downloads öffnen</value>
+  </data>
+  <data name="Updates.ManualDownloadRequired" xml:space="preserve">
+    <value>Installiere diese Version über ihre Download-Seite.</value>
+  </data>
   <data name="Updates.RecompLauncherManaged" xml:space="preserve">
     <value>RecompLauncher verwaltet die Memoria-Updates.</value>
   </data>

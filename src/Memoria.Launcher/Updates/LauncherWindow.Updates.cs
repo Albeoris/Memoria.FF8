@@ -16,6 +16,8 @@ internal sealed partial class LauncherWindow
     private readonly ComboBox releaseChoices = new() { MinWidth = 260, MaxWidth = 520, IsVisible = false, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch, Margin = new Thickness(0, 6, 0, 0) };
     private bool releaseCatalogLoaded;
     private readonly TextBlock updateStatus = new() { Text = Ui.Get("Updates.Checking"), TextWrapping = TextWrapping.Wrap, Foreground = LauncherMuted, Margin = new Thickness(0, 6, 0, 0) };
+    private readonly Button manualUpdate = new() { Content = Ui.Get("Updates.ManualDownload"), IsVisible = false, Margin = new Thickness(0, 6, 0, 0) };
+    private Uri manualUpdatePage = ReleaseClient.ReleasesPage;
     private readonly ProgressBar updateProgress = new() { Height = 8, Minimum = 0, Maximum = 100, IsVisible = false, Margin = new Thickness(0, 8, 0, 0) };
     private readonly CancellationTokenSource updateLifetime = new();
     private readonly Button cancelUpdate = new() { Content = Ui.Get("Updates.CancelDownload"), IsVisible = false, Margin = new Thickness(10, 0, 0, 0) };
@@ -38,7 +40,15 @@ internal sealed partial class LauncherWindow
         panel.Children.Add(selectOtherRelease);
         panel.Children.Add(releaseChoices);
         panel.Children.Add(updateStatus);
+        panel.Children.Add(manualUpdate);
         panel.Children.Add(updateProgress);
+        manualUpdate.Click += async (_, _) =>
+        {
+            if (ReportDesktop.OpenUrl(manualUpdatePage.AbsoluteUri) is string failure)
+            {
+                await LauncherDialogs.ShowAsync(this, Ui.Get("Updates.ManualDownload"), failure + Environment.NewLine + manualUpdatePage.AbsoluteUri);
+            }
+        };
         releaseUpdate.Click += async (_, _) => await InstallUpdateAsync();
         selectOtherRelease.IsCheckedChanged += async (_, _) =>
         {
@@ -53,7 +63,13 @@ internal sealed partial class LauncherWindow
         return panel;
     }
 
-    private static HttpClient CreateUpdateClient() => new() { Timeout = Timeout.InfiniteTimeSpan };
+    private static HttpClient CreateUpdateClient() => new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
+
+    private void ShowManualUpdate(Uri? releasePage)
+    {
+        manualUpdatePage = releasePage ?? ReleaseClient.ReleasesPage;
+        manualUpdate.IsVisible = true;
+    }
 
     private async Task CheckUpdatesAsync()
     {
@@ -75,11 +91,18 @@ internal sealed partial class LauncherWindow
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
             ReleaseClient client = new(http);
             Task<PackageManifest?> inventory = Task.Run(() => PackageManifest.LoadOptional(MacBundleUpdate.NormalizeRoot(AppContext.BaseDirectory)), timeout.Token);
-            UpdateRelease? release = await client.GetAsync(UpdateChannel.Release, timeout.Token);
+            UpdateRelease? release = await client.GetBootstrapAsync(UpdateChannel.Release, timeout.Token);
             PackageManifest? installed = await inventory;
             string current = installed is null ? Ui.Get("Updates.Development") : Ui.Get("Updates.Installed", installed.Version, installed.BuildId[..Math.Min(8, installed.BuildId.Length)]);
-            string description = release is null ? Ui.Get("Updates.NonePublished") : Ui.Get(installed is not null && release.BuildId == installed.BuildId ? "Updates.LatestInstalled" : "Updates.LatestAvailable", release.Tag, release.UpdatedAt.ToLocalTime());
-            bool available = release is not null && (installed is null || release.BuildId != installed.BuildId);
+            bool sameBuild = installed is not null && string.Equals(release?.BuildId, installed.BuildId, StringComparison.OrdinalIgnoreCase);
+            string description = release is null ? Ui.Get("Updates.NonePublished") : Ui.Get(sameBuild ? "Updates.LatestInstalled" : "Updates.LatestAvailable", release.Tag, release.UpdatedAt.ToLocalTime());
+            bool available = release is not null && !sameBuild;
+            if (available && release is { RequiresManualInstall: true })
+            {
+                ShowManualUpdate(release.ReleasePage);
+                updateStatus.Text = current + Environment.NewLine + Ui.Get("Updates.ManualDownloadRequired");
+                return;
+            }
             if (available && release is not null)
             {
                 headerUpdateTitle.Text = Ui.Get("Updates.UpdateTo", release.Tag);
@@ -93,6 +116,7 @@ internal sealed partial class LauncherWindow
         {
             updateStatus.Foreground = LauncherProblem;
             updateStatus.Text = Ui.Get("Updates.CheckFailed", exception.Message);
+            ShowManualUpdate(ReleaseClient.VerifiedReleasePage(exception));
         }
         catch (OperationCanceledException)
         {
@@ -161,6 +185,7 @@ internal sealed partial class LauncherWindow
         updateStatus.Foreground = LauncherMuted;
         updating = true;
         SetBusy(true);
+        Uri? releasePage = null;
         try
         {
             using HttpClient http = CreateUpdateClient();
@@ -170,18 +195,29 @@ internal sealed partial class LauncherWindow
             {
                 metadataTimeout.CancelAfter(TimeSpan.FromSeconds(30));
                 updateStatus.Text = Ui.Get("Updates.CheckingSelected");
-                release = selectedTag is null ? await client.GetAsync(UpdateChannel.Release, metadataTimeout.Token) : await client.GetByTagAsync(selectedTag, metadataTimeout.Token);
+                if (selectedTag is not null and not "nightly")
+                {
+                    releasePage = ReleaseClient.PageForTag(selectedTag);
+                }
+                release = selectedTag is null ? await client.GetBootstrapAsync(UpdateChannel.Release, metadataTimeout.Token) : await client.GetBootstrapByTagAsync(selectedTag, metadataTimeout.Token);
             }
             if (release is null)
             {
                 updateStatus.Text = Ui.Get("Updates.SelectedUnavailable");
                 return;
             }
+            releasePage = release.ReleasePage ?? releasePage;
             string root = MacBundleUpdate.NormalizeRoot(AppContext.BaseDirectory);
             PackageManifest installed = await Task.Run(() => PackageManifest.Read(root));
-            if (release.BuildId == installed.BuildId)
+            if (string.Equals(release.BuildId, installed.BuildId, StringComparison.OrdinalIgnoreCase))
             {
                 updateStatus.Text = Ui.Get("Updates.AlreadyInstalled");
+                return;
+            }
+            if (release.RequiresManualInstall)
+            {
+                ShowManualUpdate(releasePage);
+                updateStatus.Text = Ui.Get("Updates.ManualDownloadRequired");
                 return;
             }
             string prompt = Ui.Get("Updates.DownloadPrompt", release.Name, release.Size / 1048576d, installed.Version);
@@ -211,22 +247,24 @@ internal sealed partial class LauncherWindow
             updateDownload = null;
             updateProgress.IsIndeterminate = true;
             updateStatus.Text = Ui.Get("Updates.Validating");
-            string work = await Task.Run(() => UpdateInstaller.Prepare(root));
-            await Task.Run(() =>
+            using UpdateBootstrapWorkspace? bootstrap = release.UpdaterEntry is not null
+                ? await Task.Run(() => UpdateBootstrapWorkspace.Extract(package.Archive, release, updateLifetime.Token))
+                : null;
+            if (bootstrap is null)
             {
-                string staged = MacBundleUpdate.StagingPath(root);
-                PackageManifest.Extract(package.Archive, staged, installed.RuntimeIdentifier);
-                PackageManifest incoming = PackageManifest.Read(staged);
-                if (release.BuildId is not null && incoming.BuildId != release.BuildId)
+                await Task.Run(() =>
                 {
-                    throw new InvalidDataException(Ui.Get("Updates.IdentityMismatch"));
-                }
-                if (release.EngineCompatibilityVersion is string expected && EngineBuildMetadata.ReadInstalledCompatibilityVersion(staged) != expected)
-                {
-                    throw new InvalidDataException(Ui.Get("Updates.CompatibilityMismatch"));
-                }
-                UpdateInstaller.CreateJournal(root, incoming);
-            });
+                    UpdateInstaller.Prepare(root);
+                    string staged = MacBundleUpdate.StagingPath(root);
+                    PackageManifest.Extract(package.Archive, staged, installed.RuntimeIdentifier);
+                    PackageManifest incoming = PackageManifest.Read(staged);
+                    if (release.BuildId is not null && incoming.BuildId != release.BuildId)
+                    {
+                        throw new InvalidDataException(Ui.Get("Updates.IdentityMismatch"));
+                    }
+                    UpdateInstaller.CreateJournal(root, incoming);
+                });
+            }
             updateProgress.IsVisible = false;
             bool gameRunning = runningGame is { HasExited: false };
             string cancelLabel = Ui.Get("Dialogs.Cancel");
@@ -235,6 +273,10 @@ internal sealed partial class LauncherWindow
             {
                 updateStatus.Text = Ui.Get("Updates.KeptForLater");
                 return;
+            }
+            if (bootstrap is not null)
+            {
+                await bootstrap.StartAsync(root, updateLifetime.Token);
             }
             if (runningGame is { HasExited: false } activeProcess)
             {
@@ -273,7 +315,14 @@ internal sealed partial class LauncherWindow
             }
             updateStatus.Foreground = LauncherSuccess;
             updateStatus.Text = Ui.Get("Updates.StartingInstaller");
-            await UpdateInstaller.StartHelperAsync(root);
+            if (bootstrap is null)
+            {
+                await UpdateInstaller.StartHelperAsync(root);
+            }
+            else
+            {
+                bootstrap.Accept();
+            }
             closingForUpdate = true;
             Close();
         }
@@ -285,6 +334,7 @@ internal sealed partial class LauncherWindow
         {
             updateStatus.Foreground = LauncherProblem;
             updateStatus.Text = Ui.Get("Updates.Failed", exception.Message);
+            ShowManualUpdate(ReleaseClient.VerifiedReleasePage(exception) ?? releasePage);
             await ShowErrorAsync(Ui.Get("Updates.InstallFailed"), exception);
         }
         finally

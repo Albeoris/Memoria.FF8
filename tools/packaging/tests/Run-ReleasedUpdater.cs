@@ -6,11 +6,14 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 
-// Runs the shipped v0.10.2 updater methods in a separate process. No reference
-// to the candidate installer is loaded, and the original installation can be replaced.
+// Load the installed launcher from the previous release, without locking its
+// executable when the installer replaces it.
 string root = Path.GetFullPath(args[0]);
 string archive = Path.GetFullPath(args[1]);
 string rid = args[2];
+string build = args[4];
+string stagingDirectory = args[6];
+string format = args[7];
 bool mac = rid.StartsWith("osx-", StringComparison.Ordinal);
 string resources = mac ? Path.Combine(root, "Contents", "Resources") : root;
 string data = Path.Combine(resources, "Data");
@@ -51,7 +54,7 @@ else
     using BinaryReader reader = new(file);
     if (reader.ReadUInt32() != 6 || reader.ReadUInt32() != 0)
     {
-        throw new InvalidDataException("Unexpected bundle format for the released v0.10.2 fixture.");
+        throw new InvalidDataException("Unexpected bundle format for the released launcher.");
     }
     int count = reader.ReadInt32();
     reader.ReadString();
@@ -59,22 +62,40 @@ else
     launcher = ReadBundledLauncher(reader, count);
 }
 
+Type channelType = launcher.GetType("Memoria.Launcher.UpdateChannel", true)!;
+object stable = Enum.Parse(channelType, "Release");
+if (format == "Modern")
+{
+    Type releaseType = launcher.GetType("Memoria.Launcher.UpdateRelease", true)!;
+    using Stream bytes = File.OpenRead(archive);
+    string digest = Convert.ToHexStringLower(SHA256.HashData(bytes));
+    object release = Activator.CreateInstance(releaseType, stable, "v1.0.0", "Transition", DateTimeOffset.UtcNow, 0L, bytes.Length, digest, build)!;
+    string updater = args[5];
+    releaseType.GetProperty("UpdaterEntry")!.SetValue(release, updater);
+    Type bootstrap = launcher.GetType("Memoria.Launcher.UpdateBootstrapZip", true)!;
+    string executable = (string)Call(bootstrap, "Extract", archive, stagingDirectory, release, CancellationToken.None)!;
+    if (Path.GetRelativePath(stagingDirectory, executable).Replace('\\', '/') != updater)
+    {
+        throw new InvalidDataException("The bridge selected an unexpected updater from the modern package.");
+    }
+    return;
+}
+
 Type manifest = platform.GetType("Memoria.Launcher.PackageManifest", true)!;
 Type installer = launcher.GetType("Memoria.Launcher.UpdateInstaller", true)!;
 Type layout = launcher.GetType("Memoria.Launcher.MacBundleUpdate", true)!;
 Type clientType = launcher.GetType("Memoria.Launcher.ReleaseClient", true)!;
-Type channelType = launcher.GetType("Memoria.Launcher.UpdateChannel", true)!;
-using HttpClient transport = new(new BridgeReleaseHandler(archive, args[4], args[5]));
+using HttpClient transport = new(new BridgeReleaseHandler(archive, build, args[5]));
 object client = Activator.CreateInstance(clientType, transport, rid)!;
-Task lookup = (Task)clientType.GetMethod("GetAsync")!.Invoke(client, [Enum.Parse(channelType, "Release"), CancellationToken.None])!;
+Task lookup = (Task)clientType.GetMethod("GetAsync")!.Invoke(client, [stable, CancellationToken.None])!;
 await lookup;
 object selected = lookup.GetType().GetProperty("Result")!.GetValue(lookup) ?? throw new InvalidDataException("The released client found no bridge.");
 Type metadata = selected.GetType();
-if ((string?)metadata.GetProperty("Tag")!.GetValue(selected) != "v0.10.3" || (string?)metadata.GetProperty("BuildId")!.GetValue(selected) != args[4])
+if ((string?)metadata.GetProperty("Tag")!.GetValue(selected) != "v0.10.3" || (string?)metadata.GetProperty("BuildId")!.GetValue(selected) != build)
 {
     throw new InvalidDataException("The released client did not select the bridge and its expected build.");
 }
-string download = Path.Combine(args[6], "download-" + Path.GetFileName(archive));
+string download = Path.Combine(stagingDirectory, "download-" + Path.GetFileName(archive));
 try
 {
     Task transfer = (Task)clientType.GetMethod("DownloadAsync")!.Invoke(client, [selected, download, null, CancellationToken.None])!;

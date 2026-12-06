@@ -92,6 +92,16 @@ public static class MacCodeSigning
         Run("--verify", "--deep", "--strict", "--verbose=2", root);
     }
 
+    public static void VerifyExecutable(string path)
+    {
+        RequireMacOS();
+        if (!IsMachO(path))
+        {
+            throw new InvalidDataException("The update executable is not a signed macOS program.");
+        }
+        Run("--verify", "--strict", "--verbose=2", path);
+    }
+
     private static void RequireMacOS()
     {
         if (!OperatingSystem.IsMacOS())

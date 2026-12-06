@@ -367,7 +367,7 @@ internal sealed partial record PackageManifest(int SchemaVersion, string BuildId
         {
             throw new InvalidDataException("The macOS inventory contains a file outside the fixed bundle layout.");
         }
-        if (RuntimeIdentifier == "win-x64" && !PathComparer.Equals(path, LauncherPath) && !path.StartsWith("Data/", StringComparison.OrdinalIgnoreCase) && !IsBundledModPath(path))
+        if (RuntimeIdentifier == "win-x64" && path != "recomplauncher.json" && !PathComparer.Equals(path, LauncherPath) && !path.StartsWith("Data/", StringComparison.OrdinalIgnoreCase) && !IsBundledModPath(path))
         {
             throw new InvalidDataException("The Windows inventory contains an unowned path.");
         }
