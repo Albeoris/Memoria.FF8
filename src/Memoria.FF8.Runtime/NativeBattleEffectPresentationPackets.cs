@@ -56,6 +56,8 @@ internal static class NativeBattleEffectPresentationPackets
             }
         }
 
+        internal void Record(ImmutableArray<NativeBattlePrimitiveReference> accepted) => packets.AddRange(accepted);
+
         internal ImmutableArray<NativeBattlePrimitiveReference> Capture() => packets.ToImmutableArray();
     }
 

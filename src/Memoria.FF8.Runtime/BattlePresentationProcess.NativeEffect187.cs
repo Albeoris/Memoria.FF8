@@ -30,7 +30,8 @@ public sealed partial class BattlePresentationProcess
             CapturePresentation = true,
             PrimitiveCapabilities = this.resources.NativeGraphics?.PrimitiveCapabilities ?? throw new NotSupportedException("Effect187 requires its actual primitive capabilities."),
             ReadColor = (_, address) => address == 0xB8B7D8 ? (NativeStage?.ModelColors ?? throw new NotSupportedException("Effect187 requires its current stage model colors.")).Color40 : throw new NotSupportedException("Effect187 selected an unsupported color owner."),
-            ModelGeometry = odinModelGeometry ??= new(1, DecodeOwnedModelGeometry)
+            ModelGeometry = odinModelGeometry ??= new(1, DecodeOwnedModelGeometry),
+            CompactModelPackets = true
         };
         frame = initialize ? Initialize(frame, resources, inputs) : NativeBattleEffect187Controller.Advance(frame, resources, inputs);
         if (frame.Effect.ReturnedDescriptor == 0)
@@ -167,6 +168,18 @@ public sealed partial class BattlePresentationProcess
                 case NativeBattleEffect187DrawBody464 body:
                     (graphics, current) = DrawNativeEffect187Body(graphics, current, body.TemporaryAddress, body.Actor, body.OffsetWorld, resources, body.PilotIdentity);
                     return SynchronizeCursor(current);
+                case NativeBattleEffect187DeliverModelPackets draw:
+                {
+                    NativeBattlePrimitiveFrame modelFrame = graphics.PrimitiveFrame ?? throw new NotSupportedException("Effect187 model requires its current ordering table.");
+                    NativeBattlePrimitiveProcess modelProcess = current.Memory.PrimitiveProcess ?? throw new NotSupportedException("Effect187 model requires its actual COMMON packet process.");
+                    // Effect callbacks can run before the clock opens the model phase's COMMON transaction.
+                    using NativeBattleCommonPacketTransaction? common = modelProcess.CommonTransaction is null ? new(modelProcess) : null;
+                    var writtenModel = NativeBattleCommonPacketArena.AppendCinematicModel(common?.View ?? modelProcess, modelFrame.Pending, draw.Packets, draw.AllocationBytes);
+                    NativeBattlePrimitiveProcess published = common?.Freeze(writtenModel.Process) ?? writtenModel.Process;
+                    presentationPackets.Record(writtenModel.References);
+                    graphics = graphics with { PrimitiveFrame = modelFrame with { Pending = writtenModel.Ordering } };
+                    return SynchronizeCursor(current with { Memory = current.Memory with { PrimitiveProcess = published } });
+                }
                 case NativeBattleEffect187DeliverBatch draw when draw.CursorGlobal == 0x1D8E054:
                     NativeBattlePrimitiveFrame primitive = graphics.PrimitiveFrame ?? throw new NotSupportedException("Effect187 requires its current ordering table.");
                     NativeBattlePrimitiveProcess process = current.Memory.PrimitiveProcess ?? throw new NotSupportedException("Effect187 requires its actual COMMON packet process.");

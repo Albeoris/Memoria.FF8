@@ -6,7 +6,7 @@ namespace Memoria.FF8.Runtime;
 
 public static partial class NativeBattleCommonPacketArena
 {
-    internal static (NativeBattlePrimitiveProcess Process, NativeBattleLogicalOrdering Ordering) AppendCinematicModel(NativeBattlePrimitiveProcess process, NativeBattleLogicalOrdering ordering, NativeBattleModelPrimitiveBatch packets, int allocationBytes)
+    internal static (NativeBattlePrimitiveProcess Process, NativeBattleLogicalOrdering Ordering, ImmutableArray<NativeBattlePrimitiveReference> References) AppendCinematicModel(NativeBattlePrimitiveProcess process, NativeBattleLogicalOrdering ordering, NativeBattleModelPrimitiveBatch packets, int allocationBytes)
     {
         process.Validate();
         int start = process.ByteCursor ?? throw new NotSupportedException("Native cinematic model packets require their current COMMON cursor.");
@@ -36,7 +36,8 @@ public static partial class NativeBattleCommonPacketArena
         }
         _ = process.CommonSlices(start, allocationBytes);
 
-        NativeBattlePlacedModelPrimitives placed = new(packets, references.MoveToImmutable(), null, null);
+        ImmutableArray<NativeBattlePrimitiveReference> accepted = references.MoveToImmutable();
+        NativeBattlePlacedModelPrimitives placed = new(packets, accepted, null, null);
         const uint unlinked = uint.MaxValue;
         uint[]? rented = null;
         Span<uint> headers = packets.Count <= 128 ? stackalloc uint[packets.Count] : (rented = ArrayPool<uint>.Shared.Rent(packets.Count)).AsSpan(0, packets.Count);
@@ -61,7 +62,7 @@ public static partial class NativeBattleCommonPacketArena
                 uint? header = headers[index] == unlinked ? null : headers[index];
                 memory.AppendPacket(process, placed.ReadPacket(index).ByteOffset, MemoryMarshal.AsBytes(words), NativeBattleGeometryPackets.RawPhysicalWriteMask(words.Length == 10).AsSpan(), header);
             }
-            return (process with { ByteCursor = cursor }, links.Commit());
+            return (process with { ByteCursor = cursor }, links.Commit(), accepted);
         }
         finally
         {

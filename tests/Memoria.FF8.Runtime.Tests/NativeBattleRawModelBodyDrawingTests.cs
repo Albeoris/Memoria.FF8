@@ -124,7 +124,7 @@ public sealed class NativeBattleRawModelBodyDrawingTests
     {
         NativeBattleRawMesh mesh = new(
             [new(new(-22, -10, 1000), 0), new(new(16, -24, 1000), 0), new(new(-4, 20, 1000), 0), new(new(28, 16, 1000), 0)],
-            [MakePolygon(false), MakePolygon(true)]);
+            [MakePolygon(false, reverseWinding: true), MakePolygon(false), MakePolygon(true)]);
         NativeBattleCameraProjection projection = new(Identity, 1000, 160, 108);
         NativeBattleGeometryViewport viewport = new(0, 0, 320, 208);
         NativeBattlePilotVisualIdentity identity = new(206, 0x20DFAB8, 2, 39, 78);
@@ -154,7 +154,7 @@ public sealed class NativeBattleRawModelBodyDrawingTests
         ImmutableArray<NativeBattleGfPacketByteState> mask = Enumerable.Repeat(NativeBattleGfPacketByteState.Known, length).ToImmutableArray().SetItem(31, NativeBattleGfPacketByteState.Unknown);
         NativeBattlePrimitiveProcess source = (NativeBattlePrimitiveProcess.FromColdProcess().Initialize500400() with { ByteCursor = boundary }).ApplyCommonWrite(boundary, bytes, mask);
         NativeBattlePrimitiveProcess snapshot = NativeBattleStorageSnapshots.Capture(source);
-        NativeBattleCommonPacketWrite baseline = NativeBattleCommonPacketArena.Append(NativeBattleStorageSnapshots.Restore(snapshot), NativeBattleLogicalOrdering.Clear(), native.Packets);
+        NativeBattleCommonPacketWrite baseline = NativeBattleCommonPacketDelivery.Deliver(NativeBattleStorageSnapshots.Restore(snapshot), NativeBattleLogicalOrdering.Clear(), native.Packets);
         NativeBattleLogicalOrdering ordering = NativeBattleLogicalOrdering.Clear();
         using NativeBattleCommonPacketTransaction memory = new(source);
         Assert.Throws<InvalidDataException>(() => NativeBattleCommonPacketArena.AppendCinematicModel(memory.View, ordering, packed, length + 4));
@@ -175,6 +175,7 @@ public sealed class NativeBattleRawModelBodyDrawingTests
 
         memory.BeginCheckpoint();
         var produced = NativeBattleCommonPacketArena.AppendCinematicModel(memory.View, ordering, packed, length);
+        Assert.Equal(new[] { boundary, boundary + 32 }, produced.References.Select(reference => reference.ByteOffset));
         AssertPacket(baseline.Process, produced.Process);
         memory.RollbackCheckpoint();
         AssertPacket(snapshot, memory.View);
@@ -194,12 +195,12 @@ public sealed class NativeBattleRawModelBodyDrawingTests
             Assert.Equal(original.Known, packet.Known);
         }
 
-        static NativeBattleRawPolygon MakePolygon(bool quad)
+        static NativeBattleRawPolygon MakePolygon(bool quad, bool reverseWinding = false)
         {
             byte[] data = new byte[quad ? 20 : 16];
             BinaryPrimitives.WriteUInt16LittleEndian(data, 0x8000);
-            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(2), 1);
-            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(4), 2);
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(2), reverseWinding ? (ushort)2 : (ushort)1);
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(4), reverseWinding ? (ushort)1 : (ushort)2);
             if (quad)
             {
                 BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(6), 3);

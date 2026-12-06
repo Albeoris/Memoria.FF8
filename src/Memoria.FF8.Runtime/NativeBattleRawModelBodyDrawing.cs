@@ -73,6 +73,13 @@ public static class NativeBattleRawModelBodyDrawing
 
     internal static NativeBattleModelPrimitiveBatch DrawCinematicBody(NativeBattleRawMesh mesh, ImmutableArray<NativeBattleActionMatrix> bones, NativeBattleCameraProjection projection, uint color, Span<byte> scratch, NativeBattleSummonColors colors, NativeBattleGeometryViewport viewport, int tableBaseBucket, short cue, NativeBattlePilotVisualIdentity? pilotIdentity)
     {
+        NativeBattleModelPrimitiveBatch.Builder packets = new();
+        _ = AppendCinematicBody(packets, mesh, bones, projection, color, scratch, colors, viewport, tableBaseBucket, cue, pilotIdentity);
+        return packets.Freeze();
+    }
+
+    internal static int AppendCinematicBody(NativeBattleModelPrimitiveBatch.Builder packets, NativeBattleRawMesh mesh, ImmutableArray<NativeBattleActionMatrix> bones, NativeBattleCameraProjection projection, uint color, Span<byte> scratch, NativeBattleSummonColors colors, NativeBattleGeometryViewport viewport, int tableBaseBucket, short cue, NativeBattlePilotVisualIdentity? pilotIdentity)
+    {
         NativeBattleProjectedVertex[] vertices = ProjectBody(mesh, bones, projection, viewport);
         if (WriteProjectedScratch(vertices, scratch) != scratch.Length)
         {
@@ -81,7 +88,7 @@ public static class NativeBattleRawModelBodyDrawing
         NativeBattlePilotModelPose? pose = pilotIdentity is { } identity && NativeBattlePilotVisualGeometry.CanCaptureWorld(projection)
             ? NativeBattlePilotModelPose.Capture([mesh], bones, projection, identity, 1, false, true)
             : null;
-        return NativeBattleRawGeometryPackets.EmitCinematicBodyPackets(mesh.Polygons, vertices, color, tableBaseBucket, cue, colors, pose);
+        return NativeBattleRawGeometryPackets.AppendCinematicBodyPackets(packets, mesh.Polygons, vertices, color, tableBaseBucket, cue, colors, pose);
     }
 
     private static NativeBattleProjectedVertex[] ProjectBody(NativeBattleRawMesh mesh, ImmutableArray<NativeBattleActionMatrix> bones, NativeBattleCameraProjection projection, NativeBattleGeometryViewport viewport)

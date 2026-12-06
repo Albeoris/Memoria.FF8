@@ -130,15 +130,13 @@ public static class NativeBattleRawGeometryPackets
         return result.ToImmutable();
     }
 
-    internal static NativeBattleModelPrimitiveBatch EmitCinematicBodyPackets(ImmutableArray<NativeBattleRawPolygon> polygons, IReadOnlyList<NativeBattleProjectedVertex> projected, uint color, int tableBaseBucket, short cue, NativeBattleSummonColors colors, NativeBattlePilotModelPose? pose)
+    internal static int AppendCinematicBodyPackets(NativeBattleModelPrimitiveBatch.Builder batch, ImmutableArray<NativeBattleRawPolygon> polygons, IReadOnlyList<NativeBattleProjectedVertex> projected, uint color, int tableBaseBucket, short cue, NativeBattleSummonColors colors, NativeBattlePilotModelPose? pose)
     {
-        NativeBattleModelPrimitiveBatch.Builder batch = new();
         NativeBattlePilotVisualIdentity? identity = pose is null ? null : pose.Surfaces[0].Identity;
-        AppendProjected5099D0(null, polygons, projected, color, tableBaseBucket, 4, cue, null, colors, null, null, identity, false, true, modelResult: batch, modelPose: pose, pilotMesh: 0);
-        return batch.Freeze();
+        return AppendProjected5099D0(null, polygons, projected, color, tableBaseBucket, 4, cue, null, colors, null, null, identity, false, true, modelResult: batch, modelPose: pose, pilotMesh: 0);
     }
 
-    private static void AppendProjected5099D0(ImmutableArray<NativeBattleGeometryPrimitive>.Builder? result, ImmutableArray<NativeBattleRawPolygon> polygons, IReadOnlyList<NativeBattleProjectedVertex> projected, uint colorFlags28, int tableBaseBucket, byte depthShift, short? colorDepth36, NativeBattleModelTextureBinding? textureBinding, NativeBattleSummonColors? colorRules, IReadOnlyList<BattleSceneScreenPoint>? projectedCoordinates, IReadOnlyList<System.Numerics.Vector3>? pilotWorldVertices, NativeBattlePilotVisualIdentity? pilotIdentity, bool pilotScreenSpace, bool pilotContinuous, string? actorId = null, NativeBattleModelTextureOwner? material = null, NativeBattleModelPrimitiveBatch.Builder? modelResult = null, NativeBattlePilotModelPose? modelPose = null, int pilotMesh = -1)
+    private static int AppendProjected5099D0(ImmutableArray<NativeBattleGeometryPrimitive>.Builder? result, ImmutableArray<NativeBattleRawPolygon> polygons, IReadOnlyList<NativeBattleProjectedVertex> projected, uint colorFlags28, int tableBaseBucket, byte depthShift, short? colorDepth36, NativeBattleModelTextureBinding? textureBinding, NativeBattleSummonColors? colorRules, IReadOnlyList<BattleSceneScreenPoint>? projectedCoordinates, IReadOnlyList<System.Numerics.Vector3>? pilotWorldVertices, NativeBattlePilotVisualIdentity? pilotIdentity, bool pilotScreenSpace, bool pilotContinuous, string? actorId = null, NativeBattleModelTextureOwner? material = null, NativeBattleModelPrimitiveBatch.Builder? modelResult = null, NativeBattlePilotModelPose? modelPose = null, int pilotMesh = -1)
     {
         if (polygons.IsDefault)
         {
@@ -149,6 +147,7 @@ public static class NativeBattleRawGeometryPackets
         Span<int> depths = stackalloc int[4];
         Span<BattleSceneScreenPoint> coordinates = stackalloc BattleSceneScreenPoint[4];
         int? emission = null;
+        int allocationBytes = 0;
         for (int polygonIndex = 0; polygonIndex < polygons.Length; polygonIndex++)
         {
             NativeBattleRawPolygon polygon = polygons[polygonIndex];
@@ -198,6 +197,7 @@ public static class NativeBattleRawGeometryPackets
                 if (modelResult is not null)
                 {
                     modelResult.AddRaw(bucket, packet, depths, retainedCoordinates, NativeBattleGeometryPackets.RawPhysicalWriteMask(polygon.Quad), pilotGeometry, emission!.Value);
+                    allocationBytes = checked(allocationBytes + packet.Length * sizeof(uint));
                 }
                 else
                 {
@@ -205,6 +205,7 @@ public static class NativeBattleRawGeometryPackets
                 }
             }
         }
+        return allocationBytes;
     }
 
     public static ImmutableArray<byte> Relocate507550(NativeBattleRawPolygon polygon, NativeBattleModelTextureBinding binding)

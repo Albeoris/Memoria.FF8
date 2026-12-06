@@ -13,6 +13,7 @@ public sealed record NativeBattleEffect187Inputs(NativeBattleSummonColors Colors
     public NativeBattlePrimitiveCapabilities? PrimitiveCapabilities { get; init; }
     public Func<NativeBattleEffect187Frame, uint, uint>? ReadColor { get; init; }
     internal NativeBattleDecodedGeometryCache<NativeBattleEffect187ModelGeometry>? ModelGeometry { get; init; }
+    internal bool CompactModelPackets { get; init; }
 }
 
 public abstract record NativeBattleEffect187Operation
@@ -35,6 +36,7 @@ public sealed record NativeBattleEffect187ModelColor(BattleModelOwner Actor, uin
 public sealed record NativeBattleEffect187PublishCameraPose(NativeBattleCameraPose Pose, short? EyePadding, short? TargetPadding) : NativeBattleEffect187Operation;
 public sealed record NativeBattleEffect187Contacts506BA0 : NativeBattleEffect187Operation;
 public sealed record NativeBattleEffect187DeliverBatch(NativeBattleGfGeometryBatch Batch, uint CursorGlobal, ushort Flags = 0) : NativeBattleEffect187Operation;
+internal sealed record NativeBattleEffect187DeliverModelPackets(NativeBattleModelPrimitiveBatch Packets, int AllocationBytes) : NativeBattleEffect187Operation;
 
 public sealed record NativeBattleEffect187Flash5712C0(int Rise, int Hold, int Fall, int Intensity) : NativeBattleEffect187Operation;
 
