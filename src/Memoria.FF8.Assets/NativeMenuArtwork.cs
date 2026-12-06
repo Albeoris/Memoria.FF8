@@ -142,6 +142,8 @@ public sealed class NativeMenuArtwork
         return image;
     }
 
+    internal PixelImage? FindPreparedIcon(int index, int paletteOffset) => icons.GetValueOrDefault((index, paletteOffset));
+
     public (int X, int Y, int Width, int Height) GetIconBounds(int index)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(index);

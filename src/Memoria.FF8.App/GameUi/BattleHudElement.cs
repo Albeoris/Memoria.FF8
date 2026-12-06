@@ -324,14 +324,7 @@ internal sealed partial class BattleHudElement : UiElement
         UiRect hpBounds;
         if (expandedRow.IsEmpty)
         {
-            float? compactHeight = compactParty ? row.VitalHeight : null;
-            BattleHudVitalColumns? columns = drewPartyHpGauges ? Layout.MeasureHpGaugeColumns(canvas, controller.TextScale, compactHeight, maximumHp) : null;
-            hpBounds = Layout.PartyHpGauge(row, columns);
-            atbBounds = columns is { } measured
-                ? Layout.CenterAtbOnHp(canvas, Layout.AtbGauge(row.Top), hpBounds, row.Top, row.VitalHeight, measured.FontSize)
-                : Layout.PartyAtbGauge(canvas, theme, row, controller.TextScale, compactParty);
-            float? nameCenterY = drewPartyHpGauges ? atbBounds.Y + atbBounds.Height / 2 : null;
-            Layout.DrawVitals(canvas, label, hp, maximumHp, row.Top, controller.TextScale, nameColor, hpColor, compactHeight: compactHeight, columns: columns, nameCenterY: nameCenterY);
+            (atbBounds, hpBounds) = DrawPartyVitals(canvas, theme, Layout, row, compactParty, drewPartyHpGauges, controller.TextScale, label, hp, maximumHp, nameColor, hpColor);
         }
         else
         {
@@ -344,15 +337,7 @@ internal sealed partial class BattleHudElement : UiElement
         }
         if (expandedRow.IsEmpty)
         {
-            if (compactParty)
-            {
-                canvas.PushClip(Rect(520, row.Top + row.StatusOffset, 414, row.Height - row.StatusOffset));
-            }
-            DrawStatuses(canvas, theme, statuses, 520, row.Top + row.StatusOffset, compactParty && showTimer ? 382 : 414, row.StatusTextScale);
-            if (compactParty)
-            {
-                canvas.PopClip();
-            }
+            DrawPartyStatuses(canvas, theme, Layout, row, compactParty, showTimer, controller.BattlePresentationSeconds, ReadStatusBadges(statuses));
         }
         else
         {
@@ -373,6 +358,32 @@ internal sealed partial class BattleHudElement : UiElement
             {
                 Text(canvas, theme, timer, 906, row.Top - 5, 42, 18, 12);
             }
+        }
+    }
+
+    internal static (UiRect Atb, UiRect Hp) DrawPartyVitals(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, BattleHudPartyRow row, bool compactParty, bool showHpGauges, float textScale, string name, int hp, int maximumHp, UiColor nameColor, UiColor hpColor)
+    {
+        float? compactHeight = compactParty ? row.VitalHeight : null;
+        BattleHudVitalColumns? columns = showHpGauges ? layout.MeasureHpGaugeColumns(canvas, textScale, compactHeight, maximumHp) : null;
+        UiRect hpBounds = layout.PartyHpGauge(row, columns);
+        UiRect atbBounds = columns is { } measured
+            ? layout.CenterAtbOnHp(canvas, layout.AtbGauge(row.Top), hpBounds, row.Top, row.VitalHeight, measured.FontSize)
+            : layout.PartyAtbGauge(canvas, theme, row, textScale, compactParty);
+        float? nameCenterY = showHpGauges ? atbBounds.Y + atbBounds.Height / 2 : null;
+        layout.DrawVitals(canvas, name, hp, maximumHp, row.Top, textScale, nameColor, hpColor, compactHeight: compactHeight, columns: columns, nameCenterY: nameCenterY);
+        return (atbBounds, hpBounds);
+    }
+
+    internal static void DrawPartyStatuses(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, BattleHudPartyRow row, bool compactParty, bool showTimer, double seconds, StatusBadge[] badges)
+    {
+        if (compactParty)
+        {
+            canvas.PushClip(layout.Rect(520, row.Top + row.StatusOffset, 414, row.Height - row.StatusOffset));
+        }
+        DrawStatusBadges(canvas, theme, layout, row.StatusTextScale, seconds, badges, 520, row.Top + row.StatusOffset, compactParty && showTimer ? 382 : 414);
+        if (compactParty)
+        {
+            canvas.PopClip();
         }
     }
 
@@ -398,6 +409,45 @@ internal sealed partial class BattleHudElement : UiElement
     }
 
     private sealed record PartyMemberDisplay(BattleGuardianForceCast? Cast, BattleGuardianFormState? Form, string Name, BattlePresentedVital Vital, BattleStatusPresentation Statuses);
+
+    internal readonly record struct OpeningPartyMember(int Index, string Id, string Name, int HitPoints, int MaximumHitPoints, BattleStatusPresentation Statuses);
+
+    internal OpeningPartyMember[]? ReadOpeningParty(BattlePresentationUiState presentation, out int partyCount)
+    {
+        IReadOnlyList<BattleCombatant> party = controller.Party;
+        partyCount = party.Count;
+        if (partyCount is 0 or > 4 || controller.Session.GuardianForceCasts.Count != 0)
+        {
+            return null;
+        }
+        List<OpeningPartyMember> rows = new(partyCount);
+        for (int index = 0; index < party.Count; index++)
+        {
+            BattleCombatant actor = party[index];
+            if (!presentation.AllowsOpeningVitalsRow(actor.Id))
+            {
+                continue;
+            }
+            if (controller.Session.GetGuardianForm(actor.Id) is not null)
+            {
+                return null;
+            }
+            BattlePresentedVital vital = controller.Session.ReadDisplayedVital(actor.Id);
+            string name = controller.Session.ReadGuardianFormDisplayName(actor.Id) ?? actor.Name;
+            rows.Add(new(index, actor.Id, name, vital.HitPoints, vital.MaximumHitPoints, controller.Session.ReadStatusPresentation(actor.Id)));
+        }
+        return rows.Count == 0 ? null : rows.ToArray();
+    }
+
+    internal StatusBadge[][] ReadOpeningStatusBadges(OpeningPartyMember[] rows)
+    {
+        StatusBadge[][] badges = new StatusBadge[rows.Length][];
+        for (int index = 0; index < rows.Length; index++)
+        {
+            badges[index] = ReadStatusBadges(rows[index].Statuses);
+        }
+        return badges;
+    }
 
     private PartyMemberDisplay ReadPartyMemberDisplay(BattleCombatant actor)
     {

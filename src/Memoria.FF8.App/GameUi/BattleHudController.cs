@@ -393,6 +393,8 @@ public sealed partial class BattleHudController
         return view;
     }
 
+    internal BattleHudElement OpeningHud => (BattleHudElement)view.Root;
+
     public void Navigate(MenuInput input)
     {
         if (CardSlotsOwnsInput)

@@ -71,10 +71,17 @@ internal sealed partial class RecreateGame
     {
         try
         {
-            return UpdateBattleCore(elapsed, input, presentationElapsed);
+            long started = world?.Battle is { NativeEntryReady: false } ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+            bool handled = UpdateBattleCore(elapsed, input, presentationElapsed);
+            if (started != 0 || battleHudOpening is not null)
+            {
+                AdvanceBattleHudOpening(started);
+            }
+            return handled;
         }
         catch (Exception exception) when (exception is Memoria.FF8.Events.EventScriptException or NotSupportedException or IOException or InvalidDataException or InvalidOperationException or ArgumentException)
         {
+            CancelBattleHudOpening();
             fieldFaulted = true;
             CaptureErrorIncident(exception, "battle update");
             if (diagnosticDriver is not null)
@@ -311,6 +318,8 @@ internal sealed partial class RecreateGame
     {
         if (presentedBattle != active)
         {
+            CancelBattleHudOpening();
+            battleHudOpeningAttempted = false;
             battleHud?.StopExperienceCountSound();
             DisposeBattleTextures();
             presentedBattle = active;
@@ -938,6 +947,7 @@ internal sealed partial class RecreateGame
     private void ClearBattlePresentation(bool synchronizeAudio = true)
     {
         CancelBattleEntryTexturePreload();
+        CancelBattleHudOpening();
         world?.ValidationAssets.CancelSpeculativeBattleEffectBindings();
         battleHud?.StopExperienceCountSound();
         debugBattle = null;

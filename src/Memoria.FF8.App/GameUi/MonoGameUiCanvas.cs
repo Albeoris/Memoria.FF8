@@ -160,6 +160,14 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         }
     }
 
+    internal void PreloadBattleIcon(UiImageSource source)
+    {
+        if (artwork.FindPreparedBattleIcon(source) is { } image && (long)image.Width * image.Height <= 256 * 1024)
+        {
+            _ = GetImage(source, image);
+        }
+    }
+
     public bool TryDrawControllerButton(int nativeIconId, ControllerPresentation presentation, UiRect bounds, float opacity)
     {
         if (!ControllerVectorArtwork.Supports(nativeIconId, presentation))
@@ -254,7 +262,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
 
     private static bool UsesCardFaceFont(UiImageSource source) => source.Kind is UiImageKind.CardFace or UiImageKind.CardFaceGrayscale || source.Kind == UiImageKind.Card && CrossoverCardKey.TryFromMatchId(source.Id, out _);
 
-    private Texture2D GetImage(UiImageSource source)
+    private Texture2D GetImage(UiImageSource source, PixelImage? prepared = null)
     {
         if (source.Kind is UiImageKind.Weapon or UiImageKind.WeaponVariant)
         {
@@ -288,7 +296,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         }
         if (!images.TryGetValue(source, out Texture2D? texture))
         {
-            var image = artwork.Read(source, text.FontFamily);
+            PixelImage image = prepared ?? artwork.Read(source, text.FontFamily);
             texture = new Texture2D(device, image.Width, image.Height);
             try
             {
@@ -430,20 +438,27 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
             return MeasureNativeText(value, size, maximumWidth);
         }
 
-        fontFamily ??= text.FontFamily;
+        return MeasureSystemText(value, size, maximumWidth, fontFamily ?? text.FontFamily, allowPrompts: true);
+    }
+
+    private UiSize MeasureSystemText(string value, float size, float maximumWidth, string fontFamily, bool allowPrompts)
+    {
+        if (!allowPrompts && ButtonPromptText.Contains(value))
+        {
+            return MeasurePlainText(value, size, maximumWidth, fontFamily);
+        }
         var key = (value, size, maximumWidth, fontFamily);
         if (textMeasurements.TryGetValue(key, out UiSize result))
         {
             return result;
         }
-        if (ButtonPromptText.Contains(value))
+        if (allowPrompts && ButtonPromptText.Contains(value))
         {
             result = ButtonPromptText.Measure(value, size, maximumWidth, fontFamily);
         }
         else
         {
-            Vector2 measured = SystemTextLayout.MeasureWrapped(value, size, maximumWidth, fontFamily);
-            result = new UiSize(measured.X, measured.Y);
+            result = MeasurePlainText(value, size, maximumWidth, fontFamily);
         }
         if (textMeasurements.Count >= 1024)
         {
@@ -451,6 +466,32 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         }
         textMeasurements[key] = result;
         return result;
+    }
+
+    internal static UiSize MeasurePlainText(string value, float size, float maximumWidth, string family)
+    {
+        Vector2 measured = SystemTextLayout.MeasureWrapped(value, size, maximumWidth, family);
+        return new(measured.X, measured.Y);
+    }
+
+    internal void AdoptOpeningTextMetrics(BattleHudOpeningResources resources)
+    {
+        foreach (var measurement in resources.Measurements)
+        {
+            if (textMeasurements.Count >= 1024)
+            {
+                break;
+            }
+            textMeasurements.TryAdd(measurement.Key, measurement.Value);
+        }
+        foreach (var ink in resources.InkBounds)
+        {
+            if (textInkBounds.Count >= 128)
+            {
+                break;
+            }
+            textInkBounds.TryAdd(ink.Key, ink.Value);
+        }
     }
 
     public UiTextInkBounds? MeasureTextInkBounds(string value, float size, float maximumHeight, string? fontFamily = null)
@@ -558,11 +599,8 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
 
     private void DrawSystemFontText(string value, float size, UiRect bounds, UiColor color, string? fontFamily, UiAlignment verticalAlignment, UiTextFlow flow)
     {
-        UiTextViewport layout = textOverflow.Layout(value, size, bounds, fontFamily ?? text.FontFamily, width =>
-        {
-            Vector2 measured = text.MeasureWrapped(value, size, width, fontFamily);
-            return new UiSize(measured.X, measured.Y);
-        }, flow);
+        string family = fontFamily ?? text.FontFamily;
+        UiTextViewport layout = textOverflow.Layout(value, size, bounds, family, width => MeasureSystemText(value, size, width, family, allowPrompts: false), flow);
         Vector2 position = new(bounds.X - layout.OffsetX, bounds.Y - layout.OffsetY);
         if (verticalAlignment is UiAlignment.Center or UiAlignment.End)
         {

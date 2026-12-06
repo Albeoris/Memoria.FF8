@@ -31,6 +31,33 @@ internal sealed class SystemTextRenderer(GraphicsDevice device) : IDisposable
         _ = GetTexture(value, size, maximumWidth);
     }
 
+    internal HashSet<(string Text, float Size, float Width, string Family, bool PreserveLineMetrics)> CaptureTextureKeys() => new(cache.Keys);
+
+    internal void Preload(PreparedSystemText texture)
+    {
+        if (!cache.ContainsKey(texture.Key))
+        {
+            Upload(texture.Key, texture.Width, texture.Height, texture.Pixels);
+        }
+    }
+
+    private Texture2D Upload((string Text, float Size, float Width, string Family, bool PreserveLineMetrics) key, int width, int height, XnaColor[] pixels)
+    {
+        Texture2D texture = new(device, width, height);
+        try
+        {
+            texture.SetData(0, null, pixels, 0, checked(width * height));
+        }
+        catch
+        {
+            texture.Dispose();
+            throw;
+        }
+        cache.Add(key, texture);
+        order.Enqueue(key);
+        return texture;
+    }
+
     public void DrawWrappedClipped(SpriteBatch batch, string value, float size, XnaVector2 position, float maximumWidth, XnaColor color, Microsoft.Xna.Framework.Rectangle clip, string? fontFamily = null)
     {
         // Keep the authored line origin when changing glyphs; the raster margin is only overhang storage.
@@ -111,18 +138,7 @@ internal sealed class SystemTextRenderer(GraphicsDevice device) : IDisposable
         {
             using var bitmap = SystemTextLayout.Rasterize(text, size, maximumWidth, family, preserveLineMetrics);
             XnaColor[] pixels = PrepareUploadPixels(bitmap);
-            texture = new Texture2D(device, bitmap.Width, bitmap.Height);
-            try
-            {
-                texture.SetData(0, null, pixels, 0, checked(bitmap.Width * bitmap.Height));
-            }
-            catch
-            {
-                texture.Dispose();
-                throw;
-            }
-            cache.Add(key, texture);
-            order.Enqueue(key);
+            texture = Upload(key, bitmap.Width, bitmap.Height, pixels);
         }
         return texture;
     }
@@ -158,3 +174,5 @@ internal sealed class SystemTextRenderer(GraphicsDevice device) : IDisposable
         uploadPixels = [];
     }
 }
+
+internal sealed record PreparedSystemText((string Text, float Size, float Width, string Family, bool PreserveLineMetrics) Key, int Width, int Height, XnaColor[] Pixels);

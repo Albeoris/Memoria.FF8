@@ -73,22 +73,33 @@ internal sealed partial class BattleHudElement
 
     private StatusBadge[] ReadStatusBadges(BattleStatusPresentation statuses)
     {
-        List<StatusBadge> badges = StatusLabels.Where(status => ((status.Saved ? statuses.Saved : statuses.Battle) & status.Mask) != 0)
-            .Select(status => new StatusBadge(StatusName(status), status.Icon)).ToList();
+        List<StatusBadge>? badges = null;
+        foreach (StatusLabel status in StatusLabels)
+        {
+            if (((status.Saved ? statuses.Saved : statuses.Battle) & status.Mask) != 0)
+            {
+                (badges ??= []).Add(new(StatusName(status), status.Icon));
+            }
+        }
         if ((statuses.ProtectionStatuses & 0x20000) != 0)
         {
-            badges.Add(new(controller.SystemText("battle.status.antibody", "Antibody")));
+            (badges ??= []).Add(new(controller.SystemText("battle.status.antibody", "Antibody")));
         }
         if ((statuses.ProtectionStatuses & 0x08000000) != 0)
         {
-            badges.Add(new(controller.SystemText("battle.status.resist", "Resist")));
+            (badges ??= []).Add(new(controller.SystemText("battle.status.resist", "Resist")));
         }
-        return badges.ToArray();
+        return badges is null ? [] : badges.ToArray();
     }
 
-    private static float MeasureStatusWidth(IUiCanvas canvas, float scale, StatusBadge[] active, float textScale)
+    internal static float MeasureStatusWidth(IUiCanvas canvas, float scale, StatusBadge[] active, float textScale)
     {
-        return active.Sum(status => canvas.MeasureText(status.Name, 11 * textScale * scale, float.PositiveInfinity).Width / scale + (status.Icon.HasValue ? 14 : 0) + 9);
+        double width = 0;
+        foreach (StatusBadge status in active)
+        {
+            width += canvas.MeasureText(status.Name, 11 * textScale * scale, float.PositiveInfinity).Width / scale + (status.Icon.HasValue ? 14 : 0) + 9;
+        }
+        return (float)width;
     }
 
     internal static void DrawStatusBadges(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, double seconds, StatusBadge[] active, float x, float y, float width)

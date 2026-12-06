@@ -29,8 +29,13 @@ public readonly struct BattlePresentationUiState
     public bool GuardianBoostOwnsInput { get; }
     public bool Paused { get; }
     public bool VitalsVisible => services is { } ui ? Windows.DrawsVitals4B1740(ui.Flags942) : vitalsVisible;
+    public bool VitalsOpening => services is { Flags942: var flags, Windows: { VitalsState6868: 2 or 3, RequestedVitalsMask: > 0 } } && (flags & 0x841) == 0x40;
 
-    public bool AllowsVitalsRow(string actorId)
+    public bool AllowsVitalsRow(string actorId) => AllowsVitalsRow(actorId, opening: false);
+
+    public bool AllowsOpeningVitalsRow(string actorId) => VitalsOpening && AllowsVitalsRow(actorId, opening: true);
+
+    private bool AllowsVitalsRow(string actorId, bool opening)
     {
         if (graphics is not { } state)
         {
@@ -41,7 +46,7 @@ public readonly struct BattlePresentationUiState
             BattleModelOwner? owner = state.NativeBindings.FindOriginalOwner(NativeBattleModelSlot.Decode(row), state.ActorModels);
             if (owner is BattlePartyActorModel party && party.Actor.ActorId == actorId)
             {
-                return Windows.IsVitalsRowVisible4B1740(row);
+                return opening ? (Windows.RequestedVitalsMask!.Value & (1 << row)) != 0 : Windows.IsVitalsRowVisible4B1740(row);
             }
         }
         return state.ActorModels.Roster.ContainsPartyActor(actorId) && !process!.IsPartyReplacementVitalsHidden(actorId);

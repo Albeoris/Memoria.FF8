@@ -52,6 +52,12 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
 
     internal static bool IsResourceImage(UiImageSource source) => IsCardImage(source) || source.Kind is UiImageKind.CharacterPortrait or UiImageKind.CharacterPortraitGrayscale or UiImageKind.GuardianForcePortrait or UiImageKind.GuardianForcePortraitGrayscale or UiImageKind.AngeloPortrait or UiImageKind.ChocoboPortrait or UiImageKind.GrieverPortrait or UiImageKind.Icon or UiImageKind.NativeTutorialPage or UiImageKind.Magazine or UiImageKind.MagazineButton or UiImageKind.ControllerButton or UiImageKind.ItemUseImage;
 
+    internal PixelImage? FindPreparedBattleIcon(UiImageSource source)
+    {
+        Refresh();
+        return source.Kind == UiImageKind.Icon && source.RgbModulation == 128 ? portraits?.FindPreparedIcon(source.Id, source.Palette) : null;
+    }
+
     public PixelImage? ReadControllerButton(int nativeIconId)
     {
         if (resources?.Source.Layouts.Contains("classic-ffnx", StringComparer.Ordinal) != true)
