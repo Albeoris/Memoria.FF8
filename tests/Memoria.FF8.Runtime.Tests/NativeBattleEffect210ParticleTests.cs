@@ -13,7 +13,7 @@ public sealed class NativeBattleEffect210ParticleTests
     public void Target_births_skip_random_when_full_and_pause_precedes_anchor_read()
     {
         Fixture fixture = new(0x6F6C00, 1);
-        fixture.Task(task => task.WriteWord(12, 1).WriteWord(0x20, 0));
+        fixture.Task(task => task.WriteWord(12, 1));
         NativeBattleEffect210Step result = fixture.Advance();
         Assert.Equal(fixture.Frame.Random, result.Frame.Random);
         Assert.Equal(1, fixture.AnchorReads);
@@ -30,7 +30,7 @@ public sealed class NativeBattleEffect210ParticleTests
     public void Target_births_copy_anchor_then_replace_W_with_model_angle_in_native_random_order()
     {
         Fixture fixture = new(0x6F6C00);
-        fixture.Task(task => task.WriteWord(12, 1).WriteWord(0x20, 0));
+        fixture.Task(task => task.WriteWord(12, 1));
         NativeBattleEffect210Step result = fixture.Advance();
         NativeCrtRandomState expected = fixture.Frame.Random;
         for (int index = 0; index < 4; index++)
@@ -68,7 +68,7 @@ public sealed class NativeBattleEffect210ParticleTests
     {
         Fixture fixture = new(0x6F6C00);
         fixture.Model = fixture.Model.Write(0x26, new byte[2]);
-        fixture.Task(task => task.WriteWord(12, 1).WriteWord(0x20, 0));
+        fixture.Task(task => task.WriteWord(12, 1));
         Assert.Throws<DivideByZeroException>(() => fixture.Advance());
     }
 
@@ -218,9 +218,16 @@ public sealed class NativeBattleEffect210ParticleTests
         public Fixture(uint callback, int count = 150)
         {
             NativeBattleEffectTaskPool pool = NativeBattleEffectTaskPool.Initialize(EarlyDescriptor, Bank, 36, checked((ushort)count));
-            (pool, _) = pool.Append(callback);
+            if (callback != 0x6F6C00)
+            {
+                (pool, _) = pool.Append(callback);
+            }
             NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { Arena = NativeBattleEffectArena.Clear(), GeometryRegisters = NativeBattleGeometry.LoadMatrix(NativeBattleGeometryRegisters.Unknown(), Identity(), true, true, null), ScriptedColorRegisters = NativeBattleScriptedColorRegisters.Unknown(), ScriptedGraphics = NativeBattleScriptedGraphicsMemory.FromColdProcess().InitializeGeom56BAA0(), ModuleSpriteBillboard21DFED0 = NativeBattlePackedMatrix32.FromMatrix(Identity(), null) };
             Frame = new(memory, new(210, 209, new(210, Entry, Initializer), null, null) { Pools = [pool] }, new(123), NativeBattleEffect210State.FromColdProcess().WriteDword(ArenaGlobal, Bank).WriteDword(CursorGlobal, Bank + 0xB1B8)) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()) };
+            if (callback == 0x6F6C00)
+            {
+                Frame = Birth6F6BB0(Frame, OriginalOwner(0), OriginalAliases);
+            }
             ImmutableDictionary<uint, NativeBattleModuleResource> sprites = new uint[] { 0x14708C0, 0x1470A6C, 0x1470C18 }.ToImmutableDictionary(address => address, Sprite);
             Resources = new(new("fixture", []), new("fixture", []), ImmutableDictionary<uint, NativeBattleGfAnimationSource>.Empty, ImmutableDictionary<uint, NativeBattleStaticMeshResource>.Empty, ImmutableDictionary<uint, NativeBattleStaticMeshResource>.Empty, sprites, ImmutableDictionary<int, NativeBattleEffectFileAsset>.Empty, ImmutableDictionary<uint, ImmutableArray<byte>>.Empty);
             Task(task => task.WriteWord(12, 0).WriteWord(14, 0).WriteWord(0x10, 100).WriteWord(0x12, 200).WriteWord(0x14, 300).WriteWord(0x16, 400).WriteWord(0x1C, 4096));
