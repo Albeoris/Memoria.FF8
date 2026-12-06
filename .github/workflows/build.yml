@@ -126,13 +126,14 @@ jobs:
           path: artifacts
           github-token: ${{ github.token }}
           run-id: ${{ steps.distribution.outputs.run-id }}
+      # The staged update check also runs against reused distributions.
       - name: Use the installed SDK when global.json accepts it
-        if: steps.distribution.outputs.reuse != 'true'
+        if: steps.distribution.outputs.reuse != 'true' || github.event_name != 'pull_request'
         id: sdk
         shell: pwsh
         run: ./.github/scripts/Test-InstalledSdk.ps1
       - uses: actions/setup-dotnet@v5
-        if: steps.distribution.outputs.reuse != 'true' && steps.sdk.outputs.available != 'true'
+        if: steps.sdk.outputs.available == 'false'
         with:
           global-json-file: global.json
       - name: Restore the shared NuGet cache
