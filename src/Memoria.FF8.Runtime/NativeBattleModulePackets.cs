@@ -29,29 +29,24 @@ public static partial class NativeBattleModulePackets
         ImmutableArray<NativeBattleAllocatedPrimitive>.Builder result = ImmutableArray.CreateBuilder<NativeBattleAllocatedPrimitive>();
         int allocated = 0;
         int? retainedBucket = null;
+        Span<NativeBattleModuleProjectedVertex> vertices = stackalloc NativeBattleModuleProjectedVertex[4];
         for (int offset = 0; offset < frame.Quads.Length; offset += 20)
         {
             ReadOnlySpan<byte> quad = frame.Quads.AsSpan().Slice(offset, 20);
             NativeBattleActionMatrix matrix = NativeBattlePoseMatrices.ModuleSpriteQuadCamera(main, quad);
             short width = (short)(8 * quad[0]);
             short height = (short)(8 * quad[2]);
-            NativeBattleProjectedVertex[] vertices = [Project(-width, -height), Project(width, -height), Project(-width, height), Project(width, height)];
-            if (((vertices[0].DepthAndClip | vertices[1].DepthAndClip | vertices[2].DepthAndClip) & 0x60000) != 0)
+            vertices[0] = Project(-width, -height);
+            vertices[1] = Project(width, -height);
+            vertices[2] = Project(-width, height);
+            vertices[3] = Project(width, height);
+            if (((vertices[0].Flags | vertices[1].Flags | vertices[2].Flags) & 0x60000) != 0)
             {
                 continue;
             }
             ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(quad[14..]);
             ushort clut = ReadSpriteClut(quad, flags, resource, draw.SpriteFlags, draw.SpritePaletteOffsets);
             uint color = (draw.SpriteFlags & 4) != 0 ? draw.SpriteColor : 0x808080;
-            uint command = (uint)quad[3] << 24;
-            for (int channel = 0; channel < 3; channel++)
-            {
-                command |= (uint)unchecked((byte)(((color >> (8 * channel)) & 255) * quad[1] >> 7)) << (8 * channel);
-            }
-            int inset = (draw.SpriteFlags & 8) != 0 ? 1 : 0;
-            byte u1 = unchecked((byte)Math.Min(quad[0] + quad[4] - inset, 255));
-            byte v1 = unchecked((byte)Math.Min(quad[2] + quad[5] - inset, 255));
-            uint[] words = [0x9000000, command, vertices[0].Screen, (uint)(quad[4] | quad[5] << 8) | (uint)clut << 16, vertices[1].Screen, (uint)(u1 | quad[5] << 8) | (uint)(flags & 0x1FF) << 16, vertices[2].Screen, (uint)(quad[4] | v1 << 8), vertices[3].Screen, (uint)(u1 | v1 << 8)];
             int bucket = retainedBucket ?? Bucket(vertices, tableBaseBucket, depthShift);
             bool extended = retainedBucket is null && (frame.ExtendedPacket || (draw.SpriteFlags & 0x100) != 0);
             if (extended)
@@ -59,26 +54,46 @@ public static partial class NativeBattleModulePackets
                 //571DC0 reserves52 bytes, puts E1 at+40, inserts it first, then inserts the FT4 at+0.
                 result.Add(new(new(bucket, [0x1000000, 0xE1000220], [0, 0, 0, 0]), allocated + 40, 0));
             }
-            NativeBattleGeometryPrimitive primitive = new(bucket, NativeBattleTelemetry.Immutable(1119, words), vertices.Select(vertex => (int)vertex.Depth).ToImmutableArray());
+            NativeBattleGeometryPrimitive primitive = EncodeSpriteQuad571DC0(quad, vertices, bucket, clut, color, (draw.SpriteFlags & 8) != 0);
             if (draw.PilotIdentity is { } identity)
             {
-                NativeBattleCameraProjection pilotProjection = draw.PilotProjection ?? projection;
-                System.Numerics.Vector3 World(int x, int y) => NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(matrix, new(unchecked((short)x), unchecked((short)y), 0)), pilotProjection);
-                System.Numerics.Vector3 a = World(-width, -height);
-                System.Numerics.Vector3 b = World(width, -height);
-                System.Numerics.Vector3 c = World(-width, height);
-                System.Numerics.Vector3 d = World(width, height);
-                NativeBattlePilotSpriteGeometry? sprite = !draw.PilotContinuous ? null : draw.PilotProjection is null ? NativeBattlePilotSpriteGeometry.Capture(main, quad, width, height, projection) : CaptureActualSprite(main, pilotProjection, a, b, c, d);
-                primitive = primitive with { PilotGeometry = new(identity with { Primitive = unchecked(identity.Primitive * 397 + offset / 20) }, a, b, c, d, 4, draw.PilotContinuous) { Sprite = sprite } };
+                primitive = primitive with { PilotGeometry = CaptureSpritePilot571DC0(identity, offset / 20, main, matrix, quad, width, height, projection, draw.PilotProjection, draw.PilotContinuous) };
             }
             result.Add(new(primitive, allocated, 0));
             allocated += extended ? 52 : 40;
             //571DC0 stores the first accepted AVSZ4 in contextDWORD60 and reuses its bucket for subsequent quads.
             retainedBucket = bucket;
 
-            NativeBattleProjectedVertex Project(int x, int y) => NativeBattleModuleProjection.Project45FE10(matrix, new(unchecked((short)x), unchecked((short)y), 0), projection);
+            NativeBattleModuleProjectedVertex Project(int x, int y) => NativeBattleModuleProjection.Project45FE10(matrix, new(unchecked((short)x), unchecked((short)y), 0), projection);
         }
         return new(result.ToImmutable(), allocated);
+    }
+
+    internal static NativeBattleGeometryPrimitive EncodeSpriteQuad571DC0(ReadOnlySpan<byte> quad, ReadOnlySpan<NativeBattleModuleProjectedVertex> vertices, int bucket, ushort clut, uint color, bool inset)
+    {
+        uint command = (uint)quad[3] << 24;
+        for (int channel = 0; channel < 3; channel++)
+        {
+            command |= (uint)unchecked((byte)(((color >> (8 * channel)) & 255) * quad[1] >> 7)) << (8 * channel);
+        }
+        int adjustment = inset ? 1 : 0;
+        byte u1 = unchecked((byte)Math.Min(quad[0] + quad[4] - adjustment, 255));
+        byte v1 = unchecked((byte)Math.Min(quad[2] + quad[5] - adjustment, 255));
+        ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(quad[14..]);
+        uint[] words = [0x9000000, command, vertices[0].Screen, (uint)(quad[4] | quad[5] << 8) | (uint)clut << 16, vertices[1].Screen, (uint)(u1 | quad[5] << 8) | (uint)(flags & 0x1FF) << 16, vertices[2].Screen, (uint)(quad[4] | v1 << 8), vertices[3].Screen, (uint)(u1 | v1 << 8)];
+        return new(bucket, NativeBattleTelemetry.Immutable(1119, words), [(int)vertices[0].Depth, vertices[1].Depth, vertices[2].Depth, vertices[3].Depth]);
+    }
+
+    internal static NativeBattlePilotVisualGeometry CaptureSpritePilot571DC0(NativeBattlePilotVisualIdentity identity, int quadIndex, NativeBattleActionMatrix main, NativeBattleActionMatrix matrix, ReadOnlySpan<byte> quad, int width, int height, NativeBattleCameraProjection projection, NativeBattleCameraProjection? overrideProjection = null, bool continuous = true)
+    {
+        NativeBattleCameraProjection pilotProjection = overrideProjection ?? projection;
+        System.Numerics.Vector3 World(int x, int y) => NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(matrix, new(unchecked((short)x), unchecked((short)y), 0)), pilotProjection);
+        System.Numerics.Vector3 a = World(-width, -height);
+        System.Numerics.Vector3 b = World(width, -height);
+        System.Numerics.Vector3 c = World(-width, height);
+        System.Numerics.Vector3 d = World(width, height);
+        NativeBattlePilotSpriteGeometry? sprite = !continuous ? null : overrideProjection is null ? NativeBattlePilotSpriteGeometry.Capture(main, quad, width, height, projection) : CaptureActualSprite(main, pilotProjection, a, b, c, d);
+        return new(identity with { Primitive = unchecked(identity.Primitive * 397 + quadIndex) }, a, b, c, d, 4, continuous) { Sprite = sprite };
     }
 
     internal static ushort ReadSpriteClut(ReadOnlySpan<byte> quad, ushort flags, NativeBattleModuleResource resource, ushort spriteFlags, ImmutableArray<byte> spritePaletteOffsets)
@@ -120,10 +135,10 @@ public static partial class NativeBattleModulePackets
         return new(Local(a), Local(b), Local(c), Local(d), origin, x, y, z);
     }
 
-    private static int Bucket(IReadOnlyList<NativeBattleProjectedVertex> vertices, int tableBaseBucket, byte depthShift)
+    private static int Bucket(ReadOnlySpan<NativeBattleModuleProjectedVertex> vertices, int tableBaseBucket, byte depthShift)
     {
         //571DC0 retains the first accepted quad's original ZSF4=256 depth bucket.
-        int depth = vertices.Sum(vertex => (int)vertex.Depth) >> 4;
+        int depth = (vertices[0].Depth + vertices[1].Depth + vertices[2].Depth + vertices[3].Depth) >> 4;
         return checked(tableBaseBucket + (depth >> depthShift));
     }
 

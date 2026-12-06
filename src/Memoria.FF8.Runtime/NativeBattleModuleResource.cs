@@ -30,7 +30,7 @@ public sealed record NativeBattleModuleResource(byte Id, uint Address, uint Wrap
         }
         for (int phase = 0; phase < count; phase++)
         {
-            ReadFrameQuads(bytes, phase, out _, out _);
+            ReadFrameQuads(bytes, phase, out _, out _, out _);
         }
     }
 
@@ -45,17 +45,22 @@ public sealed record NativeBattleModuleResource(byte Id, uint Address, uint Wrap
 
     public NativeBattleModuleSpriteFrame ProjectedFrame571C80(int phase)
     {
+        ReadOnlySpan<byte> quads = ReadProjectedFrame571C80(phase, out _, out short next, out bool extended);
+        return new(next, extended, ImmutableArray.Create(quads));
+    }
+
+    internal ReadOnlySpan<byte> ReadProjectedFrame571C80(int phase, out int offset, out short next, out bool extended)
+    {
         if (Bytes.Length < 12 || (uint)phase >= BinaryPrimitives.ReadUInt16LittleEndian(Bytes.AsSpan().Slice(8)))
         {
             throw new InvalidDataException("Native571C80 sprite phase leaves its original frame directory.");
         }
-        ReadOnlySpan<byte> quads = ReadFrameQuads(Bytes.AsSpan(), phase, out short next, out bool extended);
-        return new(next, extended, ImmutableArray.Create(quads));
+        return ReadFrameQuads(Bytes.AsSpan(), phase, out offset, out next, out extended);
     }
 
-    private static ReadOnlySpan<byte> ReadFrameQuads(ReadOnlySpan<byte> bytes, int phase, out short next, out bool extended)
+    private static ReadOnlySpan<byte> ReadFrameQuads(ReadOnlySpan<byte> bytes, int phase, out int offset, out short next, out bool extended)
     {
-        int offset = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(10 + phase * 2));
+        offset = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(10 + phase * 2));
         next = BinaryPrimitives.ReadInt16LittleEndian(bytes.Slice(12 + phase * 2));
         if (offset + 4L > bytes.Length)
         {
