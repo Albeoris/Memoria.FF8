@@ -316,6 +316,14 @@ if ($bridgeIsLatest -and !$index) {
 
 $installerPath = Join-Path $Directory 'install.sh'
 $installerTemplate = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'packaging/install.sh')).Replace("`r`n", "`n")
+$channelLines = [regex]::Matches($installerTemplate, '(?m)^[ \t]*channel=.*$')
+if ($channelLines.Count -ne 1 -or $channelLines[0].Value -cne 'channel=release') {
+    throw 'The installer template must contain exactly one standalone channel=release assignment.'
+}
+if ($isNightly) {
+    $channelLine = $channelLines[0]
+    $installerTemplate = $installerTemplate.Remove($channelLine.Index, $channelLine.Length).Insert($channelLine.Index, 'channel=nightly')
+}
 [IO.File]::WriteAllText($installerPath, $installerTemplate, $utf8)
 $installer = New-Asset $installerPath ('Unix_installer_' + $Source) $tag
 $manifest = [ordered]@{

@@ -153,6 +153,8 @@ Each release publishes its four archives, the shared `install.sh` bootstrap, and
 
 ### Keeping future releases installable
 
+The `install.sh` attached to a versioned release follows the stable channel, including when downloaded from the permanent Latest URL. The `install.sh` attached to nightly follows the nightly channel. Both read the same index and run the tool embedded in the selected archive.
+
 The permanent entry point is `releases/latest/download/updates-v2.json`. Its `release` and `nightly` channel entries identify a tag, a build ID, and the URL and SHA-256 of that tag's `release-artifacts.json`. The latter declares `schemaVersion`, `minBootstrapProtocol`, `tag`, `source` (the build ID), and `releasePage`. Each platform entry under `artifacts` supplies `rid`, `name`, `url`, `size`, `sha256`, and `updater`. Use a ZIP published on the same GitHub release and a relative, case-sensitive path to an executable inside it. Package names and updater paths for the current layouts are set in [Get-DistributionLayout.ps1](../../tools/packaging/Get-DistributionLayout.ps1).
 
 The terminal installer invokes the extracted updater as `--install-update-v2 DESTINATION RID BUILD --launch [ARGUMENTS...]`. Without `--launch`, the updater installs and exits. With it, the updater also starts the installed application, forwarding the arguments. New releases can change the installed file layout, the location of their inventories, or the migration logic. Their updater must recognize the installations they support, preserve player data and return a nonzero exit status if installation fails.
