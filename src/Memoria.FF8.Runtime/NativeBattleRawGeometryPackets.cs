@@ -48,11 +48,9 @@ public static class NativeBattleRawGeometryPackets
                 mesh.Validate();
                 int count = mesh.Vertices.Length;
                 projectionBuffer = EnsureScratchSpace(projectionBuffer, count);
-                IReadOnlyList<BattleSceneScreenPoint>? coordinates = null;
                 if (viewport is { } expanded)
                 {
                     coordinateBuffer = EnsureScratchSpace(coordinateBuffer, count);
-                    coordinates = new ArraySegment<BattleSceneScreenPoint>(coordinateBuffer, 0, count);
                     if (publishProjectedScratch is not null)
                     {
                         scratchBuffer = EnsureScratchSpace(scratchBuffer, count);
@@ -86,8 +84,9 @@ public static class NativeBattleRawGeometryPackets
                     meshIdentity = identity with { ResourceGeneration = NativeBattlePilotVisualLifetimes.EpochFor(mesh), Primitive = unchecked(identity.Primitive * 257 + index) };
                 }
                 // Packet and pilot builders copy their published values before the next mesh reuses this storage.
-                var projectedVertices = new ArraySegment<NativeBattleProjectedVertex>(projectionBuffer, 0, count);
-                AppendProjected5099D0(result, mesh.Polygons, projectedVertices, colorFlags28, tableBaseBucket, depthShift, colorDepth36, textureBinding, colorRules, coordinates, world, meshIdentity, pilotScreenSpace, pilotContinuous, actorId, material, modelResult, modelPose, index);
+                ReadOnlySpan<BattleSceneScreenPoint> coordinates = coordinateBuffer is null ? default : coordinateBuffer.AsSpan(0, count);
+                NativeBattleGeometryPackets.VertexInput faceVertices = new(projectionBuffer.AsSpan(0, count), coordinates, coordinateBuffer is not null);
+                AppendProjected5099D0(result, mesh.Polygons, faceVertices, colorFlags28, tableBaseBucket, depthShift, colorDepth36, textureBinding, colorRules, world, meshIdentity, pilotScreenSpace, pilotContinuous, actorId, material, modelResult, modelPose, index);
             }
             return result?.ToImmutable() ?? [];
         }
@@ -126,17 +125,17 @@ public static class NativeBattleRawGeometryPackets
     public static ImmutableArray<NativeBattleGeometryPrimitive> EmitProjected5099D0(ImmutableArray<NativeBattleRawPolygon> polygons, IReadOnlyList<NativeBattleProjectedVertex> projected, uint colorFlags28, int tableBaseBucket, byte depthShift, short? colorDepth36, NativeBattleModelTextureBinding? textureBinding = null, NativeBattleSummonColors? colorRules = null, IReadOnlyList<BattleSceneScreenPoint>? projectedCoordinates = null, IReadOnlyList<System.Numerics.Vector3>? pilotWorldVertices = null, NativeBattlePilotVisualIdentity? pilotIdentity = null, bool pilotScreenSpace = false, bool pilotContinuous = true, NativeBattlePilotModelPose? modelPose = null)
     {
         ImmutableArray<NativeBattleGeometryPrimitive>.Builder result = ImmutableArray.CreateBuilder<NativeBattleGeometryPrimitive>();
-        AppendProjected5099D0(result, polygons, projected, colorFlags28, tableBaseBucket, depthShift, colorDepth36, textureBinding, colorRules, projectedCoordinates, pilotWorldVertices, pilotIdentity, pilotScreenSpace, pilotContinuous, modelPose: modelPose);
+        AppendProjected5099D0(result, polygons, new(projected, projectedCoordinates), colorFlags28, tableBaseBucket, depthShift, colorDepth36, textureBinding, colorRules, pilotWorldVertices, pilotIdentity, pilotScreenSpace, pilotContinuous, modelPose: modelPose);
         return result.ToImmutable();
     }
 
     internal static int AppendCinematicBodyPackets(NativeBattleModelPrimitiveBatch.Builder batch, ImmutableArray<NativeBattleRawPolygon> polygons, IReadOnlyList<NativeBattleProjectedVertex> projected, uint color, int tableBaseBucket, short cue, NativeBattleSummonColors colors, NativeBattlePilotModelPose? pose)
     {
         NativeBattlePilotVisualIdentity? identity = pose is null ? null : pose.Surfaces[0].Identity;
-        return AppendProjected5099D0(null, polygons, projected, color, tableBaseBucket, 4, cue, null, colors, null, null, identity, false, true, modelResult: batch, modelPose: pose, pilotMesh: 0);
+        return AppendProjected5099D0(null, polygons, new(projected, null), color, tableBaseBucket, 4, cue, null, colors, null, identity, false, true, modelResult: batch, modelPose: pose, pilotMesh: 0);
     }
 
-    private static int AppendProjected5099D0(ImmutableArray<NativeBattleGeometryPrimitive>.Builder? result, ImmutableArray<NativeBattleRawPolygon> polygons, IReadOnlyList<NativeBattleProjectedVertex> projected, uint colorFlags28, int tableBaseBucket, byte depthShift, short? colorDepth36, NativeBattleModelTextureBinding? textureBinding, NativeBattleSummonColors? colorRules, IReadOnlyList<BattleSceneScreenPoint>? projectedCoordinates, IReadOnlyList<System.Numerics.Vector3>? pilotWorldVertices, NativeBattlePilotVisualIdentity? pilotIdentity, bool pilotScreenSpace, bool pilotContinuous, string? actorId = null, NativeBattleModelTextureOwner? material = null, NativeBattleModelPrimitiveBatch.Builder? modelResult = null, NativeBattlePilotModelPose? modelPose = null, int pilotMesh = -1)
+    private static int AppendProjected5099D0(ImmutableArray<NativeBattleGeometryPrimitive>.Builder? result, ImmutableArray<NativeBattleRawPolygon> polygons, scoped NativeBattleGeometryPackets.VertexInput projected, uint colorFlags28, int tableBaseBucket, byte depthShift, short? colorDepth36, NativeBattleModelTextureBinding? textureBinding, NativeBattleSummonColors? colorRules, IReadOnlyList<System.Numerics.Vector3>? pilotWorldVertices, NativeBattlePilotVisualIdentity? pilotIdentity, bool pilotScreenSpace, bool pilotContinuous, string? actorId = null, NativeBattleModelTextureOwner? material = null, NativeBattleModelPrimitiveBatch.Builder? modelResult = null, NativeBattlePilotModelPose? modelPose = null, int pilotMesh = -1)
     {
         if (polygons.IsDefault)
         {
@@ -146,6 +145,8 @@ public static class NativeBattleRawGeometryPackets
         Span<uint> words = stackalloc uint[10];
         Span<int> depths = stackalloc int[4];
         Span<BattleSceneScreenPoint> coordinates = stackalloc BattleSceneScreenPoint[4];
+        NativeBattleGeometryPackets.ClipContext clip = new(projected.HasCoordinates);
+        bool retainsAuthoredPolygons = modelResult is not null && modelPose is not null && (uint)pilotMesh < (uint)modelPose.Surfaces.Length && modelPose.Surfaces[pilotMesh].Polygons == polygons;
         int? emission = null;
         int allocationBytes = 0;
         for (int polygonIndex = 0; polygonIndex < polygons.Length; polygonIndex++)
@@ -156,14 +157,20 @@ public static class NativeBattleRawGeometryPackets
             {
                 source = relocation[..source.Length];
             }
-            if (NativeBattleGeometryPackets.TryBuildRaw50FDF0(source, projected, polygon.Quad, colorFlags28, tableBaseBucket, depthShift, colorDepth36, colorRules, projectedCoordinates, words, depths, coordinates, out int bucket))
+            if (NativeBattleGeometryPackets.TryBuildRaw50FDF0(source, projected, polygon.Quad, colorFlags28, tableBaseBucket, depthShift, colorDepth36, colorRules, clip, words, depths, coordinates, out int bucket))
             {
                 ReadOnlySpan<uint> packet = words[..(polygon.Quad ? 10 : 8)];
-                ReadOnlySpan<BattleSceneScreenPoint> retainedCoordinates = projectedCoordinates is null ? default : coordinates[..(polygon.Quad ? 4 : 3)];
+                ReadOnlySpan<BattleSceneScreenPoint> retainedCoordinates = projected.HasCoordinates ? coordinates[..(polygon.Quad ? 4 : 3)] : default;
                 if (modelResult is not null && !emission.HasValue)
                 {
                     NativeBattleSceneCapture? sceneCapture = NativeBattleSceneCapture.Current;
                     emission = modelResult.BeginEmission(new(actorId, sceneCapture is null ? material : null, sceneCapture, pilotIdentity.GetValueOrDefault(), pilotContinuous, pilotScreenSpace) { ModelPose = modelPose, ModelPoseMesh = pilotMesh });
+                }
+                if (retainsAuthoredPolygons)
+                {
+                    modelResult!.AddPosedRaw(bucket, packet, depths, retainedCoordinates, polygon.Quad, polygonIndex, emission!.Value);
+                    allocationBytes = checked(allocationBytes + packet.Length * sizeof(uint));
+                    continue;
                 }
                 NativeBattlePilotGeometryReference pilotGeometry = default;
                 // A raw packet can reference the complete posed mesh by authored polygon index.
@@ -173,25 +180,18 @@ public static class NativeBattleRawGeometryPackets
                 }
                 else if (pilotIdentity is { } identity && (pilotWorldVertices is not null || pilotScreenSpace))
                 {
-                    System.Numerics.Vector3 Corner(int corner)
-                    {
-                        ushort selector = BinaryPrimitives.ReadUInt16LittleEndian(polygon.Bytes.AsSpan()[(corner * 2)..]);
-                        int index = corner == 0 ? selector & 0xFFF : selector;
-                        if (pilotScreenSpace)
-                        {
-                            NativeBattleProjectedVertex vertex = projected[index];
-                            return new(unchecked((short)vertex.Screen), unchecked((short)(vertex.Screen >> 16)), vertex.Depth);
-                        }
-                        return pilotWorldVertices![index];
-                    }
+                    System.Numerics.Vector3 a = Corner(polygon, 0, projected, pilotScreenSpace, pilotWorldVertices);
+                    System.Numerics.Vector3 b = Corner(polygon, 1, projected, pilotScreenSpace, pilotWorldVertices);
+                    System.Numerics.Vector3 c = Corner(polygon, 2, projected, pilotScreenSpace, pilotWorldVertices);
+                    System.Numerics.Vector3 d = polygon.Quad ? Corner(polygon, 3, projected, pilotScreenSpace, pilotWorldVertices) : default;
                     int primitive = unchecked(identity.Primitive * 65537 + polygonIndex);
                     if (modelResult is not null)
                     {
-                        pilotGeometry = modelResult.AddPilot(new(Corner(0), Corner(1), Corner(2), polygon.Quad ? Corner(3) : default, primitive, emission!.Value, (byte)(polygon.Quad ? 4 : 3)));
+                        pilotGeometry = modelResult.AddPilot(new(a, b, c, d, primitive, emission!.Value, (byte)(polygon.Quad ? 4 : 3)));
                     }
                     else
                     {
-                        pilotGeometry = new NativeBattlePilotVisualGeometry(identity with { Primitive = primitive }, Corner(0), Corner(1), Corner(2), polygon.Quad ? Corner(3) : default, (byte)(polygon.Quad ? 4 : 3), pilotContinuous) { ScreenSpace = pilotScreenSpace, ModelPose = modelPose };
+                        pilotGeometry = new NativeBattlePilotVisualGeometry(identity with { Primitive = primitive }, a, b, c, d, (byte)(polygon.Quad ? 4 : 3), pilotContinuous) { ScreenSpace = pilotScreenSpace, ModelPose = modelPose };
                     }
                 }
                 if (modelResult is not null)
@@ -206,6 +206,18 @@ public static class NativeBattleRawGeometryPackets
             }
         }
         return allocationBytes;
+    }
+
+    private static System.Numerics.Vector3 Corner(NativeBattleRawPolygon polygon, int corner, scoped NativeBattleGeometryPackets.VertexInput projected, bool pilotScreenSpace, IReadOnlyList<System.Numerics.Vector3>? pilotWorldVertices)
+    {
+        ushort selector = BinaryPrimitives.ReadUInt16LittleEndian(polygon.Bytes.AsSpan()[(corner * 2)..]);
+        int index = corner == 0 ? selector & 0xFFF : selector;
+        if (pilotScreenSpace)
+        {
+            NativeBattleProjectedVertex vertex = projected.Vertex(index);
+            return new(unchecked((short)vertex.Screen), unchecked((short)(vertex.Screen >> 16)), vertex.Depth);
+        }
+        return pilotWorldVertices![index];
     }
 
     public static ImmutableArray<byte> Relocate507550(NativeBattleRawPolygon polygon, NativeBattleModelTextureBinding binding)

@@ -199,6 +199,8 @@ internal sealed class NativeBattleModelPrimitiveBatch
         private List<NativeBattlePilotGeometryReference>? externalPilots;
         private int count;
         private bool frozen;
+        private int triangleMaskIndex = -1;
+        private int quadMaskIndex = -1;
         private NativeBattleModelPilotPage? pilotPage;
         private readonly NativeBattleImmutableSlice<uint>.Builder words = new(indexPages: true);
         private readonly NativeBattleImmutableSlice<int>.Builder depths = new(indexPages: true);
@@ -225,12 +227,34 @@ internal sealed class NativeBattleModelPrimitiveBatch
                 externalPilots.Add(geometry);
                 pilotIndex = -externalPilots.Count;
             }
+            AppendRawRow(bucket, packet, vertexDepths, coordinates, FindPhysicalMask(mask), pilotIndex, emission);
+        }
+
+        internal void AddPosedRaw(int bucket, ReadOnlySpan<uint> packet, ReadOnlySpan<int> vertexDepths, ReadOnlySpan<BattleSceneScreenPoint> coordinates, bool quad, int polygon, int emission)
+        {
+            RequireOpen();
+            // The producer has already matched its authored polygon array to this emission's posed surface.
+            ref int maskIndex = ref (quad ? ref quadMaskIndex : ref triangleMaskIndex);
+            if (maskIndex < 0)
+            {
+                maskIndex = FindPhysicalMask(NativeBattleGeometryPackets.RawPhysicalWriteMask(quad));
+            }
+            AppendRawRow(bucket, packet, vertexDepths, coordinates, maskIndex, checked(polygon + 1), emission);
+        }
+
+        private int FindPhysicalMask(ImmutableArray<NativeBattleGfPacketByteState> mask)
+        {
             int maskIndex = physicalMasks.IndexOf(mask);
             if (maskIndex < 0)
             {
                 maskIndex = physicalMasks.Count;
                 physicalMasks.Add(mask);
             }
+            return maskIndex;
+        }
+
+        private void AppendRawRow(int bucket, ReadOnlySpan<uint> packet, ReadOnlySpan<int> vertexDepths, ReadOnlySpan<BattleSceneScreenPoint> coordinates, int maskIndex, int pilotIndex, int emission)
+        {
             if (count % PageSize == 0)
             {
                 pages.Add(new NativeBattleModelPrimitiveRow[PageSize]);

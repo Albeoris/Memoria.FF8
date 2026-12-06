@@ -58,6 +58,56 @@ public static class NativeBattleGeometryPackets
 
     internal static bool TryBuildRaw50FDF0(ReadOnlySpan<byte> polygon, IReadOnlyList<NativeBattleProjectedVertex> vertices, bool quad, uint colorFlags28, int tableBaseBucket, byte depthShift, short? colorDepth36, NativeBattleSummonColors? colorRules, IReadOnlyList<BattleSceneScreenPoint>? projectedCoordinates, Span<uint> words, Span<int> depths, Span<BattleSceneScreenPoint> coordinates, out int bucket, BattleSceneVisibleArea? sampledStageArea = null)
     {
+        VertexInput input = new(vertices, projectedCoordinates);
+        return TryBuildRaw50FDF0(polygon, input, quad, colorFlags28, tableBaseBucket, depthShift, colorDepth36, colorRules, new(input.HasCoordinates, sampledStageArea), words, depths, coordinates, out bucket);
+    }
+
+    internal readonly ref struct VertexInput
+    {
+        private readonly IReadOnlyList<NativeBattleProjectedVertex>? vertexList;
+        private readonly IReadOnlyList<BattleSceneScreenPoint>? coordinateList;
+        private readonly ReadOnlySpan<NativeBattleProjectedVertex> vertices;
+        private readonly ReadOnlySpan<BattleSceneScreenPoint> coordinates;
+
+        internal VertexInput(IReadOnlyList<NativeBattleProjectedVertex> vertices, IReadOnlyList<BattleSceneScreenPoint>? coordinates)
+        {
+            vertexList = vertices;
+            coordinateList = coordinates;
+            HasCoordinates = coordinates is not null;
+        }
+
+        internal VertexInput(ReadOnlySpan<NativeBattleProjectedVertex> vertices, ReadOnlySpan<BattleSceneScreenPoint> coordinates, bool hasCoordinates)
+        {
+            this.vertices = vertices;
+            this.coordinates = coordinates;
+            HasCoordinates = hasCoordinates;
+        }
+
+        internal bool HasCoordinates { get; }
+        internal int Count => vertexList?.Count ?? vertices.Length;
+        internal int CoordinateCount => coordinateList?.Count ?? coordinates.Length;
+        internal NativeBattleProjectedVertex Vertex(int index) => vertexList is null ? vertices[index] : vertexList[index];
+        internal BattleSceneScreenPoint Point(int index) => coordinateList is null ? coordinates[index] : coordinateList[index];
+    }
+
+    internal readonly struct ClipContext
+    {
+        internal ClipContext(bool hasCoordinates, BattleSceneVisibleArea? sampledArea = null)
+        {
+            VisibleArea = sampledArea ?? BattleSceneVisibleArea.Current;
+            SceneViewport = sampledArea.HasValue || VisibleArea != BattleSceneVisibleArea.Native;
+            NativeClip = !sampledArea.HasValue;
+            ScreenMask = SceneViewport ? 0 : hasCoordinates ? 0xF00000u : 0x3F00000u;
+        }
+
+        internal BattleSceneVisibleArea VisibleArea { get; }
+        internal bool SceneViewport { get; }
+        internal bool NativeClip { get; }
+        internal uint ScreenMask { get; }
+    }
+
+    internal static bool TryBuildRaw50FDF0(ReadOnlySpan<byte> polygon, scoped VertexInput vertices, bool quad, uint colorFlags28, int tableBaseBucket, byte depthShift, short? colorDepth36, NativeBattleSummonColors? colorRules, in ClipContext clip, Span<uint> words, Span<int> depths, Span<BattleSceneScreenPoint> coordinates, out int bucket)
+    {
         bucket = 0;
         int baseLength = quad ? 20 : 16;
         bool perPolygonColor = polygon.Length == baseLength + 4;
@@ -68,9 +118,11 @@ public static class NativeBattleGeometryPackets
         ushort first = BinaryPrimitives.ReadUInt16LittleEndian(polygon);
         int bias = (first >> 12) - 8;
         int count = quad ? 4 : 3;
+        int vertexCount = vertices.Count;
+        bool hasCoordinates = vertices.HasCoordinates;
         Span<NativeBattleProjectedVertex> corners = stackalloc NativeBattleProjectedVertex[4];
         coordinates = coordinates[..count];
-        if (projectedCoordinates is not null && projectedCoordinates.Count != vertices.Count)
+        if (hasCoordinates && vertices.CoordinateCount != vertexCount)
         {
             throw new InvalidDataException("Expanded geometry requires a full coordinate for every projected vertex.");
         }
@@ -80,48 +132,45 @@ public static class NativeBattleGeometryPackets
         for (int corner = 0; corner < count; corner++)
         {
             int index = corner == 0 ? first & 0xFFF : BinaryPrimitives.ReadUInt16LittleEndian(polygon[(corner * 2)..]);
-            if ((uint)index >= vertices.Count)
+            if ((uint)index >= vertexCount)
             {
                 throw new InvalidDataException("Native50FDF0 polygon references a missing original projected vertex.");
             }
-            NativeBattleProjectedVertex vertex = vertices[index];
+            NativeBattleProjectedVertex vertex = vertices.Vertex(index);
             corners[corner] = vertex;
-            if (projectedCoordinates is not null)
+            if (hasCoordinates)
             {
-                coordinates[corner] = projectedCoordinates[index];
+                coordinates[corner] = vertices.Point(index);
             }
             anyClip |= vertex.DepthAndClip;
             sharedClip &= vertex.DepthAndClip;
             minDepth = Math.Min(minDepth, vertex.Depth);
         }
         // Expanded scene coordinates retain their full precision; native packed-word consumers keep their original arithmetic.
-        BattleSceneVisibleArea visibleArea = sampledStageArea ?? BattleSceneVisibleArea.Current;
-        bool sceneViewport = sampledStageArea.HasValue || visibleArea != BattleSceneVisibleArea.Native;
-        uint screenMask = sceneViewport ? 0 : projectedCoordinates is null ? 0x3F00000u : 0xF00000u;
-        if ((anyClip & 0x60000) != 0 || (sharedClip & screenMask) != 0)
+        if ((anyClip & 0x60000) != 0 || (sharedClip & clip.ScreenMask) != 0)
         {
             return false;
         }
-        if (projectedCoordinates is null)
+        if (!hasCoordinates)
         {
             if (!Accept510680(corners[0].Screen, corners[1].Screen, corners[2].Screen))
             {
                 return false;
             }
-            if (sceneViewport)
+            if (clip.SceneViewport)
             {
                 for (int corner = 0; corner < count; corner++)
                 {
                     uint screen = corners[corner].Screen;
                     coordinates[corner] = new(unchecked((short)screen), unchecked((short)(screen >> 16)));
                 }
-                if (visibleArea.RejectPolygon(coordinates, nativeClip: false))
+                if (clip.VisibleArea.RejectPolygon(coordinates, nativeClip: false))
                 {
                     return false;
                 }
             }
         }
-        else if (!AcceptExpanded(coordinates[0], coordinates[1], coordinates[2]) || visibleArea.RejectPolygon(coordinates, nativeClip: !sampledStageArea.HasValue))
+        else if (!AcceptExpanded(coordinates[0], coordinates[1], coordinates[2]) || clip.VisibleArea.RejectPolygon(coordinates, clip.NativeClip))
         {
             return false;
         }
