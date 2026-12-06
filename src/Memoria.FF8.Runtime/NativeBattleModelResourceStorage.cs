@@ -135,6 +135,10 @@ internal sealed record NativeBattleModelResourceStorage
     {
         Validate(capacity);
         RequireRange(offset, length, capacity);
+        if (length == 0)
+        {
+            return [];
+        }
         int observed = offset;
         int firstIndex = Math.Max(0, LowerBound(offset) - 1);
         for (int index = firstIndex; index < layout!.Count; index++)

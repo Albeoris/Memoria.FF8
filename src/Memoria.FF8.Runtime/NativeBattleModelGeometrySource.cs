@@ -11,6 +11,7 @@ public readonly struct NativeBattleModelGeometrySource
     private readonly NativeBattleModelResourceView? cpuView;
     public NativeBattleResourcePointer Owner { get; }
     public long PresentationIdentity { get; }
+    internal bool HasImmutableCpuView => cpuView.HasValue;
 
     private NativeBattleModelGeometrySource(NativeBattleResourcePointer owner, Func<int, int, byte[]> read, long identity, Func<int, int, NativeBattleEffectArena>? readArena = null, NativeBattleModelResourceView? cpuView = null)
     {

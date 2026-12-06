@@ -186,6 +186,16 @@ public partial record NativeBattleEffectArena : INativeBattleStorageNode
 
     internal bool ExceedsExtent(int maximum) => maximum < 0 || maximum > Length || Math.Max(StoredLength, Classification.Extent) > maximum;
 
+    internal bool IsDetachedInitializedView(int length, NativeBattleEffectArena other)
+    {
+        if (snapshot || borrowed || workingOffset != 0 || bound != length || HasRetainedAuthority || HasUnhydratedImport || TryEffectiveRoute(0, length, out _, out _))
+        {
+            return false;
+        }
+        NativeBattleWorkingMemory owner = Working;
+        return !ReferenceEquals(owner, other.working) && owner.CanStageDetachedWrites(length);
+    }
+
     public void ValidateExtent(int maximum)
     {
         Validate();

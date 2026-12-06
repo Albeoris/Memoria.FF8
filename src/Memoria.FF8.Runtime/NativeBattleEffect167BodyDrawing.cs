@@ -24,17 +24,20 @@ public static partial class NativeBattleEffect167BodyDrawing
         {
             throw new InvalidDataException("Body drawing requires its bounded current scratch and clipping pointer table.");
         }
+        // A live geometry reader can observe or mutate addressed storage between
+        // faces. Only an immutable source permits batching this detached view.
+        bool detached = geometrySource.HasImmutableCpuView && temporary464.IsDetachedInitializedView(464, scratch);
+        BodyTemporary temporary = new(temporary464, detached);
         NativeBattleScriptedGraphicsMemory controls = memory.ScriptedGraphics ?? throw new NotSupportedException("Body drawing requires current projection controls.");
         BodyRegisters registers = new(memory.GeometryRegisters ?? throw new NotSupportedException("Body drawing requires current geometry registers."), memory.ScriptedColorRegisters ?? throw new NotSupportedException("Body drawing requires current arithmetic registers."), projection, controls, pilotIdentity.HasValue);
         NativeBattleScriptedLightingMemory lighting = memory.ScriptedLighting ?? throw new NotSupportedException("Body drawing requires current plane controls.");
         NativeBattleScriptedLightingMatrix light = lighting.LightMatrix ?? new(new byte[20].ToImmutableArray(), new bool[20].ToImmutableArray());
-        byte[] plane = temporary464.Read(0xA0, 8);
         byte[] lightBytes = light.Bytes.ToArray();
         bool[] lightKnown = light.Known.ToArray();
-        Array.Copy(plane, lightBytes, 8);
+        temporary.ReadInto(0xA0, lightBytes.AsSpan(0, 8));
         Array.Fill(lightKnown, true, 0, 8);
         light = new(lightBytes.ToImmutableArray(), lightKnown.ToImmutableArray());
-        lighting = lighting with { LightMatrix = light, BackColor = (lighting.BackColor ?? NativeBattleScriptedBackColor.Unknown()).WriteLane(0, Signed(temporary464, 0xA6)) };
+        lighting = lighting with { LightMatrix = light, BackColor = (lighting.BackColor ?? NativeBattleScriptedBackColor.Unknown()).WriteLane(0, temporary.Signed(0xA6)) };
         memory = memory with { ScriptedLighting = lighting };
         NativeBattleLightBackTransform.PreparedTransform planeTransform = NativeBattleLightBackTransform.Prepare(lighting);
         Span<byte> pointerTable = stackalloc byte[56 * 4];
@@ -42,8 +45,10 @@ public static partial class NativeBattleEffect167BodyDrawing
         {
             BinaryPrimitives.WriteUInt32LittleEndian(pointerTable[(index * 4)..], checked(temporaryAddress + 0x40u + pointerMapping[index] * 16));
         }
-        temporary464 = temporary464.Write(0xB0, pointerTable);
-        temporary464 = Put(temporary464.MarkUnknown(0x24, 4).MarkUnknown(0x2C, 4), 0x28, unchecked((uint)depthShift));
+        temporary.Write(0xB0, pointerTable);
+        temporary.MarkUnknown(0x24, 4);
+        temporary.MarkUnknown(0x2C, 4);
+        temporary.Put(0x28, unchecked((uint)depthShift));
         ArgumentOutOfRangeException.ThrowIfNegative(packetCursor);
         ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>();
         int allocated = 0;
@@ -60,7 +65,7 @@ public static partial class NativeBattleEffect167BodyDrawing
         for (int item = 0; item < objects; item++)
         {
             NativeBattleModelGeometryCursor cursor = checked(geometryAddress + (geometryAddress + 4u + (uint)item * 4).ReadFields(4).UInt32(0));
-            if ((Dword(temporary464, 0x10) & (1u << (item & 31))) == 0)
+            if ((temporary.Dword(0x10) & (1u << (item & 31))) == 0)
             {
                 continue;
             }
@@ -101,20 +106,22 @@ public static partial class NativeBattleEffect167BodyDrawing
             cursor = cursor.Align4();
             for (int format = 0; format < 4; format++)
             {
-                temporary464 = PutWord(temporary464, 8 + format * 2, (cursor + (uint)format * 2).ReadFields(2).UInt16(0));
+                temporary.PutWord(8 + format * 2, (cursor + (uint)format * 2).ReadFields(2).UInt16(0));
             }
             cursor += 12;
-            temporary464 = Put(temporary464, 0, cursor);
-            if (Word(temporary464, 0xC) != 0 || Word(temporary464, 0xE) != 0)
+            // The source cursor carries typed metadata. Keep it in the live arena
+            // alongside the ordinary bytes published by the body workspace.
+            cursor.Write(temporary464, 0);
+            if (temporary.Word(0xC) != 0 || temporary.Word(0xE) != 0)
             {
                 throw new NotSupportedException("Body drawing requires its admitted textured source formats.");
             }
-            registers.LoadProjectionMatrix(temporary464, 0x190, loadRotation: true);
+            registers.LoadProjectionMatrix(temporary, 0x190, loadRotation: true);
             pilotMatrixRole = 0x190;
             for (int format = 0; format < 2; format++)
             {
                 bool quad = format == 1;
-                int count = Word(temporary464, 8 + format * 2);
+                int count = temporary.Word(8 + format * 2);
                 for (int face = 0; face < count; face++)
                 {
                     pilotFace = cursor.PresentationCursor;
@@ -124,16 +131,17 @@ public static partial class NativeBattleEffect167BodyDrawing
                     CopyCorner(source, 2, 1);
                     CopyCorner(source, 4, 2);
                     Project(0x40, 0x50, 0x60);
-                    temporary464 = Put(Put(temporary464, 0x1C, source.UInt32(8)), 0x20, source.UInt32(12));
-                    temporary464 = PutWord(temporary464, 0x46, source.UInt16(8));
-                    temporary464 = PutWord(temporary464, 0x56, source.UInt16(12));
-                    temporary464 = PutWord(temporary464, 0x66, source.UInt16(quad ? 16 : 6));
+                    temporary.Put(0x1C, source.UInt32(8));
+                    temporary.Put(0x20, source.UInt32(12));
+                    temporary.PutWord(0x46, source.UInt16(8));
+                    temporary.PutWord(0x56, source.UInt16(12));
+                    temporary.PutWord(0x66, source.UInt16(quad ? 16 : 6));
                     uint flags = Required(registers.Flags);
-                    temporary464 = Put(temporary464, 0x3C, flags);
+                    temporary.Put(0x3C, flags);
                     if ((flags & 0x60000) == 0)
                     {
                         uint area = registers.Clip();
-                        temporary464 = Put(temporary464, 0x30, area);
+                        temporary.Put(0x30, area);
                         if (unchecked((int)area) > 0)
                         {
                             Classify();
@@ -144,10 +152,10 @@ public static partial class NativeBattleEffect167BodyDrawing
                                 CopyCorner(source, 2, 1);
                                 CopyCorner(source, 4, 2);
                                 Project(0x40, 0x50, 0x60);
-                                temporary464 = PutWord(temporary464, 0x46, source.UInt16(18));
-                                temporary464 = PutWord(temporary464, 0x56, source.UInt16(12));
-                                temporary464 = PutWord(temporary464, 0x66, source.UInt16(16));
-                                temporary464 = Put(temporary464, 0x3C, Required(registers.Flags));
+                                temporary.PutWord(0x46, source.UInt16(18));
+                                temporary.PutWord(0x56, source.UInt16(12));
+                                temporary.PutWord(0x66, source.UInt16(16));
+                                temporary.Put(0x3C, Required(registers.Flags));
                                 Classify();
                             }
                         }
@@ -156,7 +164,7 @@ public static partial class NativeBattleEffect167BodyDrawing
                 }
             }
         }
-        return new(registers.Publish(memory), temporary464, scratch, new(attempts.ToImmutable(), allocated));
+        return new(registers.Publish(memory), temporary.Publish(), scratch, new(attempts.ToImmutable(), allocated));
 
         void CopyCorner(NativeBattleModelGeometryRead source, int indexOffset, int slot)
         {
@@ -166,10 +174,10 @@ public static partial class NativeBattleEffect167BodyDrawing
             {
                 throw new InvalidDataException("Body face leaves its current eight-byte scratch rows.");
             }
-            temporary464 = NativeBattleEffectNodeContextMemory.Copy(scratch, offset, temporary464, 0x40 + slot * 16, 8);
+            temporary.CopyCorner(scratch, offset, 0x40 + slot * 16);
         }
 
-        void Project(int first, int second, int third) => registers.ProjectTriple(temporary464, first, second, third, pilotWorld);
+        void Project(int first, int second, int third) => registers.ProjectTriple(temporary, first, second, third, pilotWorld);
 
         void Classify()
         {
@@ -190,10 +198,10 @@ public static partial class NativeBattleEffect167BodyDrawing
                 int bit = distances[edge] != 0 && (distances[edge] ^ distances[(edge + 1) % 3]) < 0 ? 1 << edge : 0;
                 BinaryPrimitives.WriteUInt32LittleEndian(edgeBytes, (uint)bit);
                 BinaryPrimitives.WriteInt32LittleEndian(edgeBytes[4..], distances[edge]);
-                temporary464 = temporary464.Write(0x78 + edge * 16, edgeBytes);
+                temporary.Write(0x78 + edge * 16, edgeBytes);
                 state |= bit;
             }
-            temporary464 = Put(temporary464, 0x14, (uint)state);
+            temporary.Put(0x14, (uint)state);
             if (state == 0)
             {
                 if ((distances[0] | distances[1] | distances[2]) > 0)
@@ -212,7 +220,7 @@ public static partial class NativeBattleEffect167BodyDrawing
             {
                 if ((state & (1 << edge)) != 0)
                 {
-                    temporary464 = Intersect(temporary464, 0x40 + edge * 16, 0x40 + ((edge + 1) % 3) * 16, 0xA0, 0x70 + edge * 16);
+                    Intersect(temporary, 0x40 + edge * 16, 0x40 + ((edge + 1) % 3) * 16, 0xA0, 0x70 + edge * 16);
                 }
             }
             if (state is >= 1 and <= 6)
@@ -221,9 +229,9 @@ public static partial class NativeBattleEffect167BodyDrawing
                 Span<int> row = stackalloc int[8];
                 for (int index = 0; index < row.Length; index++)
                 {
-                    row[index] = checked((int)(Dword(temporary464, pointerStart + index * 4) - temporaryAddress));
+                    row[index] = checked((int)(temporary.Dword(pointerStart + index * 4) - temporaryAddress));
                 }
-                bool positive = unchecked((int)Dword(temporary464, row[3] + 12)) > 0;
+                bool positive = unchecked((int)temporary.Dword(row[3] + 12)) > 0;
                 ReadOnlySpan<int> triangle = row[..3];
                 ReadOnlySpan<int> remainder = row.Slice(4, state is 1 or 2 or 4 ? 3 : 4);
                 Packet(positive ? remainder : triangle, true);
@@ -235,7 +243,7 @@ public static partial class NativeBattleEffect167BodyDrawing
 
         void Translation(int offset)
         {
-            registers.LoadProjectionMatrix(temporary464, offset, loadRotation: false);
+            registers.LoadProjectionMatrix(temporary, offset, loadRotation: false);
             pilotMatrixRole = offset;
         }
 
@@ -248,23 +256,23 @@ public static partial class NativeBattleEffect167BodyDrawing
             }
             SkinWrites packet = new(quad ? 40 : 32, allocated);
             packet.Word(0, quad ? 0x09000000u : 0x07000000u);
-            packet.Word(4, Dword(temporary464, 0x18) | (Dword(temporary464, 0x20) & 0x02000000) | (quad ? 0x2C000000u : 0x24000000u));
-            packet.Word(12, Dword(temporary464, 0x1C));
-            packet.Word(20, Dword(temporary464, 0x20) & 0x01FFFFFF);
+            packet.Word(4, temporary.Dword(0x18) | (temporary.Dword(0x20) & 0x02000000) | (quad ? 0x2C000000u : 0x24000000u));
+            packet.Word(12, temporary.Dword(0x1C));
+            packet.Word(20, temporary.Dword(0x20) & 0x01FFFFFF);
             for (int corner = 0; corner < 3; corner++)
             {
                 packet.Word(8 + corner * 8, registers.Screen(corner));
-                packet.Word16(12 + corner * 8, Word(temporary464, rows[corner] + 6));
+                packet.Word16(12 + corner * 8, temporary.Word(rows[corner] + 6));
             }
             if (quad)
             {
-                registers.ProjectFourth(temporary464, rows[3], pilotWorld);
+                registers.ProjectFourth(temporary, rows[3], pilotWorld);
                 packet.Word(32, registers.Screen(2));
-                packet.Word16(36, Word(temporary464, rows[3] + 6));
+                packet.Word16(36, temporary.Word(rows[3] + 6));
             }
             short scale = (quad ? controls.Zsf4 : controls.Zsf3) ?? throw new NotSupportedException("Body drawing requires its current depth-average scale.");
             uint depth = registers.Average(quad, scale);
-            temporary464 = Put(temporary464, 0x38, depth);
+            temporary.Put(0x38, depth);
             ImmutableArray<int> sidecars = [unchecked((int)registers.Depth(0)), unchecked((int)registers.Depth(1)), unchecked((int)registers.Depth(2)), unchecked((int)registers.Depth(3))];
             NativeBattleGeometryPrimitive primitive = new(unchecked(tableBaseBucket + ((int)depth >> (depthShift & 31))), packet.Words(), sidecars);
             if (pilotIdentity is { } identity && pilotWorld is not null)
@@ -279,34 +287,40 @@ public static partial class NativeBattleEffect167BodyDrawing
             }
             attempts.Add(packet.Attempt(primitive));
             allocated += quad ? 40 : 32;
-            temporary464 = temporary464.MarkUnknown(0x2C, 4);
+            temporary.MarkUnknown(0x2C, 4);
         }
 
     }
 
     public static NativeBattleEffectArena Intersect(NativeBattleEffectArena context, int first, int second, int plane, int output)
     {
-        ReadOnlySpan<int> a = stackalloc int[] { Signed(context, first), Signed(context, first + 2), Signed(context, first + 4) };
-        ReadOnlySpan<int> delta = stackalloc int[] { Signed(context, second) - a[0], Signed(context, second + 2) - a[1], Signed(context, second + 4) - a[2] };
-        ReadOnlySpan<int> normal = stackalloc int[] { Signed(context, plane), Signed(context, plane + 2), Signed(context, plane + 4) };
+        Intersect(new BodyTemporary(context), first, second, plane, output);
+        return context;
+    }
+
+    private static void Intersect(in BodyTemporary context, int first, int second, int plane, int output)
+    {
+        ReadOnlySpan<int> a = stackalloc int[] { context.Signed(first), context.Signed(first + 2), context.Signed(first + 4) };
+        ReadOnlySpan<int> delta = stackalloc int[] { context.Signed(second) - a[0], context.Signed(second + 2) - a[1], context.Signed(second + 4) - a[2] };
+        ReadOnlySpan<int> normal = stackalloc int[] { context.Signed(plane), context.Signed(plane + 2), context.Signed(plane + 4) };
         int denominator = unchecked(normal[0] * delta[0] + normal[1] * delta[1] + normal[2] * delta[2]) >> 12;
         if (denominator == 0)
         {
             denominator = 1;
         }
-        int numerator = unchecked((Signed(context, plane + 6) << 12) + normal[0] * a[0] + normal[1] * a[1] + normal[2] * a[2]);
+        int numerator = unchecked((context.Signed(plane + 6) << 12) + normal[0] * a[0] + normal[1] * a[1] + normal[2] * a[2]);
         int factor = unchecked(-(numerator / denominator));
         for (int axis = 0; axis < 3; axis++)
         {
-            context = PutWord(context, output + axis * 2, unchecked((ushort)(a[axis] + (unchecked(delta[axis] * factor) >> 12))));
+            context.PutWord(output + axis * 2, unchecked((ushort)(a[axis] + (unchecked(delta[axis] * factor) >> 12))));
         }
-        int firstUv = Word(context, first + 6);
-        int secondUv = Word(context, second + 6);
+        int firstUv = context.Word(first + 6);
+        int secondUv = context.Word(second + 6);
         int u = unchecked(((secondUv & 255) - (firstUv & 255)) * factor) >> 12;
         u = unchecked(u + (firstUv & 255));
         int v = unchecked(((secondUv & 0xFF00) - (firstUv & 0xFF00)) * factor) >> 12;
         v = unchecked(v + (firstUv & 0xFF00));
-        return PutWord(context, output + 6, unchecked((ushort)(u | (v & 0xFF00))));
+        context.PutWord(output + 6, unchecked((ushort)(u | (v & 0xFF00))));
     }
 
     private static NativeBattleEffectArena Store(NativeBattleEffectArena arena, int offset, NativeBattleFullMacVertex vertex)
@@ -318,25 +332,7 @@ public static partial class NativeBattleEffect167BodyDrawing
         return arena.Write(offset, bytes);
     }
 
-    private static NativeBattleEffectArena Put(NativeBattleEffectArena arena, int offset, uint value)
-    {
-        Span<byte> bytes = stackalloc byte[4];
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes, value);
-        return arena.Write(offset, bytes);
-    }
-
-    private static NativeBattleEffectArena PutWord(NativeBattleEffectArena arena, int offset, ushort value)
-    {
-        Span<byte> bytes = stackalloc byte[2];
-        BinaryPrimitives.WriteUInt16LittleEndian(bytes, value);
-        return arena.Write(offset, bytes);
-    }
-
-    private static ushort Word(NativeBattleEffectArena arena, int offset) => arena.ReadUInt16(offset);
-    private static short Signed(NativeBattleEffectArena arena, int offset) => arena.ReadInt16(offset);
-    private static uint Dword(NativeBattleEffectArena arena, int offset) => arena.ReadUInt32(offset);
     private static int Required(int? value) => value ?? throw new NotSupportedException("Body drawing requires its current arithmetic result.");
     private static uint Required(uint? value) => value ?? throw new NotSupportedException("Body drawing requires its current geometry result.");
-    private static NativeBattleEffectArena Put(NativeBattleEffectArena arena, int field, NativeBattleModelGeometryCursor cursor) => cursor.Write(arena, field);
 
 }

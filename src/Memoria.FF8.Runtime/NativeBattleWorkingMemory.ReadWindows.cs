@@ -427,6 +427,7 @@ internal sealed partial class NativeBattleWorkingMemory : INativeBattleReadWindo
     private NativeBattleReadWindowStore? readWindows;
     internal long ReadWindowCapturedByteCount => readWindows?.CapturedBytes ?? 0;
     internal long ReadWindowResetByteCount => readWindows?.ResetBytes ?? 0;
+    internal bool CanStageDetachedWrites(int length) => !checkpoint && readWindows is null && DataFootprint.Prefix >= length;
 
     internal NativeBattleReadWindow OpenReadWindow(int offset, int length, int maximumRetainedBytes = 1_048_576) => OpenReadWindow(this, offset, length, maximumRetainedBytes);
 

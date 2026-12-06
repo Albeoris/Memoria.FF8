@@ -126,6 +126,36 @@ public sealed class NativeBattleEffect167BodyDrawingTests
         Assert.Equal(NativeBattleTestSnapshots.Json(native), NativeBattleTestSnapshots.Json(after));
     }
 
+    [Theory]
+    [InlineData((short)4096)]
+    [InlineData((short)-4096)]
+    public void Detached_body_context_keeps_live_clipped_bytes_knownness_and_source_pointer(short plane)
+    {
+        NativeBattleLogicalGeometryFixture fixture = new(Geometry(false, false), remastered: true);
+        NativeBattleEffectArena detached = FilledTemporary();
+        NativeBattleEffectArena source = FilledTemporary();
+        NativeBattleEffectArena borrowed = NativeBattleEffectArena.BorrowWorking(source.Working, 0, 464);
+        Assert.True(fixture.Source.HasImmutableCpuView);
+        Assert.True(detached.IsDetachedInitializedView(464, source));
+        Assert.False(borrowed.IsDetachedInitializedView(464, detached));
+        Assert.False(detached.IsDetachedInitializedView(464, NativeBattleEffectArena.BorrowWorking(detached.Working, 0, 32)));
+
+        NativeBattleEffect167BodyStep batched = Draw(fixture.Bytes, normalX: plane, resourceSource: fixture.Source, contextArena: detached);
+        NativeBattleEffect167BodyStep live = Draw(fixture.Bytes, normalX: plane, resourceSource: fixture.Source, contextArena: borrowed);
+        Assert.Equal(2, live.Batch.Attempts.Length);
+        Assert.Equal(NativeBattleTestSnapshots.Json(live.Batch), NativeBattleTestSnapshots.Json(batched.Batch));
+        Assert.Equal(NativeBattleTestSnapshots.Json(live.Memory), NativeBattleTestSnapshots.Json(batched.Memory));
+        var (liveBytes, liveKnown) = live.Temporary464.ReadSnapshot(0, 464);
+        var (batchedBytes, batchedKnown) = batched.Temporary464.ReadSnapshot(0, 464);
+        Assert.Equal(liveBytes, batchedBytes);
+        Assert.Equal(liveKnown, batchedKnown);
+        Assert.True(live.Temporary464.TryGetResourcePointer(0, out NativeBattleResourcePointer? expected));
+        Assert.True(batched.Temporary464.TryGetResourcePointer(0, out NativeBattleResourcePointer? actual));
+        Assert.Equal(expected, actual);
+
+        static NativeBattleEffectArena FilledTemporary() => NativeBattleEffectArena.CreateUnknown(464).WriteWithKnownness(0, new byte[464], new bool[464]);
+    }
+
     [Fact]
     public void Quad_first_gate_rejection_skips_second_triangle_even_with_invalid_fourth_index()
     {
@@ -244,9 +274,9 @@ public sealed class NativeBattleEffect167BodyDrawingTests
         fixture.AssertTemporary(numeric.Temporary464, logical.Temporary464, 464, 0);
     }
 
-    private static NativeBattleEffect167BodyStep Draw(byte[] geometry, uint mask = 1, short normalX = 0, NativeBattlePilotVisualIdentity? pilotIdentity = null, NativeBattleModelGeometrySource? resourceSource = null)
+    private static NativeBattleEffect167BodyStep Draw(byte[] geometry, uint mask = 1, short normalX = 0, NativeBattlePilotVisualIdentity? pilotIdentity = null, NativeBattleModelGeometrySource? resourceSource = null, NativeBattleEffectArena? contextArena = null)
     {
-        NativeBattleEffectArena context = NativeBattleEffectArena.Clear().MarkUnknown(0, 464).Write(0x10, BitConverter.GetBytes(mask)).Write(0x18, BitConverter.GetBytes(0x123456u));
+        NativeBattleEffectArena context = (contextArena ?? NativeBattleEffectArena.Clear()).MarkUnknown(0, 464).Write(0x10, BitConverter.GetBytes(mask)).Write(0x18, BitConverter.GetBytes(0x123456u));
         context = Point(context, 0xA0, normalX, 0, 0).Write(0xA6, BitConverter.GetBytes((short)0));
         NativeBattlePackedMatrix32 view = NativeBattlePackedMatrix32.FromMatrix(Identity(2000), null);
         context = CopyMatrix(context, 0x190, view);

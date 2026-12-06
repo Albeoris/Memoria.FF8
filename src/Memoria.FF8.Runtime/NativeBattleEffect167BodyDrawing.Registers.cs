@@ -60,7 +60,7 @@ public static partial class NativeBattleEffect167BodyDrawing
 
         internal void LoadBoneMatrix(NativeBattlePackedMatrix32 packed) => LoadMatrix(packed.Bytes.AsSpan(), packed.Known.AsSpan(), loadRotation: true);
 
-        internal void LoadProjectionMatrix(NativeBattleEffectArena temporary, int offset, bool loadRotation)
+        internal void LoadProjectionMatrix(in BodyTemporary temporary, int offset, bool loadRotation)
         {
             Span<byte> bytes = stackalloc byte[32];
             Span<bool> known = stackalloc bool[32];
@@ -140,7 +140,7 @@ public static partial class NativeBattleEffect167BodyDrawing
             WriteMac(result.X, result.Y, result.Z, result.Flags);
         }
 
-        internal void ProjectTriple(NativeBattleEffectArena temporary, int first, int second, int third, Vector3[]? pilot)
+        internal void ProjectTriple(in BodyTemporary temporary, int first, int second, int third, Vector3[]? pilot)
         {
             ProjectionCache prepared = Projection();
             NativeBattleModuleProjectionObservation a = ProjectPoint(temporary, first, 0, prepared, pilot);
@@ -157,7 +157,7 @@ public static partial class NativeBattleEffect167BodyDrawing
             SetProjection(c, a.Projected.Flags | b.Projected.Flags | c.Projected.Flags);
         }
 
-        internal void ProjectFourth(NativeBattleEffectArena temporary, int row, Vector3[]? pilot)
+        internal void ProjectFourth(in BodyTemporary temporary, int row, Vector3[]? pilot)
         {
             NativeBattleModuleProjectionObservation d = ProjectPoint(temporary, row, 0, Projection(), pilot, pilotCorner: 3);
             sxy[0] = sxy[1];
@@ -178,7 +178,7 @@ public static partial class NativeBattleEffect167BodyDrawing
             WriteMac(result.X, result.Y, result.Z, projected.Flags);
         }
 
-        private NativeBattleModuleProjectionObservation ProjectPoint(NativeBattleEffectArena temporary, int offset, int slot, ProjectionCache prepared, Vector3[]? pilot, int? pilotCorner = null)
+        private NativeBattleModuleProjectionObservation ProjectPoint(in BodyTemporary temporary, int offset, int slot, ProjectionCache prepared, Vector3[]? pilot, int? pilotCorner = null)
         {
             Span<byte> bytes = stackalloc byte[8];
             Span<bool> known = stackalloc bool[8];
