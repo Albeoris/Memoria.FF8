@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 
 namespace Memoria.FF8.Runtime;
@@ -46,11 +47,17 @@ public readonly struct NativeBattlePilotGeometryReference
     private NativeBattlePilotModelPose.Surface? Surface => owner as NativeBattlePilotModelPose.Surface;
     private ref readonly NativeBattleModelPilotRow Model => ref ((NativeBattleModelPilotPage)owner!).Read(index);
     private ref readonly NativeBattleModelEmission Emission => ref ((NativeBattleModelPilotPage)owner!).ReadEmission(Model.Emission);
-    public NativeBattlePilotVisualIdentity Identity => owner is NativeBattleModelPilotPage ? Emission.PilotIdentity with { Primitive = Model.Primitive } : Surface is { } surface ? surface.Identity with { Primitive = unchecked(surface.Identity.Primitive * 65537 + index) } : Rich?.Identity ?? default;
+    public NativeBattlePilotVisualIdentity Identity => owner is NativeBattleModelPilotPage ? Emission.PilotIdentity with { Primitive = Model.Primitive } : Surface is { } surface ? surface.Identity with { Primitive = unchecked(surface.Identity.Primitive * NativeBattlePilotPoseSurface.PolygonSlots + index) } : Rich?.Identity ?? default;
     public byte CornerCount => owner is NativeBattleModelPilotPage ? Model.CornerCount : Surface is { } surface ? (byte)(surface.Polygons[index].Quad ? 4 : 3) : Rich?.CornerCount ?? 0;
     public bool Continuous => owner is NativeBattleModelPilotPage ? Emission.PilotContinuous : Surface?.Continuous ?? Rich?.Continuous ?? false;
     [System.Text.Json.Serialization.JsonIgnore]
     public NativeBattlePilotModelPose? ModelPose => owner is NativeBattleModelPilotPage ? Emission.ModelPose : retainModelPose ? Surface?.ModelPose : Rich?.ModelPose;
+
+    public bool TryGetPosedPolygonOwner([NotNullWhen(true)] out NativeBattlePilotModelPose? pose)
+    {
+        pose = retainModelPose ? Surface?.ModelPose : null;
+        return pose is not null;
+    }
     public bool ScreenSpace => owner is NativeBattleModelPilotPage ? Emission.PilotScreenSpace : Rich?.ScreenSpace ?? false;
     public NativeBattleForeignSurface? ForeignSurface => Rich?.ForeignSurface;
     public NativeBattlePilotSpriteGeometry? Sprite => Rich?.Sprite;

@@ -97,7 +97,7 @@ public sealed partial class BattleRenderer
 
     private readonly record struct NativeBattlePilotTextureMaterial(PixelImage? Image, NativeTextureSampling Sampling);
 
-    private readonly record struct NativeBattlePilotPrimitiveStorage(Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference>? Geometry, NativeBattlePilotCornerSampler[]? Samplers, NativeBattlePilotTextureMaterial[]? Materials);
+    private readonly record struct NativeBattlePilotPrimitiveStorage(Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference>? Geometry, NativeBattlePilotCornerSampler[]? Samplers, NativeBattlePilotTextureMaterial[]? Materials, NativeBattlePilotGeometryRanges? GeometryRanges);
 
     private static int GrowPilotStorage(int capacity, int required, int maximum)
     {
@@ -105,10 +105,11 @@ public sealed partial class BattleRenderer
         return Math.Min(maximum, (next + 255) & ~255);
     }
 
-    private sealed class NativeBattlePilotInterval(NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later, string? fallbackReason, int fallbackCount)
+    private sealed class NativeBattlePilotInterval(NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later, string? fallbackReason, int fallbackCount, int earlierMissing, int laterMissing)
     {
         private const int MaximumCachedCommands = 16384;
         private Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference>? geometry;
+        private NativeBattlePilotGeometryRanges? geometryRanges;
         private NativeBattlePilotCornerSampler[] polygonSamplers = [];
         private NativeBattlePilotTextureMaterial[] polygonMaterials = [];
         private IReadOnlyList<NativeBattleTextureReplacement>? materialReplacements;
@@ -126,6 +127,8 @@ public sealed partial class BattleRenderer
         internal NativeBattlePreparedPresentation Later { get; } = later;
         internal string? FallbackReason { get; } = fallbackReason;
         internal int FallbackCount { get; } = fallbackCount;
+        internal int EarlierMissing { get; } = earlierMissing;
+        internal int LaterMissing { get; } = laterMissing;
 
         internal void SampleStage(float alpha, NativeBattleCameraProjection projection, NativeBattlePilotProjector projector)
         {
@@ -153,8 +156,16 @@ public sealed partial class BattleRenderer
                 return;
             }
             Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference> indexed = geometry ??= [];
+            NativeBattlePilotGeometryRanges ranged = geometryRanges ??= new();
             try
             {
+                if (ranged.TryPrepare(Later.Primitives.LastCommands, indexed))
+                {
+                    geometryPrepared = true;
+                    return;
+                }
+                ranged.Clear();
+                indexed.Clear();
                 HashSet<NativeBattlePilotModelPose> poses = [];
                 foreach (ref readonly NativeBattleLogicalResolvedCommand resolved in Later.Primitives.LastCommands)
                 {
@@ -174,6 +185,7 @@ public sealed partial class BattleRenderer
             }
             catch
             {
+                ranged.Clear();
                 indexed.Clear();
                 throw;
             }
@@ -190,6 +202,7 @@ public sealed partial class BattleRenderer
         internal void ReusePrimitiveStorage(NativeBattlePilotPrimitiveStorage storage)
         {
             geometry = storage.Geometry;
+            geometryRanges = storage.GeometryRanges;
             polygonSamplers = storage.Samplers ?? [];
             polygonMaterials = storage.Materials ?? [];
         }
@@ -197,10 +210,12 @@ public sealed partial class BattleRenderer
         internal NativeBattlePilotPrimitiveStorage ReleasePrimitiveStorage()
         {
             geometry?.Clear();
+            geometryRanges?.Clear();
             Array.Clear(polygonSamplers);
             ClearMaterials();
-            NativeBattlePilotPrimitiveStorage retired = new(geometry, polygonSamplers, polygonMaterials);
+            NativeBattlePilotPrimitiveStorage retired = new(geometry, polygonSamplers, polygonMaterials, geometryRanges);
             geometry = null;
+            geometryRanges = null;
             geometryPrepared = false;
             polygonSamplers = [];
             polygonMaterials = [];
@@ -247,7 +262,10 @@ public sealed partial class BattleRenderer
             return polygonMaterials;
         }
 
-        internal bool TryGetLaterGeometry(NativeBattlePilotVisualIdentity identity, out NativeBattlePilotGeometryReference pilot) => geometry!.TryGetValue(identity, out pilot);
+        internal bool TryGetLaterGeometry(NativeBattlePilotVisualIdentity identity, out NativeBattlePilotGeometryReference pilot)
+        {
+            return geometryRanges is { } ranged && ranged.TryGet(identity, out pilot) || geometry!.TryGetValue(identity, out pilot);
+        }
 
         internal NativeBattlePilotCornerSampler PrepareCorners(NativeBattlePilotGeometryReference earlierGeometry, float alpha, int commandIndex)
         {
@@ -300,7 +318,7 @@ public sealed partial class BattleRenderer
         NativeBattlePilotInterval? interval = pilotInterval;
         if (interval is null || !ReferenceEquals(interval.Earlier, earlier) || !ReferenceEquals(interval.Later, later))
         {
-            NativeBattlePilotInterval replacement = PrepareNativePilotInterval(earlier, later);
+            NativeBattlePilotInterval replacement = PrepareNativePilotInterval(earlier, later, interval);
             if (interval is not null && !ReferenceEquals(interval, activePilotInterval))
             {
                 replacement.ReuseLaterGeometryCapacity(interval);
@@ -325,12 +343,12 @@ public sealed partial class BattleRenderer
         idlePilotStorage = storage.Geometry?.EnsureCapacity(0) > maximumIdleGeometryCapacity ? storage with { Geometry = null } : storage;
     }
 
-    private static NativeBattlePilotInterval PrepareNativePilotInterval(NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later)
+    private static NativeBattlePilotInterval PrepareNativePilotInterval(NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later, NativeBattlePilotInterval? previous)
     {
         string? fallbackReason = null;
-        int fallbackCount = 0;
-        Check(earlier.Primitives);
-        Check(later.Primitives);
+        int earlierMissing = CountMissing(earlier.Primitives, previous);
+        int laterMissing = ReferenceEquals(earlier.Primitives, later.Primitives) ? earlierMissing : CountMissing(later.Primitives, previous);
+        int fallbackCount = earlierMissing + laterMissing;
         if (fallbackCount != 0)
         {
             fallbackReason = "The completed interval contains geometry without a world-space presentation contract.";
@@ -354,10 +372,22 @@ public sealed partial class BattleRenderer
             fallbackCount++;
             fallbackReason = "The completed interval changes its stage surfaces.";
         }
-        return new(earlier, later, fallbackReason, fallbackCount);
+        return new(earlier, later, fallbackReason, fallbackCount, earlierMissing, laterMissing);
 
-        void Check(NativeBattlePreparedPrimitiveFrame frame)
+        static int CountMissing(NativeBattlePreparedPrimitiveFrame frame, NativeBattlePilotInterval? previous)
         {
+            if (previous is not null)
+            {
+                if (ReferenceEquals(frame, previous.Later.Primitives))
+                {
+                    return previous.LaterMissing;
+                }
+                if (ReferenceEquals(frame, previous.Earlier.Primitives))
+                {
+                    return previous.EarlierMissing;
+                }
+            }
+            int missing = 0;
             foreach (ref readonly NativeBattleLogicalResolvedCommand resolved in frame.LastCommands)
             {
                 if (resolved.Pass == 0)
@@ -381,9 +411,10 @@ public sealed partial class BattleRenderer
                 bool screenFlash = command.ScreenCoverage is not null;
                 if (!screenFlash)
                 {
-                    fallbackCount++;
+                    missing++;
                 }
             }
+            return missing;
         }
     }
 

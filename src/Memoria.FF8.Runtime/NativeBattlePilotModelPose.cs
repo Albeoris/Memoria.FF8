@@ -44,6 +44,15 @@ public sealed class NativeBattlePilotModelPose
         }
     }
 
+    /// <summary>Exposes complete posed meshes without enumerating their authored polygons.</summary>
+    public IEnumerable<NativeBattlePilotPoseSurface> GeometrySurfaces()
+    {
+        foreach (Surface surface in surfaces)
+        {
+            yield return new(surface);
+        }
+    }
+
     internal ImmutableArray<Vector3> Positions(int mesh) => surfaces[mesh].Positions;
     internal NativeBattlePilotGeometryReference RetainPolygon(int mesh, int polygon) => new(surfaces[mesh], polygon, retainModelPose: true);
 
@@ -54,5 +63,26 @@ public sealed class NativeBattlePilotModelPose
             int selector = BinaryPrimitives.ReadUInt16LittleEndian(Polygons[polygon].Bytes.AsSpan()[(corner * 2)..]);
             return Positions[corner == 0 ? selector & 0xFFF : selector];
         }
+    }
+}
+
+/// <summary>Immutable authored order and geometry within one posed surface.</summary>
+public readonly struct NativeBattlePilotPoseSurface
+{
+    public const int PolygonSlots = 65537;
+    private readonly NativeBattlePilotModelPose.Surface surface;
+
+    internal NativeBattlePilotPoseSurface(NativeBattlePilotModelPose.Surface surface)
+    {
+        this.surface = surface;
+    }
+
+    public NativeBattlePilotVisualIdentity Identity => surface.Identity;
+    public int PolygonCount => surface.Polygons.Length;
+
+    public NativeBattlePilotGeometryReference ReadPolygon(int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)PolygonCount, nameof(index));
+        return new(surface, index);
     }
 }

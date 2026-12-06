@@ -8,15 +8,18 @@ namespace Memoria.FF8.App.Tests;
 public sealed class BattleCompactPilotPresentationTests
 {
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(true, true, false)]
-    [InlineData(false, false, true)]
-    [InlineData(true, false, true)]
-    [InlineData(false, true, true)]
-    [InlineData(true, true, true)]
-    public void Culled_neighbor_keeps_its_shared_vertices_on_the_same_interpolated_model_pose(bool compact, bool separateMeshes, bool entirelyCulled)
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, false, true, false)]
+    [InlineData(false, true, true, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(false, false, false, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, false, true, true)]
+    public void Culled_neighbor_keeps_its_shared_vertices_on_the_same_interpolated_model_pose(bool compact, bool separateMeshes, bool entirelyCulled, bool posed)
     {
         NativeBattleRawMesh mesh = new([new(new(0, 0, 100), 0), new(new(10, 0, 100), 0), new(new(0, 10, 100), 0), new(new(10, 10, 100), 0)], [new(false, [0, 0, 1, 0, 2, 0]), new(false, [1, 0, 3, 0, 2, 0])]);
         NativeBattlePreparedPresentation earlier = Prepare(1, 0, 2);
@@ -52,7 +55,19 @@ public sealed class BattleCompactPilotPresentationTests
             {
                 NativeBattlePilotGeometryReference geometry = polygons[index];
                 int emission = builder.BeginEmission(new(null, null, null, geometry.Identity, true, false) { ModelPose = pose });
-                NativeBattlePilotGeometryReference pilot = compact ? builder.AddPilot(new(geometry.Corner(0), geometry.Corner(1), geometry.Corner(2), default, geometry.Identity.Primitive, emission, 3)) : geometry.ToGeometry()! with { ModelPose = pose };
+                NativeBattlePilotGeometryReference pilot;
+                if (posed)
+                {
+                    pilot = pose.RetainPolygon(separateMeshes ? index : 0, separateMeshes ? 0 : index);
+                }
+                else if (compact)
+                {
+                    pilot = builder.AddPilot(new(geometry.Corner(0), geometry.Corner(1), geometry.Corner(2), default, geometry.Identity.Primitive, emission, 3));
+                }
+                else
+                {
+                    pilot = geometry.ToGeometry()! with { ModelPose = pose };
+                }
                 NativeBattleLogicalResolvedCommand original = frame.Primitives.LastCommands[0];
                 uint Coordinate(int corner) => Point((int)(160 + geometry.Corner(corner).X), (int)(108 + geometry.Corner(corner).Y));
                 NativeBattleLogicalCommand command = original.Command.ToCommand() with { Pilot = pilot, Words = [0x200000FF, Coordinate(0), Coordinate(1), Coordinate(2)] };
@@ -61,6 +76,56 @@ public sealed class BattleCompactPilotPresentationTests
             builder.Freeze();
             return frame with { Primitives = frame.Primitives with { LastCommands = NativeBattleResolvedCommandList.From(commands) } };
         }
+    }
+
+    [Theory]
+    [InlineData(false, 170f)]
+    [InlineData(true, 180f)]
+    public void Authored_override_and_posed_polygon_keep_their_ordered_precedence(bool overrideLast, float expectedX)
+    {
+        NativeBattleRawMesh mesh = new([new(new(0, 0, 100), 0), new(new(10, 0, 100), 0), new(new(0, 10, 100), 0)], [new(false, [0, 0, 1, 0, 2, 0])]);
+        NativeBattlePilotVisualIdentity identity = new(2, 0x502D40, 11, 3, 0);
+        NativeBattlePreparedPresentation earlier = Frame(1, 0, false, false, false, false);
+        NativeBattlePreparedPresentation later = Frame(2, 20, false, false, false, false);
+        NativeBattleLogicalResolvedCommand source = Posed(earlier, 0);
+        NativeBattleLogicalResolvedCommand posed = Posed(later, 20);
+        NativeBattleLogicalCommand authored = posed.Command.ToCommand() with { Pilot = new NativeBattlePilotVisualGeometry(identity, new(40, 0, 100), new(50, 0, 100), new(40, 10, 100), default, 3) };
+        NativeBattleLogicalResolvedCommand overridden = posed with { Command = authored };
+        earlier = earlier with { Primitives = earlier.Primitives with { LastCommands = [source] } };
+        later = later with { Primitives = later.Primitives with { LastCommands = overrideLast ? [posed, overridden] : [overridden, posed] } };
+
+        Capture capture = new();
+        BattleRenderer renderer = new(320, 216) { TriangleRenderer = capture };
+        renderer.RenderNativePilotPrimitiveFrame(earlier, later, 0.5f);
+        Assert.Equal(3, capture.Vertices.Count);
+        Assert.Equal(expectedX, capture.Vertices[0].Position.X, 3);
+
+        NativeBattleLogicalResolvedCommand Posed(NativeBattlePreparedPresentation frame, short x)
+        {
+            NativeBattleActionMatrix matrix = NativeBattleCuragaMatrices.Identity8DD770() with { X = x };
+            NativeBattlePilotModelPose pose = NativeBattlePilotModelPose.Capture([mesh], [matrix], frame.PilotProjection!, identity, 1, false, true);
+            NativeBattleLogicalResolvedCommand row = frame.Primitives.LastCommands[0];
+            return row with { Command = row.Command.ToCommand() with { Pilot = pose.RetainPolygon(0, 0) } };
+        }
+    }
+
+    [Fact]
+    public void Adjacent_interval_reuses_only_the_same_prepared_endpoint_admission()
+    {
+        NativeBattlePreparedPresentation first = Frame(1, 0, true, false, false, false);
+        NativeBattlePreparedPresentation second = Frame(2, 10, true, false, false, false);
+        NativeBattlePreparedPresentation third = Frame(3, 20, true, false, false, false);
+        NativeBattleLogicalResolvedCommand source = second.Primitives.LastCommands[0];
+        NativeBattleLogicalResolvedCommand missing = source with { Command = source.Command.ToCommand() with { Pilot = default } };
+        NativeBattlePreparedPresentation invalid = second with { Primitives = second.Primitives with { LastCommands = [missing] } };
+        BattleRenderer renderer = new(320, 216);
+
+        Assert.False(renderer.CanSampleNativePilotInterval(first, invalid));
+        Assert.Equal(1, renderer.LastPilotFallbackCount);
+        Assert.False(renderer.CanSampleNativePilotInterval(invalid, third));
+        Assert.Equal(1, renderer.LastPilotFallbackCount);
+        Assert.True(renderer.CanSampleNativePilotInterval(second, third));
+        Assert.Equal(0, renderer.LastPilotFallbackCount);
     }
 
     [Theory]
