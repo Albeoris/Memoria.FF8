@@ -50,6 +50,8 @@ sh -c 'installer=$(curl --disable -fsSL --proto "=https" --proto-redir "=https" 
 
 GitHub's **Latest** release supplies the installer and the update manifest pointer. The installer uses the stable version selected by that pointer, which can be newer than the GitHub **Latest** release. It verifies the download before installing or updating Memoria, then opens the launcher. Run the same command again when you want to check for and install a newer stable build. The Unix ZIP packages use `unzip`.
 
+For nightly builds, download `install.sh` from the rolling prerelease and run `sh install.sh`. That script reads the nightly channel from the same pointer. [Nightly prerelease](https://github.com/Albeoris/Memoria.FF8/releases/tag/nightly)
+
 ### RecompLauncher
 
 RecompLauncher support begins with Memoria 1.0.0. When Memoria appears in the RecompLauncher Catalog, install it there for launcher-managed updates.

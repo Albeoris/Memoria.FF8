@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+channel=release
 
 fail() {
     printf 'Memoria FF8: %s\n' "$*" >&2
@@ -9,7 +10,7 @@ fail() {
 # Read release JSON without requiring jq or Python. Selected strings are
 # checked against their canonical spellings before use.
 release_metadata() {
-    LC_ALL=C awk -v document="$1" -v rid="$rid" '
+    LC_ALL=C awk -v document="$1" -v rid="$rid" -v channel="$channel" '
         function invalid() {
             exit 1
         }
@@ -91,12 +92,16 @@ release_metadata() {
             whitespace()
             if (position <= length(json) || field(root, "schemaVersion", "number") !~ /^2$/) invalid()
             if (document == "pointer") {
-                release = root SUBSEP "channels" SUBSEP "release"
+                release = root SUBSEP "channels" SUBSEP channel
                 tag = field(release, "tag", "string")
                 build = field(release, "buildId", "string")
                 url = field(release, "manifestUrl", "string")
                 digest = field(release, "sha256", "string")
-                if (tag != "v0.10.3" && tag !~ /^v[1-9][0-9]*\.[0-9]+\.[0-9]+(\.[0-9]+)?$/) invalid()
+                if (channel == "nightly") {
+                    if (tag != "nightly") invalid()
+                } else if (channel != "release" || (tag != "v0.10.3" && tag !~ /^v[1-9][0-9]*\.[0-9]+\.[0-9]+(\.[0-9]+)?$/)) {
+                    invalid()
+                }
                 if (length(build) != 40 || build !~ /^[0-9a-f]+$/ || length(digest) != 64 || digest !~ /^[0-9a-f]+$/) invalid()
                 printf "%s\t%s\t%s\t%s\n", tag, build, url, digest
             } else {
@@ -183,13 +188,13 @@ metadata_limit=1048576
 tab=$(printf '\t')
 pointer="$stage/updates-v2.json"
 manifest="$stage/release-artifacts.json"
-fetch "$repo/releases/latest/download/updates-v2.json" "$pointer" "$metadata_limit" || fail 'Could not download the stable release information.'
-pointer_fields=$(release_metadata pointer "$pointer") || fail 'The stable release pointer is invalid.'
+fetch "$repo/releases/latest/download/updates-v2.json" "$pointer" "$metadata_limit" || fail 'Could not download the update channel information.'
+pointer_fields=$(release_metadata pointer "$pointer") || fail "The update pointer has no valid $channel entry."
 IFS="$tab" read -r tag build_id manifest_url manifest_digest <<EOF
 $pointer_fields
 EOF
 release_path="$repo/releases/download/$tag"
-[ "$manifest_url" = "$release_path/release-artifacts.json" ] || fail 'The manifest URL does not match the stable release.'
+[ "$manifest_url" = "$release_path/release-artifacts.json" ] || fail "The manifest URL does not match $tag."
 fetch "$manifest_url" "$manifest" "$metadata_limit" || fail 'Could not download the release manifest.'
 verify_digest "$manifest" "$manifest_digest" || fail 'The release manifest failed SHA-256 verification.'
 release_fields=$(release_metadata manifest "$manifest") || fail "The release manifest has no valid artifact for $rid."
@@ -200,14 +205,14 @@ EOF
 [ "$protocol" = 2 ] || fail 'This release needs a different installer protocol.'
 case "$archive" in
     ''|*[!A-Za-z0-9._-]*) fail 'The release archive name must be a plain filename.' ;;
-    *.tar.gz) [ "$tag" = v0.10.3 ] || fail "Unexpected legacy archive for $tag." ;;
+    *.tar.gz) [ "$channel:$tag" = release:v0.10.3 ] || fail "Unexpected legacy archive for $tag." ;;
     *.zip) command -v unzip >/dev/null 2>&1 || fail 'Install unzip to extract the release ZIP.' ;;
     *) fail "Unsupported archive format for $rid." ;;
 esac
 case "$updater" in
     ''|/*|*/|*//*|*\\*|*:*|.|..|./*|../*|*/./*|*/../*|*/.|*/..) fail 'The updater path is not a safe relative file path.' ;;
 esac
-[ "$archive_url" = "$release_path/$archive" ] || fail 'The archive URL does not match the stable release.'
+[ "$archive_url" = "$release_path/$archive" ] || fail "The archive URL does not match $tag."
 
 payload="$stage/payload"
 archive_file="$stage/$archive"

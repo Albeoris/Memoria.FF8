@@ -255,8 +255,15 @@ function Assert-Assets([string]$Tag, [string]$Source, [string]$Format, [int]$Cou
     }
     $installer = [Text.Encoding]::UTF8.GetString($assets['install.sh'].bytes)
     $expectedInstaller = [IO.File]::ReadAllText((Join-Path $product 'tools/packaging/install.sh')).Replace("`r`n", "`n")
-    if ($installer -cne $expectedInstaller -or !$installer.StartsWith('#!') -or $installer.Contains("`r")) {
-        throw 'The published installer must use the shared bootstrap code and LF encoding.'
+    $expectedChannel = if ($Tag -ceq 'nightly') { 'channel=nightly' } else { 'channel=release' }
+    $installerLines = $installer.Split("`n")
+    $assignments = @($installerLines | Where-Object { $_ -cmatch '^\s*channel=' })
+    if ($assignments.Count -ne 1 -or $assignments[0] -cne $expectedChannel) {
+        throw "The published $Tag installer does not select its expected update channel."
+    }
+    $installerLines[[Array]::IndexOf($installerLines, $expectedChannel)] = 'channel=release'
+    if (($installerLines -join "`n") -cne $expectedInstaller -or !$installer.StartsWith('#!') -or $installer.Contains("`r")) {
+        throw 'The published installer must use the shared bootstrap code and LF encoding with only the channel rendered.'
     }
 }
 
@@ -365,6 +372,7 @@ try {
         $model.main = $nextSource
         & $publisher -Directory $nextFixture -Source $nextSource -Reference main
         Assert-Index 'v1.2.10' $nextSource
+        Assert-Assets 'nightly' $nextSource Modern 6
         if ($model.nightlyTag -cne $nextSource -or $model.feed -cne $legacyFeed -or
             $model.releases['v0.10.2'].assets['Memoria-FF8-win-x64.zip'].digest -cne $oldDigest -or
             @($model.calls | Where-Object { $_[0] -ceq 'release' -and $_[1] -ceq 'edit' }).Count -ne 1) {
@@ -380,6 +388,19 @@ try {
             Assert-Rejected { & $publisher -Directory $nextFixture -Source $nextSource -Reference 'v1.2.10' } '*'
         }
         Assert-Index 'v1.2.10' $nextSource
+
+        $templateFixtures = Join-Path $temporary 'drifted-installer'
+        $templatePackaging = Join-Path $templateFixtures 'packaging'
+        [IO.Directory]::CreateDirectory($templatePackaging) | Out-Null
+        Copy-Item -LiteralPath $publisher -Destination $templateFixtures
+        Copy-Item -LiteralPath $getLayout -Destination $templatePackaging
+        $driftedPublisher = Join-Path $templateFixtures 'Publish-Distributions.ps1'
+        $template = [IO.File]::ReadAllText((Join-Path $product 'tools/packaging/install.sh')).Replace("`r`n", "`n")
+        $receipt | ConvertTo-Json | Set-Content -LiteralPath $receiptPath -Encoding utf8NoBOM
+        foreach ($drift in @($template.Replace('channel=release', 'channel=nightly'), "$template`nchannel=release`n")) {
+            [IO.File]::WriteAllText((Join-Path $templatePackaging 'install.sh'), $drift)
+            Assert-Rejected { & $driftedPublisher -Directory $nextFixture -Source $nextSource -Reference main } '*exactly one standalone channel=release assignment*'
+        }
     }
     finally {
         Pop-Location

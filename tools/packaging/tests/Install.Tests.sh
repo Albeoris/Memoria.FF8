@@ -13,6 +13,7 @@ bridge=v0.10.3
 modern=v1.0.0
 bridge_id=$(printf '%040d' 1)
 modern_id=$(printf '%040d' 2)
+nightly_id=$(printf '%040d' 3)
 export fixtures repo bridge modern bridge_id modern_id
 
 fail() {
@@ -63,23 +64,26 @@ create_archive() (
 
 # A downloaded updater verifies the handoff contract and records execution
 # before simulating a fresh install or replacing only the owned launcher files.
-for release in "$bridge" "$modern"; do
+for release in "$bridge" "$modern" nightly; do
     mkdir "$fixtures/$release"
-    if [ "$release" = "$bridge" ]; then
-        build_id=$bridge_id
-    else
-        build_id=$modern_id
-    fi
+    case "$release" in
+        "$bridge") build_id=$bridge_id ;;
+        "$modern") build_id=$modern_id ;;
+        nightly) build_id=$nightly_id ;;
+    esac
     manifest="$fixtures/$release/release-artifacts.json"
     printf '{\n  "releasePage":"%s/releases/tag/%s",\n  "schemaVersion":2,\n  "source":"%s",\n  "tag":"%s",\n  "minBootstrapProtocol":2,\n  "artifacts":[\n' "$repo" "$release" "$build_id" "$release" > "$manifest"
     separator=''
     for rid in linux-x64 osx-x64 osx-arm64; do
+        if [ "$release" = nightly ] && [ "$rid" != linux-x64 ]; then
+            continue
+        fi
         root=$temporary/$release/$rid
         case "$rid" in
             linux-*)
                 linux_package=$root
                 updater=Memoria.Launcher
-                if [ "$release" = "$modern" ]; then
+                if [ "$release" != "$bridge" ]; then
                     linux_package="$root/Wrapped payload"
                     updater='Wrapped payload/Bootstrap Tools/Install Helper'
                     mkdir -p "$linux_package/Bootstrap Tools"
@@ -94,7 +98,7 @@ for release in "$bridge" "$modern"; do
             osx-*)
                 bundle=Memoria.FF8.app
                 updater=$bundle/Contents/MacOS/Memoria.Launcher
-                if [ "$release" = "$modern" ]; then
+                if [ "$release" != "$bridge" ]; then
                     bundle='Wrapped payload/Verified App.app'
                     updater="$bundle/Contents/Updater Tools/Install Helper"
                     mkdir -p "$root/$bundle/Contents/Updater Tools"
@@ -148,14 +152,14 @@ else
 fi
 SH
         chmod 755 "$root/$updater"
-        if [ "$release" = "$modern" ]; then
+        if [ "$release" != "$bridge" ]; then
             cp "$root/$updater" "$native"
         fi
-        if [ "$release" = "$bridge" ]; then
-            archive=Memoria-FF8-$rid.tar.gz
-        else
-            archive="Memoria-package-$rid-v1.zip"
-        fi
+        case "$release" in
+            "$bridge") archive=Memoria-FF8-$rid.tar.gz ;;
+            "$modern") archive="Memoria-package-$rid-v1.zip" ;;
+            nightly) archive="Memoria-package-$rid-nightly.zip" ;;
+        esac
         artifact=$fixtures/$release/$archive
         create_archive "$root" "$artifact"
         printf '%s    {"rid":"%s","name":"%s","url":"%s/releases/download/%s/%s","size":%s,"sha256":"%s","updater":"%s"}' "$separator" "$rid" "$archive" "$repo" "$release" "$archive" "$(wc -c < "$artifact" | tr -d '[:space:]')" "$(digest "$artifact")" "$updater" >> "$manifest"
@@ -290,13 +294,11 @@ export release destination expected_url expected_rid expected_build updater_succ
 
 select_release() {
     release=$1
-    if [ "$release" = "$bridge" ]; then
-        expected_build=$bridge_id
-        asset=Memoria-FF8-$expected_rid.tar.gz
-    else
-        expected_build=$modern_id
-        asset="Memoria-package-$expected_rid-v1.zip"
-    fi
+    case "$release" in
+        "$bridge") expected_build=$bridge_id; asset=Memoria-FF8-$expected_rid.tar.gz ;;
+        "$modern") expected_build=$modern_id; asset="Memoria-package-$expected_rid-v1.zip" ;;
+        nightly) expected_build=$nightly_id; asset="Memoria-package-$expected_rid-nightly.zip" ;;
+    esac
     expected_url="$repo/releases/download/$release/$asset"
     cp "$fixtures/$release/release-artifacts.json" "$HOME/manifest.json"
     case "$transfer" in
@@ -316,7 +318,17 @@ select_release() {
     if [ "$transfer" = duplicate-pointer ]; then
         duplicate='"schemaVersion":2,'
     fi
-    printf '{%s"schemaVersion":2,"channels":{"nightly":{"tag":"nightly","buildId":"ignored","manifestUrl":"https://invalid.example/nightly","sha256":"ignored"},"release":{"tag":"%s","buildId":"%s","manifestUrl":"%s/releases/download/%s/release-artifacts.json","sha256":"%s"}}}\n' "$duplicate" "$release" "$expected_build" "$repo" "$release" "$(digest "$HOME/manifest.json")" > "$HOME/pointer.json"
+    stable_tag=$release
+    stable_build=$expected_build
+    stable_manifest="$HOME/manifest.json"
+    if [ "$release" = nightly ]; then
+        stable_tag=$modern
+        stable_build=$modern_id
+        stable_manifest="$fixtures/$modern/release-artifacts.json"
+    fi
+    printf '{%s"schemaVersion":2,"channels":{"nightly":{"tag":"nightly","buildId":"%s","manifestUrl":"%s/releases/download/nightly/release-artifacts.json","sha256":"%s"},"release":{"tag":"%s","buildId":"%s","manifestUrl":"%s/releases/download/%s/release-artifacts.json","sha256":"%s"}}}\n' \
+        "$duplicate" "$nightly_id" "$repo" "$(digest "$fixtures/nightly/release-artifacts.json")" \
+        "$stable_tag" "$stable_build" "$repo" "$stable_tag" "$(digest "$stable_manifest")" > "$HOME/pointer.json"
     if [ "$transfer" = malformed-pointer ]; then
         printf '\\x' >> "$HOME/pointer.json"
     fi
@@ -335,6 +347,7 @@ scenario() {
     signature_valid=yes
     steam_running=yes
     updater_success=yes
+    installer="$packaging/install.sh"
     if [ "$kernel" = Linux ]; then
         destination=$HOME/Games/Memoria-FF8
         launch_target=$destination/Memoria.Launcher
@@ -347,7 +360,7 @@ scenario() {
 }
 
 install() {
-    /bin/sh "$packaging/install.sh" "$@"
+    /bin/sh "$installer" "$@"
 }
 
 expect_failure() {
@@ -409,6 +422,18 @@ check_success
 scenario fresh Linux x86_64 linux-x64
 install
 check_success
+cp "$HOME/pointer.json" "$temporary/shared-pointer.json"
+
+scenario nightly Linux x86_64 linux-x64
+select_release nightly
+cmp "$HOME/pointer.json" "$temporary/shared-pointer.json" || fail 'stable and nightly were not tested against the same pointer'
+installer="$temporary/nightly-install.sh"
+sed 's/^channel=release$/channel=nightly/' "$packaging/install.sh" > "$installer"
+sed 's/"tag":"nightly"/"tag":"v1.0.0"/' "$temporary/shared-pointer.json" > "$HOME/pointer.json"
+expect_failure 'wrong nightly tag' 'update pointer has no valid nightly entry'
+cp "$temporary/shared-pointer.json" "$HOME/pointer.json"
+install
+check_success
 
 scenario invalid Linux x86_64 linux-x64
 for transfer in interrupted corrupt-manifest wrong-size corrupt bad-updater bad-mode bad-link foreign-archive duplicate-pointer malformed-pointer; do
@@ -421,7 +446,7 @@ for transfer in interrupted corrupt-manifest wrong-size corrupt bad-updater bad-
         bad-updater) error='updater path is not a safe relative file path' ;;
         bad-mode|bad-link) error='unsupported entry types or its updater is not executable' ;;
         foreign-archive) error='archive URL does not match' ;;
-        duplicate-pointer|malformed-pointer) error='stable release pointer is invalid' ;;
+        duplicate-pointer|malformed-pointer) error='update pointer has no valid release entry' ;;
     esac
     expect_failure "$transfer" "$error"
     [ ! -e "$destination" ] && [ ! -e "$HOME/updater-runs" ] || fail "$transfer reached the updater"
