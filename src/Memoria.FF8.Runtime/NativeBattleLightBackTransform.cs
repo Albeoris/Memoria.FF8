@@ -113,14 +113,13 @@ public static class NativeBattleLightBackTransform
     internal readonly record struct Result(int? X, int? Y, int? Z)
     {
         internal int? FirstIr => Saturate(X);
+        internal uint? Flags => X.HasValue && Y.HasValue && Z.HasValue
+            ? (X != FirstIr ? 0x81000000u : 0) | (Y != Saturate(Y) ? 0x80800000u : 0) | (Z != Saturate(Z) ? 0x00400000u : 0)
+            : null;
 
         internal NativeBattleScriptedColorRegisters Publish(NativeBattleScriptedColorRegisters colors)
         {
-            int? y = Saturate(Y);
-            int? z = Saturate(Z);
-            int? x = FirstIr;
-            uint flags = (X != x ? 0x81000000u : 0) | (Y != y ? 0x80800000u : 0) | (Z != z ? 0x00400000u : 0);
-            return colors with { Mac = [X, Y, Z], Ir = [x, y, z], Flags = X.HasValue && Y.HasValue && Z.HasValue ? flags : null };
+            return colors with { Mac = [X, Y, Z], Ir = [FirstIr, Saturate(Y), Saturate(Z)], Flags = Flags };
         }
 
         private static int? Saturate(int? value) => value is int actual ? Math.Clamp(actual, short.MinValue, short.MaxValue) : null;

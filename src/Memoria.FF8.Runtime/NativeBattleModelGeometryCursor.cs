@@ -17,6 +17,7 @@ internal readonly struct NativeBattleModelGeometryCursor
     }
 
     internal NativeBattleEffectArena Read(int length) => source.ReadArena(Offset, length);
+    internal NativeBattleModelGeometryRead ReadFields(int length) => source.ReadFields(Offset, length);
     internal NativeBattleEffectArena Write(NativeBattleEffectArena destination, int field) => source.WriteCursor(destination, field, Offset);
 
     internal NativeBattleModelGeometryCursor Align4()

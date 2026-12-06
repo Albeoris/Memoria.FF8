@@ -7,7 +7,7 @@ namespace Memoria.FF8.Runtime;
 public static class NativeBattleGeometry
 {
     private readonly record struct LoadedVector0(ImmutableArray<byte> Data, ImmutableArray<bool> Known);
-    private readonly record struct ProjectionControls(uint Mac0, uint Ir0, uint Flags);
+    internal readonly record struct ProjectionControls(uint Mac0, uint Ir0, uint Flags);
 
     internal struct LoadedVector0ProjectionAccumulator
     {
@@ -355,7 +355,7 @@ public static class NativeBattleGeometry
         return new(geometry, PublishMacState(step.Colors, last.X, last.Y, last.Z, controls.Flags, controls.Ir0, CaptureVector0(v0)));
     }
 
-    private static uint AverageDepth3(ushort a, ushort b, ushort c, short zsf3)
+    internal static uint AverageDepth3(ushort a, ushort b, ushort c, short zsf3)
     {
         return unchecked((uint)((a + b + c) * zsf3)) >> 12;
     }
@@ -363,17 +363,19 @@ public static class NativeBattleGeometry
     public static NativeBattleGeometryRegisterStep Clip45EE10(NativeBattleGeometryRegisterStep step)
     {
         Validate(step);
-        uint a = Require(step.Geometry.Sxy[0]);
-        uint b = Require(step.Geometry.Sxy[1]);
-        uint c = Require(step.Geometry.Sxy[2]);
+        uint mac = ClipArea45EE10(Require(step.Geometry.Sxy[0]), Require(step.Geometry.Sxy[1]), Require(step.Geometry.Sxy[2]));
+        return step with { Geometry = step.Geometry with { Mac0 = mac }, Colors = step.Colors with { Flags = 0 } };
+    }
+
+    internal static uint ClipArea45EE10(uint a, uint b, uint c)
+    {
         int x0 = unchecked((short)a);
         int x1 = unchecked((short)b);
         int x2 = unchecked((short)c);
         int y0 = unchecked((short)(a >> 16));
         int y1 = unchecked((short)(b >> 16));
         int y2 = unchecked((short)(c >> 16));
-        uint mac = unchecked((uint)(x0 * (y1 - y2) + x1 * (y2 - y0) + x2 * (y0 - y1)));
-        return step with { Geometry = step.Geometry with { Mac0 = mac }, Colors = step.Colors with { Flags = 0 } };
+        return unchecked((uint)(x0 * (y1 - y2) + x1 * (y2 - y0) + x2 * (y0 - y1)));
     }
 
     public static NativeBattleGeometryRegisterStep Average45E5C0(NativeBattleGeometryRegisterStep step, short zsf3)
@@ -406,7 +408,7 @@ public static class NativeBattleGeometry
         return PublishProjectionState(step, observed, CalculateProjectionControls(observed, flags, dqa, dqb), sxy, sz, loadedVector);
     }
 
-    private static ProjectionControls CalculateProjectionControls(NativeBattleModuleProjectionObservation observed, uint flags, short dqa, int dqb)
+    internal static ProjectionControls CalculateProjectionControls(NativeBattleModuleProjectionObservation observed, uint flags, short dqa, int dqb)
     {
         double cue = (double)dqa * observed.Factor;
         cue *= 65536d;

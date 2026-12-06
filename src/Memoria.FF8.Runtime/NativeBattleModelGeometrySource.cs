@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+
 namespace Memoria.FF8.Runtime;
 
 /// <summary>Call-local relative geometry reader with its actual resource owner and guest-address domain.</summary>
@@ -6,10 +8,11 @@ public readonly struct NativeBattleModelGeometrySource
     private readonly Func<int, int, byte[]>? read;
     private readonly uint? numericAddress;
     private readonly Func<int, int, NativeBattleEffectArena>? readArena;
+    private readonly NativeBattleModelResourceView? cpuView;
     public NativeBattleResourcePointer Owner { get; }
     public long PresentationIdentity { get; }
 
-    private NativeBattleModelGeometrySource(NativeBattleResourcePointer owner, Func<int, int, byte[]> read, long identity, Func<int, int, NativeBattleEffectArena>? readArena = null)
+    private NativeBattleModelGeometrySource(NativeBattleResourcePointer owner, Func<int, int, byte[]> read, long identity, Func<int, int, NativeBattleEffectArena>? readArena = null, NativeBattleModelResourceView? cpuView = null)
     {
         if (!owner.HasValidOwner() || owner.CpuRow is not null)
         {
@@ -19,6 +22,7 @@ public readonly struct NativeBattleModelGeometrySource
         Owner = owner;
         this.read = read;
         this.readArena = readArena;
+        this.cpuView = cpuView;
         numericAddress = owner.Cpu?.TryPhysicalAddress() ?? owner.StagingAddress;
         PresentationIdentity = identity;
     }
@@ -44,6 +48,17 @@ public readonly struct NativeBattleModelGeometrySource
         return readArena is not null ? readArena(offset, length) : NativeBattleEffectArena.Clear().Write(0, read!(offset, length));
     }
 
+    internal NativeBattleModelGeometryRead ReadFields(int offset, int length)
+    {
+        Require(offset, length);
+        if (readArena is not null)
+        {
+            return new(readArena(offset, length));
+        }
+        ReadOnlyMemory<byte> data = cpuView is { } view ? view.ReadMemory(offset, length) : read!(offset, length);
+        return data.Length == length ? new(data) : new(NativeBattleEffectArena.Clear().Write(0, data.Span));
+    }
+
     internal int AlignmentResidue => Owner.Cpu is { EnemyResourceId: not null } enemy ? (int)(enemy.NativePlacementAddress & 3) : numericAddress is uint address ? (int)(address & 3) : (int)((Owner.Cpu!.EffectiveLayout.BaseAddress + (uint)(Owner.Cpu.Offset & 3)) & 3);
 
     public static NativeBattleModelGeometrySource Open(NativeBattleModelCpuResources cpu, NativeBattleFileStaging staging, NativeBattleResourcePointer pointer, Func<int, int, byte[]> readShared)
@@ -58,7 +73,7 @@ public readonly struct NativeBattleModelGeometrySource
             int length = Math.Min(pointer.Length ?? available, available);
             NativeBattleModelResourceView view = NativeBattleModelResourceView.Open(cpu, staging, pointer, length);
             long identity = reference.ResourceOnly || reference.EnemyResourceId is not null ? NativeBattlePilotVisualLifetimes.EpochFor(bank) : reference.PhysicalAddress;
-            return new(pointer with { Length = length }, view.Read, identity);
+            return new(pointer with { Length = length }, view.Read, identity, cpuView: view);
         }
         return OpenShared(pointer, readShared);
     }
@@ -129,4 +144,24 @@ public readonly struct NativeBattleModelGeometrySource
             throw new InvalidDataException("Model geometry read or cursor leaves its actual source extent.");
         }
     }
+}
+
+internal readonly struct NativeBattleModelGeometryRead
+{
+    private readonly ReadOnlyMemory<byte> bytes;
+    private readonly NativeBattleEffectArena? arena;
+
+    internal NativeBattleModelGeometryRead(ReadOnlyMemory<byte> bytes)
+    {
+        this.bytes = bytes;
+    }
+
+    internal NativeBattleModelGeometryRead(NativeBattleEffectArena arena)
+    {
+        this.arena = arena;
+    }
+
+    internal ushort UInt16(int offset) => arena is null ? BinaryPrimitives.ReadUInt16LittleEndian(bytes.Span[offset..]) : arena.ReadUInt16(offset);
+    internal uint UInt32(int offset) => arena is null ? BinaryPrimitives.ReadUInt32LittleEndian(bytes.Span[offset..]) : arena.ReadUInt32(offset);
+    internal short Int16(int offset) => unchecked((short)UInt16(offset));
 }

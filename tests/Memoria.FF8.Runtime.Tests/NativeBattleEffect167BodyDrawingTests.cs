@@ -89,6 +89,44 @@ public sealed class NativeBattleEffect167BodyDrawingTests
     }
 
     [Fact]
+    public void Repeated_vertex_projection_keeps_the_complete_native_fifo_and_register_image()
+    {
+        byte[] geometry = Geometry(false, false);
+        geometry.AsSpan(52, 6).Clear();
+        NativeBattleEffect167BodyStep body = Draw(geometry);
+        NativeBattleEffectMemory initial = Memory();
+        NativeBattleGeometryRegisterStep expected = new(NativeBattleGeometry.LoadMatrix(initial.GeometryRegisters!, Identity(2000), true, true, null), initial.ScriptedColorRegisters!);
+        for (int slot = 0; slot < 3; slot++)
+        {
+            expected = NativeBattleGeometry.LoadVector(expected, slot, new(-100, -100, 0), null);
+        }
+        expected = NativeBattleGeometry.ProjectTriple(expected, new(null, 100, 160, 108), initial.ScriptedGraphics!.Dqa, initial.ScriptedGraphics.Dqb);
+        expected = NativeBattleGeometry.Clip45EE10(expected);
+        NativeBattleGeometryRegisterStep actual = new(body.Memory.GeometryRegisters!, body.Memory.ScriptedColorRegisters!);
+        Assert.Equal(NativeBattleTestSnapshots.Json(expected), NativeBattleTestSnapshots.Json(actual));
+        Assert.Empty(body.Batch.Attempts);
+    }
+
+    [Fact]
+    public void Reached_shared_geometry_reads_current_vertex_and_material_bytes_on_each_draw()
+    {
+        byte[] bytes = Geometry(false, false);
+        NativeBattleModelGeometrySource live = NativeBattleModelGeometrySource.OpenShared(new(null, 0x20000, bytes.Length), (offset, length) => bytes.AsSpan(offset, length).ToArray());
+        NativeBattleEffect167BodyStep before = Draw(bytes, resourceSource: live);
+
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(14), -180);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(64), 0x02450304);
+        NativeBattleEffect167BodyStep after = Draw(bytes, resourceSource: live);
+        NativeBattleEffect167BodyStep native = Draw(bytes);
+
+        NativeBattleGeometryPrimitive original = Assert.Single(before.Batch.Attempts).Primitive!;
+        NativeBattleGeometryPrimitive changed = Assert.Single(after.Batch.Attempts).Primitive!;
+        Assert.NotEqual(original.Words[1], changed.Words[1]);
+        Assert.NotEqual(original.Words[2], changed.Words[2]);
+        Assert.Equal(NativeBattleTestSnapshots.Json(native), NativeBattleTestSnapshots.Json(after));
+    }
+
+    [Fact]
     public void Quad_first_gate_rejection_skips_second_triangle_even_with_invalid_fourth_index()
     {
         byte[] geometry = Geometry(true, false);
