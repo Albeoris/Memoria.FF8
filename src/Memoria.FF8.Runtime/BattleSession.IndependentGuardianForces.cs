@@ -6,6 +6,8 @@ public sealed record BattleIndependentGuardianInvocation(BattleNativeAction? Act
 
 public sealed partial class BattleSession
 {
+    private const ushort GysahlGreensItem = 30;
+
     private bool IsIndependentGuardianSummon(BattleAbility ability, int actionId, BattleNativeAction? native)
     {
         if (ability == BattleAbility.Item)
@@ -36,7 +38,7 @@ public sealed partial class BattleSession
         {
             return false;
         }
-        if (item.ActionId == 30)
+        if (item.ActionId == GysahlGreensItem)
         {
             return Enumerable.Range(0, 4).All(variant => HasChild(variant + 2, 11));
         }
@@ -47,6 +49,23 @@ public sealed partial class BattleSession
             return definition.NativeActions.Count(action => action is { Command: 244, KernelSection: 9, HitCount: 1, Statuses0: 0, Statuses1: 0 } &&
                 action.ActionId == id && action.AttackType == attackType && ExpandedBattleActionRules.SupportsContacts(action)) == 1;
         }
+    }
+
+    /// <summary>Finds the installed child effect of the available PocketStation summon item.</summary>
+    public ushort? FindChocoboItemEffectForPreparation()
+    {
+        if (!nativeItems.Any(stock => stock.ItemId == GysahlGreensItem && stock.Count > 0) || definition.NativePocketStation is not { } pocket ||
+            pocket.Raw.IsDefault || pocket.Raw.Length != 64 || (pocket.Flags & 3) != 1 || pocket.AttackVariant > 3)
+        {
+            return null;
+        }
+        BattleNativeAction? item = installedActions.FindNative(4, GysahlGreensItem, crisis: null);
+        return item is not null && SupportsExpandedIndependentGuardianItem(item) ? FindInstalledNativeAction(244, ChocoboActionId(pocket)).MagicId : null;
+    }
+
+    private static ushort ChocoboActionId(NativePocketStationState pocket)
+    {
+        return checked((ushort)(pocket.AttackVariant + 2));
     }
 
     private bool HasAcquiredGuardianForce => guardianForces.Values.Any(gf => gf.Acquired);
@@ -72,7 +91,7 @@ public sealed partial class BattleSession
         {
             return;
         }
-        if (item.ActionId == 30)
+        if (item.ActionId == GysahlGreensItem)
         {
             NativePocketStationState pocket = definition.NativePocketStation ?? throw new NotSupportedException("Gysahl Greens requires its canonical PocketStation saved block.");
             pocket.Validate();
@@ -121,7 +140,7 @@ public sealed partial class BattleSession
         BattleNativeAction? effect;
         byte level;
         int? failure = null;
-        if (item.ActionId == 30)
+        if (item.ActionId == GysahlGreensItem)
         {
             NativePocketStationState pocket = definition.NativePocketStation!;
             level = pocket.Level == 0 ? (byte)1 : pocket.Level;
@@ -137,7 +156,7 @@ public sealed partial class BattleSession
             }
             else
             {
-                effect = FindInstalledNativeAction(244, checked((ushort)(pocket.AttackVariant + 2)));
+                effect = FindInstalledNativeAction(244, ChocoboActionId(pocket));
             }
         }
         else

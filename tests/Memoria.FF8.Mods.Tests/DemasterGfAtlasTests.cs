@@ -110,13 +110,16 @@ public sealed class DemasterGfAtlasTests
         }
         BcEncoder encoder = new(CompressionFormat.Bc7);
         byte[] blocks = encoder.EncodeToRawBytes(MemoryMarshal.AsBytes(pixels.AsSpan()), size, size, PixelFormat.Rgba32, 0, out _, out _);
-        byte[] bytes = new byte[148 + blocks.Length];
-        foreach ((int offset, uint value) in new (int, uint)[] { (0, 0x20534444), (4, 124), (12, size), (16, size), (28, 1), (76, 32), (80, 4), (84, 0x30315844), (128, 98), (132, 3), (140, 1) })
+        byte[] mipBlocks = encoder.EncodeToRawBytes(MemoryMarshal.AsBytes(pixels.AsSpan(0, size * size / 4)), size / 2, size / 2, PixelFormat.Rgba32, 0, out _, out _);
+        byte[] bytes = new byte[148 + blocks.Length + mipBlocks.Length];
+        foreach ((int offset, uint value) in new (int, uint)[] { (0, 0x20534444), (4, 124), (12, size), (16, size), (28, 2), (76, 32), (80, 4), (84, 0x30315844), (128, 98), (132, 3), (140, 1) })
         {
             BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(offset), value);
         }
         blocks.CopyTo(bytes, 148);
-        PixelImage expected = TextureImageDecoder.Decode(bytes, relativePath).Image;
+        mipBlocks.CopyTo(bytes, 148 + blocks.Length);
+        DecodedTextureImage expected = TextureImageDecoder.Decode(bytes, relativePath);
+        int materializationBytes = size * size * 4 + size * size;
         string physical = Path.GetTempFileName();
         try
         {
@@ -124,20 +127,20 @@ public sealed class DemasterGfAtlasTests
             ModFile file = OpenVersion(1);
             DemasterTextureResolver resolver = Resolver(file);
             TextureSourceAtlasAddress address = new("mag777", 0, 1, size, size, 0, 0, size, size);
-            Assert.Null(resolver.PrepareCompressedGfAtlas(Context(address), bytes.Length - 1, size * size * 4));
-            Assert.Null(resolver.PrepareCompressedGfAtlas(Context(address), bytes.Length, size * size * 4 - 1));
+            Assert.Null(resolver.PrepareCompressedGfAtlas(Context(address), bytes.Length - 1, materializationBytes));
+            Assert.Null(resolver.PrepareCompressedGfAtlas(Context(address), bytes.Length, materializationBytes - 1));
 
-            var prepared = resolver.PrepareCompressedGfAtlas(Context(address with { PrepareSceneCopyPixels = true }), bytes.Length, size * size * 4);
+            var prepared = resolver.PrepareCompressedGfAtlas(Context(address with { PrepareCropPixels = true }), bytes.Length, materializationBytes);
             Assert.True(prepared.HasValue);
             PixelImage source = prepared.Value.Image.Image;
             Bc7TextureLevel encoding = Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(source));
             Assert.NotNull(encoding.FileVersion);
-            Assert.Equal((bytes.Length, size * size * 4), ((int)prepared.Value.EncodedBytes, (int)prepared.Value.MaterializationBytes));
+            Assert.Equal((bytes.Length, materializationBytes), ((int)prepared.Value.EncodedBytes, (int)prepared.Value.MaterializationBytes));
             Assert.Same(source, resolver.Resolve(Context(address))!.Image);
             Rgba32[] sceneCopy = encoding.CopyPixelsForEditing();
-            Assert.Equal(expected.Pixels, sceneCopy);
+            Assert.Equal(expected.Image.Pixels, sceneCopy);
             sceneCopy[0] = new(7, 9, 13, 17);
-            Assert.Equal(expected.Pixels, encoding.CopyPixelsForEditing());
+            Assert.Equal(expected.Image.Pixels, encoding.CopyPixelsForEditing());
             Assert.False(source.HasExposedPixels);
             Assert.Same(encoding, Bc7TextureLevel.Find(source));
 
@@ -149,23 +152,55 @@ public sealed class DemasterGfAtlasTests
             Assert.NotSame(crop.Image, neighbor.Image);
             Assert.Same(source, crop.NativeBattleSampling!.Image.Value);
             Assert.Same(source, neighbor.NativeBattleSampling!.Image.Value);
-            for (int y = 0; y < shifted.Height; y++)
+            Assert.Single(crop.MipLevels!);
+            Assert.True(crop.Image.HasExposedPixels);
+            Assert.Null(Bc7TextureLevel.Find(crop.Image));
+            AssertPixels(expected.Image, crop.Image, 12, 6);
+            AssertPixels(expected.Image, neighbor.Image, 5, 6);
+
+            TextureSourceAtlasAddress aligned = address with { Width = 8, Height = 8, SampleXOffset = 8 };
+            TextureReplacement right = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(aligned)));
+            TextureReplacement left = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(aligned with { SampleXOffset = 0 })));
+            DemasterTextureResolver coldResolver = Resolver(OpenVersion(3));
+            TextureReplacement unprepared = Assert.IsType<TextureReplacement>(coldResolver.Resolve(Context(aligned)));
+            Assert.Null(Bc7TextureLevel.Find(unprepared.Image));
+            AssertPixels(expected.Image, unprepared.Image, 8, 0);
+            Assert.Equal(2, right.MipLevels!.Count);
+            for (int mip = 0; mip < right.MipLevels.Count; mip++)
             {
-                for (int x = 0; x < shifted.Width; x++)
-                {
-                    Assert.Equal(expected[Math.Min(size - 1, shifted.X + shifted.SampleXOffset + x), shifted.Y + y], crop.Image[x, y]);
-                    Assert.Equal(expected[shifted.X + x, shifted.Y + y], neighbor.Image[x, y]);
-                }
+                PixelImage rightLevel = right.MipLevels[mip];
+                Bc7TextureLevel rightBlocks = Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(rightLevel));
+                Bc7TextureLevel leftBlocks = Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(left.MipLevels![mip]));
+                Assert.Null(rightBlocks.FileVersion);
+                Assert.NotSame(rightBlocks, leftBlocks);
+                Assert.Equal(mip, rightBlocks.MipIndex);
+                ReadOnlySpan<byte> originalBlocks = mip == 0 ? blocks : mipBlocks;
+                Assert.True(rightBlocks.Blocks[..rightBlocks.RowPitch].SequenceEqual(originalBlocks.Slice(rightBlocks.RowPitch, rightBlocks.RowPitch)));
+                AssertPixels(expected.MipLevels[mip], rightLevel, 8 >> mip, 0);
+                AssertPixels(expected.MipLevels[mip], left.MipLevels[mip], 0, 0);
+                Assert.Null(Bc7TextureLevel.Find(rightLevel));
             }
+            TextureReplacement beyond = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(aligned with { X = 4, SampleXOffset = 14 })));
+            AssertPixels(expected.Image, beyond.Image, 18, 0);
             Assert.Same(encoding, Bc7TextureLevel.Find(source));
 
-            PixelImage coldSource = Assert.IsType<TextureReplacement>(Resolver(OpenVersion(2)).Resolve(Context(address))).Image;
+            DemasterTextureResolver sceneResolver = Resolver(OpenVersion(2));
+            var scenePrepared = sceneResolver.PrepareCompressedGfAtlas(Context(address with { PrepareSceneCopyPixels = true }), bytes.Length, materializationBytes);
+            Assert.True(scenePrepared.HasValue);
+            Bc7TextureLevel sceneEncoding = Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(scenePrepared.Value.Image.Image));
+            Assert.Equal(expected.Image.Pixels, sceneEncoding.CopyPixelsForEditing());
+            TextureReplacement sceneCrop = Assert.IsType<TextureReplacement>(sceneResolver.Resolve(Context(aligned)));
+            Assert.NotNull(Bc7TextureLevel.Find(sceneCrop.MipLevels![0]));
+            Assert.Null(Bc7TextureLevel.Find(sceneCrop.MipLevels[1]));
+            AssertPixels(expected.MipLevels[1], sceneCrop.MipLevels[1], 4, 0);
+
+            PixelImage coldSource = Assert.IsType<TextureReplacement>(coldResolver.Resolve(Context(address))).Image;
             Bc7TextureLevel coldEncoding = Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(coldSource));
             Assert.NotSame(encoding.FileVersion, coldEncoding.FileVersion);
-            Assert.Equal(expected.Pixels, coldEncoding.CopyPixelsForEditing());
-            Assert.Equal(expected.Pixels, coldEncoding.CopyPixelsForEditing());
+            Assert.Equal(expected.Image.Pixels, coldEncoding.CopyPixelsForEditing());
+            Assert.Equal(expected.Image.Pixels, coldEncoding.CopyPixelsForEditing());
             Assert.False(coldSource.HasExposedPixels);
-            Assert.Equal(expected.Pixels, coldSource.Pixels);
+            Assert.Equal(expected.Image.Pixels, coldSource.Pixels);
             Assert.Null(Bc7TextureLevel.Find(coldSource));
         }
         finally
@@ -176,6 +211,17 @@ public sealed class DemasterGfAtlasTests
         ModFile OpenVersion(long revision)
         {
             return new("Demaster/Fixture", ModFormat.Demaster, relativePath, revision, () => throw new InvalidOperationException("The selected file version owns the atlas.")) { OpenTextureVersion = () => File.OpenRead(physical) };
+        }
+
+        static void AssertPixels(PixelImage source, PixelImage crop, int sourceX, int sourceY)
+        {
+            for (int y = 0; y < crop.Height; y++)
+            {
+                for (int x = 0; x < crop.Width; x++)
+                {
+                    Assert.Equal(source[Math.Min(source.Width - 1, sourceX + x), sourceY + y], crop[x, y]);
+                }
+            }
         }
     }
 

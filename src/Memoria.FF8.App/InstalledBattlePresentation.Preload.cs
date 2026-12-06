@@ -35,6 +35,10 @@ internal sealed partial class InstalledBattlePresentation
                 yield return (native.MagicId, guardianCommandOwners.Any(actor => battle.CanSelectExpandedGuardianForce(actor.Id, action.Id)));
             }
         }
+        if (party.Any(actor => actor.Abilities.Contains(BattleAbility.Item)) && battle.FindChocoboItemEffectForPreparation() is ushort chocoboEffect)
+        {
+            yield return (chocoboEffect, true);
+        }
         foreach (BattleCombatant caster in party.Where(actor => actor.Abilities.Contains(BattleAbility.Magic)))
         {
             spells.UnionWith(caster.MagicStocks.Select(stock => stock.Id));

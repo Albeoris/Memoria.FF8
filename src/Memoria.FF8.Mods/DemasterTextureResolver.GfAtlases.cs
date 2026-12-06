@@ -83,7 +83,7 @@ public sealed partial class DemasterTextureResolver
         return source;
     }
 
-    /// <summary>Retains the selected versioned BC7 source within the encoded and decoded byte budgets.</summary>
+    /// <summary>Retains the selected versioned BC7 source and any requested pixel preparation within the byte budgets.</summary>
     public (DecodedModImage Image, long EncodedBytes, long MaterializationBytes)? PrepareCompressedGfAtlas(TextureBuildContext context, long encodedBytes, long materializationBytes)
     {
         if (encodedBytes <= 0 || materializationBytes <= 0 || context.NativeAtlas is not { UnsupportedReason: null } address || FindGfAtlas(context) is not { } file)
@@ -94,9 +94,19 @@ public sealed partial class DemasterTextureResolver
         if (prepared is { } compressed)
         {
             _ = GfAtlasScale(file, compressed.Image.Image, address.CanvasWidth, address.CanvasHeight);
-            if (address.PrepareSceneCopyPixels && Bc7TextureLevel.Find(compressed.Image.Image) is { } blocks)
+            if (address.PrepareCropPixels)
             {
-                _ = blocks.ReadPixels();
+                foreach (PixelImage image in compressed.Image.MipLevels)
+                {
+                    if (Bc7TextureLevel.Find(image) is { } blocks)
+                    {
+                        _ = blocks.ReadPixels();
+                    }
+                }
+            }
+            else if (address.PrepareSceneCopyPixels && Bc7TextureLevel.Find(compressed.Image.Image) is { } sceneBlocks)
+            {
+                _ = sceneBlocks.ReadPixels();
             }
         }
         return prepared;
@@ -165,10 +175,19 @@ public sealed partial class DemasterTextureResolver
             {
                 break;
             }
-            PixelImage crop = new(width, height);
             int sourceX = checked(x + (int)((long)address.SampleXOffset * image.Width / address.CanvasWidth));
+            Bc7TextureLevel? blocks = Bc7TextureLevel.Find(image);
+            // Preparing a block crop before the shared pixels would shift a first decode to a later clamped window.
+            if (blocks is { HasReadPixels: true } && blocks.TryCropAligned(sourceX, y, width, height) is { } compressedCrop)
+            {
+                levels.Add(compressedCrop);
+                // Reserve bytes for the aligned BC7 blocks and any later RGBA materialization.
+                bytes += (long)width * height * 5;
+                continue;
+            }
+            PixelImage crop = new(width, height);
             int copyWidth = Math.Clamp(image.Width - sourceX, 0, width);
-            ReadOnlySpan<Rgba32> sourcePixels = Bc7TextureLevel.Find(image) is { } blocks ? blocks.ReadPixels() : image.Pixels;
+            ReadOnlySpan<Rgba32> sourcePixels = blocks is not null ? blocks.ReadPixels() : image.Pixels;
             for (int row = 0; row < height; row++)
             {
                 Span<Rgba32> target = crop.Pixels.AsSpan(row * width, width);

@@ -7,7 +7,7 @@ using CommunityToolkit.HighPerformance;
 
 namespace Memoria.FF8.Resources;
 
-/// <summary>Original byte-domain BC7 blocks for one whole image level, before anyone accesses its writable pixels.</summary>
+/// <summary>Original byte-domain BC7 blocks for an image level, before anyone accesses its writable pixels.</summary>
 public sealed class Bc7TextureLevel
 {
     private static readonly ConditionalWeakTable<PixelImage, Bc7TextureLevel> Levels = new();
@@ -110,11 +110,43 @@ public sealed class Bc7TextureLevel
     public ReadOnlySpan<byte> Blocks => blocks.Span;
     internal ReadOnlyMemory<byte> EncodedLevel => blocks;
 
+    internal PixelImage CreateDeferredImage()
+    {
+        PixelImage? image = null;
+        image = PixelImage.FromDeferredPixels(width, height, () =>
+        {
+            Release(image!);
+            return DecodePixels();
+        });
+        Register(image);
+        return image;
+    }
+
+    internal PixelImage? TryCropAligned(int x, int y, int cropWidth, int cropHeight)
+    {
+        if (((x | y | cropWidth | cropHeight) & 3) != 0 || x < 0 || y < 0 || cropWidth <= 0 || cropHeight <= 0 || (long)x + cropWidth > width || (long)y + cropHeight > height)
+        {
+            return null;
+        }
+        int pitch = cropWidth / 4 * 16;
+        int rows = cropHeight / 4;
+        byte[] croppedBlocks = new byte[checked(pitch * rows)];
+        for (int row = 0; row < rows; row++)
+        {
+            blocks.Span.Slice((y / 4 + row) * RowPitch + x / 4 * 16, pitch).CopyTo(croppedBlocks.AsSpan(row * pitch, pitch));
+        }
+        // The crop has its own image identity, distinct from every level of the mounted file.
+        Bc7TextureLevel cropped = new(croppedBlocks, cropWidth, cropHeight, pitch, 0, null, MipIndex);
+        return cropped.CreateDeferredImage();
+    }
+
     /// <summary>Decodes a private pixel copy without opening the writable image.</summary>
     public Rgba32[] DecodePixels()
     {
         return TextureImageDecoder.DecodeBlocks(new BcDecoder(), blocks.Span, width, height, CompressionFormat.Bc7);
     }
+
+    internal bool HasReadPixels => Volatile.Read(ref readOnlyPixels)?.IsValueCreated == true;
 
     internal ReadOnlySpan<Rgba32> ReadPixels()
     {
@@ -153,12 +185,12 @@ public sealed class Bc7TextureLevel
         return level;
     }
 
-    internal void Register(PixelImage image)
+    private void Register(PixelImage image)
     {
         Levels.Add(image, this);
     }
 
-    internal static void Release(PixelImage image)
+    private static void Release(PixelImage image)
     {
         if (Levels.TryGetValue(image, out Bc7TextureLevel? level))
         {

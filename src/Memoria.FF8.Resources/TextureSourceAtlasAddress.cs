@@ -10,6 +10,7 @@ public sealed record TextureSourceAtlasAddress(string Name, int FirstImage, int 
     public string? UnsupportedReason { get; init; }
     public TextureNativeBattleResident? SamplerResident { get; init; }
     public bool PrepareSceneCopyPixels { get; init; }
+    public bool PrepareCropPixels { get; init; }
 
     public void Validate()
     {
