@@ -15,7 +15,7 @@ param(
     [ValidateSet('', 'win-x64', 'linux-x64', 'osx-x64', 'osx-arm64')]
     [string]$RuntimeIdentifier = '',
     [ValidateSet('Bridge', 'Modern')]
-    [string]$DistributionFormat = 'Bridge',
+    [string]$DistributionFormat = 'Modern',
     [string]$ArtifactsDirectory = '',
     [switch]$Test,
     [switch]$TestPortable,

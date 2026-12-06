@@ -23,7 +23,7 @@ The script publishes a self-contained launcher and dispatcher for the selected a
 
 Release packages enable `MemoriaPrecompile`: game hosts use ReadyToRun assemblies and server GC with two heaps while retaining `QuickJit=false`. App.Tests imports the same policy for published host measurements. Ordinary `dotnet build -c Release` retains `QuickJit=false` and the default GC policy; Debug is unchanged. To publish a matching standalone host, pass `-p:MemoriaPrecompile=true` and an explicit runtime identifier during restore/build and publish.
 
-Generated directories live under `artifacts/package/<RID>`. Select `-DistributionFormat Modern` for the standard ZIPs used by nightly and v1.0.0 onward. Select `-DistributionFormat Bridge` for the v0.10.3 archive layouts accepted by older Memoria updaters.
+Generated directories live under `artifacts/package/<RID>`. The default distribution format builds the standard ZIPs used by nightly and v1.0.0 onward, including the root RecompLauncher profile. Select `-DistributionFormat Bridge` to reproduce the v0.10.3 archive layouts accepted by older Memoria updaters.
 
 | Target | Modern ZIP | Bridge archive |
 | --- | --- | --- |
