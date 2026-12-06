@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace Memoria.FF8.Runtime;
 
@@ -67,7 +68,7 @@ public sealed class NativeBattlePilotModelPose
 }
 
 /// <summary>Immutable authored order and geometry within one posed surface.</summary>
-public readonly struct NativeBattlePilotPoseSurface
+public readonly struct NativeBattlePilotPoseSurface : IEquatable<NativeBattlePilotPoseSurface>
 {
     public const int PolygonSlots = 65537;
     private readonly NativeBattlePilotModelPose.Surface surface;
@@ -79,6 +80,14 @@ public readonly struct NativeBattlePilotPoseSurface
 
     public NativeBattlePilotVisualIdentity Identity => surface.Identity;
     public int PolygonCount => surface.Polygons.Length;
+    public ReadOnlySpan<Vector3> VertexPositions => surface.Positions.AsSpan();
+
+    public bool Equals(NativeBattlePilotPoseSurface other) => ReferenceEquals(surface, other.surface);
+    public override bool Equals(object? obj) => obj is NativeBattlePilotPoseSurface other && Equals(other);
+    public override int GetHashCode() => surface is null ? 0 : RuntimeHelpers.GetHashCode(surface);
+
+    internal bool SharesTopology(NativeBattlePilotPoseSurface other) => surface.Polygons == other.surface.Polygons && surface.Positions.Length == other.surface.Positions.Length;
+    internal ReadOnlyMemory<byte> PolygonVertexSelectors(int polygon) => surface.Polygons[polygon].Bytes.AsMemory();
 
     public NativeBattlePilotGeometryReference ReadPolygon(int index)
     {

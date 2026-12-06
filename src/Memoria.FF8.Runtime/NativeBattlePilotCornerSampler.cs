@@ -35,6 +35,21 @@ public readonly struct NativeBattlePilotCornerSampler
     internal bool KeepsLaterGeometry => selection == Selection.Later;
     public bool IsPrepared => !first.IsEmpty;
 
+    /// <summary>Returns the original vertex selectors when both corners use the same immutable posed topology.</summary>
+    public bool TryGetIndexedPose(out NativeBattlePilotPoseSurface earlier, out NativeBattlePilotPoseSurface next, out ReadOnlyMemory<byte> selectors)
+    {
+        earlier = default;
+        next = default;
+        selectors = default;
+        if (selection != Selection.Interpolate || !first.TryGetPoseSurface(out earlier, out int firstPolygon) ||
+            !later.TryGetPoseSurface(out next, out int nextPolygon) || firstPolygon != nextPolygon || !earlier.SharesTopology(next))
+        {
+            return false;
+        }
+        selectors = earlier.PolygonVertexSelectors(firstPolygon);
+        return true;
+    }
+
     public Vector3 SampleCorner(int corner) => SampleCorner(corner, alpha);
 
     /// <summary>Sample the same selected endpoints at another interior phase of their interval.</summary>

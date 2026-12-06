@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
@@ -300,6 +301,7 @@ public sealed partial class BattleRenderer
     private NativeBattlePilotInterval? activePilotInterval;
     private NativeBattlePilotPrimitiveStorage idlePilotStorage;
     private NativeBattlePilotProjector pilotProjector;
+    private NativeBattlePilotProjectedVertices? pilotProjectedVertices;
     private float pilotAlpha;
     public string? LastPilotFallbackReason { get; private set; }
     public int LastPilotFallbackCount { get; private set; }
@@ -453,6 +455,7 @@ public sealed partial class BattleRenderer
         finally
         {
             pilotProjector = default;
+            pilotProjectedVertices?.Clear();
             NativeBattlePilotInterval? retired = activePilotInterval;
             activePilotInterval = null;
             if (retired is not null && !ReferenceEquals(retired, pilotInterval))
@@ -474,6 +477,8 @@ public sealed partial class BattleRenderer
         internal bool IsActive;
         internal NativeBattlePilotGeometryReference Earlier;
         internal NativeBattlePilotCornerSampler Corners;
+        internal ReadOnlyMemory<byte> IndexedSelectors;
+        internal ReadOnlyMemory<Vector3> IndexedProjected;
         internal ushort Flags;
         internal float? BucketDepth;
         internal bool Perspective;
@@ -494,6 +499,12 @@ public sealed partial class BattleRenderer
 
         sample.Earlier = earlier;
         sample.Corners = interval.PrepareCorners(earlier, pilotAlpha, commandIndex);
+        sample.IndexedProjected = default;
+        if (sample.Corners.TryGetIndexedPose(out NativeBattlePilotPoseSurface first, out NativeBattlePilotPoseSurface next, out sample.IndexedSelectors))
+        {
+            NativeBattlePilotProjectedVertices projected = pilotProjectedVertices ??= new();
+            sample.IndexedProjected = projected.Prepare(first, next, pilotAlpha, pilotProjector);
+        }
         sample.Perspective = perspective;
         sample.VertexWeight = perspective ? (float)((depthState.RemainingWeight < 0.99999999 ? depthState.RemainingWeight : (double)depthState.RemainingWeight - NativeBattlePrimitiveDepthState.DepthBias) / 65536) : 0;
         sample.Flags = command.Flags20;
@@ -515,24 +526,33 @@ public sealed partial class BattleRenderer
             return false;
         }
         NativeBattlePilotGeometryReference earlier = sample.Earlier;
-        Vector3 world = sample.Corners.SampleCorner(corner, pilotAlpha);
-        Vector3 projected = sample.ScreenSpace ? world : pilotProjector.Project(world, sample.FocalOverride);
-        if (earlier.ProjectionScreenBounds is { } bounds)
+        Vector3 projected;
+        if (!sample.IndexedProjected.IsEmpty)
         {
-            projected.X = Math.Clamp(projected.X, bounds.X, bounds.Z);
-            projected.Y = Math.Clamp(projected.Y, bounds.Y, bounds.W);
+            ushort selector = BinaryPrimitives.ReadUInt16LittleEndian(sample.IndexedSelectors.Span[(corner * 2)..]);
+            projected = sample.IndexedProjected.Span[corner == 0 ? selector & 0xFFF : selector];
         }
-        projected.X *= earlier.ScreenScale;
-        projected.Y *= earlier.ScreenScale;
-        if (!earlier.ScreenOffsets.IsDefaultOrEmpty)
+        else
         {
-            if (earlier.ScreenOffsets.Length != earlier.CornerCount)
+            Vector3 world = sample.Corners.SampleCorner(corner, pilotAlpha);
+            projected = sample.ScreenSpace ? world : pilotProjector.Project(world, sample.FocalOverride);
+            if (earlier.ProjectionScreenBounds is { } bounds)
             {
-                throw new InvalidDataException("Compatible outline motion requires one authored screen offset per corner.");
+                projected.X = Math.Clamp(projected.X, bounds.X, bounds.Z);
+                projected.Y = Math.Clamp(projected.Y, bounds.Y, bounds.W);
             }
-            Vector2 offset = earlier.ScreenOffsets[corner];
-            projected.X += offset.X;
-            projected.Y += offset.Y;
+            projected.X *= earlier.ScreenScale;
+            projected.Y *= earlier.ScreenScale;
+            if (!earlier.ScreenOffsets.IsDefaultOrEmpty)
+            {
+                if (earlier.ScreenOffsets.Length != earlier.CornerCount)
+                {
+                    throw new InvalidDataException("Compatible outline motion requires one authored screen offset per corner.");
+                }
+                Vector2 offset = earlier.ScreenOffsets[corner];
+                projected.X += offset.X;
+                projected.Y += offset.Y;
+            }
         }
         position = viewport.Project(projected.X * sample.CoordinateScale, projected.Y * sample.CoordinateScale);
         float bucketDepth = sample.BucketDepth ?? throw new InvalidDataException("Compatible battle motion requires the authored ordering bucket.");

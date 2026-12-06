@@ -45,6 +45,19 @@ public readonly struct NativeBattlePilotGeometryReference
     internal NativeBattlePilotVisualGeometry? AuthoredGeometry => Rich;
     private NativeBattlePilotVisualGeometry? Rich => owner as NativeBattlePilotVisualGeometry;
     private NativeBattlePilotModelPose.Surface? Surface => owner as NativeBattlePilotModelPose.Surface;
+
+    internal bool TryGetPoseSurface(out NativeBattlePilotPoseSurface surface, out int polygon)
+    {
+        surface = default;
+        polygon = index;
+        if (Surface is not { } posed)
+        {
+            return false;
+        }
+        surface = new(posed);
+        return true;
+    }
+
     private ref readonly NativeBattleModelPilotRow Model => ref ((NativeBattleModelPilotPage)owner!).Read(index);
     private ref readonly NativeBattleModelEmission Emission => ref ((NativeBattleModelPilotPage)owner!).ReadEmission(Model.Emission);
     public NativeBattlePilotVisualIdentity Identity => owner is NativeBattleModelPilotPage ? Emission.PilotIdentity with { Primitive = Model.Primitive } : Surface is { } surface ? surface.Identity with { Primitive = unchecked(surface.Identity.Primitive * NativeBattlePilotPoseSurface.PolygonSlots + index) } : Rich?.Identity ?? default;
