@@ -102,8 +102,7 @@ public static partial class NativeBattleEffect187Controller
             if (stateKind == 1 && !source.MayHaveResourcePointers())
             {
                 NativeBattleEffectArena arena = frame.Memory.Arena ?? throw new NotSupportedException("Effect187 requires its current COMMON owner.");
-                arena = NativeBattleEffectNodeContextMemory.Copy(source, copied, arena, checked((int)(current - CommonAddress)), count);
-                frame = frame with { Memory = frame.Memory with { Arena = arena } };
+                NativeBattleEffectNodeContextMemory.Copy(source, copied, arena, checked((int)(current - CommonAddress)), count);
                 copied += count;
                 continue;
             }

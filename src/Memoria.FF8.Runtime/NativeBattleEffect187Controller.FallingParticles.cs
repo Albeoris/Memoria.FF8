@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Memoria.FF8.Runtime;
 
 public static partial class NativeBattleEffect187Controller
@@ -38,11 +40,7 @@ public static partial class NativeBattleEffect187Controller
                 continue;
             }
             NativeBattleEffectArena row = ReadFallingParticleRow(frame, rowAddress, particle);
-            frame = TransformParticlePosition(frame, row);
-            int width = ParticleSigned(row, 6);
-            frame = frame with { Memory = NativeBattleEffect315Gte.SetDiagonal64DE00(frame.Memory, unchecked((ushort)width)) };
-            sprite.WriteUInt32(0x10, unchecked((uint)(width * 2 + 0x1200)));
-            frame = frame with { Memory = IrToTranslation64DE90(frame.Memory) };
+            frame = PrepareFallingRain(frame, row, sprite, out int width);
             frame = DrawFallingSprite(frame, ref sprite, resources, inputs, Visual187(frame, address, inputs, 0xE3CFD0, rowAddress));
             if ((inputs.ReadFlags(frame) & 0x201) != 0)
             {
@@ -160,6 +158,23 @@ public static partial class NativeBattleEffect187Controller
         }
         NativeBattleEffectArena common = frame.Memory.Arena ?? throw new NotSupportedException("Effect187 requires its current COMMON owner.");
         return CopyBytes(common, checked((int)(address - CommonAddress)), detached, 0, FallingParticleSize);
+    }
+
+    internal static NativeBattleEffect187Frame PrepareFallingRain(NativeBattleEffect187Frame frame, NativeBattleEffectArena row, NativeBattleEffectArena sprite, out int width)
+    {
+        NativeBattleVector point = new(ParticleSigned(row, 8), ParticleSigned(row, 10), ParticleSigned(row, 12));
+        NativeBattleGeometryRegisterStep loaded = NativeBattleGeometry.LoadVector(Registers(frame), 0, point, Padding(row, 14));
+        NativeBattleLightBackTransform.PreparedTransform transform = NativeBattleLightBackTransform.Prepare(frame.Memory.ScriptedLighting ?? NativeBattleScriptedLightingMemory.Unknown());
+        NativeBattleScriptedColorRegisters colors = transform.Evaluate(point.X, point.Y, point.Z).Publish(loaded.Colors);
+        width = ParticleSigned(row, 6);
+        ImmutableArray<byte?> rotation = NativeBattleEffect315Gte.DiagonalRotation64DE00(unchecked((ushort)width));
+        sprite.WriteUInt32(0x10, unchecked((uint)(width * 2 + 0x1200)));
+        if (colors.Ir[0] is null || colors.Ir[1] is null || colors.Ir[2] is null)
+        {
+            throw new NotSupportedException("Effect187 cannot publish unobserved IR translation lanes.");
+        }
+        NativeBattleGeometryRegisters geometry = loaded.Geometry with { Rotation20 = rotation, Translation = colors.Ir };
+        return frame with { Memory = frame.Memory with { GeometryRegisters = geometry, ScriptedColorRegisters = colors } };
     }
 
     private static NativeBattleEffect187Frame TransformParticlePosition(NativeBattleEffect187Frame frame, NativeBattleEffectArena row)

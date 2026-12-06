@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using static Memoria.FF8.Runtime.NativeBattleEffect315Controller;
 using static Memoria.FF8.Runtime.NativeBattleEffect315Profile;
+using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -218,7 +219,7 @@ public sealed class NativeBattleEffect315ParticlesTests
         pool = pool.WriteSlot(slot, pool.Slots[slot].WriteWord(0xC, age).WriteWord(0x10, 100).WriteWord(0x12, 200).WriteWord(0x14, 300).WriteWord(0x1A, 1));
         NativeBattleOriginalEffectState effect = new(315, 314, new(315, Entry, Initializer), null, RootDescriptor) { Pools = [pool] };
         NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { GeometryRegisters = NativeBattleGeometry.LoadMatrix(NativeBattleGeometryRegisters.Unknown(), NativeBattleCuragaMatrices.Identity8DD770(), true, true, null), ScriptedColorRegisters = NativeBattleScriptedColorRegisters.Unknown(), ScriptedLighting = NativeBattleScriptedLightingMemory.Unknown() };
-        return new(memory, effect, new(12345), NativeBattleEffect315State.FromColdProcess().WriteDword(CasterGlobal, 3) with { ChildBankStorage = null }) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()) };
+        return new(memory, effect, new(12345), NativeBattleEffect315State.FromColdProcess().WriteModelOperand(CasterGlobal, OriginalOwner(3), OriginalAliases) with { ChildBankStorage = null }) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()) };
     }
 
     private static NativeBattleEffect315Inputs Inputs(Func<NativeBattleEffect315Frame, NativeBattleEffect315Operation, NativeBattleEffect315Frame> execute, bool paused = false) => new(NativeBattleGteColorInterpolation.CodeConstants45F270, _ => paused ? 0x201u : 0u, _ => NativeBattlePackedMatrix32.FromMatrix(NativeBattleCuragaMatrices.Identity8DD770() with { Z = 2000 }, null), _ => new(null, 100, 160, 108), (_, _) => new(2) { GeometryWorldMatrix = NativeBattleCuragaMatrices.Identity8DD770() }, _ => throw new InvalidOperationException(), (_, _, _, _, _) => throw new InvalidOperationException(), _ => 0, execute, _ => throw new InvalidOperationException(), (_, _) => false, (_, _) => throw new InvalidOperationException("This particle fixture does not resolve a companion."));

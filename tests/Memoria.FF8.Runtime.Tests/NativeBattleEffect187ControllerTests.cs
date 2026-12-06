@@ -7,6 +7,117 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattleEffect187ControllerTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FallingRainPublishesTheSameTransformedAndSaturatedRegisters(bool knownPadding)
+    {
+        NativeBattleEffect187Frame frame = FallingRainFrame(knownTranslation: true);
+        NativeBattleEffectArena row = FallingRainRow(knownWidth: true, knownPadding: knownPadding);
+        NativeBattleEffectArena sprite = NativeBattleEffectArena.CreateUnknown(180);
+        NativeBattleGeometryRegisterStep loaded = NativeBattleGeometry.LoadVector(Registers(frame), 0, new(-20, 200, -300), knownPadding ? (short)-32 : null);
+        NativeBattleEffectMemory transformed = NativeBattleEffect315Gte.TransformAlternate4607E0(Publish(frame, loaded).Memory);
+        NativeBattleGeometryRegisters expected = NativeBattleEffect315Gte.SetDiagonal64DE00(transformed, unchecked((ushort)-257)).GeometryRegisters! with { Translation = transformed.ScriptedColorRegisters!.Ir };
+
+        NativeBattleEffect187Frame prepared = PrepareFallingRain(frame, row, sprite, out int width);
+
+        Assert.Equal(-257, width);
+        Assert.Equal(0xFFEu, sprite.ReadUInt32(0x10));
+        Assert.Equal(NativeBattleTestSnapshots.Json(expected), NativeBattleTestSnapshots.Json(prepared.Memory.GeometryRegisters));
+        Assert.Equal(NativeBattleTestSnapshots.Json(transformed.ScriptedColorRegisters), NativeBattleTestSnapshots.Json(prepared.Memory.ScriptedColorRegisters));
+        Assert.Equal(new int?[] { short.MaxValue, short.MinValue, -100 }, prepared.Memory.GeometryRegisters!.Translation.ToArray());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FallingRainWritesSpriteScaleOnlyAfterReachingTheWidth(bool knownWidth)
+    {
+        NativeBattleEffect187Frame frame = FallingRainFrame(knownTranslation: false);
+        NativeBattleEffectArena row = FallingRainRow(knownWidth, knownPadding: false);
+        NativeBattleEffectArena sprite = NativeBattleEffectArena.Clear();
+        sprite.WriteUInt32(0x10, 0x12345678);
+
+        NotSupportedException failure = Assert.Throws<NotSupportedException>(() => PrepareFallingRain(frame, row, sprite, out _));
+
+        if (knownWidth)
+        {
+            Assert.Equal("Effect187 cannot publish unobserved IR translation lanes.", failure.Message);
+            Assert.Equal(0xFFEu, sprite.ReadUInt32(0x10));
+        }
+        else
+        {
+            Assert.Contains("Offset 0x6, length 2", failure.Message, StringComparison.Ordinal);
+            Assert.Equal(0x12345678u, sprite.ReadUInt32(0x10));
+        }
+    }
+
+    [Fact]
+    public void CommonRowWritesPreserveOverlapAndKnownnessOnTheSameFrame()
+    {
+        NativeBattleEffect187Frame frame = Frame();
+        NativeBattleEffectArena common = frame.Memory.Arena!;
+        common.Write(0, Enumerable.Range(1, 24).Select(value => (byte)value).ToArray()).MarkUnknown(10, 3);
+        var source = common.ReadSnapshot(0, 24);
+
+        NativeBattleEffect187Frame written = WriteBytes(frame, CommonAddress + 8, common, 24);
+
+        Assert.Same(frame, written);
+        Assert.Equal(source.Data, common.ReadSnapshot(8, 24).Data);
+        Assert.Equal(source.Known, common.ReadSnapshot(8, 24).Known);
+    }
+
+    [Fact]
+    public void CommonRowWritesUseTheCurrentTransactionAndRollBack()
+    {
+        NativeBattleEffect187Frame frame = Frame();
+        NativeBattleEffectArena common = frame.Memory.Arena!;
+        common.WriteUInt32(8, 0x11223344);
+        using NativeBattleEffectArenaTransaction transaction = new(common);
+        transaction.BeginCheckpoint();
+        frame = frame with { Memory = frame.Memory with { Arena = transaction.View } };
+        NativeBattleEffectArena row = NativeBattleEffectArena.CreateUnknown(24);
+        row.WriteUInt32(0, 0x55667788);
+
+        NativeBattleEffect187Frame written = WriteBytes(frame, CommonAddress + 8, row, 24);
+
+        Assert.Same(frame, written);
+        Assert.Equal(0x55667788u, transaction.View.ReadUInt32(8));
+        Assert.False(transaction.View.ReadSnapshot(12, 1).Known[0]);
+        transaction.RollbackCheckpoint();
+        Assert.Equal(0x11223344u, transaction.View.ReadUInt32(8));
+        Assert.True(transaction.View.ReadSnapshot(12, 1).Known[0]);
+    }
+
+    private static NativeBattleEffect187Frame FallingRainFrame(bool knownTranslation)
+    {
+        NativeBattleEffect187Frame frame = Frame();
+        NativeBattlePackedMatrix32 camera = NativeBattlePackedMatrix32.FromMatrix(NativeBattleCuragaMatrices.Identity8DD770() with { X = 100000, Y = -100000, Z = 200 }, null);
+        if (!knownTranslation)
+        {
+            camera = camera with { Known = camera.Known.SetItem(20, false) };
+        }
+        NativeBattleEffectMemory memory = frame.Memory with { GeometryRegisters = NativeBattleGeometryRegisters.Unknown(), ScriptedColorRegisters = NativeBattleScriptedColorRegisters.Unknown() };
+        return frame with { Memory = NativeBattleEffect315Gte.LoadAlternateTranslation64DDA0(NativeBattleEffect315Gte.LoadRotation45DE50(memory, camera), camera) };
+    }
+
+    private static NativeBattleEffectArena FallingRainRow(bool knownWidth, bool knownPadding)
+    {
+        NativeBattleEffectArena row = NativeBattleEffectArena.CreateUnknown(24);
+        if (knownWidth)
+        {
+            row.WriteUInt16(6, unchecked((ushort)-257));
+        }
+        row.WriteUInt16(8, unchecked((ushort)-20));
+        row.WriteUInt16(10, 200);
+        row.WriteUInt16(12, unchecked((ushort)-300));
+        if (knownPadding)
+        {
+            row.WriteUInt16(14, unchecked((ushort)-32));
+        }
+        return row;
+    }
+
     [Fact]
     public void FallingParticleRowCopyRetainsUnknownBytesAndReusesNoPriorPointer()
     {

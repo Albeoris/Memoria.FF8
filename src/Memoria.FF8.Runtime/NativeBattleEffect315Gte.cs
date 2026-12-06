@@ -41,11 +41,14 @@ public static class NativeBattleEffect315Gte
     public static NativeBattleEffectMemory SetDiagonal64DE00(NativeBattleEffectMemory memory, ushort scale)
     {
         NativeBattleGeometryRegisters geometry = memory.GeometryRegisters ?? throw new NotSupportedException("Effect315 requires its current rotation owner.");
-        byte[] bytes = new byte[20];
-        BinaryPrimitives.WriteUInt16LittleEndian(bytes, scale);
-        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(8), scale);
-        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(16), scale);
-        return memory with { GeometryRegisters = geometry with { Rotation20 = bytes.Select(value => (byte?)value).ToImmutableArray() } };
+        return memory with { GeometryRegisters = geometry with { Rotation20 = DiagonalRotation64DE00(scale) } };
+    }
+
+    internal static ImmutableArray<byte?> DiagonalRotation64DE00(ushort scale)
+    {
+        byte low = unchecked((byte)scale);
+        byte high = (byte)(scale >> 8);
+        return [low, high, 0, 0, 0, 0, 0, 0, low, high, 0, 0, 0, 0, 0, 0, low, high, 0, 0];
     }
 
     public static NativeBattleEffectMemory MacToTranslation64DE40(NativeBattleEffectMemory memory)
