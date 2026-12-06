@@ -5,15 +5,40 @@ namespace Memoria.FF8.Runtime;
 
 internal sealed record NativeBattleCinematicGeometry(NativeBattleRawMesh Mesh, ImmutableArray<ushort> Counts, int Faces, int End);
 
-/// <summary>Reuses decoded geometry while its original, possibly patched, input reads are still exact.</summary>
 internal sealed class NativeBattleCinematicGeometryCache
 {
-    private readonly Entry?[] entries = new Entry?[4];
+    private readonly NativeBattleDecodedGeometryCache<NativeBattleCinematicGeometry> cache = new(4, Decode);
+
+    internal NativeBattleCinematicGeometry Read(uint address, int boneCount, NativeBattleRawGeometryRead read) => cache.Read(address, boneCount, read);
+
+    internal static NativeBattleCinematicGeometry Decode(NativeBattleRawGeometryRead read, int boneCount)
+    {
+        ImmutableArray<ushort> counts = default;
+        int faces = 0;
+        int end = 0;
+        ImmutableArray<NativeBattleRawMesh> meshes = NativeBattleRawGeometryReader.Read(read, boneCount, (_, actualCounts, payload, sourceEnd) =>
+        {
+            counts = actualCounts;
+            faces = payload;
+            end = sourceEnd;
+        });
+        if (counts.IsDefault || counts[2] != 0 || counts[3] != 0)
+        {
+            throw new NotSupportedException("Native cinematic embedded colored geometry groups require their selected rendering contract.");
+        }
+        return new(meshes[0], counts, faces, end);
+    }
+}
+
+/// <summary>Reuses decoded geometry while its original, possibly patched, input reads are still exact.</summary>
+internal sealed class NativeBattleDecodedGeometryCache<T>(int capacity, Func<NativeBattleRawGeometryRead, int, T> decode) where T : class
+{
+    private readonly Entry?[] entries = new Entry?[capacity];
     private int nextEntry;
 
     private readonly record struct ReadRange(int Source, int Data, int Length);
 
-    private sealed record Entry(uint Address, int BoneCount, ReadRange[] Reads, int LargestRead, ReadOnlyMemory<byte> Bytes, NativeBattleCinematicGeometry Geometry)
+    private sealed record Entry(uint Address, int BoneCount, ReadRange[] Reads, int LargestRead, ReadOnlyMemory<byte> Bytes, T Geometry)
     {
         internal bool Matches(NativeBattleRawGeometryRead read)
         {
@@ -43,7 +68,7 @@ internal sealed class NativeBattleCinematicGeometryCache
         }
     }
 
-    internal NativeBattleCinematicGeometry Read(uint address, int boneCount, NativeBattleRawGeometryRead read)
+    internal T Read(uint address, int boneCount, NativeBattleRawGeometryRead read)
     {
         int slot = nextEntry;
         for (int index = 0; index < entries.Length; index++)
@@ -60,7 +85,7 @@ internal sealed class NativeBattleCinematicGeometryCache
         }
         List<ReadRange> ranges = [];
         ArrayBufferWriter<byte> bytes = new();
-        NativeBattleCinematicGeometry geometry = Decode(Capture, boneCount);
+        T geometry = decode(Capture, boneCount);
         entries[slot] = new(address, boneCount, ranges.ToArray(), ranges.Max(range => range.Length), bytes.WrittenMemory, geometry);
         if (slot == nextEntry)
         {
@@ -81,23 +106,5 @@ internal sealed class NativeBattleCinematicGeometryCache
             }
             bytes.Write(destination);
         }
-    }
-
-    internal static NativeBattleCinematicGeometry Decode(NativeBattleRawGeometryRead read, int boneCount)
-    {
-        ImmutableArray<ushort> counts = default;
-        int faces = 0;
-        int end = 0;
-        ImmutableArray<NativeBattleRawMesh> meshes = NativeBattleRawGeometryReader.Read(read, boneCount, (_, actualCounts, payload, sourceEnd) =>
-        {
-            counts = actualCounts;
-            faces = payload;
-            end = sourceEnd;
-        });
-        if (counts.IsDefault || counts[2] != 0 || counts[3] != 0)
-        {
-            throw new NotSupportedException("Native cinematic embedded colored geometry groups require their selected rendering contract.");
-        }
-        return new(meshes[0], counts, faces, end);
     }
 }

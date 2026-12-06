@@ -5,6 +5,8 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
+    private NativeBattleDecodedGeometryCache<NativeBattleDoomtrain191ModelGeometry>? doomtrainGeometry;
+
     private NativeBattleGraphicsState RunNativeDoomtrain191(NativeBattleGraphicsState graphics, bool initialize)
     {
         NativeBattleOriginalEffectState effect = graphics.OriginalEffect ?? throw new NotSupportedException("Native Doomtrain requires its selected effect.");
@@ -15,6 +17,10 @@ public sealed partial class BattlePresentationProcess
         NativeBattleDoomtrain191EnvironmentServices environment = new(() => graphics.Flags, PublishDepth, HideStage, HideTargets);
         NativeBattleDoomtrain191Inputs inputs = new(nativeActionPackets, actor => graphics.ActorModels.Get(actor), ReadCentroid, () => (NativeCamera ?? throw new NotSupportedException("Native Doomtrain requires its current camera.")).CapturePackedView1D97778(), ReadPose, () => graphics.Flags, () => NativeEffectIoResult ?? throw new NotSupportedException("Native Doomtrain requires its signed current IO result."), Execute, AdvanceLeaf);
         frame = initialize ? NativeBattleDoomtrain191Controller.Initialize63E730(frame.Memory, frame.Effect, inputs, resources, frame.Random) : NativeBattleDoomtrain191Controller.Advance6472C0(frame, inputs, resources);
+        if (initialize || frame.Effect.ReturnedDescriptor == 0)
+        {
+            doomtrainGeometry = null;
+        }
         NativeEffectMemory = frame.Memory;
         nativeCrtRandom = frame.Random;
         return graphics with { OriginalEffect = frame.Effect };
@@ -264,7 +270,7 @@ public sealed partial class BattlePresentationProcess
             if (draw)
             {
                 NativeBattleCameraProjection projection = (NativeCamera ?? throw new NotSupportedException("Native Doomtrain creature requires its actual projection.")).Projection ?? throw new NotSupportedException("Native Doomtrain creature requires its actual projection registers.");
-                NativeBattleDoomtrain191ModelDraw body = NativeBattleDoomtrain191Model.Render5099D0(current, projection, composed.Clipped, this.resources.NativeGraphics!.Rules.SummonColors ?? throw new NotSupportedException("Native Doomtrain creature requires its interpolation constants."), NextVisualIdentity());
+                NativeBattleDoomtrain191ModelDraw body = NativeBattleDoomtrain191Model.Render5099D0(current, projection, composed.Clipped, this.resources.NativeGraphics!.Rules.SummonColors ?? throw new NotSupportedException("Native Doomtrain creature requires its interpolation constants."), NextVisualIdentity(), doomtrainGeometry ??= new(1, NativeBattleDoomtrain191Model.ReadGeometry));
                 process = process.PublishModelColor(body.Color);
                 NativeBattlePrimitiveFrame primitive = graphics.PrimitiveFrame ?? throw new NotSupportedException("Native Doomtrain creature requires its current ordering table.");
                 NativeBattleCommonPacketWrite written = NativeBattleCommonPacketArena.Append(process, primitive.Pending, body.Packets);

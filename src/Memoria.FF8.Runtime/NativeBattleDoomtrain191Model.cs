@@ -37,6 +37,7 @@ public sealed record NativeBattleDoomtrain191CreatureResources(ImmutableArray<ui
     public NativeBattleStaticMeshResource RequireMesh(uint address) => Meshes.SingleOrDefault(mesh => mesh.Address == address) ?? throw new NotSupportedException($"Native Doomtrain creature mesh {address:X8} requires its original resource.");
 }
 public sealed record NativeBattleDoomtrain191ModelDraw(NativeBattleDoomtrain191Frame Frame, NativeBattleGfGeometryBatch Packets, uint Color, uint? SourceCursor, int ProjectedBytesWritten);
+internal sealed record NativeBattleDoomtrain191ModelGeometry(ImmutableArray<NativeBattleRawMesh> Meshes, ImmutableArray<int> SourceEnds, int ProjectedScratchLength);
 
 public static class NativeBattleDoomtrain191Model
 {
@@ -170,6 +171,11 @@ public static class NativeBattleDoomtrain191Model
 
     public static NativeBattleDoomtrain191ModelDraw Render5099D0(NativeBattleDoomtrain191Frame frame, NativeBattleCameraProjection projection, uint clipped, NativeBattleSummonColors colors, NativeBattlePilotVisualIdentity? pilotIdentity = null)
     {
+        return Render5099D0(frame, projection, clipped, colors, pilotIdentity, null);
+    }
+
+    internal static NativeBattleDoomtrain191ModelDraw Render5099D0(NativeBattleDoomtrain191Frame frame, NativeBattleCameraProjection projection, uint clipped, NativeBattleSummonColors colors, NativeBattlePilotVisualIdentity? pilotIdentity, NativeBattleDecodedGeometryCache<NativeBattleDoomtrain191ModelGeometry>? geometryCache)
+    {
         NativeBattleDoomtrain191State state = State(frame);
         NativeBattleDoomtrain191ModelMemory memory = Require(frame);
         NativeBattleEffectArena arena = frame.Memory.Arena ?? throw new NotSupportedException("Native Doomtrain model requires its current geometry.");
@@ -177,27 +183,35 @@ public static class NativeBattleDoomtrain191Model
         uint geometryAddress = Pointer(memory, 16);
         int geometry = Offset(frame, geometryAddress);
         int count = arena.Read(skeleton, 1)[0];
-        List<int> sourceEnds = [];
-        ImmutableArray<NativeBattleRawMesh> meshes = NativeBattleRawGeometryReader.Read((offset, length) => arena.Read(checked(geometry + offset), length), count, (_, _, _, end) => sourceEnds.Add(end));
+        NativeBattleDoomtrain191ModelGeometry decoded = geometryCache is null ? ReadGeometry(Read, count) : geometryCache.Read(geometryAddress, count, Read);
         ImmutableArray<NativeBattleActionMatrix> bones = Enumerable.Range(0, count).Select(index => NativeBattleArenaPose.ReadMatrix(arena, checked(skeleton + 32 + index * 48))).ToImmutableArray();
         int work = Offset(frame, state.WorkPointers[6]);
-        int length = meshes.IsEmpty ? 0 : checked(meshes.Max(mesh => mesh.Vertices.Length) * 8);
         uint color = BinaryPrimitives.ReadUInt32LittleEndian(memory.Model.Read(0x28, 4));
         uint mask = BinaryPrimitives.ReadUInt32LittleEndian(memory.Model.Read(0x7C, 4)) ^ clipped;
-        NativeBattleRawModelBodyDraw draw = NativeBattleRawModelBodyDrawing.Draw5099D0(meshes, bones, projection, color, mask, arena.ReadSnapshot(work, length).Data.ToImmutableArray(), colors, 4, new(0, 0, 320, 216), pilotIdentity: pilotIdentity);
+        NativeBattleRawModelBodyDraw draw = NativeBattleRawModelBodyDrawing.Draw5099D0(decoded.Meshes, bones, projection, color, mask, arena.ReadSnapshot(work, decoded.ProjectedScratchLength).Data.ToImmutableArray(), colors, 4, new(0, 0, 320, 216), pilotIdentity: pilotIdentity);
         if (draw.ProjectedBytesWritten != 0)
         {
             arena = arena.Write(work, draw.ProjectedScratch.AsSpan().Slice(0, draw.ProjectedBytesWritten));
         }
         uint? cursor = null;
-        for (int index = 0; index < sourceEnds.Count; index++)
+        for (int index = 0; index < decoded.SourceEnds.Length; index++)
         {
             if ((mask & (1u << (index & 31))) != 0)
             {
-                cursor = unchecked(geometryAddress + (uint)sourceEnds[index]);
+                cursor = unchecked(geometryAddress + (uint)decoded.SourceEnds[index]);
             }
         }
         return new(frame with { Memory = frame.Memory with { Arena = arena } }, draw.Packets, color, cursor, draw.ProjectedBytesWritten);
+
+        void Read(int offset, Span<byte> destination) => arena.ReadInto(checked(geometry + offset), destination);
+    }
+
+    internal static NativeBattleDoomtrain191ModelGeometry ReadGeometry(NativeBattleRawGeometryRead read, int boneCount)
+    {
+        ImmutableArray<int>.Builder sourceEnds = ImmutableArray.CreateBuilder<int>();
+        ImmutableArray<NativeBattleRawMesh> meshes = NativeBattleRawGeometryReader.Read(read, boneCount, (_, _, _, end) => sourceEnds.Add(end));
+        int scratchLength = meshes.IsEmpty ? 0 : checked(meshes.Max(mesh => mesh.Vertices.Length) * 8);
+        return new(meshes, sourceEnds.ToImmutable(), scratchLength);
     }
 
     public static NativeBattleDoomtrain191ModelMemory Require(NativeBattleDoomtrain191Frame frame) => State(frame).Model ?? throw new NotSupportedException("Native Doomtrain model requires its retained physical state.");

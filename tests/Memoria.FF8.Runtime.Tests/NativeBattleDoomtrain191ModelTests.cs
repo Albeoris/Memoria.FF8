@@ -106,6 +106,34 @@ public sealed class NativeBattleDoomtrain191ModelTests
     }
 
     [Fact]
+    public void Body_cache_preserves_all_objects_and_redecodes_current_changed_bytes()
+    {
+        NativeBattleEffectArena arena = Fixture().Memory.Arena!;
+        NativeBattleDecodedGeometryCache<NativeBattleDoomtrain191ModelGeometry> cache = new(1, NativeBattleDoomtrain191Model.ReadGeometry);
+        NativeBattleDoomtrain191ModelGeometry original = Read();
+        Assert.Equal(2, original.Meshes.Length);
+        Assert.Equal(new[] { 64, 116 }, original.SourceEnds);
+        Assert.Equal(24, original.ProjectedScratchLength);
+        arena = arena.Write(0x37000, [0xA5]);
+        Assert.Same(original, Read());
+
+        int vertex = Geometry + 64 + 6;
+        arena = arena.Write(vertex, [0x80, 0xFF]);
+        NativeBattleDoomtrain191ModelGeometry changed = Read();
+        Assert.NotSame(original, changed);
+        Assert.Equal(-10, original.Meshes[1].Vertices[0].Position.X);
+        Assert.Equal(-128, changed.Meshes[1].Vertices[0].Position.X);
+        Assert.Equal(original.SourceEnds.AsSpan(), changed.SourceEnds.AsSpan());
+
+        arena = arena.MarkUnknown(vertex, 2);
+        Assert.Throws<NotSupportedException>(Read);
+        arena = arena.Write(vertex, [0x80, 0xFF]);
+        Assert.Same(changed, Read());
+
+        NativeBattleDoomtrain191ModelGeometry Read() => cache.Read(Base + Geometry, 2, (offset, destination) => arena.ReadInto(Geometry + offset, destination));
+    }
+
+    [Fact]
     public void Anchor_is_world_times_current_local_bone_one_after_view_matrices_are_restored()
     {
         NativeBattleDoomtrain191Frame frame = Ready();
