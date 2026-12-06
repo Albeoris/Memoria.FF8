@@ -189,6 +189,31 @@ public sealed class IndependentGuardianItemTests
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData(0u)]
+    [InlineData(24_000u)]
+    public void ExpandedElapsedGuardianItemRequiresAnOwnedCounterBeforeReservingStock(uint? elapsed)
+    {
+        using BattleAssets assets = new(TestResources.GameDirectory);
+        BattleDefinition original = CreateExpanded(assets, 32, 0, 0).ReadDefinition();
+        BattleNativeAction[] actions = original.NativeActions.Select(action => action is { Command: 244, ActionId: 15, KernelSection: 9 }
+            ? action with { AttackType = 33, RawRecord = action.RawRecord.SetItem(4, 33) }
+            : action).ToArray();
+        BattleSession battle = new(original with { NativeActions = actions, NativeElapsedCounter = elapsed }, BattleAtbMode.TurnBased);
+        if (elapsed is null)
+        {
+            Assert.Throws<NotSupportedException>(() => battle.QueueAction("party-10", "enemy-10", BattleAbility.Item, 32));
+            Assert.Empty(battle.QueuedActions);
+            Assert.Equal(2, Assert.Single(battle.Items).Count);
+            return;
+        }
+
+        battle.QueueAction("party-10", "enemy-10", BattleAbility.Item, 32);
+        Assert.Equal(32, Assert.Single(battle.QueuedActions).ActionId);
+        Assert.Equal(1, Assert.Single(battle.Items).Count);
+    }
+
+    [Theory]
     [InlineData(30, 1194)]
     [InlineData(31, 1247)]
     [InlineData(32, 9999)]

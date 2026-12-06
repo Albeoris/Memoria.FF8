@@ -42,12 +42,17 @@ public sealed partial class BattleSession
         {
             return Enumerable.Range(0, 4).All(variant => HasChild(variant + 2, 11));
         }
-        return HasChild(item.MagicId, item.ActionId == 31 ? (byte)11 : (byte)28);
+        if (item.ActionId == 31)
+        {
+            return HasChild(item.MagicId, 11);
+        }
+        return HasChild(item.MagicId, 28, allowElapsedDamage: definition.NativeElapsedCounter.HasValue);
 
-        bool HasChild(int id, byte attackType)
+        bool HasChild(int id, byte attackType, bool allowElapsedDamage = false)
         {
             return definition.NativeActions.Count(action => action is { Command: 244, KernelSection: 9, HitCount: 1, Statuses0: 0, Statuses1: 0 } &&
-                action.ActionId == id && action.AttackType == attackType && ExpandedBattleActionRules.SupportsContacts(action)) == 1;
+                action.ActionId == id && (action.AttackType == attackType || allowElapsedDamage && action.AttackType == 33) &&
+                ExpandedBattleActionRules.SupportsContacts(action)) == 1;
         }
     }
 
