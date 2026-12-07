@@ -65,6 +65,42 @@ public sealed class NativeBattleLionHeart165ControllerTests
     }
 
     [Fact]
+    public void CameraCutUsesTheCastersSignedAnchorForAllThreeTranslationDwords()
+    {
+        (NativeBattleLionHeart165Frame frame, NativeBattleEffectTaskPool pool) = Frame(0x5E9650, 90);
+        NativeBattleFileStaging staging = frame.Staging.Write(0x23C58F4, BitConverter.GetBytes(260)).Write(0x23C58F8, BitConverter.GetBytes(140)).Write(0x23C58FC, BitConverter.GetBytes(-720));
+        NativeBattleLionHeart165Inputs inputs = Inputs(0, []) with
+        {
+            ReadPosition = actor =>
+            {
+                Assert.Equal(frame.Parameters.Source, actor);
+                return new(-127, -512, 973, 2000);
+            },
+            ReadModel = _ => new(3) { Transform = new(default, default, 0, -304, 4096) }
+        };
+
+        NativeBattleLionHeart165ChildStep cut = NativeBattleLionHeart165Controller.Advance5E9650(frame with { Staging = staging }, pool, 0, inputs, Identity());
+
+        Assert.Equal(-127, Int(cut.Frame.Staging, 0x23C58F4));
+        Assert.Equal(-512, Int(cut.Frame.Staging, 0x23C58F8));
+        Assert.Equal(973, Int(cut.Frame.Staging, 0x23C58FC));
+        NativeBattleModulePoolTask cutTask = cut.Pool.Slots[0];
+        Assert.Equal(unchecked((ushort)-127), cutTask.ReadWord(16));
+        Assert.Equal(unchecked((ushort)-512), cutTask.ReadWord(18));
+        Assert.Equal(973, cutTask.ReadWord(20));
+        Assert.Equal(unchecked((ushort)-304), cutTask.ReadWord(22));
+        Assert.Equal(91, cutTask.ReadWord(12));
+        Assert.Equal(260, Int(cut.Frame.Staging, 0x23C688C));
+
+        NativeBattleLionHeart165ChildStep next = NativeBattleLionHeart165Controller.Advance5E9650(cut.Frame, cut.Pool, 0, inputs, Identity());
+
+        Assert.Equal(-127, Int(next.Frame.Staging, 0x23C688C));
+        Assert.Equal(-512, Int(next.Frame.Staging, 0x23C6890));
+        Assert.Equal(973, Int(next.Frame.Staging, 0x23C6894));
+        Assert.Equal(0x5EC140u, next.Pool.Slots[1].Callback);
+    }
+
+    [Fact]
     public void MainReleasesAfterExactly371TicksAndRestoresStageState()
     {
         (NativeBattleLionHeart165Frame frame, NativeBattleEffectTaskPool pool) = Frame(0x5E9650, 370);
@@ -219,6 +255,10 @@ public sealed class NativeBattleLionHeart165ControllerTests
     public void LateEchoKeepsShakeSprayAndRingReachableAfterUpdatingItsOwnCounter()
     {
         (NativeBattleLionHeart165Frame frame, NativeBattleEffectTaskPool pool) = Frame(0x5EECD0, 9);
+        BattleModelOwner actor = frame.FirstRecipient;
+        pool.Slots[0].WriteExecutionReference(14, 2, new BattleExecutionReference.Model(actor), OriginalAliases.EncodeOperand(actor, 2));
+        frame = frame with { Effect = frame.Effect with { LionHeartSavedModels = frame.Effect.LionHeartSavedModels.SetItem(actor, new(null, 0x20, null, null)) } };
+
         NativeBattleLionHeart165ChildStep step = NativeBattleLionHeart165Controller.Advance5EECD0(frame, pool, 0, Inputs(0, []));
         step.Pool.Validate();
         Assert.Equal(1, step.Pool.Slots[0].Next);

@@ -94,6 +94,7 @@ public sealed partial class WorldGardenCameraSceneTests
         GameSession session = new(source.State with { WorldArrival = entry, World = null, DepartingWorldState = departure, SavedWorld = saved });
         using WorldMapScene scene = new(session, TestResources.GameDirectory, battleReload: receipt);
         Assert.True(scene.Apply(new(PlayerActionKind.Wait, Frames: 24)).Accepted);
+        NativeFootWorldReloadTests.AssertParkedBattleCameraRestores(session.State, receipt);
         for (int callback = 0; callback < 48 && scene.State.NativeGardenRuntime!.BroadContact != scene.State.NativeGardenRuntime.Allocation.Garden64Index; callback++)
         {
             Assert.True(scene.Apply(new(PlayerActionKind.Move, Vertical: 1)).Accepted);

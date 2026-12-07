@@ -316,6 +316,30 @@ internal sealed partial class WorldMapScene : IDisposable
         }
     }
 
+    private NativeSavedWorldState RestoreParkedBattleFootInputs(WorldState world, WorldEntryVariables inputs, NativeSavedWorldState saved, NativeSavedWorldFootReturn? resident, ref NativeSavedWorldFootReturn? current)
+    {
+        if (current is null || resident is null || current == resident)
+        {
+            return saved;
+        }
+        if (world.NativeFootRuntime is not { Rule: NativeFootWorldRuntimeState.BattleReloadRule } foot ||
+            resident.WorldMode != 3 || resident.SourceWorldFrame != foot.ReloadSourceWorldFrame || resident.EntityType105 != foot.EntityType ||
+            (foot.BattleReload is { } executed ? executed != resident : resident.AnimationVariant108 != foot.AnimationVariant))
+        {
+            throw new InvalidDataException("Parked world battle foot allocation differs from its retained reload.");
+        }
+        if (current.WorldMode == 0 && foot.BattleReload is null ||
+            current.WorldMode == 3 && (session.State.RandomEncounters?.Pending is not { Scene: SceneKind.WorldMap } request ||
+                request.FieldId != session.State.FieldId || request.Frame != world.Frame || !NativeWorldAllocationCompatibility.CanReloadFootBattle(request.SourceHash, assets.AllocationProgramSha256) ||
+                current != NativeSavedWorldFootReturn.RecordBattleDeparture(world, checked((ushort)request.FieldId), inputs.StoryWord, assets.GetNativeMapLocationId(world.X, world.Z))))
+        {
+            throw new InvalidDataException("Parked world battle foot allocation has no matching current saved-foot write.");
+        }
+        // A camera save or the next battle departure can replace the slot after allocation.
+        current = resident;
+        return saved.WithFootReturn(resident);
+    }
+
     public short PlaceId => assets.GetNativeMapLocationId(State.X, State.Z);
     public WorldState State => session.State.World ?? LastDeparture ?? throw new InvalidOperationException("This world scene no longer has a current state.");
     internal string AllocationProgramSha256 => assets.AllocationProgramSha256;

@@ -64,7 +64,11 @@ internal sealed partial class PlayerSaveStore
         this.locationName = locationName;
         this.loadOriginal = loadOriginal;
         this.loadMemoria = loadMemoria;
-        OriginalDirectoryCandidates = game == SessionGame.Ff7 ? [] : discoverOriginalSaves ? OriginalSaveLocation.FindCandidates(gameDirectory: gameDirectory) : [];
+        OriginalDirectoryCandidates = [];
+        if (discoverOriginalSaves)
+        {
+            OriginalDirectoryCandidates = game == SessionGame.Ff7 ? OriginalSaveLocation.FindFf7Candidates(gameDirectory) : OriginalSaveLocation.FindCandidates(gameDirectory: gameDirectory);
+        }
         OriginalDirectory = originalDirectory is not null ? ValidateOriginalDirectory(originalDirectory) : OriginalDirectoryCandidates.Count == 1 ? OriginalDirectoryCandidates[0] : null;
     }
 

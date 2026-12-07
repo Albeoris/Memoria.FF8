@@ -13,22 +13,9 @@ internal sealed partial class WorldMapScene
         NativeCharacterVitals vitals = session.State.CharacterVitals ?? throw new NotSupportedException("Parked Ragnarok reload requires actual GF13 allocation flags.");
         WorldState? world = session.State.World;
         NativeRagnarokWorldAllocation? retained = world?.NativeRagnarokRuntime?.Allocation;
-        if (battleReload is not null && retained?.BattleReload is { } residentReload && residentReload != battleReload)
+        if (world is not null)
         {
-            // A pending random encounter owns the new mode3 save slot. It has not
-            // reloaded the live world's parked object allocation.
-            if (world?.NativeFootRuntime is not { Rule: NativeFootWorldRuntimeState.BattleReloadRule } foot ||
-                residentReload.WorldMode != 3 || residentReload.SourceWorldFrame != foot.ReloadSourceWorldFrame ||
-                residentReload.EntityType105 != foot.EntityType || residentReload.AnimationVariant108 != foot.AnimationVariant ||
-                session.State.RandomEncounters?.Pending is not { Scene: SceneKind.WorldMap } request ||
-                request.FieldId != session.State.FieldId || request.Frame != world.Frame || !NativeWorldAllocationCompatibility.CanReloadFootBattle(request.SourceHash, assets.AllocationProgramSha256) ||
-                battleReload != NativeSavedWorldFootReturn.RecordBattleDeparture(world, checked((ushort)request.FieldId), inputs.StoryWord, assets.GetNativeMapLocationId(world.X, world.Z)))
-            {
-                throw new InvalidDataException("Parked Ragnarok has no matching retained reload and pending native battle departure.");
-            }
-
-            saved = saved.WithFootReturn(residentReload);
-            battleReload = residentReload;
+            saved = RestoreParkedBattleFootInputs(world, inputs, saved, retained?.BattleReload, ref battleReload);
         }
 
         NativeRagnarokWorldAllocation allocation = assets.ReadParkedRagnarokAllocation(arrival, entry, session.State.EventMemory, saved, vitals, battleReload, retained?.AuxiliaryEntry);

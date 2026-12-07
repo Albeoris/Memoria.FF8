@@ -49,22 +49,7 @@ internal sealed partial class WorldMapScene
             return;
         }
         NativeFootWorldRuntimeState foot = world.NativeFootRuntime ?? throw new InvalidDataException("Parked Garden restoration lost its controlled foot owner.");
-        if (battleReload is not null && garden.Allocation.BattleReload is { } retainedReload && retainedReload != battleReload)
-        {
-            // The pending encounter saved the current foot position. The resident Garden still owns the preceding reload.
-            if (foot.Rule != NativeFootWorldRuntimeState.BattleReloadRule || retainedReload.WorldMode != 3 ||
-                retainedReload.SourceWorldFrame != foot.ReloadSourceWorldFrame || retainedReload.EntityType105 != foot.EntityType ||
-                retainedReload.AnimationVariant108 != foot.AnimationVariant ||
-                session.State.RandomEncounters?.Pending is not { Scene: SceneKind.WorldMap } request ||
-                request.FieldId != session.State.FieldId || request.Frame != world.Frame || !NativeWorldAllocationCompatibility.CanReloadFootBattle(request.SourceHash, assets.AllocationProgramSha256) ||
-                battleReload != NativeSavedWorldFootReturn.RecordBattleDeparture(world, checked((ushort)request.FieldId), inputs.StoryWord, assets.GetNativeMapLocationId(world.X, world.Z)))
-            {
-                throw new InvalidDataException("Parked Garden has no matching retained reload and pending native battle departure.");
-            }
-
-            saved = saved.WithFootReturn(retainedReload);
-            battleReload = retainedReload;
-        }
+        saved = RestoreParkedBattleFootInputs(world, inputs, saved, garden.Allocation.BattleReload, ref battleReload);
         NativeGardenWorldAllocation allocation = assets.ReadParkedGardenAllocation(arrival, entry, session.State.EventMemory, saved, vitals, garden.AuxiliaryEntry, battleReload);
         garden.Validate();
         foot.RequireNativeGroundState();

@@ -33,6 +33,7 @@ public readonly record struct NativeBattleResolvedCommandList : IReadOnlyList<Na
 
     public NativeBattleLogicalResolvedCommand ReadValue(int index) => packed is not null ? packed.Read(index) : pages[index];
     public byte ReadPass(int index) => packed is not null ? packed.ReadPass(index) : pages[index].Pass;
+    [JsonIgnore]
     public ValueEnumerable Values => new(this);
     internal bool MayReferenceSceneSource => packed?.MayReferenceSceneSource ?? true;
 

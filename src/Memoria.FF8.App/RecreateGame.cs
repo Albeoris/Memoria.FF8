@@ -106,7 +106,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             EnsureLiveMenuCatalog();
             return liveMenuCatalog!.LocationName(state);
         }, originalDirectory: useOriginalSaveBanks && fieldEditor is null ? ReadOriginalSaveDirectory() : null, loadOriginal: LoadOriginalPlayerState, discoverOriginalSaves: useOriginalSaveBanks && fieldEditor is null, loadMemoria: ReadPlayerState, gameDirectory: options.GameDirectory);
-        ff7PlayerSaves = new PlayerSaveStore(options.SavePath, directory: options.IsolatedPlayerSaveDirectory, originalDirectory: useOriginalSaveBanks ? ReadOriginalSaveDirectory(ff7: true) : null, discoverOriginalSaves: false, gameDirectory: options.Ff7GameDirectory, game: Memoria.FF7.Runtime.SessionGame.Ff7);
+        ff7PlayerSaves = new PlayerSaveStore(options.SavePath, directory: options.IsolatedPlayerSaveDirectory, originalDirectory: useOriginalSaveBanks ? ReadOriginalSaveDirectory(ff7: true) : null, discoverOriginalSaves: useOriginalSaveBanks, gameDirectory: options.Ff7GameDirectory, game: Memoria.FF7.Runtime.SessionGame.Ff7);
         saveMenu = new PlayerSaveMenu(playerSaves);
         saveMenu.BeforeBankChange = EnsurePlayerSaveBank;
         saveMenu.SoundRequested += cue => fieldAudio?.PlayUiSound(cue);

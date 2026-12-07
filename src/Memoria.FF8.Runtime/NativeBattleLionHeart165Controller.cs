@@ -106,7 +106,12 @@ public static partial class NativeBattleLionHeart165Controller
                 Spawn(0x5EB3E0);
                 break;
             case 90:
-                Anchor(0x23C58F4, inputs.ReadPosition(actor));
+                NativeBattleModuleAnchor cameraAnchor = inputs.ReadPosition(actor);
+                task = task.WriteWord(16, unchecked((ushort)cameraAnchor.X)).WriteWord(18, unchecked((ushort)cameraAnchor.Y)).WriteWord(20, unchecked((ushort)cameraAnchor.Z)).WriteWord(22, unchecked((ushort)Transform(actor).Angle36));
+                NativeBattleFileStaging cameraStaging = WriteDword(frame.Staging, 0x23C58F4, unchecked((uint)cameraAnchor.X));
+                cameraStaging = WriteDword(cameraStaging, 0x23C58F8, unchecked((uint)cameraAnchor.Y));
+                cameraStaging = WriteDword(cameraStaging, 0x23C58FC, unchecked((uint)cameraAnchor.Z));
+                frame = frame with { Staging = cameraStaging };
                 break;
             case 91:
                 AppendSimple(0x5EC140);

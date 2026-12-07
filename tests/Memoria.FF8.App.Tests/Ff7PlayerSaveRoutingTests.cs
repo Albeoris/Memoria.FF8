@@ -288,6 +288,61 @@ public sealed class Ff7PlayerSaveRoutingTests
             Directory.Delete(temporary, recursive: true);
         }
     }
+
+    [Theory]
+    [InlineData("3837340")]
+    [InlineData("39140")]
+    public void Steam_discovery_finds_manual_banks_for_the_selected_release(string product)
+    {
+        string temporary = Directory.CreateTempSubdirectory("memoria-ff7-steam-saves-").FullName;
+        try
+        {
+            string appData = Path.Combine(temporary, "appdata");
+            string documents = Path.Combine(temporary, "documents");
+            string currentRoot = Path.Combine(appData, "FINAL FANTASY VII Steam Edition");
+            string legacyRoot = Path.Combine(documents, "Square Enix", "FINAL FANTASY VII Steam");
+            string current = Directory.CreateDirectory(Path.Combine(currentRoot, "76561198000000000")).FullName;
+            string legacy = Directory.CreateDirectory(Path.Combine(legacyRoot, "user_123")).FullName;
+            string otherProfile = Directory.CreateDirectory(Path.Combine(currentRoot, "76561198000000001")).FullName;
+            string unrelated = Directory.CreateDirectory(Path.Combine(currentRoot, "backup")).FullName;
+            string legacyBackup = Directory.CreateDirectory(Path.Combine(legacyRoot, "backup")).FullName;
+            byte[] bank = Ff7NativeSaveBank.Create().Encode();
+            PutNativeSlot(bank, 0, 1);
+            File.WriteAllBytes(Path.Combine(current, "save09.ff7"), bank);
+            File.WriteAllBytes(Path.Combine(legacy, "save09.ff7"), bank);
+            File.WriteAllBytes(Path.Combine(otherProfile, "save10.ff7"), bank);
+            File.WriteAllBytes(Path.Combine(unrelated, "save09.ff7"), bank);
+            File.WriteAllBytes(Path.Combine(legacyBackup, "save09.ff7"), bank);
+
+            string steamApps = Path.Combine(temporary, "steamapps");
+            string selected = Path.Combine(steamApps, "common", "Selected game");
+            Directory.CreateDirectory(Path.Combine(selected, "ff7", "workingdir", "data"));
+            Assert.Empty(OriginalSaveLocation.FindFf7Candidates(selected, documents, appData));
+            File.WriteAllText(Path.Combine(steamApps, $"appmanifest_{product}.acf"), $"\"AppState\" {{ \"appid\" \"{product}\" \"installdir\" \"Selected game\" }}");
+
+            string found = Assert.Single(OriginalSaveLocation.FindFf7Candidates(selected, documents, appData));
+            Assert.Equal(product == "3837340" ? current : legacy, found);
+            PlayerSaveStore store = new(Path.Combine(temporary, "checkpoint.ffsave"), directory: Path.Combine(temporary, "player"), originalDirectory: found, discoverOriginalSaves: false, gameDirectory: selected, game: SessionGame.Ff7);
+            PlayerSaveMenu menu = new(store);
+            menu.Open(PlayerSaveMenuMode.Load);
+            Assert.True(menu.SelectBank(2));
+            PlayerSaveEntry entry = Assert.Single(menu.Entries, entry => entry.CanLoad);
+            Assert.Equal(236, entry.Slot);
+            Assert.Equal(TimeSpan.FromSeconds(42), entry.PlayTime);
+            Assert.Equal(bank, File.ReadAllBytes(store.GetPath(entry.Slot)));
+
+            if (product == "3837340")
+            {
+                File.WriteAllBytes(Path.Combine(otherProfile, "save00.ff7"), bank);
+                Assert.Equal(new[] { current, otherProfile }, OriginalSaveLocation.FindFf7Candidates(selected, documents, appData));
+            }
+        }
+        finally
+        {
+            Directory.Delete(temporary, recursive: true);
+        }
+    }
+
     [Fact]
     public void Original_bank_page_keeps_slot_diagnostics_and_reads_replaced_files_on_refresh()
     {
@@ -296,9 +351,9 @@ public sealed class Ff7PlayerSaveRoutingTests
         {
             PlayerSaveStore store = new(Path.Combine(directory, "checkpoint.ffsave"), directory: directory, originalDirectory: directory, game: SessionGame.Ff7);
             byte[] data = Ff7NativeSaveBank.Create().Encode();
-            PutSlot(data, 0, 1);
-            PutSlot(data, 1, 2);
-            PutSlot(data, 2, 1);
+            PutNativeSlot(data, 0, 1);
+            PutNativeSlot(data, 1, 2);
+            PutNativeSlot(data, 2, 1);
             data[Ff7NativeSaveBank.HeaderSize + 2 * Ff7NativeSaveSlot.Size + 4] ^= 0x20;
             string path = store.GetPath(101);
             File.WriteAllBytes(path, data);
@@ -328,14 +383,14 @@ public sealed class Ff7PlayerSaveRoutingTests
         {
             Directory.Delete(directory, recursive: true);
         }
+    }
 
-        static void PutSlot(byte[] bank, int index, ushort module)
-        {
-            Span<byte> slot = bank.AsSpan(Ff7NativeSaveBank.HeaderSize + index * Ff7NativeSaveSlot.Size, Ff7NativeSaveSlot.Size);
-            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(slot[0x24..], 42);
-            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(slot[0xB94..], module);
-            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(slot, Ff7NativeSaveSlot.ComputeChecksum(slot));
-        }
+    private static void PutNativeSlot(byte[] bank, int index, ushort module)
+    {
+        Span<byte> slot = bank.AsSpan(Ff7NativeSaveBank.HeaderSize + index * Ff7NativeSaveSlot.Size, Ff7NativeSaveSlot.Size);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(slot[0x24..], 42);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(slot[0xB94..], module);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(slot, Ff7NativeSaveSlot.ComputeChecksum(slot));
     }
 
     private static void Sample(Ff7Scene scene, params Keys[] keys)

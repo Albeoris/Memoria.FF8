@@ -410,6 +410,7 @@ public sealed partial class GameSession : IEventServices
             throw new InvalidOperationException("A world action requires its current native world session.");
         }
         GameState candidate = salary.ApplyTo(departure with { World = state, SavedWorld = PrepareScriptedWorldSave(departure, state), WorldConfiguration = PrepareScriptedWorldConfiguration(departure, state), ExamTimer = AdvanceWorldTimer(departure, state), WorldProcess = PrepareWorldProcess(departure, state) }, state);
+        candidate = RetainLegacyWorldBattleFootReload(departure, candidate);
         candidate = StageOriginalAchievementNativeMutations(candidate, salary.Payments > 0);
         candidate = AdvanceNativePlaytime(candidate);
         Validate(candidate, capturedEventSceneProjections);
@@ -1170,7 +1171,7 @@ public sealed partial class GameSession : IEventServices
                 throw new InvalidDataException("Parked Ragnarok requires the allocated rider and shared world map display mode.");
             }
             bool ordinaryParkedReload = foot?.Rule is NativeFootWorldRuntimeState.FirstLoadRule or NativeFootWorldRuntimeState.SavedReloadRule && allocation.BattleReload is null && unchecked((byte)allocation.Packet.Mode) == allocation.FootEntityType;
-            bool battleParkedReload = foot is { Rule: NativeFootWorldRuntimeState.BattleReloadRule } && allocation.BattleReload is { WorldMode: 3 } battleReload && foot.ReloadSourceWorldFrame == battleReload.SourceWorldFrame && foot.EntityType == battleReload.EntityType105 && foot.AnimationVariant == battleReload.AnimationVariant108;
+            bool battleParkedReload = foot is { Rule: NativeFootWorldRuntimeState.BattleReloadRule } && allocation.BattleReload is { WorldMode: 3 } battleReload && foot.ReloadSourceWorldFrame == battleReload.SourceWorldFrame && foot.EntityType == battleReload.EntityType105 && (foot.BattleReload is { } resident ? resident == battleReload : foot.AnimationVariant == battleReload.AnimationVariant108);
             bool parkedReload = (ordinaryParkedReload || battleParkedReload) && allocation.ControlledEntityType == allocation.FootEntityType && allocation.ParkedRagnarokPose2 is not null;
             if (world.NativeFootRuntime is not null && world.NativeFootRuntime.RagnarokDismount is null && !parkedReload || world.NativeCarRuntime is not null || world.NativeGardenRuntime is not null || world.NativeTrainRuntime is not null || world.NativeScriptedRuntime is not null || world.GroundType is null)
             {

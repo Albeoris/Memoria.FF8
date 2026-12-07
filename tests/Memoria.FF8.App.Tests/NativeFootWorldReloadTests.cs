@@ -111,11 +111,13 @@ public sealed class NativeFootWorldReloadTests
         Assert.Equal(receipt, session.State.SavedWorld!.FootReturn);
     }
 
-    [Fact]
-    public void BattleMode2ReloadUsesItsActualMode3DepartureAndRestoresWithoutAnEntry62Packet()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BattleMode2ReloadKeepsItsDepartureAcrossCameraSavesAndColdRestore(bool legacy)
     {
         // Original-resource loader component; this does not reconstruct or claim a live battle journey.
-        GameSession initial = new(FirstEntry());
+        GameSession initial = new(FirstEntry() with { FieldId = 159 });
         using WorldMapScene first = new(initial, GameDirectory());
         first.Apply(new PlayerAction(PlayerActionKind.Move, Horizontal: 1, Frames: 2));
         WorldState departure = first.State;
@@ -128,12 +130,54 @@ public sealed class NativeFootWorldReloadTests
         Assert.Equal(NativeFootWorldRuntimeState.BattleReloadRule, reloaded.State.NativeFootRuntime!.Rule);
         Assert.Equal((departure.X, departure.Z, departure.BodyYaw, departure.CameraYaw), (reloaded.State.X, reloaded.State.Z, reloaded.State.BodyYaw, reloaded.State.CameraYaw));
         Assert.Equal(0, reloaded.State.Frame);
+        Assert.Equal(receipt, reloaded.State.NativeFootRuntime.BattleReload);
+        if (legacy)
+        {
+            reloadedSession.Restore(reloadedSession.State with { World = reloaded.State with { NativeFootRuntime = reloaded.State.NativeFootRuntime with { BattleReload = null } } });
+        }
+
         GameSession restoredSession = new(JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(reloadedSession.State))!);
         using WorldMapScene restored = new(restoredSession, GameDirectory());
         Assert.Equal(reloaded.Render(320, 224), restored.Render(320, 224));
-        PlayerAction next = new(PlayerActionKind.Wait);
-        Assert.Equal(reloaded.Apply(next), restored.Apply(next));
+        Assert.Equal(reloaded.Apply(new(PlayerActionKind.Wait, Frames: 24)), restored.Apply(new(PlayerActionKind.Wait, Frames: 24)));
+        PlayerAction camera = new(PlayerActionKind.Wait, WorldButtons: 2);
+        Assert.True(reloaded.Apply(camera).Accepted);
+        Assert.True(restored.Apply(camera).Accepted);
+        NativeSavedWorldFootReturn cameraSave = Assert.IsType<NativeSavedWorldFootReturn>(restoredSession.State.SavedWorld!.FootReturn);
+        Assert.Equal(NativeSavedWorldFootReturn.SaveRule, cameraSave.Rule);
+        Assert.Equal(restored.State.Frame, cameraSave.SourceWorldFrame);
+        Assert.Equal((byte)(1 - receipt.AnimationVariant108!.Value), restored.State.NativeFootRuntime!.AnimationVariant);
+        Assert.Equal(restored.State.NativeFootRuntime.AnimationVariant, cameraSave.AnimationVariant108);
+        Assert.Equal(receipt, restored.State.NativeFootRuntime.BattleReload);
         Assert.Equal(JsonSerializer.Serialize(reloaded.State), JsonSerializer.Serialize(restored.State));
+
+        GameSession cameraRestoredSession = new(JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(restoredSession.State))!);
+        using WorldMapScene cameraRestored = new(cameraRestoredSession, GameDirectory());
+        Assert.Equal(restored.Apply(camera), cameraRestored.Apply(camera));
+        Assert.Equal(cameraSave, cameraRestoredSession.State.SavedWorld!.FootReturn);
+        PlayerAction release = new(PlayerActionKind.Wait);
+        Assert.Equal(restored.Apply(release), cameraRestored.Apply(release));
+        Assert.Equal(restored.Apply(camera), cameraRestored.Apply(camera));
+        Assert.Equal(receipt.AnimationVariant108, cameraRestored.State.NativeFootRuntime!.AnimationVariant);
+        Assert.Equal(receipt, cameraRestored.State.NativeFootRuntime.BattleReload);
+        Assert.Equal(JsonSerializer.Serialize(restored.State), JsonSerializer.Serialize(cameraRestored.State));
+    }
+
+    internal static void AssertParkedBattleCameraRestores(GameState arrival, NativeSavedWorldFootReturn receipt)
+    {
+        GameSession session = new(arrival);
+        using WorldMapScene scene = new(session, GameDirectory());
+        Assert.True(scene.Apply(new(PlayerActionKind.Wait, WorldButtons: 2)).Accepted);
+        NativeSavedWorldFootReturn cameraSave = Assert.IsType<NativeSavedWorldFootReturn>(session.State.SavedWorld!.FootReturn);
+        Assert.Equal(NativeSavedWorldFootReturn.SaveRule, cameraSave.Rule);
+        Assert.Equal((byte)(1 - receipt.AnimationVariant108!.Value), cameraSave.AnimationVariant108);
+        Assert.Equal(receipt, scene.State.NativeFootRuntime!.BattleReload);
+
+        GameSession restored = new(JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State))!);
+        using WorldMapScene replay = new(restored, GameDirectory());
+        PlayerAction next = new(PlayerActionKind.Wait);
+        Assert.Equal(scene.Apply(next), replay.Apply(next));
+        Assert.Equal(JsonSerializer.Serialize(session.State), JsonSerializer.Serialize(restored.State));
     }
 
     [Fact]

@@ -43,7 +43,8 @@ public sealed class ChocoboJourneyGraphicsHostTests
             string settings = Path.Combine(root, "settings");
             string mods = Directory.CreateDirectory(Path.Combine(root, "mods")).FullName;
             string preferencesPath = new GlobalSettingsPaths(isolatedDirectory: settings).UiPreferencesPath;
-            new UiPreferences { VSync = false }.Save(preferencesPath);
+            UiPreferences preferences = new() { VSync = false, ShowFps = true };
+            preferences.Save(preferencesPath);
             LaunchOptions options = new()
             {
                 GameDirectory = gameDirectory,
@@ -99,6 +100,9 @@ public sealed class ChocoboJourneyGraphicsHostTests
             Tap(Keys.X);
             Assert.True(Read<bool>(game, "chocoboJourneyActive"));
             Assert.NotNull(session.ChocoboWorldPlay);
+            Assert.Empty(game.GraphicsDevice.GetRenderTargets());
+            Assert.False(Read<VisualFrameRate>(game, "visualFrameRate").HasAwaitingPresentation);
+            OwnerField("uiPreferences").SetValue(game, preferences with { ShowFps = false });
             for (int frame = 0; frame < 180 && session.ChocoboWorldPlay!.World[47] == 7; frame++)
             {
                 Frame();

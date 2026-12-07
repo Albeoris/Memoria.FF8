@@ -143,6 +143,7 @@ public sealed class NativeRagnarokFootTests
 
         Assert.Equal(24, scene.Apply(new(PlayerActionKind.Wait, Frames: 24)).FramesAdvanced);
         Assert.Equal(NativeFootWorldRuntimeState.BattleReloadRule, scene.State.NativeFootRuntime!.Rule);
+        NativeFootWorldReloadTests.AssertParkedBattleCameraRestores(session.State, receipt);
         Assert.Equal(scene.State.NativeRagnarokRuntime!.Allocation.RagnarokIndex, scene.State.NativeRagnarokRuntime.BroadContact);
         Assert.True(scene.Apply(new(PlayerActionKind.Confirm)).Accepted);
         Assert.Equal(NativeRagnarokTransferKind.Takeoff, scene.State.NativeRagnarokRuntime.Transfer!.Kind);

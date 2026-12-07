@@ -34,8 +34,9 @@ internal sealed partial class RecreateGame
     {
         try
         {
-            string initial = playerSaves.OriginalDirectoryCandidates.FirstOrDefault() ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            string prompt = InFf7 ? "Choose the original FINAL FANTASY VII save folder (containing save00.ff7)" : LocalizeAuthored("save.original.choose-folder", "Choose the original FINAL FANTASY VIII save folder (containing slot1_save01.ff8)");
+            string? candidate = playerSaves.OriginalDirectoryCandidates.FirstOrDefault();
+            string initial = (InFf7 ? Path.GetDirectoryName(candidate) : candidate) ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            string prompt = InFf7 ? "Choose the original FINAL FANTASY VII folder containing your .ff7 save files" : LocalizeAuthored("save.original.choose-folder", "Choose the original FINAL FANTASY VIII save folder (containing slot1_save01.ff8)");
             string? path = await ModelBrowserDialogs.PathAsync(ModelBrowserDialogs.Desktop.SelectFolderAsync(new(prompt, initial)));
             if (path is null)
             {

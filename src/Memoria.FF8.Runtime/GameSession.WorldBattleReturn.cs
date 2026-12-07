@@ -6,13 +6,37 @@ public sealed partial class GameSession
     {
         NativeSavedWorldFootReturn receipt = state.SavedWorld?.FootReturn ?? throw new InvalidDataException("World battle foot reload lost its saved physical owner.");
         receipt.RequireCompleteFootReload();
-        // A later combat departure replaces the saved slot while the current world allocation stays resident.
-        bool nextDeparture = receipt.SourceWorldFrame == world.Frame && receipt == NativeSavedWorldFootReturn.RecordBattleDeparture(world, receipt.LastFieldId, receipt.StoryWord, receipt.MapLocationId);
-        if (receipt.WorldMode != 3 || receipt.EntityType105 != foot.EntityType || receipt.AnimationVariant108 != foot.AnimationVariant || receipt.SourceWorldFrame != foot.ReloadSourceWorldFrame && !nextDeparture)
+        if (receipt.EntityType105 == foot.EntityType && receipt.AnimationVariant108 == foot.AnimationVariant)
         {
-            throw new InvalidDataException("World battle foot reload disagrees with its saved physical owner.");
+            if (receipt.WorldMode == 3)
+            {
+                // A later combat departure replaces the saved slot while the current world allocation stays resident.
+                if ((foot.BattleReload is { } resident ? receipt == resident : receipt.SourceWorldFrame == foot.ReloadSourceWorldFrame) ||
+                    receipt.SourceWorldFrame == world.Frame && receipt == NativeSavedWorldFootReturn.RecordBattleDeparture(world, receipt.LastFieldId, receipt.StoryWord, receipt.MapLocationId))
+                {
+                    return true;
+                }
+            }
+            // The camera callback writes a normal save in the local frame clock of the resident world.
+            else if (foot.BattleReload is not null && receipt.Rule == NativeSavedWorldFootReturn.SaveRule && receipt.LastFieldId == state.FieldId && receipt.SourceWorldFrame <= world.Frame && NativeWorldEntryControl.DelayAfterCallback(receipt.SourceWorldFrame, 0) == 0)
+            {
+                return true;
+            }
         }
-        return true;
+        throw new InvalidDataException("World battle foot reload disagrees with its saved physical owner.");
+    }
+
+    private static GameState RetainLegacyWorldBattleFootReload(GameState departure, GameState candidate)
+    {
+        if (departure.World?.NativeFootRuntime is not { Rule: NativeFootWorldRuntimeState.BattleReloadRule, BattleReload: null } previous ||
+            candidate.World?.NativeFootRuntime is not { Rule: NativeFootWorldRuntimeState.BattleReloadRule, BattleReload: null } foot ||
+            candidate.SavedWorld?.FootReturn is not { Rule: NativeSavedWorldFootReturn.SaveRule } ||
+            departure.SavedWorld?.FootReturn is not { WorldMode: 3 } resident ||
+            resident.SourceWorldFrame != previous.ReloadSourceWorldFrame || resident.EntityType105 != previous.EntityType || resident.AnimationVariant108 != previous.AnimationVariant)
+        {
+            return candidate;
+        }
+        return candidate with { World = candidate.World with { NativeFootRuntime = foot with { BattleReload = resident } } };
     }
 
     public void RecordNativeMenuWorldBattleDeparture(BattleEncounterOccurrence occurrence, NativeSavedWorldFootReturn receipt)

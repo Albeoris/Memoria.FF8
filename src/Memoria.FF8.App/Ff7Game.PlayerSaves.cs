@@ -24,9 +24,10 @@ internal sealed partial class Ff7Game
     private void InitializePlayerSaves()
     {
         string? originalDirectory = null;
+        bool useOriginalSaveBanks = launchOptions?.ControlExclusive != true && ApplicationPaths.Current.RecompLauncherData is null;
         try
         {
-            if (launchOptions?.ControlExclusive != true && ApplicationPaths.Current.RecompLauncherData is null && File.Exists(Ff7SaveBankPreferencesPath))
+            if (useOriginalSaveBanks && File.Exists(Ff7SaveBankPreferencesPath))
             {
                 string? configured = JsonSerializer.Deserialize<Ff7SaveBankPreferences>(File.ReadAllText(Ff7SaveBankPreferencesPath))?.OriginalDirectory;
                 if (configured is not null && Directory.Exists(configured))
@@ -39,7 +40,7 @@ internal sealed partial class Ff7Game
         {
             scene.ShowNotice(exception.Message);
         }
-        playerSaves = new PlayerSaveStore(savePath, directory: launchOptions?.IsolatedPlayerSaveDirectory, originalDirectory: originalDirectory, discoverOriginalSaves: launchOptions?.ControlExclusive != true, gameDirectory: installation.RootDirectory, game: SessionGame.Ff7);
+        playerSaves = new PlayerSaveStore(savePath, directory: launchOptions?.IsolatedPlayerSaveDirectory, originalDirectory: originalDirectory, discoverOriginalSaves: useOriginalSaveBanks, gameDirectory: installation.RootDirectory, game: SessionGame.Ff7);
         playerSaves.SetQuickSaveCount(scene.PresentationPreferences.QuickSaveCount);
         scene.ConfigureQuickSaveRetention(playerSaves.PreviewQuickSaveCount, (count, confirmedRemovalCount) =>
             playerSaves.CommitQuickSaveCount(count, confirmedRemovalCount, () => scene.PersistQuickSaveRetention(count)));
@@ -147,8 +148,8 @@ internal sealed partial class Ff7Game
         choosingOriginalSaveDirectory = true;
         try
         {
-            string initial = playerSaves.OriginalDirectoryCandidates.FirstOrDefault() ?? installation.RootDirectory;
-            string? path = await ModelBrowserDialogs.PathAsync(ModelBrowserDialogs.Desktop.SelectFolderAsync(new("Choose the original FINAL FANTASY VII save folder (containing save00.ff7)", initial)));
+            string initial = Path.GetDirectoryName(playerSaves.OriginalDirectoryCandidates.FirstOrDefault()) ?? installation.RootDirectory;
+            string? path = await ModelBrowserDialogs.PathAsync(ModelBrowserDialogs.Desktop.SelectFolderAsync(new("Choose the original FINAL FANTASY VII folder containing your .ff7 save files", initial)));
             if (path is null)
             {
                 return;

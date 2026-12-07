@@ -82,6 +82,7 @@ internal sealed partial class RecreateGame
         {
             DrawChocoboJourneyOverlay(bounds, layout);
         }
+        DrawFps(bounds);
         DrawGameConfirmation(bounds);
         DrawWindowCloseConfirmation(bounds);
         batch.End();

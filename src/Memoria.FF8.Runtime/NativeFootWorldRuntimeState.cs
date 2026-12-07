@@ -83,6 +83,9 @@ public sealed partial record NativeFootWorldRuntimeState
     public bool? PriorTerrainOcclusion { get; init; }
     [JsonRequired]
     public required long? ReloadSourceWorldFrame { get; init; }
+    /// <summary>Mode 3 pose consumed by this world allocation, retained across later writes to the saved-world slot.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeSavedWorldFootReturn? BattleReload { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? ChocoboDismountStartFrame { get; init; }
 
@@ -217,7 +220,7 @@ public sealed partial record NativeFootWorldRuntimeState
         {
             throw new InvalidDataException("World battle mode2 requires its actual549E80 mode3 foot save.");
         }
-        return CreateSavedReloadCore(receipt, BattleReloadRule);
+        return CreateSavedReloadCore(receipt, BattleReloadRule) with { BattleReload = receipt };
     }
 
     private static NativeFootWorldRuntimeState CreateSavedReloadCore(NativeSavedWorldFootReturn receipt, string rule)
@@ -245,6 +248,14 @@ public sealed partial record NativeFootWorldRuntimeState
 
     public void Validate()
     {
+        if (BattleReload is { } battleReload)
+        {
+            battleReload.RequireCompleteFootReload();
+            if (Rule != BattleReloadRule || battleReload.WorldMode != 3 || battleReload.SourceWorldFrame != ReloadSourceWorldFrame || battleReload.EntityType105 != EntityType)
+            {
+                throw new InvalidDataException("Native foot battle reload differs from its executed saved-foot receipt.");
+            }
+        }
         ParkedCar?.Validate();
         if ((PrimaryContact is null) != (BroadContact is null) || PrimaryContact < -1 || BroadContact < -1 || PrimaryContact >= 0 && BroadContact != PrimaryContact || ParkedCar is null && PrimaryContact is not null)
         {
