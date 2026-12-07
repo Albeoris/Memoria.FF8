@@ -21,9 +21,25 @@ public sealed class ModRuntimeTests : IDisposable
         source[0] = 90;
         data[0][1] = 90;
         Assert.All(data.Skip(1), bytes => Assert.Equal(new byte[] { 12, 34, 56 }, bytes));
+        ReadOnlyMemory<byte> textureContent = file.ReadTextureContent();
+        Assert.Equal(new byte[] { 12, 34, 56 }, textureContent.ToArray());
+        Assert.True(textureContent.Equals(file.ReadTextureContent()));
         using MemoryStream copied = new();
         file.CopyTo(copied);
         Assert.Equal(new byte[] { 12, 34, 56 }, copied.ToArray());
+    }
+
+    [Fact]
+    public void UncachedTextureContentOwnsTheBytesReturnedByEachRead()
+    {
+        byte[] source = [12, 34, 56];
+        ModFile file = new("sample", ModFormat.Demaster, "sample.png", 1, () => source, cacheContent: false);
+
+        ReadOnlyMemory<byte> first = file.ReadTextureContent();
+        source[0] = 90;
+
+        Assert.Equal((byte)12, first.Span[0]);
+        Assert.Equal((byte)90, file.ReadTextureContent().Span[0]);
     }
 
     [Theory]

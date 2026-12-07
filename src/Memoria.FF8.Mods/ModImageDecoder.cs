@@ -101,7 +101,7 @@ public static class ModImageDecoder
             {
                 return null;
             }
-            byte[] bytes;
+            ReadOnlyMemory<byte> bytes;
             if (retention?.Read(file) is { } retained)
             {
                 bytes = retained;
@@ -109,14 +109,15 @@ public static class ModImageDecoder
             else if (retainBc7 && file.RelativePath.EndsWith(".dds", StringComparison.OrdinalIgnoreCase) && file.OpenTextureVersion is { } open)
             {
                 using FileStream input = open();
-                bytes = GC.AllocateUninitializedArray<byte>(checked((int)input.Length));
-                input.ReadExactly(bytes);
+                byte[] snapshot = GC.AllocateUninitializedArray<byte>(checked((int)input.Length));
+                input.ReadExactly(snapshot);
+                bytes = snapshot;
             }
             else
             {
-                bytes = file.ReadBytes();
+                bytes = file.ReadTextureContent();
             }
-            if (byteBudget is long budget && (bytes.LongLength > budget || TextureImageDecoder.EstimateDecodedBytes(bytes, file.RelativePath) > budget))
+            if (byteBudget is long budget && (bytes.Length > budget || TextureImageDecoder.EstimateDecodedBytes(bytes.Span, file.RelativePath) > budget))
             {
                 return null;
             }
@@ -124,7 +125,8 @@ public static class ModImageDecoder
             {
                 return source;
             }
-            return Decode(bytes, file.RelativePath);
+            DecodedTextureImage image = TextureImageDecoder.Decode(bytes.Span, file.RelativePath);
+            return new(image.Image, image.MipLevels);
         }
         catch (Exception exception) when (exception is not (ModTextureLoadException or OutOfMemoryException or OperationCanceledException))
         {
@@ -165,7 +167,7 @@ public static class ModImageDecoder
         return RetainBc7(bytes, file.RelativePath, fileVersion);
     }
 
-    private static DecodedModImage? RetainBc7(byte[] bytes, string relativePath, object? fileVersion)
+    private static DecodedModImage? RetainBc7(ReadOnlyMemory<byte> bytes, string relativePath, object? fileVersion)
     {
         return TextureImageDecoder.RetainBc7Levels(bytes, relativePath, fileVersion) is { } image ? new(image.Image, image.MipLevels) : null;
     }

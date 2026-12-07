@@ -35,6 +35,11 @@ public static class TextureImageDecoder
     public static DecodedTextureImage Decode(byte[] bytes, string path)
     {
         ArgumentNullException.ThrowIfNull(bytes);
+        return Decode(bytes.AsSpan(), path);
+    }
+
+    internal static DecodedTextureImage Decode(ReadOnlySpan<byte> bytes, string path)
+    {
         try
         {
             return DecodeCore(bytes, path);
@@ -51,22 +56,22 @@ public static class TextureImageDecoder
     }
 
     // The version-checked file buffer stays immutable for the lifetime of the retained blocks.
-    internal static DecodedTextureImage? RetainBc7Levels(byte[] bytes, string path, object? fileVersion = null)
+    internal static DecodedTextureImage? RetainBc7Levels(ReadOnlyMemory<byte> bytes, string path, object? fileVersion = null)
     {
-        if (!HasBc7LevelHeader(bytes, path))
+        if (!HasBc7LevelHeader(bytes.Span, path))
         {
             return null;
         }
 
-        (int width, int height, int mipCount) = ReadDdsDimensions(bytes);
+        (int width, int height, int mipCount) = ReadDdsDimensions(bytes.Span);
         int offset = 148;
         List<PixelImage> levels = new(mipCount);
         for (int mip = 0; mip < mipCount; mip++)
         {
             int pitch = BlockRowPitch(width, CompressionFormat.Bc7);
             int length = checked(pitch * ((height + 3) / 4));
-            Require(bytes, offset, length);
-            ReadOnlyMemory<byte> blocks = bytes.AsMemory(offset, length);
+            Require(bytes.Span, offset, length);
+            ReadOnlyMemory<byte> blocks = bytes.Slice(offset, length);
             for (int block = 0; block < length; block += 16)
             {
                 if (blocks.Span[block] == 0)
@@ -84,7 +89,7 @@ public static class TextureImageDecoder
         return new(levels[0], levels.AsReadOnly());
     }
 
-    private static DecodedTextureImage DecodeCore(byte[] bytes, string path)
+    private static DecodedTextureImage DecodeCore(ReadOnlySpan<byte> bytes, string path)
     {
         if (Path.GetExtension(path).Equals(".dds", StringComparison.OrdinalIgnoreCase))
         {
@@ -111,7 +116,7 @@ public static class TextureImageDecoder
         return ((int)width, (int)height);
     }
 
-    internal static PixelImage DecodePng(byte[] bytes, string path, Func<int, int, (PixelImage Image, int X, int Y)> selectDestination)
+    internal static PixelImage DecodePng(ReadOnlySpan<byte> bytes, string path, Func<int, int, (PixelImage Image, int X, int Y)> selectDestination)
     {
         try
         {
@@ -123,7 +128,7 @@ public static class TextureImageDecoder
         }
     }
 
-    private static PixelImage DecodePngCore(byte[] bytes, string path, Func<int, int, (PixelImage Image, int X, int Y)> selectDestination)
+    private static PixelImage DecodePngCore(ReadOnlySpan<byte> bytes, string path, Func<int, int, (PixelImage Image, int X, int Y)> selectDestination)
     {
         (int width, int height) = ReadPngDimensions(bytes, path);
         using MagickImage png = new(bytes);
@@ -197,7 +202,7 @@ public static class TextureImageDecoder
         return (width, height, mipCount);
     }
 
-    private static DecodedTextureImage DecodeDds(byte[] bytes)
+    private static DecodedTextureImage DecodeDds(ReadOnlySpan<byte> bytes)
     {
         (int width, int height, int mipCount) = ReadDdsDimensions(bytes);
         uint fourCc = Read(bytes, 84);
@@ -257,7 +262,7 @@ public static class TextureImageDecoder
             {
                 int length = checked(BlockRowPitch(width, format) * ((height + 3) / 4));
                 Require(bytes, offset, length);
-                pixels = DecodeBlocks(decoder, bytes.AsSpan(offset, length), width, height, format);
+                pixels = DecodeBlocks(decoder, bytes.Slice(offset, length), width, height, format);
                 offset += length;
             }
             else
@@ -303,7 +308,7 @@ public static class TextureImageDecoder
 
     private static uint Read(ReadOnlySpan<byte> bytes, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(offset, 4));
 
-    private static void Require(byte[] bytes, int offset, int length)
+    private static void Require(ReadOnlySpan<byte> bytes, int offset, int length)
     {
         if (offset > bytes.Length || length > bytes.Length - offset)
         {

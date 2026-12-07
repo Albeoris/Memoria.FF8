@@ -150,6 +150,12 @@ public sealed class ModFile
         return ReadContent().ToArray();
     }
 
+    internal ReadOnlyMemory<byte> ReadTextureContent()
+    {
+        // Decoders can borrow an owned snapshot. An uncached callback can supply its own mutable buffer.
+        return cacheContent ? ReadContent() : ReadBytes();
+    }
+
     public void CopyTo(Stream destination)
     {
         ArgumentNullException.ThrowIfNull(destination);
