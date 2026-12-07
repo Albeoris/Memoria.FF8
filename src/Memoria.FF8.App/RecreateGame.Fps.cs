@@ -53,6 +53,7 @@ internal sealed partial class RecreateGame
             int? fieldId = scene == "Field" ? session.State.FieldId : null;
             performanceTrace.Presented(scene, fieldId, battle?.EncounterId, presentBegin, presentEnd, pacer, framePhases);
         }
+        CollectAfterBattleEntryPresent();
         PresentedFrameObserver?.Invoke(presentBegin, presentEnd, pacer, phases);
         if (observePacing)
         {

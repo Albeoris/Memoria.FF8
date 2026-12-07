@@ -32,9 +32,24 @@ internal sealed partial class RecreateGame
     private long battleEntryCallbackStarted;
     private long battleEntryStarted;
     private BattleEntryTextures? battlePreload;
+    private BattleEntryGcObservation? battleEntryGcStart;
+    private (BattleSession Battle, BattleEntryGcObservation? BeforePublication)? battleEntryCollection;
+
+    internal readonly record struct BattleEntryGcObservation(int FullCollections, int YoungCollections, long FullBlockingIndex)
+    {
+        internal static BattleEntryGcObservation? Capture()
+        {
+            int full = GC.CollectionCount(2);
+            int young = GC.CollectionCount(0) - full;
+            long fullBlocking = GC.GetGCMemoryInfo(GCKind.FullBlocking).Index;
+            return GC.CollectionCount(2) == full ? new(full, young, fullBlocking) : null;
+        }
+    }
 
     private void BeginBattleEntry()
     {
+        battleEntryCollection = null;
+        battleEntryGcStart = BattleEntryGcObservation.Capture();
         ushort flags = world!.CaptureBattleEntryFlags();
         NativeBattleEntryTransition transition = world.CreateBattleEntryTransition();
         int formation = session.State.PendingBattleEncounter!.Formation;
@@ -275,11 +290,17 @@ internal sealed partial class RecreateGame
         try
         {
             prepared = battleEntryPreparation!.GetAwaiter().GetResult();
+            bool blackPresented = battleEntryRenderedCounter == battleEntryTransition!.CompletionCounter;
+            BattleEntryGcObservation? beforePublication = blackPresented ? BattleEntryGcObservation.Capture() : null;
             world!.PublishPreparedBattleEntry(prepared.Entry);
             PublishBattleEntryArtwork(prepared);
             prepared.Scene.RetainPreparedEffectImages(prepared.Textures.EffectImages);
             EnsureBattleHud(world.Battle!, prepared.Scene);
             SynchronizeBattleAudio();
+            if (blackPresented)
+            {
+                battleEntryCollection = (prepared.Entry.Battle, beforePublication);
+            }
             Console.WriteLine(FormattableString.Invariant($"battle-entry preparation-ms={prepared.PreparationMilliseconds:F3} transition-ms={Stopwatch.GetElapsedTime(battleEntryStarted).TotalMilliseconds:F3}"));
         }
         catch (Exception exception) when (exception is Memoria.FF8.Events.EventScriptException or NotSupportedException or IOException or InvalidDataException or InvalidOperationException or ArgumentException)
@@ -303,6 +324,41 @@ internal sealed partial class RecreateGame
             appliedFrameLimit = null;
             ResetElapsedTime();
         }
+    }
+
+    private void CollectAfterBattleEntryPresent()
+    {
+        if (battleEntryCollection is not { } pending)
+        {
+            return;
+        }
+        battleEntryCollection = null;
+        BattleSession entry = pending.Battle;
+        if (!ReferenceEquals(entry, ActiveBattle) || entry.NativeHostCallbacks != 0 ||
+            ReferenceEquals(entry, texturePresentedBattle) && battleScene?.PresentedNativeFrame?.StageResourceId is not null)
+        {
+            return;
+        }
+        // The native blank has presented and its render allocations are now visible to the collector.
+        GCCollectionMode mode = SelectBattleEntryCollectionMode(battleEntryGcStart, pending.BeforePublication, BattleEntryGcObservation.Capture());
+        int collections = GC.CollectionCount(0);
+        GC.Collect(0, mode, blocking: true, compacting: false);
+        if (GC.CollectionCount(0) != collections)
+        {
+            ResetElapsedTime();
+        }
+    }
+
+    internal static GCCollectionMode SelectBattleEntryCollectionMode(BattleEntryGcObservation? wipeStart, BattleEntryGcObservation? beforePublication, BattleEntryGcObservation? blackPresent)
+    {
+        // A full collection increments the Gen0 counter too. A new background full collection during publication can leave young objects for the first visible frame.
+        if (wipeStart is { } start && beforePublication is { } before && blackPresent is { } present &&
+            present.FullCollections - before.FullCollections == 1 && present.FullBlockingIndex == before.FullBlockingIndex &&
+            present.YoungCollections == start.YoungCollections)
+        {
+            return GCCollectionMode.Forced;
+        }
+        return GCCollectionMode.Optimized;
     }
 
     private void BeginBattleEntryTexturePreload(BattleEntryTextures prepared)
@@ -422,6 +478,7 @@ internal sealed partial class RecreateGame
 
     private void DisposeBattleEntry()
     {
+        battleEntryCollection = null;
         CancelBattleEntryTexturePreload();
         Task<PreparedBattlePresentation>? pending = battleEntryPreparation ?? autoPlayBattleEntryPreparation;
         if (pending is not null)
