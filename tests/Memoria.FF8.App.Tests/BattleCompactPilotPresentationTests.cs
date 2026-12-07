@@ -245,6 +245,57 @@ public sealed class BattleCompactPilotPresentationTests
     }
 
     [Fact]
+    public void Adjacent_ordinary_pose_intervals_reselect_material_after_actor_palette_publication_changes()
+    {
+        const string actor = "actor";
+        NativeBattleEffectTextureState actorTextures = NativeBattleEffectTextureState.FromColdProcess()
+            .Upload45BD30(64, 0, 2, 8, Enumerable.Repeat((byte)0x11, 32).ToArray()).Upload45BD30(1, 1, 1, 1, [0xE0, 0x03]);
+        NativeBattlePcTextureWindowPixels snapshot = NativeBattlePcTextureWindowPixels.Capture(1, new(0, 0, 8, 8), actorTextures);
+        NativeBattlePresentationTextureBank bank = new(actorTextures, NativeBattlePcTextureWindowCache.Reset4647A0(null));
+        NativeBattleEffectTextureState before = NativeBattleEffectTextureState.FromColdProcess().WithPresentationTexture(actor, bank);
+        NativeBattleEffectTextureState after = before.WithPresentationTexture(actor, bank with { Textures = actorTextures.Upload45BD30(1, 1, 1, 1, [0x1F, 0]) });
+        NativeBattleRawMesh mesh = new([new(new(0, 0, 100), 0), new(new(10, 0, 100), 0), new(new(0, 10, 100), 0)], [new(false, [0, 0, 1, 0, 2, 0])]);
+        NativeBattlePreparedPresentation first = ActorFrame(1, 0, before);
+        NativeBattlePreparedPresentation second = ActorFrame(2, 10, before);
+        NativeBattlePreparedPresentation third = ActorFrame(3, 20, after);
+        NativeBattlePreparedPresentation fourth = ActorFrame(4, 30, after);
+        Capture capture = new();
+        BattleRenderer renderer = new(320, 216) { TriangleRenderer = capture };
+
+        renderer.RenderNativePilotPrimitiveFrame(first, second, 0.5f);
+        var original = capture.LastMaterial.Texture!;
+        renderer.RenderNativePilotPrimitiveFrame(second, third, 0.5f);
+        Assert.Same(original, capture.LastMaterial.Texture);
+        renderer.RenderNativePilotPrimitiveFrame(third, fourth, 0);
+        var changed = capture.LastMaterial.Texture!;
+        Assert.NotEqual(original[0, 0], changed[0, 0]);
+
+        Capture cold = new();
+        new BattleRenderer(320, 216) { TriangleRenderer = cold }.RenderNativePilotPrimitiveFrame(third, fourth, 0.75f);
+        renderer.RenderNativePilotPrimitiveFrame(third, fourth, 0.75f);
+        Assert.Equal(cold.LastMaterial.Texture!.Pixels, capture.LastMaterial.Texture!.Pixels);
+        Assert.Equal(cold.Vertices.ToArray(), capture.Vertices.ToArray());
+
+        NativeBattlePreparedPresentation ActorFrame(long callback, short x, NativeBattleEffectTextureState textures)
+        {
+            NativeBattlePreparedPresentation frame = Frame(callback, x, false, false, false, false);
+            NativeBattlePilotVisualIdentity identity = new(0, 0x502D40, 11, 3, 0);
+            NativeBattleActionMatrix matrix = NativeBattleCuragaMatrices.Identity8DD770() with { X = x };
+            NativeBattlePilotModelPose pose = NativeBattlePilotModelPose.Capture([mesh], [matrix], frame.PilotProjection!, identity, 1, false, true);
+            NativeBattleLogicalCommand command = frame.Primitives.LastCommands[0].Command.ToCommand() with
+            {
+                Opcode = 0x24,
+                Words = [0x24808080, Point(160 + x, 108), 0x00400000, Point(170 + x, 108), 0x00010007, Point(160 + x, 118), 7u << 8],
+                Pilot = pose.RetainPolygon(0, 0),
+                PresentationActorId = actor,
+                ModelTextureOwner = new(actor)
+            };
+            NativeBattlePrimitiveDrawMode mode = new(1) { TextureWindowBits = 0, TextureSelection = new(1, 0, 0, 0, 8, 8, 0.125f, 0.125f, false, false), TexturePixelSnapshot = 0 };
+            return frame with { SceneMotion = true, PilotEffect = null, PilotGeneration = 0, Textures = textures, Primitives = frame.Primitives with { LastCommands = [new(command, mode, 1)], LastTextureSnapshots = [snapshot] } };
+        }
+    }
+
+    [Fact]
     public void Pilot_rows_keep_command_order_and_visibility_across_intervals_with_offscreen_rows()
     {
         NativeBattlePreparedPresentation first = OrderedFrame(1, 0, hidden: "first", reverse: false);

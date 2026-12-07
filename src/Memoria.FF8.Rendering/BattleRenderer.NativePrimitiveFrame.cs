@@ -352,10 +352,23 @@ public sealed partial class BattleRenderer
         NativeBattleSamplerState samplerState = default;
         NativeBattlePilotInterval? selectedPilot = activePilotInterval is { } interval && ReferenceEquals(frame, interval.Earlier.Primitives) ? interval : null;
         NativeBattlePilotStageCommands? stage = selectedPilot?.SampledStage;
+        int firstSourceIndex = selectedPilot?.PrepareVisibleRows() ?? 0;
         NativeBattlePilotTextureMaterial[]? pilotMaterials = selectedPilot?.PrepareMaterials(capabilities, replacements, nativeEffectTextureSource, replacementReuse.SameModels, TextureFiltering, TriangleRenderer?.SupportsNativePointAlternatePalette == true, PilotDiagnosticsEnabled);
+        NativeBattlePilotActorMaterials? actorMaterials = null;
+        NativeBattlePreparedPresentation? materialFrame = selectedPilot?.Earlier;
+        if (materialFrame is null && pilotInterval is { FallbackCount: 0 } endpointInterval)
+        {
+            materialFrame = ReferenceEquals(frame, endpointInterval.Earlier.Primitives) ? endpointInterval.Earlier :
+                ReferenceEquals(frame, endpointInterval.Later.Primitives) ? endpointInterval.Later : null;
+        }
+        if (materialFrame is { SceneMotion: true } && textures is { PresentationTextures: not null, SceneCopies: null } &&
+            nativeEffectTextureSource is null or NativeBattleEffectTextureSource && !PilotDiagnosticsEnabled)
+        {
+            actorMaterials = pilotActorMaterials ??= new();
+            actorMaterials.Begin(materialFrame.Callback, textures, replacements, nativeEffectTextureSource, capabilities, frame.LastColorState, TextureFiltering, TriangleRenderer?.SupportsNativePointAlternatePalette == true);
+        }
         // Each selection still uses its ordered texture window and UV coverage as the lookup key.
         BeginNativeSamplerSubmission(replacements, pilotMaterials is not null ? textures : null, capabilities, replacementReuse.SameModels, replacementReuse.SameEffectSource);
-        (int firstSourceIndex, int availableOverflowRows) = selectedPilot?.PrepareVisibleRows() ?? default;
         NativeBattlePilotStageCommands.Enumerator commands = new(frame.LastCommands, stage, firstSourceIndex);
         NativeBattleLogicalCommandView command = default;
         NativeBattlePilotPrimitiveSample pilot = default;
@@ -480,15 +493,7 @@ public sealed partial class BattleRenderer
             NativeBattlePrimitiveDepthState state = frame.LastDepthState ?? throw new NotSupportedException("Native polygon rendering requires its retained460B60 depth owner.");
             NativeBattlePrimitiveColorState colorState = frame.LastColorState ?? throw new NotSupportedException("Native polygon rendering requires its retained PC diffuse-color dispatch owner.");
             state.Project461220(command.OrderingBucket ?? throw new InvalidDataException("Native polygon lacks its original OT bucket."), perspective, command.Flags20, depths, projected);
-            int pilotRow = commandIndex;
-            if (availableOverflowRows != 0)
-            {
-                int overflowIndex = commandIndex - NativeBattlePilotInterval.MaximumCachedCommands;
-                if ((uint)overflowIndex < (uint)availableOverflowRows)
-                {
-                    pilotRow = overflowIndex;
-                }
-            }
+            int pilotRow = selectedPilot?.GetPolygonRow(commandIndex) ?? -1;
             PixelImage? texture = null;
             NativeTextureSampling textureSampling = NativeTextureSampling.PointWrap;
             if (capturedSurface is not null)
@@ -518,14 +523,28 @@ public sealed partial class BattleRenderer
                 else
                 {
                     bool affine = activePilotInterval is null || !perspective;
-                    for (int corner = 0; corner < corners; corner++)
+                    for (int corner = 0; affine && corner < corners; corner++)
                     {
                         affine &= projected[corner].ReciprocalW == 1;
                     }
-                    texture = ResolveNativePrimitiveTexture(frame, command, drawMode, textures, capabilities, commandIndex < 0 ? null : textureWindowCache, replacements, colorState, previousTextureOwner, replacementReuse, commandIndex < 0 ? sampledStageSampler : samplerState, corners, affine, out textureSampling);
-                    if (command.PresentationActorId is { } actorId && frame.PetrifiedEnemyActors?.Contains(actorId) == true)
+                    bool petrified = command.PresentationActorId is { } actorId && frame.PetrifiedEnemyActors?.Contains(actorId) == true;
+                    NativeBattlePilotActorMaterials.Request? request = actorMaterials?.ReadRequest(command, drawMode, frame, samplerState.PassLinear, stride, corners, affine, petrified);
+                    if (request is { } lookup && lookup.Bank.Materials.TryGetValue(lookup.Identity, out NativeBattlePilotActorMaterials.Entry cached) && cached.Inputs == lookup.Inputs)
                     {
-                        texture = PetrifiedActorTextures.GetValue(texture, CreatePetrifiedActorTexture);
+                        texture = cached.Material.Image;
+                        textureSampling = cached.Material.Sampling;
+                    }
+                    else
+                    {
+                        texture = ResolveNativePrimitiveTexture(frame, command, drawMode, textures, capabilities, commandIndex < 0 ? null : textureWindowCache, replacements, colorState, previousTextureOwner, replacementReuse, commandIndex < 0 ? sampledStageSampler : samplerState, corners, affine, out textureSampling);
+                        if (petrified)
+                        {
+                            texture = PetrifiedActorTextures.GetValue(texture, CreatePetrifiedActorTexture);
+                        }
+                        if (request is { } resolvedMaterial)
+                        {
+                            actorMaterials!.Remember(resolvedMaterial, new(texture, textureSampling));
+                        }
                     }
                     if (cacheMaterial)
                     {
@@ -1209,6 +1228,7 @@ public sealed partial class BattleRenderer
         nativeRawTextureBytes = 0;
         sceneReplayRootRenderer = null;
         pilotInterval?.ClearMaterials();
+        pilotActorMaterials?.Clear();
         BeginNativeSamplerSubmission(null);
         ClearNativeModelTextureVariants();
         stageCompositionMemo.Clear();

@@ -7,7 +7,7 @@ public sealed partial class BattleRenderer
 {
     private sealed class NativeBattlePilotProjectedVertices
     {
-        private const int MaximumVertices = 16384;
+        private const int MaximumVertices = 65536;
         private Vector3[] projected = [];
         private readonly Dictionary<(NativeBattlePilotPoseSurface First, NativeBattlePilotPoseSurface Next), int> surfaceOffsets = [];
         private (NativeBattlePilotPoseSurface First, NativeBattlePilotPoseSurface Next) lastSurface;
