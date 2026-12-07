@@ -138,9 +138,10 @@ public sealed class NativeBattleTextureReplacementTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Ordered_fractional_overlays_match_native_sampling_for_each_pixel(bool coverFirst)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Ordered_fractional_overlays_match_native_sampling_for_each_pixel(bool coverFirst, bool insetRows)
     {
         const ushort page = 0x100;
         const string owner = "page";
@@ -149,7 +150,7 @@ public sealed class NativeBattleTextureReplacementTests
         PixelImage original = CreateImage(8, 6, 5);
         PixelImage atlas = CreateImage(25, 17, 30);
         PixelImage onTop = CreateImage(13, 19, 80);
-        NativeBattleTextureReplacement first = new(page, 4, 4, 6, coverFirst ? 10 : 5, 8, atlas, 0, [], [])
+        NativeBattleTextureReplacement first = new(page, 4, 4, insetRows ? 8 : 6, coverFirst ? 10 : 5, insetRows ? 3 : 8, atlas, 0, [], [])
         {
             SourceOwner = owner,
             ImageCanvasWidth = 12,

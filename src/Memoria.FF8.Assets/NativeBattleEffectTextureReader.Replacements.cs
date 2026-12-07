@@ -187,31 +187,35 @@ public static partial class NativeBattleEffectTextureReader
             return composed;
         }
         PixelImage result = new(width, height);
+        Span<Rgba32> resultPixels = result.Pixels;
         Span<int> columns = result.Width <= 1024 ? stackalloc int[result.Width] : new int[result.Width];
         if (first.Left != u || first.Top != v || first.Right != u + original.Width || first.Bottom != v + original.Height)
         {
             int replacedLeft = DivideCeiling((long)covered.X * result.Width, original.Width);
             int replacedRight = DivideCeiling((long)(covered.X + covered.Width) * result.Width, original.Width);
-            int replacedTop = DivideCeiling((long)covered.Y * result.Height, original.Height);
-            int replacedBottom = DivideCeiling((long)(covered.Y + covered.Height) * result.Height, original.Height);
             Span<int> nativeColumns = result.Width == original.Width ? [] : columns;
             for (int column = 0; column < nativeColumns.Length; column++)
             {
                 nativeColumns[column] = column * original.Width / result.Width;
             }
-            for (int row = 0; row < result.Height; row++)
+            ReadOnlySpan<Rgba32> originalPixels = original.Pixels;
+            int row = 0;
+            for (int sourceY = 0; sourceY < original.Height; sourceY++)
             {
-                int sourceY = row * original.Height / result.Height;
-                ReadOnlySpan<Rgba32> sourceRow = original.Pixels.AsSpan(sourceY * original.Width, original.Width);
-                Span<Rgba32> resultRow = result.Pixels.AsSpan(row * result.Width, result.Width);
-                if (row < replacedTop || row >= replacedBottom)
+                // Every output row in this group selects the same native row and the same uncovered columns.
+                bool partial = sourceY >= covered.Y && sourceY < covered.Y + covered.Height;
+                int left = partial ? replacedLeft : result.Width;
+                int right = partial ? replacedRight : result.Width;
+                ReadOnlySpan<Rgba32> sourceRow = originalPixels.Slice(sourceY * original.Width, original.Width);
+                Span<Rgba32> firstRow = resultPixels.Slice(row * result.Width, result.Width);
+                FillNativeRange(sourceRow, firstRow, nativeColumns, 0, left);
+                FillNativeRange(sourceRow, firstRow, nativeColumns, right, result.Width);
+                int rowEnd = DivideCeiling((long)(sourceY + 1) * result.Height, original.Height);
+                while (++row < rowEnd)
                 {
-                    FillNativeRange(sourceRow, resultRow, nativeColumns, 0, resultRow.Length);
-                }
-                else
-                {
-                    FillNativeRange(sourceRow, resultRow, nativeColumns, 0, replacedLeft);
-                    FillNativeRange(sourceRow, resultRow, nativeColumns, replacedRight, resultRow.Length);
+                    Span<Rgba32> resultRow = resultPixels.Slice(row * result.Width, result.Width);
+                    firstRow[..left].CopyTo(resultRow);
+                    firstRow[right..].CopyTo(resultRow[right..]);
                 }
             }
         }
@@ -245,11 +249,19 @@ public static partial class NativeBattleEffectTextureReader
             long sourceYOrigin = (long)(v - replacement.V + replacement.ImageSourceY) * result.Height;
             long sourceYDivisor = (long)result.Height * replacement.LogicalImageHeight;
             ReadOnlySpan<Rgba32> replacementPixels = Bc7TextureLevel.Find(replacement.Image) is { } blocks ? blocks.ReadPixels() : replacement.Image.Pixels;
+            int previousSourceY = -1;
             for (int row = firstRow; row < endRow; row++)
             {
                 int sourceY = checked((int)((sourceYOrigin + (long)row * original.Height) * replacement.Image.Height / sourceYDivisor));
+                int destination = row * result.Width + firstColumn;
+                Span<Rgba32> resultRow = resultPixels.Slice(destination, columnCount);
+                if (!contiguousColumns && sourceY == previousSourceY)
+                {
+                    resultPixels.Slice(destination - result.Width, columnCount).CopyTo(resultRow);
+                    continue;
+                }
+                previousSourceY = sourceY;
                 ReadOnlySpan<Rgba32> sourceRow = replacementPixels.Slice(checked(sourceY * imageWidth), imageWidth);
-                Span<Rgba32> resultRow = result.Pixels.AsSpan(row * result.Width + firstColumn, columnCount);
                 if (contiguousColumns)
                 {
                     sourceRow.Slice(sourceColumns[0], columnCount).CopyTo(resultRow);
