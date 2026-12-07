@@ -49,7 +49,9 @@ public sealed partial class NativeBattleSpecialActionTests
         NativeBattleRandomState expected = before.Draw(out _);
         battle.QueueNativePlayerCommand("party-0", "enemy", 7, 9);
         Assert.Equal(before, battle.Capture().Random);
-        StartHostedAction(battle);
+        StartHostedAction(battle, expectedHeaderCount: 2);
+        NativeBattleActionHeaderSlot[] headers = battle.Presentation!.ActionPackets.PublishedHeaders().Select(entry => entry.Slot).ToArray();
+        Assert.Equal(new (byte Command, ushort Action)[] { (7, 9), (0, 10) }, headers.Select(header => (header.Command, header.Action)));
         Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(battle.Capture().Random));
         BattleSession restored = battle.ForkForContinuation();
         Complete(battle);
@@ -287,13 +289,13 @@ public sealed partial class NativeBattleSpecialActionTests
     [UnsafeAccessor(UnsafeAccessorKind.Method)]
     private static extern void QueueExpandedAngelo(BattleSession battle, BattleCombatant actor, BattleCombatant target, BattleNativePlayerReaction reaction, byte id);
 
-    private static void StartHostedAction(BattleSession battle)
+    private static void StartHostedAction(BattleSession battle, int expectedHeaderCount = 1)
     {
         for (int frame = 0; frame < 20 && battle.Presentation!.NativeActionPackets.ActionCount == 0; frame++)
         {
             StepHosted(battle);
         }
-        Assert.Equal((byte)1, battle.Presentation!.NativeActionPackets.ActionCount);
+        Assert.Equal(expectedHeaderCount, battle.Presentation!.NativeActionPackets.ActionCount);
     }
 
     private static void Complete(BattleSession battle)

@@ -156,7 +156,7 @@ public sealed partial class NativeBattleSpecialActionTests
         BattleSession battle = Create(19, configure: source => source with { Tuning = source.Tuning with { LevelBasedStatBonuses = true } });
         BattleNativeCharacterGrowth before = battle.Combatants[0].NativeGrowth!;
         battle.QueueNativePlayerCommand("party-0", "enemy", 7, 9);
-        StartHostedAction(battle);
+        StartHostedAction(battle, expectedHeaderCount: 2);
         BattleSession restored = battle.ForkForContinuation();
         Complete(battle);
         Complete(restored);
