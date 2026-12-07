@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
@@ -11,17 +12,30 @@ namespace Memoria.FF8.App.Tests;
 public sealed class NativeStagePageRenderingTests
 {
     [Theory]
-    [InlineData(true, false)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BattleEntryMaterializesEveryCompressedStageAnimationFrameThatNeedsPixels(bool useGpu)
+    {
+        VerifyRemasteredEncounter(animated: true, drawWithGpu: false, fallbackWithGpu: useGpu);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     public void RemasteredEncounterRendersBeforeTheStageLoadsAndThenUsesItsReplacementPages(bool animated, bool useGpu)
+    {
+        VerifyRemasteredEncounter(animated, useGpu);
+    }
+
+    private static void VerifyRemasteredEncounter(bool animated, bool drawWithGpu, bool? fallbackWithGpu = null)
     {
         string directory = TestResources.GameDirectory;
         using IResourceSource source = GameDataSourceFactory.Open(directory);
         Assert.SkipUnless(source.Descriptor.Edition == GameDataEdition.Remastered, "Installed Remastered battle resources are required.");
         ResourceService resources = new(source);
-        resources.Prepare(new PageResolver(animated)).Commit();
-        using GpuTestDevice? device = useGpu ? new GpuTestDevice() : null;
+        int? encodedSize = fallbackWithGpu switch { true => 128, false => 256, _ => null };
+        resources.Prepare(new PageResolver(animated, encodedSize)).Commit();
+        using GpuTestDevice? device = drawWithGpu ? new GpuTestDevice() : null;
         using GpuTriangleRenderer? gpu = device is null ? null : new GpuTriangleRenderer(device.Device);
         using GameAssets game = new(directory);
         GameSession session = GameWorld.CreateColdProcess(directory);
@@ -34,6 +48,27 @@ public sealed class NativeStagePageRenderingTests
         BattleStage stage = world.BattleResources.LoadStage(stageId);
         Assert.Contains(NativeBattleTextureReplacements.Bind(stage), replacement => replacement.SourceOwner is not null && (replacement.Animation is not null) == animated);
         BattleScenePresentation scene = new(world.BattleResources, definition);
+        if (fallbackWithGpu is bool useGpu)
+        {
+            PixelImage[] frames = NativeBattleTextureReplacements.Bind(stage).SelectMany(page => page.Animation?.Frames ?? []).Distinct().ToArray();
+            Assert.NotEmpty(frames);
+            Assert.All(frames, image => Assert.NotNull(Bc7TextureLevel.Find(image)));
+#if MEMORIA_DX12
+            Assert.SkipWhen(useGpu && !GpuTriangleRenderer.SupportsDx12BlockTextures, "A native DX12 runtime with BC7 support is required for the GPU preparation case.");
+            if (useGpu)
+            {
+                Assert.All(frames, image => Assert.True(GpuTriangleRenderer.CanPreloadDx12BlockTexture(image)));
+            }
+#endif
+            IReadOnlyList<PixelImage> queued = scene.PrepareEntryTextures(stageId, filtering: false, useGpu, out int stageImageCount);
+            Assert.Equal(0, stageImageCount);
+            Assert.DoesNotContain(queued, image => frames.Contains(image));
+            Assert.All(frames, image =>
+            {
+                Assert.True(image.HasExposedPixels);
+                Assert.Null(Bc7TextureLevel.Find(image));
+            });
+        }
         scene.Render(battle, 320, 240, gpu);
         bool renderedBeforeStageLoad = false;
         for (int callback = 0; callback < 1024 && !battle.NativeEntryReady; callback++)
@@ -165,7 +200,7 @@ public sealed class NativeStagePageRenderingTests
         return new(1, meshes, [new(384, 256, Enumerable.Repeat(new Rgba32(90, 90, 90), 384 * 256).ToArray())]) { NativePages = pages };
     }
 
-    private sealed class PageResolver(bool animated = true) : ITextureReplacementResolver
+    private sealed class PageResolver(bool animated = true, int? encodedSize = null) : ITextureReplacementResolver
     {
         public TextureReplacement? Resolve(TextureBuildContext context)
         {
@@ -174,16 +209,29 @@ public sealed class NativeStagePageRenderingTests
                 return null;
             }
             bool first = context.Key.Subresource == "page/16";
-            PixelImage image = Solid(first ? new(220, 30, 40) : new(20, 70, 230), first ? 512 : 510);
+            PixelImage image = encodedSize is int size ? Encoded(size, 3) : Solid(first ? new(220, 30, 40) : new(20, 70, 230), first ? 512 : 510);
             if (!animated)
             {
                 return new(image, "fixture:page", 256, 256);
             }
-            PixelImage next = Solid(first ? new(30, 210, 60) : new(230, 200, 20), first ? 512 : 510);
+            PixelImage next = encodedSize is int frameSize ? Encoded(frameSize, 11) : Solid(first ? new(30, 210, 60) : new(230, 200, 20), first ? 512 : 510);
             return new(image, "fixture:page", 256, 256) { Animation = new([image, next], 100) };
         }
 
         private static PixelImage Solid(Rgba32 color, int height) => new(512, height, Enumerable.Repeat(color, 512 * height).ToArray());
+
+        private static PixelImage Encoded(int size, byte endpoint)
+        {
+            byte[] blocks = new byte[size * size];
+            // Mode 6 with identical RGB endpoints, opaque alpha, and zero indices.
+            ulong colors = 0x40UL | (ulong)endpoint << 7 | (ulong)endpoint << 14 | 127UL << 49 | 127UL << 56 | 1UL << 63;
+            for (int offset = 0; offset < blocks.Length; offset += 16)
+            {
+                BinaryPrimitives.WriteUInt64LittleEndian(blocks.AsSpan(offset), colors);
+                blocks[offset + 8] = 1;
+            }
+            return new Bc7TextureLevel(blocks, size, size, size * 4, blocks.Length, null, 0).CreateDeferredImage();
+        }
     }
 
     private sealed record CapturedDraw(Vector3[] Positions, Vector2[] Uv, PixelImage Texture);

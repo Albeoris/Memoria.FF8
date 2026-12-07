@@ -78,6 +78,18 @@ internal sealed partial class BattleScenePresentation
     internal IReadOnlyList<PixelImage> PrepareEntryTextures(int stageId, bool filtering, bool useGpu, out int stageImageCount)
     {
         IReadOnlyList<NativeBattleTextureReplacement> stage = PrepareStageReplacements(assets.LoadStage(stageId));
+        foreach (NativeBattleTextureReplacement replacement in stage)
+        {
+            bool wholePage = CanPreloadStagePage(replacement);
+            PrepareFallback(replacement.Image, wholePage);
+            if (replacement.Animation is { } animation)
+            {
+                foreach (PixelImage frame in animation.Frames.Skip(1))
+                {
+                    PrepareFallback(frame, wholePage);
+                }
+            }
+        }
         if (!useGpu)
         {
             stageImageCount = 0;
@@ -91,10 +103,9 @@ internal sealed partial class BattleScenePresentation
         // Stage pages enter view before the actors and linked weapons.
         foreach (NativeBattleTextureReplacement replacement in stage)
         {
-            if (replacement.SourceOwner is not null && replacement.LogicalImageWidth == 256 && replacement.LogicalImageHeight == 256 &&
-                replacement.ImageSourceX == replacement.U && replacement.ImageSourceY == replacement.V && replacement.Image.Width >= 256 && replacement.Image.Height >= 256)
+            if (CanPreloadStagePage(replacement))
             {
-                Add(replacement.Image);
+                Add(replacement.Image, StagePageBlockUploadBytes(replacement.Image));
             }
         }
         stageImageCount = result.Count;
@@ -130,17 +141,69 @@ internal sealed partial class BattleScenePresentation
                 }
             }
         }
+#if MEMORIA_DX12
+        // Future animation frames use spare preload time. Only the opening pages gate entry.
+        const long maximumAnimationBytes = 32L * 1024 * 1024;
+        const int maximumAnimationImages = 8;
+        long animationBytes = 0;
+        int animationImages = 0;
+        foreach (NativeBattleTextureReplacement replacement in stage)
+        {
+            if (!CanPreloadStagePage(replacement) || replacement.Animation is not { } animation)
+            {
+                continue;
+            }
+            foreach (PixelImage frame in animation.Frames.Skip(1))
+            {
+                if (animationImages == maximumAnimationImages)
+                {
+                    break;
+                }
+                if (StagePageBlockUploadBytes(frame) is long size && size <= maximumAnimationBytes - animationBytes && Add(frame, size))
+                {
+                    animationBytes += size;
+                    animationImages++;
+                }
+            }
+        }
+#endif
         return result;
 
-        void Add(PixelImage image)
+        void PrepareFallback(PixelImage image, bool wholePage)
         {
-            long size = (long)image.Width * image.Height * 4;
+            if (Bc7TextureLevel.Find(image) is not null && (!useGpu || !wholePage || StagePageBlockUploadBytes(image) is null))
+            {
+                // Software, unsupported uploads, and pages that require composition need decoded pixels.
+                _ = image.Pixels;
+            }
+        }
+
+        bool Add(PixelImage image, long? uploadBytes = null)
+        {
+            long size = uploadBytes ?? (long)image.Width * image.Height * 4;
             if (result.Count < maximumImages && size <= maximumBytes - bytes && seen.Add(image))
             {
                 result.Add(image);
                 bytes += size;
+                return true;
             }
+            return false;
         }
+    }
+
+    private static bool CanPreloadStagePage(NativeBattleTextureReplacement replacement) =>
+        replacement.SourceOwner is not null && replacement.LogicalImageWidth == 256 && replacement.LogicalImageHeight == 256 &&
+        replacement.ImageSourceX == replacement.U && replacement.ImageSourceY == replacement.V && replacement.Image.Width >= 256 && replacement.Image.Height >= 256;
+
+    private static long? StagePageBlockUploadBytes(PixelImage image)
+    {
+#if MEMORIA_DX12
+        if (GpuTriangleRenderer.CanPreloadDx12BlockTexture(image))
+        {
+            return Bc7TextureLevel.Find(image)?.Blocks.Length;
+        }
+#endif
+        return null;
     }
 
     internal IReadOnlyList<NativeBattleTextureReplacement> NativeModelReplacements(NativeBattlePreparedPresentation prepared)

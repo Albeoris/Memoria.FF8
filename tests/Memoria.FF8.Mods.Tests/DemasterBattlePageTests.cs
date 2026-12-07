@@ -84,6 +84,46 @@ public sealed class DemasterBattlePageTests
         Assert.DoesNotContain(Stem + ".dds", replacement.Provenance);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WholeBc7StagePagesRetainAuthoredBlocksAndFallbackPixels(bool animated)
+    {
+        string firstPath = Stem + (animated ? "_0.dds" : ".dds");
+        string nextPath = Stem + "_1.dds";
+        byte[] first = Bc7Dds(1);
+        byte[] next = Bc7Dds(9);
+        DemasterTextureResolver resolver = Resolver(new("Demaster/Stage", ModFormat.Demaster, firstPath, 1, () => first), new("Demaster/Stage", ModFormat.Demaster, nextPath, 2, () => next));
+
+        TextureReplacement replacement = Assert.IsType<TextureReplacement>(resolver.Resolve(Context()));
+        Assert.Equal(2, replacement.MipLevels!.Count);
+        AssertLevel(replacement.MipLevels[1], first, firstPath, 1);
+        if (animated)
+        {
+            TextureAnimation animation = Assert.IsType<TextureAnimation>(replacement.Animation);
+            Assert.Same(replacement.Image, animation.At(TimeSpan.Zero));
+            Assert.Same(replacement.Image, animation.At(TimeSpan.FromMilliseconds(200)));
+            AssertLevel(animation.At(TimeSpan.FromMilliseconds(100)), next, nextPath, 0);
+        }
+        else
+        {
+            Assert.Null(replacement.Animation);
+        }
+        AssertLevel(replacement.Image, first, firstPath, 0);
+
+        static void AssertLevel(PixelImage image, byte[] bytes, string path, int mip)
+        {
+            Bc7TextureLevel encoding = Assert.IsType<Bc7TextureLevel>(Bc7TextureLevel.Find(image));
+            Assert.Equal(mip, encoding.MipIndex);
+            int offset = mip == 0 ? 148 : 212;
+            Assert.Equal(bytes.AsSpan(offset, mip == 0 ? 64 : 16).ToArray(), encoding.Blocks.ToArray());
+            PixelImage decoded = TextureImageDecoder.Decode(bytes, path).MipLevels[mip];
+            Assert.Equal(decoded.Pixels, encoding.DecodePixels());
+            Assert.Equal(decoded[image.Width - 1, image.Height - 1], encoding.ReadTexel(image.Width - 1, image.Height - 1));
+            Assert.Equal(decoded.Pixels, image.Pixels);
+        }
+    }
+
     [Fact]
     public void MissingFrameRestartsAtZeroAndOrphansUseBaseFallback()
     {
@@ -164,5 +204,21 @@ public sealed class DemasterBattlePageTests
         {
             BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(offset), value);
         }
+    }
+
+    private static byte[] Bc7Dds(byte endpoint)
+    {
+        byte[] bytes = new byte[148 + 64 + 16];
+        foreach (var (offset, value) in new (int, uint)[] { (0, 0x20534444), (4, 124), (12, 8), (16, 8), (28, 2), (76, 32), (80, 4), (84, 0x30315844), (128, 98), (132, 3), (140, 1) })
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(offset), value);
+        }
+        for (int offset = 148; offset < bytes.Length; offset += 16)
+        {
+            bytes[offset] = 0x40;
+            bytes[offset + 3] = endpoint;
+            bytes[offset + 8] = 0x73;
+        }
+        return bytes;
     }
 }

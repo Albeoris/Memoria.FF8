@@ -61,7 +61,7 @@ public sealed partial class DemasterTextureResolver
 
     private static DecodedModImage DecodeBattlePage(ModFile file)
     {
-        DecodedModImage decoded = ModImageDecoder.Decode(file);
+        DecodedModImage decoded = ModImageDecoder.DecodeWholeContent(file);
         if (decoded.Image.Width <= 0 || decoded.Image.Height <= 0)
         {
             throw new ModTextureLoadException(file.PackageId, file.RelativePath, new InvalidDataException("Demaster battle pages require positive image dimensions."));
