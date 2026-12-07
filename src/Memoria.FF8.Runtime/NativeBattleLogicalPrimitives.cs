@@ -1953,6 +1953,11 @@ public static class NativeBattleLogicalPasses
             {
                 // Captured pixels keep native consumer state while their image remains owned by the host renderer.
                 byte opcode = command.Opcode;
+                if (software is not null && software.TryRepeatModelDraw(command, mode, pass, opcode, out NativeBattleLogicalResolvedCommand repeated))
+                {
+                    executed.Add(repeated);
+                    continue;
+                }
                 bool hasNormalHandler = handlers[opcode] != 0;
                 if (!hasNormalHandler && pass != 0 && (software is not null || context is null))
                 {
@@ -1987,6 +1992,7 @@ public static class NativeBattleLogicalPasses
                 bool hardware = pass != 0 || context?.HardwareEnabled != false;
                 if (hasNormalHandler && (!category || (liveMode & 1) != 0 && hardware))
                 {
+                    NativeBattleSoftwarePrimitiveExecution.ModelDrawInput before = software?.ObserveModelDraw(command, mode, pass, opcode) ?? default;
                     mode = mode.ExecuteWordSpan(opcode, command.WordSpan);
                     mode = ClearTextureSelection(mode);
                     if (context is not null)
@@ -2011,7 +2017,9 @@ public static class NativeBattleLogicalPasses
                             context.SetTextureCache(command, currentCache);
                         }
                     }
-                    executed.Add(context is null ? new(command, selection is null ? mode : mode with { TextureSelection = selection }, pass) : context.RetainTexturePixels(command, mode, pass, selection));
+                    NativeBattleLogicalResolvedCommand delivery = context is null ? new(command, selection is null ? mode : mode with { TextureSelection = selection }, pass) : context.RetainTexturePixels(command, mode, pass, selection);
+                    executed.Add(delivery);
+                    software?.RememberModelDraw(in before, mode, delivery.DrawMode);
                 }
                 if (!capturedSurface && pass == 0 && category && (liveMode & 1) != 0 && context is not null)
                 {

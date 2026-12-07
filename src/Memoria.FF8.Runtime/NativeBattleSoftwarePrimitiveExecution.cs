@@ -34,6 +34,21 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
     private Dictionary<RetainedModelMode, NativeBattlePrimitiveDrawMode>? retainedModelModes;
     private RetainedModelMode lastModelMode;
     private NativeBattlePrimitiveDrawMode? lastPublishedModelMode;
+    private ModelDrawInput lastModelDrawInput;
+    private NativeBattlePrimitiveDrawMode? lastModelDrawResult;
+
+    internal readonly record struct ModelDrawInput(
+        NativeBattleModelTextureOwner Material,
+        byte Opcode,
+        byte Pass,
+        uint PageAndClut,
+        NativeBattleSoftwarePrimitiveState State,
+        NativeBattleEffectTextureState Textures,
+        NativeBattlePcTextureWindowCache? Cache,
+        NativeBattlePrimitiveDrawMode Mode,
+        ushort? ChangedPage,
+        ushort? PendingClut,
+        int PixelSnapshots);
 
     private readonly record struct RetainedModelPixels(NativeBattlePresentationTextureBank Bank, NativeBattlePcTextureWindowSelection Selection)
     {
@@ -106,6 +121,8 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
     {
         lastModelTexture = default;
         validatedGlobalCache = null;
+        lastModelDrawInput = default;
+        lastModelDrawResult = null;
         ResetRetainedModelPixels();
         state = state with { DispatchFlags1CA8880 = 0 };
     }
@@ -167,6 +184,65 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         var selected = NativeBattleLogicalPasses.SelectTexture(command, mode, pass, WithCacheControls(bank.Cache, global));
         PublishModelTextureCache(actorId, bank, global, selected.Cache);
         return selected.Selection;
+    }
+
+    internal bool TryRepeatModelDraw(NativeBattleLogicalCommandReference command, NativeBattlePrimitiveDrawMode mode, byte pass, byte opcode, out NativeBattleLogicalResolvedCommand resolved)
+    {
+        ref readonly ModelDrawInput previous = ref lastModelDrawInput;
+        if (lastModelDrawResult is { } result && previous.Opcode == opcode && previous.Pass == pass &&
+            HasModelDrawRegisters(previous, mode) && command.HasModelPlacement && command.SceneCapture is null &&
+            ReferenceEquals(previous.Material, command.ModelTextureOwner) && TryReadModelPageAndClut(command, opcode, out uint key) && previous.PageAndClut == key)
+        {
+            resolved = new(command, result, pass);
+            return true;
+        }
+        resolved = default;
+        return false;
+    }
+
+    internal ModelDrawInput ObserveModelDraw(NativeBattleLogicalCommandReference command, NativeBattlePrimitiveDrawMode mode, byte pass, byte opcode)
+    {
+        if (pass > 1 || (opcode & 0xE4) != 0x24 || !HardwareEnabled || imageChanged || state.Environment.Derived?.Mode != 1 ||
+            state.Environment.Debug != 0 || state.DispatchFlags1CA8880 != 0 || !command.HasModelPlacement ||
+            command.ModelTextureOwner is not { Invalidated: false } material || command.SceneCapture is not null || !TryReadModelPageAndClut(command, opcode, out uint key))
+        {
+            return default;
+        }
+        return new(material, opcode, pass, key, state, Textures, Cache, mode, changedTexturePage, preparedClut, textureSnapshots.Count);
+    }
+
+    internal void RememberModelDraw(in ModelDrawInput previous, NativeBattlePrimitiveDrawMode mode, NativeBattlePrimitiveDrawMode result)
+    {
+        // A repeat may reuse the delivery only after the actual hardware pass performed no register, cache, or pixel update.
+        if (previous.Material is not null && HasModelDrawRegisters(previous, mode))
+        {
+            lastModelDrawInput = previous;
+            lastModelDrawResult = result;
+        }
+        else
+        {
+            lastModelDrawResult = null;
+        }
+    }
+
+    private bool HasModelDrawRegisters(in ModelDrawInput input, NativeBattlePrimitiveDrawMode mode)
+    {
+        return ReferenceEquals(input.Mode, mode) && ReferenceEquals(input.State, state) &&
+            ReferenceEquals(input.Cache, Cache) && ReferenceEquals(input.Textures, Textures) && !imageChanged &&
+            input.ChangedPage == changedTexturePage && input.PendingClut == preparedClut && input.PixelSnapshots == textureSnapshots.Count;
+    }
+
+    private static bool TryReadModelPageAndClut(NativeBattleLogicalCommandReference command, byte opcode, out uint key)
+    {
+        ReadOnlySpan<uint> words = command.WordSpan;
+        int pageWord = (opcode & 0x10) != 0 ? 5 : 4;
+        if (words.Length <= pageWord)
+        {
+            key = 0;
+            return false;
+        }
+        key = (words[pageWord] & 0xFFFF0000u) | words[2] >> 16;
+        return true;
     }
 
     private void PublishModelTextureCache(string actorId, NativeBattlePresentationTextureBank bank, NativeBattlePcTextureWindowCache global, NativeBattlePcTextureWindowCache actorCache)

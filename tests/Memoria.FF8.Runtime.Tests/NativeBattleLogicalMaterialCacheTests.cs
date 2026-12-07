@@ -39,6 +39,45 @@ public sealed class NativeBattleLogicalMaterialCacheTests
     }
 
     [Fact]
+    public void Repeated_placed_polygons_reuse_a_proven_delivery_until_its_registers_or_cache_change()
+    {
+        NativeBattlePcTextureWindowCache cache = ResetCache(1);
+        NativeBattleEffectTextureState leaf = NativeBattleEffectTextureState.FromColdProcess();
+        NativeBattleEffectTextureState textures = leaf.WithPresentationTexture(Owner.RequireActorId(), new(leaf, cache));
+        NativeBattleSoftwarePrimitiveExecution source = CreateExecution(textures, cache);
+        NativeSoftwareDrawingEnvironmentState environment = source.State.Environment with { Derived = source.State.Environment.Derived! with { Mode = 1 } };
+        NativeBattleSoftwarePrimitiveExecution execution = new(source.State with { Environment = environment }, textures, source.SoftwareTable, true, cache);
+        NativeBattleModelPrimitiveBatch.Builder builder = new();
+        int emission = builder.BeginEmission(new("ally", Owner, null, default, false, false));
+        for (int index = 0; index < 3; index++)
+        {
+            uint[] words = [0x07000000, 0x24808080 + (uint)index, 0, index == 2 ? 0x10000u : 0, 0, 0, 0, 0];
+            builder.AddRaw(17, words, [], [], NativeBattleGeometryPackets.RawPhysicalWriteMask(false), default, emission);
+        }
+        NativeBattlePlacedModelPrimitives batch = new(builder.Freeze(), [new("hosted-model-070", 0, 0), new("hosted-model-070", 0, 32), new("hosted-model-070", 0, 64)], null, null);
+        NativeBattleLogicalCommandReference first = new(batch, 0, 17, 0x24);
+        NativeBattleLogicalCommandReference second = new(batch, 1, 17, 0x24);
+        NativeBattleLogicalCommandReference third = new(batch, 2, 17, 0x24);
+        NativeBattlePrimitiveDrawMode mode = new(0) { TextureWindowBits = 0 };
+        execution.BeginOrdering();
+        for (int run = 0; run < 2; run++)
+        {
+            NativeBattleSoftwarePrimitiveExecution.ModelDrawInput before = execution.ObserveModelDraw(first, mode, 0, 0x24);
+            execution.ExecuteNormal(first, mode, 0);
+            NativeBattlePcTextureWindowSelection? selected = execution.SelectAndSetTextureCache(first, mode, 0);
+            NativeBattleLogicalResolvedCommand delivery = execution.RetainTexturePixels(first, mode, 0, selected);
+            execution.RememberModelDraw(in before, mode, delivery.DrawMode);
+        }
+        Assert.True(execution.TryRepeatModelDraw(second, mode, 0, 0x24, out NativeBattleLogicalResolvedCommand repeated));
+        Assert.Same(mode, repeated.DrawMode);
+        Assert.Equal(0x24808081u, repeated.Command.WordSpan[0]);
+        Assert.False(execution.TryRepeatModelDraw(third, mode, 0, 0x24, out _));
+        Assert.False(execution.TryRepeatModelDraw(second, mode with { TextureWindowBits = 1 }, 0, 0x24, out _));
+        execution.BeginPass(1);
+        Assert.False(execution.TryRepeatModelDraw(second, mode, 1, 0x24, out _));
+    }
+
+    [Fact]
     public void Executor_keeps_interleaved_caches_and_global_pixel_publications_with_their_owners()
     {
         NativeBattlePcTextureWindowCache prepared = ResetCache(1).Preprocess462F90(0, 0).Prepare464BD0().Cache;
