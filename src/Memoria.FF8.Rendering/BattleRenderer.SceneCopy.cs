@@ -114,7 +114,7 @@ public sealed partial class BattleRenderer
             sceneReplaySampleRows = null;
             return;
         }
-        foreach (ref readonly NativeBattleLogicalResolvedCommand command in frame.LastCommands)
+        foreach (NativeBattleLogicalResolvedCommand command in frame.LastCommands.Values)
         {
             if (HasUnprovedReplayMaterial(command))
             {
@@ -226,7 +226,7 @@ public sealed partial class BattleRenderer
             {
                 Add(ordered.SceneCopies);
             }
-            foreach (ref readonly NativeBattleLogicalResolvedCommand command in prepared.LastCommands)
+            foreach (NativeBattleLogicalResolvedCommand command in prepared.LastCommands.Values)
             {
                 Add(command.DrawMode.SampledStagePixels?.SceneCopies);
             }

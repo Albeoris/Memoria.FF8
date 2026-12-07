@@ -427,7 +427,7 @@ public sealed partial class BattlePresentationProcess
         blends.Count = count;
         Span<bool> seen = count <= 256 ? stackalloc bool[count] : new bool[count];
         seen.Clear();
-        foreach (ref readonly NativeBattleLogicalResolvedCommand item in commands)
+        foreach (NativeBattleLogicalResolvedCommand item in commands.Values)
         {
             if (item.Pass == 0 || item.Command.ModuleDraw is not int module || (uint)module >= (uint)count)
             {
@@ -461,18 +461,7 @@ public sealed partial class BattlePresentationProcess
         ImmutableArray<byte> environment = drawnBuffer == 0 ? environments.Buffer0 : environments.Buffer1;
         NativeBattlePreparedPrimitiveFrame completed = PrepareNativePrimitiveFrame(graphics, frame) with { SceneReplaySources = null, LastCommands = ExcludeSceneCopyCommands(frame.LastCommands) };
         NativeBattleEffectTextureState sourceTextures = memory.Textures ?? throw new NotSupportedException("A completed scene source requires its retained texture image.");
-        bool orderedTextures = true;
-        foreach (ref readonly NativeBattleLogicalResolvedCommand command in completed.LastCommands)
-        {
-            byte opcode = command.Command.Opcode;
-            if (command.Pass > 0 && ((opcode & 0xE4) == 0x24 || opcode is 0x64 or 0x66) &&
-                (command.DrawMode.TexturePixelSnapshot is not int index || completed.LastTextureSnapshots is not { } snapshots || (uint)index >= snapshots.Length))
-            {
-                orderedTextures = false;
-                break;
-            }
-        }
-        if (orderedTextures)
+        if (completed.LastCommands.HasOrderedTextureSnapshots(completed.LastTextureSnapshots?.Length ?? 0))
         {
             sourceTextures = sourceTextures with { SceneCopies = null };
         }
@@ -507,29 +496,26 @@ public sealed partial class BattlePresentationProcess
 
     internal static NativeBattleResolvedCommandList ExcludeSceneCopyCommands(NativeBattleResolvedCommandList commands)
     {
-        for (int index = 0; index < commands.Length; index++)
+        int first = commands.FirstSceneCopy();
+        if (first < 0)
         {
-            if (commands[index].Command.Opcode != 0x80)
-            {
-                continue;
-            }
-
-            NativeBattleCommandPages<NativeBattleLogicalResolvedCommand>.Builder filtered = new();
-            for (int earlier = 0; earlier < index; earlier++)
-            {
-                filtered.Add(commands[earlier]);
-            }
-            for (int later = index + 1; later < commands.Length; later++)
-            {
-                ref readonly NativeBattleLogicalResolvedCommand command = ref commands[later];
-                if (command.Command.Opcode != 0x80)
-                {
-                    filtered.Add(command);
-                }
-            }
-            return new(filtered.Freeze());
+            return commands;
         }
-        return commands;
+
+        NativeBattleCommandPages<NativeBattleLogicalResolvedCommand>.Builder filtered = new();
+        for (int earlier = 0; earlier < first; earlier++)
+        {
+            filtered.Add(commands.ReadValue(earlier));
+        }
+        for (int later = first + 1; later < commands.Length; later++)
+        {
+            NativeBattleLogicalResolvedCommand command = commands.ReadValue(later);
+            if (command.Command.Opcode != 0x80)
+            {
+                filtered.Add(command);
+            }
+        }
+        return new(filtered.Freeze());
     }
 
     private byte[] ReadNativePhysicalPrimitive(NativeBattlePrimitiveReference reference, int count)

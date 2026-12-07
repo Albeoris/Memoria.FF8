@@ -374,7 +374,7 @@ public sealed partial class BattleRenderer
         NativeBattlePilotPrimitiveSample pilot = default;
         while (commands.MoveNext())
         {
-            ref readonly NativeBattleLogicalResolvedCommand resolved = ref commands.Current;
+            NativeBattleLogicalResolvedCommand resolved = commands.Current;
             int commandIndex = commands.SourceIndex;
             if (resolved.Pass == 0)
             {

@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Rendering;
@@ -44,7 +43,7 @@ public sealed partial class BattleRenderer
                     }
                 }
             }
-            foreach (ref readonly NativeBattleLogicalResolvedCommand command in earlier.Primitives.LastCommands)
+            foreach (NativeBattleLogicalResolvedCommand command in earlier.Primitives.LastCommands.Values)
             {
                 if (command.Pass == 0)
                 {
@@ -169,15 +168,15 @@ public sealed partial class BattleRenderer
                 return !useSampled && sampled is not null && NativeBattlePilotStageGroup.IsStagePolygon(command) && !sampled.visible.Contains(command.Pilot.Identity);
             }
 
-            internal ref readonly NativeBattleLogicalResolvedCommand Current
+            internal NativeBattleLogicalResolvedCommand Current
             {
                 get
                 {
                     if (useSampled)
                     {
-                        return ref CollectionsMarshal.AsSpan(sampled!.resolved)[sampledIndex - 1];
+                        return sampled!.resolved[sampledIndex - 1];
                     }
-                    return ref source[sourceIndex - 1];
+                    return source.ReadValue(sourceIndex - 1);
                 }
             }
 
@@ -185,8 +184,7 @@ public sealed partial class BattleRenderer
             {
                 while (sourceIndex < source.Length)
                 {
-                    ref readonly NativeBattleLogicalResolvedCommand next = ref source[sourceIndex];
-                    if (sampled is not null && sampledIndex < sampled.resolved.Count && Precedes(sampled.resolved[sampledIndex], next))
+                    if (sampled is not null && sampledIndex < sampled.resolved.Count && Precedes(sampled.resolved[sampledIndex], source.ReadValue(sourceIndex)))
                     {
                         sampledIndex++;
                         useSampled = true;

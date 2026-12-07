@@ -136,25 +136,49 @@ internal readonly record struct NativeBattleCommandPages<T> where T : struct
             frozen = true;
         }
 
-        internal ref struct ReadOnlyRows(Builder builder, int length)
+        internal ref struct ReadOnlyRows
         {
-            private int index = -1;
+            private readonly Builder? builder;
+            private readonly NativeBattleCommandPages<T> owned;
+            private int index;
+
+            internal ReadOnlyRows(Builder builder, int length)
+            {
+                this.builder = builder;
+                Length = length;
+                index = -1;
+            }
+
+            internal ReadOnlyRows(NativeBattleCommandPages<T> owned)
+            {
+                this.owned = owned;
+                Length = owned.Length;
+                index = -1;
+            }
+
+            internal readonly int Length { get; }
 
             public readonly ReadOnlyRows GetEnumerator() => this;
 
             public bool MoveNext()
             {
-                if (index < length)
+                if (index < Length)
                 {
                     index++;
                 }
-                return index < length;
+                return index < Length;
             }
 
-            public readonly ref readonly T Current
+            public readonly ref readonly T Current => ref this[index];
+
+            internal readonly ref readonly T this[int index]
             {
                 get
                 {
+                    if (builder is null)
+                    {
+                        return ref owned[index];
+                    }
                     List<T[]> active = builder.pages ?? throw new ObjectDisposedException(nameof(Builder));
                     return ref active[index / PageSize][index % PageSize];
                 }

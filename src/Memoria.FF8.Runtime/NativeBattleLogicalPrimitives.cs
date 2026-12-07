@@ -1914,16 +1914,24 @@ public static class NativeBattleLogicalPasses
             }
         }
         context?.BeginOrdering();
-        using NativeBattleCommandPages<NativeBattleLogicalCommandReference>.Builder traversal = new(rentPages: true);
+        NativeBattleSoftwarePrimitiveExecution? software = context as NativeBattleSoftwarePrimitiveExecution;
+        bool shareTraversal = software is { HardwareEnabled: true } && ordering.HostedProxyCursor >= NativeBattlePackedCommandDeliveries.MinimumHostedRows;
+        using NativeBattleCommandPages<NativeBattleLogicalCommandReference>.Builder traversal = new(rentPages: !shareTraversal);
         using (NativeBattlePhaseTiming.MeasureDetail(NativeBattleTimedDetail.OrderingTraversal))
         {
             ordering.TraverseReferences(traversal, tables.WordLengths, readPhysical);
         }
-        var commands = traversal.Borrow();
+        NativeBattleCommandPages<NativeBattleLogicalCommandReference> source = shareTraversal ? traversal.Freeze() : default;
+        var commands = shareTraversal ? new NativeBattleCommandPages<NativeBattleLogicalCommandReference>.Builder.ReadOnlyRows(source) : traversal.Borrow();
+        bool mayReferenceSceneSource = !shareTraversal;
         using (NativeBattlePhaseTiming.MeasureDetail(NativeBattleTimedDetail.OrderingOwnerValidation))
         {
             foreach (ref readonly NativeBattleLogicalCommandReference command in commands)
             {
+                if (!mayReferenceSceneSource && command.SceneCapture?.ReplaySourceId is not null)
+                {
+                    mayReferenceSceneSource = true;
+                }
                 if (command.ModelTextureOwner is { } owner)
                 {
                     owner.RequireActorId();
@@ -1936,9 +1944,9 @@ public static class NativeBattleLogicalPasses
             }
         }
         NativeBattlePrimitiveDrawMode mode = context?.SynchronizeDrawMode(initial) ?? initial;
-        NativeBattleCommandPages<NativeBattleLogicalResolvedCommand>.Builder executed = new();
+        NativeBattlePackedCommandDeliveries.Builder? compact = shareTraversal ? new(source, mayReferenceSceneSource) : null;
+        NativeBattleCommandPages<NativeBattleLogicalResolvedCommand>.Builder? executed = compact is null ? new() : null;
         ImmutableArray<uint>[] passes = [tables.PreprocessingHandlers, tables.FirstHandlers, tables.SecondHandlers];
-        NativeBattleSoftwarePrimitiveExecution? software = context as NativeBattleSoftwarePrimitiveExecution;
         for (byte pass = 0; pass < passes.Length; pass++)
         {
             if (pass == 1 && context?.HardwareEnabled == false)
@@ -1949,13 +1957,14 @@ public static class NativeBattleLogicalPasses
             context?.BeginPass(pass);
             SetCache(BeginTexturePass(GetCache(), pass));
             ImmutableArray<uint> handlers = passes[pass];
-            foreach (ref readonly NativeBattleLogicalCommandReference command in commands)
+            for (int commandIndex = 0; commandIndex < commands.Length; commandIndex++)
             {
+                ref readonly NativeBattleLogicalCommandReference command = ref commands[commandIndex];
                 // Captured pixels keep native consumer state while their image remains owned by the host renderer.
                 byte opcode = command.Opcode;
                 if (software is not null && software.TryRepeatModelDraw(command, mode, pass, opcode, out NativeBattleLogicalResolvedCommand repeated))
                 {
-                    executed.Add(repeated);
+                    AddDelivery(commandIndex, opcode, repeated);
                     continue;
                 }
                 bool hasNormalHandler = handlers[opcode] != 0;
@@ -1978,7 +1987,7 @@ public static class NativeBattleLogicalPasses
                             int pageWord = (opcode & 16) != 0 ? 5 : 4;
                             materialMode = materialMode with { TexturePage = (ushort)(command.WordSpan[pageWord] >> 16) };
                         }
-                        executed.Add(new(command, materialMode, pass));
+                        AddDelivery(commandIndex, opcode, new(command, materialMode, pass));
                     }
                     continue;
                 }
@@ -2018,7 +2027,7 @@ public static class NativeBattleLogicalPasses
                         }
                     }
                     NativeBattleLogicalResolvedCommand delivery = context is null ? new(command, selection is null ? mode : mode with { TextureSelection = selection }, pass) : context.RetainTexturePixels(command, mode, pass, selection);
-                    executed.Add(delivery);
+                    AddDelivery(commandIndex, opcode, delivery);
                     software?.RememberModelDraw(in before, mode, delivery.DrawMode);
                 }
                 if (!capturedSurface && pass == 0 && category && (liveMode & 1) != 0 && context is not null)
@@ -2039,7 +2048,20 @@ public static class NativeBattleLogicalPasses
         using (NativeBattlePhaseTiming.MeasureDetail(NativeBattleTimedDetail.OrderingPublication))
         {
             context?.EndBatch();
-            return (mode, new(executed.Freeze()), GetCache());
+            NativeBattleResolvedCommandList deliveries = compact is not null ? new(compact.Freeze()) : new(executed!.Freeze());
+            return (mode, deliveries, GetCache());
+        }
+
+        void AddDelivery(int index, byte opcode, in NativeBattleLogicalResolvedCommand delivery)
+        {
+            if (compact is not null)
+            {
+                compact.Add(index, opcode, delivery.Pass, delivery.DrawMode);
+            }
+            else
+            {
+                executed!.Add(delivery);
+            }
         }
 
         NativeBattlePcTextureWindowCache? GetCache() => context is null ? cache : context.Cache;
@@ -2063,14 +2085,14 @@ public static class NativeBattleLogicalPasses
         {
             throw new InvalidDataException("Native texture selection requires the three actual executed OT passes.");
         }
-        foreach (ref readonly NativeBattleLogicalResolvedCommand command in commands)
+        foreach (NativeBattleLogicalResolvedCommand command in commands.Values)
         {
             if (command.Pass > 2)
             {
                 throw new InvalidDataException("Native texture selection requires the three actual executed OT passes.");
             }
         }
-        foreach (ref readonly NativeBattleLogicalResolvedCommand command in commands)
+        foreach (NativeBattleLogicalResolvedCommand command in commands.Values)
         {
             if (command.Command.ModelTextureOwner is not null)
             {
@@ -2081,7 +2103,7 @@ public static class NativeBattleLogicalPasses
         for (byte pass = 0; pass < 3; pass++)
         {
             cache = BeginTexturePass(cache, pass)!;
-            foreach (ref readonly NativeBattleLogicalResolvedCommand command in commands)
+            foreach (NativeBattleLogicalResolvedCommand command in commands.Values)
             {
                 if (command.Pass != pass)
                 {

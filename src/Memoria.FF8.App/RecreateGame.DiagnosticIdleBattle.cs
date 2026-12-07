@@ -163,7 +163,7 @@ internal sealed class DiagnosticIdleBattleProbe
         {
             seenVersion = prepared.Version;
             geometryOwners.Clear();
-            foreach (ref readonly NativeBattleLogicalResolvedCommand command in prepared.Primitives.LastCommands)
+            foreach (NativeBattleLogicalResolvedCommand command in prepared.Primitives.LastCommands.Values)
             {
                 if (command.Pass == 0)
                 {

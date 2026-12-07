@@ -14,7 +14,7 @@ public sealed partial class BattleRenderer
         internal bool TryPrepare(NativeBattleResolvedCommandList commands, Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference> explicitGeometry)
         {
             NativeBattlePilotModelPose? previousPose = null;
-            foreach (ref readonly NativeBattleLogicalResolvedCommand resolved in commands)
+            foreach (NativeBattleLogicalResolvedCommand resolved in commands.Values)
             {
                 NativeBattlePilotGeometryReference pilot = resolved.Command.Pilot;
                 if (pilot.IsEmpty)

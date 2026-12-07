@@ -200,7 +200,7 @@ public sealed class CrossoverNativeSpriteRenderer(NativeBattlePrimitiveTables ta
             return null;
         }
         var (frame, windows, textures) = PrepareEffectOrdering(ordering, memory, publication, visual.SkipUnsupportedVisualOperations);
-        foreach (ref readonly NativeBattleLogicalResolvedCommand resolved in frame.LastCommands)
+        foreach (NativeBattleLogicalResolvedCommand resolved in frame.LastCommands.Values)
         {
             if (resolved.Command.SceneCapture is not null || resolved.Command.Pilot.ForeignSurface?.Material is NativeBattleArenaCaptureMaterial)
             {

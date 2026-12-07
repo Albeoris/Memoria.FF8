@@ -145,7 +145,7 @@ public sealed partial class BattleRenderer
             }
             NativeBattleResolvedCommandList commands = Earlier.Primitives.LastCommands;
             int first = 0;
-            while (first < commands.Length && commands[first].Pass == 0)
+            while (first < commands.Length && commands.ReadPass(first) == 0)
             {
                 first++;
             }
@@ -212,7 +212,7 @@ public sealed partial class BattleRenderer
                 ranged.Clear();
                 indexed.Clear();
                 HashSet<NativeBattlePilotModelPose> poses = [];
-                foreach (ref readonly NativeBattleLogicalResolvedCommand resolved in Later.Primitives.LastCommands)
+                foreach (NativeBattleLogicalResolvedCommand resolved in Later.Primitives.LastCommands.Values)
                 {
                     if (resolved.Command.Pilot is { IsEmpty: false } pilot)
                     {
@@ -444,7 +444,7 @@ public sealed partial class BattleRenderer
                 }
             }
             int missing = 0;
-            foreach (ref readonly NativeBattleLogicalResolvedCommand resolved in frame.LastCommands)
+            foreach (NativeBattleLogicalResolvedCommand resolved in frame.LastCommands.Values)
             {
                 if (resolved.Pass == 0)
                 {

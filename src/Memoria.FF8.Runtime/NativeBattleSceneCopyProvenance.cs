@@ -265,11 +265,14 @@ public static class NativeBattleSceneCopyProvenance
 
         void VisitFrame(NativeBattlePreparedPrimitiveFrame value)
         {
-            foreach (NativeBattleLogicalResolvedCommand command in value.LastCommands)
+            if (value.LastCommands.MayReferenceSceneSource)
             {
-                if (command.Command.SceneCapture?.ReplaySourceId is long id)
+                foreach (NativeBattleLogicalResolvedCommand command in value.LastCommands.Values)
                 {
-                    Visit(id);
+                    if (command.Command.SceneCapture?.ReplaySourceId is long id)
+                    {
+                        Visit(id);
+                    }
                 }
             }
             foreach (NativeBattlePcTextureWindowPixels pixels in value.LastTextureSnapshots ?? [])

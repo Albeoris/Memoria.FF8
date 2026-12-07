@@ -10,20 +10,66 @@ namespace Memoria.FF8.Runtime;
 public readonly record struct NativeBattleResolvedCommandList : IReadOnlyList<NativeBattleLogicalResolvedCommand>
 {
     private readonly NativeBattleCommandPages<NativeBattleLogicalResolvedCommand> pages;
+    private readonly NativeBattlePackedCommandDeliveries? packed;
 
     internal NativeBattleResolvedCommandList(NativeBattleCommandPages<NativeBattleLogicalResolvedCommand> pages)
     {
         this.pages = pages;
     }
 
+    internal NativeBattleResolvedCommandList(NativeBattlePackedCommandDeliveries packed)
+    {
+        this.packed = packed;
+    }
+
     public static NativeBattleResolvedCommandList Empty { get; } = new(NativeBattleCommandPages<NativeBattleLogicalResolvedCommand>.Empty);
-    public bool IsDefault => pages.IsDefault;
+    public bool IsDefault => packed is null && pages.IsDefault;
     public bool IsEmpty => Length == 0 && !IsDefault;
     public bool IsDefaultOrEmpty => Length == 0;
-    public int Length => pages.Length;
+    public int Length => packed?.Length ?? pages.Length;
     public int Count => Length;
-    public ref readonly NativeBattleLogicalResolvedCommand this[int index] => ref pages[index];
-    NativeBattleLogicalResolvedCommand IReadOnlyList<NativeBattleLogicalResolvedCommand>.this[int index] => this[index];
+    public ref readonly NativeBattleLogicalResolvedCommand this[int index] => ref (packed is not null ? ref packed.ReadReference(index) : ref pages[index]);
+    NativeBattleLogicalResolvedCommand IReadOnlyList<NativeBattleLogicalResolvedCommand>.this[int index] => ReadValue(index);
+
+    public NativeBattleLogicalResolvedCommand ReadValue(int index) => packed is not null ? packed.Read(index) : pages[index];
+    public byte ReadPass(int index) => packed is not null ? packed.ReadPass(index) : pages[index].Pass;
+    public ValueEnumerable Values => new(this);
+    internal bool MayReferenceSceneSource => packed?.MayReferenceSceneSource ?? true;
+
+    internal int FirstSceneCopy()
+    {
+        if (packed is not null)
+        {
+            return packed.FirstSceneCopy;
+        }
+        for (int index = 0; index < Length; index++)
+        {
+            if (pages[index].Command.Opcode == 0x80)
+            {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    internal bool HasOrderedTextureSnapshots(int snapshots)
+    {
+        if (packed is not null)
+        {
+            return (uint)packed.RequiredTextureSnapshots <= (uint)snapshots;
+        }
+        foreach (ref readonly NativeBattleLogicalResolvedCommand item in pages)
+        {
+            if (item.Pass != 0 && RequiresTextureSnapshot(item.Command.Opcode) &&
+                (item.DrawMode.TexturePixelSnapshot is not int index || (uint)index >= (uint)snapshots))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    internal static bool RequiresTextureSnapshot(byte opcode) => (opcode & 0xE4) == 0x24 || opcode is 0x64 or 0x66;
 
     public static NativeBattleResolvedCommandList Create(ReadOnlySpan<NativeBattleLogicalResolvedCommand> values) => new(NativeBattleCommandPages<NativeBattleLogicalResolvedCommand>.Create(values));
 
@@ -42,24 +88,70 @@ public readonly record struct NativeBattleResolvedCommandList : IReadOnlyList<Na
         return new(builder.Freeze());
     }
 
-    public Enumerator GetEnumerator() => new(pages.GetEnumerator());
+    public Enumerator GetEnumerator() => new(this);
     IEnumerator<NativeBattleLogicalResolvedCommand> IEnumerable<NativeBattleLogicalResolvedCommand>.GetEnumerator() => GetEnumerator();
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-    public struct Enumerator : IEnumerator<NativeBattleLogicalResolvedCommand>
+    public readonly struct ValueEnumerable
     {
-        private NativeBattleCommandPages<NativeBattleLogicalResolvedCommand>.Enumerator iterator;
+        private readonly NativeBattleResolvedCommandList commands;
 
-        internal Enumerator(NativeBattleCommandPages<NativeBattleLogicalResolvedCommand>.Enumerator iterator)
+        internal ValueEnumerable(NativeBattleResolvedCommandList commands)
         {
-            this.iterator = iterator;
+            this.commands = commands;
         }
 
-        public readonly ref readonly NativeBattleLogicalResolvedCommand Current => ref iterator.Current;
-        readonly NativeBattleLogicalResolvedCommand IEnumerator<NativeBattleLogicalResolvedCommand>.Current => Current;
-        readonly object IEnumerator.Current => Current;
-        public bool MoveNext() => iterator.MoveNext();
-        void IEnumerator.Reset() => iterator.Reset();
+        public ValueEnumerator GetEnumerator() => new(commands);
+    }
+
+    public struct ValueEnumerator
+    {
+        private readonly NativeBattleResolvedCommandList commands;
+        private int index;
+
+        internal ValueEnumerator(NativeBattleResolvedCommandList commands)
+        {
+            this.commands = commands;
+            index = -1;
+        }
+
+        public readonly NativeBattleLogicalResolvedCommand Current => commands.ReadValue(index);
+
+        public bool MoveNext()
+        {
+            if (index < commands.Length)
+            {
+                index++;
+            }
+            return index < commands.Length;
+        }
+    }
+
+    public struct Enumerator : IEnumerator<NativeBattleLogicalResolvedCommand>
+    {
+        private readonly NativeBattleResolvedCommandList commands;
+        private int index;
+
+        internal Enumerator(NativeBattleResolvedCommandList commands)
+        {
+            this.commands = commands;
+            index = -1;
+        }
+
+        public readonly ref readonly NativeBattleLogicalResolvedCommand Current => ref commands[index];
+        readonly NativeBattleLogicalResolvedCommand IEnumerator<NativeBattleLogicalResolvedCommand>.Current => commands.ReadValue(index);
+        readonly object IEnumerator.Current => commands.ReadValue(index);
+
+        public bool MoveNext()
+        {
+            if (index < commands.Length)
+            {
+                index++;
+            }
+            return index < commands.Length;
+        }
+
+        void IEnumerator.Reset() => index = -1;
 
         public readonly void Dispose()
         {
@@ -68,6 +160,25 @@ public readonly record struct NativeBattleResolvedCommandList : IReadOnlyList<Na
 
     internal NativeBattleResolvedCommandList MapPayloads(Func<NativeBattleLogicalCommandReference, NativeBattleLogicalCommandReference> mapCommand, Func<NativeBattlePrimitiveDrawMode, NativeBattlePrimitiveDrawMode> mapMode)
     {
+        if (packed is not null)
+        {
+            NativeBattleCommandPages<NativeBattleLogicalResolvedCommand>.Builder? changed = null;
+            for (int index = 0; index < Length; index++)
+            {
+                NativeBattleLogicalResolvedCommand item = ReadValue(index);
+                NativeBattleLogicalResolvedCommand mapped = new(mapCommand(item.Command), mapMode(item.DrawMode), item.Pass);
+                if (changed is null && (!item.Command.HasSameOwner(mapped.Command) || !ReferenceEquals(item.DrawMode, mapped.DrawMode)))
+                {
+                    changed = new();
+                    for (int prior = 0; prior < index; prior++)
+                    {
+                        changed.Add(ReadValue(prior));
+                    }
+                }
+                changed?.Add(mapped);
+            }
+            return changed is not null ? new(changed.Freeze()) : this;
+        }
         return new(pages.Map(
             item => new(mapCommand(item.Command), mapMode(item.DrawMode), item.Pass),
             static (original, mapped) => original.Command.HasSameOwner(mapped.Command) && ReferenceEquals(original.DrawMode, mapped.DrawMode)));
@@ -97,7 +208,7 @@ internal sealed class NativeBattleResolvedCommandListJsonConverter : JsonConvert
     public override void Write(Utf8JsonWriter writer, NativeBattleResolvedCommandList value, JsonSerializerOptions options)
     {
         writer.WriteStartArray();
-        foreach (ref readonly NativeBattleLogicalResolvedCommand command in value)
+        foreach (NativeBattleLogicalResolvedCommand command in value.Values)
         {
             JsonSerializer.Serialize(writer, command, options);
         }
