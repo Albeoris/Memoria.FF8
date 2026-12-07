@@ -26,10 +26,10 @@ internal sealed class BattleSceneFrameRecorder : IDisposable
     private long expiredRecordings;
     private long openedResourceBytes;
 
-    internal BattleSceneFrameRecorder(Func<BattleSceneFrameWindow?> latest, Func<BattleSceneRecordingResources> openResources, int width, int height, UiRect viewport, int displayRate, bool supportsNativePointAlternatePalette)
+    internal BattleSceneFrameRecorder(Func<BattleSceneFrameWindow?> latest, Func<BattleSceneRecordingResources> openResources, int width, int height, UiRect viewport, int displayRate, bool supportsNativePointAlternatePalette, long interpolationBuffer = 0)
     {
         mailbox = new(supportsNativePointAlternatePalette);
-        worker = Task.Factory.StartNew(() => Prepare(latest, openResources, width, height, viewport, displayRate), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        worker = Task.Factory.StartNew(() => Prepare(latest, openResources, width, height, viewport, displayRate, interpolationBuffer), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     internal Task Closed => worker;
@@ -152,7 +152,7 @@ internal sealed class BattleSceneFrameRecorder : IDisposable
         }
     }
 
-    private void Prepare(Func<BattleSceneFrameWindow?> latest, Func<BattleSceneRecordingResources> openResources, int width, int height, UiRect viewport, int displayRate)
+    private void Prepare(Func<BattleSceneFrameWindow?> latest, Func<BattleSceneRecordingResources> openResources, int width, int height, UiRect viewport, int displayRate, long interpolationBuffer)
     {
         CancellationToken token = stop.Token;
         PixelBounds projection = ViewportLayout.Fit(320, 240, width, height);
@@ -183,7 +183,7 @@ internal sealed class BattleSceneFrameRecorder : IDisposable
                     WaitForSource();
                     continue;
                 }
-                BattleFrameTimeline clock = new(opening.Current.Source.Callback, opening.Current.NativeDue, displayRate);
+                BattleFrameTimeline clock = new(opening.Current.Source.Callback, opening.Current.NativeDue, displayRate, opening.Current.StartingPhase, interpolationBuffer);
                 Volatile.Write(ref timeline, new(clock, epoch));
                 RecordTimeline(scene, clock, opening.Current.Source.Generation, epoch);
             }
@@ -325,7 +325,10 @@ internal sealed class BattleSceneFrameRecorder : IDisposable
     private sealed record ActiveTimeline(BattleFrameTimeline Clock, int Generation);
 }
 
-internal sealed record BattleSceneEndpoint(BattleScenePresentation.FrameSource Source, long NativeDue, long AuthorityUpdate);
+internal sealed record BattleSceneEndpoint(BattleScenePresentation.FrameSource Source, long NativeDue, long AuthorityUpdate)
+{
+    internal float? StartingPhase { get; init; }
+}
 
 internal readonly record struct BattleSceneRecordingCounts(long Acquired, long Replayed, long DisplayMisses, long SourceMisses, long StorageMisses, long LateRecordings, long ResourceOpenAllocatedBytes);
 

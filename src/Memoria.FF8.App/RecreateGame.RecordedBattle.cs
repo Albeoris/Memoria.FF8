@@ -431,6 +431,8 @@ internal sealed partial class RecreateGame
         private BattleSceneFrameWindow? window;
         private long updates;
 
+        private static readonly long InterpolationBuffer = Stopwatch.Frequency / 25;
+
         internal RecordedBattlePresentation(BattleSession battle, Func<BattleSceneRecordingResources> openResources, Rectangle bounds, PixelBounds size, int fps, long catalogGeneration, bool textureFiltering, int? stage, SceneKind sourceScene, int sourceField, bool supportsAlternatePalette)
         {
             Battle = battle;
@@ -445,7 +447,7 @@ internal sealed partial class RecreateGame
             Viewport = new(bounds.X, bounds.Y, bounds.Width, bounds.Height);
             PixelBounds projection = ViewportLayout.Fit(320, 240, size.Width, size.Height);
             VisibleArea = BattleSceneVisibleArea.FromViewport(size.Width, size.Height, projection.X, projection.Y, projection.Width, projection.Height);
-            Recorder = new(() => Window, openResources, size.Width, size.Height, Viewport, fps, supportsAlternatePalette);
+            Recorder = new(() => Window, openResources, size.Width, size.Height, Viewport, fps, supportsAlternatePalette, InterpolationBuffer);
         }
 
         internal BattleSession Battle { get; }
@@ -506,9 +508,9 @@ internal sealed partial class RecreateGame
         {
             BattleSceneFrameWindow? previous = Window;
             bool sameCallback = previous?.Current.Source.Callback == source.Callback;
-            long started = sameCallback ? previous!.Current.NativeDue :
-                BattleFrameTimeline.AlignToDisplayedPhase(Stopwatch.GetTimestamp(), source.Callback, LastDrawn is null ? LastDisplayPhase : null);
-            BattleSceneEndpoint endpoint = new(source, started, ++updates);
+            long started = sameCallback ? previous!.Current.NativeDue : Stopwatch.GetTimestamp();
+            float? startingPhase = sameCallback ? previous!.Current.StartingPhase : BattleFrameTimeline.ReadStartingPhase(source.Callback, LastDisplayPhase);
+            BattleSceneEndpoint endpoint = new(source, started, ++updates) { StartingPhase = startingPhase };
             Volatile.Write(ref window, new(sameCallback ? previous!.Oldest : previous?.Previous, sameCallback ? previous!.Previous : previous?.Current, endpoint));
         }
 

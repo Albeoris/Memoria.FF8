@@ -13,8 +13,9 @@ public sealed class BattleFrameCanonicalTransitionTests
         const long currentCallback = 107;
         long presentedAt = Stopwatch.Frequency;
         BattleSceneRecordedPhase displayed = new(currentCallback - 1, 21, currentCallback, 22, 0.375f);
-        long origin = BattleFrameTimeline.AlignToDisplayedPhase(presentedAt, currentCallback, displayed);
-        BattleFrameTimeline timeline = new(currentCallback, origin, displayRate);
+        long origin = presentedAt;
+        float? startingPhase = BattleFrameTimeline.ReadStartingPhase(currentCallback, displayed);
+        BattleFrameTimeline timeline = new(currentCallback, origin, displayRate, startingPhase, Stopwatch.Frequency / 25);
         object generation = new();
         BattleSceneEndpoint previous = Endpoint(generation, currentCallback - 1, origin);
         BattleSceneEndpoint current = Endpoint(generation, currentCallback, origin);
@@ -39,8 +40,9 @@ public sealed class BattleFrameCanonicalTransitionTests
         const long currentCallback = 107;
         long presentedAt = Stopwatch.Frequency;
         BattleSceneRecordedPhase displayed = new(currentCallback - 1, 21, currentCallback, 22, 0.95f);
-        long origin = BattleFrameTimeline.AlignToDisplayedPhase(presentedAt, currentCallback, displayed);
-        BattleFrameTimeline timeline = new(currentCallback, origin, displayRate);
+        long origin = presentedAt;
+        float? startingPhase = BattleFrameTimeline.ReadStartingPhase(currentCallback, displayed);
+        BattleFrameTimeline timeline = new(currentCallback, origin, displayRate, startingPhase, Stopwatch.Frequency / 25);
         object generation = new();
         BattleSceneEndpoint previous = Endpoint(generation, currentCallback - 1, origin);
         BattleSceneEndpoint current = Endpoint(generation, currentCallback, origin);
@@ -52,6 +54,33 @@ public sealed class BattleFrameCanonicalTransitionTests
         Assert.Same(current, nextEarlier);
         Assert.Same(next, nextCurrent);
         Assert.True((current.Source.Callback, phase).CompareTo(displayed.Position) > 0);
+    }
+
+    [Theory]
+    [InlineData(60)]
+    [InlineData(120)]
+    public void InterpolationBufferBuildsWithoutReversingOrSlowingNativeCadence(int displayRate)
+    {
+        const long firstCallback = 107;
+        long origin = Stopwatch.Frequency;
+        BattleFrameTimeline live = new(firstCallback, origin, displayRate, 0.375f);
+        BattleFrameTimeline buffered = new(firstCallback, origin, displayRate, 0.375f, Stopwatch.Frequency / 25);
+        Assert.Equal(live.At(0).Phase, buffered.At(0).Phase);
+        double previous = 0;
+        for (int slot = 0; slot < displayRate; slot++)
+        {
+            BattleFrameSample frame = buffered.At(slot);
+            Assert.Equal(live.At(slot).Deadline, frame.Deadline);
+            double position = frame.Callback + frame.Phase;
+            Assert.True(position > previous);
+            previous = position;
+        }
+        BattleFrameSample natural = live.At(displayRate);
+        BattleFrameSample delayed = buffered.At(displayRate);
+        double gap = ((natural.Callback - delayed.Callback) + natural.Phase - delayed.Phase) / 15.5;
+        Assert.InRange(gap, 0.03999, 0.04001);
+        BattleFrameSample next = buffered.At(displayRate * 2);
+        Assert.InRange((next.Callback - delayed.Callback) + next.Phase - delayed.Phase, 15.49999, 15.50001);
     }
 
     private static BattleSceneEndpoint Endpoint(object generation, long callback, long timestamp) => new(new(generation, callback, null, null, default), timestamp, callback);
