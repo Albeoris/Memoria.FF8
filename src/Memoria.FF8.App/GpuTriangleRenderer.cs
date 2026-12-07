@@ -1029,6 +1029,14 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         {
             InvalidateFieldShadow();
         }
+        if (!image.HasExposedPixels && BattlePositionedTexture.Find(image) is { } positioned)
+        {
+            PixelImage source = positioned.Source;
+            int count = source.Width * source.Height;
+            texture.SetData(0, new Rectangle(positioned.X, positioned.Y, source.Width, source.Height), source.Pixels, 0, count);
+            RecordTextureUpload((long)count * 4);
+            return;
+        }
         Rgba32[] pixels = decodedPixels ?? image.Pixels;
         texture.SetData(pixels);
         RecordTextureUpload((long)pixels.Length * 4);

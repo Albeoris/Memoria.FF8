@@ -44,8 +44,8 @@ public sealed class BattleActorTextureCropGpuTests
         {
             Assert.Contains(actual, pixel => pixel.B > 0);
         }
-        AssertUpload(reference, replacement.Image, direct: false);
-        AssertUpload(optimized, replacement.Image, direct);
+        AssertUpload(reference, replacement, direct: false);
+        AssertUpload(optimized, replacement, direct);
     }
 
     [Theory]
@@ -74,12 +74,13 @@ public sealed class BattleActorTextureCropGpuTests
             AssertPixelsEqual(expected, actual, width);
             Assert.Equal((width, height), (optimized.Target.Width, optimized.Target.Height));
             Assert.Equal(reference.Target.MultiSampleCount, optimized.Target.MultiSampleCount);
-            Assert.True(optimized.ContainsTexture(replacement.Image));
-            Assert.False(reference.ContainsTexture(replacement.Image));
+            PixelImage positioned = BattlePositionedTexture.TryGetOrCreate(replacement)!;
+            Assert.True(optimized.ContainsTexture(positioned));
+            Assert.False(reference.ContainsTexture(positioned));
             if (firstDraw)
             {
-                AssertUpload(reference, replacement.Image, direct: false);
-                AssertUpload(optimized, replacement.Image, direct: true);
+                AssertUpload(reference, replacement, direct: false);
+                AssertUpload(optimized, replacement, direct: true);
             }
 
             Color[] endpoint = Draw(newScene, optimized, earlier, replacement);
@@ -167,10 +168,13 @@ public sealed class BattleActorTextureCropGpuTests
         return new(Page, Clut, x, 16, 16, 8, image, 8, [.. Enumerable.Repeat((byte)1, 128)], palette.ToImmutableArray()) { ActorId = Actor };
     }
 
-    private static void AssertUpload(GpuTriangleRenderer gpu, PixelImage image, bool direct)
+    private static void AssertUpload(GpuTriangleRenderer gpu, NativeBattleTextureReplacement replacement, bool direct)
     {
-        Assert.Equal(direct, gpu.ContainsTexture(image));
-        Assert.Equal(4L * (direct ? image.Width * image.Height : CompositeWidth * CompositeWidth), gpu.FrameTextureUploadBytes);
+        PixelImage positioned = BattlePositionedTexture.TryGetOrCreate(replacement)!;
+        Assert.Equal(direct, gpu.ContainsTexture(positioned));
+        Assert.Equal(4L * (direct ? replacement.Image.Width * replacement.Image.Height : CompositeWidth * CompositeWidth), gpu.FrameTextureUploadBytes);
+        Assert.Equal(4L * CompositeWidth * CompositeWidth, gpu.CachedTextureBytes);
+        Assert.False(positioned.HasExposedPixels);
     }
 
     private static void AssertPixelsEqual(Color[] expected, Color[] actual, int width)

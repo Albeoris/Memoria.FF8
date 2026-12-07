@@ -425,26 +425,29 @@ public sealed class NativeBattleModelMaterialRenderingTests
 
         NativeBattleLogicalResolvedCommand interior = Quad(10, new(actor), mode, 18, v: 18);
         Render(interior, textures, [replacement, alias], 0);
-        Assert.Same(skin, capture.Material.Texture);
+        PixelImage positioned = Assert.IsType<PixelImage>(capture.Material.Texture);
+        Assert.False(positioned.HasExposedPixels);
+        Assert.Equal((512, 768), (positioned.Width, positioned.Height));
+        Assert.Same(skin, BattlePositionedTexture.Find(positioned)?.Source);
         BattleRenderer software = new(320, 216) { TextureTrace = new(), TextureFiltering = true };
         Assert.Equal(reference.RenderNativePrimitiveFrame(Frame([interior]), textures, replacements: [replacement, alias]), software.RenderNativePrimitiveFrame(Frame([interior]), textures, replacements: [replacement, alias]));
         Assert.Equal(1, reference.TextureTrace.ModelReplacementImages);
         Assert.Equal(1, software.TextureTrace.ModelReplacementImages);
         // The near bilinear tap reaches the native texel immediately above the authored region.
         Render(Quad(10, new(actor), mode, 18, v: 16), textures, [replacement, alias], 1);
-        Assert.NotSame(skin, capture.Material.Texture);
+        Assert.Null(BattlePositionedTexture.Find(capture.Material.Texture!));
         Render(Quad(10, new(actor), mode, 252, v: 18), textures, [replacement, alias], 0);
-        Assert.NotSame(skin, capture.Material.Texture);
+        Assert.Null(BattlePositionedTexture.Find(capture.Material.Texture!));
         NativeBattleEffectTextureState changedPalette = textures.WithPresentationTexture(actor, new(bank.Upload45BD30(15, 256, 1, 1, [1, 0]), cache));
         Render(interior, changedPalette, [replacement, alias], 0);
-        Assert.NotSame(skin, capture.Material.Texture);
+        Assert.Null(BattlePositionedTexture.Find(capture.Material.Texture!));
         PixelImage overlay = new(32, 48);
         Array.Fill(overlay.Pixels, new(8, 24, 48, 180));
         Render(interior, textures, [replacement, alias with { Image = overlay }], 1);
-        Assert.NotSame(overlay, capture.Material.Texture);
+        Assert.Null(BattlePositionedTexture.Find(capture.Material.Texture!));
         NativeBattleTextureReplacement fractionalScale = replacement with { Image = new(31, 48) };
         Render(interior, textures, [fractionalScale], 1);
-        Assert.NotSame(fractionalScale.Image, capture.Material.Texture);
+        Assert.Null(BattlePositionedTexture.Find(capture.Material.Texture!));
 
         void Render(NativeBattleLogicalResolvedCommand command, NativeBattleEffectTextureState source, IReadOnlyList<NativeBattleTextureReplacement> replacements, int compositions)
         {

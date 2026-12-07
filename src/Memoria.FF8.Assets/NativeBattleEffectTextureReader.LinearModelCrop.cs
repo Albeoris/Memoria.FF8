@@ -30,7 +30,7 @@ public static partial class NativeBattleEffectTextureReader
             int width = replacement.LogicalImageWidth;
             int height = replacement.LogicalImageHeight;
             if (replacement.ActorId is null || replacement.Animation is not null || width <= 0 || height <= 0 ||
-                replacement.ImageSourceX < 0 || replacement.ImageSourceY < 0 || replacement.Width > width - replacement.ImageSourceX || replacement.Height > height - replacement.ImageSourceY ||
+                replacement.ImageSourceX != 0 || replacement.ImageSourceY != 0 || replacement.Width != width || replacement.Height != height ||
                 replacement.Image.Width < width || replacement.Image.Height < height || replacement.Image.Width % width != 0 || replacement.Image.Height % height != 0 ||
                 Bc7TextureLevel.Find(replacement.Image) is not null)
             {
