@@ -99,17 +99,10 @@ internal sealed partial class BattleScenePresentation
         }
         const long maximumBytes = 256L * 1024 * 1024;
         const int maximumImages = 64;
-        long bytes = 0;
-        List<PixelImage> result = [];
-        HashSet<PixelImage> seen = new(ReferenceEqualityComparer.Instance);
-        // Stage pages enter view before the actors and linked weapons.
-        foreach (NativeBattleTextureReplacement replacement in stage)
-        {
-            if (CanPreloadStagePage(replacement))
-            {
-                Add(replacement.Image, StagePageBlockUploadBytes(replacement.Image));
-            }
-        }
+        StageTexturePreload stagePlan = PlanEntryStageTextures(stage, maximumImages, maximumBytes);
+        long bytes = stagePlan.Bytes;
+        List<PixelImage> result = new(stagePlan.Images);
+        HashSet<PixelImage> seen = new(result, ReferenceEqualityComparer.Instance);
         stageImageCount = result.Count;
         foreach (BattleModel? model in models.Values.Concat(weapons.Values))
         {
@@ -144,17 +137,13 @@ internal sealed partial class BattleScenePresentation
             }
         }
 #if MEMORIA_DX12
-        // Future animation frames use spare preload time. Only the opening pages gate entry.
+        // Incomplete cycles may still use the existing bounded spare preload time.
         const long maximumAnimationBytes = 32L * 1024 * 1024;
         const int maximumAnimationImages = 8;
         long animationBytes = 0;
         int animationImages = 0;
-        foreach (NativeBattleTextureReplacement replacement in stage)
+        foreach (TextureAnimation animation in stagePlan.DeferredAnimations)
         {
-            if (!CanPreloadStagePage(replacement) || replacement.Animation is not { } animation)
-            {
-                continue;
-            }
             foreach (PixelImage frame in animation.Frames.Skip(1))
             {
                 if (animationImages == maximumAnimationImages)
@@ -191,6 +180,81 @@ internal sealed partial class BattleScenePresentation
             }
             return false;
         }
+    }
+
+    internal sealed record StageTexturePreload(IReadOnlyList<PixelImage> Images, long Bytes, IReadOnlyList<TextureAnimation> DeferredAnimations);
+
+    internal static StageTexturePreload PlanEntryStageTextures(IReadOnlyList<NativeBattleTextureReplacement> stage, int maximumImages, long maximumBytes)
+    {
+        List<PixelImage> required = [];
+        HashSet<PixelImage> seen = new(ReferenceEqualityComparer.Instance);
+        List<TextureAnimation> deferred = [];
+        long bytes = 0;
+#if MEMORIA_DX12
+        bool completeOpening = true;
+#endif
+        foreach (NativeBattleTextureReplacement page in stage)
+        {
+            if (!CanPreloadStagePage(page) || seen.Contains(page.Image))
+            {
+                continue;
+            }
+            long size = StagePageBlockUploadBytes(page.Image) ?? (long)page.Image.Width * page.Image.Height * 4;
+            if (required.Count == maximumImages || size > maximumBytes - bytes)
+            {
+#if MEMORIA_DX12
+                completeOpening = false;
+#endif
+                continue;
+            }
+            required.Add(page.Image);
+            seen.Add(page.Image);
+            bytes += size;
+        }
+#if MEMORIA_DX12
+        // Eligible complete cycles share the stage gate. Each frame uses the same bounded upload slices as the opening page.
+        List<PixelImage> planned = [];
+        HashSet<PixelImage> unique = new(ReferenceEqualityComparer.Instance);
+        foreach (NativeBattleTextureReplacement page in stage)
+        {
+            if (!CanPreloadStagePage(page) || page.Animation is not { } animation)
+            {
+                continue;
+            }
+            planned.Clear();
+            unique.Clear();
+            long cycleBytes = 0;
+            bool complete = completeOpening;
+            if (complete)
+            {
+                foreach (PixelImage frame in animation.Frames)
+                {
+                    if (seen.Contains(frame) || !unique.Add(frame))
+                    {
+                        continue;
+                    }
+                    if (required.Count + planned.Count == maximumImages || StagePageBlockUploadBytes(frame) is not long size || size > maximumBytes - bytes - cycleBytes)
+                    {
+                        complete = false;
+                        break;
+                    }
+                    planned.Add(frame);
+                    cycleBytes += size;
+                }
+            }
+            if (complete)
+            {
+                required.AddRange(planned);
+                seen.UnionWith(planned);
+                bytes += cycleBytes;
+            }
+            else
+            {
+                deferred.Add(animation);
+            }
+        }
+#endif
+        return new(required, bytes, deferred);
     }
 
     private static bool CanPreloadStagePage(NativeBattleTextureReplacement replacement) =>
