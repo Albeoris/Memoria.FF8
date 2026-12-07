@@ -45,8 +45,15 @@ public sealed partial class BattleSession
 
     private void ApplyExpandedModelRelease(BattleCombatant actor)
     {
-        actor.NativeCombatantFlags = (actor.NativeCombatantFlags | 0x40) & ~1u;
-        actor.NativeStatus0 |= 1;
+        if (actor.IsActive)
+        {
+            ReleaseNativeParticipant(actor);
+        }
+        else
+        {
+            actor.NativeCombatantFlags |= 0x40;
+            actor.NativeStatus0 |= 1;
+        }
         // The completion receipt in this frame can restore a candidate before the next logical tick prunes the queue.
         CancelIneligibleQueuedActions();
     }

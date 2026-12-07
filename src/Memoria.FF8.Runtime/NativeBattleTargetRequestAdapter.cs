@@ -255,10 +255,7 @@ internal static class NativeBattleTargetRequestAdapter
 
     internal static bool IsOriginalSelectionAdmitted(DeferredOperands operands, Func<BattleRosterSlot, BattleActorReference?> readOccupant, Func<BattleActorReference, bool> isAvailable, bool allowReplacement)
     {
-        return operands.IsEmpty ||
-            operands.Slots.Any(slot => readOccupant(slot) is { } actor && (!allowReplacement || isAvailable(actor))) ||
-            allowReplacement && Enumerable.Range(0, NativeBattleSlots.Count).Select(NativeBattleSlots.Decode)
-                .Any(slot => slot.Side == operands.Side && readOccupant(slot) is { } actor && isAvailable(actor));
+        return operands.IsEmpty || !ResolveDeferred(operands, readOccupant, isAvailable, allowReplacement).Targets.IsEmpty;
     }
 
     internal static (ImmutableArray<BattleActorReference> Targets, bool Unavailable) ResolveDeferred(DeferredOperands operands, Func<BattleRosterSlot, BattleActorReference?> readOccupant, Func<BattleActorReference, bool> isAvailable, bool allowReplacement, Action<int, int, int>? observe = null)

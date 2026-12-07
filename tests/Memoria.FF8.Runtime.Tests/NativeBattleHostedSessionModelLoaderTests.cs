@@ -277,7 +277,7 @@ public sealed class NativeBattleHostedSessionModelLoaderTests
         return BattlePresentationProcess.DrainNativeTextureUploads(memory, memory.Textures!, session.Presentation?.NativeFileStaging);
     }
 
-    private static NativeBattleModelDatSource EnemySource(byte model)
+    internal static NativeBattleModelDatSource EnemySource(byte model)
     {
         NativeBattleModelDatSource source = NativeBattleEnemyOwnedHeapTests.Source(72) with { ModelId = model };
         return WithTim(source, 10);

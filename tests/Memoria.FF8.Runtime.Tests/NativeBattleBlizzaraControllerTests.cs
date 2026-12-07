@@ -91,7 +91,7 @@ public sealed class NativeBattleBlizzaraControllerTests
             Assert.Equal(NativeBattleTestSnapshots.Json(normal), NativeBattleTestSnapshots.Json(flagged));
             if (callback == 37)
             {
-                flagged = NativeBattleTestSnapshots.RestoreJson<NativeBattleBlizzaraFrame>(NativeBattleTestSnapshots.Json(normal))!;
+                flagged = NativeBattleTestSnapshots.Independent(normal);
                 Assert.NotSame(normal.Effect.Pools[1].Slots[0], flagged.Effect.Pools[1].Slots[0]);
             }
         }

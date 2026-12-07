@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Reflection;
 
@@ -13,8 +14,9 @@ public sealed class NativeBattleHostedModelLifecycleTests
     private static readonly BattleEnemyActorModel FifthEnemy = new(new("enemy-4"));
     private static readonly BattleEnemyActorModel LastEnemy = new(new("enemy-13"));
     private static readonly BattleEnemyActorModel ForeignEnemy = new(new("wrong-enemy"));
-    private static readonly NativeBattleGraphicsResource PartySequence = new([1, 0, 4, 0, 0x91, 0, 17, 0xA0, 0, 0xA1]) { AnimationFrames = [2], TextBank = ["Party text"] };
-    private static readonly NativeBattleGraphicsResource EnemySequence = new([1, 0, 4, 0, 0xB8, 12, 4, 0x91, 0, 19, 0x9D, 0xA0, 0, 0xA1]) { AnimationFrames = [2], TextBank = ["Original enemy text"] };
+    private static readonly NativeBattlePoseSource StandingPose = CreatePose([2]);
+    private static readonly NativeBattleGraphicsResource PartySequence = new([1, 0, 4, 0, 0x91, 0, 17, 0xA0, 0, 0xA1]) { AnimationFrames = [2], TextBank = ["Party text"], PoseSource = StandingPose };
+    private static readonly NativeBattleGraphicsResource EnemySequence = new([1, 0, 4, 0, 0xB8, 12, 4, 0x91, 0, 19, 0x9D, 0xA0, 0, 0xA1]) { AnimationFrames = [2], TextBank = ["Original enemy text"], PoseSource = StandingPose };
 
     [Fact]
     public void Bomb_director_and_source_sequence_share_one_logical_contact_in_the_current_frame()
@@ -111,17 +113,17 @@ public sealed class NativeBattleHostedModelLifecycleTests
             item => Assert.Equal(new NativeBattleModelParticipantReleased(FifthEnemy, "enemy-4"), item),
             item => Assert.Equal(new NativeBattleModelTextPublished(LastEnemy, "enemy-13", "Original enemy text", 19, BattleTextIdentity.Enemy(43, 0)), item),
             item => Assert.Equal(new NativeBattleModelParticipantSuspended(LastEnemy, "enemy-13", 1), item));
-        BattleEvent sound = Assert.Single(session.Events);
-        Assert.Equal("NativeSequenceSound", sound.Kind);
+        NativeBattlePresentationSoundCommitted sound = Assert.Single(services.ReadOrderedReceipts().OfType<NativeBattlePresentationSoundCommitted>());
         Assert.Equal("enemy-13", sound.ActorId);
-        Assert.Equal<uint?>(12, sound.NativeModuleSound?.Sound);
+        Assert.Equal(12u, sound.Sound.Sound);
+        Assert.NotNull(sound.Sequence);
+        Assert.Empty(session.Events);
     }
 
     [Fact]
     public void Sparse_roster_visits_only_bound_owners()
     {
-        BattleSession session = Session(expanded: true);
-        session.Combatants.Single(actor => actor.Id == "ally-4").BindRosterSlot(null, bindNative: false);
+        BattleSession session = Session(expanded: true, sparse: true);
         BattleModelRoster roster = session.ReadBattlePresentationRoster();
         NativeBattleGraphicsState graphics = Graphics(session);
         graphics = graphics with { ActorModels = graphics.ActorModels.Set(LastAlly, Sequenced(0)) };
@@ -137,14 +139,14 @@ public sealed class NativeBattleHostedModelLifecycleTests
     [Fact]
     public void Shared_loop_parses_AB_and_emits_the_registered_process_widget_without_changing_logical_state()
     {
-        BattleSession session = Session(expanded: true);
+        NativeBattleGraphicsResource ab = new([1, 0, 4, 0, 0xAB, 1, 0, 0xA0, 1, 0xA1, 0xA0, 0, 0xA1]) { AnimationFrames = [15, 9], PoseSource = CreatePose([15, 9]) };
+        BattleSession session = Session(expanded: true, fourthAllyResource: ab);
         BattleModelRoster roster = session.ReadBattlePresentationRoster();
-        NativeBattleGraphicsResource ab = new([1, 0, 4, 0, 0xAB, 1, 0, 0xA0, 1, 0xA1, 0xA0, 0, 0xA1]) { AnimationFrames = [15, 9] };
-        BindPresentationResources(session, roster, ab);
         NativeBattleGraphicsState graphics = Graphics(session);
         graphics = graphics with { ActorModels = graphics.ActorModels.Set(FourthAlly, Sequenced(0)), UiServices = NativeBattleUiServices.Initialize() };
         NativeBattleModelLifecycleServices services = session.CaptureModelLifecycleServices(roster);
         var before = ObserveActors(session);
+        NativeBattleGraphicsState originalGraphics = session.Presentation!.Graphics;
         MethodInfo captureLimits = typeof(BattleSession).GetMethod("CaptureNativeLimits", PrivateInstance)!;
         string limits = NativeBattleTestSnapshots.Json((BattleNativeLimitState[])captureLimits.Invoke(session, null)!);
 
@@ -159,7 +161,7 @@ public sealed class NativeBattleHostedModelLifecycleTests
         Assert.Equal(new NativeBattleModelTriggerRegistered(FourthAlly, "ally-3", widget), Assert.Single(services.ReadReceipts()));
         Assert.Equal(before, ObserveActors(session));
         Assert.Equal(limits, NativeBattleTestSnapshots.Json((BattleNativeLimitState[])captureLimits.Invoke(session, null)!));
-        Assert.Null(session.Presentation?.Graphics);
+        Assert.Same(originalGraphics, session.Presentation.Graphics);
         Assert.Empty(session.Events);
     }
 
@@ -192,8 +194,7 @@ public sealed class NativeBattleHostedModelLifecycleTests
     [InlineData("extra hole facts")]
     public void Malformed_hosted_bank_fails_before_any_model_side_effect(string malformed)
     {
-        BattleSession session = Session(expanded: true);
-        session.Combatants.Single(actor => actor.Id == "ally-4").BindRosterSlot(null, bindNative: false);
+        BattleSession session = Session(expanded: true, sparse: true);
         BattleModelRoster roster = session.ReadBattlePresentationRoster();
         NativeBattleGraphicsState graphics = Graphics(session);
         graphics = graphics with { ActorModels = graphics.ActorModels.Set(LeadAlly, Sequenced(0)) };
@@ -234,7 +235,7 @@ public sealed class NativeBattleHostedModelLifecycleTests
         }
     }
 
-    private static BattleSession Session(bool expanded, NativeBattleGraphicsResource? partyResource = null)
+    private static BattleSession Session(bool expanded, NativeBattleGraphicsResource? fourthAllyResource = null, bool sparse = false)
     {
         BattleDefinition definition = new()
         {
@@ -244,12 +245,16 @@ public sealed class NativeBattleHostedModelLifecycleTests
             LimitProgress = new(new string('0', 64), 0, 0, 0, 0, [0, 0, 0, 0, 0, 0, 0, 0]) { Options978 = 0 }
         };
         BattleSession session = new(definition, BattleAtbMode.TurnBased);
+        if (sparse)
+        {
+            session.Combatants.Single(actor => actor.Id == MissingAlly.Actor.ActorId).BindRosterSlot(null, bindNative: false);
+        }
         NativeBattleGraphicsRules rules = new(NativeFieldRuntimeProfile.FF8EnExecutableHash, [], []) { SummonColors = NativeBattleGteColorInterpolation.CodeConstants45F270 };
-        ImmutableArray<NativeBattleGraphicsBinding> bindings = definition.Combatants.Select(actor => new NativeBattleGraphicsBinding(actor.Id, actor.IsPlayer ? (byte)0 : (byte)20, actor.IsPlayer ? partyResource ?? PartySequence : EnemySequence)).ToImmutableArray();
+        ImmutableArray<NativeBattleGraphicsBinding> bindings = definition.Combatants.Select(actor => new NativeBattleGraphicsBinding(actor.Id, actor.IsPlayer ? (byte)0 : (byte)20, actor.IsPlayer ? (actor.Id == FourthAlly.Actor.ActorId ? fourthAllyResource : null) ?? PartySequence : EnemySequence)).ToImmutableArray();
         NativeBattleHostedTestFixture.BindProcess(session, Graphics(session), new(rules, bindings, []));
         if (expanded)
         {
-            BindPresentationResources(session, session.ReadBattlePresentationRoster());
+            BindPresentationResources(session, session.ReadBattlePresentationRoster(), fourthAllyResource);
         }
         NativeBattleHostedTestFixture.SetProperty(session.Presentation!, nameof(BattlePresentationProcess.NativeEffectMemory), NativeBattleEffectMemory.FromColdProcess() with { ModelColorOverrides = NativeBattleModelColorOverrides.FromColdProcess() });
         NativeBattleHostedTestFixture.SetProperty(session.Presentation!, nameof(BattlePresentationProcess.NativeStage), NativeBattleStageState.FromColdProcess());
@@ -282,7 +287,13 @@ public sealed class NativeBattleHostedModelLifecycleTests
             ModelId4 = modelId,
             ResourceFlags44 = 1,
             Sequence = 1,
-            SequenceState = new()
+            SequenceState = new(),
+            ScaleVectorAddress48 = 0,
+            Transform = new(default, default, 0, 0, 4096),
+            HasLinkedModelRing140 = false,
+            Rotation12 = 0,
+            Rotation14 = 0,
+            Rotation16 = 0
         };
     }
 
@@ -302,9 +313,30 @@ public sealed class NativeBattleHostedModelLifecycleTests
 
     private static (uint Flags, ushort Status, int Hp)[] ObserveActors(BattleSession session) => session.Combatants.Select(actor => (actor.NativeCombatantFlags, actor.NativeStatus0, actor.CurrentHp)).ToArray();
 
-    private static NativeBattleGraphicsState Advance(BattleSession session, NativeBattleGraphicsState graphics, NativeBattleModelLifecycleServices? services)
+    private static NativeBattleGraphicsState Advance(BattleSession session, NativeBattleGraphicsState graphics, NativeBattleModelLifecycleServices services)
     {
-        return (NativeBattleGraphicsState)typeof(BattlePresentationProcess).GetMethod("AdvanceNativeLoadedModels", PrivateInstance)!.Invoke(session.Presentation!, [graphics, 0u, services])!;
+        BattlePresentationProcess process = session.Presentation!;
+        typeof(NativeBattleModelLifecycleServices).GetMethod("Validate", PrivateInstance)!.Invoke(services, [process.HostedPlannedModelRoster, graphics]);
+        NativeBattleHostedTestFixture.SetField(process, "hostedFrameServices", services);
+        try
+        {
+            return (NativeBattleGraphicsState)typeof(BattlePresentationProcess).GetMethod("AdvanceNativeLoadedModels", PrivateInstance)!.Invoke(process, [graphics, 0u, services])!;
+        }
+        finally
+        {
+            NativeBattleHostedTestFixture.SetField(process, "hostedFrameServices", null);
+        }
+    }
+
+    private static NativeBattlePoseSource CreatePose(int[] animationSizes)
+    {
+        byte[] skeleton = new byte[64];
+        skeleton[0] = 1;
+        BinaryPrimitives.WriteInt16LittleEndian(skeleton.AsSpan(2), 4096);
+        BinaryPrimitives.WriteInt16LittleEndian(skeleton.AsSpan(16), -1);
+        NativeBattleDecodedPose neutral = new(default, [new(default, new(1024, 1024, 1024))], false);
+        ImmutableArray<ImmutableArray<NativeBattleDecodedPose>> animations = [.. animationSizes.Select(frames => Enumerable.Repeat(neutral, frames).ToImmutableArray())];
+        return new(skeleton.ToImmutableArray(), NativeBattleAnimationEncoder.Encode(animations));
     }
 
     private static void Set(BattleSession session, string property, object value) => typeof(BattlePresentationProcess).GetProperty(property)!.SetValue(session.Presentation!, value);

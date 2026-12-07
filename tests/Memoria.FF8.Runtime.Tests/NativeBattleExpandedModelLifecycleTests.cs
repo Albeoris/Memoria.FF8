@@ -11,27 +11,7 @@ public sealed class NativeBattleExpandedModelLifecycleTests
     [Fact]
     public void IdleDispatcherUsesTheAttachedRosterWithoutAnInvocationContactRoster()
     {
-        BattleSession session = Fixture();
-        NativeBattleGraphicsResource resource = new([0, 0])
-        {
-            AnimationFrames = [1],
-            ModelLoadSources = [new(0, false, 0, 1, "body", [])]
-        };
-        NativeBattleGraphicsRules rules = new(NativeFieldRuntimeProfile.FF8EnExecutableHash, Enumerable.Repeat((sbyte)-1, 16).ToImmutableArray(), Enumerable.Repeat((sbyte)-1, 32).ToImmutableArray());
-        ImmutableArray<NativeBattleGraphicsBinding> bindings = session.Combatants.Select(actor => new NativeBattleGraphicsBinding(actor.Id, actor.IsPlayer ? (byte)0 : (byte)16, resource) { InitialPosition = new(0, 0, 0) }).ToImmutableArray();
-        NativeBattleRetainedMemory retained = NativeBattleRetainedMemory.FromColdProcess();
-        BattleDefinition resources = new()
-        {
-            StageId = 0,
-            NativeStageSource = new(0, [], [], new("stage", [])) { PhysicalSource = new(1, 0, []) },
-            NativeStageCameraBank = new([]),
-            NativeEntryWaveFile = new(0, "entry", []),
-            NativeMusicProcess = new(new(1, null, null, null, 0, null), 0, null),
-            NativeGlobalSoundProcess = NativeGlobalSoundProcess.FromBufferlessColdProcess(),
-            NativeGlobalRandom = new(123),
-            NativeRetainedMemory = retained with { EffectMemory = NativeBattleEffectMemory.FromColdProcess() with { Textures = NativeBattleEffectTextureState.FromColdProcess(), PrimitiveProcess = NativeBattlePrimitiveProcess.FromColdProcess() } }
-        };
-        session.AttachPresentation(new(resources, NativeBattleHostedTestFixture.PrimitiveExecutionGraphics(new(rules, bindings, []))));
+        BattleSession session = Fixture(hosted: true);
         BattlePresentationProcess process = Assert.IsType<BattlePresentationProcess>(session.Presentation);
         Assert.Null(process.ActiveActionToken);
         Assert.Null(Field("expandedInvocationProgress").GetValue(session));
@@ -118,7 +98,7 @@ public sealed class NativeBattleExpandedModelLifecycleTests
         NativeBattleModelLifecycleServices services = session.CaptureModelLifecycleServices(session.ReadBattlePresentationRoster());
         NativeBattleModelActorFacts facts = new(actorId, owner.Side == BattleSide.Allies, 0, 0, 0);
 
-        Invoke(session, "PublishHostedModelLifecycleCue", graphics, owner, graphics.ActorModels.Get(owner), facts, new NativeBattleSequenceCue(NativeBattleSequenceCueKind.SuspendParticipant, cueSequence), services);
+        typeof(BattlePresentationProcess).GetMethod("PublishHostedModelLifecycleCue", PrivateInstance)!.Invoke(session.Presentation, [graphics, owner, graphics.ActorModels.Get(owner), facts, new NativeBattleSequenceCue(NativeBattleSequenceCueKind.SuspendParticipant, cueSequence), services]);
 
         NativeBattleModelParticipantSuspended receipt = Assert.IsType<NativeBattleModelParticipantSuspended>(Assert.Single(services.ReadOrderedReceipts()));
         Assert.Same(captured ? bank.ReadHeader(header) : null, receipt.ActiveHeader);
@@ -129,7 +109,7 @@ public sealed class NativeBattleExpandedModelLifecycleTests
         Assert.Equal(100, Actor(session, actorId).CurrentHp);
     }
 
-    private static BattleSession Fixture(bool witness = false)
+    private static BattleSession Fixture(bool witness = false, bool hosted = false)
     {
         BattleCombatantDefinition[] party = Enumerable.Range(0, 11).Select(index => new BattleCombatantDefinition { Id = $"ally-{index}", Name = "Ally", IsPlayer = true }).ToArray();
         BattleCombatantDefinition[] enemies = Enumerable.Range(0, 14).Select(index => new BattleCombatantDefinition { Id = $"enemy-{index}", Name = "Enemy", Information246 = 0 }).ToArray();
@@ -144,7 +124,7 @@ public sealed class NativeBattleExpandedModelLifecycleTests
                     ImmutableDictionary<string, EncounterCompiledEventGate>.Empty, ImmutableDictionary<string, EncounterCompiledPlacement>.Empty, ImmutableDictionary<string, double>.Empty, new("enemy-0", 0, 2, 3, 1, 10, 4, new([], [], [], [])))
             };
         }
-        return new BattleSession(definition, BattleAtbMode.TurnBased);
+        return hosted ? NativeBattleLogicalHostFixture.CreateHosted(definition) : new BattleSession(definition, BattleAtbMode.TurnBased);
     }
 
     private static BattleCombatant Actor(BattleSession session, string id) => session.Combatants.Single(actor => actor.Id == id);

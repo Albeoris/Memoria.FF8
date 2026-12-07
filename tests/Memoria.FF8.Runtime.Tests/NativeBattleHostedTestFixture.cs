@@ -20,12 +20,14 @@ internal static class NativeBattleHostedTestFixture
         SetField(process, "hostedEntryRoster", roster);
         SetField(process, "hostedEntryAliases", aliases);
         SetField(process, "hostedControlPackets", ImmutableArray<BattlePresentationProcess.HostedControlPacket>.Empty);
+        SetField(process, "encounterArrivals", ImmutableArray<EncounterArrivalState>.Empty);
         var entryDescriptors = typeof(BattlePresentationProcess).GetField("hostedEntryDescriptors", PrivateInstance)!;
         entryDescriptors.SetValue(process, Activator.CreateInstance(entryDescriptors.FieldType));
         SetField(process, "nativeActionPackets", NativeBattleActionPacketsState.Create(roster, NativeBattleRetainedActionPackets.Fresh(), aliases));
         SetField(process, "nativeCrtRandom", selected.NativeCrtRandom);
         SetField(process, "nativeGlobalRandom", selected.NativeGlobalRandom);
         SetField(process, "nativeBattleUiRandom", selected.NativeBattleUiRandom);
+        SetProperty(process, nameof(BattlePresentationProcess.NativeGlobalSoundProcess), selected.NativeGlobalSoundProcess);
         SetField(process, "presentationContacts", new List<NativeBattleContactPacket>());
         SetField(process, "presentationSounds", new List<NativeBattleModuleSound>());
         SetField(process, "presentationSequences", new List<NativeBattleForeignSequenceRequest>());

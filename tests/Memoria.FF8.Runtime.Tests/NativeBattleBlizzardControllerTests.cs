@@ -67,7 +67,7 @@ public sealed class NativeBattleBlizzardControllerTests
             }));
             if (tick == 20)
             {
-                frame = NativeBattleTestSnapshots.RestoreJson<NativeBattleBlizzardFrame>(NativeBattleTestSnapshots.Json(frame))!;
+                frame = NativeBattleTestSnapshots.Independent(frame);
             }
         }
         Assert.Equal(55, tick);
