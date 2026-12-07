@@ -31,6 +31,7 @@ internal sealed class GameplayTuningPolicy
     public NativeEquipmentStatBonuses? EquipmentStatBonuses { get; private set; }
     public IReadOnlySet<string> BattleStatusTimingPackageIds { get; private init; } = System.Collections.Frozen.FrozenSet<string>.Empty;
     public NativeMenuRules MenuRules { get; private init; } = NativeMenuRules.Original;
+    public bool CapStatJunctionStockAtLevel { get; private init; }
     public int? JunctionFullStockAt { get; private init; }
     public bool RequireFieldMagicForSpell { get; private init; }
     public IReadOnlySet<string> BattleDrawPackageIds { get; private init; } = System.Collections.Frozen.FrozenSet<string>.Empty;
@@ -79,6 +80,7 @@ internal sealed class GameplayTuningPolicy
             BattleStatusTimingPackageIds = timing.PackageIds,
             MenuRules = menu.Rules,
             JunctionFullStockAt = draw.JunctionFullStockAt,
+            CapStatJunctionStockAtLevel = draw.CapStatJunctionStockAtLevel,
             RequireFieldMagicForSpell = draw.RequireFieldMagicForSpell,
             BattleDrawPackageIds = draw.PackageIds,
             PostActionHpCostPackageIds = postActionHpCosts.PackageIds,

@@ -43,7 +43,7 @@ public sealed record NativeBattleModelColorStep(NativeBattleGraphicsModel Model,
 /// <summary>502AB0 calls50A0A0 before50C110 and before body packets. Stage and one-shot colors are physical writers, not fade completion defaults.</summary>
 public static class NativeBattleModelColors
 {
-    public static NativeBattleModelColorStep Advance50A0A0(BattleModelOwner owner, NativeBattleGraphicsModel model, uint graphicsFlags, NativeBattleSummonColors colors, NativeBattleModelColorOverrides? overrides, BattleActorModels models, NativeBattleModelBoundary boundary)
+    public static NativeBattleModelColorStep Advance50A0A0(BattleModelOwner owner, NativeBattleGraphicsModel model, uint graphicsFlags, NativeBattleSummonColors colors, NativeBattleModelColorOverrides? overrides, BattleActorModels models, NativeBattleModelBoundary boundary, bool showDuringEffects = false)
     {
         ushort flags2 = model.Flags2 ?? throw new NotSupportedException("Native502B56 requires the model WORD2 before50A0A0.");
         if ((flags2 & 4) != 0)
@@ -68,7 +68,7 @@ public static class NativeBattleModelColors
             model = NativeBattleModelStatusMotion.Advance50A5F0(model);
         }
         bool countdownRequired = false;
-        if ((graphicsFlags & 0x410) == 0)
+        if (NativeBattleStatusIcons.VisibleDuringAction(graphicsFlags, showDuringEffects))
         {
             if ((model.Flags0 & 0x4004) == 0 && (statuses & 0x82000) != 0)
             {

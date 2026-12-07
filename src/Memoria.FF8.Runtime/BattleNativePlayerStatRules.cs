@@ -57,7 +57,7 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
                 throw new InvalidDataException("Native character stat curve has a zero divisor.");
             }
             int spell = MagicJunctions[junction];
-            int junctionBonus = MagicRecords[spell][23 + junction] * Quantity(spell) / 100;
+            int junctionBonus = MagicRecords[spell][23 + junction] * SavedDefinitions.ProjectStatJunctionQuantity(StockQuantity(stocks, spell), Level) / 100;
             int baseValue = kind is 5 or 8 ? Level * data[0] + Level / data[1] - Level / data[3] + data[2] : (data[2] + Level * data[0] / 10 + Level / data[1] - Level * Level / data[3] / 2) / 4;
             int weaponBonus = kind == 1 ? WeaponRecord[8] : 0;
             int equippedBonus = SavedDefinitions.EquipmentStatBonuses?.Bonus(CharacterId, EquippedWeapon, (NativeEquipmentBonusStat)kind) ?? 0;
@@ -90,7 +90,7 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
         }
         int elementSpell = MagicJunctions[9];
         byte hpSpell = MagicJunctions[0];
-        ushort maximumHp = SavedDefinitions.CharacterMaximum(CharacterId, Level, growth.HitPointBonus, hpSpell, Quantity(hpSpell), Abilities, EquippedWeapon);
+        ushort maximumHp = SavedDefinitions.CharacterMaximum(CharacterId, Level, growth.HitPointBonus, hpSpell, StockQuantity(stocks, hpSpell), Abilities, EquippedWeapon);
         return new BattleNativePlayerStatistics(maximumHp, Stat(1, 12, 1, 0), Stat(2, 16, 2, 1), Stat(3, 20, 3, 2), Stat(4, 24, 4, 3), speed, Stat(8, 32, 8, 5), hit, evade, defenses.ToImmutableArray(), MagicRecords[elementSpell][32], MagicRecords[elementSpell][33] * Quantity(elementSpell) / 100);
     }
 
@@ -147,6 +147,11 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
 
     private int JunctionQuantity(IReadOnlyList<NativeMagicStock> stocks, int spell)
     {
-        return spell == 0 ? 0 : SavedDefinitions.ProjectJunctionQuantity(stocks.FirstOrDefault(stock => stock.SpellId == spell)?.Count ?? 0);
+        return SavedDefinitions.ProjectJunctionQuantity(StockQuantity(stocks, spell));
+    }
+
+    private static int StockQuantity(IReadOnlyList<NativeMagicStock> stocks, int spell)
+    {
+        return spell == 0 ? 0 : stocks.FirstOrDefault(stock => stock.SpellId == spell)?.Count ?? 0;
     }
 }

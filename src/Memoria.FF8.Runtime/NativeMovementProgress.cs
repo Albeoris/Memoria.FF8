@@ -83,7 +83,7 @@ public static class NativeMovementProgress
         for (int id = 0; id < guardianForces.Length; id++)
         {
             NativeGuardianForceVital gf = guardianForces[id];
-            if ((gf.Flags & 1) == 0 || gf.HitPoints == 0)
+            if (vitals.Definitions.SuppressGuardianWalkingRecovery || (gf.Flags & 1) == 0 || gf.HitPoints == 0)
             {
                 continue;
             }

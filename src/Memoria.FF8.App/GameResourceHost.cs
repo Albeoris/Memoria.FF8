@@ -576,13 +576,21 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             encodedResources = encodedResources.Append(new EncodedResource(GameAssets.JunctionFullStockKey, "junction-full-stock-v1", catalog.Generation, "Native junction full-stock threshold", [(byte)junctionFullStockAt])).ToArray();
         }
+        if (!guardianRules.RecoverOnRest || !guardianRules.RecoverWhileWalking)
+        {
+            encodedResources = encodedResources.Append(new EncodedResource(GameAssets.GuardianForceRecoveryKey, "gf-field-recovery-v1", catalog.Generation, "Guardian Force field recovery", [Convert.ToByte(guardianRules.RecoverOnRest), Convert.ToByte(guardianRules.RecoverWhileWalking)])).ToArray();
+        }
+        if (gameplayPolicy.CapStatJunctionStockAtLevel)
+        {
+            encodedResources = encodedResources.Append(new EncodedResource(GameAssets.StatJunctionLevelCapKey, "stat-junction-level-cap-v1", catalog.Generation, "Character level cap on stat junction stock", [1])).ToArray();
+        }
         if (gameplayPolicy.RequireFieldMagicForSpell)
         {
             encodedResources = encodedResources.Append(new EncodedResource(GameAssets.FieldMagicRequirementKey, "field-magic-requirement-v1", catalog.Generation, "Native field spell Magic requirement", [1])).ToArray();
         }
         if (gameplayPolicy.StatusTimingPolicy is { } statusTiming)
         {
-            byte statusDisplay = (byte)((statusTiming.InclusiveLowHitPointThreshold ? 1 : 0) | (statusTiming.HideCurseInJunctionDefense ? 2 : 0));
+            byte statusDisplay = (byte)((statusTiming.InclusiveLowHitPointThreshold ? 1 : 0) | (statusTiming.HideCurseInJunctionDefense ? 2 : 0) | (statusTiming.ShowStatusDuringEffects ? 4 : 0));
             if (statusDisplay != 0)
             {
                 encodedResources = encodedResources.Append(new EncodedResource(GameAssets.StatusDisplayPolicyKey, "status-display-policy-v1", catalog.Generation, "Native status display policy", [statusDisplay])).ToArray();

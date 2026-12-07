@@ -136,11 +136,20 @@ public sealed class NativeBattleModelColorsTests
         NativeBattleModelColorStep step = AdvanceOriginalModelColor(model, graphicsFlags, Colors, Inactive);
         Assert.Equal(expected, step.CountdownRequired);
     }
-    private static NativeBattleModelColorStep AdvanceOriginalModelColor(NativeBattleGraphicsModel model, uint graphicsFlags, NativeBattleSummonColors colors, NativeBattleModelColorOverrides? overrides)
+    [Theory]
+    [InlineData(0x10u, true)]
+    [InlineData(0x410u, false)]
+    public void EffectVisibilityKeepsExplicitCountdownSuppression(uint flags, bool expected)
+    {
+        NativeBattleGraphicsModel model = Model with { Flags8 = 0x82000 };
+        Assert.Equal(expected, AdvanceOriginalModelColor(model, flags, Colors, Inactive, true).CountdownRequired);
+    }
+
+    private static NativeBattleModelColorStep AdvanceOriginalModelColor(NativeBattleGraphicsModel model, uint graphicsFlags, NativeBattleSummonColors colors, NativeBattleModelColorOverrides? overrides, bool showDuringEffects = false)
     {
         BattleModelOwner owner = OriginalOwner(0);
         var (models, boundary) = OriginalModels([(0, model)]);
-        return NativeBattleModelColors.Advance50A0A0(owner, model, graphicsFlags, colors, overrides, models, boundary);
+        return NativeBattleModelColors.Advance50A0A0(owner, model, graphicsFlags, colors, overrides, models, boundary, showDuringEffects);
     }
 
 }

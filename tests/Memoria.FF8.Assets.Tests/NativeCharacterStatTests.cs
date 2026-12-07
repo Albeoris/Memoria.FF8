@@ -66,6 +66,10 @@ public sealed class NativeCharacterStatTests
         records[0] = records[0] with { HitPoints = new NativeHpWord(0, 0), Status = ushort.MaxValue };
         records[1] = records[1] with { MemberFlags = 1, HitPoints = new NativeHpWord(1, 1), Status = ushort.MaxValue };
         NativeCharacterVitals state = source with { Records = records, CombatParty = [0, 255, 255] };
+        state.GuardianForces[0] = state.GuardianForces[0] with { HitPoints = 0 };
+        NativeCharacterVitals limited = (state with { Definitions = state.Definitions with { SuppressGuardianRestRecovery = true } }).Rest();
+        Assert.Equal(0, limited.GuardianForces[0].HitPoints);
+        Assert.Equal(new NativeHpWord(486, 486), limited.Records[0].HitPoints);
         NativeCharacterVitals restored = state.Rest();
         Assert.Equal(new NativeHpWord(486, 486), restored.Records[0].HitPoints);
         Assert.Equal(new NativeHpWord(state.Definitions.CharacterMaximum(records[1]), state.Definitions.CharacterMaximum(records[1])), restored.Records[1].HitPoints);

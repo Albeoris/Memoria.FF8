@@ -35,6 +35,12 @@ public static class NativeBattleStatusIcons
 {
     private const ushort StatusSpriteFlags = 8;
 
+    internal static bool VisibleDuringAction(uint graphicsFlags, bool showDuringEffects)
+    {
+        uint hidden = showDuringEffects ? 0x400u : 0x410u;
+        return (graphicsFlags & hidden) == 0;
+    }
+
     internal static IReadOnlyList<(ushort Page, ushort Clut, byte U, byte V)> ReadInitialTextures(NativeBattleStatusIconResources resources, uint statuses)
     {
         List<(ushort Page, ushort Clut, byte U, byte V)> result = [];
@@ -61,14 +67,14 @@ public static class NativeBattleStatusIcons
         return Advance50A165(model, graphicsFlags, resources, readAnchor, null);
     }
 
-    internal static NativeBattleStatusIconStep Advance50A165(NativeBattleGraphicsModel model, uint graphicsFlags, NativeBattleStatusIconResources? resources, Func<NativeBattleGraphicsModel, NativeBattleVector> readAnchor, NativeBattlePilotVisualIdentity? pilotIdentity)
+    internal static NativeBattleStatusIconStep Advance50A165(NativeBattleGraphicsModel model, uint graphicsFlags, NativeBattleStatusIconResources? resources, Func<NativeBattleGraphicsModel, NativeBattleVector> readAnchor, NativeBattlePilotVisualIdentity? pilotIdentity, bool showDuringEffects = false)
     {
         if ((model.Flags0 & 2) == 0)
         {
             return new(model, []);
         }
         ushort flags2 = model.Flags2 ?? throw new NotSupportedException("Native502B56 status icons require the loaded model WORD2.");
-        if ((flags2 & 4) != 0 || (graphicsFlags & 0x410) != 0)
+        if ((flags2 & 4) != 0 || !VisibleDuringAction(graphicsFlags, showDuringEffects))
         {
             return new(model, []);
         }

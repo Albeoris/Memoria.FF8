@@ -90,6 +90,8 @@ public sealed partial class GameAssets : IDisposable
     {
         return new NativeShakeTables(ReadResource(new ResourceKey("tables/field-random")), ReadResource(new ResourceKey("tables/cosine")));
     }
+    public static ResourceKey GuardianForceRecoveryKey { get; } = new("gameplay/gf-field-recovery");
+    public static ResourceKey StatJunctionLevelCapKey { get; } = new("gameplay/stat-junction-level-cap");
     public static ResourceKey JunctionFullStockKey { get; } = new("gameplay/junction-full-stock");
     public static ResourceKey FieldMagicRequirementKey { get; } = new("gameplay/field-magic-requirement");
     public static ResourceKey StatusDisplayPolicyKey { get; } = new("gameplay/status-display-policy");
@@ -99,12 +101,7 @@ public sealed partial class GameAssets : IDisposable
 
     public NativeStatDefinitions SelectStatPolicies(NativeStatDefinitions definitions)
     {
-        byte statusDisplay = resources.ReadOptionalEncoded(StatusDisplayPolicyKey) switch
-        {
-            null => 0,
-            [<= 3] and var bytes => bytes[0],
-            _ => throw new InvalidDataException("The selected status display policy is invalid.")
-        };
+        byte statusDisplay = ReadStatusDisplayPolicy();
         long generation = resources.Generation;
         if (equipmentStatPolicy.Generation != generation)
         {
@@ -120,12 +117,26 @@ public sealed partial class GameAssets : IDisposable
             [>= 1 and <= 16, >= 1 and <= 16] and var bytes => (bytes[0], bytes[1]),
             _ => throw new InvalidDataException("The selected field revival HP divisors are invalid.")
         };
+        (bool rest, bool walking) = resources.ReadOptionalEncoded(GuardianForceRecoveryKey) switch
+        {
+            null => (true, true),
+            [<= 1, <= 1] and var flags => (flags[0] != 0, flags[1] != 0),
+            _ => throw new InvalidDataException("Guardian Force field recovery requires two boolean values.")
+        };
         return definitions with
         {
+            SuppressGuardianRestRecovery = !rest,
+            SuppressGuardianWalkingRecovery = !walking,
             FieldMagicRevivalDivisor = magicRevivalDivisor,
             FieldItemRevivalDivisor = itemRevivalDivisor,
             EquipmentStatBonuses = equipmentStatPolicy.Policy,
             JunctionFullStockAt = ReadJunctionFullStockThreshold(),
+            CapStatJunctionStockAtLevel = resources.ReadOptionalEncoded(StatJunctionLevelCapKey) switch
+            {
+                null => false,
+                [1] => true,
+                _ => throw new InvalidDataException("The selected stat junction level cap is invalid.")
+            },
             RequireFieldMagicForSpell = resources.ReadOptionalEncoded(FieldMagicRequirementKey) switch
             {
                 null => false,
@@ -140,6 +151,16 @@ public sealed partial class GameAssets : IDisposable
                 [<= 31] and var bytes => (uint)bytes[0] << 7,
                 _ => throw new InvalidDataException("The selected level-up ability bonus policy is invalid.")
             }
+        };
+    }
+
+    private byte ReadStatusDisplayPolicy()
+    {
+        return resources.ReadOptionalEncoded(StatusDisplayPolicyKey) switch
+        {
+            null => 0,
+            [<= 7] and var bytes => bytes[0],
+            _ => throw new InvalidDataException("The selected status display policy is invalid.")
         };
     }
 

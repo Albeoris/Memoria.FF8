@@ -183,6 +183,10 @@ public sealed class NativeMovementProgressTests
         Assert.Equal(new NativeHpWord(6, 7), recovered.Records[2].HitPoints);
         Assert.Equal(new NativeHpWord(5, 5), recovered.Records[1].HitPoints);
         Assert.Equal(new NativeHpWord(5, 5), recovered.Records[0].HitPoints);
+        NativeCharacterVitals limited = vitals with { Definitions = vitals.Definitions with { SuppressGuardianWalkingRecovery = true } };
+        NativeCharacterVitals noGuardianRecovery = NativeMovementProgress.Sample(Memory(recovery: 7), limited, null, null, null, 1).Vitals!;
+        Assert.Equal(vitals.GuardianForces[0].HitPoints, noGuardianRecovery.GuardianForces[0].HitPoints);
+        Assert.Equal(recovered.Records[2].HitPoints, noGuardianRecovery.Records[2].HitPoints);
         Assert.Equal(6, recovered.GuardianForces[0].HitPoints);
         Assert.Equal(0, recovered.GuardianForces[1].HitPoints);
         Assert.Equal(5, recovered.GuardianForces[2].HitPoints);

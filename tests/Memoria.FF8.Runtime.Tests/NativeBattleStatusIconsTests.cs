@@ -10,6 +10,17 @@ public sealed class NativeBattleStatusIconsTests
     private static NativeBattleGraphicsModel Model => new(3) { Flags2 = 0, Flags8 = 0, Transform = new(new(0, 0, 0), new(12, 34, 56), 0, 0, 4096) };
 
     [Theory]
+    [InlineData(0x10u, 3, 5)]
+    [InlineData(0x410u, 3, 0)]
+    [InlineData(0x10u, 7, 0)]
+    public void EffectVisibilityKeepsExplicitSpriteAndModelSuppression(uint flags, ushort modelFlags, int expected)
+    {
+        NativeBattleGraphicsModel model = Model with { Flags0 = modelFlags, Flags8 = 0x11E0, StatusTimers = ImmutableArray.CreateRange(Enumerable.Repeat<byte?>(0, 32)) };
+        NativeBattleStatusIconStep step = NativeBattleStatusIcons.Advance50A165(model, flags, Resources, _ => new(0, 0, 1000), null, true);
+        Assert.Equal(expected, step.Draws.Length);
+    }
+
+    [Theory]
     [InlineData(5, 0, -32, 3328)]
     [InlineData(6, 0, -8, 4096)]
     [InlineData(7, 192, -104, 3328)]

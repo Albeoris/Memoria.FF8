@@ -86,6 +86,15 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
     public int? JunctionFullStockAt { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SuppressGuardianRestRecovery { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SuppressGuardianWalkingRecovery { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CapStatJunctionStockAtLevel { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RequireFieldMagicForSpell { get; init; }
     [JsonIgnore]
     public bool InclusiveLowHitPointThreshold { get; init; }
@@ -102,6 +111,12 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
     public int ProjectJunctionQuantity(int quantity)
     {
         return JunctionFullStockAt is int threshold && quantity >= threshold ? 100 : quantity;
+    }
+
+    public int ProjectStatJunctionQuantity(int quantity, int level)
+    {
+        int projected = ProjectJunctionQuantity(quantity);
+        return CapStatJunctionStockAtLevel ? Math.Min(level, projected) : projected;
     }
 
     public uint EquippedStatusPassiveFlags(uint abilities)
@@ -219,7 +234,7 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
             throw new NotSupportedException("Native HP junction requires its actual magic kernel definition.");
         }
         int equippedBonus = EquipmentStatBonuses?.Bonus(characterId, equippedWeapon, NativeEquipmentBonusStat.HitPoints) ?? 0;
-        int baseMaximum = hitPointBonus + equippedBonus + curve.HitPointConstant + level * curve.HitPointLinear + ProjectJunctionQuantity(quantity) * MagicHitPoints[spell] - 10 * level * level / curve.HitPointDivisor;
+        int baseMaximum = hitPointBonus + equippedBonus + curve.HitPointConstant + level * curve.HitPointLinear + ProjectStatJunctionQuantity(quantity, level) * MagicHitPoints[spell] - 10 * level * level / curve.HitPointDivisor;
         int percentage = 100;
         for (int slot = 0; slot < 4; slot++)
         {

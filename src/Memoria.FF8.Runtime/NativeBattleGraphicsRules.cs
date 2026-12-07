@@ -8,6 +8,8 @@ public sealed record NativeBattleGraphicsRules(string ExecutableSha256, Immutabl
 {
     public ImmutableArray<NativeBattleVictoryModelSection>? VictoryModelSections { get; init; }
     public uint? UiPublicationDuration { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ShowStatusDuringEffects { get; init; }
     public NativeBattleSummonColors? SummonColors { get; init; }
     public NativeBattleShadowSource? ShadowSource { get; init; }
     public ImmutableArray<uint>? ActorSounds1120 { get; init; }

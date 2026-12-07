@@ -34,7 +34,7 @@ public sealed partial class BattlePresentationProcess
                 NativeBattleEffectMemory colorMemory = NativeEffectMemory ?? throw new NotSupportedException("Native50A0A0 requires the retained process model-color owner.");
                 NativeBattleSummonColors colorRules = this.resources.NativeGraphics!.Rules.SummonColors ?? throw new NotSupportedException("Native50A0A0 requires its authenticated interpolation constants.");
                 NativeBattleStageColors modelColors = NativeStage?.ModelColors ?? throw new NotSupportedException("Native50A0A0 requires the actual stage color DWORDs.");
-                NativeBattleModelColorStep colorStep = NativeBattleModelColors.Advance50A0A0(owner, model, flags, colorRules with { Transition = modelColors.Color40, Normal = modelColors.Color44 }, colorMemory.ModelColorOverrides, models, graphics.NativeBindings);
+                NativeBattleModelColorStep colorStep = NativeBattleModelColors.Advance50A0A0(owner, model, flags, colorRules with { Transition = modelColors.Color40, Normal = modelColors.Color44 }, colorMemory.ModelColorOverrides, models, graphics.NativeBindings, this.resources.NativeGraphics.Rules.ShowStatusDuringEffects);
                 model = colorStep.Model;
                 NativeEffectMemory = colorMemory with { ModelColorOverrides = colorStep.Overrides };
                 if (colorStep.CountdownRequired)

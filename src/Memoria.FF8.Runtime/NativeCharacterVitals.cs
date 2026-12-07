@@ -356,6 +356,10 @@ public sealed partial record NativeCharacterVitals
             records[row] = records[row] with { HitPoints = new NativeHpWord(maximum, maximum), Status = (ushort)(records[row].Status & 0x80) };
             next = (next with { Records = records, CombatParty = CombatParty.ToArray() }).RebuildParty();
         }
+        if (Definitions.SuppressGuardianRestRecovery)
+        {
+            return next;
+        }
         NativeGuardianForceVital[] guardianForces = next.GuardianForces.ToArray();
         for (int id = 0; id < guardianForces.Length; id++)
         {

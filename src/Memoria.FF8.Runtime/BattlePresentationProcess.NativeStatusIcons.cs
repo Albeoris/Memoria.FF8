@@ -23,7 +23,7 @@ public sealed partial class BattlePresentationProcess
 
     private (NativeBattleGraphicsState Graphics, NativeBattleGraphicsModel Model) AdvanceNativeStatusIcons(NativeBattleGraphicsState graphics, BattleModelOwner owner, NativeBattleGraphicsModel model)
     {
-        NativeBattleStatusIconStep step = NativeBattleStatusIcons.Advance50A165(model, graphics.Flags, this.resources.NativeGraphics!.Rules.StatusIcons, ReadAnchor, NativePilotModelIdentity(0x5711C0, owner));
+        NativeBattleStatusIconStep step = NativeBattleStatusIcons.Advance50A165(model, graphics.Flags, this.resources.NativeGraphics!.Rules.StatusIcons, ReadAnchor, NativePilotModelIdentity(0x5711C0, owner), this.resources.NativeGraphics.Rules.ShowStatusDuringEffects);
         foreach (NativeBattleModuleDraw icon in step.Draws)
         {
             NativeBattleCameraProjection projection = NativeCamera?.Projection ?? throw new NotSupportedException("Native5710D0 status icons require the prior published camera projection.");

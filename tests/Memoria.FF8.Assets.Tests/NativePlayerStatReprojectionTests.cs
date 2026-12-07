@@ -90,6 +90,30 @@ public sealed class NativePlayerStatReprojectionTests
     }
 
     [Fact]
+    public void LevelLimitedStatJunctionUsesCurrentLevelForSevenStatsAndPreservesStock()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        using BattleAssets battle = new(game.GameDirectory);
+        NativeCharacterVitals party = game.ReadNewGameCharacterVitals();
+        BattleNativePlayerStatRules rules = battle.ReadPlayerNativeStatRules(party, 0) with { Level = 7 };
+        NativeStatDefinitions capped = rules.SavedDefinitions with { CapStatJunctionStockAtLevel = true };
+        BattleNativeCharacterGrowth growth = party.Records[0].Growth;
+        NativeMagicStock[] fullStock = [new(1, 100)];
+        foreach (int slot in Enumerable.Range(0, 19))
+        {
+            BattleNativePlayerStatRules single = rules with { MagicJunctions = ImmutableArray.CreateRange(new byte[20]).SetItem(slot, (byte)1) };
+            BattleNativePlayerStatRules limited = single with { SavedDefinitions = capped };
+            bool restricted = slot is <= 5 or 8;
+            BattleNativePlayerStatistics expected = single.Project([new NativeMagicStock(1, restricted ? (byte)7 : (byte)100)], growth);
+            Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(limited.Project(fullStock, growth)));
+            NativeMagicStock[] belowLevel = [new(1, 5)];
+            Assert.Equal(JsonSerializer.Serialize(single.Project(belowLevel, growth)), JsonSerializer.Serialize(limited.Project(belowLevel, growth)));
+        }
+        Assert.Equal(100, fullStock[0].Count);
+        Assert.Equal(7, (capped with { JunctionFullStockAt = 6 }).ProjectStatJunctionQuantity(6, 7));
+    }
+
+    [Fact]
     public void Immutable_projector_and_attack_inputs_survive_an_independent_round_trip()
     {
         using GameAssets game = new(TestResources.GameDirectory);

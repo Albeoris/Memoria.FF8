@@ -161,6 +161,8 @@ In `gameplay/gf-rules.json`, `oncePerBattle: true` allows each Guardian Force's 
 
 `preserveOtherCompatibility: true` lets a single-GF compatibility item improve its specified target without its usual penalty to other Guardian Forces. The same rule applies in field and world menus.
 
+The optional booleans `recoverOnRest` and `recoverWhileWalking` control Guardian Force healing at inns and on movement recovery ticks respectively. Both default to true. Character recovery and GF healing items have separate owners.
+
 A `growthBonus` object can apply different factors to shared experience and AP when a Guardian Force has learned the selected `abilityId`. Both `sharedExperienceMultiplier` and `abilityPointMultiplier` allow factors from 1 to 16. The GF retains its separate finishing-blow experience. The result notice uses the base AP amount by default. `abilityPointNoticeShift` explicitly selects the original signed-byte shift for a matching power-of-two AP factor. `respectSavedExperienceSetting` applies the saved experience switch to the GF's shared award.
 
 ## Saved stock identities

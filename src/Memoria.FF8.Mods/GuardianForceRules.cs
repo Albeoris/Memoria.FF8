@@ -31,6 +31,8 @@ public sealed class GuardianForceRules
     public int? DefaultSummonDamageLimit { get; }
     public bool OncePerBattle { get; }
     public bool PreserveOtherCompatibility { get; }
+    public bool RecoverOnRest { get; private init; } = true;
+    public bool RecoverWhileWalking { get; private init; } = true;
     public GuardianForceGrowthRule? GrowthBonus { get; }
     public ImmutableDictionary<int, byte> AbilityPointCosts { get; }
     public IReadOnlyDictionary<int, int> SummonDamageLimits { get; }
@@ -64,6 +66,8 @@ public sealed class GuardianForceRules
         int? defaultLimit = null;
         bool oncePerBattle = false;
         bool preserveOtherCompatibility = false;
+        bool recoverOnRest = true;
+        bool recoverWhileWalking = true;
         GuardianForceGrowthRule? growthBonus = null;
         ImmutableDictionary<int, byte>.Builder costs = ImmutableDictionary.CreateBuilder<int, byte>();
         ImmutableDictionary<int, IReadOnlyDictionary<string, string>>.Builder descriptions = ImmutableDictionary.CreateBuilder<int, IReadOnlyDictionary<string, string>>();
@@ -104,6 +108,14 @@ public sealed class GuardianForceRules
                 {
                     preserveOtherCompatibility = preserve;
                 }
+                if (document.RecoverOnRest is bool rest && Claim(file, null, "recoverOnRest"))
+                {
+                    recoverOnRest = rest;
+                }
+                if (document.RecoverWhileWalking is bool walking && Claim(file, null, "recoverWhileWalking"))
+                {
+                    recoverWhileWalking = walking;
+                }
                 if (document.GrowthBonus is { } growth && Claim(file, null, "growthBonus"))
                 {
                     growthBonus = growth;
@@ -132,7 +144,7 @@ public sealed class GuardianForceRules
         }
 
         diagnostics = errors.AsReadOnly();
-        result = errors.Count == 0 && packageIds.Count != 0 ? new(defaultLimit, oncePerBattle, preserveOtherCompatibility, growthBonus, costs.ToImmutable(), descriptions.ToImmutable(), limits.ToImmutable(), packageIds.ToImmutable()) : Empty;
+        result = errors.Count == 0 && packageIds.Count != 0 ? new(defaultLimit, oncePerBattle, preserveOtherCompatibility, growthBonus, costs.ToImmutable(), descriptions.ToImmutable(), limits.ToImmutable(), packageIds.ToImmutable()) { RecoverOnRest = recoverOnRest, RecoverWhileWalking = recoverWhileWalking } : Empty;
         return errors.Count == 0;
     }
 
@@ -157,7 +169,7 @@ public sealed class GuardianForceRules
         }
 
         using JsonDocument json = JsonDocument.Parse(content);
-        Dictionary<string, JsonElement> properties = ReadObject(json.RootElement, "schemaVersion", "defaultSummonDamageLimit", "oncePerBattle", "preserveOtherCompatibility", "growthBonus", "abilities");
+        Dictionary<string, JsonElement> properties = ReadObject(json.RootElement, "schemaVersion", "defaultSummonDamageLimit", "oncePerBattle", "preserveOtherCompatibility", "recoverOnRest", "recoverWhileWalking", "growthBonus", "abilities");
         JsonElement version = properties.GetValueOrDefault("schemaVersion");
         if (version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int schemaVersion) || schemaVersion != 1)
         {
@@ -166,6 +178,8 @@ public sealed class GuardianForceRules
         int? defaultLimit = properties.TryGetValue("defaultSummonDamageLimit", out JsonElement defaultValue) ? ReadLimit(defaultValue, "defaultSummonDamageLimit") : null;
         bool? once = properties.TryGetValue("oncePerBattle", out JsonElement onceValue) ? onceValue.GetBoolean() : null;
         bool? preserve = properties.TryGetValue("preserveOtherCompatibility", out JsonElement preserveValue) ? preserveValue.GetBoolean() : null;
+        bool? rest = properties.TryGetValue("recoverOnRest", out JsonElement restValue) ? restValue.GetBoolean() : null;
+        bool? walking = properties.TryGetValue("recoverWhileWalking", out JsonElement walkingValue) ? walkingValue.GetBoolean() : null;
         GuardianForceGrowthRule? growth = null;
         if (properties.TryGetValue("growthBonus", out JsonElement growthValue))
         {
@@ -203,11 +217,11 @@ public sealed class GuardianForceRules
                 abilities.Add(new(id, cost, description, limit));
             }
         }
-        if (defaultLimit is null && once is null && preserve is null && growth is null && abilities.Count == 0)
+        if (defaultLimit is null && once is null && preserve is null && rest is null && walking is null && growth is null && abilities.Count == 0)
         {
             throw new InvalidDataException("The GF rules document requires a summon rule or at least one ability rule.");
         }
-        return new(defaultLimit, once, preserve, growth, abilities);
+        return new(defaultLimit, once, preserve, rest, walking, growth, abilities);
     }
 
     private static Dictionary<string, JsonElement> ReadObject(JsonElement element, params string[] allowed)
@@ -249,6 +263,6 @@ public sealed class GuardianForceRules
         return limit;
     }
 
-    private sealed record RuleDocument(int? DefaultLimit, bool? OncePerBattle, bool? PreserveOtherCompatibility, GuardianForceGrowthRule? GrowthBonus, IReadOnlyList<AbilityRule> Abilities);
+    private sealed record RuleDocument(int? DefaultLimit, bool? OncePerBattle, bool? PreserveOtherCompatibility, bool? RecoverOnRest, bool? RecoverWhileWalking, GuardianForceGrowthRule? GrowthBonus, IReadOnlyList<AbilityRule> Abilities);
     private sealed record AbilityRule(int Id, byte? Cost, IReadOnlyDictionary<string, string>? Description, int? SummonDamageLimit);
 }
