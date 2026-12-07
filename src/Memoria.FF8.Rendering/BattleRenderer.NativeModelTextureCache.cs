@@ -16,8 +16,63 @@ public sealed partial class BattleRenderer
     private const int MaximumExpandedModelTextureBytes = 128 * 1024 * 1024;
     private readonly List<NativeModelTextureVariant> nativeModelTextureVariants = [];
     private int nativeModelTextureVariantBytes;
+    private PublishedNativeModelTextures? publishableNativeModelTextures;
+    private PublishedNativeModelTextures? borrowedNativeModelTextures;
 
-    private sealed record NativeModelTextureVariant(NativeTextureKey Key, string ActorId, NativeBattlePrimitiveTextureWindow Bounds, ImmutableArray<byte> Data, byte[] Palette, PixelImage Native, PixelImage Model, int Bytes);
+    private sealed record PublishedNativeModelTextures(ImmutableArray<NativeModelTextureVariant> Variants, IReadOnlyList<NativeBattleTextureReplacement>? Replacements);
+
+    internal sealed class NativeModelTexturePublication
+    {
+        private PublishedNativeModelTextures? latest;
+
+        // The scene owner publishes completed immutable images and input receipts. Readers never use its renderer or mutable caches.
+        internal void PublishFrom(BattleRenderer? renderer)
+        {
+            Volatile.Write(ref latest, renderer?.CaptureNativeModelTextures());
+        }
+
+        internal void ReadInto(BattleRenderer renderer)
+        {
+            renderer.borrowedNativeModelTextures = Volatile.Read(ref latest);
+        }
+    }
+
+    private sealed record NativeModelTextureVariant(NativeTextureKey Key, string ActorId, NativeBattlePrimitiveTextureWindow Bounds, ImmutableArray<byte> Data, byte[] Palette, PixelImage Native, PixelImage Model, int Bytes)
+    {
+        internal bool Matches(NativeTextureKey key, NativeBattlePrimitiveTextureWindow bounds, ImmutableArray<byte> data, ReadOnlySpan<byte> palette)
+        {
+            return Key == key && Bounds == bounds && Palette.AsSpan().SequenceEqual(palette) && Data.AsSpan().SequenceEqual(data.AsSpan());
+        }
+    }
+
+    private PublishedNativeModelTextures? CaptureNativeModelTextures()
+    {
+        if (nativeModelTextureVariants.Count == 0)
+        {
+            return null;
+        }
+        return publishableNativeModelTextures ??= new([.. nativeModelTextureVariants.Where(variant => !ReferenceEquals(variant.Native, variant.Model))], nativeModelReplacements);
+    }
+
+    private bool TryBorrowNativeModelTexture(NativeTextureKey key, NativeBattlePcTextureWindowPixels pixels, ReadOnlySpan<byte> palette, IReadOnlyList<NativeBattleTextureReplacement> replacements, [NotNullWhen(true)] out NativeModelTextureVariant? variant)
+    {
+        variant = null;
+        if (borrowedNativeModelTextures is not { } publication)
+        {
+            return false;
+        }
+        NativeBattlePrimitiveTextureWindow bounds = new(pixels.X, pixels.Y, pixels.Width, pixels.Height);
+        foreach (NativeModelTextureVariant candidate in publication.Variants)
+        {
+            if (candidate.Matches(key, bounds, pixels.Data, palette) &&
+                NativeBattleEffectTextureReader.HasSameModelReplacementCandidates(key.Page, key.Clut, key.X, key.Y, key.Width, key.Height, publication.Replacements, replacements, key.TextureSourceOwner))
+            {
+                variant = candidate;
+                return true;
+            }
+        }
+        return false;
+    }
 
     private bool TryReuseNativeModelTexture(NativeTextureKey key, NativeBattlePcTextureWindowPixels pixels, ReadOnlySpan<byte> palette, [NotNullWhen(true)] out NativeModelTextureVariant? variant)
     {
@@ -26,7 +81,7 @@ public sealed partial class BattleRenderer
         for (int index = nativeModelTextureVariants.Count - 1; index >= 0; index--)
         {
             NativeModelTextureVariant candidate = nativeModelTextureVariants[index];
-            if (candidate.Key != key || candidate.Bounds != bounds || !candidate.Palette.AsSpan().SequenceEqual(palette) || !candidate.Data.AsSpan().SequenceEqual(pixels.Data.AsSpan()))
+            if (!candidate.Matches(key, bounds, pixels.Data, palette))
             {
                 continue;
             }
@@ -74,6 +129,7 @@ public sealed partial class BattleRenderer
         }
         nativeModelTextureVariants.Add(new(key, actorId, new(pixels.X, pixels.Y, pixels.Width, pixels.Height), pixels.Data, palette.ToArray(), native, model, (int)bytes));
         nativeModelTextureVariantBytes += (int)bytes;
+        publishableNativeModelTextures = null;
     }
 
     private void RemoveNativeModelTexture(int index)
@@ -84,6 +140,7 @@ public sealed partial class BattleRenderer
 
     private void RemoveChangedNativeModelTextureVariants(IReadOnlyList<NativeBattleTextureReplacement>? previous, IReadOnlyList<NativeBattleTextureReplacement>? current)
     {
+        publishableNativeModelTextures = null;
         for (int index = nativeModelTextureVariants.Count - 1; index >= 0; index--)
         {
             NativeTextureKey key = nativeModelTextureVariants[index].Key;
@@ -98,5 +155,6 @@ public sealed partial class BattleRenderer
     {
         nativeModelTextureVariants.Clear();
         nativeModelTextureVariantBytes = 0;
+        publishableNativeModelTextures = null;
     }
 }

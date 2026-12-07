@@ -929,7 +929,11 @@ public sealed partial class BattleRenderer
                     // Replacement matching can inspect palette words absent from the decoded image.
                     modelPalette = modelPalette[..paletteBytes];
                     textureState.ReadVramInto(paletteByteOffset, modelPalette);
-                    TryReuseNativeModelTexture(modelKey, cachePixels!, modelPalette, out modelVariant);
+                    if (!TryReuseNativeModelTexture(modelKey, cachePixels!, modelPalette, out modelVariant) &&
+                        TryBorrowNativeModelTexture(modelKey, cachePixels!, modelPalette, replacements!, out modelVariant))
+                    {
+                        RetainNativeModelTexture(modelKey, modelTextureActorId!, cachePixels!, modelPalette, modelVariant.Native, modelVariant.Model);
+                    }
                 }
                 if (modelVariant is not null)
                 {

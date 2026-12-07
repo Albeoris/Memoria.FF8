@@ -399,6 +399,51 @@ public sealed class NativeBattleModelMaterialRenderingTests
     }
 
     [Fact]
+    public void PublishedActorCompositionRequiresUnchangedWordsPaletteAndReplacement()
+    {
+        const string actor = "actor";
+        NativeBattlePcTextureWindowCache cache = NativeBattlePcTextureWindowCache.Reset4647A0(null).Preprocess462F90(0, Clut).Prepare464BD0().Cache;
+        NativeBattlePrimitiveDrawMode mode = FullWindowMode();
+        NativeBattlePrimitiveFrame frame = Frame([Quad(10, new(actor), mode, 4)]);
+        NativeBattleEffectTextureState bank = Texture(0x001F);
+        byte[] palette = new byte[32];
+        BinaryPrimitives.WriteUInt16LittleEndian(palette.AsSpan(2), 0x001F);
+        PixelImage skin = new(16, 16);
+        Array.Fill(skin.Pixels, new(0, 255, 0));
+        NativeBattleTextureReplacement replacement = new(0, Clut, 0, 0, 8, 8, skin, 2, [.. Enumerable.Repeat((byte)0x11, 32)], [.. palette]) { ActorId = actor };
+        BattleRenderer.NativeModelTexturePublication publication = new();
+        BattleRenderer source = new(320, 216) { TextureTrace = new(), TextureFiltering = true };
+        byte[] original = Render(source, bank, replacement);
+        Assert.Equal(1, source.TextureTrace.ModelReplacementImages);
+        publication.PublishFrom(source);
+
+        Assert.Equal(original, Compare(bank, replacement, 0));
+        Compare(Texture(0x001F).Upload45BD30(2, 0, 1, 1, [0x11, 0x11]), replacement, 1);
+        Compare(Texture(0x001F).Upload45BD30(15, 256, 1, 1, [0x1F, 0]), replacement, 1);
+        PixelImage changedSkin = new(16, 16);
+        Array.Fill(changedSkin.Pixels, new(0, 0, 255));
+        Assert.NotEqual(original, Compare(bank, replacement with { Image = changedSkin }, 1));
+        publication.PublishFrom(null);
+        Assert.Equal(original, Compare(bank, replacement, 1));
+
+        byte[] Compare(NativeBattleEffectTextureState actorBank, NativeBattleTextureReplacement model, int expectedCompositions)
+        {
+            BattleRenderer receiver = new(320, 216) { TextureTrace = new(), TextureFiltering = true };
+            publication.ReadInto(receiver);
+            byte[] result = Render(receiver, actorBank, model);
+            Assert.Equal(expectedCompositions, receiver.TextureTrace.ModelReplacementCalls);
+            Assert.Equal(Render(new(320, 216) { TextureFiltering = true }, actorBank, model), result);
+            return result;
+        }
+
+        byte[] Render(BattleRenderer renderer, NativeBattleEffectTextureState actorBank, NativeBattleTextureReplacement model)
+        {
+            NativeBattleEffectTextureState textures = bank.WithPresentationTexture(actor, new(actorBank, cache));
+            return renderer.RenderNativePrimitiveFrame(frame, textures, replacements: [model]).ToArray();
+        }
+    }
+
+    [Fact]
     public void PetrifiedActorChangesColorWithoutChangingItsSharedTexture()
     {
         NativeBattlePrimitiveDrawMode mode = FullWindowMode();
