@@ -14,6 +14,7 @@ public sealed partial class BattleRenderer
     private readonly Dictionary<(NativeTextureKey Texture, NativeBattlePrimitiveTextureWindow? Coverage), NativeSamplerMaterial> nativeSamplerMaterials = [];
     private readonly NativeBattleModelTextureProofs nativeSamplerModelProofs = new();
     private readonly Dictionary<NativeTextureKey, NativeBattleTextureReplacement?> nativePointModelReplacements = [];
+    private readonly Dictionary<NativeTextureKey, NativeBattleTextureReplacement?> nativeLinearModelCrops = [];
     private readonly Dictionary<(int Page, int Clut, string? Owner, string? Actor), NativeBattleTextureReplacement[]> nativeSamplerModelCandidates = [];
     private readonly Dictionary<(int Page, int Clut, string Owner), NativeBattleTextureReplacement?> nativeStagePageCandidates = [];
     private IReadOnlyList<NativeBattleTextureReplacement>? samplerModelSource;
@@ -32,6 +33,7 @@ public sealed partial class BattleRenderer
             nativeSamplerModelAvailability.Clear();
             nativeSamplerMaterials.Clear();
             nativePointModelReplacements.Clear();
+            nativeLinearModelCrops.Clear();
         }
         samplerTextureState = stableTextures;
         samplerCapabilities = capabilities;
@@ -163,6 +165,41 @@ public sealed partial class BattleRenderer
         bool widthCovered = CoversStageAxis(covered.X, covered.Width, selected.U, selected.Width, selected.Image.Width, sampler);
         bool heightCovered = CoversStageAxis(covered.Y, covered.Height, selected.V, selected.Height, selected.Image.Height, sampler);
         return widthCovered && heightCovered && CanSelectModelSampler(key, textures, capabilities, sample) ? selected.Image : null;
+    }
+
+    private PixelImage? SelectCoveredLinearModelCrop(NativeTextureKey key, in NativeBattleLogicalCommandView command, NativeBattlePcTextureWindowSelection window, NativeBattleEffectTextureState textures, NativeBattlePrimitiveCapabilities? capabilities, TexturePrimitiveSample sample, int corners, out NativeTextureSampling sampling)
+    {
+        sampling = default;
+        int depth = (key.Page >> 7) & 3;
+        if (depth >= 2 || key.ModelTextureActorId is null || key.TextureSourceOwner is not null || key.AlternateShift is not null ||
+            window is not { X: 0, Y: 0, Width: 256, Height: 256, ScaleU: 1f / 256, ScaleV: 1f / 256 } ||
+            window.Row != (key.Page & 31) + depth * 32 || samplerModelSource is not { Count: > 0 } ||
+            textures.SceneCopies is { Length: > 0 } || key.Pixels?.SceneCopies is { Length: > 0 })
+        {
+            return null;
+        }
+        NativeTextureKey lookup = key with { SampleKey = 0 };
+        if (!nativeLinearModelCrops.TryGetValue(lookup, out NativeBattleTextureReplacement? crop))
+        {
+            // Composition tests every matching replacement in order, even when another actor owns its authored source.
+            NativeBattleTextureReplacement[] candidates = GetNativeModelSamplerCandidates(key with { ModelTextureActorId = null });
+            crop = NativeBattleEffectTextureReader.TrySelectLinearModelCrop(textures, key.Page, key.Clut, key.Pixels, candidates, nativeSamplerModelProofs);
+            if (nativeLinearModelCrops.Count < MaximumSamplerRegions)
+            {
+                nativeLinearModelCrops.Add(lookup, crop);
+            }
+        }
+        // Integer-density bilinear sampling reaches half a physical texel to either side. UVs are on the
+        // native integer grid. Exclude its near boundary and every draw whose outer taps leave the patch.
+        if (crop is null || TextureRegionUpdates.Find(crop.Image) is not null || ModelTextureCoverage(command, window, corners) is not { } covered ||
+            covered.X <= crop.U || covered.Y <= crop.V || covered.X + covered.Width > crop.U + crop.Width || covered.Y + covered.Height > crop.V + crop.Height ||
+            !CanSelectModelSampler(key, textures, capabilities, sample))
+        {
+            return null;
+        }
+        Vector2 canvas = new(crop.LogicalImageWidth, crop.LogicalImageHeight);
+        sampling = new(TriangleSampler.LinearWrap, new Vector2(256) / canvas, new Vector2(crop.ImageSourceX - crop.U, crop.ImageSourceY - crop.V) / canvas) { CoveredModelCrop = true };
+        return crop.Image;
     }
 
     private static bool CoversStageAxis(int minimum, int span, int start, int length, int physicalSize, TriangleSampler sampler)

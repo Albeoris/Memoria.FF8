@@ -281,21 +281,26 @@ public sealed partial class BattleRenderer
         {
             return false;
         }
+        NativeBattlePrimitiveViewportProjector projector = plan.ReadViewport(row.Viewport);
+        int blend = row.Pass == 2 ? row.Mode.BlendMode!.Value : -1;
+        bool quad = (row.Opcode & 8) != 0;
+        TriangleVertex a = SelectExactActorDrawVertex(row, exact.A, row.ColorA, 0, projector, material.Sampling);
+        TriangleVertex b = SelectExactActorDrawVertex(row, exact.B, row.ColorB, 1, projector, material.Sampling);
+        TriangleVertex c = SelectExactActorDrawVertex(row, exact.C, row.ColorC, 2, projector, material.Sampling);
+        TriangleVertex d = quad ? SelectExactActorDrawVertex(row, exact.D, row.ColorD, 3, projector, material.Sampling) : default;
+        if (material.Sampling.CoveredModelCrop && !HasPositiveModelCropWeights(a.ReciprocalW, b.ReciprocalW, c.ReciprocalW, quad ? d.ReciprocalW : 1))
+        {
+            return false;
+        }
         samplerState = selectedSampler;
         if (viewport is not null)
         {
             viewport.UseFullViewport = false;
         }
-        NativeBattlePrimitiveViewportProjector projector = plan.ReadViewport(row.Viewport);
-        int blend = row.Pass == 2 ? row.Mode.BlendMode!.Value : -1;
         TriangleMaterial triangle = NativePrimitiveMaterial(material.Image, blend, row.Pass, true, material.Sampling.Sampler) with { NativeAlternatePaletteShift = material.Sampling.DevicePaletteShift, ColorGrade = GetActorDrawGrade(row, blend, overlayCamera) };
-        TriangleVertex a = SelectExactActorDrawVertex(row, exact.A, row.ColorA, 0, projector, material.Sampling);
-        TriangleVertex b = SelectExactActorDrawVertex(row, exact.B, row.ColorB, 1, projector, material.Sampling);
-        TriangleVertex c = SelectExactActorDrawVertex(row, exact.C, row.ColorC, 2, projector, material.Sampling);
         SubmitActorDrawTriangle(row.Actor, a, b, c, triangle);
-        if ((row.Opcode & 8) != 0)
+        if (quad)
         {
-            TriangleVertex d = SelectExactActorDrawVertex(row, exact.D, row.ColorD, 3, projector, material.Sampling);
             SubmitActorDrawTriangle(row.Actor, b, d, c, triangle);
         }
         return true;
@@ -340,6 +345,17 @@ public sealed partial class BattleRenderer
         {
             return false;
         }
+        NativeBattlePrimitiveViewportProjector projector = plan.ReadViewport(row.Viewport);
+        int blend = row.Pass == 2 ? row.Mode.BlendMode!.Value : -1;
+        bool quad = (row.Opcode & 8) != 0;
+        TriangleVertex a = SampleActorDrawCorner(row, binding.Selectors, row.ColorA, world, 0, projector, material.Sampling, plan.VertexWeight, plan.BucketMix);
+        TriangleVertex b = SampleActorDrawCorner(row, binding.Selectors, row.ColorB, world, 1, projector, material.Sampling, plan.VertexWeight, plan.BucketMix);
+        TriangleVertex c = SampleActorDrawCorner(row, binding.Selectors, row.ColorC, world, 2, projector, material.Sampling, plan.VertexWeight, plan.BucketMix);
+        TriangleVertex d = quad ? SampleActorDrawCorner(row, binding.Selectors, row.ColorD, world, 3, projector, material.Sampling, plan.VertexWeight, plan.BucketMix) : default;
+        if (material.Sampling.CoveredModelCrop && !HasPositiveModelCropWeights(a.ReciprocalW, b.ReciprocalW, c.ReciprocalW, quad ? d.ReciprocalW : 1))
+        {
+            return false;
+        }
         if (TextureFiltering)
         {
             samplerState.ApplyDraw(row.Pass, row.Opcode, row.Mode);
@@ -348,17 +364,11 @@ public sealed partial class BattleRenderer
         {
             viewport.UseFullViewport = false;
         }
-        NativeBattlePrimitiveViewportProjector projector = plan.ReadViewport(row.Viewport);
-        int blend = row.Pass == 2 ? row.Mode.BlendMode!.Value : -1;
         SceneColorGrade grade = GetActorDrawGrade(row, blend, overlayCamera);
         TriangleMaterial triangle = NativePrimitiveMaterial(image, blend, row.Pass, true, material.Sampling.Sampler) with { NativeAlternatePaletteShift = material.Sampling.DevicePaletteShift, ColorGrade = grade };
-        TriangleVertex a = SampleActorDrawCorner(row, binding.Selectors, row.ColorA, world, 0, projector, material.Sampling, plan.VertexWeight, plan.BucketMix);
-        TriangleVertex b = SampleActorDrawCorner(row, binding.Selectors, row.ColorB, world, 1, projector, material.Sampling, plan.VertexWeight, plan.BucketMix);
-        TriangleVertex c = SampleActorDrawCorner(row, binding.Selectors, row.ColorC, world, 2, projector, material.Sampling, plan.VertexWeight, plan.BucketMix);
         SubmitActorDrawTriangle(row.Actor, a, b, c, triangle);
-        if ((row.Opcode & 8) != 0)
+        if (quad)
         {
-            TriangleVertex d = SampleActorDrawCorner(row, binding.Selectors, row.ColorD, world, 3, projector, material.Sampling, plan.VertexWeight, plan.BucketMix);
             SubmitActorDrawTriangle(row.Actor, b, d, c, triangle);
         }
         return true;

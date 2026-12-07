@@ -167,11 +167,13 @@ public sealed partial class BattleRenderer
     public SceneDirectionalLighting SceneSun { get; set; }
     public float FighterSunShare { get; set; }
     public bool TextureFiltering { get; set; }
+    internal bool AllowLinearModelCrops { get; init; } = true;
 
     private readonly record struct NativeTextureSampling(TriangleSampler Sampler, Vector2 Scale, Vector2 Offset)
     {
         internal static NativeTextureSampling PointWrap => new(TriangleSampler.PointWrap, Vector2.One, Vector2.Zero);
         internal byte? DevicePaletteShift { get; init; }
+        internal bool CoveredModelCrop { get; init; }
     }
 
     private readonly List<NativeRasterTriangle> nativeTriangles;
@@ -554,7 +556,7 @@ public sealed partial class BattleRenderer
                     }
                     else
                     {
-                        texture = ResolveNativePrimitiveTexture(frame, command, drawMode, textures, capabilities, commandIndex < 0 ? null : textureWindowCache, replacements, colorState, previousTextureOwner, replacementReuse, commandIndex < 0 ? sampledStageSampler : samplerState, corners, affine, out textureSampling);
+                        texture = ResolveNativePrimitiveTexture(frame, command, drawMode, textures, capabilities, commandIndex < 0 ? null : textureWindowCache, replacements, colorState, previousTextureOwner, replacementReuse, commandIndex < 0 ? sampledStageSampler : samplerState, corners, affine, out textureSampling, permitCoveredCrop: !petrified);
                         if (petrified)
                         {
                             texture = PetrifiedActorTextures.GetValue(texture, CreatePetrifiedActorTexture);
@@ -637,6 +639,15 @@ public sealed partial class BattleRenderer
             PrimitiveVertex a = At(command, pilot, 0, projected[0], words, projectedPoints);
             PrimitiveVertex b = At(command, pilot, 1, projected[1], words, projectedPoints);
             PrimitiveVertex c = At(command, pilot, 2, projected[2], words, projectedPoints);
+            PrimitiveVertex d = quad ? At(command, pilot, 3, projected[3], words, projectedPoints) : default;
+            if (textureSampling.CoveredModelCrop && (TriangleRenderer is null || !HasPositiveModelCropWeights(a.ReciprocalW, b.ReciprocalW, c.ReciprocalW, quad ? d.ReciprocalW : 1)))
+            {
+                texture = ResolveNativePrimitiveTexture(frame, command, drawMode, textures, capabilities, textureWindowCache, replacements, colorState, previousTextureOwner, replacementReuse, samplerState, corners, false, out textureSampling);
+                a = At(command, pilot, 0, projected[0], words, projectedPoints);
+                b = At(command, pilot, 1, projected[1], words, projectedPoints);
+                c = At(command, pilot, 2, projected[2], words, projectedPoints);
+                d = quad ? At(command, pilot, 3, projected[3], words, projectedPoints) : default;
+            }
             if (capturedSurface is null && foreignSurface is { } foreign)
             {
                 if (foreign.Uv.Length != corners || foreign.Colors.Length != corners)
@@ -665,7 +676,6 @@ public sealed partial class BattleRenderer
                 }
                 if (quad)
                 {
-                    PrimitiveVertex d = At(command, pilot, 3, projected[3], words, projectedPoints);
                     float secondArea = (d.X - b.X) * (c.Y - b.Y) - (d.Y - b.Y) * (c.X - b.X);
                     if (!hostMaterial.Cull || secondArea >= 0)
                     {
@@ -713,7 +723,6 @@ public sealed partial class BattleRenderer
             }
             if (quad)
             {
-                PrimitiveVertex d = At(command, pilot, 3, projected[3], words, projectedPoints);
                 submitted = DrawnTriangles;
                 QueueNativePrimitive(b, d, c, texture, blend, resolved.Pass, centroidTextureSampling: textured, actorOpacity: actorOpacity, grade: grade, sampler: textureSampling.Sampler, devicePaletteShift: textureSampling.DevicePaletteShift);
                 if (DrawnTriangles > submitted)
@@ -728,7 +737,12 @@ public sealed partial class BattleRenderer
         }
     }
 
-    private PixelImage ResolveNativePrimitiveTexture(NativeBattlePreparedPrimitiveFrame frame, in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDrawMode drawMode, NativeBattleEffectTextureState? textures, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePcTextureWindowCache? textureWindowCache, IReadOnlyList<NativeBattleTextureReplacement>? replacements, NativeBattlePrimitiveColorState colorState, NativeBattleEffectTextureState? previousTextureOwner, TextureReplacementReuse replacementReuse, NativeBattleSamplerState samplerState, int prefixCorners, bool affine, out NativeTextureSampling sampling, TexturePrimitiveSample? firstSample = null)
+    private static bool HasPositiveModelCropWeights(float a, float b, float c, float d)
+    {
+        return a > 0 && b > 0 && c > 0 && d > 0 && float.IsFinite(a) && float.IsFinite(b) && float.IsFinite(c) && float.IsFinite(d);
+    }
+
+    private PixelImage ResolveNativePrimitiveTexture(NativeBattlePreparedPrimitiveFrame frame, in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDrawMode drawMode, NativeBattleEffectTextureState? textures, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePcTextureWindowCache? textureWindowCache, IReadOnlyList<NativeBattleTextureReplacement>? replacements, NativeBattlePrimitiveColorState colorState, NativeBattleEffectTextureState? previousTextureOwner, TextureReplacementReuse replacementReuse, NativeBattleSamplerState samplerState, int prefixCorners, bool affine, out NativeTextureSampling sampling, TexturePrimitiveSample? firstSample = null, bool permitCoveredCrop = false)
     {
         string? modelTextureActorId = null;
         bool sameTextureOrigins = sameNativeTextureOrigins;
@@ -749,11 +763,11 @@ public sealed partial class BattleRenderer
             previousTextureOwner = view.Previous;
             sameTextureOrigins = view.SameOrigins;
         }
-        PixelImage image = ResolveNativePrimitiveTextureCore(frame, command, drawMode, textures, capabilities, textureWindowCache, replacements, colorState, previousTextureOwner, replacementReuse, sameTextureOrigins, modelTextureActorId, samplerState, prefixCorners, affine, out sampling, firstSample);
+        PixelImage image = ResolveNativePrimitiveTextureCore(frame, command, drawMode, textures, capabilities, textureWindowCache, replacements, colorState, previousTextureOwner, replacementReuse, sameTextureOrigins, modelTextureActorId, samplerState, prefixCorners, affine, out sampling, firstSample, permitCoveredCrop);
         return ApplySceneCopyTexture(frame, drawMode, textures, capabilities, colorState, image);
     }
 
-    private PixelImage ResolveNativePrimitiveTextureCore(NativeBattlePreparedPrimitiveFrame frame, in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDrawMode drawMode, NativeBattleEffectTextureState? textures, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePcTextureWindowCache? textureWindowCache, IReadOnlyList<NativeBattleTextureReplacement>? replacements, NativeBattlePrimitiveColorState colorState, NativeBattleEffectTextureState? previousTextureOwner, TextureReplacementReuse replacementReuse, bool sameTextureOrigins, string? modelTextureActorId, NativeBattleSamplerState samplerState, int prefixCorners, bool affine, out NativeTextureSampling sampling, TexturePrimitiveSample? firstSample = null)
+    private PixelImage ResolveNativePrimitiveTextureCore(NativeBattlePreparedPrimitiveFrame frame, in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDrawMode drawMode, NativeBattleEffectTextureState? textures, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePcTextureWindowCache? textureWindowCache, IReadOnlyList<NativeBattleTextureReplacement>? replacements, NativeBattlePrimitiveColorState colorState, NativeBattleEffectTextureState? previousTextureOwner, TextureReplacementReuse replacementReuse, bool sameTextureOrigins, string? modelTextureActorId, NativeBattleSamplerState samplerState, int prefixCorners, bool affine, out NativeTextureSampling sampling, TexturePrimitiveSample? firstSample, bool permitCoveredCrop)
     {
         sampling = NativeTextureSampling.PointWrap;
         ushort page = drawMode.TexturePage ?? throw new NotSupportedException("Native textured polygon requires its executed texture page.");
@@ -826,6 +840,13 @@ public sealed partial class BattleRenderer
             effectTextureGeneration = nativeEffectTextureSource?.Generation ?? 0;
             sampling = sampling with { Sampler = composedSampler };
             return stageImage;
+        }
+        if (AllowLinearModelCrops && TriangleRenderer is not null && permitCoveredCrop && !primaryOnly && composedSampler == TriangleSampler.LinearWrap && sampleBinding && command.SceneCapture is null && drawMode.SceneCaptureSample is null &&
+            SelectCoveredLinearModelCrop(fullKey, command, window, textures!, capabilities, primitiveSample, prefixCorners, out NativeTextureSampling cropSampling) is { } cropImage)
+        {
+            effectTextureGeneration = nativeEffectTextureSource?.Generation ?? 0;
+            sampling = cropSampling;
+            return cropImage;
         }
         if (primaryOnly)
         {

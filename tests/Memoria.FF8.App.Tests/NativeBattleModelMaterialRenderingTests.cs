@@ -399,6 +399,63 @@ public sealed class NativeBattleModelMaterialRenderingTests
     }
 
     [Fact]
+    public void CoveredLinearActorCropPreservesRgbaAndReusesTheAuthoredImage()
+    {
+        const string actor = "actor";
+        byte[] palette = new byte[32];
+        BinaryPrimitives.WriteUInt16LittleEndian(palette.AsSpan(2), 0x001F);
+        byte[] words = Enumerable.Repeat((byte)0x11, 128).ToArray();
+        NativeBattleEffectTextureState bank = NativeBattleEffectTextureState.FromColdProcess().Upload45BD30(4, 16, 4, 16, words).Upload45BD30(0, 256, 16, 1, palette);
+        NativeBattlePcTextureWindowCache cache = NativeBattlePcTextureWindowCache.Reset4647A0(null).Preprocess462F90(0, Clut).Prepare464BD0().Cache;
+        NativeBattleEffectTextureState textures = NativeBattleEffectTextureState.FromColdProcess().WithPresentationTexture(actor, new(bank, cache));
+        PixelImage skin = new(32, 48);
+        for (int y = 0; y < skin.Height; y++)
+        {
+            for (int x = 0; x < skin.Width; x++)
+            {
+                skin[x, y] = new((byte)(x * 7), (byte)(y * 5), (byte)(x + y), (byte)(x < 10 ? 0 : x < 20 ? 128 : 255));
+            }
+        }
+        NativeBattleTextureReplacement replacement = new(0, Clut, 16, 16, 16, 16, skin, 4, [.. words], [.. palette]) { ActorId = actor };
+        NativeBattleTextureReplacement alias = replacement with { ActorId = "alias" };
+        NativeBattlePrimitiveDrawMode mode = FullWindowMode();
+        StageTextureCapture capture = new();
+        BattleRenderer optimized = new(320, 216) { TextureTrace = new(), TextureFiltering = true, TriangleRenderer = capture };
+        BattleRenderer reference = new(320, 216) { TextureTrace = new(), TextureFiltering = true, AllowLinearModelCrops = false };
+
+        NativeBattleLogicalResolvedCommand interior = Quad(10, new(actor), mode, 18, v: 18);
+        Render(interior, textures, [replacement, alias], 0);
+        Assert.Same(skin, capture.Material.Texture);
+        BattleRenderer software = new(320, 216) { TextureTrace = new(), TextureFiltering = true };
+        Assert.Equal(reference.RenderNativePrimitiveFrame(Frame([interior]), textures, replacements: [replacement, alias]), software.RenderNativePrimitiveFrame(Frame([interior]), textures, replacements: [replacement, alias]));
+        Assert.Equal(1, reference.TextureTrace.ModelReplacementImages);
+        Assert.Equal(1, software.TextureTrace.ModelReplacementImages);
+        // The near bilinear tap reaches the native texel immediately above the authored region.
+        Render(Quad(10, new(actor), mode, 18, v: 16), textures, [replacement, alias], 1);
+        Assert.NotSame(skin, capture.Material.Texture);
+        Render(Quad(10, new(actor), mode, 252, v: 18), textures, [replacement, alias], 0);
+        Assert.NotSame(skin, capture.Material.Texture);
+        NativeBattleEffectTextureState changedPalette = textures.WithPresentationTexture(actor, new(bank.Upload45BD30(15, 256, 1, 1, [1, 0]), cache));
+        Render(interior, changedPalette, [replacement, alias], 0);
+        Assert.NotSame(skin, capture.Material.Texture);
+        PixelImage overlay = new(32, 48);
+        Array.Fill(overlay.Pixels, new(8, 24, 48, 180));
+        Render(interior, textures, [replacement, alias with { Image = overlay }], 1);
+        Assert.NotSame(overlay, capture.Material.Texture);
+        NativeBattleTextureReplacement fractionalScale = replacement with { Image = new(31, 48) };
+        Render(interior, textures, [fractionalScale], 1);
+        Assert.NotSame(fractionalScale.Image, capture.Material.Texture);
+
+        void Render(NativeBattleLogicalResolvedCommand command, NativeBattleEffectTextureState source, IReadOnlyList<NativeBattleTextureReplacement> replacements, int compositions)
+        {
+            NativeBattlePrimitiveFrame frame = Frame([command]);
+            optimized.TextureTrace = new();
+            optimized.RenderNativePrimitiveFrame(frame, source, replacements: replacements);
+            Assert.Equal(compositions, optimized.TextureTrace.ModelReplacementImages);
+        }
+    }
+
+    [Fact]
     public void PublishedActorCompositionRequiresUnchangedWordsPaletteAndReplacement()
     {
         const string actor = "actor";
