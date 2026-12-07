@@ -5,8 +5,13 @@ public static class NativeBattleCastingCover
 {
     public static BattleModelOwner Recipient(BattleActorModels models, BattleModelTargets targets)
     {
-        return models.Party.Entries.Select(entry => entry.Owner).LastOrDefault(targets.Contains) ??
+        return LastPartyRecipient(models, targets) ??
             throw new NotSupportedException("Native50AFC0 cover requires a selected party recipient.");
+    }
+
+    internal static BattleModelOwner? LastPartyRecipient(BattleActorModels models, BattleModelTargets targets)
+    {
+        return models.Party.Entries.Select(entry => entry.Owner).LastOrDefault(targets.Contains);
     }
 
     public static BattleActorModels Enter(BattleActorModels models, NativeBattleModelBoundary boundary, NativeBattleActionGraphicsState action)

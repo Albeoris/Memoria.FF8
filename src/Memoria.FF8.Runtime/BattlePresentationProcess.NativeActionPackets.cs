@@ -51,6 +51,10 @@ public sealed partial class BattlePresentationProcess
         if (NativeCamera is not null)
         {
             NativeCamera = NativeBattleCameraState.Initialize5041E0(memory.Camera);
+            if (NativeEffectMemory is { } effectMemory)
+            {
+                NativeEffectMemory = effectMemory with { CameraAliases = NativeBattleCameraAliases.FromColdProcess() };
+            }
         }
     }
 

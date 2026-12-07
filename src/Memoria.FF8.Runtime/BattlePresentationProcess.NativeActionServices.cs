@@ -59,7 +59,14 @@ public sealed partial class BattlePresentationProcess
         {
             effective = effective.Add(context.FirstTargetBinding?.Resolve(graphics.ActorModels, graphics.NativeBindings) ?? source);
         }
-        return PrepareNativeActionGeometry(graphics, source, selection, effective, statusAttack: header.PresentationData?.StatusAttack);
+        NativeBattleGraphicsState prepared = PrepareNativeActionGeometry(graphics, source, selection, effective, statusAttack: header.PresentationData?.StatusAttack);
+        if (!context.CoverActors.IsEmpty && NativeBattleCastingCover.LastPartyRecipient(graphics.ActorModels, context.ResolveTargets(graphics)) is { } recipient)
+        {
+            // After 50D300 prepares the cover geometry, 50AFC0 restores the highest selected party recipient.
+            NativeBattleEffectMemory memory = NativeEffectMemory!;
+            NativeEffectMemory = memory with { CameraAliases = memory.CameraAliases!.WithTarget(recipient, graphics.NativeBindings.CaptureAliases(graphics.ActorModels)) };
+        }
+        return prepared;
     }
 
     private NativeBattleGraphicsState CompleteNativeHeaderGraphics(NativeBattleGraphicsState graphics)

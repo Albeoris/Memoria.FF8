@@ -86,7 +86,7 @@ public sealed partial class BattlePresentationProcess
     {
         graphics = graphics with { ActorModels = graphics.ActorModels.Set(owner, model) };
         NativeBattleSequenceSound source = new(checked((byte)cue.First), cue.Kind == NativeBattleSequenceCueKind.ActorSound, checked((byte)cue.Second), checked((ushort)cue.Third)) { OverrideOnContact4 = cue.OverrideSoundOnContact4 };
-        NativeBattleModuleSound? sound = NativeBattleSequenceAudio.Resolve505AB0(source, owner, () => graphics.ActionGraphics?.FirstTargetBinding?.Resolve(graphics.ActorModels, graphics.NativeBindings),
+        NativeBattleModuleSound? sound = NativeBattleSequenceAudio.Resolve505AB0(source, owner, () => ReadNativeSequenceSoundTarget(graphics),
             index => ReadNativeActionSoundModelId(graphics, index),
             index => ReadNativeGraphicsBone(graphics, index, 241, 0),
             point => (NativeCamera?.Projection ?? throw new NotSupportedException("Native505AB0 requires its actual5011B0 projection.")).ReadPan(point),
@@ -95,5 +95,11 @@ public sealed partial class BattlePresentationProcess
         {
             PublishNativeModuleSound(sound, actorId, source);
         }
+    }
+
+    internal BattleModelOwner? ReadNativeSequenceSoundTarget(NativeBattleGraphicsState graphics)
+    {
+        // Native505AB0 reads the retained target BYTE, including when its last action header has retired.
+        return NativeEffectMemory?.CameraAliases?.ResolveTarget(graphics.ActorModels, graphics.NativeBindings);
     }
 }

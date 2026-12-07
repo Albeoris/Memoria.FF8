@@ -9,6 +9,48 @@ public sealed class NativeBattleHostedCameraAliasesTests
     private static readonly BattleModelOwner Target = new BattleEnemyActorModel(new("target"));
     private static readonly BattleModelOwner Original = OriginalOwner(0);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TargetRelativeSequenceSoundUsesTheRetainedRecipientAfterTheActionHeaderRetires(bool expanded)
+    {
+        NativeBattleGraphicsState graphics = Graphics();
+        BattleModelOwner expected = expanded ? Target : Original;
+        NativeBattleCameraAliases aliases = NativeBattleCameraAliases.FromColdProcess().Observe50D300(Source, BattleModelTargets.From([expected]), graphics.ActorModels, graphics.NativeBindings.CaptureAliases(graphics.ActorModels));
+        BattleSession session = new(new BattleDefinition { Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }] }, BattleAtbMode.TurnBased);
+        NativeBattleHostedTestFixture.BindProcess(session);
+        BattlePresentationProcess process = session.Presentation!;
+        NativeBattleHostedTestFixture.SetProperty(process, nameof(BattlePresentationProcess.NativeEffectMemory), NativeBattleEffectMemory.FromColdProcess() with { CameraAliases = aliases });
+        Assert.Null(graphics.ActionGraphics);
+
+        NativeBattleModuleSound? sound = NativeBattleSequenceAudio.Resolve505AB0(new(7, false, 1, 0), Source, () => process.ReadNativeSequenceSoundTarget(graphics), _ => throw new InvalidOperationException(), recipient =>
+        {
+            Assert.Equal(expected, recipient);
+            return new(101, 202, 303);
+        }, point =>
+        {
+            Assert.Equal(new NativeBattleVector(101, 202, 303), point);
+            return 74;
+        }, null);
+
+        Assert.NotNull(sound);
+        Assert.Equal(7u, sound.Sound);
+        Assert.Equal((byte)74, sound.Pan);
+    }
+
+    [Fact]
+    public void CoverRecipientOverridesOnlyTheRetainedTarget()
+    {
+        NativeBattleGraphicsState graphics = Graphics();
+        NativeBattleModelAliases bindings = graphics.NativeBindings.CaptureAliases(graphics.ActorModels);
+        NativeBattleCameraAliases geometry = NativeBattleCameraAliases.FromColdProcess().Observe50D300(Original, BattleModelTargets.From([Target]), graphics.ActorModels, bindings);
+        NativeBattleCameraAliases cover = geometry.WithTarget(NativeBattleCastingCover.LastPartyRecipient(graphics.ActorModels, BattleModelTargets.From([Original, Source, Target])), bindings);
+
+        Assert.Equal(Source, cover.ResolveTarget(graphics.ActorModels, graphics.NativeBindings));
+        Assert.Equal(Original, cover.Resolve50D790(0x90, graphics.ActorModels, graphics.NativeBindings));
+        Assert.Same(cover, cover.WithTarget(NativeBattleCastingCover.LastPartyRecipient(graphics.ActorModels, BattleModelTargets.From([Target])), bindings));
+    }
+
     [Fact]
     public void HostedAliasesKeepTheLastOwnerInModelOrderAndSurviveAPrivateCopy()
     {
