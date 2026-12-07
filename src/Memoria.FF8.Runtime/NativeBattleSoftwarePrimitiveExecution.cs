@@ -8,6 +8,8 @@ namespace Memoria.FF8.Runtime;
 /// <summary>One draw batch over the retained PC environment, software raster state and shared VRAM image.</summary>
 public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogicalExecutionContext
 {
+    private NativeBattleSoftwarePrimitiveState state;
+    private NativeSoftwareTextureState liveTexture;
     private byte[]? image;
     private bool isolateVramWrites;
     private bool imageChanged;
@@ -65,29 +67,41 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         this.isolateVramWrites = isolateVramWrites;
         textures.Validate();
         cache.Validate();
-        State = state;
+        this.state = state;
+        liveTexture = state.Texture;
         Textures = textures;
         SoftwareTable = table;
         HardwareEnabled = hardwareEnabled;
         Cache = cache;
     }
 
-    public NativeBattleSoftwarePrimitiveState State { get; private set; }
+    // Draw dispatch shares live texture registers across packets. Materialize the retained record only at a state read.
+    public NativeBattleSoftwarePrimitiveState State
+    {
+        get
+        {
+            if (!ReferenceEquals(liveTexture, state.Texture))
+            {
+                state = state with { Texture = liveTexture };
+            }
+            return state;
+        }
+    }
     public NativeBattleEffectTextureState Textures { get; private set; }
     public NativeSoftwarePrimitiveTable SoftwareTable { get; }
     public bool HardwareEnabled { get; }
     public NativeBattlePcTextureWindowCache? Cache { get; set; }
     public ImmutableArray<NativeBattlePcTextureWindowPixels> TextureSnapshots => textureSnapshots.ToImmutableArray();
-    public uint LiveMode => State.Environment.Derived?.Mode ?? throw new NotSupportedException("Native primitive dispatch requires its actual published drawing environment.");
-    public uint LiveDebug => State.Environment.Debug ?? throw new NotSupportedException("Native primitive debug delivery requires its retained debug DWORD.");
-    public uint LiveDispatchFlags => State.DispatchFlags1CA8880 ?? throw new NotSupportedException("Native normal dispatch requires its retained texture-dispatch flags.");
+    public uint LiveMode => state.Environment.Derived?.Mode ?? throw new NotSupportedException("Native primitive dispatch requires its actual published drawing environment.");
+    public uint LiveDebug => state.Environment.Debug ?? throw new NotSupportedException("Native primitive debug delivery requires its retained debug DWORD.");
+    public uint LiveDispatchFlags => state.DispatchFlags1CA8880 ?? throw new NotSupportedException("Native normal dispatch requires its retained texture-dispatch flags.");
 
     public void BeginOrdering()
     {
         lastModelTexture = default;
         validatedGlobalCache = null;
         ResetRetainedModelPixels();
-        State = State with { DispatchFlags1CA8880 = 0 };
+        state = state with { DispatchFlags1CA8880 = 0 };
     }
 
     public void FlushSoftwareImage() => PublishImage();
@@ -215,9 +229,9 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
 
     public void ApplyEnvironment45B660(int buffer)
     {
-        NativeSoftwareDrawingEnvironmentBuffers buffers = State.EnvironmentBuffers ?? throw new NotSupportedException("Native environment publication requires its retained pair of initialized DRAWENV records.");
-        NativeSoftwareDrawingEnvironmentApplication application = buffers.Apply45B660(buffer, State.Environment);
-        State = State with { EnvironmentBuffers = application.Buffers, Environment = application.Environment, SceneCapture = null };
+        NativeSoftwareDrawingEnvironmentBuffers buffers = state.EnvironmentBuffers ?? throw new NotSupportedException("Native environment publication requires its retained pair of initialized DRAWENV records.");
+        NativeSoftwareDrawingEnvironmentApplication application = buffers.Apply45B660(buffer, state.Environment);
+        state = state with { EnvironmentBuffers = application.Buffers, Environment = application.Environment, SceneCapture = null };
         if (application.Invalidation is { } rectangle)
         {
             NativeBattleEffectTextureState priorTextures = Textures;
@@ -275,12 +289,13 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
                 textureImage = textureSource.ReadVram();
                 modelTextureImages.Add(publication, textureImage);
             }
-            State = State.DrawPolygon(image, textureImage, command, SoftwareTable);
+            state = State.DrawPolygon(image, textureImage, command, SoftwareTable);
         }
         else
         {
-            State = State.DrawPolygon(image, command, SoftwareTable);
+            state = State.DrawPolygon(image, command, SoftwareTable);
         }
+        liveTexture = state.Texture;
         imageChanged = true;
     }
 
@@ -328,31 +343,28 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         }
         else
         {
-            NativeSoftwareEnvironmentDerived environment = State.Environment.Derived ?? throw new NotSupportedException("Native normal drawing requires its published environment.");
+            NativeSoftwareEnvironmentDerived environment = state.Environment.Derived ?? throw new NotSupportedException("Native normal drawing requires its published environment.");
             bool defaultEnvironment = environment.Mode == 1 && environment.Rectangle is { X: 0, Y: 0, Width: 320, Height: 216 } && environment.DrawPositionX == 0 && environment.DrawPositionY == 0;
             bool polygon = (command.Opcode & 0xE0) == 0x20;
             bool sprite = command.Opcode is 0x64 or 0x66;
-            if (!defaultEnvironment && (State.ViewportInputs is null || !polygon && !sprite))
+            if (!defaultEnvironment && (state.ViewportInputs is null || !polygon && !sprite))
             {
                 throw new NotSupportedException("Native normal geometry requires the viewport scale and offset outputs for this drawing environment.");
             }
             if ((command.Opcode & 0xE4) == 0x24 || sprite)
             {
                 ushort page = mode.TexturePage ?? throw new NotSupportedException("Native textured command requires its actual page WORD.");
-                NativeSoftwareTextureState prepared = sprite && pass == 0 ? State.Texture : NativeSoftwareTexturePreparation.PrepareTPageState45B960(State.Texture, page, out _);
                 ushort clut = unchecked((ushort)(command.WordSpan[2] >> 16));
-                NativeSoftwareTextureState texture = NativeSoftwareTexturePreparation.PrepareClut45B920(prepared, clut, 1024 * 512 * 2);
-                if (!ReferenceEquals(texture, State.Texture))
-                {
-                    State = State with { Texture = texture };
-                }
+                liveTexture = sprite && pass == 0
+                    ? NativeSoftwareTexturePreparation.PrepareClut45B920(liveTexture, clut, 1024 * 512 * 2)
+                    : NativeSoftwareTexturePreparation.PrepareNormalTexture(liveTexture, page, clut);
             }
         }
     }
 
     public NativeBattlePrimitiveDrawMode SynchronizeDrawMode(NativeBattlePrimitiveDrawMode mode)
     {
-        uint page = State.Texture.LastTPage ?? throw new NotSupportedException("Native primitive dispatch requires its retained shared texture page cache.");
+        uint page = liveTexture.LastTPage ?? throw new NotSupportedException("Native primitive dispatch requires its retained shared texture page cache.");
         if (page > ushort.MaxValue)
         {
             throw new NotSupportedException("Native primitive page is outside the admitted packet WORD domain.");
@@ -374,15 +386,15 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
     private NativeBattlePrimitiveDrawMode RetainTextureDrawMode(NativeBattleLogicalCommandReference command, NativeBattlePrimitiveDrawMode mode, byte pass, NativeBattlePcTextureWindowSelection? selection)
     {
         bool sprite = pass != 0 && command.Opcode is 0x64 or 0x66;
-        NativeBattleSpriteFilterState? spriteFilter = sprite ? State.SpriteFilter : mode.SpriteFilter;
+        NativeBattleSpriteFilterState? spriteFilter = sprite ? state.SpriteFilter : mode.SpriteFilter;
         NativeSoftwareNormalViewportDerived? normal = null;
         NativeSoftwareViewportInputs? inputs = null;
-        if (pass != 0 && ((command.Opcode & 0xE0) is 0x20 or 0x40 || sprite) && State.ViewportInputs is { } viewport)
+        if (pass != 0 && ((command.Opcode & 0xE0) is 0x20 or 0x40 || sprite) && state.ViewportInputs is { } viewport)
         {
-            if (!ReferenceEquals(normalEnvironment, State.Environment) || !ReferenceEquals(normalViewportInputs, viewport))
+            if (!ReferenceEquals(normalEnvironment, state.Environment) || !ReferenceEquals(normalViewportInputs, viewport))
             {
-                normalViewport = NativeSoftwareNormalViewport.Calculate45B6F0(State.Environment, viewport);
-                normalEnvironment = State.Environment;
+                normalViewport = NativeSoftwareNormalViewport.Calculate45B6F0(state.Environment, viewport);
+                normalEnvironment = state.Environment;
                 normalViewportInputs = viewport;
             }
             normal = normalViewport!;
@@ -625,7 +637,7 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         validatedGlobalCache = null;
         ResetRetainedModelPixels();
         PublishImage();
-        State = State with { Environment = NativeSoftwareDrawingEnvironment.EndBatch45D080(State.Environment), SceneCapture = null };
+        state = state with { Environment = NativeSoftwareDrawingEnvironment.EndBatch45D080(state.Environment), SceneCapture = null };
     }
 
     private void ExecuteState(NativeBattleLogicalCommandReference command)
@@ -638,18 +650,14 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         switch (command.Opcode)
         {
             case 0xE1:
-                NativeSoftwareTextureState texture = NativeSoftwareTexturePreparation.PrepareTPageState45B960(State.Texture, unchecked((ushort)value), out _);
-                if (!ReferenceEquals(texture, State.Texture))
-                {
-                    State = State with { Texture = texture };
-                }
+                liveTexture = NativeSoftwareTexturePreparation.PrepareTPageState45B960(liveTexture, unchecked((ushort)value), out _);
                 break;
             case 0xE3:
-                PublishCurrentEnvironment(NativeSoftwareDrawingEnvironment.WriteE345BA30(State.Environment, value), command.SceneCapture is { Kind: NativeBattleSceneCaptureKind.SourceEnvironment } capture ? capture : null);
+                PublishCurrentEnvironment(NativeSoftwareDrawingEnvironment.WriteE345BA30(state.Environment, value), command.SceneCapture is { Kind: NativeBattleSceneCaptureKind.SourceEnvironment } capture ? capture : null);
                 break;
             case 0xE4:
-                NativeSoftwareEnvironmentUpdate update = NativeSoftwareDrawingEnvironment.WriteE445BA60(State.Environment, value);
-                PublishCurrentEnvironment(update.State, State.SceneCapture);
+                NativeSoftwareEnvironmentUpdate update = NativeSoftwareDrawingEnvironment.WriteE445BA60(state.Environment, value);
+                PublishCurrentEnvironment(update.State, state.SceneCapture);
                 if (update.Invalidation is { } rectangle)
                 {
                     NativeBattleEffectTextureState priorTextures = Textures;
@@ -658,14 +666,14 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
                 }
                 break;
             case 0xE5:
-                PublishCurrentEnvironment(NativeSoftwareDrawingEnvironment.WriteE545BAD0(State.Environment, value), State.SceneCapture);
+                PublishCurrentEnvironment(NativeSoftwareDrawingEnvironment.WriteE545BAD0(state.Environment, value), state.SceneCapture);
                 break;
         }
     }
 
     private void PublishCurrentEnvironment(NativeSoftwareDrawingEnvironmentState environment, NativeBattleSceneCapture? capture)
     {
-        NativeSoftwareDrawingEnvironmentBuffers buffers = State.EnvironmentBuffers ?? throw new NotSupportedException("Native state commands require their retained DRAWENV global owner.");
+        NativeSoftwareDrawingEnvironmentBuffers buffers = state.EnvironmentBuffers ?? throw new NotSupportedException("Native state commands require their retained DRAWENV global owner.");
         ImmutableArray<byte> current = buffers.CurrentGlobal ?? throw new NotSupportedException("Native state commands require the actual complete current DRAWENV record.");
         buffers.Validate();
         NativeSoftwareEnvironmentDerived derived = environment.Derived ?? throw new NotSupportedException("Native state commands require their recalculated environment outputs.");
@@ -682,7 +690,7 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
             fields.CopyTo(updated);
             buffers = buffers with { CurrentGlobal = ImmutableCollectionsMarshal.AsImmutableArray(updated) };
         }
-        State = State with { Environment = environment, EnvironmentBuffers = buffers, SceneCapture = capture };
+        state = state with { Environment = environment, EnvironmentBuffers = buffers, SceneCapture = capture };
     }
 
     private void ExecuteImageTransfer(NativeBattleLogicalCommandReference command)

@@ -746,6 +746,17 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         {
             return bank.Indices.TryGetValue(PhysicalPacketAddress.From(reference), out index);
         }
+
+        internal bool TryPacketIndex(in ProxySlot proxy, out int index)
+        {
+            index = proxy.PacketIndex;
+            // A reset, alias or restore may leave the hint referring to a different row. Its packet reference proves ownership.
+            if ((uint)index < (uint)Packets.Count && ReferenceEquals(Packets.Slot(index).Reference, proxy.Packet))
+            {
+                return true;
+            }
+            return TryPacketIndex(proxy.Packet, out index);
+        }
         internal void ValidatePacketIdentityIndex()
         {
             if (duplicateIdentity)
@@ -1013,7 +1024,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             packet.PlacementRow = placementRow;
             packet.Observation = null;
             RegisterPacketRange(in packet, index, identity, ranges);
-            ProxySlot proxy = new(reference, flags20, vertexPayload4, moduleDraw, (byte)(LastHeaderLink >> 24)) { Placement = placement, PlacementRow = placementRow };
+            ProxySlot proxy = new(reference, flags20, vertexPayload4, moduleDraw, (byte)(LastHeaderLink >> 24)) { Placement = placement, PlacementRow = placementRow, PacketIndex = index };
             OrderingPages<ProxySlot> rows = hosted ? hostedProxies : proxies;
             int row = hosted ? hostedProxyCursor : ProxyCount;
             if (row < rows.Count)
@@ -1448,7 +1459,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         }
         while (pending.TryDequeue(out int index))
         {
-            if (!TryReadPacketIndex(ReadProxy(index).Packet, out int packetIndex))
+            if (!TryReadProxyPacketIndex(ReadProxy(index), out int packetIndex))
             {
                 continue;
             }
@@ -1511,12 +1522,12 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         return index >= HostedProxyStart ? new(snapshot!.HostedProxies!.Value[index - HostedProxyStart]) : new(snapshot!.Proxies[index]);
     }
 
-    private bool TryReadPacketIndex(NativeBattlePrimitiveReference reference, out int index)
+    private bool TryReadProxyPacketIndex(in ProxySlot proxy, out int index)
     {
         RequireReadAccess();
         return owner is not null
-            ? owner.TryPacketIndex(reference, out index)
-            : snapshotIndices!.TryGetValue(PhysicalPacketAddress.From(reference), out index);
+            ? owner.TryPacketIndex(in proxy, out index)
+            : snapshotIndices!.TryGetValue(PhysicalPacketAddress.From(proxy.Packet), out index);
     }
     object INativeBattleStorageNode.CaptureDetached(NativeBattleStorageCaptureContext context)
     {
@@ -1655,7 +1666,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                 throw new InvalidDataException("Native logical OT has a missing proxy row.");
             }
             ProxySlot proxy = ReadProxy(cursor.Index);
-            if (!TryReadPacketIndex(proxy.Packet, out int packetIndex))
+            if (!TryReadProxyPacketIndex(in proxy, out int packetIndex))
             {
                 throw new NotSupportedException("Native logical OT reached an unobserved original packet owner.");
             }

@@ -91,6 +91,7 @@ public sealed partial record NativeBattleLogicalOrdering
         internal NativeBattleLogicalProxy? Observation { get; init; }
         internal NativeBattlePlacedModelPrimitives? Placement { get; init; }
         internal int PlacementRow { get; init; }
+        internal int PacketIndex { get; init; } = -1;
 
         internal NativeBattleLogicalProxy Capture()
         {

@@ -68,6 +68,37 @@ public sealed class NativeBattleHostedModelPacketsTests
     }
 
     [Fact]
+    public void Expanded_raw_packet_addresses_reuse_the_previous_publication_of_each_buffer()
+    {
+        NativeBattleModelPrimitiveBatch.Builder builder = new();
+        int emission = builder.BeginEmission(new("extended-actor", null, null, default, false, false));
+        NativeBattleGeometryPrimitive triangle = Triangle(0x80);
+        int count = NativeBattlePrimitiveOrdering.ProxyCapacity + 128;
+        for (int index = 0; index < count; index++)
+        {
+            builder.AddRaw(triangle.Bucket, triangle.Words.AsSpan(), triangle.VertexPayload4.AsSpan(), triangle.ProjectedCoordinates!.Value.AsSpan(), triangle.PhysicalWriteMask!.Value, default, emission);
+        }
+        NativeBattleModelPrimitiveBatch batch = builder.Freeze();
+        NativeBattleHostedModelPackets packets = new();
+        NativeBattlePrimitiveProcess first = Process();
+        NativeBattlePrimitiveProcess second = first with { PacketBuffer = 1 };
+        NativeBattlePrimitiveReference[] original = packets.Append(first, NativeBattleLogicalOrdering.Clear(), batch).HostedProxies.Select(proxy => proxy.Packet).ToArray();
+        packets.ResetFrame();
+        NativeBattlePrimitiveReference[] alternate = packets.Append(second, NativeBattleLogicalOrdering.Clear(), batch).HostedProxies.Select(proxy => proxy.Packet).ToArray();
+        packets.ResetFrame();
+        NativeBattlePrimitiveReference[] repeat = packets.Append(first, NativeBattleLogicalOrdering.Clear(), batch).HostedProxies.Select(proxy => proxy.Packet).ToArray();
+
+        Assert.Equal(count, repeat.Length);
+        Assert.Equal(count, alternate.Length);
+        Assert.NotEqual(original[0].Buffer, alternate[0].Buffer);
+        for (int index = 0; index < count; index++)
+        {
+            Assert.Same(original[index], repeat[index]);
+        }
+        Assert.Equal(triangle.Words[1], BinaryPrimitives.ReadUInt32LittleEndian(packets.Read(repeat[^1], 8).AsSpan(4)));
+    }
+
+    [Fact]
     public void Frozen_payload_pages_preserve_linked_bytes_order_and_retained_commands()
     {
         NativeBattleModelPrimitiveBatch.Builder builder = new();

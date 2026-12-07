@@ -39,6 +39,30 @@ public sealed class NativeBattleSoftwarePrimitiveExecutionTests
     }
 
     [Fact]
+    public void Normal_texture_dispatch_preserves_cached_page_fields_and_publishes_the_current_texture_on_observation()
+    {
+        NativeBattleSoftwarePrimitiveExecution source = Capture();
+        NativeSoftwareTextureState captured = source.State.Texture with { LastTPage = 0x80, TextureByteOffset = 555, Depth = 2 };
+        NativeBattleSoftwarePrimitiveExecution execution = new(source.State with { Texture = captured, ViewportInputs = new(640, 480, 0, 0) }, source.Textures, Table(), true, source.Cache!);
+        NativeBattleLogicalCommand command = new(new("test", 0, 0), 1, 0x24, [0x24000000, 0, 0xFFFF0000, 0, 0x00800000, 0, 0], 1, [], null);
+
+        execution.ExecuteNormal(command, new(0x80), 0);
+        Assert.Equal<ushort?>(0x80, execution.SynchronizeDrawMode(new(0)).TexturePage);
+        NativeBattleSoftwarePrimitiveState retained = execution.State;
+        Assert.Equal(555, retained.Texture.TextureByteOffset);
+        Assert.Equal(2, retained.Texture.Depth);
+        Assert.Equal<ushort?>(0x7FFF, retained.Texture.EncodedClut);
+
+        NativeBattleLogicalCommand next = command with { Words = command.Words.SetItem(2, 0x92340000) };
+        execution.ExecuteNormal(next, new(0x1B1), 1);
+        NativeSoftwareTextureState sequential = NativeSoftwareTexturePreparation.PrepareClut45B920(NativeSoftwareTexturePreparation.PrepareTPage45B960(retained.Texture, 0x1B1).State, 0x9234, 1024 * 512 * 2);
+        Assert.Equal<ushort?>(0x1B1, execution.SynchronizeDrawMode(new(0)).TexturePage);
+        execution.EndBatch();
+        Assert.Equal(sequential, execution.State.Texture);
+        Assert.Equal<ushort?>(0x7FFF, retained.Texture.EncodedClut);
+    }
+
+    [Fact]
     public void Debug_uses_the_existing_environment_owner_until_successful_batch_cleanup()
     {
         NativeBattleSoftwarePrimitiveExecution source = Capture();

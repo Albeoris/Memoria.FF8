@@ -24,26 +24,54 @@ public static class NativeSoftwareTexturePreparation
 
     internal static NativeSoftwareTextureState PrepareTPageState45B960(NativeSoftwareTextureState state, ushort page, out bool depth3Diagnostic)
     {
+        return PrepareTPageState45B960(state, page, null, out depth3Diagnostic);
+    }
+
+    internal static NativeSoftwareTextureState PrepareNormalTexture(NativeSoftwareTextureState state, ushort page, ushort clut)
+    {
+        return PrepareTPageState45B960(state, page, (ushort)(clut & 0x7FFF), out _);
+    }
+
+    private static NativeSoftwareTextureState PrepareTPageState45B960(NativeSoftwareTextureState state, ushort page, ushort? encodedClut, out bool depth3Diagnostic)
+    {
         ArgumentNullException.ThrowIfNull(state);
         uint previousPage = state.LastTPage ?? throw new NotSupportedException("Native texture page preparation requires its retained cached page comparison owner.");
         if (previousPage == page)
         {
             depth3Diagnostic = false;
-            return state;
+            return encodedClut is ushort clut ? PrepareEncodedClut(state, clut) : state;
         }
         int x = (page & 15) << 6;
         int y = (page & 0x10) << 4;
         int depth = (page >> 7) & 3;
         depth3Diagnostic = depth == 3;
-        return state with { LastTPage = page, TextureX = x, TextureY = y, TextureByteOffset = 2 * (y * 1024 + x), TexturePointerIsNull = false, Depth = depth3Diagnostic ? 1 : depth, Abr = (byte)((page >> 5) & 3), PageId = y / 256 * 16 + x / 64 };
+        // The polygon dispatch publishes both registers before any consumer can read the pair.
+        return state with
+        {
+            LastTPage = page,
+            TextureX = x,
+            TextureY = y,
+            TextureByteOffset = 2 * (y * 1024 + x),
+            TexturePointerIsNull = false,
+            Depth = depth3Diagnostic ? 1 : depth,
+            Abr = (byte)((page >> 5) & 3),
+            PageId = y / 256 * 16 + x / 64,
+            EncodedClut = encodedClut ?? state.EncodedClut,
+            PaletteByteOffset = encodedClut is ushort clutWord ? clutWord * 32 : state.PaletteByteOffset,
+            PalettePointerIsNull = encodedClut.HasValue ? false : state.PalettePointerIsNull
+        };
     }
 
     public static NativeSoftwareTextureState PrepareClut45B920(NativeSoftwareTextureState state, ushort clut, int imageLength)
     {
         ArgumentNullException.ThrowIfNull(state);
-        ushort encoded = (ushort)(clut & 0x7FFF);
-        int offset = encoded * 32;
         ArgumentOutOfRangeException.ThrowIfNegative(imageLength);
+        return PrepareEncodedClut(state, (ushort)(clut & 0x7FFF));
+    }
+
+    private static NativeSoftwareTextureState PrepareEncodedClut(NativeSoftwareTextureState state, ushort encoded)
+    {
+        int offset = encoded * 32;
         // Pointer preparation does not read palette entries; indexed spans validate their actual reads.
         if (state.EncodedClut == encoded && state.PaletteByteOffset == offset && state.PalettePointerIsNull == false)
         {

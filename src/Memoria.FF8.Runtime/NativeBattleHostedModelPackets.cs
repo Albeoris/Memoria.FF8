@@ -11,7 +11,7 @@ internal sealed class NativeBattleHostedModelPackets
     private const int LogicalLength = int.MaxValue & ~3;
     private readonly NativeBattleWorkingMemory?[] banks = new NativeBattleWorkingMemory?[4];
     private readonly int[] cursors = new int[4];
-    private readonly Dictionary<int, NativeBattlePrimitiveReference>?[] rawReferences = new Dictionary<int, NativeBattlePrimitiveReference>?[4];
+    private readonly PacketReferences?[] rawReferences = new PacketReferences?[4];
 
     internal sealed record Snapshot(ImmutableArray<NativeBattleWorkingMemorySnapshot?> Banks, ImmutableArray<int> Cursors);
 
@@ -46,6 +46,10 @@ internal sealed class NativeBattleHostedModelPackets
 
     internal void ResetFrame()
     {
+        foreach (PacketReferences? references in rawReferences)
+        {
+            references?.CompleteFrame();
+        }
         Array.Clear(cursors);
     }
 
@@ -417,23 +421,34 @@ internal sealed class NativeBattleHostedModelPackets
 
     private NativeBattlePrimitiveReference RawReference(int bank, int offset)
     {
-        Dictionary<int, NativeBattlePrimitiveReference> references = rawReferences[bank] ??= [];
-        if (references.TryGetValue(offset, out NativeBattlePrimitiveReference? reference))
-        {
-            return reference;
-        }
-        // References contain only the immutable bank/address pair. Packet bytes and links retain their callback owners.
-        if (references.Count == NativeBattlePrimitiveOrdering.ProxyCapacity)
-        {
-            references.Clear();
-        }
-        reference = Reference(bank, offset);
-        references.Add(offset, reference);
-        return reference;
+        return (rawReferences[bank] ??= new()).Get(bank, offset);
     }
 
     private static NativeBattlePrimitiveReference Reference(int bank, int offset)
     {
         return new(bank < 2 ? Model070 : Model094, (byte)(bank & 1), offset);
+    }
+
+    private sealed class PacketReferences
+    {
+        private Dictionary<int, NativeBattlePrimitiveReference> current = [];
+        private Dictionary<int, NativeBattlePrimitiveReference> previous = [];
+
+        internal NativeBattlePrimitiveReference Get(int bank, int offset)
+        {
+            ref NativeBattlePrimitiveReference? reference = ref CollectionsMarshal.GetValueRefOrAddDefault(current, offset, out _);
+            return reference ??= previous.GetValueOrDefault(offset) ?? Reference(bank, offset);
+        }
+
+        internal void CompleteFrame()
+        {
+            if (current.Count == 0)
+            {
+                return;
+            }
+            // A buffer may be selected on alternating callbacks. Keep the immutable addresses from its last use.
+            (previous, current) = (current, previous);
+            current.Clear();
+        }
     }
 }
