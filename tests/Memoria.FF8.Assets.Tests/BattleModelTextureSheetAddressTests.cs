@@ -1,4 +1,3 @@
-using System.Reflection;
 using Memoria.FF8.Resources;
 
 namespace Memoria.FF8.Assets.Tests;
@@ -15,7 +14,7 @@ public sealed class BattleModelTextureSheetAddressTests
     public void MonsterSheetUsesSourceAllocationRatherThanTimDirectoryOrder(int x, int y, int row)
     {
         ResourceKey owner = new("battle/c0m123.dat");
-        TextureSourceAddress address = Assert.IsType<TextureSourceAddress>(Address(owner, new(x, y, 8, 128, 128), 6));
+        TextureSourceAddress address = Assert.IsType<TextureSourceAddress>(BattleAssets.BattleModelSheetAddress(owner, new(x, y, 8, 128, 128), 6));
         Assert.Equal(new TextureSourceAddress(owner, $"row/{row}", 0, 0, 0, 128, 128, 128, 128), address);
     }
 
@@ -27,7 +26,7 @@ public sealed class BattleModelTextureSheetAddressTests
     public void BodySheetUsesTheUnallocatedSourceRowAndPreservesPartialMaterialHeight(int y, int height, int row)
     {
         ResourceKey owner = new("battle/d0c000.dat");
-        TextureSourceAddress address = Assert.IsType<TextureSourceAddress>(Address(owner, new(640, y, 8, 128, height), 2));
+        TextureSourceAddress address = Assert.IsType<TextureSourceAddress>(BattleAssets.BattleModelSheetAddress(owner, new(640, y, 8, 128, height), 2));
         Assert.Equal(new TextureSourceAddress(owner, $"row/{row}", 0, 0, 0, 128, height, 128, 128), address);
     }
 
@@ -35,9 +34,9 @@ public sealed class BattleModelTextureSheetAddressTests
     public void WeaponStripHasItsOwnCanvasAndDoesNotUseItsAtlasDestinationAsTheSourceRow()
     {
         ResourceKey owner = new("battle/d5w028.dat");
-        TextureSourceAddress address = Assert.IsType<TextureSourceAddress>(Address(owner, new(832, 96, 4, 128, 32), 1));
+        TextureSourceAddress address = Assert.IsType<TextureSourceAddress>(BattleAssets.BattleModelSheetAddress(owner, new(832, 96, 4, 128, 32), 1));
         Assert.Equal(new TextureSourceAddress(owner, "row/0", 0, 0, 0, 128, 32, 128, 32), address);
-        Assert.Null(Address(owner, new(832, 96, 4, 128, 32), 2));
+        Assert.Null(BattleAssets.BattleModelSheetAddress(owner, new(832, 96, 4, 128, 32), 2));
     }
 
     [Theory]
@@ -53,7 +52,7 @@ public sealed class BattleModelTextureSheetAddressTests
     [InlineData("battle/d0x000.dat", 640, 0, 8, 128, 128)]
     public void UnsupportedSourceRectanglesDoNotPublishGuessedSheetAddresses(string path, int x, int y, int bits, int width, int height)
     {
-        Assert.Null(Address(new(path), new(x, y, bits, width, height), 1));
+        Assert.Null(BattleAssets.BattleModelSheetAddress(new(path), new(x, y, bits, width, height), 1));
     }
 
     [Fact]
@@ -86,12 +85,6 @@ public sealed class BattleModelTextureSheetAddressTests
                 Assert.Equal("classic-battle", context.Layout);
             }
         }
-    }
-
-    private static TextureSourceAddress? Address(ResourceKey owner, TextureSourceRegion region, int count)
-    {
-        MethodInfo method = typeof(BattleAssets).GetMethod("BattleModelSheetAddress", BindingFlags.Static | BindingFlags.NonPublic)!;
-        return (TextureSourceAddress?)method.Invoke(null, [owner, region, count]);
     }
 
     private sealed class CaptureResolver : ITextureReplacementResolver
