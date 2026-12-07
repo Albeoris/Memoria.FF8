@@ -84,6 +84,35 @@ internal sealed class NativeBattlePackedCommandDeliveries
         internal void Add(int sourceIndex, byte opcode, byte pass, NativeBattlePrimitiveDrawMode mode)
         {
             int slot = length % PageSize;
+            byte run = BeginRun(slot, mode);
+            sources![slot] = (uint)sourceIndex | (uint)pass << 30;
+            modeRuns![slot] = run;
+            RecordReplayFacts(opcode, pass, mode);
+            length++;
+        }
+
+        internal void AddRepeated(int sourceIndex, int endSourceIndex, byte opcode, byte pass, NativeBattlePrimitiveDrawMode mode)
+        {
+            uint encodedSource = (uint)sourceIndex | (uint)pass << 30;
+            RecordReplayFacts(opcode, pass, mode);
+            while (sourceIndex < endSourceIndex)
+            {
+                int slot = length % PageSize;
+                int count = Math.Min(endSourceIndex - sourceIndex, PageSize - slot);
+                byte run = BeginRun(slot, mode);
+                Span<uint> pageSources = sources!.AsSpan(slot, count);
+                for (int index = 0; index < pageSources.Length; index++)
+                {
+                    pageSources[index] = encodedSource++;
+                }
+                modeRuns.AsSpan(slot, count).Fill(run);
+                sourceIndex += count;
+                length += count;
+            }
+        }
+
+        private byte BeginRun(int slot, NativeBattlePrimitiveDrawMode mode)
+        {
             if (slot == 0)
             {
                 CompletePage();
@@ -94,8 +123,11 @@ internal sealed class NativeBattlePackedCommandDeliveries
             {
                 runs[runCount++] = mode;
             }
-            sources![slot] = (uint)sourceIndex | (uint)pass << 30;
-            modeRuns![slot] = (byte)(runCount - 1);
+            return (byte)(runCount - 1);
+        }
+
+        private void RecordReplayFacts(byte opcode, byte pass, NativeBattlePrimitiveDrawMode mode)
+        {
             if (opcode == 0x80 && firstSceneCopy == -1)
             {
                 firstSceneCopy = length;
@@ -104,7 +136,6 @@ internal sealed class NativeBattlePackedCommandDeliveries
             {
                 requiredTextureSnapshots = mode.TexturePixelSnapshot is int snapshot and >= 0 and < int.MaxValue ? Math.Max(requiredTextureSnapshots, snapshot + 1) : -1;
             }
-            length++;
         }
 
         internal NativeBattlePackedCommandDeliveries Freeze()

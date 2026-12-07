@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
@@ -1946,6 +1947,9 @@ public static class NativeBattleLogicalPasses
         NativeBattlePrimitiveDrawMode mode = context?.SynchronizeDrawMode(initial) ?? initial;
         NativeBattlePackedCommandDeliveries.Builder? compact = shareTraversal ? new(source, mayReferenceSceneSource) : null;
         NativeBattleCommandPages<NativeBattleLogicalResolvedCommand>.Builder? executed = compact is null ? new() : null;
+        using IMemoryOwner<int>? repeatStorage = shareTraversal ? MemoryPool<int>.Shared.Rent(commands.Length) : null;
+        Span<int> repeatEnds = repeatStorage is not null ? repeatStorage.Memory.Span[..commands.Length] : [];
+        repeatEnds.Clear();
         ImmutableArray<uint>[] passes = [tables.PreprocessingHandlers, tables.FirstHandlers, tables.SecondHandlers];
         for (byte pass = 0; pass < passes.Length; pass++)
         {
@@ -1962,8 +1966,34 @@ public static class NativeBattleLogicalPasses
                 ref readonly NativeBattleLogicalCommandReference command = ref commands[commandIndex];
                 // Captured pixels keep native consumer state while their image remains owned by the host renderer.
                 byte opcode = command.Opcode;
-                if (software is not null && software.TryRepeatModelDraw(command, mode, pass, opcode, out NativeBattleLogicalResolvedCommand repeated))
+                if (pass < 2 && software is not null && software.TryRepeatModelDraw(command, mode, pass, opcode, out NativeBattleLogicalResolvedCommand repeated))
                 {
+                    if (compact is not null)
+                    {
+                        int end = commandIndex + 1;
+                        if (pass == 0)
+                        {
+                            while (end < commands.Length && software.MatchesLastModelDraw(commands[end]))
+                            {
+                                end++;
+                            }
+                            if (end > commandIndex + 1)
+                            {
+                                // The immutable input match is shared; each pass still proves its own live transition.
+                                repeatEnds[commandIndex..end].Fill(end);
+                            }
+                        }
+                        else
+                        {
+                            end = Math.Max(end, repeatEnds[commandIndex]);
+                        }
+                        if (end > commandIndex + 1)
+                        {
+                            compact.AddRepeated(commandIndex, end, opcode, pass, repeated.DrawMode);
+                            commandIndex = end - 1;
+                            continue;
+                        }
+                    }
                     AddDelivery(commandIndex, opcode, repeated);
                     continue;
                 }

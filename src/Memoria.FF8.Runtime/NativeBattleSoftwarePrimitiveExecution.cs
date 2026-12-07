@@ -189,15 +189,22 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
     internal bool TryRepeatModelDraw(NativeBattleLogicalCommandReference command, NativeBattlePrimitiveDrawMode mode, byte pass, byte opcode, out NativeBattleLogicalResolvedCommand resolved)
     {
         ref readonly ModelDrawInput previous = ref lastModelDrawInput;
-        if (lastModelDrawResult is { } result && previous.Opcode == opcode && previous.Pass == pass &&
-            HasModelDrawRegisters(previous, mode) && command.HasModelPlacement && command.SceneCapture is null &&
-            ReferenceEquals(previous.Material, command.ModelTextureOwner) && TryReadModelPageAndClut(command, opcode, out uint key) && previous.PageAndClut == key)
+        if (lastModelDrawResult is { } result && previous.Pass == pass &&
+            HasModelDrawRegisters(previous, mode) && MatchesModelDraw(previous, command, opcode))
         {
             resolved = new(command, result, pass);
             return true;
         }
         resolved = default;
         return false;
+    }
+
+    internal bool MatchesLastModelDraw(in NativeBattleLogicalCommandReference command) => MatchesModelDraw(lastModelDrawInput, command, command.Opcode);
+
+    private static bool MatchesModelDraw(in ModelDrawInput previous, in NativeBattleLogicalCommandReference command, byte opcode)
+    {
+        return previous.Opcode == opcode && command.HasModelPlacement && command.SceneCapture is null &&
+            ReferenceEquals(previous.Material, command.ModelTextureOwner) && TryReadModelPageAndClut(command, opcode, out uint key) && previous.PageAndClut == key;
     }
 
     internal ModelDrawInput ObserveModelDraw(NativeBattleLogicalCommandReference command, NativeBattlePrimitiveDrawMode mode, byte pass, byte opcode)

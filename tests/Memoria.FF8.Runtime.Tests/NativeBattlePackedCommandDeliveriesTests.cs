@@ -88,6 +88,29 @@ public sealed class NativeBattlePackedCommandDeliveriesTests
     }
 
     [Fact]
+    public void RepeatedDeliveryCrossesPagesWithoutLosingCommandOrderOrPass()
+    {
+        NativeBattleLogicalCommandReference[] inputs = Enumerable.Range(0, 520).Select(index => Command(index, 0x24)).ToArray();
+        NativeBattleCommandPages<NativeBattleLogicalCommandReference> source = NativeBattleCommandPages<NativeBattleLogicalCommandReference>.Create(inputs);
+        NativeBattlePrimitiveDrawMode mode = new(0) { TexturePixelSnapshot = 5 };
+        NativeBattlePackedCommandDeliveries.Builder builder = new(source, false);
+        builder.Add(1, 0x24, 0, mode);
+        builder.AddRepeated(2, 511, 0x24, 0, mode);
+        builder.AddRepeated(0, 513, 0x24, 1, mode);
+        NativeBattleResolvedCommandList commands = new(builder.Freeze());
+        Assert.Equal(1023, commands.Length);
+        for (int index = 0; index < commands.Length; index++)
+        {
+            NativeBattleLogicalResolvedCommand item = commands.ReadValue(index);
+            Assert.True(item.Command.HasSameOwner(inputs[index < 510 ? index + 1 : index - 510]));
+            Assert.Equal(index < 510 ? 0 : 1, item.Pass);
+            Assert.Same(mode, item.DrawMode);
+        }
+        Assert.False(commands.HasOrderedTextureSnapshots(5));
+        Assert.True(commands.HasOrderedTextureSnapshots(6));
+    }
+
+    [Fact]
     public void ByRefRowsStayStableAfterReadingOtherPagesAndMappingSnapshotOwners()
     {
         NativeBattleLogicalCommandReference first = Command(0);
