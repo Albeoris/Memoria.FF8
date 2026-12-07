@@ -7,7 +7,7 @@
       "objectId": 5,
       "model": { "fieldId": 219, "modelId": 4 },
       "battleEnemyId": 51,
-      "scale": 1,
+      "scale": 11,
       "animationId": 0,
       "whenVariable": { "name": "rescueStage", "equals": 2 }
     },

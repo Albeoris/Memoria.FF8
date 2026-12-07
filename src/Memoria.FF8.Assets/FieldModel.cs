@@ -22,6 +22,7 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
 {
     public ResourceSourceDescriptor? TextureSourceDescriptor { get; init; }
     public EditableModel? EditableOverride { get; init; }
+    internal Matrix4x4 EditablePoseBasis { get; init; } = Matrix4x4.Identity;
     public IReadOnlyList<FieldSpringBoneJoint> SpringBones { get; init; } = [];
     internal FieldSpringSurface? SpringSurface { get; init; }
     public bool HasEditedRestRotations => EditableOverride?.ImportTarget?.FieldRestRotation is not null;
@@ -80,7 +81,8 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
         }
         if (EditableOverride is { } edited)
         {
-            return ModelExchange.Pose(edited, animationId, frameNumber / edited.NativeFramesPerSecond).SelectMany(mesh => mesh).Select(position => ModelExchange.ToNative(position) + new Vector3(0, 0, rootTranslationZ)).ToArray();
+            Matrix4x4 toField = ModelExchange.GltfToNative * EditablePoseBasis * Matrix4x4.CreateTranslation(0, 0, rootTranslationZ);
+            return ModelExchange.Pose(edited, animationId, frameNumber / edited.NativeFramesPerSecond).SelectMany(mesh => mesh).Select(position => Vector3.Transform(position, toField)).ToArray();
         }
         Matrix4x4[] transforms = BuildTransforms(animationId, frameNumber, firstControlRotation, rootTranslationZ);
         return TransformVertices(transforms, skinTranslations);
@@ -157,7 +159,7 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
             Matrix4x4[] transforms = ModelExchange.SampleTransforms(edited, animationId, phase / edited.NativeFramesPerSecond);
             for (int bone = 0; bone < transforms.Length; bone++)
             {
-                transforms[bone] = ModelExchange.ToNativeTransform(transforms[bone]);
+                transforms[bone] = ModelExchange.ToNativeTransform(transforms[bone]) * EditablePoseBasis;
                 transforms[bone].Translation += new Vector3(0, 0, rootTranslationZ);
             }
             return transforms;

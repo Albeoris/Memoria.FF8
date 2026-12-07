@@ -61,7 +61,7 @@ public static partial class ModelExchange
     public const float FramesPerSecond = 30;
     public const float WorldFramesPerSecond = 30.5f;
     private static readonly Matrix4x4 NativeToGltf = Matrix4x4.CreateRotationX(-MathF.PI / 2);
-    private static readonly Matrix4x4 GltfToNative = Matrix4x4.CreateRotationX(MathF.PI / 2);
+    internal static readonly Matrix4x4 GltfToNative = Matrix4x4.CreateRotationX(MathF.PI / 2);
     private static readonly JsonSerializerOptions MetadataOptions = new() { IncludeFields = true, Converters = { new NativeArrayConverterFactory() } };
 
     public static EditableModel FromField(FieldModel model, float framesPerSecond = FramesPerSecond)
@@ -199,6 +199,8 @@ public static partial class ModelExchange
         {
             Name = enemy.Name,
             Animations = clips,
+            // The decoded battle pose has +Y up, while the field walkmesh has +Z up.
+            EditablePoseBasis = GltfToNative,
             NativeTextureSource = null,
             SpringBones = []
         };

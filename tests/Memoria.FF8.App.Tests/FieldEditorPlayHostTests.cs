@@ -239,7 +239,23 @@ public sealed class FieldEditorPlayHostTests
         Assert.Equal(enemy.Animations.Select(animation => animation.Frames.Count), model.Animations.Select(animation => animation.Frames.Count));
         Assert.Equal(enemy.Name, model.Name);
         Assert.Equal(model.Vertices.Count, model.Pose(0, 0).Length);
-        Assert.All(model.Pose(0, 0), point => Assert.True(float.IsFinite(point.LengthSquared())));
+        EditableModel editable = ModelExchange.FromBattle(enemy);
+        float frame = model.Animations[0].Frames.Count / 2f;
+        float seconds = frame / editable.NativeFramesPerSecond;
+        Vector3[] sourcePose = ModelExchange.Pose(editable, 0, seconds).SelectMany(mesh => mesh).ToArray();
+        Vector3[] fieldPose = model.Pose(0, frame);
+        Matrix4x4[] bones = model.ReadPresentationBoneTransforms(0, frame, null, 0, null);
+        Vector3[] skeletalPose = model.PosePresentationBones(bones, null);
+        Vector3[] sourceNormals = ModelExchange.PoseNativeNormals(editable, 0, seconds);
+        Vector3[] fieldNormals = Assert.IsType<Vector3[]>(model.PosePresentationNormals(bones));
+        Assert.All(Enumerable.Range(0, model.Vertices.Count), index =>
+        {
+            Vector3 source = sourcePose[index];
+            Vector3 normal = sourceNormals[index];
+            Assert.InRange(Vector3.Distance(fieldPose[index], new Vector3(source.X, -source.Y, -source.Z)), 0, 0.001f);
+            Assert.InRange(Vector3.Distance(skeletalPose[index], fieldPose[index]), 0, 0.001f);
+            Assert.InRange(Vector3.Distance(fieldNormals[index], new Vector3(normal.X, -normal.Z, normal.Y)), 0, 0.001f);
+        });
         var renderer = new FieldRenderer(field with { Models = [.. field.Models, model] }, 640, 480);
         var actor = new ActorVisual(0, field.Models.Count, 833, -63, -242, 4, 0, 0, true, PolygonColor: new Vector3(128)) { PresentationScale = 1 };
         Dictionary<int, int> background = [];

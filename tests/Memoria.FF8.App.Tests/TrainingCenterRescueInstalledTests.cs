@@ -2,6 +2,7 @@ using Memoria.FF8.Events;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Platform;
 using Memoria.FF8.Platform.FieldEditing;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -83,6 +84,7 @@ public sealed class TrainingCenterRescueInstalledTests
         InstallPackage(source, mods, descriptor.Id);
         ModDirectories locations = new(mods, [mods], Path.Combine(root, "settings"), Path.Combine(root, "legacy-mods"));
         using GameResourceHost resources = new(game, applicationBaseDirectory: root, watch: false, modsDirectory: mods, resourceLanguage: "en", modLocations: locations, fieldScriptContentLanguage: contentLanguage);
+        Assert.SkipUnless(resources.Resources.Source.Edition == GameDataEdition.Classic, "Training Center Rescue requires a Classic installation.");
         Assert.Equal("en", resources.Resources.ResourceLanguage);
         Assert.Equal(descriptor.RuntimePackageId, Assert.Single(resources.Mods.Catalog.Packages, package => package.Status == ModEffectiveStatus.Active).Id);
         (string Invitation, string Question) localized = InvitationText(contentLanguage ?? "en");
@@ -202,6 +204,10 @@ public sealed class TrainingCenterRescueInstalledTests
             FieldEditorScene clearing = world.InspectEditorField();
             Assert.All(new[] { 5, 9, 10 }, objectId => Assert.Contains(clearing.Actors, actor => actor.ObjectId == objectId && actor is { Active: true, Visible: true, ModelId: >= 0 }));
         }
+        else if (route == "victory")
+        {
+            AssertClearingActorsAreOnScreen(world);
+        }
         Confirm();
         StepUntil(() => world.Events.PendingInteractiveBattle is not null, 300, "the clearing encounter");
         Assert.Equal(61, world.Events.PendingInteractiveBattle!.Encounter);
@@ -319,6 +325,30 @@ public sealed class TrainingCenterRescueInstalledTests
             }
             Assert.Equal(stage, Stage());
             Assert.Equal(cardCount, CardCount());
+        }
+    }
+
+    private static void AssertClearingActorsAreOnScreen(GameWorld world)
+    {
+        foreach (var (width, height) in new[] { (640, 480), (960, 540) })
+        {
+            world.SetRenderSize(width, height);
+            byte[] clearing = world.Render(TimeSpan.Zero, rareCardMarkers: false, nativeFieldShadows: false).ToArray();
+            foreach (int objectId in new[] { 0, 5, 9, 10 })
+            {
+                world.ApplyEditorPreview(new(objectId, Visible: false));
+                byte[] withoutActor = world.Render(TimeSpan.Zero, rareCardMarkers: false, nativeFieldShadows: false);
+                world.ClearEditorPreview();
+                int visiblePixels = 0;
+                for (int offset = 0; offset < clearing.Length; offset += 4)
+                {
+                    if (!clearing.AsSpan(offset, 3).SequenceEqual(withoutActor.AsSpan(offset, 3)))
+                    {
+                        visiblePixels++;
+                    }
+                }
+                Assert.True(visiblePixels >= width * height / 200, $"Clearing actor {objectId} contributes only {visiblePixels} pixels at {width}×{height}.");
+            }
         }
     }
 
