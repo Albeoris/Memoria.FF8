@@ -10,6 +10,64 @@ public sealed class NativeTrainRideTests
     private static string GameDirectory => TestResources.GameDirectory;
 
     [Fact]
+    public void RideFromSavedScriptedEndpointContinuesWithoutPriorWorldAndRestoresTheNextCallback()
+    {
+        using GameAssets initialization = new(GameDirectory);
+        GameSession session = CreateComponent(initialization);
+        NativeSavedWorldState initial = NativeSavedWorldState.CreateNewGame();
+        GameplaySaveWorldReturn endpoint = new(GameplaySaveWorldReturnKind.Scripted, 265, 205, new(0, 0, 0, 1234), 2400, 22, 255, 255, 0, 2, 1)
+        {
+            ScriptedPacket = new(9, 22, 59),
+            ScriptedFieldId = 265,
+            ScriptedFieldPosition = new(296, -371, 21, 0)
+        };
+        GameplaySaveWorldData stored = GameplaySaveCodec.Detach(GameplaySaveWorldData.Capture(initial) with { Return = endpoint });
+        NativeSavedWorldState saved = GameplaySaveWorldResume.RestoreSavedWorld(stored, initial, session.State.WorldEntryMemory!.StoryWord);
+        session.Restore(session.State with { DepartingWorldState = null, SavedWorld = saved });
+        GameState departure = session.State;
+        WorldTransition packet = new(64, 16, -1);
+        using PreparedWorldEntry prepared = WorldEntryPreflight.Prepare(departure, GameDirectory, packet);
+        Assert.Same(departure, session.State);
+        NativeTrainWorldRuntimeState train = Assert.IsType<NativeTrainWorldRuntimeState>(prepared.InitialState.NativeTrainRuntime);
+        Assert.Equal(0, train.Load.SourceWorldFrame);
+        Assert.Equal(1234, train.Load.RetainedBodyYaw);
+        Assert.Equal(0, train.Load.RetainedCameraVelocity);
+        Assert.Equal(2, train.Load.MapDisplayMode);
+        Assert.Equal(saved.Slot4, train.Load.Slot4);
+        Assert.Equal(saved.Slot5, train.Load.Slot5);
+        Assert.Equal(new NativeWorldPathPosition(-22686, 0, 6493), train.BodyPosition);
+        session.CommitPreparedWorldEntry(packet, prepared.InitialState, session.WorldControls!, prepared.ValidateAdoption, prepared.InitialSavedWorld);
+        using WorldMapScene scene = prepared.Adopt(session);
+        Assert.Null(session.State.DepartingWorldState);
+        Assert.Equal(saved, session.State.SavedWorld);
+        Assert.True(scene.IsPresentationDeferred);
+        Assert.True(scene.Apply(new PlayerAction(PlayerActionKind.Wait)).Accepted);
+        Assert.False(scene.IsPresentationDeferred);
+
+        GameState snapshot = JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State))!;
+        GameSession reloaded = new(snapshot);
+        using WorldMapScene replay = new(reloaded, GameDirectory);
+        PlayerAction wait = new(PlayerActionKind.Wait, Frames: 30);
+        Assert.Equal(scene.Apply(wait), replay.Apply(wait));
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(session.State), JsonSerializer.SerializeToElement(reloaded.State)));
+        Assert.Equal(scene.Render(320, 224), replay.Render(320, 224));
+
+        WorldState restoredWorld = snapshot.World!;
+        NativeTrainWorldRuntimeState restoredTrain = restoredWorld.NativeTrainRuntime!;
+        Assert.Throws<InvalidDataException>(() => new GameSession(snapshot with { World = restoredWorld with { NativeTrainRuntime = restoredTrain with { Load = restoredTrain.Load with { RetainedCameraVelocity = 1 } } } }));
+
+        Assert.True(scene.Apply(new PlayerAction(PlayerActionKind.Wait, Frames: 400)).Accepted);
+        Assert.Equal(4, scene.CurrentDialogue!.MessageId);
+        Assert.True(scene.Apply(new PlayerAction(PlayerActionKind.Choose, Value: 1)).Accepted);
+        Assert.NotNull(scene.State.NativeFootRuntime!.StationTrains);
+        GameSession stationReload = new(JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State))!);
+        using WorldMapScene stationReplay = new(stationReload, GameDirectory);
+        PlayerAction next = new(PlayerActionKind.Wait);
+        Assert.Equal(scene.Apply(next), stationReplay.Apply(next));
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(session.State), JsonSerializer.SerializeToElement(stationReload.State)));
+    }
+
+    [Fact]
     public void LiveTrainMapCyclesWithoutMutatingLoaderHistoryAndRestoresHeldSelect()
     {
         using GameAssets initialization = new(GameDirectory);

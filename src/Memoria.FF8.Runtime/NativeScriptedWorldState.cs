@@ -24,29 +24,40 @@ public sealed record NativeScriptedWorldLoadReceipt([property: JsonRequired] int
     public static NativeScriptedWorldLoadReceipt Create(NativeSavedWorldState saved, WorldState? previousWorld, NativeScriptedWorldFootRecord footRecord)
     {
         footRecord.Validate();
-        if (previousWorld is null)
-        {
-            saved.Validate();
-            NativeScriptedWorldLoadReceipt restored = RestoreFromGameplaySave(saved, footRecord) ?? throw new NotSupportedException("Scripted entry requires preceding native world globals or a supported gameplay save return.");
-            restored.Validate();
-            return restored;
-        }
-        (long sourceFrame, ushort bodyYaw, byte mapDisplay) = ResolveRetained(saved, previousWorld);
+        (long sourceFrame, ushort bodyYaw, byte mapDisplay, int cameraVelocity) = ResolveEntryPresentation(saved, previousWorld);
         // 548080 mode1/2 replaces position from the selected rail and retains body yaw;
         // it reads current saved BYTE110. Executed 542B90 resets animation variant0.
-        var receipt = new NativeScriptedWorldLoadReceipt(1, LoadRule, sourceFrame, bodyYaw, footRecord, saved.Slot4, saved.Slot5, 0, mapDisplay, previousWorld.CameraVelocity);
+        var receipt = new NativeScriptedWorldLoadReceipt(1, LoadRule, sourceFrame, bodyYaw, footRecord, saved.Slot4, saved.Slot5, 0, mapDisplay, cameraVelocity);
         receipt.Validate();
         return receipt;
     }
 
     internal static NativeScriptedWorldLoadReceipt? RestoreFromGameplaySave(NativeSavedWorldState saved, NativeScriptedWorldFootRecord footRecord)
     {
+        return ResolveGameplaySavePresentation(saved) is { } presentation
+            ? new(1, LoadRule, presentation.SourceFrame, presentation.BodyYaw, footRecord, saved.Slot4, saved.Slot5, 0, presentation.MapDisplay, presentation.CameraVelocity)
+            : null;
+    }
+
+    internal static (long SourceFrame, ushort BodyYaw, byte MapDisplay, int CameraVelocity) ResolveEntryPresentation(NativeSavedWorldState saved, WorldState? previousWorld)
+    {
+        if (previousWorld is null)
+        {
+            return ResolveGameplaySavePresentation(saved) ?? throw new NotSupportedException("Scripted entry requires preceding native world globals or a supported gameplay save return.");
+        }
+        (long sourceFrame, ushort bodyYaw, byte mapDisplay) = ResolveRetained(saved, previousWorld);
+        return (sourceFrame, bodyYaw, mapDisplay, previousWorld.CameraVelocity);
+    }
+
+    private static (long SourceFrame, ushort BodyYaw, byte MapDisplay, int CameraVelocity)? ResolveGameplaySavePresentation(NativeSavedWorldState saved)
+    {
+        saved.Validate();
         if (saved.Origin.Kind != NativeSavedWorldOriginKind.GameplaySave)
         {
             return null;
         }
-        // Mode 1 stores the static foot record. Its live body yaw and the camera velocity
-        // (which no gameplay return stores) start at their cold-process values.
+        // Mode 1 saves the static foot record and loses the live body yaw.
+        // Gameplay saves do not store the process frame or camera velocity.
         ushort? yaw = saved switch
         {
             { FootReturn: { Rule: NativeSavedWorldFootReturn.GameplaySaveRule } foot } => foot.Pose0.Yaw,
@@ -58,7 +69,7 @@ public sealed record NativeScriptedWorldLoadReceipt([property: JsonRequired] int
         {
             return null;
         }
-        return new(1, LoadRule, 0, yaw.Value, footRecord, saved.Slot4, saved.Slot5, 0, saved.ReadMapDisplayModeForFreshFootLoader(), 0);
+        return (0, yaw.Value, saved.ReadMapDisplayModeForFreshFootLoader(), 0);
     }
 
     public static (long SourceFrame, ushort BodyYaw, byte MapDisplay) ResolveRetained(NativeSavedWorldState saved, WorldState previousWorld)

@@ -35,11 +35,11 @@ public sealed record NativeTrainWorldLoadReceipt([property: JsonRequired] long S
     [JsonIgnore]
     public ImmutableArray<NativeTrainWorldObject> AllocatedObjects => Allocation.Objects.AddRange(SavedVehicleObjects);
 
-    public static NativeTrainWorldLoadReceipt Create(NativeSavedWorldState saved, WorldState previous, NativeTrainWorldAllocation allocation)
+    public static NativeTrainWorldLoadReceipt Create(NativeSavedWorldState saved, WorldState? previous, NativeTrainWorldAllocation allocation)
     {
         allocation.Validate();
-        (long frame, ushort yaw, byte mapDisplay) = NativeScriptedWorldLoadReceipt.ResolveRetained(saved, previous);
-        NativeTrainWorldLoadReceipt result = new(frame, yaw, mapDisplay, saved.Slot4, saved.Slot5, allocation, previous.CameraVelocity);
+        (long frame, ushort yaw, byte mapDisplay, int cameraVelocity) = NativeScriptedWorldLoadReceipt.ResolveEntryPresentation(saved, previous);
+        NativeTrainWorldLoadReceipt result = new(frame, yaw, mapDisplay, saved.Slot4, saved.Slot5, allocation, cameraVelocity);
         result.Validate();
         return result;
     }

@@ -13,10 +13,9 @@ internal sealed partial class WorldMapScene
     private WorldState CreateTrainRide(WorldTransition packet, WorldEntryVariables inputs)
     {
         NativeSavedWorldState saved = session.State.SavedWorld ?? throw new NotSupportedException("Native mode3 requires actual saved vehicle records.");
-        WorldState previous = session.State.DepartingWorldState ?? throw new NotSupportedException("Native mode3 requires the preceding native world body.");
         NativeWorldProcess process = session.State.WorldProcess ?? throw new NotSupportedException("Native mode3 camera selection needs the current main-loop counter.");
         NativeTrainWorldAllocation allocation = assets.ReadTrainWorldAllocation(inputs.StoryWord, inputs.EventFlags265);
-        NativeTrainWorldLoadReceipt load = NativeTrainWorldLoadReceipt.Create(saved, previous, allocation);
+        NativeTrainWorldLoadReceipt load = NativeTrainWorldLoadReceipt.Create(saved, session.State.DepartingWorldState, allocation);
         byte entry = unchecked((byte)packet.EntryIndex);
         int track = entry <= 65 ? 0 : 1;
         int list = track + (entry % 2 == 0 ? 0 : 14);

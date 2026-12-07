@@ -1082,9 +1082,9 @@ public sealed partial class GameSession : IEventServices
             {
                 throw new InvalidDataException("Native car camera follow speed differs from its retained process WORD204DAE4.");
             }
-            if (world.NativeTrainRuntime is NativeTrainWorldRuntimeState train && (state.Scene != SceneKind.WorldMap || state.WorldArrival != train.Packet || state.SavedWorld is null || state.DepartingWorldState is null || train.Load != NativeTrainWorldLoadReceipt.Create(state.SavedWorld, state.DepartingWorldState, train.Load.Allocation)))
+            if (world.NativeTrainRuntime is NativeTrainWorldRuntimeState train && (state.Scene != SceneKind.WorldMap || state.WorldArrival != train.Packet || state.SavedWorld is null || train.Load != NativeTrainWorldLoadReceipt.Create(state.SavedWorld, state.DepartingWorldState, train.Load.Allocation)))
             {
-                throw new InvalidDataException("Native train ride lost its actual packet or preceding physical body allocation.");
+                throw new InvalidDataException("Native train ride lost its actual packet or saved-world load authority.");
             }
             if (world.NativeScriptedRuntime is NativeScriptedWorldRuntimeState scripted && (state.Scene != SceneKind.WorldMap || state.WorldArrival != scripted.Path.Packet || scripted.Return is null && (state.SavedWorld is null || scripted.Load != NativeScriptedWorldLoadReceipt.Create(state.SavedWorld, state.DepartingWorldState, scripted.Load.FootRecord0)) || scripted.Return is not null && (state.SavedWorld?.ScriptedReturn != scripted.Return || scripted.Return.LastFieldId != state.FieldId || scripted.Return.StoryWord != state.Variables.GetValueOrDefault(256))))
             {
@@ -1106,7 +1106,7 @@ public sealed partial class GameSession : IEventServices
         bool battleFootReload = foot.Rule == NativeFootWorldRuntimeState.BattleReloadRule && ValidateWorldBattleFootReload(state, world, foot);
         if (foot.StationTrains is { } station)
         {
-            return arrival == station.Packet && state.SavedWorld is not null && state.DepartingWorldState is not null &&
+            return arrival == station.Packet && state.SavedWorld is not null &&
                 station.Load == NativeTrainWorldLoadReceipt.Create(foot.StationTrainEntrySavedWorld ?? throw new NotSupportedException("Station foot requires its retained train-entry saved owner."), state.DepartingWorldState, station.Load.Allocation);
         }
         byte entryEntity = unchecked((byte)arrival.Mode);
