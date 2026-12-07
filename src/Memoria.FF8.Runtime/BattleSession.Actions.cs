@@ -21,6 +21,11 @@ public sealed partial class BattleSession
         {
             throw new InvalidOperationException("Only an action input can submit a battle command.");
         }
+        if (input.MultiItem is { } multiItem)
+        {
+            QueueNativeMultiItem(input.ActorId!, multiItem);
+            return;
+        }
         QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId, input.DrawCast, input.MagicTargets.IsEmpty ? null : input.MagicTargets, input.DrawCastTargetId, input.StrategicEmergencyCure, input.StrategicRecovery);
     }
 

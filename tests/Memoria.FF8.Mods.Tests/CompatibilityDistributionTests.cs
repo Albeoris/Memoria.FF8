@@ -316,6 +316,19 @@ public sealed class CompatibilityDistributionTests : IDisposable
     {
         WriteParent(ParentPatch[..ParentPatch.IndexOf("# Unreviewed", StringComparison.Ordinal)]);
         (CompatibilityRelease release, byte[] archive) = BuildArtifact("1.0.0", sharedEvidence: true, evidenceOnly: evidenceOnly);
+        if (pinned.RequiredCapabilities.Contains(NativeGameplayRules.MultiItemCapability))
+        {
+            Assert.True(NativeGameplayRules.TryPrepare(runtime.Catalog, out NativeGameplayRules gameplay, out _));
+            Assert.Equal(13m, gameplay.Tuning[NativeGameplaySetting.MultiItemCommand].Value);
+            using GameAssets assets = new(game!, resources: selected);
+            NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals();
+            NativeGuardianForceMenuDefinitions menu = vitals.MenuDefinitions;
+            int multiItem = Assert.Single(Enumerable.Range(1, menu.AbilityCount - 1), ability => menu.IsAvailableAbility(ability) && menu.CommandForAbility(ability) == 13);
+            Assert.DoesNotContain(menu.Learning.SelectMany(row => row), entry => entry.Ability == multiItem);
+            Assert.DoesNotContain(vitals.GuardianForces, guardian => guardian.LearnedBank.Has(multiItem));
+            byte[] teachingItems = selected.Read(new ResourceKey("menu/mitem.bin"));
+            Assert.DoesNotContain(Enumerable.Range(0, teachingItems.Length / 4), item => teachingItems[item * 4] == 17 && teachingItems[item * 4 + 2] == multiItem);
+        }
         Directory.CreateDirectory(Index);
         File.WriteAllBytes(Path.Combine(Index, "compatibility-v1.json"), IndexDocument(1, release));
         StageOffline(release, archive);

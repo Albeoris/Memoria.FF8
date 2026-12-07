@@ -87,6 +87,10 @@ public sealed partial class BattleSession
         {
             RefundNativeReservedItem(slot, command.NativeAction?.ActionId ?? command.ActionId);
         }
+        if (command.NativeItemFollowup is { } followup)
+        {
+            RefundNativeReservedItem(followup.InventorySlot, followup.ItemId);
+        }
     }
 
     private void RefundCancelledNativeItem(BattleActionPresentation command)
@@ -95,6 +99,10 @@ public sealed partial class BattleSession
         if (command.NativePlayerReaction is null && command.Phase == BattleActionPhase.Windup && command.ReservedNativeItemSlot is int slot)
         {
             RefundNativeReservedItem(slot, command.NativeAction?.ActionId ?? command.ActionId);
+        }
+        if (command.Phase == BattleActionPhase.Windup && command.NativeItemFollowup is { } followup)
+        {
+            RefundNativeReservedItem(followup.InventorySlot, followup.ItemId);
         }
     }
 

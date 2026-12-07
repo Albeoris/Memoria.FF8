@@ -59,7 +59,7 @@ public sealed partial class BattleSession
         }
         // The separate graphics waves share one turn and its post-action status effects.
         bool continuesAngelWingTurn = !hostedEvent.Command.AngelWingCasts.IsEmpty && candidate.actions.Any(command => command.ActorId == actor.Id && !command.AngelWingCasts.IsEmpty);
-        if (receipt.Callback == 0x47DE70 && !continuesAngelWingTurn)
+        if (receipt.Callback == 0x47DE70 && !continuesAngelWingTurn && hostedEvent.Command.NativeItemFollowup is null)
         {
             candidate.PrepareExpandedHostedAftercare(actor, hostedEvent.Command, hostedEvent.CostedAction);
         }
@@ -76,6 +76,10 @@ public sealed partial class BattleSession
         else
         {
             candidate.FlushExpandedEnemyReactions();
+            if (hostedEvent.Command.NativeItemFollowup is { } followup)
+            {
+                candidate.PromoteNativeMultiItemFollowup(hostedEvent.Command.ActorId, followup);
+            }
             foreach (BattleCombatant player in candidate.allies.Where(player => player.IsActive && player.Slot is not null))
             {
                 candidate.ReprojectNativePlayerStatistics(player);
@@ -83,7 +87,7 @@ public sealed partial class BattleSession
             candidate.RefreshNativeKnownMagicStocks();
             candidate.RefreshNativeEnemyDrawSlots();
             candidate.CompleteExpandedHostedActionPause();
-            if (!continuesAngelWingTurn && receipt.Callback is 0x47DE70 or 0x47E120)
+            if (!continuesAngelWingTurn && hostedEvent.Command.NativeItemFollowup is null && receipt.Callback is 0x47DE70 or 0x47E120)
             {
                 candidate.CompleteExpandedHostedEventGauge(hostedEvent.Command);
             }

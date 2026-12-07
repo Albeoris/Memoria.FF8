@@ -41,7 +41,13 @@ public sealed partial class BattleHudController
             return session.UnlimitedMagic ? "∞" : session.InfiniteMagic ? $"{quote.Available}/{quote.Capacity}" : (SelectedActor.MagicStocks.FirstOrDefault(stock => stock.Id == action.Id)?.Count ?? 0).ToString();
         }
         int? itemId = action.NativeAction is { Command: 14 } shot ? shot.ActionId + 101 : SelectedCommand == BattleAbility.Item ? action.Id : null;
-        return itemId is int id ? (session.Items.FirstOrDefault(item => item.Id == id)?.Count ?? 0).ToString() : "";
+        if (itemId is not int id)
+        {
+            return "";
+        }
+
+        int stock = session.Items.Where(item => item.Id == id).Sum(item => item.Count);
+        return Math.Max(0, stock - (firstMultiItemPick?.ItemId == id ? 1 : 0)).ToString();
     }
 
     internal UiImageSource? MagicOwnerIcon(BattleActionDefinition action)

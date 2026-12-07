@@ -1460,6 +1460,7 @@ public sealed partial class BattleSession
             }
             ValidateSavedAction(command.ActorId, command.TargetId, busy, command.Ability, command.ActionId, !command.MagicCasts.IsDefaultOrEmpty || !command.AngelWingCasts.IsEmpty || command.SmartAttack is not null, command.NativeAction, command.TargetRequest, command.NativeGraphic, command.NativeRenzokuken, command.NativePlayerReaction, duel: command.NativeDuel, slots: command.NativeSlots, nativeQueuedCommand: command.NativeQueuedCommand, aiCallbackStage: command.NativeAiCallbackStage, limitCallback: command.NativeLimitCallback, guardianFormLearnedAbility: command.GuardianFormLearnedAbility, guardianFormAction: command.GuardianFormAction, angelWingTactics: !command.AngelWingCasts.IsEmpty);
             ValidateNativeActionInventory(byId[command.ActorId], command.Ability, command.NativeAction, command.ReservedNativeItemSlot, command.FreeNativeMagic);
+            ValidateNativeMultiItemFollowup(command.ActorId, command.Ability, command.NativeQueuedCommand, command.ReservedNativeItemSlot, command.NativeItemFollowup);
             actions.Enqueue(command);
         }
         if (snapshot.ActiveAction is { ExpandedAiCallback: { } activeCallback } callbackAction)
@@ -1474,6 +1475,7 @@ public sealed partial class BattleSession
             ValidateExpandedMagicTargets(action.ActorId, action.TargetId, action.Ability, action.ActionId, action.MagicCasts, action.NativeMagicCastMode, action.NativeAction, action.NativeSlots);
             ValidateNativeDrawPacket(action.Ability, action.ActionId, action.DrawCast, action.DrawCastTargetId, action.NativeDraw, action.Phase == BattleActionPhase.Recovery, action.NativeAction, action.TargetRequest);
             ValidateNativeActionInventory(byId[action.ActorId], action.Ability, action.NativeAction, action.ReservedNativeItemSlot, action.FreeNativeMagic);
+            ValidateNativeMultiItemFollowup(action.ActorId, action.Ability, action.NativeQueuedCommand, action.ReservedNativeItemSlot, action.NativeItemFollowup);
             if (!Enum.IsDefined(action.Phase))
             {
                 throw new InvalidDataException("Invalid battle action admission state.");

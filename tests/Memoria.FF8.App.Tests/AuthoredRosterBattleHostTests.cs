@@ -216,6 +216,216 @@ public sealed class AuthoredRosterBattleHostTests
         }
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void MultiItemMenuUsesOrdinaryItemReservationsAndRestoresPendingSelections(int picks)
+    {
+        const string casterId = "party-0";
+        const int potion = 1;
+        string directory = TestResources.GameDirectory;
+        using GameAssets game = new(directory);
+        GameSession session = new(ExpandedBattleEffectMatrixTests.PrepareField(directory, game.ReadColdProcessNativeBattleMemory()));
+        session.SetExamTimer(session.ExamTimer!.SetRemaining(600));
+        GameplayTuning tuning = session.State.GameplayPreferences.Tuning with { MultiItemCommand = 13 };
+        session.ConfigureGameplayTuning(tuning, tuning);
+        using GameWorld world = new(session, directory, sharedAssets: game, applyEncounterMods: (definition, _) =>
+        {
+            NativeItemStock[] inventory = Enumerable.Repeat(new NativeItemStock(0, 0), definition.NativeItemInventory!.Length).ToArray();
+            inventory[0] = new(potion, 2);
+            inventory[1] = new(2, 1);
+            return definition with
+            {
+                Combatants = definition.Combatants.Select(actor => actor.Id == casterId
+                    ? actor with { NativeCommands = actor.NativeCommands.Add(new(13, "W-Item", 0x82, 0)) }
+                    : actor).ToArray(),
+                NativeItemInventory = inventory
+            };
+        });
+        ExpandedBattleInstalledEntry.Prepare(world, session, current => PrepareParty(current, 2), 89, allies: 3, additionalEnemies: 0);
+        world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: BattleAtbMode.TurnBased, NativeSeed: Seed));
+        BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+        battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true);
+        TickUntil(world, () => battle.NativeEntryReady && battle.QueuedActions.Count == 0 && battle.ActiveAction is null, "multi-item scenario entry");
+        BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == casterId);
+        BattleCombatant ally = battle.Combatants.Single(actor => actor.IsPlayer && actor.IsActive && actor.Id != casterId);
+        caster.CurrentHp = 10;
+        ally.CurrentHp = 11;
+        Ready(world, caster);
+        Assert.True(battle.HasNativeMultiItemCommand(caster.Id, 13));
+        Assert.False(battle.HasNativeMultiItemCommand(ally.Id, 13));
+        BattleInput insufficient = new(BattleInputKind.Action, ActorId: casterId, TargetId: caster.Id, Ability: BattleAbility.Item, ActionId: 2)
+        {
+            MultiItem = new(13, [new(2, caster.Id), new(2, ally.Id)])
+        };
+        Assert.Throws<InvalidOperationException>(() => battle.QueueAction(insufficient));
+        Assert.Equal(1, battle.Items.Single(stock => stock.Id == 2).Count);
+        Assert.Empty(battle.QueuedActions);
+
+        BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { }, execute: input => world.ApplyBattleInput(input), readPresentationUi: BattleHudTestPresentation.Visible);
+        hud.SelectParty(casterId);
+        int multiItem = hud.ChoiceLabels.ToList().IndexOf("W-Item");
+        Assert.True(multiItem >= 0);
+        hud.Choose(multiItem);
+        Assert.Equal(new[] { "Single", "Double" }, hud.ChoiceLabels);
+        hud.Choose(picks - 1);
+        hud.Choose(hud.ActionChoices.ToList().FindIndex(action => action.Id == potion));
+        Assert.True(hud.SelectingTarget);
+        hud.SelectTarget(casterId, confirm: true);
+        if (picks == 2)
+        {
+            Assert.Equal(2, battle.Items.Single(stock => stock.Id == potion).Count);
+            Assert.Empty(battle.QueuedActions);
+            Assert.False(hud.SelectingTarget);
+            Assert.Equal("1", hud.ChoiceValue(Assert.Single(hud.ActionChoices, action => action.Id == potion)));
+            hud.Navigate(MenuInput.Cancel);
+            Assert.Equal(2, battle.Items.Single(stock => stock.Id == potion).Count);
+            Assert.Empty(battle.QueuedActions);
+            hud.Choose(hud.ActionChoices.ToList().FindIndex(action => action.Id == potion));
+            hud.SelectTarget(casterId, confirm: true);
+            hud.Choose(hud.ActionChoices.ToList().FindIndex(action => action.Id == potion));
+            hud.SelectTarget(ally.Id, confirm: true);
+        }
+
+        BattleAttackCommand first = Assert.Single(battle.QueuedActions);
+        Assert.Equal(BattleAbility.Item, first.Ability);
+        Assert.Equal((byte)4, first.NativeQueuedCommand);
+        Assert.Equal(picks == 2 ? ally.Id : null, first.NativeItemFollowup?.TargetId);
+        Assert.Equal(2 - picks, battle.Items.Where(stock => stock.Id == potion).Sum(stock => stock.Count));
+        BattleSession restored = battle.ForkForContinuation();
+        int start = battle.Events.Count;
+        for (int callback = 0; callback < 1600 && (!Completed(battle, start, casterId) || battle.QueuedActions.Any(action => action.ActorId == casterId) || battle.ActiveAction is { ActorId: casterId }); callback++)
+        {
+            battle.Tick();
+            restored.Tick();
+        }
+
+        BattleEvent[] healing = battle.Events.Skip(start).Where(item => item is { Kind: "EffectHealing", ActorId: casterId }).ToArray();
+        Assert.Equal(picks == 2 ? new[] { casterId, ally.Id } : [casterId], healing.Select(item => item.TargetId));
+        Assert.Equal(healing, restored.Events.Skip(start).Where(item => item is { Kind: "EffectHealing", ActorId: casterId }));
+        if (picks == 2)
+        {
+            Assert.Contains(battle.Events.Skip(start), item => item is { Kind: "ActionComplete", ActorId: casterId } &&
+                item.Frame >= healing[0].Frame && item.Frame < healing[1].Frame);
+        }
+        Assert.Equal(2 - picks, battle.Items.Where(stock => stock.Id == potion).Sum(stock => stock.Count));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SplitMultiItemLetsTheNativeCounterActBeforeTheSecondPick(bool defeatsCaster)
+    {
+        const string casterId = "party-0";
+        const int potion = 1;
+        const int flareStone = 27;
+        string directory = TestResources.GameDirectory;
+        using GameAssets game = new(directory);
+        GameSession session = new(ExpandedBattleEffectMatrixTests.PrepareField(directory, game.ReadColdProcessNativeBattleMemory()));
+        session.SetExamTimer(session.ExamTimer!.SetRemaining(600));
+        GameplayTuning tuning = session.State.GameplayPreferences.Tuning with { MultiItemCommand = 13 };
+        session.ConfigureGameplayTuning(tuning, tuning);
+        using GameWorld world = new(session, directory, sharedAssets: game, applyEncounterMods: (definition, _) =>
+        {
+            NativeItemStock[] inventory = Enumerable.Repeat(new NativeItemStock(0, 0), definition.NativeItemInventory!.Length).ToArray();
+            inventory[0] = new(flareStone, 1);
+            inventory[1] = new(potion, 1);
+            return definition with
+            {
+                Combatants = definition.Combatants.Select(actor => actor.Id == casterId
+                    ? actor with { NativeCommands = actor.NativeCommands.Add(new(13, "W-Item", 0x82, 0)) }
+                    : actor.Id == "enemy-0" ? WithCounter(actor) : actor).ToArray(),
+                NativeItemInventory = inventory
+            };
+        });
+        ExpandedBattleInstalledEntry.Prepare(world, session, current => PrepareParty(current, 2), 89, allies: 3, additionalEnemies: 0);
+        world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: BattleAtbMode.TurnBased, NativeSeed: Seed));
+        BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+        battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true);
+        TickUntil(world, () => battle.NativeEntryReady && battle.QueuedActions.Count == 0 && battle.ActiveAction is null, "split multi-item scenario entry");
+        BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == casterId);
+        BattleCombatant target = battle.Combatants.Single(actor => actor.Id == "enemy-0");
+        Assert.Equal(new byte[] { 4, 203, 12, 0, 0 }, target.NativeAi!.Scripts[2]);
+        Assert.True(target.MaximumHp > 1000, $"Target {target.Id} has {target.MaximumHp} maximum HP.");
+        caster.CurrentHp = defeatsCaster ? 1 : caster.MaximumHp;
+        Ready(world, caster);
+        int start = battle.Events.Count;
+        world.ApplyBattleInput(new(BattleInputKind.Action, ActorId: casterId, TargetId: target.Id, Ability: BattleAbility.Item, ActionId: flareStone)
+        {
+            MultiItem = new(13, [new(flareStone, target.Id), new(potion, caster.Id)])
+        });
+
+        TickUntil(world, () => battle.Events.Skip(start).Any(item => item is { Kind: "EffectDamage", ActorId: casterId }), "first item impact");
+        Assert.True(target.IsAlive, $"Target {target.Id} fell to the first item.");
+        BattleSession resumed = battle.ForkForContinuation();
+        for (int callback = 0; callback < 1600 && (!battle.Events.Skip(start).Any(item => item is { Kind: "EffectDamage", ActorId: "enemy-0", TargetId: casterId }) ||
+            battle.ActiveAction is not null || battle.QueuedActions.Count != 0); callback++)
+        {
+            battle.Tick();
+            resumed.Tick();
+        }
+
+        BattleEvent first = Assert.Single(battle.Events.Skip(start), item => item is { Kind: "EffectDamage", ActorId: casterId });
+        BattleEvent[] counters = battle.Events.Skip(start).Where(item => item is { Kind: "EffectDamage", ActorId: "enemy-0", TargetId: casterId }).ToArray();
+        Assert.True(counters.Length == 1, string.Join(" | ", battle.Events.Skip(start).Where(item => !item.Kind.Contains("Sound", StringComparison.Ordinal)).TakeLast(26)
+            .Select(item => $"{item.Frame} {item.Kind} {item.ActorId} -> {item.TargetId} {item.Message}")));
+        BattleEvent counter = counters[0];
+        Assert.True(counter.Frame > first.Frame);
+        Assert.DoesNotContain(battle.Items, stock => stock.Id == flareStone);
+        BattleEvent[] healing = battle.Events.Skip(start).Where(item => item is { Kind: "EffectHealing", ActorId: casterId }).ToArray();
+        if (defeatsCaster)
+        {
+            Assert.False(caster.IsAlive);
+            Assert.Empty(healing);
+            Assert.Equal(1, battle.Items.Single(stock => stock.Id == potion).Count);
+        }
+        else
+        {
+            Assert.True(Assert.Single(healing).Frame > counter.Frame);
+            Assert.DoesNotContain(battle.Items, stock => stock.Id == potion);
+        }
+        Assert.Equal(battle.Items, resumed.Items);
+        Assert.Equal(caster.CurrentHp, resumed.Combatants.Single(actor => actor.Id == casterId).CurrentHp);
+
+        static BattleCombatantDefinition WithCounter(BattleCombatantDefinition actor)
+        {
+            NativeBattleAiDefinition native = actor.NativeAi ?? throw new InvalidDataException("The selected enemy requires native AI.");
+            byte[][] scripts = native.Scripts.ToArray();
+            scripts[2] = [4, 203, 12, 0, 0];
+            return actor with
+            {
+                MaximumHpMultiplier = 32,
+                MaximumHp = actor.MaximumHp * 32,
+                CurrentHp = actor.MaximumHp * 32,
+                NativeAi = native with { Scripts = scripts }
+            };
+        }
+    }
+
+    [Fact]
+    public void MultiItemBehaviorChangesOnlyTheAbilityFingerprintsWithAnActualCommandBinding()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        NativeCharacterVitals stock = game.ReadNewGameCharacterVitals();
+        NativeRefinementDefinitions refinement = game.ReadNativeRefinementDefinitions();
+        NativeMenuRules rules = NativeMenuRules.Original;
+        GameplayTuning multiItem = new() { MultiItemCommand = 13 };
+        NativeCharacterVitals baseline = GameplaySaveGuardianForceDefinitions.BindAbilityBehavior(stock, refinement, rules, new());
+        NativeCharacterVitals unbound = GameplaySaveGuardianForceDefinitions.BindAbilityBehavior(stock, refinement, rules, multiItem);
+        Assert.Equal(baseline.MenuDefinitions.AbilityBehaviorFingerprints.OrderBy(pair => pair.Key), unbound.MenuDefinitions.AbilityBehaviorFingerprints.OrderBy(pair => pair.Key));
+
+        NativeGuardianForceMenuDefinitions menu = stock.MenuDefinitions with
+        {
+            CommandAbilityCommands = stock.MenuDefinitions.CommandAbilityCommands.SetItem(4, 13),
+            Extensions = [new("fixture/w-item", 128, NativeGuardianForceAbilityKind.Command, 250, 13, 0, 0, "W-Item", null)]
+        };
+        NativeCharacterVitals bound = GameplaySaveGuardianForceDefinitions.BindAbilityBehavior(stock with { MenuDefinitions = menu }, refinement, rules, multiItem);
+        var fingerprints = bound.MenuDefinitions.AbilityBehaviorFingerprints;
+        Assert.Equal(new[] { 24, 128 }, fingerprints.Keys.Except(baseline.MenuDefinitions.AbilityBehaviorFingerprints.Keys).Order());
+        Assert.Equal(fingerprints[24], fingerprints[128]);
+        Assert.Equal(baseline.MenuDefinitions.AbilityBehaviorFingerprints.OrderBy(pair => pair.Key), fingerprints.Where(pair => pair.Key is not (24 or 128)).OrderBy(pair => pair.Key));
+    }
+
     private static (NativeBattleContactHalf[] Contacts, byte[] Random, int Hp, ushort Status) RunSeiferAction(ushort action, byte sequence, ushort effect, bool firstTurn)
     {
         const ushort formation = 795;

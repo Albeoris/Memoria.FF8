@@ -99,6 +99,10 @@ public sealed partial class BattleHudController
             {
                 return BattleAbility.Magic;
             }
+            if (multiItemPickCount > 0)
+            {
+                return BattleAbility.Item;
+            }
             IReadOnlyList<BattleAbility> commands = Commands;
             return commands.Count == 0 ? BattleAbility.Attack : commands[Math.Clamp(commandIndex, 0, commands.Count - 1)];
         }
@@ -141,6 +145,10 @@ public sealed partial class BattleHudController
         {
             return NativeLimitFamilyActions;
         }
+        if (multiItemCommand is not null && multiItemPickCount == 0)
+        {
+            return MultiItemModeChoices();
+        }
         if (HasGuardianFormCommands)
         {
             return GuardianFormCommands.Select(command => command.Action).ToArray();
@@ -173,7 +181,9 @@ public sealed partial class BattleHudController
             return [];
         }
         bool extended = session.HasExtendedItemInventory;
-        HashSet<int> owned = session.Items.Select(stock => stock.Id).ToHashSet();
+        HashSet<int> owned = session.Items.GroupBy(stock => stock.Id)
+            .Where(item => firstMultiItemPick?.ItemId != item.Key || item.Sum(stock => stock.Count) > 1)
+            .Select(item => item.Key).ToHashSet();
         IEnumerable<BattleActionDefinition> choices = session.ActionDefinitions.Where(action => action.Ability == BattleAbility.Item && action.Id != byte.MaxValue && (!extended || NativeBattleItemStockRules.IsSelectableItem(action.Id, extended)) && !session.IsGuardianCommandBlocked(action.NativeAction) && session.SupportsExpandedAction(action) && owned.Contains(action.Id));
         return (extended ? choices.OrderBy(action => session.NativeItemDisplayRank(action.Id)) : choices).ToArray();
     }
@@ -373,6 +383,7 @@ public sealed partial class BattleHudController
         RefreshNativeLimitSelection();
         RefreshGuardianFormSelection();
         RefreshDrawSelection();
+        RefreshMultiItemSelection();
         if (session.Outcome != BattleOutcome.Active)
         {
             ResetScanCommand();
@@ -392,6 +403,7 @@ public sealed partial class BattleHudController
             selectedDrawSourceId = null;
             session.CloseNativeActionMenu();
             selectedMagicTargets.Clear();
+            ClearMultiItemSelection();
         }
         return view;
     }
@@ -566,7 +578,8 @@ public sealed partial class BattleHudController
             ShowCommandError(SystemText("battle.ui.attack.the.selected.action.is.unavailable", "The selected action is unavailable."));
             return;
         }
-        if (ConfirmNativeSlots())
+        RefreshMultiItemSelection();
+        if (ConfirmMultiItemMode(actor) || ConfirmNativeSlots())
         {
             return;
         }
@@ -647,6 +660,10 @@ public sealed partial class BattleHudController
         {
             return;
         }
+        if (CollectFirstMultiItemPick(target))
+        {
+            return;
+        }
         if (!finishMagicTargets && !CollectMagicTarget(target))
         {
             return;
@@ -670,7 +687,7 @@ public sealed partial class BattleHudController
             }
             else
             {
-                (execute ?? throw new NotSupportedException("Battle action dispatcher is unavailable."))(WithDrawTarget(WithMagicTargets(new BattleInput(BattleInputKind.Action, ActorId: actor.Id, TargetId: target.Id, Ability: SelectedCommand, ActionId: SelectedAction!.Id))));
+                (execute ?? throw new NotSupportedException("Battle action dispatcher is unavailable."))(WithMultiItemSelection(WithDrawTarget(WithMagicTargets(new BattleInput(BattleInputKind.Action, ActorId: actor.Id, TargetId: target.Id, Ability: SelectedCommand, ActionId: SelectedAction!.Id)))));
             }
         }
         catch (Exception error) when (error is InvalidOperationException or NotSupportedException)
@@ -690,6 +707,7 @@ public sealed partial class BattleHudController
         session.CloseNativeActionMenu();
         selectedMagicTargets.Clear();
         selectedDrawSourceId = null;
+        ClearMultiItemSelection();
         Message = confirmation;
         selectedActorId = null;
         RestoreCommandCursor(SelectedActor);
@@ -747,7 +765,7 @@ public sealed partial class BattleHudController
 
     private string ChoiceLabel(BattleActionDefinition action)
     {
-        string label = localizedActionName?.Invoke(action) ?? action.DisplayName ?? action.Name;
+        string label = multiItemCommand is not null && multiItemPickCount == 0 ? action.Name : localizedActionName?.Invoke(action) ?? action.DisplayName ?? action.Name;
         string formatted = FormatBattleText(label);
         return SelectedCommand == BattleAbility.Draw && action.DisplayName == "????" ? "????" : formatted;
     }
@@ -762,6 +780,7 @@ public sealed partial class BattleHudController
         {
             SelectingGuardianFormAction = false;
             guardianFormMenuActorId = null;
+            ClearMultiItemSelection();
             selectedMagicTargets.Clear();
             magicCastCount = 1;
             magicCastCountSelected = false;
@@ -905,7 +924,7 @@ public sealed partial class BattleHudController
         {
             return;
         }
-        if (CancelGuardianFormSelection())
+        if (CancelMultiItemSelection() || CancelGuardianFormSelection())
         {
             return;
         }

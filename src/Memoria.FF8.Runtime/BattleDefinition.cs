@@ -332,6 +332,8 @@ public sealed record BattleAttackCommand(string ActorId, string TargetId, [prope
     public byte? NativeQueuedCommand { get; init; }
     public bool FreeNativeMagic { get; init; }
     public int? ReservedNativeItemSlot { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BattleReservedItemFollowup? NativeItemFollowup { get; init; }
     public BattleNativeSpecialContext? NativeSpecial { get; init; }
     public BattleNativeAction? NativeAction { get; init; }
     public byte? NativeSequence { get; init; }
@@ -371,6 +373,8 @@ public sealed record BattleActionPresentation(string ActorId, string TargetId, B
     public byte? NativeQueuedCommand { get; init; }
     public bool FreeNativeMagic { get; init; }
     public int? ReservedNativeItemSlot { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BattleReservedItemFollowup? NativeItemFollowup { get; init; }
     public BattleNativeSpecialContext? NativeSpecial { get; init; }
     public short? GunbladeTriggerTiming { get; init; }
     public BattleNativeAction? NativeAction { get; init; }

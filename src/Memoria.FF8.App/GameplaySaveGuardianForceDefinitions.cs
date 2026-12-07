@@ -32,6 +32,17 @@ internal static class GameplaySaveGuardianForceDefinitions
                 behavior.Add(rareItem, Convert.ToHexString(SHA256.HashData(outcomes)));
             }
         }
+        if (tuning.MultiItemCommand is int command)
+        {
+            string fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Command = command, Picks = 2, SeparateActions = true })));
+            for (int ability = 1; ability < menu.AbilityCount; ability++)
+            {
+                if (menu.IsAvailableAbility(ability) && menu.CommandForAbility(ability) == command)
+                {
+                    behavior.Add(ability, fingerprint);
+                }
+            }
+        }
         if (!refinement.KernelHash.Equals(vitals.KernelSha256, StringComparison.OrdinalIgnoreCase))
         {
             throw new NotSupportedException("Save with the original profile before switching the installed GF ability and refinement definitions.");

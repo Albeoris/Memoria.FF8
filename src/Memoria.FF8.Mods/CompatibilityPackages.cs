@@ -77,6 +77,7 @@ internal static class CompatibilityPackages
         ProfileAdmissionContract,
         BattleStatusTimingMods.ClassicWaitConfigCapability,
         NativeGameplayRules.Contract,
+        NativeGameplayRules.MultiItemCapability,
         NativeMenuRuleMods.Contract,
         FieldScriptMods.Contract,
         BattleDrawMods.Contract,

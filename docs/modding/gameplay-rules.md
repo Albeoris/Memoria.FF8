@@ -50,6 +50,12 @@ The engine's bundled compatibility manifest translates earlier reviewed Junction
 
 Set `sharedExperienceOnDefeat` in `gameplay/rules.json` with one `battleStatus` bit and a `multiplier` from 2 through 16. For example, `{"schemaVersion":1,"sharedExperienceOnDefeat":{"battleStatus":536870912,"multiplier":4}}` uses the fourth multiple for the selected battle status. An eligible defeat updates the unsigned 16-bit base shared by live enemies using the same model resource. Later defeats and escape experience use the updated base until that resource is released. Each earlier defeat keeps the base observed at its own defeat. Personal killer and GF kill experience, AP, Card and Devour keep their existing rules.
 
+## Multi-item commands
+
+Set `MultiItemCommand` to an equipped native command ID to offer Single and Double item selection. Each selection keeps its own item and target. Double reserves both items when submitted and resolves them as separate ordinary Item actions, with battle reactions between them. Cancelling an unfinished pick releases its reservation. Junction data and learned GF abilities determine which actors can use the configured command.
+
+A compatibility companion declaring this setting requires `native-battle-multi-item-v1`. Its ability fingerprint changes only for GF abilities that bind the configured command.
+
 ## Minor revival
 
 `BattleMinorRevivalDivisor`, `FieldMagicRevivalDivisor` and `FieldItemRevivalDivisor` are independent tuning values from 1 to 16. The original amount is maximum HP divided by eight. The battle rule preserves the one-HP minimum and the Med Data quarter formula for qualifying items. The field rules cover partial Life and Phoenix Down recovery of characters. Full revival, field GF items and stock usage keep their separate native rules.

@@ -38,6 +38,8 @@ public sealed record BattleInput(BattleInputKind Kind, int Frames = 1, string? A
     public string? DrawCastTargetId { get; init; }
     public System.Collections.Immutable.ImmutableArray<string> MagicTargets { get; init; } = [];
     public BattleScanButton? ScanButton { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BattleMultiItemSelection? MultiItem { get; init; }
     public void Validate()
     {
         if (DrawCast && (Kind != BattleInputKind.Action || Ability != BattleAbility.Draw))
@@ -51,6 +53,12 @@ public sealed record BattleInput(BattleInputKind Kind, int Frames = 1, string? A
         if (DrawCastTargetId is not null && (string.IsNullOrWhiteSpace(DrawCastTargetId) || DrawCastTargetId.Length > 128 || Kind != BattleInputKind.Action || Ability != BattleAbility.Draw || !DrawCast))
         {
             throw new InvalidDataException("Draw Cast recipient belongs only to an explicit Draw Cast input.");
+        }
+        if (MultiItem is { } multiItem && (Kind != BattleInputKind.Action || Ability != BattleAbility.Item ||
+            multiItem.Picks.IsDefaultOrEmpty || multiItem.Picks.Length > 2 || multiItem.Picks.Any(pick => pick is null || pick.ItemId is <= 0 or >= byte.MaxValue ||
+                string.IsNullOrWhiteSpace(pick.TargetId) || pick.TargetId.Length > 128) || multiItem.Picks[0].ItemId != ActionId || multiItem.Picks[0].TargetId != TargetId))
+        {
+            throw new InvalidDataException("A multi-item action requires one or two selected items and targets.");
         }
         if (MagicTargets.IsDefault || MagicTargets.Length > 3 || !MagicTargets.IsEmpty && (Kind != BattleInputKind.Action || Ability != BattleAbility.Magic || MagicTargets[0] != TargetId || MagicTargets.Any(target => string.IsNullOrWhiteSpace(target) || target.Length > 128)))
         {

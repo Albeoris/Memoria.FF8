@@ -56,7 +56,8 @@ public enum NativeGameplaySetting
     DisablePauseDuringDuel,
     AiAddRandomOnOperand203,
     UseCrtBattleRandom,
-    ShowStatusImmunityFeedback
+    ShowStatusImmunityFeedback,
+    MultiItemCommand
 }
 
 public sealed record NativeGameplayOverride([property: JsonRequired] NativeGameplaySetting Setting, [property: JsonRequired] decimal Value);
@@ -73,6 +74,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
     public NativeSharedExperienceRule? SharedExperienceOnDefeat { get; init; }
 
     internal const string Contract = "native-gameplay-rules-v1";
+    internal const string MultiItemCapability = "native-battle-multi-item-v1";
     public const string PayloadPath = "gameplay/rules.json";
     internal const string InvalidDocument = "Memoria.InvalidGameplayRules";
     private const int MaximumBytes = 64 * 1024;
@@ -315,6 +317,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             NativeGameplaySetting.AiAddRandomOnOperand203 => tuning with { AiAddRandomOnOperand203 = Boolean(value) },
             NativeGameplaySetting.UseCrtBattleRandom => tuning with { UseCrtBattleRandom = Boolean(value) },
             NativeGameplaySetting.ShowStatusImmunityFeedback => tuning with { ShowStatusImmunityFeedback = Boolean(value) },
+            NativeGameplaySetting.MultiItemCommand => tuning with { MultiItemCommand = Integer(value) },
             NativeGameplaySetting.ShotTimerWeapon => tuning with { ShotTimerWeapon = Integer(value) },
             NativeGameplaySetting.ShotTimerRawBonus => tuning with { ShotTimerRawBonus = Integer(value) },
             NativeGameplaySetting.CrisisLevelOneGuardianForce => tuning with { CrisisLevelOneGuardianForce = Integer(value) },
