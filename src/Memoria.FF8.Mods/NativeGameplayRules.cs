@@ -71,10 +71,12 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
     public NativeCardRateRule? CardRate { get; init; }
     public NativeEscapeHealthRule? EscapeHealth { get; init; }
     public NativeDevourHpRule? DevourHp { get; init; }
+    public NativeHealingStatRule? HealingStat { get; init; }
     public NativeSharedExperienceRule? SharedExperienceOnDefeat { get; init; }
 
     internal const string Contract = "native-gameplay-rules-v1";
     internal const string MultiItemCapability = "native-battle-multi-item-v1";
+    internal const string HealingStatCapability = "native-healing-stat-v1";
     public const string PayloadPath = "gameplay/rules.json";
     internal const string InvalidDocument = "Memoria.InvalidGameplayRules";
     private const int MaximumBytes = 64 * 1024;
@@ -91,7 +93,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
         }
     };
 
-    private sealed record Document([property: JsonRequired] int SchemaVersion, IReadOnlyList<NativeStartupRule>? Startup, IReadOnlyList<NativeGameplayOverride>? Tuning, NativeSlotsPolicy? Slots = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<NativeEquipmentStatBonus> EquipmentStatBonuses = default, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeCardRateRule? CardRate = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeDevourHpRule? DevourHp = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeSharedExperienceRule? SharedExperienceOnDefeat = null, NativeEscapeHealthRule? EscapeHealth = null);
+    private sealed record Document([property: JsonRequired] int SchemaVersion, IReadOnlyList<NativeStartupRule>? Startup, IReadOnlyList<NativeGameplayOverride>? Tuning, NativeSlotsPolicy? Slots = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<NativeEquipmentStatBonus> EquipmentStatBonuses = default, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeCardRateRule? CardRate = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeDevourHpRule? DevourHp = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeSharedExperienceRule? SharedExperienceOnDefeat = null, NativeEscapeHealthRule? EscapeHealth = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeHealingStatRule? HealingStat = null);
 
     private static bool IsInput(ModFile file)
     {
@@ -121,6 +123,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
         NativeCardRateRule? cardRate = null;
         NativeEscapeHealthRule? escapeHealth = null;
         NativeDevourHpRule? devourHp = null;
+        NativeHealingStatRule? healingStat = null;
         NativeSharedExperienceRule? sharedExperience = null;
         Dictionary<string, ModPackage> packages = catalog.Packages.Where(package => package.Status == ModEffectiveStatus.Active).ToDictionary(package => package.Id, StringComparer.OrdinalIgnoreCase);
         foreach (var group in catalog.Files.Where(IsInput).Where(file => packages.ContainsKey(file.PackageId)).GroupBy(file => file.PackageId, StringComparer.OrdinalIgnoreCase))
@@ -132,6 +135,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             NativeCardRateRule? cardRateLayer = null;
             NativeEscapeHealthRule? escapeHealthLayer = null;
             NativeDevourHpRule? devourHpLayer = null;
+            NativeHealingStatRule? healingStatLayer = null;
             NativeSharedExperienceRule? sharedExperienceLayer = null;
             foreach (ModFile file in group)
             {
@@ -183,6 +187,15 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
                         escapeHealthLayer = escape;
                     }
                     source.DevourHp?.Validate();
+                    if (source.HealingStat is { } healing)
+                    {
+                        healing.Validate();
+                        if (healingStatLayer is not null && healingStatLayer != healing)
+                        {
+                            throw new InvalidDataException("A package specifies conflicting healing statistic rules.");
+                        }
+                        healingStatLayer = healing;
+                    }
                     cardRateLayer ??= source.CardRate;
                     devourHpLayer ??= source.DevourHp;
                     source.SharedExperienceOnDefeat?.Validate();
@@ -234,6 +247,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             cardRate ??= cardRateLayer;
             escapeHealth ??= escapeHealthLayer;
             devourHp ??= devourHpLayer;
+            healingStat ??= healingStatLayer;
             sharedExperience ??= sharedExperienceLayer;
             owners.Add(package.Id);
         }
@@ -251,6 +265,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             CardRate = cardRate,
             EscapeHealth = escapeHealth,
             DevourHp = devourHp,
+            HealingStat = healingStat,
             SharedExperienceOnDefeat = sharedExperience
         };
         return errors.Count == 0;
@@ -268,7 +283,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             throw new InvalidDataException("A gameplay rule document exceeds its size limit.");
         }
         Document? source = JsonSerializer.Deserialize<Document>(content, Json);
-        if (source is not { SchemaVersion: 1 } || (source.Startup?.Count ?? 0) + (source.Tuning?.Count ?? 0) == 0 && source.Slots is null && source.EquipmentStatBonuses.IsDefault && source.CardRate is null && source.DevourHp is null && source.SharedExperienceOnDefeat is null && source.EscapeHealth is null
+        if (source is not { SchemaVersion: 1 } || (source.Startup?.Count ?? 0) + (source.Tuning?.Count ?? 0) == 0 && source.Slots is null && source.EquipmentStatBonuses.IsDefault && source.CardRate is null && source.DevourHp is null && source.SharedExperienceOnDefeat is null && source.EscapeHealth is null && source.HealingStat is null
             || source.Startup is { } startup && (startup.Distinct().Count() != startup.Count)
             || source.Tuning is { } changes && (changes.Any(rule => rule is null) || changes.Select(rule => rule.Setting).Distinct().Count() != changes.Count))
         {

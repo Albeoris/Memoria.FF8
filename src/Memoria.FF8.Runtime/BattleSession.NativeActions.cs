@@ -258,7 +258,8 @@ public sealed partial class BattleSession
                 (preparedPower, native, bool ignoreSpirit) = PrepareSharedMagicDispatch(actor, native, preparedPower);
                 int spirit = ignoreSpirit ? 0 : NativeMagicDamageSpirit(recipient, saved, statuses);
                 (int power, statusChance) = ResolveWeaponMagicPower(actor, native, preparedPower);
-                damage = ModifyNativeMagicDamage(recipient, native, CalculateSharedMagicFormula(actor, native, actor.Magic, spirit, preparedPower, power, NextRandomByte()));
+                int magic = definition.Tuning.HealingStat is { UseForZombieRevival: true } healing ? healing.ZombieRevivalMagic(actor.Magic, actor.Spirit) : actor.Magic;
+                damage = ModifyNativeMagicDamage(recipient, native, CalculateSharedMagicFormula(actor, native, magic, spirit, preparedPower, power, NextRandomByte()));
             }
             else if ((saved & 1) != 0 || recipient.CurrentHp == 0)
             {
@@ -800,6 +801,10 @@ public sealed partial class BattleSession
         if (power != 0 && definition.NativeDamageStages?.GuardianCurePower is { } rules)
         {
             power += rules.Where(rule => GuardianForceIsAssignedToActor(actor, rule.GuardianForce)).Sum(rule => rule.AddPower);
+        }
+        if (definition.Tuning.HealingStat is { } healing)
+        {
+            return (int)((long)healing.CureBase(actor.Magic, actor.Spirit, power) * (randomByte % 33 + 240) / 256);
         }
         return NativeBattleDamage.Cure(actor.Magic, power, randomByte);
     }

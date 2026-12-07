@@ -212,6 +212,12 @@ Percentage damage uses the prepared power times the selected HP divided by sixte
 | `level-change-immunity` | `ignoreLevelChangeImmunity` set to `true` skips the native immunity flag for level change. The hit roll, rebinding checks and change still use the ordinary battle owner. |
 | `level-change-text` | `suppressLevelChangeText` set to `true` suppresses the successful level change message. |
 
+### Healing statistics
+
+Set `healingStat` in `gameplay/rules.json` to replace the native type 3 healing amount. Supply `magicWeight` and `spiritWeight` as bytes with a positive sum, `powerScaleNumerator` and `powerScaleDivisor` as positive integers with numerator ≤ divisor ≤ 10,000, and `flatBonus` as an unsigned 16-bit value. The base amount is the integer quotient of power × (Magic × magicWeight + Spirit × spiritWeight) × numerator divided by divisor, plus the flat bonus. A type 3 spell with zero power still uses the flat bonus. Battle uses the existing variance roll after the base amount, and recovery previews use the same formula.
+
+Set `useForZombieRevival` to true to use the weighted average of Magic and Spirit as the offensive stat when a battle revival targets a living Zombie. The existing hit, status and recovery rules still apply. Compatibility packages can require the `native-healing-stat-v1` capability to pin this operation.
+
 ### Escape and the Wait clock
 
 The optional `escapeHealth` object in `gameplay/rules.json` supplies `difficultMinimum`, `standardMinimum` and `easyMinimum` as byte thresholds for base thresholds 16, 64 and 128 respectively. Each minimum must fit its base threshold. On each eligible escape roll the battle scales the threshold by the proportion of aggregate enemy HP lost and applies the matching minimum. Active knocked-out enemies contribute their maximum HP and zero current HP. A guaranteed escape and an empty HP pool keep the original threshold.

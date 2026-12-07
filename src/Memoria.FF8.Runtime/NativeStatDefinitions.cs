@@ -107,6 +107,8 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
     public NativeEquipmentStatBonuses? EquipmentStatBonuses { get; init; }
     public int FieldMagicRevivalDivisor { get; init; } = 8;
     public int FieldItemRevivalDivisor { get; init; } = 8;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeHealingStatRule? HealingStat { get; init; }
 
     public int ProjectJunctionQuantity(int quantity)
     {
@@ -144,6 +146,7 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
     public void Validate()
     {
         EquipmentStatBonuses?.Validate();
+        HealingStat?.Validate();
         NativeGuardianForceAbilityExtension.Validate(AbilityExtensions);
         if (FieldMagicRevivalDivisor is < 1 or > 16 || FieldItemRevivalDivisor is < 1 or > 16)
         {

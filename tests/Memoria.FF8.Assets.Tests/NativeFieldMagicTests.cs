@@ -121,6 +121,31 @@ public sealed class NativeFieldMagicTests
         }
     }
 
+    [Theory]
+    [InlineData(21, 0)]
+    [InlineData(27, 0x02)]
+    public void WeightedFieldCureUsesInstalledPowerAndPreservesStatusApplication(int spell, ushort status)
+    {
+        using GameAssets game = new(GameDirectory);
+        using BattleAssets battle = new(GameDirectory);
+        NativeCharacterVitals stock = Prepare(game, spell, targetStatus: status);
+        NativeCharacterVitals selected = stock with { Definitions = stock.Definitions with { HealingStat = new(48, 55, 67, 10000, 15, true) } };
+        BattleNativePlayerStatRules rules = battle.ReadPlayerNativeStatRules(selected, 0);
+        BattleNativePlayerStatistics stats = rules.Project(selected.GetMagicInventory(0), selected.Records[0].Growth);
+        int power = rules.MagicRecords[spell][8];
+        Assert.Equal(spell == 21 ? 18 : 0, power);
+        int expected = 1 + power * (48 * stats.Magic + 55 * stats.Spirit) * 67 / 10000 + 15;
+        NativeCharacterVitals after = selected.CastFieldMagic(0, spell, 1, rules, out bool used);
+        Assert.True(used);
+        Assert.Equal(expected, after.Records[1].HitPoints.Minimum);
+        Assert.Equal(0, after.Records[1].Status & 0x02);
+        Assert.Equal(1, after.GetMagicCount(0, spell));
+        if (power == 0)
+        {
+            Assert.Equal(1, stock.CastFieldMagic(0, spell, 1, battle.ReadPlayerNativeStatRules(stock, 0), out _).Records[1].HitPoints.Minimum);
+        }
+    }
+
     [Fact]
     public void CasterRulesMustMatchCurrentIdentityLevelAbilitiesAndJunctions()
     {

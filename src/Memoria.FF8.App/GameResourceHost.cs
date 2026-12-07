@@ -609,6 +609,10 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             encodedResources = encodedResources.Append(new EncodedResource(GameAssets.FieldRevivalDivisorsKey, "field-revival-divisors-v1", catalog.Generation, "Field revival HP rules", [(byte)recovery.FieldMagicRevivalDivisor, (byte)recovery.FieldItemRevivalDivisor])).ToArray();
         }
+        if (recovery.HealingStat is { } healing)
+        {
+            encodedResources = encodedResources.Append(new EncodedResource(GameAssets.HealingStatKey, "healing-stat-v1", catalog.Generation, "Native healing statistic rule", System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(healing))).ToArray();
+        }
         usable.AddRange(gameplayPolicy.BattleDrawPackageIds);
         usable.AddRange(gameplayPolicy.BattleStatusTimingPackageIds);
         if (gameplayPolicy.ExtendedRosterEnabled)

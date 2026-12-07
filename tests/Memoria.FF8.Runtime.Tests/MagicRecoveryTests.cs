@@ -133,6 +133,74 @@ public sealed class MagicRecoveryTests
         Assert.Equal(before, JsonSerializer.Serialize(battle.Capture()));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(25)]
+    public void WeightedBattleCureMatchesPreviewAndPreservesRandomContinuation(byte power)
+    {
+        BattleActionDefinition cure = Spell(1, BattleActionEffect.Heal, power) with { NativeAction = Native(1, 3, power) };
+        BattleCombatantDefinition[] allies = [Ally("ally", 100) with { MaximumHp = 2000 }];
+        BattleSession stock = Create([cure], allies, casterHp: 1000, hosted: true);
+        BattleSession selected = Create([cure], allies, casterHp: 1000, hosted: true, healingStat: new(48, 55, 67, 10000, 15, true));
+        int baseHp = power * (48 * 20 + 55 * 80) * 67 / 10000 + 15;
+        string before = JsonSerializer.Serialize(selected.Capture());
+        BattleMagicRecoveryChoice choice = Assert.IsType<BattleMagicRecoveryChoice>(selected.PreviewMagicRecovery("caster"));
+        BattleDamageForecast expected = BattleActionForecaster.FromNativePhases(draw => baseHp * (draw() % 33 + 240) / 256, 1900);
+        Assert.Equal(expected.ExpectedDamage, choice.ExpectedHealing);
+        Assert.Equal(before, JsonSerializer.Serialize(selected.Capture()));
+        stock.QueueAction("caster", "ally", BattleAbility.Magic, cure.Id);
+        selected.QueueAction("caster", "ally", BattleAbility.Magic, cure.Id);
+        BattleSession restored = selected.ForkForContinuation();
+        for (int tick = 0; tick < 40 && !selected.Events.Any(item => item.Kind == "Healing"); tick++)
+        {
+            StepHosted(stock);
+            StepHosted(selected);
+            StepHosted(restored);
+        }
+        int restoredHp = selected.Combatants.Single(actor => actor.Id == "ally").CurrentHp - 100;
+        Assert.Contains(restoredHp, expected.Distribution.Keys);
+        if (power > 0)
+        {
+            int stockHp = stock.Combatants.Single(actor => actor.Id == "ally").CurrentHp - 100;
+            Assert.Contains(Enumerable.Range(0, 33), roll => stockHp == NativeBattleDamage.Cure(20, power, roll) && restoredHp == baseHp * (roll + 240) / 256);
+        }
+        DetachedExpandedAiFixture.AssertSameRandom(stock.Capture().Random, selected.Capture().Random);
+        Assert.Equal(JsonSerializer.Serialize(selected.Capture()), JsonSerializer.Serialize(restored.Capture()));
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void WeightedRevivalUsesCasterStatOnlyForOffensiveZombieContacts(byte type)
+    {
+        const byte power = 60;
+        BattleActionDefinition revive = Spell(1, BattleActionEffect.Revive, power) with { NativeAction = Native(1, type, power) with { TargetFlags = 0x15, AttackFlags = 0xF1 } };
+        NativeHealingStatRule rule = new(48, 55, 67, 10000, 15, true);
+        BattleCombatantDefinition zombie = Ally("zombie", 1000) with { NativeStatus0 = 0x40, Spirit = 40, MaximumHp = 5000, CurrentHp = 5000 };
+        BattleSession stock = Create([revive], [zombie], casterHp: 1000, hosted: true);
+        BattleSession selected = Create([revive], [zombie], casterHp: 1000, hosted: true, healingStat: rule);
+        stock.QueueAction("caster", "zombie", BattleAbility.Magic, revive.Id);
+        selected.QueueAction("caster", "zombie", BattleAbility.Magic, revive.Id);
+        for (int tick = 0; tick < 40 && !selected.Events.Any(item => item.Kind == "Damage"); tick++)
+        {
+            StepHosted(stock);
+            StepHosted(selected);
+        }
+        int stockDamage = Assert.Single(stock.Events, item => item.Kind == "Damage").Amount;
+        int selectedDamage = Assert.Single(selected.Events, item => item.Kind == "Damage").Amount;
+        Assert.Contains(Enumerable.Range(0, 33), roll => stockDamage == NativeBattleDamage.Magic(20, 40, power, roll, false)
+            && selectedDamage == NativeBattleDamage.Magic((48 * 20 + 55 * 80) / 103, 40, power, roll, false));
+        DetachedExpandedAiFixture.AssertSameRandom(stock.Capture().Random, selected.Capture().Random);
+
+        BattleSession fallen = Create([revive], [Ally("fallen", 0)], casterHp: 1000, hosted: true, healingStat: rule);
+        fallen.QueueAction("caster", "fallen", BattleAbility.Magic, revive.Id);
+        for (int tick = 0; tick < 40 && !fallen.Events.Any(item => item.Kind == "Healing"); tick++)
+        {
+            StepHosted(fallen);
+        }
+        Assert.Equal(type == 5 ? 125 : 1000, Assert.Single(fallen.Events, item => item.Kind == "Healing").Amount);
+    }
+
     [Fact]
     public void UnavailableAndUnstockedMagicAreNotCandidates()
     {
@@ -151,13 +219,13 @@ public sealed class MagicRecoveryTests
         return new() { Id = id, Name = id, IsPlayer = true, MaximumHp = 1000, CurrentHp = hp, NativeStatus0 = hp == 0 ? (ushort)1 : (ushort)0 };
     }
 
-    private static BattleSession Create(BattleActionDefinition[] actions, BattleCombatantDefinition[] allies, int casterHp = 500, byte fieldRules = 0, BattleStock[]? stocks = null, int revivalDivisor = 8, bool hosted = false)
+    private static BattleSession Create(BattleActionDefinition[] actions, BattleCombatantDefinition[] allies, int casterHp = 500, byte fieldRules = 0, BattleStock[]? stocks = null, int revivalDivisor = 8, bool hosted = false, NativeHealingStatRule? healingStat = null)
     {
-        BattleCombatantDefinition caster = Ally("caster", casterHp) with { InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.Magic], Magic = 20, MagicStocks = stocks ?? actions.Select(action => new BattleStock(action.Id, 5)).ToArray() };
+        BattleCombatantDefinition caster = Ally("caster", casterHp) with { InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.Magic], Magic = 20, Spirit = 80, MagicStocks = stocks ?? actions.Select(action => new BattleStock(action.Id, 5)).ToArray() };
         BattleDefinition definition = new()
         {
             Name = "Magic recovery",
-            Tuning = new() { BattleMinorRevivalDivisor = revivalDivisor },
+            Tuning = new() { BattleMinorRevivalDivisor = revivalDivisor, HealingStat = healingStat },
             NativeFieldBattleRules = fieldRules,
             Combatants = [caster, .. allies, new() { Id = "enemy", Name = "Enemy", MaximumHp = 1000, CurrentHp = 1000 }],
             NativeActions = actions.Select(action => action.NativeAction).OfType<BattleNativeAction>().ToArray(),

@@ -58,9 +58,8 @@ public sealed partial record NativeCharacterVitals
         switch (type)
         {
             case 3:
-                BattleNativeCharacterGrowth growth = source.Growth;
-                int magic = sourceRules.Project(GetMagicInventory(sourceRow), growth).Magic;
-                int amount = ((magic + power) / 2) * power;
+                BattleNativePlayerStatistics stats = sourceRules.Project(GetMagicInventory(sourceRow), source.Growth);
+                int amount = Definitions.HealingStat?.CureBase(stats.Magic, stats.Spirit, power) ?? ((stats.Magic + power) / 2) * power;
                 if ((status & 1) != 0 || (status & 0x40) != 0 && (cure & 0x40) == 0)
                 {
                     amount = 0;

@@ -50,6 +50,8 @@ public sealed record GameplayTuning : IJsonOnDeserialized
     public NativeCardRateRule? CardRate { get; init; }
     public NativeEscapeHealthRule? EscapeHealth { get; init; }
     public NativeDevourHpRule? DevourHp { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeHealingStatRule? HealingStat { get; init; }
     public int PermanentStatIncrement { get; init; } = 1;
     public int BattleMinorRevivalDivisor { get; init; } = 8;
     public int FieldMagicRevivalDivisor { get; init; } = 8;
@@ -83,7 +85,7 @@ public sealed record GameplayTuning : IJsonOnDeserialized
 
     public bool Equals(GameplayTuning? other)
     {
-        return other is not null && DrawBonus == other.DrawBonus && ApMultiplier == other.ApMultiplier && ExperienceMultiplier == other.ExperienceMultiplier && GuardianExperienceMultiplier == other.GuardianExperienceMultiplier && UnlimitedMagic == other.UnlimitedMagic && LevelBasedStatBonuses == other.LevelBasedStatBonuses && MaximumDamage == other.MaximumDamage && RareItem == other.RareItem && UnrestrictedScanRotation == other.UnrestrictedScanRotation && UseStandardScan == other.UseStandardScan && RevealScanAffinities == other.RevealScanAffinities && UseExpandedEnemyTypes == other.UseExpandedEnemyTypes && UseRegularRenzokukenAgainstStoppedTargets == other.UseRegularRenzokukenAgainstStoppedTargets && SharedExperienceScaleLimit == other.SharedExperienceScaleLimit && SharedExperienceOnDefeat == other.SharedExperienceOnDefeat && ExperienceBoostPassiveMask == other.ExperienceBoostPassiveMask && ExperienceBlockPassiveMask == other.ExperienceBlockPassiveMask && UseSavedExperienceSetting == other.UseSavedExperienceSetting && MugRateGuardianForce == other.MugRateGuardianForce && MugRateGuardianForceMultiplier == other.MugRateGuardianForceMultiplier && GuaranteedMugCharacter == other.GuaranteedMugCharacter && DuelTimerWeapon == other.DuelTimerWeapon && DuelTimerRawBonus == other.DuelTimerRawBonus && DuelManualLearnedMask == other.DuelManualLearnedMask && HonorDuelFinisherFlag == other.HonorDuelFinisherFlag && DisablePauseDuringDuel == other.DisablePauseDuringDuel && AiAddRandomOnOperand203 == other.AiAddRandomOnOperand203 && UseCrtBattleRandom == other.UseCrtBattleRandom && ShowStatusImmunityFeedback == other.ShowStatusImmunityFeedback && MultiItemCommand == other.MultiItemCommand && Slots == other.Slots && ShotTimerWeapon == other.ShotTimerWeapon && ShotTimerRawBonus == other.ShotTimerRawBonus && CrisisLevelOneGuardianForce == other.CrisisLevelOneGuardianForce && ScanHiddenHpModel == other.ScanHiddenHpModel && CardRate == other.CardRate && EscapeHealth == other.EscapeHealth && DevourHp == other.DevourHp && PermanentStatIncrement == other.PermanentStatIncrement && BattleMinorRevivalDivisor == other.BattleMinorRevivalDivisor && FieldMagicRevivalDivisor == other.FieldMagicRevivalDivisor && FieldItemRevivalDivisor == other.FieldItemRevivalDivisor && AngeloSearchSuccessText == other.AngeloSearchSuccessText && DeathResistanceGuardianForce == other.DeathResistanceGuardianForce && DeathResistanceBonus == other.DeathResistanceBonus;
+        return other is not null && DrawBonus == other.DrawBonus && ApMultiplier == other.ApMultiplier && ExperienceMultiplier == other.ExperienceMultiplier && GuardianExperienceMultiplier == other.GuardianExperienceMultiplier && UnlimitedMagic == other.UnlimitedMagic && LevelBasedStatBonuses == other.LevelBasedStatBonuses && MaximumDamage == other.MaximumDamage && RareItem == other.RareItem && UnrestrictedScanRotation == other.UnrestrictedScanRotation && UseStandardScan == other.UseStandardScan && RevealScanAffinities == other.RevealScanAffinities && UseExpandedEnemyTypes == other.UseExpandedEnemyTypes && UseRegularRenzokukenAgainstStoppedTargets == other.UseRegularRenzokukenAgainstStoppedTargets && SharedExperienceScaleLimit == other.SharedExperienceScaleLimit && SharedExperienceOnDefeat == other.SharedExperienceOnDefeat && ExperienceBoostPassiveMask == other.ExperienceBoostPassiveMask && ExperienceBlockPassiveMask == other.ExperienceBlockPassiveMask && UseSavedExperienceSetting == other.UseSavedExperienceSetting && MugRateGuardianForce == other.MugRateGuardianForce && MugRateGuardianForceMultiplier == other.MugRateGuardianForceMultiplier && GuaranteedMugCharacter == other.GuaranteedMugCharacter && DuelTimerWeapon == other.DuelTimerWeapon && DuelTimerRawBonus == other.DuelTimerRawBonus && DuelManualLearnedMask == other.DuelManualLearnedMask && HonorDuelFinisherFlag == other.HonorDuelFinisherFlag && DisablePauseDuringDuel == other.DisablePauseDuringDuel && AiAddRandomOnOperand203 == other.AiAddRandomOnOperand203 && UseCrtBattleRandom == other.UseCrtBattleRandom && ShowStatusImmunityFeedback == other.ShowStatusImmunityFeedback && MultiItemCommand == other.MultiItemCommand && Slots == other.Slots && ShotTimerWeapon == other.ShotTimerWeapon && ShotTimerRawBonus == other.ShotTimerRawBonus && CrisisLevelOneGuardianForce == other.CrisisLevelOneGuardianForce && ScanHiddenHpModel == other.ScanHiddenHpModel && CardRate == other.CardRate && EscapeHealth == other.EscapeHealth && DevourHp == other.DevourHp && HealingStat == other.HealingStat && PermanentStatIncrement == other.PermanentStatIncrement && BattleMinorRevivalDivisor == other.BattleMinorRevivalDivisor && FieldMagicRevivalDivisor == other.FieldMagicRevivalDivisor && FieldItemRevivalDivisor == other.FieldItemRevivalDivisor && AngeloSearchSuccessText == other.AngeloSearchSuccessText && DeathResistanceGuardianForce == other.DeathResistanceGuardianForce && DeathResistanceBonus == other.DeathResistanceBonus;
     }
 
     public override int GetHashCode()
@@ -127,6 +129,7 @@ public sealed record GameplayTuning : IJsonOnDeserialized
         hash.Add(CardRate);
         hash.Add(EscapeHealth);
         hash.Add(DevourHp);
+        hash.Add(HealingStat);
         hash.Add(PermanentStatIncrement);
         hash.Add(BattleMinorRevivalDivisor);
         hash.Add(FieldMagicRevivalDivisor);
@@ -182,6 +185,7 @@ public sealed record GameplayTuning : IJsonOnDeserialized
             throw new InvalidDataException("A multi-item command requires a distinct native menu command.");
         }
         DevourHp?.Validate();
+        HealingStat?.Validate();
         RareItem.Validate();
         SharedExperienceOnDefeat?.Validate();
         Slots?.Validate();

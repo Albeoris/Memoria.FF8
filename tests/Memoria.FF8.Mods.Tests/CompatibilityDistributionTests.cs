@@ -245,6 +245,12 @@ public sealed class CompatibilityDistributionTests : IDisposable
         NativeDrawPointCatalog drawPoints = NativeDrawPointCatalogReader.Read(executable, extractedKernel.ToArray());
         Assert.True(BattleDrawMods.TryPrepare(runtime.Catalog, out BattleDrawMods battleDraw, out _));
         Assert.NotNull(battleDraw.Policy);
+        if (pinned.RequiredCapabilities.Contains(NativeGameplayRules.HealingStatCapability))
+        {
+            Assert.Contains(package.Compatibility.Features, feature => feature.Id == "healing-stat" && feature.EffectiveEnabled);
+            Assert.True(NativeGameplayRules.TryPrepare(runtime.Catalog, out NativeGameplayRules rules, out _));
+            Assert.Equal(new NativeHealingStatRule(48, 55, 67, 10000, 15, true), rules.HealingStat);
+        }
         ResourceService selected = new(installed);
         selected.Prepare(null, encodedResources: resources).Commit();
         if (pinned.RequiredCapabilities.Contains(NativeEffectProgramAliases.Contract))

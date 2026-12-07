@@ -98,6 +98,7 @@ public sealed partial class GameAssets : IDisposable
     public static ResourceKey LevelUpBonusSuppressionKey { get; } = new("gameplay/level-up-bonus-suppression");
     public static ResourceKey EquipmentStatBonusesKey { get; } = new("gameplay/equipment-stat-bonuses");
     public static ResourceKey FieldRevivalDivisorsKey { get; } = new("gameplay/field-revival-divisors");
+    public static ResourceKey HealingStatKey { get; } = new("gameplay/healing-stat");
 
     public NativeStatDefinitions SelectStatPolicies(NativeStatDefinitions definitions)
     {
@@ -117,6 +118,10 @@ public sealed partial class GameAssets : IDisposable
             [>= 1 and <= 16, >= 1 and <= 16] and var bytes => (bytes[0], bytes[1]),
             _ => throw new InvalidDataException("The selected field revival HP divisors are invalid.")
         };
+        NativeHealingStatRule? healingStat = resources.ReadOptionalEncoded(HealingStatKey) is { } healingBytes
+            ? System.Text.Json.JsonSerializer.Deserialize<NativeHealingStatRule>(healingBytes) ?? throw new InvalidDataException("The selected healing statistic policy is invalid.")
+            : null;
+        healingStat?.Validate();
         (bool rest, bool walking) = resources.ReadOptionalEncoded(GuardianForceRecoveryKey) switch
         {
             null => (true, true),
@@ -129,6 +134,7 @@ public sealed partial class GameAssets : IDisposable
             SuppressGuardianWalkingRecovery = !walking,
             FieldMagicRevivalDivisor = magicRevivalDivisor,
             FieldItemRevivalDivisor = itemRevivalDivisor,
+            HealingStat = healingStat,
             EquipmentStatBonuses = equipmentStatPolicy.Policy,
             JunctionFullStockAt = ReadJunctionFullStockThreshold(),
             CapStatJunctionStockAtLevel = resources.ReadOptionalEncoded(StatJunctionLevelCapKey) switch

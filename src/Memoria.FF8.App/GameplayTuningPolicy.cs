@@ -13,6 +13,7 @@ internal sealed class GameplayTuningPolicy
     private NativeCardRateRule? cardRate;
     private NativeEscapeHealthRule? escapeHealth;
     private NativeDevourHpRule? devourHp;
+    private NativeHealingStatRule? healingStat;
     private NativeSharedExperienceRule? sharedExperience;
     private string? slotsOwner;
     internal const string ExtendedRosterPackageId = "Memoria/Extended FFVIII Roster";
@@ -99,6 +100,7 @@ internal sealed class GameplayTuningPolicy
         policy.cardRate = rules.CardRate;
         policy.escapeHealth = rules.EscapeHealth;
         policy.devourHp = rules.DevourHp;
+        policy.healingStat = rules.HealingStat;
         policy.sharedExperience = rules.SharedExperienceOnDefeat;
         policy.Apply(new GameplayTuning()).Validate();
         return policy;
@@ -106,7 +108,7 @@ internal sealed class GameplayTuningPolicy
 
     public GameplayTuning Apply(GameplayTuning configured)
     {
-        GameplayTuning result = configured with { LevelBasedStatBonuses = LevelBasedStatBonusesEnabled, Slots = slots ?? configured.Slots, CardRate = cardRate ?? configured.CardRate, EscapeHealth = escapeHealth ?? configured.EscapeHealth, DevourHp = devourHp ?? configured.DevourHp, SharedExperienceOnDefeat = sharedExperience ?? configured.SharedExperienceOnDefeat };
+        GameplayTuning result = configured with { LevelBasedStatBonuses = LevelBasedStatBonusesEnabled, Slots = slots ?? configured.Slots, CardRate = cardRate ?? configured.CardRate, EscapeHealth = escapeHealth ?? configured.EscapeHealth, DevourHp = devourHp ?? configured.DevourHp, HealingStat = healingStat, SharedExperienceOnDefeat = sharedExperience ?? configured.SharedExperienceOnDefeat };
         foreach (var (setting, entry) in settings)
         {
             result = NativeGameplayRules.Apply(result, setting, entry.Value);
@@ -147,7 +149,7 @@ internal sealed class GameplayTuningPolicy
                 throw new InvalidOperationException(UnavailableReason(field));
             }
         }
-        GameplayTuning configured = submitted with { };
+        GameplayTuning configured = submitted with { HealingStat = null };
         foreach (string field in ControlledFields)
         {
             System.Reflection.PropertyInfo property = typeof(GameplayTuning).GetProperty(field)!;

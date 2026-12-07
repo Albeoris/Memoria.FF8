@@ -14,6 +14,43 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class JunctionCompatibilityInstalledTests
 {
+    [Fact]
+    public void AuthoredHealingStatReachesFieldAndBattleAndClearsWhenDisabled()
+    {
+        string? gameDirectory = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(gameDirectory), "Configure the Classic English game directory.");
+        DirectoryInfo fixture = Directory.CreateTempSubdirectory("ff8-native-healing-");
+        try
+        {
+            string mods = Path.Combine(fixture.FullName, "Mods");
+            string package = Path.Combine(mods, "Memoria", "healing-stat-fixture");
+            string gameplay = Directory.CreateDirectory(Path.Combine(package, "gameplay")).FullName;
+            File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"healing-stat-fixture","package":"Test","name":"Authored healing","description":{"en":"Independent healing rule."}}""");
+            File.WriteAllText(Path.Combine(package, "mod.ini"), "[Mod]\nenabled=1\n");
+            File.WriteAllText(Path.Combine(gameplay, "rules.json"), """{"schemaVersion":1,"healingStat":{"magicWeight":4,"spiritWeight":7,"powerScaleNumerator":3,"powerScaleDivisor":20,"flatBonus":12,"useForZombieRevival":true}}""");
+            ModDirectories locations = new(mods, [], mods, mods);
+            string cache = Path.Combine(fixture.FullName, "empty-cache");
+            using GameResourceHost host = new(gameDirectory!, applicationBaseDirectory: fixture.FullName, watch: false, modLocations: locations, compatibilityCatalogDirectory: cache);
+            using GameAssets selected = new(gameDirectory!, resources: host.Resources);
+            GameplayTuning effective = host.GameplayPolicy.Apply(new());
+            NativeStatDefinitions field = selected.ReadNewGameCharacterVitals().Definitions;
+            Assert.Equal(new NativeHealingStatRule(4, 7, 3, 20, 12, true), effective.HealingStat);
+            Assert.Equal(effective.HealingStat, field.HealingStat);
+            Assert.Null(host.GameplayPolicy.EditConfigured(new(), effective).HealingStat);
+
+            ModOperationResult disable = host.Mods.SetEnabled("Memoria/healing-stat-fixture", false);
+            Assert.True(disable.Success, disable.Error);
+            using GameResourceHost reopened = new(gameDirectory!, applicationBaseDirectory: fixture.FullName, watch: false, modLocations: locations, compatibilityCatalogDirectory: cache);
+            using GameAssets original = new(gameDirectory!, resources: reopened.Resources);
+            Assert.Null(reopened.GameplayPolicy.Apply(effective).HealingStat);
+            Assert.Null(original.SelectStatPolicies(field).HealingStat);
+        }
+        finally
+        {
+            fixture.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("MEMORIA_FF8_GAME_DIR")]
     [InlineData("MEMORIA_FF8_REMASTERED_GAME_DIR")]

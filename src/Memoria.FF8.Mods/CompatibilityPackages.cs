@@ -78,6 +78,7 @@ internal static class CompatibilityPackages
         BattleStatusTimingMods.ClassicWaitConfigCapability,
         NativeGameplayRules.Contract,
         NativeGameplayRules.MultiItemCapability,
+        NativeGameplayRules.HealingStatCapability,
         NativeMenuRuleMods.Contract,
         FieldScriptMods.Contract,
         BattleDrawMods.Contract,
