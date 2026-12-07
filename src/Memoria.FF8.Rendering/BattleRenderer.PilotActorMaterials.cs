@@ -10,6 +10,7 @@ public sealed partial class BattleRenderer
     private sealed class NativeBattlePilotActorMaterials
     {
         private const int MaximumPolygons = 32768;
+        private const int MaximumRetainedSlots = MaximumPolygons * 2;
         private readonly Dictionary<string, ActorBank> actors = new(StringComparer.Ordinal);
         private IReadOnlyList<NativeBattleTextureReplacement>? replacements;
         private INativeBattleEffectTextureSource? source;
@@ -43,14 +44,29 @@ public sealed partial class BattleRenderer
             else if (!ReferenceEquals(this.textures?.PresentationTextures, textures.PresentationTextures))
             {
                 // Stage animation changes the shared VRAM publication. An actor bank still owns its own palette and source regions.
+                int? retainedCapacity = null;
+                var currentBanks = textures.PresentationTextures;
                 foreach ((string actor, ActorBank previous) in actors)
                 {
-                    if (textures.PresentationTextures?.TryGetValue(actor, out NativeBattlePresentationTextureBank? current) == true && SameSamplerTexturePublication(previous.Textures, current.Textures))
+                    if (currentBanks is not null && currentBanks.TryGetValue(actor, out NativeBattlePresentationTextureBank? current))
                     {
-                        previous.Textures = current.Textures;
-                        continue;
+                        if (SameSamplerTexturePublication(previous.Textures, current.Textures))
+                        {
+                            previous.Textures = current.Textures;
+                            continue;
+                        }
+                        retainedCapacity ??= actors.Values.Sum(static bank => bank.Materials.EnsureCapacity(0));
+                        if (retainedCapacity <= MaximumRetainedSlots)
+                        {
+                            // The publication invalidates the resolved materials. Its actor can reuse the empty storage.
+                            polygonCount -= previous.Materials.Count;
+                            previous.Materials.Clear();
+                            previous.Textures = current.Textures;
+                            continue;
+                        }
                     }
                     polygonCount -= previous.Materials.Count;
+                    retainedCapacity -= previous.Materials.EnsureCapacity(0);
                     actors.Remove(actor);
                 }
             }
