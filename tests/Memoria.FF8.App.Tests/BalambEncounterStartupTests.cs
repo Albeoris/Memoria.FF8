@@ -1,12 +1,62 @@
 using System.Text.Json;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class BalambEncounterStartupTests
 {
+    [Theory]
+    [InlineData("es")]
+    [InlineData("fr")]
+    public void LocalizedTrainingCenterFormationsReachBattleEntry(string language)
+    {
+        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_REMASTERED_DIR");
+        Assert.SkipUnless(Directory.Exists(directory), "Select installed Remastered resources with MEMORIA_FF8_REMASTERED_DIR.");
+        using IResourceSource source = GameDataSourceFactory.Open(directory!, modelSourceDirectory: null, resourceLanguage: language);
+        ResourceService resources = new(source);
+        using GameAssets assets = new(directory!, resources: resources);
+        GameSession session = new(GameSession.CreateColdProcess().State with
+        {
+            Scene = SceneKind.Field,
+            FieldId = 215,
+            FieldName = "bgmon_2",
+            CharacterVitals = assets.ReadNewGameCharacterVitals().Rest(),
+            CharacterAppearance = assets.ReadNewGameCharacterAppearance(),
+            InputConfiguration = assets.ReadNewGameInputConfiguration(),
+            Economy = assets.ReadNewGameEconomy(),
+            BattleVariables = NativeBattleVariableState.CreateNewGame(),
+            GlobalRandom = assets.ReadNewGameGlobalRandom(),
+            NativeBattleMemory = assets.ReadColdProcessNativeBattleMemory()
+        });
+        using GameWorld world = new(session, directory!, resources: resources, sharedAssets: assets);
+        Assert.True(world.EnsureField());
+        NativeFieldEncounterDefinition encounters = Assert.IsType<NativeFieldEncounterDefinition>(world.Field?.RandomEncounters);
+        Assert.Equal(new ushort[] { 58, 59, 60 }, encounters.Formations.Distinct());
+        NativeBattleMusicEntryResources musicResources = NativeMusicCatalog.ReadBattleEntryResources(resources);
+
+        foreach (ushort formation in encounters.Formations.Distinct())
+        {
+            BattleDefinition definition = world.CreateEncounterBattle(formation);
+            NativeMusicProcessState sourceBuffers = new(1, null, null, null, 0, null);
+            NativeBattleMusicEntryPreparation entry = NativeBattleMusicEntry.Prepare52CE30(formation, definition.NativeFlags, sourceBuffers, 5, -1, NativeGlobalSoundProcess.FromBufferlessColdProcess(), musicResources);
+            definition = definition with { NativeMusicProcess = entry.MusicProcess, NativeGlobalSoundProcess = entry.SoundProcess };
+            BattleSession battle = GameWorld.CreateLiveBattleSession(definition, session.State.GameplayPreferences, assets, world.BattleResources);
+            TickUntil(battle, () => battle.NativeEntryReady);
+            Assert.Equal(formation, battle.EncounterId);
+            Assert.Equal(BattleOutcome.Active, battle.Outcome);
+
+            BattleSession restored = battle.ForkForContinuation();
+            battle.Tick();
+            restored.Tick();
+            Assert.True(restored.NativeEntryReady);
+            Assert.Equal(battle.Frame, restored.Frame);
+            Assert.Equal(battle.NativeHostCallbacks, restored.NativeHostCallbacks);
+        }
+    }
+
     [Fact]
     public void NewGamePlusProjectsInstalledEnemyStatsAboveTheNativeLevelRange()
     {

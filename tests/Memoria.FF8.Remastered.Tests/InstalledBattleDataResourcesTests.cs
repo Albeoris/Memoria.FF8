@@ -1,10 +1,52 @@
 using Memoria.FF8.Assets;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Remastered.Tests;
 
 public sealed class InstalledBattleDataResourcesTests
 {
+    [Theory]
+    [InlineData("de")]
+    [InlineData("en")]
+    [InlineData("es")]
+    [InlineData("fr")]
+    [InlineData("it")]
+    [InlineData("ja")]
+    public void InstalledLocalizedActionCatalogCanStartABattle(string language)
+    {
+        string directory = InstalledDirectory();
+        using IResourceSource source = GameDataSourceFactory.Open(directory, modelSourceDirectory: null, resourceLanguage: language);
+        ResourceService resources = new(source);
+        using BattleAssets assets = new(directory, resources);
+        Assert.Equal(language == "ja" ? "jp" : language, resources.Source.Language);
+        BattleSession session = new(new BattleDefinition
+        {
+            ActionDefinitions = assets.ActionDefinitions.ToArray(),
+            Combatants =
+            [
+                new() { Id = "party", Name = "Player", IsPlayer = true },
+                new() { Id = "enemy", Name = "Opponent" }
+            ]
+        }, BattleAtbMode.Normal);
+
+        Assert.Equal(BattleOutcome.Active, session.Outcome);
+        foreach (int id in new[] { 54, 55 })
+        {
+            BattleActionDefinition action = Assert.IsType<BattleActionDefinition>(session.GetActionDefinition(BattleAbility.Magic, id));
+            string originalName = Assert.IsType<string>(action.NativeAction?.Name);
+            if (language is "es" or "fr")
+            {
+                Assert.Equal(" ", originalName);
+                Assert.Equal($"Magic {id}", action.Name);
+            }
+            else
+            {
+                Assert.Equal(originalName, action.Name);
+            }
+        }
+    }
+
     [Fact]
     public void SharedBattleDataReadersPreserveAuthenticatedRemasteredIdentity()
     {

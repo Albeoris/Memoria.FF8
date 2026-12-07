@@ -82,6 +82,11 @@ internal static partial class BattleActionKernelReader
     {
         byte target = native.TargetFlags ?? throw new InvalidDataException("Original player action lacks its targeting record.");
         string name = native.Name ?? throw new InvalidDataException("Original player action has no installed display name.");
+        // Some translated kernel rows use a space as their original title.
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            name = $"{ability} {id}";
+        }
         int levelModifier = ability == BattleAbility.GuardianForce ? native.LevelModifier ?? throw new InvalidDataException("Original GF action lacks its level modifier.") : 0;
         int powerModifier = ability == BattleAbility.GuardianForce ? native.PowerModifier ?? throw new InvalidDataException("Original GF action lacks its power modifier.") : 0;
         // Native483860/483880 preserve the low-bit random-target modifier alongside side/group selection.
