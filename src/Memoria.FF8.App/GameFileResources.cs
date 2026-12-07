@@ -11,6 +11,8 @@ internal sealed class GameFileResources(string gameDirectory) : IDisposable
 
     public ResourceService Resources => resources ??= new ResourceService(source ??= GameDataSourceFactory.Open(gameDirectory));
 
+    internal GameFileResources OpenIndependent() => new(gameDirectory);
+
     public string ResolveDataFile(string relativePath)
     {
         IGameFileSource files = Resources.GetSource<IGameFileSource>() ?? throw new NotImplementedException("The selected resource provider does not implement file resolution.");

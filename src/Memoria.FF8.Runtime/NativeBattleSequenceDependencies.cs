@@ -17,6 +17,39 @@ public static class NativeBattleSequenceDependencies
 {
     public static ImmutableArray<NativeBattleSequenceReference> Read(NativeBattleGraphicsResource resource)
     {
+        HashSet<NativeBattleSequenceReference> dependencies = [];
+        Scan(resource, null, (opcode, position, end) =>
+        {
+            if (NativeBattleSequenceEncoding.ModelReference(opcode, position < end ? resource.SequenceSection[position] : (byte)0) is { } reference)
+            {
+                dependencies.Add(reference);
+            }
+        });
+        return dependencies.OrderBy(reference => reference.Kind).ThenBy(reference => reference.Operand).ToImmutableArray();
+    }
+
+    internal static void ReadSounds(NativeBattleGraphicsResource resource, byte sequence, byte model, ImmutableArray<uint> actorSounds, HashSet<uint> effects)
+    {
+        Scan(resource, sequence, (opcode, position, _) =>
+        {
+            if (opcode is not (0x97 or 0x98 or 0xB5 or 0xB6 or 0xB8))
+            {
+                return;
+            }
+            NativeBattleSequenceSound sound = new(resource.SequenceSection[position], opcode is not (0x98 or 0xB8), resource.SequenceSection[position + 1], 0) { OverrideOnContact4 = opcode is 0x97 or 0x98 };
+            if (NativeBattleSequenceAudio.ReadEffect(sound, model, actorSounds, overridden: false) is uint effect)
+            {
+                effects.Add(effect);
+            }
+            if (sound.OverrideOnContact4 && NativeBattleSequenceAudio.ReadEffect(sound, model, actorSounds, overridden: true) is uint alternate)
+            {
+                effects.Add(alternate);
+            }
+        });
+    }
+
+    private static void Scan(NativeBattleGraphicsResource resource, byte? selected, Action<byte, int, int> visit)
+    {
         resource.Validate();
         int count = BinaryPrimitives.ReadUInt16LittleEndian(resource.SequenceSection.AsSpan());
         if (count > byte.MaxValue)
@@ -24,15 +57,17 @@ public static class NativeBattleSequenceDependencies
             throw new InvalidDataException("Native sequence directory exceeds the BYTE sequence selector.");
         }
 
-        HashSet<NativeBattleSequenceReference> dependencies = [];
         HashSet<(int Offset, int End)> visited = [];
         Stack<(int Offset, int End)> pending = new();
-        for (int sequence = 1; sequence <= count; sequence++)
+        if (selected is byte index)
         {
-            byte index = (byte)sequence;
-            if (resource.Contains(index))
+            PushSequence(index);
+        }
+        else
+        {
+            for (int sequence = 1; sequence <= count; sequence++)
             {
-                pending.Push((resource.SequenceStart(index), resource.SequenceEnd(index)));
+                PushSequence((byte)sequence);
             }
         }
 
@@ -54,9 +89,10 @@ public static class NativeBattleSequenceDependencies
             {
                 throw new InvalidDataException("Native sequence operands exceed their original program.");
             }
-            if (NativeBattleSequenceEncoding.ModelReference(opcode, position < path.End ? resource.SequenceSection[position] : (byte)0) is { } reference)
+            visit(opcode, position, path.End);
+            if (selected.HasValue && opcode is 0xA7 or 0xAC)
             {
-                dependencies.Add(reference);
+                PushSequence(resource.SequenceSection[position]);
             }
             if (NativeBattleScriptExpressions.IsBranch(opcode))
             {
@@ -81,7 +117,14 @@ public static class NativeBattleSequenceDependencies
                 pending.Push((next, path.End));
             }
         }
-        return dependencies.OrderBy(reference => reference.Kind).ThenBy(reference => reference.Operand).ToImmutableArray();
+
+        void PushSequence(byte sequence)
+        {
+            if (sequence != 0 && resource.Contains(sequence))
+            {
+                pending.Push((resource.SequenceStart(sequence), resource.SequenceEnd(sequence)));
+            }
+        }
 
         int FindProgramEnd(int offset, int currentEnd)
         {

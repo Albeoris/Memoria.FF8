@@ -14,7 +14,7 @@ internal sealed partial class RecreateGame
     private sealed record BattleEntryTextures(BattleSession Battle, BattleAssets Assets, long Generation, bool Filtering, IReadOnlyList<PixelImage> Images, int StageImageCount, IReadOnlyList<PixelImage> StatusImages, PreparedBattleEffectImages? EffectImages, Dictionary<PixelImage, PreparedBc7Upload>? DecodedUploads);
     private sealed record BattleEntryArtworkRequest(MonoGameUiCanvas Canvas, ResourceService Resources, long CatalogGeneration, bool PreparePointer);
     private sealed record BattleEntryArtwork(BattleEntryArtworkRequest Request, NativeMenuArtwork Artwork, NativeMenuPointer? Pointer);
-    private sealed record PreparedBattlePresentation(GameWorld.PreparedBattleEntry Entry, BattleScenePresentation Scene, BattleEntryTextures Textures, BattleEntryArtwork? Artwork, double PreparationMilliseconds);
+    private sealed record PreparedBattlePresentation(GameWorld.PreparedBattleEntry Entry, BattleScenePresentation Scene, BattleEntryTextures Textures, BattleEntryArtwork? Artwork, Action? PublishSounds, double PreparationMilliseconds);
 
     private NativeBattleEntryTransition? battleEntryTransition;
     private Task<PreparedBattlePresentation>? battleEntryPreparation;
@@ -92,11 +92,12 @@ internal sealed partial class RecreateGame
     private Task<PreparedBattlePresentation> QueueBattlePresentation(GameWorld entryWorld, Func<GameWorld.PreparedBattleEntry> prepare, bool filtering, bool useGpu, BattleEntryArtworkRequest? artworkRequest, BattleEffectTexturePreparationSource? effectSource, Action<BattleEntryTextures>? publishTextures = null)
     {
         TaskCompletionSource<PreparedBattlePresentation> publication = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Func<IReadOnlyCollection<uint>, Action>? prepareSounds = fieldAudio?.CaptureBattleSoundPreparation();
         _ = Task.Run(() =>
         {
             try
             {
-                PreparedBattlePresentation prepared = PrepareBattlePresentation(entryWorld, prepare, filtering, useGpu, artworkRequest, effectSource, publishTextures, out Action? prepareOpening);
+                PreparedBattlePresentation prepared = PrepareBattlePresentation(entryWorld, prepare, filtering, useGpu, artworkRequest, effectSource, publishTextures, prepareSounds, out Action? prepareOpening);
                 publication.SetResult(prepared);
                 // Encoded versions share this worker without becoming a condition for party reveal.
                 prepareOpening?.Invoke();
@@ -112,7 +113,7 @@ internal sealed partial class RecreateGame
         return publication.Task;
     }
 
-    private PreparedBattlePresentation PrepareBattlePresentation(GameWorld entryWorld, Func<GameWorld.PreparedBattleEntry> prepare, bool filtering, bool useGpu, BattleEntryArtworkRequest? artworkRequest, BattleEffectTexturePreparationSource? effectSource, Action<BattleEntryTextures>? publishTextures, out Action? prepareOpening)
+    private PreparedBattlePresentation PrepareBattlePresentation(GameWorld entryWorld, Func<GameWorld.PreparedBattleEntry> prepare, bool filtering, bool useGpu, BattleEntryArtworkRequest? artworkRequest, BattleEffectTexturePreparationSource? effectSource, Action<BattleEntryTextures>? publishTextures, Func<IReadOnlyCollection<uint>, Action>? prepareSounds, out Action? prepareOpening)
     {
         long start = Stopwatch.GetTimestamp();
         GameWorld.PreparedBattleEntry entry = prepare();
@@ -140,13 +141,14 @@ internal sealed partial class RecreateGame
             publishTextures?.Invoke(textures);
             EnsureLiveMenuCatalog();
             BattleEntryArtwork? artwork = PrepareBattleEntryArtwork(artworkRequest, definition);
+            Action? publishSounds = prepareSounds?.Invoke(entry.Battle.ReadInitialAttackSoundEffects());
             entry.Battle.PrepareInitialAttackPreview();
             if (useGpu)
             {
                 entry.Battle.PrepareInitialStagePackets();
             }
             prepareOpening = scene.CaptureEdenOpeningPreparation(entry.Battle, guardianEffects, entryWorld.ValidationAssets);
-            return new(entry, scene, textures, artwork, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            return new(entry, scene, textures, artwork, publishSounds, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         }
         catch
         {
@@ -227,6 +229,7 @@ internal sealed partial class RecreateGame
             }
             using DiagnosticHostPhaseTiming.Scope publication = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.AutoPlayBattleAdmissionForeground);
             entryWorld.PublishAutoPlayBattleAdmission(admission, prepared.Entry);
+            prepared.PublishSounds?.Invoke();
             PublishBattleEntryArtwork(prepared);
             lastAutoPlayBattleAdmissionMilliseconds = prepared.PreparationMilliseconds;
             prepared.Scene.RetainPreparedEffectImages(prepared.Textures.EffectImages);
@@ -293,6 +296,7 @@ internal sealed partial class RecreateGame
             bool blackPresented = battleEntryRenderedCounter == battleEntryTransition!.CompletionCounter;
             BattleEntryGcObservation? beforePublication = blackPresented ? BattleEntryGcObservation.Capture() : null;
             world!.PublishPreparedBattleEntry(prepared.Entry);
+            prepared.PublishSounds?.Invoke();
             PublishBattleEntryArtwork(prepared);
             prepared.Scene.RetainPreparedEffectImages(prepared.Textures.EffectImages);
             EnsureBattleHud(world.Battle!, prepared.Scene);

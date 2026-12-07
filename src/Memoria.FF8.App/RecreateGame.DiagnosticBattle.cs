@@ -13,7 +13,8 @@ internal sealed partial class RecreateGame
         request.Validate();
         session.StartNewGame();
         world = CreateWorld();
-        world.StartDiagnosticBattle(request);
+        BattleSession active = world.StartDiagnosticBattle(request);
+        BeginDiagnosticBattleSoundPreparation(active);
         if (request.PrepareEntryBeforePresentation)
         {
             request = world.PrepareDiagnosticEntryBeforePresentation(request, PublishDiagnosticPreparationProgress);

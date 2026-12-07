@@ -350,6 +350,7 @@ internal sealed partial class RecreateGame
             battleHud?.StopExperienceCountSound();
             DisposeBattleTextures();
             presentedBattle = active;
+            BeginDiagnosticBattleSoundPreparation(active);
             battleHudBindingSource = null;
             battleScene = preparedScene ?? new BattleScenePresentation(world is { } currentWorld && ReferenceEquals(currentWorld.Battle, active) ? currentWorld.BattleResources : PresentationBattleResources, active.ReadDefinition());
             if (preparedScene is null && battleGpu is not null && InstalledBattlePresentation.HasEligibleGuardianTextureActions(active))

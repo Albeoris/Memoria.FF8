@@ -26,10 +26,16 @@ public static class NativeBattleSequenceAudio
             pan = readPan(position);
         }
         bool overridden = sound.OverrideOnContact4 && ((contactFlags3 ?? throw new NotSupportedException("Native conditional sequence sound requires its current contact BYTE3.")) & 4) != 0;
+        byte identity = sound.ActorSound && !overridden ? readModelId(modelOwner) : (byte)0;
+        uint? effect = ReadEffect(sound, identity, actorSounds1120, overridden);
+        return effect is uint selected ? new NativeBattleModuleSound(selected, mask, anchor) { Pan = pan } : null;
+    }
+
+    internal static uint? ReadEffect(NativeBattleSequenceSound sound, byte identity, ImmutableArray<uint>? actorSounds1120, bool overridden)
+    {
         uint effect = overridden ? 31u : sound.SoundId;
         if (sound.ActorSound && !overridden)
         {
-            byte identity = readModelId(modelOwner);
             //5015A0 returns without calling46B2A0 when either original operand is outside its table.
             if (identity >= 160 || sound.SoundId >= 7)
             {
@@ -43,6 +49,6 @@ public static class NativeBattleSequenceAudio
             effect = table[identity * 7 + sound.SoundId];
         }
         //Zero is an original sound ID too:5015A0/501740 do not suppress its46B2A0 call.
-        return new(effect, mask, anchor) { Pan = pan };
+        return effect;
     }
 }

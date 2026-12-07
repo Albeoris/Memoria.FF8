@@ -7,6 +7,19 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattleSequenceAudioTests
 {
+    [Fact]
+    public void Attack_sound_dependencies_follow_the_selected_sequence_and_include_both_contact_outcomes()
+    {
+        NativeBattleGraphicsResource resource = new([3, 0, 8, 0, 10, 0, 14, 0, 0xA7, 2, 0x97, 1, 4, 0xA2, 0xB8, 89, 4, 0xA2]);
+        uint[] sounds = new uint[160 * 7];
+        sounds[7 * 10 + 1] = 210020;
+        HashSet<uint> effects = [];
+
+        NativeBattleSequenceDependencies.ReadSounds(resource, 1, 10, [.. sounds], effects);
+
+        Assert.Equal(new uint[] { 31, 210020 }, effects.Order());
+    }
+
     [Theory]
     [InlineData(true, 0, 77)]
     [InlineData(true, 4, 31)]

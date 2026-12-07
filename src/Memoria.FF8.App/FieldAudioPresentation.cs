@@ -411,7 +411,16 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
     private SoundSample ReadSoundSample(int index)
     {
         // Publish metadata together with the successfully decoded original sample.
-        return samples.TryGetValue(index, out SoundSample? sample) ? sample : new SoundSample(GlobalAudioFormat.Read(gameFiles.Resources, index));
+        if (samples.TryGetValue(index, out SoundSample? sample))
+        {
+            return sample;
+        }
+        if (preparedBattleSamples.Remove(index, out sample))
+        {
+            samples.Add(index, sample);
+            return sample;
+        }
+        return new SoundSample(GlobalAudioFormat.Read(gameFiles.Resources, index));
     }
 
     internal void PlayMusic(int track, int slot, int? volume, int fieldId, int startPoint = 0, bool forceRestart = false, bool identityResolved = false, bool noIntro = false, bool repeatUntaggedStream = false)

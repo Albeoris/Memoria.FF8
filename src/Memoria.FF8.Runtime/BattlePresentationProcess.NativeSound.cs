@@ -1,8 +1,53 @@
 namespace Memoria.FF8.Runtime;
 
+public sealed partial class BattleSession
+{
+    /// <summary>Reads possible ordinary Attack sounds from the installed equipped sequence bindings without stepping battle state.</summary>
+    public IReadOnlyCollection<uint> ReadInitialAttackSoundEffects()
+    {
+        HashSet<uint> effects = [];
+        if (Frame != 0 || NativeHostCallbacks != 0 || Presentation is not { } presentation || definition.NativeCommandSequences.Length != 39)
+        {
+            return effects;
+        }
+        foreach (BattleCombatant actor in allies)
+        {
+            if (actor.IsActive && actor.NativeAttack is not null && actor.Abilities.Contains(BattleAbility.Attack))
+            {
+                byte command = PhysicalCommand(actor) == 12 ? (byte)12 : (byte)1;
+                presentation.ReadInitialAttackSounds(actor.Id, NativeBattleActionGraphics.ResolvePlayerSequence(command, 0, 0, definition.NativeCommandSequences), IsGunbladeAttack(actor, BattleAbility.Attack), effects);
+            }
+        }
+        return effects;
+    }
+}
+
 public sealed partial class BattlePresentationProcess
 {
     public NativeGlobalSoundProcess? NativeGlobalSoundProcess { get; private set; }
+
+    internal void ReadInitialAttackSounds(string actorId, byte sequence, bool includeGunblade, HashSet<uint> effects)
+    {
+        if (resources.NativeGraphics?.Rules.ActorSounds1120 is not { } actorSounds || FindNativeGraphicsBinding(actorId) is not { } binding)
+        {
+            return;
+        }
+        NativeBattleGraphicsResource resource = binding.Resource;
+        byte soundModel = binding.ModelId < 16 ? resource.SequenceSoundModelId ?? resource.CombatStyleModelId ?? binding.ModelId : binding.ModelId;
+        byte triggerModel = binding.ModelId < 16 ? resource.CombatStyleModelId ?? binding.ModelId : binding.ModelId;
+        if (includeGunblade && triggerModel < 160)
+        {
+            effects.Add(NativeBattleTriggerAudio.ReadEffect(triggerModel, actorSounds));
+        }
+        try
+        {
+            NativeBattleSequenceDependencies.ReadSounds(resource, sequence, soundModel, actorSounds, effects);
+        }
+        catch (Exception exception) when (exception is NotSupportedException or InvalidDataException)
+        {
+            // Sequence services without a static operand contract still resolve sounds during playback.
+        }
+    }
 
     private void PublishNativeModuleSound(NativeBattleModuleSound sound, string? actorId = null, NativeBattleSequenceSound? sequence = null)
     {
