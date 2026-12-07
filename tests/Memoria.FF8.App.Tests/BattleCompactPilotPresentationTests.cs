@@ -21,7 +21,7 @@ public sealed class BattleCompactPilotPresentationTests
     [InlineData(false, false, true, true)]
     public void Culled_neighbor_keeps_its_shared_vertices_on_the_same_interpolated_model_pose(bool compact, bool separateMeshes, bool entirelyCulled, bool posed)
     {
-        NativeBattleRawMesh mesh = new([new(new(0, 0, 100), 0), new(new(10, 0, 100), 0), new(new(0, 10, 100), 0), new(new(10, 10, 100), 0)], [new(false, [0, 0, 1, 0, 2, 0]), new(false, [1, 0, 3, 0, 2, 0])]);
+        NativeBattleRawMesh mesh = new([new(new(0, 0, 100), 0), new(new(10, 0, 100), 0), new(new(0, 10, 100), 0), new(new(10, 10, 100), 0)], [new(false, [0, 0x80, 1, 0, 2, 0]), new(false, [1, 0x40, 3, 0, 2, 0])]);
         NativeBattlePreparedPresentation earlier = Prepare(1, 0, 2);
         NativeBattlePreparedPresentation later = Prepare(2, 20, entirelyCulled ? 0 : 1);
         Capture capture = new();

@@ -9,52 +9,51 @@ public sealed partial class BattleRenderer
     {
         private const int MaximumVertices = 65536;
         private Vector3[] projected = [];
-        private readonly Dictionary<(NativeBattlePilotPoseSurface First, NativeBattlePilotPoseSurface Next), int> surfaceOffsets = [];
-        private (NativeBattlePilotPoseSurface First, NativeBattlePilotPoseSurface Next) lastSurface;
-        private int lastOffset;
+        private (int Offset, int Length)[] ranges = [];
+        private int usedSurfaces;
         private int used;
 
-        internal ReadOnlyMemory<Vector3> Prepare(NativeBattlePilotPoseSurface first, NativeBattlePilotPoseSurface next, float alpha, in NativeBattlePilotProjector projector)
+        internal ReadOnlyMemory<Vector3> Prepare(NativeBattlePilotInterval interval, int surface, float alpha, in NativeBattlePilotProjector projector)
         {
-            ReadOnlySpan<Vector3> from = first.VertexPositions;
-            if (from.Length == 0)
+            int index = surface - 1;
+            if (index >= ranges.Length)
             {
-                return default;
+                Array.Resize(ref ranges, GrowPilotStorage(ranges.Length, surface, NativeBattlePilotInterval.MaximumCachedPolygons));
             }
-            if (lastSurface.First.Equals(first) && lastSurface.Next.Equals(next))
+            ref (int Offset, int Length) range = ref ranges[index];
+            if (range.Length == 0)
             {
-                return projected.AsMemory(lastOffset, from.Length);
+                range = Project(interval.ReadSurface(surface), alpha, projector);
+                usedSurfaces = Math.Max(usedSurfaces, surface);
             }
-            var key = (first, next);
-            if (!surfaceOffsets.TryGetValue(key, out int offset))
+            return range.Length > 0 ? projected.AsMemory(range.Offset, range.Length) : default;
+        }
+
+        private (int Offset, int Length) Project((NativeBattlePilotPoseSurface Earlier, NativeBattlePilotPoseSurface Later) pair, float alpha, in NativeBattlePilotProjector projector)
+        {
+            ReadOnlySpan<Vector3> from = pair.Earlier.VertexPositions;
+            if (from.Length == 0 || from.Length > MaximumVertices - used)
             {
-                if (from.Length > MaximumVertices - used)
-                {
-                    return default;
-                }
-                offset = used;
-                used += from.Length;
-                if (used > projected.Length)
-                {
-                    Array.Resize(ref projected, GrowPilotStorage(projected.Length, used, MaximumVertices));
-                }
-                ReadOnlySpan<Vector3> to = next.VertexPositions;
-                for (int vertex = 0; vertex < from.Length; vertex++)
-                {
-                    projected[offset + vertex] = projector.Project(Vector3.Lerp(from[vertex], to[vertex], alpha));
-                }
-                surfaceOffsets.Add(key, offset);
+                return (0, -1);
             }
-            lastSurface = key;
-            lastOffset = offset;
-            return projected.AsMemory(offset, from.Length);
+            int offset = used;
+            used += from.Length;
+            if (used > projected.Length)
+            {
+                Array.Resize(ref projected, GrowPilotStorage(projected.Length, used, MaximumVertices));
+            }
+            ReadOnlySpan<Vector3> to = pair.Later.VertexPositions;
+            for (int vertex = 0; vertex < from.Length; vertex++)
+            {
+                projected[offset + vertex] = projector.Project(Vector3.Lerp(from[vertex], to[vertex], alpha));
+            }
+            return (offset, from.Length);
         }
 
         internal void Clear()
         {
-            surfaceOffsets.Clear();
-            lastSurface = default;
-            lastOffset = 0;
+            Array.Clear(ranges, 0, usedSurfaces);
+            usedSurfaces = 0;
             used = 0;
         }
     }

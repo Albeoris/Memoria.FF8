@@ -98,9 +98,26 @@ public sealed partial class BattleRenderer
 
     private readonly record struct NativeBattlePilotTextureMaterial(PixelImage? Image, NativeTextureSampling Sampling);
 
-    private readonly record struct NativeBattlePilotPolygonSampling(NativeBattlePilotCornerSampler Corners, NativeBattlePilotPoseSurface Earlier, NativeBattlePilotPoseSurface Later, ReadOnlyMemory<byte> Selectors);
+    // Surface zero marks an unprepared polygon, and a negative slot uses its general corner sampler.
+    private readonly record struct NativeBattlePilotPolygonSampling(int Surface, ulong Selectors);
 
-    private readonly record struct NativeBattlePilotPrimitiveStorage(Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference>? Geometry, NativeBattlePilotPolygonSampling[]? Samplers, NativeBattlePilotTextureMaterial[]? Materials, NativeBattlePilotGeometryRanges? GeometryRanges, ushort[]? PolygonRows);
+    private sealed class NativeBattlePilotCornerBindings
+    {
+        internal NativeBattlePilotPolygonSampling[] Polygons = [];
+        internal readonly Dictionary<(NativeBattlePilotPoseSurface Earlier, NativeBattlePilotPoseSurface Later), int> SurfaceSlots = [];
+        internal readonly List<(NativeBattlePilotPoseSurface Earlier, NativeBattlePilotPoseSurface Later)> Surfaces = [];
+        internal readonly Dictionary<int, NativeBattlePilotCornerSampler> Unindexed = [];
+
+        internal void Clear(int used)
+        {
+            Array.Clear(Polygons, 0, Math.Min(used, Polygons.Length));
+            SurfaceSlots.Clear();
+            Surfaces.Clear();
+            Unindexed.Clear();
+        }
+    }
+
+    private readonly record struct NativeBattlePilotPrimitiveStorage(Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference>? Geometry, NativeBattlePilotCornerBindings? Corners, NativeBattlePilotTextureMaterial[]? Materials, NativeBattlePilotGeometryRanges? GeometryRanges, ushort[]? PolygonRows);
 
     private static int GrowPilotStorage(int capacity, int required, int maximum)
     {
@@ -110,11 +127,11 @@ public sealed partial class BattleRenderer
 
     private sealed class NativeBattlePilotInterval(NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later, string? fallbackReason, int fallbackCount, int earlierMissing, int laterMissing)
     {
-        private const int MaximumCachedPolygons = 32768;
+        internal const int MaximumCachedPolygons = 32768;
         private const int MaximumTrackedRows = MaximumCachedPolygons * 2;
         private Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference>? geometry;
         private NativeBattlePilotGeometryRanges? geometryRanges;
-        private NativeBattlePilotPolygonSampling[] polygonSamplers = [];
+        private NativeBattlePilotCornerBindings? cornerBindings;
         private ushort[] polygonRows = [];
         private NativeBattlePilotTextureMaterial[] polygonMaterials = [];
         private IReadOnlyList<NativeBattleTextureReplacement>? materialReplacements;
@@ -248,7 +265,7 @@ public sealed partial class BattleRenderer
         {
             geometry = storage.Geometry;
             geometryRanges = storage.GeometryRanges;
-            polygonSamplers = storage.Samplers ?? [];
+            cornerBindings = storage.Corners;
             polygonMaterials = storage.Materials ?? [];
             polygonRows = storage.PolygonRows ?? [];
         }
@@ -257,17 +274,17 @@ public sealed partial class BattleRenderer
         {
             geometry?.Clear();
             geometryRanges?.Clear();
-            Array.Clear(polygonSamplers, 0, Math.Min(polygonCount, polygonSamplers.Length));
+            cornerBindings?.Clear(polygonCount);
             ClearMaterials();
             if (firstVisibleRow is int first)
             {
                 Array.Clear(polygonRows, 0, Math.Min(polygonRows.Length, Earlier.Primitives.LastCommands.Length - first));
             }
-            NativeBattlePilotPrimitiveStorage retired = new(geometry, polygonSamplers, polygonMaterials, geometryRanges, polygonRows);
+            NativeBattlePilotPrimitiveStorage retired = new(geometry, cornerBindings, polygonMaterials, geometryRanges, polygonRows);
             geometry = null;
             geometryRanges = null;
             geometryPrepared = false;
-            polygonSamplers = [];
+            cornerBindings = null;
             polygonMaterials = [];
             polygonRows = [];
             firstVisibleRow = null;
@@ -322,32 +339,66 @@ public sealed partial class BattleRenderer
 
         internal NativeBattlePilotPolygonSampling PrepareCorners(NativeBattlePilotGeometryReference earlierGeometry, float alpha, int polygonRow)
         {
-            if (polygonRow >= 0)
+            NativeBattlePilotCornerBindings storage = cornerBindings ??= new();
+            if (polygonRow >= storage.Polygons.Length)
             {
-                if (polygonRow >= polygonSamplers.Length)
-                {
-                    int capacity = Math.Min(MaximumCachedPolygons, Earlier.Primitives.LastCommands.Length - firstVisibleRow.GetValueOrDefault());
-                    capacity = GrowPilotStorage(polygonSamplers.Length, capacity, MaximumCachedPolygons);
-                    Array.Resize(ref polygonSamplers, capacity);
-                }
-                ref NativeBattlePilotPolygonSampling cached = ref polygonSamplers[polygonRow];
-                if (!cached.Corners.IsPrepared)
-                {
-                    cached = SelectCorners(earlierGeometry, alpha);
-                }
-                return cached;
+                int capacity = Math.Min(MaximumCachedPolygons, Earlier.Primitives.LastCommands.Length - firstVisibleRow.GetValueOrDefault());
+                capacity = GrowPilotStorage(storage.Polygons.Length, capacity, MaximumCachedPolygons);
+                Array.Resize(ref storage.Polygons, capacity);
             }
-            return SelectCorners(earlierGeometry, alpha);
+            ref NativeBattlePilotPolygonSampling cached = ref storage.Polygons[polygonRow];
+            if (cached.Surface == 0)
+            {
+                NativeBattlePilotCornerSampler selected = SelectCorners(earlierGeometry, alpha);
+                cached = BindIndexedCorners(selected, earlierGeometry.CornerCount);
+                if (cached.Surface < 0)
+                {
+                    storage.Unindexed.Add(polygonRow, selected);
+                }
+            }
+            return cached;
         }
 
-        private NativeBattlePilotPolygonSampling SelectCorners(NativeBattlePilotGeometryReference earlierGeometry, float alpha)
+        internal NativeBattlePilotCornerSampler SelectCorners(NativeBattlePilotGeometryReference earlierGeometry, float alpha)
         {
-            NativeBattlePilotCornerSampler corners = earlierGeometry.Continuous && TryGetLaterGeometry(earlierGeometry.Identity, out NativeBattlePilotGeometryReference laterGeometry) && laterGeometry.Continuous && earlierGeometry.CornerCount == laterGeometry.CornerCount
+            return earlierGeometry.Continuous && TryGetLaterGeometry(earlierGeometry.Identity, out NativeBattlePilotGeometryReference laterGeometry) && laterGeometry.Continuous && earlierGeometry.CornerCount == laterGeometry.CornerCount
                 ? NativeBattlePilotVisualGeometry.PrepareCornerSampling(earlierGeometry, laterGeometry, alpha)
                 : NativeBattlePilotVisualGeometry.PrepareCornerSampling(earlierGeometry, earlierGeometry, 0);
-            return corners.TryGetIndexedPose(out NativeBattlePilotPoseSurface first, out NativeBattlePilotPoseSurface next, out ReadOnlyMemory<byte> selectors)
-                ? new(corners, first, next, selectors)
-                : new(corners, default, default, default);
+        }
+
+        internal NativeBattlePilotPolygonSampling BindIndexedCorners(in NativeBattlePilotCornerSampler corners, int cornerCount)
+        {
+            if (!corners.TryGetIndexedPose(out NativeBattlePilotPoseSurface earlier, out NativeBattlePilotPoseSurface later, out ReadOnlyMemory<byte> selectors))
+            {
+                return new(-1, 0);
+            }
+            NativeBattlePilotCornerBindings storage = cornerBindings ??= new();
+            var pair = (earlier, later);
+            if (!storage.SurfaceSlots.TryGetValue(pair, out int surface))
+            {
+                if (storage.Surfaces.Count == MaximumCachedPolygons)
+                {
+                    return new(-1, 0);
+                }
+                storage.Surfaces.Add(pair);
+                surface = storage.Surfaces.Count;
+                storage.SurfaceSlots.Add(pair, surface);
+            }
+            ReadOnlySpan<byte> original = selectors.Span;
+            // Only the first selector shares its upper bits with native polygon flags.
+            ulong packed = (BinaryPrimitives.ReadUInt32LittleEndian(original) & ~0xF000u) | (ulong)BinaryPrimitives.ReadUInt16LittleEndian(original[4..]) << 32;
+            if (cornerCount == 4)
+            {
+                packed |= (ulong)BinaryPrimitives.ReadUInt16LittleEndian(original[6..]) << 48;
+            }
+            return new(surface, packed);
+        }
+
+        internal (NativeBattlePilotPoseSurface Earlier, NativeBattlePilotPoseSurface Later) ReadSurface(int surface) => cornerBindings!.Surfaces[surface - 1];
+
+        internal NativeBattlePilotCornerSampler PrepareUnindexedCorners(NativeBattlePilotGeometryReference earlierGeometry, float alpha, int polygonRow)
+        {
+            return cornerBindings!.Unindexed.TryGetValue(polygonRow, out NativeBattlePilotCornerSampler cached) ? cached : SelectCorners(earlierGeometry, alpha);
         }
     }
 
@@ -531,7 +582,7 @@ public sealed partial class BattleRenderer
         internal bool IsActive;
         internal NativeBattlePilotGeometryReference Earlier;
         internal NativeBattlePilotCornerSampler Corners;
-        internal ReadOnlyMemory<byte> IndexedSelectors;
+        internal ulong IndexedSelectors;
         internal ReadOnlyMemory<Vector3> IndexedProjected;
         internal ushort Flags;
         internal float? BucketDepth;
@@ -552,14 +603,21 @@ public sealed partial class BattleRenderer
         }
 
         sample.Earlier = earlier;
-        NativeBattlePilotPolygonSampling sampling = interval.PrepareCorners(earlier, pilotAlpha, commandIndex);
-        sample.Corners = sampling.Corners;
-        sample.IndexedProjected = default;
-        if (!sampling.Selectors.IsEmpty)
+        if (commandIndex >= 0)
         {
-            NativeBattlePilotProjectedVertices projected = pilotProjectedVertices ??= new();
-            sample.IndexedSelectors = sampling.Selectors;
-            sample.IndexedProjected = projected.Prepare(sampling.Earlier, sampling.Later, pilotAlpha, pilotProjector);
+            NativeBattlePilotPolygonSampling sampling = interval.PrepareCorners(earlier, pilotAlpha, commandIndex);
+            if (!TryPrepareIndexedPilotSample(interval, sampling, ref sample))
+            {
+                SetUnindexedPilotSample(interval.PrepareUnindexedCorners(earlier, pilotAlpha, commandIndex), ref sample);
+            }
+        }
+        else
+        {
+            NativeBattlePilotCornerSampler corners = interval.SelectCorners(earlier, pilotAlpha);
+            if (!TryPrepareIndexedPilotSample(interval, interval.BindIndexedCorners(corners, earlier.CornerCount), ref sample))
+            {
+                SetUnindexedPilotSample(corners, ref sample);
+            }
         }
         sample.Perspective = perspective;
         sample.VertexWeight = perspective ? (float)((depthState.RemainingWeight < 0.99999999 ? depthState.RemainingWeight : (double)depthState.RemainingWeight - NativeBattlePrimitiveDepthState.DepthBias) / 65536) : 0;
@@ -568,9 +626,27 @@ public sealed partial class BattleRenderer
         float step = Math.Max((float)(0.9985 / (2 * NativeBattlePrimitiveOrdering.BattleTableLength)), 1f / 65536);
         sample.BucketDepth = command.OrderingBucket is int bucket ? bucket * step : null;
         sample.BucketMix = depthState.BucketMix;
-        sample.ScreenSpace = earlier.ScreenSpace;
-        sample.FocalOverride = earlier.FocalLengthOverride;
         sample.IsActive = true;
+    }
+
+    private bool TryPrepareIndexedPilotSample(NativeBattlePilotInterval interval, NativeBattlePilotPolygonSampling sampling, ref NativeBattlePilotPrimitiveSample sample)
+    {
+        if (sampling.Surface <= 0)
+        {
+            return false;
+        }
+        NativeBattlePilotProjectedVertices projected = pilotProjectedVertices ??= new();
+        sample.IndexedProjected = projected.Prepare(interval, sampling.Surface, pilotAlpha, pilotProjector);
+        sample.IndexedSelectors = sampling.Selectors;
+        return !sample.IndexedProjected.IsEmpty;
+    }
+
+    private static void SetUnindexedPilotSample(in NativeBattlePilotCornerSampler corners, ref NativeBattlePilotPrimitiveSample sample)
+    {
+        sample.IndexedProjected = default;
+        sample.Corners = corners;
+        sample.ScreenSpace = sample.Earlier.ScreenSpace;
+        sample.FocalOverride = sample.Earlier.FocalLengthOverride;
     }
 
     private bool TrySamplePilotCorner(in NativeBattlePilotPrimitiveSample sample, in NativeBattlePrimitiveViewportProjector viewport, int corner, out Vector2 position, out NativeBattlePrimitiveDepthVertex depthVertex)
@@ -585,8 +661,8 @@ public sealed partial class BattleRenderer
         Vector3 projected;
         if (!sample.IndexedProjected.IsEmpty)
         {
-            ushort selector = BinaryPrimitives.ReadUInt16LittleEndian(sample.IndexedSelectors.Span[(corner * 2)..]);
-            projected = sample.IndexedProjected.Span[corner == 0 ? selector & 0xFFF : selector];
+            ushort selector = (ushort)(sample.IndexedSelectors >> (corner * 16));
+            projected = sample.IndexedProjected.Span[selector];
         }
         else
         {
