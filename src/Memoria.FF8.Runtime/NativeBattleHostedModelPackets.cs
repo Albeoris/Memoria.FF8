@@ -135,7 +135,10 @@ internal sealed class NativeBattleHostedModelPackets
                 }
                 if (prepareKnownWrites)
                 {
-                    WriteLinkedRawPrimitive(memory, ref prepared, cursor, words.AsSpan(), links.LastHeaderLink, scratch);
+                    if (!prepared.TryWriteHostedPacket(cursor, words.AsSpan(), links.LastHeaderLink))
+                    {
+                        WriteLinkedRawPrimitive(memory, ref prepared, cursor, words.AsSpan(), links.LastHeaderLink, scratch);
+                    }
                 }
                 else
                 {
@@ -143,6 +146,7 @@ internal sealed class NativeBattleHostedModelPackets
                 }
                 cursor += words.Length * sizeof(uint);
             }
+            prepared.CompleteHostedPackets();
             return Commit(bank, end, links, memory);
         }
         catch

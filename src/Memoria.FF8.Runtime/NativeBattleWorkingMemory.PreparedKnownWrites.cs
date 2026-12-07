@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
@@ -9,6 +10,7 @@ internal sealed partial class NativeBattleWorkingMemory
     private byte[] preparedUndo = [];
     private int preparedUndoOffset;
     private int preparedUndoLength;
+    private bool? preparedKnownBytesHaveReceipts;
 
     internal NativeBattlePreparedKnownWrites PrepareKnownWrites(int offset, int length, int writeRuns, bool contiguousUndo = false)
     {
@@ -42,7 +44,24 @@ internal sealed partial class NativeBattleWorkingMemory
             preparedUndoOffset = offset;
             preparedUndoLength = length;
         }
-        return new(this, offset, offset + length, writeRuns, saveRange);
+        bool reuseKnownReceipts = saveRange && (preparedKnownBytesHaveReceipts ??= KnownBytesHaveReceipts());
+        return new(this, offset, offset + length, writeRuns, saveRange, reuseKnownReceipts);
+    }
+
+    private bool KnownBytesHaveReceipts()
+    {
+        int offset = 0;
+        // A restored image may contain implicitly known lanes outside its explicit data footprint.
+        // Once an owned byte is classified as a store the footprint retains that classification.
+        foreach (var (start, end) in DataFootprint.Ranges)
+        {
+            if (known.AsSpan(offset, start - offset).Contains(true))
+            {
+                return false;
+            }
+            offset = end;
+        }
+        return !known.AsSpan(offset, storedLength - offset).Contains(true);
     }
 
     private int RemainingJournalEntries => maxJournalEntries - byteUndo!.Count - pointerUndo!.Count - preparedUndoLength;
@@ -105,35 +124,32 @@ internal sealed partial class NativeBattleWorkingMemory
         private readonly long checkpoint;
         private readonly int end;
         private readonly bool hasRangeUndo;
+        private readonly bool reuseKnownReceipts;
         private int nextOffset;
         private int remainingRuns;
         private long expectedVersion;
+        private long packedBytes;
+        private long packedKnownBytes;
 
-        internal NativeBattlePreparedKnownWrites(NativeBattleWorkingMemory owner, int offset, int end, int writeRuns, bool hasRangeUndo)
+        internal NativeBattlePreparedKnownWrites(NativeBattleWorkingMemory owner, int offset, int end, int writeRuns, bool hasRangeUndo, bool reuseKnownReceipts)
         {
             this.owner = owner;
             checkpoint = owner.checkpointGeneration;
             this.end = end;
             this.hasRangeUndo = hasRangeUndo;
+            this.reuseKnownReceipts = reuseKnownReceipts;
             nextOffset = offset;
             remainingRuns = writeRuns;
             expectedVersion = owner.version;
+            packedBytes = 0;
+            packedKnownBytes = 0;
         }
 
         internal bool IsPrepared => owner is not null;
 
         internal void Write(int offset, scoped ReadOnlySpan<byte> source)
         {
-            NativeBattleWorkingMemory memory = owner ?? throw new InvalidOperationException("Native working memory known writes require their prepared interval.");
-            memory.RequireActive();
-            if (checkpoint != memory.checkpointGeneration || !memory.CanPrepareKnownWrites || expectedVersion != memory.version)
-            {
-                throw new InvalidOperationException("Native working memory known writes require their original checkpoint without other mutations.");
-            }
-            if (remainingRuns == 0 || source.IsEmpty || offset < nextOffset || source.Length > end - offset)
-            {
-                throw new InvalidOperationException("Native working memory known writes must be disjoint and remain within their prepared interval.");
-            }
+            NativeBattleWorkingMemory memory = RequireRun(offset, source.Length, 1);
             if (!hasRangeUndo && source.Length > memory.RemainingJournalEntries)
             {
                 // An upper bound is only a reservation. Identical bytes can still fit a tighter journal.
@@ -143,6 +159,77 @@ internal sealed partial class NativeBattleWorkingMemory
             expectedVersion = memory.version;
             nextOffset = offset + source.Length;
             remainingRuns--;
+        }
+
+        internal bool TryWriteHostedPacket(int offset, scoped ReadOnlySpan<uint> words, uint headerLink)
+        {
+            if (!hasRangeUndo || !BitConverter.IsLittleEndian)
+            {
+                return false;
+            }
+            int runs = words.Length switch
+            {
+                8 => 1,
+                10 => 2,
+                _ => throw new InvalidDataException("A packed hosted model write requires an admitted FT3 or FT4 packet.")
+            };
+            ReadOnlySpan<byte> source = MemoryMarshal.AsBytes(words);
+            int lastByte = source.Length - sizeof(ushort);
+            NativeBattleWorkingMemory memory = RequireRun(offset, lastByte, runs);
+            Span<byte> destination = memory.data.AsSpan(offset, lastByte);
+            BinaryPrimitives.WriteUInt32LittleEndian(destination, (words[0] & 0xFF000000u) | (headerLink & 0xFFFFFFu));
+            source[4..30].CopyTo(destination[4..30]);
+            MarkPackedKnown(memory, offset, 30);
+            if (runs == 2)
+            {
+                source[32..38].CopyTo(destination[32..38]);
+                MarkPackedKnown(memory, offset + 32, 6);
+            }
+            int written = runs == 2 ? 36 : 30;
+            memory.bytesWritten += written;
+            memory.storedLength = Math.Max(memory.storedLength, offset + lastByte);
+            memory.version += runs;
+            expectedVersion = memory.version;
+            nextOffset = offset + lastByte;
+            remainingRuns -= runs;
+            packedBytes += written;
+            return true;
+        }
+
+        private void MarkPackedKnown(NativeBattleWorkingMemory memory, int offset, int length)
+        {
+            Span<bool> flags = memory.known.AsSpan(offset, length);
+            if (!reuseKnownReceipts || flags.Contains(false))
+            {
+                flags.Fill(true);
+                memory.RecordStorageReceipts(offset, length, true);
+                memory.RecordKnownness(offset, length, true);
+                packedKnownBytes += length;
+            }
+        }
+
+        internal void CompleteHostedPackets()
+        {
+            if (packedBytes != 0)
+            {
+                NativeBattleTelemetry.Record(1005, NativeBattleTrafficKind.CpuCopyPayload, packedBytes);
+                NativeBattleTelemetry.Record(1005, NativeBattleTrafficKind.Fill, packedKnownBytes);
+            }
+        }
+
+        private NativeBattleWorkingMemory RequireRun(int offset, int length, int runs)
+        {
+            NativeBattleWorkingMemory memory = owner ?? throw new InvalidOperationException("Native working memory known writes require their prepared interval.");
+            memory.RequireActive();
+            if (checkpoint != memory.checkpointGeneration || !memory.CanPrepareKnownWrites || expectedVersion != memory.version)
+            {
+                throw new InvalidOperationException("Native working memory known writes require their original checkpoint without other mutations.");
+            }
+            if (remainingRuns < runs || length == 0 || offset < nextOffset || length > end - offset)
+            {
+                throw new InvalidOperationException("Native working memory known writes must be disjoint and remain within their prepared interval.");
+            }
+            return memory;
         }
     }
 }

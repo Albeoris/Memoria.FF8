@@ -335,6 +335,30 @@ public sealed class NativeBattleHostedModelPacketsTests
     }
 
     [Fact]
+    public void Packed_store_matches_generic_receipts_when_a_restored_bank_has_implicit_known_bytes()
+    {
+        NativeBattleWorkingMemorySnapshot implicitBytes = new(96, false, 80, [], [], ImmutableDictionary<int, NativeBattleResourcePointer?>.Empty, [], []);
+        NativeBattleHostedModelPackets.Snapshot fixture = new([implicitBytes, null, null, null], [0, 0, 0, 0]);
+        NativeBattleHostedModelPackets generic = NativeBattleHostedModelPackets.Restore(fixture);
+        NativeBattleHostedModelPackets packed = NativeBattleHostedModelPackets.Restore(fixture);
+        NativeBattleGeometryPrimitive triangle = Triangle(0x80);
+        NativeBattleGeometryPrimitive quad = Quad(0x81);
+        NativeBattleModelPrimitiveBatch.Builder builder = new();
+        int emission = builder.BeginEmission(new(null, null, null, default, false, false));
+        foreach (var primitive in new[] { triangle, quad })
+        {
+            builder.AddRaw(primitive.Bucket, primitive.Words.AsSpan(), primitive.VertexPayload4.AsSpan(), primitive.ProjectedCoordinates!.Value.AsSpan(), primitive.PhysicalWriteMask!.Value, default, emission);
+        }
+
+        NativeBattlePrimitiveProcess process = Process();
+        generic.Append(process, NativeBattleLogicalOrdering.Clear(), [triangle, quad]);
+        packed.Append(process, NativeBattleLogicalOrdering.Clear(), builder.Freeze());
+        NativeBattlePrimitiveReference first = new("hosted-model-070", 0, 0);
+        Assert.Equal(generic.Read(first, 80), packed.Read(first, 80));
+        Assert.Equal(JsonSerializer.Serialize(generic.Capture()), JsonSerializer.Serialize(packed.Capture()));
+    }
+
+    [Fact]
     public void Invalid_trailing_primitive_mask_and_range_leave_the_active_bytes_cursor_and_OT_unchanged()
     {
         NativeBattleHostedModelPackets packets = new();

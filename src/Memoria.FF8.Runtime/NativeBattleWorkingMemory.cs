@@ -55,6 +55,7 @@ internal sealed partial class NativeBattleWorkingMemory : IDisposable
         }
         this.logicalLength = logicalLength;
         this.initialKnownZero = initialKnownZero;
+        preparedKnownBytesHaveReceipts = !initialKnownZero;
         if (!initialKnownZero)
         {
             ExplicitCoverage.Add(0, logicalLength);
@@ -721,6 +722,7 @@ internal sealed partial class NativeBattleWorkingMemory : IDisposable
         NativeBattleTextureFileMetadata.Validate(snapshot.TextureFiles, snapshot.LogicalLength);
         NativeBattleWorkingMemory result = new(snapshot.LogicalLength, snapshot.InitialKnownZero, snapshot.StoredLength);
         result.textureFiles = snapshot.TextureFiles;
+        result.preparedKnownBytesHaveReceipts = snapshot.InitialKnownZero ? false : null;
         result.RestoreStorageReceipts(snapshot);
         result.storedLength = snapshot.StoredLength;
         Array.Fill(result.known, true, 0, snapshot.StoredLength);
