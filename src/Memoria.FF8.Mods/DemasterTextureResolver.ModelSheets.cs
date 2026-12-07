@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Resources;
@@ -13,6 +14,8 @@ public sealed partial class DemasterTextureResolver
     private static readonly Regex modelSheetOwner = new(@"\Abattle/(?<name>c0m[0-9]{3}|d[0-9a-f][cw][0-9]{3})\.dat\z", RegexOptions.CultureInvariant);
     private static readonly Regex modelSheetTarget = new(@"\Atextures/battle\.fs/hd_new/(?<name>c0m[0-9]{3}|d[0-9a-f][cw][0-9]{3})_(?<row>0|[1-5])\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex baseWeaponSheetTarget = new(@"\Atextures/battle\.fs/hd/d[0-9a-f]w[0-9]{3}_0\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private readonly ConditionalWeakTable<PixelImage, ConditionalWeakTable<PixelImage, Dictionary<ModelAtlasPlacement, WeakReference<Lazy<PixelImage>>>>> modelAtlases = new();
+    private readonly record struct ModelAtlasPlacement(int PlaneWidth, int FirstY, int? SecondY);
 
     private TextureReplacement? ResolveModelSheet(TextureBuildContext context)
     {
@@ -63,7 +66,7 @@ public sealed partial class DemasterTextureResolver
                     {
                         List<PixelImage> open = CropAnchoredPlane(decoded.MipLevels, address, planeWidth, 0);
                         PixelImage closed = CropAnchoredPlane([decoded.Image], address, planeWidth, 1)[0];
-                        TextureNativeBattleSampling eyeSampling = MonsterSampling(address, row, planeWidth, new(() => BuildModelAtlas(planeWidth, (decoded.Image, 0)))) with { AlternateXOffset = planeWidth };
+                        TextureNativeBattleSampling eyeSampling = MonsterSampling(address, row, planeWidth, ModelAtlas(planeWidth, (decoded.Image, 0))) with { AlternateXOffset = planeWidth };
                         return new(open[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, open.AsReadOnly(), new Dictionary<string, PixelImage> { ["eyes-closed"] = closed }) { NativeBattleSampling = eyeSampling };
                     }
                 }
@@ -106,7 +109,7 @@ public sealed partial class DemasterTextureResolver
         int scale = decoded.Image.Width / address.CanvasWidth;
         bool weapon = address.Owner.Path[9] == 'w';
         int atlasRow = weapon ? 224 : 128 * (int.Parse(address.Subresource.AsSpan(4), System.Globalization.CultureInfo.InvariantCulture) & 1);
-        TextureNativeBattleSampling sampling = new(weapon ? TextureNativeBattleAllocation.CharacterAtlas : TextureNativeBattleAllocation.MonsterAtlas, new(() => BuildModelAtlas(128 * scale, (decoded.Image, atlasRow * scale))), address.X * scale, (atlasRow + address.Y) * scale, levels[0].Width, levels[0].Height);
+        TextureNativeBattleSampling sampling = new(weapon ? TextureNativeBattleAllocation.CharacterAtlas : TextureNativeBattleAllocation.MonsterAtlas, ModelAtlas(128 * scale, (decoded.Image, atlasRow * scale)), address.X * scale, (atlasRow + address.Y) * scale, levels[0].Width, levels[0].Height);
         if (!weapon)
         {
             sampling = sampling with { DescriptorPage = 10 + int.Parse(address.Subresource.AsSpan(4), System.Globalization.CultureInfo.InvariantCulture) / 2 };
@@ -202,18 +205,18 @@ public sealed partial class DemasterTextureResolver
         }
     }
 
-    private static TextureReplacement ResolveMonsterMaterialUpload(TextureBuildContext context, ModFile file, TextureSourceAddress address, DecodedModImage decoded, int planeWidth, int row)
+    private TextureReplacement ResolveMonsterMaterialUpload(TextureBuildContext context, ModFile file, TextureSourceAddress address, DecodedModImage decoded, int planeWidth, int row)
     {
         if (decoded.Image.Width <= 0 || decoded.Image.Height <= 0 || (long)decoded.Image.Width > 2L * planeWidth || (long)decoded.Image.Height > (2L - (row & 1)) * planeWidth)
         {
             throw new ModTextureLoadException(file.PackageId, file.RelativePath, new InvalidDataException("Monster image copies must fit their native paired atlas allocation."));
         }
         List<PixelImage> levels = CropAnchoredPlane(decoded.MipLevels, address, planeWidth, 0);
-        TextureNativeBattleSampling sampling = MonsterSampling(address, row, planeWidth, new(() => BuildModelAtlas(planeWidth, (decoded.Image, (row & 1) * planeWidth))));
+        TextureNativeBattleSampling sampling = MonsterSampling(address, row, planeWidth, ModelAtlas(planeWidth, (decoded.Image, (row & 1) * planeWidth)));
         return new(levels[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, levels.AsReadOnly()) { NativeBattleSampling = sampling };
     }
 
-    private static TextureReplacement ResolveMonsterAtlas(TextureBuildContext context, ModFile file, TextureSourceAddress address, int row, ModFile first, ModFile second, int planeWidth)
+    private TextureReplacement ResolveMonsterAtlas(TextureBuildContext context, ModFile file, TextureSourceAddress address, int row, ModFile first, ModFile second, int planeWidth)
     {
         ModFile[] files = [first, second];
         foreach (ModFile layer in files)
@@ -266,7 +269,7 @@ public sealed partial class DemasterTextureResolver
             PixelImage? secondLevel = level < images[1].MipLevels.Count ? images[1].MipLevels[level] : null;
             levels.Add(CropModelPlane(firstLevel, queryX, queryY, cropWidth, cropHeight, secondLevel, pitch));
         }
-        TextureNativeBattleSampling sampling = MonsterSampling(address, row, planeWidth, new(() => BuildModelAtlas(planeWidth, (images[0].Image, 0), (images[1].Image, planeWidth))));
+        TextureNativeBattleSampling sampling = MonsterSampling(address, row, planeWidth, ModelAtlas(planeWidth, (images[0].Image, 0), (images[1].Image, planeWidth)));
         return new(levels[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, levels.AsReadOnly()) { NativeBattleSampling = sampling };
     }
 
@@ -276,7 +279,24 @@ public sealed partial class DemasterTextureResolver
         return new(TextureNativeBattleAllocation.MonsterAtlas, atlas, address.X * scale, (row & 1) * planeWidth + address.Y * scale, address.Width * scale, address.Height * scale) { DescriptorPage = 10 + row / 2 };
     }
 
-    private static PixelImage BuildModelAtlas(int planeWidth, params (PixelImage Image, int Y)[] rows)
+    private Lazy<PixelImage> ModelAtlas(int planeWidth, (PixelImage Image, int Y) first, (PixelImage Image, int Y)? second = null)
+    {
+        // Distinct material crops can bind the same immutable RGBA allocation. Keep the two decoded sources in their upload order.
+        var placements = modelAtlases.GetValue(first.Image, static _ => new()).GetValue(second?.Image ?? first.Image, static _ => []);
+        ModelAtlasPlacement placement = new(planeWidth, first.Y, second?.Y);
+        lock (placements)
+        {
+            if (placements.TryGetValue(placement, out var cached) && cached.TryGetTarget(out var existing))
+            {
+                return existing;
+            }
+            Lazy<PixelImage> atlas = new(() => BuildModelAtlas(planeWidth, second is { } companion ? [first, companion] : [first]));
+            placements[placement] = new(atlas);
+            return atlas;
+        }
+    }
+
+    private static PixelImage BuildModelAtlas(int planeWidth, (PixelImage Image, int Y)[] rows)
     {
         int dimension = checked(planeWidth * 2);
         PixelImage atlas = new(dimension, dimension);
@@ -352,7 +372,7 @@ public sealed partial class DemasterTextureResolver
         int selectedRow = stem[^1] - '0';
         if (pair.All(image => image is null || image.Width <= pitch * 2 && image.Height <= pitch))
         {
-            Lazy<PixelImage> atlas = new(() => BuildModelAtlas(pitch, pair.Select((image, row) => (Image: image, Y: row * pitch)).Where(layer => layer.Image is not null).Select(layer => (layer.Image!, layer.Y)).ToArray()));
+            Lazy<PixelImage> atlas = pair[0] is { } top ? ModelAtlas(pitch, (top, 0), pair[1] is { } bottom ? (bottom, pitch) : null) : ModelAtlas(pitch, (pair[1]!, pitch));
             sampling = new(TextureNativeBattleAllocation.CharacterAtlas, atlas, address.X * scale, selectedRow * pitch + address.Y * scale, levels[0].Width, levels[0].Height) { AlternateXOffset = variants is null ? null : pitch };
         }
         return new(levels[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, levels.AsReadOnly(), variants) { NativeBattleSampling = sampling };

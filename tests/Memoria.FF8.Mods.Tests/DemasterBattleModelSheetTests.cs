@@ -139,6 +139,61 @@ public sealed class DemasterBattleModelSheetTests
     }
 
     [Theory]
+    [InlineData("d0c000", 0)]
+    [InlineData("d0c000", 1)]
+    [InlineData("c0m001", 0)]
+    [InlineData("c0m001", 1)]
+    public void PairedMaterialsShareTheirLazyAtlasInEitherResolutionOrder(string name, int firstRow)
+    {
+        ModFile top = Image(Path(name, 0), blue: 71);
+        ModFile bottom = Image(Path(name, 1), blue: 143);
+        DemasterTextureResolver resolver = Resolver(top, bottom);
+        TextureReplacement first = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(name, firstRow)));
+        TextureReplacement second = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(name, 1 - firstRow)));
+        TextureNativeBattleSampling firstSampling = Assert.IsType<TextureNativeBattleSampling>(first.NativeBattleSampling);
+        TextureNativeBattleSampling secondSampling = Assert.IsType<TextureNativeBattleSampling>(second.NativeBattleSampling);
+
+        Assert.NotSame(first.Image, second.Image);
+        Assert.Same(firstSampling.Image, secondSampling.Image);
+        Assert.Equal(firstRow * 384, firstSampling.Y);
+        Assert.Equal((1 - firstRow) * 384, secondSampling.Y);
+        Assert.False(firstSampling.Image.IsValueCreated);
+
+        PixelImage atlas = firstSampling.Image.Value;
+        Assert.Equal(71, atlas[9, 17].B);
+        Assert.Equal(143, atlas[9, 401].B);
+        first.Image[9, 17] = default;
+        Assert.Equal(firstRow == 0 ? 71 : 143, atlas[9, firstSampling.Y + 17].B);
+    }
+
+    [Fact]
+    public void PublishingAnEditedOrRemovedCompanionKeepsOldAtlasPixelsAndReplacesTheHandle()
+    {
+        const string name = "d0c000";
+        ModFile top = Image(Path(name, 0), blue: 71);
+        ModFile bottom = Image(Path(name, 1), blue: 143);
+        using InMemoryResourceSource original = new(Source);
+        ResourceService resources = new(original);
+        AssetHandle<TextureValue> material = resources.GetTexture(Context(name, 0));
+        resources.Prepare(Resolver(top, bottom)).Commit();
+        PixelImage previous = material.Value.NativeBattleSampling!.Image.Value;
+
+        ModFile edited = Image(Path(name, 1), blue: 201, revision: 2);
+        resources.Prepare(new DemasterTextureResolver(new(2, [], [top, edited]))).Commit();
+        PixelImage changed = material.Value.NativeBattleSampling!.Image.Value;
+        resources.Prepare(new DemasterTextureResolver(new(3, [], [top]))).Commit();
+        PixelImage missing = material.Value.NativeBattleSampling!.Image.Value;
+
+        Assert.NotSame(previous, changed);
+        Assert.NotSame(changed, missing);
+        Assert.Equal(143, previous[9, 401].B);
+        Assert.Equal(201, changed[9, 401].B);
+        Assert.Equal(default, missing[9, 401]);
+        Assert.Equal(previous[9, 17], changed[9, 17]);
+        Assert.Equal(previous[9, 17], missing[9, 17]);
+    }
+
+    [Theory]
     [InlineData(700, 288)]
     [InlineData(768, 385)]
     [InlineData(1152, 288)]
@@ -235,7 +290,7 @@ public sealed class DemasterBattleModelSheetTests
     private static string Path(string name, int row) => $"textures/battle.fs/hd_new/{name}_{row}.png";
     private static Rgba32 Pixel(int x, int y) => new((byte)(x % 251), (byte)(y % 251), 80, 255);
 
-    private static ModFile Image(string path, int width = 384, int height = 384)
+    private static ModFile Image(string path, int width = 384, int height = 384, byte blue = 80, long revision = 1)
     {
         byte[] pixels = new byte[width * height * 4];
         for (int y = 0; y < height; y++)
@@ -246,12 +301,12 @@ public sealed class DemasterBattleModelSheetTests
                 int offset = (y * width + x) * 4;
                 pixels[offset] = color.R;
                 pixels[offset + 1] = color.G;
-                pixels[offset + 2] = color.B;
+                pixels[offset + 2] = blue;
                 pixels[offset + 3] = color.A;
             }
         }
         using MagickImage image = new(pixels, new PixelReadSettings((uint)width, (uint)height, StorageType.Char, PixelMapping.RGBA));
         byte[] encoded = image.ToByteArray(MagickFormat.Png);
-        return new("Demaster/Synthetic", ModFormat.Demaster, path, 1, () => encoded);
+        return new("Demaster/Synthetic", ModFormat.Demaster, path, revision, () => encoded);
     }
 }
