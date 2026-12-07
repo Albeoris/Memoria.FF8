@@ -247,12 +247,6 @@ public sealed class CompatibilityDistributionTests : IDisposable
         Assert.NotNull(battleDraw.Policy);
         ResourceService selected = new(installed);
         selected.Prepare(null, encodedResources: resources).Commit();
-        if (pinned.RequiredCapabilities.Contains(DrawPointMods.DocumentContract))
-        {
-            Assert.True(DrawPointMods.TryPrepare(runtime.Catalog, out DrawPointMods importedDrawPoints, out _));
-            ModFile bulk = Assert.Single(runtime.Catalog.Files, file => file.CompatibilityContract == DrawPointMods.DocumentContract);
-            Assert.Equal(256, JsonSerializer.Deserialize<JsonElement>(bulk.ReadBytes()).GetProperty("points").GetArrayLength());
-            Assert.False(importedDrawPoints.TryBuildResource(new ResourceService(installed), 1, out _, out IReadOnlyList<ModDiagnostic> stockIssues));
         if (pinned.RequiredCapabilities.Contains(NativeEffectProgramAliases.Contract))
         {
             Assert.True(NativeTableMods.TryBuildResources(runtime.Catalog, selected, out IReadOnlyList<EncodedResource> tables, out _, out IReadOnlyList<ModDiagnostic> tableDiagnostics), string.Join("\n", tableDiagnostics.Select(issue => issue.Message)));
@@ -288,6 +282,12 @@ public sealed class CompatibilityDistributionTests : IDisposable
                 Console.WriteLine($"spell-rows={string.Join(",", spells)} effect={effect} program={original} source-tim={materialized[original - 1].InitializerAsset!.Name} source-sha256={originalTextureHash} alias-tim={texture} alias-sha256={aliasTextureHash}");
             }
         }
+        if (pinned.RequiredCapabilities.Contains(DrawPointMods.DocumentContract))
+        {
+            Assert.True(DrawPointMods.TryPrepare(runtime.Catalog, out DrawPointMods importedDrawPoints, out _));
+            ModFile bulk = Assert.Single(runtime.Catalog.Files, file => file.CompatibilityContract == DrawPointMods.DocumentContract);
+            Assert.Equal(256, JsonSerializer.Deserialize<JsonElement>(bulk.ReadBytes()).GetProperty("points").GetArrayLength());
+            Assert.False(importedDrawPoints.TryBuildResource(new ResourceService(installed), 1, out _, out IReadOnlyList<ModDiagnostic> stockIssues));
             Assert.Contains(stockIssues, issue => issue.Message.Contains("spell 57", StringComparison.Ordinal));
             Assert.True(importedDrawPoints.TryBuildResource(selected, 1, out EncodedResource? imported, out _));
             byte[] baseline = NativeDrawPointCatalogReader.Read(new ResourceService(installed)).PointBytes.ToArray();
@@ -316,12 +316,6 @@ public sealed class CompatibilityDistributionTests : IDisposable
                 return bytes.ToArray();
             }
         }
-        using NativeDataResourceValidator validator = new(selected);
-        EncodedResource[] modelChunks = resources.Where(resource => resource.Content.Provenance.Contains(".dat.chunk.", StringComparison.OrdinalIgnoreCase)).ToArray();
-        List<string> rejectedModels = [];
-        foreach (EncodedResource model in modelChunks)
-        {
-            ResourceContent stock = Assert.IsType<ResourceContent>(installed.Find(model.Key));
         if (pinned.RequiredCapabilities.Contains(NativeGameplayRules.MultiItemCapability))
         {
             Assert.True(NativeGameplayRules.TryPrepare(runtime.Catalog, out NativeGameplayRules gameplay, out _));
@@ -335,6 +329,12 @@ public sealed class CompatibilityDistributionTests : IDisposable
             byte[] teachingItems = selected.Read(new ResourceKey("menu/mitem.bin"));
             Assert.DoesNotContain(Enumerable.Range(0, teachingItems.Length / 4), item => teachingItems[item * 4] == 17 && teachingItems[item * 4 + 2] == multiItem);
         }
+        using NativeDataResourceValidator validator = new(selected);
+        EncodedResource[] modelChunks = resources.Where(resource => resource.Content.Provenance.Contains(".dat.chunk.", StringComparison.OrdinalIgnoreCase)).ToArray();
+        List<string> rejectedModels = [];
+        foreach (EncodedResource model in modelChunks)
+        {
+            ResourceContent stock = Assert.IsType<ResourceContent>(installed.Find(model.Key));
             try
             {
                 if (NativeDataResourceFiles.Classify(model.Key) == NativeDataResourceKind.Enemy)
