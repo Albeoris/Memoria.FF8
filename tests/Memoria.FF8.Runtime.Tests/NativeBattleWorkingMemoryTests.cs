@@ -559,6 +559,40 @@ public sealed class NativeBattleWorkingMemoryTests
     }
 
     [Fact]
+    public void Prepared_range_undo_restores_holes_receipts_and_later_overlapping_writes()
+    {
+        using NativeBattleWorkingMemory memory = new(64, initialKnownZero: false, maxJournalEntries: 24);
+        memory.Write(4, [1, 2, 3, 4, 5, 6, 7, 8]);
+        memory.MarkUnknown(7, 1);
+        string before = JsonSerializer.Serialize(memory.Capture());
+
+        memory.BeginCheckpoint();
+        var prepared = memory.PrepareKnownWrites(0, 20, writeRuns: 2, contiguousUndo: true);
+        prepared.Write(4, [9, 10, 11, 12]);
+        prepared.Write(16, [13, 14]);
+        Assert.Equal(20, memory.JournalEntryCount);
+        Assert.Throws<NotSupportedException>(() => memory.ReadByte(14));
+
+        memory.BeginNestedCheckpoint();
+        memory.Write(6, [15, 16, 17]);
+        Assert.Equal(23, memory.JournalEntryCount);
+        memory.RollbackNestedCheckpoint();
+        Assert.Equal((byte)11, memory.ReadByte(6));
+        Assert.Equal((byte)12, memory.ReadByte(7));
+        memory.Write(7, [19]);
+        memory.RollbackCheckpoint();
+
+        Assert.Equal(before, JsonSerializer.Serialize(memory.Capture()));
+        Assert.Equal(0, memory.JournalEntryCount);
+        memory.BeginCheckpoint();
+        prepared = memory.PrepareKnownWrites(12, 4, writeRuns: 1, contiguousUndo: true);
+        prepared.Write(14, [20, 21]);
+        memory.CommitCheckpoint();
+        Assert.Equal((byte)20, memory.ReadByte(14));
+        Assert.Equal(0, memory.JournalEntryCount);
+    }
+
+    [Fact]
     public void Captured_extent_tracks_physical_stores_not_reserved_capacity_and_rollback_restores_it()
     {
         using NativeBattleWorkingMemory memory = new(1024, initialCapacity: 512);

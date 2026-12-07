@@ -119,7 +119,7 @@ internal sealed class NativeBattleHostedModelPackets
         try
         {
             NativeBattleWorkingMemory.NativeBattlePreparedKnownWrites prepared = prepareKnownWrites
-                ? memory.PrepareKnownWrites(start, knownWriteEnd - start, knownWriteRuns)
+                ? memory.PrepareKnownWrites(start, knownWriteEnd - start, knownWriteRuns, contiguousUndo: true)
                 : default;
             int cursor = start;
             for (int index = 0; index < primitives.Count; index++)

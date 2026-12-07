@@ -6,7 +6,11 @@ namespace Memoria.FF8.Runtime;
 
 internal sealed partial class NativeBattleWorkingMemory
 {
-    internal NativeBattlePreparedKnownWrites PrepareKnownWrites(int offset, int length, int writeRuns)
+    private byte[] preparedUndo = [];
+    private int preparedUndoOffset;
+    private int preparedUndoLength;
+
+    internal NativeBattlePreparedKnownWrites PrepareKnownWrites(int offset, int length, int writeRuns, bool contiguousUndo = false)
     {
         RequireRange(offset, length);
         if (!CanPrepareKnownWrites)
@@ -16,12 +20,45 @@ internal sealed partial class NativeBattleWorkingMemory
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(length);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(writeRuns);
         PrepareStorageReceipts(writeRuns, writeRuns);
-        ReserveJournal(Math.Min(length, RemainingJournalEntries), 0);
+        bool saveRange = contiguousUndo && byteUndo!.Count == 0 && preparedUndoLength == 0 && length <= RemainingJournalEntries;
+        if (!saveRange)
+        {
+            ReserveJournal(Math.Min(length, RemainingJournalEntries), 0);
+        }
         EnsureCapacity(offset + length);
-        return new(this, offset, offset + length, writeRuns);
+        if (saveRange)
+        {
+            // Hosted packet stores are issued in ascending order and may leave holes.
+            // Take one snapshot of both byte planes so rollback also preserves those holes.
+            int bytes = checked(length * 2);
+            if (preparedUndo.Length < bytes)
+            {
+                int capacity = (int)Math.Min(int.MaxValue, Math.Max(bytes, preparedUndo.Length * 2L));
+                preparedUndo = GC.AllocateUninitializedArray<byte>(capacity);
+            }
+            data.AsSpan(offset, length).CopyTo(preparedUndo);
+            MemoryMarshal.AsBytes(known.AsSpan(offset, length)).CopyTo(preparedUndo.AsSpan(length));
+            NativeBattleTelemetry.Record(1005, NativeBattleTrafficKind.CpuCopyPayload, bytes);
+            preparedUndoOffset = offset;
+            preparedUndoLength = length;
+        }
+        return new(this, offset, offset + length, writeRuns, saveRange);
     }
 
-    private int RemainingJournalEntries => maxJournalEntries - byteUndo!.Count - pointerUndo!.Count;
+    private int RemainingJournalEntries => maxJournalEntries - byteUndo!.Count - pointerUndo!.Count - preparedUndoLength;
+
+    private long RestorePreparedUndo()
+    {
+        int length = preparedUndoLength;
+        if (length == 0)
+        {
+            return 0;
+        }
+        preparedUndo.AsSpan(0, length).CopyTo(data.AsSpan(preparedUndoOffset));
+        preparedUndo.AsSpan(length, length).CopyTo(MemoryMarshal.AsBytes(known.AsSpan(preparedUndoOffset, length)));
+        preparedUndoLength = 0;
+        return length * 2L;
+    }
 
     private bool CanPrepareKnownWrites => checkpoint && nestedCheckpoints!.Count == 0 && RetainedAuthority is null &&
         pointers is null && executionReferences is null && readWindows is null && textureFiles is null;
@@ -67,15 +104,17 @@ internal sealed partial class NativeBattleWorkingMemory
         private readonly NativeBattleWorkingMemory? owner;
         private readonly long checkpoint;
         private readonly int end;
+        private readonly bool hasRangeUndo;
         private int nextOffset;
         private int remainingRuns;
         private long expectedVersion;
 
-        internal NativeBattlePreparedKnownWrites(NativeBattleWorkingMemory owner, int offset, int end, int writeRuns)
+        internal NativeBattlePreparedKnownWrites(NativeBattleWorkingMemory owner, int offset, int end, int writeRuns, bool hasRangeUndo)
         {
             this.owner = owner;
             checkpoint = owner.checkpointGeneration;
             this.end = end;
+            this.hasRangeUndo = hasRangeUndo;
             nextOffset = offset;
             remainingRuns = writeRuns;
             expectedVersion = owner.version;
@@ -95,12 +134,12 @@ internal sealed partial class NativeBattleWorkingMemory
             {
                 throw new InvalidOperationException("Native working memory known writes must be disjoint and remain within their prepared interval.");
             }
-            if (source.Length > memory.RemainingJournalEntries)
+            if (!hasRangeUndo && source.Length > memory.RemainingJournalEntries)
             {
                 // An upper bound is only a reservation. Identical bytes can still fit a tighter journal.
                 memory.PrepareMutation(offset, source.Length, source, false, 0);
             }
-            memory.WriteKnownCore(offset, source, prepared: true);
+            memory.WriteKnownCore(offset, source, prepared: true, rangeUndo: hasRangeUndo);
             expectedVersion = memory.version;
             nextOffset = offset + source.Length;
             remainingRuns--;

@@ -73,7 +73,7 @@ internal sealed partial class NativeBattleWorkingMemory : IDisposable
     public long BytesWritten => Observe(bytesWritten);
     public long GrowthCopyBytes => Observe(growthCopyBytes);
     public long CaptureBytes => Observe(captureBytes);
-    public int JournalEntryCount => Observe((byteUndo?.Count ?? 0) + (pointerUndo?.Count ?? 0));
+    public int JournalEntryCount => Observe((byteUndo?.Count ?? 0) + (pointerUndo?.Count ?? 0) + preparedUndoLength);
     public int ResourcePointerCount => Observe(pointers?.Count ?? 0);
     public bool HasCheckpoint => Observe(checkpoint);
     public int CheckpointDepth => Observe(checkpoint ? nestedCheckpoints!.Count + 1 : 0);
@@ -197,15 +197,18 @@ internal sealed partial class NativeBattleWorkingMemory : IDisposable
         WriteKnownCore(offset, source);
     }
 
-    private void WriteKnownCore(int offset, ReadOnlySpan<byte> source, bool prepared = false)
+    private void WriteKnownCore(int offset, ReadOnlySpan<byte> source, bool prepared = false, bool rangeUndo = false)
     {
-        if (prepared)
+        if (!rangeUndo)
         {
-            SavePreparedBytes(offset, source);
-        }
-        else
-        {
-            SaveBytes(offset, source.Length, source, false);
+            if (prepared)
+            {
+                SavePreparedBytes(offset, source);
+            }
+            else
+            {
+                SaveBytes(offset, source.Length, source, false);
+            }
         }
         InvalidatePointers();
         source.CopyTo(data.AsSpan(offset));
@@ -492,6 +495,7 @@ internal sealed partial class NativeBattleWorkingMemory : IDisposable
         }
         ExceptionDispatchInfo? failure = CompleteParticipantFrame(0, rollback: false);
         checkpoint = false;
+        preparedUndoLength = 0;
         byteUndo!.Clear();
         pointerUndo!.Clear();
         failure?.Throw();
@@ -500,7 +504,7 @@ internal sealed partial class NativeBattleWorkingMemory : IDisposable
     public void RollbackCheckpoint()
     {
         RequireCheckpoint();
-        long restoredBytes = RestoreUndo(0, 0, checkpointStoredLength);
+        long restoredBytes = RestoreUndo(0, 0, checkpointStoredLength) + RestorePreparedUndo();
         ExceptionDispatchInfo? failure = null;
         for (int depth = nestedCheckpoints!.Count; depth >= 0; depth--)
         {
@@ -801,6 +805,8 @@ internal sealed partial class NativeBattleWorkingMemory : IDisposable
         ownershipSuspended = false;
         data = [];
         known = [];
+        preparedUndo = [];
+        preparedUndoLength = 0;
         pointers?.Clear();
         textureFiles = null;
         textureFileCheckpoint = null;
@@ -940,7 +946,7 @@ internal sealed partial class NativeBattleWorkingMemory : IDisposable
         {
             return;
         }
-        if ((long)byteUndo!.Count + pointerUndo!.Count + bytes + metadata > maxJournalEntries)
+        if (bytes + (long)metadata > RemainingJournalEntries)
         {
             throw new InvalidOperationException("Native working memory operation exceeds its bounded checkpoint journal.");
         }
