@@ -593,6 +593,51 @@ public sealed class NativePlayerDrawTests
     }
 
     [Theory]
+    [InlineData(0, 9, 6, 6, 6)]
+    [InlineData(7, 9, 0, 6, 4)]
+    [InlineData(18, 9, 0, 6, 0)]
+    [InlineData(7, 3, 0, 3, 3)]
+    public void AuthoredSlotResistanceCanSubtractBeforeScaling(int slotResistance, int maximum, int afterDivision, int ignored, int beforeDivision)
+    {
+        BattleDrawQuantityRule rule = new(2, 5, maximum, true);
+        Assert.Equal(afterDivision, NativeBattleDrawRules.Quantity(10, 10, 20, 13, slotResistance, 36, rule));
+        Assert.Equal(ignored, NativeBattleDrawRules.Quantity(10, 10, 20, 13, slotResistance, 36, rule with { SubtractSlotResistance = false }));
+        Assert.Equal(beforeDivision, NativeBattleDrawRules.Quantity(10, 10, 20, 13, slotResistance, 36, rule with { SubtractSlotResistanceBeforeDivision = true }));
+    }
+
+    [Fact]
+    public void NativeDrawUsesSelectedSlotBeforeDivisionAndContinuesWithoutAnotherRoll()
+    {
+        BattleDefinition definition = Create().Capture().Definition;
+        definition.Combatants[3] = definition.Combatants[3] with { NativeDrawSlots = [new(1, 90), new(2, 0), new(3, 0), new(65, 0)] };
+        BattleDrawQuantityRule rule = new(1, 5, 9, true) { SubtractSlotResistanceBeforeDivision = true };
+        BattleSession original = CreateHosted(definition);
+        BattleSession battle = CreateHosted(definition with { DrawPolicy = new(Quantity: rule) });
+        Assert.Equal(3, battle.PreviewDrawQuantity(battle.Combatants[0], battle.Combatants[3], 1, 0));
+        Assert.Equal(9, battle.PreviewDrawQuantity(battle.Combatants[0], battle.Combatants[3], 2, 0));
+
+        foreach (BattleSession session in new[] { original, battle })
+        {
+            session.QueueAction("party", "source", BattleAbility.Draw, 1);
+            StepDraw(session);
+        }
+        Assert.True(original.ActiveAction!.NativeDraw!.Failed);
+        BattleNativeDrawContext prepared = Assert.IsType<BattleNativeDrawContext>(battle.ActiveAction!.NativeDraw);
+        Assert.False(prepared.Failed);
+        Assert.InRange(prepared.Quantity, (byte)3, (byte)9);
+        Assert.Equal(prepared.Quantity, prepared.Added);
+        Assert.Equal(original.Capture().Random!.Indexes.ToArray(), battle.Capture().Random!.Indexes.ToArray());
+
+        BattleSession continued = battle.ForkForContinuation();
+        Assert.Equal(rule, continued.Capture().Definition.DrawPolicy!.Quantity);
+        Assert.Equal(prepared, continued.ActiveAction!.NativeDraw);
+        Complete(battle);
+        Complete(continued);
+        Assert.Equal(2 + prepared.Added, Assert.Single(continued.Combatants[0].MagicStocks).Count);
+        Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(continued.Capture()));
+    }
+
+    [Theory]
     [InlineData(0, 100)]
     [InlineData(98, 2)]
     [InlineData(100, 0)]

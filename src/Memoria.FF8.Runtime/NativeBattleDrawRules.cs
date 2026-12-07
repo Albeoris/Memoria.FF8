@@ -11,7 +11,7 @@ public static class NativeBattleDrawRules
 
     public static NativeCharacterVitals Resolve(NativeCharacterVitals vitals, int row, int spell, int quantity, bool cast, out MagicStockMutation? mutation)
     {
-        if (spell is < 1 or > 56 || quantity is < 0 or > 100)
+        if (!vitals.SupportsStockedSpell(spell) || quantity is < 0 or > 100)
         {
             throw new ArgumentOutOfRangeException(nameof(spell));
         }
@@ -33,8 +33,9 @@ public static class NativeBattleDrawRules
         {
             numerator += rule.AssignedGuardianForceBonus;
         }
-        long quantity = (long)numerator * rule.Numerator / rule.Divisor;
-        if (rule.SubtractSlotResistance)
+        long slotAdjustedNumerator = rule.SubtractSlotResistanceBeforeDivision ? (long)numerator - slotResistance : numerator;
+        long quantity = slotAdjustedNumerator * rule.Numerator / rule.Divisor;
+        if (rule.SubtractSlotResistance && !rule.SubtractSlotResistanceBeforeDivision)
         {
             quantity -= slotResistance;
         }

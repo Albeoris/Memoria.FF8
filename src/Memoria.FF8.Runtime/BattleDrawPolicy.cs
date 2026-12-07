@@ -12,6 +12,9 @@ public sealed record BattleDrawQuantityRule(
 {
     internal static BattleDrawQuantityRule Original { get; } = new(1, 5, 9, true);
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SubtractSlotResistanceBeforeDivision { get; init; }
+
     public void Validate()
     {
         if (Numerator is < 1 or > 16 || Divisor is < 1 or > 256 || Maximum is < 1 or > 100
@@ -19,6 +22,10 @@ public sealed record BattleDrawQuantityRule(
             || AssignedGuardianForce is null && AssignedGuardianForceBonus != 0)
         {
             throw new InvalidDataException("A battle Draw quantity rule has unsupported multipliers, cap or assigned GF parameters.");
+        }
+        if (SubtractSlotResistanceBeforeDivision && !SubtractSlotResistance)
+        {
+            throw new InvalidDataException("Subtracting slot resistance before division requires slot resistance subtraction to be enabled.");
         }
     }
 }
