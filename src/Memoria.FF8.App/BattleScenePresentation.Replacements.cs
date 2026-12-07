@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
@@ -136,6 +137,7 @@ internal sealed partial class BattleScenePresentation
                 }
             }
         }
+        long remainingActorBytes = maximumBytes - (bytes - stagePlan.Bytes);
 #if MEMORIA_DX12
         // Incomplete cycles may still use the existing bounded spare preload time.
         const long maximumAnimationBytes = 32L * 1024 * 1024;
@@ -158,6 +160,7 @@ internal sealed partial class BattleScenePresentation
             }
         }
 #endif
+        AppendExpandedWeaponAtlases(filtering, definitions.Values, weapons, result, seen, maximumImages, remainingActorBytes);
         return result;
 
         void PrepareFallback(PixelImage image, bool wholePage)
@@ -179,6 +182,37 @@ internal sealed partial class BattleScenePresentation
                 return true;
             }
             return false;
+        }
+    }
+
+    internal static void AppendExpandedWeaponAtlases(bool filtering, IReadOnlyCollection<BattleCombatantDefinition> actors, IReadOnlyDictionary<string, BattleModel?> weapons, List<PixelImage> images, HashSet<PixelImage> seen, int maximumImages, long remainingBytes)
+    {
+        if (!filtering || actors.Count(actor => actor.IsPlayer && actor.InitialActive) <= 3 || images.Count >= maximumImages || remainingBytes <= 0)
+        {
+            return;
+        }
+        foreach (BattleCombatantDefinition actor in actors)
+        {
+            if (actor is not { IsPlayer: true, InitialActive: true, WeaponId: not null } || !weapons.TryGetValue(actor.Id, out BattleModel? weapon) ||
+                weapon is not { NativeWeaponTexturePack: not null, Textures: ResourceTextureList textures } || weapon.NativeGeometryBytes is not null && weapon.EditableOverride is not null)
+            {
+                continue;
+            }
+            for (int index = 0; index < textures.Count && images.Count < maximumImages && remainingBytes > 0; index++)
+            {
+                // The ordinary material pass already opens these sampler atlases. Do not materialize extra sources here.
+                if (textures.GetTexture(index) is not { IsReplacement: true, Animation: null, NativeBattleSampling: { Allocation: TextureNativeBattleAllocation.CharacterAtlas, Image.IsValueCreated: true } sampling })
+                {
+                    continue;
+                }
+                PixelImage image = sampling.Image.Value;
+                long size = (long)image.Width * image.Height * 4;
+                if (size <= remainingBytes && Bc7TextureLevel.Find(image) is null && TextureRegionUpdates.Find(image) is null && seen.Add(image))
+                {
+                    images.Add(image);
+                    remainingBytes -= size;
+                }
+            }
         }
     }
 
