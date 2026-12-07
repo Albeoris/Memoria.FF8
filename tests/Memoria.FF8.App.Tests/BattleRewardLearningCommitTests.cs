@@ -73,12 +73,33 @@ public sealed class BattleRewardLearningCommitTests
         Assert.Null(fixture.World.LastBattleRewards);
     }
 
+    [Fact]
+    public void HostedVictoryRestoresIndividualExperienceReceiptsAndCommitsReserveGrowthOnce()
+    {
+        using Fixture fixture = CreateFixture(new() { IndividualBattleExperience = true, ReserveExperienceDivisor = 3 });
+        BattleSession restored = fixture.World.Battle!;
+        Assert.NotEmpty(restored.EnemyDefeats);
+        Assert.All(restored.EnemyDefeats, defeat => Assert.Equal(restored.Combatants.Single(actor => actor.IsPlayer).Level, defeat.IndividualExperienceSlotLevels[0]));
+        Assert.True(fixture.Result.EnemyDefeats.SelectMany(defeat => defeat.IndividualExperienceSlotLevels).SequenceEqual(restored.EnemyDefeats.SelectMany(defeat => defeat.IndividualExperienceSlotLevels)));
+        NativeCharacterVitals before = fixture.Session.State.CharacterVitals!;
+        BattleResultOwners preview = fixture.World.PreviewBattleResultOwners();
+        Assert.Equal((byte)1, Assert.Single(preview.Rewards.ReserveExperienceRows));
+        ushort reserveAward = preview.Rewards.CharacterExperience[1];
+        Assert.True(reserveAward > 0);
+        Assert.Equal(before.Records[1].Experience + reserveAward, preview.CharacterVitals.Records[1].Experience);
+
+        fixture.World.ApplyBattleResult(fixture.Result.Encounter, fixture.Result);
+
+        Assert.Equal(preview.CharacterVitals.Records[1].Experience, fixture.Session.State.CharacterVitals!.Records[1].Experience);
+        Assert.Throws<InvalidOperationException>(() => fixture.World.ApplyBattleResult(fixture.Result.Encounter, fixture.Result));
+    }
+
     private static int NextChoice(BattleResultOwners preview)
     {
         return preview.CharacterVitals.GuardianForceAbilities(0).First(entry => !entry.Learned && entry.Ability != 0 && entry.Ability != preview.CharacterVitals.GuardianForces[0].Learning).Ability;
     }
 
-    private static Fixture CreateFixture()
+    private static Fixture CreateFixture(GameplayTuning? tuning = null)
     {
         using GameAssets assets = new(TestResources.GameDirectory);
         NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals().AcquireGuardianForce(0).AcquireGuardianForce(1).ToggleGuardianForceJunction(0, 0).ToggleGuardianForceJunction(0, 1).RebuildParty().Rest();
@@ -86,19 +107,30 @@ public sealed class BattleRewardLearningCommitTests
         NativeGuardianForceAbility incomplete = vitals.GuardianForceAbilities(1).First(entry => !entry.Learned && entry.Ability != 0 && entry.RequiredPoints >= 20);
         vitals = vitals.SelectGuardianForceLearning(0, completing.Ability).SelectGuardianForceLearning(1, incomplete.Ability);
         vitals = vitals.AwardGuardianForceAbilityPoints(0, checked((ushort)(completing.RequiredPoints - 1 - completing.Progress)));
-        GameSession session = new(new GameState { InputConfiguration = assets.ReadNewGameInputConfiguration(), NativeBattleMemory = assets.ReadColdProcessNativeBattleMemory(), Scene = SceneKind.Field, FieldId = 999, CharacterVitals = vitals, CharacterAppearance = assets.ReadNewGameCharacterAppearance(), Economy = assets.ReadNewGameEconomy(), BattleVariables = NativeBattleVariableState.CreateNewGame(), LimitProgress = assets.ReadNewGameLimitProgress(), SavedBattleFlags = assets.ReadNewGameSavedBattleFlags(), PocketStation = assets.ReadNewGamePocketStation(), ScannedModels = assets.ReadNewGameScannedModels(), ShotAvailability = assets.ReadNewGameShotAvailability(), GlobalRandom = assets.ReadNewGameGlobalRandom(), KnownMagic = assets.ReadNewGameKnownMagic() });
+        if (tuning?.ReserveExperienceDivisor is not null)
+        {
+            vitals.Records[1] = vitals.Records[1] with { MemberFlags = 1, Status = 0 };
+        }
+        GameplayPreferences preferences = new() { AtbMode = BattleAtbMode.Normal, Tuning = tuning ?? new() };
+        GameSession session = new(new GameState { GameplayPreferences = preferences, InputConfiguration = assets.ReadNewGameInputConfiguration(), NativeBattleMemory = assets.ReadColdProcessNativeBattleMemory(), Scene = SceneKind.Field, FieldId = 999, CharacterVitals = vitals, CharacterAppearance = assets.ReadNewGameCharacterAppearance(), Economy = assets.ReadNewGameEconomy(), BattleVariables = NativeBattleVariableState.CreateNewGame(), LimitProgress = assets.ReadNewGameLimitProgress(), SavedBattleFlags = assets.ReadNewGameSavedBattleFlags(), PocketStation = assets.ReadNewGamePocketStation(), ScannedModels = assets.ReadNewGameScannedModels(), ShotAvailability = assets.ReadNewGameShotAvailability(), GlobalRandom = assets.ReadNewGameGlobalRandom(), KnownMagic = assets.ReadNewGameKnownMagic() });
         BattleResult result;
         using (GameWorld setup = new(session, assets.GameDirectory))
         {
             BattleDefinition original = setup.CreateEncounterBattle(512);
             // Explicit combat inputs accelerate a real victory and retain the native defeat and AP receipts.
-            BattleDefinition definition = original with { NativeClockRules = null, Combatants = original.Combatants.Select(actor => actor.IsPlayer ? actor with { Attack = 255, PhysicalPower = 255, Speed = 10_000, InitialAtb = 10_000 } : actor with { CurrentHp = 1, Speed = 1 }).ToArray() };
-            BattleSession active = GameWorld.CreateLiveBattleSession(definition, new GameplayPreferences { AtbMode = BattleAtbMode.Normal }, assets, setup.BattleResources);
-            for (int frame = 0; frame < 1000 && active.Outcome == BattleOutcome.Active; frame++)
+            BattleDefinition definition = original with
             {
-                BattleCombatant? player = active.Combatants.FirstOrDefault(actor => actor.IsPlayer && actor.IsReady);
-                BattleCombatant? enemy = active.Combatants.FirstOrDefault(actor => !actor.IsPlayer && actor.IsAlive);
-                if (player is not null && enemy is not null)
+                NativeGlobalSoundProcess = NativeGlobalSoundProcess.FromBufferlessColdProcess(),
+                NativeBattleUiRandom = new(0),
+                Combatants = original.Combatants.Select(actor => actor.IsPlayer ? actor with { Attack = 255, PhysicalPower = 255, Speed = 10_000, InitialAtb = 10_000 } : actor with { CurrentHp = 1, Speed = 1 }).ToArray()
+            };
+            definition = NativeBattleComponentInputs.PrepareMusic(definition, assets.GameDirectory, 0, 5, -1);
+            BattleSession active = GameWorld.CreateLiveBattleSession(definition, preferences, assets, setup.BattleResources);
+            for (int frame = 0; frame < 3600 && active.Outcome == BattleOutcome.Active; frame++)
+            {
+                BattleCombatant? player = active.Combatants.FirstOrDefault(actor => actor.IsPlayer && active.CanChoosePlayerCommand(actor.Id));
+                BattleCombatant? enemy = active.Combatants.FirstOrDefault(actor => !actor.IsPlayer && actor.IsActive && actor.IsAlive);
+                if (active.NativeEntryReady && player is not null && enemy is not null)
                 {
                     active.QueueAttack(player.Id, enemy.Id);
                 }
@@ -107,8 +139,11 @@ public sealed class BattleRewardLearningCommitTests
             Assert.Equal(BattleOutcome.Victory, active.Outcome);
             BattleEncounterOccurrence occurrence = new("learning-commit-component", 512, setup.BattleResources.FormationSourceHash(512), SceneKind.Field, 999, 0, new string('A', 64), null);
             session.SetPendingBattleEncounter(occurrence);
-            session.SetBattle(NativeBattleStorageSnapshots.Capture(active.Capture()));
             result = setup.CaptureBattleOutcome(active, occurrence);
+            BattleSnapshot continuation = active.CaptureForContinuation();
+            session.SetLiveBattle(active);
+            session.CompleteLiveBattle();
+            session = new GameSession(session.State with { Battle = continuation });
         }
         return new Fixture(session, new GameWorld(session, assets.GameDirectory), result, completing);
     }

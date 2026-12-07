@@ -251,6 +251,13 @@ public sealed class CompatibilityDistributionTests : IDisposable
             Assert.True(NativeGameplayRules.TryPrepare(runtime.Catalog, out NativeGameplayRules rules, out _));
             Assert.Equal(new NativeHealingStatRule(48, 55, 67, 10000, 15, true), rules.HealingStat);
         }
+        if (pinned.RequiredCapabilities.Contains(NativeGameplayRules.ExperienceDistributionCapability))
+        {
+            Assert.True(NativeGameplayRules.TryPrepare(runtime.Catalog, out NativeGameplayRules experience, out _));
+            Assert.Equal(1m, experience.Tuning[NativeGameplaySetting.IndividualBattleExperience].Value);
+            Assert.Equal(3m, experience.Tuning[NativeGameplaySetting.ReserveExperienceDivisor].Value);
+            Assert.Equal(1m, experience.Tuning[NativeGameplaySetting.GuardianExperienceBelowOwnerLevel].Value);
+        }
         ResourceService selected = new(installed);
         selected.Prepare(null, encodedResources: resources).Commit();
         if (pinned.RequiredCapabilities.Contains(NativeEffectProgramAliases.Contract))

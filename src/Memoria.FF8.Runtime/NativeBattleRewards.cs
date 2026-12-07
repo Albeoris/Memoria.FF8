@@ -24,9 +24,15 @@ public sealed record BattleEnemyDefeat([property: JsonRequired] int Slot, [prope
     public string? AllocationId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeSharedExperienceBasis? SharedExperience { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<ushort> IndividualExperienceSlotLevels { get; init; }
     public string AllocationKey => AllocationId ?? $"scene-{Slot}";
     public void Validate()
     {
+        if (!IndividualExperienceSlotLevels.IsDefault && (NativeCommand is 7 or 29 || IndividualExperienceSlotLevels.Length is < 1 or > NativeCharacterVitals.ExtendedRecordCount || IndividualExperienceSlotLevels.All(level => level == 0) || IndividualExperienceSlotLevels.Any(level => level > GameplayLevelRules.HighestLevel)))
+        {
+            throw new InvalidDataException("Individual experience requires its observed active slot levels.");
+        }
         if (SharedExperience is { ResourceId: < 0 } or { ModelId: < 0 or > 239 } || SharedExperience is not null && NativeCommand is 7 or 29 || Slot is < 0 or >= ExpandedBattleFormation.MaximumRewardSlots || AllocationId is not null && string.IsNullOrWhiteSpace(AllocationId) || Level is < 1 or > GameplayLevelRules.HighestLevel || !Enum.IsDefined(Credit) || KillerRow is >= NativeCharacterVitals.ExtendedRecordCount || GuardianForceId is >= 16 || DropSelection is < -1 or > 3 || Credit == BattleDefeatCredit.Unattributed && (KillerRow is not null || GuardianForceId is not null) || Credit == BattleDefeatCredit.Character && (KillerRow is null || GuardianForceId is not null) || Credit == BattleDefeatCredit.GuardianForce && (KillerRow is null || GuardianForceId is null))
         {
             throw new InvalidDataException("Enemy defeat fact lacks its observed level, credit or selected reward branch.");
@@ -65,7 +71,10 @@ public sealed record BattleEnemyRewardDefinition(ushort KillExperience, ushort S
     }
 }
 
-public sealed record BattleExperienceAwards(IReadOnlyDictionary<byte, ushort> Characters, IReadOnlyDictionary<byte, ushort> GuardianForces);
+public sealed record BattleExperienceAwards(IReadOnlyDictionary<byte, ushort> Characters, IReadOnlyDictionary<byte, ushort> GuardianForces)
+{
+    public IReadOnlyList<byte> ReserveRows { get; init; } = [];
+}
 
 /// <summary>Current enemy operands used to settle shared experience after an escape.</summary>
 public sealed record BattleEnemyRemainingExperience(int Slot, int Level, int MaximumHp, int CurrentHp, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? NativeIndex)
@@ -168,7 +177,7 @@ public static class NativeBattleRewardDistribution
         return ExperienceForParticipatingParty(defeats, vitals, definitions, noExperience, remainingEnemies, tuning, battleRows, null, newGamePlusRewards, guardianGrowth, suppressGuardianSharedExperience, suppressCharacterExperience);
     }
 
-    internal static BattleExperienceAwards ExperienceForParticipatingParty(IReadOnlyList<BattleEnemyDefeat> defeats, NativeCharacterVitals vitals, IReadOnlyDictionary<int, BattleEnemyRewardDefinition> definitions, bool noExperience, IReadOnlyList<BattleEnemyRemainingExperience>? remainingEnemies, GameplayTuning? tuning, IReadOnlyList<byte>? battleRows, IReadOnlyList<byte>? participatingRows, NewGamePlusRewardRules? newGamePlusRewards, GuardianForceGrowthRule? guardianGrowth, bool suppressGuardianSharedExperience, bool suppressCharacterExperience)
+    internal static BattleExperienceAwards ExperienceForParticipatingParty(IReadOnlyList<BattleEnemyDefeat> defeats, NativeCharacterVitals vitals, IReadOnlyDictionary<int, BattleEnemyRewardDefinition> definitions, bool noExperience, IReadOnlyList<BattleEnemyRemainingExperience>? remainingEnemies, GameplayTuning? tuning, IReadOnlyList<byte>? battleRows, IReadOnlyList<byte>? participatingRows, NewGamePlusRewardRules? newGamePlusRewards, GuardianForceGrowthRule? guardianGrowth, bool suppressGuardianSharedExperience, bool suppressCharacterExperience, IReadOnlyList<int>? finalPartySlots = null)
     {
         newGamePlusRewards?.Validate();
         tuning ??= new();
@@ -176,6 +185,10 @@ public static class NativeBattleRewardDistribution
         if (tuning.SharedExperienceOnDefeat is null && (defeats.Any(defeat => defeat.SharedExperience is not null) || remainingEnemies?.Any(enemy => enemy.SharedExperience.HasValue) == true))
         {
             throw new InvalidDataException("Adjusted enemy experience requires its retained battle rule.");
+        }
+        if (!tuning.IndividualBattleExperience && defeats.Any(defeat => !defeat.IndividualExperienceSlotLevels.IsDefault))
+        {
+            throw new InvalidDataException("Observed individual experience levels require their retained battle rule.");
         }
         guardianGrowth?.Validate();
         vitals.Validate();
@@ -186,6 +199,8 @@ public static class NativeBattleRewardDistribution
             throw new InvalidDataException("Battle experience requires its actual nonempty combat party.");
         }
         int averageLevel = party.Sum(row => vitals.CharacterLevel(vitals.Records[row])) / party.Count;
+        Dictionary<byte, int>? individual = tuning.IndividualBattleExperience ? party.ToDictionary(row => row, _ => 0) : null;
+        int[]? individualFinalLevels = individual is null ? null : party.Select(row => vitals.CharacterLevel(vitals.Records[row])).ToArray();
         Dictionary<byte, int> personal = [];
         Dictionary<byte, int> guardian = [];
         int shared = 0;
@@ -200,6 +215,20 @@ public static class NativeBattleRewardDistribution
             }
             ushort sharedBasis = defeat.SharedExperience?.Value ?? definition.SharedExperience;
             shared = Accumulate(shared, ScaledExperience(sharedBasis, defeat.Level, averageLevel, tuning.SharedExperienceScaleLimit), newGamePlusRewards);
+            if (individual is not null)
+            {
+                for (int index = 0; index < party.Count; index++)
+                {
+                    int position = finalPartySlots?[index] ?? index;
+                    int level = defeat.IndividualExperienceSlotLevels.IsDefault ? individualFinalLevels![index] :
+                        position < defeat.IndividualExperienceSlotLevels.Length ? defeat.IndividualExperienceSlotLevels[position] : 0;
+                    if (level != 0)
+                    {
+                        byte row = party[index];
+                        individual[row] = Accumulate(individual[row], ScaledExperience(sharedBasis, defeat.Level, level, tuning.SharedExperienceScaleLimit), newGamePlusRewards);
+                    }
+                }
+            }
             // The final slots receive shared EXP, but earlier owners can still have credited a defeat.
             if (defeat.KillerRow is byte killerRow && !creditOwners.Contains(killerRow))
             {
@@ -231,27 +260,18 @@ public static class NativeBattleRewardDistribution
             {
                 continue;
             }
-            int scaled = 5 * basis * enemy.Level / averageLevel - basis;
-            int lostHp = enemy.MaximumHp - enemy.CurrentHp;
-            int partial;
-            if (tuning.SharedExperienceScaleLimit is int limit)
+            shared = Accumulate(shared, PartialExperience(enemy, basis, averageLevel, tuning.SharedExperienceScaleLimit), newGamePlusRewards);
+            if (individual is not null)
             {
-                scaled = Math.Min(scaled, limit);
-                partial = scaled;
-                if (enemy.CurrentHp != 0)
+                for (int index = 0; index < party.Count; index++)
                 {
-                    int product = unchecked(lostHp * scaled);
-                    partial = (product < 0 ? int.MaxValue : product) / enemy.MaximumHp;
+                    byte row = party[index];
+                    individual[row] = Accumulate(individual[row], PartialExperience(enemy, basis, individualFinalLevels![index], tuning.SharedExperienceScaleLimit), newGamePlusRewards);
                 }
             }
-            else
-            {
-                partial = enemy.Level > GameplayLevelRules.DefaultMaximumLevel ? (int)((long)lostHp * scaled / enemy.MaximumHp) : unchecked(lostHp * scaled) / enemy.MaximumHp;
-            }
-            ushort amount = LimitExperience(partial, enemy.Level);
-            shared = Accumulate(shared, amount, newGamePlusRewards);
         }
         Dictionary<byte, int> characters = [];
+        bool anyCharacterShare = false;
         foreach (byte row in party)
         {
             NativeCharacterVital character = vitals.Records[row];
@@ -260,26 +280,45 @@ public static class NativeBattleRewardDistribution
                 uint passive = (tuning.ExperienceBoostPassiveMask | tuning.ExperienceBlockPassiveMask) == 0 ? 0 : vitals.Definitions.EquippedStatusPassiveFlags(character.Junction.Abilities);
                 if ((passive & tuning.ExperienceBlockPassiveMask) == 0)
                 {
-                    int characterShare = (passive & tuning.ExperienceBoostPassiveMask) != 0 ? checked(shared * 2) : shared;
+                    int characterShare = individual?[row] ?? shared;
+                    if ((passive & tuning.ExperienceBoostPassiveMask) != 0)
+                    {
+                        characterShare = checked(characterShare * 2);
+                    }
+                    anyCharacterShare |= characterShare != 0;
                     int subtotal = checked(characterShare + personal.GetValueOrDefault(row));
                     characters[row] = newGamePlusRewards is null ? unchecked((ushort)subtotal) : subtotal;
                 }
             }
-            if ((character.Status & 1) != 0 && (character.Status & 4) != 0)
+            int[] assigned = character.Junction.GuardianForceAssignments.ToArray();
+            if ((character.Status & 5) == 5)
             {
+                if (tuning.GuardianExperienceBelowOwnerLevel)
+                {
+                    foreach (int id in assigned)
+                    {
+                        guardian.Remove(checked((byte)id));
+                    }
+                }
                 continue;
             }
-            int[] assigned = character.Junction.GuardianForceAssignments.ToArray();
+            HashSet<int>? eligibleGuardians = null;
+            if (tuning.GuardianExperienceBelowOwnerLevel)
+            {
+                int ownerLevel = vitals.CharacterLevel(character);
+                eligibleGuardians = assigned.Where(id => vitals.GuardianForces[id].HitPoints > 0 &&
+                    NativeStatDefinitions.Level(vitals.GuardianForces[id].Experience, vitals.Definitions.GuardianForces[id]) < ownerLevel).ToHashSet();
+            }
             foreach (int id in assigned)
             {
                 byte guardianId = checked((byte)id);
-                if (vitals.GuardianForces[id].HitPoints == 0)
+                if (vitals.GuardianForces[id].HitPoints == 0 || eligibleGuardians is not null && !eligibleGuardians.Contains(id))
                 {
                     // The result distributor clears a defeated GF's finishing-blow bank as well as withholding its shared EXP.
                     guardian.Remove(guardianId);
                     continue;
                 }
-                int share = suppressGuardianSharedExperience ? 0 : shared / assigned.Length;
+                int share = suppressGuardianSharedExperience ? 0 : shared / (eligibleGuardians?.Count ?? assigned.Length);
                 if (guardianGrowth?.AppliesTo(vitals.GuardianForces[id]) == true)
                 {
                     share = guardianGrowth.ScaleSharedExperience(share, nativeWidth: newGamePlusRewards is null);
@@ -288,7 +327,30 @@ public static class NativeBattleRewardDistribution
                 guardian[guardianId] = newGamePlusRewards is null ? unchecked((ushort)subtotal) : subtotal;
             }
         }
-        return noExperience ? new BattleExperienceAwards(new Dictionary<byte, ushort>(), new Dictionary<byte, ushort>()) : new BattleExperienceAwards(ScaleAwards(characters, tuning.ExperienceMultiplier, newGamePlusRewards), ScaleAwards(guardian, tuning.GuardianExperienceMultiplier, newGamePlusRewards));
+        List<byte> reserveRows = [];
+        if (!vitals.DreamEnabled && tuning.ReserveExperienceDivisor is int reserveDivisor)
+        {
+            int reserveShare = anyCharacterShare && !noExperience ? shared / reserveDivisor : 0;
+            for (byte row = 0; row < vitals.Records.Length; row++)
+            {
+                if (party.Contains(row) || !vitals.IsRosterMember(row))
+                {
+                    continue;
+                }
+                reserveRows.Add(row);
+                NativeCharacterVital character = vitals.Records[row];
+                if (reserveShare > 0 && (character.Status & 5) == 0 && vitals.CharacterLevel(character) < vitals.MaximumCharacterLevel)
+                {
+                    characters.Add(row, reserveShare);
+                }
+            }
+        }
+        if (noExperience)
+        {
+            characters.Clear();
+            guardian.Clear();
+        }
+        return new(ScaleAwards(characters, tuning.ExperienceMultiplier, newGamePlusRewards), ScaleAwards(guardian, tuning.GuardianExperienceMultiplier, newGamePlusRewards)) { ReserveRows = reserveRows.ToArray() };
     }
 
     private static Dictionary<byte, ushort> ScaleAwards(Dictionary<byte, int> awards, int multiplier, NewGamePlusRewardRules? newGamePlusRewards)
@@ -304,6 +366,28 @@ public static class NativeBattleRewardDistribution
         }
         int value = 5 * basis * enemyLevel / recipientLevel - basis;
         return LimitExperience(limit is int cap ? Math.Min(value, cap) : value, enemyLevel);
+    }
+
+    private static ushort PartialExperience(BattleEnemyRemainingExperience enemy, ushort basis, int recipientLevel, int? scaleLimit)
+    {
+        int scaled = 5 * basis * enemy.Level / recipientLevel - basis;
+        int lostHp = enemy.MaximumHp - enemy.CurrentHp;
+        int partial;
+        if (scaleLimit is int limit)
+        {
+            scaled = Math.Min(scaled, limit);
+            partial = scaled;
+            if (enemy.CurrentHp != 0)
+            {
+                int product = unchecked(lostHp * scaled);
+                partial = (product < 0 ? int.MaxValue : product) / enemy.MaximumHp;
+            }
+        }
+        else
+        {
+            partial = enemy.Level > GameplayLevelRules.DefaultMaximumLevel ? (int)((long)lostHp * scaled / enemy.MaximumHp) : unchecked(lostHp * scaled) / enemy.MaximumHp;
+        }
+        return LimitExperience(partial, enemy.Level);
     }
 
     private static ushort LimitExperience(int amount, int enemyLevel)

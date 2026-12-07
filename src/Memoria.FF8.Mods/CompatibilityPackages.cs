@@ -79,6 +79,7 @@ internal static class CompatibilityPackages
         NativeGameplayRules.Contract,
         NativeGameplayRules.MultiItemCapability,
         NativeGameplayRules.HealingStatCapability,
+        NativeGameplayRules.ExperienceDistributionCapability,
         NativeMenuRuleMods.Contract,
         FieldScriptMods.Contract,
         BattleDrawMods.Contract,

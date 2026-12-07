@@ -9,6 +9,20 @@ public sealed class JunctionGameplayBehaviorTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), "ff8-gameplay-import-" + Guid.NewGuid().ToString("N"));
 
     [Theory]
+    [InlineData(NativeGameplaySetting.IndividualBattleExperience)]
+    [InlineData(NativeGameplaySetting.GuardianExperienceBelowOwnerLevel)]
+    public void ExperienceSettingsUseNormalizedBooleanRules(NativeGameplaySetting setting)
+    {
+        Memoria.FF8.Runtime.GameplayTuning before = new();
+        Assert.Equal(before, NativeGameplayRules.Apply(before, setting, 0));
+        Assert.NotEqual(before, NativeGameplayRules.Apply(before, setting, 1));
+        Assert.Throws<InvalidDataException>(() => NativeGameplayRules.Apply(before, setting, 2));
+        Assert.Throws<InvalidDataException>(() => NativeGameplayRules.Apply(before, setting, 0.5m));
+        Assert.Throws<InvalidDataException>(() => NativeGameplayRules.Apply(before, NativeGameplaySetting.ReserveExperienceDivisor, 0).Validate());
+        Assert.Equal(3, NativeGameplayRules.Apply(before, NativeGameplaySetting.ReserveExperienceDivisor, 3).ReserveExperienceDivisor);
+    }
+
+    [Theory]
     [InlineData("BE5EB0792F0FB229FC231D8DC38978EBE2FC79CD2D4253AB905D81EEFB7D4221", JunctionGameplaySetting.MaximumDamage, 65535)]
     [InlineData("4E9556DB57270D0F0D3CFBAD21A80FCAFD258CF8DF326C0600547030C3DF4DC9", JunctionGameplaySetting.DrawBonus, 100)]
     [InlineData("7D4722302FE67F9492AA402004DD99BCA28EE4C04D804627BCC34306E88202F7", JunctionGameplaySetting.DrawBonus, 100)]

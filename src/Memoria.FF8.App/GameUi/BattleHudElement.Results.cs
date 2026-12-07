@@ -109,7 +109,7 @@ internal sealed partial class BattleHudElement
 
     private void DrawResultExperience(IUiCanvas canvas, UiTheme theme)
     {
-        IReadOnlyList<BattleCombatant> actors = controller.Party;
+        IReadOnlyList<BattleExperienceResultRow> actors = controller.ResultExperienceRows;
         if (actors.Count > 4)
         {
             DrawExpandedResultExperience(canvas, theme, actors);
@@ -128,7 +128,7 @@ internal sealed partial class BattleHudElement
             {
                 continue;
             }
-            BattleCombatant actor = actors[index];
+            BattleExperienceResultRow actor = actors[index];
             (uint? total, int level, uint? next) = controller.DisplayedExperience(actor);
             ResultLabel(canvas, theme, actor.Name, 40, y + 7, 145, color: actor.IsAlive ? null : new UiColor(255, 96, 96));
             ResultLabel(canvas, theme, controller.SystemText("battle.results.level-label", "Lv."), 40, y + 20, 20);
@@ -153,14 +153,14 @@ internal sealed partial class BattleHudElement
         }
     }
 
-    private void DrawFourMemberResultExperience(IUiCanvas canvas, UiTheme theme, IReadOnlyList<BattleCombatant> actors)
+    private void DrawFourMemberResultExperience(IUiCanvas canvas, UiTheme theme, IReadOnlyList<BattleExperienceResultRow> actors)
     {
         const float x = 16;
         const float width = 352;
         const float height = 37;
         for (int index = 0; index < actors.Count; index++)
         {
-            BattleCombatant actor = actors[index];
+            BattleExperienceResultRow actor = actors[index];
             float y = 34 + index * height;
             theme.Panel(canvas, ResultRect(x, y, width, height));
             (uint? total, int level, uint? next) = controller.DisplayedExperience(actor);
@@ -186,7 +186,7 @@ internal sealed partial class BattleHudElement
         }
     }
 
-    private void DrawExpandedResultExperience(IUiCanvas canvas, UiTheme theme, IReadOnlyList<BattleCombatant> actors)
+    private void DrawExpandedResultExperience(IUiCanvas canvas, UiTheme theme, IReadOnlyList<BattleExperienceResultRow> actors)
     {
         int columns = actors.Count <= 8 ? 2 : 3;
         int rows = (actors.Count + columns - 1) / columns;
@@ -198,7 +198,7 @@ internal sealed partial class BattleHudElement
         string nextLabel = controller.ResultText(31, "Next level");
         for (int index = 0; index < actors.Count; index++)
         {
-            BattleCombatant actor = actors[index];
+            BattleExperienceResultRow actor = actors[index];
             float x = 16 + index / rows * (width + gap);
             float y = 34 + index % rows * (height + gap);
             theme.Panel(canvas, ResultRect(x, y, width, height));

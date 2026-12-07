@@ -6,6 +6,7 @@ public sealed record BattleRewardSummary(IReadOnlyDictionary<byte, ushort> Chara
 {
     public ushort? AbilityPointsNotice { get; init; }
     public BattleRewardOffer[] LootOffers { get; init; } = [];
+    public IReadOnlyList<byte> ReserveExperienceRows { get; init; } = [];
     public BattleCharacterRewardPresentation[] CharacterGrowth { get; init; } = [];
     public BattleGuardianForceRewardPresentation[] GuardianForceGrowth { get; init; } = [];
 }
@@ -28,6 +29,12 @@ public static partial class BattleResultProjection
             {
                 throw new InvalidDataException("Battle result disagrees with its admitted formation.");
             }
+            if (result.Tuning.IndividualBattleExperience != admittedBattle.Tuning.IndividualBattleExperience ||
+                result.Tuning.ReserveExperienceDivisor != admittedBattle.Tuning.ReserveExperienceDivisor ||
+                result.Tuning.GuardianExperienceBelowOwnerLevel != admittedBattle.Tuning.GuardianExperienceBelowOwnerLevel)
+            {
+                throw new InvalidDataException("The result experience distribution differs from the admitted battle.");
+            }
             if (result.SuppressCharacterExperience != admittedBattle.Tuning.SuppressesCharacterExperience(admittedBattle.NativeSavedOptions))
             {
                 throw new InvalidDataException("The result experience rule differs from the admitted native settings.");
@@ -48,7 +55,7 @@ public static partial class BattleResultProjection
             }
         }
         byte[] entryRows = party;
-        (byte[] participatingRows, byte[] finalRows) = ReadPartyOccupancy(result, sourceVitals, admittedBattle, entryRows);
+        (byte[] participatingRows, byte[] finalRows, int[] finalSlots) = ReadPartyOccupancy(result, sourceVitals, admittedBattle, entryRows);
         if (!participatingRows.SequenceEqual(result.Party.Select(member => member.Row)))
         {
             throw new InvalidDataException($"Battle result party does not match its admitted character rows: recorded [{string.Join(",", result.Party.Select(member => $"{member.Row}:{member.CharacterId}"))}], current [{string.Join(",", participatingRows.Select(row => $"{row}:{sourceVitals.Records[row].CharacterId}"))}].");
@@ -196,8 +203,8 @@ public static partial class BattleResultProjection
         BattleLootOwners loot = new(economy with { Items = items }, ApplyNativeCardChange(result, sourceCards), [], []);
         if (result.Outcome is BattleOutcome.Victory or BattleOutcome.Escaped && result.RewardPolicy == BattleRewardPolicy.NativeCombat)
         {
-            experience = NativeBattleRewardDistribution.ExperienceForParticipatingParty(result.EnemyDefeats, vitals, currentEnemyRewards, noExperience, result.RemainingEnemyExperience, result.Tuning, party, participatingRows, newGamePlusRewards, result.GuardianForceGrowth, result.SuppressGuardianSharedExperience, result.SuppressCharacterExperience);
-            vitals = vitals.AwardBattleExperience(experience.Characters, experience.GuardianForces, experienceDefinition, party, result.Tuning.PermanentStatIncrement);
+            experience = NativeBattleRewardDistribution.ExperienceForParticipatingParty(result.EnemyDefeats, vitals, currentEnemyRewards, noExperience, result.RemainingEnemyExperience, result.Tuning, party, participatingRows, newGamePlusRewards, result.GuardianForceGrowth, result.SuppressGuardianSharedExperience, result.SuppressCharacterExperience, finalSlots);
+            vitals = vitals.AwardBattleExperience(experience.Characters, experience.GuardianForces, experienceDefinition, [.. party, .. experience.ReserveRows], result.Tuning.PermanentStatIncrement);
             loot = NativeBattleRewardDistribution.Loot(result.EnemyDefeats, currentEnemyRewards, loot.Economy, loot.Cards, result.NativeRewardItems, itemOrderAliases);
             List<byte> grantedCards = [.. loot.CardsGranted];
             foreach (byte id in result.NativeScriptEffects.Cards)
@@ -212,7 +219,7 @@ public static partial class BattleResultProjection
             }
             loot = loot with { CardsGranted = grantedCards.ToArray() };
         }
-        int[] eligible = result.Outcome is BattleOutcome.Victory or BattleOutcome.Escaped && !result.DebugVictory ? EligibleGuardianForces(vitals, party) : [];
+        int[] eligible = result.Outcome is BattleOutcome.Victory or BattleOutcome.Escaped && !result.DebugVictory ? EligibleGuardianForces(vitals, party, result.RewardPolicy == BattleRewardPolicy.NativeCombat && result.Tuning.GuardianExperienceBelowOwnerLevel) : [];
         if (!eligible.Order().SequenceEqual(result.RewardEligibleGuardianForceIds.Order()))
         {
             throw new InvalidDataException("Observed GF reward eligibility disagrees with the current canonical junction/HP owners.");
@@ -253,12 +260,12 @@ public static partial class BattleResultProjection
         {
             vitals = MagicCastingService.RecoverVictory(vitals, result.Encounter.OccurrenceId);
         }
-        return new BattleResultOwners(vitals.RebuildParty(), loot.Economy, loot.Cards, new BattleRewardSummary(experience.Characters, experience.GuardianForces, abilityPoints, loot.ItemsGranted, loot.CardsGranted) { AbilityPointsNotice = abilityPointsNotice, LootOffers = NativeBattleResultPresentation.GroupLootOffers(loot.Offers), CharacterGrowth = NativeBattleResultPresentation.BuildCharacters(rewardSourceVitals, vitals, party), GuardianForceGrowth = NativeBattleResultPresentation.BuildGuardianForces(rewardSourceVitals, vitals) });
+        return new BattleResultOwners(vitals.RebuildParty(), loot.Economy, loot.Cards, new BattleRewardSummary(experience.Characters, experience.GuardianForces, abilityPoints, loot.ItemsGranted, loot.CardsGranted) { AbilityPointsNotice = abilityPointsNotice, LootOffers = NativeBattleResultPresentation.GroupLootOffers(loot.Offers), ReserveExperienceRows = experience.ReserveRows, CharacterGrowth = NativeBattleResultPresentation.BuildCharacters(rewardSourceVitals, vitals, [.. party, .. experience.ReserveRows]), GuardianForceGrowth = NativeBattleResultPresentation.BuildGuardianForces(rewardSourceVitals, vitals) });
     }
 
-    public static int[] EligibleGuardianForces(NativeCharacterVitals vitals, IReadOnlyList<byte>? battleRows = null)
+    public static int[] EligibleGuardianForces(NativeCharacterVitals vitals, IReadOnlyList<byte>? battleRows = null, bool includeDefeatedGuardians = false)
     {
         // Native494D40 includes an active actor when KO is clear OR Petrify is clear. Each living junctioned GF gets full AP.
-        return (battleRows ?? vitals.CombatParty).Where(row => row != 255 && ((vitals.Records[row].Status & 1) == 0 || (vitals.Records[row].Status & 4) == 0)).SelectMany(row => vitals.Records[row].Junction.GuardianForceAssignments).Distinct().Where(id => vitals.GuardianForces[id].HitPoints > 0).Order().ToArray();
+        return (battleRows ?? vitals.CombatParty).Where(row => row != 255 && ((vitals.Records[row].Status & 1) == 0 || (vitals.Records[row].Status & 4) == 0)).SelectMany(row => vitals.Records[row].Junction.GuardianForceAssignments).Distinct().Where(id => includeDefeatedGuardians || vitals.GuardianForces[id].HitPoints > 0).Order().ToArray();
     }
 }

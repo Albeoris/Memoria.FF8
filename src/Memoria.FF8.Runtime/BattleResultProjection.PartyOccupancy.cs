@@ -2,11 +2,11 @@ namespace Memoria.FF8.Runtime;
 
 public static partial class BattleResultProjection
 {
-    private static (byte[] Participating, byte[] Active) ReadPartyOccupancy(BattleResult result, NativeCharacterVitals vitals, BattleDefinition? admitted, byte[] entry)
+    private static (byte[] Participating, byte[] Active, int[] ActiveSlots) ReadPartyOccupancy(BattleResult result, NativeCharacterVitals vitals, BattleDefinition? admitted, byte[] entry)
     {
         if (result.PartyOccupancyChanges.IsEmpty)
         {
-            return (entry, entry);
+            return (entry, entry, Enumerable.Range(0, entry.Length).ToArray());
         }
         if (admitted is null)
         {
@@ -41,6 +41,6 @@ public static partial class BattleResultProjection
             releasedStatuses[change.OutgoingRow] = change.OutgoingStatus;
             slots[position] = change.IncomingRow;
         }
-        return (participating.ToArray(), slots.OfType<byte>().ToArray());
+        return (participating.ToArray(), slots.OfType<byte>().ToArray(), Enumerable.Range(0, slots.Length).Where(position => slots[position].HasValue).ToArray());
     }
 }

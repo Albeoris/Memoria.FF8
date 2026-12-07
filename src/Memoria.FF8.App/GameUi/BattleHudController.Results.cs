@@ -11,6 +11,8 @@ public enum BattleResultPage
     GuardianForce
 }
 
+internal sealed record BattleExperienceResultRow(byte? Row, string Name, bool IsAlive, int Level);
+
 public sealed partial class BattleHudController
 {
     private Func<BattleRewardSummary, MenuController>? createGuardianForceLearning;
@@ -24,6 +26,7 @@ public sealed partial class BattleHudController
 
     private BattleRewardSummary? resultRewards;
     private NativeCharacterVitals? resultVitals;
+    private BattleExperienceResultRow[] resultExperienceRows = [];
     private BattleRewardOffer[] resultLoot = [];
     private bool resultInitialized;
     private bool experienceStarted;
@@ -53,6 +56,14 @@ public sealed partial class BattleHudController
         {
             InitializeResults();
             return resultRewards;
+        }
+    }
+    internal IReadOnlyList<BattleExperienceResultRow> ResultExperienceRows
+    {
+        get
+        {
+            InitializeResults();
+            return resultExperienceRows;
         }
     }
     internal int ResultItemIndex => resultItem;
@@ -91,6 +102,18 @@ public sealed partial class BattleHudController
                 : growth.LearnedAbilityIds.Select(ability => (growth, (int?)ability)))
             .ToArray() ?? [];
         resultVitals = session.MagicVitals;
+        IReadOnlyList<byte> reserveRows = resultRewards?.ReserveExperienceRows ?? [];
+        resultExperienceRows = Party.Where(actor => reserveRows.Count == 0 || actor.Slot is not null).Select(ExperienceResultRow).ToArray();
+        if (resultVitals is { } vitals && reserveRows.Count != 0)
+        {
+            IReadOnlyDictionary<int, string> names = TextNames();
+            resultExperienceRows = [.. resultExperienceRows, .. reserveRows.Select(row =>
+            {
+                NativeCharacterVital character = vitals.Records[row];
+                int subject = GameNames.CharacterSubject(character.CharacterId);
+                return new BattleExperienceResultRow(row, names.GetValueOrDefault(subject) ?? GameNames.DefaultName(subject), (character.Status & 1) == 0, vitals.CharacterLevel(character));
+            })];
+        }
         resultLoot = resultRewards is null ? [] : resultRewards.LootOffers.Length > 0 ? resultRewards.LootOffers.ToArray() : [.. resultRewards.Items.Select(item => new BattleRewardOffer(false, item.Id, item.Count, true)), .. resultRewards.Cards.Select(id => new BattleRewardOffer(true, id, 1, true))];
         resultLoot = NativeBattleResultPresentation.GroupLootOffers(resultLoot);
         resultInitialized = true;
@@ -134,7 +157,7 @@ public sealed partial class BattleHudController
 
     private void AdvanceExperience(long ticks, bool skip = false)
     {
-        IReadOnlyList<BattleCombatant> party = Party;
+        IReadOnlyList<BattleExperienceResultRow> party = ResultExperienceRows;
         var previousLevels = party.Where(actor => CharacterResult(actor) is { } growth && growth.FinalLevel > growth.PreviousLevel)
             .Select(actor => (Actor: actor, Level: DisplayedExperience(actor).Level))
             .ToArray();
@@ -165,17 +188,28 @@ public sealed partial class BattleHudController
         }
     }
 
-    internal ushort AwardedExperience(BattleCombatant actor)
+    private static BattleExperienceResultRow ExperienceResultRow(BattleCombatant actor)
     {
-        return actor.MagicRecordId is int row ? ResultRewards?.CharacterExperience.GetValueOrDefault(checked((byte)row)) ?? 0 : (ushort)0;
+        byte? row = actor.MagicRecordId is int id ? checked((byte)id) : null;
+        return new(row, actor.Name, actor.IsAlive, actor.Level);
     }
 
-    internal BattleCharacterRewardPresentation? CharacterResult(BattleCombatant actor)
+    internal ushort AwardedExperience(BattleCombatant actor) => AwardedExperience(ExperienceResultRow(actor));
+    internal BattleCharacterRewardPresentation? CharacterResult(BattleCombatant actor) => CharacterResult(ExperienceResultRow(actor));
+    internal uint RemainingExperience(BattleCombatant actor) => RemainingExperience(ExperienceResultRow(actor));
+    internal (uint? Total, int Level, uint? Next) DisplayedExperience(BattleCombatant actor) => DisplayedExperience(ExperienceResultRow(actor));
+
+    internal ushort AwardedExperience(BattleExperienceResultRow actor)
     {
-        return actor.MagicRecordId is int row ? ResultRewards?.CharacterGrowth.FirstOrDefault(growth => growth.Row == row) : null;
+        return actor.Row is byte row ? ResultRewards?.CharacterExperience.GetValueOrDefault(row) ?? 0 : (ushort)0;
     }
 
-    internal uint RemainingExperience(BattleCombatant actor)
+    internal BattleCharacterRewardPresentation? CharacterResult(BattleExperienceResultRow actor)
+    {
+        return actor.Row is byte row ? ResultRewards?.CharacterGrowth.FirstOrDefault(growth => growth.Row == row) : null;
+    }
+
+    internal uint RemainingExperience(BattleExperienceResultRow actor)
     {
         uint awarded = AwardedExperience(actor);
         NativeCharacterVitals? vitals = resultVitals;
@@ -202,7 +236,7 @@ public sealed partial class BattleHudController
         return (uint)Math.Max(0, awarded - consumed);
     }
 
-    internal (uint? Total, int Level, uint? Next) DisplayedExperience(BattleCombatant actor)
+    internal (uint? Total, int Level, uint? Next) DisplayedExperience(BattleExperienceResultRow actor)
     {
         BattleCharacterRewardPresentation? growth = CharacterResult(actor);
         if (growth is null)
@@ -274,7 +308,7 @@ public sealed partial class BattleHudController
             {
                 experienceStarted = true;
                 experienceSubticks = 0;
-                experienceFinished = Party.All(actor => RemainingExperience(actor) == 0);
+                experienceFinished = ResultExperienceRows.All(actor => RemainingExperience(actor) == 0);
             }
             else if (!experienceFinished)
             {

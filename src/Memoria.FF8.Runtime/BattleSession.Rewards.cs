@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattleSession
@@ -45,6 +47,21 @@ public sealed partial class BattleSession
             nativeRewardItems.Add(rewards.Drop(target.Level, selection));
         }
         BattleEnemyDefeat fact = new(slot, target.Level, credit, row, guardianForce, card, selection) { AllocationId = target.Id, NativeCommand = nativeCommand, SharedExperience = sharedExperience };
+        if (definition.Tuning.IndividualBattleExperience && nativeCommand is not (7 or 29))
+        {
+            ushort[] levels = new ushort[NativeCharacterVitals.ExtendedRecordCount];
+            foreach (BattleCombatant member in Combatants)
+            {
+                if (member.Slot is { Side: BattleSide.Allies } occupied)
+                {
+                    levels[occupied.Position] = checked((ushort)member.Level);
+                }
+            }
+            if (levels.Any(level => level != 0))
+            {
+                fact = fact with { IndividualExperienceSlotLevels = levels.ToImmutableArray() };
+            }
+        }
         fact.Validate();
         if (guardianForce is byte id)
         {
@@ -68,6 +85,10 @@ public sealed partial class BattleSession
         foreach (BattleEnemyDefeat defeat in defeats)
         {
             defeat.Validate();
+            if (!defeat.IndividualExperienceSlotLevels.IsDefault && !definition.Tuning.IndividualBattleExperience)
+            {
+                throw new InvalidDataException("Observed individual experience levels require their retained battle rule.");
+            }
             if (defeat.SharedExperience is not null && definition.Tuning.SharedExperienceOnDefeat is null)
             {
                 throw new InvalidDataException("Adjusted enemy experience requires its retained battle rule.");

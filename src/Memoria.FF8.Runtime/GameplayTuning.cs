@@ -22,6 +22,12 @@ public sealed record GameplayTuning : IJsonOnDeserialized
     public bool UseExpandedEnemyTypes { get; init; }
     public bool UseRegularRenzokukenAgainstStoppedTargets { get; init; }
     public int? SharedExperienceScaleLimit { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IndividualBattleExperience { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ReserveExperienceDivisor { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool GuardianExperienceBelowOwnerLevel { get; init; }
     public NativeSharedExperienceRule? SharedExperienceOnDefeat { get; init; }
     public uint ExperienceBoostPassiveMask { get; init; }
     public uint ExperienceBlockPassiveMask { get; init; }
@@ -85,7 +91,7 @@ public sealed record GameplayTuning : IJsonOnDeserialized
 
     public bool Equals(GameplayTuning? other)
     {
-        return other is not null && DrawBonus == other.DrawBonus && ApMultiplier == other.ApMultiplier && ExperienceMultiplier == other.ExperienceMultiplier && GuardianExperienceMultiplier == other.GuardianExperienceMultiplier && UnlimitedMagic == other.UnlimitedMagic && LevelBasedStatBonuses == other.LevelBasedStatBonuses && MaximumDamage == other.MaximumDamage && RareItem == other.RareItem && UnrestrictedScanRotation == other.UnrestrictedScanRotation && UseStandardScan == other.UseStandardScan && RevealScanAffinities == other.RevealScanAffinities && UseExpandedEnemyTypes == other.UseExpandedEnemyTypes && UseRegularRenzokukenAgainstStoppedTargets == other.UseRegularRenzokukenAgainstStoppedTargets && SharedExperienceScaleLimit == other.SharedExperienceScaleLimit && SharedExperienceOnDefeat == other.SharedExperienceOnDefeat && ExperienceBoostPassiveMask == other.ExperienceBoostPassiveMask && ExperienceBlockPassiveMask == other.ExperienceBlockPassiveMask && UseSavedExperienceSetting == other.UseSavedExperienceSetting && MugRateGuardianForce == other.MugRateGuardianForce && MugRateGuardianForceMultiplier == other.MugRateGuardianForceMultiplier && GuaranteedMugCharacter == other.GuaranteedMugCharacter && DuelTimerWeapon == other.DuelTimerWeapon && DuelTimerRawBonus == other.DuelTimerRawBonus && DuelManualLearnedMask == other.DuelManualLearnedMask && HonorDuelFinisherFlag == other.HonorDuelFinisherFlag && DisablePauseDuringDuel == other.DisablePauseDuringDuel && AiAddRandomOnOperand203 == other.AiAddRandomOnOperand203 && UseCrtBattleRandom == other.UseCrtBattleRandom && ShowStatusImmunityFeedback == other.ShowStatusImmunityFeedback && MultiItemCommand == other.MultiItemCommand && Slots == other.Slots && ShotTimerWeapon == other.ShotTimerWeapon && ShotTimerRawBonus == other.ShotTimerRawBonus && CrisisLevelOneGuardianForce == other.CrisisLevelOneGuardianForce && ScanHiddenHpModel == other.ScanHiddenHpModel && CardRate == other.CardRate && EscapeHealth == other.EscapeHealth && DevourHp == other.DevourHp && HealingStat == other.HealingStat && PermanentStatIncrement == other.PermanentStatIncrement && BattleMinorRevivalDivisor == other.BattleMinorRevivalDivisor && FieldMagicRevivalDivisor == other.FieldMagicRevivalDivisor && FieldItemRevivalDivisor == other.FieldItemRevivalDivisor && AngeloSearchSuccessText == other.AngeloSearchSuccessText && DeathResistanceGuardianForce == other.DeathResistanceGuardianForce && DeathResistanceBonus == other.DeathResistanceBonus;
+        return other is not null && DrawBonus == other.DrawBonus && ApMultiplier == other.ApMultiplier && ExperienceMultiplier == other.ExperienceMultiplier && GuardianExperienceMultiplier == other.GuardianExperienceMultiplier && UnlimitedMagic == other.UnlimitedMagic && LevelBasedStatBonuses == other.LevelBasedStatBonuses && MaximumDamage == other.MaximumDamage && RareItem == other.RareItem && UnrestrictedScanRotation == other.UnrestrictedScanRotation && UseStandardScan == other.UseStandardScan && RevealScanAffinities == other.RevealScanAffinities && UseExpandedEnemyTypes == other.UseExpandedEnemyTypes && UseRegularRenzokukenAgainstStoppedTargets == other.UseRegularRenzokukenAgainstStoppedTargets && SharedExperienceScaleLimit == other.SharedExperienceScaleLimit && SharedExperienceOnDefeat == other.SharedExperienceOnDefeat && IndividualBattleExperience == other.IndividualBattleExperience && ReserveExperienceDivisor == other.ReserveExperienceDivisor && GuardianExperienceBelowOwnerLevel == other.GuardianExperienceBelowOwnerLevel && ExperienceBoostPassiveMask == other.ExperienceBoostPassiveMask && ExperienceBlockPassiveMask == other.ExperienceBlockPassiveMask && UseSavedExperienceSetting == other.UseSavedExperienceSetting && MugRateGuardianForce == other.MugRateGuardianForce && MugRateGuardianForceMultiplier == other.MugRateGuardianForceMultiplier && GuaranteedMugCharacter == other.GuaranteedMugCharacter && DuelTimerWeapon == other.DuelTimerWeapon && DuelTimerRawBonus == other.DuelTimerRawBonus && DuelManualLearnedMask == other.DuelManualLearnedMask && HonorDuelFinisherFlag == other.HonorDuelFinisherFlag && DisablePauseDuringDuel == other.DisablePauseDuringDuel && AiAddRandomOnOperand203 == other.AiAddRandomOnOperand203 && UseCrtBattleRandom == other.UseCrtBattleRandom && ShowStatusImmunityFeedback == other.ShowStatusImmunityFeedback && MultiItemCommand == other.MultiItemCommand && Slots == other.Slots && ShotTimerWeapon == other.ShotTimerWeapon && ShotTimerRawBonus == other.ShotTimerRawBonus && CrisisLevelOneGuardianForce == other.CrisisLevelOneGuardianForce && ScanHiddenHpModel == other.ScanHiddenHpModel && CardRate == other.CardRate && EscapeHealth == other.EscapeHealth && DevourHp == other.DevourHp && HealingStat == other.HealingStat && PermanentStatIncrement == other.PermanentStatIncrement && BattleMinorRevivalDivisor == other.BattleMinorRevivalDivisor && FieldMagicRevivalDivisor == other.FieldMagicRevivalDivisor && FieldItemRevivalDivisor == other.FieldItemRevivalDivisor && AngeloSearchSuccessText == other.AngeloSearchSuccessText && DeathResistanceGuardianForce == other.DeathResistanceGuardianForce && DeathResistanceBonus == other.DeathResistanceBonus;
     }
 
     public override int GetHashCode()
@@ -106,6 +112,9 @@ public sealed record GameplayTuning : IJsonOnDeserialized
         hash.Add(UseRegularRenzokukenAgainstStoppedTargets);
         hash.Add(SharedExperienceScaleLimit);
         hash.Add(SharedExperienceOnDefeat);
+        hash.Add(IndividualBattleExperience);
+        hash.Add(ReserveExperienceDivisor);
+        hash.Add(GuardianExperienceBelowOwnerLevel);
         hash.Add(ExperienceBoostPassiveMask);
         hash.Add(ExperienceBlockPassiveMask);
         hash.Add(UseSavedExperienceSetting);
@@ -145,6 +154,10 @@ public sealed record GameplayTuning : IJsonOnDeserialized
         if (DrawBonus is < 0 or > 100 || ApMultiplier is < 0 or > 100 || ExperienceMultiplier is < 0 or > 100 || GuardianExperienceMultiplier is < 0 or > 100 || MaximumDamage is < 0 or > 100000 || RareItem is null)
         {
             throw new InvalidDataException("Gameplay rule values exceed their supported ranges.");
+        }
+        if (ReserveExperienceDivisor is < 1 or > 60000)
+        {
+            throw new InvalidDataException("The reserve experience divisor must be between 1 and 60000.");
         }
         if (SharedExperienceScaleLimit is < 1 or > 60000)
         {

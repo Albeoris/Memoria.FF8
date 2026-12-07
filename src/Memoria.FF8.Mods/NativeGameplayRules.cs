@@ -57,7 +57,10 @@ public enum NativeGameplaySetting
     AiAddRandomOnOperand203,
     UseCrtBattleRandom,
     ShowStatusImmunityFeedback,
-    MultiItemCommand
+    MultiItemCommand,
+    IndividualBattleExperience,
+    ReserveExperienceDivisor,
+    GuardianExperienceBelowOwnerLevel
 }
 
 public sealed record NativeGameplayOverride([property: JsonRequired] NativeGameplaySetting Setting, [property: JsonRequired] decimal Value);
@@ -77,6 +80,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
     internal const string Contract = "native-gameplay-rules-v1";
     internal const string MultiItemCapability = "native-battle-multi-item-v1";
     internal const string HealingStatCapability = "native-healing-stat-v1";
+    internal const string ExperienceDistributionCapability = "native-experience-distribution-v1";
     public const string PayloadPath = "gameplay/rules.json";
     internal const string InvalidDocument = "Memoria.InvalidGameplayRules";
     private const int MaximumBytes = 64 * 1024;
@@ -318,6 +322,9 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             NativeGameplaySetting.UseExpandedEnemyTypes => tuning with { UseExpandedEnemyTypes = Boolean(value) },
             NativeGameplaySetting.UseRegularRenzokukenAgainstStoppedTargets => tuning with { UseRegularRenzokukenAgainstStoppedTargets = Boolean(value) },
             NativeGameplaySetting.SharedExperienceScaleLimit => tuning with { SharedExperienceScaleLimit = Integer(value) },
+            NativeGameplaySetting.IndividualBattleExperience => tuning with { IndividualBattleExperience = Boolean(value) },
+            NativeGameplaySetting.ReserveExperienceDivisor => tuning with { ReserveExperienceDivisor = Integer(value) },
+            NativeGameplaySetting.GuardianExperienceBelowOwnerLevel => tuning with { GuardianExperienceBelowOwnerLevel = Boolean(value) },
             NativeGameplaySetting.ExperienceBoostPassiveMask => tuning with { ExperienceBoostPassiveMask = checked((uint)Integer(value)) },
             NativeGameplaySetting.ExperienceBlockPassiveMask => tuning with { ExperienceBlockPassiveMask = checked((uint)Integer(value)) },
             NativeGameplaySetting.UseSavedExperienceSetting => tuning with { UseSavedExperienceSetting = Boolean(value) },

@@ -8,6 +8,54 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class BattleResultsSequenceTests
 {
+    [Fact]
+    public void ReserveLevelGainUsesInstalledCurveAndKeepsTheNativeResultsOpenUntilCounted()
+    {
+        using GameAssets assets = new(TestResources.GameDirectory);
+        NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals();
+        NativeCharacterVital reserve = vitals.Records[1];
+        uint threshold = NativeStatDefinitions.ExperienceForLevel(10, vitals.Definitions.Characters[reserve.CharacterId]);
+        vitals.Records[1] = reserve with { MemberFlags = 1, Experience = threshold - 1, Status = 0 };
+        NativeCharacterVital fighter = vitals.Records[0];
+        int fighterLevel = vitals.CharacterLevel(fighter);
+        BattleEncounterOccurrence encounter = new("reserve-exp-presentation", 0, new string('A', 64), SceneKind.Field, 0, 0, new string('B', 64), null);
+        BattleResult result = new(encounter, BattleOutcome.Victory,
+            [new(0, fighter.CharacterId, fighter.HitPoints.Minimum, fighter.HitPoints.Minimum, fighter.Status, fighter.Status, [])], [], [0], [], false, BattleRewardPolicy.NativeCombat,
+            [new(0, fighterLevel, BattleDefeatCredit.Unattributed, null, null, false, -1)])
+        {
+            EnemySlotCount = 1,
+            Tuning = new() { ReserveExperienceDivisor = 3 }
+        };
+        using BattleAssets battleAssets = new(TestResources.GameDirectory);
+        BattleEnemyRewardDefinition definition = battleAssets.ReadEnemyRewards(0);
+        BattleResultOwners Project() => BattleResultProjection.Apply(result, vitals, assets.ReadNewGameEconomy(), new Dictionary<int, int> { [0] = 0 }, new Dictionary<int, BattleEnemyRewardDefinition> { [0] = definition }, assets.ReadNativeBattleExperienceDefinition(), null, false);
+        BattleResultOwners owners = Project();
+        ushort award = checked((ushort)(definition.SharedExperience * 4 / 3));
+        Assert.True(award > 0);
+        Assert.Equal(award, owners.Rewards.CharacterExperience[1]);
+        Assert.Equal(threshold - 1 + award, owners.CharacterVitals.Records[1].Experience);
+        Assert.Equal(threshold - 1, vitals.Records[1].Experience);
+        int completions = 0;
+        BattleHudController hud = new(Session(0, vitals), (_, _) => { }, () => { }, () => { }, () => completions++, previewRewards: () => Project().Rewards,
+            battleNames: new Dictionary<int, string> { [GameNames.CharacterSubject(reserve.CharacterId)] = "Reserve name" });
+        BattleExperienceResultRow row = Assert.Single(hud.ResultExperienceRows, member => member.Row == 1);
+        Assert.Equal("Reserve name", row.Name);
+        Assert.Equal(9, hud.DisplayedExperience(row).Level);
+        Assert.Equal((uint)award, hud.RemainingExperience(row));
+        UiView view = hud.BuildView();
+        view.Resize(960, 672);
+        RecordingCanvas canvas = new();
+        view.Draw(canvas, new UiTheme());
+        Assert.Contains("Reserve name", canvas.Texts);
+        Confirm(hud);
+        Assert.True(hud.ExperienceCounting);
+        Confirm(hud);
+        Assert.True(hud.ExperienceFinished);
+        Assert.True(hud.DisplayedExperience(row).Level >= 10);
+        Assert.Equal(0u, hud.RemainingExperience(row));
+        Assert.Equal(0, completions);
+    }
+
     [Theory]
     [InlineData(4, 1)]
     [InlineData(8, 2)]

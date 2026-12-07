@@ -23,7 +23,7 @@ internal sealed partial class GameWorld
         {
             guardianForces[gf.Id] = guardianForces[gf.Id] with { HitPoints = gf.HitPoints };
         }
-        return BattleResultProjection.EligibleGuardianForces(vitals with { Records = records, GuardianForces = guardianForces }, occupiedRows);
+        return BattleResultProjection.EligibleGuardianForces(vitals with { Records = records, GuardianForces = guardianForces }, occupiedRows, completed.Definition.Tuning.GuardianExperienceBelowOwnerLevel);
     }
 
     private static BattleGuardianForceCompatibilityChange[] CaptureGuardianForceCompatibilityChanges(BattleSnapshot completed, IReadOnlyList<BattlePartyResult> party)

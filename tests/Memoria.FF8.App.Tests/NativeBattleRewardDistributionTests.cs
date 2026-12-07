@@ -161,6 +161,89 @@ public sealed class NativeBattleRewardDistributionTests
         Assert.Equal(before, JsonSerializer.Serialize(vitals));
     }
 
+    [Fact]
+    public void IndividualExperienceReplaysObservedSlotLevelsWhileReservesKeepTheAverageShare()
+    {
+        using GameAssets assets = new(TestResources.GameDirectory);
+        NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals();
+        for (int row = 0; row < 7; row++)
+        {
+            NativeCharacterVital character = vitals.Records[row];
+            int level = row switch { 0 => 10, 1 => 20, 5 => 100, _ => 40 };
+            vitals.Records[row] = character with
+            {
+                MemberFlags = row == 6 ? (ushort)0 : (ushort)1,
+                Experience = NativeStatDefinitions.ExperienceForLevel(level, vitals.Definitions.Characters[character.CharacterId]),
+                Status = row switch { 3 => 1, 4 => 4, _ => 0 },
+                HitPoints = row == 3 ? new(0, 0) : character.HitPoints
+            };
+        }
+        vitals = vitals with { CombatParty = [0, 1, 255] };
+        GameplayTuning tuning = new() { IndividualBattleExperience = true, ReserveExperienceDivisor = 3 };
+        BattleEnemyDefeat defeat = new(0, 15, BattleDefeatCredit.Unattributed, null, null, false, -1) { IndividualExperienceSlotLevels = [10, 25] };
+        defeat = JsonSerializer.Deserialize<BattleEnemyDefeat>(JsonSerializer.Serialize(defeat))!;
+        Dictionary<int, BattleEnemyRewardDefinition> definitions = new() { [0] = Definition(), [1] = Definition() };
+        BattleEnemyRemainingExperience[] remaining = [new(1, 15, 100, 50, null)];
+
+        BattleExperienceAwards awards = NativeBattleRewardDistribution.Experience([defeat], vitals, definitions, false, remaining, tuning);
+        Assert.Equal((ushort)195, awards.Characters[0]);
+        Assert.Equal((ushort)67, awards.Characters[1]);
+        Assert.Equal((ushort)40, awards.Characters[2]);
+        Assert.Equal(new byte[] { 2, 3, 4, 5 }, awards.ReserveRows);
+        Assert.DoesNotContain((byte)3, awards.Characters.Keys);
+        Assert.DoesNotContain((byte)4, awards.Characters.Keys);
+        Assert.DoesNotContain((byte)5, awards.Characters.Keys);
+        Assert.Throws<InvalidDataException>(() => NativeBattleRewardDistribution.Experience([defeat], vitals, definitions, false, remaining));
+
+        BattleEnemyDefeat beforeNewReceipt = JsonSerializer.Deserialize<BattleEnemyDefeat>(JsonSerializer.Serialize(defeat with { IndividualExperienceSlotLevels = default }))!;
+        Assert.Equal((ushort)82, NativeBattleRewardDistribution.Experience([beforeNewReceipt], vitals, definitions, false, remaining, tuning).Characters[1]);
+        BattleExperienceAwards disabled = NativeBattleRewardDistribution.Experience([defeat], vitals, definitions, true, remaining, tuning);
+        Assert.Empty(disabled.Characters);
+        Assert.Equal(awards.ReserveRows, disabled.ReserveRows);
+        Assert.Empty(NativeBattleRewardDistribution.Experience([defeat], vitals with { DreamEnabled = true }, definitions, false, remaining, tuning).ReserveRows);
+        Assert.Empty(NativeBattleRewardDistribution.Experience([defeat], vitals, definitions, false, remaining, tuning, suppressCharacterExperience: true).Characters);
+    }
+
+    [Fact]
+    public void GuardianExperienceUsesEligibleDivisorAndClearsIneligibleFinishingAwardsWithoutClearingAp()
+    {
+        using GameAssets assets = new(TestResources.GameDirectory);
+        NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals();
+        foreach (int id in new[] { 0, 1, 2, 3 })
+        {
+            vitals = vitals.AcquireGuardianForce(id).ToggleGuardianForceJunction(0, id);
+        }
+        vitals = vitals.RebuildParty().Rest();
+        vitals.Records[0] = vitals.Records[0] with { Experience = NativeStatDefinitions.ExperienceForLevel(15, vitals.Definitions.Characters[0]) };
+        for (int id = 0; id < 4; id++)
+        {
+            int level = id switch { 1 => 15, 3 => 18, _ => 10 };
+            vitals.GuardianForces[id] = vitals.GuardianForces[id] with
+            {
+                Experience = NativeStatDefinitions.ExperienceForLevel(level, vitals.Definitions.GuardianForces[id]),
+                HitPoints = id == 2 ? (ushort)0 : (ushort)1
+            };
+        }
+        NativeCharacterVital member = vitals.Records[0];
+        BattlePartyResult[] party = [new(0, 0, member.HitPoints.Minimum, member.HitPoints.Minimum, member.Status, member.Status, [])];
+        BattleEncounterOccurrence encounter = new("guardian-exp-cap", 0, new string('A', 64), SceneKind.Field, 0, 0, new string('B', 64), null);
+        BattleEnemyDefeat[] defeats = [new(0, 15, BattleDefeatCredit.GuardianForce, 0, 1, false, -1) { NativeCommand = 254 }];
+        BattleResult result = new(encounter, BattleOutcome.Victory, party, [], [0], [0, 1, 2, 3], false, BattleRewardPolicy.NativeCombat, defeats)
+        {
+            EnemySlotCount = 1,
+            Tuning = new() { GuardianExperienceBelowOwnerLevel = true },
+            GuardianForceCounterChanges = [new(1, vitals.GuardianForces[1].KillCount!.Value, unchecked((ushort)(vitals.GuardianForces[1].KillCount!.Value + 1)), vitals.GuardianForces[1].DeathCount, vitals.GuardianForces[1].DeathCount)]
+        };
+        result = JsonSerializer.Deserialize<BattleResult>(JsonSerializer.Serialize(result))!;
+        BattleResultOwners Project() => BattleResultProjection.Apply(result, vitals, assets.ReadNewGameEconomy(), new Dictionary<int, int> { [0] = 4 }, new Dictionary<int, BattleEnemyRewardDefinition> { [0] = Definition() }, assets.ReadNativeBattleExperienceDefinition(), null, false);
+        BattleResultOwners owners = Project();
+        Assert.Equal(new KeyValuePair<byte, ushort>(0, 80), Assert.Single(owners.Rewards.GuardianForceExperience));
+        Assert.All(owners.Rewards.GuardianForceAbilityPoints, pair => Assert.Equal((ushort)4, pair.Value));
+        Assert.Equal(new[] { 0, 1, 2, 3 }, owners.Rewards.GuardianForceAbilityPoints.Keys);
+        Assert.Equal(vitals.GuardianForces[2].Experience, owners.CharacterVitals.GuardianForces[2].Experience);
+        Assert.Equal(JsonSerializer.Serialize(owners), JsonSerializer.Serialize(Project()));
+    }
+
     private static BattleEnemyRewardDefinition Definition()
     {
         return new BattleEnemyRewardDefinition(10, 20, 20, 30, 0, false, 255, Enumerable.Repeat(new BattleStock(1, 5), 12).ToImmutableArray());
