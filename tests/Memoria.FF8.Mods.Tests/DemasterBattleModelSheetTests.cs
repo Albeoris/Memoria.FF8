@@ -107,6 +107,8 @@ public sealed class DemasterBattleModelSheetTests
         PixelImage closed = Assert.IsAssignableFrom<IReadOnlyDictionary<string, PixelImage>>(replacement.Variants)["eyes-closed"];
         Assert.Equal((384, nativeHeight * 3), (replacement.Image.Width, replacement.Image.Height));
         Assert.Equal((replacement.Image.Width, replacement.Image.Height), (closed.Width, closed.Height));
+        Assert.False(replacement.Image.HasExposedPixels);
+        Assert.False(closed.HasExposedPixels);
         for (int y = 0; y < replacement.Image.Height; y++)
         {
             Assert.Equal(y < uploadedHeight * 3 ? Pixel(17, y) : default, replacement.Image[17, y]);
@@ -116,6 +118,24 @@ public sealed class DemasterBattleModelSheetTests
         TextureReplacement opposite = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(name, 1 - wideRow)));
         Assert.Null(opposite.Variants);
         Assert.Equal((384, 384), (opposite.Image.Width, opposite.Image.Height));
+    }
+
+    [Fact]
+    public void PairedMonsterAtlasCanBeSampledBeforeItsIsolatedMaterialIsCopied()
+    {
+        const string name = "c0m001";
+        DemasterTextureResolver resolver = Resolver(Image(Path(name, 0), 384, 576), Image(Path(name, 1), 192, 96));
+        TextureReplacement replacement = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(name, 1)));
+        TextureNativeBattleSampling sampling = Assert.IsType<TextureNativeBattleSampling>(replacement.NativeBattleSampling);
+        PixelImage atlas = sampling.Image.Value;
+
+        Assert.False(replacement.Image.HasExposedPixels);
+        Assert.Equal(Pixel(20, 20), atlas[20, sampling.Y + 20]);
+        Assert.Equal(Pixel(300, sampling.Y + 20), atlas[300, sampling.Y + 20]);
+        Assert.Equal(Pixel(20, 20), replacement.Image[20, 20]);
+        Assert.Equal(Pixel(300, sampling.Y + 20), replacement.Image[300, 20]);
+        Assert.Equal(default, replacement.Image[300, 200]);
+        Assert.True(replacement.Image.HasExposedPixels);
     }
 
     [Theory]

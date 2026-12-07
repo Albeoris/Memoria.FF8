@@ -262,28 +262,9 @@ public sealed partial class DemasterTextureResolver
             {
                 break;
             }
-            PixelImage crop = new(cropWidth, cropHeight);
-            for (int layer = 0; layer < images.Length; layer++)
-            {
-                if (level >= images[layer].MipLevels.Count)
-                {
-                    continue;
-                }
-                PixelImage image = images[layer].MipLevels[level];
-                int left = Math.Max(queryX, 0);
-                int top = Math.Max(queryY, layer * pitch);
-                int right = (int)Math.Min((long)queryX + cropWidth, image.Width);
-                int bottom = (int)Math.Min((long)queryY + cropHeight, (long)layer * pitch + image.Height);
-                if (left >= right || top >= bottom)
-                {
-                    continue;
-                }
-                for (int line = top; line < bottom; line++)
-                {
-                    image.Pixels.AsSpan((line - layer * pitch) * image.Width + left, right - left).CopyTo(crop.Pixels.AsSpan((line - queryY) * cropWidth + left - queryX, right - left));
-                }
-            }
-            levels.Add(crop);
+            PixelImage? firstLevel = level < images[0].MipLevels.Count ? images[0].MipLevels[level] : null;
+            PixelImage? secondLevel = level < images[1].MipLevels.Count ? images[1].MipLevels[level] : null;
+            levels.Add(CropModelPlane(firstLevel, queryX, queryY, cropWidth, cropHeight, secondLevel, pitch));
         }
         TextureNativeBattleSampling sampling = MonsterSampling(address, row, planeWidth, new(() => BuildModelAtlas(planeWidth, (images[0].Image, 0), (images[1].Image, planeWidth))));
         return new(levels[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, levels.AsReadOnly()) { NativeBattleSampling = sampling };
@@ -328,17 +309,7 @@ public sealed partial class DemasterTextureResolver
             {
                 break;
             }
-            PixelImage crop = new(width, height);
-            int copyWidth = Math.Min(width, image.Width - sourceX);
-            int copyHeight = Math.Min(height, image.Height - sourceY);
-            if (copyWidth > 0)
-            {
-                for (int row = 0; row < copyHeight; row++)
-                {
-                    image.Pixels.AsSpan((sourceY + row) * image.Width + sourceX, copyWidth).CopyTo(crop.Pixels.AsSpan(row * width, copyWidth));
-                }
-            }
-            levels.Add(crop);
+            levels.Add(CropModelPlane(image, sourceX, sourceY, width, height));
         }
         return levels;
     }
@@ -409,14 +380,41 @@ public sealed partial class DemasterTextureResolver
             {
                 break;
             }
-            PixelImage crop = new(width, height);
-            for (int row = 0; row < Math.Min(height, image.Height - sourceY); row++)
-            {
-                image.Pixels.AsSpan((sourceY + row) * image.Width + sourceX, width).CopyTo(crop.Pixels.AsSpan(row * width, width));
-            }
-            levels.Add(crop);
+            levels.Add(CropModelPlane(image, sourceX, sourceY, width, height));
         }
         return levels;
+    }
+
+    private static PixelImage CropModelPlane(PixelImage? first, int x, int y, int width, int height, PixelImage? second = null, int secondY = 0)
+    {
+        // Native sampling can use the full atlas directly, leaving this isolated material image unused.
+        return PixelImage.FromDeferredPixels(width, height, () =>
+        {
+            Rgba32[] pixels = new Rgba32[checked(width * height)];
+            CopyLayer(first, 0, pixels);
+            CopyLayer(second, secondY, pixels);
+            return pixels;
+        });
+
+        void CopyLayer(PixelImage? layer, int layerY, Rgba32[] pixels)
+        {
+            if (layer is null)
+            {
+                return;
+            }
+            int top = Math.Max(y, layerY);
+            int bottom = Math.Min(y + height, layerY + layer.Height);
+            int copyWidth = Math.Min(width, layer.Width - x);
+            if (copyWidth <= 0 || top >= bottom)
+            {
+                return;
+            }
+            ReadOnlySpan<Rgba32> source = layer.Pixels;
+            for (int line = top; line < bottom; line++)
+            {
+                source.Slice((line - layerY) * layer.Width + x, copyWidth).CopyTo(pixels.AsSpan((line - y) * width, copyWidth));
+            }
+        }
     }
 
     private static bool TryModelSheetAddress(TextureBuildContext context, out string stem, out TextureSourceAddress address)
