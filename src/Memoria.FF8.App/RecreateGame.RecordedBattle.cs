@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
@@ -25,6 +26,8 @@ internal sealed partial class RecreateGame
         bool DuelOwned, bool SlotsOwned, bool MouseHeld, bool ScanOwnsInput, bool SkipInput, bool BoostInput, bool GunbladeInput);
 
     private readonly record struct BattleNativeWorkMeasurement(long Elapsed, long AllocatedBytes, DiagnosticNativeFramePhases Phases, DiagnosticNativeCpuCycles? CpuCycles);
+
+    private readonly record struct CanonicalBattleSample(BattleSceneEndpoint Previous, BattleSceneEndpoint Current, float Phase);
 
     private sealed record PendingBattleNative(Task<BattleNativeWorkMeasurement> Work, BattleNativeContinuation Continuation, KeyboardState Keys, GamePadState Pad, MouseState Mouse);
 
@@ -75,18 +78,22 @@ internal sealed partial class RecreateGame
 
     private bool DeferUpdateForBattleNativeWork(ref GameTime gameTime)
     {
-        if (pendingBattleNative is { } pending && !pending.Work.IsCompleted)
+        if (pendingBattleNative is { } pending)
         {
             physicalInput.BeginFrame();
-            if (!focusPaused && IsActive && recordedBattle is { } scene && scene.Bounds == GraphicsDevice.Viewport.Bounds &&
-                pending.Keys == physicalInput.ReadKeyboard() && pending.Pad == physicalInput.ReadController() && pending.Mouse == physicalInput.ReadMouse())
+            bool canWait = !focusPaused && IsActive && recordedBattle is { } scene && scene.Bounds == GraphicsDevice.Viewport.Bounds &&
+                pending.Keys == physicalInput.ReadKeyboard() && pending.Pad == physicalInput.ReadController() && pending.Mouse == physicalInput.ReadMouse();
+            if (canWait && !pending.Work.IsCompleted)
             {
-                deferredBattleTime += gameTime.ElapsedGameTime;
-                BeginPresentationUpdate();
-                return true;
+                return DeferBattleUpdate(gameTime.ElapsedGameTime);
+            }
+            CompletePendingBattleNative();
+            if (canWait && recordedBattle is { Suspended: false, LastDrawn: not null } current &&
+                Stopwatch.GetTimestamp() - current.LastActualPresent >= current.PresentationRetryInterval)
+            {
+                return DeferBattleUpdate(gameTime.ElapsedGameTime);
             }
         }
-        CompletePendingBattleNative();
         if (deferredBattleTime > TimeSpan.Zero)
         {
             TimeSpan elapsed = gameTime.ElapsedGameTime + deferredBattleTime;
@@ -94,6 +101,13 @@ internal sealed partial class RecreateGame
             deferredBattleTime = TimeSpan.Zero;
         }
         return false;
+    }
+
+    private bool DeferBattleUpdate(TimeSpan elapsed)
+    {
+        deferredBattleTime += elapsed;
+        BeginPresentationUpdate();
+        return true;
     }
 
     private void CompletePendingBattleNative(bool publish = true)
@@ -280,14 +294,33 @@ internal sealed partial class RecreateGame
             return null;
         }
         current.PresentedRecording = false;
+        current.FallbackSample = null;
         long now = Stopwatch.GetTimestamp();
-        current.ReadyToDraw = !focusPaused && current.Bounds == GraphicsDevice.Viewport.Bounds &&
-            current.Recorder.TryAcquire(presentationPacer.ScheduledPresentationDeadline(now));
+        long deadline = presentationPacer.ScheduledPresentationDeadline(now);
+        current.ReadyToDraw = !focusPaused && current.Bounds == GraphicsDevice.Viewport.Bounds && current.Recorder.TryAcquire(deadline, current.LastDisplayPhase);
         if (current.ReadyToDraw)
         {
             return true;
         }
-        return pendingBattleNative is null ? null : false;
+        if (pendingBattleNative is not null || current.LastDrawn is not null && now - current.LastActualPresent < current.PresentationRetryInterval)
+        {
+            return false;
+        }
+        if (current.Window is { } window &&
+            current.Recorder.TrySample(deadline, window, out BattleSceneEndpoint? previous, out BattleSceneEndpoint? source, out float phase))
+        {
+            if (current.LastDisplayPhase is not { } visible || visible.Position.CompareTo((previous.Source.Callback, phase)) < 0)
+            {
+                current.FallbackSample = new(previous, source, phase);
+                return null;
+            }
+            return false;
+        }
+        if (current.LastDrawn is null && current.Recorder.RejectedByDisplayFloor && now - current.LastActualPresent < current.PresentationRetryInterval)
+        {
+            return false;
+        }
+        return null;
     }
 
     private bool DrawRecordedBattle(GameTime gameTime)
@@ -298,14 +331,33 @@ internal sealed partial class RecreateGame
         }
         using DiagnosticHostPhaseTiming.Scope drawTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.Draw);
         BattleSceneRecordedFrame frame;
-        using (diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.BattleSceneRender))
-        using (performanceTrace.IsRecording ? performanceTrace.BattleRender.Measure(BattleRenderTracePhase.Replay) : default)
+        GpuTriangleRenderer gpu = battleGpu!;
+        BattleRenderTraceTiming? renderTrace = performanceTrace.IsRecording ? performanceTrace.BattleRender : null;
+        bool observeBatches = gpu.ObserveTriangleBatches;
+        GpuTriangleBatchMetrics initialBatches = renderTrace is not null ? gpu.TriangleBatchMetrics : default;
+        if (renderTrace is not null)
         {
-            frame = current.Recorder.Replay(battleGpu!) ?? throw new InvalidOperationException("The selected battle recording expired before drawing.");
+            gpu.BattleTrace = renderTrace;
+            gpu.ObserveTriangleBatches = true;
         }
-        if (performanceTrace.IsRecording)
+        try
         {
-            ref BattleRenderTraceFrame trace = ref performanceTrace.BattleRender.Frame;
+            using DiagnosticHostPhaseTiming.Scope renderTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.BattleSceneRender);
+            using BattleRenderTraceTiming.Scope replayTiming = renderTrace?.Measure(BattleRenderTracePhase.Replay) ?? default;
+            frame = current.Recorder.Replay(gpu) ?? throw new InvalidOperationException("The selected battle recording expired before drawing.");
+        }
+        finally
+        {
+            if (renderTrace is not null)
+            {
+                gpu.BattleTrace = null;
+                gpu.ObserveTriangleBatches = observeBatches;
+                renderTrace.Frame.Batches = gpu.TriangleBatchMetrics.Since(initialBatches);
+            }
+        }
+        if (renderTrace is not null)
+        {
+            ref BattleRenderTraceFrame trace = ref renderTrace.Frame;
             trace.Path = BattleRenderTracePath.Recorded;
             trace.StageId = current.Stage;
             trace.Width = battleGpu!.Target.Width;
@@ -414,6 +466,11 @@ internal sealed partial class RecreateGame
         internal BattleSceneFrameWindow? Window => Volatile.Read(ref window);
         internal BattleSceneRecordedFrame? LastDrawn { get; set; }
         internal long LastPresent { get; set; }
+        internal long LastActualPresent { get; set; }
+        internal long PresentationRetryInterval => (2 * Stopwatch.Frequency + FramesPerSecond - 1) / FramesPerSecond;
+        internal CanonicalBattleSample? FallbackSample { get; set; }
+        internal BattleSceneRecordedPhase? LastDisplayPhase { get; set; }
+        internal BattleSceneRecordedPhase? CanonicalDrawPhase { get; set; }
         internal long? HandBackThroughCallback { get; set; }
         internal bool PresentedRecording { get; set; }
         internal NativeExamTimerState? Timer { get; set; }
@@ -428,6 +485,7 @@ internal sealed partial class RecreateGame
             Suspended = true;
             LastDrawn = null;
             LastPresent = 0;
+            FallbackSample = null;
             ReadyToDraw = false;
             PresentedRecording = false;
             Volatile.Write(ref window, null);
@@ -448,10 +506,8 @@ internal sealed partial class RecreateGame
         {
             BattleSceneFrameWindow? previous = Window;
             bool sameCallback = previous?.Current.Source.Callback == source.Callback;
-            // Two display intervals let the native and render workers complete the first sample.
-            // At lower display rates, keep the same maximum lead of a 120 Hz pair.
-            long displayLead = Math.Min((2 * Stopwatch.Frequency + FramesPerSecond - 1) / FramesPerSecond, (Stopwatch.Frequency + 59) / 60);
-            long started = sameCallback ? previous!.Current.NativeDue : Stopwatch.GetTimestamp() + displayLead;
+            long started = sameCallback ? previous!.Current.NativeDue :
+                BattleFrameTimeline.AlignToDisplayedPhase(Stopwatch.GetTimestamp(), source.Callback, LastDrawn is null ? LastDisplayPhase : null);
             BattleSceneEndpoint endpoint = new(source, started, ++updates);
             Volatile.Write(ref window, new(sameCallback ? previous!.Oldest : previous?.Previous, sameCallback ? previous!.Previous : previous?.Current, endpoint));
         }

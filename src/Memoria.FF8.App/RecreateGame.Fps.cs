@@ -35,6 +35,19 @@ internal sealed partial class RecreateGame
 
     protected override void OnFramePresented(long presentBegin, long presentEnd)
     {
+        if (recordedBattle is { } current)
+        {
+            current.LastActualPresent = presentEnd == 0 ? Stopwatch.GetTimestamp() : presentEnd;
+            if (current.PresentedRecording && current.LastDrawn is { } replayed)
+            {
+                current.LastDisplayPhase = replayed.Phase;
+            }
+            else if (current.CanonicalDrawPhase is { } canonical)
+            {
+                current.LastDisplayPhase = canonical;
+            }
+            current.CanonicalDrawPhase = null;
+        }
         if (recordedBattle is { PresentedRecording: true, LastDrawn: { } frame } recorded)
         {
             bool observe = ObservePresentTiming;

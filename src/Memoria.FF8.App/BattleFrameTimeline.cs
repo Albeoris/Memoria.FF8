@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -20,6 +21,30 @@ internal sealed class BattleFrameTimeline
         this.beginsAt = beginsAt;
         this.displayRate = displayRate;
         phaseDenominator = checked(displayRate * 2);
+    }
+
+    internal static long AlignToDisplayedPhase(long timestamp, long sourceCallback, BattleSceneRecordedPhase? displayed)
+    {
+        if (displayed is { } visible && visible.Position.Callback == sourceCallback - 1)
+        {
+            // Start the absolute schedule at the phase already visible on the canonical target.
+            return timestamp - (long)(visible.Position.Phase * Stopwatch.Frequency / BattlePresentationTiming.CallbacksPerSecond);
+        }
+        return timestamp;
+    }
+
+    internal bool TrySampleWindow(long timestamp, BattleSceneFrameWindow window, [NotNullWhen(true)] out BattleSceneEndpoint? previous, [NotNullWhen(true)] out BattleSceneEndpoint? current, out float phase)
+    {
+        long slot = SlotAt(timestamp);
+        if (slot < 0)
+        {
+            previous = current = null;
+            phase = 0;
+            return false;
+        }
+        BattleFrameSample frame = At(slot);
+        phase = frame.Phase;
+        return window.TryGetInterval(frame.Callback, out previous, out current);
     }
 
     internal long SlotAt(long timestamp)

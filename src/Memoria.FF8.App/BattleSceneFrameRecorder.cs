@@ -36,9 +36,11 @@ internal sealed class BattleSceneFrameRecorder : IDisposable
     internal string? Unavailable => Volatile.Read(ref unavailable);
     internal BattleSceneRecordingBlock? Blocked => Volatile.Read(ref blocked) is { } current && current.Generation == mailbox.Generation ? current : null;
     internal BattleSceneRecordingCounts Counts => new(Interlocked.Read(ref acquiredFrames), Interlocked.Read(ref replayedFrames), Interlocked.Read(ref unavailableDisplaySlots), Interlocked.Read(ref unavailableSourceSlots), Interlocked.Read(ref unavailableStorageSlots), Interlocked.Read(ref expiredRecordings), Interlocked.Read(ref openedResourceBytes));
+    internal bool RejectedByDisplayFloor { get; private set; }
 
     internal bool TryAcquire(long now, BattleSceneRecordedPhase? minimum = null)
     {
+        RejectedByDisplayFloor = false;
         ReleaseReserved();
         if (Volatile.Read(ref suspended) || Volatile.Read(ref timeline) is not { } current || Unavailable is not null || Blocked is not null)
         {
@@ -54,7 +56,8 @@ internal sealed class BattleSceneFrameRecorder : IDisposable
             return false;
         }
         BattleSceneRecordedPhase phase = candidate.Receipt!.Phase;
-        if (phase == replayed || minimum is { } displayed && phase.Position.CompareTo(displayed.Position) <= 0)
+        RejectedByDisplayFloor = phase != replayed && minimum is { } displayed && phase.Position.CompareTo(displayed.Position) <= 0;
+        if (phase == replayed || RejectedByDisplayFloor)
         {
             mailbox.Return(candidate);
             return false;
@@ -62,6 +65,17 @@ internal sealed class BattleSceneFrameRecorder : IDisposable
         reader = candidate;
         Interlocked.Increment(ref acquiredFrames);
         return true;
+    }
+
+    internal bool TrySample(long deadline, BattleSceneFrameWindow window, [NotNullWhen(true)] out BattleSceneEndpoint? previous, [NotNullWhen(true)] out BattleSceneEndpoint? current, out float phase)
+    {
+        previous = current = null;
+        phase = 0;
+        if (Volatile.Read(ref suspended) || Volatile.Read(ref timeline) is not { } active || active.Generation != mailbox.Generation)
+        {
+            return false;
+        }
+        return active.Clock.TrySampleWindow(deadline, window, out previous, out current, out phase);
     }
 
     internal BattleSceneRecordedFrame? Replay(GpuTriangleRenderer gpu)

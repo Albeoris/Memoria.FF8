@@ -759,7 +759,19 @@ internal sealed partial class RecreateGame
             uint thread = 0;
             ulong cycles = 0;
             bool readThreadCycles = trace is not null && DiagnosticThreadCycleCounter.TryRead(out thread, out cycles);
-            pixels = battleScene.Render(active, size.Width, size.Height, battleGpu, renderPhase, trace);
+            if (recordedBattle?.FallbackSample is { } sample && battleGpu is { } gpu)
+            {
+                battleScene.RenderRecordingFallback(sample.Current.Source, sample.Previous.Source, size.Width, size.Height, gpu, sample.Phase, trace);
+                pixels = [];
+            }
+            else
+            {
+                pixels = battleScene.Render(active, size.Width, size.Height, battleGpu, renderPhase, trace);
+            }
+            if (recordedBattle is { } current && battleScene.PresentedNativeFrame is { } native)
+            {
+                current.CanonicalDrawPhase = new(native.Callback, native.Version, battleScene.PresentedNextNativeCallback, null, battleScene.PresentedInterpolationAlpha);
+            }
             if (readThreadCycles && DiagnosticThreadCycleCounter.TryRead(out uint endThread, out ulong endCycles) && endThread == thread && endCycles >= cycles)
             {
                 trace!.Frame.RenderThreadCycles = endCycles - cycles;
@@ -819,7 +831,21 @@ internal sealed partial class RecreateGame
     private float ReadBattleRenderPhase(BattleSession active, BattleScenePresentation scene)
     {
         scene.SmoothCompatibleMotion = uiPreferences.BattleFps >= 60 && !options.ControlStep;
-        return presentationTiming.SamplePresentationPhase(active, active.PreparedPresentation, CanAdvanceBattleRenderPhase, scene.SmoothCompatibleMotion);
+        NativeBattlePreparedPresentation? source = active.PreparedPresentation;
+        float phase = presentationTiming.SamplePresentationPhase(active, source, CanAdvanceBattleRenderPhase, scene.SmoothCompatibleMotion);
+        if (recordedBattle?.LastDisplayPhase is { } floor && source is not null)
+        {
+            (long callback, float alpha) = floor.Position;
+            if (source.Callback == callback)
+            {
+                return 1;
+            }
+            if (source.Callback == callback + 1)
+            {
+                return Math.Max(phase, alpha);
+            }
+        }
+        return phase;
     }
 
     private static object? ReadBattlePreparedFrameIdentity(NativeBattlePreparedPresentation? frame)
