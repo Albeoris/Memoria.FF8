@@ -112,9 +112,39 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         if (installed is not null && ModPreviewDocument.CanOpenInstalled(installed))
         {
             ModCatalogSnapshot preferences = mods.Catalog;
-            return Task.Run(() => ModPreviewDocument.Open(installed, cancellationToken, preferences: preferences), cancellationToken);
+            return Task.Run(() => OpenInstalledPreview(installed, preferences, cancellationToken), cancellationToken);
         }
         return Task.FromException<ModPreviewDocument>(new InvalidOperationException("Download and check this release to preview it."));
+    }
+
+    private static ModPreviewDocument OpenInstalledPreview(ModPackage package, ModCatalogSnapshot preferences, CancellationToken cancellationToken)
+    {
+        if (package.DirectBacking is not { } direct)
+        {
+            return ModPreviewDocument.Open(package, cancellationToken, preferences: preferences);
+        }
+
+        ModPackageReadGenerations reader = new();
+        try
+        {
+            using (IDisposable? capture = ModDirectoryResourceLease.TryAcquireGenerationCapture(direct.ModsRoot))
+            {
+                if (capture is null || direct.Revision != ModPackageReadGenerations.ReadRevision(direct.ModsRoot, package.RootDirectory))
+                {
+                    throw new IOException("The installed mod changed or is being updated. Refresh the mod list and try again.");
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                package = package with { BackingPath = reader.Resolve(direct.ModsRoot, package.RootDirectory) };
+            }
+            ModPreviewDocument document = ModPreviewDocument.Open(package, cancellationToken, preferences: preferences);
+            document.Backing = reader;
+            return document;
+        }
+        catch
+        {
+            reader.Dispose();
+            throw;
+        }
     }
 
     public void RefreshCatalog() => Post(() =>

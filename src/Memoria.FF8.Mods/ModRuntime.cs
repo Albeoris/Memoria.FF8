@@ -64,7 +64,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
     private CatalogIdentity? lastIdentity;
     private CatalogIdentity? pendingIdentity;
 
-    public ModRuntime(string? applicationBaseDirectory = null, Func<ModFormat, bool>? isCompatible = null, Func<ModCatalogSnapshot, ModPreparationResult>? prepare = null, bool watch = true, TimeSpan? debounce = null, IEnumerable<string>? additionalBaseDirectories = null, string? modsDirectory = null, Func<string, bool>? junctionPackageAllowed = null, Func<string, string?>? nativeRootUnavailable = null, string edition = "Classic", string language = "en", Func<string, bool>? obsoleteBundledPackage = null, ModDirectories? modLocations = null, string? remasteredGameDirectory = null, bool useReadGenerations = false, Func<string, bool>? ownsDiscoveryCapture = null, string? compatibilityCatalogDirectory = null)
+    public ModRuntime(string? applicationBaseDirectory = null, Func<ModFormat, bool>? isCompatible = null, Func<ModCatalogSnapshot, ModPreparationResult>? prepare = null, bool watch = true, TimeSpan? debounce = null, IEnumerable<string>? additionalBaseDirectories = null, string? modsDirectory = null, Func<string, bool>? junctionPackageAllowed = null, Func<string, string?>? nativeRootUnavailable = null, string edition = "Classic", string language = "en", Func<string, bool>? obsoleteBundledPackage = null, ModDirectories? modLocations = null, string? remasteredGameDirectory = null, bool useReadGenerations = false, Func<string, bool>? ownsDiscoveryCapture = null, string? compatibilityCatalogDirectory = null, bool observePackagePublications = false)
     {
         if (modsDirectory is null && modLocations is null && ApplicationInstallation.ResolveManagedModDirectories(ApplicationPaths.Current) is { } managedMods)
         {
@@ -87,6 +87,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
         }
         ModsDirectories = Array.AsReadOnly(roots.Select(directory => Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory))).Distinct(ApplicationInstallation.ModPathComparer).ToArray());
         readGenerations = useReadGenerations ? new() : null;
+        this.observePackagePublications = useReadGenerations || observePackagePublications;
         this.ownsDiscoveryCapture = ownsDiscoveryCapture;
         this.compatibilityCatalogDirectory = compatibilityCatalogDirectory ?? OfficialModCatalog.DefaultCacheDirectory;
         ReadLocalizationPreferences();
@@ -510,8 +511,19 @@ public sealed partial class ModRuntime : IModService, IDisposable
             pendingPreparation = null;
             pendingLighting = null;
             pendingFieldScenes3D = null;
+            using CatalogReads? catalogReads = observePackagePublications && readGenerations is null ? new() : null;
             try
             {
+                if (catalogReads is not null)
+                {
+                    if (!TryAcquireCatalogReads(catalogReads))
+                    {
+                        reloadRequested = true;
+                        retryDue = now + TimeSpan.FromMilliseconds(50);
+                        return false;
+                    }
+                    reloadRequested = false;
+                }
                 ModCatalogSnapshot candidate;
                 bool nextAutoEnable;
                 CatalogIdentity identity;
@@ -1201,7 +1213,8 @@ public sealed partial class ModRuntime : IModService, IDisposable
                         || file.Relative.Equals(NativeModDescriptor.FileName, StringComparison.OrdinalIgnoreCase) || file.Relative.Equals("README.md", StringComparison.OrdinalIgnoreCase));
                 bool compatible = ((native?.Official is not null && nativeError is null) || isCompatible(format) || localizationOnly || presentation != PresentationPackageKind.None || fieldScenePresentationOnly || fieldSpringPresentationOnly || guardianFormContentOnly || nativeGameplayContentOnly) && nativeError is null && descriptorFailure is null;
                 ModEffectiveStatus status = !compatible ? ModEffectiveStatus.IncompatibleEdition : !requested ? ModEffectiveStatus.Disabled : ModEffectiveStatus.Active;
-                identities.Add($"{id}\0{resourceRoot}\0{explicitEnabled}\0{requested}\0{compatible}\0{priority}");
+                var directBacking = DirectPackageBacking(modRoot, root);
+                identities.Add($"{id}\0{resourceRoot}\0{directBacking?.Revision}\0{explicitEnabled}\0{requested}\0{compatible}\0{priority}");
                 Dictionary<string, string> normalizedPaths = new(StringComparer.OrdinalIgnoreCase);
                 List<(string Root, string Physical, string Relative)> selectedFiles = [];
                 foreach ((string packageRoot, string physical, string relative) in packageFiles)
@@ -1251,7 +1264,12 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 {
                     status = ModEffectiveStatus.NoUsableEntries;
                 }
-                packages.Add(new(id, descriptor?.Name ?? native?.Official?.Name ?? name, format, explicitEnabled, requested, status, root) { BackingPath = resourceRoot == root ? null : resourceRoot, IsBundled = format == ModFormat.Memoria && (bundledRoot is not null || modRoot == bundledModsRoot), Official = native?.Official, OfficialAvailable = native?.Installed == true, Descriptor = descriptor, Priority = priority, HasLocalization = hasLocalization, HasLighting = hasLighting, HasFieldScene3D = hasFieldScene3D, FieldScenePresentationOnly = fieldScenePresentationOnly, FieldSpringPresentationOnly = fieldSpringPresentationOnly, LocalizationOnly = localizationOnly, TextureContentOnly = presentation == PresentationPackageKind.Texture, MoviePresentationOnly = presentation == PresentationPackageKind.Movie, UiAppearanceOnly = presentation == PresentationPackageKind.UiAppearance, GuardianFormContentOnly = guardianFormContentOnly, NativeGameplayContentOnly = nativeGameplayContentOnly });
+                ModPackage discovered = new(id, descriptor?.Name ?? native?.Official?.Name ?? name, format, explicitEnabled, requested, status, root) { BackingPath = resourceRoot == root ? null : resourceRoot, DirectBacking = directBacking, IsBundled = format == ModFormat.Memoria && (bundledRoot is not null || modRoot == bundledModsRoot), Official = native?.Official, OfficialAvailable = native?.Installed == true, Descriptor = descriptor, Priority = priority, HasLocalization = hasLocalization, HasLighting = hasLighting, HasFieldScene3D = hasFieldScene3D, FieldScenePresentationOnly = fieldScenePresentationOnly, FieldSpringPresentationOnly = fieldSpringPresentationOnly, LocalizationOnly = localizationOnly, TextureContentOnly = presentation == PresentationPackageKind.Texture, MoviePresentationOnly = presentation == PresentationPackageKind.Movie, UiAppearanceOnly = presentation == PresentationPackageKind.UiAppearance, GuardianFormContentOnly = guardianFormContentOnly, NativeGameplayContentOnly = nativeGameplayContentOnly };
+                if (directBacking is not null && hasLocalization)
+                {
+                    discovered = discovered with { DiscoveredLanguageOffers = LanguagePackages.NativeOffers(discovered) };
+                }
+                packages.Add(discovered);
 
                 void TrackPackageFiles(PackageTextureLayouts textureLayouts)
                 {

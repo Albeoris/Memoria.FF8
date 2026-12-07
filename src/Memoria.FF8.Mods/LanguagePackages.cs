@@ -185,6 +185,10 @@ public static class LanguagePackages
 
     internal static IReadOnlyList<LanguageOfferMetadata> NativeOffers(ModPackage package)
     {
+        if (package.DiscoveredLanguageOffers is { } discovered)
+        {
+            return discovered;
+        }
         if (package.Descriptor?.LanguageOffers is { Count: > 0 } declarations)
         {
             return declarations;

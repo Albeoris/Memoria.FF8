@@ -270,6 +270,65 @@ public sealed class MaintenanceStorageTests : IDisposable
     }
 
     [Fact]
+    public void ModReadGenerationCleanupRequiresTheWholeUnpinnedSnapshot()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        (ApplicationPaths paths, string launcher, string temporary, string updateSaves) = CreateRoots();
+        string game = Path.Combine(directory, "game");
+        string mods = Path.Combine(game, "Mods");
+        string state = ModPackageReadGenerations.DirectoryFor(mods);
+        string origin = Path.Combine(mods, "Demaster", "active", "texture.png");
+        string receipt = Path.Combine(ModPackageInstaller.StateDirectoryFor(mods), "receipts", "keep.json");
+        Write(origin, 15);
+        Write(receipt, 10);
+        using ModPackageReadGenerations reader = new();
+        string active;
+        using (IDisposable lease = Assert.IsAssignableFrom<IDisposable>(ModDirectoryResourceLease.TryAcquireGenerationCapture(mods)))
+        {
+            active = reader.Resolve(mods, Path.GetDirectoryName(origin)!);
+        }
+        string orphan = Path.Combine(state, new string('A', 64));
+        string orphanPayload = Path.Combine(orphan, "content", "mod", "texture.png");
+        string pin = Path.Combine(orphan, "pin.lock");
+        Write(orphanPayload, 12);
+        Write(pin, 0);
+        string writing = Path.Combine(state, "writing-" + Guid.NewGuid().ToString("N"));
+        Write(Path.Combine(writing, "partial"), 2);
+
+        MaintenanceReport report = MaintenanceStorage.Scan(paths, launcher, [game], updateSaves, temporary, null, null, null, cancellation);
+        MaintenanceLocation cache = Assert.Single(report.Locations, location => location.Path == state);
+        Assert.Equal(MaintenanceConsequence.Disposable, cache.Consequence);
+        Assert.Equal(29, cache.Bytes);
+        MaintenanceFile[] selected = cache.Files.Where(file => file.CanDelete).ToArray();
+        Assert.Equal(3, selected.Length);
+        Assert.Contains(cache.Files, file => file.Path == Path.Combine(active, "texture.png") && !file.CanDelete);
+        Assert.DoesNotContain(report.Locations.Where(location => location.Consequence == MaintenanceConsequence.Protected).SelectMany(location => location.Files),
+            file => MaintenanceStorage.Within(state, file.Path));
+
+        MaintenanceDeletion partial = MaintenanceStorage.DeleteFiles(report, [selected.Single(file => file.Path == orphanPayload)], () => { }, null, cancellation);
+        Assert.Single(partial.Failures);
+        Assert.True(File.Exists(orphanPayload));
+
+        using (FileStream held = File.OpenRead(pin))
+        {
+            MaintenanceDeletion busy = MaintenanceStorage.DeleteFiles(report, selected.Where(file => MaintenanceStorage.Within(orphan, file.Path)).ToArray(), () => { }, null, cancellation);
+            Assert.Single(busy.Failures);
+            Assert.True(File.Exists(orphanPayload));
+        }
+
+        MaintenanceDeletion cleanup = MaintenanceStorage.DeleteFiles(report, selected, () => { }, null, cancellation);
+        Assert.Empty(cleanup.Failures);
+        Assert.Equal(14, cleanup.Bytes);
+        Assert.False(Directory.Exists(orphan));
+        Assert.False(Directory.Exists(writing));
+        Assert.True(File.Exists(Path.Combine(active, "texture.png")));
+        Assert.True(File.Exists(origin));
+        Assert.True(File.Exists(receipt));
+        reader.Dispose();
+        Assert.False(Directory.Exists(active));
+    }
+
+    [Fact]
     public void CompletedModDownloadsRequireAnIdleQueueAndUnchangedInstallIntent()
     {
         (ApplicationPaths paths, string launcher, string temporary, string updateSaves) = CreateRoots();

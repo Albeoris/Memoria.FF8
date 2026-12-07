@@ -38,6 +38,7 @@ public sealed partial class ModRuntime
                 continue;
             }
             string resourceRoot = ResolveResourceRoot(modRoot, root, id, notices);
+            (string ModsRoot, string Revision)? directBacking = null;
             bool? explicitEnabled = ModConfiguration.ReadBoolean(ConfigurationPath(root, ModFormat.Junction), "enabled");
             bool requested = explicitEnabled ?? nextAutoEnable;
             bool compatible = isCompatible(ModFormat.Junction);
@@ -48,6 +49,8 @@ public sealed partial class ModRuntime
             JunctionHextAnalysis? localHext = null;
             try
             {
+                directBacking = DirectPackageBacking(modRoot, root);
+                identities.Add(directBacking?.Revision ?? "");
                 bool isFolder = Directory.Exists(resourceRoot);
                 string metadataPath = isFolder ? Directory.EnumerateFiles(resourceRoot).FirstOrDefault(path => Path.GetFileName(path).Equals("mod.xml", StringComparison.OrdinalIgnoreCase)) ?? Path.Combine(resourceRoot, "mod.xml") : resourceRoot;
                 FileInfo metadata = new(metadataPath);
@@ -146,6 +149,7 @@ public sealed partial class ModRuntime
             packages.Add(new(id, name, ModFormat.Junction, explicitEnabled, requested, status, root)
             {
                 BackingPath = resourceRoot == root ? null : resourceRoot,
+                DirectBacking = directBacking,
                 JunctionMetadata = manifestMetadata,
                 JunctionHextDocuments = hextDocuments,
                 JunctionHextConflicts = localHext?.Conflicts.Select(conflict => conflict with { First = conflict.First with { PackageId = id }, Second = conflict.Second with { PackageId = id } }).ToArray() ?? [],

@@ -376,7 +376,7 @@ internal sealed partial class LauncherWindow
             {
                 return;
             }
-            ModRuntime mods = new(ApplicationInstallation.DataDirectory, format => ModCompatibility.IsCompatible(edition, format), watch: false, edition: edition.ToString(), language: language, modLocations: locations, useReadGenerations: true);
+            ModRuntime mods = new(ApplicationInstallation.DataDirectory, format => ModCompatibility.IsCompatible(edition, format), watch: false, edition: edition.ToString(), language: language, modLocations: locations, observePackagePublications: true);
             launcherMods = mods;
             mods.PreparePending(true);
             mods.CommitPending();
@@ -439,6 +439,7 @@ internal sealed partial class LauncherWindow
             {
                 changed |= installer.RecoverRelocations(writable).Any(result => result.Relocated);
                 changed |= installer.RecoverAndApply().Any(result => result.Error is null);
+                installer.ReclaimPackageBackings();
             }
             return exclusivelyAvailable || changed;
         }

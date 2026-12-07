@@ -1186,6 +1186,12 @@ Memoria запишет текущую игру в отдельное сохра�
   <data name="Maintenance.LibraryDownloads" xml:space="preserve">
     <value>Загрузки библиотеки модов</value>
   </data>
+  <data name="Maintenance.ModReadGenerations" xml:space="preserve">
+    <value>Временные файлы модов</value>
+  </data>
+  <data name="Maintenance.ModReadGenerationsDescription" xml:space="preserve">
+    <value>Снимки, которые используются при чтении модов. Снимки, которые больше не используются, можно удалить. Размер включает жёсткие ссылки.</value>
+  </data>
   <data name="Maintenance.LibraryRecords" xml:space="preserve">
     <value>Манифесты и данные отката библиотеки модов</value>
   </data>
@@ -1320,6 +1326,9 @@ Memoria запишет текущую игру в отдельное сохра�
   </data>
   <data name="Maintenance.RemoveInstalled" xml:space="preserve">
     <value>Удалите выбранные моды из установки игры, выбранной в лаунчере.</value>
+  </data>
+  <data name="Maintenance.RemovedEntries" xml:space="preserve">
+    <value>Удалено файлов: {0:N0}.</value>
   </data>
   <data name="Maintenance.RemovedFiles" xml:space="preserve">
     <value>Освобождено {0}. Удалено файлов: {1:N0}.</value>

@@ -84,10 +84,11 @@ public sealed class ModPreviewMediaSources : IDisposable
 }
 
 /// <summary>Browse a single checked package. The selected installation supplies the unmodified resources.</summary>
-public sealed class ModPreviewDocument
+public sealed class ModPreviewDocument : IDisposable
 {
     private const long MaximumSampleBytes = 64 * 1024 * 1024;
     private readonly ModCatalogSnapshot catalog;
+    internal IDisposable? Backing { get; set; }
     private readonly IReadOnlyDictionary<string, ModFile> files;
     private readonly JunctionManifestMetadata? junction;
     private readonly Lazy<LocalizationProject> localization;
@@ -201,6 +202,12 @@ public sealed class ModPreviewDocument
             }
             return JunctionEncodedResources.Address(path) is { } key && (key.Path.EndsWith(".msd", StringComparison.OrdinalIgnoreCase) || profile.RenderField is not null && JunctionEncodedResources.FieldGroup(key) is not null);
         }
+    }
+
+    public void Dispose()
+    {
+        Backing?.Dispose();
+        Backing = null;
     }
 
     public static bool CanOpenInstalled(ModPackage? package) => package is { Format: ModFormat.Memoria or ModFormat.Junction or ModFormat.Demaster, IsSettingsGroup: false };

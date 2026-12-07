@@ -1186,6 +1186,12 @@ Se il ripristino dell’aggiornamento non è riuscito, conserva la cartella .mem
   <data name="Maintenance.LibraryDownloads" xml:space="preserve">
     <value>Download della libreria di mod</value>
   </data>
+  <data name="Maintenance.ModReadGenerations" xml:space="preserve">
+    <value>File temporanei delle mod</value>
+  </data>
+  <data name="Maintenance.ModReadGenerationsDescription" xml:space="preserve">
+    <value>Copie temporanee usate per leggere le mod. Puoi eliminare le copie che non sono più in uso. Le dimensioni includono i collegamenti fisici.</value>
+  </data>
   <data name="Maintenance.LibraryRecords" xml:space="preserve">
     <value>Manifesti e dati di ripristino della libreria di mod</value>
   </data>
@@ -1320,6 +1326,9 @@ Se il ripristino dell’aggiornamento non è riuscito, conserva la cartella .mem
   </data>
   <data name="Maintenance.RemoveInstalled" xml:space="preserve">
     <value>Rimuovi le mod selezionate dall’installazione di gioco attualmente scelta nel launcher.</value>
+  </data>
+  <data name="Maintenance.RemovedEntries" xml:space="preserve">
+    <value>File rimossi: {0:N0}.</value>
   </data>
   <data name="Maintenance.RemovedFiles" xml:space="preserve">
     <value>Liberati {0} rimuovendo {1:N0} file.</value>

@@ -5,6 +5,8 @@ namespace Memoria.FF8.Mods;
 public sealed partial class ModRuntime
 {
     private readonly ModPackageReadGenerations? readGenerations;
+    private readonly bool observePackagePublications;
+    private IReadOnlySet<string>? maintenanceCaptureRoots;
     private readonly Func<string, bool>? ownsDiscoveryCapture;
     private readonly Dictionary<string, string?> discoveredPublications = new(ApplicationInstallation.ModPathComparer);
     private DateTime nextPublicationPoll;
@@ -36,6 +38,73 @@ public sealed partial class ModRuntime
             && nativeRootUnavailable?.Invoke(root) is null
             && (Directory.Exists(root) || Directory.Exists(ModDirectoryResourceLease.StateDirectory(root))))
             .OrderBy(root => root, StringComparer.OrdinalIgnoreCase).ThenBy(root => root, StringComparer.Ordinal);
+    }
+
+    private bool OwnsCapture(string root) => ownsDiscoveryCapture?.Invoke(root) == true || maintenanceCaptureRoots?.Contains(root) == true;
+
+    private sealed class CatalogReads : IDisposable
+    {
+        private readonly List<IDisposable> captures = [];
+
+        public void Add(IDisposable capture) => captures.Add(capture);
+
+        public void Dispose()
+        {
+            foreach (IDisposable capture in captures)
+            {
+                capture.Dispose();
+            }
+        }
+    }
+
+    private bool TryAcquireCatalogReads(CatalogReads captures, bool observeChanges = true)
+    {
+        uncapturedRoots.Clear();
+        foreach (string root in CaptureRoots())
+        {
+            if (!OwnsCapture(root))
+            {
+                try
+                {
+                    IDisposable? capture = ModDirectoryResourceLease.TryAcquireGenerationCapture(root);
+                    if (capture is null)
+                    {
+                        return false;
+                    }
+                    captures.Add(capture);
+                }
+                catch (Exception exception) when (IsReadOnlyCaptureRoot(root, exception))
+                {
+                    uncapturedRoots.Add(root);
+                    continue;
+                }
+            }
+            if (!observeChanges)
+            {
+                continue;
+            }
+            string? publication = ReadPublicationMarker(root);
+            if (publication != discoveredPublications.GetValueOrDefault(root))
+            {
+                // A replacement may have the same size, timestamps and relative paths.
+                forceRevalidate = true;
+                RequestRefreshCore(DateTime.MinValue);
+            }
+            discoveredPublications[root] = publication;
+        }
+        return true;
+    }
+
+    private (string ModsRoot, string Revision)? DirectPackageBacking(string? root, string path)
+    {
+        if (!observePackagePublications || readGenerations is not null || root is null || uncapturedRoots.Contains(root) ||
+            ApplicationInstallation.ModPathComparer.Equals(root, bundledModsRoot) ||
+            ApplicationInstallation.ModPathComparer.Equals(path, installedDemasterRoot) || nativeRootUnavailable?.Invoke(root) is not null ||
+            !ModsDirectories.Contains(root, ApplicationInstallation.ModPathComparer))
+        {
+            return null;
+        }
+        return (root, ModPackageReadGenerations.ReadRevision(root, path));
     }
 
     private string ResolveResourceRoot(string modsDirectory, string packagePath, string? packageId = null, List<ModDiagnostic>? diagnostics = null)
@@ -79,7 +148,7 @@ public sealed partial class ModRuntime
         nextAutoEnable = false;
         identity = null!;
         string[] roots = CaptureRoots().ToArray();
-        bool background = captureInBackground && roots.All(root => ownsDiscoveryCapture?.Invoke(root) != true);
+        bool background = captureInBackground && roots.All(root => !OwnsCapture(root));
         if (background && !PrepareGenerationCapture(roots))
         {
             return false;
@@ -93,7 +162,7 @@ public sealed partial class ModRuntime
         {
             foreach (string root in roots)
             {
-                if (ownsDiscoveryCapture?.Invoke(root) == true)
+                if (OwnsCapture(root))
                 {
                     continue;
                 }
@@ -243,7 +312,7 @@ public sealed partial class ModRuntime
 
     private void PollPackagePublications(DateTime now)
     {
-        if (readGenerations is null || now < nextPublicationPoll)
+        if (!observePackagePublications || now < nextPublicationPoll)
         {
             return;
         }

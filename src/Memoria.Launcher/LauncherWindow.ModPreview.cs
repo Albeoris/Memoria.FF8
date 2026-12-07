@@ -52,6 +52,7 @@ internal sealed partial class LauncherWindow
         Point modelDragPosition = default;
         LauncherCatalogPreviewPlayer? player = null;
         List<Task> retiredPlayers = [];
+        List<Task> previewReads = [];
         HashSet<PhysicalKey> movementKeys = [];
         bool shiftHeld = false;
         DispatcherTimer movementTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
@@ -83,7 +84,7 @@ internal sealed partial class LauncherWindow
             resizeTimer.Stop();
             if (world is { } activeWorld && current?.Before.Image is { } map && map.Width != WorldRenderWidth())
             {
-                await RenderInteraction(token => activeWorld.RenderAsync(0, 0, token));
+                await TrackPreviewRead(RenderInteraction(token => activeWorld.RenderAsync(0, 0, token)));
             }
             else if ((beforeModelImage ?? afterModelImage)?.Source is Bitmap model && model.PixelSize.Width != ModelRenderWidth())
             {
@@ -190,9 +191,11 @@ internal sealed partial class LauncherWindow
         };
         ShowMessage(Ui.Get("Mods.ReadingChanges"));
         Task closed = window.ShowDialog(this);
+        ModPreviewDocument? previewDocument = null;
         try
         {
             ModPreviewDocument document = await library.OpenPreviewAsync(entry, installed, lifetime.Token);
+            previewDocument = document;
             if (lifetime.IsCancellationRequested)
             {
                 return;
@@ -201,7 +204,7 @@ internal sealed partial class LauncherWindow
             {
                 if (tree.SelectedItem is ModPreviewTreeNode { Entry: { } item })
                 {
-                    await ReadComparison(item);
+                    await TrackPreviewRead(ReadComparison(item));
                 }
             };
             if (document.Tree.Branches.Count == 0)
@@ -315,9 +318,26 @@ internal sealed partial class LauncherWindow
         }
         finally
         {
-            await closed;
-            ClearComparison();
-            await Task.WhenAll(retiredPlayers);
+            try
+            {
+                await closed;
+                ClearComparison();
+                await Task.WhenAll(previewReads.Concat(retiredPlayers));
+            }
+            finally
+            {
+                if (previewDocument is not null)
+                {
+                    await Task.Run(previewDocument.Dispose);
+                }
+            }
+        }
+
+        Task TrackPreviewRead(Task read)
+        {
+            previewReads.RemoveAll(task => task.IsCompletedSuccessfully);
+            previewReads.Add(read);
+            return read;
         }
 
         void AddModelInteraction(string label, Action changeCameraOrPose)
@@ -518,7 +538,7 @@ internal sealed partial class LauncherWindow
         {
             Button button = new() { Content = label };
             interaction.Children.Add(button);
-            button.Click += async (_, _) => await RenderInteraction(render);
+            button.Click += async (_, _) => await TrackPreviewRead(RenderInteraction(render));
         }
 
         static bool IsMovementKey(PhysicalKey key)

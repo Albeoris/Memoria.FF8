@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using Memoria.FF8.Platform;
 
 namespace Memoria.FF8.Mods;
@@ -13,9 +12,11 @@ public sealed class ModPackageCaptureRequiredException() : IOException("Package 
 public sealed class ModPackageReadGenerations : IDisposable
 {
     private readonly object gate = new();
-    private readonly Dictionary<string, (FileStream Handle, string Root)> pins = new(ApplicationInstallation.ModPathComparer);
+    private readonly Dictionary<string, FileStream> pins = new(ApplicationInstallation.ModPathComparer);
     private readonly HashSet<string> recovered = new(ApplicationInstallation.ModPathComparer);
     private bool disposed;
+
+    public static string DirectoryFor(string modsRoot) => Path.Combine(ModPackageInstaller.StateDirectoryFor(modsRoot), "read-generations");
 
     /// <summary>Resolves package content under the root's startup lock. Keep settings and package identity at the canonical path.</summary>
     public string Resolve(string modsRoot, string canonicalPackagePath, string? packageId = null, List<ModDiagnostic>? diagnostics = null, bool allowCreate = true, bool revalidate = false)
@@ -38,14 +39,14 @@ public sealed class ModPackageReadGenerations : IDisposable
 
             ModPackageInstaller.EnsureNoLinks(path);
             bool folder = Directory.Exists(path);
-            string state = Path.Combine(ModPackageInstaller.StateDirectoryFor(root), "read-generations");
+            string state = DirectoryFor(root);
             ModPackageInstaller.EnsureNoLinks(state);
             if (allowCreate)
             {
                 Directory.CreateDirectory(state);
                 if (recovered.Add(state))
                 {
-                    ReclaimUnpinned(state, root);
+                    ReclaimUnpinned(state);
                 }
             }
 
@@ -90,14 +91,13 @@ public sealed class ModPackageReadGenerations : IDisposable
             {
                 string pin = Path.Combine(generation, "pin.lock");
                 ModPackageInstaller.EnsureNoLinks(pin);
-                pins.Add(generation, (new FileStream(pin, FileMode.Open, FileAccess.Read, FileShare.Read), root));
+                pins.Add(generation, new FileStream(pin, FileMode.Open, FileAccess.Read, FileShare.Read));
             }
             return content;
         }
     }
 
     private readonly record struct BackingFile(string Source, string Relative);
-    private sealed record BackingOrigin(string Path, bool Folder, bool AllowInternalLinks);
 
     private static BackingFile[] PayloadFiles(string path, bool folder, bool allowInternalLinks, string packageId, List<ModDiagnostic> diagnostics)
     {
@@ -117,6 +117,16 @@ public sealed class ModPackageReadGenerations : IDisposable
             files = ModPackageInstaller.SafeFiles(path).Select(file => new BackingFile(file, Path.GetRelativePath(path, file).Replace('\\', '/')));
         }
         return files.Where(file => !ApplicationInstallation.ModPathComparer.Equals(file.Relative, "mod.ini")).OrderBy(file => file.Relative, StringComparer.Ordinal).ToArray();
+    }
+
+    internal static string ReadRevision(string modsRoot, string path)
+    {
+        ModPackageInstaller.EnsureNoLinks(path);
+        bool folder = Directory.Exists(path);
+        string? managed = ModPackageInstaller.ReadBackingRevision(modsRoot, path);
+        bool allowInternalLinks = folder && managed is null &&
+            !ApplicationInstallation.ModPathComparer.Equals(Path.GetDirectoryName(path), Path.Combine(modsRoot, "Junction"));
+        return Revision(path, PayloadFiles(path, folder, allowInternalLinks, "", []), managed);
     }
 
     private static string Revision(string path, IEnumerable<BackingFile> files, string? managedRevision)
@@ -211,7 +221,6 @@ public sealed class ModPackageReadGenerations : IDisposable
             using (FileStream pin = new(Path.Combine(temporary, "pin.lock"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
             }
-            File.WriteAllText(Path.Combine(temporary, "origin.json"), JsonSerializer.Serialize(new BackingOrigin(path, folder, allowInternalLinks)));
             Directory.Move(temporary, generation);
         }
         finally
@@ -239,95 +248,126 @@ public sealed class ModPackageReadGenerations : IDisposable
     [DllImport("libc", EntryPoint = "link")]
     private static extern int Link([MarshalAs(UnmanagedType.LPUTF8Str)] string existingFileName, [MarshalAs(UnmanagedType.LPUTF8Str)] string newFileName);
 
-    internal static void ReclaimUnpinned(string state, string modsRoot)
+    private static bool IsRevision(string name) => name.Length == 64 && name.All(Uri.IsHexDigit);
+
+    public static bool IsBackingDirectory(string name) => IsRevision(name)
+        || name.StartsWith("writing-", StringComparison.Ordinal) && Guid.TryParseExact(name["writing-".Length..], "N", out _);
+
+    /// <summary>Returns unused backing directories under the startup lock. An ongoing capture can delay inspection.</summary>
+    public static IReadOnlyList<string> InspectUnused(string modsRoot)
+    {
+        string state = DirectoryFor(modsRoot);
+        ModPackageInstaller.EnsureNoLinks(state);
+        if (!Directory.Exists(state))
+        {
+            return [];
+        }
+        using IDisposable? capture = ModDirectoryResourceLease.TryAcquireGenerationCapture(modsRoot);
+        return capture is null ? [] : BackingDirectories(state).Where(IsUnpinned).ToArray();
+    }
+
+    /// <summary>Deletes an entire reviewed backing after checking it again under the startup lock.</summary>
+    public static void DeleteUnused(string modsRoot, string directory, Action<IReadOnlyCollection<string>> validate)
+    {
+        string state = DirectoryFor(modsRoot);
+        if (!ApplicationInstallation.ModPathComparer.Equals(Path.GetDirectoryName(directory), state) || !IsBackingDirectory(Path.GetFileName(directory)))
+        {
+            throw new ArgumentException("The selected directory is outside package backing storage.", nameof(directory));
+        }
+        using IDisposable? capture = ModDirectoryResourceLease.TryAcquireGenerationCapture(modsRoot);
+        if (capture is null || !Directory.Exists(directory) || !IsUnpinned(directory))
+        {
+            throw new IOException("The package backing changed or is in use. Refresh storage and try again.");
+        }
+        validate(ModPackageInstaller.SafeFiles(directory).ToArray());
+        RetireBacking(state, directory);
+        PruneSelections(state);
+    }
+
+    /// <summary>Removes abandoned backings. The caller owns the root's startup lock.</summary>
+    internal static void ReclaimUnpinned(string state)
     {
         ModPackageInstaller.EnsureNoLinks(state);
         if (!Directory.Exists(state))
         {
             return;
         }
-        foreach (string directory in Directory.EnumerateDirectories(state))
+        foreach (string directory in BackingDirectories(state))
         {
-            string name = Path.GetFileName(directory);
-            if (name.StartsWith("writing-", StringComparison.Ordinal) && Guid.TryParseExact(name["writing-".Length..], "N", out _))
+            try
             {
-                DeleteBacking(directory);
-            }
-            else if (name.Length == 64 && name.All(Uri.IsHexDigit))
-            {
-                ReclaimGeneration(directory, modsRoot);
-            }
-        }
-    }
-
-    private static void ReclaimGeneration(string generation, string modsRoot)
-    {
-        try
-        {
-            string pin = Path.Combine(generation, "pin.lock");
-            using (FileStream? exclusive = ModDirectoryResourceLease.TryAcquireExclusiveFile(pin))
-            {
-                if (exclusive is null)
+                if (IsUnpinned(directory))
                 {
-                    return;
+                    RetireBacking(state, directory);
                 }
             }
-            if (!IsCurrentBacking(generation, modsRoot))
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                DeleteBacking(generation);
+                // A still-open payload stream or inaccessible directory can delay cleanup.
             }
         }
-        catch (IOException)
-        {
-            // A still-open payload stream or a concurrent exit can delay cleanup.
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // Retain the backing for reclamation on a later capture.
-        }
+        PruneSelections(state);
     }
 
-    private static bool IsCurrentBacking(string generation, string modsRoot)
+    private static string[] BackingDirectories(string state)
     {
-        string metadata = Path.Combine(generation, "origin.json");
-        ModPackageInstaller.EnsureNoLinks(metadata);
-        if (!File.Exists(metadata) || new FileInfo(metadata).Length > 16 * 1024)
+        return Directory.GetDirectories(state).Where(path => IsBackingDirectory(Path.GetFileName(path))).ToArray();
+    }
+
+    private static bool IsUnpinned(string directory)
+    {
+        ModPackageInstaller.EnsureNoLinks(directory);
+        if (!IsRevision(Path.GetFileName(directory)))
         {
-            return false;
+            return true;
         }
         try
         {
-            BackingOrigin? origin = JsonSerializer.Deserialize<BackingOrigin>(File.ReadAllText(metadata));
-            if (origin is null || string.IsNullOrEmpty(origin.Path) || !Path.IsPathFullyQualified(origin.Path))
-            {
-                return false;
-            }
-            string relative = Path.GetRelativePath(modsRoot, origin.Path);
-            string content = ContentPath(generation, origin.Path);
-            if (relative == "." || Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            {
-                return false;
-            }
-            ModPackageInstaller.EnsureNoLinks(origin.Path);
-            if (origin.Folder ? !Directory.Exists(origin.Path) : !File.Exists(origin.Path))
-            {
-                string selection = SelectionPath(Path.GetDirectoryName(generation)!, origin.Path);
-                ModPackageInstaller.EnsureNoLinks(selection);
-                File.Delete(selection);
-                return false;
-            }
-            if (origin.Folder ? !Directory.Exists(content) : !File.Exists(content))
-            {
-                return false;
-            }
-            string? managedRevision = ModPackageInstaller.ReadBackingRevision(modsRoot, origin.Path);
-            BackingFile[] files = PayloadFiles(origin.Path, origin.Folder, origin.AllowInternalLinks, "", []);
-            string metadataRevision = Revision(origin.Path, files, managedRevision);
-            return CurrentRevision(Path.GetDirectoryName(generation)!, origin.Path, metadataRevision) == Path.GetFileName(generation);
+            using FileStream? exclusive = ModDirectoryResourceLease.TryAcquireExclusiveFile(Path.Combine(directory, "pin.lock"), FileMode.Open);
+            return exclusive is not null;
         }
-        catch (JsonException)
+        catch (FileNotFoundException)
         {
-            return false;
+            return true;
+        }
+    }
+
+    private static void RetireBacking(string state, string directory)
+    {
+        _ = ModPackageInstaller.SafeFiles(directory).Count();
+        if (IsRevision(Path.GetFileName(directory)))
+        {
+            // Remove the published name before deleting files so an interrupted cleanup cannot be reused.
+            string retired = Path.Combine(state, "writing-" + Guid.NewGuid().ToString("N"));
+            Directory.Move(directory, retired);
+            directory = retired;
+        }
+        Directory.Delete(directory, recursive: true);
+    }
+
+    private static void PruneSelections(string state)
+    {
+        foreach (string selection in Directory.EnumerateFiles(state, "current-*"))
+        {
+            try
+            {
+                if (!IsRevision(Path.GetFileName(selection)["current-".Length..]))
+                {
+                    continue;
+                }
+                ModPackageInstaller.EnsureNoLinks(selection);
+                // Keep the content revision while an earlier backing with the same metadata remains pinned.
+                if (new FileInfo(selection).Length == 128 && File.ReadAllText(selection) is { Length: 128 } value &&
+                    IsRevision(value[..64]) && IsRevision(value[64..]) &&
+                    !Directory.Exists(Path.Combine(state, value[..64])) && !Directory.Exists(Path.Combine(state, value[64..])))
+                {
+                    File.Delete(selection);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                // An unreadable selection cannot be cleaned up on this pass.
+            }
         }
     }
 
@@ -351,29 +391,24 @@ public sealed class ModPackageReadGenerations : IDisposable
                 return;
             }
             disposed = true;
-            foreach ((FileStream handle, string _) in pins.Values)
+            foreach (FileStream handle in pins.Values)
             {
                 handle.Dispose();
             }
-            foreach (var (generation, pin) in pins)
+            foreach (string state in pins.Keys.Select(path => Path.GetDirectoryName(path)!).Distinct(ApplicationInstallation.ModPathComparer))
             {
-                string state = Path.GetDirectoryName(generation)!;
                 string startup = Path.Combine(Path.GetDirectoryName(state)!, "startup.lock");
                 try
                 {
                     using FileStream? capture = ModDirectoryResourceLease.TryAcquireExclusiveFile(startup);
-                    if (capture is not null && Directory.Exists(generation))
+                    if (capture is not null)
                     {
-                        ReclaimGeneration(generation, pin.Root);
+                        ReclaimUnpinned(state);
                     }
                 }
-                catch (IOException)
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
-                    // A later capture can reclaim the generation.
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    // A later capture can reclaim the generation.
+                    // A later capture or storage cleanup can reclaim the generation.
                 }
             }
             pins.Clear();

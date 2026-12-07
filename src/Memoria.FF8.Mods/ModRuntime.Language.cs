@@ -114,6 +114,11 @@ public sealed partial class ModRuntime
                     previousId = legacy[0].Id;
                 }
             }
+            using CatalogReads? catalogReads = observePackagePublications && readGenerations is null ? new() : null;
+            if (catalogReads is not null && !TryAcquireCatalogReads(catalogReads, observeChanges: false))
+            {
+                throw new IOException("Package publication is in progress. Try selecting the language again.");
+            }
             string path = LocalizationPreferencesPath;
             ValidatePreferencePath(path);
             FileStream coordination = ModConfiguration.LockMemoriaSettings(path);
@@ -187,7 +192,7 @@ public sealed partial class ModRuntime
             {
                 IReadOnlyList<ModPackage> available = installedPackages;
                 if (packageId is not null && (!available.Any(package => package.Id.Equals(packageId, StringComparison.OrdinalIgnoreCase))
-                    || offer.RequiresAcquisition || offer.CanUpdate))
+                    || offer.RequiresAcquisition || offer.CanUpdate || catalogReads is not null))
                 {
                     if (!TryDiscover(out ModCatalogSnapshot discovery, out _, out _))
                     {

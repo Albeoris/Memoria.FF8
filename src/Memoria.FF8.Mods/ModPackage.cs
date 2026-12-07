@@ -27,6 +27,8 @@ public sealed record ModPackage(string Id, string Name, ModFormat Format, bool? 
     /// <summary>Backing path for content reads. RootDirectory identifies the installation and its editable settings.</summary>
     public string ResourceRoot => BackingPath ?? RootDirectory;
     internal string? BackingPath { get; init; }
+    internal (string ModsRoot, string Revision)? DirectBacking { get; init; }
+    internal IReadOnlyList<LanguageOfferMetadata>? DiscoveredLanguageOffers { get; init; }
     public bool IsBundled { get; init; }
     public OfficialModComponent? Official { get; init; }
     public bool OfficialAvailable { get; init; }

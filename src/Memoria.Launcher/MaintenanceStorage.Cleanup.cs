@@ -8,7 +8,7 @@ using Microsoft.Win32;
 namespace Memoria.Launcher;
 
 internal enum MaintenanceConsequence { Protected, Disposable, Rebuildable, Review, Delete, Mods }
-internal enum MaintenanceFileKind { Ordinary, EngineDownload, ModDownload, RetiredStaging, RemoteCatalog, InstalledMod, ManagedGameLog }
+internal enum MaintenanceFileKind { Ordinary, EngineDownload, ModDownload, RetiredStaging, ModReadGeneration, RemoteCatalog, InstalledMod, ManagedGameLog }
 internal sealed record MaintenanceFile(string Path, long Bytes, DateTime LastWriteTimeUtc, DateTime CreationTimeUtc, bool CanDelete, MaintenanceConsequence Consequence, MaintenanceFileKind Kind, string? Owner);
 internal sealed record MaintenanceDeletion(long Bytes, int Removed, IReadOnlyList<string> Failures);
 internal sealed record MaintenanceProgress(int Completed, string Message);
@@ -218,13 +218,13 @@ internal sealed partial class MaintenanceStorage
 
     private bool IsProtectedFile(string path, string scope, MaintenanceConsequence consequence, MaintenanceFileKind kind)
     {
-        if (HasProtectedExtension(path) || virtualMachineRoots.Any(root => Within(root, path)) ||
+        if ((kind != MaintenanceFileKind.ModReadGeneration && HasProtectedExtension(path)) || virtualMachineRoots.Any(root => Within(root, path)) ||
             protectedRoots.Any(root => Within(root, path)))
         {
             return true;
         }
 
-        bool hasOwner = kind is MaintenanceFileKind.EngineDownload or MaintenanceFileKind.ModDownload or MaintenanceFileKind.RetiredStaging or MaintenanceFileKind.InstalledMod;
+        bool hasOwner = kind is MaintenanceFileKind.EngineDownload or MaintenanceFileKind.ModDownload or MaintenanceFileKind.RetiredStaging or MaintenanceFileKind.ModReadGeneration or MaintenanceFileKind.InstalledMod;
         bool protectedEngine = kind != MaintenanceFileKind.ManagedGameLog && engineInstallationRoot is { } engine && Within(engine, path) && (!hasOwner || Within(scope, engine));
         if (protectedEngine || gameRoots.Any(root => Within(root, path) && (!hasOwner || Within(scope, root))) ||
             modStorageRoots.Any(root => Within(root, path) && (!hasOwner || Within(scope, root) &&
@@ -374,6 +374,38 @@ internal sealed partial class MaintenanceStorage
         }
     }
 
+    private void AddModReadGenerations(string root)
+    {
+        string state = ModPackageReadGenerations.DirectoryFor(root);
+        HashSet<string> unused = new(PathComparer);
+        try
+        {
+            unused.UnionWith(ModPackageReadGenerations.InspectUnused(root));
+        }
+        catch (Exception exception) when (IsStorageError(exception))
+        {
+            incomplete = true;
+        }
+
+        Add(Ui.Get("Maintenance.ModReadGenerations"), Ui.Get("Maintenance.ModReadGenerationsDescription"), state, row =>
+        {
+            VisitDirectory(row, state, entry =>
+            {
+                if (entry is DirectoryInfo directory && ModPackageReadGenerations.IsBackingDirectory(directory.Name))
+                {
+                    Tree(row, directory.FullName);
+                }
+            });
+        }, consequence: MaintenanceConsequence.Disposable,
+            eligible: file => unused.Contains(ReadGenerationDirectory(state, file.FullName)), kind: MaintenanceFileKind.ModReadGeneration, owner: root);
+    }
+
+    private static string ReadGenerationDirectory(string state, string path)
+    {
+        string relative = Path.GetRelativePath(state, path);
+        return Path.Combine(state, relative.Split(Path.DirectorySeparatorChar, 2)[0]);
+    }
+
     internal static MaintenanceDeletion DeleteFiles(MaintenanceReport current, IReadOnlyCollection<MaintenanceFile> reviewed, Action checkIdle, IProgress<MaintenanceProgress>? progress, CancellationToken cancellation, IReadOnlyCollection<string>? reviewedFolders = null)
     {
         Dictionary<string, (MaintenanceFile File, MaintenanceLocation Location)> allowed = new(PathComparer);
@@ -425,6 +457,28 @@ internal sealed partial class MaintenanceStorage
                         catch (Exception exception) when (IsStorageError(exception) || exception is InvalidOperationException)
                         {
                             failures.Add($"{staging.Key}: {exception.Message}");
+                        }
+                    }
+                }
+                else if (selection.First().Kind == MaintenanceFileKind.ModReadGeneration)
+                {
+                    foreach (IGrouping<string, MaintenanceFile> generation in selection.GroupBy(file => ReadGenerationDirectory(location.Path, file.Path), PathComparer))
+                    {
+                        try
+                        {
+                            MaintenanceFile[] selected = generation.ToArray();
+                            ModPackageReadGenerations.DeleteUnused(selected[0].Owner!, generation.Key, actual =>
+                            {
+                                cancellation.ThrowIfCancellationRequested();
+                                checkIdle();
+                                ValidateReadGeneration(actual, selected);
+                            });
+                            bytes += selected.Sum(file => file.Bytes);
+                            removed += selected.Length;
+                        }
+                        catch (Exception exception) when (IsStorageError(exception) || exception is InvalidOperationException)
+                        {
+                            failures.Add($"{generation.Key}: {exception.Message}");
                         }
                     }
                 }
@@ -530,6 +584,22 @@ internal sealed partial class MaintenanceStorage
                 {
                     failures.Add($"{directory}: {exception.Message}");
                 }
+            }
+        }
+    }
+
+    private static void ValidateReadGeneration(IReadOnlyCollection<string> actual, IReadOnlyList<MaintenanceFile> selected)
+    {
+        if (!new HashSet<string>(actual, PathComparer).SetEquals(selected.Select(file => file.Path)))
+        {
+            throw new IOException(Ui.Get("Maintenance.FileChanged"));
+        }
+        foreach (MaintenanceFile file in selected)
+        {
+            FileInfo current = new(file.Path);
+            if (current.Length != file.Bytes || current.LastWriteTimeUtc != file.LastWriteTimeUtc || current.CreationTimeUtc != file.CreationTimeUtc)
+            {
+                throw new IOException(Ui.Get("Maintenance.FileChanged"));
             }
         }
     }

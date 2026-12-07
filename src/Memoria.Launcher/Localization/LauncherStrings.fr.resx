@@ -1186,6 +1186,12 @@ Si la récupération de la mise à jour a échoué, conservez le dossier .memori
   <data name="Maintenance.LibraryDownloads" xml:space="preserve">
     <value>Téléchargements de la bibliothèque de mods</value>
   </data>
+  <data name="Maintenance.ModReadGenerations" xml:space="preserve">
+    <value>Fichiers temporaires de mods</value>
+  </data>
+  <data name="Maintenance.ModReadGenerationsDescription" xml:space="preserve">
+    <value>Copies temporaires utilisées pour lire les mods. Vous pouvez supprimer les copies qui ne sont plus utilisées. Les tailles incluent les liens physiques.</value>
+  </data>
   <data name="Maintenance.LibraryRecords" xml:space="preserve">
     <value>Manifestes et restaurations de la bibliothèque de mods</value>
   </data>
@@ -1320,6 +1326,9 @@ Si la récupération de la mise à jour a échoué, conservez le dossier .memori
   </data>
   <data name="Maintenance.RemoveInstalled" xml:space="preserve">
     <value>Supprimez les mods sélectionnés pour l’installation de jeu choisie dans le lanceur.</value>
+  </data>
+  <data name="Maintenance.RemovedEntries" xml:space="preserve">
+    <value>Fichiers supprimés : {0:N0}.</value>
   </data>
   <data name="Maintenance.RemovedFiles" xml:space="preserve">
     <value>{0} libérés en supprimant {1:N0} fichiers.</value>

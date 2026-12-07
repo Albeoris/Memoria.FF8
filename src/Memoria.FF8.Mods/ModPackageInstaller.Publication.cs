@@ -44,11 +44,12 @@ public sealed partial class ModPackageInstaller
             (failure.SourceId == OfficialModCatalog.SourceId || failure.Target == targetProfile) ? failure : null;
     }
 
-    private void ReclaimPackageBackings()
+    /// <summary>Reclaims unused package backings while the caller owns the startup lock.</summary>
+    public void ReclaimPackageBackings()
     {
         try
         {
-            ModPackageReadGenerations.ReclaimUnpinned(StatePath("read-generations", ""), modsRoot);
+            ModPackageReadGenerations.ReclaimUnpinned(StatePath("read-generations", ""));
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {

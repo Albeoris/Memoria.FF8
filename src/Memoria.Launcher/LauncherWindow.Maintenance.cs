@@ -345,7 +345,9 @@ internal sealed partial class LauncherWindow
                 SetMaintenanceActionStatus(update.Message);
             });
             MaintenanceDeletion result = await Task.Run(() => MaintenanceStorage.DeleteFiles(current, selected, CheckMaintenanceIdle, progress, updateLifetime.Token, selectedFolders), updateLifetime.Token);
-            string removed = Ui.Get(result.Removed == 1 ? "Maintenance.RemovedOneFile" : "Maintenance.RemovedFiles", MaintenanceStorage.FormatBytes(result.Bytes), result.Removed);
+            string removed = selected.Any(file => file.Kind == MaintenanceFileKind.ModReadGeneration)
+                ? Ui.Get("Maintenance.RemovedEntries", result.Removed)
+                : Ui.Get(result.Removed == 1 ? "Maintenance.RemovedOneFile" : "Maintenance.RemovedFiles", MaintenanceStorage.FormatBytes(result.Bytes), result.Removed);
             ShowMaintenanceResult(removed, result.Failures);
         }, suspendModLibrary: selected.Any(file => file.Kind is MaintenanceFileKind.ModDownload or MaintenanceFileKind.RemoteCatalog), destructive: consequence is MaintenanceConsequence.Delete or MaintenanceConsequence.Review);
     }

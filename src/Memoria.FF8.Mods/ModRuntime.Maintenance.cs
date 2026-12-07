@@ -23,6 +23,7 @@ public sealed partial class ModRuntime
     public void RemoveInstalledPackage(ModPackage package, Action<IReadOnlyCollection<string>> validateSelection)
     {
         List<ModDirectoryResourceLease> leases = [];
+        HashSet<string> captures = new(ApplicationInstallation.ModPathComparer);
         try
         {
             foreach (string root in ModsDirectories.Where(root => Directory.Exists(root) && !ApplicationInstallation.ModPathComparer.Equals(root, bundledModsRoot))
@@ -35,26 +36,41 @@ public sealed partial class ModRuntime
                 {
                     throw new InvalidOperationException("Close the game before removing installed mods.");
                 }
+                captures.Add(root);
             }
 
-            RequestRefresh();
-            PreparePending(force: true);
-            CommitPending();
-            ModPackage current = InstalledPackages.SingleOrDefault(item => item.Id == package.Id && ApplicationInstallation.ModPathComparer.Equals(item.RootDirectory, package.RootDirectory))
-                ?? throw new InvalidOperationException("The selected mod is no longer installed.");
-            if (FindInstalledRemoval(current) is not { } removal)
+            lock (gate)
             {
-                throw new InvalidOperationException("This mod is protected or already has a pending change.");
-            }
-            RequireNoInstalledDependents(current);
-            validateSelection(ModPackageInstaller.InstalledFilesForMaintenance(current.RootDirectory, removal.Entry is not null));
-            if (removal.Entry is { } entry)
-            {
-                removal.Installer.ApplyMaintenanceRemoval(entry);
-            }
-            else
-            {
-                removal.Installer.DeleteLocalPayload(current);
+                ThrowIfDisposed();
+                maintenanceCaptureRoots = captures;
+                try
+                {
+                    if (!TryDiscover(out ModCatalogSnapshot discovered, out _, out _))
+                    {
+                        throw new IOException("Package publication is in progress. Try removing the mod again.");
+                    }
+                    ModPackage current = discovered.Packages.SingleOrDefault(item => item.Id == package.Id && ApplicationInstallation.ModPathComparer.Equals(item.RootDirectory, package.RootDirectory))
+                        ?? throw new InvalidOperationException("The selected mod is no longer installed.");
+                    if (FindInstalledRemoval(current) is not { } removal)
+                    {
+                        throw new InvalidOperationException("This mod is protected or already has a pending change.");
+                    }
+                    RequireNoInstalledDependents(current, discovered.Packages);
+                    validateSelection(ModPackageInstaller.InstalledFilesForMaintenance(current.RootDirectory, removal.Entry is not null));
+                    if (removal.Entry is { } entry)
+                    {
+                        removal.Installer.ApplyMaintenanceRemoval(entry);
+                    }
+                    else
+                    {
+                        removal.Installer.DeleteLocalPayload(current);
+                    }
+                }
+                finally
+                {
+                    maintenanceCaptureRoots = null;
+                    RequestRefreshCore(DateTime.MinValue);
+                }
             }
         }
         finally
@@ -66,10 +82,10 @@ public sealed partial class ModRuntime
         }
     }
 
-    private void RequireNoInstalledDependents(ModPackage package)
+    private void RequireNoInstalledDependents(ModPackage package, IReadOnlyList<ModPackage> installed)
     {
         string? identity = package.Descriptor?.Id ?? package.Official?.Id;
-        HashSet<string> dependents = new(FindInstalledDependents(package, InstalledPackages), StringComparer.OrdinalIgnoreCase);
+        HashSet<string> dependents = new(FindInstalledDependents(package, installed), StringComparer.OrdinalIgnoreCase);
         if (identity is not null)
         {
             FindNativeDependents(identity);

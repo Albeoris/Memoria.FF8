@@ -26,8 +26,9 @@ public sealed partial class ModRuntime
         {
             throw new InvalidOperationException("An older game or launcher is still reading this mod directory. Close it before deleting this mod.");
         }
-        if (readGenerations is not null && package.ResourceRoot != package.RootDirectory &&
-            !ApplicationInstallation.ModPathComparer.Equals(package.ResourceRoot, readGenerations.Resolve(modsDirectory, package.RootDirectory, allowCreate: false)))
+        if ((package.DirectBacking is { } direct && direct.Revision != ModPackageReadGenerations.ReadRevision(modsDirectory, package.RootDirectory)) ||
+            (readGenerations is not null && package.ResourceRoot != package.RootDirectory &&
+                !ApplicationInstallation.ModPathComparer.Equals(package.ResourceRoot, readGenerations.Resolve(modsDirectory, package.RootDirectory, allowCreate: false))))
         {
             throw new InvalidOperationException("The selected mod changed on disk. Refresh the mod list and try again.");
         }

@@ -130,12 +130,22 @@ internal sealed partial class MaintenanceStorage
             }
             AddDirectory(Ui.Get("Maintenance.OtherFiles"), Ui.Get("Maintenance.UnidentifiedDescription"), directory, consequence: MaintenanceConsequence.Review);
         }
-        MaintenanceLocation[] ordered = locations.Select(location => location with
-        {
-            Files = location.Files.Select(file => file.CanDelete && IsProtectedFile(file.Path, location.Path, location.Consequence, file.Kind) ? file with { CanDelete = false } : file).ToArray()
-        }).OrderByDescending(location => location.Bytes).ThenBy(location => !location.CanOpen)
+        MaintenanceLocation[] ordered = locations.Select(ApplyFileProtection).OrderByDescending(location => location.Bytes).ThenBy(location => !location.CanOpen)
             .ThenBy(location => location.External).ThenBy(location => location.Name, StringComparer.CurrentCulture).ThenBy(location => location.Path, PathComparer).ToArray();
         return new(ordered, incomplete || locations.Any(location => location.Incomplete));
+    }
+
+    private MaintenanceLocation ApplyFileProtection(MaintenanceLocation location)
+    {
+        MaintenanceFile[] files = location.Files.Select(file => file.CanDelete && IsProtectedFile(file.Path, location.Path, location.Consequence, file.Kind)
+            ? file with { CanDelete = false } : file).ToArray();
+        if (files.Length != 0 && files[0].Kind == MaintenanceFileKind.ModReadGeneration)
+        {
+            HashSet<string> protectedGenerations = files.Where(file => !file.CanDelete).Select(file => ReadGenerationDirectory(location.Path, file.Path)).ToHashSet(PathComparer);
+            files = files.Select(file => file.CanDelete && protectedGenerations.Contains(ReadGenerationDirectory(location.Path, file.Path))
+                ? file with { CanDelete = false } : file).ToArray();
+        }
+        return location with { Files = files };
     }
 
     private static bool IsStorageError(Exception exception)
@@ -263,6 +273,7 @@ internal sealed partial class MaintenanceStorage
             string library = ModPackageInstaller.StateDirectoryFor(root);
             AddModDownloads(Path.Combine(library, "official-downloads"), Ui.Get("Maintenance.LibraryDownloads"));
             AddRetiredStaging(root, library);
+            AddModReadGenerations(root);
             AddDirectory(Ui.Get("Maintenance.LibraryRecords"), Ui.Get("Maintenance.LibraryRecordsDescription"), library);
             modStorageRoots.Add(root);
             modStorageRoots.Add(library);

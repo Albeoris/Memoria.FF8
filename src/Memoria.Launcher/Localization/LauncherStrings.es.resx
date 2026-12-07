@@ -1186,6 +1186,12 @@ Si falló la recuperación de la actualización, conserva la carpeta .memoria-up
   <data name="Maintenance.LibraryDownloads" xml:space="preserve">
     <value>Descargas de la biblioteca de mods</value>
   </data>
+  <data name="Maintenance.ModReadGenerations" xml:space="preserve">
+    <value>Archivos temporales de mods</value>
+  </data>
+  <data name="Maintenance.ModReadGenerationsDescription" xml:space="preserve">
+    <value>Copias temporales que se usan para leer mods. Puedes borrar las copias que ya no se usen. Los tamaños incluyen enlaces duros.</value>
+  </data>
   <data name="Maintenance.LibraryRecords" xml:space="preserve">
     <value>Manifiestos y datos de reversión de la biblioteca de mods</value>
   </data>
@@ -1320,6 +1326,9 @@ Si falló la recuperación de la actualización, conserva la carpeta .memoria-up
   </data>
   <data name="Maintenance.RemoveInstalled" xml:space="preserve">
     <value>Elimina los mods seleccionados de la instalación de juego elegida en el lanzador.</value>
+  </data>
+  <data name="Maintenance.RemovedEntries" xml:space="preserve">
+    <value>Archivos eliminados: {0:N0}.</value>
   </data>
   <data name="Maintenance.RemovedFiles" xml:space="preserve">
     <value>Se han liberado {0} al eliminar {1:N0} archivos.</value>

@@ -141,7 +141,6 @@ public sealed partial class ModPackageInstallerTests
             Assert.NotNull(capture);
             first = reader.Resolve(Mods, path);
         }
-        reader.Dispose();
         using ModPackageReadGenerations reopened = new();
         using (IDisposable? capture = ModDirectoryResourceLease.TryAcquireGenerationCapture(Mods))
         {
@@ -159,11 +158,72 @@ public sealed partial class ModPackageInstallerTests
             second = reopened.Resolve(Mods, path, revalidate: true);
             Assert.NotEqual(first, second);
             Assert.Equal(second, reopened.Resolve(Mods, path, allowCreate: false));
-            Directory.Delete(path, true);
         }
         Assert.Equal("First", File.ReadAllText(Path.Combine(first, "texture.png")));
         Assert.Equal("Other", File.ReadAllText(Path.Combine(second, "texture.png")));
+        reopened.Dispose();
+        // The reopened reader also pinned the original backing.
+        using (ModPackageReadGenerations latest = new())
+        using (IDisposable? capture = ModDirectoryResourceLease.TryAcquireGenerationCapture(Mods))
+        {
+            Assert.NotNull(capture);
+            Assert.Equal(second, latest.Resolve(Mods, path));
+            Assert.Equal("Other", File.ReadAllText(Path.Combine(second, "texture.png")));
+        }
+        Assert.Equal("Other", File.ReadAllText(asset));
+        Directory.Delete(path, true);
+        Assert.Equal("First", File.ReadAllText(Path.Combine(first, "texture.png")));
+        reader.Dispose();
+        Assert.Empty(Directory.GetFileSystemEntries(ModPackageReadGenerations.DirectoryFor(Mods)));
     }
+    [Fact]
+    public async Task LauncherObservesInstalledReplacementsWithoutCapturingPackagesUntilPreview()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        string profile = "Classic/EN";
+        ModPackageInstaller installer = new(ModPackageInstaller.StateDirectoryFor(Mods), Mods, profile);
+        using ModRuntime runtime = new(modsDirectory: Mods, watch: false, debounce: TimeSpan.Zero, observePackagePublications: true);
+        using ModLibraryService library = new(Path.Combine(State, "cache"), installer, runtime, profile, targetSupported: true);
+        string state = ModPackageReadGenerations.DirectoryFor(Mods);
+
+        ModPackageInstallPlan first = await Install("1.0", "First");
+        Reload();
+        ModPackage installed = Assert.Single(runtime.InstalledPackages);
+        Assert.Equal(first.Destination, installed.ResourceRoot);
+        Assert.False(Directory.Exists(state));
+
+        using (ModPreviewDocument preview = await library.OpenPreviewAsync(null, installed, cancellation))
+        {
+            ModPackage captured = Assert.Single(preview.PackageCatalog.Packages);
+            Assert.NotEqual(first.Destination, captured.ResourceRoot);
+            ModPackageInstallPlan replacement = await Install("2.0", "Other");
+            Reload();
+            Assert.Equal(replacement.Destination, Assert.Single(runtime.InstalledPackages).ResourceRoot);
+            Assert.Equal("First", File.ReadAllText(Path.Combine(captured.ResourceRoot, "a.bin")));
+            Assert.Equal("Other", File.ReadAllText(Path.Combine(replacement.Destination, "a.bin")));
+        }
+        Assert.Empty(Directory.GetFileSystemEntries(state));
+        await Assert.ThrowsAsync<IOException>(() => library.OpenPreviewAsync(null, installed, cancellation));
+        Assert.Empty(Directory.GetFileSystemEntries(state));
+
+        async Task<ModPackageInstallPlan> Install(string version, string payload)
+        {
+            ModPackageInstallPlan plan = await installer.InspectAsync(Zip(("mod.xml", Manifest(version)), ("a.bin", payload)), Entry(version), cancellation);
+            await installer.RequestInstallAsync(plan, autoEnableNewMods: false, cancellation);
+            using IDisposable capture = Assert.IsAssignableFrom<IDisposable>(ModDirectoryResourceLease.TryAcquireGenerationCapture(Mods));
+            Assert.True(Assert.Single(installer.ApplyLiveChanges()).Installed);
+            ModPackageLiveApplication application = Assert.Single(installer.ReadPendingLiveApplications());
+            Assert.True(Assert.Single(installer.CompleteLiveApplications([application.TransactionId], [])).Installed);
+            return plan;
+        }
+
+        void Reload()
+        {
+            Assert.True(SpinWait.SpinUntil(() => runtime.PreparePending(), TimeSpan.FromSeconds(10)),
+                string.Join("; ", runtime.Diagnostics.Select(item => item.Message)));
+        }
+    }
+
     [Fact]
     public void DiscoveryRetainsLocalPackageDiagnosticsAndPublishesANewBackingAfterWatcherOverflow()
     {

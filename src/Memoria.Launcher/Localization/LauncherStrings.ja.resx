@@ -1186,6 +1186,12 @@ Memoria は現在のゲームを独立したセーブに保存し、再開しま
   <data name="Maintenance.LibraryDownloads" xml:space="preserve">
     <value>MOD ライブラリのダウンロード</value>
   </data>
+  <data name="Maintenance.ModReadGenerations" xml:space="preserve">
+    <value>MOD の一時ファイル</value>
+  </data>
+  <data name="Maintenance.ModReadGenerationsDescription" xml:space="preserve">
+    <value>MOD の読み込みに使うスナップショットです。使用中でないものは削除できます。 表示サイズにはハードリンクが含まれます。</value>
+  </data>
   <data name="Maintenance.LibraryRecords" xml:space="preserve">
     <value>MOD ライブラリのマニフェストとロールバック</value>
   </data>
@@ -1320,6 +1326,9 @@ Memoria は現在のゲームを独立したセーブに保存し、再開しま
   </data>
   <data name="Maintenance.RemoveInstalled" xml:space="preserve">
     <value>ランチャーで選択しているゲームのインストール先から、選んだ MOD を削除します。</value>
+  </data>
+  <data name="Maintenance.RemovedEntries" xml:space="preserve">
+    <value>削除したファイル数: {0:N0}。</value>
   </data>
   <data name="Maintenance.RemovedFiles" xml:space="preserve">
     <value>ファイル {1:N0} 件を削除し、{0} を解放しました。</value>

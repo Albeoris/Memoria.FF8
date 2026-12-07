@@ -121,6 +121,10 @@ public sealed partial class ModPackageInstaller
                     results.Add(journal?.Next is null ? new(Guid.Empty, "", "", false, false, "Recovery needed: " + exception.Message) : Result(journal.Next, false, false, "Recovery needed: " + exception.Message));
                 }
             }
+            if (results.Count != 0)
+            {
+                ReclaimPackageBackings();
+            }
             return results.AsReadOnly();
         }
         finally

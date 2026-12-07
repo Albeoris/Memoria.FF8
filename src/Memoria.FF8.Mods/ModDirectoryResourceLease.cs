@@ -121,12 +121,12 @@ public sealed class ModDirectoryResourceLease : IDisposable
         return TryAcquireExclusiveFile(Path.Combine(state, "startup.lock"));
     }
 
-    internal static FileStream? TryAcquireExclusiveFile(string path)
+    internal static FileStream? TryAcquireExclusiveFile(string path, FileMode mode = FileMode.OpenOrCreate)
     {
         RejectLinks(path);
         try
         {
-            return new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            return new(path, mode, FileAccess.ReadWrite, FileShare.None);
         }
         catch (IOException exception) when (IsSharingViolation(exception))
         {

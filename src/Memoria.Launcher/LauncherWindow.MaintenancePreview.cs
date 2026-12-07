@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Memoria.FF8.Mods;
 using Memoria.FF8.Platform;
 
 namespace Memoria.Launcher;
@@ -257,6 +258,11 @@ internal sealed partial class LauncherWindow
                 var node = nodes[position];
                 bool folder = !ApplicationInstallation.ModPathComparer.Equals(node.Path, node.Files[0].Path);
                 MaintenanceFile[] eligible = consequence == MaintenanceConsequence.Protected ? [] : node.Files.Where(file => file.CanDelete).ToArray();
+                if (node.Files[0] is { Kind: MaintenanceFileKind.ModReadGeneration, Owner: { } modRoot } &&
+                    (!ApplicationInstallation.ModPathComparer.Equals(directory, ModPackageReadGenerations.DirectoryFor(modRoot)) || eligible.Length != node.Files.Length))
+                {
+                    eligible = [];
+                }
                 string detail = $"{node.Name} · {MaintenanceStorage.FormatBytes(node.Files.Sum(file => file.Bytes))}";
                 if (eligible.Length > 0 && eligible.Length != node.Files.Length)
                 {
