@@ -24,105 +24,12 @@ public sealed record NativeScriptedWorldLoadReceipt([property: JsonRequired] int
     public static NativeScriptedWorldLoadReceipt Create(NativeSavedWorldState saved, WorldState? previousWorld, NativeScriptedWorldFootRecord footRecord)
     {
         footRecord.Validate();
-        (long sourceFrame, ushort bodyYaw, byte mapDisplay, int cameraVelocity) = ResolveEntryPresentation(saved, previousWorld);
+        NativeRailEntryPresentation presentation = NativeRailEntryPresentation.Resolve(saved, previousWorld);
         // 548080 mode1/2 replaces position from the selected rail and retains body yaw;
         // it reads current saved BYTE110. Executed 542B90 resets animation variant0.
-        var receipt = new NativeScriptedWorldLoadReceipt(1, LoadRule, sourceFrame, bodyYaw, footRecord, saved.Slot4, saved.Slot5, 0, mapDisplay, cameraVelocity);
+        var receipt = new NativeScriptedWorldLoadReceipt(1, LoadRule, presentation.SourceFrame, presentation.BodyYaw, footRecord, saved.Slot4, saved.Slot5, 0, presentation.MapDisplay, presentation.CameraVelocity);
         receipt.Validate();
         return receipt;
-    }
-
-    internal static NativeScriptedWorldLoadReceipt? RestoreFromGameplaySave(NativeSavedWorldState saved, NativeScriptedWorldFootRecord footRecord)
-    {
-        return ResolveGameplaySavePresentation(saved) is { } presentation
-            ? new(1, LoadRule, presentation.SourceFrame, presentation.BodyYaw, footRecord, saved.Slot4, saved.Slot5, 0, presentation.MapDisplay, presentation.CameraVelocity)
-            : null;
-    }
-
-    internal static (long SourceFrame, ushort BodyYaw, byte MapDisplay, int CameraVelocity) ResolveEntryPresentation(NativeSavedWorldState saved, WorldState? previousWorld)
-    {
-        if (previousWorld is null)
-        {
-            return ResolveGameplaySavePresentation(saved) ?? throw new NotSupportedException("Scripted entry requires preceding native world globals or a supported gameplay save return.");
-        }
-        (long sourceFrame, ushort bodyYaw, byte mapDisplay) = ResolveRetained(saved, previousWorld);
-        return (sourceFrame, bodyYaw, mapDisplay, previousWorld.CameraVelocity);
-    }
-
-    private static (long SourceFrame, ushort BodyYaw, byte MapDisplay, int CameraVelocity)? ResolveGameplaySavePresentation(NativeSavedWorldState saved)
-    {
-        saved.Validate();
-        if (saved.Origin.Kind != NativeSavedWorldOriginKind.GameplaySave)
-        {
-            return null;
-        }
-        // Mode 1 saves the static foot record and loses the live body yaw.
-        // Gameplay saves do not store the process frame or camera velocity.
-        ushort? yaw = saved switch
-        {
-            { FootReturn: { Rule: NativeSavedWorldFootReturn.GameplaySaveRule } foot } => foot.Pose0.Yaw,
-            { CarReturn: { Rule: NativeSavedWorldCarReturn.GameplaySaveRule } car } => car.Pose.Yaw,
-            { DormantScriptedReturn: { } endpoint } => endpoint.EntityType is >= 16 and <= 22 ? endpoint.Pose.Yaw : (ushort)0,
-            _ => null
-        };
-        if (yaw is null)
-        {
-            return null;
-        }
-        return (0, yaw.Value, saved.ReadMapDisplayModeForFreshFootLoader(), 0);
-    }
-
-    public static (long SourceFrame, ushort BodyYaw, byte MapDisplay) ResolveRetained(NativeSavedWorldState saved, WorldState previousWorld)
-    {
-        saved.Validate();
-        long sourceFrame;
-        ushort bodyYaw;
-        byte mapDisplay;
-        if (saved.ScriptedReturn is NativeSavedWorldScriptedReturn priorReturn)
-        {
-            NativeScriptedWorldRuntimeState prior = previousWorld.NativeScriptedRuntime ?? throw new NotSupportedException("Scripted reload has no executed preceding scripted runtime.");
-            prior.Validate();
-            if (!prior.Path.FieldTransitionReady || prior.Return != priorReturn || previousWorld.Frame != prior.Path.Callback || previousWorld != prior.ToWorldState(previousWorld) || saved.Slot4 != prior.Load.Slot4 || saved.Slot5 != prior.Load.Slot5)
-            {
-                throw new NotSupportedException("Scripted reload lost its completed preceding native callback or saved object-record authority.");
-            }
-            sourceFrame = prior.Path.Callback;
-            bodyYaw = prior.Load.RetainedBodyYaw;
-            mapDisplay = priorReturn.MapDisplayMode110;
-        }
-        else if (saved.CarReturn is { Rule: not NativeSavedWorldCarReturn.GameplaySaveRule } car)
-        {
-            previousWorld.NativeCarRuntime?.Validate();
-            if (previousWorld.NativeCarRuntime is null || previousWorld.Frame != car.SourceWorldFrame || CurrentPose(previousWorld) != car.Pose)
-            {
-                throw new NotSupportedException("Retained native body has no matching preceding car callback authority.");
-            }
-            sourceFrame = car.SourceWorldFrame;
-            bodyYaw = car.Pose.Yaw;
-            mapDisplay = car.MapDisplayMode110;
-        }
-        else if (saved.FootReturn is { Rule: not NativeSavedWorldFootReturn.GameplaySaveRule } foot)
-        {
-            foot.RequireCompleteFootReload();
-            previousWorld.NativeFootRuntime?.Validate();
-            if (previousWorld.NativeFootRuntime is not NativeFootWorldRuntimeState runtime || previousWorld.Frame != foot.SourceWorldFrame || CurrentPose(previousWorld) != foot.Pose0 || previousWorld.CameraYaw != foot.CameraYaw96 || runtime.EntityType != foot.EntityType105 || runtime.AnimationVariant != foot.AnimationVariant108 || (runtime.MapDisplayMode == 3 ? 0 : runtime.MapDisplayMode) != foot.MapDisplayMode110)
-            {
-                throw new NotSupportedException("Retained native body has no matching preceding foot callback authority.");
-            }
-            sourceFrame = foot.SourceWorldFrame;
-            bodyYaw = foot.Pose0.Yaw;
-            mapDisplay = foot.MapDisplayMode110!.Value;
-        }
-        else
-        {
-            throw new NotSupportedException("Scripted allocation requires an executed preceding native world return.");
-        }
-        return (sourceFrame, bodyYaw, mapDisplay);
-    }
-
-    private static NativeSavedWorldPose CurrentPose(WorldState world)
-    {
-        return new NativeSavedWorldPose(world.X, world.Z, checked((short)world.NativeHeight), checked((ushort)world.BodyYaw));
     }
 
     public void Validate()

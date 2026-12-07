@@ -135,7 +135,10 @@ public sealed class NativeBoatWorldTests
         Assert.Equal(1, returning.Apply(new PlayerAction(PlayerActionKind.Wait)).FramesAdvanced);
         Assert.Equal(returnDeparture.SavedWorld, session.State.SavedWorld);
         byte[] returnPixels = returning.Render(320, 224);
-        GameState returningRestored = JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State))!;
+        using MemoryStream legacySlot = new();
+        session.SaveCompactSnapshot(legacySlot);
+        legacySlot.Position = 0;
+        GameState returningRestored = PlayerStateLoader.Load(legacySlot, "boat.ff8save", directory, sharedAssets: initializationAssets);
         using (WorldMapScene restoredReturn = new(new GameSession(returningRestored), directory, nativeSourceFieldName: returnField))
         {
             Assert.Equal(returnPixels, restoredReturn.Render(320, 224));

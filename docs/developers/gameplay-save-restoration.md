@@ -16,6 +16,12 @@ A restored world remains explicitly pending: `Scene` is `WorldMap`, but `WorldAr
 
 The helper follows the existing saved-reload contract using entry 62. The current descriptor supplies X/Z/height/body yaw and entity; host metadata supplies camera yaw, animation variant, map-display mode and map location. Parked vehicles and flags survive; controlled car/Garden/Ragnarok positions update their corresponding saved slots. Old `WorldArrival`, source frames and scripted camera trajectories are not replayed. A previously committed field return keeps its last saved position, but receives explicit semantic normal-load provenance and the current story word.
 
-Supported initial adapters are foot entities 0/1/2, car entities 32/33/35, Garden 48 and Ragnarok 50, matching the established original-import reload subset. Other transports, unresolved saved entries and scripted return loaders fail on this new path. Existing snapshot/original readers retain their previous support.
+The normal world loader supports the registered foot, car, Garden and Ragnarok entities. A valid current resume descriptor supersedes a prior inactive transport record while retaining shared saved values such as parked vehicles, map preferences and flags. Exact snapshots with an executing scripted or riding train retain their rail phase through the snapshot loader.
 
 Semantic world origin/return/configuration records use explicit `GameplaySave` rules. They do not claim original-format import or an executed old native world callback. Their zero source frame identifies the new normal-load epoch. Existing original/native rules and validation remain unchanged. Foot completion enters the same `NativeFootWorldRuntimeState.CreateSavedReload` implementation rather than a second movement algorithm.
+
+## Transitions after loading
+
+Rail modes 1, 2 and 3 share the presentation resolver used by entry preparation, snapshot validation and scripted endpoint publication. A matching live world return retains its frame, heading and camera velocity. A fresh process reads heading and map display from the available saved records, preserves both vehicle slots and initializes unsaved frame and camera velocity to zero. A static foot pose from a boat endpoint cannot recover body heading. The selected packet and installed rail resources still determine path position, movement and completion.
+
+A world-to-field transition carries its current arrival explicitly. Field location inheritance uses that arrival and the final world position. It can therefore run on the first entry after loading a slot on the world map.

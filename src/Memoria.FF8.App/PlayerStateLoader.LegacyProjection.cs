@@ -8,7 +8,9 @@ internal static partial class PlayerStateLoader
 {
     private static bool RequiresLegacyGameplayProjection(GameState state)
     {
-        return state.Battle is null && state.PendingBattleEncounter is null && (state.Scene == SceneKind.Field && state.EventState is not null || state.Scene == SceneKind.WorldMap && state.World is not null);
+        // A live rail snapshot already owns its interpreter and rail phase. Gameplay saves cannot reproduce that phase.
+        return state.Battle is null && state.PendingBattleEncounter is null && (state.Scene == SceneKind.Field && state.EventState is not null ||
+            state.Scene == SceneKind.WorldMap && state.World is { NativeScriptedRuntime: null, NativeTrainRuntime: null } world && world.NativeFootRuntime?.StationTrains is null);
     }
 
     private static GameState ProjectLegacyPlayerState(GameState saved, string directory, GameAssets? sharedAssets = null, ResourceService? resources = null, IModelOverrideSource? modelOverrides = null, Func<GameplayTuningPolicy>? readGameplayPolicy = null, Func<NativeCharacterVitals, NativeCharacterVitals>? prepareCharacterDefinitions = null)

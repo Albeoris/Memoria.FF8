@@ -30,18 +30,15 @@ public sealed partial class GameSession
         {
             throw new InvalidDataException("Native scripted save metadata differs from its unchanged issuing field and story.");
         }
-        if (saved.ScriptedReturn is not null)
+        if (saved.ScriptedReturn == receipt)
         {
-            if (saved.ScriptedReturn == receipt)
-            {
-                return saved;
-            }
-            if (departure.World?.NativeScriptedRuntime?.Return is not null || departure.DepartingWorldState?.NativeScriptedRuntime?.Return != saved.ScriptedReturn || !departure.DepartingWorldState.NativeScriptedRuntime.Path.FieldTransitionReady)
-            {
-                throw new InvalidDataException("Scripted departure changed its executed endpoint receipt without a completed preceding journey.");
-            }
+            return saved;
         }
-        return saved.WithScriptedReturn(receipt);
+        if (departure.World?.NativeScriptedRuntime is not { Return: null } active || active.Load != receipt.Load || active.Path.Packet != receipt.Packet)
+        {
+            throw new InvalidDataException("Scripted endpoint did not come from the current rail allocation.");
+        }
+        return saved.WithScriptedReturn(receipt, departure.DepartingWorldState);
     }
 
     private static NativeWorldConfiguration? PrepareScriptedWorldConfiguration(GameState departure, WorldState finalWorld)

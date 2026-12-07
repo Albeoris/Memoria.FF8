@@ -129,6 +129,29 @@ public sealed partial class NativePcSaveConverterTests
     }
 
     [Fact]
+    public void Field_export_keeps_the_scripted_pose_when_an_old_slot_omits_presentation_preferences()
+    {
+        NativeSavedWorldState initialized = NativeSavedWorldState.CreateNewGame();
+        GameplaySaveWorldReturn endpoint = new(GameplaySaveWorldReturnKind.Scripted, 74, 205, new(12345, 23456, 77, 123), 63886, 22, 255, 255, null, null, 5)
+        {
+            ScriptedPacket = new(9, 22, 59),
+            ScriptedFieldId = 265,
+            ScriptedFieldPosition = new(296, -371, 21, 0)
+        };
+        GameplaySaveWorldData data = GameplaySaveWorldData.Capture(initialized) with { Return = endpoint, InitialMapDisplayMode = 2 };
+        NativeSavedWorldState saved = GameplaySaveWorldResume.RestoreSavedWorld(data, initialized, 205);
+
+        NativePcSaveData binary = NativePcSaveCodec.Decode(NativePcSaveConverter.Export(Defaults() with { SavedWorld = saved }));
+        int world = NativePcSaveData.MainOffset + 4624;
+        Assert.Equal(12345u, BinaryPrimitives.ReadUInt32LittleEndian(binary.Block.AsSpan(world)));
+        Assert.Equal((ushort)123, BinaryPrimitives.ReadUInt16LittleEndian(binary.Block.AsSpan(world + 10)));
+        Assert.Equal((ushort)63886, BinaryPrimitives.ReadUInt16LittleEndian(binary.Block.AsSpan(world + 96)));
+        Assert.Equal((byte)22, binary.Block[world + 105]);
+        Assert.Equal((byte)0, binary.Block[world + 108]);
+        Assert.Equal((byte)2, binary.Block[world + 110]);
+    }
+
+    [Fact]
     public void Export_refuses_uncertain_persistent_event_values_and_ignores_transient_cells()
     {
         NativeExamTimerState timer = NativeExamTimerState.FromReachedSet(2) with { Alternatives = [new NativeTimerAlternative(0, 0, 1), new NativeTimerAlternative(1, 1, 2)] };

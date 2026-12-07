@@ -7,9 +7,11 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeScriptedWorldStateTests
 {
     [Theory]
-    [InlineData(11, 66, 40, 61)]
-    [InlineData(9, 22, 205, 59)]
-    public void OriginalScriptedModesSaveAtEndpointAndAtomicallyPublishRowAfterSixteenFadeCallbacks(int track, byte entity, ushort story, int destination)
+    [InlineData(11, 66, 40, 61, false)]
+    [InlineData(9, 22, 205, 59, false)]
+    [InlineData(11, 66, 40, 61, true)]
+    [InlineData(9, 22, 205, 59, true)]
+    public void OriginalScriptedModesSaveAtEndpointAndAtomicallyPublishRowAfterSixteenFadeCallbacks(int track, byte entity, ushort story, int destination, bool cold)
     {
         using WorldAssets assets = new(TestResources.GameDirectory);
         NativeScriptedWorldFootRecord foot = assets.ReadScriptedFootRecord(story, 0);
@@ -30,16 +32,25 @@ public sealed class NativeScriptedWorldStateTests
             previous = new WorldState { Frame = 500, X = 13895, Z = -27012, NativeHeight = -383, BodyYaw = 2256, CameraYaw = 2256, NativeFootRuntime = NativeFootWorldRuntimeState.CreateFirstNormalLoad(initial) };
             saved = initial.WithFootReturn(NativeSavedWorldFootReturn.RecordFootDeparture(previous, 104, story, 1));
         }
-        NativeScriptedWorldLoadReceipt load = NativeScriptedWorldLoadReceipt.Create(saved, previous, foot);
+        previous = previous with { CameraVelocity = -8 };
+        NativeScriptedWorldLoadReceipt liveLoad = NativeScriptedWorldLoadReceipt.Create(saved, previous, foot);
         string missingShape = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(foot))!.ToJsonString();
         System.Text.Json.Nodes.JsonObject malformed = System.Text.Json.Nodes.JsonNode.Parse(missingShape)!.AsObject();
         malformed.Remove(nameof(NativeScriptedWorldFootRecord.ShapeId));
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<NativeScriptedWorldFootRecord>(malformed.ToJsonString()));
-        Assert.Equal(previous.BodyYaw, load.RetainedBodyYaw);
-        Assert.Equal(previous.Frame, load.SourceWorldFrame);
+        Assert.Equal(previous.BodyYaw, liveLoad.RetainedBodyYaw);
+        Assert.Equal(previous.Frame, liveLoad.SourceWorldFrame);
+        Assert.Equal(previous.CameraVelocity, liveLoad.RetainedCameraVelocity);
         Assert.Throws<NotSupportedException>(() => NativeScriptedWorldLoadReceipt.Create(saved, previous with { BodyYaw = 1 }, foot));
+        if (cold)
+        {
+            // Original field saves retain opaque rail history without the old world callback.
+            saved = initial with { UnsupportedEntry = new([.. Enumerable.Repeat(new NativeSavedWorldPose(0, 0, 0, 0xF234), 8)], 0, 0, 22, 255, 255, 0, 2) };
+        }
+        NativeScriptedWorldLoadReceipt load = cold ? NativeScriptedWorldLoadReceipt.Create(saved, null, foot) : liveLoad;
         Assert.Equal((byte)0, load.AnimationVariant);
-        Assert.Equal((byte)0, load.MapDisplayMode);
+        Assert.Equal(cold ? (byte)2 : (byte)0, load.MapDisplayMode);
+        Assert.Equal(cold ? (ushort)0x234 : liveLoad.RetainedBodyYaw, load.RetainedBodyYaw);
         var packet = new WorldTransition(checked((short)track), entity, checked((short)destination));
         NativeWorldScriptedPathDefinition definition = assets.ReadScriptedPath(track);
         NativeWorldScriptedPathState path = NativeWorldScriptedPathState.Create(definition, packet, null);
@@ -47,7 +58,7 @@ public sealed class NativeScriptedWorldStateTests
         NativeExamTimerState timer = NativeExamTimerState.FromReachedSet(600);
         // Explicit saved-world component, without a historical player journal.
         NativeWorldEntryMemory selectedMemory = NativeWorldEntryMemory.CreateNewGame().WriteBytes(256, 2, story);
-        var session = new GameSession(new GameState { Scene = SceneKind.WorldMap, FieldId = 123, WorldArrival = packet, World = boat.ToWorldState(), DepartingWorldState = previous, SavedWorld = saved, WorldControls = NativeWorldControlState.CreateNewGame(), WorldEntryMemory = selectedMemory, WorldProcess = NativeWorldProcess.FromColdProcess(), ExamTimer = timer });
+        var session = new GameSession(new GameState { Scene = SceneKind.WorldMap, FieldId = 123, WorldArrival = packet, World = boat.ToWorldState(), DepartingWorldState = cold ? null : previous, SavedWorld = saved, WorldControls = NativeWorldControlState.CreateNewGame(), WorldEntryMemory = selectedMemory, WorldProcess = NativeWorldProcess.FromColdProcess(), ExamTimer = timer });
         NativeWorldPathPosition previousBody = path.EntityPosition;
         for (int callback = 0; !path.EndpointRequested && callback < 5000; callback++)
         {
@@ -71,6 +82,7 @@ public sealed class NativeScriptedWorldStateTests
         Assert.Same(beforeEndpoint, session.State);
         session.CommitWorldAction(endpoint, endpointSalary);
         Assert.Equal(receipt, session.State.SavedWorld!.ScriptedReturn);
+        Assert.Null(session.State.SavedWorld.UnsupportedEntry);
         Assert.Equal(endpointCallback, receipt.SourceWorldFrame);
         Assert.Equal(endpointCallback, session.State.WorldConfiguration!.SourceWorldFrame);
         Assert.Equal(saved.Slot4, session.State.SavedWorld.Slot4);

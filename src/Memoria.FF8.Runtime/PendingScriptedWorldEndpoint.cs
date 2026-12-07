@@ -25,13 +25,15 @@ internal sealed class PendingScriptedWorldEndpoint(JsonElement runtime, JsonElem
         }
         JsonObject? rootWorld = saved[SavedWorld] as JsonObject;
         JsonObject? rootReceipt = rootWorld?[SavedReturn] as JsonObject;
-        if (path.ContainsKey(PriorBody) && !NeedsReceipt(receipt) && (rootReceipt is null || !NeedsReceipt(rootReceipt)) && !NeedsCamera(owner))
+        bool missingWorldCamera = !previous.ContainsKey(nameof(WorldState.CameraVelocity));
+        if (!missingWorldCamera && path.ContainsKey(PriorBody) && !NeedsReceipt(receipt) && (rootReceipt is null || !NeedsReceipt(rootReceipt)) && !NeedsCamera(owner))
         {
             return null;
         }
-        if ((NeedsCamera(owner) || NeedsCamera(receipt) || rootReceipt is not null && NeedsCamera(rootReceipt)) && (previous[nameof(WorldState.CameraVelocity)] is not JsonValue velocity || !velocity.TryGetValue(out int _)))
+        if (missingWorldCamera)
         {
-            throw new InvalidDataException("Legacy rail endpoint requires its retained world camera velocity.");
+            JsonNode? retainedVelocity = owner[Load]?[CameraVelocity] ?? receipt[Load]?[CameraVelocity] ?? rootReceipt?[Load]?[CameraVelocity];
+            previous[nameof(WorldState.CameraVelocity)] = retainedVelocity?.DeepClone() ?? JsonValue.Create(0);
         }
         previous.Remove(Runtime);
         if (rootReceipt is not null)

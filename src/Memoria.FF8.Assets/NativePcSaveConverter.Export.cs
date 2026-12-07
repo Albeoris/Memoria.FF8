@@ -760,7 +760,7 @@ public static partial class NativePcSaveConverter
             if (saved.DormantScriptedReturn is { } dormant)
             {
                 Pose(0, dormant.Pose);
-                Auxiliary(dormant.CameraYaw, dormant.EntityType, dormant.AnimationVariant!.Value, dormant.MapDisplayMode!.Value);
+                Auxiliary(dormant.CameraYaw, dormant.EntityType, dormant.AnimationVariant ?? 0, saved.ReadMapDisplayModeForFreshFootLoader());
             }
             WriteDWord(block, World + 112, saved.FuelDistance112 ?? 0);
             System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(block.AsSpan(World + 116), saved.WorldEventFlags116?.Value ?? 0);

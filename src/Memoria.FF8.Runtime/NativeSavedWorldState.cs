@@ -116,7 +116,7 @@ public sealed record NativeSavedWorldFootReturn
         {
             throw new InvalidDataException("Unsupported or invalid native foot-return provenance.");
         }
-        if (Pose0 is null || Pose0.X is < -131072 or >= 131072 || Pose0.RawZ is < -98304 or >= 98304 || Pose0.Yaw >= 4096 || CameraYaw96 >= 4096 || MapLocationId is < sbyte.MinValue or > sbyte.MaxValue || MapDisplayMode110 == 3)
+        if (Pose0 is null || Pose0.X is < -131072 or >= 131072 || Pose0.RawZ is < -98304 or >= 98304 || Pose0.Yaw >= 4096 || CameraYaw96 >= 4096 || MapLocationId is < sbyte.MinValue or > sbyte.MaxValue || MapDisplayMode110 is > 2)
         {
             throw new InvalidDataException("Invalid native foot-return pose or auxiliary metadata.");
         }
@@ -181,32 +181,12 @@ public sealed partial record NativeSavedWorldState
     public byte ReadMapDisplayModeForFreshFootLoader()
     {
         Validate();
-        if (RagnarokReturn is { } ragnarok)
-        {
-            return ragnarok.MapDisplayMode110;
-        }
-        if (GardenReturn is NativeSavedWorldGardenReturn garden)
-        {
-            return garden.MapDisplayMode110;
-        }
-        if (DormantScriptedReturn is { MapDisplayMode: byte dormantMap })
-        {
-            return dormantMap;
-        }
-        if (ScriptedReturn is NativeSavedWorldScriptedReturn boat)
-        {
-            return boat.MapDisplayMode110;
-        }
-        if (CarReturn is NativeSavedWorldCarReturn car)
-        {
-            return car.MapDisplayMode110;
-        }
-        if (FootReturn is NativeSavedWorldFootReturn receipt)
-        {
-            receipt.RequireCompleteFootReload();
-            return receipt.MapDisplayMode110!.Value;
-        }
-        return InitialMapDisplayMode110!.Value;
+        return ResolveMapDisplayMode();
+    }
+
+    internal byte ResolveMapDisplayMode()
+    {
+        return RagnarokReturn?.MapDisplayMode110 ?? GardenReturn?.MapDisplayMode110 ?? DormantScriptedReturn?.MapDisplayMode ?? ScriptedReturn?.MapDisplayMode110 ?? CarReturn?.MapDisplayMode110 ?? FootReturn?.MapDisplayMode110 ?? UnsupportedEntry?.ReadMapDisplayMode() ?? InitialMapDisplayMode110!.Value;
     }
 
     public NativeSavedWorldState WithFootReturn(NativeSavedWorldFootReturn receipt)
@@ -274,15 +254,10 @@ public sealed partial record NativeSavedWorldState
         return this with { Slot4 = new NativeSavedWorldVehicleSlot(receipt.RetireSelectedVehicle ? (byte)255 : Slot4.ShapeId, receipt.Pose), FootReturn = null, CarReturn = receipt, ScriptedReturn = null, DormantScriptedReturn = null, GardenReturn = null, RagnarokReturn = null, UnsupportedEntry = null };
     }
 
-    public NativeSavedWorldState WithScriptedReturn(NativeSavedWorldScriptedReturn receipt)
+    internal NativeSavedWorldState WithScriptedReturn(NativeSavedWorldScriptedReturn receipt, WorldState? previousWorld)
     {
-        Validate();
         receipt.Validate();
-        bool retainedCar = CarReturn is { Rule: not NativeSavedWorldCarReturn.GameplaySaveRule } car && car.SourceWorldFrame == receipt.Load.SourceWorldFrame && car.Pose.Yaw == receipt.Load.RetainedBodyYaw && car.MapDisplayMode110 == receipt.Load.MapDisplayMode;
-        bool retainedFoot = FootReturn is { Rule: not NativeSavedWorldFootReturn.GameplaySaveRule } foot && foot.SourceWorldFrame == receipt.Load.SourceWorldFrame && foot.Pose0.Yaw == receipt.Load.RetainedBodyYaw && foot.MapDisplayMode110 == receipt.Load.MapDisplayMode;
-        bool retainedScripted = ScriptedReturn is NativeSavedWorldScriptedReturn prior && prior.SourceWorldFrame + 16 == receipt.Load.SourceWorldFrame && prior.Load.RetainedBodyYaw == receipt.Load.RetainedBodyYaw && prior.MapDisplayMode110 == receipt.Load.MapDisplayMode;
-        NativeScriptedWorldLoadReceipt? restoredLoad = NativeScriptedWorldLoadReceipt.RestoreFromGameplaySave(this, receipt.Load.FootRecord0);
-        if (Slot4 != receipt.Load.Slot4 || Slot5 != receipt.Load.Slot5 || !retainedCar && !retainedFoot && !retainedScripted && receipt.Load != restoredLoad)
+        if (receipt.Load != NativeScriptedWorldLoadReceipt.Create(this, previousWorld, receipt.Load.FootRecord0))
         {
             throw new InvalidDataException("Native scripted save differs from its preceding return and retained original object/vehicle records.");
         }

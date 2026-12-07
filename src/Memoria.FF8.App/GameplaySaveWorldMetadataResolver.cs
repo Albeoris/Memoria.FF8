@@ -29,10 +29,6 @@ internal static class GameplaySaveWorldMetadataResolver
         {
             throw new InvalidOperationException("World resume metadata requires a current world position.");
         }
-        if (saved.UnresolvedEntry is not null)
-        {
-            throw new NotSupportedException("World resume metadata requires a supported normal-load transport and resolved saved values.");
-        }
         _ = GameplaySaveWorldResume.GetReturnKind(current.EntityType);
         var (animation, mapDisplay) = saved.ResolvePresentation(current.EntityType, current.AnimationVariant, current.MapDisplayMode);
         short location = resolveMapLocation(current.X, current.Z);

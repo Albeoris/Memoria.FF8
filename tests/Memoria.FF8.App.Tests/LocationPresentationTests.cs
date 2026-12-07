@@ -35,11 +35,54 @@ public sealed class LocationPresentationTests
         var sceneJson = JsonSerializer.SerializeToNode(new SceneEventState())!;
         sceneJson["WorldTransitionRequest"] = JsonSerializer.SerializeToNode(request);
         SceneEventState departedWorld = sceneJson.Deserialize<SceneEventState>()!;
-        GameState arrival = new() { Scene = SceneKind.Field, DepartingWorldState = new WorldState { X = 12875, Z = -26746 } };
-        Assert.True(GameWorld.HasWorldPlaceArrival(departedWorld, arrival));
-        // Later field transitions retain the old world receipt, but their VM has no world departure request.
-        Assert.False(GameWorld.HasWorldPlaceArrival(new SceneEventState(), arrival));
-        Assert.False(GameWorld.HasWorldPlaceArrival(departedWorld, arrival with { DepartingWorldState = null }));
+        WorldState departure = new() { X = 12875, Z = -26746 };
+        GameState arrival = new() { Scene = SceneKind.Field, FieldId = 106, FieldArrival = new(106, 0, 0, 0, 0), FieldLoadContext = NativeFieldLoadContext.FromWorldReturn(106), DepartingWorldState = departure };
+        Assert.Same(departure, GameWorld.GetWorldPlaceArrival(new SceneEventState(), arrival));
+        Assert.Same(departure, GameWorld.GetWorldPlaceArrival(departedWorld, arrival with { FieldLoadContext = null }));
+        Assert.Null(GameWorld.GetWorldPlaceArrival(new SceneEventState(), arrival with { FieldLoadContext = null }));
+        Assert.Null(GameWorld.GetWorldPlaceArrival(departedWorld, arrival with { FieldLoadContext = NativeFieldLoadContext.FromFieldRequest(106) }));
+        Assert.Null(GameWorld.GetWorldPlaceArrival(departedWorld, arrival with { FieldLoadContext = NativeFieldLoadContext.FromWorldReturn(107) }));
+        Assert.Null(GameWorld.GetWorldPlaceArrival(departedWorld, arrival with { FieldArrival = null }));
+        Assert.Null(GameWorld.GetWorldPlaceArrival(departedWorld, arrival with { DepartingWorldState = null }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ColdWorldSaveSeedsOriginalPlaceOnItsNextFieldArrival(bool priorNativeRail)
+    {
+        string directory = TestResources.GameDirectory;
+        Assert.SkipUnless(Directory.Exists(directory), "Installed field and world resources are required.");
+        using GameAssets assets = new(directory);
+        GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(assets, world: true);
+        GameplaySaveProgression progress = document.Progression!;
+        GameplaySaveWorldData savedWorld = progress.World!;
+        if (priorNativeRail)
+        {
+            savedWorld = savedWorld with { UnresolvedEntry = new([.. Enumerable.Repeat(new NativeSavedWorldPose(0, 0, 0, 0), 8)], 0, 0, 22, 255, 255, 0, 2) };
+        }
+        document = document with
+        {
+            Resume = document.Resume with { World = new(30240, -29393, -691, 165, 0) { AnimationVariant = 0 } },
+            Progression = progress with { World = savedWorld, Story = progress.Story with { WorldEntry = NativeWorldEntryMemory.CreateNewGame().WriteBytes(256, 2, 17).Bytes } }
+        };
+        GameSession session = new(GameplaySaveSessionLoader.Restore(document, directory, sharedAssets: assets));
+        using GameWorld world = new(session, directory, sharedAssets: assets);
+        world.EnsureField();
+        Assert.Equal(priorNativeRail ? 2 : 0, session.State.World!.NativeFootRuntime!.MapDisplayMode);
+        Assert.Null(session.State.SavedWorld!.UnsupportedEntry);
+        Assert.Equal(321, world.Events.Scene.PlaceId);
+        Assert.Null(world.Events.Scene.WorldTransitionRequest);
+        Assert.Null(session.State.DepartingWorldState);
+
+        PlayerActionResult result = world.Apply(new(PlayerActionKind.Wait, Frames: 32));
+        Assert.Equal(PlayerTriggerKind.FieldTransition, result.Trigger.Kind);
+        Assert.Equal(136, result.Trigger.FieldId);
+        Assert.Equal(NativeFieldLoadOrigin.WorldReturn, session.State.FieldLoadContext!.Origin);
+        Assert.Equal(1, session.State.SavedWorld!.FootReturn!.MapLocationId);
+        Assert.Null(world.Events.Scene.WorldTransitionRequest);
+        Assert.True(world.EnsureField());
+        Assert.Equal(1, world.Events.Scene.PlaceId);
     }
 
     [Fact]

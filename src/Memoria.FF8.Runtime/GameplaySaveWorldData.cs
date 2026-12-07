@@ -27,7 +27,7 @@ public sealed record GameplaySaveWorldReturn([property: JsonRequired] GameplaySa
         {
             throw new InvalidDataException("Gameplay world return has inconsistent logical transport values.");
         }
-        if (scripted && (!NativeWorldScriptedPathState.SupportsPacket(ScriptedPacket!) || unchecked((byte)ScriptedPacket!.Mode) != EntityType || ScriptedFieldId is < 0 or > ushort.MaxValue || !float.IsFinite(ScriptedFieldPosition!.X) || !float.IsFinite(ScriptedFieldPosition.Y) || ScriptedFieldPosition.Triangle is < 0 or > ushort.MaxValue || AnimationVariant is null || MapDisplayMode is null or > 2 || MapLocation is < sbyte.MinValue or > sbyte.MaxValue))
+        if (scripted && (!NativeWorldScriptedPathState.SupportsPacket(ScriptedPacket!) || unchecked((byte)ScriptedPacket!.Mode) != EntityType || ScriptedFieldId is < 0 or > ushort.MaxValue || !float.IsFinite(ScriptedFieldPosition!.X) || !float.IsFinite(ScriptedFieldPosition.Y) || ScriptedFieldPosition.Triangle is < 0 or > ushort.MaxValue || MapDisplayMode is > 2 || MapLocation is < sbyte.MinValue or > sbyte.MaxValue))
         {
             throw new InvalidDataException("Dormant scripted return lost its packet, field entry or saved native widths.");
         }
@@ -68,7 +68,7 @@ public sealed record GameplaySaveWorldData
     {
         // Old saves may predate the current preferences. A transport starts with its normal camera and a new game with map mode zero.
         byte resolvedAnimation = animation ?? (Return?.EntityType == entityType ? Return.AnimationVariant : null) ?? 0;
-        byte resolvedMap = mapDisplay ?? Return?.MapDisplayMode ?? InitialMapDisplayMode ?? 0;
+        byte resolvedMap = mapDisplay ?? Return?.MapDisplayMode ?? UnresolvedEntry?.ReadMapDisplayMode() ?? InitialMapDisplayMode ?? 0;
         if (resolvedAnimation > 1 || resolvedMap > 2)
         {
             throw new InvalidDataException("World resume presentation preferences exceed the supported normal-load widths.");

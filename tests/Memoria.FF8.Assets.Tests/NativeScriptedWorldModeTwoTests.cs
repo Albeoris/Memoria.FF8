@@ -24,7 +24,7 @@ public sealed class NativeScriptedWorldModeTwoTests
             Assert.Equal((byte)0, Assert.Single(allocation.Objects).ShapeId);
         }
         (NativeSavedWorldState saved, WorldState previous) = PreviousScriptedModeComponent(entity, story);
-        NativeScriptedWorldLoadReceipt load = NativeScriptedWorldLoadReceipt.Create(saved, previous, foot);
+        NativeScriptedWorldLoadReceipt load = NativeScriptedWorldLoadReceipt.Create(saved, previous with { CameraVelocity = -8 }, foot);
         Assert.Equal((ushort)2256, load.RetainedBodyYaw);
         NativeWorldScriptedPathDefinition definition = assets.ReadScriptedPath(track);
         WorldTransition packet = new(checked((short)track), entity, terminal);
@@ -156,6 +156,18 @@ public sealed class NativeScriptedWorldModeTwoTests
         });
         Assert.Equal(JsonSerializer.Serialize(runtime), JsonSerializer.Serialize(restored.State.DepartingWorldState!.NativeScriptedRuntime));
         Assert.Equal(runtime.Return, restored.State.SavedWorld!.ScriptedReturn);
+
+        JsonObject missingWorldVelocity = snapshot.DeepClone().AsObject();
+        missingWorldVelocity[nameof(GameState.DepartingWorldState)]!.AsObject().Remove(nameof(WorldState.CameraVelocity));
+        GameSession restoredFromReceipt = Read(missingWorldVelocity);
+        restoredFromReceipt.RestoreDormantScriptedWorldEndpoint(_ => definition);
+        Assert.Equal(runtime.Load.RetainedCameraVelocity, restoredFromReceipt.State.DepartingWorldState!.CameraVelocity);
+
+        JsonObject missingAllVelocity = legacy.DeepClone().AsObject();
+        missingAllVelocity[nameof(GameState.DepartingWorldState)]!.AsObject().Remove(nameof(WorldState.CameraVelocity));
+        GameSession restoredWithDefault = Read(missingAllVelocity);
+        restoredWithDefault.RestoreDormantScriptedWorldEndpoint(_ => definition);
+        Assert.Equal(0, restoredWithDefault.State.DepartingWorldState!.NativeScriptedRuntime!.Load.RetainedCameraVelocity);
 
         // A present incorrect receipt is never replaced while filling absent historical data.
         owner[nameof(NativeScriptedWorldRuntimeState.Return)]![nameof(NativeSavedWorldScriptedReturn.Pose0)] = JsonSerializer.SerializeToNode(receipt.Pose0 with { X = receipt.Pose0.X + 1 });

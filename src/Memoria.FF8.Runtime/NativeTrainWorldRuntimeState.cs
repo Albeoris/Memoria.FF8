@@ -14,10 +14,7 @@ public sealed record NativeTrainWorldLoadReceipt([property: JsonRequired] long S
             int entity = NativeTrainWorldObject.ClassifyShape(Slot4.ShapeId);
             if (!NativeCarWorldRuntimeState.IsSupportedEntity(entity))
             {
-                if (Slot4.ShapeId is not (0 or 255))
-                {
-                    throw new NotSupportedException("Native riding-train saved vehicle requires its original ordinary car shape.");
-                }
+                // 544860 keeps the slot data but appends only a vehicle classified by 546F90.
                 return [];
             }
             NativeSavedWorldPose pose = Slot4.Pose;
@@ -38,8 +35,8 @@ public sealed record NativeTrainWorldLoadReceipt([property: JsonRequired] long S
     public static NativeTrainWorldLoadReceipt Create(NativeSavedWorldState saved, WorldState? previous, NativeTrainWorldAllocation allocation)
     {
         allocation.Validate();
-        (long frame, ushort yaw, byte mapDisplay, int cameraVelocity) = NativeScriptedWorldLoadReceipt.ResolveEntryPresentation(saved, previous);
-        NativeTrainWorldLoadReceipt result = new(frame, yaw, mapDisplay, saved.Slot4, saved.Slot5, allocation, cameraVelocity);
+        NativeRailEntryPresentation presentation = NativeRailEntryPresentation.Resolve(saved, previous);
+        NativeTrainWorldLoadReceipt result = new(presentation.SourceFrame, presentation.BodyYaw, presentation.MapDisplay, saved.Slot4, saved.Slot5, allocation, presentation.CameraVelocity);
         result.Validate();
         return result;
     }

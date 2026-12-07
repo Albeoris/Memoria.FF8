@@ -51,11 +51,8 @@ public static class GameplaySaveWorldResume
             throw new InvalidOperationException("Gameplay world completion requires an unallocated restored world, current resume descriptor and initialized semantic owners.");
         }
         GameplaySaveWorldReturnKind kind = GetReturnKind(current.EntityType);
-        if (parked.UnsupportedEntry is not null)
-        {
-            throw new NotSupportedException("Gameplay world resume cannot discard unresolved saved transport values.");
-        }
         metadata.Validate();
+        // The current recorded pose and entity supersede the prior inactive transport return.
         NativeSavedWorldPose pose = new(current.X, current.Z, current.Height, current.BodyYaw);
         NativeSavedWorldState saved = InstallReturn(parked, kind, pose, current.EntityType, checked((ushort)resume.FieldId), restored.WorldEntryMemory.StoryWord, metadata.CameraYaw, metadata.AnimationVariant, metadata.MapDisplayMode, metadata.MapLocation, retireSelectedVehicle: false);
         return restored with { SavedWorld = saved, WorldArrival = new(62, current.EntityType, -1), WorldConfiguration = NativeWorldConfiguration.FromGameplaySave(current.EntityType, resume.FieldId) };

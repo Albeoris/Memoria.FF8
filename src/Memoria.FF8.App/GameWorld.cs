@@ -371,7 +371,20 @@ internal sealed partial class GameWorld : IDisposable
     private IDisposable? activeFieldLease;
     private WorldMapLocations? worldLocations;
 
-    internal static bool HasWorldPlaceArrival(SceneEventState departingScene, GameState state) => departingScene.WorldTransitionRequest is not null && state.DepartingWorldState is not null;
+    internal static WorldState? GetWorldPlaceArrival(SceneEventState departingScene, GameState state)
+    {
+        if (state.Scene != SceneKind.Field || state.FieldArrival?.FieldId != state.FieldId)
+        {
+            return null;
+        }
+        return state.FieldLoadContext switch
+        {
+            { Origin: NativeFieldLoadOrigin.WorldReturn } context when context.FieldId == state.FieldId => state.DepartingWorldState,
+            // Older standalone arrivals retain the departing field's request but have no load context.
+            null when departingScene.WorldTransitionRequest is not null => state.DepartingWorldState,
+            _ => null
+        };
+    }
 
     internal DiagnosticHostPhaseTiming? HostPhaseTiming { get; set; }
     internal EventEngine.PreparedFieldRestore? PendingFieldRestore { get; set; }
@@ -556,7 +569,6 @@ internal sealed partial class GameWorld : IDisposable
         };
         Events.InitInputAxisDirection = next.Information?.ControlDirection ?? 0;
         Events.ReadCameraInputAxisDirection = next.Information is { } cameraInformation ? cameraInformation.GetCameraControlDirection : null;
-        ushort? inheritedPlaceId = !restoreDeparting && snapshot is null && HasWorldPlaceArrival(Events.Scene, session.State) ? unchecked((ushort)(worldLocations ??= WorldMapLocations.Read(assets.Resources)).GetPlaceId(session.State.DepartingWorldState!.X, session.State.DepartingWorldState.Z)) : null;
         NativeFieldLoadContext? loadContext = snapshot is null ? session.State.FieldLoadContext : null;
         if (loadContext is not null)
         {
@@ -566,6 +578,8 @@ internal sealed partial class GameWorld : IDisposable
                 throw new InvalidDataException("The native field allocation request does not match the selected original resource.");
             }
         }
+        WorldState? worldPlaceArrival = !restoreDeparting && snapshot is null ? GetWorldPlaceArrival(Events.Scene, session.State) : null;
+        ushort? inheritedPlaceId = worldPlaceArrival is not null ? unchecked((ushort)(worldLocations ??= WorldMapLocations.Read(assets.Resources)).GetPlaceId(worldPlaceArrival.X, worldPlaceArrival.Z)) : null;
         if (snapshot is null && session.FieldRequestPacket is { } requestPacket)
         {
             session.SetFieldRequestPacket(requestPacket.WithConsumedRequest());
