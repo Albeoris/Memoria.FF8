@@ -86,4 +86,35 @@ public sealed class BattleEntryCollectionTests
         Assert.False(RecreateGame.SelectBattleEntryGeneration1(ObservedBlack, ObservedBlack with { FullCollections = full, Gen1Collections = gen1 }, ObservedPromotion));
         Assert.False(RecreateGame.SelectBattleEntryGeneration1(null, ObservedBlack, ObservedPromotion));
     }
+
+    [Theory]
+    [InlineData(142_677_912, 201_889_600)]
+    [InlineData(143_845_696, 200_524_808)]
+    public void Background_full_with_an_unchanged_gen1_keeps_the_observed_young_promotion(long promoted, long gen1Bytes)
+    {
+        RecreateGame.BattleEntryGcObservation black = new(5, 5, 0) { Gen1Collections = 6 };
+        RecreateGame.BattleEntryPromotion young = new(0, false, promoted, gen1Bytes) { CollectionIndex = 9 };
+        RecreateGame.BattleEntryPromotion background = new(2, true, 1_723_870_592, gen1Bytes) { CollectionIndex = 10, Gen1BeforeBytes = gen1Bytes };
+
+        var promotion = RecreateGame.SelectRetainedBattleEntryPromotion(background, young, 0);
+
+        Assert.Equal(young, promotion);
+        Assert.True(RecreateGame.SelectBattleEntryGeneration1(black, black, promotion));
+        Assert.False(RecreateGame.SelectBattleEntryGeneration1(black, black with { FullCollections = 6, Gen1Collections = 7 }, promotion));
+    }
+
+    [Theory]
+    [InlineData(true, 200_524_809, 200_524_808, 0, 9, 0)]
+    [InlineData(true, 200_524_809, 200_524_809, 0, 9, 0)]
+    [InlineData(true, 200_524_808, 200_524_808, 0, 9, 10)]
+    [InlineData(true, 200_524_808, 200_524_808, 0, 10, 0)]
+    [InlineData(true, 200_524_808, 200_524_808, 1, 9, 0)]
+    [InlineData(false, 200_524_808, 200_524_808, 0, 9, 0)]
+    public void Background_fallback_requires_the_same_reported_gen1_and_never_uses_a_refreshed_heap(bool concurrent, long gen1Before, long gen1After, int youngGeneration, long youngIndex, long blockingIndex)
+    {
+        RecreateGame.BattleEntryPromotion young = new(youngGeneration, false, 143_845_696, 200_524_808) { CollectionIndex = youngIndex };
+        RecreateGame.BattleEntryPromotion background = new(2, concurrent, 1_723_870_592, gen1After) { CollectionIndex = 10, Gen1BeforeBytes = gen1Before };
+
+        Assert.Equal(background, RecreateGame.SelectRetainedBattleEntryPromotion(background, young, blockingIndex));
+    }
 }

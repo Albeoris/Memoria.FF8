@@ -51,7 +51,25 @@ internal sealed partial class RecreateGame
         }
     }
 
-    internal readonly record struct BattleEntryPromotion(int Generation, bool Concurrent, long PromotedBytes, long Gen1Bytes);
+    internal readonly record struct BattleEntryPromotion(int Generation, bool Concurrent, long PromotedBytes, long Gen1Bytes)
+    {
+        internal long CollectionIndex { get; init; }
+        internal long Gen1BeforeBytes { get; init; }
+
+        internal static BattleEntryPromotion From(GCMemoryInfo collection)
+        {
+            if (collection.Index == 0)
+            {
+                return default;
+            }
+            GCGenerationInfo gen1 = collection.GenerationInfo[1];
+            return new(collection.Generation, collection.Concurrent, collection.PromotedBytes, gen1.SizeAfterBytes)
+            {
+                CollectionIndex = collection.Index,
+                Gen1BeforeBytes = gen1.SizeBeforeBytes
+            };
+        }
+    }
 
     private void BeginBattleEntry()
     {
@@ -360,8 +378,9 @@ internal sealed partial class RecreateGame
         if (pending.ExpandedFieldRoster && blackPresent is { } black)
         {
             GCMemoryInfo latest = GC.GetGCMemoryInfo();
-            if (latest.Index > 0 && SelectBattleEntryGeneration1(pending.BeforePublication, black, new(latest.Generation, latest.Concurrent, latest.PromotedBytes, latest.GenerationInfo[1].SizeAfterBytes)) &&
-                GC.CollectionCount(1) == black.Gen1Collections && GC.CollectionCount(2) == black.FullCollections && GC.CollectionCount(0) - black.FullCollections == black.YoungCollections)
+            if (SelectBattleEntryGeneration1(pending.BeforePublication, black, ReadBattleEntryPromotion(latest)) &&
+                GC.CollectionCount(1) == black.Gen1Collections && GC.CollectionCount(2) == black.FullCollections && GC.CollectionCount(0) - black.FullCollections == black.YoungCollections &&
+                GC.GetGCMemoryInfo().Index == latest.Index)
             {
                 // Gen1 also collects Gen0. Make one request while the black surface is displayed.
                 generation = 1;
@@ -387,6 +406,24 @@ internal sealed partial class RecreateGame
     {
         return beforePublication is { Gen1Collections: int gen1 } before && black.Gen1Collections == gen1 && black.FullCollections == before.FullCollections &&
             latest is { Generation: 0, Concurrent: false, PromotedBytes: >= LargeBattleEntryYoungPromotionBytes, Gen1Bytes: >= LargeBattleEntryYoungPromotionBytes };
+    }
+
+    internal static BattleEntryPromotion ReadBattleEntryPromotion(GCMemoryInfo latest)
+    {
+        BattleEntryPromotion observed = BattleEntryPromotion.From(latest);
+        if (observed is not { Generation: 2, Concurrent: true })
+        {
+            return observed;
+        }
+        return SelectRetainedBattleEntryPromotion(observed, BattleEntryPromotion.From(GC.GetGCMemoryInfo(GCKind.Ephemeral)), GC.GetGCMemoryInfo(GCKind.FullBlocking).Index);
+    }
+
+    internal static BattleEntryPromotion SelectRetainedBattleEntryPromotion(BattleEntryPromotion latest, BattleEntryPromotion ephemeral, long fullBlockingIndex)
+    {
+        // A background full collection can leave the entire preceding Gen0 promotion resident in Gen1.
+        return latest is { Generation: 2, Concurrent: true } && ephemeral is { Generation: 0, Concurrent: false, CollectionIndex: > 0 } &&
+            fullBlockingIndex < ephemeral.CollectionIndex && ephemeral.CollectionIndex < latest.CollectionIndex &&
+            latest.Gen1BeforeBytes == latest.Gen1Bytes && latest.Gen1Bytes == ephemeral.Gen1Bytes ? ephemeral : latest;
     }
 
     internal static GCCollectionMode SelectBattleEntryCollectionMode(BattleEntryGcObservation? wipeStart, BattleEntryGcObservation? beforePublication, BattleEntryGcObservation? blackPresent)
