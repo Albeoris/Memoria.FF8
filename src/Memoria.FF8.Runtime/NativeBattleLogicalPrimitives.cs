@@ -2032,7 +2032,7 @@ public static class NativeBattleLogicalPasses
                 if (hasNormalHandler && (!category || (liveMode & 1) != 0 && hardware))
                 {
                     NativeBattleSoftwarePrimitiveExecution.ModelDrawInput before = software?.ObserveModelDraw(command, mode, pass, opcode) ?? default;
-                    mode = mode.ExecuteWordSpan(opcode, command.WordSpan);
+                    mode = software is not null ? software.ExecuteDrawMode(mode, opcode, command.WordSpan) : mode.ExecuteWordSpan(opcode, command.WordSpan);
                     mode = ClearTextureSelection(mode);
                     if (context is not null)
                     {

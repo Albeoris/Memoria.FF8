@@ -36,6 +36,8 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
     private NativeBattlePrimitiveDrawMode? lastPublishedModelMode;
     private ModelDrawInput lastModelDrawInput;
     private NativeBattlePrimitiveDrawMode? lastModelDrawResult;
+    private Dictionary<ushort, NativeBattlePrimitiveDrawMode>? texturePageModes;
+    private NativeBattlePrimitiveDrawMode? currentTexturePageMode;
 
     internal readonly record struct ModelDrawInput(
         NativeBattleModelTextureOwner Material,
@@ -123,6 +125,8 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         validatedGlobalCache = null;
         lastModelDrawInput = default;
         lastModelDrawResult = null;
+        texturePageModes?.Clear();
+        currentTexturePageMode = null;
         ResetRetainedModelPixels();
         state = state with { DispatchFlags1CA8880 = 0 };
     }
@@ -458,7 +462,50 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         {
             throw new NotSupportedException("Native primitive page is outside the admitted packet WORD domain.");
         }
-        return mode.TexturePage == (ushort)page ? mode : mode with { TexturePage = (ushort)page };
+        return SelectTexturePageMode(mode, (ushort)page);
+    }
+
+    internal NativeBattlePrimitiveDrawMode ExecuteDrawMode(NativeBattlePrimitiveDrawMode mode, byte opcode, ReadOnlySpan<uint> words)
+    {
+        if (opcode == 0xE2)
+        {
+            return mode.ExecuteWordSpan(opcode, words);
+        }
+        return NativeBattlePrimitiveDrawMode.ReadTexturePage(opcode, words) is ushort page ? SelectTexturePageMode(mode, page) : mode;
+    }
+
+    private NativeBattlePrimitiveDrawMode SelectTexturePageMode(NativeBattlePrimitiveDrawMode mode, ushort page)
+    {
+        if (mode.TexturePage == page)
+        {
+            return mode;
+        }
+        if (!HardwareEnabled)
+        {
+            return mode with { TexturePage = page };
+        }
+
+        Dictionary<ushort, NativeBattlePrimitiveDrawMode> variants = texturePageModes ??= [];
+        if (!ReferenceEquals(mode, currentTexturePageMode))
+        {
+            // A different input can carry changed window, capture or viewport state.
+            variants.Clear();
+            if (mode.TexturePage is ushort current)
+            {
+                variants.Add(current, mode);
+            }
+        }
+        if (!variants.TryGetValue(page, out NativeBattlePrimitiveDrawMode? selected))
+        {
+            if (variants.Count == MaximumRetainedModelEntries)
+            {
+                variants.Clear();
+            }
+            selected = mode with { TexturePage = page };
+            variants.Add(page, selected);
+        }
+        currentTexturePageMode = selected;
+        return selected;
     }
 
     private void PrepareTexturePage(ushort page)

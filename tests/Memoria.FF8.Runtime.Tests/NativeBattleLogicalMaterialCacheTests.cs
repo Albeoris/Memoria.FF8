@@ -39,6 +39,29 @@ public sealed class NativeBattleLogicalMaterialCacheTests
     }
 
     [Fact]
+    public void Alternating_texture_pages_reuse_an_exact_mode_until_a_window_or_publication_changes()
+    {
+        NativeBattleSoftwarePrimitiveExecution execution = CreateExecution(NativeBattleEffectTextureState.FromColdProcess(), ResetCache(1));
+        NativeBattlePrimitiveDrawMode original = new(0) { TextureWindowBits = 0, TexturePixelSnapshot = 7 };
+        execution.BeginOrdering();
+        NativeBattlePrimitiveDrawMode second = execution.ExecuteDrawMode(original, 0x24, [0, 0, 0, 0, 0xB70000]);
+        Assert.Equal(original with { TexturePage = 0xB7 }, second);
+        Assert.Same(original, execution.ExecuteDrawMode(second, 0x2C, [0, 0, 0, 0, 0]));
+        Assert.Same(second, execution.ExecuteDrawMode(original, 0x24, [0, 0, 0, 0, 0xB70000]));
+        Assert.Same(original, execution.ExecuteDrawMode(second, 0x2C, [0, 0, 0, 0, 0]));
+
+        NativeBattlePrimitiveDrawMode newWindow = execution.ExecuteDrawMode(original, 0xE2, [0xE2080210]);
+        NativeBattlePrimitiveDrawMode secondInWindow = execution.ExecuteDrawMode(newWindow, 0x24, [0, 0, 0, 0, 0xB70000]);
+        Assert.Equal(newWindow with { TexturePage = 0xB7 }, secondInWindow);
+        Assert.NotSame(second, secondInWindow);
+        Assert.Same(newWindow, execution.ExecuteDrawMode(secondInWindow, 0x2C, [0, 0, 0, 0, 0]));
+
+        NativeBattlePrimitiveDrawMode detached = newWindow with { TexturePixelSnapshot = 8 };
+        Assert.Equal(detached with { TexturePage = 0xB7 }, execution.ExecuteDrawMode(detached, 0x24, [0, 0, 0, 0, 0xB70000]));
+        Assert.Equal(7, secondInWindow.TexturePixelSnapshot);
+    }
+
+    [Fact]
     public void Repeated_placed_polygons_reuse_a_proven_delivery_until_its_registers_or_cache_change()
     {
         NativeBattlePcTextureWindowCache cache = ResetCache(1);

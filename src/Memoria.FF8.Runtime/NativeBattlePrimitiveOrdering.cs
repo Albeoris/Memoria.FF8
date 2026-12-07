@@ -71,6 +71,11 @@ public sealed record NativeBattlePrimitiveDrawMode([property: JsonRequired] usho
             uint window = words[0] & 0xFFFFFF;
             return TextureWindowBits == window ? this : this with { TextureWindowBits = window };
         }
+        return ReadTexturePage(opcode, words) is ushort page && TexturePage != page ? this with { TexturePage = page } : this;
+    }
+
+    internal static ushort? ReadTexturePage(byte opcode, ReadOnlySpan<uint> words)
+    {
         int pageWord = opcode == 0xE1 ? 0 : (opcode & 0xFC) switch
         {
             0x24 or 0x2C => 4,
@@ -79,15 +84,14 @@ public sealed record NativeBattlePrimitiveDrawMode([property: JsonRequired] usho
         };
         if (pageWord < 0)
         {
-            return this;
+            return null;
         }
         if (pageWord >= words.Length)
         {
             throw new InvalidDataException("Native textured primitive lacks its physical texture-page WORD.");
         }
         //E1 handlers462EB0/463210 and textured-polygon helper461A30 call45B960.
-        ushort page = opcode == 0xE1 ? unchecked((ushort)words[pageWord]) : unchecked((ushort)(words[pageWord] >> 16));
-        return TexturePage == page ? this : this with { TexturePage = page };
+        return opcode == 0xE1 ? unchecked((ushort)words[pageWord]) : unchecked((ushort)(words[pageWord] >> 16));
     }
 }
 
