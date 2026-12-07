@@ -453,7 +453,7 @@ public sealed class NativeBattleModelMaterialRenderingTests
     [Fact]
     public void ActorTexturePublicationEvictsFromOneCombinedBudget()
     {
-        const int maximumBytes = 128 * 1024 * 1024;
+        const int maximumBytes = BattleRenderer.MaximumExpandedModelTextureBytes;
         const int entryBytes = 16 * 1024 * 1024;
         BattleRenderer.NativeModelTexturePublication publication = new();
         BattleRenderer canonical = new(320, 216);
@@ -463,7 +463,7 @@ public sealed class NativeBattleModelMaterialRenderingTests
         NativeBattlePrimitiveTextureWindow bounds = new(0, 0, 1, 1);
         PixelImage raw = new(1, 1);
         PixelImage composed = new(1, 1);
-        for (ushort page = 0; page < 12; page++)
+        for (ushort page = 0; page < 20; page++)
         {
             var variant = new BattleRenderer.NativeModelTextureVariant(Key(page), "actor", bounds, [0], [1], raw, composed, entryBytes);
             Assert.Same(variant, publication.Retain(variant, [], 96, maximumBytes));
@@ -471,7 +471,7 @@ public sealed class NativeBattleModelMaterialRenderingTests
         }
         Assert.Equal(maximumBytes, publication.RetainedBytes);
         Assert.Null(publication.Find(Key(0), bounds, [0], [1], []));
-        Assert.NotNull(publication.Find(Key(11), bounds, [0], [1], []));
+        Assert.NotNull(publication.Find(Key(19), bounds, [0], [1], []));
         publication.Retire(canonical);
         Assert.Equal(0, publication.RetainedBytes);
 

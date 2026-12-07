@@ -13,7 +13,7 @@ public sealed partial class BattleRenderer
     private const int MaximumModelTextureEntries = 24;
     private const int MaximumModelTextureBytes = 64 * 1024 * 1024;
     private const int MaximumExpandedModelTextureEntries = 96;
-    private const int MaximumExpandedModelTextureBytes = 128 * 1024 * 1024;
+    internal const int MaximumExpandedModelTextureBytes = 256 * 1024 * 1024;
     private readonly List<NativeModelTextureVariant> nativeModelTextureVariants = [];
     private int nativeModelTextureVariantBytes;
     private NativeModelTexturePublication? nativeModelTexturePublication;
