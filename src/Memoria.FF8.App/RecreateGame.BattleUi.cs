@@ -199,7 +199,8 @@ internal sealed partial class RecreateGame
         {
             return true;
         }
-        bool measure = active.NativeEntryReady && active.WillAdvanceNativeGraphicsPresentation(elapsed);
+        bool stagePublished = active.EntryStageId is int stage && active.PreparedPresentation?.StageResourceId == stage;
+        bool measure = (active.NativeEntryReady || stagePublished) && active.WillAdvanceNativeGraphicsPresentation(elapsed);
         long started = measure ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         AdvanceMeasuredBattlePresentation(active, elapsed, presentationElapsed);
         if (started != 0)

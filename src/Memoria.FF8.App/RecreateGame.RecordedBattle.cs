@@ -34,6 +34,10 @@ internal sealed partial class RecreateGame
     private bool TryAdvanceRecordedBattle(BattleNativeContinuation continuation)
     {
         BattleSession active = continuation.Active;
+        if (!active.NativeEntryReady)
+        {
+            return false;
+        }
         if (!CanRecordBattle(active))
         {
             SuspendRecordedBattle();
@@ -159,23 +163,35 @@ internal sealed partial class RecreateGame
 
     private bool CanRecordBattle(BattleSession active)
     {
+        NativeBattlePreparedPresentation? prepared = active.PreparedPresentation;
         if (GraphicsHostReadiness.Backend != "Direct3D12" || options.ControlStep || options.ControlDirectory is not null || effectPreview is not null || debugBattle is not null ||
             resourceHost is null || world?.Battle != active || battleHud is null || battleGpu is null || uiCanvas is null || battleScene is null ||
             !CanAdvanceBattleRenderPhase || !IsActive || userPaused || gameMenus?.IsOpen == true || worldTransfer is not null || startup.Active || saveMenu.IsOpen ||
             lightingEditor is not null || sceneInspector is not null || modelBrowser is not null || textureBrowser is not null ||
-            TraceModalOpen || diagnosticDriver is not null || diagnosticIdleBattle is not null ||
+            TraceModalOpen || diagnosticDriver is not null || diagnosticIdleBattle is not null || autoPlay?.Running == true ||
             gameplayClock.EffectiveSpeed(session.State.Scene, battle: true, battleMultiplier: RenderedAutoPlayBattleSpeed) != 1 ||
-            active.Outcome != BattleOutcome.Active || !active.NativeEntryReady || BattleModalBlocksGameplay ||
+            active.Outcome != BattleOutcome.Active || BattleModalBlocksGameplay ||
             active.GuardianAnimationSkipPending ||
             active.NativeRenzokukenGauge is not null || battleHud.NativeShotState is not null || battleHud.NativeDuelState is not null ||
             battleHud.ShowingDrawList || battleHud.ShowingMagicList || battleHud.ShowingGuardianFormList ||
-            active.PreparedPresentation is not { CanInterpolateMotion: true, GuardianAnimationSkipPending: false })
+            prepared is not { CanInterpolateMotion: true, GuardianAnimationSkipPending: false })
         {
             return false;
         }
         int displayRate = appliedFrameLimit ?? uiPreferences.BattleFps;
-        return displayRate > BattlePresentationTiming.CallbacksPerSecond;
+        return displayRate > BattlePresentationTiming.CallbacksPerSecond &&
+            (active.NativeEntryReady || CanWarmUpOpeningRecording(active.EntryStageId, prepared.StageResourceId,
+                battleEntryTransition is not null, ReferenceEquals(active, presentedBattle) && ReferenceEquals(active, texturePresentedBattle),
+                battlePreload is not null || battleGpu.HasBattleStageTexturePreload));
     }
+
+    internal static bool CanWarmUpOpeningRecording(int? expectedStage, int? publishedStage, bool wipeActive, bool ownsBattleTarget, bool preloadingTextures)
+    {
+        return !wipeActive && ownsBattleTarget && !preloadingTextures && expectedStage is not null && expectedStage == publishedStage;
+    }
+
+    internal static bool CanContinueOpeningRecording(bool hasPreparedFrame, TimeSpan elapsed) =>
+        !hasPreparedFrame && elapsed < BattlePresentationTiming.ElapsedForCallbacks(2);
 
     private void ObserveSynchronousBattleNative(BattleSession active, long started)
     {
@@ -247,6 +263,12 @@ internal sealed partial class RecreateGame
                 active.EntryStageId, session.State.Scene, session.State.FieldId, battleGpu!.SupportsNativePointAlternatePalette);
         }
         RecordedBattlePresentation current = recordedBattle;
+        current.DisplayAdmitted = active.NativeEntryReady;
+        if (!current.DisplayAdmitted && !current.AllowOpeningWarmup())
+        {
+            current.Suspend();
+            return;
+        }
         if (current.Recorder.Blocked is { } blocked)
         {
             current.HandBackThroughCallback = blocked.Callback;
@@ -269,6 +291,10 @@ internal sealed partial class RecreateGame
         {
             current.AlignSourceClock();
         }
+        if (!current.DisplayAdmitted)
+        {
+            return;
+        }
         current.Timer = active.NativeExamTimer is { DisplayEnabled: true } timer ? timer : null;
 
         var hud = battleHud!;
@@ -284,6 +310,10 @@ internal sealed partial class RecreateGame
                 unrecordableBattle = (active, catalog);
                 RetireRecordedBattle();
             }
+            else
+            {
+                current.HudOwner = hud;
+            }
         }
         finally
         {
@@ -293,9 +323,9 @@ internal sealed partial class RecreateGame
 
     private bool? CanPresentRecordedBattle()
     {
-        if (recordedBattle is not { Suspended: false } current)
+        if (recordedBattle is not { Suspended: false, DisplayAdmitted: true } current || !ReferenceEquals(current.HudOwner, battleHud))
         {
-            return null;
+            return pendingBattleNative is null ? null : false;
         }
         current.PresentedRecording = false;
         current.FallbackSample = null;
@@ -458,6 +488,9 @@ internal sealed partial class RecreateGame
         internal Rectangle Bounds { get; }
         internal object Generation { get; private set; } = new();
         internal bool Suspended { get; private set; }
+        internal bool DisplayAdmitted { get; set; }
+        internal BattleHudController? HudOwner { get; set; }
+        private long openingWarmupStarted;
         internal UiRect Viewport { get; }
         internal BattleSceneVisibleArea VisibleArea { get; }
         internal int FramesPerSecond { get; }
@@ -491,6 +524,7 @@ internal sealed partial class RecreateGame
             }
             Suspended = true;
             LastDrawn = null;
+            HudOwner = null;
             LastPresent = 0;
             FallbackSample = null;
             ReadyToDraw = false;
@@ -507,6 +541,16 @@ internal sealed partial class RecreateGame
                 Suspended = false;
                 Recorder.Resume();
             }
+        }
+
+        internal bool AllowOpeningWarmup()
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (openingWarmupStarted == 0)
+            {
+                openingWarmupStarted = now;
+            }
+            return CanContinueOpeningRecording(Recorder.HasPreparedFrame, Stopwatch.GetElapsedTime(openingWarmupStarted, now));
         }
 
         internal void AlignSourceClock()

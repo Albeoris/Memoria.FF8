@@ -16,6 +16,7 @@ internal sealed class BattleSceneFrameRecorder : IDisposable
     private string? unavailable;
     private BattleSceneRecordingBlock? blocked;
     private BattleSceneRecordedPhase? replayed;
+    private int preparedFrame;
     private int sourceAlignmentEpoch = -1;
     private Task? retirement;
     private bool suspended;
@@ -38,6 +39,7 @@ internal sealed class BattleSceneFrameRecorder : IDisposable
     internal BattleSceneRecordingBlock? Blocked => Volatile.Read(ref blocked) is { } current && current.Generation == mailbox.Generation ? current : null;
     internal BattleSceneRecordingCounts Counts => new(Interlocked.Read(ref acquiredFrames), Interlocked.Read(ref replayedFrames), Interlocked.Read(ref unavailableDisplaySlots), Interlocked.Read(ref unavailableSourceSlots), Interlocked.Read(ref unavailableStorageSlots), Interlocked.Read(ref expiredRecordings), Interlocked.Read(ref openedResourceBytes));
     internal bool RejectedByDisplayFloor { get; private set; }
+    internal bool HasPreparedFrame => Volatile.Read(ref preparedFrame) != 0;
     internal bool NeedsSourceAlignment => Volatile.Read(ref sourceAlignmentEpoch) == mailbox.Generation;
 
     internal bool TryAcquire(long now, BattleSceneRecordedPhase? minimum = null)
@@ -282,7 +284,11 @@ internal sealed class BattleSceneFrameRecorder : IDisposable
                             var phase = new BattleSceneRecordedPhase(drawn.Callback, drawn.Version, next, next is null ? null : current.Source.Prepared?.Version, scene.PresentedInterpolationAlpha);
                             bool accepted = mailbox.Publish(writer, new(current, phase, frame.Deadline, viewport, nativeViewport, drawn.DamageText, bounds.ToImmutable()));
                             submitted = true;
-                            if (!accepted && IsCurrent(epoch) && !token.IsCancellationRequested)
+                            if (accepted)
+                            {
+                                Volatile.Write(ref preparedFrame, 1);
+                            }
+                            else if (IsCurrent(epoch) && !token.IsCancellationRequested)
                             {
                                 Interlocked.Increment(ref expiredRecordings);
                             }
