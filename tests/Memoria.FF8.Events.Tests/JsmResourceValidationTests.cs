@@ -13,6 +13,13 @@ internal static partial class Program
             return JsmResourceValidation.Validate(SyntheticObjects([0], [operations]), messages);
         }
 
+        byte[] relocated = SyntheticObjects([1], [[(Jsm.Opcode.LBL, 1), (Jsm.Opcode.RET, 8)], [(Jsm.Opcode.LBL, 0), (Jsm.Opcode.JMP, -2)]]);
+        int directory = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(relocated.AsSpan(4));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(relocated.AsSpan(directory), 2);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(relocated.AsSpan(directory + 2), 0);
+        JsmProgram relocatedProgram = JsmProgram.Read(relocated);
+        EventScript relocatedCaller = relocatedProgram.Objects[0].Scripts[0];
+        Require(relocatedCaller.Start == 2 && relocatedCaller.End == 4 && relocatedCaller.ContainsOperation(1) && relocatedProgram.NativeScriptPointers[1].Script.Start == 0, "A relocated script lost its logical pointer or its jump to the shared return.");
         Jsm.Opcode unsupported = (Jsm.Opcode)ushort.MaxValue;
         Require(!Enum.IsDefined(unsupported) && !EventEngine.SupportsInstructionOpcode(unsupported), "The unsupported-opcode fixture must be an encodable unknown operation.");
         Require(Validate(0, (unsupported, 0)).Errors.Any(error => error.Code == "unsupported-opcode"), "Interpreter support must reject an unknown encoded operation.");

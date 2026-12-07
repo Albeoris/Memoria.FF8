@@ -6,7 +6,7 @@ namespace Memoria.FF8.Mods;
 
 public static partial class FieldScriptCompiler
 {
-    private sealed record ActorAddition(OwnedFieldScriptPatch Owner, string Package, FieldScriptActor Actor, int ModelId, FieldGroup Group, FieldScriptActorHandler?[] Slots, FieldScriptActorBinding Binding);
+    private sealed record ActorAddition(OwnedFieldScriptPatch Owner, string Package, FieldScriptActor Actor, int? ModelId, FieldGroup Group, FieldScriptActorHandler?[] Slots, FieldScriptActorBinding Binding);
     private sealed record CallTarget(int RawObject, int Label, int Pointer, bool Subroutine);
     private sealed record ActorPlan(ActorAddition[] Additions, IReadOnlyList<FieldScriptActorBinding> Bindings, IReadOnlyDictionary<(string Package, string Actor, string Handler), CallTarget> Calls, IReadOnlyDictionary<(int Object, int Slot), CallTarget> OriginalCalls);
 
@@ -51,12 +51,12 @@ public static partial class FieldScriptCompiler
             {
                 throw Problem(owner, $"Actor '{actor.Name}' exceeds the native group directory or duplicates a package actor.");
             }
-            int model = resolveActorModel?.Invoke(actor.Model) ?? actor.Model.ModelId;
+            int? model = actor.Model is { } sourceModel ? resolveActorModel?.Invoke(sourceModel) ?? sourceModel.ModelId : null;
             if (model is < 0 or >= ushort.MaxValue)
             {
                 throw Problem(owner, $"Actor '{actor.Name}' has no resolved native model.");
             }
-            FieldScriptActorBinding binding = new(package, actor.Name, actor.DisplayName, objectId, bindings.AsReadOnly()) { ModelFieldId = actor.Model.FieldId, ModelId = actor.Model.ModelId };
+            FieldScriptActorBinding binding = new(package, actor.Name, actor.DisplayName, objectId, bindings.AsReadOnly()) { ModelFieldId = actor.Model?.FieldId, ModelId = actor.Model?.ModelId };
             additions.Add(new(owner, package, actor, model, new(GroupKind.Actor, nextLabel, handlers.Length), handlers, binding));
             nextLabel += handlers.Length;
             nextPointer += handlers.Length;
@@ -184,7 +184,7 @@ public static partial class FieldScriptCompiler
                 FieldScriptActorHandler? handler = addition.Slots[slot];
                 pointers.Add(new(words.Count, true));
                 words.Add(new(Opcode.LBL, addition.Group.FirstScript + slot));
-                if (slot == (int)FieldScriptActorEvent.Initialize)
+                if (slot == (int)FieldScriptActorEvent.Initialize && !addition.Actor.ScriptOnly)
                 {
                     EmitInitialActor(addition, words, branches, bindingOperands, plan);
                 }
@@ -220,12 +220,15 @@ public static partial class FieldScriptCompiler
 
     private static void EmitInitialActor(ActorAddition addition, List<Word> words, List<BranchFixup> branches, IReadOnlyDictionary<(string Package, FieldScriptVariableScope Scope, string Name), int> bindingOperands, PreparedPlan plan)
     {
-        FieldScriptActorPlacement place = addition.Actor.Placement;
+        if (addition.ModelId is not int modelId || addition.Actor.Model is not { } model || addition.Actor.Placement is not { } place)
+        {
+            throw Problem(addition.Owner, $"Actor '{addition.Actor.Name}' requires its selected model and placement.");
+        }
         words.AddRange([
-            new(Opcode.SETMODEL, addition.ModelId),
-            new(Opcode.PSHN_L, addition.Actor.Model.RunAnimation),
-            new(Opcode.PSHN_L, addition.Actor.Model.WalkAnimation),
-            new(Opcode.BASEANIME, addition.Actor.Model.IdleAnimation),
+            new(Opcode.SETMODEL, modelId),
+            new(Opcode.PSHN_L, model.RunAnimation),
+            new(Opcode.PSHN_L, model.WalkAnimation),
+            new(Opcode.BASEANIME, model.IdleAnimation),
             new(Opcode.PSHN_L, place.X), new(Opcode.PSHN_L, place.Y), new(Opcode.PSHN_L, place.Z), new(Opcode.SET3, place.Triangle),
             new(Opcode.PSHN_L, place.Direction), new(Opcode.DIR)
         ]);

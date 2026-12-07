@@ -33,6 +33,23 @@ public sealed class FieldScriptCompilerTests
         """;
 
     [Fact]
+    public void ScriptOnlyActorRunsItsUpdateWithoutAllocatingAModelOrPlacement()
+    {
+        byte[] baseline = FieldScriptCompiler.CompileSource(Source);
+        OwnedFieldScriptPatch owner = Patch("listener");
+        FieldScriptActor listener = new() { Name = "listener", ScriptOnly = true, Handlers = [new() { Name = "poll", Event = FieldScriptActorEvent.Update, Actions = [Action("NOP")] }] };
+        FieldScriptPatch patch = owner.Patch with { Actors = [listener] };
+        FieldScriptCompilation result = FieldScriptCompiler.Compile(baseline, Messages(), 226, "field", "en", [owner with { Patch = patch }], resolveActorModel: _ => throw new InvalidOperationException("Unexpected model lookup."));
+        var binding = Assert.Single(result.Actors);
+        Assert.Null(binding.ModelId);
+        int update = Assert.Single(binding.Handlers).ScriptPointer;
+        Assert.Equal(new[] { "LBL", "RET" }, FieldScriptCompiler.ReadInstructions(result.Program).Where(instruction => instruction.ScriptPointer == update - 1).Select(instruction => instruction.Opcode));
+        Assert.Equal(new[] { "LBL", "NOP", "HALT", "RET" }, FieldScriptCompiler.ReadInstructions(result.Program).Where(instruction => instruction.ScriptPointer == update).Select(instruction => instruction.Opcode));
+        FieldScriptPatch invalid = patch with { Actors = [listener with { ScriptOnly = false }] };
+        Assert.Throws<InvalidDataException>(() => FieldScriptCompiler.Compile(baseline, Messages(), 226, "field", "en", [owner with { Patch = invalid }]));
+    }
+
+    [Fact]
     public void CompilesDisjointEditsAndRelocatesCrossScriptBranches()
     {
         byte[] baseline = FieldScriptCompiler.CompileSource(Source);

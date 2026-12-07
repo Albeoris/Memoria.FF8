@@ -167,6 +167,21 @@ public sealed class JsmProgram
             throw new InvalidDataException("JSM script position table is incomplete.");
         }
         ushort[] rawScriptPointers = Enumerable.Range(0, scriptCount).Select(index => BinaryPrimitives.ReadUInt16LittleEndian(content.AsSpan(scriptsOffset + index * 2))).ToArray();
+        // A directory entry selects the first operation. Editors can relocate a body
+        // while keeping the logical pointer index used by existing REQ and GJMP.
+        int lastEnd = BinaryPrimitives.ReadUInt16LittleEndian(content.AsSpan(scriptsOffset + scriptCount * 2)) & 0x7FFF;
+        int[] physicalStarts = rawScriptPointers.Select(pointer => pointer & 0x7FFF).Order().ToArray();
+        Dictionary<int, int> physicalEnds = new(scriptCount);
+        for (int index = 0; index < physicalStarts.Length; index++)
+        {
+            int start = physicalStarts[index];
+            int end = index + 1 < physicalStarts.Length ? physicalStarts[index + 1] : lastEnd;
+            if (start >= end || end > operationCount)
+            {
+                throw new InvalidDataException($"Invalid or overlapping JSM physical script range {start}..{end}.");
+            }
+            physicalEnds.Add(start, end);
+        }
         List<EventObject> objects = [];
         List<NativeScriptPointer> nativeScriptPointers = [];
         HashSet<int> labels = [];
@@ -177,9 +192,9 @@ public sealed class JsmProgram
             List<EventScript> scripts = [];
             for (int index = 0; index <= (group & 127); index++)
             {
-                int start = BinaryPrimitives.ReadUInt16LittleEndian(content.AsSpan(scriptsOffset + positionIndex * 2)) & 0x7FFF;
-                int end = BinaryPrimitives.ReadUInt16LittleEndian(content.AsSpan(scriptsOffset + (positionIndex + 1) * 2)) & 0x7FFF;
-                if (start >= end || end > operationCount || !labels.Add(label + index))
+                int start = rawScriptPointers[positionIndex] & 0x7FFF;
+                int end = physicalEnds[start];
+                if (!labels.Add(label + index))
                 {
                     throw new InvalidDataException($"Invalid or overlapping JSM script label/range {label + index}: {start}..{end}.");
                 }
@@ -268,9 +283,9 @@ public sealed class JsmProgram
             int encoded = BinaryPrimitives.ReadInt32LittleEndian(content.AsSpan(operationsOffset + index * 4));
             Jsm.Opcode opcode = (encoded & unchecked((int)0xFF000000)) == 0 ? (Jsm.Opcode)encoded : (Jsm.Opcode)((uint)encoded >> 24);
             int parameter = (encoded << 8) >> 8;
-            if (index == start && opcode != Jsm.Opcode.LBL || index == end - 1 && opcode != Jsm.Opcode.RET)
+            if (index == start && opcode != Jsm.Opcode.LBL || index == end - 1 && opcode is not (Jsm.Opcode.RET or Jsm.Opcode.JMP or Jsm.Opcode.HALT))
             {
-                throw new InvalidDataException($"JSM script {label} must begin with LBL and end with RET.");
+                throw new InvalidDataException($"JSM script {label} must begin with LBL and finish with a return, jump or halt.");
             }
             if (opcode is Jsm.Opcode.JMP or Jsm.Opcode.JPF)
             {

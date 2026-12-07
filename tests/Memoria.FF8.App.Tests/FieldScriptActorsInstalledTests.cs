@@ -22,7 +22,7 @@ public sealed class FieldScriptActorsInstalledTests
         FieldScriptPatch selected = Assert.Single(fields, patch => patch.Actors.Any(actor => actor.Name == "hall_monitor"));
         Assert.Equal(226, selected.FieldId);
         FieldScriptActor npc = Assert.Single(selected.Actors, actor => actor.Name == "hall_monitor");
-        FieldScriptActorPlacement target = npc.Placement;
+        FieldScriptActorPlacement target = Assert.IsType<FieldScriptActorPlacement>(npc.Placement);
         string game = TestResources.GameDirectory;
         using GameAssets original = new(game);
         FieldWalkmesh walkmesh = original.ReadFieldWalkmesh(selected.FieldId);

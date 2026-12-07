@@ -4,8 +4,9 @@ public sealed record FieldScriptActor
 {
     public required string Name { get; init; }
     public string? DisplayName { get; init; }
-    public required FieldScriptActorModel Model { get; init; }
-    public required FieldScriptActorPlacement Placement { get; init; }
+    public bool ScriptOnly { get; init; }
+    public FieldScriptActorModel? Model { get; init; }
+    public FieldScriptActorPlacement? Placement { get; init; }
     public FieldScriptActorVisibility? Visibility { get; init; }
     public IReadOnlyList<FieldScriptActorHandler> Handlers { get; init; } = [];
 }

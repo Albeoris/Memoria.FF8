@@ -50,27 +50,49 @@ public sealed record FieldScriptPatch
     public Dictionary<string, Dictionary<string, string>> Dialogue { get; init; } = new(StringComparer.Ordinal);
 }
 
-public sealed record OwnedFieldScriptPatch(string PackageId, string RelativePath, FieldScriptPatch Patch);
+public sealed record OwnedFieldScriptPatch(string PackageId, string RelativePath, FieldScriptPatch Patch)
+{
+    public string SourceProvenance { get; init; } = $"{PackageId}:{RelativePath}";
+}
 
 public static class FieldScriptMods
 {
+    internal const string Contract = "native-field-script-v1";
     private const int MaximumDocumentBytes = 2 * 1024 * 1024;
 
     public static JsonSerializerOptions JsonOptions { get; } = CreateJsonOptions();
 
     public static bool IsDocumentPath(string path) => path.StartsWith("field-scripts/", StringComparison.OrdinalIgnoreCase) && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
 
+    public static bool IsFieldScript(ModFile file) => file.Format == ModFormat.Memoria && (file.CompatibilityContract == Contract || IsDocumentPath(file.RelativePath));
+
     public static bool TryPrepare(ModCatalogSnapshot catalog, out IReadOnlyList<OwnedFieldScriptPatch> patches, out IReadOnlyList<ModDiagnostic> diagnostics)
     {
         List<OwnedFieldScriptPatch> documents = [];
         List<ModDiagnostic> errors = [];
-        foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Memoria && IsDocumentPath(file.RelativePath)))
+        foreach (ModFile file in catalog.Files.Where(IsFieldScript))
         {
             try
             {
-                if (catalog.Packages.FirstOrDefault(package => package.Id == file.PackageId)?.Descriptor is not NativeModDescriptor descriptor || descriptor.RuntimePackageId != file.PackageId)
+                string path = file.RelativePath;
+                NativeModDescriptor descriptor;
+                if (file.CompatibilityContract == Contract)
+                {
+                    descriptor = file.CompatibilityDescriptor ?? throw new InvalidDataException("A compatible field script requires its verified companion descriptor.");
+                    string prefix = $"compatibility/{descriptor.Id}/";
+                    if (!path.StartsWith(prefix, StringComparison.Ordinal) || !IsDocumentPath(path[prefix.Length..]))
+                    {
+                        throw new InvalidDataException("A compatible field script requires its verified field-scripts path.");
+                    }
+                    path = path[prefix.Length..];
+                }
+                else if (catalog.Packages.FirstOrDefault(package => package.Id == file.PackageId)?.Descriptor is not NativeModDescriptor native || native.RuntimePackageId != file.PackageId)
                 {
                     throw new InvalidDataException("Field scripts require the stable native package identity in mod.json.");
+                }
+                else
+                {
+                    descriptor = native;
                 }
                 byte[] bytes = file.ReadBytes();
                 if (bytes.Length > MaximumDocumentBytes)
@@ -78,7 +100,7 @@ public static class FieldScriptMods
                     throw new InvalidDataException("Field-script document exceeds the size limit.");
                 }
                 FieldScriptPatch patch = JsonSerializer.Deserialize<FieldScriptPatch>(bytes, JsonOptions) ?? throw new InvalidDataException("Expected a field-script document.");
-                var owner = new OwnedFieldScriptPatch(file.PackageId, file.RelativePath, patch);
+                var owner = new OwnedFieldScriptPatch(descriptor.RuntimePackageId, path, patch) { SourceProvenance = $"{file.PackageId}:{file.RelativePath}" };
                 Validate(owner);
                 documents.Add(owner);
             }
@@ -142,7 +164,18 @@ public static class FieldScriptMods
         }
         foreach (FieldScriptActor actor in patch.Actors)
         {
-            if (actor.DisplayName is { Length: > 128 } || actor.Model is not { FieldId: null or >= 0 and <= ushort.MaxValue, ModelId: >= 0 and < ushort.MaxValue, IdleAnimation: >= 0 and <= byte.MaxValue, WalkAnimation: >= 0 and <= byte.MaxValue, RunAnimation: >= 0 and <= byte.MaxValue }
+            if (actor.DisplayName is { Length: > 128 })
+            {
+                throw new InvalidDataException($"Actor '{actor.Name}' has an invalid display name.");
+            }
+            if (actor.ScriptOnly)
+            {
+                if (actor.Model is not null || actor.Placement is not null || actor.Visibility is not null)
+                {
+                    throw new InvalidDataException($"Script-only actor '{actor.Name}' cannot initialize a model, placement or visibility.");
+                }
+            }
+            else if (actor.Model is not { FieldId: null or >= 0 and <= ushort.MaxValue, ModelId: >= 0 and < ushort.MaxValue, IdleAnimation: >= 0 and <= byte.MaxValue, WalkAnimation: >= 0 and <= byte.MaxValue, RunAnimation: >= 0 and <= byte.MaxValue }
                 || actor.Placement is not { Triangle: >= 0 and < ushort.MaxValue, X: >= short.MinValue and <= short.MaxValue, Y: >= short.MinValue and <= short.MaxValue, Z: >= short.MinValue and <= short.MaxValue, Direction: >= 0 and <= byte.MaxValue })
             {
                 throw new InvalidDataException($"Actor '{actor.Name}' requires a native model, clips, and a valid walkmesh placement.");

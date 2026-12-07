@@ -61,3 +61,8 @@ An `AASK` prompt consumes window, message, first row, last row, initial row, can
 A continuation records the effective program identity and, for named variables, its binding identity. Resume with the same executable program and bindings. Older saves without a named state store begin with the declared defaults when entering a patched field. Legacy game-format saves have no storage for the package's named globals. Use Memoria saves to retain the package's progress.
 
 Test edited paths and unchanged paths from the normal mod list. A compiler check establishes program linkage, operand shape and validity of static message references. Field movement, time-dependent actor requests and battle outcomes still need the corresponding installed field and runtime. See [field presentation mods](field-mods.md) for conditional models and movement projection and [file replacements](file-replacements.md) for resource generation boundaries.
+
+
+### Script-only field actors
+
+Set `scriptOnly` to `true` for an actor that listens for input or maintains field logic without a model. Omit `model`, `placement`, and `visibility`. Its initialization and update handlers use the usual native scheduler. Named requests, actor ownership and save identities use the same package and actor names as other authored actors.
