@@ -19,7 +19,7 @@ public sealed record NativeBattleBoneAnchorProducer(NativeBattleActionMatrix? Ma
 /// <summary>508C90 bone matrices and502170/571400 model anchors, with native WORD stores and biased-double matrix conversion.</summary>
 public static partial class NativeBattlePoseMatrices
 {
-    private sealed record Matrix(short[] Rotation, int X = 0, int Y = 0, int Z = 0);
+    private readonly record struct Matrix(short[] Rotation, int X = 0, int Y = 0, int Z = 0);
 
     public static ImmutableArray<short> RotationWords(NativeBattleVector rotation) => Rotation(rotation).Rotation.ToImmutableArray();
 
@@ -179,8 +179,8 @@ public static partial class NativeBattlePoseMatrices
             throw new InvalidDataException("Native508C90 requires its actual earlier-parent rig records and decoded pose.");
         }
         Matrix[] result = new Matrix[bones.Length];
-        Matrix[] unscaled = new Matrix[result.Length];
-        int[][] scales = new int[result.Length][];
+        Matrix[] unscaled = pose.HasScale ? new Matrix[result.Length] : [];
+        NativeBattleModelScaleVector[] scales = pose.HasScale ? new NativeBattleModelScaleVector[result.Length] : [];
         for (int bone = 0; bone < result.Length; bone++)
         {
             Matrix local = Rotation(pose.Bones[bone].Rotation);
@@ -188,9 +188,14 @@ public static partial class NativeBattlePoseMatrices
             NativeBattleVector scale = pose.Bones[bone].Scale;
             if (parent < 0)
             {
-                unscaled[bone] = Scale(local, [skeletonScale, skeletonScale, skeletonScale]);
-                scales[bone] = [4 * scale.X, 4 * scale.Y, 4 * scale.Z];
-                Matrix root = pose.HasScale ? Scale(unscaled[bone], scales[bone]) : unscaled[bone];
+                Matrix root = Scale(local, [skeletonScale, skeletonScale, skeletonScale]);
+                if (pose.HasScale)
+                {
+                    unscaled[bone] = root;
+                    NativeBattleModelScaleVector rootScale = new(4 * scale.X, 4 * scale.Y, 4 * scale.Z);
+                    scales[bone] = rootScale;
+                    root = Scale(root, [rootScale.X, rootScale.Y, rootScale.Z]);
+                }
                 result[bone] = root with { X = skeletonScale * pose.Translation.X >> 8, Y = skeletonScale * pose.Translation.Y >> 8, Z = skeletonScale * pose.Translation.Z >> 8 };
             }
             else
@@ -199,9 +204,11 @@ public static partial class NativeBattlePoseMatrices
                 if (pose.HasScale)
                 {
                     unscaled[bone] = Multiply(unscaled[parent], local);
-                    scales[bone] = [scales[parent][0] * scale.X >> 10, scales[parent][1] * scale.Y >> 10, scales[parent][2] * scale.Z >> 10];
+                    NativeBattleModelScaleVector parentScale = scales[parent];
+                    NativeBattleModelScaleVector childScale = new(parentScale.X * scale.X >> 10, parentScale.Y * scale.Y >> 10, parentScale.Z * scale.Z >> 10);
+                    scales[bone] = childScale;
                     (int x, int y, int z) = ApplyRounded(result[parent], 0, 0, length);
-                    result[bone] = Scale(unscaled[bone], scales[bone]) with { X = unchecked(x + result[parent].X), Y = unchecked(y + result[parent].Y), Z = unchecked(z + result[parent].Z) };
+                    result[bone] = Scale(unscaled[bone], [childScale.X, childScale.Y, childScale.Z]) with { X = unchecked(x + result[parent].X), Y = unchecked(y + result[parent].Y), Z = unchecked(z + result[parent].Z) };
                 }
                 else
                 {
@@ -218,7 +225,7 @@ public static partial class NativeBattlePoseMatrices
         NativeBattleSequenceState sequence = model.SequenceState ?? throw new NotSupportedException("Native502AB0 requires its resource-header displacement WORDs.");
         //502AB0 rotates the resource-local displacement before model scaling and root-pivot correction.
         var (offsetX, offsetY, offsetZ) = ApplyRounded(rotation, sequence.Header36, sequence.Header38, sequence.Header40);
-        int[] scale = [transform.Scale154 * transform.Scale148.X >> 12, transform.Scale154 * transform.Scale148.Y >> 12, transform.Scale154 * transform.Scale148.Z >> 12];
+        ReadOnlySpan<int> scale = [transform.Scale154 * transform.Scale148.X >> 12, transform.Scale154 * transform.Scale148.Y >> 12, transform.Scale154 * transform.Scale148.Z >> 12];
         var (beforeX, _, beforeZ) = ApplyRounded(rotation, root.X, root.Y, root.Z);
         Matrix scaled = pointedScale is { } vector ? Scale(rotation, [vector.X, vector.Y, vector.Z]) : rotation;
         scaled = Scale(scaled, scale);
@@ -234,20 +241,36 @@ public static partial class NativeBattlePoseMatrices
         short sy = unchecked((short)NativeBattleCameraMath.Sine(rotation.Y));
         short cz = unchecked((short)NativeBattleCameraMath.Cosine(rotation.Z));
         short sz = unchecked((short)NativeBattleCameraMath.Sine(rotation.Z));
-        Matrix z = new([cz, unchecked((short)-sz), 0, sz, cz, 0, 0, 0, 4096]);
-        Matrix x = new([4096, 0, 0, 0, cx, unchecked((short)-sx), 0, sx, cx]);
-        Matrix y = new([cy, 0, sy, 0, 4096, 0, unchecked((short)-sy), 0, cy]);
-        return Multiply(y, Multiply(x, z));
+        ReadOnlySpan<short> z = [cz, unchecked((short)-sz), 0, sz, cz, 0, 0, 0, 4096];
+        ReadOnlySpan<short> x = [4096, 0, 0, 0, cx, unchecked((short)-sx), 0, sx, cx];
+        ReadOnlySpan<short> y = [cy, 0, sy, 0, 4096, 0, unchecked((short)-sy), 0, cy];
+        Span<short> xz = stackalloc short[9];
+        short[] result = new short[9];
+        // Round the first product to native WORDs before applying Y.
+        MultiplyRotation(x, z, xz);
+        MultiplyRotation(y, xz, result);
+        return new(result);
     }
 
-    private static Matrix Scale(Matrix matrix, int[] scale)
+    private static Matrix Scale(Matrix matrix, ReadOnlySpan<int> scale)
     {
-        return matrix with { Rotation = matrix.Rotation.Select((value, index) => unchecked((short)(scale[index % 3] * value >> 12))).ToArray() };
+        short[] result = new short[matrix.Rotation.Length];
+        for (int index = 0; index < result.Length; index++)
+        {
+            result[index] = unchecked((short)(scale[index % 3] * matrix.Rotation[index] >> 12));
+        }
+        return matrix with { Rotation = result };
     }
 
     private static Matrix Multiply(Matrix left, Matrix right)
     {
         short[] result = new short[9];
+        MultiplyRotation(left.Rotation, right.Rotation, result);
+        return new(result);
+    }
+
+    private static void MultiplyRotation(ReadOnlySpan<short> left, ReadOnlySpan<short> right, Span<short> result)
+    {
         for (int row = 0; row < 3; row++)
         {
             for (int column = 0; column < 3; column++)
@@ -255,12 +278,11 @@ public static partial class NativeBattlePoseMatrices
                 double value = 0;
                 for (int inner = 0; inner < 3; inner++)
                 {
-                    value += left.Rotation[row * 3 + inner] / 4096d * right.Rotation[inner * 3 + column];
+                    value += left[row * 3 + inner] / 4096d * right[inner * 3 + column];
                 }
                 result[row * 3 + column] = unchecked((short)ConvertRounded(value));
             }
         }
-        return new(result);
     }
 
     private static Matrix Compose(Matrix left, Matrix right)

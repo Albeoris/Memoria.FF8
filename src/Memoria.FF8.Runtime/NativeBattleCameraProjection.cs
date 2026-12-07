@@ -104,10 +104,10 @@ public static partial class NativeBattlePoseMatrices
         NativeBattleCameraPoint eye = pose.Eye;
         NativeBattleCameraPoint target = pose.Target;
         Matrix? roll = pose.Roll == 0 ? null : Rotation(new(0, 0, pose.Roll));
-        if (roll is not null)
+        if (roll is { } rollTransform)
         {
-            (int ex, int ey, int ez) = ApplyRounded(roll, eye.X, eye.Y, eye.Z);
-            (int tx, int ty, int tz) = ApplyRounded(roll, target.X, target.Y, target.Z);
+            (int ex, int ey, int ez) = ApplyRounded(rollTransform, eye.X, eye.Y, eye.Z);
+            (int tx, int ty, int tz) = ApplyRounded(rollTransform, target.X, target.Y, target.Z);
             eye = new(unchecked((short)ex), unchecked((short)ey), unchecked((short)ez));
             target = new(unchecked((short)tx), unchecked((short)ty), unchecked((short)tz));
         }
@@ -125,9 +125,9 @@ public static partial class NativeBattlePoseMatrices
         int[] up = Normalize(unchecked((forward[1] * right[2] - forward[2] * right[1]) >> 12), unchecked((forward[2] * right[0] - forward[0] * right[2]) >> 12), unchecked((forward[0] * right[1] - forward[1] * right[0]) >> 12));
         Matrix matrix = new(right.Concat(up).Concat(forward).Select(value => unchecked((short)value)).ToArray());
         (int vx, int vy, int vz) = ApplyRounded(matrix, -eye.X, -eye.Y, -eye.Z);
-        if (roll is not null)
+        if (roll is { } rollBasis)
         {
-            matrix = Multiply(matrix, roll);
+            matrix = Multiply(matrix, rollBasis);
         }
         return new(matrix.Rotation.ToImmutableArray(), vx, vy, vz, 4096);
     }
