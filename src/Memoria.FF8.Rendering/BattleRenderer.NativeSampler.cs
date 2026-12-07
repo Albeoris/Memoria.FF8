@@ -159,14 +159,25 @@ public sealed partial class BattleRenderer
         {
             return null;
         }
-        // The composed page and the authored image have identical texel coordinates.
-        // Preserve the live native region whenever even a filter neighbour can reach it.
-        int margin = sampler is TriangleSampler.PointWrap or TriangleSampler.PointClamp ? 0 : 1;
-        bool widthCovered = selected.U == 0 && selected.Width == 256 ||
-            covered.X - margin >= selected.U && covered.X + covered.Width + margin <= selected.U + selected.Width;
-        bool heightCovered = selected.V == 0 && selected.Height == 256 ||
-            covered.Y - margin >= selected.V && covered.Y + covered.Height + margin <= selected.V + selected.Height;
+        bool widthCovered = CoversStageAxis(covered.X, covered.Width, selected.U, selected.Width, selected.Image.Width, sampler);
+        bool heightCovered = CoversStageAxis(covered.Y, covered.Height, selected.V, selected.Height, selected.Image.Height, sampler);
         return widthCovered && heightCovered && CanSelectModelSampler(key, textures, capabilities, sample) ? selected.Image : null;
+    }
+
+    private static bool CoversStageAxis(int minimum, int span, int start, int length, int physicalSize, TriangleSampler sampler)
+    {
+        const int pageSize = 256;
+        if (start == 0 && length == pageSize)
+        {
+            return true;
+        }
+        bool point = sampler is TriangleSampler.PointWrap or TriangleSampler.PointClamp;
+        int nearMargin = point ? 0 : 1;
+        // The full page maps raw byte UVs to integer logical texel boundaries. At integer density,
+        // the last interior UV is at least one physical texel from the far boundary. Linear
+        // sampling centers taps half a texel inward, but the near boundary can still sample outside.
+        int farMargin = sampler == TriangleSampler.LinearWrap && physicalSize % pageSize == 0 ? 0 : nearMargin;
+        return minimum - nearMargin >= start && minimum + span + farMargin <= start + length;
     }
 
     private NativeSamplerMaterial SelectNativeSamplerMaterial(NativeTextureKey key, in NativeBattleLogicalCommandView command, NativeBattlePcTextureWindowSelection window, NativeBattleEffectTextureState textures, NativeBattlePrimitiveCapabilities? capabilities, TexturePrimitiveSample sample, int corners)

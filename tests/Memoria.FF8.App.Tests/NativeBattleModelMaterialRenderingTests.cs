@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
@@ -106,6 +107,77 @@ public sealed class NativeBattleModelMaterialRenderingTests
 
         Assert.Equal(composed, optimized);
         Assert.Equal(insideReplacement ? 0 : 1, trace.ModelReplacementCalls);
+    }
+
+    [Theory]
+    [InlineData(256, 200, true)]
+    [InlineData(2048, 200, true)]
+    [InlineData(2048, 1, true)]
+    [InlineData(2048, 0, false)]
+    [InlineData(2048, 201, false)]
+    [InlineData(260, 200, false)]
+    public void FilteredStagePageUsesAuthoredBlocksOnlyWhenTheBilinearFootprintIsCovered(int size, byte v, bool direct)
+    {
+        const string owner = "battle/stage";
+        byte[] bytes = new byte[size * size];
+        ulong blue = 0x40UL | 127UL << 35 | 127UL << 42 | 127UL << 49 | 127UL << 56 | 1UL << 63;
+        for (int offset = 0; offset < bytes.Length; offset += 16)
+        {
+            BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(offset), blue);
+            bytes[offset + 8] = 1;
+        }
+        Bc7TextureLevel encoding = new(bytes, size, size, size * 4, bytes.Length, null, 0);
+        PixelImage authored = encoding.CreateDeferredImage();
+        NativeBattleTextureReplacement replacement = new(0, Clut, 0, 0, 256, 208, authored, 64, [], [])
+        {
+            SourceOwner = owner,
+            ImageCanvasWidth = 256,
+            ImageCanvasHeight = 256
+        };
+        NativeBattlePrimitiveDrawMode mode = FullWindowMode();
+        NativeBattleLogicalResolvedCommand quad = Quad(10, null, mode, u: 1, v: v);
+        NativeBattleLogicalCommand command = quad.Command.ToCommand();
+        uint[] words = command.Words.ToArray();
+        words[5] = Point(10, 210);
+        words[7] = Point(30, 210);
+        NativeBattlePrimitiveFrame frame = Frame([quad with { Command = command with { Words = words.ToImmutableArray(), TextureSourceOwner = owner } }]);
+        byte[] redWords = Enumerable.Repeat((byte)0x11, 128).ToArray();
+        NativeBattleEffectTextureState textures = Texture(0x001F).Upload45BD30(0, 208, 64, 1, redWords).Upload45BD30(0, 255, 64, 1, redWords);
+        StageTextureCapture capture = new();
+        BattleRenderer renderer = new(320, 216) { TextureFiltering = true, TriangleRenderer = capture };
+        _ = renderer.RenderNativePrimitiveFrame(frame, textures, replacements: [replacement]);
+        Assert.Equal(TriangleSampler.LinearWrap, capture.Material.Sampler);
+        if (direct)
+        {
+            Assert.Same(authored, capture.Material.Texture);
+            Assert.Same(encoding, Bc7TextureLevel.Find(authored));
+        }
+        else
+        {
+            Assert.NotSame(authored, capture.Material.Texture);
+        }
+
+        byte[] expected = new BattleRenderer(320, 216) { TextureFiltering = true }.RenderNativePrimitiveFrame(frame, textures, replacements: [replacement], effectTextureSource: new StageTextureSource(capture: false));
+        byte[] actual = new BattleRenderer(320, 216) { TextureFiltering = true }.RenderNativePrimitiveFrame(frame, textures, replacements: [replacement]);
+        Assert.Equal(expected, actual);
+        if (v == 0)
+        {
+            byte[] withoutNativeNeighbour = new BattleRenderer(320, 216) { TextureFiltering = true }.RenderNativePrimitiveFrame(frame, textures, replacements: [replacement with { Height = 256 }]);
+            Assert.NotEqual(withoutNativeNeighbour, actual);
+        }
+    }
+
+    private sealed class StageTextureCapture : ITriangleRenderer
+    {
+        public TriangleMaterial Material { get; private set; }
+
+        public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1) { }
+        public void End() { }
+
+        public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
+        {
+            Material = material;
+        }
     }
 
     [Fact]
