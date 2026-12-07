@@ -12,7 +12,7 @@ internal sealed class NativeBattleHostedModelPackets
     private const int LogicalLength = int.MaxValue & ~3;
     private readonly NativeBattleWorkingMemory?[] banks = new NativeBattleWorkingMemory?[4];
     private readonly int[] cursors = new int[4];
-    private readonly PacketReferences?[] rawReferences = new PacketReferences?[4];
+    private readonly PacketReferences?[] packetReferences = new PacketReferences?[4];
 
     internal sealed record Snapshot(ImmutableArray<NativeBattleWorkingMemorySnapshot?> Banks, ImmutableArray<int> Cursors);
 
@@ -47,10 +47,6 @@ internal sealed class NativeBattleHostedModelPackets
 
     internal void ResetFrame()
     {
-        foreach (PacketReferences? references in rawReferences)
-        {
-            references?.CompleteFrame();
-        }
         Array.Clear(cursors);
     }
 
@@ -95,7 +91,7 @@ internal sealed class NativeBattleHostedModelPackets
                 ValidateMask(arbitraryMask, length);
             }
             ValidateRange(end, length);
-            placements?.Add(RawReference(bank, end));
+            placements?.Add(Reference(bank, end));
             end = checked(end + length);
             largestPacket = Math.Max(largestPacket, length);
             if (prepareKnownWrites)
@@ -284,6 +280,8 @@ internal sealed class NativeBattleHostedModelPackets
 
         using NativeBattleLogicalOrdering.Builder links = new(ordering);
         ImmutableArray<NativeBattleCommonPacketStore>.Builder stores = ImmutableArray.CreateBuilder<NativeBattleCommonPacketStore>();
+        string bankName = BankName(bank);
+        byte buffer = (byte)(bank & 1);
         foreach (NativeBattleGfGeometryAttempt attempt in batch.Attempts)
         {
             int address = checked(start + attempt.ByteOffsetRelative);
@@ -292,7 +290,7 @@ internal sealed class NativeBattleHostedModelPackets
                 int end = MaskRunEnd(attempt.WriteMask, offset);
                 if (attempt.WriteMask[offset] != NativeBattleGfPacketByteState.Untouched)
                 {
-                    links.InvalidatePacketRange(Reference(bank, address + offset), end - offset);
+                    links.InvalidatePacketRange(bankName, buffer, address + offset, end - offset);
                 }
                 offset = end;
             }
@@ -447,36 +445,33 @@ internal sealed class NativeBattleHostedModelPackets
         return (bank == Model070 ? 0 : 2) + buffer;
     }
 
-    private NativeBattlePrimitiveReference RawReference(int bank, int offset)
+    private NativeBattlePrimitiveReference Reference(int bank, int offset)
     {
-        return (rawReferences[bank] ??= new()).Get(bank, offset);
+        return (packetReferences[bank] ??= new()).Get(bank, offset);
     }
 
-    private static NativeBattlePrimitiveReference Reference(int bank, int offset)
+    private static string BankName(int bank)
     {
-        return new(bank < 2 ? Model070 : Model094, (byte)(bank & 1), offset);
+        return bank < 2 ? Model070 : Model094;
     }
 
     private sealed class PacketReferences
     {
-        private Dictionary<int, NativeBattlePrimitiveReference> current = [];
-        private Dictionary<int, NativeBattlePrimitiveReference> previous = [];
+        private const int PageLength = 1024;
+        private const int PageBytes = PageLength * sizeof(uint);
+        private const int RetainedBytes = 2 * 1024 * 1024;
+        private readonly NativeBattlePrimitiveReference?[]?[] pages = new NativeBattlePrimitiveReference?[RetainedBytes / PageBytes][];
 
         internal NativeBattlePrimitiveReference Get(int bank, int offset)
         {
-            ref NativeBattlePrimitiveReference? reference = ref CollectionsMarshal.GetValueRefOrAddDefault(current, offset, out _);
-            return reference ??= previous.GetValueOrDefault(offset) ?? Reference(bank, offset);
-        }
-
-        internal void CompleteFrame()
-        {
-            if (current.Count == 0)
+            if (offset >= RetainedBytes || (offset & (sizeof(uint) - 1)) != 0)
             {
-                return;
+                return new(BankName(bank), (byte)(bank & 1), offset);
             }
-            // A buffer may be selected on alternating callbacks. Keep the immutable addresses from its last use.
-            (previous, current) = (current, previous);
-            current.Clear();
+            // Nearby poses reuse physical addresses across callbacks, even when their packet lengths differ.
+            // Keep only a fixed prefix of each bank and allocate reference pages as those addresses are used.
+            NativeBattlePrimitiveReference?[] page = pages[offset / PageBytes] ??= new NativeBattlePrimitiveReference?[PageLength];
+            return page[offset % PageBytes / sizeof(uint)] ??= new(BankName(bank), (byte)(bank & 1), offset);
         }
     }
 }

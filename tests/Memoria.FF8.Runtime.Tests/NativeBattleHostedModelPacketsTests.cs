@@ -68,7 +68,7 @@ public sealed class NativeBattleHostedModelPacketsTests
     }
 
     [Fact]
-    public void Expanded_raw_packet_addresses_reuse_the_previous_publication_of_each_buffer()
+    public void Expanded_raw_packet_addresses_reuse_each_buffer_across_different_packet_layouts()
     {
         NativeBattleModelPrimitiveBatch.Builder builder = new();
         int emission = builder.BeginEmission(new("extended-actor", null, null, default, false, false));
@@ -86,6 +86,14 @@ public sealed class NativeBattleHostedModelPacketsTests
         packets.ResetFrame();
         NativeBattlePrimitiveReference[] alternate = packets.Append(second, NativeBattleLogicalOrdering.Clear(), batch).HostedProxies.Select(proxy => proxy.Packet).ToArray();
         packets.ResetFrame();
+        NativeBattleGeometryPrimitive padded = triangle with { Words = triangle.Words.Add(0), PhysicalWriteMask = null };
+        NativeBattleLogicalOrdering shifted = packets.Append(first, NativeBattleLogicalOrdering.Clear(), [padded]);
+        NativeBattlePrimitiveReference shiftedSecond = packets.Append(first, shifted, batch).HostedProxies[1].Packet;
+        Assert.Equal(36, shiftedSecond.ByteOffset);
+        Assert.Equal(32, original[1].ByteOffset);
+        packets.ResetFrame();
+        _ = packets.Append(first, NativeBattleLogicalOrdering.Clear(), [Quad(0x80)]);
+        packets.ResetFrame();
         NativeBattlePrimitiveReference[] repeat = packets.Append(first, NativeBattleLogicalOrdering.Clear(), batch).HostedProxies.Select(proxy => proxy.Packet).ToArray();
 
         Assert.Equal(count, repeat.Length);
@@ -96,6 +104,26 @@ public sealed class NativeBattleHostedModelPacketsTests
             Assert.Same(original[index], repeat[index]);
         }
         Assert.Equal(triangle.Words[1], BinaryPrimitives.ReadUInt32LittleEndian(packets.Read(repeat[^1], 8).AsSpan(4)));
+    }
+
+    [Fact]
+    public void Hosted_packet_addresses_above_the_retained_prefix_keep_the_full_offset()
+    {
+        const int offset = 2 * 1024 * 1024 + sizeof(uint);
+        NativeBattleHostedModelPackets packets = new();
+        NativeBattlePrimitiveProcess process = Process();
+        NativeBattleGfGeometryBatch reserved = new([], offset) { NativeUnlinkedAllocation = true };
+        NativeBattleGeometryPrimitive triangle = Triangle(0x80);
+        NativeBattleModelPrimitiveBatch.Builder builder = new();
+        int emission = builder.BeginEmission(new("extended-actor", null, null, default, false, false));
+        builder.AddRaw(triangle.Bucket, triangle.Words.AsSpan(), triangle.VertexPayload4.AsSpan(), triangle.ProjectedCoordinates!.Value.AsSpan(), triangle.PhysicalWriteMask!.Value, default, emission);
+
+        NativeBattleLogicalOrdering ordering = packets.Append(process, NativeBattleLogicalOrdering.Clear(), reserved);
+        ordering = packets.Append(process, ordering, builder.Freeze());
+
+        NativeBattlePrimitiveReference reference = Assert.Single(ordering.HostedProxies).Packet;
+        Assert.Equal(offset, reference.ByteOffset);
+        Assert.Equal(triangle.Words[1], BinaryPrimitives.ReadUInt32LittleEndian(packets.Read(reference, 8).AsSpan(4)));
     }
 
     [Fact]
