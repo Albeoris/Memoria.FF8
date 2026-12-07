@@ -128,7 +128,7 @@ public sealed partial class BattleRenderer
     private sealed class NativeBattlePilotInterval(NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later, string? fallbackReason, int fallbackCount, int earlierMissing, int laterMissing)
     {
         internal const int MaximumCachedPolygons = 32768;
-        private const int MaximumTrackedRows = MaximumCachedPolygons * 2;
+        internal const int MaximumTrackedRows = MaximumCachedPolygons * 2;
         private Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference>? geometry;
         private NativeBattlePilotGeometryRanges? geometryRanges;
         private NativeBattlePilotCornerBindings? cornerBindings;
@@ -190,6 +190,14 @@ public sealed partial class BattleRenderer
                 slot = (ushort)++polygonCount;
             }
             return slot - 1;
+        }
+
+        internal bool HasPreparedPolygonRows => polygonCount != 0;
+
+        internal int ReadPolygonRow(int sourceIndex)
+        {
+            int index = sourceIndex - firstVisibleRow.GetValueOrDefault();
+            return (uint)index < (uint)polygonRows.Length ? polygonRows[index] - 1 : -1;
         }
 
         internal void SampleStage(float alpha, NativeBattleCameraProjection projection, NativeBattlePilotProjector projector)
@@ -413,6 +421,10 @@ public sealed partial class BattleRenderer
 
     public void ClearNativePilotInterval()
     {
+        if (activePilotInterval is null)
+        {
+            ClearPilotActorDraws();
+        }
         if (pilotInterval is { } retired && !ReferenceEquals(retired, activePilotInterval))
         {
             RetirePilotStorage(retired);
@@ -565,6 +577,7 @@ public sealed partial class BattleRenderer
             activePilotInterval = null;
             if (retired is not null && !ReferenceEquals(retired, pilotInterval))
             {
+                ClearPilotActorDraws();
                 if (pilotInterval is null)
                 {
                     RetirePilotStorage(retired);

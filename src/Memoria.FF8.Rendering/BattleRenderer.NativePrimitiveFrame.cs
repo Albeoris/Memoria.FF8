@@ -369,13 +369,24 @@ public sealed partial class BattleRenderer
         }
         // Each selection still uses its ordered texture window and UV coverage as the lookup key.
         BeginNativeSamplerSubmission(replacements, pilotMaterials is not null ? textures : null, capabilities, replacementReuse.SameModels, replacementReuse.SameEffectSource);
+        NativeBattlePilotActorDrawPlan? actorDrawPlan = PreparePilotActorDraws(selectedPilot, pilotMaterials);
+        ReadOnlySpan<NativeBattlePilotActorDraw> actorDraws = actorDrawPlan is null ? default : actorDrawPlan.Rows;
+        int nextActorDraw = 0;
         NativeBattlePilotStageCommands.Enumerator commands = new(frame.LastCommands, stage, firstSourceIndex);
         NativeBattleLogicalCommandView command = default;
         NativeBattlePilotPrimitiveSample pilot = default;
         while (commands.MoveNext())
         {
-            NativeBattleLogicalResolvedCommand resolved = commands.Current;
             int commandIndex = commands.SourceIndex;
+            if (nextActorDraw < actorDraws.Length && actorDraws[nextActorDraw].SourceIndex == commandIndex)
+            {
+                ref readonly NativeBattlePilotActorDraw row = ref actorDraws[nextActorDraw++];
+                if (SubmitPilotActorDraw(actorDrawPlan!, row, selectedPilot!, pilotMaterials!, viewportRenderer, overlayCamera, ref samplerState))
+                {
+                    continue;
+                }
+            }
+            NativeBattleLogicalResolvedCommand resolved = commands.Current;
             if (resolved.Pass == 0)
             {
                 continue;
