@@ -103,6 +103,7 @@ internal static class CompatibilityPackages
         NativeEffectPresentationPolicies.Contract,
         NativeDamagePreparationResources.Contract
     };
+        NativeEffectProgramAliases.Contract,
 
     internal static bool TryParentRange(string? text, out string minimum, out string maximum)
     {

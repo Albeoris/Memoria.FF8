@@ -72,6 +72,10 @@ public static partial class NativeTableMods
         {
             return NativeDamagePreparationResources.Contract;
         }
+        if (NativeEffectProgramAliases.IsContractFile(path))
+        {
+            return NativeEffectProgramAliases.Contract;
+        }
         if (path.StartsWith(NativeEffectPresentationPolicies.Directory, StringComparison.OrdinalIgnoreCase) && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
         {
             return NativeEffectPresentationPolicies.Contract;
@@ -246,7 +250,7 @@ public static partial class NativeTableMods
         foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Memoria))
         {
             string? contract = file.CompatibilityContract ?? Prescription(file.RelativePath);
-            if (contract is not (CompatibilityPackages.ScanTextContract or CompatibilityPackages.TripleTriadDefinitionsContract or CompatibilityPackages.TripleTriadTextContract or CompatibilityPackages.SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.PrimaryDamageLimitContract or NativeActionFormulaResources.DamageStagesContract or NativeActionFormulaResources.WeaponDamageContract or NativeBattleEffectScriptPolicies.Contract or NativeEffectPresentationPolicies.Contract or NativeDamagePreparationResources.Contract or NativeEnemyFixedLevelResources.Contract or NativeStockIdentityResources.Contract)
+            if (contract is not (CompatibilityPackages.ScanTextContract or CompatibilityPackages.TripleTriadDefinitionsContract or CompatibilityPackages.TripleTriadTextContract or CompatibilityPackages.SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.PrimaryDamageLimitContract or NativeActionFormulaResources.DamageStagesContract or NativeActionFormulaResources.WeaponDamageContract or NativeBattleEffectScriptPolicies.Contract or NativeEffectPresentationPolicies.Contract or NativeEffectProgramAliases.Contract or NativeDamagePreparationResources.Contract or NativeEnemyFixedLevelResources.Contract or NativeStockIdentityResources.Contract)
                 || !active.TryGetValue(file.PackageId, out ModPackage? package))
             {
                 continue;
@@ -298,6 +302,7 @@ public static partial class NativeTableMods
                     NativeEnemyFixedLevelResources.Contract => (NativeEnemyFixedLevelResources.Validate(input), input),
                     NativeDamagePreparationResources.Contract => (NativeDamagePreparationResources.Validate(input), input),
                     NativeEffectPresentationPolicies.Contract => (NativeEffectPresentationPolicies.Validate(input), input),
+                    NativeEffectProgramAliases.Contract => (NativeEffectProgramAliases.ValidateSelected(input, selected ?? throw new NotSupportedException("Native effect aliases require selected trusted game resources.")), input),
                     _ => (NativeBattleEffectScriptPolicies.Validate(input), input)
                 };
                 if (keys.Add(prepared.Key))

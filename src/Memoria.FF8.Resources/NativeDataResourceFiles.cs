@@ -16,7 +16,8 @@ public enum NativeDataResourceKind
     WorldData,
     Texture,
     CompressedImage,
-    GuardianForceAbilityIdentities
+    GuardianForceAbilityIdentities,
+    BattleEffectTim
 }
 
 /// <summary>Canonical native binary resource families with independently validated layouts.</summary>
@@ -70,6 +71,10 @@ public static class NativeDataResourceFiles
             return NativeDataResourceKind.AreaNames;
         }
         string[] parts = path.Split('/');
+        if (parts.Length == 2 && parts[0] == "magic" && parts[1].Length == 10 && parts[1].StartsWith("mag", StringComparison.Ordinal) && !parts[1].AsSpan(3, 3).ContainsAnyExceptInRange('0', '9') && parts[1][6..] == ".tim")
+        {
+            return NativeDataResourceKind.BattleEffectTim;
+        }
         if (parts.Length == 2 && parts[0] == "battle" && parts[1].Length == 10 && parts[1].StartsWith("c0m", StringComparison.Ordinal) && parts[1].AsSpan(3, 3).ContainsAnyExceptInRange('0', '9') == false && parts[1][6..] == ".dat")
         {
             return NativeDataResourceKind.Enemy;

@@ -253,6 +253,41 @@ public sealed class CompatibilityDistributionTests : IDisposable
             ModFile bulk = Assert.Single(runtime.Catalog.Files, file => file.CompatibilityContract == DrawPointMods.DocumentContract);
             Assert.Equal(256, JsonSerializer.Deserialize<JsonElement>(bulk.ReadBytes()).GetProperty("points").GetArrayLength());
             Assert.False(importedDrawPoints.TryBuildResource(new ResourceService(installed), 1, out _, out IReadOnlyList<ModDiagnostic> stockIssues));
+        if (pinned.RequiredCapabilities.Contains(NativeEffectProgramAliases.Contract))
+        {
+            Assert.True(NativeTableMods.TryBuildResources(runtime.Catalog, selected, out IReadOnlyList<EncodedResource> tables, out _, out IReadOnlyList<ModDiagnostic> tableDiagnostics), string.Join("\n", tableDiagnostics.Select(issue => issue.Message)));
+            EncodedResource[] aliases = tables.Where(resource => resource.Content.Format == NativeEffectProgramAliases.Contract).ToArray();
+            Assert.NotEmpty(aliases);
+            ResourceService published = new(installed);
+            published.Prepare(null, encodedResources: resources.Concat(tables)).Commit();
+            using GameAssets assets = new(game!, resources: published);
+            using BattleAssets battle = new(game!, published);
+            var bindings = assets.ReadNativeEffectCatalog();
+            foreach (EncodedResource alias in aliases)
+            {
+                using Stream rule = alias.Content.OpenRead();
+                using JsonDocument document = JsonDocument.Parse(rule);
+                ushort effect = document.RootElement.GetProperty("effect").GetUInt16();
+                ushort original = document.RootElement.GetProperty("sourceEffect").GetUInt16();
+                string texture = document.RootElement.GetProperty("texture").GetString()!;
+                ushort[] spells = battle.NativeActions.Where(action => action.Command == 2 && action.MagicId == effect).Select(action => action.ActionId).ToArray();
+                Assert.NotEmpty(spells);
+                ResourceKey textureKey = new($"magic/{texture}");
+                EncodedResource selectedTexture = Assert.Single(resources, resource => resource.Key == textureKey);
+                Assert.Equal(bindings[original - 1].Entry, bindings[effect - 1].Entry);
+                Assert.Equal(bindings[original - 1].InitializerResource!.GlobalAddress, bindings[effect - 1].InitializerResource!.GlobalAddress);
+                Assert.Equal(texture, bindings[effect - 1].InitializerAsset!.Name);
+                Assert.Equal(selectedTexture.Fingerprint, Convert.ToHexString(SHA256.HashData(bindings[effect - 1].InitializerAsset!.Data.AsSpan())), ignoreCase: true);
+                var materialized = assets.ReadNativeEffectCatalogForEffects([original, effect]);
+                (NativeBattleEffectMemory memory, NativeBattleOriginalEffectState initialized) = NativeBattleOriginalEffects.Initialize(NativeBattleEffectMemory.FromColdProcess(), NativeBattleOriginalEffects.Select(effect, materialized));
+                NativeBattleEffectResourcePointer pointer = Assert.Single(initialized.ResourcePointers);
+                Assert.Equal(bindings[original - 1].InitializerResource!.GlobalAddress, pointer.GlobalAddress);
+                string originalTextureHash = Convert.ToHexString(SHA256.HashData(materialized[original - 1].InitializerAsset!.Data.AsSpan()));
+                string aliasTextureHash = Convert.ToHexString(SHA256.HashData(memory.Arena!.Read(pointer.ArenaOffset, bindings[effect - 1].InitializerAsset!.Data.Length)));
+                Assert.Equal(selectedTexture.Fingerprint, aliasTextureHash, ignoreCase: true);
+                Console.WriteLine($"spell-rows={string.Join(",", spells)} effect={effect} program={original} source-tim={materialized[original - 1].InitializerAsset!.Name} source-sha256={originalTextureHash} alias-tim={texture} alias-sha256={aliasTextureHash}");
+            }
+        }
             Assert.Contains(stockIssues, issue => issue.Message.Contains("spell 57", StringComparison.Ordinal));
             Assert.True(importedDrawPoints.TryBuildResource(selected, 1, out EncodedResource? imported, out _));
             byte[] baseline = NativeDrawPointCatalogReader.Read(new ResourceService(installed)).PointBytes.ToArray();
@@ -287,6 +322,19 @@ public sealed class CompatibilityDistributionTests : IDisposable
         foreach (EncodedResource model in modelChunks)
         {
             ResourceContent stock = Assert.IsType<ResourceContent>(installed.Find(model.Key));
+        if (pinned.RequiredCapabilities.Contains(NativeGameplayRules.MultiItemCapability))
+        {
+            Assert.True(NativeGameplayRules.TryPrepare(runtime.Catalog, out NativeGameplayRules gameplay, out _));
+            Assert.Equal(13m, gameplay.Tuning[NativeGameplaySetting.MultiItemCommand].Value);
+            using GameAssets assets = new(game!, resources: selected);
+            NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals();
+            NativeGuardianForceMenuDefinitions menu = vitals.MenuDefinitions;
+            int multiItem = Assert.Single(Enumerable.Range(1, menu.AbilityCount - 1), ability => menu.IsAvailableAbility(ability) && menu.CommandForAbility(ability) == 13);
+            Assert.DoesNotContain(menu.Learning.SelectMany(row => row), entry => entry.Ability == multiItem);
+            Assert.DoesNotContain(vitals.GuardianForces, guardian => guardian.LearnedBank.Has(multiItem));
+            byte[] teachingItems = selected.Read(new ResourceKey("menu/mitem.bin"));
+            Assert.DoesNotContain(Enumerable.Range(0, teachingItems.Length / 4), item => teachingItems[item * 4] == 17 && teachingItems[item * 4 + 2] == multiItem);
+        }
             try
             {
                 if (NativeDataResourceFiles.Classify(model.Key) == NativeDataResourceKind.Enemy)
@@ -316,19 +364,6 @@ public sealed class CompatibilityDistributionTests : IDisposable
     {
         WriteParent(ParentPatch[..ParentPatch.IndexOf("# Unreviewed", StringComparison.Ordinal)]);
         (CompatibilityRelease release, byte[] archive) = BuildArtifact("1.0.0", sharedEvidence: true, evidenceOnly: evidenceOnly);
-        if (pinned.RequiredCapabilities.Contains(NativeGameplayRules.MultiItemCapability))
-        {
-            Assert.True(NativeGameplayRules.TryPrepare(runtime.Catalog, out NativeGameplayRules gameplay, out _));
-            Assert.Equal(13m, gameplay.Tuning[NativeGameplaySetting.MultiItemCommand].Value);
-            using GameAssets assets = new(game!, resources: selected);
-            NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals();
-            NativeGuardianForceMenuDefinitions menu = vitals.MenuDefinitions;
-            int multiItem = Assert.Single(Enumerable.Range(1, menu.AbilityCount - 1), ability => menu.IsAvailableAbility(ability) && menu.CommandForAbility(ability) == 13);
-            Assert.DoesNotContain(menu.Learning.SelectMany(row => row), entry => entry.Ability == multiItem);
-            Assert.DoesNotContain(vitals.GuardianForces, guardian => guardian.LearnedBank.Has(multiItem));
-            byte[] teachingItems = selected.Read(new ResourceKey("menu/mitem.bin"));
-            Assert.DoesNotContain(Enumerable.Range(0, teachingItems.Length / 4), item => teachingItems[item * 4] == 17 && teachingItems[item * 4 + 2] == multiItem);
-        }
         Directory.CreateDirectory(Index);
         File.WriteAllBytes(Path.Combine(Index, "compatibility-v1.json"), IndexDocument(1, release));
         StageOffline(release, archive);

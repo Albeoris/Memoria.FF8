@@ -133,6 +133,10 @@ public sealed partial class ModPackageInstaller
         {
             _ = NativeEffectPresentationPolicies.Validate(file.ReadBytes());
         }
+        foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == NativeEffectProgramAliases.Contract))
+        {
+            _ = NativeEffectProgramAliases.Validate(file.ReadBytes());
+        }
         foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == NativeEnemyFixedLevelResources.Contract))
         {
             _ = NativeEnemyFixedLevelResources.Validate(file.ReadBytes());
