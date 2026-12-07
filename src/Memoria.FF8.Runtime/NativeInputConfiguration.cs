@@ -32,6 +32,14 @@ public sealed record NativeInputConfiguration([property: JsonRequired] string In
     [JsonIgnore]
     public bool ExperienceDisabled => unchecked((byte)(Options >> 8)) == 1;
 
+    [JsonIgnore]
+    public bool BattleWait => (Options & 1u) != 0;
+
+    public NativeInputConfiguration WithBattleWait(bool wait)
+    {
+        return this with { Options = wait ? Options | 1u : Options & ~1u };
+    }
+
     public NativeInputConfiguration WithExperienceDisabled(bool disabled)
     {
         return this with { Options = (Options & 0xFFFF00FFu) | (disabled ? 0x100u : 0u) };
@@ -47,7 +55,7 @@ public sealed record NativeInputConfiguration([property: JsonRequired] string In
     public void Validate()
     {
         ReadOnlySpan<byte> originalMapping = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-        if (!NativeInitialData.IsFingerprint(InitOutSha256) || (Options & 0x00FF00FF) != 0x00020001 || unchecked((byte)(Options >> 8)) > 1 || !ButtonMap.AsSpan().SequenceEqual(originalMapping))
+        if (!NativeInitialData.IsFingerprint(InitOutSha256) || (Options & 0x00FF00FE) != 0x00020000 || unchecked((byte)(Options >> 8)) > 1 || !ButtonMap.AsSpan().SequenceEqual(originalMapping))
         {
             throw new InvalidDataException("Native options require the supported template mapping, a supported Scan or experience setting, and the original command seals.");
         }

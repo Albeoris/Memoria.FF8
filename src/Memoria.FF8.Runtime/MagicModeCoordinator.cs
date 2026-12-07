@@ -24,7 +24,7 @@ public static class MagicJunctionPolicy
 
     public static bool CanAccess(NativeCharacterVitals vitals, int row, int spellId)
     {
-        if (spellId is < 1 or > 56 || vitals.GetMagicCount(row, spellId) == 0)
+        if (!vitals.SupportsStockedSpell(spellId) || vitals.GetMagicCount(row, spellId) == 0)
         {
             return false;
         }
@@ -36,7 +36,7 @@ public static class MagicJunctionPolicy
 
     public static NativeCharacterVitals Assign(NativeCharacterVitals vitals, int row, int slot, int spellId, bool reassign = false)
     {
-        if ((uint)row >= vitals.Records.Length || (uint)slot >= 19 || spellId is < 0 or > 56)
+        if ((uint)row >= vitals.Records.Length || (uint)slot >= 19 || spellId != 0 && !vitals.SupportsStockedSpell(spellId))
         {
             throw new ArgumentOutOfRangeException(nameof(slot));
         }
@@ -91,7 +91,7 @@ public static class MagicJunctionPolicy
                 {
                     continue;
                 }
-                bool valid = spell <= 56 && next.GetMagicCount(row, spell) > 0 && next.JunctionMagicSlotAvailable(row, slot) && local.Add(spell);
+                bool valid = next.SupportsStockedSpell(spell) && next.GetMagicCount(row, spell) > 0 && next.JunctionMagicSlotAvailable(row, slot) && local.Add(spell);
                 if (valid && next.MagicSystem.SharedMagicStock)
                 {
                     valid = claimed.Add(spell);
@@ -144,7 +144,7 @@ public static class MagicModeCoordinator
                 {
                     next.Records[row].MagicInventory[slot] = new NativeMagicStock(0, 0);
                 }
-                else if (stock.SpellId > 56 || stock.Count > 100 || !ids.Add(stock.SpellId))
+                else if (!next.SupportsStockedSpell(stock.SpellId) || stock.Count > 100 || !ids.Add(stock.SpellId))
                 {
                     throw new InvalidDataException("Magic mode migration found invalid or duplicate positive native stock.");
                 }

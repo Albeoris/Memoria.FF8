@@ -39,6 +39,11 @@ public sealed partial class BattleSession
 
     public BattleTimedInputUi? GetDuelUi(string actorId) => GetNativeDuel(actorId) is { } state ? DuelUi(state) : null;
 
+    public bool CanTogglePause(bool paused)
+    {
+        return paused || !definition.Tuning.DisablePauseDuringDuel || Presentation?.Graphics.UiServices?.Windows?.Rows[6].Update0 != NativeBattleDuelRules.WindowUpdater;
+    }
+
     private static BattleTimedInputUi DuelUi(BattleNativeDuelState state) => state.Ui ?? new(state.Phase == BattleNativeDuelPhase.Finisher ? BattleTimedInputUiPhase.Closing : state.Phase == BattleNativeDuelPhase.Opening ? BattleTimedInputUiPhase.Opening : BattleTimedInputUiPhase.Active);
 
     public IReadOnlyList<BattleNativeDuelChoice> GetNativeDuelChoices(string actorId)

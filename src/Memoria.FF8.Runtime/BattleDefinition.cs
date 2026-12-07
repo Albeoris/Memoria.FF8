@@ -195,6 +195,9 @@ public sealed record BattleDefinition
     public ChocoboRewardLedger ChocoboRewards { get; init; } = new();
     public NativeCardInventory? NativeCards { get; init; }
     public NativeCrtRandomState? NativeCrtRandom { get; init; }
+    // Field settlement compares the source seed; live battle resumes after its allocation draws.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public NativeCrtRandomState? NativeCrtRandomAfterInitialization { get; init; }
     public NativeBattleUiRandomState? NativeBattleUiRandom { get; init; }
     public uint? NativeElapsedCounter { get; init; }
     public BattleNativeDevourEffect[] NativeDevourEffects { get; init; } = [];
@@ -225,6 +228,8 @@ public sealed record BattleDefinition
         : Combatants.Count(actor => !actor.IsPlayer);
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GameplayLevelRules LevelRules { get; init; } = GameplayLevelRules.Default;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableSortedDictionary<int, int>? FixedEnemyLevels { get; init; }
     public ImmutableSortedDictionary<int, ExpandedEnemyLevelProfile>? ExpandedEnemyLevels { get; init; }
     public BattleActionDefinition[] ActionDefinitions { get; init; } = [];
     public BattleNativeAction[] NativeActions { get; init; } = [];
@@ -542,11 +547,12 @@ public sealed partial class BattleCombatant
     internal ushort NativeStatus0 { get; set; }
     internal uint NativeStatus1 { get; set; }
     internal bool ReceivedInvincibility { get; set; }
-    internal short[] NativeStatusTimers { get; } = Enumerable.Repeat((short)-1111, 14).ToArray();
+    internal short[] NativeStatusTimers { get; }
     internal byte[] MutableNativeStatusResistances { get; private set; }
 
-    internal BattleCombatant(BattleCombatantDefinition definition, ExpandedEnemyLevelProfile? enemyLevels, bool useExpandedEnemyTypes = false)
+    internal BattleCombatant(BattleCombatantDefinition definition, ExpandedEnemyLevelProfile? enemyLevels, bool useExpandedEnemyTypes = false, int savedStatusTimers = 0)
     {
+        NativeStatusTimers = Enumerable.Repeat((short)-1111, 14 + savedStatusTimers).ToArray();
         MutableGuardianForceCompatibility = definition.GuardianForceCompatibility?.ToArray();
         this.definition = definition;
         this.useExpandedEnemyTypes = useExpandedEnemyTypes && !definition.IsPlayer;

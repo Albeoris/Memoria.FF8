@@ -134,7 +134,7 @@ internal sealed partial class RecreateGame
             string key = string.Join("|", WindowTextScale, uiPreferences.UiFontFamily, menu.Kind, menu.NativeEntrySelection, menu.Phase, menu.SelectedPartySlot, menu.LockedMask, partyMenuCandidate, string.Join(",", menu.TemporaryCombatParty!), string.Join(",", menu.TemporaryReserveParty!), keyboard.Profile.GetHashCode(), keyboard.ControllerPresentation, keyboard.LastInputDevice, string.Join(";", visible.Select(row => session.State.CharacterVitals?.Records.ElementAtOrDefault(row)).Where(character => character is not null).Select(character => $"{character!.CharacterId}:{character.Experience}:{character.HitPoints}:{GameUi.LiveMenuData.CharacterName(session.State, character.CharacterId, events.Scene.Names, liveMenuCatalog)}")));
             if (nativePartyWindowUi is null || nativePartyWindowKey != key)
             {
-                GameUi.MenuData data = GameUi.LiveMenuData.Build(session.State, events.Scene.Names, liveMenuCatalog, visible);
+                GameUi.MenuData data = GameUi.LiveMenuData.Build(session.State, events.Scene.Names, liveMenuCatalog, visible, menuRules: resourceHost?.GameplayPolicy.MenuRules);
                 nativePartyWindowUi = GameUi.PartySelectionView.Build(menu, data, partyMenuCandidate, keyboard.BindingPrompt(ControlAction.Cancel), WindowTextScale, LocalizeUiText);
                 nativePartyWindowKey = key;
             }

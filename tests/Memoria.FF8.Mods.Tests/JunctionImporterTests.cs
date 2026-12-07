@@ -359,6 +359,12 @@ public sealed class JunctionImporterTests : IDisposable
     {
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".iroj");
+        WriteArchive(path, version, files);
+        return path;
+    }
+
+    internal static void WriteArchive(string path, int version, params (string Name, int Flags, byte[] Content)[] files)
+    {
         using FileStream stream = File.Create(path);
         using BinaryWriter writer = new(stream, Encoding.Unicode);
         writer.Write(0x534f5249);
@@ -390,7 +396,6 @@ public sealed class JunctionImporterTests : IDisposable
         {
             writer.Write(content);
         }
-        return path;
     }
 
     public void Dispose()

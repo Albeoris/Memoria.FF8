@@ -7,6 +7,32 @@ namespace Memoria.FF8.App.Tests;
 public sealed class ConfigSettingsTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BattleMenuTimingUsesItsOwnSavedOwnerAndObeysAForcedWaitRule(bool forced)
+    {
+        MenuData data = new() { BattleWaitForced = forced };
+        data.Settings["ATB"] = forced ? "Wait" : "Active";
+        data.SupportedActions.Add("config:ATB");
+        List<MenuAction> actions = [];
+        MenuController controller = new(() => data, actions.Add);
+        controller.Open("config-combat");
+        MenuEntry timing = Assert.Single(controller.Entries, entry => entry.Id == "ATB");
+        Assert.Equal(!forced, timing.Enabled);
+        Assert.DoesNotContain(controller.Entries, entry => entry.Id == "Battle ATB mode");
+        controller.Navigate(MenuInput.Right);
+        if (forced)
+        {
+            Assert.Empty(actions);
+            Assert.Contains("require Wait", timing.DisabledReason);
+        }
+        else
+        {
+            Assert.Equal(new MenuAction("config", "ATB", Value: "Wait"), Assert.Single(actions));
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void TextureFilteringDefaultsOffAndPersistsAcrossSaves(bool activeGame)

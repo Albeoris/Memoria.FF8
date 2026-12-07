@@ -950,12 +950,14 @@ public sealed partial class ModRuntime : IModService, IDisposable
             identities.Add($"status-setting\0{setting.Key}\0{setting.Value}");
         }
         HashSet<ModFileKey> visitedFiles = [];
+        CompatibilityCatalogSnapshot compatibilityIndex = OfficialModCatalog.ReadCachedCompatibility(compatibilityCatalogDirectory);
+        Dictionary<string, InstalledCompatibility[]> profileAdmissions = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, IReadOnlyDictionary<string, ModPackageInstallResult>> managed = new(ApplicationInstallation.ModPathComparer);
         foreach (ModFormat format in Enum.GetValues<ModFormat>())
         {
             if (format == ModFormat.Junction)
             {
-                DiscoverJunction(nextAutoEnable, packages, files, notices, identities, visitedFiles);
+                DiscoverJunction(nextAutoEnable, packages, files, notices, identities, visitedFiles, compatibilityIndex, profileAdmissions);
                 continue;
             }
             Dictionary<string, string> packageRootsById = new(StringComparer.OrdinalIgnoreCase);
@@ -1326,7 +1328,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
         {
             fileEntries.Remove(key);
         }
-        ApplyCompatibility(packages, files, notices, identities);
+        ApplyCompatibility(packages, files, notices, identities, compatibilityIndex, profileAdmissions);
         identity = identities;
         forceRevalidate = false;
         return new(catalog.Generation + 1, packages, OrderFiles(files, packages), notices) { Hardcore = hardcore, StatusPreferences = memoriaSettings.StatusSettings.ToImmutableDictionary(StringComparer.Ordinal) };

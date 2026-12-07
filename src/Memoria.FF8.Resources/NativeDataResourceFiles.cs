@@ -15,7 +15,8 @@ public enum NativeDataResourceKind
     WorldSettings,
     WorldData,
     Texture,
-    CompressedImage
+    CompressedImage,
+    GuardianForceAbilityIdentities
 }
 
 /// <summary>Canonical native binary resource families with independently validated layouts.</summary>
@@ -39,6 +40,10 @@ public static class NativeDataResourceFiles
         if (path == "main/kernel.bin")
         {
             return NativeDataResourceKind.Kernel;
+        }
+        if (path == "tables/canonical-gf-abilities")
+        {
+            return NativeDataResourceKind.GuardianForceAbilityIdentities;
         }
         if (path == "main/namedic.bin")
         {

@@ -41,7 +41,7 @@ internal sealed partial class GameResourceHost
                         diagnostics.Add(new("Junction.MissingFieldColors", $"{field.Key}: PCB color corrections are absent; models retain their own palettes.", owner.PackageId, owner.RelativePath));
                     }
                 }
-                JsmResourceValidationResult validation = JsmResourceValidation.Validate(inputs.Program, inputs.Messages.Count);
+                JsmResourceValidationResult validation = JsmResourceValidation.Validate(JsmProgram.Read(inputs.Program, inputs.ScriptActors.Count), inputs.Messages.Count);
                 if (!validation.IsValid)
                 {
                     rejectedFields.Add(field.Key);

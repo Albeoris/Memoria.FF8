@@ -23,6 +23,12 @@ public sealed record MagicCastQuote(int Available, int Capacity, bool Allowed, s
 /// <summary>Save-owned magic rules and histories. Physical bank identities remain stable across actor changes.</summary>
 public sealed record MagicSystemState
 {
+    internal const int MaskCount = NativeMagicStock.MaximumSpellId + 1;
+    private byte[][] personalFieldMasks = EmptyMasks();
+    private byte[] sharedFieldMasks = new byte[MaskCount];
+    private byte[][] personalBattleMasks = EmptyMasks();
+    private byte[] sharedBattleMasks = new byte[MaskCount];
+
     [JsonRequired]
     public int Version { get; init; } = 1;
     [JsonRequired]
@@ -39,13 +45,29 @@ public sealed record MagicSystemState
     [JsonRequired]
     public bool HistoriesInitialized { get; init; }
     [JsonRequired]
-    public byte[][] PersonalFieldMasks { get; init; } = EmptyMasks();
+    public byte[][] PersonalFieldMasks
+    {
+        get => personalFieldMasks;
+        init => personalFieldMasks = ExpandLegacyMasks(value);
+    }
     [JsonRequired]
-    public byte[] SharedFieldMasks { get; init; } = new byte[57];
+    public byte[] SharedFieldMasks
+    {
+        get => sharedFieldMasks;
+        init => sharedFieldMasks = ExpandLegacyMask(value);
+    }
     [JsonRequired]
-    public byte[][] PersonalBattleMasks { get; init; } = EmptyMasks();
+    public byte[][] PersonalBattleMasks
+    {
+        get => personalBattleMasks;
+        init => personalBattleMasks = ExpandLegacyMasks(value);
+    }
     [JsonRequired]
-    public byte[] SharedBattleMasks { get; init; } = new byte[57];
+    public byte[] SharedBattleMasks
+    {
+        get => sharedBattleMasks;
+        init => sharedBattleMasks = ExpandLegacyMask(value);
+    }
     public string? EncounterId { get; init; }
     [JsonRequired]
     public MagicCastReservation[] Reservations { get; init; } = [];
@@ -56,7 +78,17 @@ public sealed record MagicSystemState
     [JsonIgnore]
     public bool RequiresMemoriaFormat => SharedMagicStock || InfiniteMagic || UnlimitedMagic || HistoriesInitialized || RecordZeroExtension.Length != 0 || AttackModes.Any(mode => mode != MagicAttackMode.PhysicalOnly);
 
-    internal static byte[][] EmptyMasks(int count = NativeCharacterVitals.NativeRecordCount) => Enumerable.Range(0, count).Select(_ => new byte[57]).ToArray();
+    internal static byte[][] EmptyMasks(int count = NativeCharacterVitals.NativeRecordCount) => Enumerable.Range(0, count).Select(_ => new byte[MaskCount]).ToArray();
+
+    internal static byte[] ExpandLegacyMask(byte[] value)
+    {
+        return value is { Length: NativeMagicStock.OriginalKernelRecordCount } ? [.. value, .. new byte[MaskCount - value.Length]] : value;
+    }
+
+    private static byte[][] ExpandLegacyMasks(byte[][] value)
+    {
+        return value is not null && value.Any(row => row is { Length: NativeMagicStock.OriginalKernelRecordCount }) ? value.Select(ExpandLegacyMask).ToArray() : value!;
+    }
 
     internal MagicSystemState WithRecordCount(int count)
     {
@@ -88,16 +120,16 @@ public sealed record MagicSystemState
 
     internal void Validate(int recordCount)
     {
-        bool Masks(byte[][]? value) => value?.Length == recordCount && value.All(row => row is { Length: 57 } && row.All(mask => mask <= 15));
-        if (Version != 1 || !NativeCharacterVitals.IsSupportedRecordCount(recordCount) || AttackModes?.Length != recordCount || AttackModes.Any(mode => !Enum.IsDefined(mode)) || !Masks(PersonalFieldMasks) || !Masks(PersonalBattleMasks) || SharedFieldMasks is not { Length: 57 } || SharedBattleMasks is not { Length: 57 } || SharedFieldMasks.Concat(SharedBattleMasks).Any(mask => mask > 15) || InfiniteMagic && !HistoriesInitialized)
+        bool Masks(byte[][]? value) => value?.Length == recordCount && value.All(row => row is { Length: MaskCount } && row.All(mask => mask <= 15));
+        if (Version != 1 || !NativeCharacterVitals.IsSupportedRecordCount(recordCount) || AttackModes?.Length != recordCount || AttackModes.Any(mode => !Enum.IsDefined(mode)) || !Masks(PersonalFieldMasks) || !Masks(PersonalBattleMasks) || SharedFieldMasks is not { Length: MaskCount } || SharedBattleMasks is not { Length: MaskCount } || SharedFieldMasks.Concat(SharedBattleMasks).Any(mask => mask > 15) || InfiniteMagic && !HistoriesInitialized)
         {
             throw new InvalidDataException("Invalid or unsupported saved magic-system state.");
         }
-        if (RecordZeroExtension is null || RecordZeroExtension.Any(stock => stock is null || stock.SpellId is < 1 or > 56 || stock.Count is < 1 or > 100) || RecordZeroExtension.Select(stock => stock.SpellId).Distinct().Count() != RecordZeroExtension.Length)
+        if (RecordZeroExtension is null || RecordZeroExtension.Any(stock => stock is null || stock.SpellId is < 1 or > NativeMagicStock.MaximumSpellId || stock.Count is < 1 or > 100) || RecordZeroExtension.Select(stock => stock.SpellId).Distinct().Count() != RecordZeroExtension.Length)
         {
             throw new InvalidDataException("Invalid record-zero magic extension.");
         }
-        if (Reservations is null || CommittedActionIds is null || RecoveredResultIds is null || Reservations.Any(r => string.IsNullOrWhiteSpace(r.ActionId) || r.BankId < -1 || r.BankId >= recordCount || (uint)r.ActorRow >= recordCount || r.SpellId is < 1 or > 56 || !Enum.IsDefined(r.Context) || r.Count < 1 || r.CommittedCount < 0 || r.CommittedCount > r.Count || r.TicketMask is < 0 or > 15) || Reservations.Select(r => r.ActionId).Distinct(StringComparer.Ordinal).Count() != Reservations.Length)
+        if (Reservations is null || CommittedActionIds is null || RecoveredResultIds is null || Reservations.Any(r => string.IsNullOrWhiteSpace(r.ActionId) || r.BankId < -1 || r.BankId >= recordCount || (uint)r.ActorRow >= recordCount || r.SpellId is < 1 or > NativeMagicStock.MaximumSpellId || !Enum.IsDefined(r.Context) || r.Count < 1 || r.CommittedCount < 0 || r.CommittedCount > r.Count || r.TicketMask is < 0 or > 15) || Reservations.Select(r => r.ActionId).Distinct(StringComparer.Ordinal).Count() != Reservations.Length)
         {
             throw new InvalidDataException("Invalid saved magic reservations.");
         }

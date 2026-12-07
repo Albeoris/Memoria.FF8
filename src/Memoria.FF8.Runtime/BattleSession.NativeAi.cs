@@ -232,7 +232,14 @@ public sealed partial class BattleSession
                         {
                             if (operand == 203)
                             {
-                                StoreNativeAiLastAttacker(actor, variable, opcode == 18);
+                                if (opcode == 18 && definition.Tuning.AiAddRandomOnOperand203)
+                                {
+                                    WriteNativeActorVariable(actor, variable, (uint)NextRandomByte(), add: true);
+                                }
+                                else
+                                {
+                                    StoreNativeAiLastAttacker(actor, variable, opcode == 18);
+                                }
                                 break;
                             }
                             WriteNativeActorVariable(actor, variable, operand, opcode == 18);

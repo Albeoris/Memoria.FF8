@@ -12,7 +12,8 @@ public enum BattleResistanceHintRating
 /// <summary>The resistance channels used by an action, independent of the target and party Scan knowledge.</summary>
 public readonly record struct BattleResistanceHintProfile
 {
-    public int? ElementIndex { get; internal init; }
+    public byte ElementMask { get; internal init; }
+    public int? ElementIndex => ElementMask == 0 ? null : BitOperations.TrailingZeroCount((uint)ElementMask);
     public ulong StatusMask { get; internal init; }
     public bool IsEmpty => ElementIndex is null && StatusMask == 0;
     public bool CanRate => NativeContact is not null;
@@ -64,7 +65,7 @@ public sealed partial class BattleSession
             return dealsDamage ? new() { NativeContact = native, DealsDamage = true } : default;
         }
         int elementPercent = native.UsesPhysicalDamageFormula ? native.ElementPercent.GetValueOrDefault() : 100;
-        int? elementIndex = dealsDamage && native.Element != 0 && elementPercent > 0 ? BitOperations.TrailingZeroCount((uint)native.Element) : null;
+        byte elements = dealsDamage && elementPercent > 0 ? SelectAttackElements(native.Element) : (byte)0;
         ulong applied = (native.Statuses0 & 0x7FUL) | ((ulong)native.AppliedBattleStatuses << 16);
         if (native.DrainsHitPoints && dealsDamage && native.StatusAttack > 0)
         {
@@ -77,7 +78,7 @@ public sealed partial class BattleSession
         return new()
         {
             NativeContact = native,
-            ElementIndex = elementIndex,
+            ElementMask = elements,
             ElementPercent = elementPercent,
             StatusMask = applied & namedStatusMask,
             DealsDamage = dealsDamage,
@@ -134,9 +135,9 @@ public sealed partial class BattleSession
         }
         bool primaryDamageGetsThrough = profile.DealsDamage && !(native.UsesPercentageDamageFormula && BlocksPercentageDamage(target));
         bool checksElement = !native.UsesMagicDamageFormula || definition.NativeDamagePreparation?.ZombieMagic is not { } zombie || (NativeBattleStatusBits(target) & zombie.SkipElementBattleStatus) == 0;
-        if (checksElement && primaryDamageGetsThrough && profile.ElementIndex is int element)
+        if (checksElement && primaryDamageGetsThrough && profile.ElementMask != 0)
         {
-            int percent = (native.UsesMagicDamageFormula ? ReadNativeMagicElementDefense(target, element) : EffectiveNativeElementDefense(target, element)) - 800;
+            int percent = ReadAttackElementDefense(target, profile.ElementMask, physical: !native.UsesMagicDamageFormula) - 800;
             if (BattleResistanceHintProfile.Classify(percent, status: false) == BattleResistanceHintRating.Favorable)
             {
                 return BattleResistanceHintRating.Favorable;

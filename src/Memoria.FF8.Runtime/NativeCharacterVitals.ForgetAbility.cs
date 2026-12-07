@@ -8,7 +8,7 @@ public sealed partial record NativeCharacterVitals
     public NativeCharacterVitals ForgetGuardianForceAbility(int id, int ability)
     {
         Validate();
-        if ((uint)id >= 16 || (uint)ability >= 128 || (GuardianForces[id].Flags & 1) == 0 || !GuardianForceAbilities(id).Any(entry => entry.Ability == ability))
+        if ((uint)id >= 16 || (uint)ability >= MenuDefinitions.AbilityCount || (GuardianForces[id].Flags & 1) == 0 || !GuardianForceAbilities(id).Any(entry => entry.Ability == ability))
         {
             throw new InvalidOperationException("Amnesia Greens require an acquired GF's current native ability entry.");
         }

@@ -35,7 +35,26 @@ internal static partial class BattleActionKernelReader
         AddFamily(2, GuardianLayout, kernel.Guardians.Count, index => kernel.Guardians[index].AttackName, 254, 64);
         AddFamily(3, EnemyLayout, kernel.EnemyAttacks.Count, index => kernel.EnemyAttacks[index].Name, 8);
         AddFamily(5, SquallLayout, kernel.SquallLimits.Count, index => kernel.SquallLimits[index].Name, 249, dispatch: 250, character: CharacterForCommand(5), presentationInvocation: new(250, ushort.MaxValue, 0));
-        AddFamily(7, ItemLayout, kernel.BattleItems.Count, index => kernel.BattleItems[index].Name, 4);
+        // The extra action records are for item IDs 199–254. IDs 33–198 remain field-only.
+        const int firstExtendedItem = 199;
+        int originalItemCount = NativeShopDefinitionReader.FirstFieldItemId;
+        int extendedBattleItems = sections[7].Length - originalItemCount;
+        int extendedFieldItems = kernel.FieldItems.Count - (firstExtendedItem - originalItemCount);
+        if (sections[7].Length != kernel.BattleItems.Count || extendedBattleItems < 0 || extendedBattleItems > byte.MaxValue - firstExtendedItem || extendedBattleItems > extendedFieldItems)
+        {
+            throw new InvalidDataException("Native battle item rows exceed their original and extended item domains.");
+        }
+        for (int index = 0; index < sections[7].Length; index++)
+        {
+            bool original = index < originalItemCount;
+            int item = original ? index : firstExtendedItem + index - originalItemCount;
+            if (!original && sections[7][index].AsSpan()[4..].IndexOfAnyExcept((byte)0) < 0)
+            {
+                continue;
+            }
+            string? name = original ? kernel.BattleItems[index].Name : kernel.FieldItems.ElementAtOrDefault(item - originalItemCount)?.Name;
+            result.Add(Project(sections[7][index], ItemLayout, 4, item, 7, index) with { Name = name });
+        }
         AddFamily(9, IndependentGuardianLayout, kernel.IndependentGuardianAttacks.Count, index => kernel.IndependentGuardianAttacks[index].AttackName, 240);
         AddFamily(21, IrvineLayout, kernel.IrvinLimits.Count, index => kernel.IrvinLimits[index].Name, 237, dispatch: 14, character: CharacterForCommand(14));
         AddFamily(22, ZellLayout, kernel.ZellLimits.Count, index => kernel.ZellLimits[index].Name, 241, dispatch: 11, character: CharacterForCommand(11));
@@ -52,7 +71,7 @@ internal static partial class BattleActionKernelReader
 
         for (int command = 0; command < kernel.BattleCommands.Count; command++)
         {
-            if (command is not (7 or 23 or 24 or 25 or 26 or 27 or 29 or 30 or 31 or 32 or 33 or 34))
+            if (!UsesAdditionalActionRecord(command))
             {
                 continue;
             }
@@ -118,6 +137,8 @@ internal static partial class BattleActionKernelReader
             return index < 0 ? null : index;
         }
     }
+
+    internal static bool UsesAdditionalActionRecord(int command) => command is 7 or 23 or 24 or 25 or 26 or 27 or 29 or 30 or 31 or 32 or 33 or 34;
 
     private static BattleNativeAction Project(ImmutableArray<byte> raw, Layout layout, byte command, int id, int section, int index)
     {

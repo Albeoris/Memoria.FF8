@@ -239,10 +239,27 @@ public sealed record BattleAtbTimingRule([property: JsonRequired] int GaugeSpeed
     }
 }
 
+public sealed record BattleSavedStatusDuration([property: JsonRequired] ushort Mask, [property: JsonRequired] byte PartyDuration, [property: JsonRequired] byte EnemyDuration);
+
 public sealed record BattleStatusDurationRule([property: JsonRequired] int SpeedBias, [property: JsonRequired] int Multiplier)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<byte> EnemyDurations { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<BattleSavedStatusDuration> SavedStatuses { get; init; }
+
+    internal int SavedTimerCount => SavedStatuses.IsDefault ? 0 : SavedStatuses.Length;
+
     public void Validate()
     {
+        if (!EnemyDurations.IsDefault && EnemyDurations.Length != 14)
+        {
+            throw new InvalidDataException("Enemy status durations require one value per native battle timer.");
+        }
+        if (!SavedStatuses.IsDefault && (SavedStatuses.Length is < 1 or > 2 || SavedStatuses.Any(rule => rule is null || rule.Mask is not (8 or 16)) || SavedStatuses.DistinctBy(rule => rule.Mask).Count() != SavedStatuses.Length))
+        {
+            throw new InvalidDataException("Saved status timers require distinct Blind or Silence masks.");
+        }
         if (SpeedBias is < 1 or > 16 || Multiplier is < 1 or > 16)
         {
             throw new InvalidDataException("Status duration requires a bounded speed bias and multiplier.");
@@ -287,6 +304,9 @@ public sealed record BattleWaitTimingRule(
     [property: JsonRequired] bool PauseForSlotSearch,
     [property: JsonRequired] bool PauseDuringEscape)
 {
+    public bool ForceWait { get; init; }
+    public bool PauseEscapeClock { get; init; }
+
     internal bool Pauses(BattleWaitInteraction interaction, bool escapeHeld)
     {
         if (escapeHeld && !PauseDuringEscape)
@@ -359,7 +379,7 @@ public sealed record BattleStatusTimingPolicy(BattleFatigueRule? Fatigue = null,
         {
             throw new InvalidDataException("An enemy critical rule requires a single battle status bit.");
         }
-        if ((ClearBattleExitSavedStatuses & ~0x1C80) != 0)
+        if ((ClearBattleExitSavedStatuses & ~0x1C98) != 0)
         {
             throw new InvalidDataException("Battle exit status cleanup requires supported temporary marker bits.");
         }

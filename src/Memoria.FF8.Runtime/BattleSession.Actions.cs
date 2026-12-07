@@ -168,8 +168,7 @@ public sealed partial class BattleSession
 
     private int NextRandomByte()
     {
-        random = random.Draw(out byte value);
-        return value;
+        return NativeBattleRandomState.DrawBattleByte(ref random, ref nativeCrtRandom, definition.Tuning.UseCrtBattleRandom);
     }
     private static bool HasStatus(BattleCombatant actor, BattleStatusKind kind)
     {

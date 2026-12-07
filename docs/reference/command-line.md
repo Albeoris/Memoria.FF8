@@ -97,6 +97,7 @@ The mode selector must be first and the source file must follow it immediately. 
 | `--allow-loadout-loss` | Export only: omit custom weapon and Limit assignments from the separate original-format copy. Requires explicit `--game-dir`; the Memoria source retains its assignments. GF losses require their own consent flag. |
 | `--mods-dir DIRECTORY` | Import only: select the mod root used for resource initialization and continuation validation, with the same behavior as ordinary application startup. |
 | `--model-source-dir DIRECTORY` | Import only: select model resources independently of the primary installed game directory. |
+| `--source-kernel-sha256 DIGEST` | Import only. Declare the original source kernel for a PC save from an FFNx profile with relocated GF abilities. The digest must match the active profile's reviewed GF ability map. |
 
 Import accepts one original PC save, validates its standalone engine continuation, and writes a compact snapshot. Export transfers persistent progress and the saved field or world location, discarding Memoria gameplay rules and usage histories. It preserves native saved bytes and uses declared target resources for missing initialization bytes. Unsupported or uncertain state that cannot be represented exactly is rejected. Exact movie, battle and event processing is not transferred; the original game initializes the saved location normally.
 

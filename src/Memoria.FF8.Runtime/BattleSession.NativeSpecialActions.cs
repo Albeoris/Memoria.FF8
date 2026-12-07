@@ -127,11 +127,14 @@ public sealed partial class BattleSession
                 QueueNativeSpecialText(actor, recipient, effect.Description ?? "");
                 MarkNativeContactFlags(1, 0);
                 CommitNativeSpecialContact(actor, recipient, "Devour", devour.DevourOutcome ?? throw new InvalidDataException("Devour lacks its original outcome BYTE."), true);
-                ApplyNativeDevourEffect(actor, native, effect);
+                if (!preparingExpandedHostedAction)
+                {
+                    ApplyNativeDevourEffect(actor, native, effect);
+                }
                 return true;
             case 23:
-                NativeCrtRandomState crt = nativeCrtRandom ?? throw new NotSupportedException("Angelo Search requires its existing CRT thread random DWORD, independent of battle RNG.");
-                int item = NativeBattleSupportPolicy.SelectSearchItem(crt, definition.ChocoboWorldMode, definition.RareItem, NextRandomByte, out NativeCrtRandomState nextCrt);
+                NativeCrtRandomState crt = nativeCrtRandom ?? throw new NotSupportedException("Angelo Search requires its retained CRT thread random DWORD.");
+                int item = NativeBattleSupportPolicy.SelectSearchItem(crt, definition.ChocoboWorldMode, definition.RareItem, NextRandomByte, out NativeCrtRandomState nextCrt, definition.Tuning.UseCrtBattleRandom);
                 string itemName = NativeSpecialName(definition.NativeItemNames, item, "item");
                 nativeCrtRandom = nextCrt;
                 ChocoboRewardDefinition? reward = ChocoboRewardCatalog.FindItem(item);
@@ -192,6 +195,32 @@ public sealed partial class BattleSession
         return unchecked(actor.CurrentHp * rule.BaseMultiplier);
     }
 
+    private ExpandedHostedInvocation PrepareHostedDevourFollowup(BattleCombatant actor)
+    {
+        //48556C ->483FC0 builds a distinct command zero header before the event completes.
+        BattleNativeAction native = NativePostActionEffect(10);
+        BattleActionPresentation command = new(actor.Id, actor.Id, BattleActionPhase.Recovery, SelectBattleTarget(actor), BattleAbility.EnemyAbility, 10)
+        {
+            NativeQueuedCommand = 0,
+            NativeAction = native,
+            NativeSequence = 0
+        };
+        BattleActionDefinition action = new(command.Ability, 10, native.Name!, BattleActionEffect.Native, 0, true) { NativeAction = native };
+        NativeBattleActionHeaderPreparation header = BuildExpandedActionHeaderPreparation(command, native);
+        actor.NativeRemainingHits = 1;
+        nativeActionScratch = nativeActionScratch with { Command = 0, Action = 10, DeferredEffectsE00 = false };
+        deferringExpandedImpacts = true;
+        try
+        {
+            NativeBattleContactPacket contact = ResolveInstalledNativeHitWithContact(actor, actor, command, action, native);
+            return new(command, header, [new(actor.Id, contact)], null, ExpandedHostedContactDisposition.RequiredImpacts);
+        }
+        finally
+        {
+            deferringExpandedImpacts = false;
+        }
+    }
+
     private static void ValidateNativeDevourGrowth(BattleCombatant actor, BattleNativeDevourEffect effect)
     {
         if (effect.Effect == 30 && (effect.StatFlags != 0 || effect.HitPointBonus != 0))
@@ -202,7 +231,7 @@ public sealed partial class BattleSession
 
     private void ApplyNativeDevourEffect(BattleCombatant actor, BattleNativeAction native, BattleNativeDevourEffect effect)
     {
-        // TODO(TD-009): The same completed action owns the native0/10 follow-up until the graphics callback VM replaces scaffold action timing.
+        bool eaterContact = native is { Command: 0, ActionId: 10 };
         int amount = checked((int)Math.Min(effect.Effect == 31 ? definition.Tuning.MaximumDamage : 9999, (long)effect.Quantity * actor.MaximumHp / 16));
         if (effect.Effect == 30)
         {
@@ -211,11 +240,29 @@ public sealed partial class BattleSession
             {
                 actor.NativeGrowth = NativeBattleMonsterActionRules.ApplyDevourGrowth(growth, effect, definition.Tuning.PermanentStatIncrement, definition.Tuning.LevelBasedStatBonuses);
             }
+            if (eaterContact)
+            {
+                MarkNativeContactFlags(0, 1);
+                SetNativeContactDamage(-amount);
+                FinalizeNativeContactPresentation();
+            }
             ApplyHealing(actor, amount, "Devour");
         }
         else if (effect.Effect == 31)
         {
-            ApplyNativeActionStatuses(actor, actor, native with { Power = effect.Quantity, Statuses0 = effect.SavedStatuses, Statuses1 = effect.BattleStatuses, StatusAttack = 200 }, false);
+            //4904B0 passes the quantity separately from its scaled HP amount.
+            uint battleStatuses = effect.BattleStatuses & ~(eaterContact ? 0x4008000u : 0u);
+            const byte statusChance = 200;
+            ApplyNativeActionStatuses(actor, actor, native with { Power = effect.Quantity, Statuses0 = effect.SavedStatuses, Statuses1 = battleStatuses, StatusAttack = statusChance }, false);
+            if (eaterContact)
+            {
+                if (effect.Quantity == 0 && nativeContactWorking is { HitFlags: var flags } contact && (flags & 4) != 0 && definition.Tuning.ShowStatusImmunityFeedback)
+                {
+                    contact.ImmuneStatusIndex = NativeBattleStatusImmunity.Select(actor.NativeStatusResistances, effect.SavedStatuses, battleStatuses, statusChance);
+                }
+                SetNativeContactDamage(amount);
+                FinalizeNativeContactPresentation();
+            }
             ApplyDamage(actor, actor, amount, "Devour", cause: (NativeSavedStatusBits(actor) & 1) != 0 ? EncounterHpCause.DeathStatus : EncounterHpCause.Damage);
         }
     }

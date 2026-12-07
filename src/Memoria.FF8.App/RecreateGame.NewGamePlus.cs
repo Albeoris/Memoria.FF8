@@ -94,7 +94,8 @@ internal sealed partial class RecreateGame
         newGamePlusPreferences = preferences;
         newGamePlusDraft.ConvertMagic(preferences);
         EnsureLiveMenuCatalog();
-        gameMenus!.NewGamePlusItemIds = Enumerable.Range(1, 201).Where(id => !string.IsNullOrWhiteSpace(liveMenuCatalog!.ItemName(id))).ToArray();
+        int maximumItem = native.Economy?.Items.Length == NativeEconomy.ExtendedItemSlotCount ? NativeEconomy.ExtendedItemSlotCount : 201;
+        gameMenus!.NewGamePlusItemIds = Enumerable.Range(1, maximumItem).Where(id => !string.IsNullOrWhiteSpace(liveMenuCatalog!.ItemName(id))).ToArray();
         gameMenus.NewGamePlusItemIcon = id => liveMenuCatalog!.ItemIcon(id);
         gameMenus.NewGamePlusItemName = id => liveMenuCatalog!.ItemName(id) ?? $"Item {id}";
         gameMenus.NewGamePlusCharacterName = id => liveMenuCatalog!.CharacterName(id) ?? GameNames.DefaultName(GameNames.CharacterSubject(id));

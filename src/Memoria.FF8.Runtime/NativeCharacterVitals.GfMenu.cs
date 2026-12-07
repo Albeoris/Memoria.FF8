@@ -7,7 +7,7 @@ public sealed partial record NativeCharacterVitals
     public byte GetReservedBattleCommand(int row)
     {
         byte ability = (byte)(Records[row].Junction.Commands >> 24);
-        return ability is >= 20 and < 39 ? MenuDefinitions.CommandAbilityCommands[ability - 20] : (byte)0;
+        return MenuDefinitions.CommandForAbility(ability);
     }
 
     /// <summary>Projects learned and enabled party abilities from living, acquired GFs.</summary>
@@ -35,7 +35,7 @@ public sealed partial record NativeCharacterVitals
         ImmutableArray<GuardianForceAbilityTemplate> templates = ResolveGuardianForceTemplates()[id];
         Dictionary<int, GuardianForceAbilityProgress>? ledger = gf.Progression?.Abilities.ToDictionary(entry => entry.Ability);
         HashSet<int> active = templates.Select(entry => entry.Ability).ToHashSet();
-        foreach (int ability in GuardianForceLearnedAbilities(gf, ledger, active))
+        foreach (int ability in GuardianForceLearnedAbilities(id, gf, ledger, active))
         {
             result.Add(ability, new(ability, true, -1, 0, 0));
         }
@@ -64,10 +64,14 @@ public sealed partial record NativeCharacterVitals
         return display;
     }
 
-    private IEnumerable<int> GuardianForceLearnedAbilities(NativeGuardianForceVital gf, IReadOnlyDictionary<int, GuardianForceAbilityProgress>? ledger, IReadOnlySet<int>? active)
+    private IEnumerable<int> GuardianForceLearnedAbilities(int id, NativeGuardianForceVital gf, IReadOnlyDictionary<int, GuardianForceAbilityProgress>? ledger, IReadOnlySet<int>? active)
     {
-        for (int ability = 1; ability < MenuDefinitions.AbilityPoints.Length; ability++)
+        for (int ability = 1; ability < MenuDefinitions.AbilityCount; ability++)
         {
+            if (!MenuDefinitions.IsAvailableAbility(ability) && !IsInheritedInitialAbility(id, ability))
+            {
+                continue;
+            }
             bool learned = ledger is null ? gf.LearnedBank.Has(ability) : ledger.TryGetValue(ability, out GuardianForceAbilityProgress? progress) && progress.Learned && !progress.Forgotten && (active!.Contains(ability) || progress.ItemTaught);
             if (learned)
             {
@@ -177,7 +181,7 @@ public sealed partial record NativeCharacterVitals
                 }
                 active = templates[id].Select(entry => entry.Ability).ToHashSet();
             }
-            learned.UnionWith(GuardianForceLearnedAbilities(gf, ledger, active));
+            learned.UnionWith(GuardianForceLearnedAbilities(id, gf, ledger, active));
         }
         return learned;
     }
@@ -185,32 +189,45 @@ public sealed partial record NativeCharacterVitals
     public int JunctionAbilitySlots(int row)
         => JunctionAbilitySlots(JunctionLearnedAbilities(row));
 
-    private static int JunctionAbilitySlots(IReadOnlySet<int> learned)
-        => learned.Contains(19) ? 4 : learned.Contains(18) ? 3 : 2;
+    private int JunctionAbilitySlots(IReadOnlySet<int> learned)
+    {
+        uint flags = LearnedJunctionFlags(learned);
+        return (flags & (1u << 18)) != 0 ? 4 : (flags & (1u << 17)) != 0 ? 3 : 2;
+    }
 
     public bool JunctionMagicSlotAvailable(int row, int slot)
     {
         return JunctionMagicSlotAvailable(JunctionLearnedAbilities(row), slot);
     }
 
-    private static bool JunctionMagicSlotAvailable(IReadOnlySet<int> learned, int slot)
+    private bool JunctionMagicSlotAvailable(IReadOnlySet<int> learned, int slot)
     {
+        uint flags = LearnedJunctionFlags(learned);
+        bool Has(int bit) => (flags & (1u << bit)) != 0;
         return slot switch
         {
-            >= 0 and < 9 => learned.Contains(slot + 1),
-            9 => learned.Contains(10),
-            10 => learned.Contains(11),
-            >= 11 and < 15 => slot - 11 < (learned.Contains(15) ? 4 : learned.Contains(14) ? 2 : learned.Contains(12) ? 1 : 0),
-            >= 15 and < 19 => slot - 15 < (learned.Contains(17) ? 4 : learned.Contains(16) ? 2 : learned.Contains(13) ? 1 : 0),
+            >= 0 and < 11 => Has(slot),
+            >= 11 and < 15 => slot - 11 < (Has(14) ? 4 : Has(13) ? 2 : Has(11) ? 1 : 0),
+            >= 15 and < 19 => slot - 15 < (Has(16) ? 4 : Has(15) ? 2 : Has(12) ? 1 : 0),
             _ => false
         };
+    }
+
+    private uint LearnedJunctionFlags(IReadOnlySet<int> learned)
+    {
+        uint flags = 0;
+        foreach (int ability in learned)
+        {
+            flags |= MenuDefinitions.JunctionFlagsForAbility(ability);
+        }
+        return flags;
     }
 
     public NativeCharacterVitals SetJunctionAbility(int row, int slot, int ability, bool command)
     {
         IReadOnlySet<int> learned = JunctionLearnedAbilities(row);
         int count = command ? 3 : JunctionAbilitySlots(row);
-        if ((uint)slot >= count || ability != 0 && (!learned.Contains(ability) || IsGuardianForcePassiveAbility(ability) || (command ? ability is < 20 or >= 39 : ability is < 39 or >= 83)))
+        if ((uint)slot >= count || ability != 0 && (!learned.Contains(ability) || (command ? !MenuDefinitions.IsEquippableCommand(ability) : !MenuDefinitions.IsEquippablePassive(ability))))
         {
             throw new InvalidOperationException("Junction choice requires an unlocked slot and a learned ability from an assigned GF.");
         }

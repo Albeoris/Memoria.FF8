@@ -25,7 +25,7 @@ public sealed record NativeDrawPointCatalog(string ExecutableHash, string Kernel
 
     public void ValidateInteractionResources()
     {
-        if (CommonMessages.IsDefault || CommonMessages.Length != 8 || CommonMessages.Any(string.IsNullOrEmpty) || CommonMessageHashes.IsDefault || CommonMessageHashes.Length != 8 || CommonMessageHashes.Any(value => !Hash(value)) || CommonMessageBytes.IsDefault || CommonMessageBytes.Length != 8 || CommonMessageBytes.Any(value => value.IsDefaultOrEmpty || value[^1] != 0) || MagicNames.IsDefault || MagicNames.Length != 57 || MagicNames.Any(value => value is null) || CommonMessages[7] != NoEligibleMessage || CommonMessageHashes[7] != CommonMessageHash)
+        if (CommonMessages.IsDefault || CommonMessages.Length != 8 || CommonMessages.Any(string.IsNullOrEmpty) || CommonMessageHashes.IsDefault || CommonMessageHashes.Length != 8 || CommonMessageHashes.Any(value => !Hash(value)) || CommonMessageBytes.IsDefault || CommonMessageBytes.Length != 8 || CommonMessageBytes.Any(value => value.IsDefaultOrEmpty || value[^1] != 0) || MagicNames.IsDefault || MagicNames.Length is < NativeMagicStock.OriginalKernelRecordCount or > NativeMagicStock.MaximumKernelRecordCount || MagicNames.Any(value => value is null) || CommonMessages[7] != NoEligibleMessage || CommonMessageHashes[7] != CommonMessageHash)
         {
             throw new InvalidDataException("Native draw-point interaction requires original common messages0..7, their terminated bytes and kernel magic names.");
         }

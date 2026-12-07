@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
@@ -29,6 +30,18 @@ internal static partial class PlayerStateLoader
         }
         using GameAssets? ownedAssets = sharedAssets is null ? new GameAssets(directory, resources: resources, modelOverrides: modelOverrides) : null;
         GameAssets assets = sharedAssets ?? ownedAssets!;
+        if (saved.CharacterVitals is { } sourceVitals)
+        {
+            NativeGuardianForceAbilityResource? selectedIdentity = NativeGuardianForceAbilityResource.Read(assets.Resources);
+            if (selectedIdentity is not null || !sourceVitals.MenuDefinitions.RemovedAbilities.IsDefault)
+            {
+                string selectedKernel = selectedIdentity?.KernelSha256 ?? Convert.ToHexString(SHA256.HashData(assets.ReadResource(new ResourceKey("main/kernel.bin"))));
+                if (!sourceVitals.KernelSha256.Equals(selectedKernel, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new NotSupportedException("This execution snapshot uses a different GF ability profile. Open it with its original profile and write a gameplay save at a supported field or world boundary before switching.");
+                }
+            }
+        }
         System.Text.Json.JsonElement? checkpoint = saved.Scene == SceneKind.WorldMap ? saved.DepartingFieldState ?? saved.EventState : saved.EventState;
         if (checkpoint is { } field && field.TryGetProperty("Scene", out var scene) && scene.TryGetProperty("NativeFieldInitialization", out var initialization) && initialization.ValueKind == System.Text.Json.JsonValueKind.Object && initialization.TryGetProperty("ExecutableHash", out var image) && image.GetString() == assets.NativeRuntimeProfile?.ExecutableHash)
         {

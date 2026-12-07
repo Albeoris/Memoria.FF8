@@ -19,7 +19,7 @@ internal static partial class StrategicAutoPlayParty
         {
             var records = readRules(saved, row, null).MagicRecords;
             return saved.GetMagicInventory(row)
-                .Where(stock => stock.SpellId is > 0 and < 57 && stock.Count > 0 && MagicJunctionPolicy.CanAccess(saved, row, stock.SpellId))
+                .Where(stock => saved.SupportsStockedSpell(stock.SpellId) && stock.Count > 0 && MagicJunctionPolicy.CanAccess(saved, row, stock.SpellId))
                 .Select(stock => (Spell: (int)stock.SpellId, Score: (records[stock.SpellId][40] & petrifyMask) != 0 ? records[stock.SpellId][37] * stock.Count / 100 : 0))
                 .Where(option => option.Score > 0)
                 .OrderByDescending(option => option.Score)

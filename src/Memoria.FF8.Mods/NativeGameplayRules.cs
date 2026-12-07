@@ -51,7 +51,12 @@ public enum NativeGameplaySetting
     FieldItemRevivalDivisor,
     AngeloSearchSuccessText,
     DeathResistanceGuardianForce,
-    DeathResistanceBonus
+    DeathResistanceBonus,
+    HonorDuelFinisherFlag,
+    DisablePauseDuringDuel,
+    AiAddRandomOnOperand203,
+    UseCrtBattleRandom,
+    ShowStatusImmunityFeedback
 }
 
 public sealed record NativeGameplayOverride([property: JsonRequired] NativeGameplaySetting Setting, [property: JsonRequired] decimal Value);
@@ -63,6 +68,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
     public string? SlotsOwnerName { get; init; }
     public NativeEquipmentStatBonuses? EquipmentStatBonuses { get; init; }
     public NativeCardRateRule? CardRate { get; init; }
+    public NativeEscapeHealthRule? EscapeHealth { get; init; }
     public NativeDevourHpRule? DevourHp { get; init; }
     public NativeSharedExperienceRule? SharedExperienceOnDefeat { get; init; }
 
@@ -83,7 +89,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
         }
     };
 
-    private sealed record Document([property: JsonRequired] int SchemaVersion, IReadOnlyList<NativeStartupRule>? Startup, IReadOnlyList<NativeGameplayOverride>? Tuning, NativeSlotsPolicy? Slots = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<NativeEquipmentStatBonus> EquipmentStatBonuses = default, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeCardRateRule? CardRate = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeDevourHpRule? DevourHp = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeSharedExperienceRule? SharedExperienceOnDefeat = null);
+    private sealed record Document([property: JsonRequired] int SchemaVersion, IReadOnlyList<NativeStartupRule>? Startup, IReadOnlyList<NativeGameplayOverride>? Tuning, NativeSlotsPolicy? Slots = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<NativeEquipmentStatBonus> EquipmentStatBonuses = default, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeCardRateRule? CardRate = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeDevourHpRule? DevourHp = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeSharedExperienceRule? SharedExperienceOnDefeat = null, NativeEscapeHealthRule? EscapeHealth = null);
 
     private static bool IsInput(ModFile file)
     {
@@ -111,6 +117,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
         List<(string Owner, NativeSlotsPolicy Policy)> slots = [];
         Dictionary<(byte CharacterId, byte WeaponId, NativeEquipmentBonusStat Stat), NativeEquipmentStatBonus> equipment = [];
         NativeCardRateRule? cardRate = null;
+        NativeEscapeHealthRule? escapeHealth = null;
         NativeDevourHpRule? devourHp = null;
         NativeSharedExperienceRule? sharedExperience = null;
         Dictionary<string, ModPackage> packages = catalog.Packages.Where(package => package.Status == ModEffectiveStatus.Active).ToDictionary(package => package.Id, StringComparer.OrdinalIgnoreCase);
@@ -121,6 +128,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             Dictionary<NativeGameplaySetting, decimal> tuningLayer = [];
             Dictionary<(byte CharacterId, byte WeaponId, NativeEquipmentBonusStat Stat), NativeEquipmentStatBonus> equipmentLayer = [];
             NativeCardRateRule? cardRateLayer = null;
+            NativeEscapeHealthRule? escapeHealthLayer = null;
             NativeDevourHpRule? devourHpLayer = null;
             NativeSharedExperienceRule? sharedExperienceLayer = null;
             foreach (ModFile file in group)
@@ -163,6 +171,15 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
                         throw new InvalidDataException("Conflicting shared experience rules in one package.");
                     }
                     source.CardRate?.Validate();
+                    if (source.EscapeHealth is { } escape)
+                    {
+                        escape.Validate();
+                        if (escapeHealthLayer is not null && escapeHealthLayer != escape)
+                        {
+                            throw new InvalidDataException("A package specifies conflicting health-scaled escape thresholds.");
+                        }
+                        escapeHealthLayer = escape;
+                    }
                     source.DevourHp?.Validate();
                     cardRateLayer ??= source.CardRate;
                     devourHpLayer ??= source.DevourHp;
@@ -213,6 +230,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
                 equipment.TryAdd(key, entry);
             }
             cardRate ??= cardRateLayer;
+            escapeHealth ??= escapeHealthLayer;
             devourHp ??= devourHpLayer;
             sharedExperience ??= sharedExperienceLayer;
             owners.Add(package.Id);
@@ -229,6 +247,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             SlotsOwnerName = slots.Count == 0 ? null : slots[0].Owner,
             EquipmentStatBonuses = equipment.Count == 0 ? null : new(equipment.Values.OrderBy(entry => entry.CharacterId).ThenBy(entry => entry.WeaponId).ThenBy(entry => entry.Stat).ToImmutableArray()),
             CardRate = cardRate,
+            EscapeHealth = escapeHealth,
             DevourHp = devourHp,
             SharedExperienceOnDefeat = sharedExperience
         };
@@ -247,7 +266,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             throw new InvalidDataException("A gameplay rule document exceeds its size limit.");
         }
         Document? source = JsonSerializer.Deserialize<Document>(content, Json);
-        if (source is not { SchemaVersion: 1 } || (source.Startup?.Count ?? 0) + (source.Tuning?.Count ?? 0) == 0 && source.Slots is null && source.EquipmentStatBonuses.IsDefault && source.CardRate is null && source.DevourHp is null && source.SharedExperienceOnDefeat is null
+        if (source is not { SchemaVersion: 1 } || (source.Startup?.Count ?? 0) + (source.Tuning?.Count ?? 0) == 0 && source.Slots is null && source.EquipmentStatBonuses.IsDefault && source.CardRate is null && source.DevourHp is null && source.SharedExperienceOnDefeat is null && source.EscapeHealth is null
             || source.Startup is { } startup && (startup.Distinct().Count() != startup.Count)
             || source.Tuning is { } changes && (changes.Any(rule => rule is null) || changes.Select(rule => rule.Setting).Distinct().Count() != changes.Count))
         {
@@ -291,6 +310,11 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             NativeGameplaySetting.DuelTimerWeapon => tuning with { DuelTimerWeapon = Integer(value) },
             NativeGameplaySetting.DuelTimerRawBonus => tuning with { DuelTimerRawBonus = Integer(value) },
             NativeGameplaySetting.DuelManualLearnedMask => tuning with { DuelManualLearnedMask = checked((ushort)Integer(value)) },
+            NativeGameplaySetting.HonorDuelFinisherFlag => tuning with { HonorDuelFinisherFlag = Boolean(value) },
+            NativeGameplaySetting.DisablePauseDuringDuel => tuning with { DisablePauseDuringDuel = Boolean(value) },
+            NativeGameplaySetting.AiAddRandomOnOperand203 => tuning with { AiAddRandomOnOperand203 = Boolean(value) },
+            NativeGameplaySetting.UseCrtBattleRandom => tuning with { UseCrtBattleRandom = Boolean(value) },
+            NativeGameplaySetting.ShowStatusImmunityFeedback => tuning with { ShowStatusImmunityFeedback = Boolean(value) },
             NativeGameplaySetting.ShotTimerWeapon => tuning with { ShotTimerWeapon = Integer(value) },
             NativeGameplaySetting.ShotTimerRawBonus => tuning with { ShotTimerRawBonus = Integer(value) },
             NativeGameplaySetting.CrisisLevelOneGuardianForce => tuning with { CrisisLevelOneGuardianForce = Integer(value) },

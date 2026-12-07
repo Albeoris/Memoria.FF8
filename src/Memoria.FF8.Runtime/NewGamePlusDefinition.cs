@@ -103,7 +103,7 @@ public sealed record NewGamePlusDefinition
         {
             throw new InvalidDataException("Squall must be available for the opening party.");
         }
-        if (InitialItems.IsDefault || InitialItems.Length != NativeEconomy.ItemSlotCount || InitialItems.Any(stock => stock is null || stock.Count > 100) || InitialCardQuantities.IsDefault || InitialCardQuantities.Length != NativeCardInventory.CardCount || InitialCardQuantities.Where((quantity, id) => quantity < 0 || quantity > (id < NativeCardInventory.CommonCardCount ? 100 : 1)).Any())
+        if (InitialItems.IsDefault || !NativeEconomy.IsSupportedItemSlotCount(InitialItems.Length) || InitialItems.Any(stock => stock is null || stock.Count > 100) || InitialCardQuantities.IsDefault || InitialCardQuantities.Length != NativeCardInventory.CardCount || InitialCardQuantities.Where((quantity, id) => quantity < 0 || quantity > (id < NativeCardInventory.CommonCardCount ? 100 : 1)).Any())
         {
             throw new InvalidDataException("New Game+ starting collections contain invalid quantities.");
         }
@@ -119,11 +119,11 @@ public sealed record NewGamePlusDefinition
         {
             throw new InvalidDataException("New Game+ initialization receipts contain invalid or duplicate identities.");
         }
-        if (InitialMagic.Any(bank => bank is null || bank.CharacterId > 10 || bank.Stock.IsDefault || bank.Stock.Length != 32 || bank.Stock.Any(stock => stock is null || stock.SpellId > 56 || stock.Count > 100) || bank.Stock.Where(stock => stock.SpellId > 0 && stock.Count > 0).Select(stock => stock.SpellId).Distinct().Count() != bank.Stock.Count(stock => stock.SpellId > 0 && stock.Count > 0)) || InitialMagicExtension.IsDefault || InitialMagicExtension.Any(stock => stock is null || stock.SpellId is < 1 or > 56 || stock.Count is < 1 or > 100))
+        if (InitialMagic.Any(bank => bank is null || bank.CharacterId > 10 || bank.Stock.IsDefault || bank.Stock.Length != 32 || bank.Stock.Any(stock => stock is null || stock.SpellId > NativeMagicStock.MaximumSpellId || stock.Count > 100) || bank.Stock.Where(stock => stock.SpellId > 0 && stock.Count > 0).Select(stock => stock.SpellId).Distinct().Count() != bank.Stock.Count(stock => stock.SpellId > 0 && stock.Count > 0)) || InitialMagicExtension.IsDefault || InitialMagicExtension.Any(stock => stock is null || stock.SpellId is < 1 or > NativeMagicStock.MaximumSpellId || stock.Count is < 1 or > 100))
         {
             throw new InvalidDataException("New Game+ starting magic banks contain invalid stock.");
         }
-        if (InitialMagicConversionMoves.IsDefault || InitialMagicOverflow.IsDefault || InitialMagicConversionMoves.Concat(InitialMagicOverflow).Any(move => move is null || move.RecordId is < 0 or > 10 || move.SpellId is < 1 or > 56 || move.Quantity is < 1 or > 100))
+        if (InitialMagicConversionMoves.IsDefault || InitialMagicOverflow.IsDefault || InitialMagicConversionMoves.Concat(InitialMagicOverflow).Any(move => move is null || move.RecordId is < 0 or > 10 || move.SpellId is < 1 or > NativeMagicStock.MaximumSpellId || move.Quantity is < 1 or > 100))
         {
             throw new InvalidDataException("New Game+ magic conversion receipts contain invalid stock movements.");
         }

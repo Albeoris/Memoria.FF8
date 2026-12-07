@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
@@ -133,6 +134,29 @@ public sealed class NativeTutorialExamSessionTests
         menu.ConnectNativeTutorialExam(assets.ReadNativeTutorialExamCatalog(), CreateSession(assets, 700));
         menu.Execute(new MenuAction("native-exam-open", "test"));
         Assert.Equal(0, menu.NativeTutorialExamProgress!.PassedTests);
+    }
+
+    [Fact]
+    public void InformationOpeningAppliesOnlyEarnedPrerequisitesToPersistentTutorialFacts()
+    {
+        using GameAssets assets = new(TestResources.GameDirectory);
+        NativeTutorialMenuCatalogs catalogs = assets.ReadNativeTutorialMenuCatalogs();
+        GameSession session = CreateSession(assets, 700);
+        SortedSet<int> unlocked = [20, 39];
+        NativeMenuRules rules = new()
+        {
+            InformationUnlocks = ImmutableSortedDictionary<int, int>.Empty.Add(58, 39).Add(59, 40)
+        };
+        MenuController menu = new();
+        menu.ConnectNativeTutorials(catalogs.Demos, catalogs.Browser, () => unlocked, _ => throw new InvalidOperationException("Information does not start demonstrations."));
+        menu.ConnectNativeTutorialExam(catalogs.Exam, session, () => rules, current => current.ApplyInformationUnlocks(unlocked));
+        menu.Execute(new MenuAction("native-exam-open", "test"));
+        Assert.Equal(new[] { 20, 39 }, unlocked);
+        menu.Execute(new MenuAction("native-exam-open", "information"));
+        Assert.Equal(new[] { 20, 39, 58 }, unlocked);
+        rules = NativeMenuRules.Original;
+        menu.Execute(new MenuAction("native-exam-open", "information"));
+        Assert.Equal(new[] { 20, 39, 58 }, unlocked);
     }
 
     private static GameSession CreateSession(GameAssets assets, ushort rank, byte passed = 0)

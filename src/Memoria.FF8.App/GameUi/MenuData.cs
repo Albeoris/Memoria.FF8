@@ -27,6 +27,7 @@ public sealed class MenuData
     public BattlePartySelectionRestriction PartyRestriction { get; set; }
     public bool InvincibilityOncePerBattlePreferenceLocked { get; set; }
     public bool ExperienceGainsPreferenceLocked { get; set; }
+    public bool BattleWaitForced { get; set; }
     public bool LimitOncePerTurnPreferenceLocked { get; set; }
     public bool SelphieCardSlotsPreferenceLocked { get; set; }
     public bool DrawOncePerSpellPreferenceLocked { get; set; }

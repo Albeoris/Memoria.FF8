@@ -22,7 +22,7 @@ internal static class GameplaySaveGuardianForceAdapter
             GuardianForceProgression progression = mapped.GuardianForces[id].Progression!;
             if (!normalized.GuardianForceRecoveryProgression.IsDefaultOrEmpty && normalized.GuardianForceRecoveryProgression[id] is { } historical)
             {
-                ValidateHistory(historical, normalized.MenuDefinitions.AbilityPoints.Length);
+                ValidateHistory(historical, normalized.MenuDefinitions.AbilityCount);
                 HashSet<int> represented = progression.Abilities.Select(entry => entry.Ability).ToHashSet();
                 progression = progression with
                 {
@@ -48,7 +48,7 @@ internal static class GameplaySaveGuardianForceAdapter
                 continue;
             }
             ImmutableArray<NativeGuardianForceLearningRule> previous = projection.LearningRules;
-            if (previous.IsDefault || previous.Length != 21 || previous.Any(rule => rule is null || rule.Ability >= source.MenuDefinitions.AbilityPoints.Length) || previous.Where(rule => rule.Ability != 0).Select(rule => rule.Ability).Distinct().Count() != previous.Count(rule => rule.Ability != 0))
+            if (previous.IsDefault || previous.Length != 21 || previous.Any(rule => rule is null || rule.Ability >= source.MenuDefinitions.AbilityCount) || previous.Where(rule => rule.Ability != 0).Select(rule => rule.Ability).Distinct().Count() != previous.Count(rule => rule.Ability != 0))
             {
                 throw new NotSupportedException("Gameplay GF orphan recovery requires a complete unambiguous retained ability mapping; preserve the execution snapshot.");
             }

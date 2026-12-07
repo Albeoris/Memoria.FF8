@@ -177,7 +177,7 @@ public sealed partial class GameAssets
             using IFlArchive? ownedMagic = selectedMagic is null && overrides is not null ? OpenArchive("magic") : null;
             //6298A0 passes DED5FC to5099A0; its next static object is the first Fire sprite at DEDC2C.
             NativeBattleEffectProgramResources program = new(new("FF8_EN:DED5FC", NativeBattleEffectStaticResourcesReader.Read(memory, 0xDED5FC, 0x630)), [NativeBattleEffectStaticResourcesReader.ReadSprite(memory, 0xDEDC2C), NativeBattleEffectStaticResourcesReader.ReadSprite(memory, 0xDEDDD8), NativeBattleEffectStaticResourcesReader.ReadSprite(memory, 0xDEDF84)], BinaryPrimitives.ReadUInt32LittleEndian(NativeBattleEffectStaticResourcesReader.Read(memory, 0xDEE130, 4).AsSpan()));
-            nativeEffectCatalog = catalog.SetItem(1, fire with { InitializerAsset = new("mag001.tim", NativeBattleTelemetry.Immutable(1153, ReadNativeEffectResource(selectedMagic ?? ownedMagic, "mag001.tim"))), ProgramResources = program });
+            nativeEffectCatalog = catalog.SetItem(1, fire with { InitializerAsset = new("mag001.tim", NativeBattleTelemetry.Immutable(1153, ReadNativeEffectResource(selectedMagic ?? ownedMagic, "mag001.tim"))), ProgramResources = program, SingleTargetParticleDelay = NativeEffectPresentationPolicies.SingleTargetParticleDelay(resources, fire.Effect) });
         }
         return nativeEffectCatalog;
     }

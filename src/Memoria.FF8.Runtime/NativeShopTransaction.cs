@@ -3,11 +3,20 @@ using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
 
-/// <summary>Native shop's200-byte count cache and local gil, distinct from saved inventory until4EB9F0 commits.</summary>
+/// <summary>Native shop's local count cache and gil, distinct from saved inventory until 4EB9F0 commits.</summary>
 public sealed record NativeShopTransaction([property: JsonRequired] int RawArgument, [property: JsonRequired] byte Catalog, [property: JsonRequired] NativeShopDefinitions Definitions, [property: JsonRequired] string InitOutSha256, [property: JsonRequired] ImmutableArray<byte> Counts, [property: JsonRequired] uint Gil, [property: JsonRequired] bool Past, [property: JsonRequired] uint AbilityMask, [property: JsonRequired] ImmutableArray<byte> AvailableItems)
 {
+    private const int OriginalCountCache = 200;
+    private const int ExtendedCountCache = NativeEconomy.ExtendedItemSlotCount + 1;
+
+    internal static bool IsSupportedCountCache(int size) => size is OriginalCountCache or ExtendedCountCache;
+
     public static NativeEconomy NormalizeInventory(NativeEconomy economy)
     {
+        if (economy.Items.Length == NativeEconomy.ExtendedItemSlotCount)
+        {
+            return economy.NormalizeExtendedInventory();
+        }
         NativeEconomy result = economy.DeepCopy();
         for (int slot = 0; slot < result.Items.Length; slot++)
         {
@@ -51,12 +60,12 @@ public sealed record NativeShopTransaction([property: JsonRequired] int RawArgum
     public static ImmutableArray<byte> CreateCounts(NativeEconomy economy)
     {
         economy.Validate();
-        byte[] counts = new byte[200];
+        byte[] counts = new byte[economy.Items.Length == NativeEconomy.ExtendedItemSlotCount ? ExtendedCountCache : OriginalCountCache];
         foreach (NativeItemStock stock in economy.Items)
         {
             if (stock.ItemId >= counts.Length)
             {
-                throw new NotSupportedException("Native shop inventory would write outside its retained200-byte count cache.");
+                throw new NotSupportedException("Native shop inventory would write outside its selected count cache.");
             }
             if (stock.ItemId != 0)
             {
@@ -68,18 +77,23 @@ public sealed record NativeShopTransaction([property: JsonRequired] int RawArgum
 
     public void Validate()
     {
-        if (Definitions is null || InitOutSha256 is not { Length: 64 } || InitOutSha256.Any(value => !Uri.IsHexDigit(value)) || Counts.IsDefault || Counts.Length != 200 || AvailableItems.IsDefault)
+        if (Definitions is null || InitOutSha256 is not { Length: 64 } || InitOutSha256.Any(value => !Uri.IsHexDigit(value)) || Counts.IsDefault || !IsSupportedCountCache(Counts.Length) || AvailableItems.IsDefault)
         {
             throw new InvalidDataException("Native shop transaction lacks its complete current local cache, gil and definitions.");
         }
         Definitions.Validate();
-        if (Catalog != Definitions.ResolveCatalog(RawArgument) || AvailableItems.Any(id => id == 0 || id >= Definitions.Prices.Length || !Definitions.Catalogs[Catalog].Any(entry => entry.ItemId == id)))
+        if (Catalog != Definitions.ResolveCatalog(RawArgument) || AvailableItems.Any(id => id == 0 || id >= Counts.Length || id >= Definitions.Prices.Length || !Definitions.Catalogs[Catalog].Any(entry => entry.ItemId == id)))
         {
             throw new InvalidDataException("Native shop transaction changed its actual catalog or available item identities.");
         }
     }
 
     public uint Price(int itemId) => Definitions.BuyPrice(itemId, AbilityMask);
+
+    [JsonIgnore]
+    public int SellItemLimit => Counts.Length == ExtendedCountCache ? ExtendedCountCache : Math.Min(Counts.Length, Definitions.Prices.Length);
+
+    public uint SellPrice(int itemId) => Counts.Length == ExtendedCountCache && itemId >= Definitions.Prices.Length ? 0 : Definitions.SellPrice(itemId, AbilityMask);
 
     public int MaximumPurchase(int itemId)
     {
@@ -111,7 +125,7 @@ public sealed record NativeShopTransaction([property: JsonRequired] int RawArgum
     public NativeShopTransaction Sell(int itemId, int quantity, out bool accepted, out uint proceeds)
     {
         Validate();
-        int maximum = itemId > 0 && itemId < Definitions.Prices.Length ? Counts[itemId] : 0;
+        int maximum = itemId > 0 && itemId < SellItemLimit ? Counts[itemId] : 0;
         // Native quantity-dialog comparisons sign-extend both BYTEs; counts>=128
         // cannot increment its initial quantity1 through the original controls.
         if (maximum >= 128)
@@ -124,7 +138,7 @@ public sealed record NativeShopTransaction([property: JsonRequired] int RawArgum
             proceeds = 0;
             return this;
         }
-        proceeds = Definitions.SellPrice(itemId, AbilityMask) * (uint)quantity;
+        proceeds = SellPrice(itemId) * (uint)quantity;
         return this with { Gil = Math.Min(unchecked(Gil + proceeds), NativeEconomy.GilCeiling), Counts = Counts.SetItem(itemId, unchecked((byte)(Counts[itemId] - quantity))) };
     }
 
@@ -136,9 +150,9 @@ public sealed record NativeShopTransaction([property: JsonRequired] int RawArgum
 
     public static NativeEconomy CommitCounts(NativeEconomy economy, string initOutSha256, ImmutableArray<byte> cache, uint gil, bool past, NativeItemOrderAliases? aliases = null)
     {
-        if (cache.IsDefault || cache.Length != 200)
+        if (cache.IsDefault || !IsSupportedCountCache(cache.Length) || cache.Length == ExtendedCountCache && economy.Items.Length != NativeEconomy.ExtendedItemSlotCount)
         {
-            throw new InvalidDataException("Native shop commit requires its actual complete two-hundred-byte local cache.");
+            throw new InvalidDataException("Native shop commit requires a local cache consistent with the selected inventory layout.");
         }
         NativeEconomy result = economy.DeepCopy();
         if (economy.InitOutSha256 != initOutSha256)
@@ -151,6 +165,10 @@ public sealed record NativeShopTransaction([property: JsonRequired] int RawArgum
             byte id = result.Items[slot].ItemId;
             if (id >= counts.Length)
             {
+                if (result.Items.Length == NativeEconomy.ExtendedItemSlotCount)
+                {
+                    continue;
+                }
                 throw new NotSupportedException("Native shop commit reads an item outside the retained count cache.");
             }
             byte count = counts[id];
@@ -170,7 +188,7 @@ public sealed record NativeShopTransaction([property: JsonRequired] int RawArgum
             }
             if (destination >= result.Items.Length)
             {
-                throw new NotSupportedException("Native shop commit would write beyond the retained198 physical item pairs.");
+                throw new NotSupportedException("Native shop commit would write beyond the selected physical item inventory.");
             }
             result.Items[destination] = new NativeItemStock((byte)id, counts[id]);
             result = result.UpdateItemOrder(id, aliases);

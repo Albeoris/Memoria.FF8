@@ -3,16 +3,48 @@ using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
 
-public sealed record NativeMagicStock([property: JsonRequired] byte SpellId, [property: JsonRequired] byte Count);
+public sealed record NativeMagicStock([property: JsonRequired] byte SpellId, [property: JsonRequired] byte Count)
+{
+    // Both Draw point records and enemy Draw distinguish spells using six bits.
+    public const int MaximumSpellId = 63;
+    public const int OriginalKernelRecordCount = 57;
+    public const int MaximumKernelRecordCount = byte.MaxValue + 1;
+}
 public sealed record NativeStatCurve([property: JsonRequired] byte ExperienceStep, [property: JsonRequired] byte ExperienceFraction, [property: JsonRequired] byte HitPointLinear, [property: JsonRequired] byte HitPointDivisor, [property: JsonRequired] byte HitPointConstant);
 public sealed record NativeStatModifier([property: JsonRequired] byte Flags, [property: JsonRequired] byte Selector, [property: JsonRequired] byte Percentage);
 public sealed record NativeGuardianForceLearnedBank([property: JsonRequired] ulong Low, [property: JsonRequired] ulong High)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ulong ExtendedLow { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ulong ExtendedHigh { get; init; }
+
     public bool Has(int ability)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(ability);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(ability, 127);
-        return ((ability < 64 ? Low : High) & (1UL << (ability & 63))) != 0;
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(ability, NativeGuardianForceAbilityExtension.EndAbility);
+        ulong word = (ability / 64) switch
+        {
+            0 => Low,
+            1 => High,
+            2 => ExtendedLow,
+            _ => ExtendedHigh
+        };
+        return (word & (1UL << (ability & 63))) != 0;
+    }
+
+    public NativeGuardianForceLearnedBank Add(int ability)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(ability);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(ability, NativeGuardianForceAbilityExtension.EndAbility);
+        ulong bit = 1UL << (ability & 63);
+        return (ability / 64) switch
+        {
+            0 => this with { Low = Low | bit },
+            1 => this with { High = High | bit },
+            2 => this with { ExtendedLow = ExtendedLow | bit },
+            _ => this with { ExtendedHigh = ExtendedHigh | bit }
+        };
     }
 }
 /// <summary>Native record bytes retained without assigning an unproved runtime meaning.</summary>
@@ -43,6 +75,10 @@ public sealed record NativeGuardianForceVital([property: JsonRequired] uint Expe
 /// <summary>Immutable inputs decoded from the authenticated current kernel sections, not a cache of a saved character's identity-dependent maximum.</summary>
 public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArray<NativeStatCurve> Characters, [property: JsonRequired] ImmutableArray<byte> MagicHitPoints, [property: JsonRequired] ImmutableArray<NativeStatModifier> CharacterPassives, [property: JsonRequired] ImmutableArray<NativeStatCurve> GuardianForces, [property: JsonRequired] ImmutableArray<NativeStatModifier> GuardianForceModifiers)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<NativeGuardianForceAbilityExtension> AbilityExtensions { get; init; }
+    public NativeGuardianForceAbilityExtension? FindAbilityExtension(int id) => AbilityExtensions.IsDefaultOrEmpty ? null : AbilityExtensions.FirstOrDefault(entry => entry.Ability == id);
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<uint> CharacterStatusPassiveFlags { get; init; }
 
@@ -82,6 +118,10 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
                 }
                 result |= CharacterStatusPassiveFlags[ability - 58];
             }
+            else if (FindAbilityExtension(ability) is { Kind: NativeGuardianForceAbilityKind.Character } extension)
+            {
+                result |= extension.Flags;
+            }
         }
         return result;
     }
@@ -89,6 +129,7 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
     public void Validate()
     {
         EquipmentStatBonuses?.Validate();
+        NativeGuardianForceAbilityExtension.Validate(AbilityExtensions);
         if (FieldMagicRevivalDivisor is < 1 or > 16 || FieldItemRevivalDivisor is < 1 or > 16)
         {
             throw new InvalidDataException("Field revival HP divisors range from 1 to 16.");
@@ -105,7 +146,7 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
         {
             throw new InvalidDataException("Character status abilities require all twenty kernel flag records.");
         }
-        if (Characters.IsDefault || Characters.Length != 11 || MagicHitPoints.IsDefault || MagicHitPoints.Length != 57 || CharacterPassives.IsDefault || CharacterPassives.Length != 19 || GuardianForces.IsDefault || GuardianForces.Length != 16 || GuardianForceModifiers.IsDefault || GuardianForceModifiers.Length != 9 || Characters.Concat(GuardianForces).Any(curve => curve is null || curve.HitPointDivisor == 0) || CharacterPassives.Concat(GuardianForceModifiers).Any(modifier => modifier is null))
+        if (Characters.IsDefault || Characters.Length != 11 || MagicHitPoints.IsDefault || MagicHitPoints.Length is < NativeMagicStock.OriginalKernelRecordCount or > NativeMagicStock.MaximumKernelRecordCount || CharacterPassives.IsDefault || CharacterPassives.Length != 19 || GuardianForces.IsDefault || GuardianForces.Length != 16 || GuardianForceModifiers.IsDefault || GuardianForceModifiers.Length != 9 || Characters.Concat(GuardianForces).Any(curve => curve is null || curve.HitPointDivisor == 0) || CharacterPassives.Concat(GuardianForceModifiers).Any(modifier => modifier is null))
         {
             throw new InvalidDataException("Native saved-stat definitions require the eleven character, magic, passive and sixteen GF kernel tables.");
         }
@@ -187,6 +228,10 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
             {
                 percentage += CharacterPassives[ability - 39].Percentage;
             }
+            else if (FindAbilityExtension(ability) is { Kind: NativeGuardianForceAbilityKind.Stat, Parameter: 0 } extension)
+            {
+                percentage += extension.Value;
+            }
         }
         int maximum = unchecked((byte)percentage * baseMaximum) / 100;
         return level > GameplayLevelRules.DefaultMaximumLevel ? (ushort)Math.Clamp(maximum, 1, 9999) : unchecked((ushort)Math.Min(maximum, 9999));
@@ -204,6 +249,10 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
             {
                 percentage += modifier.Percentage;
             }
+        }
+        if (!AbilityExtensions.IsDefaultOrEmpty)
+        {
+            percentage += AbilityExtensions.Where(extension => extension is { Kind: NativeGuardianForceAbilityKind.Guardian, Value: 1 } && guardianForce.HasLearnedAbility(extension.Ability)).Sum(extension => extension.Data);
         }
         short baseMaximum = unchecked((short)(curve.HitPointConstant + level * curve.HitPointLinear + 10 * level * level / curve.HitPointDivisor));
         int maximum = unchecked((byte)percentage * baseMaximum) / 100;

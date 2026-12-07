@@ -75,7 +75,7 @@ internal sealed partial class GameWorld
             {
                 return false;
             }
-            int batches = Math.Min(maximum, definitions.MaximumBatches(vitals, economy, session.State.CardInventory, ability, recipe, 0));
+            int batches = Math.Min(maximum, definitions.MaximumBatches(vitals, economy, session.State.CardInventory, ability, recipe, 0, requireLearnedGuardianLevel: GameplayPolicy.MenuRules.RequireLearnedGuardianRefinementLevel));
             return batches > 0 && Apply(new(PlayerActionKind.RefineItems, ability, Text: FormattableString.Invariant($"{recipe}:0"), Quantity: batches)).Accepted;
         }
     }

@@ -92,6 +92,26 @@ public sealed class JunctionTextResourceTests
         Assert.Equal("Junction.InvalidTextResource", Assert.Single(diagnostics).Code);
     }
 
+    [Theory]
+    [InlineData(166, true)]
+    [InlineData(256, true)]
+    [InlineData(257, false)]
+    public void BattleScanBankUsesItsByteIndexedModelRange(int count, bool expected)
+    {
+        ModFile table = File("scan", "direct/exe/battle_scans.msd", Enumerable.Range(0, count).Select(index => $"Entry {index}"));
+        Assert.Equal(expected, JunctionTextResources.TryPrepare(new(1, [], [table]), out var texts, out var diagnostics));
+        if (expected)
+        {
+            Assert.Equal(count, Assert.Single(texts).Texts.Length);
+            Assert.Empty(diagnostics);
+        }
+        else
+        {
+            Assert.Empty(texts);
+            Assert.Equal("Junction.InvalidTextResource", Assert.Single(diagnostics).Code);
+        }
+    }
+
     private static ModFile File(string package, string path, IEnumerable<string> texts)
     {
         MsdFile table = new(FF8Encoding.CreateEuropean(FF8TextLanguage.EN));

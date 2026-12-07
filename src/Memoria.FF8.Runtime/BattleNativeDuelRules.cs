@@ -7,6 +7,8 @@ public sealed record BattleNativeDuelChoice(byte MoveSetId, byte ActionId, strin
 
 public static class NativeBattleDuelRules
 {
+    internal const uint WindowUpdater = 0x4AF840;
+
     public static int DisplayHundredths(short remainingTimer)
     {
         return Math.Max(0, (int)remainingTimer) * 100 / 60;
@@ -158,10 +160,7 @@ public static class NativeBattleDuelRules
             byte nextSet = rules.DuelMoveSets[4 * moveSet + choice];
             byte id = ActionId(rules, nextSet);
             BattleNativeAction action = actions.Single(candidate => candidate.Command == 241 && candidate.ActionId == id);
-            if (action.RawRecord.Length != 32)
-            {
-                throw new InvalidDataException("Native Duel move requires its complete kernel22 record.");
-            }
+            bool finisher = IsFinisher(action);
             List<ushort> buttons = [];
             for (int button = 0; button < 5; button++)
             {
@@ -171,10 +170,18 @@ public static class NativeBattleDuelRules
                     buttons.Add((ushort)(word & 0xF0FF));
                 }
             }
-            bool finisher = (action.RawRecord[17] & 1) != 0;
             result.Add(new(nextSet, id, action.Name ?? $"Duel {id}", (learned & (1 << id)) != 0, finisher, buttons.ToImmutableArray()));
         }
         return result.ToImmutableArray();
+    }
+
+    internal static bool IsFinisher(BattleNativeAction action)
+    {
+        if (action.RawRecord.Length != 32)
+        {
+            throw new InvalidDataException("Native Duel move requires its complete kernel22 record.");
+        }
+        return (action.RawRecord[17] & 1) != 0;
     }
 
     /// <summary>Compares the raw pulse suffix, including a selected rule for unlearned techniques.</summary>

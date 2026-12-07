@@ -1,4 +1,4 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 
 namespace Memoria.FF8.Runtime;
 
@@ -6,11 +6,21 @@ public sealed partial class BattleSession
 {
     private static BattleNativeAction NativePostActionEffect(ushort id)
     {
-        return new(0, id, -1, -1) { Name = id == 2 ? "Poison" : id == 4 ? "Regen" : "Darkside cost", MagicId = 0, AttackType = 0, Power = 0, HitCount = 1, TargetFlags = null, AttackFlags = 3, DamagePresentation = id == 2 ? (byte)5 : (byte)0, Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = ImmutableArray<byte>.Empty, SupplementalRecord = ImmutableArray<byte>.Empty };
+        return new(0, id, -1, -1) { Name = id switch { 2 => "Poison", 4 => "Regen", 6 => "Darkside cost", 10 => "Devour", _ => throw new ArgumentOutOfRangeException(nameof(id)) }, MagicId = 0, AttackType = 0, Power = 0, HitCount = 1, TargetFlags = null, AttackFlags = 3, DamagePresentation = id == 2 ? (byte)5 : (byte)0, Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = ImmutableArray<byte>.Empty, SupplementalRecord = ImmutableArray<byte>.Empty };
     }
 
     private bool ResolveNativePostActionHit(BattleCombatant actor, BattleCombatant recipient, BattleNativeAction native, int? hpCostAmount)
     {
+        if (native.Command == 0 && native.ActionId == 10)
+        {
+            if (actor != recipient || WeaponSetupMemory is not { DevourPublication: 1, DevourEffect: byte effect } || effect >= definition.NativeDevourEffects.Length)
+            {
+                throw new InvalidDataException("A Devour follow-up requires the eater and the effect from its accepted invocation.");
+            }
+            ApplyNativeDevourEffect(actor, native, definition.NativeDevourEffects[effect]);
+            RecordWeaponSetupMemory(WeaponSetupMemory with { DevourPublication = 0 });
+            return true;
+        }
         if (native.Command != 0 || native.ActionId is not (2 or 4 or 6))
         {
             return false;

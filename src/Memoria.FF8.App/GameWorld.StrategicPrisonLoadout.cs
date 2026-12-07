@@ -90,7 +90,7 @@ internal sealed partial class GameWorld
             {
                 return true;
             }
-            int batches = definitions.MaximumBatches(vitals, economy, session.State.CardInventory, ability, recipe, row);
+            int batches = definitions.MaximumBatches(vitals, economy, session.State.CardInventory, ability, recipe, row, requireLearnedGuardianLevel: GameplayPolicy.MenuRules.RequireLearnedGuardianRefinementLevel);
             return batches > 0 && Apply(new(PlayerActionKind.RefineItems, ability, Text: FormattableString.Invariant($"{recipe}:{row}"), Quantity: batches)).Accepted;
         }
 

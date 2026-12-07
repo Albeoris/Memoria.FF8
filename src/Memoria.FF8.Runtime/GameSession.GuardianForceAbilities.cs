@@ -64,9 +64,9 @@ public sealed class GuardianForceAbilityPreparedApply
 
 public sealed partial class GameSession
 {
-    public void SetGuardianForceAbilityPointCosts(ImmutableDictionary<int, byte> costs)
+    public void SetGuardianForceAbilityPointCosts(ImmutableDictionary<int, byte> costs, BattleDrawPolicy? drawPolicy = null)
     {
-        if (State.CharacterVitals is not { } vitals || ReferenceEquals(vitals.MenuDefinitions.AbilityPointCosts, costs))
+        if (State.CharacterVitals is not { } vitals || ReferenceEquals(vitals.MenuDefinitions.AbilityPointCosts, costs) && vitals.MenuDefinitions.DrawPolicy == drawPolicy)
         {
             return;
         }
@@ -74,7 +74,7 @@ public sealed partial class GameSession
         {
             throw new ArgumentOutOfRangeException(nameof(costs));
         }
-        State = State with { CharacterVitals = vitals with { MenuDefinitions = vitals.MenuDefinitions with { AbilityPointCosts = costs } } };
+        State = State with { CharacterVitals = vitals with { MenuDefinitions = vitals.MenuDefinitions with { AbilityPointCosts = costs, DrawPolicy = drawPolicy } } };
     }
 
     public GuardianForceAbilityApplyPreview PreviewGuardianForceAbilities(ImmutableArray<ImmutableArray<GuardianForceAbilityTemplate>> templates, GuardianForceAbilityProfile? profile = null, IEnumerable<GuardianForceAbilityReset>? resets = null, string sourceRevision = "", long modGeneration = 0)

@@ -168,11 +168,14 @@ public sealed partial class BattleHudController
                 .Select(action => session.HasUsedGuardianForceSummon(action.Id) ? action with { Available = false } : session.CanSelectExpandedGuardianForce(actor.Id, action.Id) ? action : null)
                 .OfType<BattleActionDefinition>().ToArray();
         }
-        return session.ActionDefinitions.Where(action => command switch
+        if (command != BattleAbility.Item)
         {
-            BattleAbility.Item => action.Ability == BattleAbility.Item && !session.IsGuardianCommandBlocked(action.NativeAction) && session.SupportsExpandedAction(action) && session.Items.Any(stock => stock.Id == action.Id && stock.Count > 0),
-            _ => false
-        }).ToArray();
+            return [];
+        }
+        bool extended = session.HasExtendedItemInventory;
+        HashSet<int> owned = session.Items.Select(stock => stock.Id).ToHashSet();
+        IEnumerable<BattleActionDefinition> choices = session.ActionDefinitions.Where(action => action.Ability == BattleAbility.Item && action.Id != byte.MaxValue && (!extended || NativeBattleItemStockRules.IsSelectableItem(action.Id, extended)) && !session.IsGuardianCommandBlocked(action.NativeAction) && session.SupportsExpandedAction(action) && owned.Contains(action.Id));
+        return (extended ? choices.OrderBy(action => session.NativeItemDisplayRank(action.Id)) : choices).ToArray();
     }
     public BattleActionDefinition? SelectedAction
     {

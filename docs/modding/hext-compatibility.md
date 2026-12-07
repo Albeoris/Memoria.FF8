@@ -18,3 +18,17 @@ The source parser bounds expanded inputs and output intervals. A repeated-byte r
 For `hext-rva-write-le-v1`, concatenate each record in source order. Encode the normalized RVA as an unsigned 32-bit little-endian integer, the payload length as an unsigned 32-bit little-endian integer, and the decoded payload as bytes. The fingerprint is lowercase SHA-256. A section without writes has no write fingerprint. Record boundaries, addresses and order are significant. Exact file and section source digests also remain available for auditing.
 
 The directive fingerprint uses `hext-directive-le-v1`. Each directive contributes a one-byte opcode, a 32-bit zero-based position among writes and directives in its section, and two 32-bit operands. Encode the position and operands little endian. Opcode 1 sets the signed address origin as a two's-complement operand followed by zero. Opcode 2 records a protection request with its effective absolute address and length. Hash the concatenated directive records using SHA-256. A section without directives has no directive fingerprint. A match also carries the profile's image base and the origin and protection requests inherited at the start of the section.
+
+## Reviewed Draw point data
+
+A `native-draw-point-data-v1` decoder names a matched `section` and the complete source file’s `documentSha256`. The section anchors the exact document to the selected Junction package. The decoder requires all 256 point entries and the 20 stock world selector bytes on Classic English. It accepts a zero spell operand for unused points and fails the whole feature on missing, duplicate, conflicting or foreign writes.
+
+The decoded table participates in native Draw point load order. Higher-priority edits still win at each point. The companion contains the source fingerprint and decoder declaration, and discovery constructs definitions from the installed parent file.
+
+## Profile admission
+
+A verified companion can admit an exact Classic English Junction archive through the `junction-profile-admission-v1` capability. The official release and its verified compatibility manifest both declare `profileAdmission`. Its `parentArchiveSha256` hashes the inner `.iroj`, independent of any download wrapper. The parent ID and exact version also match. Disabled parents stay disabled.
+
+Discovery can inventory an archive with declared native libraries and selected unsupported FFNx settings while its resources are blocked. The launcher can acquire a published companion in that state. Library paths are kept as compatibility notices, and their bytes never enter the resource catalog. In an admitted profile a feature with an empty `requiresAll` takes its source identity from the exact archive instead of an individual HEXT section. Features with section requirements still match against the selected HEXT and overlap analysis.
+
+The `substitutedRequirements` list names prerequisite GUIDs declared by this parent. A verified companion can take the place of those prerequisites for this parent only. Disable an active original prerequisite that the companion replaces before enabling the parent. Other hard requirements, conflicts, settings and load-order constraints still apply. The adapter does not publish virtual Junction packages for its replacements. Compatibility details identify options or directives that remain unsupported.

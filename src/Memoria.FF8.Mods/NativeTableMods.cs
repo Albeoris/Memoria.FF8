@@ -84,6 +84,10 @@ public static partial class NativeTableMods
         {
             return NativeActionFormulaResources.WeaponDamageContract;
         }
+        if (path.StartsWith(NativeEnemyFixedLevelResources.Directory, StringComparison.OrdinalIgnoreCase) && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            return NativeEnemyFixedLevelResources.Contract;
+        }
         return path.ToLowerInvariant() switch
         {
             "tables/scan-text.json" => CompatibilityPackages.ScanTextContract,
@@ -92,6 +96,7 @@ public static partial class NativeTableMods
             "tables/seed-salary.json" => CompatibilityPackages.SeeDSalaryContract,
             "tables/action-formulas.json" => NativeActionFormulaResources.Contract,
             "tables/primary-damage-limit.json" => NativeActionFormulaResources.PrimaryDamageLimitContract,
+            NativeStockIdentityResources.DocumentPath => NativeStockIdentityResources.Contract,
             _ => null
         };
     }
@@ -233,6 +238,7 @@ public static partial class NativeTableMods
         HashSet<ResourceKey> keys = [];
         Dictionary<ResourceKey, List<TableContribution>> tables = [];
         Dictionary<ResourceKey, List<(ModFile File, byte[] Bytes)>> weaponDamage = [];
+        List<(ModFile File, NativeStockIdentityResources Document)> stockIdentities = [];
         HashSet<string> owners = new(StringComparer.OrdinalIgnoreCase);
         List<EncodedResource> result = [];
         List<ModDiagnostic> failures = [];
@@ -240,7 +246,7 @@ public static partial class NativeTableMods
         foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Memoria))
         {
             string? contract = file.CompatibilityContract ?? Prescription(file.RelativePath);
-            if (contract is not (CompatibilityPackages.ScanTextContract or CompatibilityPackages.TripleTriadDefinitionsContract or CompatibilityPackages.TripleTriadTextContract or CompatibilityPackages.SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.PrimaryDamageLimitContract or NativeActionFormulaResources.DamageStagesContract or NativeActionFormulaResources.WeaponDamageContract or NativeBattleEffectScriptPolicies.Contract or NativeEffectPresentationPolicies.Contract or NativeDamagePreparationResources.Contract)
+            if (contract is not (CompatibilityPackages.ScanTextContract or CompatibilityPackages.TripleTriadDefinitionsContract or CompatibilityPackages.TripleTriadTextContract or CompatibilityPackages.SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.PrimaryDamageLimitContract or NativeActionFormulaResources.DamageStagesContract or NativeActionFormulaResources.WeaponDamageContract or NativeBattleEffectScriptPolicies.Contract or NativeEffectPresentationPolicies.Contract or NativeDamagePreparationResources.Contract or NativeEnemyFixedLevelResources.Contract or NativeStockIdentityResources.Contract)
                 || !active.TryGetValue(file.PackageId, out ModPackage? package))
             {
                 continue;
@@ -264,6 +270,11 @@ public static partial class NativeTableMods
                 {
                     throw new InvalidDataException("The native table document exceeds its size limit.");
                 }
+                if (contract == NativeStockIdentityResources.Contract)
+                {
+                    stockIdentities.Add((file, NativeStockIdentityResources.ReadDocument(input)));
+                    continue;
+                }
                 if (contract == NativeActionFormulaResources.WeaponDamageContract)
                 {
                     ResourceKey key = NativeActionFormulaResources.ValidateWeaponDamage(input);
@@ -284,6 +295,7 @@ public static partial class NativeTableMods
                     NativeActionFormulaResources.Contract => (NativeActionFormulaResources.Key, NativeActionFormulaResources.ValidateDocument(input)),
                     NativeActionFormulaResources.PrimaryDamageLimitContract => (NativeActionFormulaResources.PrimaryDamageLimit, NativeActionFormulaResources.ValidatePrimaryDamageLimit(input)),
                     NativeActionFormulaResources.DamageStagesContract => (NativeActionFormulaResources.ValidateDamageStage(input), input),
+                    NativeEnemyFixedLevelResources.Contract => (NativeEnemyFixedLevelResources.Validate(input), input),
                     NativeDamagePreparationResources.Contract => (NativeDamagePreparationResources.Validate(input), input),
                     NativeEffectPresentationPolicies.Contract => (NativeEffectPresentationPolicies.Validate(input), input),
                     _ => (NativeBattleEffectScriptPolicies.Validate(input), input)
@@ -296,6 +308,20 @@ public static partial class NativeTableMods
             }
             catch (Exception exception) when (exception is JsonException or IOException or InvalidDataException or NotSupportedException or ArgumentException or OverflowException)
             {
+                failures.Add(new("Memoria.InvalidNativeTable", exception.Message, file.PackageId, file.RelativePath));
+            }
+        }
+        if (stockIdentities.Count > 0)
+        {
+            try
+            {
+                byte[] bytes = NativeStockIdentityResources.Compose(stockIdentities.Select(item => item.Document));
+                result.Add(new(NativeStockIdentityResources.Key, NativeStockIdentityResources.Contract, catalog.Generation, string.Join(";", stockIdentities.Select(item => $"{item.File.PackageId}:{item.File.RelativePath}")), bytes));
+                owners.UnionWith(stockIdentities.Select(item => item.File.PackageId));
+            }
+            catch (InvalidDataException exception)
+            {
+                ModFile file = stockIdentities[0].File;
                 failures.Add(new("Memoria.InvalidNativeTable", exception.Message, file.PackageId, file.RelativePath));
             }
         }

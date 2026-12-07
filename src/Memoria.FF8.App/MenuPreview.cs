@@ -384,13 +384,17 @@ internal static partial class MenuPreview
         else
         {
             UiPreferences preferences = new() { TextScale = textScale, UiFontSize = fontSize, MenuPresentation = presentation };
+            if (!NativeMenuRuleMods.TryPrepare(mods.Catalog, out NativeMenuRuleMods menuMods, out IReadOnlyList<ModDiagnostic> ruleDiagnostics))
+            {
+                throw new InvalidDataException(string.Join(" ", ruleDiagnostics.Select(issue => issue.Message)));
+            }
             MenuData? liveData = null;
             GameState? previewState = null;
             if (statePath is not null)
             {
                 previewState = PlayerStateLoader.Load(statePath, gameDirectory);
                 using GameAssets assets = new(gameDirectory);
-                liveData = LiveMenuData.Build(previewState, catalog: LiveMenuCatalog.ReadInstalled(assets));
+                liveData = LiveMenuData.Build(previewState, catalog: LiveMenuCatalog.ReadInstalled(assets), menuRules: menuMods.Rules);
             }
             MenuController menus = liveData is null ? new() : new(() => liveData);
             menus.ConnectLocalizationText(Localize, () => language);
@@ -404,7 +408,7 @@ internal static partial class MenuPreview
                 using GameAssets assets = new(gameDirectory);
                 IReadOnlySet<int> previewUnlocks = previewState is null ? Enumerable.Range(62, 9).ToHashSet() : previewState.EventState is JsonElement eventState && eventState.TryGetProperty("Scene", out JsonElement scene) && scene.TryGetProperty("UnlockedTutorials", out JsonElement unlocked) ? unlocked.EnumerateArray().Select(value => value.GetInt32()).ToHashSet() : new HashSet<int>();
                 menus.ConnectNativeTutorials(assets.ReadNativeTutorialCatalog(), assets.ReadNativeTutorialBrowserCatalog(), () => previewUnlocks, _ => throw new NotSupportedException("Start a native tutorial through its saved request for playback preview."));
-                menus.ConnectNativeTutorialExam(assets.ReadNativeTutorialExamCatalog(), () => new(previewState?.SeeD?.TestLevel ?? 0, previewState is null ? 0 : previewState.SeeD is { SalaryUiEnabled: true } seeD ? seeD.RankPoints / 100 : -1, liveData?.Characters.FirstOrDefault()?.Level ?? 1, previewState?.CharacterVitals?.DeepCopy()));
+                menus.ConnectNativeTutorialExam(assets.ReadNativeTutorialExamCatalog(), () => new(previewState?.SeeD?.TestLevel ?? 0, previewState is null ? 0 : menuMods.Rules.VisibleSeeDRank(previewState) ?? -1, liveData?.Characters.FirstOrDefault()?.Level ?? 1, previewState?.CharacterVitals?.DeepCopy()));
                 if (screen is "tutorial-native-information" or "tutorial-native-test" or "tutorial-native-review")
                 {
                     menus.Execute(new MenuAction("native-exam-open", "information"));

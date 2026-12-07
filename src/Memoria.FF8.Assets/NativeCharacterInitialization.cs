@@ -150,22 +150,14 @@ public static class NativeCharacterInitialization
         return Convert.ToHexString(SHA256.HashData(bytes)) == SharedStatusPassiveFlagsSha256;
     }
 
-    public static NativeCharacterVitals Read(byte[] initial, byte[] kernel)
+    public static NativeCharacterVitals Read(byte[] initial, byte[] kernel, NativeGuardianForceAbilityResource? abilityResource = null)
     {
         NativeInitialData.Validate(initial);
-        if (kernel.Length < 228 || BinaryPrimitives.ReadUInt32LittleEndian(kernel) != 56)
-        {
-            throw new InvalidDataException("Original New Game template/kernel structure is unsupported.");
-        }
+        abilityResource?.Validate(kernel, initial);
+        int[] sections = NativeKernelDirectory.Read(kernel);
         ReadOnlySpan<byte> Section(int index, int recordSize, int count)
         {
-            int start = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(kernel.AsSpan(4 + 4 * index)));
-            int end = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(kernel.AsSpan(8 + 4 * index)));
-            if (start < 228 || end > kernel.Length || end < start || end - start != recordSize * count)
-            {
-                throw new InvalidDataException($"Kernel saved-stat section{index} is invalid.");
-            }
-            return kernel.AsSpan(start, end - start);
+            return NativeKernelDirectory.ReadRecords(kernel, sections, index, recordSize, count, count);
         }
         NativeStatCurve[] characters = new NativeStatCurve[11];
         ReadOnlySpan<byte> characterSection = Section(6, 36, characters.Length);
@@ -174,11 +166,11 @@ public static class NativeCharacterInitialization
             ReadOnlySpan<byte> row = characterSection.Slice(id * 36, 36);
             characters[id] = new NativeStatCurve(row[6], row[7], row[8], row[9], row[10]);
         }
-        byte[] magicHitPoints = new byte[57];
-        ReadOnlySpan<byte> magicSection = Section(1, 60, magicHitPoints.Length);
+        ReadOnlySpan<byte> magicSection = NativeKernelDirectory.ReadMagic(kernel, sections);
+        byte[] magicHitPoints = new byte[magicSection.Length / NativeKernelDirectory.MagicRecordSize];
         for (int id = 0; id < magicHitPoints.Length; id++)
         {
-            magicHitPoints[id] = magicSection[id * 60 + 23];
+            magicHitPoints[id] = magicSection[id * NativeKernelDirectory.MagicRecordSize + 23];
         }
         NativeStatModifier[] passives = new NativeStatModifier[19];
         ReadOnlySpan<byte> passiveSection = Section(13, 8, passives.Length);
@@ -210,6 +202,7 @@ public static class NativeCharacterInitialization
         }
         NativeStatDefinitions definitions = new(characters.ToImmutableArray(), magicHitPoints.ToImmutableArray(), passives.ToImmutableArray(), guardianForces.ToImmutableArray(), guardianForceModifiers.ToImmutableArray());
         List<byte> abilityPoints = [];
+        ImmutableArray<uint>.Builder abilityDefinitions = ImmutableArray.CreateBuilder<uint>(116);
         int[] abilityCounts = [20, 19, 19, 20, 5, 9, 24];
         byte[] commandMappings = new byte[19];
         byte[] partyAbilityFlags = new byte[5];
@@ -220,6 +213,7 @@ public static class NativeCharacterInitialization
             for (int id = 0; id < abilityCounts[section - 11]; id++)
             {
                 abilityPoints.Add(table[8 * id + 4]);
+                abilityDefinitions.Add(BinaryPrimitives.ReadUInt32LittleEndian(table[(8 * id + 4)..]));
                 if (section == 12)
                 {
                     commandMappings[id] = table[8 * id + 5];
@@ -234,8 +228,15 @@ public static class NativeCharacterInitialization
                 }
             }
         }
-        definitions = definitions with { CharacterStatusPassiveFlags = characterStatusFlags.ToImmutableArray() };
-        NativeGuardianForceMenuDefinitions menuDefinitions = new(learning.ToImmutableArray(), abilityPoints.ToImmutableArray(), commandMappings.ToImmutableArray(), partyAbilityFlags.ToImmutableArray());
+        definitions = definitions with { CharacterStatusPassiveFlags = characterStatusFlags.ToImmutableArray(), AbilityExtensions = abilityResource?.Extensions ?? default };
+        NativeGuardianForceMenuDefinitions menuDefinitions = new(learning.ToImmutableArray(), abilityPoints.ToImmutableArray(), commandMappings.ToImmutableArray(), partyAbilityFlags.ToImmutableArray())
+        {
+            Extensions = abilityResource?.Extensions ?? default,
+            RemovedAbilities = abilityResource?.Removed ?? default,
+            CanonicalInitializationGuardianForces = abilityResource?.CanonicalInitializationGuardianForces ?? default,
+            CanonicalAbilityDefinitionWords = abilityDefinitions.MoveToImmutable(),
+            BattleCommandDefinitionFingerprints = ReadBattleCommandDefinitionFingerprints(kernel, sections)
+        };
         NativeCharacterVital[] records = new NativeCharacterVital[8];
         for (int index = 0; index < records.Length; index++)
         {
@@ -259,7 +260,15 @@ public static class NativeCharacterInitialization
         for (int id = 0; id < savedGuardianForces.Length; id++)
         {
             ReadOnlySpan<byte> row = initial.AsSpan(id * 68, 68);
-            savedGuardianForces[id] = new NativeGuardianForceVital(BinaryPrimitives.ReadUInt32LittleEndian(row[12..]), row[17], BinaryPrimitives.ReadUInt16LittleEndian(row[18..]), new NativeGuardianForceLearnedBank(BinaryPrimitives.ReadUInt64LittleEndian(row[20..]), BinaryPrimitives.ReadUInt64LittleEndian(row[28..])), null, row.Slice(36, 21).ToArray().ToImmutableArray(), row[64], (uint)(row[65] | row[66] << 8 | row[67] << 16)) { NativeOpaqueBytes = new(row[16], row[57], row[58], row[59]), KillCount = BinaryPrimitives.ReadUInt16LittleEndian(row[60..]), DeathCount = BinaryPrimitives.ReadUInt16LittleEndian(row[62..]) };
+            NativeGuardianForceLearnedBank learned = new(BinaryPrimitives.ReadUInt64LittleEndian(row[20..]), BinaryPrimitives.ReadUInt64LittleEndian(row[28..]));
+            if (abilityResource is not null)
+            {
+                foreach (NativeGuardianForceInitialAbilityExtension initialAbility in abilityResource.InitialExtensions.Where(entry => entry.GuardianForce == id))
+                {
+                    learned = learned.Add(initialAbility.Ability);
+                }
+            }
+            savedGuardianForces[id] = new NativeGuardianForceVital(BinaryPrimitives.ReadUInt32LittleEndian(row[12..]), row[17], BinaryPrimitives.ReadUInt16LittleEndian(row[18..]), learned, null, row.Slice(36, 21).ToArray().ToImmutableArray(), row[64], (uint)(row[65] | row[66] << 8 | row[67] << 16)) { NativeOpaqueBytes = new(row[16], row[57], row[58], row[59]), KillCount = BinaryPrimitives.ReadUInt16LittleEndian(row[60..]), DeathCount = BinaryPrimitives.ReadUInt16LittleEndian(row[62..]) };
         }
         NativeCharacterVitals state = new()
         {
@@ -295,5 +304,37 @@ public static class NativeCharacterInitialization
             throw new NotSupportedException("Native New Game field-party Squall lacks its original membership flag.");
         }
         return state with { CombatParty = party };
+    }
+
+    private static ImmutableArray<string> ReadBattleCommandDefinitionFingerprints(byte[] kernel, int[] sections)
+    {
+        const int commandSize = 8;
+        const int actionSize = 16;
+        ReadOnlySpan<byte> commands = kernel.AsSpan(sections[0], sections[1] - sections[0]);
+        ReadOnlySpan<byte> actions = kernel.AsSpan(sections[10], sections[11] - sections[10]);
+        if (commands.Length % commandSize != 0 || actions.Length % actionSize != 0)
+        {
+            throw new InvalidDataException("Battle command definitions require complete command and additional action records.");
+        }
+        ImmutableArray<string>.Builder hashes = ImmutableArray.CreateBuilder<string>(commands.Length / commandSize);
+        Span<byte> definition = stackalloc byte[4 + actionSize];
+        for (int id = 0; id < hashes.Capacity; id++)
+        {
+            ReadOnlySpan<byte> command = commands.Slice(id * commandSize, commandSize)[4..];
+            command.CopyTo(definition);
+            int length = command.Length;
+            if (BattleActionKernelReader.UsesAdditionalActionRecord(id))
+            {
+                int offset = command[0] * actionSize;
+                if (offset > actions.Length - actionSize)
+                {
+                    throw new InvalidDataException($"Native command {id} points outside its additional action records.");
+                }
+                actions.Slice(offset, actionSize).CopyTo(definition[command.Length..]);
+                length += actionSize;
+            }
+            hashes.Add(Convert.ToHexString(SHA256.HashData(definition[..length])));
+        }
+        return hashes.MoveToImmutable();
     }
 }

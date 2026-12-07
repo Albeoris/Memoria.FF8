@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Albeoris.Games.FF8.Msd;
 using Albeoris.Games.FF8.TextEncoding;
 using Memoria.FF8.Resources;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Mods;
 
@@ -22,8 +23,8 @@ public static class JunctionTextResources
                     continue;
                 }
                 ImmutableArray<string> texts = MsdFile.Read(file.ReadBytes(), FF8Encoding.CreateEuropean(Albeoris.Games.FF8.TextEncoding.FF8TextLanguage.EN)).Texts.Select(WithoutTerminator).ToImmutableArray();
-                int? requiredCount = key == StaticTextResource.CardNames ? 110 : key == StaticTextResource.BattleScans ? 160 : key == StaticTextResource.DrawPointMessages ? 9 : key == StaticTextResource.CardTexts ? 29 : null;
-                if (texts.IsEmpty || requiredCount is int count && texts.Length != count)
+                int? requiredCount = key == StaticTextResource.CardNames ? 110 : key == StaticTextResource.DrawPointMessages ? 9 : key == StaticTextResource.CardTexts ? 29 : null;
+                if (texts.IsEmpty || requiredCount is int count && texts.Length != count || key == StaticTextResource.BattleScans && texts.Length is < NativeBattleScanTextResources.OriginalDescriptionCount or > NativeBattleScanTextResources.MaximumDescriptionCount)
                 {
                     throw new InvalidDataException("Static text table is empty or differs from its required identity count.");
                 }

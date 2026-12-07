@@ -20,6 +20,12 @@ public sealed class ExpandedHostedDuelTests
     }
 
     [Fact]
+    public void Flagged_ordinary_Duel_move_keeps_its_target_and_closes_after_the_hit()
+    {
+        RunInstalledScenario(world => RunDuel(world, timeout: false, ordinaryFinisher: true), ordinaryFinisher: true);
+    }
+
+    [Fact]
     public void Initial_Duel_resource_preflight_failure_preserves_the_fifo_and_live_battle()
     {
         RunInstalledScenario(VerifyRejectedOpening);
@@ -61,13 +67,23 @@ public sealed class ExpandedHostedDuelTests
         Assert.Equal(target.Id, queued.TargetId);
     }
 
-    private static void RunInstalledScenario(Action<GameWorld> run)
+    private static void RunInstalledScenario(Action<GameWorld> run, bool ordinaryFinisher = false)
     {
         string directory = TestResources.GameDirectory;
         using GameAssets assets = new(directory);
         GameSession session = new(ExpandedBattleEffectMatrixTests.PrepareField(directory, assets.ReadColdProcessNativeBattleMemory()) with { GlobalRandom = new(917) });
         session.SetExamTimer(session.ExamTimer!.SetRemaining(600));
-        GameWorld world = new(session, directory, sharedAssets: assets);
+        if (ordinaryFinisher)
+        {
+            GameplayTuning tuning = session.State.GameplayPreferences.Tuning with { HonorDuelFinisherFlag = true, DisablePauseDuringDuel = true };
+            session.ConfigureGameplayTuning(tuning, tuning);
+        }
+        GameWorld world = new(session, directory, sharedAssets: assets, applyEncounterMods: ordinaryFinisher ? (definition, _) => definition with
+        {
+            NativeActions = definition.NativeActions.Select(action => action is { Command: 241, ActionId: < 6 }
+                ? action with { RawRecord = action.RawRecord.SetItem(17, (byte)(action.RawRecord[17] | 1)) }
+                : action).ToArray()
+        } : null);
         try
         {
             ExpandedBattleInstalledEntry.Prepare(world, session, current =>
@@ -147,7 +163,7 @@ public sealed class ExpandedHostedDuelTests
         Assert.Same(descriptors, process.Graphics.Descriptors);
     }
 
-    private static void RunDuel(GameWorld world, bool timeout)
+    private static void RunDuel(GameWorld world, bool timeout, bool ordinaryFinisher = false)
     {
         BattleSession battle = ExpandedBattleInstalledEntry.Start(world);
         BattlePresentationProcess process = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
@@ -166,8 +182,13 @@ public sealed class ExpandedHostedDuelTests
         int start = battle.Events.Count;
         List<(long Token, byte Command, ushort Action)> headers = [];
         List<NativeBattlePresentationReceipt> receipts = [];
+        Assert.True(battle.CanTogglePause(paused: false));
         world.ApplyBattleInput(new(BattleInputKind.Action, ActorId: ZellId, TargetId: target.Id, Ability: BattleAbility.LimitBreak, ActionId: 11 << 16));
         AdvanceUntil(() => ReadyForChoice() && headers.Any(header => header.Command == 241));
+        Assert.Equal(ordinaryFinisher, battle.ReadDefinition().Tuning.DisablePauseDuringDuel);
+        Assert.Equal(0x4AF840u, process.Graphics.UiServices?.Windows?.Rows[6].Update0);
+        Assert.Equal(!ordinaryFinisher, battle.CanTogglePause(paused: false));
+        Assert.True(battle.CanTogglePause(paused: true));
         Assert.Equal((byte)11, headers[0].Command);
         Assert.Equal((ushort)65531, headers[0].Action);
         Assert.Single(receipts.OfType<NativeBattleDuelReadinessReached>(), receipt => receipt.Callback == 0x48E5A0);
@@ -175,7 +196,34 @@ public sealed class ExpandedHostedDuelTests
         Assert.Equal((byte?)11, mirror.NativeQueuedCommand);
         AssertNoAftercare();
 
-        if (timeout)
+        if (ordinaryFinisher)
+        {
+            AdvanceUntil(() => process.ActiveActionToken is null);
+            BattleNativeDuelChoice move = battle.GetNativeDuelChoices(ZellId).First(choice => choice.Finisher && choice.ActionId < 6);
+            int priorHeaders = headers.Count;
+            PostChoice(move);
+            BattleNativeDuelState pendingClose = Assert.IsType<BattleNativeDuelState>(battle.GetNativeDuel(ZellId));
+            Assert.Equal((byte)255, pendingClose.Selection1D28DEF);
+            Assert.Equal(target.Id, ReadDuelTarget(pendingClose).ActorId);
+            BattleSession cold = battle.ForkForContinuation();
+            BattleNativeDuelState restoredClose = Assert.IsType<BattleNativeDuelState>(cold.GetNativeDuel(ZellId));
+            Assert.Equal(pendingClose.Selection1D28DEF, restoredClose.Selection1D28DEF);
+            Assert.Equal(ReadDuelTarget(pendingClose), ReadDuelTarget(restoredClose));
+
+            AdvanceUntil(() => battle.GetNativeDuel(ZellId) is null && battle.ActiveAction is null && process.ActiveActionToken is null);
+            for (int callback = 0; callback < CallbackBudget && cold.GetNativeDuel(ZellId) is not null; callback++)
+            {
+                cold.Tick();
+            }
+            Assert.Null(cold.GetNativeDuel(ZellId));
+            Assert.Null(cold.ActiveAction);
+            Assert.Equal(target.CurrentHp, cold.Combatants.Single(actor => actor.Id == target.Id).CurrentHp);
+            Assert.Equal(new (byte Command, ushort Action)[] { (241, move.ActionId), (241, 65532) }, headers.Skip(priorHeaders).Where(header => header.Command is 239 or 241).Select(header => (header.Command, header.Action)));
+            Assert.DoesNotContain(receipts.OfType<NativeBattleDuelReadinessReached>(), receipt => receipt.Callback == 0x48E5E0);
+            Assert.True(battle.CanTogglePause(paused: false));
+        }
+
+        else if (timeout)
         {
             AdvanceUntil(() => battle.GetNativeDuel(ZellId)?.Phase == BattleNativeDuelPhase.Finisher);
         }
@@ -203,8 +251,8 @@ public sealed class ExpandedHostedDuelTests
         }
 
         AdvanceUntil(() => battle.GetNativeDuel(ZellId) is null && battle.ActiveAction is null && process.ActiveActionToken is null);
-        Assert.Contains(headers, header => header.Command == 241 && header.Action == (timeout ? 65532 : 65530));
-        Assert.Equal(!timeout, headers.Any(header => header.Command == 239));
+        Assert.Contains(headers, header => header.Command == 241 && header.Action == (timeout || ordinaryFinisher ? 65532 : 65530));
+        Assert.Equal(!timeout && !ordinaryFinisher, headers.Any(header => header.Command == 239));
         NativeBattleDuelSelectionReached[] selections = receipts.OfType<NativeBattleDuelSelectionReached>().ToArray();
         Assert.NotEmpty(selections);
         Assert.Equal(selections.Length, selections.Select(receipt => receipt.Frame.Poll).Distinct().Count());
@@ -219,6 +267,11 @@ public sealed class ExpandedHostedDuelTests
         AdvanceUntil(() => battle.Events.Skip(attack).Any(entry => entry is { Kind: "ActionComplete", ActorId: ZellId }));
 
         bool ReadyForChoice() => battle.GetNativeDuel(ZellId) is { Phase: BattleNativeDuelPhase.Ready, Selection1D28DEF: 254, WidgetPhase: 4 };
+
+        static BattleEnemyActorReference ReadDuelTarget(BattleNativeDuelState state)
+        {
+            return Assert.IsType<BattleEnemyActorReference>(Assert.Single(Assert.IsType<BattleTargetSelection.Explicit>(state.TargetRequest.Selection).Actors));
+        }
 
         void PostChoice(BattleNativeDuelChoice choice)
         {

@@ -19,7 +19,7 @@ public sealed record GameplaySaveGuardianForceRecovery([property: JsonRequired] 
         }
         GameplaySaveGuardianForceRecovery result = new(1, history.Select(row => row is null ? null : CaptureRow(row)).ToArray());
         result.Validate();
-        result.ValidateAbilities(source.MenuDefinitions.AbilityPoints.Length);
+        result.ValidateAbilities(source.MenuDefinitions.AbilityCount);
         return result.GuardianForces.Any(row => row?.Abilities.Any(entry => entry.ItemTaught) == true) ? result : null;
     }
 
@@ -34,7 +34,7 @@ public sealed record GameplaySaveGuardianForceRecovery([property: JsonRequired] 
 
     public void Validate()
     {
-        if (Version != 1 || GuardianForces is not { Length: 16 } || GuardianForces.Any(row => row is not null && (row.Abilities is null || row.Abilities.Any(entry => entry is null || entry.Ability is <= 0 or >= 128 || entry.EarnedPoints is < 0 or > 255 || entry.Learned && entry.Forgotten) || row.Abilities.Select(entry => entry.Ability).Distinct().Count() != row.Abilities.Length)))
+        if (Version != 1 || GuardianForces is not { Length: 16 } || GuardianForces.Any(row => row is not null && (row.Abilities is null || row.Abilities.Any(entry => entry is null || entry.Ability is <= 0 or >= NativeGuardianForceAbilityExtension.EndAbility || entry.EarnedPoints is < 0 or > 255 || entry.Learned && entry.Forgotten) || row.Abilities.Select(entry => entry.Ability).Distinct().Count() != row.Abilities.Length)))
         {
             throw new InvalidDataException("Gameplay GF recovery requires distinct bounded historical abilities in sixteen nullable rows.");
         }
@@ -51,7 +51,7 @@ public sealed record GameplaySaveGuardianForceRecovery([property: JsonRequired] 
     {
         if (GuardianForces.Any(row => row?.Abilities.Any(entry => entry.Ability >= abilityCount) == true))
         {
-            throw new NotSupportedException("Gameplay GF recovery contains an ability outside the selected gameplay definition contract.");
+            throw new InvalidDataException("Gameplay GF recovery contains an ability outside the selected gameplay definition contract.");
         }
     }
 }

@@ -5,7 +5,18 @@ namespace Memoria.FF8.Assets;
 /// <summary>Record and selector bounds for native menu resources.</summary>
 public static class NativeMenuDataReader
 {
-    public static void ValidateRefinementTable(byte[] bytes, int kind)
+    public static int ItemRecordCount(byte[] bytes)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        int count = bytes.Length / 4;
+        if (bytes.Length % 4 != 0 || count is < 199 or > 256)
+        {
+            throw new InvalidDataException("Item metadata and prices require complete four-byte records covering the original item domain and any byte-addressable extensions.");
+        }
+        return count;
+    }
+
+    internal static void ValidateRefinementLayout(byte[] bytes, int kind)
     {
         ArgumentNullException.ThrowIfNull(bytes);
         ArgumentOutOfRangeException.ThrowIfNegative(kind);
@@ -14,29 +25,41 @@ public static class NativeMenuDataReader
         {
             throw new InvalidDataException("Native refinement requires complete eight-byte records in its selector domain.");
         }
+    }
+
+    public static void ValidateRefinementTable(byte[] bytes, int kind, int itemCount = 199, int magicCount = 57)
+    {
+        ValidateRefinementLayout(bytes, kind);
         for (int offset = 0; offset < bytes.Length; offset += 8)
         {
             int ingredient = bytes[offset + 5];
             int output = bytes[offset + 7];
-            bool validIngredient = kind == 4 ? ingredient == offset / 8 : ingredient > 0 && ingredient < (kind == 2 ? 57 : 199);
+            bool validIngredient = kind == 4 ? ingredient == offset / 8 : ingredient > 0 && ingredient < (kind == 2 ? magicCount : itemCount);
             ushort outputCount = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(offset + 2));
-            if (!validIngredient || output == 0 || output >= (kind is 0 or 2 ? 57 : 199) || bytes[offset + 6] == 0 || outputCount == 0 || kind == 4 && (bytes[offset + 4] != 1 || bytes[offset + 6] > 100 || outputCount > 100))
+            if (!validIngredient || output == 0 || output >= (kind is 0 or 2 ? magicCount : itemCount) || bytes[offset + 6] == 0 || outputCount == 0 || kind == 4 && (bytes[offset + 4] != 1 || bytes[offset + 6] > 100 || outputCount > 100))
             {
                 throw new InvalidDataException("Native refinement record has an invalid ingredient, output or quantity.");
             }
         }
     }
 
-    public static void ValidateShopCatalogs(byte[] bytes)
+    internal static void ValidateShopLayout(byte[] bytes)
     {
         ArgumentNullException.ThrowIfNull(bytes);
-        if (bytes.Length != 20 * 16 * 2)
+        if (bytes.Length % 32 != 0 || bytes.Length / 32 is < 20 or > 256)
         {
-            throw new InvalidDataException("Native shops require twenty catalogs of sixteen two-byte slots.");
+            throw new InvalidDataException("Native shop data requires complete catalogs of sixteen two-byte slots covering the twenty saved shops.");
         }
+    }
+
+    public static void ValidateShopCatalogs(byte[] bytes, int itemCount = 199)
+    {
+        ValidateShopLayout(bytes);
+        ArgumentOutOfRangeException.ThrowIfLessThan(itemCount, 199);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(itemCount, 256);
         for (int offset = 0; offset < bytes.Length; offset += 2)
         {
-            if (bytes[offset] >= 199)
+            if (bytes[offset] >= itemCount)
             {
                 throw new InvalidDataException("Native shop item lies outside its price and inventory domain.");
             }
@@ -45,11 +68,7 @@ public static class NativeMenuDataReader
 
     public static void ValidateShopPrices(byte[] bytes)
     {
-        ArgumentNullException.ThrowIfNull(bytes);
-        if (bytes.Length != 199 * 4)
-        {
-            throw new InvalidDataException("Native shop prices require one four-byte record for every item ID.");
-        }
+        _ = ItemRecordCount(bytes);
     }
 
     public static void ValidateWeaponRecipes(byte[] bytes)
@@ -99,12 +118,8 @@ public static class NativeMenuDataReader
 
     public static byte ReadSolomonRingItemId(byte[] items)
     {
-        ArgumentNullException.ThrowIfNull(items);
-        if (items.Length != 199 * 4)
-        {
-            throw new InvalidDataException("Solomon Ring item identity requires a complete native item metadata table.");
-        }
-        int[] ringIds = Enumerable.Range(1, items.Length / 4 - 1).Where(id => items[id * 4] == 15).ToArray();
+        int count = ItemRecordCount(items);
+        int[] ringIds = Enumerable.Range(1, count - 1).Where(id => items[id * 4] == 15).ToArray();
         if (ringIds.Length != 1)
         {
             throw new InvalidDataException("Native item metadata requires one unambiguous Solomon Ring selector.");

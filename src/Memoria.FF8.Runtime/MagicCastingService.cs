@@ -190,7 +190,7 @@ public static class MagicCastingService
         {
             return vitals;
         }
-        return vitals with { MagicSystem = vitals.MagicSystem with { EncounterId = encounterId, PersonalBattleMasks = MagicSystemState.EmptyMasks(vitals.Records.Length), SharedBattleMasks = new byte[57], Reservations = [] } };
+        return vitals with { MagicSystem = vitals.MagicSystem with { EncounterId = encounterId, PersonalBattleMasks = MagicSystemState.EmptyMasks(vitals.Records.Length), SharedBattleMasks = new byte[MagicSystemState.MaskCount], Reservations = [] } };
     }
 
     public static NativeCharacterVitals RecoverVictory(NativeCharacterVitals vitals, string resultId)
@@ -208,7 +208,7 @@ public static class MagicCastingService
         {
             foreach (byte[] masks in state.PersonalFieldMasks.Append(state.SharedFieldMasks))
             {
-                for (int spell = 1; spell <= 56; spell++)
+                for (int spell = 1; spell < MagicSystemState.MaskCount; spell++)
                 {
                     masks[spell] = (byte)(masks[spell] & ~LowestBit(masks[spell]));
                 }

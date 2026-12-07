@@ -30,7 +30,7 @@ public sealed partial record NativeCharacterVitals
         RequireFieldMagicRow(targetRow);
         sourceRules.Validate();
         ArgumentOutOfRangeException.ThrowIfLessThan(magicId, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(magicId, 56);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(magicId, Math.Min(Definitions.MagicHitPoints.Length, NativeMagicStock.MaximumSpellId + 1));
         NativeCharacterVital source = Records[sourceRow];
         NativeCharacterVital target = Records[targetRow];
         if (sourceRules.CharacterId != source.CharacterId || sourceRules.Level != CharacterLevel(source) || sourceRules.Abilities != source.Junction.Abilities || !sourceRules.MagicJunctions.AsSpan().SequenceEqual(source.Junction.MagicJunctions))
@@ -101,7 +101,7 @@ public sealed partial record NativeCharacterVitals
         RequireFieldMagicRow(sourceRow);
         RequireFieldMagicRow(targetRow);
         ArgumentOutOfRangeException.ThrowIfLessThan(magicId, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(magicId, 56);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(magicId, Math.Min(Definitions.MagicHitPoints.Length, NativeMagicStock.MaximumSpellId + 1));
         ArgumentOutOfRangeException.ThrowIfNegative(requested);
         if (!MagicSystem.SharedMagicStock && (sourceRow == targetRow || requested == 0))
         {

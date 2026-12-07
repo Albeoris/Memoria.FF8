@@ -44,22 +44,10 @@ public sealed partial class BattleSession
     {
         internal BattleActionPresentation Command => invocation.Command;
         internal int ExpectedContacts { get; } = invocation.RequiredContactCount;
-        internal BattleActionPresentation ContactCommand(int ordinal)
-        {
-            int contact = ordinal - invocation.Contacts.Length;
-            foreach (ExpandedHostedInvocation cast in invocation.ConcurrentCasts)
-            {
-                if (contact >= 0 && contact < cast.Contacts.Length)
-                {
-                    return cast.Command;
-                }
-                contact -= cast.Contacts.Length;
-            }
-            return Command;
-        }
         internal BattleModelRoster Roster { get; } = roster;
         internal NativeBattleEffectContactBridge<string>? Bridge { get; set; } = bridge;
         internal HashSet<int> Occurrences { get; } = [];
+        internal HashSet<int> StatusFeedbackSequences { get; } = [];
         internal int PresentedRoutedContacts { get; set; }
         internal BattlePendingEnemyDraw? EnemyDraw = invocation.EnemyDraw;
     }
@@ -453,9 +441,15 @@ public sealed partial class BattleSession
                     {
                         throw new InvalidDataException("Hosted graphics published a contact outside its action header traversal.");
                     }
-                    BattleActionPresentation command = progress.ContactCommand(impact);
+                    ExpandedHostedInvocation activeInvocation = CurrentExpandedHostedInvocation ?? throw new InvalidDataException("Hosted contact requires a current action sequence.");
+                    (ExpandedHostedInvocation cast, int firstContact) = FindHostedContactCast(activeInvocation, impact);
+                    BattleActionPresentation command = cast.Command;
                     NativeBattleContactHalf? secondary = ReadExpandedSecondaryContact(command, contact.Packet);
                     PublishExpandedEffectContact(progress, command, impact, recipient, contact.Packet.Primary);
+                    if (contact.PrimaryPopupReached && contact.Packet.Primary.ImmuneStatusIndex is byte status && progress.StatusFeedbackSequences.Add(firstContact))
+                    {
+                        PublishNativeStatusImmunity(command.ActorId, recipient, status);
+                    }
                     PublishExpandedReadyContact(progress.Roster, contact.Packet.Primary, command.ActorId);
                     if (secondary is not null)
                     {

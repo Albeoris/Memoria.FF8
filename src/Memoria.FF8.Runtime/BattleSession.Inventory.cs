@@ -2,11 +2,15 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattleSession
 {
-    private readonly NativeItemStock[] nativeItems = Enumerable.Repeat(new NativeItemStock(0, 0), 198).ToArray();
+    private readonly NativeItemStock[] nativeItems;
+
+    public bool HasExtendedItemInventory => nativeItems.Length == NativeEconomy.ExtendedItemSlotCount;
+
+    public int NativeItemDisplayRank(int itemId) => NativeBattleItemStockRules.DisplayRank(itemId, definition.NativeBattleItemOrder.IsDefaultOrEmpty ? null : definition.NativeBattleItemOrder);
 
     private static NativeItemStock[] ExpandItemStocks(IEnumerable<BattleStock> stocks)
     {
-        NativeItemStock[] slots = Enumerable.Repeat(new NativeItemStock(0, 0), 198).ToArray();
+        NativeItemStock[] slots = Enumerable.Repeat(new NativeItemStock(0, 0), NativeEconomy.ItemSlotCount).ToArray();
         int index = 0;
         foreach (BattleStock stock in stocks)
         {
@@ -18,7 +22,11 @@ public sealed partial class BattleSession
     private void RestoreNativeItems(NativeItemStock[] slots)
     {
         ValidateNativeItemInventory(slots);
-        Array.Copy(slots, nativeItems, 198);
+        if (slots.Length != nativeItems.Length)
+        {
+            throw new InvalidDataException("Saved battle item inventory disagrees with the battle's selected physical layout.");
+        }
+        Array.Copy(slots, nativeItems, slots.Length);
     }
 
     internal static void ValidateNativeItemInventory(NativeItemStock[] slots) => NativeBattleItemStockRules.Validate(slots);
@@ -92,7 +100,7 @@ public sealed partial class BattleSession
 
     private void ValidateNativeActionInventory(BattleCombatant actor, BattleAbility ability, BattleNativeAction? native, int? reservedSlot, bool freeMagic)
     {
-        if (reservedSlot is int slot && ((uint)slot >= 198 || ability != BattleAbility.Item && native?.Command != 4))
+        if (reservedSlot is int slot && ((uint)slot >= nativeItems.Length || ability != BattleAbility.Item && native?.Command != 4 || native is { ActionId: byte.MaxValue }))
         {
             throw new InvalidDataException("Saved item reservation does not identify its physical inventory slot and item command.");
         }

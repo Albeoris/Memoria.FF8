@@ -75,13 +75,55 @@ public sealed class NativeBattleAiLastAttackerOperandTests
         Assert.Empty(continued.AiActorReferences);
     }
 
-    private static (BattleSession Battle, BattleCombatant Enemy) Create(byte opcode, byte[]? turn = null)
+    [Theory]
+    [InlineData(false, 0, true)]
+    [InlineData(false, 3, false)]
+    [InlineData(true, 0, true)]
+    [InlineData(true, 3, false)]
+    public void Random_add_uses_one_selected_byte_and_remains_a_numeric_local_after_restore(bool useCrt, byte comparison, bool branch)
     {
-        byte[] script = opcode == 14 ? [14, 220, 203, 0] : [14, 220, 255, 18, 220, 203, 0];
+        NativeBattleRandomState table = NativeBattleRandomState.Initialize(0);
+        NativeBattleRandomState afterTable = table.Draw(out byte tableByte);
+        NativeCrtRandomState crt = new(1234);
+        NativeCrtRandomState afterCrt = crt.Draw(out ushort crtValue);
+        Assert.True(crtValue > byte.MaxValue);
+        byte selected = useCrt ? unchecked((byte)crtValue) : tableByte;
+        uint expected = 202u + selected + 204u;
+        byte[] initialization = [14, 220, 203, 18, 227, 202, 18, 227, 203, 18, 227, 204, 2, 227, 200, comparison, unchecked((byte)expected), (byte)(expected >> 8), 3, 0, 15, 96, 1, 0];
+        var (battle, enemy) = Create(18, turn: [18, 227, 203, 0], tuning: new() { AiAddRandomOnOperand203 = true, UseCrtBattleRandom = useCrt }, initialization: initialization, crt: crt);
+        BattleCombatant attacker = Assert.Single(battle.Combatants, actor => actor.Id == "party-1");
+        enemy.LastAttackerId = attacker.Id;
+        enemy.LastNativeAction = new(null, null, null, null, null, 1);
+        DetachedExpandedAiFixture.InterpretScalarCallback(battle, enemy.Id, 0);
+
+        BattleSnapshot snapshot = battle.Capture();
+        Assert.Equal(expected, enemy.AiVariables[7]);
+        Assert.Equal(branch ? 1u : 0u, snapshot.NativeAiVariables![0]);
+        Assert.Equal(new NativeBattleAiActorValue(attacker.Id, 1), enemy.AiActorReferences[0]);
+        Assert.False(enemy.AiActorReferences.ContainsKey(7));
+        DetachedExpandedAiFixture.AssertSameRandom(useCrt ? table : afterTable, snapshot.Random);
+        Assert.Equal(useCrt ? afterCrt : crt, snapshot.NativeCrtRandom);
+
+        BattleSession continued = BattleSession.Restore(snapshot);
+        BattleCombatant restoredEnemy = continued.Combatants.Single(actor => actor.Id == enemy.Id);
+        restoredEnemy.AiVariables[7] = uint.MaxValue;
+        NativeBattleRandomState afterSecondTable = afterTable.Draw(out byte secondTableByte);
+        NativeCrtRandomState afterSecondCrt = afterCrt.Draw(out ushort secondCrtValue);
+        DetachedExpandedAiFixture.InterpretScalarCallback(continued, enemy.Id, 1);
+        Assert.Equal(unchecked(uint.MaxValue + (useCrt ? (byte)secondCrtValue : secondTableByte)), restoredEnemy.AiVariables[7]);
+        DetachedExpandedAiFixture.AssertSameRandom(useCrt ? table : afterSecondTable, continued.Capture().Random);
+        Assert.Equal(useCrt ? afterSecondCrt : crt, continued.Capture().NativeCrtRandom);
+    }
+
+    private static (BattleSession Battle, BattleCombatant Enemy) Create(byte opcode, byte[]? turn = null, GameplayTuning? tuning = null, byte[]? initialization = null, NativeCrtRandomState? crt = null)
+    {
+        byte[] script = initialization ?? (opcode == 14 ? [14, 220, 203, 0] : [14, 220, 255, 18, 220, 203, 0]);
         NativeBattleAiDefinition ai = new([script, turn ?? [0], [0], [0], [0]], Enumerable.Repeat(new NativeBattleAiAbility(0, 0, 0), 48).ToArray(), 0, []);
         BattleSession battle = new(new BattleDefinition
         {
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            NativeCrtRandom = crt,
+            Tuning = tuning ?? new(),
             Combatants =
             [
                 .. Enumerable.Range(0, 4).Select(row => new BattleCombatantDefinition { Id = $"party-{row}", Name = $"Party {row}", IsPlayer = true }),

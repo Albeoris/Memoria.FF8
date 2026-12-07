@@ -22,8 +22,10 @@ public sealed class NativeBattleAiRegionalContinuationTests
         Assert.False(AutoPlayController.IsAuthoredWithdrawal(null));
     }
 
-    [Fact]
-    public void OriginalRegionalEncountersInitializeRunAnEnemyTurnAndContinueAfterFork()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OriginalRegionalEncountersInitializeRunAnEnemyTurnAndContinueAfterFork(bool useCrt)
     {
         string directory = TestResources.GameDirectory;
         Assert.SkipUnless(Directory.Exists(directory), "Installed original regional encounter and battle resources are required.");
@@ -31,7 +33,13 @@ public sealed class NativeBattleAiRegionalContinuationTests
         using WorldAssets worldAssets = new(directory);
         ushort[] formations = new byte[] { 6, 4, 10, 24 }.SelectMany(ground => worldAssets.ReadRandomEncounterDefinition(24576, -29406, ground, 1)!.Formations).Distinct().Order().ToArray();
         Assert.Equal(Enumerable.Range(512, 10).Select(id => (ushort)id), formations);
-        AssertRegionalContinuation(directory, assets, formations, CreateSession(assets));
+        GameSession session = CreateSession(assets);
+        if (useCrt)
+        {
+            GameplayTuning tuning = session.State.GameplayPreferences.Tuning with { UseCrtBattleRandom = true };
+            session.ConfigureGameplayTuning(tuning, tuning);
+        }
+        AssertRegionalContinuation(directory, assets, formations, session);
     }
 
     [Fact]
@@ -236,6 +244,12 @@ public sealed class NativeBattleAiRegionalContinuationTests
         foreach (ushort formation in formations)
         {
             BattleDefinition definition = world.CreateEncounterBattle(formation);
+            if (definition.Tuning.UseCrtBattleRandom)
+            {
+                Assert.Equal(session.State.CrtRandom, definition.NativeCrtRandom);
+                Assert.NotEqual(definition.NativeCrtRandom, definition.NativeCrtRandomAfterInitialization);
+                Assert.Equal(NativeBattleRandomState.Initialize(0).Indexes.ToArray(), definition.InitialRandom!.Indexes.ToArray());
+            }
             Assert.Equal(session.State.CharacterVitals!.CombatParty.Where(row => row != 255).Select(row => (int)row), definition.Combatants.Where(actor => actor.IsPlayer).Select(actor => actor.MagicRecordId!.Value));
             BattleSession battle = StartBattle(world, assets, musicResources, definition, BattleAtbMode.Normal);
             BattlePresentationProcess process = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
@@ -257,7 +271,13 @@ public sealed class NativeBattleAiRegionalContinuationTests
             restored.Tick();
             Assert.Equal(battle.Outcome, restored.Outcome);
             Assert.Equal(battle.Presentation!.Graphics.Callback, restored.Presentation!.Graphics.Callback);
-            Assert.Equal(battle.Capture().NativeCrtRandom, restored.Capture().NativeCrtRandom);
+            BattleSnapshot after = battle.Capture();
+            BattleSnapshot continuedSnapshot = restored.Capture();
+            Assert.Equal(after.NativeCrtRandom, continuedSnapshot.NativeCrtRandom);
+            if (definition.Tuning.UseCrtBattleRandom)
+            {
+                Assert.Equal(definition.InitialRandom!.Indexes.ToArray(), after.Random!.Indexes.ToArray());
+            }
             Assert.Equal(battle.Combatants.Select(actor => (actor.Id, actor.CurrentHp, actor.Atb, actor.PersistentStatus)), restored.Combatants.Select(actor => (actor.Id, actor.CurrentHp, actor.Atb, actor.PersistentStatus)));
             Assert.Equal(battle.QueuedActions.Select(action => (action.ActorId, action.TargetId, action.Ability, action.ActionId)), restored.QueuedActions.Select(action => (action.ActorId, action.TargetId, action.Ability, action.ActionId)));
             Assert.Equal(battle.ActiveAction is { } activeAction ? (activeAction.ActorId, activeAction.TargetId, activeAction.Ability, activeAction.ActionId, activeAction.Phase) : default, restored.ActiveAction is { } continued ? (continued.ActorId, continued.TargetId, continued.Ability, continued.ActionId, continued.Phase) : default);
@@ -267,7 +287,7 @@ public sealed class NativeBattleAiRegionalContinuationTests
     private static BattleSession StartBattle(GameWorld world, GameAssets assets, NativeBattleMusicEntryResources musicResources, BattleDefinition definition, BattleAtbMode mode)
     {
         NativeBattleMusicEntryPreparation entry = NativeBattleMusicEntry.Prepare52CE30(checked((ushort)definition.EncounterId!.Value), definition.NativeFlags, new(1, null, null, null, 0, null), 5, -1, NativeGlobalSoundProcess.FromBufferlessColdProcess(), musicResources);
-        return GameWorld.CreateLiveBattleSession(definition with { NativeMusicProcess = entry.MusicProcess, NativeGlobalSoundProcess = entry.SoundProcess }, new GameplayPreferences { AtbMode = mode }, assets, world.BattleResources);
+        return GameWorld.CreateLiveBattleSession(definition with { NativeMusicProcess = entry.MusicProcess, NativeGlobalSoundProcess = entry.SoundProcess }, new GameplayPreferences { AtbMode = mode, Tuning = definition.Tuning }, assets, world.BattleResources);
     }
 
     private static GameSession LoadDolletParty()

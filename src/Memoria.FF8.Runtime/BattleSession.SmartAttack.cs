@@ -155,7 +155,7 @@ public sealed partial class BattleSession
 
     public static bool IsSmartSpell(BattleActionDefinition action)
     {
-        if (action.Ability != BattleAbility.Magic || action.Id is < 1 or > 56 || !action.Available || action.Allies || action.AllTargets ||
+        if (action.Ability != BattleAbility.Magic || action.Id is < 1 or > NativeMagicStock.MaximumSpellId || !action.Available || action.Allies || action.AllTargets ||
             action.NativeAction is not { Command: 2, AttackType: 2 or 22, Power: > 0, HitCount: 1, TargetFlags: byte flags } native ||
             (flags & 0x30) != 0x10 || (flags & 2) != 0)
         {
@@ -289,13 +289,15 @@ public sealed partial class BattleSession
             }
             NativeGunbladeSharedPhysical? shared = definition.NativeDamageStages?.GunbladeSharedPhysical;
             bool redirected = native is not null && RedirectWeaponSetupAttackType(FindWeaponSetupPower(actor, native, native.Command));
-            bool rollsPhysicalHit = (!gunblade && !redirected) || shared is not null;
+            bool rollsCritical = (!gunblade && !redirected) || shared is not null;
+            bool rollsPhysicalHit = rollsCritical || definition.NativeDamageStages?.GunbladeChecksAccuracy == true;
+            bool checkMaximumHit = definition.NativeDamageStages?.MaximumHitChecksAccuracy == true;
             int hit = native?.Hit ?? actor.Hit;
-            if (rollsPhysicalHit && !NativeBattleDamage.PhysicalHits(hit, actor.Luck, target.Evasion, target.Luck, NativeSavedStatusBits(actor), statuses, (statuses & 9) != 0 || hit == 255 ? 0 : draw()))
+            if (rollsPhysicalHit && !NativeBattleDamage.PhysicalHits(hit, actor.Luck, target.Evasion, target.Luck, NativeSavedStatusBits(actor), statuses, NativeBattleDamage.GuaranteesPhysicalHit(hit, statuses, checkMaximumHit) ? 0 : draw(), checkMaximumHit))
             {
                 return CompleteDamage(0);
             }
-            bool critical = rollsPhysicalHit && NativeBattleDamage.PhysicalCritical(native?.Critical ?? 0, actor.Luck, draw());
+            bool critical = rollsCritical && NativeBattleDamage.PhysicalCritical(native?.Critical ?? 0, actor.Luck, draw());
             int vitality = ReadNativePhysicalVitality(target, native, gunblade || redirected);
             int power = native is null ? actor.PhysicalPower : NativePhysicalFormulaPower(actor, target, native, gunblade ? (byte)253 : null);
             int damage = redirected ? ReadRedirectedWeaponDamage(actor, target, native!.Command, vitality, power, () => draw()).Damage

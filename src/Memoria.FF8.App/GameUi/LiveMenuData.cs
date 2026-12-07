@@ -13,9 +13,9 @@ namespace Memoria.FF8.GameUi;
 /// <summary>Projects canonical session owners and supported input kinds without creating or mutating native state.</summary>
 public static class LiveMenuData
 {
-    public static MenuData Build(GameState state, IReadOnlyDictionary<int, string>? names = null, LiveMenuCatalog? catalog = null, IReadOnlySet<int>? visibleCharacterRows = null, int? placeId = null, bool includeJunctionPlanner = true)
+    public static MenuData Build(GameState state, IReadOnlyDictionary<int, string>? names = null, LiveMenuCatalog? catalog = null, IReadOnlySet<int>? visibleCharacterRows = null, int? placeId = null, bool includeJunctionPlanner = true, NativeMenuRules? menuRules = null)
     {
-        return BuildCore(state, names, catalog, visibleCharacterRows, placeId, includeJunctionPlanner, null);
+        return BuildCore(state, names, catalog, visibleCharacterRows, placeId, includeJunctionPlanner, null, menuRules);
     }
 
     internal static MenuData BuildJunctionSnapshot(GameState state, IReadOnlyDictionary<int, string>? names, LiveMenuCatalog? catalog, int? placeId, MenuData? baseline = null, IReadOnlySet<int>? changedRows = null, Func<int, BattleNativePlayerStatRules>? readRules = null)
@@ -26,7 +26,7 @@ public static class LiveMenuData
 
     private sealed record JunctionReadOptions(MenuData? Baseline, IReadOnlySet<int>? ChangedRows, Func<int, BattleNativePlayerStatRules>? ReadRules);
 
-    private static MenuData BuildCore(GameState state, IReadOnlyDictionary<int, string>? names, LiveMenuCatalog? catalog, IReadOnlySet<int>? visibleCharacterRows, int? placeId, bool includeJunctionPlanner, JunctionReadOptions? junction)
+    private static MenuData BuildCore(GameState state, IReadOnlyDictionary<int, string>? names, LiveMenuCatalog? catalog, IReadOnlySet<int>? visibleCharacterRows, int? placeId, bool includeJunctionPlanner, JunctionReadOptions? junction, NativeMenuRules? menuRules = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         string Text(string id, string original) => catalog?.SystemText(id, original) ?? original;
@@ -94,10 +94,9 @@ public static class LiveMenuData
             result.SupportedActions.Add("item-use");
             result.SupportedActions.Add("item-battle");
         }
-        if (junction is null && state.SeeD is { SalaryUiEnabled: true } seeD)
+        if (junction is null)
         {
-            seeD.Validate();
-            result.SeeDRank = seeD.RankPoints / 100;
+            result.SeeDRank = (menuRules ?? NativeMenuRules.Original).VisibleSeeDRank(state);
         }
         if (state.CharacterVitals is { } vitals)
         {
@@ -250,11 +249,11 @@ public static class LiveMenuData
                         {
                             character.AvailableMagicJunctionAbilities.Add(choice);
                         }
-                        if (ability is >= 20 and < 39)
+                        if (vitals.MenuDefinitions.IsEquippableCommand(ability))
                         {
                             character.AvailableCommands.Add(choice);
                         }
-                        if (ability is >= 39 and < 83 && !NativeCharacterVitals.IsGuardianForcePassiveAbility(ability))
+                        if (vitals.MenuDefinitions.IsEquippablePassive(ability))
                         {
                             character.AvailableAbilities.Add(choice);
                         }
@@ -658,6 +657,7 @@ public sealed partial class LiveMenuCatalog
     private readonly string?[] abilityNames;
     private readonly string?[] abilityDescriptions;
     private ResourceService? resources;
+    private ImmutableArray<NativeGuardianForceAbilityExtension> abilityExtensions = [];
     private readonly string[] cardDescriptions;
     private readonly MngrpStringTable shopText;
     private readonly MngrpStringTable generalMenuText;
@@ -714,6 +714,7 @@ public sealed partial class LiveMenuCatalog
         byte[] itemIconKinds = assets.ReadItemIconKinds();
         LiveMenuCatalog catalog = new(tables.KernelBytes, tables.Kernel, guardianForceNames, cardDescriptions, textArchive, fieldItems, itemIconKinds, tripleTriad, assets.ReadNativeTextTerms());
         catalog.resources = assets.Resources;
+        catalog.abilityExtensions = NativeGuardianForceAbilityResource.Read(assets.Resources)?.Extensions ?? [];
         catalog.fieldCastFlags = NativeMagicMenuTables.ReadFieldCastFlags(ReadMenu("mmagic.bin"));
         catalog.magicSortOrders = NativeMagicMenuTables.ReadSortOrders(ReadMenu("magsort.bin"));
         catalog.magicSortText = NativeMagicMenuTables.ReadSortText(textArchive.GetSection<MngrpStringTableGroupSection>(1), catalog.magicSortOrders);
@@ -786,7 +787,7 @@ public sealed partial class LiveMenuCatalog
 
     public bool IsFieldMagic(int id, NativeCommandSeal seals = NativeCommandSeal.None)
     {
-        if ((uint)id >= kernel.MagicSpells.Count || fieldCastFlags[id] == 0 || seals.HasFlag(NativeCommandSeal.Magic))
+        if ((uint)id >= kernel.MagicSpells.Count || (uint)id >= fieldCastFlags.Length || fieldCastFlags[id] == 0 || seals.HasFlag(NativeCommandSeal.Magic))
         {
             return false;
         }
@@ -797,8 +798,8 @@ public sealed partial class LiveMenuCatalog
     public string? WeaponName(int id) => FormatDescription((uint)id < kernel.Weapons.Count ? LocalizedKernel(nameof(kernel.Weapons), "Name", id, kernel.Weapons[id].Name) : null);
     public string? CommandName(int id) => FormatDescription((uint)id < kernel.BattleCommands.Count ? LocalizedKernel(nameof(kernel.BattleCommands), "Name", id, kernel.BattleCommands[id].Name) : null);
     public string? ItemName(int id) => FormatDescription(EncodedItemName(id));
-    internal string? EncodedItemName(int id) => (uint)id < kernel.BattleItems.Count ? LocalizedKernel(nameof(kernel.BattleItems), "Name", id, kernel.BattleItems[id].Name) : id >= kernel.BattleItems.Count && id - kernel.BattleItems.Count < kernel.FieldItems.Count ? LocalizedKernel(nameof(kernel.FieldItems), "Name", id - kernel.BattleItems.Count, kernel.FieldItems[id - kernel.BattleItems.Count].Name) : null;
-    public string? ItemDescription(int id) => FormatDescription((uint)id < kernel.BattleItems.Count ? LocalizedKernel(nameof(kernel.BattleItems), "Description", id, kernel.BattleItems[id].Description) : id >= kernel.BattleItems.Count && id - kernel.BattleItems.Count < kernel.FieldItems.Count ? LocalizedKernel(nameof(kernel.FieldItems), "Description", id - kernel.BattleItems.Count, kernel.FieldItems[id - kernel.BattleItems.Count].Description) : null);
+    internal string? EncodedItemName(int id) => (uint)id < NativeShopDefinitionReader.FirstFieldItemId && id < kernel.BattleItems.Count ? LocalizedKernel(nameof(kernel.BattleItems), "Name", id, kernel.BattleItems[id].Name) : id >= NativeShopDefinitionReader.FirstFieldItemId && id - NativeShopDefinitionReader.FirstFieldItemId < kernel.FieldItems.Count ? LocalizedKernel(nameof(kernel.FieldItems), "Name", id - NativeShopDefinitionReader.FirstFieldItemId, kernel.FieldItems[id - NativeShopDefinitionReader.FirstFieldItemId].Name) : null;
+    public string? ItemDescription(int id) => FormatDescription((uint)id < NativeShopDefinitionReader.FirstFieldItemId && id < kernel.BattleItems.Count ? LocalizedKernel(nameof(kernel.BattleItems), "Description", id, kernel.BattleItems[id].Description) : id >= NativeShopDefinitionReader.FirstFieldItemId && id - NativeShopDefinitionReader.FirstFieldItemId < kernel.FieldItems.Count ? LocalizedKernel(nameof(kernel.FieldItems), "Description", id - NativeShopDefinitionReader.FirstFieldItemId, kernel.FieldItems[id - NativeShopDefinitionReader.FirstFieldItemId].Description) : null);
 
     internal static string? FormatText(string? encoded, IReadOnlyDictionary<int, string>? names = null, ITextTermSource? terms = null) => encoded is null ? null : DialogueTextFormatter.Format(encoded, names, terms: terms).Replace('\n', ' ');
 
@@ -809,7 +810,7 @@ public sealed partial class LiveMenuCatalog
     private string? FormatDescription(string? encoded) => FormatText(encoded, textNames, terms);
     public string? AbilityName(int id)
     {
-        return (uint)id < abilityNames.Length && AbilityIdentity(id) is { } identity ? FormatDescription(LocalizedKernel(identity.Collection, "Name", identity.Ordinal, abilityNames[id])) : null;
+        return (uint)id < abilityNames.Length && AbilityIdentity(id) is { } identity ? FormatDescription(LocalizedKernel(identity.Collection, "Name", identity.Ordinal, abilityNames[id])) : FormatDescription(abilityExtensions.FirstOrDefault(extension => extension.Ability == id)?.Name);
     }
 
     public string? AbilityDescription(int id)
@@ -819,6 +820,6 @@ public sealed partial class LiveMenuCatalog
 
     private string? NativeAbilityDescription(int id)
     {
-        return (uint)id < abilityDescriptions.Length && AbilityIdentity(id) is { } identity ? FormatDescription(LocalizedKernel(identity.Collection, "Description", identity.Ordinal, abilityDescriptions[id])) : null;
+        return (uint)id < abilityDescriptions.Length && AbilityIdentity(id) is { } identity ? FormatDescription(LocalizedKernel(identity.Collection, "Description", identity.Ordinal, abilityDescriptions[id])) : FormatDescription(abilityExtensions.FirstOrDefault(extension => extension.Ability == id)?.Description);
     }
 }

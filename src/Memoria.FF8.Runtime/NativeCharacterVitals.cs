@@ -67,6 +67,9 @@ public sealed record NativeCharacterVital([property: JsonRequired] byte Characte
 /// <summary>Saved character records and three combat slots. The first eight rows retain their original physical meaning.</summary>
 public sealed partial record NativeCharacterVitals
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SavedStockIdentity? SpellIdentities { get; init; }
+
     public const string InitializationRule = "ff8-en-init-out-56da10-saved-stat-inputs-495ef0-v1";
     [JsonRequired]
     public required int Version { get; init; }
@@ -157,7 +160,7 @@ public sealed partial record NativeCharacterVitals
                 }
             }
         }
-        int abilityCount = MenuDefinitions is { AbilityPoints.IsDefault: false } menu ? menu.AbilityPoints.Length : 0;
+        int abilityCount = MenuDefinitions is { AbilityPoints.IsDefault: false } menu ? menu.AbilityCount : 0;
         foreach (NativeGuardianForceVital gf in GuardianForces)
         {
             if (gf.Progression is { } progression && !IsValidGuardianForceProgression(progression, abilityCount))
@@ -184,9 +187,17 @@ public sealed partial record NativeCharacterVitals
         }
         MagicSystem.Validate(Records.Length);
         Definitions.Validate();
+        if (MagicSystem.RecordZeroExtension.Any(stock => !SupportsStockedSpell(stock.SpellId)) || MagicSystem.Reservations.Any(reservation => !SupportsStockedSpell(reservation.SpellId)))
+        {
+            throw new InvalidDataException("Saved stock or a cast reservation references a spell outside its selected kernel.");
+        }
         MenuDefinitions?.Validate();
         foreach (NativeCharacterVital record in Records)
         {
+            if (record.MagicInventory.Any(stock => stock is { SpellId: > 0, Count: > 0 } && !SupportsStockedSpell(stock.SpellId)))
+            {
+                throw new InvalidDataException("A saved stock entry references a spell outside its selected kernel.");
+            }
             record.HitPoints.Validate();
             record.Growth.Validate();
             if (record.Junction is null)
@@ -204,11 +215,11 @@ public sealed partial record NativeCharacterVitals
             return false;
         }
         // The native learned bank addresses abilities in two 64-bit words.
-        Span<ulong> visited = stackalloc ulong[2];
+        Span<ulong> visited = stackalloc ulong[4];
         visited.Clear();
         foreach (GuardianForceAbilityProgress entry in progression.Abilities)
         {
-            if (entry is null || entry.Ability <= 0 || entry.Ability >= abilityCount || entry.Ability >= 128 || entry.EarnedPoints is < 0 or > 255 || entry.Learned && entry.Forgotten)
+            if (entry is null || entry.Ability <= 0 || entry.Ability >= abilityCount || entry.Ability >= NativeGuardianForceAbilityExtension.EndAbility || entry.EarnedPoints is < 0 or > 255 || entry.Learned && entry.Forgotten)
             {
                 return false;
             }

@@ -24,6 +24,7 @@ public sealed partial class BattleSession
         public byte AttackClass { get; set; } = (byte)(action.AttackFlags & 3);
         public BattleModelOwner? CoverSource { get; } = coverSource;
         public NativeBattleContactHalf? Secondary { get; set; }
+        public byte? ImmuneStatusIndex { get; set; }
         public bool CommittingSecondary { get; set; }
         public bool EncounterRedirectedDamage { get; set; }
         public bool PrimaryDeathCallbackClearsKoMirror { get; set; }
@@ -125,7 +126,7 @@ public sealed partial class BattleSession
         {
             saved &= 0xFFFE;
         }
-        NativeBattleContactHalf primary = NativeBattleContactHalf.FromScratch(contact.PrimaryOwner, contact.Sequence, contact.Flags, contact.HitFlags, saved, contact.Magnitude, battle, contact.CoverSource);
+        NativeBattleContactHalf primary = NativeBattleContactHalf.FromScratch(contact.PrimaryOwner, contact.Sequence, contact.Flags, contact.HitFlags, saved, contact.Magnitude, battle, contact.CoverSource) with { ImmuneStatusIndex = contact.ImmuneStatusIndex };
         if (contact.Magnitude > short.MaxValue && (contact.HitFlags & 1) == 0)
         {
             primary = primary with { ExtendedDamageAmount = contact.Magnitude };

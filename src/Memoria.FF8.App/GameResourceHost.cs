@@ -304,7 +304,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         }
         StartupPolicy startupPolicy = StartupPolicy.FromCatalog(catalog);
         GameplayTuningPolicy gameplayPolicy = GameplayTuningPolicy.FromCatalog(catalog, statusMods);
-        if (!JunctionEncodedResources.TryPrepare(catalog, out IReadOnlyList<EncodedResource> encodedResources, out IReadOnlyList<ModDiagnostic> encodedDiagnostics))
+        if (!JunctionEncodedResources.TryPrepare(catalog, source, Resources.ResourceLanguage, out IReadOnlyList<EncodedResource> encodedResources, out IReadOnlyList<ModDiagnostic> encodedDiagnostics))
         {
             return new ModPreparationResult(false, Diagnostics: encodedDiagnostics);
         }
@@ -341,7 +341,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         using NativeDataResourceValidator dataValidator = new(dataCandidate);
         foreach (EncodedResource resource in encodedResources.OrderBy(resource => NativeDataResourceFiles.Classify(resource.Key) == NativeDataResourceKind.Kernel ? 0 : NativeDataResourceFiles.Classify(resource.Key) == NativeDataResourceKind.Enemy ? 2 : 1))
         {
-            ModFile owner = catalog.Files.First(file => file.Format == ModFormat.Junction && $"{file.PackageId}:{file.RelativePath}" == resource.Content.Provenance);
+            ModFile owner = catalog.Files.First(file => $"{file.PackageId}:{file.RelativePath}" == resource.Content.Provenance);
             try
             {
                 if (JunctionEncodedResources.FieldGroup(resource.Key) is not null)
@@ -351,7 +351,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
                 ResourceContent? original = source.Find(resource.Key);
                 if (NativeDataResourceFiles.Classify(resource.Key) is NativeDataResourceKind kind)
                 {
-                    if (original is null && kind is not (NativeDataResourceKind.Texture or NativeDataResourceKind.CompressedImage or NativeDataResourceKind.WorldSettings))
+                    if (original is null && kind is not (NativeDataResourceKind.Texture or NativeDataResourceKind.CompressedImage or NativeDataResourceKind.WorldSettings or NativeDataResourceKind.GuardianForceAbilityIdentities))
                     {
                         throw new NotSupportedException($"The selected game source does not provide resource {resource.Key}.");
                     }
@@ -368,7 +368,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
                     {
                         staticFileDiagnostics.Add(new("resource-unused", $"Standalone refinement table {resource.Key} was validated and published, but the current native menu consumes the embedded menu-group tables.", owner.PackageId, owner.RelativePath));
                     }
-                    else if (original is null && kind != NativeDataResourceKind.WorldSettings)
+                    else if (original is null && kind is not (NativeDataResourceKind.WorldSettings or NativeDataResourceKind.GuardianForceAbilityIdentities))
                     {
                         staticFileDiagnostics.Add(new("resource-unused", $"Resource {resource.Key} was validated and published, but the selected source provides no original target for this identity.", owner.PackageId, owner.RelativePath));
                     }
@@ -389,7 +389,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
                 else
                 {
                     original = original ?? throw new NotSupportedException($"The selected game source does not provide resource {resource.Key}.");
-                    BattleAssets.ValidateBattleModelResource(resource.Content, original);
+                    BattleAssets.ValidateBattleModelResource(resource.Content, original, dataCandidate);
                 }
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or ArgumentException or NotSupportedException or OverflowException or UnauthorizedAccessException)
@@ -399,14 +399,20 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
                 invalidDataDiagnostics.AddRange(relatedOwners.Select(related => new ModDiagnostic("Junction.InvalidEncodedResource", $"{resource.Key}: {exception.Message}", related.PackageId, related.RelativePath)));
             }
         }
-        IReadOnlyList<ModDiagnostic> fieldResourceDiagnostics = ValidateFieldReplacementResources(catalog, encodedResources, installedFallback, out IReadOnlyList<EncodedResource> acceptedFieldResources);
         if (invalidDataDiagnostics.Count > 0)
         {
-            return new ModPreparationResult(false, Diagnostics: encodedDiagnostics.Concat(staticFileDiagnostics).Concat(invalidDataDiagnostics).Concat(fieldResourceDiagnostics).ToArray());
+            IReadOnlyList<ModDiagnostic> invalidFieldDiagnostics = ValidateFieldReplacementResources(catalog, encodedResources, installedFallback, out _);
+            return new ModPreparationResult(false, Diagnostics: encodedDiagnostics.Concat(staticFileDiagnostics).Concat(invalidDataDiagnostics).Concat(invalidFieldDiagnostics).ToArray());
         }
-        if (!TryPrepareFieldScripts(catalog, fieldScriptContentLanguage ?? SelectedLocalizationLanguage(localization!, Mods.LocalizationPrimaryTarget), acceptedFieldResources, out encodedResources, out IReadOnlyList<string> fieldScriptPackages, out IReadOnlyList<ModDiagnostic> scriptDiagnostics))
+        // Patches anchor to the selected source. Validate the composed field before publication.
+        if (!TryPrepareFieldScripts(catalog, fieldScriptContentLanguage ?? SelectedLocalizationLanguage(localization!, Mods.LocalizationPrimaryTarget), encodedResources, out IReadOnlyList<EncodedResource> composedResources, out IReadOnlyList<string> fieldScriptPackages, out IReadOnlyList<ModDiagnostic> scriptDiagnostics))
         {
             return new ModPreparationResult(false, Diagnostics: scriptDiagnostics);
+        }
+        IReadOnlyList<ModDiagnostic> fieldResourceDiagnostics = ValidateFieldReplacementResources(catalog, composedResources, installedFallback, out encodedResources);
+        if (fieldResourceDiagnostics.Any(issue => issue.Code == "Junction.InvalidFieldResource" && catalog.Files.Any(file => file.PackageId == issue.PackageId && file.RelativePath == issue.RelativePath && FieldScriptMods.IsFieldScript(file))))
+        {
+            return new ModPreparationResult(false, Diagnostics: fieldResourceDiagnostics);
         }
         if (!JunctionTextResources.TryPrepare(catalog, out IReadOnlyList<StaticTextResource> textResources, out IReadOnlyList<ModDiagnostic> textDiagnostics))
         {

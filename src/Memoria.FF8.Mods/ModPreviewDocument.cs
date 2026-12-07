@@ -219,7 +219,7 @@ public sealed class ModPreviewDocument : IDisposable
         if (package.Format == ModFormat.Junction)
         {
             string ini = Directory.Exists(package.RootDirectory) ? Path.Combine(package.RootDirectory, "mod.ini") : package.RootDirectory + ".ini";
-            JunctionModPackage imported = JunctionModImporter.Open(package.ResourceRoot, useInstalledOptions ? ModConfiguration.ReadJunctionOptions(ini) : null);
+            JunctionModPackage imported = JunctionModImporter.OpenForDiscovery(package.ResourceRoot, useInstalledOptions ? ModConfiguration.ReadJunctionOptions(ini) : null);
             junction = imported.Manifest;
             package = package with { JunctionMetadata = junction };
             bool folder = Directory.Exists(package.ResourceRoot);
@@ -729,7 +729,7 @@ public sealed class ModPreviewDocument : IDisposable
         int id = json.RootElement.GetProperty("id").GetInt32();
         ItemOverride change = overrides.Find(id)!;
         KernelData kernel = KernelData.ReadFromArray(resources.Read(new("main/kernel.bin")), NativeTextEncoding.Create(resources.Source.Language));
-        string label = (id < kernel.BattleItems.Count ? kernel.BattleItems[id].Name : kernel.FieldItems.ElementAtOrDefault(id - kernel.BattleItems.Count)?.Name) ?? $"Item {id}";
+        string label = (id < NativeShopDefinitionReader.FirstFieldItemId ? kernel.BattleItems.ElementAtOrDefault(id)?.Name : kernel.FieldItems.ElementAtOrDefault(id - NativeShopDefinitionReader.FirstFieldItemId)?.Name) ?? $"Item {id}";
         NativeFieldItem original = new(items[id * 4], items[id * 4 + 1], items[id * 4 + 2], items[id * 4 + 3]);
         bool nativeUse = original.SupportsCharacterUse || original.SupportsGuardianForceUse || original.SupportsRestUse || original.SupportsNameUse || original.SupportsBlueMagicUse || original.SupportsBattleUse || original.SupportsInventoryUse || original.Type == (byte)ItemType.Magazine;
         string originalText = label + "\n" + (nativeUse ? "Original inventory action" : "Use unavailable");
@@ -749,11 +749,11 @@ public sealed class ModPreviewDocument : IDisposable
             return null;
         }
         ModCatalogSnapshot selected = new(catalog.Generation, catalog.Packages, [file]);
-        if (!JunctionEncodedResources.TryPrepareModelPreview(selected, out IReadOnlyList<EncodedResource> encoded, out IReadOnlyList<ModDiagnostic> diagnostics))
+        using IResourceSource beforeSource = GameDataSourceFactory.Open(profile.GameDirectory, profile.ModelSourceDirectory, profile.Language);
+        if (!JunctionEncodedResources.TryPrepareModelPreview(selected, beforeSource, profile.Language, out IReadOnlyList<EncodedResource> encoded, out IReadOnlyList<ModDiagnostic> diagnostics))
         {
             throw new InvalidDataException(string.Join(Environment.NewLine, diagnostics.Select(error => error.Message)));
         }
-        using IResourceSource beforeSource = GameDataSourceFactory.Open(profile.GameDirectory, profile.ModelSourceDirectory, profile.Language);
         using GameAssets beforeAssets = new(profile.GameDirectory, resources: new(beforeSource, profile.Language));
         ModelCatalogEntry? entry = modelLibrary
             ? beforeAssets.EnumerateFieldModelSources(cancellationToken).FirstOrDefault(model => StringComparer.OrdinalIgnoreCase.Equals(model.ModelLibraryResource, key.Path))

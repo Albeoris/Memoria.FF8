@@ -5,6 +5,17 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class SaveTransferCommandTests : IDisposable
 {
+    [Fact]
+    public void FfNxSourceKernelFingerprintIsAnImportOnlyDigest()
+    {
+        string digest = new('a', 64);
+        SaveTransferCommand.Options options = SaveTransferCommand.Parse(["source.ff8", "--output", "new.json", "--source-kernel-sha256", digest], true);
+        Assert.Equal(digest, options.SourceKernelSha256);
+        Assert.Throws<ArgumentException>(() => SaveTransferCommand.Parse(["source.ff8", "--output", "new.json", "--source-kernel-sha256", "kernel.bin"], true));
+        Assert.Throws<ArgumentException>(() => SaveTransferCommand.Parse(["source.ff8", "--output", "new.json", "--source-kernel-sha256", digest, "--source-kernel-sha256", digest], true));
+        Assert.Throws<ArgumentException>(() => SaveTransferCommand.Parse(["source.json", "--output", "export.ff8", "--source-kernel-sha256", digest], false));
+    }
+
     private readonly string directory = Path.Combine(Path.GetTempPath(), "Memoria.FF8-save-transfer-" + Guid.NewGuid().ToString("N"));
 
     [Theory]

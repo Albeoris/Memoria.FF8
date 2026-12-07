@@ -107,7 +107,7 @@ public sealed partial class ModPackageInstaller
         string id = installed.Descriptor.RuntimePackageId;
         ModPackage package = new(id, installed.Descriptor.Name, ModFormat.Memoria, null, true, ModEffectiveStatus.Active, "") { Descriptor = installed.Descriptor };
         ModCatalogSnapshot catalog = new(0, [package], installed.Manifest.Features.SelectMany(feature => feature.Mount ?? []).Distinct()
-            .Select(mount => new ModFile(id, ModFormat.Memoria, mount.Path, 0, () => installed.Files[mount.Path])
+            .Select(mount => new ModFile(id, ModFormat.Memoria, mount.Contract == FieldScriptMods.Contract ? $"compatibility/{installed.Release.Id}/{mount.Path}" : mount.Path, 0, () => installed.Files[mount.Path])
             {
                 CompatibilityDescriptor = installed.Descriptor,
                 CompatibilityContract = mount.Contract
@@ -119,6 +119,7 @@ public sealed partial class ModPackageInstaller
             || !PostActionHpCostMods.TryPrepare(catalog, out _, out diagnostics)
             || !NativeGameplayRules.TryPrepare(catalog, out _, out diagnostics)
             || !NativeMenuRuleMods.TryPrepare(catalog, out _, out diagnostics)
+            || !FieldScriptMods.TryPrepare(catalog, out _, out diagnostics)
             || !BattleDrawMods.TryPrepare(catalog, out _, out diagnostics)
             || !BattleStatusTimingMods.TryPrepare(catalog, out _, out diagnostics))
         {
@@ -131,6 +132,18 @@ public sealed partial class ModPackageInstaller
         foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == NativeEffectPresentationPolicies.Contract))
         {
             _ = NativeEffectPresentationPolicies.Validate(file.ReadBytes());
+        }
+        foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == NativeEnemyFixedLevelResources.Contract))
+        {
+            _ = NativeEnemyFixedLevelResources.Validate(file.ReadBytes());
+        }
+        foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == JunctionEncodedResources.GuardianForceAbilityIdentityContract))
+        {
+            _ = JunctionEncodedResources.ReadGuardianForceAbilityIdentityMap(file);
+        }
+        foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == NativeStockIdentityResources.Contract))
+        {
+            _ = NativeStockIdentityResources.ReadDocument(file.ReadBytes());
         }
     }
 

@@ -627,7 +627,7 @@ internal sealed partial class GameWorld
             int recipe = definitions.FindRecipeIndex(supportMagicRefinement, reflectIngredient);
             if (recipe >= 0 && definitions.Recipe(supportMagicRefinement, recipe) is { Output: reflect, IngredientCount: 1, OutputCount: 20 })
             {
-                int batches = definitions.MaximumBatches(vitals, economy, session.State.CardInventory, supportMagicRefinement, recipe, defender);
+                int batches = definitions.MaximumBatches(vitals, economy, session.State.CardInventory, supportMagicRefinement, recipe, defender, requireLearnedGuardianLevel: GameplayPolicy.MenuRules.RequireLearnedGuardianRefinementLevel);
                 if (batches > 0 && Apply(new(PlayerActionKind.RefineItems, supportMagicRefinement, Text: FormattableString.Invariant($"{recipe}:{defender}"), Quantity: batches)).Accepted)
                 {
                     return true;

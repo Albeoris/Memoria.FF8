@@ -90,6 +90,51 @@ public sealed class NativeInitialDataResourceTests
     }
 
     [Fact]
+    public void AppendedInstalledKernelItemsSelectExtendedInventoryAndOnlyActualBattleRows()
+    {
+        string directory = TestResources.GameDirectory;
+        using GameAssets assets = new(directory);
+        ResourceKey kernelKey = new("main/kernel.bin");
+        byte[] kernel = assets.ReadResource(kernelKey);
+        NativeEconomy stock = assets.ReadNewGameEconomy();
+        Assert.Equal(NativeEconomy.ItemSlotCount, stock.Items.Length);
+
+        int[] sections = NativeKernelDirectory.Read(kernel);
+        byte[] battle = new byte[48];
+        battle.AsSpan(0, 4).Fill(byte.MaxValue);
+        kernel.AsSpan(sections[7] + 24, 24).CopyTo(battle.AsSpan(24));
+        byte[] field = new byte[57 * 4];
+        for (int row = 0; row < 57; row++)
+        {
+            kernel.AsSpan(sections[8], 4).CopyTo(field.AsSpan(row * 4));
+        }
+        byte[] selected = new byte[kernel.Length + battle.Length + field.Length];
+        kernel.AsSpan(0, sections[8]).CopyTo(selected);
+        battle.CopyTo(selected, sections[8]);
+        kernel.AsSpan(sections[8], sections[9] - sections[8]).CopyTo(selected.AsSpan(sections[8] + battle.Length));
+        field.CopyTo(selected, sections[9] + battle.Length);
+        kernel.AsSpan(sections[9]).CopyTo(selected.AsSpan(sections[9] + battle.Length + field.Length));
+        for (int section = 8; section < 56; section++)
+        {
+            int offset = sections[section] + battle.Length + (section == 8 ? 0 : field.Length);
+            BinaryPrimitives.WriteInt32LittleEndian(selected.AsSpan(4 + section * 4), offset);
+        }
+
+        using IResourceSource source = GameDataSourceFactory.Open(directory);
+        ResourceService resources = new(source);
+        resources.Prepare(null, encodedResources: [new(kernelKey, "bin", 1, "fixture", selected)]).Commit();
+        using GameAssets selectedAssets = new(directory, resources: resources);
+        NativeEconomy extended = selectedAssets.ReadNewGameEconomy();
+        Assert.Equal(stock.Items, extended.Items[..NativeEconomy.ItemSlotCount]);
+        Assert.Equal(57, extended.Items.Skip(NativeEconomy.ItemSlotCount).Count(item => item == new NativeItemStock(0, 0)));
+        BattleActionCatalog catalogue = BattleActionKernelReader.ReadCatalogue(selected, "en");
+        Assert.Equal(Enumerable.Range(1, 32).Append(200), catalogue.Actions.Where(action => action.Ability == BattleAbility.Item).Select(action => action.Id));
+        Assert.Contains(catalogue.NativeActions, action => action is { Command: 4, ActionId: 200, KernelIndex: 34 });
+        Assert.DoesNotContain(catalogue.NativeActions, action => action.Command == 4 && action.ActionId is 199 or 255);
+        Assert.Contains(catalogue.Records, record => record is { Section: 7, Index: 33 });
+    }
+
+    [Fact]
     public void ExternalTemplatesReachEveryNativeInitializerWithoutTruncation()
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_INITIAL_DATA_FIXTURES");

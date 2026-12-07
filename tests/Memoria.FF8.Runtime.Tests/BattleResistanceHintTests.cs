@@ -160,13 +160,26 @@ public sealed class BattleResistanceHintTests
         return battle.GetResistanceHintProfile(battle.Combatants[0], ability, action);
     }
 
-    private static BattleSession Create(bool scanned = true, uint flags = 0, ushort savedStatuses = 0, uint battleStatuses = 0, byte[]? resistances = null, BattleNativeAction? attack = null)
+    [Theory]
+    [InlineData(false, 1, BattleResistanceHintRating.Ineffective)]
+    [InlineData(true, 3, BattleResistanceHintRating.Neutral)]
+    public void AttackHintsRateTheSelectedElementDefenseAggregation(bool average, byte shown, BattleResistanceHintRating rating)
+    {
+        BattleNativeAction spell = Contact() with { Element = 3 };
+        BattleSession session = Create(averageElements: average);
+        BattleResistanceHintProfile profile = Profile(session, spell);
+        Assert.Equal(shown, profile.ElementMask);
+        Assert.Equal(rating, session.RateResistanceHints(session.Combatants[1], profile));
+    }
+
+    private static BattleSession Create(bool scanned = true, uint flags = 0, ushort savedStatuses = 0, uint battleStatuses = 0, byte[]? resistances = null, BattleNativeAction? attack = null, bool averageElements = false)
     {
         NativeScannedModels history = new(NativeInputConfiguration.OriginalInitHash, [0, 0, 0, 0, 0]);
         return new(new BattleDefinition
         {
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
             NativeScannedModels = scanned ? history.Add(2) : history,
+            NativeDamageStages = averageElements ? new(null, null, null, null) { AverageElementDefense = true } : null,
             Combatants =
             [
                 new() { Id = "party", Name = "Party", IsPlayer = true, NativeAttack = attack is null ? null : attack with { Command = 1, ActionId = 0, KernelSection = 4, KernelIndex = 0 } },

@@ -170,6 +170,24 @@ public sealed partial class NativeBattleSpecialActionTests
         Assert.Contains(battle.Events, entry => entry.Kind == "NativeText" && entry.Message == $"Item{item}{suffix}");
     }
 
+    [Fact]
+    public void AngeloSearchConsumesTwoSuccessiveCrtValuesWhenBattleRandomSharesTheCrt()
+    {
+        BattleSession battle = Create(23, configure: source => source with { Tuning = source.Tuning with { UseCrtBattleRandom = true } });
+        NativeBattleRandomState table = battle.Capture().Random!;
+        NativeCrtRandomState first = NativeCrtRandomState.FromColdProcess().Draw(out ushort category);
+        NativeCrtRandomState expected = first.Draw(out ushort roll);
+        Assert.Equal((ushort)41, category);
+
+        QueueSearch(battle);
+        StartHostedAction(battle);
+        Complete(battle);
+
+        Assert.Equal(expected, battle.Capture().NativeCrtRandom);
+        DetachedExpandedAiFixture.AssertSameRandom(table, battle.Capture().Random);
+        Assert.Equal((roll & 7) + 1, Assert.Single(battle.Items).Id);
+    }
+
     [Theory]
     [InlineData(32, "friendship")]
     [InlineData(65, "mogs_amulet")]

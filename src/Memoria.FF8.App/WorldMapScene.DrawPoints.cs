@@ -132,7 +132,8 @@ internal sealed partial class WorldMapScene
         {
             return state with { DrawPoint = point };
         }
-        if (point.MagicId is < 1 or > 56)
+        NativeCharacterVitals vitals = session.State.CharacterVitals ?? throw new NotSupportedException("World Draw requires its saved party.");
+        if (!vitals.SupportsStockedSpell(point.MagicId))
         {
             throw new InvalidDataException("World Draw point has an invalid spell selector.");
         }

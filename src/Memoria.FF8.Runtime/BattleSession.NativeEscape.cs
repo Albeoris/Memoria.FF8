@@ -17,6 +17,37 @@ public sealed record NativeBattleEscapeState
     }
 }
 
+public sealed record NativeEscapeHealthRule(
+    [property: System.Text.Json.Serialization.JsonRequired] byte DifficultMinimum,
+    [property: System.Text.Json.Serialization.JsonRequired] byte StandardMinimum,
+    [property: System.Text.Json.Serialization.JsonRequired] byte EasyMinimum)
+{
+    public void Validate()
+    {
+        if (DifficultMinimum > 16 || StandardMinimum > 64 || EasyMinimum > 128)
+        {
+            throw new InvalidDataException("A health-scaled escape minimum exceeds its base threshold.");
+        }
+    }
+
+    public byte Threshold(byte original, long currentHp, long maximumHp)
+    {
+        if (maximumHp == 0 || original == byte.MaxValue)
+        {
+            return original;
+        }
+        byte minimum = original switch
+        {
+            16 => DifficultMinimum,
+            64 => StandardMinimum,
+            128 => EasyMinimum,
+            _ => throw new ArgumentOutOfRangeException(nameof(original))
+        };
+        long missing = maximumHp - Math.Clamp(currentHp, 0, maximumHp);
+        return (byte)Math.Max(minimum, original * missing / maximumHp);
+    }
+}
+
 public static class NativeBattleEscapeRules
 {
     public static bool Eligible(ushort savedStatuses, uint battleStatuses, uint combatantFlags)
@@ -35,7 +66,7 @@ public static class NativeBattleEscapeRules
         };
     }
 
-    public static bool Succeeds(byte random, byte threshold) => random <= threshold;
+    public static bool Succeeds(byte random, byte threshold) => threshold != 0 && random <= threshold;
 }
 
 public sealed partial class BattleSession
@@ -71,7 +102,7 @@ public sealed partial class BattleSession
             process.SetEscapePresentationHeld(nativeEscape.Held);
             nativeEscape = nativeEscape with { PresentationHeld = nativeEscape.Held };
         }
-        if (!nativeEscape.Held)
+        if (!nativeEscape.Held || definition.StatusTimingPolicy?.Wait?.PauseEscapeClock == true && BattleClockUi is { } ui && !AllowsBattleUiClock(ui))
         {
             return;
         }
@@ -91,6 +122,20 @@ public sealed partial class BattleSession
                 }
             }
             byte threshold = NativeBattleEscapeRules.Threshold(advantage, information);
+            if (definition.Tuning.EscapeHealth is { } health && threshold != byte.MaxValue)
+            {
+                long currentHp = 0;
+                long maximumHp = 0;
+                foreach (BattleCombatant enemy in CurrentEscapeEnemies)
+                {
+                    maximumHp += enemy.MaximumHp;
+                    if ((NativeSavedStatusBits(enemy) & 1) == 0)
+                    {
+                        currentHp += enemy.CurrentHp;
+                    }
+                }
+                threshold = health.Threshold(threshold, currentHp, maximumHp);
+            }
             if (NativeBattleEscapeRules.Succeeds(checked((byte)NextRandomByte()), threshold))
             {
                 nativeEscape = nativeEscape with { Requested = true };

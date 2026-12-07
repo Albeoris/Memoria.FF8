@@ -99,7 +99,7 @@ public sealed partial class BattleSession
                 return new(target.Id, target.IsPlayer, 0, 0, null, 0, 0);
             }
 
-            bool elementalImmunity = requiresElementalVulnerability && EffectiveNativeElementDefense(target, BitOperations.TrailingZeroCount((uint)native.Element)) >= 900;
+            bool elementalImmunity = requiresElementalVulnerability && ReadAttackElementDefense(target, native.Element, physical: false) >= 900;
             double removedBuffs = elementalImmunity ? 0 : ScoreAngelWingDispel(target, native);
             (double debuff, int? resistance) = elementalImmunity ? (0, null) : ScoreAngelWingDebuff(actor, target, native, policy);
             double support = elementalImmunity ? 0 : ScoreAngelWingSupport(actor, target, action, native, policy);

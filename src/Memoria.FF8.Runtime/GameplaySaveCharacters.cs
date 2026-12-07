@@ -3,6 +3,16 @@ using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
 
+public sealed record GameplaySaveGuardianForceIdentityBinding(int Ability, string Id);
+public sealed record GameplaySaveGuardianForceIdentity(string KernelSha256, string InitializationSha256, ImmutableArray<GameplaySaveGuardianForceIdentityBinding> Extensions)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableSortedDictionary<int, string>? DefinitionFingerprints { get; init; }
+    public bool Translated { get; init; } = true;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CompleteBehavior { get; init; }
+}
+
 /// <summary>Character progression without installed stat tables, model data or native allocation identities.</summary>
 public sealed record GameplaySaveCharacters
 {
@@ -40,6 +50,8 @@ public sealed record GameplaySaveCharacters
     public GameplaySaveGuardianForceIntent? GuardianForceIntent { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GameplaySaveGuardianForceRecovery? PendingGuardianForceRecovery { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GameplaySaveGuardianForceIdentity? GuardianForceIdentity { get; init; }
 
     public static GameplaySaveCharacters Capture(NativeCharacterVitals source)
     {
@@ -66,9 +78,10 @@ public sealed record GameplaySaveCharacters
             GuardianForces = source.GuardianForces.Select((gf, id) => GameplaySaveGuardianForce.Capture(gf) with { AbilityBindings = source.MenuDefinitions.ResolveLearning(id).Select(rule => rule.Ability).ToImmutableArray() }).ToArray(),
             DreamWeapons = source.DreamWeapons,
             JunctionPartyBackup = source.JunctionPartyBackup,
-            Magic = GameplaySaveMagic.Capture(source.MagicSystem),
+            Magic = GameplaySaveMagic.Capture(source.MagicSystem) with { SpellIdentities = source.SpellIdentities },
             GuardianForceIntent = GameplaySaveGuardianForceIntent.Capture(source),
-            PendingGuardianForceRecovery = recovery
+            PendingGuardianForceRecovery = recovery,
+            GuardianForceIdentity = GameplaySaveGuardianForceProfiles.Capture(source)
         };
         result.Validate();
         return GameplaySaveCodec.Detach(result);
@@ -81,7 +94,9 @@ public sealed record GameplaySaveCharacters
         installed.Validate();
         Validate();
         GameplaySaveCharacters detached = GameplaySaveCodec.Detach(this);
+        detached = detached.Magic.TransferStock(detached, installed.SpellIdentities);
         installed = detached.GuardianForceIntent?.RestoreDefinitions(installed) ?? installed;
+        detached = GameplaySaveGuardianForceProfiles.Transfer(detached, installed);
         NativeGuardianForceVital[] guardianForces = detached.GuardianForces.Select(gf => gf.Restore()).ToArray();
         NativeCharacterVitals result = installed with
         {
@@ -104,8 +119,17 @@ public sealed record GameplaySaveCharacters
             GuardianForceRecoveryTemplates = [],
             GuardianForceCompatibilityDiagnostics = []
         };
-        ImmutableArray<GuardianForceProgression?> recovery = detached.PendingGuardianForceRecovery?.Restore(installed.MenuDefinitions.AbilityPoints.Length) ?? [];
-        return GameplaySaveGuardianForceAdapter.Restore(result.WithoutPartyAbilityJunctions(), installed, detached.GuardianForces) with { GuardianForceRecoveryProgression = recovery };
+        ImmutableArray<GuardianForceProgression?> recovery = detached.PendingGuardianForceRecovery?.Restore(installed.MenuDefinitions.AbilityCount) ?? [];
+        NativeCharacterVitals restored = GameplaySaveGuardianForceAdapter.Restore(result.WithoutPartyAbilityJunctions(), installed, detached.GuardianForces) with { GuardianForceRecoveryProgression = recovery };
+        for (int id = 0; id < restored.GuardianForces.Length; id++)
+        {
+            if (detached.GuardianForceIdentity?.DefinitionFingerprints is not null && detached.GuardianForces[id].Learning == 0)
+            {
+                NativeGuardianForceVital guardian = restored.GuardianForces[id];
+                restored.GuardianForces[id] = guardian with { Learning = 0, LastProjection = guardian.LastProjection is null ? null : guardian.LastProjection with { Learning = 0 } };
+            }
+        }
+        return restored;
     }
 
     public void Validate()
@@ -152,7 +176,12 @@ public sealed record GameplaySaveCharacters
         Magic.Validate();
         GuardianForceIntent?.Validate();
         PendingGuardianForceRecovery?.Validate();
+        if (GuardianForceIdentity is { } identity && (identity.KernelSha256 is not { Length: 64 } || !identity.KernelSha256.All(Uri.IsHexDigit) || identity.InitializationSha256 is not { Length: 64 } || !identity.InitializationSha256.All(Uri.IsHexDigit) || identity.Extensions.IsDefault || identity.Extensions.Any(binding => binding is null || binding.Ability is < NativeGuardianForceAbilityExtension.FirstAbility or >= NativeGuardianForceAbilityExtension.EndAbility || !NativeGuardianForceAbilityExtension.IsStableIdentity(binding.Id)) || identity.Extensions.Select(binding => binding.Ability).Distinct().Count() != identity.Extensions.Length || identity.Extensions.Select(binding => binding.Id).Distinct(StringComparer.Ordinal).Count() != identity.Extensions.Length || identity.DefinitionFingerprints?.Any(entry => entry.Key is <= 0 or >= NativeGuardianForceAbilityExtension.EndAbility || entry.Key >= 116 && !identity.Extensions.Any(binding => binding.Ability == entry.Key) || !NativeInitialData.IsFingerprint(entry.Value)) == true))
+        {
+            throw new InvalidDataException("The saved GF identity profile has invalid source fingerprints or extension bindings.");
+        }
     }
+
 }
 
 public sealed record GameplaySaveGuardianForce([property: JsonRequired] uint Experience, [property: JsonRequired] byte Flags, [property: JsonRequired] ushort HitPoints, [property: JsonRequired] NativeGuardianForceLearnedBank LearnedBank, [property: JsonRequired] ImmutableArray<byte> AbilityProgress, [property: JsonRequired] byte Learning, [property: JsonRequired] uint ForgottenAbilities)
@@ -185,7 +214,7 @@ public sealed record GameplaySaveGuardianForce([property: JsonRequired] uint Exp
 
     public void Validate()
     {
-        if (LearnedBank is null || AbilityProgress.IsDefault || AbilityProgress.Length != 21 || ForgottenAbilities > 0xFFFFFF || !AbilityBindings.IsDefault && (AbilityBindings.Length != 21 || AbilityBindings.Any(ability => ability >= 128)) || Progression is { } progression && (progression.Abilities.IsDefault || progression.Abilities.Any(entry => entry is null || entry.Ability <= 0 || entry.EarnedPoints is < 0 or > 255 || entry.Learned && entry.Forgotten) || progression.Abilities.Select(entry => entry.Ability).Distinct().Count() != progression.Abilities.Length))
+        if (LearnedBank is null || AbilityProgress.IsDefault || AbilityProgress.Length != 21 || ForgottenAbilities > 0xFFFFFF || !AbilityBindings.IsDefault && (AbilityBindings.Length != 21 || AbilityBindings.Any(ability => ability >= NativeGuardianForceAbilityExtension.EndAbility)) || Progression is { } progression && (progression.Abilities.IsDefault || progression.Abilities.Any(entry => entry is null || entry.Ability is <= 0 or >= NativeGuardianForceAbilityExtension.EndAbility || entry.EarnedPoints is < 0 or > 255 || entry.Learned && entry.Forgotten) || progression.Abilities.Select(entry => entry.Ability).Distinct().Count() != progression.Abilities.Length))
         {
             throw new InvalidDataException("Gameplay GF progression has malformed learned abilities or AP.");
         }

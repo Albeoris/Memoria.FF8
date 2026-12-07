@@ -98,8 +98,9 @@ public sealed partial class BattleSession
                 {
                     throw new InvalidDataException("Native status duration table requires exactly fourteen original bytes.");
                 }
-                recipient.NativeStatusTimers[bit] = definition.StatusTimingPolicy?.StatusDuration?.Apply(rules.BattleSpeed, rules.Durations[bit])
-                    ?? unchecked((short)(4 * (rules.BattleSpeed + 1) * rules.Durations[bit]));
+                BattleStatusDurationRule? timing = definition.StatusTimingPolicy?.StatusDuration;
+                byte duration = !recipient.IsPlayer && timing is { EnemyDurations.IsDefaultOrEmpty: false } ? timing.EnemyDurations[bit] : rules.Durations[bit];
+                recipient.NativeStatusTimers[bit] = timing?.Apply(rules.BattleSpeed, duration) ?? unchecked((short)(4 * (rules.BattleSpeed + 1) * duration));
             }
             recipient.NativeStatus1 |= mask;
             recipient.ReceivedInvincibility |= invincibility;
@@ -118,6 +119,19 @@ public sealed partial class BattleSession
                 recipient.NativeStatusTimers[10] = -1111;
             }
             recipient.NativeStatus0 |= (ushort)mask;
+            if (definition.StatusTimingPolicy?.StatusDuration is { SavedTimerCount: > 0 } timing)
+            {
+                for (int slot = 0; slot < timing.SavedStatuses.Length; slot++)
+                {
+                    BattleSavedStatusDuration configured = timing.SavedStatuses[slot];
+                    if (configured.Mask == mask)
+                    {
+                        byte speed = definition.NativeStatusRules?.BattleSpeed ?? throw new NotSupportedException("A saved status timer requires the saved battle speed.");
+                        recipient.NativeStatusTimers[14 + slot] = timing.Apply(speed, recipient.IsPlayer ? configured.PartyDuration : configured.EnemyDuration);
+                        break;
+                    }
+                }
+            }
         }
         return true;
     }

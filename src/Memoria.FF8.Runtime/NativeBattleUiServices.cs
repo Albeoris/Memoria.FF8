@@ -98,6 +98,10 @@ public sealed record NativeBattleUiServices([property: JsonRequired] uint Counte
         {
             return true;
         }
+        if (timing?.ForceWait == true)
+        {
+            return false;
+        }
         ushort options = savedOptions ?? throw new NotSupportedException("Native4A9450 Wait admission requires its actual saved options WORD1CFE73C.");
         return (options & 1) == 0;
     }

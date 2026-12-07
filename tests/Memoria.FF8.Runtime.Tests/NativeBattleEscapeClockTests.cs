@@ -105,8 +105,8 @@ public sealed class NativeBattleEscapeClockTests
     [Fact]
     public void Holding_escape_cancels_a_pending_explicit_turn_advance()
     {
-        BattleSnapshot snapshot = Create().Capture();
-        BattleSession battle = BattleSession.Restore(snapshot with { TurnAdvance = new(["enemy"], ["ready"], 100) });
+        BattleSnapshot snapshot = Create().CaptureForContinuation();
+        BattleSession battle = NativeBattleLogicalHostFixture.RestoreHosted(snapshot with { TurnAdvance = new(["enemy"], ["ready"], 100) });
         Assert.NotNull(battle.Capture().TurnAdvance);
         battle.PublishNativeEscapeButtons(3);
 
@@ -120,12 +120,37 @@ public sealed class NativeBattleEscapeClockTests
         Assert.Equal(gauges, battle.Combatants.Select(actor => actor.Atb).ToArray());
     }
 
-    private static BattleSession Create(bool readyPlayer = true, BattleAtbMode mode = BattleAtbMode.TurnBased, ushort flags = 1)
+    [Fact]
+    public void ForcedWaitHoldsTheEscapeClockAtTheRollBoundaryUntilTargetSelectionEnds()
+    {
+        BattleWaitTimingRule wait = new(true, true, true, false, true) { ForceWait = true, PauseEscapeClock = true };
+        BattleSession battle = Create(mode: BattleAtbMode.Normal, wait: wait);
+        battle.PublishNativeEscapeButtons(3);
+        Tick(battle, 59);
+        battle.PublishWaitInteraction(BattleWaitInteraction.Target);
+        Tick(battle, 65);
+        Assert.Equal(59, battle.Escape.HeldFrames);
+        battle.PublishWaitInteraction(BattleWaitInteraction.Commands);
+        battle.Tick();
+        Assert.Equal(0, battle.Escape.HeldFrames);
+        battle.PublishWaitInteraction(BattleWaitInteraction.ActionList);
+        Tick(battle, 61);
+        Assert.Equal(0, battle.Escape.HeldFrames);
+        battle.PublishWaitInteraction(BattleWaitInteraction.SlotSearch);
+        battle.Tick();
+        Assert.Equal(1, battle.Escape.HeldFrames);
+    }
+
+    private static BattleSession Create(bool readyPlayer = true, BattleAtbMode mode = BattleAtbMode.TurnBased, ushort flags = 1, BattleWaitTimingRule? wait = null)
     {
         NativeBattleEnemyLevel level = new(100, 20, 5, 20, 5, 1, Enumerable.Repeat(800, 8).ToArray(), [], [], 0);
-        return new(new BattleDefinition
+        return NativeBattleLogicalHostFixture.CreateHosted(new BattleDefinition
         {
             NativeFlags = flags,
+            NativeGlobalMessages = ["Defeat", "Escaped"],
+            NativeInputButtonMap = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+            NativeSavedOptions = 0,
+            StatusTimingPolicy = wait is null ? null : new(Wait: wait),
             InitialRandom = NativeBattleRandomState.ForecastPhase(1),
             Combatants =
             [
@@ -138,7 +163,7 @@ public sealed class NativeBattleEscapeClockTests
 
     private static BattleSession RoundTrip(BattleSession battle)
     {
-        return BattleSession.Restore(NativeBattleStorageSnapshots.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(NativeBattleStorageSnapshots.Capture(battle.Capture())))!));
+        return battle.ForkForContinuation();
     }
 
     private static void AssertGaugesEqual(BattleSession expected, BattleSession actual)

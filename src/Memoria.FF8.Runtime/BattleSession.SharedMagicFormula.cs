@@ -1,4 +1,4 @@
-﻿namespace Memoria.FF8.Runtime;
+namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattleSession
 {
@@ -35,7 +35,8 @@ public sealed partial class BattleSession
         NativeBattleDamagePreparation? rules = definition.NativeDamagePreparation;
         bool enemy = !actor.IsPlayer;
         NativeBattleMagicBaseScale? scale = rules?.MagicBaseScale;
-        bool half = enemy && scale?.ReplaceEnemyHalf != true;
+        NativeBattleDamageStages? stages = definition.NativeDamageStages;
+        bool half = enemy && scale?.ReplaceEnemyHalf != true && stages?.HalveEnemyMagicDamage != false;
         int damage;
         if (rules?.MissingHpMagic is { } replacement && initialPower == replacement.Power)
         {
@@ -55,7 +56,7 @@ public sealed partial class BattleSession
         }
         else
         {
-            damage = NativeBattleDamage.Magic(magic, spirit, resolvedPower, roll, half, Difficulty, definition.NativeDamageStages?.MagicPowerShift ?? 8);
+            damage = NativeBattleDamage.Magic(magic, spirit, resolvedPower, roll, half, Difficulty, stages?.MagicPowerShift ?? 8, stages?.MagicDefenseBase ?? 265, stages?.MagicDoublesCasterStat == true);
         }
         if (scale is not null)
         {
@@ -83,8 +84,7 @@ public sealed partial class BattleSession
         {
             return damage;
         }
-        int index = System.Numerics.BitOperations.TrailingZeroCount((uint)action.Element);
-        return NativeBattleDamage.Element(damage, action.Element, ReadNativeMagicElementDefense(target, index), physical: false, elementPercent: 0);
+        return NativeBattleDamage.Element(damage, action.Element, ReadAttackElementDefense(target, action.Element, physical: false), physical: false, elementPercent: 0);
     }
 
     private int ReadNativeMagicElementDefense(BattleCombatant target, int index)

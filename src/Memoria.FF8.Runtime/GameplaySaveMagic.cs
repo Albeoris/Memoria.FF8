@@ -3,8 +3,11 @@ using System.Text.Json.Serialization;
 namespace Memoria.FF8.Runtime;
 
 /// <summary>Persistent magic options, inventory extensions and field-use history; active cast work is excluded.</summary>
-public sealed record GameplaySaveMagic
+public sealed partial record GameplaySaveMagic
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SavedStockIdentity? SpellIdentities { get; init; }
+
     [JsonRequired]
     public required bool SharedMagicStock { get; init; }
     [JsonRequired]
@@ -45,6 +48,7 @@ public sealed record GameplaySaveMagic
 
     public void Validate()
     {
+        SpellIdentities?.Validate(NativeMagicStock.MaximumSpellId);
         if (CommittedActionIds is null || RecoveredResultIds is null || CommittedActionIds.Concat(RecoveredResultIds).Any(string.IsNullOrWhiteSpace) || CommittedActionIds.Distinct(StringComparer.Ordinal).Count() != CommittedActionIds.Length || RecoveredResultIds.Distinct(StringComparer.Ordinal).Count() != RecoveredResultIds.Length)
         {
             throw new InvalidDataException("Gameplay magic transaction receipts are malformed.");

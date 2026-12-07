@@ -76,7 +76,7 @@ public sealed partial class BattleSession
         nativeGil = this.definition.NativeGil;
         chocoboRewards = this.definition.ChocoboRewards.ObserveInventory(this.definition.NativeItemInventory ?? []);
         nativeCards = this.definition.NativeCards?.DeepCopy();
-        nativeCrtRandom = this.definition.NativeCrtRandom;
+        nativeCrtRandom = this.definition.NativeCrtRandomAfterInitialization ?? this.definition.NativeCrtRandom;
         nativeBattleUiRandom = this.definition.NativeBattleUiRandom;
         nativeGlobalRandom = this.definition.NativeGlobalRandom;
         // The private candidate shares the definition already admitted by this encounter.
@@ -102,7 +102,9 @@ public sealed partial class BattleSession
         {
             InitializeBattleMagic(this.definition.MagicVitals, initializeNativeAi);
         }
-        RestoreNativeItems(this.definition.NativeItemInventory ?? ExpandItemStocks(this.definition.Items));
+        NativeItemStock[] initialItems = this.definition.NativeItemInventory ?? ExpandItemStocks(this.definition.Items);
+        ValidateNativeItemInventory(initialItems);
+        nativeItems = initialItems.ToArray();
         foreach (BattleGuardianForceVital gf in this.definition.GuardianForces)
         {
             if (gf.Id is < 0 or >= 16 || gf.Acquired && gf.HitPoints > gf.MaximumHitPoints || !guardianForces.TryAdd(gf.Id, gf))
@@ -195,7 +197,7 @@ public sealed partial class BattleSession
     private BattleCombatant CreateCombatant(BattleCombatantDefinition source)
     {
         ExpandedEnemyLevelProfile? enemyLevels = source.IsPlayer ? null : definition.ExpandedEnemyLevels?.GetValueOrDefault(source.ModelId);
-        BattleCombatant actor = new(source, enemyLevels, definition.Tuning.UseExpandedEnemyTypes);
+        BattleCombatant actor = new(source, enemyLevels, definition.Tuning.UseExpandedEnemyTypes, definition.StatusTimingPolicy?.StatusDuration?.SavedTimerCount ?? 0);
         actor.RecognizesAutoBerserk = definition.StatusTimingPolicy?.AutoBerserk is not null;
         actor.ClearBattleExitSavedStatuses = definition.StatusTimingPolicy?.ClearBattleExitSavedStatuses ?? 0;
         if (definition.StatusTimingPolicy?.InclusiveLowHitPointThreshold == true)
@@ -222,6 +224,7 @@ public sealed partial class BattleSession
     public bool CanReturnToField => Outcome is BattleOutcome.Victory or BattleOutcome.Escaped || Outcome == BattleOutcome.ScriptedExit && ((definition.NativeFieldBattleMode ?? throw new NotSupportedException("Native scripted exit requires the actual field battle-mode WORD182.")) & 0x200) != 0;
     public IReadOnlyList<BattleCombatant> Combatants { get; }
     public IReadOnlyList<BattleEvent> Events => events.View;
+    public int RestoredPresentationEventCount { get; private set; }
     public BattleEvent? LatestScanOrTriggerNotification => events.LatestScanOrTriggerNotification;
     public IReadOnlyList<BattleAttackCommand> QueuedActions => actions.ToArray();
     public BattleActionPresentation? ActiveAction { get; private set; }
@@ -510,7 +513,9 @@ public sealed partial class BattleSession
 
     public static BattleSession Restore(BattleSnapshot snapshot)
     {
-        return RestoreSnapshot(snapshot, null);
+        BattleSession session = RestoreSnapshot(snapshot, null);
+        session.RestoredPresentationEventCount = session.Events.Count;
+        return session;
     }
 
     private static BattleSession RestoreSnapshot(BattleSnapshot snapshot, HostedCandidateProof? hostedProof, OwnedBattleDefinition? ownedDefinition = null)
@@ -563,7 +568,19 @@ public sealed partial class BattleSession
             session.RestoreNativeEntry(snapshot);
             session.expandedHostedEvent = completion?.Event ?? duel?.Event ?? renzokuken?.Event ?? aiRecompute?.Event ?? snapshot.LogicalContinuation?.Event;
             session.RestoreValidated(snapshot, (hostedProof as HostedTerminalCandidateProof)?.Terminal ?? snapshot.LogicalContinuation?.Terminal, renzokuken?.Trigger ?? snapshot.PresentationContinuation?.Native.NativeGraphics?.PendingTrigger);
-            session.ValidateRestoredMagicActions(completion is null ? null : snapshot.ActiveAction, completion?.Event.Command.MagicReservationId);
+            BattleActionPresentation? settledRecovery = completion is null ? null : snapshot.ActiveAction;
+            string? settledReservation = completion?.Event.Command.MagicReservationId;
+            if (completion is null && presentation is not null && continuation?.Event is
+                {
+                    Command: { Ability: BattleAbility.Magic, MagicCasts.Length: > 1, MagicReservationId: string reservation } group,
+                    ActivePresentation: { Phase: BattleActionPhase.Recovery, MagicReservationId: null } recovery
+                } && ReferenceEquals(snapshot.ActiveAction, recovery) && recovery.ActorId == group.ActorId && recovery.ActionId == group.ActionId &&
+                session.magicVitals?.MagicSystem.CommittedActionIds.Contains(reservation, StringComparer.Ordinal) == true)
+            {
+                settledRecovery = recovery;
+                settledReservation = reservation;
+            }
+            session.ValidateRestoredMagicActions(settledRecovery, settledReservation);
             session.expandedHostedEvent = null;
             session.RefreshPreparedPresentation();
             return session;
@@ -1210,6 +1227,10 @@ public sealed partial class BattleSession
                 (sourcePlacement ?? throw new InvalidDataException("Added enemy provenance requires its source formation placement.")).Validate();
             }
         }
+        if (source.FixedEnemyLevels is { } fixedLevels && fixedLevels.Any(item => !NativeBattleEnemyLevelRules.IsValidModelLevel(item.Key, item.Value)))
+        {
+            throw new InvalidDataException("Fixed levels require addressable enemy models and levels in the supported range.");
+        }
         if (source.ExpandedEnemyLevels is { } levelProfiles)
         {
             if (!levelProfiles.Keys.ToHashSet().SetEquals(source.Combatants.Where(actor => !actor.IsPlayer).Select(actor => actor.ModelId)))
@@ -1314,9 +1335,9 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Invalid or unsupported battle action catalog.");
         }
-        if (source.NativePrimaryDamageLimit is < 1 or > 60_000)
+        if (source.NativePrimaryDamageLimit is < 1 or > ushort.MaxValue)
         {
-            throw new InvalidDataException("The selected primary damage limit must be between 1 and 60000.");
+            throw new InvalidDataException("The selected primary damage limit must be between 1 and 65535.");
         }
         source.NativeDamageStages?.Validate();
         source.NativeWeaponDamage?.Validate();
@@ -1524,7 +1545,7 @@ public sealed partial class BattleSession
         events.AddRange(snapshot.Events);
         RestoreOriginalStockDrawOperations(snapshot.OriginalStockDrawOperations);
         ValidateStocks(snapshot.Items, 198);
-        RestoreNativeItems(snapshot.NativeItemInventory ?? throw new InvalidDataException("Battle snapshot requires its explicitly migrated198-slot native item inventory."));
+        RestoreNativeItems(snapshot.NativeItemInventory ?? throw new InvalidDataException("Battle snapshot requires its physical native item inventory."));
         RestoreNativeGil(snapshot.NativeGil);
         RestoreEnemyDefeats(snapshot.EnemyDefeats);
         if ((snapshot.PersistentAiVariables is null) != (definition.PersistentAiVariables is null) || snapshot.PersistentAiVariables is { Length: not 8 })

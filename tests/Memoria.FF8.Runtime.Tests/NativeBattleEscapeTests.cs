@@ -36,6 +36,22 @@ public sealed class NativeBattleEscapeTests
     }
 
     [Theory]
+    [InlineData(16, 100, 100, 5)]
+    [InlineData(64, 100, 100, 11)]
+    [InlineData(128, 100, 100, 23)]
+    [InlineData(64, 50, 100, 32)]
+    [InlineData(128, 17, 100, 106)]
+    [InlineData(255, 100, 100, 255)]
+    [InlineData(128, 0, 0, 128)]
+    [InlineData(128, 0, 100, 128)]
+    public void SelectedEscapeThresholdScalesWithCombinedEnemyHealth(byte initial, long currentHp, long maximumHp, byte expected)
+    {
+        NativeEscapeHealthRule rule = new(5, 11, 23);
+        Assert.Equal(expected, rule.Threshold(initial, currentHp, maximumHp));
+        Assert.False(NativeBattleEscapeRules.Succeeds(0, 0));
+    }
+
+    [Theory]
     [InlineData(16)]
     [InlineData(64)]
     [InlineData(128)]
@@ -52,20 +68,22 @@ public sealed class NativeBattleEscapeTests
     }
 
     [Fact]
-    public void Sixty_consecutive_held_frames_escape_and_json_restoration_preserves_the_midpoint()
+    public void Sixty_consecutive_held_frames_request_escape_and_continuation_preserves_the_midpoint()
     {
         BattleSession battle = Create();
         Assert.NotEqual(0u, battle.Combatants[0].NativeCombatantFlags & 1);
         battle.PublishNativeEscapeButtons(3);
         Tick(battle, 30);
         Assert.Equal(30, battle.Escape.HeldFrames);
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(NativeBattleStorageSnapshots.Capture(battle.Capture())))!);
+        BattleSession restored = battle.ForkForContinuation();
         Tick(battle, 29);
         Tick(restored, 29);
         Assert.Equal(BattleOutcome.Active, battle.Outcome);
         Assert.Equal(59, restored.Escape.HeldFrames);
         battle.Tick();
         restored.Tick();
+        CompleteRequestedEscape(battle);
+        CompleteRequestedEscape(restored);
         Assert.Equal(BattleOutcome.Escaped, battle.Outcome);
         Assert.True(battle.Escape.Completed);
         Assert.Equal((byte?)2, battle.NativeResult);
@@ -90,6 +108,7 @@ public sealed class NativeBattleEscapeTests
         Tick(battle, 59);
         Assert.Equal(BattleOutcome.Active, battle.Outcome);
         battle.Tick();
+        CompleteRequestedEscape(battle);
         Assert.Equal(BattleOutcome.Escaped, battle.Outcome);
     }
 
@@ -101,11 +120,15 @@ public sealed class NativeBattleEscapeTests
     public void Effective_no_escape_flag_honors_the_script_override(ushort flags, bool? scriptDisabled, bool expectedDisabled)
     {
         BattleSession battle = Create(flags);
-        BattleSnapshot snapshot = battle.Capture();
-        battle = BattleSession.Restore(snapshot with { NativeScriptState = snapshot.NativeScriptState with { EscapeDisabled = scriptDisabled } });
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
+        battle = NativeBattleLogicalHostFixture.RestoreHosted(snapshot with { NativeScriptState = snapshot.NativeScriptState with { EscapeDisabled = scriptDisabled } });
         Assert.Equal(expectedDisabled, battle.EscapeDisabled);
         battle.PublishNativeEscapeButtons(3);
         Tick(battle, 60);
+        if (!expectedDisabled)
+        {
+            CompleteRequestedEscape(battle);
+        }
         Assert.Equal(expectedDisabled ? BattleOutcome.Active : BattleOutcome.Escaped, battle.Outcome);
     }
 
@@ -125,8 +148,8 @@ public sealed class NativeBattleEscapeTests
         Assert.False(battle.TryFollowStrategicWithdrawal(gatheringPending: false));
         Assert.False(battle.Escape.Held);
 
-        BattleSnapshot snapshot = battle.Capture();
-        battle = BattleSession.Restore(snapshot with { NativeScriptState = snapshot.NativeScriptState with { EscapeDisabled = false } });
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
+        battle = NativeBattleLogicalHostFixture.RestoreHosted(snapshot with { NativeScriptState = snapshot.NativeScriptState with { EscapeDisabled = false } });
         Assert.False(battle.TryFollowStrategicWithdrawal(gatheringPending: true));
         Assert.False(battle.Escape.Held);
         Assert.True(battle.TryFollowStrategicWithdrawal(gatheringPending: false));
@@ -159,21 +182,23 @@ public sealed class NativeBattleEscapeTests
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
             Combatants = definition.Combatants.Select(actor => actor.IsPlayer ? actor : actor with { NativeAi = ai }).ToArray()
         };
-        BattleSession battle = new(definition, BattleAtbMode.TurnBased);
+        BattleSession battle = NativeBattleLogicalHostFixture.CreateHosted(definition, BattleAtbMode.TurnBased);
         battle.Tick();
         Assert.Equal(expected, battle.EscapeDisabled);
         Assert.Equal(expected, battle.Capture().NativeScriptState.EscapeDisabled);
         Assert.Equal(expected ? 1 : 0, battle.Capture().NativeScriptState.ResultFlags & 1);
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(NativeBattleStorageSnapshots.Capture(battle.Capture())))!);
+        BattleSession restored = battle.ForkForContinuation();
         Assert.Equal(expected, restored.EscapeDisabled);
     }
 
     private static BattleSession Create(ushort flags = 0)
     {
         NativeBattleEnemyLevel level = new(100, 20, 5, 20, 5, 1, Enumerable.Repeat(800, 8).ToArray(), [], [], 0);
-        return new(new BattleDefinition
+        return NativeBattleLogicalHostFixture.CreateHosted(new BattleDefinition
         {
             NativeFlags = flags,
+            NativeGlobalMessages = ["Defeat", "Escaped"],
+            NativeInputButtonMap = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
             InitialRandom = NativeBattleRandomState.ForecastPhase(1),
             Combatants =
             [
@@ -181,6 +206,16 @@ public sealed class NativeBattleEscapeTests
                 new() { Id = "enemy", Name = "Enemy", SceneSlot = 0, Speed = 1, NativeTemplate = new(1, Enumerable.Repeat(level, 101).ToArray()) { Information254 = 0 } }
             ]
         }, BattleAtbMode.TurnBased);
+    }
+
+    private static void CompleteRequestedEscape(BattleSession battle)
+    {
+        Assert.Equal(BattleOutcome.Escaped, battle.CaptureForContinuation().LogicalContinuation?.Terminal?.Outcome);
+        for (int callback = 0; callback < 600 && battle.Outcome == BattleOutcome.Active; callback++)
+        {
+            battle.Tick();
+        }
+        Assert.Equal(BattleOutcome.Escaped, battle.Outcome);
     }
 
     private static void Tick(BattleSession battle, int frames)

@@ -137,7 +137,7 @@ public sealed partial class BattleSession
                 {
                     AddEmergencyCureOptions(actor, action, covered, options, protectedEnemy);
                 }
-                if (action.Ability == BattleAbility.Magic && action.Id is >= 1 and <= 56 && nativeKnownMagic is not null && CanUseStrategicCommand(actor, BattleAbility.Draw, 6))
+                if (action.Ability == BattleAbility.Magic && action.Id is >= 1 and <= NativeMagicStock.MaximumSpellId && nativeKnownMagic is not null && CanUseStrategicCommand(actor, BattleAbility.Draw, 6))
                 {
                     foreach (BattleCombatant source in sources.Where(source => source.NativeDrawSlots.Any(slot => slot.Id == action.Id) && PreviewDrawQuantity(actor, source, action.Id, 31) > 0))
                     {

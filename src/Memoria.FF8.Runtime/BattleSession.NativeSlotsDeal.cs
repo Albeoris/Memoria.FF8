@@ -58,6 +58,7 @@ public sealed partial class BattleSession
             throw new NotSupportedException("Card Slots revelation requires its actual saved global random owner.");
         }
         NativeBattleRandomState before = random;
+        NativeCrtRandomState? crtBefore = nativeCrtRandom;
         NativeGlobalRandomState globalBefore = nativeGlobalRandom;
         ulong callsBefore = nativeGlobalRandomCalls;
         try
@@ -84,6 +85,7 @@ public sealed partial class BattleSession
         catch
         {
             random = before;
+            nativeCrtRandom = crtBefore;
             nativeGlobalRandom = globalBefore;
             nativeGlobalRandomCalls = callsBefore;
             pendingSlotsDeal = null;

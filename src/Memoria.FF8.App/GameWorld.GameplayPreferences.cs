@@ -30,11 +30,12 @@ internal sealed partial class GameWorld
         {
             throw host.DifficultyPreparationException(difficulty);
         }
-        if (!session.HasActiveBattle && modelOverrides is GameResourceHost resources)
-        {
-            session.SetGuardianForceAbilityPointCosts(resources.GuardianRules.AbilityPointCosts);
-        }
         GameplayTuningPolicy policy = GameplayPolicy;
+        if (!session.HasActiveBattle)
+        {
+            ImmutableDictionary<int, byte> costs = (modelOverrides as GameResourceHost)?.GuardianRules.AbilityPointCosts ?? ImmutableDictionary<int, byte>.Empty;
+            session.SetGuardianForceAbilityPointCosts(costs, policy.DrawPolicy);
+        }
         SynchronizeExtendedRoster(policy);
         SynchronizeStatPolicies();
         GameplayTuning configured = session.State.ConfiguredGameplayTuning ?? session.State.GameplayPreferences.Tuning;

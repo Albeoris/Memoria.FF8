@@ -8,14 +8,28 @@ public static class NativeBattleSupportPolicy
 {
     public static int SelectSearchItem(NativeCrtRandomState crt, ChocoboWorldMode? mode, bool rareItem, Func<int> nextBattleRandomByte, out NativeCrtRandomState nextCrt)
     {
+        return SelectSearchItem(crt, mode, rareItem, nextBattleRandomByte, out nextCrt, useCrtForBattleRoll: false);
+    }
+
+    internal static int SelectSearchItem(NativeCrtRandomState crt, ChocoboWorldMode? mode, bool rareItem, Func<int> nextBattleRandomByte, out NativeCrtRandomState nextCrt, bool useCrtForBattleRoll)
+    {
         nextCrt = crt.Draw(out ushort category);
         if (mode == ChocoboWorldMode.AngeloSearch)
         {
             nextCrt = nextCrt.Draw(out ushort item);
             return ChocoboAngeloSearch.Select(category, item, 258 + (rareItem ? 1 : 0));
         }
-        int roll = nextBattleRandomByte();
-        // 493760 reads the low CRT byte before one independent battle byte in every branch.
+        int roll;
+        if (useCrtForBattleRoll)
+        {
+            nextCrt = nextCrt.DrawLowByte(out byte value);
+            roll = value;
+        }
+        else
+        {
+            roll = nextBattleRandomByte();
+        }
+        // 493760 draws the direct CRT category before the battle byte in every branch.
         return unchecked((byte)category) switch
         {
             < 0x80 => (roll & 7) + 1,

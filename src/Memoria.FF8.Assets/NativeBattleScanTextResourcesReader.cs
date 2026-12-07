@@ -19,14 +19,11 @@ public static class NativeBattleScanTextResourcesReader
     {
         ArgumentNullException.ThrowIfNull(memory);
         ArgumentNullException.ThrowIfNull(kernel);
-        if (kernel.Length < 228 || BinaryPrimitives.ReadInt32LittleEndian(kernel) != 56)
-        {
-            throw new InvalidDataException("Native Scan result text requires the complete original56-section kernel directory.");
-        }
-        int miscDirectory = BinaryPrimitives.ReadInt32LittleEndian(kernel.AsSpan(4 + 30 * 4));
-        int miscDirectoryEnd = BinaryPrimitives.ReadInt32LittleEndian(kernel.AsSpan(4 + 31 * 4));
-        int miscText = BinaryPrimitives.ReadInt32LittleEndian(kernel.AsSpan(4 + 55 * 4));
-        if (miscDirectory < 228 || miscDirectoryEnd < miscDirectory || miscDirectoryEnd > kernel.Length || (miscDirectoryEnd - miscDirectory) % 2 != 0 || miscText < miscDirectoryEnd || miscText > kernel.Length)
+        int[] sections = NativeKernelDirectory.Read(kernel);
+        int miscDirectory = sections[30];
+        int miscDirectoryEnd = sections[31];
+        int miscText = sections[55];
+        if ((miscDirectoryEnd - miscDirectory) % sizeof(ushort) != 0)
         {
             throw new InvalidDataException("Native Scan miscellaneous text directory or raw text bank leaves its kernel sections.");
         }
@@ -66,12 +63,12 @@ public static class NativeBattleScanTextResourcesReader
         {
             return original;
         }
-        if (selected.Key != StaticTextResource.BattleScans || selected.Texts.IsDefault || selected.Texts.Length != 160)
+        if (selected.Key != StaticTextResource.BattleScans || selected.Texts.IsDefault || selected.Texts.Length is < NativeBattleScanTextResources.OriginalDescriptionCount or > NativeBattleScanTextResources.MaximumDescriptionCount)
         {
-            throw new InvalidDataException("Scan descriptions require all 160 model-indexed text identities.");
+            throw new InvalidDataException("Scan descriptions require 160–256 model-indexed text identities.");
         }
         FF8Encoding encoding = FF8Encoding.CreateEuropean(FF8TextLanguage.EN);
-        ImmutableArray<ushort>.Builder offsets = ImmutableArray.CreateBuilder<ushort>(160);
+        ImmutableArray<ushort>.Builder offsets = ImmutableArray.CreateBuilder<ushort>(selected.Texts.Length);
         using MemoryStream bytes = new();
         foreach (string text in selected.Texts)
         {

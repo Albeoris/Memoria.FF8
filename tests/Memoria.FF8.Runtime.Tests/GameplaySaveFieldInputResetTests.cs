@@ -5,6 +5,19 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class GameplaySaveFieldInputResetTests
 {
+    [Fact]
+    public void BattleWaitBitRoundTripsWithoutChangingOtherSavedOptions()
+    {
+        var saved = new NativeInputConfiguration(NativeInputConfiguration.OriginalInitHash, 0xA5020100, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        saved.Validate();
+        Assert.False(saved.BattleWait);
+        NativeInputConfiguration wait = saved.WithBattleWait(true);
+        wait.Validate();
+        Assert.True(wait.BattleWait);
+        Assert.Equal(0xA5020101u, wait.Options);
+        Assert.Equal(saved.Options, wait.WithBattleWait(false).Options);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

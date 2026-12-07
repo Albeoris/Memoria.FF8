@@ -311,6 +311,42 @@ public sealed class NativeWeaponShopTests
         Assert.Equal(0u, unread.Recipes.Bits & 2u);
     }
 
+    [Theory]
+    [InlineData(false, 655350u)]
+    [InlineData(true, 491512u)]
+    public void WideRemodelPriceUsesBothRecipeBytesAndChecksFullFundsBeforeDiscount(bool haggle, uint price)
+    {
+        using GameAssets assets = new(GameDirectory);
+        NativeWeaponShopDefinitions definitions = assets.ReadNativeWeaponShopDefinitions();
+        NativeWeaponRecipe recipe = definitions.Recipes[1];
+        recipe = recipe with { CostBase = 255, RecipeWords = recipe.RecipeWords.SetItem(2, 255).SetItem(3, 255) };
+        definitions = definitions with { Recipes = definitions.Recipes.SetItem(1, recipe) };
+        NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals().DeepCopy();
+        NativeGuardianForceVital guardian = vitals.GuardianForces[0];
+        if (haggle)
+        {
+            vitals.GuardianForces[0] = guardian with { Flags = 1, LearnedBank = new(0, 1UL << (92 - 64)) };
+        }
+        NativeWeaponRecipes recipes = assets.ReadNewGameWeaponRecipes();
+        NativeEconomy money = EconomyWithMaterials(assets, definitions, 1) with { Gil = 655350 };
+        NativeMenuRules policy = new() { WideWeaponRemodelPrice = true };
+        var original = NativeWeaponShopTransaction.Begin(34, definitions, money, vitals, recipes);
+        Assert.Equal(haggle ? 1912u : 2550u, original.Shop.Price(1));
+        var poor = NativeWeaponShopTransaction.Begin(34, definitions, money with { Gil = 655349 }, vitals, recipes, menuRules: policy);
+        Assert.Equal(0u, poor.Recipes.Bits & 2u);
+        Assert.DoesNotContain(poor.Shop.AvailableRecipes, offer => (offer & 0x3F) == 1);
+        var opened = NativeWeaponShopTransaction.Begin(34, definitions, money, vitals, recipes, menuRules: policy);
+        Assert.Contains((byte)0xC1, opened.Shop.AvailableRecipes);
+        var selected = opened.Shop.SelectCharacter(0, opened.Recipes);
+        NativeWeaponShopTransaction resumed = JsonSerializer.Deserialize<NativeWeaponShopTransaction>(JsonSerializer.Serialize(selected.Shop))!;
+        Assert.Equal(price, resumed.Price(1));
+        (resumed with { Gil = 655349 }).Remodel(1, opened.Vitals, selected.Recipes, out bool poorAccepted);
+        Assert.False(poorAccepted);
+        var bought = resumed.Remodel(1, opened.Vitals, selected.Recipes, out bool accepted);
+        Assert.True(accepted);
+        Assert.Equal(money.Gil - price, bought.Shop.Gil);
+    }
+
     private static NativeEconomy EconomyWithMaterials(GameAssets assets, NativeWeaponShopDefinitions definitions, params int[] recipeIds)
     {
         NativeEconomy economy = assets.ReadNewGameEconomy().DeepCopy() with { Gil = 100000 };

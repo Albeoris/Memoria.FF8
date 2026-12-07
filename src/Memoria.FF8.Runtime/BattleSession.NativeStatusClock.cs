@@ -73,7 +73,6 @@ public sealed partial class BattleSession
                 {
                     continue;
                 }
-                uint mask = 1u << bit;
                 if (timer > 0)
                 {
                     uint statuses = NativeBattleStatusBits(actor);
@@ -105,7 +104,17 @@ public sealed partial class BattleSession
                     continue;
                 }
                 actor.NativeStatusTimers[bit] = -1111;
-                actor.NativeStatus1 &= ~mask;
+                int statusId = bit + 16;
+                if (bit < 14)
+                {
+                    actor.NativeStatus1 &= ~(1u << bit);
+                }
+                else
+                {
+                    ushort mask = definition.StatusTimingPolicy!.StatusDuration!.SavedStatuses[bit - 14].Mask;
+                    actor.NativeStatus0 &= (ushort)~mask;
+                    statusId = System.Numerics.BitOperations.TrailingZeroCount((uint)mask);
+                }
                 if (bit == 12)
                 {
                     actor.NativeStatus0 |= 4;
@@ -115,7 +124,7 @@ public sealed partial class BattleSession
                 }
                 else
                 {
-                    Log("NativeStatusExpired", actor.Id, actor.Id, bit + 16, $"Native status {bit + 16} expired.");
+                    Log("NativeStatusExpired", actor.Id, actor.Id, statusId, $"Native status {statusId} expired.");
                 }
                 actor.RefreshNativeHpStatusFlags();
                 RefreshNativePresentationStatus(actor);

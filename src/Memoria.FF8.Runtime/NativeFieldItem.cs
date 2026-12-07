@@ -288,7 +288,7 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         {
             IReadOnlyList<NativeGuardianForceAbility> abilities = vitals.GuardianForceAbilities(id);
             NativeGuardianForceAbility? existing = abilities.FirstOrDefault(ability => ability.Ability == Power);
-            if (Power == 0 || Power >= vitals.MenuDefinitions.AbilityPoints.Length || existing?.Learned == true)
+            if (!vitals.MenuDefinitions.IsAvailableAbility(Power) || existing?.Learned == true)
             {
                 return (vitals, economy, false);
             }

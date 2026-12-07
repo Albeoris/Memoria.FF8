@@ -44,7 +44,7 @@ internal sealed class NewGamePlusDraft
         GameplaySettings = native.GameplayPreferences;
         guardianForces = SeedGuardianForces(NewGamePlusPreset.Stored);
         magic = this.source.CharacterVitals!.WithGuestBattleRecords().DeepCopy();
-        items = this.source.Economy!.DeepCopy();
+        items = GameplaySaveEconomy.Capture(this.source.Economy!).Restore(this.native.Economy!);
         cards = ImportCards(this.source.CardInventory!);
         SeedCharacters(NewGamePlusPreset.Stored);
     }
@@ -201,10 +201,10 @@ internal sealed class NewGamePlusDraft
                 ConvertMagic(GameplaySettings);
                 break;
             case "items":
-                items = source.Economy!.DeepCopy();
+                items = GameplaySaveEconomy.Capture(source.Economy!).Restore(native.Economy!);
                 if (preset == NewGamePlusPreset.Empty)
                 {
-                    items = items with { Items = Enumerable.Repeat(new NativeItemStock(0, 0), NativeEconomy.ItemSlotCount).ToArray() };
+                    items = items with { Items = Enumerable.Repeat(new NativeItemStock(0, 0), items.Items.Length).ToArray() };
                 }
                 ItemPreset = preset;
                 break;
@@ -280,7 +280,7 @@ internal sealed class NewGamePlusDraft
     internal void SetRetainedMagic(byte ownerIdentity, int spell, int quantity)
     {
         int row = Array.FindIndex(magic.Records, record => record.CharacterId == ownerIdentity);
-        if (!magic.MagicSystem.SharedMagicStock || row <= 0 || spell is < 1 or > 56 || quantity is < 0 or > 100)
+        if (!magic.MagicSystem.SharedMagicStock || row <= 0 || spell is < 1 or > NativeMagicStock.MaximumSpellId || quantity is < 0 or > 100)
         {
             throw new InvalidOperationException("Select a retained personal stock from the shared magic collection.");
         }
@@ -300,7 +300,7 @@ internal sealed class NewGamePlusDraft
 
     internal void RemoveMagicEverywhere(int spell)
     {
-        if (spell is < 1 or > 56)
+        if (spell is < 1 or > NativeMagicStock.MaximumSpellId)
         {
             throw new ArgumentOutOfRangeException(nameof(spell));
         }

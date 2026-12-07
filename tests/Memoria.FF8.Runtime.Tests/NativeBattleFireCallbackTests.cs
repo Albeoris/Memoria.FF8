@@ -49,6 +49,28 @@ public sealed class NativeBattleFireCallbackTests
         Assert.All(effect.Pools, pool => Assert.All(pool.Slots, slot => Assert.Equal(0, slot.Flags)));
     }
 
+    [Theory]
+    [InlineData(1, false, new int[] { 4, 5, 8, 10 })]
+    [InlineData(1, true, new int[] { 1, 1, 3, 4 })]
+    [InlineData(2, false, new int[] { 4, 3 })]
+    [InlineData(2, true, new int[] { 4, 3 })]
+    public void ParticleDelayUsesTheSelectedDirectorAndPreservesCrtDraws(int targets, bool selected, int[] expectedDelays)
+    {
+        var fixture = Fixture(targets);
+        NativeBattleOriginalEffectState effect = fixture.Effect with { Binding = fixture.Effect.Binding with { SingleTargetParticleDelay = selected ? new(3, 1) : null } };
+        NativeBattleFireInputs inputs = fixture.Inputs with { ReadModelAnchor = _ => new(0, -3000, 0, 2000) };
+        NativeBattleFireStep start = NativeBattleFireEffect.Step(effect, inputs);
+        NativeBattleFireStep spawn = NativeBattleFireEffect.Step(start.Effect, inputs with { CrtRandom = start.CrtRandomAfter });
+        var particles = spawn.Effect.Pools[1].Slots.Where(task => task.Flags != 0 && task.Callback == 0x629C10).ToArray();
+        Assert.Equal(expectedDelays, particles.Select(task => (int)task.ReadWord(14)).ToArray());
+        NativeCrtRandomState expected = inputs.CrtRandom;
+        for (int draw = 0; draw < 5 * expectedDelays.Length; draw++)
+        {
+            expected = expected.Draw(out _);
+        }
+        Assert.Equal(expected, spawn.CrtRandomAfter);
+    }
+
     [Fact]
     public void ControllerPauseAndParticlePausePreserveChildStateAndRandomButKeepDrawingStartedParticles()
     {

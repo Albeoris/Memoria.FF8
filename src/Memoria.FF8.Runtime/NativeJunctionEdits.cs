@@ -77,7 +77,7 @@ public static class NativeJunctionEdits
             for (int slot = 0; slot < 19; slot++)
             {
                 int spell = junction.MagicJunctions[slot];
-                if (spell != 0 && (spell > 56 || !next.JunctionMagicSlotAvailable(row, slot) || next.GetMagicCount(row, spell) <= 0 || !localSpells.Add(spell) || next.MagicSystem.SharedMagicStock && !sharedSpells.Add(spell)))
+                if (spell != 0 && (!next.SupportsStockedSpell(spell) || !next.JunctionMagicSlotAvailable(row, slot) || next.GetMagicCount(row, spell) <= 0 || !localSpells.Add(spell) || next.MagicSystem.SharedMagicStock && !sharedSpells.Add(spell)))
                 {
                     throw new InvalidOperationException("Junction edits require available magic positions, positive stock and unique spell ownership.");
                 }
@@ -87,8 +87,8 @@ public static class NativeJunctionEdits
                 continue;
             }
             IReadOnlySet<int> learned = next.JunctionLearnedAbilities(row);
-            ValidateAbilities(junction.Commands, 3, true, learned);
-            ValidateAbilities(junction.Abilities, next.JunctionAbilitySlots(row), false, learned);
+            ValidateAbilities(junction.Commands, 3, true, learned, next.MenuDefinitions);
+            ValidateAbilities(junction.Abilities, next.JunctionAbilitySlots(row), false, learned, next.MenuDefinitions);
         }
         return next.NormalizeJunctionEditRows(plan.Rows.Select(row => row.Record), normalizeStatus: plan.Operation == NativeJunctionEditOperation.Assignments);
     }
@@ -135,13 +135,13 @@ public static class NativeJunctionEdits
             }
         }
     }
-    private static void ValidateAbilities(uint packed, int capacity, bool command, IReadOnlySet<int> learned)
+    private static void ValidateAbilities(uint packed, int capacity, bool command, IReadOnlySet<int> learned, NativeGuardianForceMenuDefinitions menu)
     {
         HashSet<int> used = [];
         for (int slot = 0; slot < (command ? 3 : 4); slot++)
         {
             int ability = (byte)(packed >> (slot * 8));
-            if (ability != 0 && (slot >= capacity || !learned.Contains(ability) || NativeCharacterVitals.IsGuardianForcePassiveAbility(ability) || (command ? ability is < 20 or >= 39 : ability is < 39 or >= 83) || !used.Add(ability)))
+            if (ability != 0 && (slot >= capacity || !learned.Contains(ability) || (command ? !menu.IsEquippableCommand(ability) : !menu.IsEquippablePassive(ability)) || !used.Add(ability)))
             {
                 throw new InvalidOperationException("Junction edits require distinct learned commands/passives within the final capacity.");
             }

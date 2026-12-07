@@ -508,7 +508,8 @@ internal sealed partial class RecreateGame : GamePresentationHost
             metrics.Update(updateStarted);
             return;
         }
-        if (keyboard.PauseRequested && !saveMenu.IsOpen && gameMenus?.IsOpen != true && sceneInspector is null && modelBrowser is null && textureBrowser is null && scriptedField?.TryPressScriptedStart() != true)
+        if (keyboard.PauseRequested && !saveMenu.IsOpen && gameMenus?.IsOpen != true && sceneInspector is null && modelBrowser is null && textureBrowser is null && scriptedField?.TryPressScriptedStart() != true
+            && ActiveBattle?.CanTogglePause(autoPlay?.Running == true ? autoPlay.Paused : userPaused) != false)
         {
             if (autoPlay?.Running == true)
             {

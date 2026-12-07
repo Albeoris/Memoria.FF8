@@ -28,7 +28,7 @@ public sealed record NativeWorldDrawPoint(byte PointIndex, byte Definition, Nati
         bool refused = Phase is NativeWorldDrawPointPhase.StockFull or NativeWorldDrawPointPhase.DrawUnavailable;
         if ((Phase == NativeWorldDrawPointPhase.Acquiring ? RemainingCallbacks is < 1 or > AcquisitionCallbacks : RemainingCallbacks != 0) ||
             (acquired ? Receiver < 0 : refused ? Receiver is < 0 or > 2 : Receiver != -1) ||
-            (Phase == NativeWorldDrawPointPhase.Depleted ? Quantity != 0 : Quantity <= 0 || MagicId is < 1 or > 56))
+            (Phase == NativeWorldDrawPointPhase.Depleted ? Quantity != 0 : Quantity <= 0 || MagicId == 0))
         {
             throw new InvalidDataException("Invalid saved World Draw interaction phase.");
         }

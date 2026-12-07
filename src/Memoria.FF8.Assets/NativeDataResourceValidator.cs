@@ -43,6 +43,10 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
                 case NativeDataResourceKind.Kernel:
                     ValidateKernel(bytes);
                     break;
+                case NativeDataResourceKind.GuardianForceAbilityIdentities:
+                    NativeGuardianForceAbilityResource abilityResource = NativeGuardianForceAbilityResource.Read(candidate) ?? throw new InvalidDataException("The canonical GF ability publication is missing its typed resource.");
+                    abilityResource.Validate(candidate.Read(new ResourceKey("main/kernel.bin")), candidate.Read(new ResourceKey("main/init.out")));
+                    break;
                 case NativeDataResourceKind.Enemy:
                     ValidateEnemy(content.Key, bytes, original);
                     break;
@@ -92,8 +96,8 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
     {
         NativeInitialData.Validate(bytes);
         byte[] kernel = candidate.Read(new ResourceKey("main/kernel.bin"));
-        _ = NativeCharacterInitialization.Read(bytes, kernel);
-        _ = NativeEconomyInitialization.Read(bytes);
+        _ = NativeCharacterInitialization.Read(bytes, kernel, NativeGuardianForceAbilityResource.Read(candidate));
+        _ = NativeEconomyInitialization.Read(bytes, kernel);
         _ = NativeInputInitialization.Read(bytes);
         _ = NativeLimitProgressInitialization.Read(bytes);
         _ = NativePocketStationInitialization.Read(bytes);
@@ -145,10 +149,13 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
             case "menu/m002.bin":
             case "menu/m003.bin":
             case "menu/m004.bin":
-                NativeMenuDataReader.ValidateRefinementTable(bytes, key.Path[8] - '0');
+                NativeMenuDataReader.ValidateRefinementLayout(bytes, key.Path[8] - '0');
+                KernelData kernel = KernelData.ReadFromArray(candidate.Read(new ResourceKey("main/kernel.bin")), NativeTextEncoding.Create(candidate.Source.Language));
+                NativeMenuDataReader.ValidateRefinementTable(bytes, key.Path[8] - '0', NativeShopDefinitionReader.FirstFieldItemId + kernel.FieldItems.Count, kernel.MagicSpells.Count);
                 break;
             case "menu/shop.bin":
-                NativeMenuDataReader.ValidateShopCatalogs(bytes);
+                NativeMenuDataReader.ValidateShopLayout(bytes);
+                NativeMenuDataReader.ValidateShopCatalogs(bytes, NativeMenuDataReader.ItemRecordCount(candidate.Read(new ResourceKey("menu/price.bin"))));
                 break;
             case "menu/price.bin":
                 NativeMenuDataReader.ValidateShopPrices(bytes);
@@ -196,7 +203,9 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
         _ = BattleKernelReader.Weapons(bytes, candidate.Source.Language);
         _ = BattleActionKernelReader.ReadCatalogue(bytes, candidate.Source.Language);
         _ = NativeBattleExperienceDefinitionReader.Read(bytes);
-        NativeCharacterVitals vitals = NativeCharacterInitialization.Read(candidate.Read(new ResourceKey("main/init.out")), bytes);
+        byte[] initial = candidate.Read(new ResourceKey("main/init.out"));
+        _ = NativeEconomyInitialization.Read(initial, bytes);
+        NativeCharacterVitals vitals = NativeCharacterInitialization.Read(initial, bytes, NativeGuardianForceAbilityResource.Read(candidate));
         BattlePlayerStatReader stats = new(bytes);
         for (int row = 0; row < vitals.Records.Length; row++)
         {
@@ -268,7 +277,8 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
         byte[] header = candidate.Read(new ResourceKey("menu/mngrphd.bin"));
         MngrpArchive archive = MngrpArchive.Read(content, header, NativeTextEncoding.Create(candidate.Source.Language));
         _ = NativeTutorialExamCatalog.Read(header, content, candidate.ResourceLanguage);
-        _ = NativeRefinementGroupReader.ReadTables(archive);
+        KernelData kernel = KernelData.ReadFromArray(candidate.Read(new ResourceKey("main/kernel.bin")), NativeTextEncoding.Create(candidate.Source.Language));
+        _ = NativeRefinementGroupReader.ReadTables(archive, magicRecordCount: kernel.MagicSpells.Count, itemRecordCount: NativeShopDefinitionReader.FirstFieldItemId + kernel.FieldItems.Count);
         _ = NativeRefinementGroupReader.ReadCardDescriptions(archive);
         _ = NativeMagicMenuTables.ReadSortText(archive.GetSection<MngrpStringTableGroupSection>(1), NativeMagicMenuTables.ReadSortOrders(candidate.Read(new ResourceKey("menu/magsort.bin"))));
         _ = archive.GetSection<MngrpStringTableSection>(87);

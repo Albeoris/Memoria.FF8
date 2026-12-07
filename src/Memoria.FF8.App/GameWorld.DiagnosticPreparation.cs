@@ -82,7 +82,7 @@ internal sealed record DiagnosticBattlePreparation([property: JsonRequired] Immu
         {
             throw new InvalidDataException("Diagnostic preparation requires distinct owned GF and character rows.");
         }
-        if (Items.IsDefault || Items.Length > NativeEconomy.ItemSlotCount || Items.Any(item => item is null || item.Id is < 1 or > NativeEconomy.ItemSlotCount || item.Count is < 2 or > 100) || Items.Select(item => item.Id).Distinct().Count() != Items.Length)
+        if (Items.IsDefault || Items.Length > NativeEconomy.ExtendedItemSlotCount || Items.Any(item => item is null || item.Id is < 1 or > NativeEconomy.ExtendedItemSlotCount || item.Count is < 2 or > 100) || Items.Select(item => item.Id).Distinct().Count() != Items.Length)
         {
             throw new InvalidDataException("Diagnostic inventory preparation requires distinct native item identities and exact quantities of2..100.");
         }

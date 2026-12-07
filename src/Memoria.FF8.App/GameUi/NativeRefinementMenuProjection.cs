@@ -7,21 +7,23 @@ namespace Memoria.FF8.GameUi;
 
 public static class NativeRefinementMenuProjection
 {
-    public static void Augment(MenuData data, GameState state, NativeRefinementDefinitions definitions, LiveMenuCatalog catalog)
+    public static void Augment(MenuData data, GameState state, NativeRefinementDefinitions definitions, LiveMenuCatalog catalog, NativeMenuRules? rules = null)
     {
         ArgumentNullException.ThrowIfNull(data);
         if (state.CharacterVitals is not { } vitals || state.Economy is not { } economy)
         {
             return;
         }
-        foreach (int abilityId in definitions.LearnedAbilities(vitals))
+        bool requireLearnedGuardianLevel = rules?.RequireLearnedGuardianRefinementLevel == true;
+        foreach ((int abilityId, int learnedLevel) in definitions.LearnedAbilityLevels(vitals))
         {
-            NativeRefinementAbility ability = definitions.Abilities[abilityId - 92];
+            NativeRefinementAbility ability = definitions.Ability(abilityId);
             string abilityName = catalog.AbilityName(abilityId) ?? ability.Name;
             data.RefinementAbilities.Add(abilityId, abilityName);
             for (int index = ability.First; index <= ability.Last; index++)
             {
-                if (definitions.RecipeOrNull(abilityId, index) is not { } recipe || definitions.FindRecipeIndex(abilityId, recipe.Ingredient) != index)
+                if (definitions.RecipeOrNull(abilityId, index) is not { } recipe || definitions.FindRecipeIndex(abilityId, recipe.Ingredient) != index
+                    || requireLearnedGuardianLevel && !NativeRefinementDefinitions.MeetsLevelRequirement(recipe, learnedLevel, requireLearnedGuardianLevel))
                 {
                     continue;
                 }
@@ -33,7 +35,7 @@ public static class NativeRefinementMenuProjection
                 bool magicOutput = ability.Kind is 0 or 2;
                 string ingredientName = ability.Kind == 4 ? catalog.CardName(recipe.Ingredient) ?? catalog.FormatSystemText("fallback.card.name", "Card {0}", recipe.Ingredient) : ability.Kind == 2 ? catalog.MagicName(recipe.Ingredient) ?? catalog.FormatSystemText("fallback.magic.name", "Magic {0}", recipe.Ingredient) : catalog.ItemName(recipe.Ingredient) ?? catalog.FormatSystemText("fallback.item.name", "Item {0}", recipe.Ingredient);
                 string resultName = magicOutput ? catalog.MagicName(recipe.Output) ?? catalog.FormatSystemText("fallback.magic.name", "Magic {0}", recipe.Output) : catalog.ItemName(recipe.Output) ?? catalog.FormatSystemText("fallback.item.name", "Item {0}", recipe.Output);
-                Dictionary<int, int> maxima = (magicOutput ? Enumerable.Range(0, vitals.Records.Length) : [0]).ToDictionary(row => row, row => magicOutput && (!vitals.IsMenuCharacterAvailable(row, state.WorldControls) || vitals.Records[row].HitPoints.Minimum != vitals.Records[row].HitPoints.Maximum) ? 0 : definitions.MaximumBatches(vitals, economy, state.CardInventory, abilityId, index, row, state.GameplayPreferences.CardModOnce, state.RefinedCardIds));
+                Dictionary<int, int> maxima = (magicOutput ? Enumerable.Range(0, vitals.Records.Length) : [0]).ToDictionary(row => row, row => magicOutput && (!vitals.IsMenuCharacterAvailable(row, state.WorldControls) || vitals.Records[row].HitPoints.Minimum != vitals.Records[row].HitPoints.Maximum) ? 0 : definitions.MaximumBatches(vitals, economy, state.CardInventory, abilityId, index, row, state.GameplayPreferences.CardModOnce, state.RefinedCardIds, requireLearnedGuardianLevel));
                 data.Recipes.Add(new MenuRecipe($"native-refine-{abilityId}-{index}", abilityName, $"{(ability.Kind == 4 ? "card" : ability.Kind == 2 ? "magic" : "item")}-{recipe.Ingredient}", recipe.IngredientCount, $"{(magicOutput ? "magic" : "item")}-{recipe.Output}", resultName, recipe.OutputCount)
                 {
                     CardModOnce = ability.Kind == 4 && state.GameplayPreferences.CardModOnce,

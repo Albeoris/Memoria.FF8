@@ -31,9 +31,11 @@ public sealed partial class GameAssets
         (byte[] kernelBytes, string kernelSource) = ReadRefinementResource(main, "main", "kernel.bin");
         string kernelHash = Convert.ToHexString(SHA256.HashData(kernelBytes));
         var encoding = NativeTextEncoding.Create(resources.Source.Language);
+        int[] sections = NativeKernelDirectory.Read(kernelBytes);
+        int magicRecordCount = NativeKernelDirectory.ReadMagic(kernelBytes, sections).Length / NativeKernelDirectory.MagicRecordSize;
+        int itemRecordCount = NativeShopDefinitionReader.FirstFieldItemId + NativeKernelDirectory.ReadRecords(kernelBytes, sections, 8, 4, 166, 223).Length / 4;
         ImmutableArray<NativeRefinementAbility> abilities = LoadRefinementInput($"{kernelSource} menu ability ranges", () =>
         {
-            _ = NativeKernelDirectory.Read(kernelBytes);
             KernelData kernel = KernelData.ReadFromArray(kernelBytes, encoding);
             return kernel.MenuAbilities.Select(ability => new NativeRefinementAbility(ability.Name ?? "", ability.Index, ability.Start, ability.End)).ToImmutableArray();
         });
@@ -43,9 +45,11 @@ public sealed partial class GameAssets
         NativeRefinementDefinitions definitions = LoadRefinementInput($"recipe tables in {menuSources}", () =>
         {
             MngrpArchive archive = MngrpArchive.Read(content, header, encoding);
-            return new NativeRefinementDefinitions(executableHash, kernelHash, abilities, NativeRefinementGroupReader.ReadTables(archive, abilities))
+            return new NativeRefinementDefinitions(executableHash, kernelHash, abilities, NativeRefinementGroupReader.ReadTables(archive, abilities, magicRecordCount, itemRecordCount))
             {
-                TableHashes = NativeRefinementGroupReader.ReadTableHashes(content, header)
+                TableHashes = NativeRefinementGroupReader.ReadTableHashes(content, header),
+                ItemRecordCount = itemRecordCount,
+                MagicRecordCount = magicRecordCount
             };
         });
         LoadRefinementInput($"ability and recipe compatibility between {kernelSource} (SHA-256 {kernelHash}) and {menuSources}", () =>

@@ -16,8 +16,8 @@ public sealed partial class BattleSession
         // 47CE2C clears the native action gate, allocation scene byte and pause gate before encounter initialization.
         nativeScriptState = nativeScriptState with { AllocationControl = new(0, false, false) };
         uint battleFlags = (uint)ResolvedNativeFlags << 16 | (ushort)(definition.EncounterId ?? 0);
-            NativeBattleEntryEnemy[] activeEnemies = enemies.Where(actor => actor.IsActive).Select(actor => new NativeBattleEntryEnemy(NativeSavedStatusBits(actor), actor.SourceDefinition.Information254 ?? actor.SourceDefinition.NativeTemplate?.Information254)).ToArray();
-            NativeEntryAdvantage = NativeBattleEntryRules.ResolveExpanded(battleFlags, entry.EncounterAbilityFlags, activeEnemies, ref random);
+        NativeBattleEntryEnemy[] activeEnemies = enemies.Where(actor => actor.IsActive).Select(actor => new NativeBattleEntryEnemy(NativeSavedStatusBits(actor), actor.SourceDefinition.Information254 ?? actor.SourceDefinition.NativeTemplate?.Information254)).ToArray();
+        NativeEntryAdvantage = NativeBattleEntryRules.ResolveExpanded(battleFlags, entry.EncounterAbilityFlags, activeEnemies, ref random, ref nativeCrtRandom, definition.Tuning.UseCrtBattleRandom);
         foreach (BattleCombatant actor in combatants.Where(actor => actor.IsActive))
         {
             ushort saved = NativeSavedStatusBits(actor);

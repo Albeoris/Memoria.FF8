@@ -11,11 +11,14 @@ public static partial class JunctionEncodedResources
     public static bool TryPrepare(ModCatalogSnapshot catalog, out IReadOnlyList<EncodedResource> resources, out IReadOnlyList<ModDiagnostic> diagnostics)
         => TryPrepare(catalog, out resources, out diagnostics, previewBattleWeapons: false);
 
-    // Weapon DATs can be decoded in isolation using their owner model. Runtime publication has a separate validation contract.
-    internal static bool TryPrepareModelPreview(ModCatalogSnapshot catalog, out IReadOnlyList<EncodedResource> resources, out IReadOnlyList<ModDiagnostic> diagnostics)
-        => TryPrepare(catalog, out resources, out diagnostics, previewBattleWeapons: true);
+    public static bool TryPrepare(ModCatalogSnapshot catalog, IResourceSource installed, string? language, out IReadOnlyList<EncodedResource> resources, out IReadOnlyList<ModDiagnostic> diagnostics)
+        => TryPrepare(catalog, out resources, out diagnostics, previewBattleWeapons: false, installed, language);
 
-    private static bool TryPrepare(ModCatalogSnapshot catalog, out IReadOnlyList<EncodedResource> resources, out IReadOnlyList<ModDiagnostic> diagnostics, bool previewBattleWeapons)
+    // Weapon DATs can be decoded in isolation using their owner model. Runtime publication has a separate validation contract.
+    internal static bool TryPrepareModelPreview(ModCatalogSnapshot catalog, IResourceSource installed, string? language, out IReadOnlyList<EncodedResource> resources, out IReadOnlyList<ModDiagnostic> diagnostics)
+        => TryPrepare(catalog, out resources, out diagnostics, previewBattleWeapons: true, installed, language);
+
+    private static bool TryPrepare(ModCatalogSnapshot catalog, out IReadOnlyList<EncodedResource> resources, out IReadOnlyList<ModDiagnostic> diagnostics, bool previewBattleWeapons, IResourceSource? installed = null, string? language = null)
     {
         Dictionary<ResourceKey, EncodedResource> selected = [];
         HashSet<ResourceKey> encountered = [];
@@ -67,6 +70,10 @@ public static partial class JunctionEncodedResources
             }
         }
         PrepareDataGroups(catalog, selected, encountered, failures, notices);
+        if (installed?.Descriptor.Edition == GameDataEdition.Classic)
+        {
+            PrepareBattleDatChunks(catalog, installed, language, selected, encountered, failures);
+        }
         foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Junction))
         {
             try
@@ -100,12 +107,16 @@ public static partial class JunctionEncodedResources
                 failures.Add(new("Junction.InvalidEncodedResource", exception.Message, file.PackageId, file.RelativePath));
             }
         }
+        if (failures.Count == 0)
+        {
+            NormalizeGuardianForceAbilityIdentities(catalog, installed, language, selected, failures);
+        }
         resources = selected.Values.ToArray();
         diagnostics = failures.Concat(notices).ToArray();
         return failures.Count == 0;
     }
 
-    internal static ResourceKey? ModelPreviewAddress(string relativePath) => Address(relativePath, previewBattleWeapons: true);
+    internal static ResourceKey? ModelPreviewAddress(string relativePath) => Address(relativePath, previewBattleWeapons: true) ?? ParseBattleDatChunk(relativePath)?.Key;
 
     public static ResourceKey? Address(string relativePath) => Address(relativePath, previewBattleWeapons: false);
 

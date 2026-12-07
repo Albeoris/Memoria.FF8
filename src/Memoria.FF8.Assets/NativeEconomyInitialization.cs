@@ -6,14 +6,26 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeEconomyInitialization
 {
+    public static NativeEconomy Read(byte[] initial, byte[] kernel)
+    {
+        int fieldItems = NativeKernelDirectory.ReadRecords(kernel, NativeKernelDirectory.Read(kernel), 8, 4, 166, 223).Length / 4;
+        int itemSlots = fieldItems == 166 ? NativeEconomy.ItemSlotCount : NativeEconomy.ExtendedItemSlotCount;
+        return Read(initial, itemSlots);
+    }
+
     public static NativeEconomy Read(byte[] initial)
     {
+        return Read(initial, NativeEconomy.ItemSlotCount);
+    }
+
+    private static NativeEconomy Read(byte[] initial, int itemSlots)
+    {
         NativeInitialData.Validate(initial);
-        NativeItemStock[] items = new NativeItemStock[NativeEconomy.ItemSlotCount];
+        NativeItemStock[] items = new NativeItemStock[itemSlots];
         for (int slot = 0; slot < items.Length; slot++)
         {
             int offset = NativeInitialData.InventoryOffset + 2 * slot;
-            // Executed56D9F0 clears the entire save before56DA10 copies the selected template; uncopied inventory retains the prior clear.
+            // The extension seeds from the same first 198 savemap rows and leaves the rest empty.
             items[slot] = offset < initial.Length ? new NativeItemStock(initial[offset], initial[offset + 1]) : new NativeItemStock(0, 0);
         }
         NativeEconomy state = new()
@@ -30,6 +42,6 @@ public static class NativeEconomyInitialization
             EventBankPastGil76 = 0
         };
         state.Validate();
-        return state;
+        return itemSlots == NativeEconomy.ExtendedItemSlotCount ? state.NormalizeExtendedInventory() : state;
     }
 }

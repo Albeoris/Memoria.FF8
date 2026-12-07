@@ -81,11 +81,12 @@ public sealed partial class BattleHudController
         {
             return [];
         }
-        int elementCount = profile.ElementIndex.HasValue ? 1 : 0;
+        int elementCount = BitOperations.PopCount((uint)profile.ElementMask);
         Span<int?> percentages = stackalloc int?[elementCount + BitOperations.PopCount(profile.StatusMask)];
         int count = 0;
-        if (profile.ElementIndex is int element)
+        for (uint mask = profile.ElementMask; mask != 0; mask &= mask - 1)
         {
+            int element = BitOperations.TrailingZeroCount(mask);
             percentages[count++] = known ? session.GetKnownElementResistance(target, element) : null;
         }
         for (ulong mask = profile.StatusMask; mask != 0; mask &= mask - 1)
@@ -101,8 +102,9 @@ public sealed partial class BattleHudController
         }
         BattleResistanceBadge[] badges = new BattleResistanceBadge[count];
         int index = 0;
-        if (profile.ElementIndex is int elementIndex)
+        for (uint mask = profile.ElementMask; mask != 0; mask &= mask - 1)
         {
+            int elementIndex = BitOperations.TrailingZeroCount(mask);
             int? percent = percentages[index];
             badges[index] = Badge(TargetScanScreen.Element(elementIndex, percent.GetValueOrDefault(), localizeSystemText), percent.HasValue, false);
             index++;

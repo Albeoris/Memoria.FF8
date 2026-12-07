@@ -89,6 +89,40 @@ public sealed class NativeRefinementTests
     }
 
     [Fact]
+    public void RequiredLevelUsesHighestAcquiredLearnedGuardianEvenWhenUnjunctionedOrKnockedOut()
+    {
+        using GameAssets assets = Assets();
+        const int toolRefine = 108;
+        NativeRefinementDefinitions definitions = assets.ReadNativeRefinementDefinitions();
+        NativeRefinementAbility ability = definitions.Ability(toolRefine);
+        int recipeIndex = Enumerable.Range(ability.First, ability.Last - ability.First + 1).Single(index => definitions.RecipeOrNull(toolRefine, index)?.Requirement == 100);
+        NativeRefinementRecipe recipe = definitions.Recipe(toolRefine, recipeIndex);
+        NativeCharacterVitals vitals = Learned(assets, toolRefine);
+        NativeEconomy economy = assets.ReadNewGameEconomy().AddItem(recipe.Ingredient, recipe.IngredientCount, out _);
+        vitals.GuardianForces[1] = vitals.GuardianForces[1] with
+        {
+            Flags = 0,
+            LearnedBank = new(0, 1UL << (toolRefine - 64)),
+            Experience = NativeStatDefinitions.ExperienceForLevel(100, vitals.Definitions.GuardianForces[1])
+        };
+        vitals.GuardianForces[2] = vitals.GuardianForces[2] with
+        {
+            Flags = 1,
+            Experience = NativeStatDefinitions.ExperienceForLevel(100, vitals.Definitions.GuardianForces[2])
+        };
+        Assert.Equal(1, definitions.MaximumBatches(vitals, economy, null, toolRefine, recipeIndex, 0));
+        Assert.Equal(0, definitions.MaximumBatches(vitals, economy, null, toolRefine, recipeIndex, 0, requireLearnedGuardianLevel: true));
+        Assert.Throws<InvalidOperationException>(() => definitions.Refine(vitals, economy, null, toolRefine, recipeIndex, 0, 1, requireLearnedGuardianLevel: true));
+
+        vitals.GuardianForces[1] = vitals.GuardianForces[1] with { Flags = 1, HitPoints = 0 };
+        Assert.Equal(100, definitions.LearnedAbilityLevels(vitals)[toolRefine]);
+        Assert.Empty(vitals.Records[0].Junction.GuardianForceAssignments);
+        NativeRefinementResult refined = definitions.Refine(vitals, economy, null, toolRefine, recipeIndex, 0, 1, requireLearnedGuardianLevel: true);
+        Assert.Contains(refined.Economy.Items, slot => slot.ItemId == recipe.Output && slot.Count == recipe.OutputCount);
+        Assert.Contains(economy.Items, slot => slot.ItemId == recipe.Ingredient && slot.Count == recipe.IngredientCount);
+    }
+
+    [Fact]
     public void MagicUpgradeClearsExhaustedStatJunctionAndRebuildsHitPointCap()
     {
         using GameAssets assets = Assets();

@@ -5,11 +5,14 @@ namespace Memoria.FF8.Runtime;
 /// <summary>Saved item order, quantities and both current/past gil owners without initialization resources.</summary>
 public sealed record GameplaySaveEconomy([property: JsonRequired] NativeItemStock[] Items, [property: JsonRequired] byte[]? ItemOrder, [property: JsonRequired] uint Gil, [property: JsonRequired] uint PastGil, [property: JsonRequired] uint EventBankGil, [property: JsonRequired] uint EventBankPastGil)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SavedStockIdentity? ItemIdentities { get; init; }
+
     public static GameplaySaveEconomy Capture(NativeEconomy source)
     {
         ArgumentNullException.ThrowIfNull(source);
         source.Validate();
-        return new(source.Items.ToArray(), source.ItemOrder?.ToArray(), source.Gil, source.PastGil, source.EventBankGil72, source.EventBankPastGil76);
+        return new(source.Items.ToArray(), source.ItemOrder?.ToArray(), source.Gil, source.PastGil, source.EventBankGil72, source.EventBankPastGil76) { ItemIdentities = source.ItemIdentities };
     }
 
     public NativeEconomy Restore(NativeEconomy installed)
@@ -17,14 +20,38 @@ public sealed record GameplaySaveEconomy([property: JsonRequired] NativeItemStoc
         ArgumentNullException.ThrowIfNull(installed);
         installed.Validate();
         Validate();
-        NativeEconomy result = installed with { Items = Items.ToArray(), ItemOrder = ItemOrder?.ToArray(), Gil = Gil, PastGil = PastGil, EventBankGil72 = EventBankGil, EventBankPastGil76 = EventBankPastGil };
+        HashSet<byte> changed = SavedStockIdentity.Changes(ItemIdentities, installed.ItemIdentities, byte.MaxValue);
+        NativeItemStock empty = new(0, 0);
+        NativeItemStock[] items = Items.Select(stock => changed.Contains(stock.ItemId) ? empty : stock).ToArray();
+        if (items.Length > installed.Items.Length)
+        {
+            if (ItemIdentities is null || changed.Count == 0)
+            {
+                throw new NotSupportedException("This saved inventory requires the selected extended item kernel.");
+            }
+            NativeItemStock[] occupied = items.Where(stock => stock.ItemId is > 0 and <= NativeEconomy.ItemSlotCount && stock.Count != 0).ToArray();
+            if (occupied.Length > installed.Items.Length)
+            {
+                throw new NotSupportedException("The selected item table cannot represent all retained stock.");
+            }
+            items = new NativeItemStock[installed.Items.Length];
+            Array.Fill(items, empty);
+            occupied.CopyTo(items, 0);
+        }
+        if (items.Length < installed.Items.Length)
+        {
+            Array.Resize(ref items, installed.Items.Length);
+            Array.Fill(items, new NativeItemStock(0, 0), Items.Length, items.Length - Items.Length);
+        }
+        NativeEconomy result = installed with { Items = items, ItemOrder = ItemOrder?.ToArray(), Gil = Gil, PastGil = PastGil, EventBankGil72 = EventBankGil, EventBankPastGil76 = EventBankPastGil };
         result.Validate();
-        return result;
+        return Items.Length < items.Length ? result.NormalizeExtendedInventory() : result;
     }
 
     public void Validate()
     {
-        if (Items is not { Length: NativeEconomy.ItemSlotCount } || Items.Any(item => item is null) || ItemOrder is { } order && (order.Length != 32 || order.Any(rank => rank >= 32) || order.Distinct().Count() != 32))
+        ItemIdentities?.Validate(byte.MaxValue);
+        if (Items is null || !NativeEconomy.IsSupportedItemSlotCount(Items.Length) || Items.Any(item => item is null) || ItemOrder is { } order && (order.Length != 32 || order.Any(rank => rank >= 32) || order.Distinct().Count() != 32))
         {
             throw new InvalidDataException("Gameplay economy requires complete inventory and a valid optional item-order permutation.");
         }

@@ -6,6 +6,9 @@ namespace Memoria.FF8.Runtime;
 public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? RawArgument, [property: JsonRequired] NativeWeaponShopDefinitions Definitions, [property: JsonRequired] string InitOutSha256, [property: JsonRequired] ImmutableArray<byte> Counts, [property: JsonRequired] uint Gil, [property: JsonRequired] bool Past, [property: JsonRequired] ushort EligibleMask, [property: JsonRequired] int SelectedCharacter, [property: JsonRequired] ushort RemodelRate, [property: JsonRequired] ImmutableArray<byte> AvailableRecipes)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WideWeaponRemodelPrice { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool WeaponMagazineRequired { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -78,6 +81,7 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
         uint gil = prepared.DreamEnabled ? inventory.PastGil : inventory.Gil;
         ushort rate = menuRules?.WeaponRemodelPriceMultiplier is int multiplier ? checked((ushort)(multiplier * 100)) : (prepared.ShopAbilityMask() & 1) != 0 ? (ushort)750 : (ushort)1000;
         ushort affordabilityRate = AffordabilityRate(rate);
+        bool widePrice = menuRules?.WideWeaponRemodelPrice == true;
         uint known = recipes.Bits;
         ushort eligible = 0;
         var managed = ImmutableSortedDictionary.CreateBuilder<int, int>();
@@ -114,7 +118,7 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
                         continue;
                     }
                     uint bit = 1u << weapon;
-                    if ((known & bit) != 0 || !preferences.WeaponMagazineRequired && CanRemodel(recipe, counts, gil, affordabilityRate))
+                    if ((known & bit) != 0 || !preferences.WeaponMagazineRequired && CanRemodel(recipe, counts, gil, affordabilityRate, widePrice))
                     {
                         known |= bit;
                         eligible |= (ushort)(1 << character);
@@ -137,7 +141,7 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
                 }
                 uint bit = 1u << weapon;
                 byte flags = (known & bit) != 0 ? (byte)0x40 : (byte)0;
-                if ((!preferences.WeaponMagazineRequired || (recipes.MagazineRecipeBits & bit) != 0) && (!preferences.WeaponUpgradeOrder || HasPreviousWeapon(definitions, weapon, recipes, equipped)) && CanRemodel(recipe, counts, gil, affordabilityRate))
+                if ((!preferences.WeaponMagazineRequired || (recipes.MagazineRecipeBits & bit) != 0) && (!preferences.WeaponUpgradeOrder || HasPreviousWeapon(definitions, weapon, recipes, equipped)) && CanRemodel(recipe, counts, gil, affordabilityRate, widePrice))
                 {
                     known |= bit;
                     flags |= 0x80;
@@ -160,6 +164,7 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
         }
         NativeWeaponShopTransaction shop = new(rawArgument, definitions, prepared.InitOutSha256, counts, gil, prepared.DreamEnabled, eligible, selected, rate, available.ToImmutable())
         {
+            WideWeaponRemodelPrice = widePrice,
             WeaponMagazineRequired = preferences.WeaponMagazineRequired,
             WeaponUpgradeOrder = preferences.WeaponUpgradeOrder,
             MagazineRecipeBits = recipes.MagazineRecipeBits,
@@ -215,11 +220,15 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
 
     private static ushort AffordabilityRate(ushort rate) => rate == 750 ? (ushort)1000 : rate;
 
-    private static uint Quote(NativeWeaponRecipe recipe, ushort rate) => (uint)(recipe.CostBase * rate / 100);
-
-    private static bool CanRemodel(NativeWeaponRecipe recipe, ImmutableArray<byte> counts, uint gil, ushort rate)
+    private static uint Quote(NativeWeaponRecipe recipe, ushort rate, bool widePrice)
     {
-        if (gil < Quote(recipe, rate))
+        uint units = widePrice ? System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(recipe.RecipeWords.AsSpan(2, 2)) : recipe.CostBase;
+        return units * rate / 100u;
+    }
+
+    private static bool CanRemodel(NativeWeaponRecipe recipe, ImmutableArray<byte> counts, uint gil, ushort rate, bool widePrice)
+    {
+        if (gil < Quote(recipe, rate, widePrice))
         {
             return false;
         }
@@ -266,7 +275,7 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
             }
             uint bit = 1u << weapon;
             byte flags = (known & bit) != 0 ? (byte)0x40 : (byte)0;
-            if ((!WeaponMagazineRequired || (recipes.MagazineRecipeBits & bit) != 0) && CanRemodel(recipe, Counts, Gil, AffordabilityRate(RemodelRate)))
+            if ((!WeaponMagazineRequired || (recipes.MagazineRecipeBits & bit) != 0) && CanRemodel(recipe, Counts, Gil, AffordabilityRate(RemodelRate), WideWeaponRemodelPrice))
             {
                 known |= bit;
                 if (!WeaponUpgradeOrder || HasPreviousWeapon(Definitions, weapon, recipes, equipped))
@@ -293,7 +302,7 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
             throw new InvalidDataException("Weapon remodeling changed its actual saved inputs.");
         }
         accepted = false;
-        if ((uint)recipeId >= 28 || Past || SelectedCharacter < 0 || Definitions.Recipes[recipeId].Character != RecipeFamily(SelectedCharacter) || !CanUpgrade(recipeId, vitals) || !AvailableRecipes.Any(offer => (offer & 0x3F) == recipeId && (offer & 0x80) != 0) || !CanUseRecipe(recipeId, recipes) || !CanRemodel(Definitions.Recipes[recipeId], Counts, Gil, AffordabilityRate(RemodelRate)))
+        if ((uint)recipeId >= 28 || Past || SelectedCharacter < 0 || Definitions.Recipes[recipeId].Character != RecipeFamily(SelectedCharacter) || !CanUpgrade(recipeId, vitals) || !AvailableRecipes.Any(offer => (offer & 0x3F) == recipeId && (offer & 0x80) != 0) || !CanUseRecipe(recipeId, recipes) || !CanRemodel(Definitions.Recipes[recipeId], Counts, Gil, AffordabilityRate(RemodelRate), WideWeaponRemodelPrice))
         {
             return (this, vitals, recipes);
         }
@@ -333,7 +342,7 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
 
     public void Validate()
     {
-        if ((MagazineRecipeBits & 0xF0000000u) != 0 || (ObtainedWeaponsBits & 0xF0000000u) != 0 || Definitions is null || InitOutSha256 is not { Length: 64 } || InitOutSha256.Any(value => !Uri.IsHexDigit(value)) || Counts.IsDefault || Counts.Length != 200 || AvailableRecipes.IsDefault || (EligibleMask >> NativeCharacterVitals.ExtendedRecordCount) != 0 || SelectedCharacter < -1 || SelectedCharacter >= NativeCharacterVitals.ExtendedRecordCount || (SelectedCharacter == -1) != (EligibleMask == 0) || SelectedCharacter >= 0 && (EligibleMask & 1 << SelectedCharacter) == 0 || RemodelRate != 750 && (RemodelRate == 0 || RemodelRate % 100 != 0))
+        if ((MagazineRecipeBits & 0xF0000000u) != 0 || (ObtainedWeaponsBits & 0xF0000000u) != 0 || Definitions is null || InitOutSha256 is not { Length: 64 } || InitOutSha256.Any(value => !Uri.IsHexDigit(value)) || Counts.IsDefault || !NativeShopTransaction.IsSupportedCountCache(Counts.Length) || AvailableRecipes.IsDefault || (EligibleMask >> NativeCharacterVitals.ExtendedRecordCount) != 0 || SelectedCharacter < -1 || SelectedCharacter >= NativeCharacterVitals.ExtendedRecordCount || (SelectedCharacter == -1) != (EligibleMask == 0) || SelectedCharacter >= 0 && (EligibleMask & 1 << SelectedCharacter) == 0 || RemodelRate != 750 && (RemodelRate == 0 || RemodelRate % 100 != 0))
         {
             throw new InvalidDataException("Native weapon shop lost its actual constructor/cache/selection inputs.");
         }
@@ -355,7 +364,7 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
         {
             throw new NotSupportedException("Native weapon fee requires one of the twenty-eight ordinary recipes.");
         }
-        return Quote(Definitions.Recipes[recipeId], RemodelRate);
+        return Quote(Definitions.Recipes[recipeId], RemodelRate, WideWeaponRemodelPrice);
     }
 
     public NativeEconomy Commit(NativeEconomy economy, NativeItemOrderAliases? aliases = null)

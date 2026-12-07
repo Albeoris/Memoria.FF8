@@ -44,6 +44,17 @@ internal static class BattlePartyProjection
                 flags |= modifier.Flags;
             }
         }
+        if (!vitals.Definitions.AbilityExtensions.IsDefaultOrEmpty)
+        {
+            foreach (NativeGuardianForceAbilityExtension extension in vitals.Definitions.AbilityExtensions.Where(extension => extension.Kind == NativeGuardianForceAbilityKind.Guardian && gf.HasLearnedAbility(extension.Ability)))
+            {
+                if (extension.Value == 0)
+                {
+                    percent += extension.Data;
+                }
+                flags |= extension.Parameter;
+            }
+        }
         int? learnedLimit = null;
         if (learnedLimits is not null)
         {

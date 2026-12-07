@@ -10,12 +10,25 @@ public sealed record NativeRefinementResult(NativeCharacterVitals Vitals, Native
 public sealed record NativeRefinementDefinitions(string ExecutableHash, string KernelHash, ImmutableArray<NativeRefinementAbility> Abilities, ImmutableArray<ImmutableArray<NativeRefinementRecipe?>> Tables)
 {
     public ImmutableArray<string> TableHashes { get; init; } = [];
+    public int ItemRecordCount { get; init; } = 199;
+    public int MagicRecordCount { get; init; } = NativeMagicStock.OriginalKernelRecordCount;
+
+    public static bool IsRefinementAbility(int id) => id is >= 97 and < 116;
+
+    public NativeRefinementAbility Ability(int id)
+    {
+        if (!IsRefinementAbility(id))
+        {
+            throw new ArgumentOutOfRangeException(nameof(id));
+        }
+        return Abilities[id - 92];
+    }
 
     public void Validate()
     {
-        if (!NativeFieldRuntimeProfile.IsSupportedImage(ExecutableHash) || KernelHash is not { Length: 64 } || KernelHash.Any(value => !Uri.IsHexDigit(value)) || TableHashes.IsDefault || TableHashes.Length != 0 && (TableHashes.Length != 5 || TableHashes.Any(hash => hash is not { Length: 64 } || hash.Any(value => !Uri.IsHexDigit(value)))) || Abilities.IsDefault || Abilities.Length != 24 || Tables.IsDefault || Tables.Length != 5 || Tables.Where((table, kind) => table.IsDefaultOrEmpty || table.Length > 256 || kind == 4 && table.Length != 110 || table.Any(recipe => recipe is not null && (recipe.IngredientCount == 0 || recipe.Output == 0 || recipe.OutputCount == 0))).Any())
+        if (!NativeFieldRuntimeProfile.IsSupportedImage(ExecutableHash) || KernelHash is not { Length: 64 } || KernelHash.Any(value => !Uri.IsHexDigit(value)) || TableHashes.IsDefault || TableHashes.Length != 0 && (TableHashes.Length != 5 || TableHashes.Any(hash => hash is not { Length: 64 } || hash.Any(value => !Uri.IsHexDigit(value)))) || Abilities.IsDefault || Abilities.Length != 24 || ItemRecordCount is < 199 or > 256 || MagicRecordCount is < NativeMagicStock.OriginalKernelRecordCount or > NativeMagicStock.MaximumKernelRecordCount || Tables.IsDefault || Tables.Length != 5 || Tables.Where((table, kind) => table.IsDefaultOrEmpty || table.Length > 256 || kind == 4 && table.Length != 110 || table.Any(recipe => recipe is not null && (recipe.IngredientCount == 0 || recipe.Output == 0 || recipe.OutputCount == 0))).Any())
         {
-            throw new InvalidDataException("Native refinement requires an authenticated executable, 24 kernel menu abilities and five complete recipe tables.");
+            throw new InvalidDataException("Native refinement requires an authenticated executable, the selected kernel ability and magic layouts, and five complete recipe tables.");
         }
         for (int index = 0; index < Abilities.Length; index++)
         {
@@ -40,8 +53,8 @@ public sealed record NativeRefinementDefinitions(string ExecutableHash, string K
                 {
                     continue;
                 }
-                bool validIngredient = ability.Kind == 4 ? recipe.Ingredient < 110 : recipe.Ingredient > 0 && recipe.Ingredient < (ability.Kind == 2 ? 57 : 199);
-                if (!validIngredient || recipe.Output >= (ability.Kind is 0 or 2 ? 57 : 199))
+                bool validIngredient = ability.Kind == 4 ? recipe.Ingredient < 110 : recipe.Ingredient > 0 && recipe.Ingredient < (ability.Kind == 2 ? MagicRecordCount : ItemRecordCount);
+                if (!validIngredient || recipe.Output >= (ability.Kind is 0 or 2 ? MagicRecordCount : ItemRecordCount))
                 {
                     throw new InvalidDataException($"Recipe {recipeIndex} in menu group {188 + ability.Kind} has invalid ingredient {recipe.Ingredient} or output {recipe.Output} for kernel menu ability {abilityId} ({ability.Name}).");
                 }
@@ -51,15 +64,32 @@ public sealed record NativeRefinementDefinitions(string ExecutableHash, string K
 
     public IReadOnlyList<int> LearnedAbilities(NativeCharacterVitals vitals)
     {
+        return LearnedAbilityLevels(vitals).Keys.ToArray();
+    }
+
+    public IReadOnlyDictionary<int, int> LearnedAbilityLevels(NativeCharacterVitals vitals)
+    {
         Validate();
         vitals.Validate();
         if (!string.Equals(vitals.KernelSha256, KernelHash, StringComparison.OrdinalIgnoreCase))
         {
             throw new NotSupportedException($"Refinement cannot use main/kernel.bin with SHA-256 {KernelHash} because the character definitions use kernel SHA-256 {vitals.KernelSha256}.");
         }
-        //4C2B40 includes every acquired GF, whether junctioned or not.
-        return Enumerable.Range(0, 16).Where(id => (vitals.GuardianForces[id].Flags & 1) != 0).SelectMany(id => vitals.GuardianForceAbilities(id)).Where(ability => ability.Learned && ability.Ability is >= 97 and < 116).Select(ability => ability.Ability).Distinct().Order().ToArray();
+        SortedDictionary<int, int> levels = [];
+        // 4C2B40 includes every acquired GF, whether junctioned or not.
+        foreach (int id in Enumerable.Range(0, 16).Where(id => (vitals.GuardianForces[id].Flags & 1) != 0))
+        {
+            int level = NativeStatDefinitions.Level(vitals.GuardianForces[id].Experience, vitals.Definitions.GuardianForces[id]);
+            foreach (NativeGuardianForceAbility ability in vitals.GuardianForceAbilities(id).Where(entry => entry.Learned && IsRefinementAbility(entry.Ability)))
+            {
+                levels[ability.Ability] = Math.Max(level, levels.GetValueOrDefault(ability.Ability));
+            }
+        }
+        return levels;
     }
+
+    public static bool MeetsLevelRequirement(NativeRefinementRecipe recipe, int learnedLevel, bool requireLearnedGuardianLevel) =>
+        recipe.Requirement <= (requireLearnedGuardianLevel ? learnedLevel : 100);
 
     public NativeRefinementRecipe Recipe(int abilityId, int recipeIndex)
     {
@@ -69,11 +99,7 @@ public sealed record NativeRefinementDefinitions(string ExecutableHash, string K
     public NativeRefinementRecipe? RecipeOrNull(int abilityId, int recipeIndex)
     {
         Validate();
-        if (abilityId is < 97 or >= 116)
-        {
-            throw new ArgumentOutOfRangeException(nameof(abilityId));
-        }
-        NativeRefinementAbility ability = Abilities[abilityId - 92];
+        NativeRefinementAbility ability = Ability(abilityId);
         if (recipeIndex < ability.First || recipeIndex > ability.Last)
         {
             throw new ArgumentOutOfRangeException(nameof(recipeIndex));
@@ -84,11 +110,7 @@ public sealed record NativeRefinementDefinitions(string ExecutableHash, string K
     public int FindRecipeIndex(int abilityId, int ingredient)
     {
         Validate();
-        if (abilityId is < 97 or >= 116)
-        {
-            throw new ArgumentOutOfRangeException(nameof(abilityId));
-        }
-        NativeRefinementAbility ability = Abilities[abilityId - 92];
+        NativeRefinementAbility ability = Ability(abilityId);
         if (ability.Last - ability.First + 1 == 256)
         {
             return -1;
@@ -103,7 +125,7 @@ public sealed record NativeRefinementDefinitions(string ExecutableHash, string K
         return -1;
     }
 
-    public int MaximumBatches(NativeCharacterVitals vitals, NativeEconomy economy, NativeCardInventory? cards, int abilityId, int recipeIndex, int row, bool cardModOnce = false, IReadOnlyList<int>? refinedCardIds = null)
+    public int MaximumBatches(NativeCharacterVitals vitals, NativeEconomy economy, NativeCardInventory? cards, int abilityId, int recipeIndex, int row, bool cardModOnce = false, IReadOnlyList<int>? refinedCardIds = null, bool requireLearnedGuardianLevel = false)
     {
         if (RecipeOrNull(abilityId, recipeIndex) is not { } recipe)
         {
@@ -114,11 +136,11 @@ public sealed record NativeRefinementDefinitions(string ExecutableHash, string K
         {
             throw new InvalidDataException("Refinement requires character and inventory owners from the same authenticated initialization.");
         }
-        if (!LearnedAbilities(vitals).Contains(abilityId) || recipe.Requirement > 100)
+        if (!LearnedAbilityLevels(vitals).TryGetValue(abilityId, out int learnedLevel) || !MeetsLevelRequirement(recipe, learnedLevel, requireLearnedGuardianLevel))
         {
             return 0;
         }
-        byte kind = Abilities[abilityId - 92].Kind;
+        byte kind = Ability(abilityId).Kind;
         if (FindRecipeIndex(abilityId, recipe.Ingredient) != recipeIndex)
         {
             return 0;
@@ -147,17 +169,17 @@ public sealed record NativeRefinementDefinitions(string ExecutableHash, string K
         return maximum;
     }
 
-    public NativeRefinementResult Refine(NativeCharacterVitals vitals, NativeEconomy economy, NativeCardInventory? cards, int abilityId, int recipeIndex, int row, int batches, bool cardModOnce = false, IReadOnlyList<int>? refinedCardIds = null, NativeItemOrderAliases? itemOrderAliases = null)
+    public NativeRefinementResult Refine(NativeCharacterVitals vitals, NativeEconomy economy, NativeCardInventory? cards, int abilityId, int recipeIndex, int row, int batches, bool cardModOnce = false, IReadOnlyList<int>? refinedCardIds = null, NativeItemOrderAliases? itemOrderAliases = null, bool requireLearnedGuardianLevel = false)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(batches, 1);
-        int maximum = MaximumBatches(vitals, economy, cards, abilityId, recipeIndex, row, cardModOnce, refinedCardIds);
+        int maximum = MaximumBatches(vitals, economy, cards, abilityId, recipeIndex, row, cardModOnce, refinedCardIds, requireLearnedGuardianLevel);
         if (batches > maximum)
         {
-            throw new InvalidOperationException("Refinement requires a learned GF ability, sufficient ingredients and output capacity.");
+            throw new InvalidOperationException("Refinement requires an eligible learned GF ability, sufficient ingredients and output capacity.");
         }
         vitals = vitals.NormalizeMagicInventories();
         NativeRefinementRecipe recipe = Recipe(abilityId, recipeIndex);
-        byte kind = Abilities[abilityId - 92].Kind;
+        byte kind = Ability(abilityId).Kind;
         int consumed = recipe.IngredientCount * batches;
         int produced = recipe.OutputCount * batches;
         NativeEconomy nextEconomy = economy.DeepCopy();

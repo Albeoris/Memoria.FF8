@@ -8,8 +8,13 @@ public sealed record CompatibilityParent(string Format, Guid Id, string VersionR
 
 public sealed record CompatibilitySection(string Id, string? WriteFingerprint, string? DirectiveFingerprint, JunctionHextContext Context);
 
+public sealed record CompatibilityProfileAdmission(string ParentArchiveSha256, IReadOnlyList<Guid> SubstitutedRequirements);
+
 public sealed record CompatibilityRelease(string Id, string Kind, OfficialModTarget Target, CompatibilityParent Parent, string TargetProfile, string ExecutableSha256, string ManifestSha256, string FingerprintFormat, IReadOnlyList<string> RequiredCapabilities, IReadOnlyList<CompatibilitySection> Sections, OfficialModRelease Latest)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CompatibilityProfileAdmission? ProfileAdmission { get; init; }
+
     internal RemoteModEntry ToEntry()
     {
         OfficialModComponent component = new(Id, "Compatibility", NativeModDescriptor.RuntimeId(Id), Id, Id, Id, "Compatibility", "memoria-native", "download", false, Target, Latest) { Kind = Kind };
@@ -74,6 +79,20 @@ public static partial class OfficialModCatalog
             throw new InvalidDataException("Invalid compatibility release, parent, target profile, match sections or artifact.");
         }
         ValidateTarget(release.Target);
+        if (release.RequiredCapabilities.Contains(CompatibilityPackages.ProfileAdmissionContract, StringComparer.Ordinal) != (release.ProfileAdmission is not null))
+        {
+            throw new InvalidDataException("A profile-admission release must declare its admission capability.");
+        }
+        if (release.ProfileAdmission is { } admission &&
+            (!IsDigest(admission.ParentArchiveSha256) || admission.SubstitutedRequirements is not { Count: <= 64 }
+                || admission.SubstitutedRequirements.Any(id => id == Guid.Empty || id == parentId)
+                || admission.SubstitutedRequirements.Distinct().Count() != admission.SubstitutedRequirements.Count
+                || !CompatibilityPackages.TryParentRange(release.Parent.VersionRange, out string minimum, out string maximum)
+                || !string.Equals(minimum, maximum, StringComparison.Ordinal)
+                || !release.Target.Editions.SequenceEqual(["Classic"]) || !release.Target.Languages.SequenceEqual(["en"])))
+        {
+            throw new InvalidDataException("A profile-admission release must pin a Classic English parent archive, exact version and distinct dependency identities.");
+        }
     }
 
     internal static CompatibilityCatalogSnapshot ReadCachedCompatibility(string cacheRoot)

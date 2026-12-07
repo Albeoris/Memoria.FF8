@@ -60,7 +60,7 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Battle snapshot requires its explicitly migrated complete native status bank.");
         }
-        if (snapshot.Timers is null || snapshot.Timers.Length != 14)
+        if (snapshot.Timers is null || snapshot.Timers.Length != 14 && snapshot.Timers.Length != actor.NativeStatusTimers.Length)
         {
             throw new InvalidDataException("Native battle statuses require all fourteen original signed timer WORDs.");
         }

@@ -120,7 +120,7 @@ internal sealed partial class GameWorld
                 return true;
             }
             int existing = vitals.GetMagicCount(row, spell);
-            int batches = Math.Min(Math.Min(maximum, (100 - existing) / conversion.OutputCount), definitions.MaximumBatches(vitals, economy, session.State.CardInventory, ability, recipe, row));
+            int batches = Math.Min(Math.Min(maximum, (100 - existing) / conversion.OutputCount), definitions.MaximumBatches(vitals, economy, session.State.CardInventory, ability, recipe, row, requireLearnedGuardianLevel: GameplayPolicy.MenuRules.RequireLearnedGuardianRefinementLevel));
             return batches > 0 && Apply(new(PlayerActionKind.RefineItems, ability, Text: FormattableString.Invariant($"{recipe}:{row}"), Quantity: batches)).Accepted;
         }
 

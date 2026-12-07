@@ -62,12 +62,17 @@ Place formula bindings at `tables/action-formulas.json`. Each binding assigns an
 
 The formula uses the ordinary magic damage calculation. On the final hit it removes the selected statuses after mitigation, preserving the original protection of permanent effects. An unassigned attack type requires a supported binding to resolve its contacts.
 
-Set `maximum` in `tables/primary-damage-limit.json` to an integer from 1 through 60000. This value sets the upper limit on the native primary contact amount. Secondary drain keeps its own limit.
+Set `maximum` in `tables/primary-damage-limit.json` to an integer from 1 through 65535. This value sets the upper limit on the native primary contact amount. Secondary drain keeps its own limit.
 
 Place separate stage documents in `tables/damage-stages/`. Each uses `schemaVersion: 1` with a `stage` and an integer `value`. Supply `multiplier` for the stages that list it below.
 
 | Stage | Value |
 | --- | --- |
+| `AverageElementDefense` | When 1, take the integer mean of the resistances to all elements of an attack, including any per-element Zombie modifiers. The default 0 uses the first selected element. |
+| `PhysicalDefenseBase` | Integer from 255 through 511. The common physical and gunblade damage paths subtract the target's Vitality from this value. Default 265. |
+| `MagicDefenseBase` | Integer from 255 through 511. Common magic damage subtracts the target's Spirit from this value. Default 265. |
+| `MagicDoublesCasterStat` | Use twice the caster's Magic in the common magic factor (1), or Magic plus action power (0, default). The subsequent multiplication by power still applies. |
+| `HalveEnemyMagicDamage` | Apply the normal difficulty's enemy magic reduction (1, default) or skip it (0). |
 | `MagicPowerShift` | `7` or `8` for the right shift after multiplying base magic damage by power, before applying variance. |
 | `ShellScale` | Right shift `1` with multiplier `1`, or shift `2` with multiplier `1` through `3`. The shift runs first. |
 | `ProtectScale` | The same operands for physical mitigation. |
@@ -138,8 +143,17 @@ Use `tables/menu-rules.json` to select one or more independent operations.
 
 - `seeDExamLevelDivisor` divides Squall's level, rounding down, to determine the highest eligible new test. Rank A bypasses the requirement. Completed tests remain available for review.
 - `seeDRankPointCap` sets the point ceiling within rank A, from 3,100 through 3,199. It applies to field awards and field and world salary callbacks.
+- `wideWeaponRemodelPrice: true` reads unsigned big-endian price units from bytes 2 and 3 of each weapon recipe. Without this setting, only byte 3 supplies the price. Visibility and purchase eligibility use the full required funds. The quote and debit include the applicable shop discount.
 - `weaponRemodelPriceMultiplier` multiplies the weapon recipe's base cost, from 1 through 655. The shop uses that amount for its quote, funds check and debit with or without Haggle.
 - `callShops` chooses present-day (`false`) or dream-world (`true`) availability for each supplied catalog ID from 0 to 19. Call Shop still requires a recorded visit.
+- `requireLearnedGuardianRefinementLevel` checks each selected recipe's level against the highest-level acquired GF that has learned its refinement ability. Junction assignment and current GF HP do not affect ownership. The original rule uses level 100 for any learned ability.
+- `informationUnlocks` is an array of rules with an `id` to unlock and a `requires` prerequisite. Both are native Information bit IDs from 0 to 127. Opening Information applies matching rules to the current saved facts, including those restored from older saves. All prerequisites are evaluated against the facts available when Information opens. An unlocked entry stays unlocked.
+
+## Enemy entry levels
+
+Each UTF-8 JSON document under `tables/enemy-levels/` supplies `schemaVersion` 1, a canonical enemy `model` from 0 through 238 and a fixed `level` from 1 through 300. For example, `{"schemaVersion":1,"model":114,"level":100}` fixes the entry level for `c0m114.dat`. The higher-priority package wins when multiple documents select the same model.
+
+Battle entry and native enemy allocations still consume all random bytes required by the scene's level code. The fixed level then replaces the result, subject to the configured overall enemy level cap. An active battle retains its selected table for later native allocations and restoration.
 
 ## Guardian Force rules
 
@@ -148,3 +162,9 @@ In `gameplay/gf-rules.json`, `oncePerBattle: true` allows each Guardian Force's 
 `preserveOtherCompatibility: true` lets a single-GF compatibility item improve its specified target without its usual penalty to other Guardian Forces. The same rule applies in field and world menus.
 
 A `growthBonus` object can apply different factors to shared experience and AP when a Guardian Force has learned the selected `abilityId`. Both `sharedExperienceMultiplier` and `abilityPointMultiplier` allow factors from 1 to 16. The GF retains its separate finishing-blow experience. The result notice uses the base AP amount by default. `abilityPointNoticeShift` explicitly selects the original signed-byte shift for a matching power-of-two AP factor. `respectSavedExperienceSetting` applies the saved experience switch to the GF's shared award.
+
+## Saved stock identities
+
+A package can declare replacement item and spell identities in `tables/saved-stock-identities.json` using the `saved-stock-identities-v1` contract. The document has `schemaVersion` 1. Its optional `items` and `spells` objects each contain a `slots` dictionary. For example, `"items": { "slots": { "18": "my-mod/grenade" } }` assigns the item at slot 18 a stable identity. Declare an entry when a slot is repurposed. Keep its identity when changing its label, potency or price while maintaining its role. Earlier entries in effective package priority win per slot. Other contributors can own different slots.
+
+Gameplay saves retain these identities. When a slot changes identity in either direction, loading clears its stock. For spells this also clears junctions and use history, including saved dream-party banks. An undeclared slot carries its original identity. Loading into the same profile preserves stock and order. The spell contract addresses the stockable range 1–63.

@@ -6,6 +6,8 @@ public sealed record NativeBattleContactHalf(BattleModelOwner Recipient, byte Se
 {
     public BattleModelOwner? CoverSource { get; init; }
     public int? ExtendedDamageAmount { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte? ImmuneStatusIndex { get; init; }
     public int PresentedAmount => ExtendedDamageAmount ?? Amount6;
     public ushort ContactFlags => (ushort)(Flags2 | HitFlags << 8);
 
@@ -21,6 +23,10 @@ public sealed record NativeBattleContactHalf(BattleModelOwner Recipient, byte Se
             throw new InvalidDataException("A contact requires a recipient, low-six hit flags, and a cover source matching its cover flag.");
         }
         ValidateExtendedDamage(ExtendedDamageAmount, HitFlags, Amount6);
+        if (ImmuneStatusIndex is byte status && !NativeBattleStatusImmunity.HasName(status))
+        {
+            throw new InvalidDataException("A status immunity contact requires a named native resistance index.");
+        }
     }
 
     internal static void ValidateExtendedDamage(int? extendedDamage, byte hitFlags, ushort amount6)
@@ -52,6 +58,10 @@ public sealed record NativeBattleContactPacket(NativeBattleContactHalf Primary, 
         if (Primary is null)
         {
             throw new InvalidDataException("A contact packet requires a primary recipient.");
+        }
+        if (Secondary?.ImmuneStatusIndex is not null)
+        {
+            throw new InvalidDataException("Status immunity feedback belongs to the primary contact.");
         }
         Primary.Validate();
         Secondary?.Validate();

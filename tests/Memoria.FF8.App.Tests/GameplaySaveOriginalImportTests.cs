@@ -9,6 +9,36 @@ namespace Memoria.FF8.App.Tests;
 public sealed class GameplaySaveOriginalImportTests
 {
     [Fact]
+    public void GuardianForceDefinitionSignaturesUseRareItemOutcomesAndSelectedRefinementRules()
+    {
+        using GameAssets assets = new(TestResources.GameDirectory);
+        NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals();
+        NativeRefinementDefinitions refinement = assets.ReadNativeRefinementDefinitions();
+        NativeRefinementAbility card = refinement.Ability(115);
+        int first = Enumerable.Range(card.First, card.Last - card.First + 1).First(row => refinement.Tables[card.Kind][row] is not null);
+        NativeRefinementRecipe recipe = refinement.Tables[card.Kind][first]! with { Requirement = 10 };
+        NativeRefinementDefinitions range = refinement with { Tables = refinement.Tables.SetItem(card.Kind, refinement.Tables[card.Kind].SetItem(first, recipe)) };
+        GameplayTuning original = new();
+        NativeMenuRules stockMenus = NativeMenuRules.Original;
+        var source = Signatures(range, stockMenus, original);
+        var rare = Signatures(range, stockMenus, original with { RareItem = new() { First = 100, Second = 0, Third = 0 } });
+        var gated = Signatures(range, stockMenus with { RequireLearnedGuardianRefinementLevel = true }, original);
+        NativeRefinementDefinitions changed = range with { Tables = range.Tables.SetItem(card.Kind, range.Tables[card.Kind].SetItem(first, recipe with { OutputCount = (ushort)(recipe.OutputCount + 1) })) };
+        var differentRecipe = Signatures(changed, stockMenus, original);
+
+        Assert.NotEqual(source[82], rare[82]);
+        Assert.Equal(source[115], rare[115]);
+        Assert.NotEqual(source[115], gated[115]);
+        Assert.NotEqual(source[115], differentRecipe[115]);
+        Assert.Equal(source[57], rare[57]);
+        Assert.Equal(source[57], gated[57]);
+        Assert.Equal(source[57], differentRecipe[57]);
+
+        IReadOnlyDictionary<int, string> Signatures(NativeRefinementDefinitions data, NativeMenuRules rules, GameplayTuning tuning) =>
+            GameplaySaveCharacters.Capture(GameplaySaveGuardianForceDefinitions.BindAbilityBehavior(vitals, data, rules, tuning)).GuardianForceIdentity!.DefinitionFingerprints!;
+    }
+
+    [Fact]
     public void Original_ffviii_loader_reads_the_open_slot_after_the_path_is_replaced()
     {
         string gameDirectory = TestResources.GameDirectory;

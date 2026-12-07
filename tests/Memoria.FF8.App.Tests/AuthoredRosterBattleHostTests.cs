@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -51,6 +52,167 @@ public sealed class AuthoredRosterBattleHostTests
             Assert.Equal(0, contact.SavedStatuses4 & 1);
             Assert.Equal(0, hosted.Hp);
             Assert.Equal(1, hosted.Status & 1);
+        }
+    }
+
+    [Theory]
+    [InlineData(2, 0x20000u)]
+    [InlineData(3, 0x40000u)]
+    public void AbsoluteImmunityReachesTheHudAtEachRepeatedMagicContactAndDoesNotReplayAfterFork(int casts, uint nativeStatus)
+    {
+        const int spell = 2;
+        const string casterId = "party-0";
+        string directory = TestResources.GameDirectory;
+        using GameAssets game = new(directory);
+        GameSession session = new(ExpandedBattleEffectMatrixTests.PrepareField(directory, game.ReadColdProcessNativeBattleMemory()));
+        session.SetExamTimer(session.ExamTimer!.SetRemaining(600));
+        GameplayTuning tuning = session.State.GameplayPreferences.Tuning with { ShowStatusImmunityFeedback = true };
+        session.ConfigureGameplayTuning(tuning, tuning);
+        using GameWorld world = new(session, directory, sharedAssets: game, applyEncounterMods: (definition, _) =>
+        {
+            string?[] messages = definition.NativeGlobalMessages.ToArray();
+            messages[122] = "Protected from";
+            messages[58] = "Poison";
+            return definition with
+            {
+                Combatants = definition.Combatants.Select(actor => actor.IsPlayer ? actor : actor with { MaximumHpMultiplier = 32, MaximumHp = actor.MaximumHp * 32, CurrentHp = actor.MaximumHp * 32 }).ToArray(),
+                NativeActions = definition.NativeActions.Select(Patch).ToArray(),
+                ActionDefinitions = definition.ActionDefinitions.Select(action => action.NativeAction is { } native ? action with { NativeAction = Patch(native) } : action).ToArray(),
+                NativeGlobalMessages = messages
+            };
+        });
+        ExpandedBattleInstalledEntry.Prepare(world, session, current =>
+        {
+            PrepareParty(current, 2);
+            NativeCharacterVitals vitals = current.State.CharacterVitals!;
+            NativeCharacterVital[] records = vitals.Records.ToArray();
+            NativeMagicStock[] inventory = records[0].MagicInventory.ToArray();
+            inventory[0] = new(spell, 10);
+            int magic = vitals.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)2);
+            records[0] = records[0] with { MagicInventory = inventory, Junction = records[0].Junction with { Commands = checked((uint)(20 + magic)) } };
+            current.SetCharacterVitals(vitals with { Records = records });
+        }, 89, allies: 3, additionalEnemies: 0);
+
+        world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: BattleAtbMode.TurnBased, NativeSeed: Seed));
+        BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+        battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true);
+        TickUntil(world, () => battle.NativeEntryReady && battle.QueuedActions.Count == 0 && battle.ActiveAction is null, "immunity scenario entry");
+        Assert.True(battle.ReadDefinition().Tuning.ShowStatusImmunityFeedback);
+        Assert.Equal((ushort)2, battle.GetActionDefinition(BattleAbility.Magic, spell)?.NativeAction?.Statuses0);
+        BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == casterId);
+        BattleCombatant target = battle.Combatants.First(actor => !actor.IsPlayer && actor.IsActive);
+        target.MutableNativeStatusResistances[1] = 200;
+        caster.NativeStatus1 |= nativeStatus;
+        Ready(world, caster);
+        ImmutableArray<string> targets = Enumerable.Repeat(target.Id, casts).ToImmutableArray();
+        BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
+        hud.AdvancePresentation(TimeSpan.Zero);
+        world.ApplyBattleInput(new(BattleInputKind.Action, ActorId: casterId, TargetId: target.Id, Ability: BattleAbility.Magic, ActionId: spell) { MagicTargets = targets });
+
+        TickUntil(world, () => battle.Events.Any(IsFeedback), "first immunity contact");
+        BattleEvent first = Assert.Single(battle.Events, IsFeedback);
+        Assert.Contains(battle.Events, item => item is { Kind: "EffectDamage", Amount: > 0 } && item.TargetId == target.Id && item.Frame == first.Frame);
+        hud.AdvancePresentation(TimeSpan.Zero);
+        Assert.Equal("Protected from Poison", hud.BattleMessage);
+
+        BattleSession resumed = battle.ForkForContinuation();
+        int resumedStart = resumed.Events.Count;
+        BattleHudController resumedHud = new(resumed, (_, _) => { }, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
+        resumedHud.AdvancePresentation(TimeSpan.Zero);
+        Assert.NotEqual(first.Message, resumedHud.BattleMessage);
+        for (int tick = 0; tick < 1600 && battle.Events.Count(IsFeedback) < casts; tick++)
+        {
+            battle.Tick();
+            resumed.Tick();
+        }
+
+        BattleEvent[] feedback = battle.Events.Where(IsFeedback).ToArray();
+        Assert.Equal(casts, feedback.Length);
+        Assert.Equal(feedback.Skip(1), resumed.Events.Skip(resumedStart).Where(IsFeedback));
+        Assert.All(feedback, message => Assert.Contains(battle.Events, impact => impact is { Kind: "EffectDamage", Amount: > 0 } && impact.TargetId == message.TargetId && impact.Frame == message.Frame));
+
+        static BattleNativeAction Patch(BattleNativeAction action) => action is { Command: 2, ActionId: spell } ? action with { Statuses0 = 2, StatusAttack = 20 } : action;
+
+        static bool IsFeedback(BattleEvent item) => item.Kind == "StatusImmunityFeedback";
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DevourStatusMissUsesOnlyTheEatersSeparatePrimaryContact(bool consumesEnemy)
+    {
+        const string eaterId = "party-0";
+        const int encounter = 528;
+        string directory = TestResources.GameDirectory;
+        using GameAssets game = new(directory);
+        GameSession session = new(ExpandedBattleEffectMatrixTests.PrepareField(directory, game.ReadColdProcessNativeBattleMemory()));
+        session.SetExamTimer(session.ExamTimer!.SetRemaining(600));
+        GameplayTuning tuning = session.State.GameplayPreferences.Tuning with { ShowStatusImmunityFeedback = true };
+        session.ConfigureGameplayTuning(tuning, tuning);
+        using GameWorld world = new(session, directory, sharedAssets: game, applyEncounterMods: (definition, _) =>
+        {
+            string?[] messages = definition.NativeGlobalMessages.ToArray();
+            messages[122] = "Protected from";
+            messages[59] = "Petrify";
+            return definition with { NativeGlobalMessages = messages };
+        });
+        ExpandedBattleInstalledEntry.Prepare(world, session, current =>
+        {
+            PrepareParty(current, 2);
+            NativeCharacterVitals vitals = current.State.CharacterVitals!;
+            NativeCharacterVital[] records = vitals.Records.ToArray();
+            int devour = vitals.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)7);
+            Assert.True(devour >= 0);
+            records[0] = records[0] with { Junction = records[0].Junction with { Commands = checked((uint)(20 + devour)) } };
+            current.SetCharacterVitals(vitals with { Records = records });
+        }, encounter, allies: 3, additionalEnemies: 0);
+
+        world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: BattleAtbMode.TurnBased, NativeSeed: Seed));
+        BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+        battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true);
+        TickUntil(world, () => battle.NativeEntryReady && battle.QueuedActions.Count == 0 && battle.ActiveAction is null, "Devour scenario entry");
+        BattleNativeAction action = Assert.Single(battle.ReadDefinition().NativeActions, action => action is { Command: 7, AttackType: 19 });
+        BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == eaterId);
+        BattleCombatant target = Assert.Single(battle.Combatants, actor => !actor.IsPlayer && actor is { ModelId: 16, IsActive: true });
+        NativeBattleAiDefinition ai = Assert.IsType<NativeBattleAiDefinition>(target.NativeAi);
+        Assert.Equal((byte)4, target.NativeSpecial!.DevourEffects[ai.LevelBand]);
+        Assert.True(battle.ReadDefinition().NativeDevourEffects[4] is { Effect: 31, Quantity: 0, SavedStatuses: 4 });
+        caster.MutableNativeStatusResistances[2] = 200;
+        caster.CurrentHp = consumesEnemy ? caster.MaximumHp : 1;
+        target.CurrentHp = consumesEnemy ? 1 : target.MaximumHp;
+        Ready(world, caster);
+        int start = battle.Events.Count;
+        NativeBattleContactPacket? child = null;
+        world.ApplyBattleInput(new(BattleInputKind.Action, ActorId: eaterId, TargetId: target.Id, Ability: BattleAbility.NativeCommand, ActionId: (action.Command << 16) | action.ActionId));
+
+        TickUntil(world, () =>
+        {
+            NativeBattleActionPacketsState packets = battle.Presentation!.ActionPackets;
+            foreach (var header in packets.PublishedHeaders().Where(header => header.Slot is { Command: 0, Action: 10 }))
+            {
+                child = Assert.Single(packets.ReadHeaderContacts(header.Reference));
+            }
+            return Completed(battle, start, eaterId);
+        }, "Devour scenario completion");
+
+        BattleEvent[] feedback = battle.Events.Skip(start).Where(item => item.Kind == "StatusImmunityFeedback").ToArray();
+        if (consumesEnemy)
+        {
+            BattleEvent message = Assert.Single(feedback);
+            Assert.Equal("Protected from Petrify", message.Message);
+            Assert.Equal(eaterId, message.TargetId);
+            Assert.NotNull(child);
+            Assert.Equal(battle.ReadPresentationModelOwner(eaterId), child.Primary.Recipient);
+            Assert.Equal(4, child.Primary.HitFlags & 4);
+            Assert.Equal((byte)2, child.Primary.ImmuneStatusIndex);
+            Assert.Contains(battle.Events.Skip(start), item => item.Kind == "EffectContact" && item.TargetId == eaterId && item.Frame == message.Frame);
+            Assert.DoesNotContain(battle.Events.Skip(start), item => item.Kind == "EffectContact" && item.TargetId == target.Id && item.Frame == message.Frame);
+        }
+        else
+        {
+            Assert.Null(child);
+            Assert.Empty(feedback);
+            Assert.Contains(battle.Events.Skip(start), item => item.Kind == "Miss" && item.TargetId == target.Id);
         }
     }
 

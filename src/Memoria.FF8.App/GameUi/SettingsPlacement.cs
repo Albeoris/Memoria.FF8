@@ -41,7 +41,7 @@ internal static class SettingsPlacement
             ["World movement speed", "Field movement speed", "Battle speed", "Fast-forward multiplier"]),
         ["config-chocobo"] = new("Chocobo World", "Choose a reward provider; acquired rewards remain recorded when switching modes.", ["Chocobo World"]),
         ["config-combat"] = new("Battle rules", "Choose battle timing, party capacity and optional combat rules.",
-            ["Difficulty", "Battle ATB mode", "Gunblade trigger", "Limit once per turn", "Selphie card Slots", "Invincibility once per battle", "Battle roster size", "Additional enemies", "Experience gains"]),
+            ["Difficulty", "Battle ATB mode", "ATB", "Gunblade trigger", "Limit once per turn", "Selphie card Slots", "Invincibility once per battle", "Battle roster size", "Additional enemies", "Experience gains"]),
         ["config-magic"] = new("Magic and Guardian Forces", "Changes can require review or remain pending until a safe boundary. Save the game to retain game rules.",
             ["Draw once per spell", "Shared magic stock", "Infinite magic", "GF Transformations"]),
         ["config-triple-triad"] = new("Triple Triad", "Rules apply to this game; Title sets new-game defaults. Rare-card markers are shared across saves.",
@@ -146,7 +146,7 @@ internal static class SettingsPlacement
             SettingsAudience audience = setting.Id switch
             {
                 "Sound" or "Controller" => SettingsAudience.Excluded,
-                "ATB" or "Battle message" or "Scan" or "Camera movement" or "Battle control" => SettingsAudience.Fixture,
+                "Battle message" or "Scan" or "Camera movement" or "Battle control" => SettingsAudience.Fixture,
                 "Battle policy" or "Random encounters" => SettingsAudience.Developer,
                 _ => SettingsAudience.Player
             };
@@ -159,7 +159,7 @@ internal static class SettingsPlacement
             {
                 _ when UiPreferences.TripleTriadSettingKeys.Contains(setting.Id) => "Game / Title default",
                 "Shared magic stock" or "Infinite magic" or "Chocobo World" => "Game / Title session",
-                "Experience gains" => "Game",
+                "Experience gains" or "ATB" => "Game",
                 "Weapon magazine required" or "Weapon upgrade order" or "Card Mod once" or "Draw once per spell" or "Limit once per turn" or "Invincibility once per battle" or "Selphie card Slots" or "Difficulty" or "Battle ATB mode" or "Battle roster size" or "Additional enemies" or "GF Transformations" or "Gunblade trigger" or "Battle policy" or "Random encounters" => "Game / Title default",
                 _ => audience is SettingsAudience.Excluded or SettingsAudience.Fixture ? "Fixture" : "Global"
             };
@@ -171,7 +171,8 @@ internal static class SettingsPlacement
                 "Battle HP gauges" => "UiPreferences.ShowBattleHpGauges",
                 "Highlight HP changes" => "UiPreferences.HighlightBattleHpChanges",
                 "Scan hints" => "UiPreferences.BattleScanHints",
-                "Experience gains" => "NativeInputConfiguration.Options",
+                "Experience gains" => "NativeInputConfiguration.ExperienceDisabled",
+                "ATB" => "NativeInputConfiguration.BattleWait",
                 "Window mode" => "UiPreferences.BorderlessWindow",
                 "On focus loss" => "UiPreferences.PauseOnFocusLoss",
                 "V-Sync" => "UiPreferences.VSync",

@@ -199,7 +199,7 @@ internal sealed partial class RecreateGame
             {
                 menuState = menuState with { GameplayPreferences = menuState.GameplayPreferences with { BattleAllyCount = currentWorld.ConfiguredBattleAllyCount } };
             }
-            data = LiveMenuData.Build(menuState, events?.Scene.Names, liveMenuCatalog!, placeId: events?.Scene.PlaceId);
+            data = LiveMenuData.Build(menuState, events?.Scene.Names, liveMenuCatalog!, placeId: events?.Scene.PlaceId, menuRules: resourceHost?.GameplayPolicy.MenuRules);
             if (CanEditRenzokukenOptions)
             {
                 data.SupportedActions.Add("limit-setting");
@@ -208,7 +208,7 @@ internal sealed partial class RecreateGame
             if (session.State.CharacterVitals is not null && session.State.Economy is not null)
             {
                 nativeRefinementDefinitions ??= ReadLiveRefinementDefinitions();
-                NativeRefinementMenuProjection.Augment(data, session.State, nativeRefinementDefinitions, liveMenuCatalog!);
+                NativeRefinementMenuProjection.Augment(data, session.State, nativeRefinementDefinitions, liveMenuCatalog!, resourceHost?.GameplayPolicy.MenuRules);
                 NativeRefinementMenuProjection.AugmentCrossoverCards(data, session.State, liveMenuCatalog!, crossover?.Ff7?.Progress.Inventory, ReadCrossoverFf7ItemName);
             }
         }
@@ -254,6 +254,17 @@ internal sealed partial class RecreateGame
         data.SupportedActions.UnionWith(["config:Shared magic stock", "config:Infinite magic", "attack-mode"]);
         data.Settings["Invincibility once per battle"] = ReadCurrentUiPreferences().InvincibilityOncePerBattle ? "On" : "Off";
         data.SupportedActions.Add("config:Invincibility once per battle");
+        if (session.State.Scene is SceneKind.Field or SceneKind.WorldMap && ActiveBattle is null && !session.HasActiveBattle && session.State.PendingBattleEncounter is null && session.InputConfiguration is { } timingInput)
+        {
+            bool forced = resourceHost?.GameplayPolicy.StatusTimingPolicy?.Wait?.ForceWait == true;
+            if (forced && !timingInput.BattleWait && gameMenus?.ScreenId is "config" or "config-combat")
+            {
+                session.SetInputConfiguration(timingInput.WithBattleWait(true));
+            }
+            data.Settings["ATB"] = forced || timingInput.BattleWait ? "Wait" : "Active";
+            data.BattleWaitForced = forced;
+            data.SupportedActions.Add("config:ATB");
+        }
         if (session.State.Scene != SceneKind.Title && session.InputConfiguration is { } experienceInput &&
             resourceHost?.GameplayPolicy.Apply(session.State.GameplayPreferences.Tuning).UseSavedExperienceSetting == true)
         {
@@ -377,6 +388,18 @@ internal sealed partial class RecreateGame
         return assets.ReadNativeRefinementDefinitions();
     }
 
+    private bool CanRefineCardAtSelectedGuardianLevel(int cardId)
+    {
+        if (resourceHost?.GameplayPolicy.MenuRules.RequireLearnedGuardianRefinementLevel != true)
+        {
+            return true;
+        }
+        nativeRefinementDefinitions ??= ReadLiveRefinementDefinitions();
+        int recipe = nativeRefinementDefinitions.FindRecipeIndex(115, cardId);
+        return recipe >= 0 && session.State.CharacterVitals is { } vitals && nativeRefinementDefinitions.LearnedAbilityLevels(vitals).TryGetValue(115, out int level)
+            && NativeRefinementDefinitions.MeetsLevelRequirement(nativeRefinementDefinitions.Recipe(115, recipe), level, requireLearnedGuardianLevel: true);
+    }
+
     private NativeCharacterVitals? ReadGuardianResetVitals()
     {
         return !InFf7 && !fieldFaulted && session.State.Scene is SceneKind.Field or SceneKind.WorldMap &&
@@ -469,6 +492,17 @@ internal sealed partial class RecreateGame
             newGamePlusPreferences = ResolveNewGamePlusPreferences(newGamePlusDraft.Settings);
             newGamePlusDraft.ConvertMagic(newGamePlusPreferences);
             gameMenus!.InvalidateLiveData();
+            return;
+        }
+        if (action is { Kind: "config", SubjectId: "ATB" })
+        {
+            if (action.Value is not ("Active" or "Wait") || session.State.Scene is not (SceneKind.Field or SceneKind.WorldMap) || ActiveBattle is not null || session.HasActiveBattle || session.State.PendingBattleEncounter is not null || session.InputConfiguration is not { } timingInput)
+            {
+                throw new InvalidOperationException("Battle menu timing requires an active save between battles.");
+            }
+            bool forced = resourceHost?.GameplayPolicy.StatusTimingPolicy?.Wait?.ForceWait == true;
+            session.SetInputConfiguration(timingInput.WithBattleWait(forced || action.Value == "Wait"));
+            gameMenus?.InvalidateLiveData();
             return;
         }
         if (action is { Kind: "config", SubjectId: "Experience gains" })
@@ -583,7 +617,7 @@ internal sealed partial class RecreateGame
             {
                 throw new InvalidOperationException(NativeFieldMenuSeals.BlockedMessage);
             }
-            if (!action.SubjectId.StartsWith("card-", StringComparison.Ordinal) || !int.TryParse(action.SubjectId.AsSpan(5), out int cardId) || liveMenuCatalog.CardRefinement(cardId) is not { } recipe || !session.RefineCard(recipe))
+            if (!action.SubjectId.StartsWith("card-", StringComparison.Ordinal) || !int.TryParse(action.SubjectId.AsSpan(5), out int cardId) || liveMenuCatalog.CardRefinement(cardId) is not { } recipe || !CanRefineCardAtSelectedGuardianLevel(cardId) || !session.RefineCard(recipe))
             {
                 ShowSaveNotice("Card Mod requires its learned GF ability, enough cards and room for the complete item result. With Card Mod once enabled, this card must not have been refined in this game.");
                 return;

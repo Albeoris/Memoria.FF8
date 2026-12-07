@@ -7,6 +7,7 @@ namespace Memoria.FF8.Mods;
 
 public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IReadOnlySet<string> PackageIds)
 {
+    internal const string ClassicWaitConfigCapability = "native-classic-wait-config-v1";
     internal const string Contract = "native-status-timing-v1";
     public const string PayloadPath = "gameplay/status-timing.json";
     private const int MaximumSize = 32 * 1024;
@@ -106,7 +107,7 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
                 {
                     throw new InvalidDataException("An enemy critical rule requires a single battle status bit.");
                 }
-                if ((document.ClearBattleExitSavedStatuses.GetValueOrDefault() & ~0x1C80) != 0)
+                if ((document.ClearBattleExitSavedStatuses.GetValueOrDefault() & ~0x1C98) != 0)
                 {
                     throw new InvalidDataException("Battle exit status cleanup requires supported temporary marker bits.");
                 }

@@ -40,9 +40,8 @@ internal static partial class BattleActionKernelReader
             };
             result.Add(Wrap(BattleAbility.Magic, id, action, effect, kernel.MagicSpells[id].DrawResist));
         }
-        for (int id = 1; id < kernel.BattleItems.Count; id++)
+        foreach (BattleNativeAction action in native.Where(action => action.Command == 4 && action.ActionId != 0))
         {
-            BattleNativeAction action = native.Single(action => action.Command == 4 && action.KernelIndex == id);
             BattleActionEffect effect = action.AttackType switch
             {
                 4 when action.Power > 0 => BattleActionEffect.Heal,
@@ -53,7 +52,7 @@ internal static partial class BattleActionKernelReader
                 2 => BattleActionEffect.Status,
                 _ => BattleActionEffect.Native
             };
-            result.Add(Wrap(BattleAbility.Item, id, action, effect));
+            result.Add(Wrap(BattleAbility.Item, action.ActionId, action, effect));
         }
         if (kernel.Guardians.Count != 16)
         {

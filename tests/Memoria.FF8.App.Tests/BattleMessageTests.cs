@@ -7,6 +7,27 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class BattleMessageTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UrgentBattleTextConsumesSimultaneousImmunityInsteadOfDelayingIt(bool reverse)
+    {
+        BattleSession original = Create();
+        BattleEvent immune = new(original.Frame, "StatusImmunityFeedback", "party-0", "enemy", 30, "Immune to Blind") { NativeMessageMode = 3 };
+        BattleEvent urgent = new(original.Frame, "NativeText", null, null, 30, "Urgent") { NativeMessageMode = 3 };
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        object log = typeof(BattleSession).GetField("events", privateInstance)!.GetValue(original)!;
+        BattleEvent[] simultaneous = reverse ? [urgent, immune] : [immune, urgent];
+        log.GetType().GetMethod("PublishCommitted", privateInstance)!.Invoke(log, [simultaneous]);
+        BattleHudController hud = new(original, original.QueueAttack, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible) { ShowActorDialogue = false };
+
+        hud.AdvancePresentation(TimeSpan.Zero);
+
+        Assert.Equal("Urgent", hud.BattleMessage);
+        hud.AdvancePresentation(FrameDuration(30));
+        Assert.Null(hud.BattleMessage);
+    }
+
     [Fact]
     public void BattleHudReadsTheLatestScanOrTriggerAcrossRestoreAndCommittedLogChanges()
     {

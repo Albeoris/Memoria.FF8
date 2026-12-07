@@ -18,7 +18,7 @@ public sealed partial record NativeCharacterVitals
     {
         get
         {
-            if (GuardianForceOpaqueBaseline || GuardianForceRecoveryProfile is not null || !GuardianForceRecoveryProgression.IsDefaultOrEmpty || GuardianForceProfile is not null || !MenuDefinitions.Templates.IsDefault && (MenuDefinitions.SourceTemplates.IsDefault || !MenuDefinitions.Templates.SelectMany((row, id) => row.Select(entry => (id, entry))).SequenceEqual(MenuDefinitions.SourceTemplates.SelectMany((row, id) => row.Select(entry => (id, entry))))))
+            if (!MenuDefinitions.Extensions.IsDefaultOrEmpty || !MenuDefinitions.RemovedAbilities.IsDefault || GuardianForceOpaqueBaseline || GuardianForceRecoveryProfile is not null || !GuardianForceRecoveryProgression.IsDefaultOrEmpty || GuardianForceProfile is not null || !MenuDefinitions.Templates.IsDefault && (MenuDefinitions.SourceTemplates.IsDefault || !MenuDefinitions.Templates.SelectMany((row, id) => row.Select(entry => (id, entry))).SequenceEqual(MenuDefinitions.SourceTemplates.SelectMany((row, id) => row.Select(entry => (id, entry))))))
             {
                 return true;
             }
@@ -71,14 +71,19 @@ public sealed partial record NativeCharacterVitals
                         slots |= 1u << candidate;
                     }
                 }
-                entries.Add(new(rule.Ability, GuardianForces[id].LearnedBank.Has(rule.Ability), rule.Ability < MenuDefinitions.AbilityPoints.Length ? MenuDefinitions.AbilityPoints[rule.Ability] : 0, LearningPriority: index, SupportedCondition: rule.Ability < MenuDefinitions.AbilityPoints.Length) { NativeLearningSlots = slots });
+                entries.Add(new(rule.Ability, GuardianForces[id].LearnedBank.Has(rule.Ability), MenuDefinitions.AbilityPointsFor(rule.Ability), LearningPriority: index, SupportedCondition: MenuDefinitions.IsAvailableAbility(rule.Ability)) { NativeLearningSlots = slots });
             }
-            for (int ability = 1; ability < MenuDefinitions.AbilityPoints.Length; ability++)
+            for (int ability = 1; ability < MenuDefinitions.AbilityCount; ability++)
             {
-                if (GuardianForces[id].LearnedBank.Has(ability) && entries.All(entry => entry.Ability != ability))
+                if ((MenuDefinitions.IsAvailableAbility(ability) || IsInheritedInitialAbility(id, ability)) && GuardianForces[id].LearnedBank.Has(ability) && entries.All(entry => entry.Ability != ability))
                 {
-                    entries.Add(new(ability, true, MenuDefinitions.AbilityPoints[ability], LearningPriority: entries.Count));
+                    entries.Add(new(ability, true, MenuDefinitions.AbilityPointsFor(ability), LearningPriority: entries.Count, SupportedCondition: MenuDefinitions.IsAvailableAbility(ability)));
                 }
+            }
+            int learning = GuardianForces[id].Learning;
+            if (IsInheritedInitialAbility(id, learning) && entries.All(entry => entry.Ability != learning))
+            {
+                entries.Add(new(learning, GuardianForces[id].LearnedBank.Has(learning), MenuDefinitions.AbilityPointsFor(learning), LearningPriority: entries.Count));
             }
             return entries.OrderBy(entry => entry.Ability).ToImmutableArray();
         }).ToImmutableArray();
@@ -115,7 +120,7 @@ public sealed partial record NativeCharacterVitals
         {
             foreach (GuardianForceAbilityTemplate entry in templates)
             {
-                if (entry.Ability < MenuDefinitions.AbilityPoints.Length)
+                if (MenuDefinitions.IsAvailableAbility(entry.Ability) || IsInheritedInitialAbility(id, entry.Ability))
                 {
                     if (ledger.TryAdd(entry.Ability, new(entry.Ability, entry.InitialLearned)) && IsGuardianForcePassiveAbility(entry.Ability) && entry.InitialLearned)
                     {
@@ -160,8 +165,12 @@ public sealed partial record NativeCharacterVitals
         List<GuardianForceAbilityProgress> entries = [];
         if (initialized)
         {
-            for (int ability = 1; ability < MenuDefinitions.AbilityPoints.Length; ability++)
+            for (int ability = 1; ability < MenuDefinitions.AbilityCount; ability++)
             {
+                if (!MenuDefinitions.IsAvailableAbility(ability) && !IsInheritedInitialAbility(id, ability))
+                {
+                    continue;
+                }
                 int index = Array.FindIndex(rules.ToArray(), rule => rule.Ability == ability);
                 if (gf.LearnedBank.Has(ability) || index >= 0)
                 {
@@ -170,6 +179,21 @@ public sealed partial record NativeCharacterVitals
             }
         }
         return new(initialized, entries.ToImmutableArray());
+    }
+
+    private bool IsInheritedInitialAbility(int guardianForce, int ability)
+    {
+        if (ability is <= 0 or >= 116 || MenuDefinitions.CanonicalInitializationGuardianForces.IsDefaultOrEmpty || !MenuDefinitions.CanonicalInitializationGuardianForces.Contains((byte)guardianForce))
+        {
+            return false;
+        }
+        if (MenuDefinitions.InitialStates.IsDefault)
+        {
+            NativeGuardianForceVital initial = GuardianForces[guardianForce];
+            return initial.LearnedBank.Has(ability) || initial.Learning == ability;
+        }
+        NativeGuardianForceInitialState retained = MenuDefinitions.InitialStates[guardianForce];
+        return retained.LearnedBank.Has(ability) || retained.Learning == ability;
     }
 
     private bool NativeGuardianForceForgotten(int id, int ability, ImmutableArray<NativeGuardianForceLearningRule> rules = default)
@@ -204,13 +228,7 @@ public sealed partial record NativeCharacterVitals
         NativeGuardianForceLearnedBank bank = new(gf.LearnedBank.Low & 1UL, gf.LearnedBank.High & (0xFFFUL << 52));
         foreach (GuardianForceAbilityProgress entry in gf.Progression.Abilities.Where(entry => !entry.Forgotten && entry.Learned && (active.Contains(entry.Ability) || entry.ItemTaught)))
         {
-            bank = entry.Ability < 64 ? bank with
-            {
-                Low = bank.Low | (1UL << entry.Ability)
-            } : bank with
-            {
-                High = bank.High | (1UL << (entry.Ability - 64))
-            };
+            bank = bank.Add(entry.Ability);
         }
         NativeCharacterVitals view = this with
         {
@@ -254,7 +272,7 @@ public sealed partial record NativeCharacterVitals
     {
         NativeCharacterVitals result = ApplyGuardianForceTemplates(ResolveGuardianForceTemplates());
         NativeGuardianForceVital gf = result.GuardianForces[id];
-        if ((gf.Flags & 1) == 0 || ability <= 0 || ability >= MenuDefinitions.AbilityPoints.Length)
+        if ((gf.Flags & 1) == 0 || !MenuDefinitions.IsAvailableAbility(ability))
         {
             throw new InvalidOperationException("Teaching requires an acquired GF and a supported ability.");
         }

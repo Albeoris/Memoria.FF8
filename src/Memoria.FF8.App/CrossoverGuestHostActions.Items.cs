@@ -14,11 +14,11 @@ internal sealed partial class CrossoverGuestHostActions
     public bool HasOriginItems => encounter.Items is not null;
     public IReadOnlyList<ushort> ItemIds => kit.Commands.Contains((byte)4) && encounter.Items is { } inventory ? ReadOriginItemIds(inventory.Slots, assets.NativeActions, encounter.ItemOrder) : [];
 
-    internal static IReadOnlyList<ushort> ReadOriginItemIds(IEnumerable<NativeItemStock> stocks, IEnumerable<BattleNativeAction> actions, IReadOnlyList<byte>? order)
+    internal static IReadOnlyList<ushort> ReadOriginItemIds(IReadOnlyCollection<NativeItemStock> stocks, IEnumerable<BattleNativeAction> actions, IReadOnlyList<byte>? order)
     {
-        const int battleItemCount = 32;
+        bool extended = stocks.Count == NativeEconomy.ExtendedItemSlotCount;
         HashSet<ushort> battleItems = actions.Where(action => action.Command == 4).Select(action => action.ActionId).ToHashSet();
-        return stocks.Where(stock => stock.ItemId is > 0 and <= battleItemCount && stock.Count != 0 && battleItems.Contains(stock.ItemId)).Select(stock => (ushort)stock.ItemId).Distinct().OrderBy(id => order is null ? id - 1 : order[id - 1]).ToArray();
+        return stocks.Where(stock => NativeBattleItemStockRules.IsSelectableItem(stock.ItemId, extended) && stock.Count != 0 && battleItems.Contains(stock.ItemId)).Select(stock => (ushort)stock.ItemId).Distinct().OrderBy(id => NativeBattleItemStockRules.DisplayRank(id, order)).ToArray();
     }
     public int ItemStock(ushort item) => ItemIds.Contains(item) ? encounter.Items!.Slots.SingleOrDefault(stock => stock.ItemId == item)?.Count ?? 0 : 0;
     public bool ItemTargetsGroup(ushort item) => (OriginalItem(item).TargetFlags & 0x30) is 0 or 0x20;

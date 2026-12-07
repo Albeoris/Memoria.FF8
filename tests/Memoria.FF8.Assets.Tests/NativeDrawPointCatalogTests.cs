@@ -1,5 +1,12 @@
+using System.Buffers.Binary;
+using System.Collections.Immutable;
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Albeoris.Games.FF8.KernelBin;
+using Albeoris.Games.FF8.Msd;
 using Albeoris.Games.FF8.TextEncoding;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets.Tests;
@@ -7,6 +14,114 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeDrawPointCatalogTests
 {
     private static GameAssets Assets() => new(TestResources.GameDirectory);
+
+    [Fact]
+    public void ExpandedKernelPreservesCommandMappingAndSupportsNewByteEncodedStock()
+    {
+        using GameAssets assets = Assets();
+        FF8Encoding encoding = FF8Encoding.CreateEuropean(FF8TextLanguage.EN);
+        KernelData kernel = KernelData.ReadFromArray(assets.ReadResource(new("main/kernel.bin")), encoding);
+        var appended = kernel.MagicSpells[1];
+        kernel.MagicSpells.Add(appended);
+        byte[] selected = kernel.WriteToArray(encoding);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(assets.Resources);
+        NativeDrawPointCatalog original = assets.ReadNativeDrawPointCatalog();
+        NativeDrawPointCatalog expanded = NativeDrawPointCatalogReader.Read(memory, selected, language: "en");
+        Assert.Equal(original.CommandIds.ToArray(), expanded.CommandIds.ToArray());
+        Assert.Equal(appended.Name, expanded.MagicNames[57]);
+        Assert.Contains(appended.Name!, expanded.FormatMessage(2, 57), StringComparison.Ordinal);
+
+        NativeCharacterVitals stock = NativeCharacterInitialization.Read(assets.ReadResource(new("main/init.out")), selected);
+        JsonNode legacy = JsonNode.Parse(JsonSerializer.Serialize(stock))!;
+        JsonObject system = (JsonObject)legacy[nameof(NativeCharacterVitals.MagicSystem)]!;
+        byte[] history = new byte[NativeMagicStock.OriginalKernelRecordCount];
+        history[56] = 1;
+        string encodedHistory = Convert.ToBase64String(history);
+        system[nameof(MagicSystemState.HistoriesInitialized)] = true;
+        system[nameof(MagicSystemState.InfiniteMagic)] = true;
+        system[nameof(MagicSystemState.SharedFieldMasks)] = encodedHistory;
+        system[nameof(MagicSystemState.SharedBattleMasks)] = encodedHistory;
+        system[nameof(MagicSystemState.PersonalFieldMasks)] = new JsonArray(stock.Records.Select(_ => JsonValue.Create(encodedHistory)).ToArray());
+        system[nameof(MagicSystemState.PersonalBattleMasks)] = new JsonArray(stock.Records.Select(_ => JsonValue.Create(encodedHistory)).ToArray());
+        stock = legacy.Deserialize<NativeCharacterVitals>()!;
+        Assert.Equal(1, stock.MagicSystem.PersonalFieldMasks[0][56]);
+        Assert.Equal(0, stock.MagicSystem.PersonalFieldMasks[0][57]);
+        stock = stock.AddMagicUnit(0, 57, out int result);
+        Assert.Equal(0, result);
+        Assert.Equal(1, stock.GetMagicCount(0, 57));
+        Assert.Same(stock, stock.AddMagicUnit(0, 58, out result));
+        Assert.Equal(2, result);
+        stock = MagicCastingService.Commit(MagicCastingService.Reserve(stock, 0, 57, MagicCastContext.Field, "selected-spell"), "selected-spell");
+        NativeCharacterVitals restored = JsonSerializer.Deserialize<NativeCharacterVitals>(JsonSerializer.Serialize(stock))!;
+        restored.Validate();
+        Assert.Equal(1, restored.GetMagicCount(0, 57));
+        Assert.Equal(1, restored.MagicSystem.PersonalFieldMasks[0][57]);
+        Assert.Throws<ArgumentOutOfRangeException>(() => restored.ChangeMagicStock(0, 64, 1, MagicOperationReason.DrawPoint, out _));
+        BattleNativePlayerStatRules rules = new BattlePlayerStatReader(selected).ReadRules(restored, 0);
+        Assert.Equal(expanded.MagicNames.Length, rules.MagicRecords.Length);
+
+        int nextSection = BinaryPrimitives.ReadInt32LittleEndian(selected.AsSpan(12));
+        BinaryPrimitives.WriteInt32LittleEndian(selected.AsSpan(12), nextSection - 1);
+        Assert.Throws<InvalidDataException>(() => NativeDrawPointCatalogReader.Read(memory, selected, language: "en"));
+    }
+
+    [Fact]
+    public void ExternalExpandedKernelAndScanTablesResolveThroughNormalReaders()
+    {
+        string? fixture = Environment.GetEnvironmentVariable("MEMORIA_FF8_EXPANDED_RESOURCE_FIXTURE");
+        Assert.SkipUnless(fixture is not null && Directory.Exists(fixture), "Set MEMORIA_FF8_EXPANDED_RESOURCE_FIXTURE to an external expanded kernel and Scan fixture directory.");
+        using GameAssets assets = Assets();
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(assets.Resources);
+        byte[] kernel = File.ReadAllBytes(Path.Combine(fixture!, "kernel.bin"));
+        NativeDrawPointCatalog draw = NativeDrawPointCatalogReader.Read(memory, kernel, language: "en");
+        Assert.True(draw.MagicNames.Length > NativeMagicStock.OriginalKernelRecordCount);
+        Assert.False(string.IsNullOrEmpty(draw.MagicNames[57]));
+        Assert.Contains(draw.MagicNames[57], draw.FormatMessage(2, 57), StringComparison.Ordinal);
+        Assert.Contains((byte)6, draw.CommandIds);
+        FF8Encoding encoding = FF8Encoding.CreateEuropean(FF8TextLanguage.EN);
+        string[] entries = MsdFile.Read(File.ReadAllBytes(Path.Combine(fixture!, "battle_scans.msd")), encoding).Texts.ToArray();
+        Assert.True(entries.Length > NativeBattleScanTextResources.OriginalDescriptionCount);
+        StaticTextResource descriptions = new(StaticTextResource.BattleScans, entries.ToImmutableArray(), "fixture", "battle_scans.msd");
+        NativeBattleScanTextResources scan = NativeBattleScanTextResourcesReader.ApplyDescriptions(assets.ReadNativeScanTextResources(), descriptions);
+        Assert.Equal(entries.Length, scan.DescriptionOffsets.Length);
+        Assert.NotEqual(0u, scan.DescriptionPointer(entries.Length - 1));
+        Assert.Throws<NotSupportedException>(() => scan.DescriptionPointer(entries.Length));
+
+        KernelData typed = KernelData.ReadFromArray(kernel, encoding);
+        Assert.True(typed.BattleItems.Count > NativeShopDefinitionReader.FirstFieldItemId);
+        ResourceKey kernelKey = new("main/kernel.bin");
+        using IResourceSource source = GameDataSourceFactory.Open(TestResources.GameDirectory);
+        ResourceService selected = new(source);
+        selected.Prepare(null, encodedResources: [new(kernelKey, "bin", 1, "fixture", kernel)]).Commit();
+        using BattleAssets battle = new(TestResources.GameDirectory, selected);
+        using GameAssets selectedAssets = new(TestResources.GameDirectory, resources: selected);
+        NativeShopDefinitions shops = selectedAssets.ReadNativeShopDefinitions();
+        int firstFieldItem = NativeShopDefinitionReader.FirstFieldItemId;
+        Assert.Null(typed.BattleItems[firstFieldItem].Name);
+        int firstExtendedItem = 199;
+        BattleActionDefinition action = Assert.Single(battle.ActionDefinitions, action => action.Ability == BattleAbility.Item && action.Id == firstExtendedItem);
+        Assert.Equal(typed.FieldItems[firstExtendedItem - firstFieldItem].Name, action.Name);
+        Assert.Equal(typed.FieldItems[0].Name, shops.Prices[firstFieldItem].Name);
+        Assert.DoesNotContain(battle.ActionDefinitions, action => action.Ability == BattleAbility.Item && action.Id == firstFieldItem);
+        int placeholder = typed.BattleItems.Count - 1;
+        Assert.Contains(battle.NativeKernelRecords, row => row.Section == 7 && row.Index == placeholder);
+        Assert.DoesNotContain(battle.ActionDefinitions, action => action.Ability == BattleAbility.Item && action.Id == firstExtendedItem + placeholder - firstFieldItem);
+    }
+
+    [Fact]
+    public void ExpandedFieldMagicTablesUseThePublishedSpellIdentities()
+    {
+        byte[] fieldCast = new byte[62 * 4];
+        fieldCast[61 * 4] = 1;
+        Assert.Equal(1, NativeMagicMenuTables.ReadFieldCastFlags(fieldCast)[61]);
+        Assert.Throws<InvalidDataException>(() => NativeMagicMenuTables.ReadFieldCastFlags(fieldCast.AsSpan(..^1)));
+        byte[] sorting = new byte[7 * 64];
+        sorting[0] = 61;
+        sorting[1] = 63;
+        Assert.Equal(new byte[] { 61, 63 }, NativeMagicMenuTables.ReadSortOrders(sorting)[0].ToArray());
+        sorting[1] = 64;
+        Assert.Throws<InvalidDataException>(() => NativeMagicMenuTables.ReadSortOrders(sorting));
+    }
 
     [Fact]
     public void DrawPointEligibilityUsesTheThreeEquippedCommandBytes()

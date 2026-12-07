@@ -11,6 +11,7 @@ internal sealed class GameplayTuningPolicy
     private bool hardcoreStatBonuses;
     private NativeSlotsPolicy? slots;
     private NativeCardRateRule? cardRate;
+    private NativeEscapeHealthRule? escapeHealth;
     private NativeDevourHpRule? devourHp;
     private NativeSharedExperienceRule? sharedExperience;
     private string? slotsOwner;
@@ -94,6 +95,7 @@ internal sealed class GameplayTuningPolicy
         policy.slotsOwner = rules.SlotsOwnerName;
         policy.EquipmentStatBonuses = rules.EquipmentStatBonuses;
         policy.cardRate = rules.CardRate;
+        policy.escapeHealth = rules.EscapeHealth;
         policy.devourHp = rules.DevourHp;
         policy.sharedExperience = rules.SharedExperienceOnDefeat;
         policy.Apply(new GameplayTuning()).Validate();
@@ -102,7 +104,7 @@ internal sealed class GameplayTuningPolicy
 
     public GameplayTuning Apply(GameplayTuning configured)
     {
-        GameplayTuning result = configured with { LevelBasedStatBonuses = LevelBasedStatBonusesEnabled, Slots = slots ?? configured.Slots, CardRate = cardRate ?? configured.CardRate, DevourHp = devourHp ?? configured.DevourHp, SharedExperienceOnDefeat = sharedExperience ?? configured.SharedExperienceOnDefeat };
+        GameplayTuning result = configured with { LevelBasedStatBonuses = LevelBasedStatBonusesEnabled, Slots = slots ?? configured.Slots, CardRate = cardRate ?? configured.CardRate, EscapeHealth = escapeHealth ?? configured.EscapeHealth, DevourHp = devourHp ?? configured.DevourHp, SharedExperienceOnDefeat = sharedExperience ?? configured.SharedExperienceOnDefeat };
         foreach (var (setting, entry) in settings)
         {
             result = NativeGameplayRules.Apply(result, setting, entry.Value);

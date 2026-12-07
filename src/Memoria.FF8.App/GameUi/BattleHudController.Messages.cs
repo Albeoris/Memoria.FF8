@@ -82,7 +82,8 @@ public sealed partial class BattleHudController
 
     internal bool BattleMessageIsActionTitle => activeBattleMessage is { NativeMessageMode: 1 } message && CanPresentBattleMessage(message) && battleMessageElapsed >= BattlePresentationTiming.ElapsedForCallbacks(message.NativeMessageDelayFrames);
 
-    internal bool BattleMessageVisible => !CommandMenuHidden || activeBattleMessage is { IsAutomaticActionTitle: true } && BattleMessageIsActionTitle;
+    internal bool BattleMessageVisible => !CommandMenuHidden || activeBattleMessage is { Kind: "StatusImmunityFeedback" } ||
+        activeBattleMessage is { IsAutomaticActionTitle: true } && BattleMessageIsActionTitle;
 
     internal double BattlePresentationSeconds => battlePresentationSeconds;
 
@@ -206,9 +207,31 @@ public sealed partial class BattleHudController
         for (; messageEventCursor < events.Count; messageEventCursor++)
         {
             BattleEvent message = events[messageEventCursor];
-            if (message.Kind == "NativeText" && CanPresentBattleMessage(message) && (collectedInitialMessages || message.Frame >= session.Frame))
+            if (!CanPresentBattleMessage(message) || !collectedInitialMessages && message.Frame < session.Frame)
             {
-                battleMessages.Enqueue(message);
+                continue;
+            }
+
+            if (message.Kind == "StatusImmunityFeedback")
+            {
+                if (messageEventCursor >= session.RestoredPresentationEventCount && !IsPriorityBattleMessage(activeBattleMessage) && !battleMessages.Any(IsPriorityBattleMessage) &&
+                    !HasSimultaneousPriorityBattleMessage(events, message.Frame))
+                {
+                    activeBattleMessage = message;
+                    battleMessageElapsed = TimeSpan.Zero;
+                }
+            }
+            else if (message.Kind == "NativeText")
+            {
+                if (activeBattleMessage is { Kind: "StatusImmunityFeedback" } && IsPriorityBattleMessage(message))
+                {
+                    activeBattleMessage = message;
+                    battleMessageElapsed = TimeSpan.Zero;
+                }
+                else
+                {
+                    battleMessages.Enqueue(message);
+                }
             }
         }
         collectedInitialMessages = true;
@@ -218,4 +241,19 @@ public sealed partial class BattleHudController
             battleMessageElapsed = TimeSpan.Zero;
         }
     }
+
+    private bool HasSimultaneousPriorityBattleMessage(IReadOnlyList<BattleEvent> events, long frame)
+    {
+        for (int index = messageEventCursor + 1; index < events.Count && events[index].Frame == frame; index++)
+        {
+            BattleEvent candidate = events[index];
+            if (IsPriorityBattleMessage(candidate) && CanPresentBattleMessage(candidate))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsPriorityBattleMessage(BattleEvent? message) => message is { Kind: "NativeText", NativeMessageMode: 3 };
 }

@@ -3,6 +3,15 @@ namespace Memoria.FF8.Runtime;
 /// <summary>Native48BBD0 level dispatch; original random bytes are consumed by its caller.</summary>
 public static class NativeBattleEnemyLevelRules
 {
+    public const int MaximumModelId = byte.MaxValue - 17;
+
+    public static bool IsValidModelLevel(int model, int level) => model is >= 0 and <= MaximumModelId && level is >= 1 and <= GameplayLevelRules.HighestLevel;
+
+    public static int ApplyModelLevel(int model, int resolvedLevel, GameplayLevelRules rules, IReadOnlyDictionary<int, int>? fixedLevels)
+    {
+        return fixedLevels?.TryGetValue(model, out int fixedLevel) == true ? Math.Min(fixedLevel, rules.MaximumEnemyLevel) : resolvedLevel;
+    }
+
     public static int SelectBand(int level, byte mediumLevel, byte highLevel) => level < mediumLevel ? 0 : level < highLevel ? 1 : 2;
 
     public static int RandomByteCount(byte sceneLevel) => sceneLevel <= 100 || sceneLevel == 254 ? 0 : sceneLevel is 251 or 253 ? 2 : 1;

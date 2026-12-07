@@ -15,6 +15,11 @@ public static partial class NativePcSaveConverter
 
     public static GameState Import(byte[] file, GameAssets assets)
     {
+        return Import(file, assets, null);
+    }
+
+    public static GameState Import(byte[] file, GameAssets assets, string? sourceKernelSha256)
+    {
         ArgumentNullException.ThrowIfNull(assets);
         GameSession session = GameSession.CreateColdProcess(assets.ReadColdProcessNativeBattleMemory());
         session.StartNewGame();
@@ -35,16 +40,40 @@ public static partial class NativePcSaveConverter
             GlobalRandom = assets.ReadNewGameGlobalRandom(),
             SeeD = session.State.SeeD! with { SalaryTable = assets.ReadNativeSalaryTable() }
         };
-        return Import(file, defaults, id => assets.LoadField(id).Name, assets.Resources.Source.Language);
+        NativeGuardianForceAbilityResource? identity = sourceKernelSha256 is null ? null : NativeGuardianForceAbilityResource.Read(assets.Resources);
+        return Import(file, defaults, id => assets.LoadField(id).Name, assets.Resources.Source.Language, sourceKernelSha256, identity);
     }
 
     public static GameState Import(byte[] file, GameState defaults, Func<int, string> resolveFieldName, string language)
+    {
+        return Import(file, defaults, resolveFieldName, language, null, null);
+    }
+
+    internal static GameState Import(byte[] file, GameState defaults, Func<int, string> resolveFieldName, string language, string? sourceKernelSha256, NativeGuardianForceAbilityResource? identity)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(defaults);
         ArgumentNullException.ThrowIfNull(resolveFieldName);
         NativePcSaveData original = NativePcSaveCodec.Decode(file);
-        byte[] block = original.Block;
+        NativeCharacterVitals characterDefaults = defaults.CharacterVitals ?? throw new InvalidDataException("Original save import requires installed kernel character definitions.");
+        NativeFfNxSaveImport.Resolved? translated = null;
+        if (sourceKernelSha256 is not null)
+        {
+            if (sourceKernelSha256.Length != 64 || !sourceKernelSha256.All(Uri.IsHexDigit))
+            {
+                throw new ArgumentException("The source kernel fingerprint must be a SHA-256 digest.", nameof(sourceKernelSha256));
+            }
+            if (identity is null || characterDefaults.MenuDefinitions.RemovedAbilities.IsDefault || !sourceKernelSha256.Equals(identity.SourceMap.SourceKernelSha256, StringComparison.OrdinalIgnoreCase) || characterDefaults.KernelSha256 != identity.KernelSha256 || characterDefaults.InitOutSha256 != identity.InitializationSha256)
+            {
+                throw new NotSupportedException("The declared native save source does not match the reviewed GF ability map for the active profile.");
+            }
+            translated = NativeFfNxSaveImport.Read(original.Block, identity);
+        }
+        else if (!characterDefaults.MenuDefinitions.RemovedAbilities.IsDefault || NativeFfNxSaveImport.HasExtensionMarker(original.Block))
+        {
+            throw new NotSupportedException("Importing this native save requires the matching reviewed profile and an explicit source kernel fingerprint. Use --import-save with --source-kernel-sha256.");
+        }
+        byte[] block = translated?.Block ?? original.Block;
         FF8Encoding encoding = NativeTextEncoding.Create(language);
         Dictionary<int, string> names = [];
         foreach ((int subject, int offset) in new[] { (0, 408), (1, 420), (2, 432), (GameNames.BokoSubject, 444), (GameNames.GrieverSubject, Main + 2732) }.Concat(Enumerable.Range(0, 16).Select(gf => (16 + gf, Main + gf * 68))))
@@ -64,13 +93,22 @@ public static partial class NativePcSaveConverter
         ushort EW(int address) => ReadWord(block, Event + address);
         uint ED(int address) => ReadDWord(block, Event + address);
         ushort module = W(3312) == 2 ? (ushort)2 : (ushort)1;
-        NativeCharacterVitals vitals = ReadCharacters(block, defaults.CharacterVitals ?? throw new InvalidDataException("Original save import requires installed kernel character definitions."));
+        NativeCharacterVitals vitals = ReadCharacters(block, characterDefaults, translated?.Learned);
         NativeEconomy economy = defaults.Economy ?? throw new InvalidDataException("Original save import requires initialized inventory definitions.");
-        NativeItemStock[] items = Enumerable.Range(0, NativeEconomy.ItemSlotCount).Select(slot => new NativeItemStock(B(2804 + 2 * slot), B(2805 + 2 * slot))).ToArray();
+        if (translated?.Items is { } extendedItems && extendedItems.Length != economy.Items.Length)
+        {
+            throw new NotSupportedException("The active profile cannot represent the FFNx inventory capacity without losing item slots.");
+        }
+        NativeItemStock[] items = translated?.Items ?? Enumerable.Range(0, economy.Items.Length).Select(slot => slot < NativeEconomy.ItemSlotCount ? new NativeItemStock(B(2804 + 2 * slot), B(2805 + 2 * slot)) : new NativeItemStock(0, 0)).ToArray();
+        economy = economy with { Items = items, ItemOrder = block.AsSpan(Main + 2772, 32).ToArray(), Gil = D(2748), PastGil = D(2752), EventBankGil72 = ED(72), EventBankPastGil76 = ED(76) };
+        if (translated?.Items is null && items.Length == NativeEconomy.ExtendedItemSlotCount)
+        {
+            economy = economy.NormalizeExtendedInventory();
+        }
         NativeCharacterAppearance? appearance = defaults.CharacterAppearance is { } dress ? dress with { Records = Enumerable.Range(0, 8).Select(row => new NativeCharacterDress(B(1088 + 152 * row + 91))).ToArray() } : null;
         uint pcOptions = D(2708);
         uint supportedExperienceOption = unchecked((byte)(pcOptions >> 8)) == 1 ? 0x100u : 0u;
-        NativeInputConfiguration? configuration = defaults.InputConfiguration is { } input ? input with { Options = (input.Options & 0x00FF00FF) | supportedExperienceOption | (pcOptions & 0xFF000000), NativeBattleSpeedByte = B(2704), BattleMessageSpeed = B(2705), FieldMessageSpeedByte = B(2706), SoundVolume = B(2707) < 20 ? (byte)100 : B(2707) } : null;
+        NativeInputConfiguration? configuration = defaults.InputConfiguration is { } input ? input with { Options = (input.Options & 0x00FF00FE) | supportedExperienceOption | (pcOptions & 0xFF000001), NativeBattleSpeedByte = B(2704), BattleMessageSpeed = B(2705), FieldMessageSpeedByte = B(2706), SoundVolume = B(2707) < 20 ? (byte)100 : B(2707) } : null;
         NativeCardInventory cards = NativeCardInventory.CreateNewGame() with
         {
             Cards = block.AsSpan(Main + 4752, 110).ToArray(),
@@ -106,7 +144,7 @@ public static partial class NativePcSaveConverter
             FieldId = fieldId,
             FieldName = resolveFieldName(fieldId),
             PreviousFieldId = module == 1 ? W(3316) : EW(84),
-            WorldConfiguration = NativeWorldConfiguration.FromOriginalSave(E(86), fieldId, Convert.ToHexString(SHA256.HashData(block))),
+            WorldConfiguration = NativeWorldConfiguration.FromOriginalSave(E(86), fieldId, Convert.ToHexString(SHA256.HashData(original.Block))),
             FieldLoadContext = module == 1 ? NativeFieldLoadContext.FromOriginalSave(fieldId) : null,
             FieldArrival = module == 1 ? new FieldTransition(fieldId, unchecked((short)W(3318)), unchecked((short)W(3324)), W(3330), B(3336)) : null,
             X = module == 1 ? unchecked((short)W(3318)) : 0,
@@ -119,7 +157,7 @@ public static partial class NativePcSaveConverter
             FieldRequestPacket = null,
             CharacterVitals = vitals,
             CharacterAppearance = appearance,
-            Economy = economy with { Items = items, ItemOrder = block.AsSpan(Main + 2772, 32).ToArray(), Gil = D(2748), PastGil = D(2752), EventBankGil72 = ED(72), EventBankPastGil76 = ED(76) },
+            Economy = economy,
             InputConfiguration = configuration,
             CardInventory = cards,
             SeeD = seed,
@@ -166,7 +204,7 @@ public static partial class NativePcSaveConverter
         return result;
     }
 
-    private static NativeCharacterVitals ReadCharacters(byte[] block, NativeCharacterVitals defaults)
+    private static NativeCharacterVitals ReadCharacters(byte[] block, NativeCharacterVitals defaults, NativeGuardianForceLearnedBank[]? translatedLearned)
     {
         NativeCharacterVital[] characters = new NativeCharacterVital[8];
         for (int index = 0; index < characters.Length; index++)
@@ -183,7 +221,8 @@ public static partial class NativePcSaveConverter
         {
             int start = Main + index * 68;
             ReadOnlySpan<byte> row = block.AsSpan(start, 68);
-            guardianForces[index] = new NativeGuardianForceVital(ReadDWord(block, start + 12), row[17], ReadWord(block, start + 18), new NativeGuardianForceLearnedBank(BinaryPrimitives.ReadUInt64LittleEndian(row[20..]), BinaryPrimitives.ReadUInt64LittleEndian(row[28..])), null, row.Slice(36, 21).ToArray().ToImmutableArray(), row[64], (uint)(row[65] | row[66] << 8 | row[67] << 16)) { NativeOpaqueBytes = new(row[16], row[57], row[58], row[59]), KillCount = ReadWord(block, start + 60), DeathCount = ReadWord(block, start + 62) };
+            NativeGuardianForceLearnedBank learned = translatedLearned?[index] ?? new NativeGuardianForceLearnedBank(BinaryPrimitives.ReadUInt64LittleEndian(row[20..]), BinaryPrimitives.ReadUInt64LittleEndian(row[28..]));
+            guardianForces[index] = new NativeGuardianForceVital(ReadDWord(block, start + 12), row[17], ReadWord(block, start + 18), learned, null, row.Slice(36, 21).ToArray().ToImmutableArray(), row[64], (uint)(row[65] | row[66] << 8 | row[67] << 16)) { NativeOpaqueBytes = new(row[16], row[57], row[58], row[59]), KillCount = ReadWord(block, start + 60), DeathCount = ReadWord(block, start + 62) };
         }
         bool LearnedBonus(int ability)
         {

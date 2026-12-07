@@ -71,16 +71,22 @@ public sealed partial class BattleSession
 
     internal void AdvanceExpandedUiAtbService(NativeBattleUiServices ui)
     {
-        AdvanceNativeUiAtbService(ui, combatants.Any(actor => actor.IsPlayer && CanChoosePlayerCommand(actor.Id)));
+        AdvanceNativeUiAtbService(ui);
     }
 
-    private void AdvanceNativeUiAtbService(NativeBattleUiServices ui, bool hasReadyActor)
+    private bool AllowsBattleUiClock(NativeBattleUiServices ui)
+    {
+        bool hasReadyActor = allies.Any(actor => CanChoosePlayerCommand(actor.Id));
+        return ui.AllowsAtb(definition.NativeSavedOptions is uint options ? unchecked((ushort)options) : null, hasReadyActor, definition.StatusTimingPolicy?.Wait, nativeEscape.Held);
+    }
+
+    private void AdvanceNativeUiAtbService(NativeBattleUiServices ui)
     {
         if (ui.PauseDE9)
         {
             return;
         }
-        bool uiAllows = ui.AllowsAtb(definition.NativeSavedOptions is uint options ? unchecked((ushort)options) : null, hasReadyActor, definition.StatusTimingPolicy?.Wait, nativeEscape.Held);
+        bool uiAllows = AllowsBattleUiClock(ui);
         bool stepAllows = UsesRealTimeBattleClock;
         if (!stepAllows && NativeBattleClockRules.Admit(nativeBattleClock!, uiAllows, false, NativeScriptAllocationPaused).AtbAdmitted != 0)
         {

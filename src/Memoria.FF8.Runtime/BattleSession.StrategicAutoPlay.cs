@@ -756,7 +756,7 @@ public sealed partial class BattleSession
     {
         if (magicVitals is not null && actor.MagicRecordId is int row)
         {
-            return spell <= 56 && magicVitals.GetMagicCapacity(row, spell) == 0 ? 100 - magicVitals.GetMagicCount(row, spell) : 0;
+            return magicVitals.SupportsStockedSpell(spell) && magicVitals.GetMagicCapacity(row, spell) == 0 ? 100 - magicVitals.GetMagicCount(row, spell) : 0;
         }
         int? count = actor.MagicStocks.FirstOrDefault(stock => stock.Id == spell)?.Count;
         return count is int current ? 100 - current : actor.NativeMagicInventory.Any(slot => slot.SpellId == 0) ? 100 : 0;
@@ -820,7 +820,7 @@ public sealed partial class BattleSession
         {
             return;
         }
-        foreach (BattleActionDefinition spell in definition.ActionDefinitions.Where(action => action is { Ability: BattleAbility.Magic, Id: >= 1 and <= 56, Available: true, Allies: true } && SupportsExpandedAction(action)))
+        foreach (BattleActionDefinition spell in definition.ActionDefinitions.Where(action => action is { Ability: BattleAbility.Magic, Id: >= 1 and <= NativeMagicStock.MaximumSpellId, Available: true, Allies: true } && SupportsExpandedAction(action)))
         {
             bool canUse = CanUseStrategicResource(actor.Id, BattleAbility.Magic, spell.Id);
             if (!canUse && (!UsesRedGiantRecoveryPolicy || !IsStrategicHpRecovery(spell)))

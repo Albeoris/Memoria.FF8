@@ -74,6 +74,24 @@ public sealed class CrossoverGuestRecoverySemanticsTests
         Assert.Empty(completed.AllPending);
     }
 
+    [Fact]
+    public void ExpandedGuestItemsFollowSavedStockRanksAndThenCanonicalAddedIds()
+    {
+        NativeItemStock[] slots = Enumerable.Repeat(new NativeItemStock(0, 0), NativeEconomy.ExtendedItemSlotCount).ToArray();
+        slots[0] = new(254, 1);
+        slots[1] = new(2, 1);
+        slots[2] = new(9, 1);
+        slots[3] = new(200, 1);
+        slots[4] = new(201, 1);
+        slots[254] = new(255, 1);
+        BattleNativeAction[] actions = [Action(2, 4, 20), Action(9, 4, 20), Action(200, 4, 20), Action(254, 4, 20), Action(255, 4, 20)];
+        byte[] order = Enumerable.Range(0, 32).Select(rank => (byte)rank).ToArray();
+        (order[1], order[8]) = (order[8], order[1]);
+
+        Assert.Equal(new ushort[] { 9, 2, 200, 254 }, CrossoverGuestHostActions.ReadOriginItemIds(slots, actions, order));
+        Assert.False(CrossoverGuestItemInventory.Supports(255));
+    }
+
     private static BattleNativeAction Action(ushort id, byte formula, byte power) => new(4, id, 7, id)
     {
         MagicId = 777,

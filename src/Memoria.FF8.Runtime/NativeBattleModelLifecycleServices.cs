@@ -28,7 +28,7 @@ internal enum NativeBattleContactOrigin
 internal readonly record struct NativeBattleModelSequenceContact(BattleActionHeaderReference Header, BattleModelOwner HeaderSource, BattleModelOwner Owner);
 
 internal abstract record NativeBattlePresentationReceipt;
-internal sealed record NativeBattlePresentationContactReceived(NativeBattleContactPacket Packet, HostedRenzokukenContact? Renzokuken = null, BattlePresentationProcess.HostedPresentationInvocation? Invocation = null) : NativeBattlePresentationReceipt;
+internal sealed record NativeBattlePresentationContactReceived(NativeBattleContactPacket Packet, HostedRenzokukenContact? Renzokuken = null, BattlePresentationProcess.HostedPresentationInvocation? Invocation = null, bool PrimaryPopupReached = true) : NativeBattlePresentationReceipt;
 internal sealed record NativeBattlePresentationCompletionRequested(long Token, uint Callback, BattleModelOwner Owner, string ActorId) : NativeBattlePresentationReceipt;
 internal sealed record NativeBattlePresentationSoundCommitted(NativeBattleModuleSound Sound, string? ActorId, NativeBattleSequenceSound? Sequence) : NativeBattlePresentationReceipt;
 internal sealed record NativeBattlePresentationStopAllSoundsRequested(string Message) : NativeBattlePresentationReceipt;
@@ -84,7 +84,7 @@ internal sealed class NativeBattleModelLifecycleServices(ImmutableDictionary<Bat
 
     internal void EmitAllocationGate() => receipts.Add(new NativeBattleAllocationGateReached());
 
-    internal void EmitContact(NativeBattleContactPacket packet, HostedRenzokukenContact? renzokuken = null, NativeBattleContactOrigin origin = NativeBattleContactOrigin.Ordinary, BattlePresentationProcess.HostedPresentationInvocation? invocation = null, NativeBattleModelSequenceContact? sequenceContact = null)
+    internal void EmitContact(NativeBattleContactPacket packet, HostedRenzokukenContact? renzokuken = null, NativeBattleContactOrigin origin = NativeBattleContactOrigin.Ordinary, BattlePresentationProcess.HostedPresentationInvocation? invocation = null, NativeBattleModelSequenceContact? sequenceContact = null, bool primaryPopupReached = true)
     {
         // Bomb's director and the caster's AA both run the same physical contact in one frame.
         if (origin == NativeBattleContactOrigin.SourceModelSequence && packet.Occurrence is { } occurrence && occurrence == bombDirectorContact?.Occurrence && packet == bombDirectorContact)
@@ -100,7 +100,7 @@ internal sealed class NativeBattleModelLifecycleServices(ImmutableDictionary<Bat
         {
             return;
         }
-        receipts.Add(new NativeBattlePresentationContactReceived(packet, renzokuken, invocation));
+        receipts.Add(new NativeBattlePresentationContactReceived(packet, renzokuken, invocation, primaryPopupReached));
     }
 
     private bool SharesModelSequenceDelivery(NativeBattleModelSequenceContact producer, BattleContactOccurrence occurrence, NativeBattleContactPacket packet)

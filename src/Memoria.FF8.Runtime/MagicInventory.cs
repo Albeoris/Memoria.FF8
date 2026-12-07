@@ -41,6 +41,11 @@ public sealed partial record NativeCharacterVitals
 
     public int GetMagicCount(int physicalRow, int spellId) => GetMagicInventory(physicalRow).FirstOrDefault(stock => stock.SpellId == spellId)?.Count ?? 0;
 
+    public bool SupportsStockedSpell(int spellId)
+    {
+        return spellId is >= 1 and <= NativeMagicStock.MaximumSpellId && spellId < Definitions.MagicHitPoints.Length;
+    }
+
     public NativeCharacterVitals RearrangeMagicStock(int physicalRow, IReadOnlyList<byte> order)
     {
         ArgumentNullException.ThrowIfNull(order);
@@ -62,7 +67,7 @@ public sealed partial record NativeCharacterVitals
 
     public int GetMagicCapacity(int physicalRow, int spellId)
     {
-        if (spellId is < 1 or > 56)
+        if (!SupportsStockedSpell(spellId))
         {
             return 2;
         }
@@ -76,7 +81,7 @@ public sealed partial record NativeCharacterVitals
 
     public NativeCharacterVitals ChangeMagicStock(int physicalRow, int spellId, int delta, MagicOperationReason reason, out MagicStockMutation result)
     {
-        if (spellId is < 1 or > 56 || !Enum.IsDefined(reason))
+        if (!SupportsStockedSpell(spellId) || !Enum.IsDefined(reason))
         {
             throw new ArgumentOutOfRangeException(nameof(spellId));
         }

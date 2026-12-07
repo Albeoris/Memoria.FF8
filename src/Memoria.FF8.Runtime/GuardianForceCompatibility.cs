@@ -46,7 +46,7 @@ public sealed partial record NativeCharacterVitals
             if (observed)
             {
                 Dictionary<int, GuardianForceAbilityProgress> ledger = gf.Progression.Abilities.ToDictionary(entry => entry.Ability);
-                for (int ability = 1; ability < MenuDefinitions.AbilityPoints.Length; ability++)
+                for (int ability = 1; ability < MenuDefinitions.AbilityCount; ability++)
                 {
                     bool before = projection!.LearnedBank.Has(ability);
                     bool after = gf.LearnedBank.Has(ability);
@@ -64,7 +64,7 @@ public sealed partial record NativeCharacterVitals
                 for (int index = 0; index < projection!.LearningRules.Length; index++)
                 {
                     int ability = projection.LearningRules[index].Ability;
-                    if (ability <= 0 || ability >= MenuDefinitions.AbilityPoints.Length)
+                    if (ability <= 0 || ability >= MenuDefinitions.AbilityCount)
                     {
                         continue;
                     }

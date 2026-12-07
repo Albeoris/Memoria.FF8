@@ -29,7 +29,7 @@ public sealed partial class ModLibraryService
 
     private async Task RefreshCompatibilityIndexAsync(bool force)
     {
-        if (officialCacheDirectory is not null && (force || mods.InstalledPackages.Any(package => package.RequestedEnabled && package.JunctionHextDocuments.Count > 0)))
+        if (officialCacheDirectory is not null && (force || mods.InstalledPackages.Any(package => package.RequestedEnabled && (package.JunctionHextDocuments.Count > 0 || package.JunctionArchiveSha256 is not null))))
         {
             CompatibilityCatalogSnapshot next = await OfficialModCatalog.RefreshCompatibilityAsync(officialCacheDirectory, client, force, lifetime.Token).ConfigureAwait(false);
             CompatibilityCatalogSnapshot? previous = Interlocked.Exchange(ref compatibilityIndex, next);
@@ -46,8 +46,9 @@ public sealed partial class ModLibraryService
         {
             return;
         }
-        ModPackage[] parents = packages.Where(package => package.RequestedEnabled && package.JunctionHextDocuments.Count > 0
-            && package.Status is not (ModEffectiveStatus.Disabled or ModEffectiveStatus.JunctionCompatibilityBlocked or ModEffectiveStatus.ReloadFailure)).ToArray();
+        ModPackage[] parents = packages.Where(package => package.RequestedEnabled && (package.JunctionHextDocuments.Count > 0 || package.JunctionArchiveSha256 is not null)
+            && package.Status is not (ModEffectiveStatus.Disabled or ModEffectiveStatus.ReloadFailure)
+            && (package.Status != ModEffectiveStatus.JunctionCompatibilityBlocked || package.JunctionArchiveSha256 is not null)).ToArray();
         foreach (string previous in compatibilityReportedParents.Where(id => !parents.Any(parent => parent.Id.Equals(id, StringComparison.OrdinalIgnoreCase))).ToArray())
         {
             runtime.ReportCompatibilityAcquisition(previous, null);
@@ -69,7 +70,7 @@ public sealed partial class ModLibraryService
             compatibilityResolvedIndex = index;
             compatibilityRefreshRevision = refreshRevision;
             compatibilityRequests = index is null ? [] : parents.SelectMany(parent => runtime.SelectCompatibilityReleases(index, parent)
-                .Select(release => new CompatibilityRequest(runtime, parent, release, $"{parent.Id}\0{parent.JunctionMetadata?.Version}\0{release.Id}\0{release.Latest.Version}\0{index.Revision}\0{string.Join(",", parent.JunctionHextDocuments.Select(document => document.SourceDigest))}"))).ToArray();
+                .Select(release => new CompatibilityRequest(runtime, parent, release, $"{parent.Id}\0{parent.JunctionMetadata?.Version}\0{parent.JunctionArchiveSha256}\0{release.Id}\0{release.Latest.Version}\0{index.Revision}\0{string.Join(",", parent.JunctionHextDocuments.Select(document => document.SourceDigest))}"))).ToArray();
             HashSet<string> currentKeys = compatibilityRequests.Select(request => request.Key).ToHashSet(StringComparer.Ordinal);
             compatibilityAttempts.RemoveWhere(key => !currentKeys.Contains(key));
         }

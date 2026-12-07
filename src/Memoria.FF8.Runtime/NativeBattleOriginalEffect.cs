@@ -64,6 +64,10 @@ public sealed partial record NativeBattleOriginalEffectState([property: JsonRequ
         {
             throw new InvalidDataException("Native effect service lacks its selected entry, parameter block or returned physical task descriptor.");
         }
+        if (Binding.SingleTargetParticleDelay is { } delay && (Binding.Effect != 2 || delay.RandomRange == 0))
+        {
+            throw new InvalidDataException("A single-target particle schedule requires its Fire director and a nonzero random range.");
+        }
         if (Binding.InitializerResources is not null || Binding.InitializerAssets is not null)
         {
             _ = NativeBattleEffectInitializerPolicy.Assets(Binding);

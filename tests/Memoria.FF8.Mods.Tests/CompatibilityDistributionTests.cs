@@ -3,7 +3,9 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Platform;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Mods.Tests;
@@ -74,6 +76,237 @@ public sealed class CompatibilityDistributionTests : IDisposable
         Assert.True(reopened.SetEnabled(ParentPackageId, false).Success);
         Publish(reopened);
         Assert.Empty(Rules(reopened).AbilityPointCosts);
+    }
+
+    [Fact]
+    public async Task ExactProfileCanAcquireWhileBlockedAndNeverMountsDeclaredLibraries()
+    {
+        Guid substituted = new("4622c469-cb18-475a-baae-a1ed4882812f");
+        Guid mandatory = new("7f8ceb76-a746-42e5-ac2d-e4753b4c58cd");
+        Guid forbidden = new("e3b24b16-9b38-42fd-8921-b8ecf031d1fd");
+        string parent = Path.Combine(Mods, "Junction", "profile.iroj");
+        Directory.CreateDirectory(Path.GetDirectoryName(parent)!);
+        string details = $"""
+            <ModInfo>
+                <ID>{ParentId}</ID><Name>Profile fixture</Name><Version>2.13</Version>
+                <LoadLibrary>Content\fixture.dll</LoadLibrary>
+                <FFNxConfig><ff8_fps_limiter>2</ff8_fps_limiter><use_external_sfx>true</use_external_sfx></FFNxConfig>
+                <Compatibility><Require ModID="{substituted}"/><Require ModID="{mandatory}"/><Forbid ModID="{forbidden}"/></Compatibility>
+                <ModFolder Folder="Content"/>
+                <ModFolder Folder="Optional"><ActiveWhen><Mod>{forbidden}</Mod></ActiveWhen></ModFolder>
+            </ModInfo>
+            """;
+        JunctionImporterTests.WriteArchive(parent, 0x10002, ("mod.xml", 0, Encoding.UTF8.GetBytes(details)),
+            ("Content/fixture.dll", 0, [0x4d, 0x5a]), ("Content/example.bin", 0, [8]), ("Content/hext/ff8/en_nv/fixture.hext", 0, Encoding.UTF8.GetBytes(ParentPatch)));
+        Assert.Throws<NotSupportedException>(() => JunctionModImporter.Open(parent));
+        CompatibilityProfileAdmission admission = new(Digest(File.ReadAllBytes(parent)), [substituted]);
+        (CompatibilityRelease release, byte[] archive) = BuildArtifact("1.0.0", admission: admission);
+        using FixtureServer server = new(IndexDocument(1, release), archive);
+        using HttpClient client = new(server);
+        bool rejectResources = false;
+        using ModRuntime runtime = OpenRuntime("Classic", catalog => rejectResources && catalog.Files.Any(file => file.RelativePath == "example.bin")
+            ? new(false, Diagnostics: [new("fixture-rejected-resource", "Fixture resource was rejected.", "Junction/profile.iroj", "example.bin")]) : ModPreparationResult.Accepted);
+        ModPackageInstaller installer = new(ModPackageInstaller.StateDirectoryFor(Mods), Mods, "Classic/en/fixture");
+        Publish(runtime);
+        Assert.Equal(ModEffectiveStatus.JunctionCompatibilityBlocked, Assert.Single(runtime.InstalledPackages).Status);
+        Assert.Contains("requires a verified compatibility adapter", Assert.Single(runtime.View.Packages).Problem);
+        Assert.Empty(runtime.Catalog.Files);
+
+        await using ModLibraryService library = new(Path.Combine(root, "Library"), installer, runtime, "Classic/en/fixture", true, client, officialCacheDirectory: Index, officialSupported: true);
+        string receipt = Path.Combine(Compatibility, release.Latest.Artifact.Sha256, "receipt.json");
+        Assert.True(SpinWait.SpinUntil(() => File.Exists(receipt), TimeSpan.FromSeconds(15)), server.RequestLog + "\n" + runtime.View.Packages.Single().CompatibilityAcquisition);
+        runtime.RequestRefresh();
+        Publish(runtime);
+        Assert.Equal(ModEffectiveStatus.JunctionCompatibilityBlocked, Assert.Single(runtime.InstalledPackages).Status);
+        Assert.Contains(runtime.Diagnostics, diagnostic => diagnostic.Code == "junction-dependency-missing" && diagnostic.Message.Contains(mandatory.ToString()));
+        Assert.Empty(runtime.Catalog.Files);
+
+        WriteDependency("mandatory", mandatory);
+        rejectResources = true;
+        runtime.RequestRefresh();
+        Assert.False(runtime.PreparePending(force: true));
+        Assert.False(runtime.CommitPending());
+        Assert.Equal(ModEffectiveStatus.JunctionCompatibilityBlocked, Assert.Single(runtime.Catalog.Packages).Status);
+        Assert.Empty(runtime.Catalog.Files);
+        rejectResources = false;
+        runtime.RequestRefresh();
+        Publish(runtime);
+        ModPackage admitted = Assert.Single(runtime.InstalledPackages, package => package.JunctionMetadata?.Id == ParentId);
+        Assert.Equal(ModEffectiveStatus.Active, admitted.Status);
+        Assert.Equal(CompatibilitySupport.Partial, admitted.Compatibility!.Support);
+        Assert.Contains(admitted.Compatibility.Features, feature => feature.IsNotice && feature.Name["en"].Contains("fixture.dll"));
+        Assert.Contains(runtime.Catalog.Files, file => file.RelativePath == "example.bin");
+        Assert.DoesNotContain(runtime.Catalog.Files, file => file.RelativePath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(27, Rules(runtime).AbilityPointCosts[72]);
+
+        WriteDependency("forbidden", forbidden);
+        runtime.RequestRefresh();
+        Publish(runtime);
+        Assert.Contains(runtime.Diagnostics, diagnostic => diagnostic.Code == "junction-package-conflict");
+        Assert.Empty(Rules(runtime).AbilityPointCosts);
+        Assert.True(runtime.SetEnabled("Junction/forbidden", false).Success);
+        Publish(runtime);
+        Assert.Equal(27, Rules(runtime).AbilityPointCosts[72]);
+
+        WriteDependency("substituted", substituted);
+        runtime.RequestRefresh();
+        Publish(runtime);
+        Assert.Contains(runtime.Diagnostics, diagnostic => diagnostic.Code == "junction-dependency-replacement-conflict");
+        Assert.Empty(Rules(runtime).AbilityPointCosts);
+        Assert.True(runtime.SetEnabled("Junction/substituted", false).Success);
+        Publish(runtime);
+        Assert.Equal(27, Rules(runtime).AbilityPointCosts[72]);
+
+        using (ModRuntime remastered = OpenRuntime("Remastered"))
+        {
+            Publish(remastered);
+            Assert.Equal(ModEffectiveStatus.IncompatibleEdition, Assert.Single(remastered.InstalledPackages, package => package.JunctionMetadata?.Id == ParentId).Status);
+            Assert.Empty(remastered.Catalog.Files);
+        }
+        Assert.True(runtime.SetEnabled("Junction/profile.iroj", false).Success);
+        Publish(runtime);
+        Assert.Empty(Rules(runtime).AbilityPointCosts);
+        Assert.True(runtime.SetEnabled("Junction/profile.iroj", true).Success);
+        Publish(runtime);
+        Assert.Equal(27, Rules(runtime).AbilityPointCosts[72]);
+
+        using (FileStream changed = File.Open(parent, FileMode.Append))
+        {
+            changed.WriteByte(0);
+        }
+        runtime.RequestRefresh();
+        Publish(runtime);
+        Assert.Equal(ModEffectiveStatus.JunctionCompatibilityBlocked, Assert.Single(runtime.InstalledPackages, package => package.JunctionMetadata?.Id == ParentId).Status);
+        Assert.Empty(Rules(runtime).AbilityPointCosts);
+
+        void WriteDependency(string name, Guid id)
+        {
+            string directory = Path.Combine(Mods, "Junction", name);
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, "mod.xml"), $"<ModInfo><ID>{id}</ID><Name>{name}</Name><Version>1.0</Version></ModInfo>");
+            File.WriteAllBytes(Path.Combine(directory, "fixture.bin"), [1]);
+        }
+    }
+
+    [Fact]
+    public async Task OptionalInstalledClassicProfileUsesTheManagedOfflineInstallPath()
+    {
+        string? fixtureCatalog = Environment.GetEnvironmentVariable("MEMORIA_FF8_TEST_FIXTURE_CATALOG");
+        string? game = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR") ?? Environment.GetEnvironmentVariable("FF8_GAME_DIRECTORY");
+        Assert.SkipUnless(File.Exists(fixtureCatalog) && Directory.Exists(game), "Configure a fixture catalog and the Classic English game directory.");
+        Dictionary<string, string> fixtures = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(fixtureCatalog!))!;
+        string fixtureRoot = Path.GetDirectoryName(Path.GetFullPath(fixtureCatalog!))!;
+        const string prefix = "Mods.Tests.CompatibilityDistributionTests.ClassicProfile.";
+        Assert.SkipUnless(new[] { "1", "2", "3" }.All(key => fixtures.TryGetValue(prefix + key, out string? path) && File.Exists(Path.GetFullPath(path, fixtureRoot))), "Configure the optional profile fixtures.");
+        string parentArchive = Path.GetFullPath(fixtures[prefix + "1"], fixtureRoot);
+        string companionArchive = Path.GetFullPath(fixtures[prefix + "2"], fixtureRoot);
+        string companionRelease = Path.GetFullPath(fixtures[prefix + "3"], fixtureRoot);
+        CompatibilityRelease release = JsonSerializer.Deserialize<CompatibilityRelease>(File.ReadAllBytes(companionRelease), OfficialModCatalog.CompatibilityJson)!;
+        CancellationToken token = TestContext.Current.CancellationToken;
+        Directory.CreateDirectory(Index);
+        string indexFile = Path.Combine(Index, "compatibility-v1.json");
+        File.WriteAllBytes(indexFile, IndexDocument(1, release));
+        CompatibilityRelease pinned = Assert.Single(OfficialModCatalog.ReadCachedCompatibility(Index).Components);
+        Assert.True(CompatibilityPackages.TryParentRange(pinned.Parent.VersionRange, out string version, out _));
+        RemoteModEntry parent = new(RemoteModCatalogAdapter.SourceId, pinned.Parent.Id, "Verified profile fixture", version);
+        ModPackageInstaller installer = new(ModPackageInstaller.StateDirectoryFor(Mods), Mods, "Classic/en/fixture");
+        ModPackageInstallPlan plan = await installer.InspectAsync(parentArchive, parent, token);
+        await installer.RequestInstallAsync(plan, autoEnableNewMods: true, token);
+        Assert.True(installer.ApplyNewInstallations());
+
+        using ModRuntime runtime = OpenRuntime("Classic");
+        Publish(runtime);
+        Assert.Equal(ModEffectiveStatus.JunctionCompatibilityBlocked, Assert.Single(runtime.InstalledPackages).Status);
+        Assert.Empty(runtime.Catalog.Files);
+        installer.InstallCompatibility(companionArchive, pinned, token);
+        runtime.RequestRefresh();
+        Publish(runtime);
+        ModPackage package = Assert.Single(runtime.InstalledPackages);
+        Assert.Equal(ModEffectiveStatus.Active, package.Status);
+        Assert.Equal(CompatibilitySupport.Partial, package.Compatibility!.Support);
+        Assert.Equal(pinned.Latest.Version, package.PinnedCompatibilityReleases.Single().Latest.Version);
+        Assert.DoesNotContain(runtime.Catalog.Files, file => file.RelativePath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
+
+        using IResourceSource installed = GameDataSourceFactory.Open(game!);
+        Assert.Equal(GameDataEdition.Classic, installed.Descriptor.Edition);
+        ResourceKey kernelKey = new("main/kernel.bin");
+        ResourceContent nativeKernel = Assert.IsType<ResourceContent>(installed.Find(kernelKey));
+        using Stream originalKernel = nativeKernel.OpenRead();
+        string originalHash = Convert.ToHexString(SHA256.HashData(originalKernel));
+        byte[] executable = File.ReadAllBytes(Path.Combine(game!, "FF8_EN.exe"));
+        Assert.Equal(pinned.ExecutableSha256, Digest(executable), ignoreCase: true);
+        bool prepared = JunctionEncodedResources.TryPrepare(runtime.Catalog, installed, "en", out IReadOnlyList<EncodedResource> resources, out IReadOnlyList<ModDiagnostic> diagnostics);
+        Assert.True(prepared, string.Join("\n", diagnostics.Select(issue => issue.Message)));
+        EncodedResource kernel = Assert.Single(resources, resource => resource.Key == kernelKey);
+        Assert.NotEqual(originalHash, kernel.Fingerprint);
+        using Stream kernelStream = kernel.Content.OpenRead();
+        using MemoryStream extractedKernel = new();
+        kernelStream.CopyTo(extractedKernel);
+        NativeDrawPointCatalog drawPoints = NativeDrawPointCatalogReader.Read(executable, extractedKernel.ToArray());
+        Assert.True(BattleDrawMods.TryPrepare(runtime.Catalog, out BattleDrawMods battleDraw, out _));
+        Assert.NotNull(battleDraw.Policy);
+        ResourceService selected = new(installed);
+        selected.Prepare(null, encodedResources: resources).Commit();
+        if (pinned.RequiredCapabilities.Contains(DrawPointMods.DocumentContract))
+        {
+            Assert.True(DrawPointMods.TryPrepare(runtime.Catalog, out DrawPointMods importedDrawPoints, out _));
+            ModFile bulk = Assert.Single(runtime.Catalog.Files, file => file.CompatibilityContract == DrawPointMods.DocumentContract);
+            Assert.Equal(256, JsonSerializer.Deserialize<JsonElement>(bulk.ReadBytes()).GetProperty("points").GetArrayLength());
+            Assert.False(importedDrawPoints.TryBuildResource(new ResourceService(installed), 1, out _, out IReadOnlyList<ModDiagnostic> stockIssues));
+            Assert.Contains(stockIssues, issue => issue.Message.Contains("spell 57", StringComparison.Ordinal));
+            Assert.True(importedDrawPoints.TryBuildResource(selected, 1, out EncodedResource? imported, out _));
+            byte[] baseline = NativeDrawPointCatalogReader.Read(new ResourceService(installed)).PointBytes.ToArray();
+            byte[] changed = ReadDrawTable(imported!);
+            Assert.Equal(23, baseline.Zip(changed).Count(pair => pair.First != pair.Second));
+            Assert.Equal(57, changed[1] & 63);
+            Assert.Equal(57, changed[25] & 63);
+
+            NativeModDescriptor descriptor = NativeModDescriptor.Read("""{"id":"point-fixture","name":"Point fixture","package":"Test","description":{"en":"Point fixture."}}"""u8.ToArray());
+            ModPackage high = new("higher-point-fixture", "Higher", ModFormat.Memoria, null, true, ModEffectiveStatus.Active, ".") { Descriptor = descriptor };
+            ModPackage low = new("lower-point-fixture", "Lower", ModFormat.Memoria, null, true, ModEffectiveStatus.Active, ".") { Descriptor = descriptor };
+            ModFile highPoint = new(high.Id, ModFormat.Memoria, "draw-points/higher.json", 1, () => """{"schemaVersion":1,"points":[{"point":0,"magicId":5,"largeStock":false,"regenerates":true}]}"""u8.ToArray());
+            ModFile lowPoint = new(low.Id, ModFormat.Memoria, "draw-points/lower.json", 1, () => """{"schemaVersion":1,"points":[{"point":2,"magicId":5,"largeStock":false,"regenerates":true}]}"""u8.ToArray());
+            ModCatalogSnapshot stack = new(1, [high, package, low], [highPoint, bulk, lowPoint]);
+            Assert.True(DrawPointMods.TryPrepare(stack, out DrawPointMods stackedDrawPoints, out _));
+            Assert.True(stackedDrawPoints.TryBuildResource(selected, 1, out EncodedResource? stacked, out _));
+            byte[] withPriority = ReadDrawTable(stacked!);
+            Assert.Equal((byte)0x45, withPriority[0]);
+            Assert.Equal(changed[1..], withPriority[1..]);
+
+            static byte[] ReadDrawTable(EncodedResource resource)
+            {
+                using Stream source = resource.Content.OpenRead();
+                using MemoryStream bytes = new();
+                source.CopyTo(bytes);
+                return bytes.ToArray();
+            }
+        }
+        using NativeDataResourceValidator validator = new(selected);
+        EncodedResource[] modelChunks = resources.Where(resource => resource.Content.Provenance.Contains(".dat.chunk.", StringComparison.OrdinalIgnoreCase)).ToArray();
+        List<string> rejectedModels = [];
+        foreach (EncodedResource model in modelChunks)
+        {
+            ResourceContent stock = Assert.IsType<ResourceContent>(installed.Find(model.Key));
+            try
+            {
+                if (NativeDataResourceFiles.Classify(model.Key) == NativeDataResourceKind.Enemy)
+                {
+                    EncodedResource candidate = NativeBattleTextureSelection.UseOriginalForIncompleteImage(model, stock, out _) ?? model;
+                    validator.Validate(candidate.Content, stock);
+                }
+                else
+                {
+                    BattleAssets.ValidateBattleModelResource(model.Content, stock, selected);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or InvalidDataException or ArgumentException or NotSupportedException or OverflowException)
+            {
+                rejectedModels.Add($"{model.Key} ({model.Content.Provenance}): {exception.Message}");
+            }
+        }
+        Console.WriteLine($"profile={pinned.Latest.Artifact.Sha256} resources={resources.Count} composed-models={modelChunks.Length} kernel={kernel.Fingerprint} spell-records={drawPoints.MagicNames.Length} enabled-features={string.Join(",", package.Compatibility.Features.Where(feature => feature.EffectiveEnabled).Select(feature => feature.Id))}");
+        Console.WriteLine(string.Join("\n", diagnostics.Select(issue => $"{issue.Code}: {issue.Message}").Distinct()));
+        Assert.True(rejectedModels.Count == 0, $"{rejectedModels.Count} composed models failed native validation.\n{string.Join("\n", rejectedModels.Take(10))}");
     }
 
     [Theory]
@@ -515,9 +748,9 @@ public sealed class CompatibilityDistributionTests : IDisposable
         return destination;
     }
 
-    private ModRuntime OpenRuntime(string edition)
+    private ModRuntime OpenRuntime(string edition, Func<ModCatalogSnapshot, ModPreparationResult>? prepare = null)
     {
-        return new(root, format => format != ModFormat.Junction || edition == "Classic", watch: false, modsDirectory: Mods, edition: edition, compatibilityCatalogDirectory: Index);
+        return new(root, format => format != ModFormat.Junction || edition == "Classic", prepare, watch: false, modsDirectory: Mods, edition: edition, compatibilityCatalogDirectory: Index);
     }
 
     private static void Publish(ModRuntime runtime)
@@ -540,14 +773,15 @@ public sealed class CompatibilityDistributionTests : IDisposable
         File.WriteAllText(Path.Combine(Mods, "Junction", "fixture-parent", "mod.xml"), $"<ModInfo><ID>{ParentId}</ID><Name>Fixture parent</Name><Version>2.13</Version><ModFolder Folder=\"Content\" /></ModInfo>");
     }
 
-    private static (CompatibilityRelease Release, byte[] Archive) BuildArtifact(string version, bool requiresResource = false, int secondCost = 36, bool decodeDrawPoints = false, bool sharedEvidence = false, bool evidenceOnly = false, bool includeNotice = false, bool noticeOnly = false, bool noticeIsEquivalent = false, bool decodeAngelWing = false, bool conflictNotice = false)
+    private static (CompatibilityRelease Release, byte[] Archive) BuildArtifact(string version, bool requiresResource = false, int secondCost = 36, bool decodeDrawPoints = false, bool sharedEvidence = false, bool evidenceOnly = false, bool includeNotice = false, bool noticeOnly = false, bool noticeIsEquivalent = false, bool decodeAngelWing = false, bool conflictNotice = false, CompatibilityProfileAdmission? admission = null)
     {
-        OfficialModTarget target = new("FFVIII", ["Classic", "Remastered"], ["en"]);
+        OfficialModTarget target = new("FFVIII", admission is null ? ["Classic", "Remastered"] : ["Classic"], ["en"]);
         CompatibilityParent parent = new("junction", ParentId, "[2.13,2.13]");
         using MemoryStream patch = new(Encoding.UTF8.GetBytes(conflictNotice ? ConflictNoticePatch : decodeAngelWing ? AngelWingPatch : decodeDrawPoints ? DrawPatch : ParentPatch));
         JunctionHextDocument document = JunctionHext.Read(patch, "fixture.hext");
         CompatibilitySection[] sections = document.Sections.Take(conflictNotice ? 3 : 2).Select((section, index) => new CompatibilitySection("member-" + index, section.WriteFingerprint, section.DirectiveFingerprint, section.Context)).ToArray();
         string capability = decodeAngelWing ? "native-angel-wing-v1" : decodeDrawPoints ? "native-draw-point-definition-v1" : "native-gf-rules-v1";
+        string[] requiredCapabilities = admission is null ? [capability] : [capability, CompatibilityPackages.ProfileAdmissionContract];
         const string fingerprintFormat = "hext-rva-write-le-v1";
         const string kind = "compatibility";
         Dictionary<string, byte[]> payload = new(StringComparer.Ordinal)
@@ -569,7 +803,8 @@ public sealed class CompatibilityDistributionTests : IDisposable
             targetProfile = JunctionHext.ClassicEnglishNv,
             executableSha256 = NativeFieldRuntimeProfile.FF8EnExecutableHash,
             fingerprintFormat,
-            requiredCapabilities = new[] { capability },
+            requiredCapabilities,
+            profileAdmission = admission,
             sections,
             features = new object[]
             {
@@ -602,11 +837,12 @@ public sealed class CompatibilityDistributionTests : IDisposable
         byte[] archive = output.ToArray();
         OfficialModArtifact artifact = new(ArtifactUrl, archive.Length, manifest.Length + payload.Values.Sum(bytes => bytes.Length), Digest(archive));
         OfficialModRelease release = new(version, engineVersionRange, AdapterId + "-v" + version, "Synthetic fixture.", artifact);
-        return (new(AdapterId, kind, target, parent, JunctionHext.ClassicEnglishNv, NativeFieldRuntimeProfile.FF8EnExecutableHash, Digest(manifest), fingerprintFormat, [capability], sections, release), archive);
+        return (new(AdapterId, kind, target, parent, JunctionHext.ClassicEnglishNv, NativeFieldRuntimeProfile.FF8EnExecutableHash, Digest(manifest), fingerprintFormat, requiredCapabilities, sections, release) { ProfileAdmission = admission }, archive);
 
         object MakeFeature(string id, string name, string section, string path, bool needsResource = false)
         {
-            string[] required = decodeAngelWing || sharedEvidence && section == "member-0" ? [section, "member-1"] : [section];
+            string[] required = admission is not null && section == "member-0" ? []
+                : decodeAngelWing || sharedEvidence && section == "member-0" ? [section, "member-1"] : [section];
             return new
             {
                 id,

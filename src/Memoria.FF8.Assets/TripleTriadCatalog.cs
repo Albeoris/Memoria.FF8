@@ -87,7 +87,7 @@ public sealed class TripleTriadCatalog
         TripleTriadCatalog native = Read(memory, names, language: FF8TextLanguages.Parse(resources.Source.Language));
         ImmutableArray<TripleTriadCard> selectedCards = resources.ReadOptionalEncoded(NativeTableResources.CardDefinitions) is { Length: CardCount * 8 } cardBytes ? ReadCards(cardBytes)
             : resources.GetSource<IGameTableOverrideSource>()?.TableOverrides?.Cards ?? native.Cards;
-        TripleTriadCatalog catalog = new(selectedCards, native.originalNames, native.TradePriorities, native.AiParameters, NativeRefinementGroupReader.ReadCardRefinements(tables.Menu, new NativeRefinementAbility(cardAbility.Name ?? "", cardAbility.Index, cardAbility.Start, cardAbility.End)));
+        TripleTriadCatalog catalog = new(selectedCards, native.originalNames, native.TradePriorities, native.AiParameters, NativeRefinementGroupReader.ReadCardRefinements(tables.Menu, new NativeRefinementAbility(cardAbility.Name ?? "", cardAbility.Index, cardAbility.Start, cardAbility.End), tables.Kernel.MagicSpells.Count, NativeShopDefinitionReader.FirstFieldItemId + tables.Kernel.FieldItems.Count));
         catalog.resources = resources;
         return catalog;
     }

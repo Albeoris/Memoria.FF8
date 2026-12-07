@@ -66,6 +66,10 @@ public static partial class NativePcSaveConverter
 
     private static byte[] ExportCore(GameState state, short? originalPlaceId = null)
     {
+        if (state.CharacterVitals is { } characters && !characters.MenuDefinitions.RemovedAbilities.IsDefault)
+        {
+            throw new NotSupportedException("The selected GF ability profile requires Memoria save format.");
+        }
         if (state.ChocoboWorldJourney is not null)
         {
             throw new NotSupportedException("Exporting a Chocobo World journey requires a Classic or Remastered destination review.");
@@ -94,6 +98,10 @@ public static partial class NativePcSaveConverter
         }
         byte[] block = state.NativeSaveInteroperability is null && state.OriginalSave is { } legacy ? legacy.Block.ToArray() : CreateDefaultBlock();
         state.NativeSaveInteroperability?.ApplyTo(block);
+        if (NativeFfNxSaveImport.HasExtensionMarker(block))
+        {
+            throw new NotSupportedException("Exporting a save with retained FFNx extension data requires a reviewed original-format conversion. Use a Memoria save to preserve it.");
+        }
         ExportRetainedSceneFacts(block, state.GameplaySceneFacts);
         void W(int offset, ushort value) => WriteWord(block, Main + offset, value);
         void D(int offset, uint value) => WriteDWord(block, Main + offset, value);

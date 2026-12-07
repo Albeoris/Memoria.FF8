@@ -7,6 +7,9 @@ public sealed record NativeBattleScanCameraProfile(ushort Category, uint Address
 /// <summary>Original Scan description bytecode; presentation uses the application's system fonts.</summary>
 public sealed record NativeBattleScanTextResources(ImmutableArray<ushort> DescriptionOffsets, ImmutableArray<byte> DescriptionBytes)
 {
+    public const int OriginalDescriptionCount = 160;
+    public const int MaximumDescriptionCount = byte.MaxValue + 1;
+
     public required ImmutableArray<ushort> KernelMiscOffsets { get; init; }
     public required ImmutableArray<byte> KernelMiscBytes { get; init; }
     public required int KernelMiscDirectoryFileOffset { get; init; }
@@ -52,9 +55,9 @@ public sealed record NativeBattleScanTextResources(ImmutableArray<ushort> Descri
 
     public uint DescriptionPointer(int modelIndex)
     {
-        if (DescriptionOffsets.IsDefault || DescriptionOffsets.Length != 160 || (uint)modelIndex >= 160)
+        if (DescriptionOffsets.IsDefault || DescriptionOffsets.Length is < OriginalDescriptionCount or > MaximumDescriptionCount || (uint)modelIndex >= DescriptionOffsets.Length)
         {
-            throw new NotSupportedException("Native Scan requires its original model-indexed description directory.");
+            throw new NotSupportedException("Native Scan has no description directory entry for this model index.");
         }
         return checked(0x18875B4u + DescriptionOffsets[modelIndex]);
     }

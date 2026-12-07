@@ -7,7 +7,7 @@ public sealed record NewGamePlusDreamMagicBank(byte GuestIdentity, ImmutableArra
 {
     public void Validate()
     {
-        if (GuestIdentity is < 8 or > 10 || Stock.IsDefault || Stock.Length != 32 || Stock.Any(stock => stock is null || stock.SpellId > 56 || stock.Count > 100) || Stock.Where(stock => stock.SpellId != 0 && stock.Count != 0).Select(stock => stock.SpellId).Distinct().Count() != Stock.Count(stock => stock.SpellId != 0 && stock.Count != 0) || FieldMasks.IsDefault || FieldMasks.Length != 57 || BattleMasks.IsDefault || BattleMasks.Length != 57 || FieldMasks.Concat(BattleMasks).Any(mask => mask > 15))
+        if (GuestIdentity is < 8 or > 10 || Stock.IsDefault || Stock.Length != 32 || Stock.Any(stock => stock is null || stock.SpellId > NativeMagicStock.MaximumSpellId || stock.Count > 100) || Stock.Where(stock => stock.SpellId != 0 && stock.Count != 0).Select(stock => stock.SpellId).Distinct().Count() != Stock.Count(stock => stock.SpellId != 0 && stock.Count != 0) || FieldMasks.IsDefault || FieldMasks.Length is not (NativeMagicStock.OriginalKernelRecordCount or MagicSystemState.MaskCount) || BattleMasks.IsDefault || BattleMasks.Length is not (NativeMagicStock.OriginalKernelRecordCount or MagicSystemState.MaskCount) || FieldMasks.Concat(BattleMasks).Any(mask => mask > 15))
         {
             throw new InvalidDataException("New Game+ dream magic backup requires its stable guest identity, native stock bank and use histories.");
         }
@@ -34,7 +34,7 @@ public sealed partial record NativeCharacterVitals
         {
             bank.Validate();
         }
-        if (extension is { } stock && (stock.Any(entry => entry is null || entry.SpellId is < 1 or > 56 || entry.Count is < 1 or > 100) || stock.Select(entry => entry.SpellId).Distinct().Count() != stock.Length))
+        if (extension is { } stock && (stock.Any(entry => entry is null || entry.SpellId is < 1 or > NativeMagicStock.MaximumSpellId || entry.Count is < 1 or > 100) || stock.Select(entry => entry.SpellId).Distinct().Count() != stock.Length))
         {
             throw new InvalidDataException("New Game+ dream magic backup contains an invalid inventory extension.");
         }
@@ -60,8 +60,8 @@ public sealed partial record NativeCharacterVitals
             next.Records[identity] = next.Records[identity] with { MagicInventory = EmptyNativeMagicInventory() };
             next.MagicSystem.PersonalFieldMasks[row] = MagicSystem.PersonalFieldMasks[identity].ToArray();
             next.MagicSystem.PersonalBattleMasks[row] = MagicSystem.PersonalBattleMasks[identity].ToArray();
-            next.MagicSystem.PersonalFieldMasks[identity] = new byte[57];
-            next.MagicSystem.PersonalBattleMasks[identity] = new byte[57];
+            next.MagicSystem.PersonalFieldMasks[identity] = new byte[MagicSystemState.MaskCount];
+            next.MagicSystem.PersonalBattleMasks[identity] = new byte[MagicSystemState.MaskCount];
         }
         return next with
         {
@@ -84,8 +84,8 @@ public sealed partial record NativeCharacterVitals
             next.Records[row] = next.Records[row] with { MagicInventory = bank.Stock.ToArray() };
             next.MagicSystem.PersonalFieldMasks[bank.GuestIdentity] = MagicSystem.PersonalFieldMasks[row].ToArray();
             next.MagicSystem.PersonalBattleMasks[bank.GuestIdentity] = MagicSystem.PersonalBattleMasks[row].ToArray();
-            next.MagicSystem.PersonalFieldMasks[row] = bank.FieldMasks.ToArray();
-            next.MagicSystem.PersonalBattleMasks[row] = bank.BattleMasks.ToArray();
+            next.MagicSystem.PersonalFieldMasks[row] = MagicSystemState.ExpandLegacyMask(bank.FieldMasks.ToArray());
+            next.MagicSystem.PersonalBattleMasks[row] = MagicSystemState.ExpandLegacyMask(bank.BattleMasks.ToArray());
         }
         return next with
         {

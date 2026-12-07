@@ -71,7 +71,7 @@ public sealed class MenuJunctionPlanner
         {
             return true;
         }
-        if (catalog is null || spellId is < 1 or >= 57)
+        if (catalog is null || spellId is < 1 or > NativeMagicStock.MaximumSpellId)
         {
             return false;
         }

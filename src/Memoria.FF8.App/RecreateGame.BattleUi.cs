@@ -453,7 +453,7 @@ internal sealed partial class RecreateGame
         Dictionary<string, string> learned = rewards.GuardianForceGrowth.Where(growth => growth.LearnedAbilityIds.Length > 0).ToDictionary(growth => $"gf-{growth.Id}", growth => growth.LearnedAbilityIds[0].ToString(System.Globalization.CultureInfo.InvariantCulture));
         MenuData ReadLearningData()
         {
-            MenuData data = LiveMenuData.Build(session.State with { CharacterVitals = projected }, world.Events.Scene.Names, liveMenuCatalog);
+            MenuData data = LiveMenuData.Build(session.State with { CharacterVitals = projected }, world.Events.Scene.Names, liveMenuCatalog, menuRules: resourceHost?.GameplayPolicy.MenuRules);
             data.GuardianForces.RemoveAll(force => !learned.ContainsKey(force.Id));
             data.Settings["Text scale"] = $"{uiPreferences.TextScale}%";
             return data;

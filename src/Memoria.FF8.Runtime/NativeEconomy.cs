@@ -9,6 +9,7 @@ public sealed record NativeEconomy
 {
     public const string InitializationRule = "ff8-en-56d9f0-56da10-52ca90-economy-v1";
     public const int ItemSlotCount = 198;
+    public const int ExtendedItemSlotCount = 255;
     public const uint GilCeiling = 99999999;
 
     [JsonRequired]
@@ -19,6 +20,8 @@ public sealed record NativeEconomy
     public required string InitOutSha256 { get; init; }
     [JsonRequired]
     public required NativeItemStock[] Items { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SavedStockIdentity? ItemIdentities { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte[]? ItemOrder { get; init; }
     [JsonRequired]
@@ -35,10 +38,12 @@ public sealed record NativeEconomy
         Validate(Items);
     }
 
+    public static bool IsSupportedItemSlotCount(int count) => count is ItemSlotCount or ExtendedItemSlotCount;
+
     internal void Validate(ReadOnlySpan<NativeItemStock> items)
     {
         const string invalidItems = "Native economy requires complete current saved pairs and its executed initialization provenance.";
-        if (Version != 1 || Rule != InitializationRule || InitOutSha256 is not { Length: 64 } || InitOutSha256.Any(character => !Uri.IsHexDigit(character)) || items.Length != ItemSlotCount)
+        if (Version != 1 || Rule != InitializationRule || InitOutSha256 is not { Length: 64 } || InitOutSha256.Any(character => !Uri.IsHexDigit(character)) || !IsSupportedItemSlotCount(items.Length))
         {
             throw new InvalidDataException(invalidItems);
         }
@@ -61,11 +66,42 @@ public sealed record NativeEconomy
         return this with { Items = Items.ToArray(), ItemOrder = ItemOrder?.ToArray() };
     }
 
+    public NativeEconomy NormalizeExtendedInventory()
+    {
+        NativeEconomy normalized = DeepCopy();
+        if (Items.Length != ExtendedItemSlotCount)
+        {
+            return normalized;
+        }
+        int[] firstSlots = new int[ExtendedItemSlotCount + 1];
+        Array.Fill(firstSlots, -1);
+        for (int slot = 0; slot < Items.Length; slot++)
+        {
+            NativeItemStock item = Items[slot];
+            if (item.ItemId == 0 || item.Count == 0)
+            {
+                normalized.Items[slot] = new NativeItemStock(0, 0);
+                continue;
+            }
+            int previous = firstSlots[item.ItemId];
+            if (previous < 0)
+            {
+                firstSlots[item.ItemId] = slot;
+                normalized.Items[slot] = item with { Count = Math.Min((byte)100, item.Count) };
+                continue;
+            }
+            normalized.Items[previous] = item with { Count = (byte)Math.Min(100, normalized.Items[previous].Count + item.Count) };
+            normalized.Items[slot] = new NativeItemStock(0, 0);
+        }
+        return normalized;
+    }
+
     /// <summary>4AD0C0 assigns an unowned battle item the first unused saved display rank.</summary>
     public NativeEconomy UpdateItemOrder(int itemId, NativeItemOrderAliases? aliases = null)
     {
         Validate();
-        if (itemId >= 33)
+        bool extended = Items.Length == ExtendedItemSlotCount;
+        if (itemId >= 33 || extended && itemId <= 0)
         {
             return this;
         }
@@ -82,7 +118,7 @@ public sealed record NativeEconomy
         uint used = 0;
         foreach (NativeItemStock item in Items)
         {
-            if (item.Count == 0 || item.ItemId == 0 || item.ItemId is >= 33 and < 128)
+            if (item.Count == 0 || item.ItemId == 0 || item.ItemId is >= 33 and < 128 || extended && item.ItemId >= 33)
             {
                 continue;
             }
@@ -104,25 +140,26 @@ public sealed record NativeEconomy
         return this with { ItemOrder = order };
     }
 
-    /// <summary>Compacts the saved inventory in ascending item ID order using the last occupied count for each ID.</summary>
+    /// <summary>Compacts the saved inventory in ascending item ID order.</summary>
     public NativeEconomy SortItems()
     {
         Validate();
-        if (Items.Any(item => item.ItemId >= 202 && item.Count != 0))
+        bool extended = Items.Length == ExtendedItemSlotCount;
+        if (!extended && Items.Any(item => item.ItemId >= 202 && item.Count != 0))
         {
             throw new NotSupportedException("Item sorting requires IDs within the native quantity lookup.");
         }
-        byte[] counts = new byte[202];
+        byte[] counts = new byte[extended ? ExtendedItemSlotCount + 1 : 202];
         foreach (NativeItemStock item in Items)
         {
             if (item.ItemId != 0 && item.Count != 0)
             {
-                counts[item.ItemId] = item.Count;
+                counts[item.ItemId] = extended ? (byte)Math.Min(100, counts[item.ItemId] + item.Count) : item.Count;
             }
         }
-        NativeItemStock[] items = Enumerable.Repeat(new NativeItemStock(0, 0), ItemSlotCount).ToArray();
+        NativeItemStock[] items = Enumerable.Repeat(new NativeItemStock(0, 0), Items.Length).ToArray();
         int index = 0;
-        for (int id = 1; id <= ItemSlotCount; id++)
+        for (int id = 1; id <= items.Length; id++)
         {
             if (counts[id] != 0)
             {
@@ -136,6 +173,11 @@ public sealed record NativeEconomy
     {
         NativeEconomy next = DeepCopy();
         nativeResult = 0;
+        if (Items.Length == ExtendedItemSlotCount)
+        {
+            nativeResult = AddExtendedItem(next.Items, itemId, quantity);
+            return next;
+        }
         if (itemId == 0)
         {
             return next;
@@ -154,6 +196,30 @@ public sealed record NativeEconomy
         nativeResult = sum >= 100 ? 1 : 0;
         next.Items[index] = new NativeItemStock(unchecked((byte)itemId), sum >= 100 ? (byte)100 : sum);
         return next;
+    }
+
+    private static int AddExtendedItem(NativeItemStock[] items, int itemId, int quantity)
+    {
+        if (itemId is < 1 or > byte.MaxValue || quantity == 0)
+        {
+            return 0;
+        }
+        int index = Array.FindIndex(items, item => item.ItemId == itemId);
+        if (index < 0)
+        {
+            if (quantity < 0)
+            {
+                return 0;
+            }
+            index = Array.FindIndex(items, item => item.ItemId == 0);
+            if (index < 0)
+            {
+                return 1;
+            }
+        }
+        int count = (int)Math.Clamp((long)items[index].Count + quantity, 0, 100);
+        items[index] = count == 0 ? new NativeItemStock(0, 0) : new NativeItemStock((byte)itemId, (byte)count);
+        return count == 100 ? 1 : 0;
     }
 
     public NativeEconomy AddGil(int quantity, bool past)

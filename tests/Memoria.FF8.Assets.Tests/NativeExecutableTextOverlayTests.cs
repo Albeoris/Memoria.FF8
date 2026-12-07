@@ -30,6 +30,18 @@ public sealed class NativeExecutableTextOverlayTests
     }
 
     [Fact]
+    public void ScanOverlayUsesTheWholeByteIndexedModelDirectory()
+    {
+        NativeBattleScanTextResources original = ScanOriginal();
+        string[] messages = Enumerable.Range(0, 256).Select(id => $"Description {id}").ToArray();
+        NativeBattleScanTextResources expanded = NativeBattleScanTextResourcesReader.ApplyDescriptions(original, Text(StaticTextResource.BattleScans, messages));
+        Assert.Equal("Description 255{End}", ScanText(expanded, 255));
+        Assert.Throws<NotSupportedException>(() => expanded.DescriptionPointer(256));
+        Assert.Throws<NotSupportedException>(() => original.DescriptionPointer(160));
+        Assert.Throws<InvalidDataException>(() => NativeBattleScanTextResourcesReader.ApplyDescriptions(original, Text(StaticTextResource.BattleScans, messages.Append("overflow"))));
+    }
+
+    [Fact]
     public void DrawOverlayPreservesNativeIdentityAndPublishesSelectedBytesAndHashes()
     {
         NativeDrawPointCatalog original = DrawOriginal();

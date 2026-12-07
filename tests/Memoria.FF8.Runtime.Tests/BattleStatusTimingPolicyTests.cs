@@ -6,6 +6,47 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class BattleStatusTimingPolicyTests
 {
     [Theory]
+    [InlineData(true, 200, 8)]
+    [InlineData(false, 160, 56)]
+    public void AppliedSavedStatusesUseSideDurationsAndExpireOnTheNativeClock(bool party, int expectedSavedDuration, int expectedBattleDuration)
+    {
+        BattleStatusDurationRule duration = new(1, 4)
+        {
+            EnemyDurations = [.. Enumerable.Repeat((byte)7, 14)],
+            SavedStatuses = [new(16, 25, 20), new(8, 25, 20)]
+        };
+        BattleSession session = new(new()
+        {
+            StatusTimingPolicy = new(StatusDuration: duration, ClearBattleExitSavedStatuses: 24),
+            NativeStatusRules = new(1, [.. Enumerable.Repeat((byte)1, 14)]),
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true, NativeStatusResistances = new byte[40] }, new() { Id = "enemy", Name = "Enemy", NativeStatusResistances = new byte[40] }]
+        }, BattleAtbMode.Normal);
+        BattleCombatant target = session.Combatants.Single(c => c.IsPlayer == party);
+        bool Apply(int index, uint mask, bool battle) => Assert.IsType<bool>(DetachedExpandedAiFixture.InvokeBattle(session, "TryApplyNativeStatus", target, index, mask, battle, 0, 0, (byte)255, false));
+        Assert.True(Apply(3, 8, false));
+        Assert.True(Apply(4, 16, false));
+        Assert.False(Apply(4, 16, false));
+        Assert.Equal(expectedSavedDuration, target.NativeStatusTimers[14]);
+        Assert.Equal(expectedSavedDuration, target.NativeStatusTimers[15]);
+        Assert.Equal(0, target.PersistentStatus & 24);
+        Assert.True(Apply(11, 8, true));
+        Assert.Equal(expectedBattleDuration, target.NativeStatusTimers[3]);
+        DetachedExpandedAiFixture.InvokeBattle(session, "DispatchNativeStatusTimers");
+        Assert.Equal(expectedSavedDuration, target.NativeStatusTimers[14]);
+        target.NativeStatus1 &= ~8u;
+        target.NativeStatusTimers[14] = 2;
+        DetachedExpandedAiFixture.InvokeBattle(session, "DispatchNativeStatusTimers");
+        Assert.Equal(0, target.NativeStatusTimers[14]);
+        BattleSession restored = BattleSession.Restore(session.Capture());
+        DetachedExpandedAiFixture.InvokeBattle(restored, "DispatchNativeStatusTimers");
+        BattleCombatant continued = restored.Combatants.Single(c => c.IsPlayer == party);
+        Assert.Equal(8, continued.NativeStatus0 & 24);
+        Assert.Equal(-1111, continued.NativeStatusTimers[14]);
+        Assert.Equal(expectedSavedDuration - 4, continued.NativeStatusTimers[15]);
+    }
+
+    [Theory]
     [InlineData(false, 24, 0x300, 0x300, true)]
     [InlineData(false, 25, 0x200, 0x200, false)]
     [InlineData(true, 24, 0x300, 0x300, true)]

@@ -241,11 +241,14 @@ internal sealed partial class GameWorld
             });
         }
         NativeBattleRandomState random = NativeBattleRandomState.Initialize(nativeSeed);
+        NativeCrtRandomState? entryCrtRandom = session.State.CrtRandom;
+        bool useCrtBattleRandom = (restoredDefinition?.Tuning ?? session.State.GameplayPreferences.Tuning).UseCrtBattleRandom;
         BattleStatusTimingPolicy? timing = restoredDefinition is null ? GameplayPolicy.StatusTimingPolicy : restoredDefinition.StatusTimingPolicy;
-        InitializeNativePartyEntryGauges(combatants, ref random, timing?.InitialAtb);
+        InitializeNativePartyEntryGauges(combatants, ref random, ref entryCrtRandom, useCrtBattleRandom, timing?.InitialAtb);
         bool readEnemyVitZeroResistance = timing?.ReadEnemyVitZeroResistance == true;
         byte? hpLinearCoefficient = effectPreviewRequest is null && useOriginalEnemySlots ? timing?.SelectEnemyFormationHpCoefficient(encounterId, encounter.Slots[0].NativeModelId) : null;
         GameplayLevelRules levelRules = restoredDefinition?.LevelRules ?? session.State.LevelRules;
+        ImmutableSortedDictionary<int, int>? fixedEnemyLevels = restoredDefinition is null ? NativeEnemyFixedLevelResources.Read(assets.Resources) : restoredDefinition.FixedEnemyLevels;
         int[] partyLevels = combatants.Select(actor => actor.Level).ToArray();
         // Native allocation can load a dormant scene slot or copy an existing actor. Retain all authored, donor and saved party model numbers as possibilities.
         IReadOnlySet<int>? possibleNativeModels = effectPreviewRequest is null && diagnosticRoster is null && useOriginalEnemySlots
@@ -261,19 +264,19 @@ internal sealed partial class GameWorld
             int randomBytes = enemy.Enabled ? BattleEnemyNativeStats.LevelRandomByteCount(checked((byte)enemy.Level)) : 0;
             if (randomBytes > 0)
             {
-                random = random.Draw(out roll);
+                roll = NativeBattleRandomState.DrawBattleByte(ref random, ref entryCrtRandom, useCrtBattleRandom);
             }
             if (randomBytes == 2)
             {
-                random = random.Draw(out byte second);
-                secondRoll = second;
+                secondRoll = NativeBattleRandomState.DrawBattleByte(ref random, ref entryCrtRandom, useCrtBattleRandom);
             }
             int level = enemy.Enabled ? NativeBattleEnemyLevelRules.ResolveExpanded(checked((byte)enemy.Level), partyLevels, roll, secondRoll, levelRules) : 0;
             byte entryRoll = 0;
             if (enemy.Enabled)
             {
+                level = NativeBattleEnemyLevelRules.ApplyModelLevel(enemy.ModelId, level, levelRules, fixedEnemyLevels);
                 // Keep the allocation draw after its level rolls.
-                random = random.Draw(out entryRoll);
+                entryRoll = NativeBattleRandomState.DrawBattleByte(ref random, ref entryCrtRandom, useCrtBattleRandom);
             }
             BattleEnemyNativeProjection stats = BattleResources.ReadEnemyNativeStats(enemy.ModelId).Project(level, hpLinearCoefficient);
             int initialAtb = enemy.Enabled ? BattleInitialAtb.Calculate(stats.Speed, entryRoll) : 0;
@@ -292,12 +295,14 @@ internal sealed partial class GameWorld
         BattleDefinition definition = new() { LevelRules = levelRules, MagicVitals = entryVitals.DeepCopy(), Name = $"Encounter {encounterId}", EncounterId = encounterId, StageId = encounter.StageId, Combatants = combatants.ToArray(), ActionDefinitions = CreateBattleActions(), NativeActions = BattleResources.NativeActions.ToArray(), NativeDevourEffects = BattleResources.ReadNativeDevourEffects(), NativeCards = session.State.CardInventory?.DeepCopy(), NativeCrtRandom = session.State.CrtRandom, NativeGlobalRandom = session.State.GlobalRandom, NativeElapsedCounter = ReadNativeElapsedCounter(), NativeCardNames = Enumerable.Range(0, 110).Select(id => battleCatalog!.CardName(id)).ToArray(), NativeItemNames = Enumerable.Range(0, 256).Select(id => battleCatalog!.ItemName(id)).ToArray(), NativeGlobalMessages = BattleResources.ReadNativeGlobalBattleMessages(), NativeScannedModels = session.State.ScannedModels, NativeKnownMagic = session.State.KnownMagic, NativeCommandNames = BattleResources.ReadNativeCommandNames(), NativeScanAlwaysShow = ((session.State.InputConfiguration ?? assets.ReadNewGameInputConfiguration()).Options & 0x100) != 0, GuardianForces = entryVitals.GuardianForces.Select((gf, id) => new BattleGuardianForceVital(id, gf.HitPoints, entryVitals.Definitions.GuardianForceMaximum(id, gf), (gf.Flags & 1) != 0) { KillCount = gf.KillCount, DeathCount = gf.DeathCount }).ToArray(), NativePocketStation = session.State.PocketStation, NativeChocoboName = Events.Scene.Names.GetValueOrDefault(GameNames.BokoSubject) ?? NativePocketStationText.ChocoboName(session.State.PocketStation), NativeBattleSpeed = session.State.InputConfiguration?.NativeBattleSpeedByte ?? assets.ReadNewGameInputConfiguration().NativeBattleSpeedByte, LimitProgress = session.State.LimitProgress, NativeShotAvailability = session.State.ShotAvailability, NativeFieldBattleRules = fieldRules, NativeLimitsDisabled = (fieldRules & 0x20) != 0, NativeStatusRules = BattleResources.ReadNativeStatusRules(session.State.InputConfiguration?.NativeBattleSpeedByte ?? assets.ReadNewGameInputConfiguration().NativeBattleSpeedByte ?? throw new InvalidDataException("Native battle status timing requires the original saved speed BYTE.")), NativeSeed = nativeSeed, NativeFlags = activeFlags, NativeFieldBattleMode = ReadNativeFieldBattleMode(), NativeMessageSpeed = session.State.InputConfiguration?.BattleMessageSpeed ?? assets.ReadNewGameInputConfiguration().BattleMessageSpeed, NativeExamTimerAtEntry = session.ExamTimer, NativeSavedBattleFlags = session.State.SavedBattleFlags?.Value ?? (byte)(session.State.CharacterVitals!.DreamEnabled ? 1 : 0), NativeSavedBattleFlagsKnownMask = session.State.SavedBattleFlags?.EffectiveKnownMask ?? (byte)1, InitialRandom = random, PersistentAiVariables = session.State.BattleVariables?.Values.ToArray(), RareItem = (encounterAbilities & 2) != 0, NativeItemInventory = entryEconomy.Items.ToArray() };
         definition = definition with
         {
+            FixedEnemyLevels = fixedEnemyLevels,
             UsesOriginalEnemySlots = useOriginalEnemySlots,
             EnemyHpLinearCoefficient = hpLinearCoefficient,
             AddedEnemySources = addedEnemySources,
             NativeGil = new(entryEconomy.Gil, entryEconomy.PastGil),
             NativeBattleItemOrder = entryEconomy.ItemOrder is { } itemOrder ? [.. itemOrder] : default,
             Tuning = session.State.GameplayPreferences.Tuning,
+            NativeCrtRandomAfterInitialization = useCrtBattleRandom ? entryCrtRandom : null,
             StatusStatModifiers = restoredDefinition?.StatusStatModifiers ?? GameplayPolicy.StatusStatModifiers,
             AngelWingPolicy = restoredDefinition is null ? GameplayPolicy.AngelWingPolicy : restoredDefinition.AngelWingPolicy,
             AngelWingWeaponPolicy = restoredDefinition is null ? GameplayPolicy.AngelWingWeaponPolicy : restoredDefinition.AngelWingWeaponPolicy,

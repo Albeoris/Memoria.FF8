@@ -24,16 +24,8 @@ public sealed partial class NativeTutorialCatalog
         party.Validate();
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)row, (uint)party.Records.Length);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)priority, 3u);
-        if (kernel.Length < 228 || BinaryPrimitives.ReadInt32LittleEndian(kernel) != 56)
-        {
-            throw new InvalidDataException("Original Auto junction requires the complete magic kernel section.");
-        }
-        int start = BinaryPrimitives.ReadInt32LittleEndian(kernel[8..]);
-        int end = BinaryPrimitives.ReadInt32LittleEndian(kernel[12..]);
-        if (start < 228 || end - start != 57 * 60 || end > kernel.Length)
-        {
-            throw new InvalidDataException("Original Auto junction requires all fifty-seven sixty-byte magic records.");
-        }
+        ReadOnlySpan<byte> magicRecords = NativeKernelDirectory.ReadMagic(kernel, NativeKernelDirectory.Read(kernel));
+        int magicCount = magicRecords.Length / NativeKernelDirectory.MagicRecordSize;
         // The authenticated executable fixes these three orders; they are not inferred from host menu positions.
         byte[][] priorities =
         [
@@ -44,7 +36,7 @@ public sealed partial class NativeTutorialCatalog
         NativeCharacterVital character = party.Records[row];
         NativeMagicStock[] inventory = party.GetMagicInventory(row).Where(stock => stock.SpellId != 0 && stock.SpellId != reservedSpell && stock.Count != 0 && (!party.MagicSystem.SharedMagicStock || MagicJunctionPolicy.GetOwner(party, stock.SpellId) is not int owner || owner == row)).ToArray();
         HashSet<int> remaining = Enumerable.Range(0, inventory.Length).ToHashSet();
-        if (inventory.Any(stock => stock.SpellId >= 57))
+        if (inventory.Any(stock => stock.SpellId >= magicCount))
         {
             throw new InvalidDataException("Original Auto junction stock has no magic kernel record.");
         }
@@ -70,7 +62,7 @@ public sealed partial class NativeTutorialCatalog
                         continue;
                     }
                     NativeMagicStock stock = inventory[index];
-                    ReadOnlySpan<byte> magic = kernel.Slice(start + stock.SpellId * 60, 60);
+                    ReadOnlySpan<byte> magic = magicRecords.Slice(stock.SpellId * NativeKernelDirectory.MagicRecordSize, NativeKernelDirectory.MagicRecordSize);
                     int coefficient = category switch
                     {
                         < 9 => unchecked((sbyte)magic[0x17 + category]),

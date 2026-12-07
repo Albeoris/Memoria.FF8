@@ -11,6 +11,7 @@ public sealed partial class MenuController
     private NativeTutorialExamCatalog? _nativeExamCatalog;
     private Func<NativeTutorialExamProgress>? _nativeExamContext;
     private Action<NativeTutorialExamProgress, NativeTutorialExamProgress>? _commitNativeExamProgress;
+    private Action? _openNativeInformation;
     private NativeTutorialExamProgress? _nativeExamProgress;
     private (int Passed, int Rank, int Level, int Divisor)? _nativeExamBaseline;
     private int _nativeExamLevel;
@@ -41,11 +42,12 @@ public sealed partial class MenuController
         ConnectNativeTutorialExam(catalog, context, null);
     }
 
-    private void ConnectNativeTutorialExam(NativeTutorialExamCatalog catalog, Func<NativeTutorialExamProgress> context, Action<NativeTutorialExamProgress, NativeTutorialExamProgress>? commitProgress)
+    private void ConnectNativeTutorialExam(NativeTutorialExamCatalog catalog, Func<NativeTutorialExamProgress> context, Action<NativeTutorialExamProgress, NativeTutorialExamProgress>? commitProgress, Action? openInformation = null)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(context);
         _commitNativeExamProgress = commitProgress;
+        _openNativeInformation = openInformation;
         _nativeExamProgress = null;
         _nativeExamBaseline = null;
         _nativeExamCatalog = catalog;
@@ -90,6 +92,10 @@ public sealed partial class MenuController
             _nativeInformationNode = 0;
             _nativeInformationHistory.Clear();
             _nativeInformationSelections.Clear();
+            if (action.SubjectId == "information")
+            {
+                _openNativeInformation?.Invoke();
+            }
             return true;
         }
         if (_nativeExamProgress is null || !int.TryParse(action.SubjectId, NumberStyles.None, CultureInfo.InvariantCulture, out int value))

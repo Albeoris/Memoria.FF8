@@ -303,14 +303,15 @@ public sealed partial class BattleSession
         else if (physical)
         {
             NativeGunbladeSharedPhysical? shared = definition.NativeDamageStages?.GunbladeSharedPhysical;
-            bool rollsPhysicalHit = native.AttackType != 10 || shared is not null;
+            bool rollsCritical = native.AttackType != 10 || shared is not null;
+            bool rollsPhysicalHit = rollsCritical || definition.NativeDamageStages?.GunbladeChecksAccuracy == true;
             if (rollsPhysicalHit && !NativePhysicalActionHits(actor, recipient, native))
             {
                 MarkNativeContactFlags(0, 4);
                 Log("Miss", actor.Id, recipient.Id, 0, $"{action.Name}: {actor.Name} missed.");
                 return;
             }
-            bool critical = rollsPhysicalHit && NativePhysicalCritical(actor, native);
+            bool critical = rollsCritical && NativePhysicalCritical(actor, native);
             if (critical)
             {
                 MarkNativeContactFlags(0, 2);
@@ -529,6 +530,11 @@ public sealed partial class BattleSession
             else
             {
                 ApplyNativeActionStatuses(actor, recipient, native with { Statuses1 = native.AppliedBattleStatuses, StatusAttack = statusChance }, curative);
+                if (!curative && (physical || native.UsesMagicDamageFormula) && definition.Tuning.ShowStatusImmunityFeedback && nativeContactWorking is { } contact)
+                {
+                    uint requested = physical ? native.Statuses1 : native.Statuses1 & ~0x8000u;
+                    contact.ImmuneStatusIndex = NativeBattleStatusImmunity.Select(recipient.NativeStatusResistances, native.Statuses0, requested, statusChance);
+                }
             }
             if (replacesInvincibility && HasNativeAngelWing(recipient))
             {
@@ -677,12 +683,12 @@ public sealed partial class BattleSession
         int strength = EffectiveStat(actor, BattleStatId.Strength);
         if (definition.NativeDamageStages?.GunbladeSharedPhysical is not { } shared)
         {
-            return NativeGunbladeAttack.Damage(strength, vitality, power, randomByte, timing, definition.NativeDamageStages?.LegacyGunbladeTimingBase ?? 2, 240);
+            return NativeGunbladeAttack.Damage(strength, vitality, power, randomByte, timing, definition.NativeDamageStages?.LegacyGunbladeTimingBase ?? 2, 240, definition.NativeDamageStages?.PhysicalDefenseBase ?? 265);
         }
         int randomBase = ReadSharedPhysicalRandomBase(actor);
         return NativeGunbladeSharedPhysical.UsesTriggerTiming(command)
-            ? NativeGunbladeAttack.Damage(strength, vitality, power, randomByte, timing, shared.TimingBase, randomBase)
-            : NativeBattleDamage.Physical(strength, vitality, power, randomByte, randomBase: randomBase);
+            ? NativeGunbladeAttack.Damage(strength, vitality, power, randomByte, timing, shared.TimingBase, randomBase, definition.NativeDamageStages?.PhysicalDefenseBase ?? 265)
+            : NativeBattleDamage.Physical(strength, vitality, power, randomByte, randomBase: randomBase, defenseBase: definition.NativeDamageStages?.PhysicalDefenseBase ?? 265);
     }
 
     private int NativeKamikazeDamage(BattleCombatant actor)
@@ -705,15 +711,16 @@ public sealed partial class BattleSession
         bool partyAura = HasNativePartyAura(actor);
         int powerPercent = partyAura && (native is null || native.AttackType is 1 or 9) ? definition.NativeDamageStages?.PhysicalAuraPowerPercent ?? 100 : 100;
         int randomBase = native?.AttackType is 34 or 36 ? ReadSharedPhysicalRandomBase(actor) : 240;
-        return NativeBattleDamage.Physical(EffectiveStat(actor, BattleStatId.Strength), vitality, power, randomByte, powerPercent, randomBase);
+        return NativeBattleDamage.Physical(EffectiveStat(actor, BattleStatId.Strength), vitality, power, randomByte, powerPercent, randomBase, definition.NativeDamageStages?.PhysicalDefenseBase ?? 265);
     }
 
     private bool NativePhysicalActionHits(BattleCombatant actor, BattleCombatant recipient, BattleNativeAction native)
     {
         int hit = native.Hit ?? 255;
         uint targetStatus = NativeBattleStatusBits(recipient);
-        int draw = (targetStatus & 9) != 0 || hit == 255 ? 0 : NextRandomByte();
-        return NativeBattleDamage.PhysicalHits(hit, actor.Luck, recipient.Evasion, recipient.Luck, NativeSavedStatusBits(actor), targetStatus, draw);
+        bool checkMaximumHit = definition.NativeDamageStages?.MaximumHitChecksAccuracy == true;
+        int draw = NativeBattleDamage.GuaranteesPhysicalHit(hit, targetStatus, checkMaximumHit) ? 0 : NextRandomByte();
+        return NativeBattleDamage.PhysicalHits(hit, actor.Luck, recipient.Evasion, recipient.Luck, NativeSavedStatusBits(actor), targetStatus, draw, checkMaximumHit);
     }
 
     private bool NativePhysicalCritical(BattleCombatant actor, BattleNativeAction native)
@@ -833,15 +840,33 @@ public sealed partial class BattleSession
         return ApplySharedMagicTargetDefense(recipient, native, damage, statuses);
     }
 
-    private static int ModifyNativeElement(BattleCombatant recipient, BattleNativeAction native, int damage, bool physical, byte? physicalPercent = null)
+    private int ModifyNativeElement(BattleCombatant recipient, BattleNativeAction native, int damage, bool physical, byte? physicalPercent = null)
     {
         if (native.Element == 0)
         {
             return damage;
         }
-        int element = System.Numerics.BitOperations.TrailingZeroCount((uint)native.Element);
-        int defense = EffectiveNativeElementDefense(recipient, element);
+        int defense = ReadAttackElementDefense(recipient, native.Element, physical);
         return NativeBattleDamage.Element(damage, native.Element, defense, physical, physicalPercent ?? native.ElementPercent.GetValueOrDefault());
+    }
+
+    private byte SelectAttackElements(byte mask)
+    {
+        return definition.NativeDamageStages?.AverageElementDefense == true ? mask : (byte)(mask & -mask);
+    }
+
+    private int ReadAttackElementDefense(BattleCombatant target, byte mask, bool physical)
+    {
+        uint elements = SelectAttackElements(mask);
+        int count = System.Numerics.BitOperations.PopCount(elements);
+        int total = 0;
+        while (elements != 0)
+        {
+            int index = System.Numerics.BitOperations.TrailingZeroCount(elements);
+            total += physical ? EffectiveNativeElementDefense(target, index) : ReadNativeMagicElementDefense(target, index);
+            elements &= elements - 1;
+        }
+        return total / count;
     }
 
     private static int EffectiveNativeElementDefense(BattleCombatant target, int element)

@@ -58,6 +58,16 @@ public static partial class JunctionModImporter
 
     public static JunctionModPackage Open(string path, IReadOnlyDictionary<string, int>? optionOverrides = null)
     {
+        return Open(path, optionOverrides, allowInertNativeDirectives: false);
+    }
+
+    internal static JunctionModPackage OpenForDiscovery(string path, IReadOnlyDictionary<string, int>? optionOverrides = null)
+    {
+        return Open(path, optionOverrides, allowInertNativeDirectives: File.Exists(path) && path.EndsWith(".iroj", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static JunctionModPackage Open(string path, IReadOnlyDictionary<string, int>? optionOverrides, bool allowInertNativeDirectives)
+    {
         string sourcePath = Path.GetFullPath(path);
         IReadOnlyList<JunctionReplacement> sourceFiles = Directory.Exists(sourcePath) ? ReadFolder(sourcePath) : ReadArchive(sourcePath);
         JunctionReplacement manifest = sourceFiles.SingleOrDefault(file => file.SourcePath.Equals("mod.xml", StringComparison.OrdinalIgnoreCase)) ?? throw new InvalidDataException("Junction packages require mod.xml at the package root.");
@@ -75,6 +85,8 @@ public static partial class JunctionModImporter
         HashSet<string> previews = new(StringComparer.OrdinalIgnoreCase);
         List<string> diagnostics = [];
         JunctionManifestMetadata metadata = ReadManifestMetadata(root);
+        List<string>? inertNativeDirectives = allowInertNativeDirectives ? [] : null;
+        HashSet<string> nativeLibraries = new(StringComparer.OrdinalIgnoreCase);
         foreach (XElement element in root.Elements())
         {
             string tag = element.Name.LocalName;
@@ -114,6 +126,18 @@ public static partial class JunctionModImporter
             {
                 RequireAttributes(element);
             }
+            else if (tag == "LoadLibrary" && inertNativeDirectives is not null)
+            {
+                RequireAttributes(element);
+                RequireLeaf(element);
+                string library = NormalizePath(element.Value.Trim());
+                if (!library.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                    || !sourceFiles.Any(file => file.SourcePath.Equals(library, StringComparison.OrdinalIgnoreCase))
+                    || !nativeLibraries.Add(library))
+                {
+                    throw new InvalidDataException("A Junction LoadLibrary declaration must reference a distinct DLL inside the archive.");
+                }
+            }
             else if (tag is "ContainsMovies" or "ContainsMusic" or "Compatibility" or "OrderConstraints")
             {
                 // Parsed and validated by ReadManifestMetadata.
@@ -135,7 +159,7 @@ public static partial class JunctionModImporter
             OptionValues = Array.AsReadOnly(root.Elements("ConfigOption").SelectMany(option => option.Elements("Option").Select(value => new JunctionOptionValue(option.Element("ID")!.Value.Trim(), value.Attribute("Name")?.Value.Trim() ?? value.Value.Trim(), int.Parse(RequiredAttribute(value, "Value"), CultureInfo.InvariantCulture)))).ToArray()),
             GameLanguages = Array.AsReadOnly(supportedLanguages)
         };
-        metadata = ReadResourceSettings(root, options, metadata, diagnostics);
+        metadata = ReadResourceSettings(root, options, metadata, diagnostics, inertNativeDirectives);
         if (supportedLanguages.Length > 0 && !supportedLanguages.Any(language => language.Equals("EN", StringComparison.OrdinalIgnoreCase) || language.Equals("ANY", StringComparison.OrdinalIgnoreCase)))
         {
             throw new NotSupportedException("Junction package does not support the current English game language.");
@@ -144,7 +168,7 @@ public static partial class JunctionModImporter
         foreach (XElement folder in root.Elements("ModFolder"))
         {
             string prefix = NormalizePath(RequiredAttribute(folder, "Folder"));
-            bool active = EvaluateFolder(folder, options);
+            bool active = EvaluateFolder(folder, options, allowInertNativeDirectives ? metadata.ForbiddenMods : []);
             if (active)
             {
                 folders.Add(prefix);
@@ -158,8 +182,19 @@ public static partial class JunctionModImporter
         {
             return folders.Any(folder => folder.Length == 0 || file.SourcePath.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase));
         }
+        if (inertNativeDirectives is not null)
+        {
+            inertNativeDirectives.AddRange(nativeLibraries.Where(library => folders.Any(folder => folder.Length == 0 || library.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase)))
+                .Select(library => "LoadLibrary " + library));
+            metadata = metadata with
+            {
+                InertNativeDirectives = inertNativeDirectives.AsReadOnly(),
+                RequiresProfileAdmission = nativeLibraries.Count > 0 || inertNativeDirectives.Count > 0
+            };
+        }
         Dictionary<string, JunctionHextDocument> hext = new(StringComparer.OrdinalIgnoreCase);
-        Dictionary<string, ReviewedJunctionPayload> reviewed = ReadReviewedBehaviors(sourceFiles, IsSelected, hext);
+        IReadOnlyList<JunctionReplacement> safeSourceFiles = nativeLibraries.Count == 0 ? sourceFiles : sourceFiles.Where(file => !nativeLibraries.Contains(file.SourcePath)).ToArray();
+        Dictionary<string, ReviewedJunctionPayload> reviewed = ReadReviewedBehaviors(safeSourceFiles, IsSelected, hext);
         List<JunctionHextDiagnostic> hextDiagnostics = [];
         foreach (JunctionHextDocument document in hext.Values)
         {
@@ -175,7 +210,7 @@ public static partial class JunctionModImporter
         Dictionary<string, JunctionReplacement> replacements = new(StringComparer.OrdinalIgnoreCase);
         foreach (string folder in folders)
         {
-            foreach (JunctionReplacement file in sourceFiles)
+            foreach (JunctionReplacement file in safeSourceFiles)
             {
                 string prefix = folder.Length == 0 ? "" : folder + "/";
                 if (!file.SourcePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
@@ -337,7 +372,7 @@ public static partial class JunctionModImporter
         }
     }
 
-    private static bool EvaluateFolder(XElement folder, IReadOnlyDictionary<string, int> options)
+    private static bool EvaluateFolder(XElement folder, IReadOnlyDictionary<string, int> options, IReadOnlyList<Guid> forbiddenMods)
     {
         XAttribute? attribute = folder.Attribute("ActiveWhen");
         XElement? nested = folder.Element("ActiveWhen");
@@ -358,10 +393,10 @@ public static partial class JunctionModImporter
         {
             throw new InvalidDataException("Junction ActiveWhen requires one expression.");
         }
-        return EvaluateExpression(nested.Elements().Single(), options);
+        return EvaluateExpression(nested.Elements().Single(), options, forbiddenMods);
     }
 
-    private static bool EvaluateExpression(XElement expression, IReadOnlyDictionary<string, int> options)
+    private static bool EvaluateExpression(XElement expression, IReadOnlyDictionary<string, int> options, IReadOnlyList<Guid> forbiddenMods)
     {
         RequireAttributes(expression);
         if (expression.Name == "Option")
@@ -375,8 +410,17 @@ public static partial class JunctionModImporter
             return ParseLanguages(expression.Value).Any(language => language.Equals("EN", StringComparison.OrdinalIgnoreCase) || language.Equals("ANY", StringComparison.OrdinalIgnoreCase));
         }
         XElement[] children = expression.Elements().ToArray();
+        if (expression.Name == "Mod" && forbiddenMods.Count > 0)
+        {
+            RequireLeaf(expression);
+            if (forbiddenMods.Contains(ParseModId(expression.Value)))
+            {
+                // This target cannot coexist with the parent in any admissible profile.
+                return false;
+            }
+        }
         // Evaluate every branch so unsupported behavior is rejected even if another branch decides the result.
-        bool[] values = children.Select(child => EvaluateExpression(child, options)).ToArray();
+        bool[] values = children.Select(child => EvaluateExpression(child, options, forbiddenMods)).ToArray();
         if (expression.Name == "And" && values.Length > 0)
         {
             return values.All(value => value);

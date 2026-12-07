@@ -547,6 +547,8 @@ public sealed record NativeBattleEffectBinding(ushort Effect, uint Entry, uint I
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ImmutableArray<NativeBattleEffectInitializerAsset>? InitializerAssets { get; init; }
     public NativeBattleEffectProgramResources? ProgramResources { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeBattleParticleDelay? SingleTargetParticleDelay { get; init; }
     public NativeBattleEffect3Resources? Effect3Resources { get; init; }
     public NativeBattleEffect107Resources? Effect107Resources { get; init; }
     public NativeBattleEffect311Resources? Effect311Resources { get; init; }

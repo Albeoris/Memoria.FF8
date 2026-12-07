@@ -231,7 +231,7 @@ public static class MenuSettings
         new("Autosave on location entry", "Save after arriving at a different location when gameplay allows saving.", ["On", "Off"]),
         new("Autosave interval", "Minutes of play between timed autosaves. Set to 0 to turn timed autosaves off.", Enumerable.Range(0, UiPreferences.MaximumAutoSaveIntervalMinutes + 1).Select(value => value.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray()),
         new("Cursor", "Battle only: Initial resets battle cursors. Memory remembers each character's accepted command, action, target and Draw Stock/Cast choice during the current battle.", ["Initial", "Memory"]),
-        new("ATB", "Original battle timing mode.", ["Active", "Wait"]),
+        new("ATB", "Choose whether battle clocks continue during command selection.", ["Active", "Wait"]),
         new("Selphie card Slots", "Choose one of a finite set of native Slot results shown as cards. Some cards begin hidden. Saved with this game; change outside battles only. Required on Hardcore. Title sets the new-game default.", ["Off", "On"]),
         new("Invincibility once per battle", "Each party member can gain Invincible once per battle, from any source. Saved with this game. Title sets the new-game default.", ["Off", "On"]),
         new("Limit once per turn", "Check Limit Break availability once per ATB cycle. Cycling party members keeps the same result until the character takes an action. Saved with this game; Title sets the new-game default.", ["Off", "On"]),

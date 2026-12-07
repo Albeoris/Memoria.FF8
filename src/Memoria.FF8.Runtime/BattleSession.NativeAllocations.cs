@@ -203,6 +203,7 @@ public sealed partial class BattleSession
         byte? secondRoll = drawCount == 2 ? (byte)NextRandomByte() : null;
         int[] partyLevels = allies.Where(candidate => candidate.IsActive).Select(candidate => candidate.Level).ToArray();
         int level = NativeBattleEnemyLevelRules.ResolveExpanded(template.SceneLevel, partyLevels, firstRoll, secondRoll, definition.LevelRules);
+        level = NativeBattleEnemyLevelRules.ApplyModelLevel(spawned.ModelId, level, definition.LevelRules, definition.FixedEnemyLevels);
         spawned.BindNativeLevel(level);
         spawned.ResetNativeStatusAllocation();
         ResetNativeDrawAllocation(spawned);

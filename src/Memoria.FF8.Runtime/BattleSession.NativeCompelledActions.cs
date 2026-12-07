@@ -180,6 +180,7 @@ public sealed partial class BattleSession
     private BattleAttackCommand? PrepareExpandedCompelledCommand(BattleCombatant actor, BattleAttackCommand? previous = null)
     {
         NativeBattleRandomState savedRandom = random;
+        NativeCrtRandomState? savedCrt = nativeCrtRandom;
         NativeCharacterVitals? savedMagic = magicVitals;
         ChocoboRewardLedger savedRewards = chocoboRewards;
         NativeItemStock[]? savedItems = previous?.ReservedNativeItemSlot is not null || (NativeBattleStatusBits(actor) & 0x4000) != 0
@@ -197,6 +198,7 @@ public sealed partial class BattleSession
         catch
         {
             random = savedRandom;
+            nativeCrtRandom = savedCrt;
             magicVitals = savedMagic;
             chocoboRewards = savedRewards;
             if (savedItems is not null)
@@ -347,6 +349,12 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Native battle item order must be a permutation of its 32 slots.");
         }
+        if (HasExtendedItemInventory)
+        {
+            HashSet<int> owned = Items.Select(stock => stock.Id).ToHashSet();
+            BattleNativeAction[] extendedEligible = definition.NativeActions.Where(action => action.Command == 4 && NativeBattleItemStockRules.IsSelectableItem(action.ActionId, extended: true) && owned.Contains(action.ActionId) && CanSelectConfuseItem(action)).OrderBy(action => NativeItemDisplayRank(action.ActionId)).ToArray();
+            return extendedEligible.Length == 0 ? null : extendedEligible[NextRandomByte() % extendedEligible.Length];
+        }
 
         // Confuse scans the battle item slots, which the original fills from saved ranks.
         // Battles without saved ranks use item ID order. Debits still use the shared inventory.
@@ -359,11 +367,7 @@ public sealed partial class BattleSession
                 continue;
             }
             BattleNativeAction action = FindInstalledNativeAction(4, stock.ItemId);
-            if (action.RawRecord.Length != 24)
-            {
-                throw new NotSupportedException("Native Confuse item eligibility requires the original24-byte kernel record.");
-            }
-            if ((action.RawRecord[21] & 1) != 0 && !IsGuardianCommandBlocked(action))
+            if (CanSelectConfuseItem(action))
             {
                 int idIndex = stock.ItemId - 1;
                 int rank = order.IsDefaultOrEmpty ? idIndex : order[idIndex];
@@ -381,6 +385,15 @@ public sealed partial class BattleSession
             index = (index + 1) % battleItemCount;
         }
         return eligible[index];
+    }
+
+    private bool CanSelectConfuseItem(BattleNativeAction action)
+    {
+        if (action.RawRecord.Length != 24)
+        {
+            throw new NotSupportedException("Native Confuse item eligibility requires its 24-byte kernel record.");
+        }
+        return (action.RawRecord[21] & 1) != 0 && !IsGuardianCommandBlocked(action);
     }
 
     private byte RequiredNativeSpellFlags(int spell)

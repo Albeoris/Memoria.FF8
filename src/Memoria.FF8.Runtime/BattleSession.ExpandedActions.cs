@@ -246,6 +246,7 @@ public sealed partial class BattleSession
         BattleActionPresentation? reflectedCommand = null;
         NativeBattleActionHeaderPreparation? reflectedHeader = null;
         (BattleActionPresentation Command, ImmutableArray<ExpandedBattleContact> Contacts, NativeBattleActionHeaderPreparation Header)? phoenixRevival = null;
+        ExpandedHostedInvocation? devourFollowup = null;
         bool phoenixPinion = command is { Ability: BattleAbility.Item, ActionId: 31, IndependentGuardian.Action: not null };
         bool automaticPhoenix = command.NativePlayerReaction == BattleNativePlayerReaction.AutomaticGuardian && originalNative is { Command: 245, ActionId: 1 };
         bool strategicPhoenix = automaticPhoenix && command.StrategicPhoenix;
@@ -295,6 +296,10 @@ public sealed partial class BattleSession
             else if (miniMog && !contacts.IsEmpty)
             {
                 QueueNativeSpecialText(actor, target, NativeBattleGlobalText(54), BattleTextIdentity.Global(54));
+            }
+            if (native is { Command: 7, AttackType: 19 } && WeaponSetupMemory.DevourPublication == 1)
+            {
+                devourFollowup = PrepareHostedDevourFollowup(actor);
             }
             (reflectedCommand, reflectedContacts, reflectedHeader) = ResolveExpandedReflection(actor, resolved, action, produced.Reflector, reflected);
             resolvingNativeAction = resolved;
@@ -346,6 +351,10 @@ public sealed partial class BattleSession
         }
         StageExpandedHostedInvocationCore(resolved, hostedHeader, contacts, contacts.IsEmpty ? null : hostedDraw, pendingGunblade: hostedGunblade, pendingGuardian: hostedGuardian);
         StageExpandedHostedShotReadiness(resolved, hostedHeader);
+        if (devourFollowup is { } followup)
+        {
+            StageExpandedHostedInvocation(followup.Command, followup.Header, followup.Contacts, null);
+        }
         if (reflectedCommand is not null)
         {
             StageExpandedHostedInvocation(reflectedCommand, reflectedHeader!, reflectedContacts, contacts.IsEmpty ? hostedDraw : null);

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Reflection;
+using System.Text.Json;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Runtime.Tests;
@@ -156,6 +157,57 @@ public sealed class NativeBattleHostedAllocationAdmissionTests
         Assert.Equal(0u, prior.NativeCombatantFlags);
         Assert.Equal(0xC3u, current.NativeCombatantFlags);
         Assert.Single(logical.QueuedActions.Skip(initialQueued));
+    }
+
+    [Fact]
+    public void FixedModelLevelSurvivesForkBeforeAllocationAndPreservesNativeLevelDraws()
+    {
+        const int model = 114;
+        const byte sceneLevel = 251;
+        NativeBattleEnemyLevel level = new(100, 20, 5, 20, 5, 100, Enumerable.Repeat(800, 8).ToArray(), [], [], 0);
+        NativeBattleEnemyTemplate template = new(sceneLevel, Enumerable.Repeat(level, 101).ToArray())
+        {
+            NativeStatusAllocation = new(0, 0, Enumerable.Repeat((byte)100, 40).ToImmutableArray())
+        };
+        BattleDefinition stockDefinition = new()
+        {
+            UsesOriginalEnemySlots = true,
+            NativeClockRules = new(1),
+            NativeBattleSpeed = 0,
+            Combatants =
+            [
+                new() { Id = "ally", Name = "Ally", IsPlayer = true },
+                new() { Id = "enemy", Name = "Omega", SceneSlot = 0, ModelId = model, NativeTemplate = template }
+            ]
+        };
+        BattleDefinition selected = stockDefinition with { FixedEnemyLevels = ImmutableSortedDictionary<int, int>.Empty.Add(model, 100) };
+        BattleSession origin = new(selected, BattleAtbMode.Normal);
+        BattleSession fork = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(origin.Capture()))!);
+        BattleSession stock = new(stockDefinition, BattleAtbMode.Normal);
+        BattleCombatant allocated = AllocateAndConfirmStatistics(origin);
+        Assert.Equal(100, allocated.Level);
+        Assert.Equal(100, AllocateAndConfirmStatistics(fork).Level);
+        Assert.NotEqual(100, AllocateAndConfirmStatistics(stock).Level);
+
+        NativeBattleRandomState expected = NativeBattleRandomState.Initialize(0).Draw(out _).Draw(out _).Draw(out byte entryRoll);
+        Assert.Equal(BattleInitialAtb.Calculate(allocated.Speed, entryRoll), allocated.Atb);
+        Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(origin.Capture().Random));
+        Assert.Equal(JsonSerializer.Serialize(stock.Capture().Random), JsonSerializer.Serialize(origin.Capture().Random));
+        Assert.Equal(JsonSerializer.Serialize(origin.Capture()), JsonSerializer.Serialize(fork.Capture()));
+
+        static BattleCombatant AllocateAndConfirmStatistics(BattleSession battle)
+        {
+            BattleCombatant prototype = Assert.Single(battle.Combatants, actor => actor.Id == "enemy");
+            typeof(BattleSession).GetField("producingExpandedAiCallback", Private)!.SetValue(battle, true);
+            BattleCombatant allocated = Assert.IsType<BattleCombatant>(typeof(BattleSession).GetMethod("AllocateNativeEnemy", Private)!.Invoke(battle, [prototype, 0, 3, true]));
+            BattleEnemyActorModel owner = new(new(allocated.Id));
+            NativeBattleModelLifecycleServices services = new(ImmutableDictionary<BattleModelOwner, NativeBattleModelActorFacts>.Empty.Add(owner, new(allocated.Id, false, allocated.ModelId, 0, 0)))
+            {
+                Allocation = new(owner, 0, false)
+            };
+            typeof(BattleSession).GetMethod("ApplyHostedAllocationStatistics", Private)!.Invoke(battle, [services, new NativeBattleAllocationStatisticsRequested(owner, 0)]);
+            return allocated;
+        }
     }
 
     private static (bool Ready, NativeBattleGraphicsState Graphics) TryRebind(BattlePresentationProcess child, NativeBattleGraphicsState graphics, NativeBattleDescriptorModelSubject.PlannedLoad plan, int slot)

@@ -267,7 +267,7 @@ public sealed partial class ModPackageInstaller
         {
             throw new NotSupportedException("Junction packages are unsupported for this target edition.");
         }
-        JunctionModPackage package = JunctionModImporter.Open(path, options);
+        JunctionModPackage package = JunctionModImporter.OpenForDiscovery(path, options);
         if (package.Manifest.Id != entry.Id)
         {
             throw new InvalidDataException($"Package GUID {package.Manifest.Id?.ToString() ?? "(missing)"} does not match catalog GUID {entry.Id}.");

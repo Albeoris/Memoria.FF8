@@ -10,7 +10,7 @@ namespace Memoria.FF8.Assets;
 /// <summary>The five menu record groups actually selected by the native refinement controller.</summary>
 public static class NativeRefinementGroupReader
 {
-    public static ImmutableArray<ImmutableArray<NativeRefinementRecipe?>> ReadTables(MngrpArchive archive, ImmutableArray<NativeRefinementAbility> abilities = default)
+    public static ImmutableArray<ImmutableArray<NativeRefinementRecipe?>> ReadTables(MngrpArchive archive, ImmutableArray<NativeRefinementAbility> abilities = default, int magicRecordCount = NativeMagicStock.OriginalKernelRecordCount, int itemRecordCount = 199)
     {
         ArgumentNullException.ThrowIfNull(archive);
         ImmutableArray<ImmutableArray<NativeRefinementRecipe?>>.Builder tables = ImmutableArray.CreateBuilder<ImmutableArray<NativeRefinementRecipe?>>(5);
@@ -46,8 +46,8 @@ public static class NativeRefinementGroupReader
                     recipes.Add(null);
                     continue;
                 }
-                bool validIngredient = kind == 4 ? ingredient < 110 : ingredient > 0 && ingredient < (kind == 2 ? 57 : 199);
-                if (!validIngredient || output == 0 || output >= (kind is 0 or 2 ? 57 : 199) || outputCount == 0 || payload[4] == 0 || kind == 4 && (outputCount > 100 || payload[4] > 100))
+                bool validIngredient = kind == 4 ? ingredient < 110 : ingredient > 0 && ingredient < (kind == 2 ? magicRecordCount : itemRecordCount);
+                if (!validIngredient || output == 0 || output >= (kind is 0 or 2 ? magicRecordCount : itemRecordCount) || outputCount == 0 || payload[4] == 0 || kind == 4 && (outputCount > 100 || payload[4] > 100))
                 {
                     throw new InvalidDataException($"Record {index} in refinement group {188 + kind} has an invalid inventory ID or quantity (ingredient {ingredient}, quantity {payload[4]}, output {output}, quantity {outputCount}).");
                 }
@@ -58,9 +58,9 @@ public static class NativeRefinementGroupReader
         return tables.MoveToImmutable();
     }
 
-    public static ImmutableArray<TripleTriadRefinement> ReadCardRefinements(MngrpArchive archive, NativeRefinementAbility? ability = null)
+    public static ImmutableArray<TripleTriadRefinement> ReadCardRefinements(MngrpArchive archive, NativeRefinementAbility? ability = null, int magicRecordCount = NativeMagicStock.OriginalKernelRecordCount, int itemRecordCount = 199)
     {
-        ImmutableArray<NativeRefinementRecipe?> table = ReadTables(archive)[4];
+        ImmutableArray<NativeRefinementRecipe?> table = ReadTables(archive, magicRecordCount: magicRecordCount, itemRecordCount: itemRecordCount)[4];
         ability ??= new NativeRefinementAbility("", 4, 0, 109);
         if (ability.Kind != 4)
         {
@@ -84,7 +84,6 @@ public static class NativeRefinementGroupReader
 
     public static string[] ReadCardDescriptions(MngrpArchive archive)
     {
-        _ = ReadTables(archive);
         string[] descriptions = Enumerable.Repeat("", 110).ToArray();
         HashSet<byte> seen = [];
         foreach (MngrpTextRecord? record in archive.GetSection<MngrpTextRecordSection>(192).Records)
@@ -92,6 +91,10 @@ public static class NativeRefinementGroupReader
             if (record is null)
             {
                 continue;
+            }
+            if (record.Payload.Length != 6 || record.Payload[3] >= descriptions.Length)
+            {
+                throw new InvalidDataException("A card description refers to an invalid card record.");
             }
             byte card = record.Payload[3];
             if (seen.Add(card))

@@ -125,8 +125,21 @@ internal sealed partial class GameWorld
         return document;
     }
 
-    private static GameplaySaveComponentDocument CaptureGameplayDocument(GameState state, GameplaySaveResumeDescriptor resume)
+    private GameplaySaveComponentDocument CaptureGameplayDocument(GameState state, GameplaySaveResumeDescriptor resume)
     {
+        if (state.CharacterVitals is { } saved && saved.MenuDefinitions.CanonicalAbilityDefinitionWords.IsDefault)
+        {
+            NativeCharacterVitals installed = assets.ReadNewGameCharacterVitals();
+            if (saved.KernelSha256 == installed.KernelSha256 && saved.MenuDefinitions.AbilityPoints.SequenceEqual(installed.MenuDefinitions.AbilityPoints) && saved.MenuDefinitions.CommandAbilityCommands.SequenceEqual(installed.MenuDefinitions.CommandAbilityCommands))
+            {
+                state = state with { CharacterVitals = saved with { MenuDefinitions = saved.MenuDefinitions with { CanonicalAbilityDefinitionWords = installed.MenuDefinitions.CanonicalAbilityDefinitionWords, BattleCommandDefinitionFingerprints = installed.MenuDefinitions.BattleCommandDefinitionFingerprints } } };
+            }
+        }
+        if (state.CharacterVitals is { } vitals)
+        {
+            NativeCharacterVitals selected = GameplaySaveGuardianForceDefinitions.BindAbilityBehavior(vitals, assets, GameplayPolicy, state.ConfiguredGameplayTuning ?? state.GameplayPreferences.Tuning);
+            state = state with { CharacterVitals = selected };
+        }
         GameplaySaveComponentDocument document = GameplaySaveComponentDocument.CaptureProgression(state, resume);
         GameplaySaveSceneFacts facts = GameplaySaveSceneFacts.FromPreparedState(state) ?? throw new NotSupportedException("Gameplay capture requires current published scene facts.");
         document = document with { Progression = document.Progression! with { SceneFacts = facts } };

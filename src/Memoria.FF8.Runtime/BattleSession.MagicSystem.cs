@@ -87,7 +87,7 @@ public sealed partial class BattleSession
     {
         bool freeStock = HasStockPreservingAbility(actor);
         MagicCastQuote quote;
-        if (magicVitals is not null && actor.MagicRecordId is int row && spellId is >= 1 and <= 56)
+        if (magicVitals is not null && actor.MagicRecordId is int row && magicVitals.SupportsStockedSpell(spellId))
         {
             quote = MagicCastingService.Quote(magicVitals, row, spellId, MagicCastContext.Battle, actionId, preservesStock: freeStock);
         }
@@ -126,7 +126,7 @@ public sealed partial class BattleSession
             return command;
         }
         int spell = command.NativeAction?.ActionId ?? command.ActionId;
-        if (spell is < 1 or > 56)
+        if (spell is < 1 or > NativeMagicStock.MaximumSpellId)
         {
             throw new InvalidOperationException("Inventory magic requires a supported stock identity.");
         }

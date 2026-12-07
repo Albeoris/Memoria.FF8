@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Collections.Immutable;
 using Memoria.FF8.Runtime;
 
@@ -9,6 +8,8 @@ public sealed record BattlePlayerStats(int Strength, int Vitality, int Magic, in
 /// <summary>Copies original kernel inputs for the shared native runtime player-stat projector.</summary>
 public sealed class BattlePlayerStatReader(byte[] kernel)
 {
+    private readonly int[] sections = NativeKernelDirectory.Read(kernel);
+
     public BattlePlayerStats Read(NativeCharacterVitals vitals, int row, int? weaponId = null)
     {
         BattleNativePlayerStatRules rules = ReadRules(vitals, row, weaponId);
@@ -22,7 +23,8 @@ public sealed class BattlePlayerStatReader(byte[] kernel)
         vitals.Validate();
         NativeCharacterVital character = vitals.Records[row];
         int weapon = weaponId ?? vitals.GetBattleWeapon(row);
-        BattleNativePlayerStatRules rules = new(character.CharacterId, vitals.CharacterLevel(character), Record(6, character.CharacterId, 36).ToArray().ToImmutableArray(), Record(4, weapon, 12).ToArray().ToImmutableArray(), Enumerable.Range(0, 57).Select(index => Record(1, index, 60).ToArray().ToImmutableArray()).ToImmutableArray(), Enumerable.Range(0, 19).Select(index => Record(13, index, 8).ToArray().ToImmutableArray()).ToImmutableArray(), character.Junction.MagicJunctions.ToImmutableArray(), character.Junction.Abilities, vitals.Definitions);
+        int magicCount = NativeKernelDirectory.ReadMagic(kernel, sections).Length / NativeKernelDirectory.MagicRecordSize;
+        BattleNativePlayerStatRules rules = new(character.CharacterId, vitals.CharacterLevel(character), Record(6, character.CharacterId, 36).ToArray().ToImmutableArray(), Record(4, weapon, 12).ToArray().ToImmutableArray(), Enumerable.Range(0, magicCount).Select(index => Record(1, index, NativeKernelDirectory.MagicRecordSize).ToArray().ToImmutableArray()).ToImmutableArray(), Enumerable.Range(0, 19).Select(index => Record(13, index, 8).ToArray().ToImmutableArray()).ToImmutableArray(), character.Junction.MagicJunctions.ToImmutableArray(), character.Junction.Abilities, vitals.Definitions);
         uint statusPassiveFlags = 0;
         for (int slot = 0; slot < 4; slot++)
         {
@@ -32,6 +34,10 @@ public sealed class BattlePlayerStatReader(byte[] kernel)
                 ReadOnlySpan<byte> passive = Record(14, ability - 58, 8);
                 statusPassiveFlags |= (uint)(passive[5] | passive[6] << 8 | passive[7] << 16);
             }
+            else if (vitals.Definitions.FindAbilityExtension(ability) is { Kind: NativeGuardianForceAbilityKind.Character } extension)
+            {
+                statusPassiveFlags |= extension.Flags;
+            }
         }
         rules = rules with { NativeStatusPassiveFlags = statusPassiveFlags, LevelBasedStatBonuses = vitals.LevelBasedStatBonuses, EquippedWeapon = vitals.Definitions.EquipmentStatBonuses is null ? null : checked((byte)weapon) };
         rules.Validate();
@@ -40,9 +46,9 @@ public sealed class BattlePlayerStatReader(byte[] kernel)
 
     private ReadOnlySpan<byte> Record(int section, int index, int size)
     {
-        int start = BinaryPrimitives.ReadInt32LittleEndian(kernel.AsSpan(4 + 4 * section));
-        int end = BinaryPrimitives.ReadInt32LittleEndian(kernel.AsSpan(8 + 4 * section));
-        if (index < 0 || start < 228 || end > kernel.Length || end < start || index >= (end - start) / size)
+        int start = sections[section];
+        int end = sections[section + 1];
+        if (index < 0 || index >= (end - start) / size)
         {
             throw new InvalidDataException("Native combat stat record exceeds its installed kernel section.");
         }

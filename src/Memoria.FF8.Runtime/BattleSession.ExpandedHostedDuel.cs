@@ -267,8 +267,19 @@ public sealed partial class BattleSession
         }
         else
         {
-            candidate.StageExpandedHostedControl(new HostedDispatchControl.DuelReadiness(nextEvent.DuelPoll!));
             BattleNativeAction move = candidate.FindInstalledNativeAction(241, action);
+            if (definition.Tuning.HonorDuelFinisherFlag && NativeBattleDuelRules.IsFinisher(move))
+            {
+                if (widget.Phase != BattleNativeDuelPhase.Finisher)
+                {
+                    throw new InvalidDataException("A flagged Duel move requires its closing widget.");
+                }
+                candidate.nativeDuelProcesses[source.Id] = widget with { Selection1D28DEF = 255 };
+            }
+            else
+            {
+                candidate.StageExpandedHostedControl(new HostedDispatchControl.DuelReadiness(nextEvent.DuelPoll!));
+            }
             if (!candidate.StageExpandedHostedDuelMove(source, move, widget.TargetRequest, NativeLimitCallback.DuelEffect, resetCounts: true))
             {
                 throw new InvalidDataException("Hosted Duel lost its selected move target during preparation.");

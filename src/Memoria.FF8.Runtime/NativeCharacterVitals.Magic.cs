@@ -43,7 +43,7 @@ public sealed partial record NativeCharacterVitals
             result = 0;
             return this;
         }
-        if (magicId is < 1 or > 56)
+        if (!SupportsStockedSpell(magicId))
         {
             result = 2;
             return this;

@@ -14,6 +14,13 @@ public sealed record NativeBattleDamageStages(int? MagicPowerShift, BattleDamage
     public int? SharedPhysicalAuraRandomBase { get; init; }
     public int? KamikazeMaxHpMultiplier { get; init; }
     public NativeGunbladeSharedPhysical? GunbladeSharedPhysical { get; init; }
+    public bool? GunbladeChecksAccuracy { get; init; }
+    public bool? MaximumHitChecksAccuracy { get; init; }
+    public bool? AverageElementDefense { get; init; }
+    public int? PhysicalDefenseBase { get; init; }
+    public int? MagicDefenseBase { get; init; }
+    public bool? MagicDoublesCasterStat { get; init; }
+    public bool? HalveEnemyMagicDamage { get; init; }
     public int? LegacyGunbladeVitalityShift { get; init; }
     public int? LegacyGunbladeTimingBase { get; init; }
 
@@ -22,7 +29,7 @@ public sealed record NativeBattleDamageStages(int? MagicPowerShift, BattleDamage
         if (MagicPowerShift is not (null or 7 or 8) || !IsSupportedMitigation(ShellScale) || !IsSupportedMitigation(ProtectScale) || !IsSupportedCoverScale(CoverScale) || Vit0SpiritShift is < 0 or > 8 || DarksideMultiplier is < 1 or > 4 ||
             AngelWingDamageMultiplier is < 1 or > 5 || StatusActionDamageMultiplier is { IsValid: false } ||
             PhysicalAuraPowerPercent is < 100 or > 200 || SharedPhysicalAuraRandomBase is < 240 or > 511 || KamikazeMaxHpMultiplier is < 1 or > 5 || GunbladeSharedPhysical is { IsValid: false } ||
-            LegacyGunbladeVitalityShift is < 0 or > 8 || LegacyGunbladeTimingBase is < 1 or > 8 ||
+            PhysicalDefenseBase is < 255 or > 511 || MagicDefenseBase is < 255 or > 511 || LegacyGunbladeVitalityShift is < 0 or > 8 || LegacyGunbladeTimingBase is < 1 or > 8 ||
             GuardianCurePower is { } cure && (cure.Length is < 1 or > 16 || cure.Any(rule => rule is null || rule.GuardianForce is < 0 or > 15 || rule.AddPower is < 1 or > 32) || cure.Select(rule => rule.GuardianForce).Distinct().Count() != cure.Length) ||
             GuardianElementAttack is { } element && (element.Length is < 1 or > 16 || element.Any(rule => rule is null || !rule.IsValid) || element.Select(rule => rule.GuardianForce).Distinct().Count() != element.Length) ||
             GuardianActionPower is { } action && (action.Length is < 1 or > 16 || action.Any(rule => rule is null || !rule.IsValid) || action.Select(rule => rule.GuardianForce).Distinct().Count() != action.Length))
@@ -243,9 +250,14 @@ public static class NativeBattleDamage
         return damage;
     }
 
-    public static bool PhysicalHits(int hit, int luck, int evasion, int targetLuck, ushort savedStatus, uint targetStatus, int randomByte)
+    public static bool GuaranteesPhysicalHit(int hit, uint targetStatus, bool checkMaximumHit)
     {
-        if ((targetStatus & 9) != 0 || hit == 255)
+        return (targetStatus & 9) != 0 || hit == 255 && !checkMaximumHit;
+    }
+
+    public static bool PhysicalHits(int hit, int luck, int evasion, int targetLuck, ushort savedStatus, uint targetStatus, int randomByte, bool checkMaximumHit = false)
+    {
+        if (GuaranteesPhysicalHit(hit, targetStatus, checkMaximumHit))
         {
             return true;
         }
@@ -263,9 +275,9 @@ public static class NativeBattleDamage
         return chance != 0 && chance >= randomByte;
     }
 
-    public static int Physical(int strength, int vitality, int power, int randomByte, int powerPercent = 100, int randomBase = 240)
+    public static int Physical(int strength, int vitality, int power, int randomByte, int powerPercent = 100, int randomBase = 240, int defenseBase = 265)
     {
-        int basePower = power * ((265 - vitality) * (strength + strength * strength / 16) / 256) / 16;
+        int basePower = power * ((defenseBase - vitality) * (strength + strength * strength / 16) / 256) / 16;
         if (powerPercent != 100)
         {
             basePower = basePower * powerPercent / 100;
@@ -273,9 +285,10 @@ public static class NativeBattleDamage
         return (randomByte % 33 + randomBase) * basePower / 256;
     }
 
-    public static int Magic(int magic, int spirit, int power, int randomByte, bool enemy, BattleDifficulty difficulty = BattleDifficulty.Normal, int powerShift = 8)
+    public static int Magic(int magic, int spirit, int power, int randomByte, bool enemy, BattleDifficulty difficulty = BattleDifficulty.Normal, int powerShift = 8, int defenseBase = 265, bool doubleCasterStat = false)
     {
-        int value = (randomByte % 33 + 240) * (power * ((265 - spirit) * (power + magic) / 4) / (1 << powerShift)) / 256;
+        int attackStat = magic + (doubleCasterStat ? magic : power);
+        int value = (randomByte % 33 + 240) * (power * ((defenseBase - spirit) * attackStat / 4) / (1 << powerShift)) / 256;
         return enemy && difficulty.ReducesEnemyMagicDamage() ? value >> 1 : value;
     }
 

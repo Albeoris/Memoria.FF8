@@ -27,7 +27,7 @@ public static class NativeActionFormulaResources
     private static readonly ResourceKey AttackStatus = new("tables/native-weapon-damage/attack-status");
     private static readonly ResourceKey WeaponSetupPower = new("tables/native-weapon-damage/weapon-setup-power");
 
-    private enum DamageStage { MagicPowerShift, ShellScale, Vit0SpiritShift, DarksideMultiplier, ProtectScale, GuardianCurePower, GuardianElementAttack, CoverScale, AngelWingDamageMultiplier, StatusActionDamageMultiplier, GuardianActionPower, PhysicalAuraPowerPercent, SharedPhysicalAuraRandomBase, KamikazeMaxHpMultiplier, GunbladeSharedPhysical, LegacyGunbladeVitalityShift, LegacyGunbladeTimingBase }
+    private enum DamageStage { MagicPowerShift, ShellScale, Vit0SpiritShift, DarksideMultiplier, ProtectScale, GuardianCurePower, GuardianElementAttack, CoverScale, AngelWingDamageMultiplier, StatusActionDamageMultiplier, GuardianActionPower, PhysicalAuraPowerPercent, SharedPhysicalAuraRandomBase, KamikazeMaxHpMultiplier, GunbladeSharedPhysical, LegacyGunbladeVitalityShift, LegacyGunbladeTimingBase, PhysicalDefenseBase, MagicDefenseBase, MagicDoublesCasterStat, HalveEnemyMagicDamage, AverageElementDefense, GunbladeChecksAccuracy, MaximumHitChecksAccuracy }
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -101,6 +101,13 @@ public static class NativeActionFormulaResources
         DamageStageDocument? Read(DamageStage stage, int? guardianForce = null) => resources.ReadOptionalEncoded(DamageStageKey(stage, guardianForce)) is { } bytes ? ReadDamageStage(bytes, stage, guardianForce) : null;
 
         int? magic = Read(DamageStage.MagicPowerShift)?.Value;
+        int? physicalDefenseBase = Read(DamageStage.PhysicalDefenseBase)?.Value;
+        int? magicDefenseBase = Read(DamageStage.MagicDefenseBase)?.Value;
+        int? gunbladeChecksAccuracy = Read(DamageStage.GunbladeChecksAccuracy)?.Value;
+        int? maximumHitChecksAccuracy = Read(DamageStage.MaximumHitChecksAccuracy)?.Value;
+        int? averageElementDefense = Read(DamageStage.AverageElementDefense)?.Value;
+        int? doubleCasterStat = Read(DamageStage.MagicDoublesCasterStat)?.Value;
+        int? halveEnemyMagicDamage = Read(DamageStage.HalveEnemyMagicDamage)?.Value;
         DamageStageDocument? shell = Read(DamageStage.ShellScale);
         int? spirit = Read(DamageStage.Vit0SpiritShift)?.Value;
         int? darkside = Read(DamageStage.DarksideMultiplier)?.Value;
@@ -118,8 +125,16 @@ public static class NativeActionFormulaResources
         BattleGuardianElementAttack[] guardianElementAttack = Enumerable.Range(0, 16).Select(gf => Read(DamageStage.GuardianElementAttack, gf)).OfType<DamageStageDocument>().Select(stage => new BattleGuardianElementAttack(stage.GuardianForce!.Value, stage.Element!.Value, checked((byte)stage.Value))).ToArray();
         BattleGuardianActionPower[] guardianActionPower = Enumerable.Range(0, 16).Select(gf => Read(DamageStage.GuardianActionPower, gf)).OfType<DamageStageDocument>().Select(stage => new BattleGuardianActionPower(stage.GuardianForce!.Value, stage.Command!.Value, stage.KernelSection!.Value, stage.Element!.Value, stage.Value)).ToArray();
         return magic is null && shell is null && spirit is null && darkside is null && protect is null && cover is null && angelWing is null && statusAction is null && guardianCurePower.Length == 0 && guardianElementAttack.Length == 0 && guardianActionPower.Length == 0 && physicalAuraPowerPercent is null && sharedPhysicalAuraRandomBase is null && kamikazeMaxHpMultiplier is null && gunblade is null && legacyGunbladeVitalityShift is null && legacyGunbladeTimingBase is null
+            && physicalDefenseBase is null && magicDefenseBase is null && doubleCasterStat is null && halveEnemyMagicDamage is null && averageElementDefense is null && maximumHitChecksAccuracy is null && gunbladeChecksAccuracy is null
             ? null : new(magic, ToScale(shell), spirit, darkside, ToScale(protect))
             {
+                GunbladeChecksAccuracy = gunbladeChecksAccuracy.HasValue ? gunbladeChecksAccuracy.Value != 0 : null,
+                MaximumHitChecksAccuracy = maximumHitChecksAccuracy.HasValue ? maximumHitChecksAccuracy.Value != 0 : null,
+                AverageElementDefense = averageElementDefense.HasValue ? averageElementDefense.Value != 0 : null,
+                PhysicalDefenseBase = physicalDefenseBase,
+                MagicDefenseBase = magicDefenseBase,
+                MagicDoublesCasterStat = doubleCasterStat.HasValue ? doubleCasterStat.Value != 0 : null,
+                HalveEnemyMagicDamage = halveEnemyMagicDamage.HasValue ? halveEnemyMagicDamage.Value != 0 : null,
                 GuardianCurePower = guardianCurePower.Length == 0 ? null : guardianCurePower,
                 GuardianElementAttack = guardianElementAttack.Length == 0 ? null : guardianElementAttack,
                 CoverScale = ToScale(cover),
@@ -153,6 +168,8 @@ public static class NativeActionFormulaResources
             ({ Stage: DamageStage.MagicPowerShift, Value: 7 or 8, Multiplier: null, GuardianForce: null, Element: null } or
              { Stage: DamageStage.ShellScale or DamageStage.ProtectScale, Value: 1, Multiplier: 1, GuardianForce: null, Element: null } or
              { Stage: DamageStage.ShellScale or DamageStage.ProtectScale, Value: 2, Multiplier: 1 or 2 or 3, GuardianForce: null, Element: null } or
+             { Stage: DamageStage.PhysicalDefenseBase or DamageStage.MagicDefenseBase, Value: >= 255 and <= 511, Multiplier: null, GuardianForce: null, Element: null } or
+             { Stage: DamageStage.MagicDoublesCasterStat or DamageStage.HalveEnemyMagicDamage or DamageStage.AverageElementDefense or DamageStage.GunbladeChecksAccuracy or DamageStage.MaximumHitChecksAccuracy, Value: 0 or 1, Multiplier: null, GuardianForce: null, Element: null } or
              { Stage: DamageStage.CoverScale, Value: 0 or 1, Multiplier: 1, GuardianForce: null, Element: null } or
              { Stage: DamageStage.CoverScale, Value: 2, Multiplier: 1 or 2 or 3, GuardianForce: null, Element: null } or
              { Stage: DamageStage.AngelWingDamageMultiplier, Value: >= 1 and <= 5, Multiplier: null, GuardianForce: null, Element: null } or
@@ -203,9 +220,9 @@ public static class NativeActionFormulaResources
     private static int ReadPrimaryDamageLimit(byte[] bytes)
     {
         DamageLimitDocument? document = JsonSerializer.Deserialize<DamageLimitDocument>(bytes, Json);
-        if (document is not { SchemaVersion: 1, Maximum: >= 1 and <= 60_000 })
+        if (document is not { SchemaVersion: 1, Maximum: >= 1 and <= ushort.MaxValue })
         {
-            throw new InvalidDataException("A primary damage limit requires schema version 1 and a maximum between 1 and 60000.");
+            throw new InvalidDataException("A primary damage limit requires schema version 1 and a maximum between 1 and 65535.");
         }
         return document.Maximum;
     }

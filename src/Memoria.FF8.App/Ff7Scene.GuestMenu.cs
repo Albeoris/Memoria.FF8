@@ -142,7 +142,7 @@ internal sealed partial class Ff7Scene
         }
         state = state with { CharacterVitals = CrossoverGuestRecord.WithLoadoutMaximumHp(state.CharacterVitals!, state.BattleLoadouts) };
         MenuData data = LiveMenuData.Build(state with { InputConfiguration = null }, names, guestMenuCatalog, placeId: progress.SceneFacts?.PlaceId);
-        NativeRefinementMenuProjection.Augment(data, state, guestMenuAssets!.ReadNativeRefinementDefinitions(), guestMenuCatalog!);
+        NativeRefinementMenuProjection.Augment(data, state, guestMenuAssets!.ReadNativeRefinementDefinitions(), guestMenuCatalog!, GuestMenuRules);
         menuText ??= Memoria.FF7.Resources.Ff7KernelTextResources.Load(installation);
         NativeRefinementMenuProjection.AugmentCrossoverCards(data, state, guestMenuCatalog!, Session!.Progress.Inventory, id => menuText.ItemNames.GetValueOrDefault(id));
         NativeShopMenuProjection.AugmentAbilities(data, state, guestMenuCatalog!, GuestMenuRules, ability => GuestShopOwnerUnavailableReason(state, ability), includeAllVisitedCatalogs: true);
@@ -290,13 +290,13 @@ internal sealed partial class Ff7Scene
         }
         PlayerAction input = NativeRefinementMenuProjection.PlayerAction(action);
         (int recipe, int row) = NativeRefinementInput.Validate(input);
-        int kind = definitions.Abilities[input.Value - 92].Kind;
+        int kind = definitions.Ability(input.Value).Kind;
         NativeCharacterVitals vitals = state.CharacterVitals!;
         if (kind is 0 or 2 && !vitals.IsMenuCharacterAvailable(row, state.WorldControls))
         {
             throw new InvalidOperationException("Refinement requires an available FFVIII recipient.");
         }
-        NativeRefinementResult next = definitions.Refine(vitals, state.Economy!, state.CardInventory, input.Value, recipe, row, input.Quantity!.Value, state.GameplayPreferences.CardModOnce, state.RefinedCardIds, NativeItemOrderAliases.From(state));
+        NativeRefinementResult next = definitions.Refine(vitals, state.Economy!, state.CardInventory, input.Value, recipe, row, input.Quantity!.Value, state.GameplayPreferences.CardModOnce, state.RefinedCardIds, NativeItemOrderAliases.From(state), GuestMenuRules?.RequireLearnedGuardianRefinementLevel == true);
         GameplaySaveProgression progress = document.Progression!;
         GameplaySaveCollections collections = progress.Collections with { Cards = next.Cards };
         if (kind == 4)

@@ -8,9 +8,9 @@ public static class NativeRefinementInput
     public static (int Recipe, int Row) Validate(PlayerAction action)
     {
         string[] parts = action.Text?.Split(':') ?? [];
-        if (action.Kind != PlayerActionKind.RefineItems || action.Value is < 97 or >= 116 || action.Quantity is null or < 1 or > 100 || parts.Length != 2 || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int recipe) || recipe is < 0 or > 255 || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int row) || row is < 0 or > 7 || action.Frames != 1 || action.Horizontal != 0 || action.Vertical != 0 || action.CameraHorizontal != 0)
+        if (action.Kind != PlayerActionKind.RefineItems || !NativeRefinementDefinitions.IsRefinementAbility(action.Value) || action.Quantity is null or < 1 or > 100 || parts.Length != 2 || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int recipe) || recipe is < 0 or > 255 || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int row) || row is < 0 or > 7 || action.Frames != 1 || action.Horizontal != 0 || action.Vertical != 0 || action.CameraHorizontal != 0)
         {
-            throw new ArgumentException("Refinement requires a native ability97..115, recipe:row text and explicit batch count1..100.", nameof(action));
+            throw new ArgumentException("Refinement requires a supported native menu ability, recipe:row text and an explicit batch count from 1 through 100.", nameof(action));
         }
         return (recipe, row);
     }
@@ -29,11 +29,12 @@ public sealed partial class EventEngine
             return false;
         }
         NativeRefinementDefinitions definitions = ResolveNativeRefinementDefinitions?.Invoke() ?? throw new NotSupportedException("Refinement requires original installed recipe definitions.");
-        if (definitions.Abilities[action.Value - 92].Kind is 0 or 2 && services.CharacterVitals?.IsMenuCharacterAvailable(row, services.WorldControls) != true)
+        int kind = definitions.Ability(action.Value).Kind;
+        if (kind is 0 or 2 && services.CharacterVitals?.IsMenuCharacterAvailable(row, services.WorldControls) != true)
         {
             throw new InvalidOperationException("Refinement selected a character outside the current native menu roster.");
         }
-        NativeRefinementResult next = definitions.Refine(services.CharacterVitals ?? throw new NotSupportedException("Refinement has no character owner."), services.Economy ?? throw new NotSupportedException("Refinement has no inventory owner."), services.CardInventory, action.Value, recipe, row, action.Quantity!.Value, services.GameplayPreferences.CardModOnce, services.RefinedCardIds, NativeItemOrderAliases.From(services));
+        NativeRefinementResult next = definitions.Refine(services.CharacterVitals ?? throw new NotSupportedException("Refinement has no character owner."), services.Economy ?? throw new NotSupportedException("Refinement has no inventory owner."), services.CardInventory, action.Value, recipe, row, action.Quantity!.Value, services.GameplayPreferences.CardModOnce, services.RefinedCardIds, NativeItemOrderAliases.From(services), ResolveNativeMenuRules?.Invoke().RequireLearnedGuardianRefinementLevel == true);
         if (activeMenu)
         {
             PublishPartyMenuCallback(next.Vitals, next.Economy, services.ShotAvailability!, services.SalaryPresentation!.Advance(1), advanceVibration: true, cardInventory: next.Cards);
@@ -43,7 +44,7 @@ public sealed partial class EventEngine
         {
             services.SetNativePartyMenuOwners(next.Vitals, next.Economy, services.ShotAvailability!, services.SalaryPresentation!, cardInventory: next.Cards);
         }
-        if (definitions.Abilities[action.Value - 92].Kind == 4)
+        if (kind == 4)
         {
             services.RecordCardRefinement(definitions.Recipe(action.Value, recipe).Ingredient);
         }

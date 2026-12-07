@@ -36,9 +36,9 @@ public static class NativeGunbladeAttack
         return Damage(strength, vitality, power, randomByte, timing, 2, 240);
     }
 
-    internal static int Damage(int strength, int vitality, int power, int randomByte, short timing, int timingBase, int randomBase)
+    internal static int Damage(int strength, int vitality, int power, int randomByte, short timing, int timingBase, int randomBase, int defenseBase = 265)
     {
-        int accumulator = 4 * power * ((265 - vitality) * (strength + strength * strength / 16) / 256) / 128;
+        int accumulator = 4 * power * ((defenseBase - vitality) * (strength + strength * strength / 16) / 256) / 128;
         return (randomByte % 33 + randomBase) * (timing / 20 + timingBase) * accumulator / 256;
     }
 }

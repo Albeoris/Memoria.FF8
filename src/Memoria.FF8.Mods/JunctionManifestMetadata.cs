@@ -49,6 +49,8 @@ public sealed record JunctionManifestMetadata
     public IReadOnlyList<Guid> ForbiddenMods { get; init; } = Array.Empty<Guid>();
     public IReadOnlyList<Guid> Before { get; init; } = Array.Empty<Guid>();
     public IReadOnlyList<Guid> After { get; init; } = Array.Empty<Guid>();
+    internal IReadOnlyList<string> InertNativeDirectives { get; init; } = [];
+    internal bool RequiresProfileAdmission { get; init; }
 }
 
 public static partial class JunctionModImporter
@@ -173,7 +175,7 @@ public static partial class JunctionModImporter
         return new(string.IsNullOrWhiteSpace(myId) ? null : myId, myValue is null ? null : Parse(myValue), ParseModId(Read("ModID", true)!), theirId, require is null ? null : Parse(require), element.Elements("Forbid").Select(child => Parse(child.Value.Trim())).ToArray());
     }
 
-    private static JunctionManifestMetadata ReadResourceSettings(XElement root, IReadOnlyDictionary<string, int> options, JunctionManifestMetadata metadata, List<string> diagnostics)
+    private static JunctionManifestMetadata ReadResourceSettings(XElement root, IReadOnlyDictionary<string, int> options, JunctionManifestMetadata metadata, List<string> diagnostics, List<string>? inertNativeDirectives)
     {
         Dictionary<string, string> selected = new(StringComparer.Ordinal);
         Dictionary<string, string> hints = new(StringComparer.Ordinal);
@@ -181,6 +183,21 @@ public static partial class JunctionModImporter
         {
             RequireLeaf(setting);
             string name = setting.Name.LocalName;
+            if (inertNativeDirectives is not null && setting.Name.Namespace == XNamespace.None && name is "ff8_fps_limiter" or "use_external_sfx")
+            {
+                RequireAttributes(setting);
+                string requestedValue = setting.Value.Trim();
+                if (name == "ff8_fps_limiter" && !uint.TryParse(requestedValue, NumberStyles.None, CultureInfo.InvariantCulture, out _))
+                {
+                    throw new InvalidDataException("Invalid Junction FFNx frame limiter mode.");
+                }
+                if (name == "use_external_sfx")
+                {
+                    _ = ParseFlag(requestedValue);
+                }
+                inertNativeDirectives.Add($"FFNx {name}={requestedValue}");
+                continue;
+            }
             bool hint = name is "ff8_use_gamepad_icons" or "internal_resolution_scale" or "enable_bilinear";
             if (setting.Name.Namespace != XNamespace.None || !hint && name is not ("enable_ffmpeg_videos" or "ffmpeg_video_ext" or "use_external_music" or "external_music_path" or "external_music_ext" or "he_bios_path"))
             {

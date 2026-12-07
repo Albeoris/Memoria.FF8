@@ -143,16 +143,23 @@ public static partial class BattleResultProjection
         if (result.NativeItemInventoryAfter is { } finalItems)
         {
             BattleSession.ValidateNativeItemInventory(finalItems);
+            if (finalItems.Length > items.Length)
+            {
+                throw new InvalidDataException("Battle result inventory exceeds the selected saved inventory layout.");
+            }
+            NativeItemStock[] settledItems = items.ToArray();
+            finalItems.CopyTo(settledItems, 0);
+            BattleSession.ValidateNativeItemInventory(settledItems);
             foreach (NativeItemStock before in economy.Items.Where(stock => stock.ItemId != 0))
             {
-                int after = finalItems.FirstOrDefault(stock => stock.ItemId == before.ItemId)?.Count ?? 0;
+                int after = settledItems.FirstOrDefault(stock => stock.ItemId == before.ItemId)?.Count ?? 0;
                 int consumed = result.ItemConsumptions.FirstOrDefault(consumption => consumption.ItemId == before.ItemId)?.Consumed ?? 0;
                 if (after < before.Count ? before.Count - after != consumed : consumed != 0)
                 {
                     throw new InvalidDataException("Battle physical item inventory contradicts its observed net consumptions.");
                 }
             }
-            items = finalItems.ToArray();
+            items = settledItems;
         }
         foreach (BattleGuardianForceCompatibilityChange change in result.GuardianForceCompatibilityChanges)
         {

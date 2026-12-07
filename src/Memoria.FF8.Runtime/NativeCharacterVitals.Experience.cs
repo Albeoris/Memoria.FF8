@@ -66,7 +66,7 @@ public sealed partial record NativeCharacterVitals
             int levelsGained = level - previousLevel;
             if (levelsGained > 0)
             {
-                uint flags = definition.ReadCharacterAbilityFlags(character.Junction.Abilities) & ~Definitions.SuppressedLevelUpBonusFlags;
+                uint flags = (Definitions.AbilityExtensions.IsDefaultOrEmpty ? definition.ReadCharacterAbilityFlags(character.Junction.Abilities) : Definitions.EquippedStatusPassiveFlags(character.Junction.Abilities)) & ~Definitions.SuppressedLevelUpBonusFlags;
                 if ((flags & 0x80) != 0)
                 {
                     hitPointGain = 30 * levelsGained;

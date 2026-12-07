@@ -19,6 +19,10 @@ internal sealed partial class GameWorld
     {
         recipe.Validate(expandedRoster);
         source.Validate();
+        if (recipe.Items.Any(item => item.Id > source.Items.Length))
+        {
+            throw new InvalidDataException("Diagnostic item identity requires the selected expanded inventory layout.");
+        }
         NativeEconomy next = source.DeepCopy();
         foreach (DiagnosticItemPreparation item in recipe.Items)
         {

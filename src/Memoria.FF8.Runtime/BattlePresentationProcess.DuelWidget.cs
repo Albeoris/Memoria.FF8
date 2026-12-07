@@ -7,7 +7,7 @@ public sealed partial class BattlePresentationProcess
 {
     private void AdvanceNativeDuelWindow(Action<NativeBattleDuelWidgetUpdated> publish)
     {
-        if (NativeGraphics is not { UiServices.Windows: { } windows } graphics || windows.Rows[6].Update0 != 0x4AF840)
+        if (NativeGraphics is not { UiServices.Windows: { } windows } graphics || windows.Rows[6].Update0 != NativeBattleDuelRules.WindowUpdater)
         {
             return;
         }
@@ -36,13 +36,13 @@ public sealed partial class BattlePresentationProcess
         NativeBattleUiServices ui = graphics.UiServices ?? throw new InvalidOperationException("Duel requires the current UI services.");
         NativeBattleUiWindows windows = ui.Windows ?? throw new InvalidOperationException("Duel requires the native window bank.");
         NativeBattleUiWindow window = windows.Rows[6];
-        if (registered && window.Update0 is not (0 or 0x4AF840))
+        if (registered && window.Update0 is not (0 or NativeBattleDuelRules.WindowUpdater))
         {
             throw new InvalidOperationException("Duel cannot register over another window6 callback.");
         }
         window = window with
         {
-            Update0 = registered ? 0x4AF840u : 0,
+            Update0 = registered ? NativeBattleDuelRules.WindowUpdater : 0,
             Draw8 = registered ? 0x4B00E0u : 0,
             Context12 = 0,
             Current16 = registered ? (sbyte)3 : (sbyte)-1,

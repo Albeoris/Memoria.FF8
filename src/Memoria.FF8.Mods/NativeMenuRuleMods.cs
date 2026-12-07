@@ -17,8 +17,9 @@ public sealed record NativeMenuRuleMods(NativeMenuRules Rules, IReadOnlySet<stri
         AllowDuplicateProperties = false
     };
 
-    private sealed record Document([property: JsonRequired] int SchemaVersion, int? SeeDExamLevelDivisor, int? SeeDRankPointCap, int? WeaponRemodelPriceMultiplier, ShopWorld[]? CallShops);
+    private sealed record Document([property: JsonRequired] int SchemaVersion, int? SeeDExamLevelDivisor, int? SeeDRankPointCap, int? WeaponRemodelPriceMultiplier, bool? WideWeaponRemodelPrice, ShopWorld[]? CallShops, bool? RequireLearnedGuardianRefinementLevel, InformationUnlock[]? InformationUnlocks, SeeDRankUnlock? SeeDRankVisibility);
     private sealed record ShopWorld([property: JsonRequired] int Id, [property: JsonRequired] bool DreamWorld);
+    private sealed record InformationUnlock([property: JsonRequired] int Id, [property: JsonRequired] int Requires);
 
     public static bool TryPrepare(ModCatalogSnapshot catalog, out NativeMenuRuleMods mods, out IReadOnlyList<ModDiagnostic> diagnostics)
     {
@@ -31,10 +32,14 @@ public sealed record NativeMenuRuleMods(NativeMenuRules Rules, IReadOnlySet<stri
         HashSet<string> owners = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, ModPackage> packages = catalog.Packages.Where(package => package.Status == ModEffectiveStatus.Active).ToDictionary(package => package.Id, StringComparer.OrdinalIgnoreCase);
         List<ModDiagnostic> errors = [];
+        SeeDRankUnlock? seeDRankVisibility = null;
         int? divisor = null;
         int? cap = null;
         int? price = null;
+        bool? widePrice = null;
+        bool? refinementLevel = null;
         var shops = ImmutableSortedDictionary.CreateBuilder<int, bool>();
+        var information = ImmutableSortedDictionary.CreateBuilder<int, int>();
         foreach (ModFile file in catalog.Files)
         {
             if (file.Format != ModFormat.Memoria || !(file.CompatibilityContract == Contract || file.CompatibilityContract is null && file.RelativePath.Equals(Path, StringComparison.OrdinalIgnoreCase)) ||
@@ -58,8 +63,10 @@ public sealed record NativeMenuRuleMods(NativeMenuRules Rules, IReadOnlySet<stri
                 }
                 byte[] bytes = file.ReadBytes();
                 Document? document = bytes.Length <= MaximumSize ? JsonSerializer.Deserialize<Document>(bytes, Json) : null;
-                if (document is not { SchemaVersion: 1 } || document is { SeeDExamLevelDivisor: null, SeeDRankPointCap: null, WeaponRemodelPriceMultiplier: null } && (document.CallShops?.Length ?? 0) == 0 ||
-                    document.CallShops is { } callShops && (callShops.Any(shop => shop is null) || callShops.Select(shop => shop.Id).Distinct().Count() != callShops.Length))
+                if (document is not { SchemaVersion: 1 } || document is { SeeDExamLevelDivisor: null, SeeDRankPointCap: null, WeaponRemodelPriceMultiplier: null, WideWeaponRemodelPrice: null, RequireLearnedGuardianRefinementLevel: null, SeeDRankVisibility: null }
+                    && (document.CallShops?.Length ?? 0) == 0 && (document.InformationUnlocks?.Length ?? 0) == 0
+                    || document.CallShops is { } callShops && (callShops.Any(shop => shop is null) || callShops.Select(shop => shop.Id).Distinct().Count() != callShops.Length)
+                    || document.InformationUnlocks is { } unlocks && (unlocks.Any(unlock => unlock is null) || unlocks.Select(unlock => unlock.Id).Distinct().Count() != unlocks.Length))
                 {
                     throw new InvalidDataException("Native menu rules require schema version 1 and at least one typed operation.");
                 }
@@ -69,15 +76,26 @@ public sealed record NativeMenuRuleMods(NativeMenuRules Rules, IReadOnlySet<stri
                     SeeDExamLevelDivisor = document.SeeDExamLevelDivisor ?? NativeMenuRules.Original.SeeDExamLevelDivisor,
                     SeeDRankPointCap = document.SeeDRankPointCap ?? NativeMenuRules.OriginalSeeDRankPointCap,
                     WeaponRemodelPriceMultiplier = document.WeaponRemodelPriceMultiplier,
-                    CallShopDreamWorld = shopsInDocument
+                    WideWeaponRemodelPrice = document.WideWeaponRemodelPrice ?? false,
+                    SeeDRankVisibility = document.SeeDRankVisibility,
+                    CallShopDreamWorld = shopsInDocument,
+                    RequireLearnedGuardianRefinementLevel = document.RequireLearnedGuardianRefinementLevel ?? false,
+                    InformationUnlocks = (document.InformationUnlocks ?? []).ToImmutableSortedDictionary(unlock => unlock.Id, unlock => unlock.Requires)
                 };
                 values.Validate();
+                seeDRankVisibility ??= document.SeeDRankVisibility;
                 divisor ??= document.SeeDExamLevelDivisor;
                 cap ??= document.SeeDRankPointCap;
                 price ??= document.WeaponRemodelPriceMultiplier;
+                widePrice ??= document.WideWeaponRemodelPrice;
+                refinementLevel ??= document.RequireLearnedGuardianRefinementLevel;
                 foreach ((int id, bool dreamWorld) in shopsInDocument)
                 {
                     shops.TryAdd(id, dreamWorld);
+                }
+                foreach ((int id, int prerequisite) in values.InformationUnlocks)
+                {
+                    information.TryAdd(id, prerequisite);
                 }
                 owners.Add(file.PackageId);
             }
@@ -86,7 +104,17 @@ public sealed record NativeMenuRuleMods(NativeMenuRules Rules, IReadOnlySet<stri
                 errors.Add(new("Memoria.InvalidNativeMenuRule", exception.Message, file.PackageId, file.RelativePath));
             }
         }
-        mods = new(new NativeMenuRules { SeeDExamLevelDivisor = divisor ?? NativeMenuRules.Original.SeeDExamLevelDivisor, SeeDRankPointCap = cap ?? NativeMenuRules.OriginalSeeDRankPointCap, WeaponRemodelPriceMultiplier = price, CallShopDreamWorld = shops.ToImmutable() }, owners);
+        mods = new(new NativeMenuRules
+        {
+            SeeDExamLevelDivisor = divisor ?? NativeMenuRules.Original.SeeDExamLevelDivisor,
+            SeeDRankPointCap = cap ?? NativeMenuRules.OriginalSeeDRankPointCap,
+            WeaponRemodelPriceMultiplier = price,
+            WideWeaponRemodelPrice = widePrice ?? false,
+            CallShopDreamWorld = shops.ToImmutable(),
+            RequireLearnedGuardianRefinementLevel = refinementLevel ?? false,
+            SeeDRankVisibility = seeDRankVisibility,
+            InformationUnlocks = information.ToImmutable()
+        }, owners);
         diagnostics = errors.AsReadOnly();
         return errors.Count == 0;
     }

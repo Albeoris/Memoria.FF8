@@ -105,7 +105,7 @@ public static class ChocoboRewardTransactions
     public static bool TryGrantInventory(NativeItemStock[] sourceItems, ChocoboRewardLedger sourceLedger, IEnumerable<NativeItemStock> requested, out NativeItemStock[] items, out ChocoboRewardLedger ledger, out ImmutableArray<NativeItemStock> delivered)
     {
         sourceLedger.Validate();
-        if (sourceItems.Length != NativeEconomy.ItemSlotCount)
+        if (!NativeEconomy.IsSupportedItemSlotCount(sourceItems.Length))
         {
             throw ChocoboText.Create("chocobo.error.inventory-slots").InvalidData();
         }

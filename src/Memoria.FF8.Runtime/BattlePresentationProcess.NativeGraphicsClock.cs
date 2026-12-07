@@ -267,7 +267,7 @@ public sealed partial class BattlePresentationProcess
             NativeBattleContactHalf primary = packet.Primary;
             uint rawStatus = services.Facts[primary.Recipient]!.RawBattleStatuses!.Value;
             NativeBattleContactEffectPlan plan = NativeBattleContactEffects.Plan(primary, graphics.ActorModels, rules, rawStatus);
-            services.EmitContact(packet, ReadHostedRenzokukenContact(packet), origin, hostedPresentationInvocation, sequenceContact);
+            services.EmitContact(packet, ReadHostedRenzokukenContact(packet), origin, hostedPresentationInvocation, sequenceContact, primaryPopupReached: plan.Loaded);
             graphics = ApplyNativeGraphicsContact(graphics, primary, plan, services);
             if (plan.Loaded && packet.Secondary is { } half)
             {

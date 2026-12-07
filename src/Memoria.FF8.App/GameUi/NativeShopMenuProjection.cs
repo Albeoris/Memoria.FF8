@@ -72,11 +72,11 @@ public static class NativeShopMenuProjection
         shop.Validate();
         string shopName = catalog.ShopName(shop.Catalog);
         MenuData data = new() { Location = shopName, ShopHeading = shopName, Currency = shop.Gil, SourceDescription = catalog.SystemText("shop.title", "Shop"), UnavailableReason = catalog.SystemText("shop.action-unavailable", "This shop action is unavailable.") };
-        foreach (byte itemId in shop.AvailableItems.Concat(Enumerable.Range(1, shop.Definitions.Prices.Length - 1).Where(id => shop.Counts[id] > 0).Select(id => (byte)id)).Distinct())
+        foreach (byte itemId in shop.AvailableItems.Concat(Enumerable.Range(1, shop.SellItemLimit - 1).Where(id => shop.Counts[id] > 0).Select(id => (byte)id)).Distinct())
         {
             string id = $"item-{itemId}";
-            string name = catalog.ItemName(itemId) ?? shop.Definitions.ResolvePrice(itemId).Name!;
-            data.Items.Add(new MenuItem { Id = id, Icon = catalog.ItemIcon(itemId), Name = name, Quantity = shop.Counts[itemId], Price = shop.AvailableItems.Contains(itemId) ? checked((int)shop.Price(itemId)) : null, SalePrice = checked((int)shop.Definitions.SellPrice(itemId, shop.AbilityMask)), Description = catalog.ItemDescription(itemId) ?? catalog.SystemText("shop.item.description-unavailable", "Item description unavailable.") });
+            string name = catalog.ItemName(itemId) ?? (itemId < shop.Definitions.Prices.Length ? shop.Definitions.ResolvePrice(itemId).Name! : $"Item {itemId}");
+            data.Items.Add(new MenuItem { Id = id, Icon = catalog.ItemIcon(itemId), Name = name, Quantity = shop.Counts[itemId], Price = shop.AvailableItems.Contains(itemId) ? checked((int)shop.Price(itemId)) : null, SalePrice = checked((int)shop.SellPrice(itemId)), Description = catalog.ItemDescription(itemId) ?? catalog.SystemText("shop.item.description-unavailable", "Item description unavailable.") });
             if (shop.AvailableItems.Contains(itemId))
             {
                 data.SupportedActions.Add($"shop-buy:{id}");

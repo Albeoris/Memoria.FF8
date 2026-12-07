@@ -97,6 +97,11 @@ internal static class GameplaySaveSessionLoader
         {
             initialized = initialized with { CharacterVitals = prepareCharacterDefinitions(initialized.CharacterVitals ?? throw new InvalidOperationException("Gameplay restoration requires initialized character definitions.")) };
         }
+        if (initialized.CharacterVitals is { } vitals)
+        {
+            NativeCharacterVitals selected = GameplaySaveGuardianForceDefinitions.BindAbilityBehavior(vitals, assets, policy ?? GameplayTuningPolicy.Empty, initialized.ConfiguredGameplayTuning ?? initialized.GameplayPreferences.Tuning);
+            initialized = initialized with { CharacterVitals = selected };
+        }
         GameState restored = GameplaySaveStateRestoration.Restore(document, initialized);
         if (restored.SavedWorld?.DormantScriptedReturn is { } scriptedEndpoint)
         {

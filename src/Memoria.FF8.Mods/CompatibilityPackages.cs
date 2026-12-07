@@ -37,11 +37,19 @@ internal sealed record CompatibilityResource(string Path, string Sha256, IReadOn
 
 internal sealed record CompatibilityMount(string Contract, string Path);
 
-internal sealed record CompatibilityDecode(string Contract, string Section);
+internal sealed record CompatibilityDecode(string Contract, string Section)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? DocumentSha256 { get; init; }
+}
 
 internal sealed record CompatibilityFeature(string Id, IReadOnlyDictionary<string, string> Name, IReadOnlyDictionary<string, string> Description, IReadOnlyList<string> RequiresAll, IReadOnlyList<CompatibilityResource>? RequiresResources, IReadOnlyList<CompatibilityMount>? Mount, bool DefaultEnabled, IReadOnlyList<CompatibilityDecode>? Decode = null, IReadOnlyList<string>? Covers = null, IReadOnlyDictionary<string, string>? Notice = null, bool ReviewedEquivalent = false);
 
-internal sealed record CompatibilityManifest(int SchemaVersion, string Kind, string Id, string Version, CompatibilityParent Parent, string TargetProfile, string ExecutableSha256, string FingerprintFormat, IReadOnlyList<string> RequiredCapabilities, IReadOnlyList<CompatibilitySection> Sections, IReadOnlyList<CompatibilityFeature> Features);
+internal sealed record CompatibilityManifest(int SchemaVersion, string Kind, string Id, string Version, CompatibilityParent Parent, string TargetProfile, string ExecutableSha256, string FingerprintFormat, IReadOnlyList<string> RequiredCapabilities, IReadOnlyList<CompatibilitySection> Sections, IReadOnlyList<CompatibilityFeature> Features)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CompatibilityProfileAdmission? ProfileAdmission { get; init; }
+}
 
 internal sealed record InstalledCompatibility(CompatibilityRelease Release, CompatibilityManifest Manifest, NativeModDescriptor Descriptor, IReadOnlyDictionary<string, byte[]> Files)
 {
@@ -51,6 +59,7 @@ internal sealed record InstalledCompatibility(CompatibilityRelease Release, Comp
 internal static class CompatibilityPackages
 {
     internal const string FingerprintFormat = "hext-rva-write-le-v1";
+    internal const string ProfileAdmissionContract = "junction-profile-admission-v1";
     internal const string DirectoryName = "Compatibility";
     internal const string ManifestName = "compatibility.json";
     internal const long MaximumArtifactBytes = 16 * 1024 * 1024;
@@ -65,8 +74,11 @@ internal static class CompatibilityPackages
     internal const string GuardianForceContract = "native-gf-rules-v1";
     private static readonly HashSet<string> Capabilities = new(StringComparer.Ordinal)
     {
+        ProfileAdmissionContract,
+        BattleStatusTimingMods.ClassicWaitConfigCapability,
         NativeGameplayRules.Contract,
         NativeMenuRuleMods.Contract,
+        FieldScriptMods.Contract,
         BattleDrawMods.Contract,
         BattleStatusTimingMods.Contract,
         ScanTextContract,
@@ -77,10 +89,14 @@ internal static class CompatibilityPackages
         CommandSelectionContract,
         AngelWingContract,
         GuardianForceContract,
+        JunctionEncodedResources.GuardianForceAbilityIdentityContract,
+        NativeStockIdentityResources.Contract,
         DrawPointMods.Contract,
+        DrawPointMods.DocumentContract,
         NativeActionFormulaResources.Contract,
         NativeActionFormulaResources.PrimaryDamageLimitContract,
         NativeActionFormulaResources.DamageStagesContract,
+        NativeEnemyFixedLevelResources.Contract,
         NativeActionFormulaResources.WeaponDamageContract,
         NativeBattleEffectScriptPolicies.Contract,
         NativeEffectPresentationPolicies.Contract,
@@ -121,7 +137,10 @@ internal static class CompatibilityPackages
             && release.ExecutableSha256.Equals(NativeFieldRuntimeProfile.FF8EnExecutableHash, StringComparison.OrdinalIgnoreCase)
             && NuGetVersion.TryParse(EngineBuildMetadata.CompatibilityVersion, out NuGetVersion? engine)
             && TryEngineRange(release.Latest.EngineVersionRange, out VersionRange range) && range.Satisfies(engine)
-            && release.RequiredCapabilities.All(Capabilities.Contains);
+            && release.RequiredCapabilities.All(Capabilities.Contains)
+            && (release.ProfileAdmission is not { } admission || version == minimum
+                && parent.JunctionArchiveSha256?.Equals(admission.ParentArchiveSha256, StringComparison.OrdinalIgnoreCase) == true
+                && admission.SubstitutedRequirements.All(parent.JunctionMetadata.RequiredMods.Contains));
     }
 
     internal static IReadOnlyDictionary<string, JunctionHextSection> MatchSections(CompatibilityRelease release, ModPackage parent, bool includeConflictedEvidence = false)
@@ -173,6 +192,7 @@ internal static class CompatibilityPackages
             || manifest.Version != release.Latest.Version || manifest.Parent != release.Parent || manifest.TargetProfile != release.TargetProfile
             || manifest.ExecutableSha256 != release.ExecutableSha256 || manifest.FingerprintFormat != release.FingerprintFormat
             || manifest.RequiredCapabilities is null || !manifest.RequiredCapabilities.SequenceEqual(release.RequiredCapabilities)
+            || JsonSerializer.Serialize(manifest.ProfileAdmission, OfficialModCatalog.CompatibilityJson) != JsonSerializer.Serialize(release.ProfileAdmission, OfficialModCatalog.CompatibilityJson)
             || JsonSerializer.Serialize(manifest.Sections, OfficialModCatalog.CompatibilityJson) != JsonSerializer.Serialize(release.Sections, OfficialModCatalog.CompatibilityJson))
         {
             throw new InvalidDataException("The compatibility manifest does not match the pinned release.");
@@ -187,18 +207,19 @@ internal static class CompatibilityPackages
         foreach (CompatibilityFeature feature in features)
         {
             if (feature is null || !NativeModDescriptor.IsId(feature.Id) || !featureIds.Add(feature.Id)
-                || feature.RequiresAll is not { Count: > 0 } || feature.RequiresAll.Any(section => !sections.Contains(section))
+                || feature.RequiresAll is null || feature.RequiresAll.Count == 0 && release.ProfileAdmission is null || feature.RequiresAll.Any(section => !sections.Contains(section))
                 || feature.RequiresAll.Distinct(StringComparer.Ordinal).Count() != feature.RequiresAll.Count
                 || feature.Covers is { } covers && (covers.Any(section => !feature.RequiresAll.Contains(section, StringComparer.Ordinal))
                     || covers.Distinct(StringComparer.Ordinal).Count() != covers.Count)
                 || (feature.Notice is null ? feature.Mount is not { Count: > 0 } && feature.Decode is not { Count: > 0 }
                     : feature.DefaultEnabled || feature.Mount is { Count: > 0 } || feature.Decode is { Count: > 0 } || feature.Covers is { Count: > 0 })
                 || feature.ReviewedEquivalent && feature.Notice is null
-                || feature.Mount is { } mounts && (mounts.Any(mount => mount is null || !contracts.Contains(mount.Contract) || !IsLogicalPath(mount.Path)
+                || feature.Mount is { } mounts && (mounts.Any(mount => mount is null || mount.Contract is DrawPointMods.DocumentContract or ProfileAdmissionContract or BattleStatusTimingMods.ClassicWaitConfigCapability || !contracts.Contains(mount.Contract) || !IsLogicalPath(mount.Path)
                     || !mount.Path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || mount.Path is ManifestName or NativeModDescriptor.FileName || !available.Contains(mount.Path))
                     || mounts.Distinct().Count() != mounts.Count)
                 || feature.Decode is { } decoders && (decoders.Count > 8 || decoders.Any(decoder => decoder is null || !contracts.Contains(decoder.Contract)
-                    || !IsDecoderContract(decoder.Contract) || !feature.RequiresAll.Contains(decoder.Section, StringComparer.Ordinal))
+                    || !IsDecoderContract(decoder.Contract) || !feature.RequiresAll.Contains(decoder.Section, StringComparer.Ordinal)
+                    || (decoder.Contract == DrawPointMods.DocumentContract ? !OfficialModCatalog.IsDigest(decoder.DocumentSha256) : decoder.DocumentSha256 is not null))
                     || decoders.Distinct().Count() != decoders.Count)
                 || feature.RequiresResources is { Count: > 64 } || feature.RequiresResources?.Any(resource => resource is null
                     || !IsLogicalPath(resource.Path) || !OfficialModCatalog.IsDigest(resource.Sha256)
@@ -232,7 +253,25 @@ internal static class CompatibilityPackages
 
     private static bool IsDecoderContract(string contract)
     {
-        return contract is AngelWingContract or DrawPointMods.Contract or ScanTextContract or TripleTriadDefinitionsContract or TripleTriadTextContract or SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.DamageStagesContract or NativeActionFormulaResources.WeaponDamageContract or NativeBattleEffectScriptPolicies.Contract;
+        return contract is AngelWingContract or DrawPointMods.Contract or DrawPointMods.DocumentContract or ScanTextContract or TripleTriadDefinitionsContract or TripleTriadTextContract or SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.DamageStagesContract or NativeActionFormulaResources.WeaponDamageContract or NativeBattleEffectScriptPolicies.Contract;
+    }
+
+    internal static JunctionHextDocument RequireReviewedDocument(CompatibilityDecode decoder, JunctionHextSection anchor, ModPackage parent)
+    {
+        if (decoder.Contract != DrawPointMods.DocumentContract || !OfficialModCatalog.IsDigest(decoder.DocumentSha256))
+        {
+            throw new InvalidDataException("A grouped compatibility decoder requires a valid source document fingerprint.");
+        }
+        JunctionHextDocument[] matches = parent.JunctionHextDocuments.Where(document => document.IsComplete &&
+            string.Equals(document.SourceDigest, decoder.DocumentSha256, StringComparison.OrdinalIgnoreCase) &&
+            document.Sections.Contains(anchor, ReferenceEqualityComparer.Instance)).ToArray();
+        if (matches is not [var matched] || parent.JunctionHextConflicts.Any(conflict =>
+            matched.Sections.Contains(conflict.First.Section, ReferenceEqualityComparer.Instance) ||
+            matched.Sections.Contains(conflict.Second.Section, ReferenceEqualityComparer.Instance)))
+        {
+            throw new InvalidDataException("A grouped compatibility decoder requires its complete reviewed HEXT document without conflicting writes.");
+        }
+        return matched;
     }
 
     internal static (string Path, byte[] Content) DecodeReviewed(string contract, JunctionHextSection source)

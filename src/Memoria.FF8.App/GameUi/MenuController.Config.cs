@@ -50,6 +50,7 @@ public sealed partial class MenuController
         "Dialogue font" => "Dialogue font family",
         "Field message" => "Dialogue text speed",
         "Battle ATB mode" => "ATB mode",
+        "ATB" => "Battle menu timing",
         _ => MagicUiText.SettingLabel(id)
     });
 
@@ -111,6 +112,10 @@ public sealed partial class MenuController
             {
                 continue;
             }
+            if (id == "ATB" && !Data.SupportedActions.Contains("config:ATB"))
+            {
+                continue;
+            }
             MenuSetting setting = ResolveConfigSetting(MenuSettings.Definitions.Single(setting => setting.Id == id));
             if (!IsDemo && !Data.SupportedActions.Contains("config:" + setting.Id) && (Ff7Settings || !Data.SupportedActions.Contains("config")))
             {
@@ -124,6 +129,7 @@ public sealed partial class MenuController
             int next = (Array.IndexOf(setting.Values, value) + 1) % setting.Values.Length;
             string? unavailableReason = setting.Id switch
             {
+                "ATB" when Data.BattleWaitForced => SystemText("setting.native-atb.forced-wait", "The active rules require Wait during battle menu selection."),
                 "Battle HP gauges" or "Highlight HP changes" when Presentation != MenuPresentation.Vector => SystemText("setting.battle-hp.vector-required", "Choose the Vector interface style to use battle HP gauges."),
                 "Highlight HP changes" when ConfigValue("Battle HP gauges") != "On" => SystemText("setting.battle-hp-changes.gauges-required", "Turn on Battle HP gauges to highlight HP changes."),
                 "Text layout" when ConfigValue("Text fonts") == "System" => SystemText("setting.text-layout.system", "System fonts always use Adaptive layout."),

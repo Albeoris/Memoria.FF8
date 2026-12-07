@@ -32,11 +32,12 @@ public static class NativeEffectPresentationPolicies
         CustomFanTiming,
         CustomAnimationKeys,
         TextureRoutes,
-        CustomFanBasis
+        CustomFanBasis,
+        SingleTargetParticleDelay
     }
 
     private sealed record Document([property: JsonRequired] int SchemaVersion, [property: JsonRequired] ushort Effect, [property: JsonRequired] Operation Operation,
-        NativeBattleRecoveryCounters? RecoveryCounters, string? Texture, NativeBattleMadRushTaskLayout? TargetPools, string? Camera, byte? Element, bool? ResetCasterYaw, NativeBattleEffectSpriteRadius? SpriteRadius, uint? Sound, ImmutableArray<NativeBattleEnemyCameraGate>? EnemyPanning, bool? ResetCustomFanAge, bool? SuppressCustomAnimationKey, ImmutableArray<NativeBattleEffectTextureSelector>? TextureRoutes, bool? RetainCustomFanBasis);
+        NativeBattleRecoveryCounters? RecoveryCounters, string? Texture, NativeBattleMadRushTaskLayout? TargetPools, string? Camera, byte? Element, bool? ResetCasterYaw, NativeBattleEffectSpriteRadius? SpriteRadius, uint? Sound, ImmutableArray<NativeBattleEnemyCameraGate>? EnemyPanning, bool? ResetCustomFanAge, bool? SuppressCustomAnimationKey, ImmutableArray<NativeBattleEffectTextureSelector>? TextureRoutes, bool? RetainCustomFanBasis, NativeBattleParticleDelay? SingleTargetParticleDelay);
 
     public static ResourceKey Validate(byte[] bytes)
     {
@@ -52,6 +53,11 @@ public static class NativeEffectPresentationPolicies
     internal static (string Texture, byte? Element)? InitializerTexture(ResourceService resources, ushort effect)
     {
         return ReadOptional(resources, effect, Operation.InitializerTexture) is { Texture: { } texture } rule ? (texture, rule.Element) : null;
+    }
+
+    internal static NativeBattleParticleDelay? SingleTargetParticleDelay(ResourceService resources, ushort effect)
+    {
+        return ReadOptional(resources, effect, Operation.SingleTargetParticleDelay)?.SingleTargetParticleDelay;
     }
 
     internal static string? Camera(ResourceService resources, ushort effect)
@@ -137,6 +143,7 @@ public static class NativeEffectPresentationPolicies
             Operation.StatusSound => document is { Effect: 310, Sound: 300018, Element: null },
             Operation.EnemyPanning => document is { Effect: 0, Element: null, EnemyPanning: { Length: > 0 and <= 16 } gates } &&
                 gates.All(gate => gate is { Model: >= 16 and < 255 } && (gate.Command.HasValue || gate.StatusAttack.HasValue || gate.HasStatusAttack.HasValue || gate.MagicPromptPointerLow.HasValue)) && gates.Distinct().Count() == gates.Length,
+            Operation.SingleTargetParticleDelay => document is { Effect: 2, Element: null, SingleTargetParticleDelay.RandomRange: > 0 },
             Operation.CustomFanTiming => document is { Effect: 310, ResetCustomFanAge: true, Element: null },
             Operation.CustomAnimationKeys => document is { Effect: 310, SuppressCustomAnimationKey: true, Element: null },
             Operation.TextureRoutes => document is { Effect: 310, Element: null, TextureRoutes: { Length: > 0 and <= 16 } routes } && routes.All(IsHeroTextureSelector) && routes.Distinct().Count() == routes.Length,
@@ -147,7 +154,7 @@ public static class NativeEffectPresentationPolicies
     }
     private static int CountPayloads(Document document)
     {
-        return new object?[] { document.RecoveryCounters, document.Texture, document.TargetPools, document.Camera, document.ResetCasterYaw, document.SpriteRadius, document.Sound, document.EnemyPanning, document.ResetCustomFanAge, document.SuppressCustomAnimationKey, document.TextureRoutes, document.RetainCustomFanBasis }.Count(value => value is not null);
+        return new object?[] { document.RecoveryCounters, document.Texture, document.TargetPools, document.Camera, document.ResetCasterYaw, document.SpriteRadius, document.Sound, document.EnemyPanning, document.ResetCustomFanAge, document.SuppressCustomAnimationKey, document.TextureRoutes, document.RetainCustomFanBasis, document.SingleTargetParticleDelay }.Count(value => value is not null);
     }
     private static bool IsHeroTextureSelector(NativeBattleEffectTextureSelector selector)
     {

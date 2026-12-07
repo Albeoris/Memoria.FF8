@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -8,6 +9,47 @@ namespace Memoria.FF8;
 /// <summary>Composes selected installed GF layers before saved local intent and progression are overlaid.</summary>
 internal static class GameplaySaveGuardianForceDefinitions
 {
+    internal static NativeCharacterVitals BindAbilityBehavior(NativeCharacterVitals vitals, GameAssets assets, GameplayTuningPolicy policy, GameplayTuning configured)
+    {
+        if (vitals.MenuDefinitions.CanonicalAbilityDefinitionWords.IsDefault)
+        {
+            return vitals;
+        }
+        return BindAbilityBehavior(vitals, assets.ReadNativeRefinementDefinitions(), policy.MenuRules, policy.Apply(configured));
+    }
+
+    internal static NativeCharacterVitals BindAbilityBehavior(NativeCharacterVitals vitals, NativeRefinementDefinitions refinement, NativeMenuRules menuRules, GameplayTuning tuning)
+    {
+        NativeGuardianForceMenuDefinitions menu = vitals.MenuDefinitions;
+        ImmutableDictionary<int, string>.Builder behavior = ImmutableDictionary.CreateBuilder<int, string>();
+        const int rareItem = 82;
+        if (menu.IsAvailableAbility(rareItem) && tuning.RareItem != new RareItemProbabilities())
+        {
+            RareItemProbabilities stock = new();
+            byte[] outcomes = Enumerable.Range(0, 256).Select(sample => (byte)tuning.RareItem.Select((byte)sample)).ToArray();
+            if (!outcomes.SequenceEqual(Enumerable.Range(0, 256).Select(sample => (byte)stock.Select((byte)sample))))
+            {
+                behavior.Add(rareItem, Convert.ToHexString(SHA256.HashData(outcomes)));
+            }
+        }
+        if (!refinement.KernelHash.Equals(vitals.KernelSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new NotSupportedException("Save with the original profile before switching the installed GF ability and refinement definitions.");
+        }
+        for (int id = 97; id < 116; id++)
+        {
+            if (!menu.IsAvailableAbility(id))
+            {
+                continue;
+            }
+            NativeRefinementAbility ability = refinement.Ability(id);
+            NativeRefinementRecipe?[] recipes = refinement.Tables[ability.Kind].AsSpan(ability.First, ability.Last - ability.First + 1).ToArray();
+            bool levelGate = menuRules.RequireLearnedGuardianRefinementLevel && recipes.Any(recipe => recipe is { Requirement: > 1 and <= 100 });
+            behavior.Add(id, Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Recipes = recipes, LevelGate = levelGate }))));
+        }
+        return vitals with { MenuDefinitions = menu with { AbilityBehaviorFingerprints = behavior.ToImmutable(), AbilityBehaviorBound = true } };
+    }
+
     internal static NativeCharacterVitals Select(NativeCharacterVitals initialized, GameResourceHost selected)
     {
         return Select(initialized, GuardianForceAbilityProfileCoordinator.ResolveLayers(selected.GuardianForceMods, selected.Mods.Catalog, null));

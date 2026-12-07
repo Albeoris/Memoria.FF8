@@ -17,16 +17,17 @@ public sealed partial class BattleAssets
                 var passive = battleKernel.CharacterAbilities[ability - 58];
                 passives |= (uint)(passive.Flag1 | passive.Flag2 << 8 | passive.Flag3 << 16);
             }
+            else if (vitals.Definitions.FindAbilityExtension(ability) is { Kind: NativeGuardianForceAbilityKind.Character } extension)
+            {
+                passives |= extension.Flags;
+            }
         }
         byte[] commands = [(passives & 1) != 0 ? (byte)12 : (byte)1, 0, 0, 0];
         //495530 creates Attack/Mug plus exactly the first three saved command slots, preserving holes and duplicates.
         for (int slot = 0; slot < NativeCharacterJunction.EquippedCommandCount; slot++)
         {
             int ability = unchecked((byte)(character.Junction.Commands >> (slot * 8)));
-            if (ability is >= 20 and < 39)
-            {
-                commands[slot + 1] = vitals.MenuDefinitions.CommandAbilityCommands[ability - 20];
-            }
+            commands[slot + 1] = vitals.MenuDefinitions.CommandForAbility(ability);
         }
         return commands.ToImmutableArray();
     }

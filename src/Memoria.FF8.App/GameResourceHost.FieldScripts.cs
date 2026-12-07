@@ -52,14 +52,14 @@ internal sealed partial class GameResourceHost
             try
             {
                 FieldScriptInputs inputs = baselineAssets.ReadFieldScriptInputs(group.Key);
-                FieldScriptActor[] actors = owners.SelectMany(owner => owner.Patch.Actors).ToArray();
+                FieldScriptActor[] actors = owners.SelectMany(owner => owner.Patch.Actors).Where(actor => !actor.ScriptOnly).ToArray();
                 FieldScriptActorModels? models = actors.Length > 0 ? baselineAssets.PrepareFieldScriptActorModels(group.Key) : null;
                 if (actors.Length > 0)
                 {
                     FieldWalkmesh mesh = baselineAssets.ReadFieldWalkmesh(group.Key);
                     foreach (FieldScriptActor actor in actors)
                     {
-                        FieldScriptActorPlacement place = actor.Placement;
+                        FieldScriptActorPlacement place = actor.Placement ?? throw new InvalidDataException($"Actor '{actor.Name}' requires a walkmesh placement.");
                         if (!FieldPartyTraceGeometry.ContainsPoint(mesh, place.Triangle, place.X, place.Y, place.Z))
                         {
                             throw new InvalidDataException($"Actor '{actor.Name}' position does not belong to walkmesh triangle {place.Triangle} at the selected height.");
@@ -68,7 +68,7 @@ internal sealed partial class GameResourceHost
                 }
                 FieldScriptCompilation result = FieldScriptCompiler.Compile(inputs.Program, inputs.Messages, inputs.Id, inputs.Name, inputs.Language, owners, contentLanguage,
                     models is null ? null : model => models.Resolve(model.FieldId, model.ModelId, model.IdleAnimation, model.WalkAnimation, model.RunAnimation));
-                string origin = $"{owners[0].PackageId}:{owners[0].RelativePath}";
+                string origin = owners[0].SourceProvenance;
                 if (!ReferenceEquals(inputs.Program, result.Program))
                 {
                     Add(new ResourceKey($"field/{inputs.Name}/{inputs.Name}.jsm"), "jsm", result.Program);

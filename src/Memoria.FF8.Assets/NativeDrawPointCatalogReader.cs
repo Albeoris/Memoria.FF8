@@ -63,18 +63,19 @@ public static class NativeDrawPointCatalogReader
             messageBytes.Add(ImmutableArray.CreateRange(bytes.ToArray()));
             start = end;
         }
-        int magicStart = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(kernel.AsSpan(4 + 4 * 1)));
-        int magicEnd = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(kernel.AsSpan(4 + 4 * 2)));
-        int magicNameStart = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(kernel.AsSpan(4 + 4 * 32)));
-        int magicNameEnd = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(kernel.AsSpan(4 + 4 * 33)));
-        if (magicStart < 228 || magicEnd > kernel.Length || magicEnd - magicStart != 57 * 60 || magicNameStart < 228 || magicNameEnd > kernel.Length || magicNameEnd <= magicNameStart)
+        int[] sections = NativeKernelDirectory.Read(kernel);
+        ReadOnlySpan<byte> magic = NativeKernelDirectory.ReadMagic(kernel, sections);
+        int magicNameStart = sections[32];
+        int magicNameEnd = sections[33];
+        if (magicNameEnd == magicNameStart)
         {
             throw new InvalidDataException("Original magic rows and names require their kernel section1/32 bounds.");
         }
-        ImmutableArray<string>.Builder magicNames = ImmutableArray.CreateBuilder<string>(57);
-        for (int id = 0; id < 57; id++)
+        int magicCount = magic.Length / NativeKernelDirectory.MagicRecordSize;
+        ImmutableArray<string>.Builder magicNames = ImmutableArray.CreateBuilder<string>(magicCount);
+        for (int id = 0; id < magicCount; id++)
         {
-            ushort nameOffset = BinaryPrimitives.ReadUInt16LittleEndian(kernel.AsSpan(magicStart + id * 60));
+            ushort nameOffset = BinaryPrimitives.ReadUInt16LittleEndian(magic[(id * NativeKernelDirectory.MagicRecordSize)..]);
             if (nameOffset == ushort.MaxValue)
             {
                 magicNames.Add(string.Empty);
@@ -88,14 +89,14 @@ public static class NativeDrawPointCatalogReader
             }
             magicNames.Add(encoding.GetString(kernel.AsSpan(name, zero - name)));
         }
-        int commandStart = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(kernel.AsSpan(4 + 4 * 12)));
-        int commandEnd = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(kernel.AsSpan(8 + 4 * 12)));
-        if (commandStart < 228 || commandEnd > kernel.Length || commandEnd - commandStart != 19 * 8)
+        const int equippedCommandAbilityCount = 19;
+        ReadOnlySpan<byte> commandRecords = NativeKernelDirectory.ReadRecords(kernel, sections, 12, 8, equippedCommandAbilityCount, byte.MaxValue + 1);
+        ImmutableArray<byte>.Builder commands = ImmutableArray.CreateBuilder<byte>(equippedCommandAbilityCount);
+        for (int index = 0; index < equippedCommandAbilityCount; index++)
         {
-            throw new InvalidDataException("Original command ability section12 requires nineteen8-byte records.");
+            commands.Add(commandRecords[index * 8 + 5]);
         }
-        ImmutableArray<byte> commands = Enumerable.Range(0, 19).Select(index => kernel[commandStart + index * 8 + 5]).ToImmutableArray();
-        NativeDrawPointCatalog catalog = new(executableHash, Convert.ToHexString(SHA256.HashData(kernel)), drawPoints.IsDefault ? memory.Read(0xB92328, 256).ToImmutableArray() : drawPoints, commands, messages[7], messageHashes[7])
+        NativeDrawPointCatalog catalog = new(executableHash, Convert.ToHexString(SHA256.HashData(kernel)), drawPoints.IsDefault ? memory.Read(0xB92328, 256).ToImmutableArray() : drawPoints, commands.MoveToImmutable(), messages[7], messageHashes[7])
         {
             CommonMessages = messages.MoveToImmutable(),
             CommonMessageHashes = messageHashes.MoveToImmutable(),

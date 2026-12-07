@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 namespace Memoria.FF8.Runtime.Tests;
@@ -44,7 +45,10 @@ public sealed class NativeBattleSlotsDealTests
         }
         Assert.Equal(before, JsonSerializer.Serialize(battle.Capture()));
         int gauge = battle.Combatants[1].Atb;
-        battle.Tick();
+        for (int callback = 0; callback < 30; callback++)
+        {
+            NativeBattleLogicalHostFixture.StepHosted(battle);
+        }
         Assert.Equal(mode == BattleAtbMode.Normal, battle.Combatants[1].Atb > gauge);
         Assert.Same(deal, battle.PendingSlotsDeal);
         Assert.Throws<InvalidOperationException>(() => battle.CloseNativeActionMenu());
@@ -63,6 +67,24 @@ public sealed class NativeBattleSlotsDealTests
         string before = JsonSerializer.Serialize(battle.Capture());
         Assert.Throws<NotSupportedException>(() => battle.BeginNativeSlotsDeal("selphie"));
         Assert.Equal(before, JsonSerializer.Serialize(battle.Capture()));
+    }
+
+    [Fact]
+    public void Card_deal_shares_four_crt_draws_per_candidate_without_using_the_battle_table()
+    {
+        BattleSession battle = CreateBattle(BattleAtbMode.TurnBased, useCrt: true);
+        BattleSnapshot before = battle.Capture();
+        BattleNativeSlotsDeal deal = battle.BeginNativeSlotsDeal("selphie");
+        NativeCrtRandomState expected = before.NativeCrtRandom!;
+        for (int candidate = 0; candidate < deal.Candidates.Length; candidate++)
+        {
+            expected = expected.Draw(out _).Draw(out _).Draw(out _).Draw(out _);
+        }
+
+        BattleSnapshot after = battle.Capture();
+        Assert.Equal(expected, after.NativeCrtRandom);
+        DetachedExpandedAiFixture.AssertSameRandom(before.Random, after.Random);
+        Assert.Equal(before.NativeGlobalRandomCalls + 1, after.NativeGlobalRandomCalls);
     }
 
     [Theory]
@@ -87,26 +109,33 @@ public sealed class NativeBattleSlotsDealTests
         Assert.Same(actor, battle.Combatants[0]);
         Assert.Equal(JsonSerializer.Serialize(ordinary.Capture()), JsonSerializer.Serialize(battle.Capture()));
         Assert.False(battle.SubmitNativeSlotsCard(deal.Id));
-        Assert.Equal(roll, Assert.Single(battle.QueuedActions).NativeSlots);
+        BattleAttackCommand queued = Assert.Single(battle.QueuedActions);
+        Assert.Equal(roll with { PreflightSelection = targetFlags == 0x10 ? queued.MagicCasts[0].PreflightSelection : null }, queued.NativeSlots);
     }
 
-    private static BattleSession CreateBattle(BattleAtbMode mode, byte targetFlags = 2)
+    private static BattleSession CreateBattle(BattleAtbMode mode, byte targetFlags = 2, bool useCrt = false)
     {
         BattleNativeLimitDefinition rules = new(5, 16, 0, 0, Enumerable.Repeat((byte)0, 32).ToImmutableArray())
         {
             SlotsSelectionBytes = new byte[80].ToImmutableArray(),
             SlotsSpellBytes = Enumerable.Range(0, 16).Select(index => (byte)1).ToImmutableArray()
         };
-        BattleNativeAction action = new(16, 1, 0, 0)
+        BattleNativeAction action = new(16, 1, 1, 0)
         {
             Name = "Spell", MagicId = 1, AttackType = 0, Power = 0, HitCount = 1, TargetFlags = targetFlags, AttackFlags = 0, DamagePresentation = 0,
             Element = 0, ElementPercent = 0, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = 0, Critical = 0, PowerModifier = 0, LevelModifier = 0, RawRecord = [], SupplementalRecord = []
         };
-        BattleSession battle = new(new BattleDefinition
+        BattleSession battle = NativeBattleLogicalHostFixture.CreateHosted(new BattleDefinition
         {
-            SelphieCardSlots = true, NativeGlobalRandom = new(12345), NativeLimitsDisabled = false, NativeActions = [action],
+            SelphieCardSlots = true, NativeGlobalRandom = new(12345), NativeLimitsDisabled = false, NativeSavedOptions = 0x00020000, NativeActions = [action],
+            Tuning = new() { UseCrtBattleRandom = useCrt },
+            NativeCrtRandom = useCrt ? NativeCrtRandomState.FromColdProcess() : null,
             Combatants = [new() { Id = "selphie", Name = "Selphie", IsPlayer = true, NativeStatusResistances = new byte[40], Level = 20, ModelId = 5, InitialAtb = BattleSession.AtbMaximum, NativeLimit = rules }, new() { Id = "enemy", Name = "Enemy", NativeStatusResistances = new byte[40], Speed = 1 }]
         }, mode);
-        return BattleSession.Restore(battle.Capture() with { NativeLimits = [new("selphie", 4)] });
+        LimitLevels(battle).Add("selphie", 4);
+        return battle;
     }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "nativeLimitLevels")]
+    private static extern ref Dictionary<string, byte> LimitLevels(BattleSession battle);
 }

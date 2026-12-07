@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using Albeoris.Games.FF8.FlArchives;
 using Albeoris.Games.FF8.FlArchives.Abstractions;
@@ -77,6 +78,32 @@ public sealed class BattleEnemyNativeStatsTests
     public void OriginalLevelDispatcherPreservesCapsOffsetsAndBothRandomOperands(byte code, byte first, byte second, int expected)
     {
         Assert.Equal(expected, BattleEnemyNativeStats.ResolveLevel(code, [9, 10, 11], first, second));
+    }
+
+    [Fact]
+    public void FixedLevelSelectsTheInstalledOmegaFormationWithoutChangingItsSceneLevelCode()
+    {
+        string directory = TestResources.GameDirectory;
+        using IResourceSource installed = GameDataSourceFactory.Open(directory);
+        ResourceService resources = new(installed);
+        byte[] rule = """{"schemaVersion":1,"model":114,"level":100}"""u8.ToArray();
+        ResourceKey ruleKey = NativeEnemyFixedLevelResources.Validate(rule);
+        resources.Prepare(null, encodedResources: [new(ruleKey, "json", 1, "fixture", rule)]).Commit();
+
+        using BattleAssets assets = new(directory, resources);
+        BattleEnemyPlacement omega = assets.LoadEncounter(462).Slots[0];
+        Assert.Equal(114, omega.ModelId);
+        Assert.Equal(254, omega.Level);
+        Assert.Equal(0, NativeBattleEnemyLevelRules.RandomByteCount((byte)omega.Level));
+        GameplayLevelRules rules = GameplayLevelRules.Default;
+        int stockLevel = NativeBattleEnemyLevelRules.ResolveExpanded((byte)omega.Level, [1, 1, 1], 0, null, rules);
+        ImmutableSortedDictionary<int, int>? fixedLevels = NativeEnemyFixedLevelResources.Read(resources);
+        int selected = NativeBattleEnemyLevelRules.ApplyModelLevel(omega.ModelId, stockLevel, rules, fixedLevels);
+        Assert.Equal(1, stockLevel);
+        Assert.Equal(100, selected);
+        Assert.Equal(1, NativeBattleEnemyLevelRules.ApplyModelLevel(113, stockLevel, rules, fixedLevels));
+        Assert.Equal(1_161_000, assets.ReadEnemyNativeStats(omega.ModelId).Project(selected).MaximumHp);
+        Assert.Throws<InvalidDataException>(() => NativeEnemyFixedLevelResources.Validate("""{"schemaVersion":1,"model":239,"level":100}"""u8.ToArray()));
     }
 
     [Fact]

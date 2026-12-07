@@ -25,10 +25,17 @@ public static class NativeBattleEntryRules
         {
             throw new NotSupportedException("Native advantage requires all four physical enemy saved-status/DAT254 owners.");
         }
-        return ResolveNatural(fieldEncounterAbilities, enemySlots, ref random);
+        NativeCrtRandomState? crt = null;
+        return ResolveNatural(fieldEncounterAbilities, enemySlots, ref random, ref crt, useCrt: false);
     }
 
     public static byte ResolveExpanded(uint battleFlags, byte fieldEncounterAbilities, IReadOnlyList<NativeBattleEntryEnemy>? activeEnemies, ref NativeBattleRandomState random)
+    {
+        NativeCrtRandomState? crt = null;
+        return ResolveExpanded(battleFlags, fieldEncounterAbilities, activeEnemies, ref random, ref crt, useCrt: false);
+    }
+
+    internal static byte ResolveExpanded(uint battleFlags, byte fieldEncounterAbilities, IReadOnlyList<NativeBattleEntryEnemy>? activeEnemies, ref NativeBattleRandomState random, ref NativeCrtRandomState? crt, bool useCrt)
     {
         if (ForcedAdvantage(battleFlags) is byte forced)
         {
@@ -38,7 +45,7 @@ public static class NativeBattleEntryRules
         {
             throw new NotSupportedException("Expanded advantage requires one original saved-status/DAT254 owner for each active enemy.");
         }
-        return ResolveNatural(fieldEncounterAbilities, activeEnemies, ref random);
+        return ResolveNatural(fieldEncounterAbilities, activeEnemies, ref random, ref crt, useCrt);
     }
 
     private static byte? ForcedAdvantage(uint battleFlags)
@@ -58,7 +65,7 @@ public static class NativeBattleEntryRules
         return null;
     }
 
-    private static byte ResolveNatural(byte fieldEncounterAbilities, IReadOnlyList<NativeBattleEntryEnemy> enemySlots, ref NativeBattleRandomState random)
+    private static byte ResolveNatural(byte fieldEncounterAbilities, IReadOnlyList<NativeBattleEntryEnemy> enemySlots, ref NativeBattleRandomState random, ref NativeCrtRandomState? crt, bool useCrt)
     {
         NativeBattleEntryEnemy[] eligible = enemySlots.Where(slot => (slot.SavedStatuses & 1) == 0).ToArray();
         if (eligible.Any(slot => slot.Information254 is null))
@@ -70,7 +77,7 @@ public static class NativeBattleEntryRules
         {
             offset -= 20;
         }
-        random = random.Draw(out byte roll);
+        byte roll = NativeBattleRandomState.DrawBattleByte(ref random, ref crt, useCrt);
         int chance = roll + offset;
         if ((fieldEncounterAbilities & 1) != 0)
         {
@@ -90,7 +97,7 @@ public static class NativeBattleEntryRules
             return 0;
         }
         //48B2A0 ->48F0C0(128,255), including equality and its unconditional second BYTE draw.
-        random = random.Draw(out byte sideRoll);
+        byte sideRoll = NativeBattleRandomState.DrawBattleByte(ref random, ref crt, useCrt);
         return (byte)((category == 0 ? 4 : 2) - (sideRoll <= 128 ? 1 : 0));
     }
 }

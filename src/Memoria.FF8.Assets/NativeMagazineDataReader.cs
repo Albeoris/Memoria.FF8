@@ -14,12 +14,13 @@ public static class NativeMagazineDataReader
         ArgumentNullException.ThrowIfNull(weapons);
         ArgumentNullException.ThrowIfNull(imageIndex);
         ArgumentNullException.ThrowIfNull(itemIconKinds);
-        if (metadata.Length == 0 || metadata.Length % 68 != 0 || metadata.Length / 68 > 256 || items.Length != 199 * 4 || itemIconKinds.Length != 22)
+        int itemCount = NativeMenuDataReader.ItemRecordCount(items);
+        if (metadata.Length == 0 || metadata.Length % 68 != 0 || metadata.Length / 68 > 256 || itemIconKinds.Length != 22)
         {
             throw new InvalidDataException("Native magazines require byte-addressable complete 68-byte pages, item records and item-type icons.");
         }
         weapons.Validate();
-        for (int item = 1; item < 199; item++)
+        for (int item = 1; item < itemCount; item++)
         {
             if (items[item * 4] != 9)
             {
@@ -63,7 +64,7 @@ public static class NativeMagazineDataReader
                 {
                     foreach (NativeItemStock material in weapons.Recipes[row[24]].Materials)
                     {
-                        if (material.ItemId != 0 && items[material.ItemId * 4] >= itemIconKinds.Length)
+                        if (material.ItemId >= itemCount || material.ItemId != 0 && items[material.ItemId * 4] >= itemIconKinds.Length)
                         {
                             throw new InvalidDataException("Magazine weapon material has an unsupported native item-type icon selector.");
                         }

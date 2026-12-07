@@ -32,12 +32,22 @@ public sealed record GameplayTuning : IJsonOnDeserialized
     public int? DuelTimerWeapon { get; init; }
     public int DuelTimerRawBonus { get; init; }
     public ushort DuelManualLearnedMask { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HonorDuelFinisherFlag { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DisablePauseDuringDuel { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AiAddRandomOnOperand203 { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UseCrtBattleRandom { get; init; }
+    public bool ShowStatusImmunityFeedback { get; init; }
     public NativeSlotsPolicy? Slots { get; init; }
     public int? ShotTimerWeapon { get; init; }
     public int ShotTimerRawBonus { get; init; }
     public int? CrisisLevelOneGuardianForce { get; init; }
     public byte? ScanHiddenHpModel { get; init; }
     public NativeCardRateRule? CardRate { get; init; }
+    public NativeEscapeHealthRule? EscapeHealth { get; init; }
     public NativeDevourHpRule? DevourHp { get; init; }
     public int PermanentStatIncrement { get; init; } = 1;
     public int BattleMinorRevivalDivisor { get; init; } = 8;
@@ -72,7 +82,7 @@ public sealed record GameplayTuning : IJsonOnDeserialized
 
     public bool Equals(GameplayTuning? other)
     {
-        return other is not null && DrawBonus == other.DrawBonus && ApMultiplier == other.ApMultiplier && ExperienceMultiplier == other.ExperienceMultiplier && GuardianExperienceMultiplier == other.GuardianExperienceMultiplier && UnlimitedMagic == other.UnlimitedMagic && LevelBasedStatBonuses == other.LevelBasedStatBonuses && MaximumDamage == other.MaximumDamage && RareItem == other.RareItem && UnrestrictedScanRotation == other.UnrestrictedScanRotation && UseStandardScan == other.UseStandardScan && RevealScanAffinities == other.RevealScanAffinities && UseExpandedEnemyTypes == other.UseExpandedEnemyTypes && UseRegularRenzokukenAgainstStoppedTargets == other.UseRegularRenzokukenAgainstStoppedTargets && SharedExperienceScaleLimit == other.SharedExperienceScaleLimit && SharedExperienceOnDefeat == other.SharedExperienceOnDefeat && ExperienceBoostPassiveMask == other.ExperienceBoostPassiveMask && ExperienceBlockPassiveMask == other.ExperienceBlockPassiveMask && UseSavedExperienceSetting == other.UseSavedExperienceSetting && MugRateGuardianForce == other.MugRateGuardianForce && MugRateGuardianForceMultiplier == other.MugRateGuardianForceMultiplier && GuaranteedMugCharacter == other.GuaranteedMugCharacter && DuelTimerWeapon == other.DuelTimerWeapon && DuelTimerRawBonus == other.DuelTimerRawBonus && DuelManualLearnedMask == other.DuelManualLearnedMask && Slots == other.Slots && ShotTimerWeapon == other.ShotTimerWeapon && ShotTimerRawBonus == other.ShotTimerRawBonus && CrisisLevelOneGuardianForce == other.CrisisLevelOneGuardianForce && ScanHiddenHpModel == other.ScanHiddenHpModel && CardRate == other.CardRate && DevourHp == other.DevourHp && PermanentStatIncrement == other.PermanentStatIncrement && BattleMinorRevivalDivisor == other.BattleMinorRevivalDivisor && FieldMagicRevivalDivisor == other.FieldMagicRevivalDivisor && FieldItemRevivalDivisor == other.FieldItemRevivalDivisor && AngeloSearchSuccessText == other.AngeloSearchSuccessText && DeathResistanceGuardianForce == other.DeathResistanceGuardianForce && DeathResistanceBonus == other.DeathResistanceBonus;
+        return other is not null && DrawBonus == other.DrawBonus && ApMultiplier == other.ApMultiplier && ExperienceMultiplier == other.ExperienceMultiplier && GuardianExperienceMultiplier == other.GuardianExperienceMultiplier && UnlimitedMagic == other.UnlimitedMagic && LevelBasedStatBonuses == other.LevelBasedStatBonuses && MaximumDamage == other.MaximumDamage && RareItem == other.RareItem && UnrestrictedScanRotation == other.UnrestrictedScanRotation && UseStandardScan == other.UseStandardScan && RevealScanAffinities == other.RevealScanAffinities && UseExpandedEnemyTypes == other.UseExpandedEnemyTypes && UseRegularRenzokukenAgainstStoppedTargets == other.UseRegularRenzokukenAgainstStoppedTargets && SharedExperienceScaleLimit == other.SharedExperienceScaleLimit && SharedExperienceOnDefeat == other.SharedExperienceOnDefeat && ExperienceBoostPassiveMask == other.ExperienceBoostPassiveMask && ExperienceBlockPassiveMask == other.ExperienceBlockPassiveMask && UseSavedExperienceSetting == other.UseSavedExperienceSetting && MugRateGuardianForce == other.MugRateGuardianForce && MugRateGuardianForceMultiplier == other.MugRateGuardianForceMultiplier && GuaranteedMugCharacter == other.GuaranteedMugCharacter && DuelTimerWeapon == other.DuelTimerWeapon && DuelTimerRawBonus == other.DuelTimerRawBonus && DuelManualLearnedMask == other.DuelManualLearnedMask && HonorDuelFinisherFlag == other.HonorDuelFinisherFlag && DisablePauseDuringDuel == other.DisablePauseDuringDuel && AiAddRandomOnOperand203 == other.AiAddRandomOnOperand203 && UseCrtBattleRandom == other.UseCrtBattleRandom && ShowStatusImmunityFeedback == other.ShowStatusImmunityFeedback && Slots == other.Slots && ShotTimerWeapon == other.ShotTimerWeapon && ShotTimerRawBonus == other.ShotTimerRawBonus && CrisisLevelOneGuardianForce == other.CrisisLevelOneGuardianForce && ScanHiddenHpModel == other.ScanHiddenHpModel && CardRate == other.CardRate && EscapeHealth == other.EscapeHealth && DevourHp == other.DevourHp && PermanentStatIncrement == other.PermanentStatIncrement && BattleMinorRevivalDivisor == other.BattleMinorRevivalDivisor && FieldMagicRevivalDivisor == other.FieldMagicRevivalDivisor && FieldItemRevivalDivisor == other.FieldItemRevivalDivisor && AngeloSearchSuccessText == other.AngeloSearchSuccessText && DeathResistanceGuardianForce == other.DeathResistanceGuardianForce && DeathResistanceBonus == other.DeathResistanceBonus;
     }
 
     public override int GetHashCode()
@@ -102,12 +112,18 @@ public sealed record GameplayTuning : IJsonOnDeserialized
         hash.Add(DuelTimerWeapon);
         hash.Add(DuelTimerRawBonus);
         hash.Add(DuelManualLearnedMask);
+        hash.Add(HonorDuelFinisherFlag);
+        hash.Add(DisablePauseDuringDuel);
+        hash.Add(AiAddRandomOnOperand203);
+        hash.Add(UseCrtBattleRandom);
+        hash.Add(ShowStatusImmunityFeedback);
         hash.Add(Slots);
         hash.Add(ShotTimerWeapon);
         hash.Add(ShotTimerRawBonus);
         hash.Add(CrisisLevelOneGuardianForce);
         hash.Add(ScanHiddenHpModel);
         hash.Add(CardRate);
+        hash.Add(EscapeHealth);
         hash.Add(DevourHp);
         hash.Add(PermanentStatIncrement);
         hash.Add(BattleMinorRevivalDivisor);
@@ -158,6 +174,7 @@ public sealed record GameplayTuning : IJsonOnDeserialized
             throw new InvalidDataException("Death resistance requires an original Guardian Force ID and a bonus from 0 to 255.");
         }
         CardRate?.Validate();
+        EscapeHealth?.Validate();
         DevourHp?.Validate();
         RareItem.Validate();
         SharedExperienceOnDefeat?.Validate();

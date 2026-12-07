@@ -15,7 +15,7 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
 
     public void Validate()
     {
-        if (CharacterId is < 0 or > 10 || Level is < 1 or > GameplayLevelRules.HighestLevel || CharacterRecord.IsDefault || CharacterRecord.Length != 36 || WeaponRecord.IsDefault || WeaponRecord.Length != 12 || MagicRecords.IsDefault || MagicRecords.Length != 57 || MagicRecords.Any(record => record.IsDefault || record.Length != 60) || PassiveRecords.IsDefault || PassiveRecords.Length != 19 || PassiveRecords.Any(record => record.IsDefault || record.Length != 8) || MagicJunctions.IsDefault || MagicJunctions.Length != 20 || MagicJunctions.Take(19).Any(spell => spell >= 57))
+        if (CharacterId is < 0 or > 10 || Level is < 1 or > GameplayLevelRules.HighestLevel || CharacterRecord.IsDefault || CharacterRecord.Length != 36 || WeaponRecord.IsDefault || WeaponRecord.Length != 12 || MagicRecords.IsDefault || MagicRecords.Length is < NativeMagicStock.OriginalKernelRecordCount or > NativeMagicStock.MaximumKernelRecordCount || MagicRecords.Any(record => record.IsDefault || record.Length != 60) || PassiveRecords.IsDefault || PassiveRecords.Length != 19 || PassiveRecords.Any(record => record.IsDefault || record.Length != 8) || MagicJunctions.IsDefault || MagicJunctions.Length != 20 || MagicJunctions.Take(19).Any(spell => spell > NativeMagicStock.MaximumSpellId || spell >= MagicRecords.Length))
         {
             throw new InvalidDataException("Native player statistic rules require complete original records and saved junction inputs.");
         }
@@ -41,6 +41,10 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
                     {
                         percent += passive[6];
                     }
+                }
+                else if (SavedDefinitions.FindAbilityExtension(ability) is { Kind: NativeGuardianForceAbilityKind.Stat } extension && extension.Parameter == selector)
+                {
+                    percent += extension.Value;
                 }
             }
             return unchecked((byte)percent);

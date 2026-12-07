@@ -6,6 +6,71 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleContactFlagTests
 {
     [Theory]
+    [InlineData((byte)1, false)]
+    [InlineData((byte)2, false)]
+    [InlineData((byte)1, true)]
+    [InlineData((byte)2, true)]
+    public void NativeContactOwnsOnlyNamedAbsoluteImmunityAfterStatusProcessing(byte attackType, bool targetIsPlayer)
+    {
+        BattleDefinition basis = WeaponContactSession(0, 0, 0, null, targetHp: 10_000).Capture().Definition;
+        byte[] resistance = Enumerable.Repeat((byte)100, 40).ToArray();
+        resistance[1] = 199;
+        resistance[3] = 200;
+        resistance[8] = 255;
+        BattleCombatantDefinition actor = basis.Combatants[0] with { IsPlayer = !targetIsPlayer };
+        BattleCombatantDefinition target = basis.Combatants[1] with { IsPlayer = targetIsPlayer, ModelId = targetIsPlayer ? 3 : 1, NativeStatus0 = 8, NativeStatusResistances = resistance };
+        BattleDefinition selected = basis with { Tuning = new() { ShowStatusImmunityFeedback = true }, Combatants = [actor, target] };
+        BattleNativeAction attack = Action(attackType, 0) with { Power = 40, StatusAttack = 20, Statuses0 = 10, Statuses1 = 1 };
+        BattleSession session = new(selected, BattleAtbMode.Normal);
+        BattleSession stock = new(selected with { Tuning = new() }, BattleAtbMode.Normal);
+
+        NativeBattleContactHalf selectedContact = Resolve(session, attack).Primary;
+        NativeBattleContactHalf stockContact = Resolve(stock, attack).Primary;
+
+        Assert.Equal((byte)3, selectedContact.ImmuneStatusIndex);
+        Assert.Equal(stockContact, selectedContact with { ImmuneStatusIndex = null });
+        Assert.Equal(stock.Capture().NativeGlobalRandomCalls, session.Capture().NativeGlobalRandomCalls);
+        Assert.DoesNotContain(session.Events, entry => entry.Kind == "StatusImmunityFeedback");
+        Assert.Null(Resolve(new BattleSession(selected, BattleAtbMode.Normal), attack with { StatusAttack = 255, Statuses1 = 0 }).Primary.ImmuneStatusIndex);
+    }
+
+    [Fact]
+    public void ImmunityNamesSkipUnnamedBitsAndUseNativeMiscAndMagicSlots()
+    {
+        byte[] resistances = Enumerable.Repeat((byte)200, 40).ToArray();
+        Assert.Equal((byte)32, NativeBattleStatusImmunity.Select(resistances, 0x80, (1u << 20) | (1u << 24), 1));
+        Assert.Null(NativeBattleStatusImmunity.Select(resistances, 0x80, 1u << 20, 1));
+        Assert.Equal(125, NativeBattleStatusImmunity.MiscNameIndex(0));
+        Assert.Equal(87, NativeBattleStatusImmunity.MiscNameIndex(22));
+        Assert.Null(NativeBattleStatusImmunity.MiscNameIndex(23));
+        Assert.Equal(124, NativeBattleStatusImmunity.MiscNameIndex(24));
+    }
+
+    [Theory]
+    [InlineData((byte)1)]
+    [InlineData((byte)2)]
+    public void MultiElementContactUsesTheMeanDefenseWithOneRounding(byte attackType)
+    {
+        BattleDefinition basis = WeaponContactSession(0, 0, 0, null, targetHp: 10_000).Capture().Definition;
+        BattleCombatantDefinition actor = basis.Combatants[0];
+        BattleCombatantDefinition target = basis.Combatants[1] with { ElementDefenses = [1000, 701, 850, 800, 800, 800, 800, 800] };
+        BattleDefinition chosen = basis with { NativeDamageStages = new(null, null, null, null) { AverageElementDefense = true }, Combatants = [actor, target] };
+        BattleNativeAction attack = Action(attackType, 0) with { Power = 40, Element = 3, ElementPercent = 100, Hit = 255, Critical = 0 };
+        BattleSession session = new(chosen, BattleAtbMode.Normal);
+        BattleSession reference = new(chosen with { NativeDamageStages = null }, BattleAtbMode.Normal);
+        Assert.Equal(Resolve(reference, attack with { Element = 4 }).Primary.PresentedAmount, Resolve(session, attack).Primary.PresentedAmount);
+    }
+
+    [Fact]
+    public void SelectedCommonFormulasKeepIntegerStagesBeforeVariance()
+    {
+        Assert.Equal(93, NativeBattleDamage.Physical(36, 44, 13, 30, defenseBase: 285));
+        Assert.Equal(76, NativeBattleDamage.Magic(28, 62, 6, 30, false, defenseBase: 285, doubleCasterStat: true));
+        Assert.Equal(38, NativeBattleDamage.Magic(28, 62, 6, 30, true, defenseBase: 285, doubleCasterStat: true));
+        Assert.Equal(42, NativeBattleDamage.Magic(28, 62, 6, 30, false));
+    }
+
+    [Theory]
     [InlineData((byte)4, (byte)2, 2u, false, 200)]
     [InlineData((byte)4, (byte)2, 2u, true, 200)]
     [InlineData((byte)4, (byte)2, 0u, false, 100)]
@@ -81,6 +146,7 @@ public sealed class NativeBattleContactFlagTests
     [Theory]
     [InlineData(null, 9_999)]
     [InlineData(60_000, 60_000)]
+    [InlineData(65_535, 65_535)]
     public void AuthoredPositiveDamageLimitPreservesSecondaryDrain(int? limit, int expectedDamage)
     {
         BattleSession session = new(new BattleDefinition

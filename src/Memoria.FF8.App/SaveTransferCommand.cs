@@ -34,7 +34,7 @@ internal static class SaveTransferCommand
                 throw new InvalidDataException("Save import requires a successfully prepared mod resource selection: " + string.Join(" ", host.Mods.Diagnostics.Select(diagnostic => diagnostic.Message)));
             }
             using GameAssets assets = new(options.GameDirectory!, resources: host.Resources, modelOverrides: host);
-            GameSession session = new(NativePcSaveConverter.Import(File.ReadAllBytes(options.SourcePath), assets));
+            GameSession session = new(NativePcSaveConverter.Import(File.ReadAllBytes(options.SourcePath), assets, options.SourceKernelSha256));
             using GameWorld world = new(session, options.GameDirectory!, resources: host.Resources, validateWorldPresentation: false, resolveGameFile: host.ResolveGameFile, sharedAssets: assets, readSceneMods: () => host.SceneMods, modelOverrides: host, readGameplayPolicy: () => host.GameplayPolicy);
             world.EnsureField();
             WriteNewOutput(options.OutputPath, temporary => world.WriteGameplaySave(temporary));
@@ -86,6 +86,7 @@ internal static class SaveTransferCommand
         string? gameDirectory = null;
         string? modsDirectory = null;
         string? modelSourceDirectory = null;
+        string? sourceKernelSha256 = null;
         bool allowGuardianForceLoss = false;
         bool allowBattleLoadoutLoss = false;
         bool allowChocoboConversion = false;
@@ -119,13 +120,22 @@ internal static class SaveTransferCommand
                 allowChocoboConversion = true;
                 continue;
             }
-            if (argument is not ("--output" or "--game-dir") && (!import || argument is not ("--mods-dir" or "--model-source-dir")))
+            if (argument is not ("--output" or "--game-dir") && (!import || argument is not ("--mods-dir" or "--model-source-dir" or "--source-kernel-sha256")))
             {
                 throw new ArgumentException($"Unknown save transfer argument: {argument}");
             }
             if (++index >= args.Length || string.IsNullOrWhiteSpace(args[index]) || args[index].StartsWith("--", StringComparison.Ordinal))
             {
                 throw new ArgumentException($"Missing value for {argument}.");
+            }
+            if (argument == "--source-kernel-sha256")
+            {
+                if (sourceKernelSha256 is not null || args[index].Length != 64 || !args[index].All(Uri.IsHexDigit))
+                {
+                    throw new ArgumentException("Specify --source-kernel-sha256 once with a 64-digit SHA-256 digest.");
+                }
+                sourceKernelSha256 = args[index];
+                continue;
             }
             string value = Path.GetFullPath(args[index]);
             if (argument == "--output")
@@ -181,7 +191,7 @@ internal static class SaveTransferCommand
         {
             throw new ArgumentException("Export with --allow-loadout-loss requires --game-dir. This explicitly omits custom weapons and Limit assignments from the exported copy; the Memoria source is preserved.");
         }
-        return new(source, output, gameDirectory, modsDirectory, modelSourceDirectory, allowGuardianForceLoss, allowBattleLoadoutLoss, allowChocoboConversion);
+        return new(source, output, gameDirectory, modsDirectory, modelSourceDirectory, allowGuardianForceLoss, allowBattleLoadoutLoss, allowChocoboConversion, sourceKernelSha256);
     }
 
     private static void WriteNewOutput(string output, Action<string> write, OriginalChocoboWorldExport? reviewedChocobo = null)
@@ -210,5 +220,5 @@ internal static class SaveTransferCommand
         }
     }
 
-    internal sealed record Options(string SourcePath, string OutputPath, string? GameDirectory, string? ModsDirectory, string? ModelSourceDirectory = null, bool AllowGuardianForceLoss = false, bool AllowBattleLoadoutLoss = false, bool AllowChocoboConversion = false);
+    internal sealed record Options(string SourcePath, string OutputPath, string? GameDirectory, string? ModsDirectory, string? ModelSourceDirectory = null, bool AllowGuardianForceLoss = false, bool AllowBattleLoadoutLoss = false, bool AllowChocoboConversion = false, string? SourceKernelSha256 = null);
 }

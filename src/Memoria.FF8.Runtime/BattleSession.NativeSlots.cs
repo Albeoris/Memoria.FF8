@@ -32,9 +32,17 @@ public sealed partial class BattleSession
 
     private BattleNativeSlotsRoll GenerateNativeSlotsRoll(BattleNativeLimitDefinition rules, BattleCombatant actor, byte crisis)
     {
-        BattleNativeSlotsRoll roll = NativeBattleSlotsRules.Roll(rules, actor.Level, crisis, random, out NativeBattleRandomState next, definition.Tuning.Slots, actor.WeaponId);
+        NativeBattleRandomState nextTable = random;
+        NativeCrtRandomState? nextCrt = nativeCrtRandom;
+        bool useCrt = definition.Tuning.UseCrtBattleRandom;
+        byte levelRoll = NativeBattleRandomState.DrawBattleByte(ref nextTable, ref nextCrt, useCrt);
+        byte bucketRoll = NativeBattleRandomState.DrawBattleByte(ref nextTable, ref nextCrt, useCrt);
+        byte spellRoll = NativeBattleRandomState.DrawBattleByte(ref nextTable, ref nextCrt, useCrt);
+        byte repeatRoll = NativeBattleRandomState.DrawBattleByte(ref nextTable, ref nextCrt, useCrt);
+        BattleNativeSlotsRoll roll = NativeBattleSlotsRules.Roll(rules, actor.Level, crisis, levelRoll, bucketRoll, spellRoll, repeatRoll, definition.Tuning.Slots, actor.WeaponId);
         _ = FindInstalledNativeAction(16, roll.MagicId);
-        random = next;
+        random = nextTable;
+        nativeCrtRandom = nextCrt;
         return roll;
     }
 
@@ -68,6 +76,7 @@ public sealed partial class BattleSession
         bool single = (flags & 0x30) == 0x10;
         ImmutableArray<BattleMagicCastInvocation>.Builder casts = ImmutableArray.CreateBuilder<BattleMagicCastInvocation>(roll.Repetitions);
         NativeBattleRandomState before = random;
+        NativeCrtRandomState? crtBefore = nativeCrtRandom;
         try
         {
             for (int index = 0; index < roll.Repetitions; index++)
@@ -93,6 +102,7 @@ public sealed partial class BattleSession
         catch
         {
             random = before;
+            nativeCrtRandom = crtBefore;
             throw;
         }
 

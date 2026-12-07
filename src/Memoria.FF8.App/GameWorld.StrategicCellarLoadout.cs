@@ -68,7 +68,7 @@ internal sealed partial class GameWorld
                 throw new NotSupportedException("The selected elemental refinement recipe changed.");
             }
             int batches = (target - vitals.GetMagicCount(row, spell) + conversion.OutputCount - 1) / conversion.OutputCount;
-            if (definitions.MaximumBatches(vitals, economy, session.State.CardInventory, thunderRefinement, recipe, row) < batches)
+            if (definitions.MaximumBatches(vitals, economy, session.State.CardInventory, thunderRefinement, recipe, row, requireLearnedGuardianLevel: GameplayPolicy.MenuRules.RequireLearnedGuardianRefinementLevel) < batches)
             {
                 throw new NotSupportedException("The selected castle preparation no longer has the required elemental materials.");
             }

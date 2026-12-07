@@ -12,7 +12,8 @@ public sealed class SettingsOwnershipTests
         Assert.Equal(MenuSettings.Definitions.Select(setting => setting.Id).Order(), SettingsPlacement.All.Select(placement => placement.LegacyKey).Order());
         Assert.Equal(MenuSettings.Definitions.Count, SettingsPlacement.All.Select(placement => placement.Identity).Distinct().Count());
         Assert.Equal(new[] { "Controller", "Sound" }, SettingsPlacement.All.Where(placement => placement.Audience == SettingsAudience.Excluded).Select(placement => placement.LegacyKey).Order());
-        Assert.Equal(new[] { "ATB", "Battle control", "Battle message", "Camera movement", "Scan" }, SettingsPlacement.All.Where(placement => placement.Audience == SettingsAudience.Fixture).Select(placement => placement.LegacyKey).Order());
+        Assert.Equal(new[] { "Battle control", "Battle message", "Camera movement", "Scan" }, SettingsPlacement.All.Where(placement => placement.Audience == SettingsAudience.Fixture).Select(placement => placement.LegacyKey).Order());
+        Assert.Equal("NativeInputConfiguration.BattleWait", SettingsPlacement.All.Single(placement => placement.LegacyKey == "ATB").Target);
         Assert.Equal(new[] { "Battle policy", "Random encounters" }, SettingsPlacement.All.Where(placement => placement.Audience == SettingsAudience.Developer).Select(placement => placement.LegacyKey).Order());
         Assert.All(SettingsPlacement.All.Where(placement => placement.Audience == SettingsAudience.Player), placement =>
         {

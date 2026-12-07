@@ -538,7 +538,7 @@ public static partial class ModPreviewResources
         if (NativeDataResourceFiles.IsStandaloneRefinementTable(key))
         {
             int kind = key.Path[8] - '0';
-            NativeMenuDataReader.ValidateRefinementTable(bytes, kind);
+            NativeMenuDataReader.ValidateRefinementTable(bytes, kind, NativeShopDefinitionReader.FirstFieldItemId + kernel.FieldItems.Count, kernel.MagicSpells.Count);
             return bytes.Chunk(8).Select((row, id) =>
             {
                 string input = kind == 2 ? MagicName(kernel, row[5]) : kind == 4 ? $"Card {row[5]}" : ItemName(kernel, row[5]);
@@ -566,7 +566,7 @@ public static partial class ModPreviewResources
         }).ToArray();
     }
 
-    private static string ItemName(KernelData kernel, int id) => (id < kernel.BattleItems.Count ? kernel.BattleItems[id].Name : kernel.FieldItems.ElementAtOrDefault(id - kernel.BattleItems.Count)?.Name) ?? $"Item {id}";
+    private static string ItemName(KernelData kernel, int id) => (id < NativeShopDefinitionReader.FirstFieldItemId ? kernel.BattleItems.ElementAtOrDefault(id)?.Name : kernel.FieldItems.ElementAtOrDefault(id - NativeShopDefinitionReader.FirstFieldItemId)?.Name) ?? $"Item {id}";
     private static string MagicName(KernelData kernel, int id) => (id > 0 ? kernel.MagicSpells.ElementAtOrDefault(id - 1)?.Name : null) ?? $"Magic {id}";
 
     private static ModPreviewComparison CompareNativeRows(IEnumerable<(string Key, string Value)> original, IEnumerable<(string Key, string Value)> modified)

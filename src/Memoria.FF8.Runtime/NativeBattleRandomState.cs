@@ -33,6 +33,17 @@ public sealed record NativeBattleRandomState([property: JsonRequired] ImmutableA
         return this with { Indexes = indexes.ToImmutableArray() };
     }
 
+    public static byte DrawBattleByte(ref NativeBattleRandomState table, ref NativeCrtRandomState? crt, bool useCrt)
+    {
+        if (useCrt)
+        {
+            crt = (crt ?? throw new NotSupportedException("Battle RNG requires the retained CRT process state.")).DrawLowByte(out byte result);
+            return result;
+        }
+        table = table.Draw(out byte value);
+        return value;
+    }
+
     /// <summary>An unknown table phase for a pure forecast, independent of the live random cursor.</summary>
     public static NativeBattleRandomState ForecastPhase(byte phase)
     {

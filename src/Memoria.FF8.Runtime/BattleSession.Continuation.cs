@@ -13,6 +13,7 @@ public sealed partial class BattleSession
         ImmutableArray<BattlePresentationProcess.HostedModelLoadAdmission> EncounterLoadAdmissions)
     {
         internal DiagnosticTransportContinuation? DiagnosticTransport { get; init; }
+        internal ImmutableArray<int> StatusFeedbackSequences { get; init; } = [];
     }
 
     public BattleSnapshot CaptureForContinuation()
@@ -26,7 +27,8 @@ public sealed partial class BattleSession
         {
             DiagnosticTransport = diagnosticHoldEnemyCommands || diagnosticInstantGuardianForceCharge || diagnosticReadinessActor is not null || diagnosticEffectPreview || diagnosticPreviewToken is not null
                 ? new(diagnosticHoldEnemyCommands, diagnosticInstantGuardianForceCharge, diagnosticReadinessActor?.Id, diagnosticEffectPreview, diagnosticPreviewToken)
-                : null
+                : null,
+            StatusFeedbackSequences = progress?.StatusFeedbackSequences.Order().ToImmutableArray() ?? []
         };
         BattlePresentationSnapshot presentation = process.CaptureSnapshot();
         ValidateEncounterAllocationContinuation(encounterAllocation, logical, presentation);
@@ -95,6 +97,13 @@ public sealed partial class BattleSession
                 PresentedRoutedContacts = logical.RoutedContacts
             };
             progress.Occurrences.UnionWith(logical.Contacts);
+            foreach (int firstContact in logical.StatusFeedbackSequences)
+            {
+                if (firstContact < 0 || firstContact >= invocation.ContactCount || FindHostedContactCast(invocation, firstContact).FirstContact != firstContact || !progress.StatusFeedbackSequences.Add(firstContact))
+                {
+                    throw new InvalidDataException("A restored status feedback sequence must identify a unique action's first contact.");
+                }
+            }
             expandedInvocationProgress = progress;
         }
         preparePresentationModelBinding = modelBindingProvider;

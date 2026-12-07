@@ -86,7 +86,12 @@ public sealed record ModServiceView(IReadOnlyList<ModPackageView> Packages, bool
             bool unusable = package.Status == ModEffectiveStatus.NoUsableEntries;
             bool compatibilityBlocked = actual?.Status == ModEffectiveStatus.JunctionCompatibilityBlocked;
             bool loadFailure = actual?.Status == ModEffectiveStatus.ReloadFailure || package.Status == ModEffectiveStatus.ReloadFailure && current is ModUpdateOutcome.Idle or ModUpdateOutcome.PublishedWithWarnings;
-            ModDiagnostic? issue = notices.FirstOrDefault(diagnostic => string.Equals(diagnostic.PackageId, package.Id, StringComparison.OrdinalIgnoreCase));
+            ModDiagnostic? issue = compatibilityBlocked ? notices.FirstOrDefault(diagnostic =>
+                string.Equals(diagnostic.PackageId, package.Id, StringComparison.OrdinalIgnoreCase)
+                && (diagnostic.Code is "junction-profile-admission-required" or "junction-package-conflict"
+                    || diagnostic.Code.StartsWith("junction-dependency-", StringComparison.Ordinal)
+                    || diagnostic.Code.StartsWith("junction-setting-", StringComparison.Ordinal))) : null;
+            issue ??= notices.FirstOrDefault(diagnostic => string.Equals(diagnostic.PackageId, package.Id, StringComparison.OrdinalIgnoreCase));
             bool changed = package.RequestedEnabled != active || changedPackageIds?.Contains(package.Id) == true || !discovered.Contains(package.Id);
             bool failed = current is ModUpdateOutcome.Failed or ModUpdateOutcome.Blocked or ModUpdateOutcome.ReviewRequired;
             bool affected = failed && changed;

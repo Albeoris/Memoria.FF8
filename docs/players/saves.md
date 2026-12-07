@@ -77,6 +77,12 @@ Memoria exports refresh the original wrapping save count and bank ordering seria
 
 Both commands require `--output` with a new filename. They refuse an existing destination or the source path, preserve the source file, and return exit code 1 on failure. Use the in-game save browser when replacing an occupied original slot.
 
+## Changing a GF ability profile
+
+Gameplay saves written with current GF definitions keep learned abilities, AP, forgotten status, learning targets and equipment when the destination profile defines the same ability with unchanged behavior. A changed ability starts without learned status or accumulated AP, including when a fresh New Game under that profile would grant it. Your other character and GF progress carries forward.
+
+If an older save cannot identify its previous ability definitions, open it with the original profile and write a new gameplay save before switching. For an execution snapshot, write the gameplay save at a supported field or world boundary.
+
 ## Explicit snapshot files
 
 Use `--state <save.json>` to start from a snapshot. `--save-state <path>` selects the explicit checkpoint destination used by diagnostic saves; its default is `%LOCALAPPDATA%\Memoria.FF8\checkpoint.json`. The [control queue](../reference/control-api.md) provides `save` for capturing a running session. Explicit checkpoint writes cannot target the player-saves directory.

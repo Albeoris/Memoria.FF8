@@ -29,7 +29,7 @@ public sealed partial record NativeCharacterVitals
             HashSet<int> ids = [];
             foreach (NativeMagicStock stock in Records[row].MagicInventory.Concat(row == 0 ? MagicSystem.RecordZeroExtension : Array.Empty<NativeMagicStock>()))
             {
-                if (stock.SpellId != 0 && stock.Count != 0 && (stock.SpellId > 56 || stock.Count > 100 || !ids.Add(stock.SpellId)))
+                if (stock.SpellId != 0 && stock.Count != 0 && (!SupportsStockedSpell(stock.SpellId) || stock.Count > 100 || !ids.Add(stock.SpellId)))
                 {
                     throw new InvalidDataException("Saved logical magic bank has invalid or duplicate positive stock.");
                 }

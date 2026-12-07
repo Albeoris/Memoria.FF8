@@ -2,6 +2,8 @@ using System.Collections.Immutable;
 
 namespace Memoria.FF8.Runtime;
 
+public sealed record NativeBattleParticleDelay([property: System.Text.Json.Serialization.JsonRequired] byte RandomRange, [property: System.Text.Json.Serialization.JsonRequired] byte IndexStep);
+
 public sealed record NativeBattleFireInputs(uint GraphicsFlags, NativeBattleActionPacketsState Packets, BattleModelRoster ModelRoster, NativeCrtRandomState CrtRandom, Func<BattleModelOwner, NativeBattleModuleAnchor> ReadModelAnchor, Func<BattleModelOwner, NativeBattleModelTransform> ReadTransform, ImmutableArray<NativeBattleModuleResource> Resources)
 {
     public Action<BattleContactOccurrence>? ApplyContact { get; init; }
@@ -70,6 +72,9 @@ public static partial class NativeBattleFireEffect
                 {
                     NativeBattleActionHeaderSlot header = Header(sequence);
                     int count = single ? 4 : header.ReadContactCount();
+                    NativeBattleParticleDelay? selectedDelay = single ? effect.Binding.SingleTargetParticleDelay : null;
+                    int randomRange = selectedDelay?.RandomRange ?? 6;
+                    int indexStep = single ? selectedDelay?.IndexStep ?? 2 : 0;
                     for (int index = 0; index < count; index++)
                     {
                         BattleModelOwner target = model ?? inputs.Packets.ReadContact(header.FirstContact.Advance(index)).Primary.Recipient;
@@ -81,7 +86,7 @@ public static partial class NativeBattleFireEffect
                             throw new NotSupportedException("Native Fire particle distribution requires the original positive graphics WORD26 divisor.");
                         }
                         (pool, int particle) = pool.Append(0x629C10);
-                        NativeBattleModulePoolTask child = pool.Slots[particle].WriteWord(12, 0).WriteWord(14, unchecked((ushort)(Rand() % 6 + (single ? 2 * index : 0))));
+                        NativeBattleModulePoolTask child = pool.Slots[particle].WriteWord(12, 0).WriteWord(14, unchecked((ushort)(Rand() % randomRange + indexStep * index)));
                         child = Position(child, anchor);
                         child = Add(child, 16, Rand() % radius - (radius >> 1));
                         child = Add(child, 18, Rand() % radius - (radius >> 1));

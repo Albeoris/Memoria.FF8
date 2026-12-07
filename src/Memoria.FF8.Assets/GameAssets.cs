@@ -159,8 +159,8 @@ public sealed partial class GameAssets : IDisposable
         {
             throw UnsupportedRuntime("Native character initialization requires the proved installed executable.");
         }
-        NativeCharacterVitals vitals = NativeCharacterInitialization.Read(Read("main", "init.out"), Read("main", "kernel.bin"));
-        return vitals with { Definitions = SelectStatPolicies(vitals.Definitions) };
+        NativeCharacterVitals vitals = NativeCharacterInitialization.Read(Read("main", "init.out"), Read("main", "kernel.bin"), NativeGuardianForceAbilityResource.Read(resources));
+        return vitals with { Definitions = SelectStatPolicies(vitals.Definitions), SpellIdentities = NativeStockIdentityResources.Read(resources)?.Spells };
     }
 
     public NativeBattleExperienceDefinition ReadNativeBattleExperienceDefinition()
@@ -177,7 +177,7 @@ public sealed partial class GameAssets : IDisposable
         {
             throw UnsupportedRuntime("Native economy initialization requires the authenticated original executable.");
         }
-        return NativeEconomyInitialization.Read(Read("main", "init.out"));
+        return NativeEconomyInitialization.Read(Read("main", "init.out"), Read("main", "kernel.bin")) with { ItemIdentities = NativeStockIdentityResources.Read(resources)?.Items };
     }
 
     public NativeShopHistory ReadNewGameShopHistory()

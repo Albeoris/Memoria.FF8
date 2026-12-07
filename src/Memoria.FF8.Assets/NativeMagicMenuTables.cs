@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Memoria.FF8.Runtime;
 using Albeoris.Games.FF8.MngrpBin.Abstractions;
 
 namespace Memoria.FF8.Assets;
@@ -36,7 +37,7 @@ public static class NativeMagicMenuTables
             ulong seen = 0;
             foreach (byte spell in entries)
             {
-                if (spell > 56 || (seen & (1UL << spell)) != 0)
+                if (spell > NativeMagicStock.MaximumSpellId || (seen & (1UL << spell)) != 0)
                 {
                     throw new InvalidDataException($"Magic sort row {row} has an invalid or repeated spell ID ({spell}).");
                 }
@@ -50,10 +51,10 @@ public static class NativeMagicMenuTables
     public static ImmutableArray<byte> ReadFieldCastFlags(ReadOnlySpan<byte> bytes)
     {
         const int rowSize = 4;
-        const int rowCount = 57;
-        if (bytes.Length != rowSize * rowCount)
+        int rowCount = bytes.Length / rowSize;
+        if (bytes.Length % rowSize != 0 || rowCount is < NativeMagicStock.OriginalKernelRecordCount or > NativeMagicStock.MaximumSpellId + 1)
         {
-            throw new InvalidDataException("Field spell data requires 57 four-byte rows.");
+            throw new InvalidDataException("Field spell data requires 57–64 complete four-byte rows.");
         }
         ImmutableArray<byte>.Builder flags = ImmutableArray.CreateBuilder<byte>(rowCount);
         for (int spell = 0; spell < rowCount; spell++)

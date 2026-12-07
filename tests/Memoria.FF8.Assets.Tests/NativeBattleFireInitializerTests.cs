@@ -1,9 +1,21 @@
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Resources;
 
 namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleFireInitializerTests
 {
+    [Fact]
+    public void InstalledFireCatalogRetainsItsSelectedSingleTargetParticleSchedule()
+    {
+        using IResourceSource source = GameDataSourceFactory.Open(TestResources.GameDirectory);
+        ResourceService service = new(source);
+        byte[] bytes = """{"schemaVersion":1,"operation":"single-target-particle-delay","effect":2,"singleTargetParticleDelay":{"randomRange":3,"indexStep":1}}"""u8.ToArray();
+        service.Prepare(null, encodedResources: [new EncodedResource(NativeEffectPresentationPolicies.Validate(bytes), "json", 1, "fixture", bytes)]).Commit();
+        using GameAssets assets = new(TestResources.GameDirectory, resources: service);
+        Assert.Equal(new NativeBattleParticleDelay(3, 1), assets.ReadNativeEffectCatalog()[1].SingleTargetParticleDelay);
+    }
+
     [Fact]
     public void InstalledFireInitializerLoadsTheOriginalMagicArchiveResourceWithoutInventedIoTiming()
     {

@@ -5,7 +5,7 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
-    public void ConnectNativeTutorialExam(NativeTutorialExamCatalog catalog, GameSession session, Func<NativeMenuRules>? readMenuRules = null)
+    public void ConnectNativeTutorialExam(NativeTutorialExamCatalog catalog, GameSession session, Func<NativeMenuRules>? readMenuRules = null, Action<NativeMenuRules>? openInformation = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         NativeTutorialExamProgress ReadProgress()
@@ -13,8 +13,9 @@ public sealed partial class MenuController
             NativeCharacterVitals? party = session.State.CharacterVitals?.DeepCopy();
             int level = party is null ? 1 : NativeStatDefinitions.Level(party.Records[0].Experience, party.Definitions.Characters[0], party.MaximumCharacterLevel);
             NativeSeeDState? seeD = session.SeeD;
-            int rank = seeD is { SalaryUiEnabled: true } ? seeD.RankPoints / 100 : -1;
-            return new NativeTutorialExamProgress(seeD?.TestLevel ?? 0, rank, level, party) { TestLevelDivisor = (readMenuRules?.Invoke() ?? NativeMenuRules.Original).SeeDExamLevelDivisor };
+            NativeMenuRules rules = readMenuRules?.Invoke() ?? NativeMenuRules.Original;
+            int rank = rules.VisibleSeeDRank(session.State) ?? -1;
+            return new NativeTutorialExamProgress(seeD?.TestLevel ?? 0, rank, level, party) { TestLevelDivisor = rules.SeeDExamLevelDivisor };
         }
         void CommitProgress(NativeTutorialExamProgress before, NativeTutorialExamProgress after)
         {
@@ -28,6 +29,6 @@ public sealed partial class MenuController
             ushort points = before.SeeDRank == 31 ? seeD.RankPoints : (ushort)Math.Clamp(after.SeeDRank * 100, 100, 3100);
             session.SetSeeD(seeD with { TestLevel = checked((byte)after.PassedTests), RankPoints = points });
         }
-        ConnectNativeTutorialExam(catalog, ReadProgress, CommitProgress);
+        ConnectNativeTutorialExam(catalog, ReadProgress, CommitProgress, () => openInformation?.Invoke(readMenuRules?.Invoke() ?? NativeMenuRules.Original));
     }
 }

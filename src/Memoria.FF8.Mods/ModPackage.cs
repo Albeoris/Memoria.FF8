@@ -49,6 +49,7 @@ public sealed record ModPackage(string Id, string Name, ModFormat Format, bool? 
     public int Priority { get; init; }
     public ModCompatibilityState? Compatibility { get; init; }
     internal IReadOnlyList<CompatibilityRelease> PinnedCompatibilityReleases { get; init; } = [];
+    internal string? JunctionArchiveSha256 { get; init; }
     internal IReadOnlyList<string> CompatibilityReceiptRoots { get; init; } = [];
     public JunctionManifestMetadata? JunctionMetadata { get; init; }
     public IReadOnlyList<JunctionHextDocument> JunctionHextDocuments { get; init; } = [];
