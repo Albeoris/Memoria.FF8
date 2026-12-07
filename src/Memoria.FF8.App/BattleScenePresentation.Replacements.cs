@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
@@ -104,6 +105,26 @@ internal sealed partial class BattleScenePresentation
         List<PixelImage> result = new(stagePlan.Images);
         HashSet<PixelImage> seen = new(result, ReferenceEqualityComparer.Instance);
         stageImageCount = result.Count;
+        if (filtering)
+        {
+            // A filtered polygon contained in one authored body plane can bind the material crop directly.
+            // Queue that same image before the optional backing atlases used by the other polygons.
+            foreach ((string actorId, BattleModel model) in models)
+            {
+                if (definitions[actorId] is not { InitialActive: true, IsPlayer: true } || model.NativeBodyTexturePack is null ||
+                    model.NativeGeometryBytes is not null && model.EditableOverride is not null || model.Textures is not ResourceTextureList textures)
+                {
+                    continue;
+                }
+                for (int index = 0; index < textures.Count && bytes < maximumBytes && result.Count < maximumImages; index++)
+                {
+                    if (EntryActorSourcePlane(textures.GetTexture(index)) is { } plane)
+                    {
+                        Add(plane);
+                    }
+                }
+            }
+        }
         foreach (BattleModel? model in models.Values.Concat(weapons.Values))
         {
             if (model?.Textures is not ResourceTextureList textures)
@@ -180,6 +201,18 @@ internal sealed partial class BattleScenePresentation
             }
             return false;
         }
+    }
+
+    internal static PixelImage? EntryActorSourcePlane(TextureValue value)
+    {
+        if (!value.IsModReplacement || value.Animation is not null || value.NativeBattleSampling?.Allocation != TextureNativeBattleAllocation.CharacterAtlas ||
+            value.LogicalWidth is <= 0 or > 256 || value.LogicalHeight is <= 0 or > 256 || value.LogicalWidth == 256 && value.LogicalHeight == 256)
+        {
+            return null;
+        }
+        PixelImage image = value.Image;
+        return image.Width >= value.LogicalWidth && image.Height >= value.LogicalHeight && image.Width % value.LogicalWidth == 0 && image.Height % value.LogicalHeight == 0 &&
+            Bc7TextureLevel.Find(image) is null && TextureRegionUpdates.Find(image) is null ? image : null;
     }
 
     internal sealed record StageTexturePreload(IReadOnlyList<PixelImage> Images, long Bytes, IReadOnlyList<TextureAnimation> DeferredAnimations);
