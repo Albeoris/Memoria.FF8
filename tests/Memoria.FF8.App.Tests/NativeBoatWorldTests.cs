@@ -23,9 +23,10 @@ public sealed class NativeBoatWorldTests
         var previous = new WorldState { Frame = 500, X = 12390, Z = -26709, NativeHeight = -301, BodyYaw = 2256, CameraYaw = 2256, NativeCarRuntime = NativeCarWorldRuntimeState.Create(initial, NativeWorldGroundCacheState.CreateFresh(new(0, 0, 0, 0), processSelection: session.WorldProcess!.GroundSelection), session.WorldProcess) };
         NativeSavedWorldCarReturn car = NativeSavedWorldCarReturn.Create(previous, 262, 40, 1);
         GameState departure = session.State with { FieldId = 123, FieldLoadContext = null, DepartingWorldState = previous, SavedWorld = initial.WithOrdinaryCarEntry().WithCarReturn(car), WorldEntryMemory = session.State.WorldEntryMemory!.WriteBytes(256, 2, 40), ExamTimer = NativeExamTimerState.FromReachedSet(600), WorldControls = session.WorldControls!.WithSalaryEnabled(true), SeeD = session.SeeD!.WithSalaryUiEnabled(true) with { SalaryMovementCounter = 123, RankPoints = 65535 } };
+        string outboundField = initializationAssets.LoadField(departure.FieldId).Name;
         var packet = new WorldTransition(11, 66, 61);
         session.Restore(departure);
-        using PreparedWorldEntry ticket = WorldEntryPreflight.Prepare(departure, directory, packet);
+        using PreparedWorldEntry ticket = WorldEntryPreflight.Prepare(departure, directory, packet, nativeSourceFieldName: outboundField);
         Assert.Same(departure, session.State);
         Assert.Equal(0, ticket.InitialState.Frame);
         Assert.Null(ticket.InitialState.NativeScriptedRuntime!.Path.Presentation[1].Angles);
@@ -49,14 +50,14 @@ public sealed class NativeBoatWorldTests
         Assert.Equal(beforeCallback.World.Z, scene.State.Z);
         byte[] pixels = scene.Render(320, 224);
         var replaySession = new GameSession(beforeCallback);
-        using WorldMapScene replay = new(replaySession, directory);
+        using WorldMapScene replay = new(replaySession, directory, nativeSourceFieldName: outboundField);
         Assert.Equal(1, replay.Apply(new PlayerAction(PlayerActionKind.Move, Horizontal: -1, Vertical: -1)).FramesAdvanced);
         Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(session.State), JsonSerializer.SerializeToElement(replaySession.State)));
         Assert.Equal(pixels, replay.Render(320, 224));
         // Only the just-executed action is replayed locally; this fixture is never
         // presented as a reconstructable New Game checkpoint.
         GameState restoredState = JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State))!;
-        using WorldMapScene restored = new(new GameSession(restoredState), directory);
+        using WorldMapScene restored = new(new GameSession(restoredState), directory, nativeSourceFieldName: outboundField);
         Assert.Equal(pixels, restored.Render(320, 224));
         NativeWorldPathOrientationReceipt orientation = path.Presentation[1].Orientation!;
         NativeWorldPathNodeProjection shiftedMiddle = orientation.Middle with { Words = orientation.Middle.Words with { X = unchecked((short)(orientation.Middle.Words.X + 1)) } };
@@ -69,7 +70,7 @@ public sealed class NativeBoatWorldTests
         NativeScriptedWorldRuntimeState alteredBoat = scene.State.NativeScriptedRuntime with { Path = alteredPath };
         var alteredSession = new GameSession(session.State with { World = scene.State with { NativeScriptedRuntime = alteredBoat } });
         GameState unchanged = alteredSession.State;
-        Assert.Throws<InvalidDataException>(() => new WorldMapScene(alteredSession, directory));
+        Assert.Throws<InvalidDataException>(() => new WorldMapScene(alteredSession, directory, nativeSourceFieldName: outboundField));
         Assert.Same(unchanged, alteredSession.State);
         scene.PrepareFieldEntry = (selection, final, location, salary) =>
         {
@@ -98,15 +99,16 @@ public sealed class NativeBoatWorldTests
         Assert.Equal(246, scene.LastDeparture!.Frame);
         AssertGroundSelection(session.State.DepartingWorldState.NativeScriptedRuntime!.GroundCache!, session.WorldProcess!, 1);
         Assert.Equal(pixels.Length, scene.Render(320, 224).Length);
-        Assert.Throws<NotSupportedException>(() => WorldEntryPreflight.Prepare(departure, directory, new WorldTransition(12, 66, -1)));
+        Assert.Throws<NotSupportedException>(() => WorldEntryPreflight.Prepare(departure, directory, new WorldTransition(12, 66, -1), nativeSourceFieldName: outboundField));
 
-        // This second isolated allocation uses the genuinely executed preceding boat callbacks,
-        // not a car seed or a patched retained world. Story135 selects the same original static-foot clause.
-        GameState returnDeparture = session.State with { WorldEntryMemory = session.State.WorldEntryMemory!.WriteBytes(256, 2, 135) };
+        // The second isolated allocation starts at the original return gateway and retains the executed outbound boat history.
+        // Story 135 selects the same original static-foot clause.
+        GameState returnDeparture = session.State with { FieldId = 340, FieldArrival = null, FieldLoadContext = null, WorldEntryMemory = session.State.WorldEntryMemory!.WriteBytes(256, 2, 135) };
+        string returnField = initializationAssets.LoadField(returnDeparture.FieldId).Name;
         NativeSavedWorldScriptedReturn outboundReturn = returnDeparture.SavedWorld!.ScriptedReturn!;
         var returnPacket = new WorldTransition(12, 66, 60);
-        Assert.Throws<InvalidDataException>(() => WorldEntryPreflight.Prepare(returnDeparture with { DepartingWorldState = returnDeparture.DepartingWorldState! with { Frame = 245 } }, directory, returnPacket));
-        Assert.Throws<NotSupportedException>(() => WorldEntryPreflight.Prepare(returnDeparture with { DepartingWorldState = previous }, directory, returnPacket));
+        Assert.Throws<InvalidDataException>(() => WorldEntryPreflight.Prepare(returnDeparture with { DepartingWorldState = returnDeparture.DepartingWorldState! with { Frame = 245 } }, directory, returnPacket, nativeSourceFieldName: returnField));
+        Assert.Throws<NotSupportedException>(() => WorldEntryPreflight.Prepare(returnDeparture with { DepartingWorldState = previous }, directory, returnPacket, nativeSourceFieldName: returnField));
         NativeScriptedWorldLoadReceipt expectedReturnLoad = outboundReturn.Load with { SourceWorldFrame = returnDeparture.DepartingWorldState!.Frame };
         if (reloadBeforeReturn)
         {
@@ -114,7 +116,7 @@ public sealed class NativeBoatWorldTests
             returnDeparture = returnDeparture with { SavedWorld = GameplaySaveWorldResume.RestoreSavedWorld(savedWorld, initial, 135), DepartingWorldState = null };
             expectedReturnLoad = expectedReturnLoad with { SourceWorldFrame = 0, RetainedBodyYaw = 0, RetainedCameraVelocity = 0 };
         }
-        using PreparedWorldEntry returnTicket = WorldEntryPreflight.Prepare(returnDeparture, directory, returnPacket);
+        using PreparedWorldEntry returnTicket = WorldEntryPreflight.Prepare(returnDeparture, directory, returnPacket, nativeSourceFieldName: returnField);
         Assert.Equal(expectedReturnLoad, returnTicket.InitialState.NativeScriptedRuntime!.Load);
         Assert.Equal(returnDeparture.SavedWorld, returnTicket.InitialSavedWorld);
         AssertGroundSelection(returnTicket.InitialState.NativeScriptedRuntime.GroundCache!, session.WorldProcess!, 1);
@@ -134,14 +136,14 @@ public sealed class NativeBoatWorldTests
         Assert.Equal(returnDeparture.SavedWorld, session.State.SavedWorld);
         byte[] returnPixels = returning.Render(320, 224);
         GameState returningRestored = JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State))!;
-        using (WorldMapScene restoredReturn = new(new GameSession(returningRestored), directory))
+        using (WorldMapScene restoredReturn = new(new GameSession(returningRestored), directory, nativeSourceFieldName: returnField))
         {
             Assert.Equal(returnPixels, restoredReturn.Render(320, 224));
         }
         PlayerActionResult returned = returning.Apply(new PlayerAction(PlayerActionKind.Wait, Frames: 1000));
         Assert.Equal(PlayerTriggerKind.FieldTransition, returned.Trigger.Kind);
         Assert.Equal(123, session.State.FieldId);
-        Assert.Equal(260, session.State.PreviousFieldId);
+        Assert.Equal(returnDeparture.FieldId, session.State.PreviousFieldId);
         Assert.Equal((ushort)135, session.State.SavedWorld!.ScriptedReturn!.StoryWord);
         Assert.Equal(returnPacket, session.State.SavedWorld.ScriptedReturn.Packet);
         Assert.Equal(expectedReturnLoad, session.State.SavedWorld.ScriptedReturn.Load);
@@ -150,7 +152,7 @@ public sealed class NativeBoatWorldTests
 
         // A structural ordinary loader continuation consumes the process metadata
         // established by these boat callbacks; no intervening field travel is claimed.
-        using PreparedWorldEntry footTicket = WorldEntryPreflight.Prepare(session.State, directory, new WorldTransition(1, 1, -1));
+        using PreparedWorldEntry footTicket = WorldEntryPreflight.Prepare(session.State, directory, new WorldTransition(1, 1, -1), nativeSourceFieldName: outboundField);
         AssertGroundSelection(footTicket.InitialState.NativeFootRuntime!.GroundCache!, session.WorldProcess!, 1);
     }
 
