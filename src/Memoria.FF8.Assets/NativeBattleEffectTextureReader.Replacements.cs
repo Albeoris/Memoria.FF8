@@ -53,6 +53,11 @@ public static partial class NativeBattleEffectTextureReader
 
     public static NativeBattleSamplerTexture? TrySelectModelBinding(NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, IReadOnlyList<NativeBattleTextureReplacement> replacements, string? textureSourceOwner = null, NativeBattlePrimitiveTextureWindow? coverage = null)
     {
+        return TrySelectModelBinding(state, page, clut, u, v, width, height, retainedPixels, replacements, textureSourceOwner, coverage, null);
+    }
+
+    public static NativeBattleSamplerTexture? TrySelectModelBinding(NativeBattleEffectTextureState state, ushort page, ushort clut, int u, int v, int width, int height, NativeBattlePcTextureWindowPixels? retainedPixels, IReadOnlyList<NativeBattleTextureReplacement> replacements, string? textureSourceOwner, NativeBattlePrimitiveTextureWindow? coverage, NativeBattleModelTextureProofs? proofs)
+    {
         NativeBattlePrimitiveTextureWindow sampled = coverage ?? new(u, v, width, height);
         NativeBattleTextureReplacement? selected = null;
         foreach (NativeBattleTextureReplacement replacement in replacements)
@@ -66,7 +71,7 @@ public static partial class NativeBattleEffectTextureReader
             int top = Math.Max(sampled.Y, replacement.V);
             int right = Math.Min(sampled.X + sampled.Width, replacement.U + replacement.Width);
             int bottom = Math.Min(sampled.Y + sampled.Height, replacement.V + replacement.Height);
-            if (replacement.SourceOwner is null && !MatchesModelReplacement(state, page, clut, retainedPixels, replacement, left, top, right, bottom))
+            if (replacement.SourceOwner is null && !MatchesModelReplacement(state, page, clut, retainedPixels, replacement, left, top, right, bottom, proofs))
             {
                 continue;
             }
@@ -277,20 +282,20 @@ public static partial class NativeBattleEffectTextureReader
 
     }
 
-    private static bool MatchesModelReplacement(NativeBattleEffectTextureState state, ushort page, ushort clut, NativeBattlePcTextureWindowPixels? retainedPixels, NativeBattleTextureReplacement replacement, int left, int top, int right, int bottom)
+    private static bool MatchesModelReplacement(NativeBattleEffectTextureState state, ushort page, ushort clut, NativeBattlePcTextureWindowPixels? retainedPixels, NativeBattleTextureReplacement replacement, int left, int top, int right, int bottom, NativeBattleModelTextureProofs? proofs = null)
     {
         int depth = (page >> 7) & 3;
-        int paletteSize = depth == 0 ? 16 : depth == 1 ? 256 : 0;
-        int paletteX = (clut & 63) * 16;
-        int paletteY = (clut & 0x7FFF) >> 6;
-        int paletteStart = paletteY * 1024 + paletteX;
-        Span<byte> palette = stackalloc byte[512];
-        if (replacement.PaletteWords.Length != paletteSize * 2 || paletteStart > 1024 * 512 - paletteSize)
+        if (proofs is not null && retainedPixels is not null)
         {
-            return false;
+            switch (proofs.Check(state, page, clut, retainedPixels, replacement))
+            {
+                case NativeBattleModelTextureProofs.Result.PaletteMismatch:
+                    return false;
+                case NativeBattleModelTextureProofs.Result.AllWordsMatch:
+                    return true;
+            }
         }
-        state.ReadVramInto(2 * paletteStart, palette[..(paletteSize * 2)]);
-        if (!palette[..(paletteSize * 2)].SequenceEqual(replacement.PaletteWords.AsSpan()))
+        else if (!MatchesModelPalette(state, depth, clut, replacement))
         {
             return false;
         }
@@ -312,6 +317,21 @@ public static partial class NativeBattleEffectTextureReader
             }
         }
         return true;
+    }
+
+    internal static bool MatchesModelPalette(NativeBattleEffectTextureState state, int depth, ushort clut, NativeBattleTextureReplacement replacement)
+    {
+        int paletteSize = depth == 0 ? 16 : depth == 1 ? 256 : 0;
+        int paletteX = (clut & 63) * 16;
+        int paletteY = (clut & 0x7FFF) >> 6;
+        int paletteStart = paletteY * 1024 + paletteX;
+        Span<byte> palette = stackalloc byte[512];
+        if (replacement.PaletteWords.Length != paletteSize * 2 || paletteStart > 1024 * 512 - paletteSize)
+        {
+            return false;
+        }
+        state.ReadVramInto(2 * paletteStart, palette[..(paletteSize * 2)]);
+        return palette[..(paletteSize * 2)].SequenceEqual(replacement.PaletteWords.AsSpan());
     }
 
     private static int DivideCeiling(long numerator, int denominator) => checked((int)((numerator + denominator - 1) / denominator));

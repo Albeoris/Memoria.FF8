@@ -250,6 +250,69 @@ public sealed class NativeBattleModelMaterialRenderingTests
     }
 
     [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    public void RetainedModelProofKeepsPartialWordAndLivePaletteValidation(int depth, bool unaligned)
+    {
+        int pixelsPerWord = 4 >> depth;
+        int u = 2 * pixelsPerWord;
+        const int wordWidth = 3;
+        const int height = 4;
+        byte[] palette = new byte[depth == 0 ? 32 : 512];
+        palette[2] = 31;
+        byte[] expected = Enumerable.Range(1, wordWidth * height * 2).Select(value => (byte)value).ToArray();
+        byte[] words = expected.ToArray();
+        if (unaligned)
+        {
+            for (int row = 0; row < height; row++)
+            {
+                int start = row * wordWidth * 2;
+                words.AsSpan(start, 4).CopyTo(words.AsSpan(start + 2, 4));
+            }
+        }
+        ushort page = (ushort)(depth << 7);
+        NativeBattlePrimitiveTextureWindow window = new(u + 1, 3, 2 * pixelsPerWord + 1, 2);
+        NativeBattlePrimitiveTextureWindow full = new(u, 2, wordWidth * pixelsPerWord, height);
+        PixelImage image = new(wordWidth * pixelsPerWord, height);
+        NativeBattleTextureReplacement replacement = new(page, Clut, u + (unaligned ? 1 : 0), 2, wordWidth * pixelsPerWord, height,
+            image, wordWidth, expected.ToImmutableArray(), palette.ToImmutableArray())
+        {
+            NativeBattleSampling = new(TextureNativeBattleAllocation.MonsterAtlas, new(() => image), 0, 0, image.Width, image.Height)
+        };
+        NativeBattleModelTextureProofs proofs = new();
+        NativeBattleEffectTextureState original = State(words, palette);
+        NativeBattlePcTextureWindowPixels retained = Capture(original);
+        Assert.Equal(unaligned ? NativeBattleModelTextureProofs.Result.CheckRegion : NativeBattleModelTextureProofs.Result.AllWordsMatch, proofs.Check(original, page, Clut, retained, replacement));
+        Assert.Same(image, Select(original, retained)?.Image);
+
+        byte[] outsideWords = words.ToArray();
+        outsideWords[0] ^= 0x80;
+        NativeBattleEffectTextureState outside = State(outsideWords, palette);
+        Assert.Same(image, Select(original, Capture(outside))?.Image);
+
+        byte[] changedWords = words.ToArray();
+        changedWords[2 * wordWidth * 2 + 5] ^= 0x80;
+        NativeBattleEffectTextureState changed = State(changedWords, palette);
+        Assert.Null(Select(original, Capture(changed)));
+        byte[] changedPalette = palette.ToArray();
+        changedPalette[2] = 63;
+        Assert.Null(Select(State(words, changedPalette), retained));
+
+        static NativeBattleEffectTextureState State(byte[] words, byte[] palette) => NativeBattleEffectTextureState.FromColdProcess()
+            .Upload45BD30(2, 2, wordWidth, height, words).Upload45BD30(0, 256, (short)(palette.Length / 2), 1, palette);
+
+        NativeBattlePcTextureWindowPixels Capture(NativeBattleEffectTextureState state) => NativeBattlePcTextureWindowPixels.Capture(depth * 32, full, state);
+
+        NativeBattleSamplerTexture? Select(NativeBattleEffectTextureState state, NativeBattlePcTextureWindowPixels pixels)
+        {
+            NativeBattleSamplerTexture? actual = NativeBattleEffectTextureReader.TrySelectModelBinding(state, page, Clut, window.X, window.Y, window.Width, window.Height, pixels, [replacement], null, window, proofs);
+            Assert.Equal(NativeBattleEffectTextureReader.TrySelectModelBinding(state, page, Clut, window.X, window.Y, window.Width, window.Height, pixels, [replacement], coverage: window), actual);
+            return actual;
+        }
+    }
+
+    [Theory]
     [InlineData(false, 16, true)]
     [InlineData(true, 18, true)]
     [InlineData(true, 16, false)]

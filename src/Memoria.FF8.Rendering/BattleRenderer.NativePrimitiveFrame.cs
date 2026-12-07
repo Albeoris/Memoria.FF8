@@ -1212,6 +1212,7 @@ public sealed partial class BattleRenderer
         BeginNativeSamplerSubmission(null);
         ClearNativeModelTextureVariants();
         stageCompositionMemo.Clear();
+        nativeSamplerModelProofs.Clear();
     }
 
     public NativeBattleRawTextureContentSummary InspectNativeRawTextureContent()

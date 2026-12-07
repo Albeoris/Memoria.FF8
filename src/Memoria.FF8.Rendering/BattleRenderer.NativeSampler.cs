@@ -12,6 +12,7 @@ public sealed partial class BattleRenderer
     private readonly Dictionary<NativeTextureKey, NativeBattleSamplerTexture?> nativeSamplerEffects = [];
     private readonly Dictionary<NativeTextureKey, bool> nativeSamplerModelAvailability = [];
     private readonly Dictionary<(NativeTextureKey Texture, NativeBattlePrimitiveTextureWindow? Coverage), NativeSamplerMaterial> nativeSamplerMaterials = [];
+    private readonly NativeBattleModelTextureProofs nativeSamplerModelProofs = new();
     private readonly Dictionary<NativeTextureKey, NativeBattleTextureReplacement?> nativePointModelReplacements = [];
     private readonly Dictionary<(int Page, int Clut, string? Owner, string? Actor), NativeBattleTextureReplacement[]> nativeSamplerModelCandidates = [];
     private readonly Dictionary<(int Page, int Clut, string Owner), NativeBattleTextureReplacement?> nativeStagePageCandidates = [];
@@ -211,13 +212,13 @@ public sealed partial class BattleRenderer
             NativeBattleTextureReplacement[] candidates = GetNativeModelSamplerCandidates(key with { ModelTextureActorId = null });
             if (candidates.Length != 0)
             {
-                model = NativeBattleEffectTextureReader.TrySelectModelBinding(textures, key.Page, key.Clut, key.X, key.Y, key.Width, key.Height, key.Pixels, candidates, key.TextureSourceOwner, coverage);
+                model = NativeBattleEffectTextureReader.TrySelectModelBinding(textures, key.Page, key.Clut, key.X, key.Y, key.Width, key.Height, key.Pixels, candidates, key.TextureSourceOwner, coverage, nativeSamplerModelProofs);
                 if (model is null && key.ModelTextureActorId is not null && coverage is { } covered)
                 {
                     // Across a material seam, the authored atlas neighbour can differ from the live native page.
                     NativeBattlePrimitiveTextureWindow neighbours = new(covered.X - 1, covered.Y - 1, covered.Width + 2, covered.Height + 2);
                     NativeBattleTextureReplacement[] owned = GetNativeModelSamplerCandidates(key);
-                    model = NativeBattleEffectTextureReader.TrySelectModelBinding(textures, key.Page, key.Clut, key.X, key.Y, key.Width, key.Height, key.Pixels, owned, key.TextureSourceOwner, neighbours);
+                    model = NativeBattleEffectTextureReader.TrySelectModelBinding(textures, key.Page, key.Clut, key.X, key.Y, key.Width, key.Height, key.Pixels, owned, key.TextureSourceOwner, neighbours, nativeSamplerModelProofs);
                 }
                 if (model is not null && !CanSelectModelSampler(key, textures, capabilities, sample))
                 {
