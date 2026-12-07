@@ -16,6 +16,7 @@ internal sealed class BattleSceneFrameRecorder : IDisposable
     private string? unavailable;
     private BattleSceneRecordingBlock? blocked;
     private BattleSceneRecordedPhase? replayed;
+    private int sourceAlignmentEpoch = -1;
     private Task? retirement;
     private bool suspended;
     private long acquiredFrames;
@@ -37,6 +38,7 @@ internal sealed class BattleSceneFrameRecorder : IDisposable
     internal BattleSceneRecordingBlock? Blocked => Volatile.Read(ref blocked) is { } current && current.Generation == mailbox.Generation ? current : null;
     internal BattleSceneRecordingCounts Counts => new(Interlocked.Read(ref acquiredFrames), Interlocked.Read(ref replayedFrames), Interlocked.Read(ref unavailableDisplaySlots), Interlocked.Read(ref unavailableSourceSlots), Interlocked.Read(ref unavailableStorageSlots), Interlocked.Read(ref expiredRecordings), Interlocked.Read(ref openedResourceBytes));
     internal bool RejectedByDisplayFloor { get; private set; }
+    internal bool NeedsSourceAlignment => Volatile.Read(ref sourceAlignmentEpoch) == mailbox.Generation;
 
     internal bool TryAcquire(long now, BattleSceneRecordedPhase? minimum = null)
     {
@@ -185,7 +187,7 @@ internal sealed class BattleSceneFrameRecorder : IDisposable
                 }
                 BattleFrameTimeline clock = new(opening.Current.Source.Callback, opening.Current.NativeDue, displayRate, opening.Current.StartingPhase, interpolationBuffer);
                 Volatile.Write(ref timeline, new(clock, epoch));
-                RecordTimeline(scene, clock, opening.Current.Source.Generation, epoch);
+                RecordTimeline(scene, clock, opening.Current.Source.Generation, opening.Current.Source.Callback, epoch);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -207,9 +209,10 @@ internal sealed class BattleSceneFrameRecorder : IDisposable
 
         bool IsCurrent(int epoch) => !Volatile.Read(ref suspended) && mailbox.Generation == epoch;
 
-        void RecordTimeline(BattleScenePresentation scene, BattleFrameTimeline clock, object generation, int epoch)
+        void RecordTimeline(BattleScenePresentation scene, BattleFrameTimeline clock, object generation, long openingCallback, int epoch)
         {
             long lastPrepared = -1;
+            long missingSince = 0;
             UiRect nativeViewport = new(viewport.X + projection.X * viewport.Width / width, viewport.Y + projection.Y * viewport.Height / height, projection.Width * viewport.Width / width, projection.Height * viewport.Height / height);
             for (long slot = Math.Max(0, clock.SlotAt(Stopwatch.GetTimestamp())); IsCurrent(epoch); slot++)
             {
@@ -307,6 +310,11 @@ internal sealed class BattleSceneFrameRecorder : IDisposable
                     }
                     break;
                 }
+                if (foundSource)
+                {
+                    missingSince = 0;
+                    Interlocked.CompareExchange(ref sourceAlignmentEpoch, -1, epoch);
+                }
                 if (!startedRecording && IsCurrent(epoch))
                 {
                     if (foundSource)
@@ -316,6 +324,11 @@ internal sealed class BattleSceneFrameRecorder : IDisposable
                     else
                     {
                         Interlocked.Increment(ref unavailableSourceSlots);
+                        missingSince = missingSince == 0 ? frame.Deadline : missingSince;
+                        if (latest() is { } currentWindow && BattleFrameTimeline.NeedsSourceAlignment(currentWindow, openingCallback, frame.Callback, expires - missingSince))
+                        {
+                            Volatile.Write(ref sourceAlignmentEpoch, epoch);
+                        }
                     }
                 }
             }

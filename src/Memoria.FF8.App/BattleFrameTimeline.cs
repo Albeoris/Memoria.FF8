@@ -39,6 +39,17 @@ internal sealed class BattleFrameTimeline
         return visible.Position.Callback == sourceCallback - 1 ? visible.Position.Phase : 0;
     }
 
+    internal static bool NeedsSourceAlignment(BattleSceneFrameWindow window, long openingCallback, long expectedCallback, long missingTicks)
+    {
+        long newest = window.Current.Source.Callback;
+        if (missingTicks < NativePairTicks / 2 || newest <= openingCallback ||
+            !window.TryGetInterval(newest, out BattleSceneEndpoint? previous, out _))
+        {
+            return false;
+        }
+        return expectedCallback < previous.Source.Callback || expectedCallback > newest;
+    }
+
     internal bool TrySampleWindow(long timestamp, BattleSceneFrameWindow window, [NotNullWhen(true)] out BattleSceneEndpoint? previous, [NotNullWhen(true)] out BattleSceneEndpoint? current, out float phase)
     {
         long slot = SlotAt(timestamp);

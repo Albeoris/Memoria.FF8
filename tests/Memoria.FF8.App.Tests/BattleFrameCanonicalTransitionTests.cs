@@ -83,5 +83,26 @@ public sealed class BattleFrameCanonicalTransitionTests
         Assert.InRange((next.Callback - delayed.Callback) + next.Phase - delayed.Phase, 15.49999, 15.50001);
     }
 
+    [Theory]
+    [InlineData(60)]
+    [InlineData(120)]
+    public void RebaseRequiresAnAdvancedAvailablePairAndSustainedWrongSource(int displayRate)
+    {
+        const long opening = 100;
+        long sourceInterval = 2 * Stopwatch.Frequency / 31;
+        long oneDisplay = (Stopwatch.Frequency + displayRate - 1) / displayRate;
+        object generation = new();
+        BattleSceneEndpoint previous = Endpoint(generation, opening + 1, 0);
+        BattleSceneEndpoint current = Endpoint(generation, opening + 2, sourceInterval);
+        BattleSceneFrameWindow available = new(null, previous, current);
+
+        Assert.False(BattleFrameTimeline.NeedsSourceAlignment(available, opening, opening + 3, oneDisplay));
+        Assert.False(BattleFrameTimeline.NeedsSourceAlignment(available, opening, opening + 2, 2 * sourceInterval));
+        Assert.False(BattleFrameTimeline.NeedsSourceAlignment(available, opening + 2, opening + 3, 2 * sourceInterval));
+        Assert.False(BattleFrameTimeline.NeedsSourceAlignment(new(null, Endpoint(generation, opening, 0), current), opening, opening + 3, 2 * sourceInterval));
+        Assert.True(BattleFrameTimeline.NeedsSourceAlignment(available, opening, opening + 3, 2 * sourceInterval));
+        Assert.True(BattleFrameTimeline.NeedsSourceAlignment(available, opening, opening, 2 * sourceInterval));
+    }
+
     private static BattleSceneEndpoint Endpoint(object generation, long callback, long timestamp) => new(new(generation, callback, null, null, default), timestamp, callback);
 }

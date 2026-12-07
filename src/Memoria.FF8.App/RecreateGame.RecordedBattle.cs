@@ -265,6 +265,10 @@ internal sealed partial class RecreateGame
         BattleScenePresentation.FrameSource source = battleScene!.CaptureRecordingFrame(active, current.Generation, style);
         battleScene.PrimeFrame(source with { Generation = active });
         current.Publish(source);
+        if (current.Recorder.NeedsSourceAlignment)
+        {
+            current.AlignSourceClock();
+        }
         current.Timer = active.NativeExamTimer is { DisplayEnabled: true } timer ? timer : null;
 
         var hud = battleHud!;
@@ -469,6 +473,7 @@ internal sealed partial class RecreateGame
         internal BattleSceneRecordedFrame? LastDrawn { get; set; }
         internal long LastPresent { get; set; }
         internal long LastActualPresent { get; set; }
+        internal int SourceClockAlignments { get; private set; }
         internal long PresentationRetryInterval => (2 * Stopwatch.Frequency + FramesPerSecond - 1) / FramesPerSecond;
         internal CanonicalBattleSample? FallbackSample { get; set; }
         internal BattleSceneRecordedPhase? LastDisplayPhase { get; set; }
@@ -502,6 +507,28 @@ internal sealed partial class RecreateGame
                 Suspended = false;
                 Recorder.Resume();
             }
+        }
+
+        internal void AlignSourceClock()
+        {
+            if (Window is not { } retained ||
+                !retained.TryGetInterval(retained.Current.Source.Callback, out BattleSceneEndpoint? earlier, out BattleSceneEndpoint? latest))
+            {
+                return;
+            }
+            Recorder.Suspend();
+            Generation = new();
+            long now = Stopwatch.GetTimestamp();
+            BattleSceneEndpoint endpoint = latest with
+            {
+                Source = latest.Source with { Generation = Generation },
+                NativeDue = now,
+                StartingPhase = BattleFrameTimeline.ReadStartingPhase(latest.Source.Callback, LastDisplayPhase)
+            };
+            BattleSceneEndpoint previous = earlier with { Source = earlier.Source with { Generation = Generation } };
+            Volatile.Write(ref window, new(null, previous, endpoint));
+            SourceClockAlignments++;
+            Recorder.Resume();
         }
 
         internal void Publish(BattleScenePresentation.FrameSource source)
