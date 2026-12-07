@@ -10,7 +10,10 @@ internal sealed class NativeBattlePackedCommandDeliveries
     private readonly Page[] pages;
     private NativeBattleLogicalResolvedCommand[]?[]? referencePages;
 
-    private readonly record struct Page(uint[] Sources, byte[] ModeRuns, NativeBattlePrimitiveDrawMode[] Modes);
+    private readonly record struct Page(uint FirstSource, uint[]? ExplicitSources, byte[] ModeRuns, NativeBattlePrimitiveDrawMode[] Modes)
+    {
+        internal uint ReadSource(int slot) => ExplicitSources is { } sources ? sources[slot] : FirstSource + (uint)slot;
+    }
 
     private NativeBattlePackedCommandDeliveries(NativeBattleCommandPages<NativeBattleLogicalCommandReference> source, Page[] pages, int length, int firstSceneCopy, bool mayReferenceSceneSource, int requiredTextureSnapshots)
     {
@@ -37,12 +40,12 @@ internal sealed class NativeBattlePackedCommandDeliveries
     internal byte ReadPass(int index)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)Length, nameof(index));
-        return (byte)(pages[index / PageSize].Sources[index % PageSize] >> 30);
+        return (byte)(pages[index / PageSize].ReadSource(index % PageSize) >> 30);
     }
 
     private NativeBattleLogicalResolvedCommand Read(in Page page, int slot)
     {
-        uint packed = page.Sources[slot];
+        uint packed = page.ReadSource(slot);
         return new(source[(int)(packed & IndexMask)], page.Modes[page.ModeRuns[slot]], (byte)(packed >> 30));
     }
 
@@ -74,7 +77,8 @@ internal sealed class NativeBattlePackedCommandDeliveries
     {
         private readonly List<Page> pages = [];
         private readonly NativeBattlePrimitiveDrawMode[] runs = new NativeBattlePrimitiveDrawMode[PageSize];
-        private uint[]? sources;
+        private uint firstSource;
+        private uint[]? explicitSources;
         private byte[]? modeRuns;
         private int runCount;
         private int length;
@@ -84,8 +88,9 @@ internal sealed class NativeBattlePackedCommandDeliveries
         internal void Add(int sourceIndex, byte opcode, byte pass, NativeBattlePrimitiveDrawMode mode)
         {
             int slot = length % PageSize;
-            byte run = BeginRun(slot, mode);
-            sources![slot] = (uint)sourceIndex | (uint)pass << 30;
+            uint source = (uint)sourceIndex | (uint)pass << 30;
+            byte run = BeginRun(slot, source, mode);
+            StoreSources(slot, 1, source);
             modeRuns![slot] = run;
             RecordReplayFacts(opcode, pass, mode);
             length++;
@@ -99,24 +104,21 @@ internal sealed class NativeBattlePackedCommandDeliveries
             {
                 int slot = length % PageSize;
                 int count = Math.Min(endSourceIndex - sourceIndex, PageSize - slot);
-                byte run = BeginRun(slot, mode);
-                Span<uint> pageSources = sources!.AsSpan(slot, count);
-                for (int index = 0; index < pageSources.Length; index++)
-                {
-                    pageSources[index] = encodedSource++;
-                }
+                byte run = BeginRun(slot, encodedSource, mode);
+                StoreSources(slot, count, encodedSource);
                 modeRuns.AsSpan(slot, count).Fill(run);
                 sourceIndex += count;
+                encodedSource += (uint)count;
                 length += count;
             }
         }
 
-        private byte BeginRun(int slot, NativeBattlePrimitiveDrawMode mode)
+        private byte BeginRun(int slot, uint source, NativeBattlePrimitiveDrawMode mode)
         {
             if (slot == 0)
             {
                 CompletePage();
-                sources = new uint[PageSize];
+                firstSource = source;
                 modeRuns = new byte[PageSize];
             }
             if (runCount == 0 || !ReferenceEquals(mode, runs[runCount - 1]))
@@ -124,6 +126,29 @@ internal sealed class NativeBattlePackedCommandDeliveries
                 runs[runCount++] = mode;
             }
             return (byte)(runCount - 1);
+        }
+
+        private void StoreSources(int slot, int count, uint source)
+        {
+            uint[]? rows = explicitSources;
+            if (rows is null)
+            {
+                if (source == firstSource + (uint)slot)
+                {
+                    return;
+                }
+                // A skipped source row or a pass boundary ends the implicit progression.
+                explicitSources = rows = new uint[PageSize];
+                for (int prior = 0; prior < slot; prior++)
+                {
+                    rows[prior] = firstSource + (uint)prior;
+                }
+            }
+            Span<uint> destination = rows.AsSpan(slot, count);
+            for (int index = 0; index < destination.Length; index++)
+            {
+                destination[index] = source + (uint)index;
+            }
         }
 
         private void RecordReplayFacts(byte opcode, byte pass, NativeBattlePrimitiveDrawMode mode)
@@ -146,10 +171,10 @@ internal sealed class NativeBattlePackedCommandDeliveries
 
         private void CompletePage()
         {
-            if (sources is not null)
+            if (modeRuns is not null)
             {
-                pages.Add(new(sources, modeRuns!, runs.AsSpan(0, runCount).ToArray()));
-                sources = null;
+                pages.Add(new(firstSource, explicitSources, modeRuns, runs.AsSpan(0, runCount).ToArray()));
+                explicitSources = null;
                 modeRuns = null;
                 runCount = 0;
             }
