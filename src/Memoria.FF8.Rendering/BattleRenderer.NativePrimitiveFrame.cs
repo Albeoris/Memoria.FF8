@@ -369,7 +369,8 @@ public sealed partial class BattleRenderer
         }
         // Each selection still uses its ordered texture window and UV coverage as the lookup key.
         BeginNativeSamplerSubmission(replacements, pilotMaterials is not null ? textures : null, capabilities, replacementReuse.SameModels, replacementReuse.SameEffectSource);
-        NativeBattlePilotActorDrawPlan? actorDrawPlan = PreparePilotActorDraws(selectedPilot, pilotMaterials);
+        bool exactActorDraw = actorMaterials is not null && activePilotInterval is null && materialFrame is not null && ReferenceEquals(materialFrame, pilotInterval?.Earlier);
+        NativeBattlePilotActorDrawPlan? actorDrawPlan = PreparePilotActorDraws(exactActorDraw ? pilotInterval : selectedPilot, pilotMaterials, exactActorDraw);
         ReadOnlySpan<NativeBattlePilotActorDraw> actorDraws = actorDrawPlan is null ? default : actorDrawPlan.Rows;
         bool firstActorDraw = actorMaterials is not null && selectedPilot is { HasPreparedPolygonRows: false };
         int nextActorDraw = 0;
@@ -383,8 +384,9 @@ public sealed partial class BattleRenderer
             {
                 int rowIndex = nextActorDraw++;
                 ref readonly NativeBattlePilotActorDraw row = ref actorDraws[rowIndex];
-                bool submittedActor = firstActorDraw
-                    ? SubmitFirstPilotActorDraw(actorDrawPlan!, rowIndex, row, selectedPilot!, pilotMaterials!, actorMaterials!, viewportRenderer, overlayCamera, ref samplerState)
+                bool submittedActor = exactActorDraw
+                    ? SubmitExactPilotActorDraw(actorDrawPlan!, rowIndex, row, actorMaterials!, viewportRenderer, overlayCamera, ref samplerState)
+                    : firstActorDraw ? SubmitFirstPilotActorDraw(actorDrawPlan!, rowIndex, row, selectedPilot!, pilotMaterials!, actorMaterials!, viewportRenderer, overlayCamera, ref samplerState)
                     : SubmitPilotActorDraw(actorDrawPlan!, row, selectedPilot!, pilotMaterials!, viewportRenderer, overlayCamera, ref samplerState);
                 if (submittedActor)
                 {

@@ -10,12 +10,15 @@ public sealed partial class BattleRenderer
 {
     private readonly record struct NativeBattlePilotActorDraw(int SourceIndex, NativeBattlePilotGeometryReference Geometry, string Actor, NativeBattlePrimitiveDrawMode Mode, ulong Uvs, uint ColorA, uint ColorB, uint ColorC, uint ColorD, float BucketDepth, Vector3 LightOrigin, Vector3 LightNormal, ushort Flags, byte Pass, byte Opcode, byte Viewport, bool Perspective, bool CanLight);
     private readonly record struct NativeBattlePilotActorMaterial(NativeBattlePcTextureWindowPixels? Pixels, ushort Clut, bool Petrified);
+    private readonly record struct NativeBattlePilotActorExactCorner(BattleSceneScreenPoint Position, NativeBattlePrimitiveDepthVertex Depth);
+    private readonly record struct NativeBattlePilotActorExactDraw(NativeBattlePilotActorExactCorner A, NativeBattlePilotActorExactCorner B, NativeBattlePilotActorExactCorner C, NativeBattlePilotActorExactCorner D, bool Affine);
 
     private sealed class NativeBattlePilotActorDrawPlan
     {
         // The worker reads only values owned by the completed source frame. Material and device state stay with the renderer.
         private readonly List<NativeBattlePilotActorDraw> rows = [];
         private readonly List<NativeBattlePilotActorMaterial> earlyMaterials = [];
+        private readonly List<NativeBattlePilotActorExactDraw> exactRows = [];
         private readonly List<(NativeSoftwareNormalViewportDerived? Derived, NativeSoftwareViewportInputs? Inputs, bool Full)> viewportInputs = [];
         private readonly List<NativeBattlePrimitiveViewportProjector> viewports = [];
         internal ReadOnlySpan<NativeBattlePilotActorDraw> Rows => CollectionsMarshal.AsSpan(rows);
@@ -25,12 +28,14 @@ public sealed partial class BattleRenderer
 
         internal NativeBattlePrimitiveViewportProjector ReadViewport(int index) => viewports[index];
         internal NativeBattlePilotActorMaterial ReadMaterial(int index) => earlyMaterials[index];
+        internal ref readonly NativeBattlePilotActorExactDraw ReadExactDraw(int index) => ref CollectionsMarshal.AsSpan(exactRows)[index];
 
         internal void Clear()
         {
             Source = null;
             rows.Clear();
             earlyMaterials.Clear();
+            exactRows.Clear();
             viewportInputs.Clear();
             viewports.Clear();
         }
@@ -49,6 +54,7 @@ public sealed partial class BattleRenderer
             BucketMix = depth.BucketMix;
             float bucketStep = Math.Max((float)(0.9985 / (2 * NativeBattlePrimitiveOrdering.BattleTableLength)), 1f / 65536);
             NativeBattleLogicalCommandView view = default;
+            Span<NativeBattlePrimitiveDepthVertex> projected = stackalloc NativeBattlePrimitiveDepthVertex[4];
             int first = 0;
             while (first < frame.LastCommands.Length && frame.LastCommands.ReadPass(first) == 0)
             {
@@ -126,11 +132,27 @@ public sealed partial class BattleRenderer
                     pixels = snapshots[snapshot];
                 }
                 earlyMaterials.Add(new(pixels, (ushort)(words[2] >> 16), frame.PetrifiedEnemyActors?.Contains(actor) == true));
+                // Exact endpoint draws retain the authored screen coordinates and proxy depth interpolation inputs.
+                depth.Project461220(bucket, perspective, view.Flags20, depths, projected);
+                ReadOnlySpan<BattleSceneScreenPoint> points = view.ProjectedCoordinateSpan;
+                var pa = ReadExactCorner(words, points, projected, stride, 0);
+                var pb = ReadExactCorner(words, points, projected, stride, 1);
+                var pc = ReadExactCorner(words, points, projected, stride, 2);
+                var pd = quad ? ReadExactCorner(words, points, projected, stride, 3) : default;
+                bool affine = pa.Depth.ReciprocalW == 1 && pb.Depth.ReciprocalW == 1 && pc.Depth.ReciprocalW == 1 && (!quad || pd.Depth.ReciprocalW == 1);
+                exactRows.Add(new(pa, pb, pc, pd, affine));
             }
             if (cancellation.IsCancellationRequested)
             {
                 Clear();
             }
+        }
+
+        private static NativeBattlePilotActorExactCorner ReadExactCorner(ReadOnlySpan<uint> words, ReadOnlySpan<BattleSceneScreenPoint> points, ReadOnlySpan<NativeBattlePrimitiveDepthVertex> projected, int stride, int index)
+        {
+            uint coordinate = words[1 + stride * index];
+            BattleSceneScreenPoint point = points.IsEmpty ? new(unchecked((short)coordinate), unchecked((short)(coordinate >> 16))) : points[index];
+            return new(point, projected[index]);
         }
 
         private bool TryAddViewport(NativeBattlePrimitiveDrawMode mode, ushort flags, PixelBounds bounds, out byte viewport)
@@ -172,9 +194,9 @@ public sealed partial class BattleRenderer
         }
     }
 
-    private NativeBattlePilotActorDrawPlan? PreparePilotActorDraws(NativeBattlePilotInterval? interval, NativeBattlePilotTextureMaterial[]? materials)
+    private NativeBattlePilotActorDrawPlan? PreparePilotActorDraws(NativeBattlePilotInterval? interval, NativeBattlePilotTextureMaterial[]? materials, bool exact)
     {
-        if (materials is null || interval is null || TriangleRenderer is null || !interval.Earlier.SceneMotion)
+        if ((!exact && materials is null) || interval is null || TriangleRenderer is null || PilotDiagnosticsEnabled || !interval.Earlier.SceneMotion)
         {
             return null;
         }
@@ -203,7 +225,7 @@ public sealed partial class BattleRenderer
             actorDrawCancellation?.Dispose();
             actorDrawCancellation = null;
         }
-        if (pendingActorDrawPlan is null && interval.HasPreparedPolygonRows)
+        if (!exact && pendingActorDrawPlan is null && interval.HasPreparedPolygonRows)
         {
             NativeBattlePilotActorDrawPlan work = unusedActorDrawPlan ?? new();
             unusedActorDrawPlan = null;
@@ -223,27 +245,12 @@ public sealed partial class BattleRenderer
 
     private bool SubmitFirstPilotActorDraw(NativeBattlePilotActorDrawPlan plan, int rowIndex, in NativeBattlePilotActorDraw row, NativeBattlePilotInterval interval, NativeBattlePilotTextureMaterial[] materials, NativeBattlePilotActorMaterials actorMaterials, INativeBattleViewportRenderer? viewport, BattleCamera? overlayCamera, ref NativeBattleSamplerState samplerState)
     {
-        NativeBattlePilotActorMaterial expected = plan.ReadMaterial(rowIndex);
-        if (expected.Pixels is not { } pixels || actorMaterials.FindActorBank(row.Actor) is not { } bank)
-        {
-            return false;
-        }
         NativeBattleSamplerState selectedSampler = samplerState;
         if (TextureFiltering)
         {
             selectedSampler.ApplyDraw(row.Pass, row.Opcode, row.Mode);
         }
-        ref readonly NativeBattlePilotActorMaterials.Entry entry = ref CollectionsMarshal.GetValueRefOrNullRef(bank.Materials, row.Geometry.Identity);
-        if (Unsafe.IsNullRef(in entry))
-        {
-            return false;
-        }
-        ref readonly NativeBattlePilotActorMaterials.Inputs inputs = ref entry.Inputs;
-        bool affine = !row.Perspective;
-        // Compare the same native inputs used by the actor material cache without copying its stored entry.
-        if (inputs.Opcode != row.Opcode || inputs.PassLinear != selectedSampler.PassLinear || inputs.Affine != affine || inputs.Petrified != expected.Petrified ||
-            inputs.Uvs != row.Uvs || inputs.Clut != expected.Clut || inputs.WindowBits != row.Mode.TextureWindowBits || inputs.Page != row.Mode.TexturePage ||
-            inputs.Window != row.Mode.TextureSelection || inputs.Pixels != pixels)
+        if (!TryReadPreparedActorMaterial(row, plan.ReadMaterial(rowIndex), actorMaterials, selectedSampler.PassLinear, !row.Perspective, out NativeBattlePilotTextureMaterial material))
         {
             return false;
         }
@@ -253,12 +260,65 @@ public sealed partial class BattleRenderer
             return false;
         }
         NativeBattlePilotTextureMaterial previous = materials[polygon];
-        materials[polygon] = entry.Material;
+        materials[polygon] = material;
         if (SubmitPilotActorDraw(plan, row, interval, materials, viewport, overlayCamera, ref samplerState))
         {
             return true;
         }
         materials[polygon] = previous;
+        return false;
+    }
+
+    private bool SubmitExactPilotActorDraw(NativeBattlePilotActorDrawPlan plan, int rowIndex, in NativeBattlePilotActorDraw row, NativeBattlePilotActorMaterials actorMaterials, INativeBattleViewportRenderer? viewport, BattleCamera? overlayCamera, ref NativeBattleSamplerState samplerState)
+    {
+        ref readonly NativeBattlePilotActorExactDraw exact = ref plan.ReadExactDraw(rowIndex);
+        NativeBattleSamplerState selectedSampler = samplerState;
+        if (TextureFiltering)
+        {
+            selectedSampler.ApplyDraw(row.Pass, row.Opcode, row.Mode);
+        }
+        if (!TryReadPreparedActorMaterial(row, plan.ReadMaterial(rowIndex), actorMaterials, selectedSampler.PassLinear, exact.Affine, out NativeBattlePilotTextureMaterial material))
+        {
+            return false;
+        }
+        samplerState = selectedSampler;
+        if (viewport is not null)
+        {
+            viewport.UseFullViewport = false;
+        }
+        NativeBattlePrimitiveViewportProjector projector = plan.ReadViewport(row.Viewport);
+        int blend = row.Pass == 2 ? row.Mode.BlendMode!.Value : -1;
+        TriangleMaterial triangle = NativePrimitiveMaterial(material.Image, blend, row.Pass, true, material.Sampling.Sampler) with { NativeAlternatePaletteShift = material.Sampling.DevicePaletteShift, ColorGrade = GetActorDrawGrade(row, blend, overlayCamera) };
+        TriangleVertex a = SelectExactActorDrawVertex(row, exact.A, row.ColorA, 0, projector, material.Sampling);
+        TriangleVertex b = SelectExactActorDrawVertex(row, exact.B, row.ColorB, 1, projector, material.Sampling);
+        TriangleVertex c = SelectExactActorDrawVertex(row, exact.C, row.ColorC, 2, projector, material.Sampling);
+        SubmitActorDrawTriangle(row.Actor, a, b, c, triangle);
+        if ((row.Opcode & 8) != 0)
+        {
+            TriangleVertex d = SelectExactActorDrawVertex(row, exact.D, row.ColorD, 3, projector, material.Sampling);
+            SubmitActorDrawTriangle(row.Actor, b, d, c, triangle);
+        }
+        return true;
+    }
+
+    private static bool TryReadPreparedActorMaterial(in NativeBattlePilotActorDraw row, in NativeBattlePilotActorMaterial expected, NativeBattlePilotActorMaterials actorMaterials, bool? passLinear, bool affine, out NativeBattlePilotTextureMaterial material)
+    {
+        if (expected.Pixels is { } pixels && actorMaterials.FindActorBank(row.Actor) is { } bank)
+        {
+            ref readonly NativeBattlePilotActorMaterials.Entry entry = ref CollectionsMarshal.GetValueRefOrNullRef(bank.Materials, row.Geometry.Identity);
+            if (!Unsafe.IsNullRef(in entry))
+            {
+                ref readonly NativeBattlePilotActorMaterials.Inputs inputs = ref entry.Inputs;
+                if (inputs.Opcode == row.Opcode && inputs.PassLinear == passLinear && inputs.Affine == affine && inputs.Petrified == expected.Petrified &&
+                    inputs.Uvs == row.Uvs && inputs.Clut == expected.Clut && inputs.WindowBits == row.Mode.TextureWindowBits && inputs.Page == row.Mode.TexturePage &&
+                    inputs.Window == row.Mode.TextureSelection && inputs.Pixels == pixels)
+                {
+                    material = entry.Material;
+                    return true;
+                }
+            }
+        }
+        material = default;
         return false;
     }
 
@@ -341,6 +401,16 @@ public sealed partial class BattleRenderer
         Vector2 textureUv = new((byte)uv * window.ScaleU, (byte)(uv >> 8) * window.ScaleV);
         Vector4 diffuse = new Vector4((byte)color, (byte)(color >> 8), (byte)(color >> 16), (byte)(color >> 24)) / 255f;
         return new(position, depth, row.Perspective ? 1 / z : 1, textureUv * texture.Scale + texture.Offset, diffuse);
+    }
+
+    private static TriangleVertex SelectExactActorDrawVertex(in NativeBattlePilotActorDraw row, in NativeBattlePilotActorExactCorner vertex, uint color, int corner, in NativeBattlePrimitiveViewportProjector viewport, in NativeTextureSampling texture)
+    {
+        Vector2 position = viewport.Project(vertex.Position.X, vertex.Position.Y);
+        var window = row.Mode.TextureSelection!;
+        ushort uv = (ushort)(row.Uvs >> (corner * 16));
+        Vector2 textureUv = new((byte)uv * window.ScaleU, (byte)(uv >> 8) * window.ScaleV);
+        Vector4 diffuse = new Vector4((byte)color, (byte)(color >> 8), (byte)(color >> 16), (byte)(color >> 24)) / 255f;
+        return new(position, vertex.Depth.Depth, vertex.Depth.ReciprocalW, textureUv * texture.Scale + texture.Offset, diffuse);
     }
 
     private void SubmitActorDrawTriangle(string actor, in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial triangle)
