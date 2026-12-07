@@ -27,7 +27,7 @@ internal sealed class FrameCostSummary(string path)
         return string.IsNullOrWhiteSpace(path) ? null : new(path);
     }
 
-    internal void Presented(long presentEnd, in DiagnosticHostFramePhases phases, SceneKind scene, int? field, BattleSession? battle)
+    internal void Presented(long presentEnd, in DiagnosticHostFramePhases phases, SceneKind scene, int? field, BattleSession? battle, int? recordedEncounter = null, long? recordedCallback = null)
     {
         frames++;
         maximumForegroundCapture = Math.Max(maximumForegroundCapture, phases.AutoPlayCaptureState + phases.AutoPlayFreezeManifest);
@@ -37,13 +37,13 @@ internal sealed class FrameCostSummary(string path)
             slowFrames++;
             var graphics = battle?.Presentation?.Graphics;
             ushort? effect = graphics?.OriginalEffect?.RequestedEffect;
-            var context = new Context(scene, field, battle?.EncounterId, effect);
+            var context = new Context(scene, field, battle?.EncounterId ?? recordedEncounter, effect);
             AddContext(context, total, phases);
             bool rankUpdate = Qualifies(updates, phases.Update);
             bool rankDraw = Qualifies(draws, phases.Draw);
             if (rankUpdate || rankDraw)
             {
-                var sample = new FrameCost(frames, context, battle?.Frame, graphics?.Callback, ReadEnemyModels(battle), phases);
+                var sample = new FrameCost(frames, context, battle?.Frame, graphics?.Callback ?? recordedCallback, ReadEnemyModels(battle), phases);
                 if (rankUpdate)
                 {
                     AddRanked(updates, sample, phases.Update);

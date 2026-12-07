@@ -187,6 +187,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     protected override void Update(GameTime gameTime)
     {
+        if (DeferUpdateForBattleNativeWork(ref gameTime))
+        {
+            return;
+        }
         bool updated = false;
         try
         {
@@ -194,6 +198,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         finally
         {
+            if (pendingBattleNative is null && recordedBattle is not null && (ActiveBattle is not { } target || !CanRecordBattle(target)))
+            {
+                SuspendRecordedBattle();
+            }
             if (updated && physicalInput.CanRead && !userPaused && !capturingControls && !fieldFaulted && !fieldRenderFaulted && gameMenus?.IsOpen != true && !saveMenu.IsOpen && pendingCapture is null && battleEntryTransition is null && !playerLoadTransition.Active && worldTransfer is null)
             {
                 NativeVibrationProcessState? vibration = InFf7 ? ff7Scene?.VibrationProcess : debugBattle is null ? session.State.VibrationProcess : debugBattle.NativeVibrationProcess;
@@ -2220,6 +2228,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
     {
         if (disposing)
         {
+            CloseRecordedBattle();
             controllerFeedback?.Stop();
             editorSurface?.Dispose();
             AbandonRenderedAutoPlayPreparation();

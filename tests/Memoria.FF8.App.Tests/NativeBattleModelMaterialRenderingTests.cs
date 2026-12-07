@@ -155,6 +155,7 @@ public sealed class NativeBattleModelMaterialRenderingTests
         else
         {
             Assert.NotSame(authored, capture.Material.Texture);
+            Assert.Same(encoding, Bc7TextureLevel.Find(authored));
         }
 
         byte[] expected = new BattleRenderer(320, 216) { TextureFiltering = true }.RenderNativePrimitiveFrame(frame, textures, replacements: [replacement], effectTextureSource: new StageTextureSource(capture: false));

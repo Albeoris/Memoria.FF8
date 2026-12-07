@@ -21,7 +21,8 @@ internal enum BattleRenderTracePath
     Blank,
     Reused,
     Replay,
-    Interpolated
+    Interpolated,
+    Recorded
 }
 
 internal struct BattleRenderTraceFrame

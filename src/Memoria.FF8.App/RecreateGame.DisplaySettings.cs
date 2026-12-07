@@ -60,9 +60,9 @@ internal sealed partial class RecreateGame
         {
             updated = true;
             UpdateGameFrame(new GameTime(presentationTiming.SimulationTotal, step, gameTime.IsRunningSlowly));
-            return battleEntryTransition is null && pendingCapture is null && !playerLoadTransition.Active && !chocoboJourneyActive;
+            return pendingBattleNative is null && battleEntryTransition is null && pendingCapture is null && !playerLoadTransition.Active && !chocoboJourneyActive;
         });
-        if ((updated && !battlePresentationUpdated) || !CanAdvanceBattleRenderPhase)
+        if (pendingBattleNative is null && ((updated && !battlePresentationUpdated) || !CanAdvanceBattleRenderPhase))
         {
             presentationTiming.FreezePresentationFrame();
         }

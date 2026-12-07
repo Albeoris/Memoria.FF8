@@ -2,6 +2,13 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattleSession
 {
+    public bool WillAdvanceNativeGraphicsPresentation(TimeSpan elapsed)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(elapsed.Ticks);
+        return GuardianAnimationSkipPending || Presentation?.NativeGraphics is { } graphics &&
+            BattlePresentationTiming.Advance(graphics.PresentationSubticks, graphics.PresentationHalfSubtick, elapsed).Callbacks > 0;
+    }
+
     public void AdvanceNativeGraphicsPresentation(TimeSpan elapsed, TimeSpan? idleWorkBudget = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(elapsed.Ticks);

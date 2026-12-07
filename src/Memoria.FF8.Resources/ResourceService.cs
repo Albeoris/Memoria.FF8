@@ -35,6 +35,16 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
 
     public string ResourceLanguage { get; }
     public ResourceSourceDescriptor Source => source.Descriptor;
+
+    // Capture on the publisher. The new owner resolves its own texture contexts and opens its own installed source.
+    internal Func<IResourceSource, ResourceService> CaptureDetachedOwner()
+    {
+        Publication catalog = Volatile.Read(ref published) with { Values = ImmutableDictionary<TextureKey, TextureValue>.Empty };
+        ITextureReplacementResolver? publishedResolver = resolver;
+        string language = ResourceLanguage;
+        return installed => new ResourceService(installed, language) { published = catalog, resolver = publishedResolver };
+    }
+
     public T? GetSource<T>() where T : class => (source as IResourceSourceProvider)?.GetSource(typeof(T), this) as T ?? source as T;
     public bool HasEncodedReplacement(ResourceKey key) => Volatile.Read(ref published).Encoded.ContainsKey(key);
     public LocalizationCatalog Localization => Volatile.Read(ref published).Localization;

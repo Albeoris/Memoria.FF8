@@ -35,9 +35,23 @@ internal sealed partial class RecreateGame
 
     protected override void OnFramePresented(long presentBegin, long presentEnd)
     {
+        if (recordedBattle is { PresentedRecording: true, LastDrawn: { } frame } recorded)
+        {
+            bool observe = ObservePresentTiming;
+            var pacing = observe ? presentationPacer.TimingObservation : default;
+            DiagnosticHostFramePhases? sampled = diagnosticHostPhaseTiming.Enabled ? CompleteHostPresentationPhases() : null;
+            if (sampled is { } recordedPhases)
+            {
+                performanceTrace.Presented("Battle", recorded.SourceField, recorded.Encounter, presentBegin, presentEnd, pacing, recordedPhases);
+                frameCosts?.Presented(presentEnd, recordedPhases, recorded.SourceScene, recorded.SourceField, null, recorded.Encounter, frame.Phase.Earlier);
+            }
+            PresentedFrameObserver?.Invoke(presentBegin, presentEnd, pacing, sampled);
+            UpdateFpsAfterPresent();
+            return;
+        }
         playerLoadTransition.Presented();
         bool observePacing = ObservePresentTiming;
-        DiagnosticHostFramePhases? phases = diagnosticHostPhaseTiming.Enabled ? diagnosticHostPhaseTiming.CompleteInterval() : null;
+        DiagnosticHostFramePhases? phases = diagnosticHostPhaseTiming.Enabled ? CompleteHostPresentationPhases() : null;
         using DiagnosticHostPhaseTiming.Scope postPresentTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.PostPresent);
         long visualTimestamp = diagnosticTelemetry?.VisualChangesEnabled == true ? Stopwatch.GetTimestamp() : 0;
         PresentationPacerObservation pacer = observePacing ? presentationPacer.TimingObservation : default;
@@ -82,6 +96,19 @@ internal sealed partial class RecreateGame
         }
         AdvanceEffectPreview();
         presentationPacer.ObserveTiming(observePacing);
+        UpdateFpsLabel(now);
+    }
+
+    private void UpdateFpsAfterPresent()
+    {
+        TimeSpan now = Stopwatch.GetElapsedTime(presentationClockStarted);
+        visualFrameRate?.Presented(now);
+        presentationPacer.ObserveTiming(ObservePresentTiming);
+        UpdateFpsLabel(now);
+    }
+
+    private void UpdateFpsLabel(TimeSpan now)
+    {
         if (now >= nextFpsLabelUpdate)
         {
             double? fps = visualFrameRate?.PresentationsPerSecond;

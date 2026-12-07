@@ -151,6 +151,10 @@ internal sealed partial class RecreateGame
 
     protected override void Draw(GameTime gameTime)
     {
+        if (DrawRecordedBattle(gameTime))
+        {
+            return;
+        }
         if (fieldEditor is not null)
         {
             DrawFieldEditorFrame(gameTime);

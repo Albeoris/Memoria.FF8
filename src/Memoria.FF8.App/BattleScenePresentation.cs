@@ -11,7 +11,9 @@ namespace Memoria.FF8;
 /// <summary>The live host and GPU-independent diagnostic preview render the same installed scene and actor presentation.</summary>
 internal sealed partial class BattleScenePresentation
 {
-    private readonly BattleAssets assets;
+    private readonly BattleAssets? assets;
+    private readonly NativeBattleEffectTextureSource? recordingEffectTextures;
+    private readonly Func<NativeBattlePcUiIconResources>? recordingIcons;
     private readonly Dictionary<string, BattleCombatantDefinition> definitions;
     private readonly Dictionary<string, BattleModel> models = [];
     private readonly Dictionary<string, int?> activeVisualModels = [];
@@ -65,6 +67,15 @@ internal sealed partial class BattleScenePresentation
         }
     }
 
+    internal BattleScenePresentation(NativeBattleEffectTextureSource effectTextures, Func<NativeBattlePcUiIconResources> readIcons)
+    {
+        definitions = [];
+        recordingEffectTextures = effectTextures;
+        recordingIcons = readIcons;
+    }
+
+    private BattleAssets LiveAssets => assets ?? throw new BattleFrameRecordingUnavailableException("The scene has no published battle texture bindings.");
+
     private static BattleCamera ReadCamera(NativeBattleCameraPose pose, NativeBattleCameraProjection projection)
     {
         int focal = projection.FocalLength ?? throw new InvalidDataException("Battle camera requires its published focal length.");
@@ -87,27 +98,64 @@ internal sealed partial class BattleScenePresentation
         activeVisualModels[actorId] = visualModelId;
         BattleCombatantDefinition actor = definitions[actorId];
         bool playerResource = actor.IsPlayer && visualModelId is null;
-        BattleModel model = visualModelId is int formModel ? assets.LoadEnemy(formModel) : playerResource ? assets.LoadPlayerForWeapon(actor.ModelId, actor.Costume, actor.WeaponId) : assets.LoadEnemy(actor.ModelId);
+        BattleAssets battleAssets = LiveAssets;
+        BattleModel model = visualModelId is int formModel ? battleAssets.LoadEnemy(formModel) : playerResource ? battleAssets.LoadPlayerForWeapon(actor.ModelId, actor.Costume, actor.WeaponId) : battleAssets.LoadEnemy(actor.ModelId);
         if (!actor.IsPlayer && actor.WeaponId is not null)
         {
             throw new NotSupportedException("Enemy weapon replacement requires its own battle model attachment contract.");
         }
-        BattleModel? weapon = playerResource && actor.WeaponId is int weaponId ? assets.ResolveWeaponModel(actor.ModelId, weaponId, model) : null;
+        BattleModel? weapon = playerResource && actor.WeaponId is int weaponId ? battleAssets.ResolveWeaponModel(actor.ModelId, weaponId, model) : null;
         models.Add(actor.Id, model);
         weapons.Add(actor.Id, weapon);
     }
 
     public byte[] Render(BattleSession session, int width, int height, ITriangleRenderer? triangleRenderer = null)
     {
-        return RenderCore(session, width, height, triangleRenderer, null);
+        return RenderCore(CaptureFrame(session, session, default), width, height, triangleRenderer, null);
     }
 
     public byte[] Render(BattleSession session, int width, int height, ITriangleRenderer? triangleRenderer, float presentationPhase, BattleRenderTraceTiming? trace = null)
     {
-        return RenderCore(session, width, height, triangleRenderer, presentationPhase, trace);
+        return RenderCore(CaptureFrame(session, session, default), width, height, triangleRenderer, presentationPhase, trace);
     }
 
-    private byte[] RenderCore(BattleSession session, int width, int height, ITriangleRenderer? triangleRenderer, float? presentationPhase, BattleRenderTraceTiming? trace = null)
+    internal readonly record struct FrameStyle(SceneColorGrade ColorGrade, SceneDirectionalLighting SceneSun, float FighterSunShare);
+
+    internal readonly record struct FrameSource(object Generation, long Callback, NativeBattlePreparedPresentation? Prepared, NativeBattleCameraProjection? Projection, FrameStyle Style)
+    {
+        internal IReadOnlyList<NativeBattleTextureReplacement>? Replacements { get; init; }
+    }
+
+    internal static FrameSource CaptureFrame(BattleSession session, object generation, FrameStyle style)
+    {
+        BattlePresentationProcess process = session.Presentation ?? throw new InvalidOperationException("Battle rendering requires its presentation process.");
+        return new(generation, process.Graphics.Callback, session.PreparedPresentation, process.Camera.Projection, style);
+    }
+
+    internal FrameSource CaptureRecordingFrame(BattleSession session, object generation, FrameStyle style)
+    {
+        FrameSource source = CaptureFrame(session, generation, style);
+        // Model and animated stage bindings publish a replacement array without changing any prior array.
+        return source.Prepared is { } prepared ? source with { Replacements = NativeModelReplacements(prepared) } : source;
+    }
+
+    internal void RecordFrame(FrameSource source, FrameSource previous, int width, int height, BattleFrameRecorder target, float phase)
+    {
+        ColorGrade = source.Style.ColorGrade;
+        SceneSun = source.Style.SceneSun;
+        FighterSunShare = source.Style.FighterSunShare;
+        RenderCore(source, width, height, target, phase, previousSource: previous);
+    }
+
+    internal void PrimeFrame(FrameSource previous)
+    {
+        if (previous.Prepared is { } prepared)
+        {
+            pilotTimeline.Select(prepared, SmoothCompatibleMotion, 0, previous.Generation);
+        }
+    }
+
+    private byte[] RenderCore(FrameSource source, int width, int height, ITriangleRenderer? triangleRenderer, float? presentationPhase, BattleRenderTraceTiming? trace = null, FrameSource? previousSource = null)
     {
         if (renderer?.Width != width || renderer.Height != height)
         {
@@ -125,14 +173,13 @@ internal sealed partial class BattleScenePresentation
         renderer.TextureTrace = trace?.Textures;
         using IDisposable visibleArea = BattleSceneVisibleArea.Begin(BattleSceneVisibleArea.FromViewport(width, height, renderer.ProjectionBounds.X, renderer.ProjectionBounds.Y, renderer.ProjectionBounds.Width, renderer.ProjectionBounds.Height));
         renderer.PilotDiagnosticsEnabled = PilotDiagnosticsEnabled;
-        BattlePresentationProcess process = session.Presentation ?? throw new InvalidOperationException("Battle rendering requires its presentation process.");
-        NativeBattlePreparedPresentation? prepared = session.PreparedPresentation;
+        NativeBattlePreparedPresentation? prepared = source.Prepared;
         NativeBattlePreparedPresentation? pilotNext = null;
         float pilotAlpha = 0;
         bool pilotInterval = false;
         if (prepared is not null)
         {
-            (prepared, pilotNext, pilotAlpha) = pilotTimeline.Select(prepared, SmoothCompatibleMotion && presentationPhase.HasValue, presentationPhase ?? 0, session);
+            (prepared, pilotNext, pilotAlpha) = pilotTimeline.Select(prepared, SmoothCompatibleMotion && presentationPhase.HasValue, presentationPhase ?? 0, source.Generation);
             pilotInterval = pilotNext is not null;
             if (pilotNext is null)
             {
@@ -151,7 +198,7 @@ internal sealed partial class BattleScenePresentation
         {
             renderer.ClearNativePilotInterval();
         }
-        if (prepared is null && process.Graphics.Callback == 0)
+        if (prepared is null && source.Callback == 0)
         {
             PresentedNativeFrame = null;
             PresentedNextNativeCallback = null;
@@ -205,7 +252,7 @@ internal sealed partial class BattleScenePresentation
             {
                 nativeCamera = NativeBattlePilotVisualGeometry.SampleCamera(nativeCamera, nextCamera, pilotAlpha);
             }
-            NativeBattleCameraProjection? projection = pilotInterval && pilotNext is null && prepared.PilotProjection is { FocalLength: not null, OffsetX: not null, OffsetY: not null } endpointProjection ? endpointProjection : process.Camera.Projection;
+            NativeBattleCameraProjection? projection = pilotInterval && pilotNext is null && prepared.PilotProjection is { FocalLength: not null, OffsetX: not null, OffsetY: not null } endpointProjection ? endpointProjection : source.Projection;
             selectedCamera = ReadCamera(nativeCamera, projection ?? throw new InvalidOperationException("Battle rendering requires its published camera projection."));
         }
         NativeBattlePreparedPrimitiveFrame frame = prepared.Primitives;
@@ -217,7 +264,15 @@ internal sealed partial class BattleScenePresentation
         IReadOnlyList<NativeBattleTextureReplacement> replacements;
         using (trace?.Measure(BattleRenderTracePhase.Resources) ?? default)
         {
-            replacements = NativeModelReplacements(prepared);
+            if (previousSource is { } previous)
+            {
+                FrameSource bound = ReferenceEquals(prepared, source.Prepared) ? source : previous;
+                replacements = ReferenceEquals(prepared, bound.Prepared) && bound.Replacements is { } ready ? ready : throw new BattleFrameRecordingUnavailableException("The chosen native frame has no published texture bindings.");
+            }
+            else
+            {
+                replacements = NativeModelReplacements(prepared);
+            }
         }
         bool unchanged = renderedColorGrade == ColorGrade && renderedSun == SceneSun && renderedFighterSunShare == FighterSunShare && pilotNext is null && ReferenceEquals(renderedPrimitiveFrame, frame) && renderedPrimitiveCapabilities == primitiveCapabilities && ReferenceEquals(renderedPcRenderTail, frame.LastPcRenderTail) && ReferenceEquals(renderedPcUiFrame, uiFrame) && ReferenceEquals(renderedTextures, textures) && ReferenceEquals(renderedTextureWindows, windows) && renderedConcurrentEffects == prepared.ConcurrentEffects && renderedCamera == selectedCamera && (ReferenceEquals(renderedModelReplacements, replacements) || renderedModelReplacements is not null && renderedModelReplacements.SequenceEqual(replacements)) && renderedEffectTextureGeneration == effectTextures.Generation;
         if (triangleRenderer is null && renderedPixels is not null && unchanged)
@@ -272,9 +327,10 @@ internal sealed partial class BattleScenePresentation
         {
             RecordPath(pilotNext is null ? BattleRenderTracePath.Replay : BattleRenderTracePath.Interpolated);
             using BattleRenderTraceTiming.Scope timing = trace?.Measure(BattleRenderTracePhase.Replay) ?? default;
+            NativeBattlePcUiIconResources? icons = uiFrame is null ? null : recordingIcons?.Invoke() ?? LiveAssets.ReadNativePcUiIcons();
             return pilotNext is null
-                ? renderer.RenderNativePrimitiveFrame(frame, textures, selectedCamera, primitiveCapabilities, windows, replacements.Count == 0 ? null : replacements, uiFrame, uiFrame is null ? null : assets.ReadNativePcUiIcons().Resolve, effectTextures, concurrentEffects: prepared.ConcurrentEffects)
-                : renderer.RenderNativePilotPrimitiveFrame(prepared, pilotNext, pilotAlpha, selectedCamera, primitiveCapabilities, replacements.Count == 0 ? null : replacements, uiFrame is null ? null : assets.ReadNativePcUiIcons().Resolve, effectTextures);
+                ? renderer.RenderNativePrimitiveFrame(frame, textures, selectedCamera, primitiveCapabilities, windows, replacements.Count == 0 ? null : replacements, uiFrame, icons is null ? null : icons.Resolve, effectTextures, concurrentEffects: prepared.ConcurrentEffects)
+                : renderer.RenderNativePilotPrimitiveFrame(prepared, pilotNext, pilotAlpha, selectedCamera, primitiveCapabilities, replacements.Count == 0 ? null : replacements, icons is null ? null : icons.Resolve, effectTextures);
         }
 
         byte[] RenderBlank()

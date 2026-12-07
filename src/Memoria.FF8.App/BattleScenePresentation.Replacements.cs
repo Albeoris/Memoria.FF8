@@ -29,7 +29,7 @@ internal sealed partial class BattleScenePresentation
         }
         battleContentRetention = retained;
         battleContentSource = source;
-        encounterEffectTextures = assets.CreateEncounterEffectTextureSource(retained);
+        encounterEffectTextures = LiveAssets.CreateEncounterEffectTextureSource(retained);
     }
 
     internal void ReleaseBattleContent()
@@ -67,7 +67,7 @@ internal sealed partial class BattleScenePresentation
         {
             ReleaseBattleContent();
         }
-        return encounterEffectTextures ?? assets.EffectTextureSource;
+        return recordingEffectTextures ?? encounterEffectTextures ?? LiveAssets.EffectTextureSource;
     }
 
     internal void RetainPreparedEffectImages(PreparedBattleEffectImages? prepared)
@@ -77,7 +77,7 @@ internal sealed partial class BattleScenePresentation
 
     internal IReadOnlyList<PixelImage> PrepareEntryTextures(int stageId, bool filtering, bool useGpu, out int stageImageCount)
     {
-        IReadOnlyList<NativeBattleTextureReplacement> stage = PrepareStageReplacements(assets.LoadStage(stageId));
+        IReadOnlyList<NativeBattleTextureReplacement> stage = PrepareStageReplacements(LiveAssets.LoadStage(stageId));
         foreach (NativeBattleTextureReplacement replacement in stage)
         {
             bool wholePage = CanPreloadStagePage(replacement);
@@ -213,8 +213,9 @@ internal sealed partial class BattleScenePresentation
             preparedEffectImages = null;
         }
         // The stage's model override source can change independently of the texture publication.
-        BattleStage? stage = prepared.StageResourceId is int stageId ? assets.LoadStage(stageId) : null;
-        long generation = assets.TextureGeneration;
+        BattleAssets battleAssets = LiveAssets;
+        BattleStage? stage = prepared.StageResourceId is int stageId ? battleAssets.LoadStage(stageId) : null;
+        long generation = battleAssets.TextureGeneration;
         if (boundActors.IsDefault || !ReferenceEquals(boundStage, stage) || boundTextureGeneration != generation || (boundActors != prepared.Actors && !boundActors.AsSpan().SequenceEqual(prepared.Actors.AsSpan())))
         {
             BindModelReplacements(stage, prepared.Actors);

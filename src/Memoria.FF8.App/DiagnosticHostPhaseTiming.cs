@@ -41,6 +41,8 @@ internal readonly record struct DiagnosticHostFramePhases(long Update, long Batt
     internal long WorldArrivalPreparation { get; init; }
     internal long HostContinuations { get; init; }
     internal DiagnosticNativeFramePhases Native { get; init; }
+    internal long BattleNativeWorker { get; init; }
+    internal long BattleNativeWorkerAllocatedBytes { get; init; }
     internal DiagnosticNativeCpuCycles? NativeCpuCycles { get; init; }
 
     internal bool FitsInterval(long timerWait, long nonPresent)
@@ -146,6 +148,7 @@ internal sealed class DiagnosticHostPhaseTiming(bool enabled, bool nativeCpuCycl
 
     internal bool CaptureEnabled { get; set; }
     internal bool Enabled => enabled || CaptureEnabled;
+    internal bool RecordsNativeCpuCycles => readCycles is not null;
     bool INativeBattlePhaseTimingSink.DetailEnabled => readCycles is not null;
 
     internal Scope Measure(DiagnosticHostPhase phase)

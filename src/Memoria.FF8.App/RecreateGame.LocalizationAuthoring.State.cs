@@ -169,6 +169,7 @@ internal sealed partial class RecreateGame
 
     protected override void OnExiting(object sender, ExitingEventArgs args)
     {
+        CloseRecordedBattle();
         if (!ConfirmWindowClose())
         {
             args.Cancel = true;

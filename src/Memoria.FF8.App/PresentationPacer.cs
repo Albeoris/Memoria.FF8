@@ -50,6 +50,16 @@ internal sealed class PresentationPacer : IDisposable
 
     internal void RequestFrameLimit(int frameLimit) => requestedFrameLimit = frameLimit;
 
+    internal long ScheduledPresentationDeadline(long now)
+    {
+        if (!awaitingPresentation || pacedThisUpdate || requestedFrameLimit <= 0)
+        {
+            return now;
+        }
+        double due = activeFrameLimit == requestedFrameLimit && nextDeadline != 0 ? nextDeadline : updateStarted + Math.Max(1, Stopwatch.Frequency / (double)requestedFrameLimit);
+        return Math.Max(now, (long)Math.Ceiling(due));
+    }
+
     internal void WaitForPresentation(long now)
     {
         if (!awaitingPresentation || pacedThisUpdate)
@@ -94,33 +104,41 @@ internal sealed class PresentationPacer : IDisposable
             return;
         }
         long waitStarted = now;
-        if (OperatingSystem.IsWindows())
-        {
-            now = WaitWindows(nextDeadline, now, cancellationToken);
-        }
-        else
-        {
-            while (now < nextDeadline)
-            {
-                double milliseconds = (nextDeadline - now) * 1000 / Stopwatch.Frequency;
-                TimeSpan delay = TimeSpan.FromMilliseconds(Math.Clamp(milliseconds, 1, MaximumWaitMilliseconds));
-                if (cancellationToken.CanBeCanceled)
-                {
-                    cancellationToken.WaitHandle.WaitOne(delay);
-                    cancellationToken.ThrowIfCancellationRequested();
-                }
-                else
-                {
-                    Thread.Sleep(delay);
-                }
-                now = Stopwatch.GetTimestamp();
-            }
-        }
+        now = WaitUntilDeadline(nextDeadline, now, cancellationToken);
         if (observeTiming)
         {
             observedPacingWaitTicks += now - waitStarted;
         }
         nextDeadline = AdvanceDeadline(nextDeadline, now, period);
+    }
+
+    internal void WaitUntilDeadline(long deadline, CancellationToken cancellationToken)
+    {
+        WaitUntilDeadline(deadline, Stopwatch.GetTimestamp(), cancellationToken);
+    }
+
+    private long WaitUntilDeadline(double deadline, long now, CancellationToken cancellationToken)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return WaitWindows(deadline, now, cancellationToken);
+        }
+        while (now < deadline)
+        {
+            double milliseconds = (deadline - now) * 1000 / Stopwatch.Frequency;
+            TimeSpan delay = TimeSpan.FromMilliseconds(Math.Clamp(milliseconds, 1, MaximumWaitMilliseconds));
+            if (cancellationToken.CanBeCanceled)
+            {
+                cancellationToken.WaitHandle.WaitOne(delay);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            else
+            {
+                Thread.Sleep(delay);
+            }
+            now = Stopwatch.GetTimestamp();
+        }
+        return now;
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]

@@ -1,0 +1,466 @@
+using System.Diagnostics;
+using Memoria.FF8.Events;
+using Memoria.FF8.GameUi;
+using Memoria.FF8.Runtime;
+using Memoria.FF8.Ui;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
+
+namespace Memoria.FF8;
+
+internal sealed partial class RecreateGame
+{
+    private RecordedBattlePresentation? recordedBattle;
+    private PendingBattleNative? pendingBattleNative;
+    private Task? retiringBattleRecorder;
+    private BattleSession? measuredBattle;
+    private TimeSpan measuredNativeCost;
+    private double measuredSceneMilliseconds;
+    private TimeSpan deferredBattleTime;
+    private (BattleSession Battle, long Catalog)? unrecordableBattle;
+    private BattleNativeWorkMeasurement recordedNativeMeasurement;
+
+    private readonly record struct BattleNativeContinuation(BattleSession Active, TimeSpan Elapsed, InputFrame Input, TimeSpan PresentationElapsed,
+        bool DuelOwned, bool SlotsOwned, bool MouseHeld, bool ScanOwnsInput, bool SkipInput, bool BoostInput, bool GunbladeInput);
+
+    private readonly record struct BattleNativeWorkMeasurement(long Elapsed, long AllocatedBytes, DiagnosticNativeFramePhases Phases, DiagnosticNativeCpuCycles? CpuCycles);
+
+    private sealed record PendingBattleNative(Task<BattleNativeWorkMeasurement> Work, BattleNativeContinuation Continuation, KeyboardState Keys, GamePadState Pad, MouseState Mouse);
+
+    private bool TryAdvanceRecordedBattle(BattleNativeContinuation continuation)
+    {
+        BattleSession active = continuation.Active;
+        if (!CanRecordBattle(active))
+        {
+            SuspendRecordedBattle();
+            return false;
+        }
+        if (recordedBattle is not { LastDrawn: not null } current || !active.WillAdvanceNativeGraphicsPresentation(continuation.Elapsed))
+        {
+            return false;
+        }
+        battleHud!.CaptureVitalsBeforeCallback(continuation.Elapsed, continuation.PresentationElapsed);
+        KeyboardState keys = physicalInput.ReadKeyboard();
+        GamePadState pad = physicalInput.ReadController();
+        MouseState mouse = physicalInput.ReadMouse();
+        TimeSpan elapsed = continuation.Elapsed;
+        bool observe = diagnosticHostPhaseTiming.Enabled;
+        bool cpuCycles = diagnosticHostPhaseTiming.RecordsNativeCpuCycles;
+        Task<BattleNativeWorkMeasurement> work = Task.Run<BattleNativeWorkMeasurement>(() =>
+        {
+            using IDisposable area = BattleSceneVisibleArea.Begin(current.VisibleArea);
+            if (!observe)
+            {
+                active.AdvanceNativeGraphicsPresentation(elapsed);
+                return default;
+            }
+
+            var timing = new DiagnosticHostPhaseTiming(true, cpuCycles);
+            long allocated = GC.GetAllocatedBytesForCurrentThread();
+            long started = Stopwatch.GetTimestamp();
+            using (NativeBattlePhaseTiming.Observe(timing))
+            {
+                active.AdvanceNativeGraphicsPresentation(elapsed);
+            }
+            long duration = Stopwatch.GetTimestamp() - started;
+            allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            DiagnosticHostFramePhases measured = timing.CompleteInterval();
+            return new(duration, allocated, measured.Native, measured.NativeCpuCycles);
+        });
+        pendingBattleNative = new(work, continuation, keys, pad, mouse);
+        battlePresentationUpdated = true;
+        return true;
+    }
+
+    private bool DeferUpdateForBattleNativeWork(ref GameTime gameTime)
+    {
+        if (pendingBattleNative is { } pending && !pending.Work.IsCompleted)
+        {
+            physicalInput.BeginFrame();
+            if (!focusPaused && IsActive && recordedBattle is { } scene && scene.Bounds == GraphicsDevice.Viewport.Bounds &&
+                pending.Keys == physicalInput.ReadKeyboard() && pending.Pad == physicalInput.ReadController() && pending.Mouse == physicalInput.ReadMouse())
+            {
+                deferredBattleTime += gameTime.ElapsedGameTime;
+                BeginPresentationUpdate();
+                return true;
+            }
+        }
+        CompletePendingBattleNative();
+        if (deferredBattleTime > TimeSpan.Zero)
+        {
+            TimeSpan elapsed = gameTime.ElapsedGameTime + deferredBattleTime;
+            gameTime = new(gameTime.TotalGameTime, elapsed > PresentationTiming.MaximumElapsed ? PresentationTiming.MaximumElapsed : elapsed, gameTime.IsRunningSlowly);
+            deferredBattleTime = TimeSpan.Zero;
+        }
+        return false;
+    }
+
+    private void CompletePendingBattleNative(bool publish = true)
+    {
+        if (pendingBattleNative is not { } pending)
+        {
+            return;
+        }
+        pendingBattleNative = null;
+        try
+        {
+            BattleNativeWorkMeasurement measured = pending.Work.GetAwaiter().GetResult();
+            if (measured.Elapsed != 0)
+            {
+                DiagnosticNativeCpuCycles? cycles = recordedNativeMeasurement.CpuCycles;
+                if (measured.CpuCycles is { } nextCycles)
+                {
+                    cycles = cycles is null ? nextCycles : new(false, cycles.InvalidObservations + nextCycles.InvalidObservations + 1, null, null, null);
+                }
+                recordedNativeMeasurement = new(recordedNativeMeasurement.Elapsed + measured.Elapsed, recordedNativeMeasurement.AllocatedBytes + measured.AllocatedBytes,
+                    recordedNativeMeasurement.Phases.Add(measured.Phases), cycles);
+            }
+            CompleteBattleUpdate(pending.Continuation);
+            if (publish)
+            {
+                PublishRecordedBattle(pending.Continuation.Active);
+            }
+        }
+        catch (Exception exception) when (IsBattleUpdateFailure(exception))
+        {
+            RetireRecordedBattle();
+            ReportBattleUpdateFailure(exception);
+        }
+    }
+
+    private DiagnosticHostFramePhases CompleteHostPresentationPhases()
+    {
+        DiagnosticHostFramePhases phases = diagnosticHostPhaseTiming.CompleteInterval();
+        BattleNativeWorkMeasurement measurement = recordedNativeMeasurement;
+        recordedNativeMeasurement = default;
+        return phases with
+        {
+            BattleNativeWorker = measurement.Elapsed,
+            BattleNativeWorkerAllocatedBytes = measurement.AllocatedBytes,
+            Native = phases.Native.Add(measurement.Phases),
+            NativeCpuCycles = measurement.CpuCycles ?? phases.NativeCpuCycles
+        };
+    }
+
+    private bool CanRecordBattle(BattleSession active)
+    {
+        if (GraphicsHostReadiness.Backend != "Direct3D12" || options.ControlStep || options.ControlDirectory is not null || effectPreview is not null || debugBattle is not null ||
+            resourceHost is null || world?.Battle != active || battleHud is null || battleGpu is null || uiCanvas is null || battleScene is null ||
+            !CanAdvanceBattleRenderPhase || !IsActive || userPaused || gameMenus?.IsOpen == true || worldTransfer is not null || startup.Active || saveMenu.IsOpen ||
+            lightingEditor is not null || sceneInspector is not null || modelBrowser is not null || textureBrowser is not null ||
+            TraceModalOpen || diagnosticDriver is not null || diagnosticIdleBattle is not null ||
+            gameplayClock.EffectiveSpeed(session.State.Scene, battle: true, battleMultiplier: RenderedAutoPlayBattleSpeed) != 1 ||
+            active.Outcome != BattleOutcome.Active || !active.NativeEntryReady || BattleModalBlocksGameplay ||
+            active.GuardianAnimationSkipPending ||
+            active.NativeRenzokukenGauge is not null || battleHud.NativeShotState is not null || battleHud.NativeDuelState is not null ||
+            battleHud.ShowingDrawList || battleHud.ShowingMagicList || battleHud.ShowingGuardianFormList ||
+            active.PreparedPresentation is not { CanInterpolateMotion: true, GuardianAnimationSkipPending: false })
+        {
+            return false;
+        }
+        int displayRate = appliedFrameLimit ?? uiPreferences.BattleFps;
+        return displayRate > BattlePresentationTiming.CallbacksPerSecond;
+    }
+
+    private void ObserveSynchronousBattleNative(BattleSession active, long started)
+    {
+        TimeSpan cost = Stopwatch.GetElapsedTime(started);
+        if (!ReferenceEquals(measuredBattle, active))
+        {
+            measuredBattle = active;
+            measuredNativeCost = cost;
+            measuredSceneMilliseconds = 0;
+        }
+        else
+        {
+            measuredNativeCost = TimeSpan.FromTicks((measuredNativeCost.Ticks * 3 + cost.Ticks) / 4);
+        }
+    }
+
+    private void PublishRecordedBattle(BattleSession active)
+    {
+        if (!CanRecordBattle(active))
+        {
+            SuspendRecordedBattle();
+            return;
+        }
+        GameResourceHost host = resourceHost!;
+        Rectangle bounds = GraphicsDevice.Viewport.Bounds;
+        int fps = appliedFrameLimit ?? uiPreferences.BattleFps;
+        long catalog = host.Resources.CatalogGeneration;
+        if (recordedBattle is { } existing)
+        {
+            if (existing.Recorder.Unavailable is { } failure)
+            {
+                Console.WriteLine($"Recorded battle presentation yielded to the device: {failure}");
+                unrecordableBattle = (active, catalog);
+            }
+            else if (existing.LastPresent != 0 && Stopwatch.GetElapsedTime(existing.LastPresent) > BattlePresentationTiming.ElapsedForCallbacks(3))
+            {
+                existing.Suspend();
+            }
+            if (existing.Bounds != bounds || existing.FramesPerSecond != fps || existing.CatalogGeneration != catalog ||
+                existing.TextureFiltering != uiPreferences.Graphics.TextureFiltering || unrecordableBattle == (active, catalog) || existing.Recorder.Closed.IsFaulted)
+            {
+                RetireRecordedBattle();
+            }
+        }
+        if (unrecordableBattle is { } unsupported && ReferenceEquals(unsupported.Battle, active) && unsupported.Catalog == catalog)
+        {
+            return;
+        }
+        if (recordedBattle is null)
+        {
+            if (retiringBattleRecorder is { } retiring)
+            {
+                if (!retiring.IsCompleted)
+                {
+                    return;
+                }
+                retiringBattleRecorder = null;
+                retiring.GetAwaiter().GetResult();
+            }
+            double frameMs = 1000d / fps;
+            if (!ReferenceEquals(measuredBattle, active) || measuredNativeCost.TotalMilliseconds + measuredSceneMilliseconds < frameMs)
+            {
+                return;
+            }
+            PixelBounds size = ViewportLayout.WorldRenderTarget(bounds.Width, bounds.Height, options.WorldRenderLimit, false);
+            bool filtering = uiPreferences.Graphics.TextureFiltering;
+            var openResources = host.CaptureBattleRecordingResources(filtering, battleScene!.SmoothCompatibleMotion);
+            recordedBattle = new(active, openResources, bounds, size, fps, host.Resources.CatalogGeneration, filtering,
+                active.EntryStageId, session.State.Scene, session.State.FieldId, battleGpu!.SupportsNativePointAlternatePalette);
+        }
+        RecordedBattlePresentation current = recordedBattle;
+        if (current.Recorder.Blocked is { } blocked)
+        {
+            current.HandBackThroughCallback = blocked.Callback;
+            current.Suspend();
+        }
+        if (current.HandBackThroughCallback is long lastBlocked && active.PreparedPresentation?.Callback <= lastBlocked)
+        {
+            return;
+        }
+        current.HandBackThroughCallback = null;
+        current.Resume();
+        SceneLightingState? lighting = world!.ReadSceneLighting();
+        string gradePlace = active.EntryStageId is int stage ? FormattableString.Invariant($"battle/a0stg{stage:000}") : "battle";
+        var grade = host.SceneColorGrades.Resolve(gradePlace, lighting) with { LinearTint = lighting?.Look is null ? null : lighting.Tint };
+        var style = new BattleScenePresentation.FrameStyle(grade, SceneDirectionalLighting.Resolve(lighting), lighting?.Look?.FighterSun ?? 0);
+        BattleScenePresentation.FrameSource source = battleScene!.CaptureRecordingFrame(active, current.Generation, style);
+        battleScene.PrimeFrame(source with { Generation = active });
+        current.Publish(source);
+        current.Timer = active.NativeExamTimer is { DisplayEnabled: true } timer ? timer : null;
+
+        var hud = battleHud!;
+        Func<string, UiRect?>? previousBounds = hud.TargetModelBounds;
+        hud.TargetModelBounds = current.CaptureTargetBounds;
+        try
+        {
+            hud.UpdateVitalsPresentationPhase(presentationTiming.PendingPresentationElapsed);
+            var view = hud.BuildView();
+            view.Resize(bounds.Width, bounds.Height);
+            if (!current.Hud.Capture(view, uiTheme, uiCanvas!))
+            {
+                unrecordableBattle = (active, catalog);
+                RetireRecordedBattle();
+            }
+        }
+        finally
+        {
+            hud.TargetModelBounds = previousBounds;
+        }
+    }
+
+    private bool? CanPresentRecordedBattle()
+    {
+        if (recordedBattle is not { Suspended: false } current)
+        {
+            return null;
+        }
+        current.PresentedRecording = false;
+        long now = Stopwatch.GetTimestamp();
+        current.ReadyToDraw = !focusPaused && current.Bounds == GraphicsDevice.Viewport.Bounds &&
+            current.Recorder.TryAcquire(presentationPacer.ScheduledPresentationDeadline(now));
+        if (current.ReadyToDraw)
+        {
+            return true;
+        }
+        return pendingBattleNative is null ? null : false;
+    }
+
+    private bool DrawRecordedBattle(GameTime gameTime)
+    {
+        if (recordedBattle is not { ReadyToDraw: true } current)
+        {
+            return false;
+        }
+        using DiagnosticHostPhaseTiming.Scope drawTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.Draw);
+        BattleSceneRecordedFrame frame;
+        using (diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.BattleSceneRender))
+        using (performanceTrace.IsRecording ? performanceTrace.BattleRender.Measure(BattleRenderTracePhase.Replay) : default)
+        {
+            frame = current.Recorder.Replay(battleGpu!) ?? throw new InvalidOperationException("The selected battle recording expired before drawing.");
+        }
+        if (performanceTrace.IsRecording)
+        {
+            ref BattleRenderTraceFrame trace = ref performanceTrace.BattleRender.Frame;
+            trace.Path = BattleRenderTracePath.Recorded;
+            trace.StageId = current.Stage;
+            trace.Width = battleGpu!.Target.Width;
+            trace.Height = battleGpu.Target.Height;
+            trace.Samples = battleGpu.Target.MultiSampleCount;
+            trace.SampleRequest = battleGpu.TargetSampleRequest;
+            trace.TextureCacheBytes = battleGpu.CachedTextureBytes;
+            trace.TextureCacheBudget = battleGpu.TextureCacheBudget;
+        }
+        current.ReadyToDraw = false;
+        current.PresentedRecording = true;
+        current.LastDrawn = frame;
+        current.LastPresent = Stopwatch.GetTimestamp();
+        uiCanvas!.BeginFrame(gameTime.TotalGameTime);
+        BeginMeasuredFrame();
+        GraphicsDevice.Clear(Color.Black);
+        text.BeginFrame();
+        batch.Begin(samplerState: SamplerState.LinearClamp);
+        batch.Draw(battleGpu!.Target, current.Bounds, Color.White);
+        frame.DrawDamage(uiCanvas);
+        current.Hud.Replay(uiCanvas, uiTheme, frame);
+        if (current.Timer is { } timer)
+        {
+            DrawTimerUi(current.Bounds, timer);
+        }
+        DrawFps(current.Bounds);
+        batch.End();
+        base.Draw(gameTime);
+        metrics.Draw();
+        return true;
+    }
+
+    private void SuspendRecordedBattle()
+    {
+        if (recordedBattle is not { } current)
+        {
+            return;
+        }
+        if (!ReferenceEquals(world?.Battle, current.Battle) || resourceHost?.Resources.CatalogGeneration != current.CatalogGeneration ||
+            current.Bounds != GraphicsDevice.Viewport.Bounds || current.FramesPerSecond != (appliedFrameLimit ?? uiPreferences.BattleFps) ||
+            current.TextureFiltering != uiPreferences.Graphics.TextureFiltering)
+        {
+            RetireRecordedBattle();
+            return;
+        }
+        current.Suspend();
+        CompletePendingBattleNative(publish: false);
+    }
+
+    private void RetireRecordedBattle()
+    {
+        RecordedBattlePresentation? retired = recordedBattle;
+        if (retired is null)
+        {
+            return;
+        }
+        recordedBattle = null;
+        retiringBattleRecorder = retired.Recorder.CloseAsync();
+        CompletePendingBattleNative(publish: false);
+    }
+
+    private void CloseRecordedBattle()
+    {
+        RetireRecordedBattle();
+        retiringBattleRecorder?.GetAwaiter().GetResult();
+        retiringBattleRecorder = null;
+    }
+
+    private sealed class RecordedBattlePresentation
+    {
+        private BattleSceneFrameWindow? window;
+        private long updates;
+
+        internal RecordedBattlePresentation(BattleSession battle, Func<BattleSceneRecordingResources> openResources, Rectangle bounds, PixelBounds size, int fps, long catalogGeneration, bool textureFiltering, int? stage, SceneKind sourceScene, int sourceField, bool supportsAlternatePalette)
+        {
+            Battle = battle;
+            Bounds = bounds;
+            FramesPerSecond = fps;
+            CatalogGeneration = catalogGeneration;
+            TextureFiltering = textureFiltering;
+            Encounter = battle.EncounterId;
+            Stage = stage;
+            SourceScene = sourceScene;
+            SourceField = sourceField;
+            Viewport = new(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+            PixelBounds projection = ViewportLayout.Fit(320, 240, size.Width, size.Height);
+            VisibleArea = BattleSceneVisibleArea.FromViewport(size.Width, size.Height, projection.X, projection.Y, projection.Width, projection.Height);
+            Recorder = new(() => Window, openResources, size.Width, size.Height, Viewport, fps, supportsAlternatePalette);
+        }
+
+        internal BattleSession Battle { get; }
+        internal Rectangle Bounds { get; }
+        internal object Generation { get; private set; } = new();
+        internal bool Suspended { get; private set; }
+        internal UiRect Viewport { get; }
+        internal BattleSceneVisibleArea VisibleArea { get; }
+        internal int FramesPerSecond { get; }
+        internal long CatalogGeneration { get; }
+        internal bool TextureFiltering { get; }
+        internal int? Encounter { get; }
+        internal int? Stage { get; }
+        internal SceneKind SourceScene { get; }
+        internal int SourceField { get; }
+        internal BattleHudDrawBuffer Hud { get; } = new();
+        internal BattleSceneFrameRecorder Recorder { get; }
+        internal BattleSceneFrameWindow? Window => Volatile.Read(ref window);
+        internal BattleSceneRecordedFrame? LastDrawn { get; set; }
+        internal long LastPresent { get; set; }
+        internal long? HandBackThroughCallback { get; set; }
+        internal bool PresentedRecording { get; set; }
+        internal NativeExamTimerState? Timer { get; set; }
+        internal bool ReadyToDraw { get; set; }
+
+        internal void Suspend()
+        {
+            if (Suspended)
+            {
+                return;
+            }
+            Suspended = true;
+            LastDrawn = null;
+            LastPresent = 0;
+            ReadyToDraw = false;
+            PresentedRecording = false;
+            Volatile.Write(ref window, null);
+            Recorder.Suspend();
+        }
+
+        internal void Resume()
+        {
+            if (Suspended)
+            {
+                Generation = new();
+                Suspended = false;
+                Recorder.Resume();
+            }
+        }
+
+        internal void Publish(BattleScenePresentation.FrameSource source)
+        {
+            BattleSceneFrameWindow? previous = Window;
+            bool sameCallback = previous?.Current.Source.Callback == source.Callback;
+            // Two display intervals let the native and render workers complete the first sample.
+            // At lower display rates, keep the same maximum lead of a 120 Hz pair.
+            long displayLead = Math.Min((2 * Stopwatch.Frequency + FramesPerSecond - 1) / FramesPerSecond, (Stopwatch.Frequency + 59) / 60);
+            long started = sameCallback ? previous!.Current.NativeDue : Stopwatch.GetTimestamp() + displayLead;
+            BattleSceneEndpoint endpoint = new(source, started, ++updates);
+            Volatile.Write(ref window, new(sameCallback ? previous!.Oldest : previous?.Previous, sameCallback ? previous!.Previous : previous?.Current, endpoint));
+        }
+
+        internal UiRect? CaptureTargetBounds(string actor)
+        {
+            Hud.AddTargetAnchor(actor, Viewport, new BattleHudLayout(Viewport).Scale);
+            return null;
+        }
+
+    }
+}

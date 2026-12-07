@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Albeoris.Games.FF8.Imaging;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets;
@@ -243,10 +244,11 @@ public static partial class NativeBattleEffectTextureReader
             }
             long sourceYOrigin = (long)(v - replacement.V + replacement.ImageSourceY) * result.Height;
             long sourceYDivisor = (long)result.Height * replacement.LogicalImageHeight;
+            ReadOnlySpan<Rgba32> replacementPixels = Bc7TextureLevel.Find(replacement.Image) is { } blocks ? blocks.ReadPixels() : replacement.Image.Pixels;
             for (int row = firstRow; row < endRow; row++)
             {
                 int sourceY = checked((int)((sourceYOrigin + (long)row * original.Height) * replacement.Image.Height / sourceYDivisor));
-                ReadOnlySpan<Rgba32> sourceRow = replacement.Image.Pixels.AsSpan(checked(sourceY * imageWidth), imageWidth);
+                ReadOnlySpan<Rgba32> sourceRow = replacementPixels.Slice(checked(sourceY * imageWidth), imageWidth);
                 Span<Rgba32> resultRow = result.Pixels.AsSpan(row * result.Width + firstColumn, columnCount);
                 if (contiguousColumns)
                 {

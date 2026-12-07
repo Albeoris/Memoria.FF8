@@ -79,19 +79,26 @@ internal sealed partial class RecreateGame
             }
             return handled;
         }
-        catch (Exception exception) when (exception is Memoria.FF8.Events.EventScriptException or NotSupportedException or IOException or InvalidDataException or InvalidOperationException or ArgumentException)
+        catch (Exception exception) when (IsBattleUpdateFailure(exception))
         {
-            CancelBattleHudOpening();
-            fieldFaulted = true;
-            CaptureErrorIncident(exception, "battle update");
-            if (diagnosticDriver is not null)
-            {
-                diagnosticBattleFault = exception;
-            }
-            error = exception.Message;
-            Console.Error.WriteLine(exception);
+            ReportBattleUpdateFailure(exception);
             return true;
         }
+    }
+
+    private static bool IsBattleUpdateFailure(Exception exception) => exception is Memoria.FF8.Events.EventScriptException or NotSupportedException or IOException or InvalidDataException or InvalidOperationException or ArgumentException;
+
+    private void ReportBattleUpdateFailure(Exception exception)
+    {
+        CancelBattleHudOpening();
+        fieldFaulted = true;
+        CaptureErrorIncident(exception, "battle update");
+        if (diagnosticDriver is not null)
+        {
+            diagnosticBattleFault = exception;
+        }
+        error = exception.Message;
+        Console.Error.WriteLine(exception);
     }
 
     private bool UpdateBattleCore(TimeSpan elapsed, InputFrame input, TimeSpan presentationElapsed)
@@ -187,7 +194,27 @@ internal sealed partial class RecreateGame
             // The input edge belongs to the widget the player saw before this callback advances it.
             ApplyBattleCommand(new BattleInput(BattleInputKind.GunbladeTrigger));
         }
+        BattleNativeContinuation continuation = new(active, elapsed, input, presentationElapsed, duelOwned, slotsOwned, mouseHeld, scanOwnsInput, skipInput, boostInput, gunbladeInput);
+        if (TryAdvanceRecordedBattle(continuation))
+        {
+            return true;
+        }
+        bool measure = active.NativeEntryReady && active.WillAdvanceNativeGraphicsPresentation(elapsed);
+        long started = measure ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         AdvanceMeasuredBattlePresentation(active, elapsed, presentationElapsed);
+        if (started != 0)
+        {
+            ObserveSynchronousBattleNative(active, started);
+        }
+        CompleteBattleUpdate(continuation);
+        PublishRecordedBattle(active);
+        return true;
+    }
+
+    private void CompleteBattleUpdate(BattleNativeContinuation continuation)
+    {
+        (BattleSession active, TimeSpan elapsed, InputFrame input, TimeSpan presentationElapsed, bool duelOwned, bool slotsOwned, bool mouseHeld,
+            bool scanOwnsInput, bool skipInput, bool boostInput, bool gunbladeInput) = continuation;
         battlePresentationUpdated = true;
         presentationTiming.ObservePresentationSource(active, active.PreparedPresentation, presentationElapsed.Ticks > 0 ? elapsed.Ticks / (double)presentationElapsed.Ticks : 1);
         if (ReferenceEquals(active, world?.Battle))
@@ -197,20 +224,20 @@ internal sealed partial class RecreateGame
             {
                 SynchronizeBattleAudio(active);
                 SynchronizeBattleAudio();
-                return true;
+                return;
             }
         }
         battleHud!.AdvancePresentation(elapsed);
         ObserveScanAuthoringDialogues(active);
         if (ActiveBattle is null || battleHud is null)
         {
-            return true;
+            return;
         }
         if (scanOwnsInput || !slotsOwned && !duelOwned && Ff8TargetScan.VisibleActor(active.PreparedPresentation?.Scan) is not null)
         {
             previousBattleMouse = mouseHeld;
             SynchronizeBattleAudio();
-            return true;
+            return;
         }
         if (!options.ControlExclusive || options.IsDiagnosticGraphicalHost)
         {
@@ -245,7 +272,7 @@ internal sealed partial class RecreateGame
             }
             if (ActiveBattle is null || battleHud is null)
             {
-                return true;
+                return;
             }
         }
         if (!duelOwned && !slotsInputReleasePending && (!slotsOwned || battleHud!.CardSlotsOwnsInput))
@@ -258,7 +285,7 @@ internal sealed partial class RecreateGame
         }
         if (ActiveBattle is null)
         {
-            return true;
+            return;
         }
         battleHud!.PublishWaitInteraction();
         if (battleHud!.CardSlotsOwnsInput)
@@ -266,7 +293,6 @@ internal sealed partial class RecreateGame
             active.PublishNativeEscapeButtons(0);
             active.PublishNativeScanMappedButtons(0);
         }
-        return true;
     }
 
     private void NavigateBattleView(Action<MenuInput> navigate, InputFrame input, bool skipCharacterPage = false)
@@ -772,6 +798,10 @@ internal sealed partial class RecreateGame
             }
         }
         double renderMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        if (ReferenceEquals(measuredBattle, active))
+        {
+            measuredSceneMilliseconds += (renderMilliseconds - measuredSceneMilliseconds) / 4;
+        }
         started = System.Diagnostics.Stopwatch.GetTimestamp();
         if (battleGpu is null)
         {
@@ -946,6 +976,11 @@ internal sealed partial class RecreateGame
 
     private void ClearBattlePresentation(bool synchronizeAudio = true)
     {
+        RetireRecordedBattle();
+        measuredBattle = null;
+        measuredNativeCost = TimeSpan.Zero;
+        measuredSceneMilliseconds = 0;
+        unrecordableBattle = null;
         CancelBattleEntryTexturePreload();
         CancelBattleHudOpening();
         world?.ValidationAssets.CancelSpeculativeBattleEffectBindings();

@@ -57,6 +57,7 @@ internal sealed partial class RecreateGame
         }
         if (!active)
         {
+            SuspendRecordedBattle();
             PauseChocoboJourneyInput();
             physicalInput.LoseFocus();
             ResetUnfocusedInput();
@@ -114,5 +115,5 @@ internal sealed partial class RecreateGame
         return false;
     }
 
-    protected override bool CanPresentFrame => worldTransfer?.CanDraw ?? !focusPaused;
+    protected override bool CanPresentFrame => CanPresentRecordedBattle() ?? (worldTransfer?.CanDraw ?? !focusPaused);
 }
