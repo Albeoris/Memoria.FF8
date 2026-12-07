@@ -34,6 +34,8 @@ internal sealed partial class BattleScenePresentation
 
     internal void ReleaseBattleContent()
     {
+        modelTexturePublication?.Retire(renderer);
+        modelTexturePublication = null;
         battleContentRetention?.Dispose();
         encounterEffectTextures?.Dispose();
         battleContentRetention = null;

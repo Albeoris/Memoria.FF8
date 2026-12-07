@@ -14,6 +14,7 @@ internal sealed partial class BattleScenePresentation
     private readonly BattleAssets? assets;
     private readonly NativeBattleEffectTextureSource? recordingEffectTextures;
     private readonly Func<NativeBattlePcUiIconResources>? recordingIcons;
+    private BattleRenderer.NativeModelTexturePublication? modelTexturePublication;
     private readonly Dictionary<string, BattleCombatantDefinition> definitions;
     private readonly Dictionary<string, BattleModel> models = [];
     private readonly Dictionary<string, int?> activeVisualModels = [];
@@ -124,6 +125,7 @@ internal sealed partial class BattleScenePresentation
     internal readonly record struct FrameSource(object Generation, long Callback, NativeBattlePreparedPresentation? Prepared, NativeBattleCameraProjection? Projection, FrameStyle Style)
     {
         internal IReadOnlyList<NativeBattleTextureReplacement>? Replacements { get; init; }
+        internal BattleRenderer.NativeModelTexturePublication? ModelTextures { get; init; }
     }
 
     internal static FrameSource CaptureFrame(BattleSession session, object generation, FrameStyle style)
@@ -135,16 +137,35 @@ internal sealed partial class BattleScenePresentation
     internal FrameSource CaptureRecordingFrame(BattleSession session, object generation, FrameStyle style)
     {
         FrameSource source = CaptureFrame(session, generation, style);
+        if (source.Prepared is not { } prepared)
+        {
+            return source;
+        }
         // Model and animated stage bindings publish a replacement array without changing any prior array.
-        return source.Prepared is { } prepared ? source with { Replacements = NativeModelReplacements(prepared) } : source;
+        IReadOnlyList<NativeBattleTextureReplacement> replacements = NativeModelReplacements(prepared);
+        var publication = modelTexturePublication ??= new();
+        publication.PublishFrom(renderer);
+        return source with { Replacements = replacements, ModelTextures = publication };
     }
 
     internal void RecordFrame(FrameSource source, FrameSource previous, int width, int height, BattleFrameRecorder target, float phase)
     {
+        ApplyFrameStyle(source);
+        RenderCore(source, width, height, target, phase, previousSource: previous);
+    }
+
+    internal void RenderRecordingFallback(FrameSource source, FrameSource previous, int width, int height, GpuTriangleRenderer target, float phase, BattleRenderTraceTiming? trace)
+    {
+        ApplyFrameStyle(source);
+        PrimeFrame(previous);
+        RenderCore(source, width, height, target, phase, trace, previous);
+    }
+
+    private void ApplyFrameStyle(FrameSource source)
+    {
         ColorGrade = source.Style.ColorGrade;
         SceneSun = source.Style.SceneSun;
         FighterSunShare = source.Style.FighterSunShare;
-        RenderCore(source, width, height, target, phase, previousSource: previous);
     }
 
     internal void PrimeFrame(FrameSource previous)
@@ -166,6 +187,7 @@ internal sealed partial class BattleScenePresentation
             renderedPixels = null;
             renderedGpu = null;
         }
+        source.ModelTextures?.ReadInto(renderer);
         renderer.TriangleRenderer = triangleRenderer;
         renderer.ColorGrade = ColorGrade;
         renderer.SceneSun = SceneSun;

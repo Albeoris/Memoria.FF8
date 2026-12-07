@@ -46,7 +46,7 @@ public sealed partial class BattleRenderer
 {
     public BattleTextureTrace? TextureTrace { get; set; }
     private readonly record struct PrimitiveVertex(float X, float Y, float Z, float ReciprocalW, Vector2 Uv, Vector3 Color, float Alpha);
-    private readonly record struct NativeTextureKey(ushort Page, ushort Clut, byte? AlternateShift, int X, int Y, int Width, int Height, NativeBattlePcTextureWindowPixels? Pixels, string? TextureSourceOwner, int SampleKey, int PrefixWidth = 0, int PrefixHeight = 0, string? ModelTextureActorId = null, bool PrimaryOnly = false, bool DevicePalette = false);
+    internal readonly record struct NativeTextureKey(ushort Page, ushort Clut, byte? AlternateShift, int X, int Y, int Width, int Height, NativeBattlePcTextureWindowPixels? Pixels, string? TextureSourceOwner, int SampleKey, int PrefixWidth = 0, int PrefixHeight = 0, string? ModelTextureActorId = null, bool PrimaryOnly = false, bool DevicePalette = false);
     private readonly record struct NativeTextureImage(PixelImage Image, bool Composed, byte? DevicePaletteShift = null);
     private readonly record struct TextureReplacementReuse(IReadOnlyList<NativeBattleTextureReplacement>? Previous, bool SameModels, bool SameEffectSource)
     {
@@ -929,11 +929,7 @@ public sealed partial class BattleRenderer
                     // Replacement matching can inspect palette words absent from the decoded image.
                     modelPalette = modelPalette[..paletteBytes];
                     textureState.ReadVramInto(paletteByteOffset, modelPalette);
-                    if (!TryReuseNativeModelTexture(modelKey, cachePixels!, modelPalette, out modelVariant) &&
-                        TryBorrowNativeModelTexture(modelKey, cachePixels!, modelPalette, replacements!, out modelVariant))
-                    {
-                        RetainNativeModelTexture(modelKey, modelTextureActorId!, cachePixels!, modelPalette, modelVariant.Native, modelVariant.Model);
-                    }
+                    TryReuseNativeModelTexture(modelKey, cachePixels!, modelPalette, replacements!, out modelVariant);
                 }
                 if (modelVariant is not null)
                 {
@@ -991,7 +987,7 @@ public sealed partial class BattleRenderer
                 }
                 if (cacheModel && modelVariant is null)
                 {
-                    RetainNativeModelTexture(modelKey, modelTextureActorId!, cachePixels!, modelPalette, raw, texture);
+                    texture = RetainNativeModelTexture(modelKey, modelTextureActorId!, cachePixels!, modelPalette, raw, texture, replacements!);
                 }
                 if (!primaryOnly && nativeEffectTextureSource is not null && !prefix)
                 {

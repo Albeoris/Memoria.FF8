@@ -417,14 +417,21 @@ public sealed class NativeBattleModelMaterialRenderingTests
         Assert.Equal(1, source.TextureTrace.ModelReplacementImages);
         publication.PublishFrom(source);
 
+        long originalBytes = publication.RetainedBytes;
+        Assert.True(originalBytes > 0);
         Assert.Equal(original, Compare(bank, replacement, 0));
+        Assert.Equal(originalBytes, publication.RetainedBytes);
         Compare(Texture(0x001F).Upload45BD30(2, 0, 1, 1, [0x11, 0x11]), replacement, 1);
         Compare(Texture(0x001F).Upload45BD30(15, 256, 1, 1, [0x1F, 0]), replacement, 1);
         PixelImage changedSkin = new(16, 16);
         Array.Fill(changedSkin.Pixels, new(0, 0, 255));
-        Assert.NotEqual(original, Compare(bank, replacement with { Image = changedSkin }, 1));
-        publication.PublishFrom(null);
+        NativeBattleTextureReplacement changedReplacement = replacement with { Image = changedSkin };
+        Assert.NotEqual(original, Compare(bank, changedReplacement, 1));
+        Assert.NotEqual(original, Compare(bank, changedReplacement, 0));
+        publication.Retire(source);
+        Assert.Equal(0, publication.RetainedBytes);
         Assert.Equal(original, Compare(bank, replacement, 1));
+        Assert.Equal(0, publication.RetainedBytes);
 
         byte[] Compare(NativeBattleEffectTextureState actorBank, NativeBattleTextureReplacement model, int expectedCompositions)
         {
@@ -441,6 +448,34 @@ public sealed class NativeBattleModelMaterialRenderingTests
             NativeBattleEffectTextureState textures = bank.WithPresentationTexture(actor, new(actorBank, cache));
             return renderer.RenderNativePrimitiveFrame(frame, textures, replacements: [model]).ToArray();
         }
+    }
+
+    [Fact]
+    public void ActorTexturePublicationEvictsFromOneCombinedBudget()
+    {
+        const int maximumBytes = 128 * 1024 * 1024;
+        const int entryBytes = 16 * 1024 * 1024;
+        BattleRenderer.NativeModelTexturePublication publication = new();
+        BattleRenderer canonical = new(320, 216);
+        BattleRenderer recorder = new(320, 216);
+        publication.PublishFrom(canonical);
+        publication.ReadInto(recorder);
+        NativeBattlePrimitiveTextureWindow bounds = new(0, 0, 1, 1);
+        PixelImage raw = new(1, 1);
+        PixelImage composed = new(1, 1);
+        for (ushort page = 0; page < 12; page++)
+        {
+            var variant = new BattleRenderer.NativeModelTextureVariant(Key(page), "actor", bounds, [0], [1], raw, composed, entryBytes);
+            Assert.Same(variant, publication.Retain(variant, [], 96, maximumBytes));
+            Assert.InRange(publication.RetainedBytes, entryBytes, maximumBytes);
+        }
+        Assert.Equal(maximumBytes, publication.RetainedBytes);
+        Assert.Null(publication.Find(Key(0), bounds, [0], [1], []));
+        Assert.NotNull(publication.Find(Key(11), bounds, [0], [1], []));
+        publication.Retire(canonical);
+        Assert.Equal(0, publication.RetainedBytes);
+
+        static BattleRenderer.NativeTextureKey Key(ushort page) => new(page, 0, null, 0, 0, 1, 1, null, null, 0);
     }
 
     [Fact]
