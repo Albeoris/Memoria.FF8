@@ -262,5 +262,48 @@ public sealed class NativeBattleLogicalOrderingTransactionTests
         Assert.Equal(Receipt(expected), Receipt(transaction.Freeze()));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(32)]
+    public void Hosted_batch_replays_per_row_links_and_aliases_after_suspend(int start)
+    {
+        NativeBattleLogicalOrdering source = NativeBattleLogicalOrdering.Clear();
+        NativeBattlePrimitiveReference first = new("hosted-model-070", 0, start);
+        ImmutableArray<uint> words = [0x07000000, 0x24010203, 1, 2, 3, 4, 5, 6];
+        source.Prepend(20, first with { ByteOffset = 0 }, words, 0, []);
+        NativeBattleLogicalOrdering expected = NativeBattleStorageSnapshots.Fork(source);
+        NativeBattleModelPrimitiveBatch.Builder batch = new();
+        int emission = batch.BeginEmission(new("party-10", new("party-10"), null, default, false, false));
+        batch.AddRaw(20, words.AsSpan(), [8, 9, 10, 0], [], NativeBattleGeometryPackets.RawPhysicalWriteMask(false), default, emission);
+        batch.AddRaw(20, words.AsSpan(), [9, 10, 11, 0], [], NativeBattleGeometryPackets.RawPhysicalWriteMask(false), default, emission);
+        NativeBattlePlacedModelPrimitives placed = new(batch.Freeze(), [first, first with { ByteOffset = start + 32 }], 2, null);
+        uint[] expectedHeaders = new uint[2];
+        using (NativeBattleLogicalOrdering.Builder writer = new(expected))
+        {
+            for (int index = 0; index < expectedHeaders.Length; index++)
+            {
+                writer.PrependPlacedModel(placed, index);
+                expectedHeaders[index] = writer.LastHeaderLink;
+            }
+            writer.ToImmutable();
+        }
+
+        using NativeBattleLogicalOrderingTransaction transaction = new(source);
+        string prefix = Receipt(transaction.View);
+        transaction.BeginCheckpoint();
+        uint[] headers = new uint[2];
+        transaction.Writer.PrependHostedModelBatch(placed, headers);
+        Assert.Equal(expectedHeaders, headers);
+        Assert.Equal(Receipt(expected), Receipt(transaction.View));
+        NativeBattleLogicalOrdering.Delta suspended = transaction.SuspendCheckpointDelta();
+        Assert.Equal(prefix, Receipt(transaction.View));
+
+        transaction.BeginCheckpoint();
+        transaction.ResumeDelta(suspended);
+        Assert.Equal(Receipt(expected), Receipt(transaction.View));
+        transaction.RollbackCheckpoint();
+        Assert.Equal(prefix, Receipt(transaction.Freeze()));
+    }
+
     private static string Receipt(NativeBattleLogicalOrdering value) => JsonSerializer.Serialize(new { Table = value.Table.ToArray(), Proxies = value.Proxies.ToArray(), HostedProxies = value.HostedProxies.ToArray(), Packets = value.Packets.ToArray(), value.ProxyCursor, value.HostedProxyCursor, value.TableBuffer, OtherTable = value.OtherTable?.ToArray() });
 }

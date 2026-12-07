@@ -461,6 +461,11 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             RequireActive();
             storage.PrependModel(new(placement.ReadPacket(index), placement, index, placement.ReadFlags(index), placement.ModuleDraw, placement.TextureSourceOwner));
         }
+        internal void PrependHostedModelBatch(NativeBattlePlacedModelPrimitives placement, Span<uint> headers)
+        {
+            RequireActive();
+            storage.PrependHostedModelBatch(placement, headers);
+        }
         public void PrependAddressed(uint previousAddress, NativeBattlePrimitiveReference reference, ImmutableArray<uint> words, ushort flags20, ImmutableArray<int> vertexPayload4, int? moduleDraw = null, NativeBattlePilotVisualGeometry? pilotGeometry = null, NativeBattleScreenCoverage? screenCoverage = null, NativeBattleSceneCapture? sceneCapture = null, ImmutableArray<BattleSceneScreenPoint>? projectedCoordinates = null, NativeBattleModelTextureOwner? modelTextureOwner = null, bool retainAuthoredPayload = false)
         {
             RequireActive();
@@ -837,10 +842,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                 }
                 else if (insertion.Storage is NativeBattlePlacedModelPrimitives placement)
                 {
-                    NativeBattleModelPrimitiveBatch batch = placement.Batch;
-                    ref readonly NativeBattleModelPrimitiveRow row = ref batch.ReadRow(insertion.Index);
-                    ref readonly NativeBattleModelEmission emission = ref batch.ReadRawEmission(row.Emission);
-                    PrependCore(row.Bucket, insertion.Reference, batch.ReadWords(in row), insertion.Flags20, batch.ReadVertexPayload4(in row), insertion.ModuleDraw, batch.ReadProjectedCoordinates(in row), insertion.TextureSourceOwner, batch.ReadRawPilot(in row, in emission), emission.PresentationActorId, null, emission.SceneCapture, emission.ModelTextureOwner, placement, insertion.Index);
+                    PrependPlacedModel(placement, insertion.Index, insertion.Reference);
                 }
                 else
                 {
@@ -848,6 +850,73 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                     PrependCore(primitive.Bucket, insertion.Reference, primitive.Words, insertion.Flags20, primitive.VertexPayload4, insertion.ModuleDraw, primitive.ProjectedCoordinates, insertion.TextureSourceOwner, primitive.Pilot, primitive.PresentationActorId, primitive.ScreenCoverage, primitive.SceneCapture, primitive.ModelTextureOwner);
                 }
                 CompleteMutation(new(null, insertion));
+            }
+            finally
+            {
+                operationDepth--;
+            }
+        }
+
+        private void PrependPlacedModel(NativeBattlePlacedModelPrimitives placement, int index, NativeBattlePrimitiveReference reference, PacketRangeIndex? disjointRange = null)
+        {
+            NativeBattleModelPrimitiveBatch batch = placement.Batch;
+            ref readonly NativeBattleModelPrimitiveRow row = ref batch.ReadRow(index);
+            ref readonly NativeBattleModelEmission emission = ref batch.ReadRawEmission(row.Emission);
+            NativeBattleImmutableSlice<int> depths = batch.ReadVertexPayload4(in row);
+            PrependCore(row.Bucket, reference, batch.ReadWords(in row), depths.IsEmpty ? (ushort)1 : (ushort)0, depths, placement.ModuleDraw, batch.ReadProjectedCoordinates(in row), placement.TextureSourceOwner,
+                batch.ReadRawPilot(in row, in emission), emission.PresentationActorId, null, emission.SceneCapture, emission.ModelTextureOwner, placement, index, disjointRange);
+        }
+
+        internal void PrependHostedModelBatch(NativeBattlePlacedModelPrimitives placement, Span<uint> headers)
+        {
+            int count = placement.Batch.Count;
+            if (count == 0 || !headers.IsEmpty && headers.Length != count)
+            {
+                throw new InvalidDataException("A hosted placement needs one link header per packet.");
+            }
+            NativeBattlePrimitiveReference first = placement.ReadPacket(0);
+            if (!NativeBattleHostedModelPackets.IsHostedReference(first) || first.Buffer > 1 || first.ByteOffset < 0)
+            {
+                throw new InvalidDataException("A hosted placement batch requires its hosted physical buffer.");
+            }
+            var address = new PhysicalPacketAddress(first.Bank, first.Buffer, first.ByteOffset);
+            PacketRangeIndex? disjointRange = FindPacketRange(address);
+            if (disjointRange is null)
+            {
+                disjointRange = bank.RentRangeIndex();
+                bank.Ranges.Add((first.Bank, first.Buffer), disjointRange);
+            }
+            else if (first.ByteOffset < disjointRange.MaximumEnd)
+            {
+                // Earlier physical rows can overlap the write cursor after an OT buffer change.
+                disjointRange = null;
+            }
+            operationDepth++;
+            try
+            {
+                int offset = first.ByteOffset;
+                for (int index = 0; index < count; index++)
+                {
+                    NativeBattlePrimitiveReference reference = placement.ReadPacket(index);
+                    if (reference.Bank != first.Bank || reference.Buffer != first.Buffer || reference.ByteOffset != offset)
+                    {
+                        throw new InvalidDataException("A hosted placement batch must advance its owned packet byte cursor.");
+                    }
+                    PrependPlacedModel(placement, index, reference, disjointRange);
+                    offset = checked(offset + placement.Batch.ReadWords(index).Length * sizeof(uint));
+                    if (!headers.IsEmpty)
+                    {
+                        headers[index] = lastHeaderLink;
+                    }
+                }
+                if (operationDepth == 1)
+                {
+                    version += count;
+                    if (HasMarks)
+                    {
+                        edits.Add(new(() => PrependHostedModelBatch(placement, default)));
+                    }
+                }
             }
             finally
             {
@@ -921,7 +990,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             maximumPacketBytes = Math.Max(maximumPacketBytes, packetBytes);
         }
 
-        private void PrependCore(int bucket, NativeBattlePrimitiveReference reference, NativeBattleImmutableSlice<uint> words, ushort flags20, NativeBattleImmutableSlice<int> vertexPayload4, int? moduleDraw = null, NativeBattleImmutableSlice<BattleSceneScreenPoint>? projectedCoordinates = null, string? textureSourceOwner = null, NativeBattlePilotGeometryReference pilotGeometry = default, string? presentationActorId = null, NativeBattleScreenCoverage? screenCoverage = null, NativeBattleSceneCapture? sceneCapture = null, NativeBattleModelTextureOwner? modelTextureOwner = null, NativeBattlePlacedModelPrimitives? placement = null, int placementRow = 0)
+        private void PrependCore(int bucket, NativeBattlePrimitiveReference reference, NativeBattleImmutableSlice<uint> words, ushort flags20, NativeBattleImmutableSlice<int> vertexPayload4, int? moduleDraw = null, NativeBattleImmutableSlice<BattleSceneScreenPoint>? projectedCoordinates = null, string? textureSourceOwner = null, NativeBattlePilotGeometryReference pilotGeometry = default, string? presentationActorId = null, NativeBattleScreenCoverage? screenCoverage = null, NativeBattleSceneCapture? sceneCapture = null, NativeBattleModelTextureOwner? modelTextureOwner = null, NativeBattlePlacedModelPrimitives? placement = null, int placementRow = 0, PacketRangeIndex? disjointRange = null)
         {
             (OrderingRoots roots, int rootIndex, byte rootBuffer) = ResolveInsertionRoot(bucket);
             ValidateInsertion(roots.Count, rootIndex, reference, words, vertexPayload4);
@@ -939,7 +1008,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             {
                 placement = null;
             }
-            AppendProxy(reference, words, flags20, vertexPayload4, moduleDraw, roots[rootIndex], rootBuffer, LinkAddress(roots[rootIndex], rootBuffer), false, projectedCoordinates, textureSourceOwner, pilotGeometry, presentationActorId, screenCoverage, sceneCapture, modelTextureOwner, placement: placement, placementRow: placementRow, hosted: hosted);
+            AppendProxy(reference, words, flags20, vertexPayload4, moduleDraw, roots[rootIndex], rootBuffer, LinkAddress(roots[rootIndex], rootBuffer), false, projectedCoordinates, textureSourceOwner, pilotGeometry, presentationActorId, screenCoverage, sceneCapture, modelTextureOwner, placement: placement, placementRow: placementRow, hosted: hosted, disjointRange: disjointRange);
             if (HasMarks)
             {
                 tableUndo.Add((roots, rootIndex, roots[rootIndex]));
@@ -975,11 +1044,11 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             AppendProxy(reference, words, flags20, vertexPayload4, moduleDraw, new(false, -1), 0, previousAddress, !retainAuthoredPayload, pilotGeometry: pilotGeometry, screenCoverage: screenCoverage, sceneCapture: sceneCapture, projectedCoordinates: projectedCoordinates, modelTextureOwner: modelTextureOwner, addressedNextAddress: retainAuthoredPayload ? previousAddress : null);
         }
 
-        private void AppendProxy(NativeBattlePrimitiveReference reference, NativeBattleImmutableSlice<uint> words, ushort flags20, NativeBattleImmutableSlice<int> vertexPayload4, int? moduleDraw, NativeBattlePrimitiveLink next, byte nextBuffer, uint previousAddress, bool physicalRead, NativeBattleImmutableSlice<BattleSceneScreenPoint>? projectedCoordinates = null, string? textureSourceOwner = null, NativeBattlePilotGeometryReference pilotGeometry = default, string? presentationActorId = null, NativeBattleScreenCoverage? screenCoverage = null, NativeBattleSceneCapture? sceneCapture = null, NativeBattleModelTextureOwner? modelTextureOwner = null, uint? addressedNextAddress = null, NativeBattlePlacedModelPrimitives? placement = null, int placementRow = 0, bool hosted = false)
+        private void AppendProxy(NativeBattlePrimitiveReference reference, NativeBattleImmutableSlice<uint> words, ushort flags20, NativeBattleImmutableSlice<int> vertexPayload4, int? moduleDraw, NativeBattlePrimitiveLink next, byte nextBuffer, uint previousAddress, bool physicalRead, NativeBattleImmutableSlice<BattleSceneScreenPoint>? projectedCoordinates = null, string? textureSourceOwner = null, NativeBattlePilotGeometryReference pilotGeometry = default, string? presentationActorId = null, NativeBattleScreenCoverage? screenCoverage = null, NativeBattleSceneCapture? sceneCapture = null, NativeBattleModelTextureOwner? modelTextureOwner = null, uint? addressedNextAddress = null, NativeBattlePlacedModelPrimitives? placement = null, int placementRow = 0, bool hosted = false, PacketRangeIndex? disjointRange = null)
         {
-            PhysicalPacketAddress identity = PhysicalPacketAddress.From(reference);
-            PacketRangeIndex? ranges = FindPacketRange(identity);
-            if (ranges is not null)
+            PhysicalPacketAddress identity = disjointRange is null ? PhysicalPacketAddress.From(reference) : new(reference.Bank, reference.Buffer, reference.ByteOffset);
+            PacketRangeIndex? ranges = disjointRange ?? FindPacketRange(identity);
+            if (disjointRange is null && ranges is not null)
             {
                 InvalidatePacketRangeCore(identity, words.Length * sizeof(uint), ranges);
             }

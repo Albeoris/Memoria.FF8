@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
@@ -116,33 +117,49 @@ internal sealed class NativeBattleHostedModelPackets
         NativeBattleWorkingMemory? retained = banks[bank];
         NativeBattleWorkingMemory memory = retained ?? new(LogicalLength, initialKnownZero: false);
         memory.BeginCheckpoint();
+        uint[]? rentedHeaders = null;
         try
         {
             NativeBattleWorkingMemory.NativeBattlePreparedKnownWrites prepared = prepareKnownWrites
                 ? memory.PrepareKnownWrites(start, knownWriteEnd - start, knownWriteRuns, contiguousUndo: true)
                 : default;
+            int headerCount = placed is not null && prepareKnownWrites ? primitives.Count : 0;
+            Span<uint> headers = headerCount <= 512 ? stackalloc uint[headerCount] : (rentedHeaders = ArrayPool<uint>.Shared.Rent(headerCount)).AsSpan(0, headerCount);
+            if (!headers.IsEmpty)
+            {
+                links.PrependHostedModelBatch(placed!, headers);
+            }
             int cursor = start;
             for (int index = 0; index < primitives.Count; index++)
             {
                 NativeBattleImmutableSlice<uint> words = primitives.ReadWords(index);
-                if (placed is not null)
+                uint header;
+                if (headers.IsEmpty)
                 {
-                    links.PrependPlacedModel(placed, index);
+                    if (placed is not null)
+                    {
+                        links.PrependPlacedModel(placed, index);
+                    }
+                    else
+                    {
+                        links.PrependModel(Reference(bank, cursor), primitives, index, primitives.ReadVertexPayload4(index).IsEmpty ? (ushort)1 : (ushort)0, moduleDraw, textureSourceOwner);
+                    }
+                    header = links.LastHeaderLink;
                 }
                 else
                 {
-                    links.PrependModel(Reference(bank, cursor), primitives, index, primitives.ReadVertexPayload4(index).IsEmpty ? (ushort)1 : (ushort)0, moduleDraw, textureSourceOwner);
+                    header = headers[index];
                 }
                 if (prepareKnownWrites)
                 {
-                    if (!prepared.TryWriteHostedPacket(cursor, words.AsSpan(), links.LastHeaderLink))
+                    if (!prepared.TryWriteHostedPacket(cursor, words.AsSpan(), header))
                     {
-                        WriteLinkedRawPrimitive(memory, ref prepared, cursor, words.AsSpan(), links.LastHeaderLink, scratch);
+                        WriteLinkedRawPrimitive(memory, ref prepared, cursor, words.AsSpan(), header, scratch);
                     }
                 }
                 else
                 {
-                    WriteLinkedPrimitive(memory, cursor, words, primitives.ReadPhysicalWriteMask(index), links.LastHeaderLink, scratch);
+                    WriteLinkedPrimitive(memory, cursor, words, primitives.ReadPhysicalWriteMask(index), header, scratch);
                 }
                 cursor += words.Length * sizeof(uint);
             }
@@ -153,6 +170,13 @@ internal sealed class NativeBattleHostedModelPackets
         {
             Rollback(memory, retained);
             throw;
+        }
+        finally
+        {
+            if (rentedHeaders is not null)
+            {
+                ArrayPool<uint>.Shared.Return(rentedHeaders);
+            }
         }
     }
 
