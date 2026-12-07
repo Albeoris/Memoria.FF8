@@ -9,7 +9,8 @@ namespace Memoria.FF8.Runtime;
 public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogicalExecutionContext
 {
     private NativeBattleSoftwarePrimitiveState state;
-    private NativeSoftwareTextureState liveTexture;
+    private ushort? changedTexturePage;
+    private ushort? preparedClut;
     private byte[]? image;
     private bool isolateVramWrites;
     private bool imageChanged;
@@ -68,7 +69,6 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         textures.Validate();
         cache.Validate();
         this.state = state;
-        liveTexture = state.Texture;
         Textures = textures;
         SoftwareTable = table;
         HardwareEnabled = hardwareEnabled;
@@ -80,9 +80,15 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
     {
         get
         {
-            if (!ReferenceEquals(liveTexture, state.Texture))
+            if (changedTexturePage.HasValue || preparedClut.HasValue)
             {
-                state = state with { Texture = liveTexture };
+                NativeSoftwareTextureState texture = NativeSoftwareTexturePreparation.PublishDrawRegisters(state.Texture, changedTexturePage, preparedClut);
+                if (!ReferenceEquals(texture, state.Texture))
+                {
+                    state = state with { Texture = texture };
+                }
+                changedTexturePage = null;
+                preparedClut = null;
             }
             return state;
         }
@@ -295,7 +301,6 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         {
             state = State.DrawPolygon(image, command, SoftwareTable);
         }
-        liveTexture = state.Texture;
         imageChanged = true;
     }
 
@@ -354,22 +359,32 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
             if ((command.Opcode & 0xE4) == 0x24 || sprite)
             {
                 ushort page = mode.TexturePage ?? throw new NotSupportedException("Native textured command requires its actual page WORD.");
-                ushort clut = unchecked((ushort)(command.WordSpan[2] >> 16));
-                liveTexture = sprite && pass == 0
-                    ? NativeSoftwareTexturePreparation.PrepareClut45B920(liveTexture, clut, 1024 * 512 * 2)
-                    : NativeSoftwareTexturePreparation.PrepareNormalTexture(liveTexture, page, clut);
+                if (!sprite || pass != 0)
+                {
+                    PrepareTexturePage(page);
+                }
+                preparedClut = (ushort)(command.WordSpan[2] >> 16 & 0x7FFF);
             }
         }
     }
 
     public NativeBattlePrimitiveDrawMode SynchronizeDrawMode(NativeBattlePrimitiveDrawMode mode)
     {
-        uint page = liveTexture.LastTPage ?? throw new NotSupportedException("Native primitive dispatch requires its retained shared texture page cache.");
+        uint page = changedTexturePage ?? state.Texture.LastTPage ?? throw new NotSupportedException("Native primitive dispatch requires its retained shared texture page cache.");
         if (page > ushort.MaxValue)
         {
             throw new NotSupportedException("Native primitive page is outside the admitted packet WORD domain.");
         }
         return mode.TexturePage == (ushort)page ? mode : mode with { TexturePage = (ushort)page };
+    }
+
+    private void PrepareTexturePage(ushort page)
+    {
+        uint previous = changedTexturePage ?? state.Texture.LastTPage ?? throw new NotSupportedException("Native texture page preparation requires its retained cached page comparison owner.");
+        if (previous != page)
+        {
+            changedTexturePage = page;
+        }
     }
 
     public NativeBattleLogicalResolvedCommand RetainTexturePixels(NativeBattleLogicalResolvedCommand command)
@@ -650,7 +665,7 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         switch (command.Opcode)
         {
             case 0xE1:
-                liveTexture = NativeSoftwareTexturePreparation.PrepareTPageState45B960(liveTexture, unchecked((ushort)value), out _);
+                PrepareTexturePage(unchecked((ushort)value));
                 break;
             case 0xE3:
                 PublishCurrentEnvironment(NativeSoftwareDrawingEnvironment.WriteE345BA30(state.Environment, value), command.SceneCapture is { Kind: NativeBattleSceneCaptureKind.SourceEnvironment } capture ? capture : null);

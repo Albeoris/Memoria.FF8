@@ -57,8 +57,11 @@ public sealed class NativeBattleSoftwarePrimitiveExecutionTests
         execution.ExecuteNormal(next, new(0x1B1), 1);
         NativeSoftwareTextureState sequential = NativeSoftwareTexturePreparation.PrepareClut45B920(NativeSoftwareTexturePreparation.PrepareTPage45B960(retained.Texture, 0x1B1).State, 0x9234, 1024 * 512 * 2);
         Assert.Equal<ushort?>(0x1B1, execution.SynchronizeDrawMode(new(0)).TexturePage);
+        execution.ExecuteNormal(Command(0xE1, 0x80), new(0x80), 0);
+        sequential = NativeSoftwareTexturePreparation.PrepareTPage45B960(sequential, 0x80).State;
         execution.EndBatch();
         Assert.Equal(sequential, execution.State.Texture);
+        Assert.NotEqual(retained.Texture.TextureByteOffset, execution.State.Texture.TextureByteOffset);
         Assert.Equal<ushort?>(0x7FFF, retained.Texture.EncodedClut);
     }
 

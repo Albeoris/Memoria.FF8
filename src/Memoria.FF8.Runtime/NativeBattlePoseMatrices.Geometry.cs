@@ -59,7 +59,7 @@ public static partial class NativeBattlePoseMatrices
         }
         NativeBattleModelTransform transform = model.Transform ?? throw new NotSupportedException("Native502AB0 requires its model transform WORDs.");
         NativeBattleActionMatrix root = NativeBattleBodyBoneMatrices.Require(model, source)[0];
-        Matrix matrix = ModelMatrix(model, transform, new(root.Rotation.ToArray(), root.X, root.Y, root.Z), pointedScale);
+        Matrix matrix = ModelMatrix(model, transform, root, pointedScale);
         return new(matrix.Rotation.ToImmutableArray(), matrix.X, matrix.Y, matrix.Z, 4096);
     }
 

@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 
 namespace Memoria.FF8.Runtime;
 
@@ -19,6 +20,8 @@ public sealed record NativeBattleBoneAnchorProducer(NativeBattleActionMatrix? Ma
 /// <summary>508C90 bone matrices and502170/571400 model anchors, with native WORD stores and biased-double matrix conversion.</summary>
 public static partial class NativeBattlePoseMatrices
 {
+    private sealed record Rig(short Scale, ImmutableArray<NativeBattleRigBone> Bones);
+    private static readonly ConditionalWeakTable<NativeBattlePoseSource, Rig> Rigs = new();
     private readonly record struct Matrix(short[] Rotation, int X = 0, int Y = 0, int Z = 0);
 
     public static ImmutableArray<short> RotationWords(NativeBattleVector rotation) => Rotation(rotation).Rotation.ToImmutableArray();
@@ -168,13 +171,27 @@ public static partial class NativeBattlePoseMatrices
 
     private static Matrix[] BoneMatrices(NativeBattlePoseSource source, NativeBattleDecodedPose pose)
     {
-        ImmutableArray<NativeBattleRigBone> bones = Enumerable.Range(0, source.BoneCount).Select(index => new NativeBattleRigBone(ReadWord(source.Skeleton, 16 + index * 48), ReadWord(source.Skeleton, 18 + index * 48))).ToImmutableArray();
-        return BoneMatrices(ReadWord(source.Skeleton, 2), bones, pose);
+        Rig rig = Rigs.GetValue(source, static current =>
+        {
+            ImmutableArray<NativeBattleRigBone>.Builder bones = ImmutableArray.CreateBuilder<NativeBattleRigBone>(current.BoneCount);
+            for (int index = 0; index < current.BoneCount; index++)
+            {
+                short parent = ReadWord(current.Skeleton, 16 + index * 48);
+                short length = ReadWord(current.Skeleton, 18 + index * 48);
+                if (parent < -1 || parent >= index)
+                {
+                    throw new InvalidDataException("Native508C90 requires its actual earlier-parent rig records and decoded pose.");
+                }
+                bones.Add(new(parent, length));
+            }
+            return new(ReadWord(current.Skeleton, 2), bones.MoveToImmutable());
+        });
+        return BoneMatrices(rig.Scale, rig.Bones, pose, validateParents: false);
     }
 
-    private static Matrix[] BoneMatrices(short skeletonScale, ImmutableArray<NativeBattleRigBone> bones, NativeBattleDecodedPose pose)
+    private static Matrix[] BoneMatrices(short skeletonScale, ImmutableArray<NativeBattleRigBone> bones, NativeBattleDecodedPose pose, bool validateParents = true)
     {
-        if (bones.IsDefaultOrEmpty || bones.Length != pose.Bones.Length || bones.Where((bone, index) => bone.Parent < -1 || bone.Parent >= index).Any())
+        if (bones.IsDefaultOrEmpty || bones.Length != pose.Bones.Length || validateParents && bones.Where((bone, index) => bone.Parent < -1 || bone.Parent >= index).Any())
         {
             throw new InvalidDataException("Native508C90 requires its actual earlier-parent rig records and decoded pose.");
         }
@@ -219,7 +236,7 @@ public static partial class NativeBattlePoseMatrices
         return result;
     }
 
-    private static Matrix ModelMatrix(NativeBattleGraphicsModel model, NativeBattleModelTransform transform, Matrix root, NativeBattleModelScaleVector? pointedScale)
+    private static Matrix ModelMatrix(NativeBattleGraphicsModel model, NativeBattleModelTransform transform, NativeBattleActionMatrix root, NativeBattleModelScaleVector? pointedScale)
     {
         Matrix rotation = Rotation(new(model.Rotation12 ?? throw new NotSupportedException("Native model lacks rotationWORD12."), model.Rotation14 ?? throw new NotSupportedException("Native model lacks rotationWORD14."), model.Rotation16 ?? throw new NotSupportedException("Native model lacks rotationWORD16.")));
         NativeBattleSequenceState sequence = model.SequenceState ?? throw new NotSupportedException("Native502AB0 requires its resource-header displacement WORDs.");

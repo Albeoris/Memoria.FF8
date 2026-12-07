@@ -24,28 +24,26 @@ public static class NativeSoftwareTexturePreparation
 
     internal static NativeSoftwareTextureState PrepareTPageState45B960(NativeSoftwareTextureState state, ushort page, out bool depth3Diagnostic)
     {
-        return PrepareTPageState45B960(state, page, null, out depth3Diagnostic);
-    }
-
-    internal static NativeSoftwareTextureState PrepareNormalTexture(NativeSoftwareTextureState state, ushort page, ushort clut)
-    {
-        return PrepareTPageState45B960(state, page, (ushort)(clut & 0x7FFF), out _);
-    }
-
-    private static NativeSoftwareTextureState PrepareTPageState45B960(NativeSoftwareTextureState state, ushort page, ushort? encodedClut, out bool depth3Diagnostic)
-    {
         ArgumentNullException.ThrowIfNull(state);
         uint previousPage = state.LastTPage ?? throw new NotSupportedException("Native texture page preparation requires its retained cached page comparison owner.");
         if (previousPage == page)
         {
             depth3Diagnostic = false;
+            return state;
+        }
+        depth3Diagnostic = (page >> 7 & 3) == 3;
+        return PublishDrawRegisters(state, page, null);
+    }
+
+    internal static NativeSoftwareTextureState PublishDrawRegisters(NativeSoftwareTextureState state, ushort? changedPage, ushort? encodedClut)
+    {
+        if (changedPage is not ushort page)
+        {
             return encodedClut is ushort clut ? PrepareEncodedClut(state, clut) : state;
         }
         int x = (page & 15) << 6;
         int y = (page & 0x10) << 4;
         int depth = (page >> 7) & 3;
-        depth3Diagnostic = depth == 3;
-        // The polygon dispatch publishes both registers before any consumer can read the pair.
         return state with
         {
             LastTPage = page,
@@ -53,7 +51,7 @@ public static class NativeSoftwareTexturePreparation
             TextureY = y,
             TextureByteOffset = 2 * (y * 1024 + x),
             TexturePointerIsNull = false,
-            Depth = depth3Diagnostic ? 1 : depth,
+            Depth = depth == 3 ? 1 : depth,
             Abr = (byte)((page >> 5) & 3),
             PageId = y / 256 * 16 + x / 64,
             EncodedClut = encodedClut ?? state.EncodedClut,

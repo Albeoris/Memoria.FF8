@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
@@ -21,6 +22,9 @@ public sealed record NativeBattlePoseFirstFrame(NativeBattleDecodedPose Pose, us
 /// <summary>Original skeleton and compressed animation bytes consumed by508F90/508C90.</summary>
 public sealed record NativeBattlePoseSource(ImmutableArray<byte> Skeleton, ImmutableArray<byte> Animations)
 {
+    private static readonly ConditionalWeakTable<NativeBattlePoseSource, object> Validated = new();
+    private static readonly object ValidRig = new();
+
     public ImmutableArray<bool> SkeletonKnownBytes { get; init; } = [];
     public ImmutableArray<byte> Model8FBoneAliases { get; init; } = [];
     public ImmutableArray<byte> ActionBoneAliases { get; init; } = [];
@@ -33,6 +37,15 @@ public sealed record NativeBattlePoseSource(ImmutableArray<byte> Skeleton, Immut
     public short ReadModelScale5027D0() => unchecked((short)(BinaryPrimitives.ReadInt16LittleEndian(Skeleton.AsSpan()[2..]) * 4));
 
     public void Validate()
+    {
+        _ = Validated.GetValue(this, static source =>
+        {
+            source.ValidateCore();
+            return ValidRig;
+        });
+    }
+
+    private void ValidateCore()
     {
         if (!Model8FBoneAliases.IsDefaultOrEmpty && Model8FBoneAliases.Length != 16)
         {
