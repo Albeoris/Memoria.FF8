@@ -159,7 +159,7 @@ internal sealed partial class BattleScenePresentation
                 {
                     break;
                 }
-                if (StagePageBlockUploadBytes(frame) is long size && size <= maximumAnimationBytes - animationBytes && Add(frame, size))
+                if (StagePageBlockUploadBytes(frame, allowMultipleTransfers: false) is long size && size <= maximumAnimationBytes - animationBytes && Add(frame, size))
                 {
                     animationBytes += size;
                     animationImages++;
@@ -195,10 +195,10 @@ internal sealed partial class BattleScenePresentation
         replacement.SourceOwner is not null && replacement.LogicalImageWidth == 256 && replacement.LogicalImageHeight == 256 &&
         replacement.ImageSourceX == replacement.U && replacement.ImageSourceY == replacement.V && replacement.Image.Width >= 256 && replacement.Image.Height >= 256;
 
-    private static long? StagePageBlockUploadBytes(PixelImage image)
+    private static long? StagePageBlockUploadBytes(PixelImage image, bool allowMultipleTransfers = true)
     {
 #if MEMORIA_DX12
-        if (GpuTriangleRenderer.CanPreloadDx12BlockTexture(image))
+        if (GpuTriangleRenderer.CanPreloadDx12BlockTexture(image, allowMultipleTransfers))
         {
             return Bc7TextureLevel.Find(image)?.Blocks.Length;
         }

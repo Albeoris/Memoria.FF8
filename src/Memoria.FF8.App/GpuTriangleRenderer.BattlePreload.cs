@@ -14,11 +14,12 @@ public sealed partial class GpuTriangleRenderer
     private int battlePreloadIndex;
     private int battlePreloadStageImageCount;
     private Texture2D? battlePreloadTexture;
+    private Bc7TextureLevel? battlePreloadBlocks;
     private int battlePreloadRows;
 
     internal bool HasBattleTexturePreload => battlePreloadIndex < battlePreloadImages.Count;
     internal bool HasBattleStageTexturePreload => battlePreloadIndex < battlePreloadStageImageCount;
-    private long BattlePreloadPendingBytes => battlePreloadTexture is null ? 0 : RgbaTextureBytes(battlePreloadImages[battlePreloadIndex]);
+    private long BattlePreloadPendingBytes => battlePreloadTexture is null ? 0 : battlePreloadBlocks is { } blocks ? blocks.Blocks.Length : RgbaTextureBytes(battlePreloadImages[battlePreloadIndex]);
 
     internal void BeginBattleTexturePreload(IReadOnlyList<PixelImage> images, Dictionary<PixelImage, PreparedBc7Upload>? decodedUploads = null, int stageImageCount = 0)
     {
@@ -45,6 +46,10 @@ public sealed partial class GpuTriangleRenderer
             try
             {
                 Bc7TextureLevel? source = ImageBlocks(image);
+                if (battlePreloadBlocks is { } pending && !ReferenceEquals(pending, source))
+                {
+                    ReleasePendingBattlePreloadTexture();
+                }
                 PreparedBc7Upload? prepared = null;
                 if (battlePreloadDecodedUploads?.TryGetValue(image, out prepared) == true)
                 {
@@ -57,6 +62,12 @@ public sealed partial class GpuTriangleRenderer
                 else if (source is not null)
                 {
                     int encodedBytes = source.Blocks.Length;
+#if MEMORIA_DX12
+                    if (encodedBytes > BattlePreloadUploadBytes && HasBattleStageTexturePreload && AdvanceDx12StageBlockPreload(image, source))
+                    {
+                        return;
+                    }
+#endif
                     if (encodedBytes <= BattlePreloadUploadBytes && encodedBytes <= maximumCachedTextureBytes && CreateBlockTexture(image, source) is { } compressed)
                     {
                         MakeTextureCacheRoom(encodedBytes, GetVersionedBlockKey(source) is null ? 0 : encodedBytes);
@@ -111,21 +122,17 @@ public sealed partial class GpuTriangleRenderer
 
     internal void CancelBattleTexturePreload()
     {
-        battlePreloadTexture?.Dispose();
-        battlePreloadTexture = null;
+        ReleasePendingBattlePreloadTexture();
         battlePreloadImages = [];
         battlePreloadDecodedUploads?.Clear();
         battlePreloadDecodedUploads = null;
         battlePreloadIndex = 0;
         battlePreloadStageImageCount = 0;
-        battlePreloadRows = 0;
     }
 
     private void SkipBattlePreloadImage()
     {
-        battlePreloadTexture?.Dispose();
-        battlePreloadTexture = null;
-        battlePreloadRows = 0;
+        ReleasePendingBattlePreloadTexture();
         battlePreloadDecodedUploads?.Remove(battlePreloadImages[battlePreloadIndex]);
         battlePreloadIndex++;
         if (!HasBattleTexturePreload)
@@ -135,5 +142,13 @@ public sealed partial class GpuTriangleRenderer
             battlePreloadIndex = 0;
             battlePreloadStageImageCount = 0;
         }
+    }
+
+    private void ReleasePendingBattlePreloadTexture()
+    {
+        battlePreloadTexture?.Dispose();
+        battlePreloadTexture = null;
+        battlePreloadBlocks = null;
+        battlePreloadRows = 0;
     }
 }

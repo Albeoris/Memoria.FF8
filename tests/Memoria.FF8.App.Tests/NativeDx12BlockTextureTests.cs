@@ -1,4 +1,5 @@
 #if MEMORIA_DX12
+using System.Buffers.Binary;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Resources;
 using Microsoft.Xna.Framework;
@@ -68,6 +69,7 @@ public sealed class NativeDx12BlockTextureTests
             }
 
             object version = new();
+            CheckStagedBlockRows(gpu);
             const string generated = "generated.dds";
             original = TextureImageDecoder.RetainBc7Levels(file, generated, version)!;
             decoded = TextureImageDecoder.Decode(file, generated);
@@ -88,6 +90,52 @@ public sealed class NativeDx12BlockTextureTests
 
             (PixelImage opaque, PixelImage plain) = GpuBlockTextureFixture.CreateBc7Fixture(opaque: true);
             _ = CheckBlockPixels(gpu, opaque, plain);
+        }
+
+        private static void CheckStagedBlockRows(GpuTriangleRenderer renderer)
+        {
+            const int width = 2048;
+            const int height = 4096;
+            const int transfer = width * height / 2;
+            byte[] blocks = new byte[width * height];
+            const ulong opaque = 0x40UL | 127UL << 49 | 127UL << 56 | 1UL << 63;
+            const ulong red = opaque | 127UL << 7 | 127UL << 14;
+            const ulong green = opaque | 127UL << 21 | 127UL << 28;
+            for (int offset = 0; offset < blocks.Length; offset += 16)
+            {
+                BinaryPrimitives.WriteUInt64LittleEndian(blocks.AsSpan(offset), offset < transfer ? red : green);
+                blocks[offset + 8] = 1;
+            }
+            PixelImage image = new Bc7TextureLevel(blocks, width, height, width * 4, blocks.Length, new object(), 0).CreateDeferredImage();
+            PixelImage reference = new(16, 16, [.. Enumerable.Repeat(new Rgba32(255, 1, 1, 255), 128), .. Enumerable.Repeat(new Rgba32(1, 255, 1, 255), 128)]);
+            Color[] expected = GpuBlockTextureFixture.DrawImage(renderer, reference);
+            long cacheBytes = renderer.CachedTextureBytes;
+
+            Assert.False(GpuTriangleRenderer.CanPreloadDx12BlockTexture(image));
+            Assert.True(GpuTriangleRenderer.CanPreloadDx12BlockTexture(image, allowMultipleTransfers: true));
+            renderer.BeginBattleTexturePreload([image], stageImageCount: 1);
+            long uploaded = renderer.FrameTextureUploadBytes;
+            renderer.AdvanceBattleTexturePreload();
+            Assert.Equal(transfer, renderer.FrameTextureUploadBytes - uploaded);
+            Assert.True(renderer.HasBattleStageTexturePreload);
+            Assert.False(renderer.ContainsTexture(image));
+            Assert.Equal(cacheBytes, renderer.CachedTextureBytes);
+            renderer.CancelBattleTexturePreload();
+            Assert.False(renderer.HasBattleTexturePreload);
+            Assert.False(renderer.ContainsTexture(image));
+
+            renderer.BeginBattleTexturePreload([image], stageImageCount: 1);
+            renderer.AdvanceBattleTexturePreload();
+            Assert.False(renderer.ContainsTexture(image));
+            uploaded = renderer.FrameTextureUploadBytes;
+            renderer.AdvanceBattleTexturePreload();
+            Assert.Equal(transfer, renderer.FrameTextureUploadBytes - uploaded);
+            Assert.False(renderer.HasBattleTexturePreload);
+            Assert.True(renderer.ContainsTexture(image));
+            Assert.Equal(cacheBytes + blocks.Length, renderer.CachedTextureBytes);
+            Assert.Equal(expected, GpuBlockTextureFixture.DrawImage(renderer, image));
+            Assert.Equal(0, renderer.FrameTextureUploadBytes);
+            Assert.False(image.HasExposedPixels);
         }
 
         private static Color[] CheckBlockPixels(GpuTriangleRenderer renderer, PixelImage texture, PixelImage decoded)
