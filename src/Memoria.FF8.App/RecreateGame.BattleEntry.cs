@@ -11,6 +11,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
+    private const long LargeBattleEntryYoungPromotionBytes = 128L * 1024 * 1024;
     private sealed record BattleEntryTextures(BattleSession Battle, BattleAssets Assets, long Generation, bool Filtering, IReadOnlyList<PixelImage> Images, int StageImageCount, IReadOnlyList<PixelImage> StatusImages, PreparedBattleEffectImages? EffectImages, Dictionary<PixelImage, PreparedBc7Upload>? DecodedUploads);
     private sealed record BattleEntryArtworkRequest(MonoGameUiCanvas Canvas, ResourceService Resources, long CatalogGeneration, bool PreparePointer);
     private sealed record BattleEntryArtwork(BattleEntryArtworkRequest Request, NativeMenuArtwork Artwork, NativeMenuPointer? Pointer);
@@ -33,18 +34,24 @@ internal sealed partial class RecreateGame
     private long battleEntryStarted;
     private BattleEntryTextures? battlePreload;
     private BattleEntryGcObservation? battleEntryGcStart;
-    private (BattleSession Battle, BattleEntryGcObservation? BeforePublication)? battleEntryCollection;
+    private (BattleSession Battle, BattleEntryGcObservation? BeforePublication, bool ExpandedFieldRoster)? battleEntryCollection;
 
     internal readonly record struct BattleEntryGcObservation(int FullCollections, int YoungCollections, long FullBlockingIndex)
     {
+        internal int? Gen1Collections { get; init; }
+
         internal static BattleEntryGcObservation? Capture()
         {
             int full = GC.CollectionCount(2);
+            int gen1 = GC.CollectionCount(1);
             int young = GC.CollectionCount(0) - full;
             long fullBlocking = GC.GetGCMemoryInfo(GCKind.FullBlocking).Index;
-            return GC.CollectionCount(2) == full ? new(full, young, fullBlocking) : null;
+            int? stableGen1 = GC.CollectionCount(1) == gen1 ? gen1 : null;
+            return GC.CollectionCount(2) == full ? new(full, young, fullBlocking) { Gen1Collections = stableGen1 } : null;
         }
     }
+
+    internal readonly record struct BattleEntryPromotion(int Generation, bool Concurrent, long PromotedBytes, long Gen1Bytes);
 
     private void BeginBattleEntry()
     {
@@ -295,6 +302,9 @@ internal sealed partial class RecreateGame
             prepared = battleEntryPreparation!.GetAwaiter().GetResult();
             bool blackPresented = battleEntryRenderedCounter == battleEntryTransition!.CompletionCounter;
             BattleEntryGcObservation? beforePublication = blackPresented ? BattleEntryGcObservation.Capture() : null;
+            BattleSession entry = prepared.Entry.Battle;
+            bool expandedFieldRoster = blackPresented && session.State.PendingBattleEncounter is { SourceScene: SceneKind.Field } &&
+                IsExpandedBattleEntryRoster(entry.Combatants.Count(actor => actor.IsActive && actor.IsPlayer), entry.Combatants.Count(actor => actor.IsActive && !actor.IsPlayer));
             world!.PublishPreparedBattleEntry(prepared.Entry);
             prepared.PublishSounds?.Invoke();
             PublishBattleEntryArtwork(prepared);
@@ -303,7 +313,7 @@ internal sealed partial class RecreateGame
             SynchronizeBattleAudio();
             if (blackPresented)
             {
-                battleEntryCollection = (prepared.Entry.Battle, beforePublication);
+                battleEntryCollection = (entry, beforePublication, expandedFieldRoster);
             }
             Console.WriteLine(FormattableString.Invariant($"battle-entry preparation-ms={prepared.PreparationMilliseconds:F3} transition-ms={Stopwatch.GetElapsedTime(battleEntryStarted).TotalMilliseconds:F3}"));
         }
@@ -344,13 +354,39 @@ internal sealed partial class RecreateGame
             return;
         }
         // The native blank has presented and its render allocations are now visible to the collector.
-        GCCollectionMode mode = SelectBattleEntryCollectionMode(battleEntryGcStart, pending.BeforePublication, BattleEntryGcObservation.Capture());
+        BattleEntryGcObservation? blackPresent = BattleEntryGcObservation.Capture();
+        int generation = 0;
+        GCCollectionMode mode = SelectBattleEntryCollectionMode(battleEntryGcStart, pending.BeforePublication, blackPresent);
+        if (pending.ExpandedFieldRoster && blackPresent is { } black)
+        {
+            GCMemoryInfo latest = GC.GetGCMemoryInfo();
+            if (latest.Index > 0 && SelectBattleEntryGeneration1(pending.BeforePublication, black, new(latest.Generation, latest.Concurrent, latest.PromotedBytes, latest.GenerationInfo[1].SizeAfterBytes)) &&
+                GC.CollectionCount(1) == black.Gen1Collections && GC.CollectionCount(2) == black.FullCollections && GC.CollectionCount(0) - black.FullCollections == black.YoungCollections)
+            {
+                // Gen1 also collects Gen0. Make one request while the black surface is displayed.
+                generation = 1;
+                mode = GCCollectionMode.Forced;
+            }
+        }
         int collections = GC.CollectionCount(0);
-        GC.Collect(0, mode, blocking: true, compacting: false);
+        GC.Collect(generation, mode, blocking: true, compacting: false);
         if (GC.CollectionCount(0) != collections)
         {
             ResetElapsedTime();
         }
+    }
+
+    internal static bool IsExpandedBattleEntryRoster(int allies, int enemies)
+    {
+        const int nativeAllies = 3;
+        const int nativeEnemies = 4;
+        return allies > nativeAllies && enemies > nativeEnemies;
+    }
+
+    internal static bool SelectBattleEntryGeneration1(BattleEntryGcObservation? beforePublication, BattleEntryGcObservation black, BattleEntryPromotion latest)
+    {
+        return beforePublication is { Gen1Collections: int gen1 } before && black.Gen1Collections == gen1 && black.FullCollections == before.FullCollections &&
+            latest is { Generation: 0, Concurrent: false, PromotedBytes: >= LargeBattleEntryYoungPromotionBytes, Gen1Bytes: >= LargeBattleEntryYoungPromotionBytes };
     }
 
     internal static GCCollectionMode SelectBattleEntryCollectionMode(BattleEntryGcObservation? wipeStart, BattleEntryGcObservation? beforePublication, BattleEntryGcObservation? blackPresent)
