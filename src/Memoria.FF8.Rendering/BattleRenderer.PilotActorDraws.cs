@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
@@ -8,11 +9,13 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class BattleRenderer
 {
     private readonly record struct NativeBattlePilotActorDraw(int SourceIndex, NativeBattlePilotGeometryReference Geometry, string Actor, NativeBattlePrimitiveDrawMode Mode, ulong Uvs, uint ColorA, uint ColorB, uint ColorC, uint ColorD, float BucketDepth, Vector3 LightOrigin, Vector3 LightNormal, ushort Flags, byte Pass, byte Opcode, byte Viewport, bool Perspective, bool CanLight);
+    private readonly record struct NativeBattlePilotActorMaterial(NativeBattlePcTextureWindowPixels? Pixels, ushort Clut, bool Petrified);
 
     private sealed class NativeBattlePilotActorDrawPlan
     {
         // The worker reads only values owned by the completed source frame. Material and device state stay with the renderer.
         private readonly List<NativeBattlePilotActorDraw> rows = [];
+        private readonly List<NativeBattlePilotActorMaterial> earlyMaterials = [];
         private readonly List<(NativeSoftwareNormalViewportDerived? Derived, NativeSoftwareViewportInputs? Inputs, bool Full)> viewportInputs = [];
         private readonly List<NativeBattlePrimitiveViewportProjector> viewports = [];
         internal ReadOnlySpan<NativeBattlePilotActorDraw> Rows => CollectionsMarshal.AsSpan(rows);
@@ -21,11 +24,13 @@ public sealed partial class BattleRenderer
         internal float BucketMix { get; private set; }
 
         internal NativeBattlePrimitiveViewportProjector ReadViewport(int index) => viewports[index];
+        internal NativeBattlePilotActorMaterial ReadMaterial(int index) => earlyMaterials[index];
 
         internal void Clear()
         {
             Source = null;
             rows.Clear();
+            earlyMaterials.Clear();
             viewportInputs.Clear();
             viewports.Clear();
         }
@@ -114,6 +119,13 @@ public sealed partial class BattleRenderer
                 }
                 bool perspective = !depths.IsEmpty && depths[0] != 0 && frame.LastDescriptorPerspective == true;
                 rows.Add(new(index, geometry, actor, mode, uvs, a, b, c, d, bucket * bucketStep, origin, normal, view.Flags20, item.Pass, opcode, viewport, perspective, lit));
+                NativeBattlePcTextureWindowPixels? pixels = null;
+                if (view.TextureSourceOwner is null && mode.SampledStagePixels is null && mode.TexturePage is not null && mode.TextureWindowBits is not null &&
+                    mode.TexturePixelSnapshot is int snapshot && frame.LastTextureSnapshots is { } snapshots && (uint)snapshot < (uint)snapshots.Length && snapshots[snapshot].SceneCopies is null)
+                {
+                    pixels = snapshots[snapshot];
+                }
+                earlyMaterials.Add(new(pixels, (ushort)(words[2] >> 16), frame.PetrifiedEnemyActors?.Contains(actor) == true));
             }
             if (cancellation.IsCancellationRequested)
             {
@@ -162,11 +174,11 @@ public sealed partial class BattleRenderer
 
     private NativeBattlePilotActorDrawPlan? PreparePilotActorDraws(NativeBattlePilotInterval? interval, NativeBattlePilotTextureMaterial[]? materials)
     {
-        if (materials is null || interval is not { HasPreparedPolygonRows: true } || TriangleRenderer is null || !interval.Earlier.SceneMotion)
+        if (materials is null || interval is null || TriangleRenderer is null || !interval.Earlier.SceneMotion)
         {
             return null;
         }
-        // The first interior submission fills the ordered material slots. Held submissions can reuse them.
+        // Start next-endpoint work after the first interior submission has filled the ordered material slots.
         if (pendingActorDrawPlan is { IsCompleted: true } completed && !ReferenceEquals(pendingActorDrawSource, interval.Later))
         {
             if (completed.IsCompletedSuccessfully)
@@ -191,7 +203,7 @@ public sealed partial class BattleRenderer
             actorDrawCancellation?.Dispose();
             actorDrawCancellation = null;
         }
-        if (pendingActorDrawPlan is null)
+        if (pendingActorDrawPlan is null && interval.HasPreparedPolygonRows)
         {
             NativeBattlePilotActorDrawPlan work = unusedActorDrawPlan ?? new();
             unusedActorDrawPlan = null;
@@ -207,6 +219,47 @@ public sealed partial class BattleRenderer
             });
         }
         return ReferenceEquals(actorDrawPlan?.Source, interval.Earlier) ? actorDrawPlan : null;
+    }
+
+    private bool SubmitFirstPilotActorDraw(NativeBattlePilotActorDrawPlan plan, int rowIndex, in NativeBattlePilotActorDraw row, NativeBattlePilotInterval interval, NativeBattlePilotTextureMaterial[] materials, NativeBattlePilotActorMaterials actorMaterials, INativeBattleViewportRenderer? viewport, BattleCamera? overlayCamera, ref NativeBattleSamplerState samplerState)
+    {
+        NativeBattlePilotActorMaterial expected = plan.ReadMaterial(rowIndex);
+        if (expected.Pixels is not { } pixels || actorMaterials.FindActorBank(row.Actor) is not { } bank)
+        {
+            return false;
+        }
+        NativeBattleSamplerState selectedSampler = samplerState;
+        if (TextureFiltering)
+        {
+            selectedSampler.ApplyDraw(row.Pass, row.Opcode, row.Mode);
+        }
+        ref readonly NativeBattlePilotActorMaterials.Entry entry = ref CollectionsMarshal.GetValueRefOrNullRef(bank.Materials, row.Geometry.Identity);
+        if (Unsafe.IsNullRef(in entry))
+        {
+            return false;
+        }
+        ref readonly NativeBattlePilotActorMaterials.Inputs inputs = ref entry.Inputs;
+        bool affine = !row.Perspective;
+        // Compare the same native inputs used by the actor material cache without copying its stored entry.
+        if (inputs.Opcode != row.Opcode || inputs.PassLinear != selectedSampler.PassLinear || inputs.Affine != affine || inputs.Petrified != expected.Petrified ||
+            inputs.Uvs != row.Uvs || inputs.Clut != expected.Clut || inputs.WindowBits != row.Mode.TextureWindowBits || inputs.Page != row.Mode.TexturePage ||
+            inputs.Window != row.Mode.TextureSelection || inputs.Pixels != pixels)
+        {
+            return false;
+        }
+        int polygon = interval.GetPolygonRow(row.SourceIndex);
+        if ((uint)polygon >= (uint)materials.Length)
+        {
+            return false;
+        }
+        NativeBattlePilotTextureMaterial previous = materials[polygon];
+        materials[polygon] = entry.Material;
+        if (SubmitPilotActorDraw(plan, row, interval, materials, viewport, overlayCamera, ref samplerState))
+        {
+            return true;
+        }
+        materials[polygon] = previous;
+        return false;
     }
 
     private bool SubmitPilotActorDraw(NativeBattlePilotActorDrawPlan plan, in NativeBattlePilotActorDraw row, NativeBattlePilotInterval interval, NativeBattlePilotTextureMaterial[] materials, INativeBattleViewportRenderer? viewport, BattleCamera? overlayCamera, ref NativeBattleSamplerState samplerState)

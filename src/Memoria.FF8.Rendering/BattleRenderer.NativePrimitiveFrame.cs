@@ -371,6 +371,7 @@ public sealed partial class BattleRenderer
         BeginNativeSamplerSubmission(replacements, pilotMaterials is not null ? textures : null, capabilities, replacementReuse.SameModels, replacementReuse.SameEffectSource);
         NativeBattlePilotActorDrawPlan? actorDrawPlan = PreparePilotActorDraws(selectedPilot, pilotMaterials);
         ReadOnlySpan<NativeBattlePilotActorDraw> actorDraws = actorDrawPlan is null ? default : actorDrawPlan.Rows;
+        bool firstActorDraw = actorMaterials is not null && selectedPilot is { HasPreparedPolygonRows: false };
         int nextActorDraw = 0;
         NativeBattlePilotStageCommands.Enumerator commands = new(frame.LastCommands, stage, firstSourceIndex);
         NativeBattleLogicalCommandView command = default;
@@ -380,8 +381,12 @@ public sealed partial class BattleRenderer
             int commandIndex = commands.SourceIndex;
             if (nextActorDraw < actorDraws.Length && actorDraws[nextActorDraw].SourceIndex == commandIndex)
             {
-                ref readonly NativeBattlePilotActorDraw row = ref actorDraws[nextActorDraw++];
-                if (SubmitPilotActorDraw(actorDrawPlan!, row, selectedPilot!, pilotMaterials!, viewportRenderer, overlayCamera, ref samplerState))
+                int rowIndex = nextActorDraw++;
+                ref readonly NativeBattlePilotActorDraw row = ref actorDraws[rowIndex];
+                bool submittedActor = firstActorDraw
+                    ? SubmitFirstPilotActorDraw(actorDrawPlan!, rowIndex, row, selectedPilot!, pilotMaterials!, actorMaterials!, viewportRenderer, overlayCamera, ref samplerState)
+                    : SubmitPilotActorDraw(actorDrawPlan!, row, selectedPilot!, pilotMaterials!, viewportRenderer, overlayCamera, ref samplerState);
+                if (submittedActor)
                 {
                     continue;
                 }

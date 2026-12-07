@@ -30,7 +30,11 @@ public sealed partial class BattleRenderer
         }
 
         internal readonly record struct Inputs(NativeBattlePcTextureWindowSelection Window, NativeBattlePcTextureWindowPixels Pixels, ulong Uvs, uint WindowBits, ushort Page, ushort Clut, byte Opcode, bool? PassLinear, bool Affine, bool Petrified);
-        internal readonly record struct Entry(Inputs Inputs, NativeBattlePilotTextureMaterial Material);
+        internal readonly struct Entry(Inputs inputs, NativeBattlePilotTextureMaterial material)
+        {
+            internal readonly Inputs Inputs = inputs;
+            internal readonly NativeBattlePilotTextureMaterial Material = material;
+        }
         internal readonly record struct Request(ActorBank Bank, NativeBattlePilotVisualIdentity Identity, Inputs Inputs);
 
         internal void Begin(long callback, NativeBattleEffectTextureState textures, IReadOnlyList<NativeBattleTextureReplacement>? replacements, INativeBattleEffectTextureSource? source, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePrimitiveColorState? color, bool filtering, bool devicePalette)
@@ -92,14 +96,10 @@ public sealed partial class BattleRenderer
                 return null;
             }
 
-            if (!actors.TryGetValue(actor, out ActorBank? bank))
+            ActorBank? bank = FindActorBank(actor);
+            if (bank is null)
             {
-                if (textures?.PresentationTextures is not { } textureBanks || !textureBanks.TryGetValue(actor, out NativeBattlePresentationTextureBank? sourceBank))
-                {
-                    return null;
-                }
-                bank = new(sourceBank.Textures);
-                actors.Add(actor, bank);
+                return null;
             }
             ReadOnlySpan<uint> words = command.WordSpan;
             // The authored UVs determine sampler coverage and the first coordinate also selects source replacements.
@@ -109,6 +109,16 @@ public sealed partial class BattleRenderer
                 uvs |= (ulong)(ushort)words[2 + stride * 3] << 48;
             }
             return new(bank, command.Pilot.Identity, new(window, snapshots[index], uvs, bits, page, (ushort)(words[2] >> 16), command.Opcode, passLinear, affine, petrified));
+        }
+
+        internal ActorBank? FindActorBank(string actor)
+        {
+            if (!actors.TryGetValue(actor, out ActorBank? bank) && textures?.PresentationTextures is { } textureBanks && textureBanks.TryGetValue(actor, out NativeBattlePresentationTextureBank? sourceBank))
+            {
+                bank = new(sourceBank.Textures);
+                actors.Add(actor, bank);
+            }
+            return bank;
         }
 
         internal void Remember(in Request request, NativeBattlePilotTextureMaterial material)
