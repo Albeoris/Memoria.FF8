@@ -225,6 +225,55 @@ public sealed class GpuTriangleRendererTests
         }
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(8)]
+    public void Battle_sampler_slots_match_separate_draws_at_filtered_edges(int samples)
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer batched = GpuTriangleRenderer.CreateBattleRenderer(device.Device);
+        using GpuTriangleRenderer separate = new(device.Device) { RequestedMsaaSamples = samples };
+        batched.RequestedMsaaSamples = samples;
+        PixelImage first = new(2, 1, [new(255, 0, 0, 255), new(0, 0, 255, 255)]);
+        PixelImage second = new(2, 2, [new(0, 255, 0, 255), new(255, 255, 0, 0), new(255, 0, 255, 255), new(0, 255, 255, 128)]);
+        (PixelImage Image, TriangleSampler Sampler)[] bindings =
+        [
+            (first, TriangleSampler.LinearWrap),
+            (first, TriangleSampler.LinearLegacyClamp),
+            (second, TriangleSampler.CutoutLinearClamp),
+            (second, TriangleSampler.AlphaWeightedLinearClamp),
+            (first, TriangleSampler.PointWrap),
+            (first, TriangleSampler.PointClamp),
+            (first, TriangleSampler.LinearClamp),
+            (second, TriangleSampler.LinearLegacyClamp),
+            (second, TriangleSampler.LinearWrap)
+        ];
+        Render(batched);
+        Render(separate);
+        Assert.Equal(2, batched.FrameDrawCalls);
+        Assert.Equal(bindings.Length, separate.FrameDrawCalls);
+        Assert.Equal(2, batched.FrameTextureUploads);
+        Assert.Equal(GpuTestDevice.Read(separate.Target), GpuTestDevice.Read(batched.Target));
+
+        void Render(GpuTriangleRenderer renderer)
+        {
+            renderer.Begin(72, 8, Vector4.Zero);
+            for (int index = 0; index < bindings.Length; index++)
+            {
+                var (image, sampler) = bindings[index];
+                TriangleMaterial material = new(image, Sampler: sampler) { PreserveTargetAlpha = false, CentroidTextureSampling = true };
+                int left = index * 8;
+                TriangleVertex a = new(new(left, 0), 0.5f, 1, new(-0.25f, -0.25f), Vector4.One);
+                TriangleVertex b = new(new(left + 8, 0), 0.5f, 1, new(1.25f, -0.25f), Vector4.One);
+                TriangleVertex c = new(new(left, 8), 0.5f, 1, new(-0.25f, 1.25f), Vector4.One);
+                TriangleVertex d = new(new(left + 8, 8), 0.5f, 1, new(1.25f, 1.25f), Vector4.One);
+                renderer.Draw(a, b, c, material);
+                renderer.Draw(b, d, c, material);
+            }
+            renderer.End();
+        }
+    }
+
     [Fact]
     public void Eight_overlapping_partial_alpha_textures_match_forced_single_binding_order()
     {

@@ -58,6 +58,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     private bool streamNeedsExtendedVertices;
     private readonly GpuTriangleBatch[] batches = new GpuTriangleBatch[MaximumStreamBatches];
     private readonly PixelImage?[] bindings = new PixelImage?[MaximumStreamBatches * MaximumBatchTextures];
+    private readonly TriangleSampler[] bindingSamplers = new TriangleSampler[MaximumStreamBatches * MaximumBatchTextures];
     private readonly Texture?[] previousTextures = new Texture?[TouchedTextureSlots];
     private readonly SamplerState?[] previousSamplers = new SamplerState?[TouchedTextureSlots];
     private readonly Texture?[] captureTextures = new Texture?[TouchedTextureSlots];
@@ -514,9 +515,14 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         linearTint = source.ColorGrade.LinearTint is { } tint ? new Vector4(tint.X, tint.Y, tint.Z, 1) : Vector4.Zero;
         TriangleMaterial material = source with { ColorGrade = source.ColorGrade with { LinearTint = null } };
         bool full = vertexCount + addedVertices > MaximumStreamVertices;
-        int slot = FindPendingTexture(material.Texture);
+        int slot = FindPendingTexture(material.Texture, material.Sampler);
         bool dynamicBoundary = pendingMaterial.DynamicTexture || material.DynamicTexture;
-        bool compatible = dynamicBoundary ? pendingMaterial == material : (pendingMaterial with { Texture = material.Texture }) == material && (pendingMaterial.Texture is null) == (material.Texture is null);
+        bool perSlotSampler = screenVertices is not null && kind == PrimitiveType.TriangleList && !fieldShadowPass && !dynamicBoundary &&
+            material.Texture is not null && material.FieldLighting == FieldLightingPass.None && material.SceneCoverage == SceneAlphaCoverage.Legacy &&
+            material.NativeAlternatePaletteShift is null;
+        bool compatible = dynamicBoundary ? pendingMaterial == material :
+            (pendingMaterial with { Texture = material.Texture, Sampler = perSlotSampler ? material.Sampler : pendingMaterial.Sampler }) == material &&
+            (pendingMaterial.Texture is null) == (material.Texture is null);
         long bytes = material.Texture is { } image ? RgbaTextureBytes(image) : 0;
         int pendingBindings = bindingCount - firstPendingBinding;
         bool textureCapacity = material.Texture is not null && slot < 0 && pendingBindings > 0 &&
@@ -537,17 +543,18 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         if (material.Texture is not null && slot < 0)
         {
             slot = bindingCount - firstPendingBinding;
-            bindings[bindingCount++] = material.Texture;
+            bindings[bindingCount] = material.Texture;
+            bindingSamplers[bindingCount++] = material.Sampler;
             pendingTextureBytes += bytes;
         }
         return Math.Max(0, slot);
     }
 
-    private int FindPendingTexture(PixelImage? image)
+    private int FindPendingTexture(PixelImage? image, TriangleSampler sampler)
     {
         for (int index = firstPendingBinding; index < bindingCount; index++)
         {
-            if (ReferenceEquals(bindings[index], image))
+            if (ReferenceEquals(bindings[index], image) && bindingSamplers[index] == sampler)
             {
                 return index - firstPendingBinding;
             }
@@ -624,7 +631,8 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         try
         {
             effect.CurrentTechnique = effect.Techniques[pcTail.HasValue ? compact ? "ScreenNativePcTailTechnique" : "NativePcTailTechnique" : fieldShadowPass ? "FieldShadowTechnique" : batch.Material.FieldLighting != FieldLightingPass.None ? "FieldLightingTechnique" : compact ? "ScreenTriangleTechnique" : "TriangleTechnique"];
-            SamplerState sampler = ApplyMaterialState(batch.Material, pcTail.HasValue);
+            ReadOnlySpan<TriangleSampler> samplers = bindingSamplers.AsSpan(batch.BindingStart, batch.BindingCount);
+            SamplerState sampler = ApplyMaterialState(batch.Material, pcTail.HasValue, samplers);
             if (pcTail is { } captured)
             {
                 effect.Parameters["NativePcCaptureMaximum"].SetValue(captured.ChannelMaximum);
@@ -641,7 +649,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
                 pass.Apply();
                 for (int slot = 0; slot < MaximumBatchTextures; slot++)
                 {
-                    device.SamplerStates[slot] = sampler;
+                    device.SamplerStates[slot] = slot < samplers.Length && samplers[slot] != batch.Material.Sampler ? HardwareSampler(samplers[slot]) : sampler;
                 }
                 if (!fieldShadowPass && fieldShadowTarget is not null)
                 {
@@ -746,21 +754,36 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         effect.Parameters[TextureSizeNames[slot]].SetValue(new Vector2(image.Width, image.Height));
     }
 
-    private SamplerState ApplyMaterialState(in TriangleMaterial material, bool hasDeviceTexture = false)
+    private static SamplerState HardwareSampler(TriangleSampler sampler)
     {
-        ApplyColorGradeState(material.ColorGrade);
-        effect.Parameters["SceneSun"].SetValue(new Vector4(material.SceneSun.Direction.X, material.SceneSun.Direction.Y, material.SceneSun.Direction.Z, material.SceneSun.Strength));
-        device.BlendState = Blend(material.Blend, material.ColorWrite, material.PreserveTargetAlpha, material.CompositeTargetAlpha);
-        device.DepthStencilState = Depth(material.DepthComparison, material.DepthWrite);
-        SamplerState sampler = material.Sampler switch
+        return sampler switch
         {
-            TriangleSampler.CutoutLinearClamp or TriangleSampler.AlphaWeightedLinearClamp => SamplerState.PointClamp,
-            TriangleSampler.PointClamp => SamplerState.PointClamp,
+            TriangleSampler.CutoutLinearClamp or TriangleSampler.AlphaWeightedLinearClamp or TriangleSampler.PointClamp => SamplerState.PointClamp,
             TriangleSampler.PointWrap => SamplerState.PointWrap,
             TriangleSampler.LinearClamp or TriangleSampler.LinearLegacyClamp => SamplerState.LinearClamp,
             TriangleSampler.LinearWrap => SamplerState.LinearWrap,
             _ => throw new NotSupportedException("Unsupported triangle sampler.")
         };
+    }
+
+    private static float TextureFilter(TriangleSampler sampler)
+    {
+        return sampler switch
+        {
+            TriangleSampler.CutoutLinearClamp => 1,
+            TriangleSampler.AlphaWeightedLinearClamp => 2,
+            TriangleSampler.LinearLegacyClamp => 3,
+            _ => 0
+        };
+    }
+
+    private SamplerState ApplyMaterialState(in TriangleMaterial material, bool hasDeviceTexture = false, ReadOnlySpan<TriangleSampler> samplers = default)
+    {
+        ApplyColorGradeState(material.ColorGrade);
+        effect.Parameters["SceneSun"].SetValue(new Vector4(material.SceneSun.Direction.X, material.SceneSun.Direction.Y, material.SceneSun.Direction.Z, material.SceneSun.Strength));
+        device.BlendState = Blend(material.Blend, material.ColorWrite, material.PreserveTargetAlpha, material.CompositeTargetAlpha);
+        device.DepthStencilState = Depth(material.DepthComparison, material.DepthWrite);
+        SamplerState sampler = HardwareSampler(material.Sampler);
         float multiplier = material.Blend == TriangleBlend.HalfAdd ? -1f : material.Blend == TriangleBlend.QuarterAdd ? 0.25f : 1;
         effect.Parameters["MaterialParameters"].SetValue(new Vector4(material.Texture is not null || hasDeviceTexture ? 1 : 0, material.TextureSelectsAlpha ? 1 : 0, material.AlphaMultiplier, material.DepthMapping == TriangleDepthMapping.Positive ? 1 : 0));
         effect.Parameters["ActorOpacityParameters"].SetValue(new Vector2(material.ActorOpacity, material.ActorOpacityReplacesAlpha ? 1 : 0));
@@ -776,14 +799,15 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             alternatePaletteScale = 2 - paletteShift;
         }
         effect.Parameters["NativeAlternatePaletteScale"].SetValue(alternatePaletteScale);
-        float textureFilter = material.Sampler switch
+        Span<float> textureFilters = stackalloc float[MaximumBatchTextures];
+        textureFilters.Fill(TextureFilter(material.Sampler));
+        for (int slot = 0; slot < samplers.Length; slot++)
         {
-            TriangleSampler.CutoutLinearClamp => 1,
-            TriangleSampler.AlphaWeightedLinearClamp => 2,
-            TriangleSampler.LinearLegacyClamp => 3,
-            _ => 0
-        };
-        effect.Parameters["FogParameters"].SetValue(new Vector4(material.FogStart, material.FogEnd, material.PerspectiveDepth ? 1 : 0, textureFilter));
+            textureFilters[slot] = TextureFilter(samplers[slot]);
+        }
+        effect.Parameters["TextureFilters0"].SetValue(new Vector4(textureFilters[0], textureFilters[1], textureFilters[2], textureFilters[3]));
+        effect.Parameters["TextureFilters4"].SetValue(new Vector4(textureFilters[4], textureFilters[5], textureFilters[6], textureFilters[7]));
+        effect.Parameters["FogParameters"].SetValue(new Vector3(material.FogStart, material.FogEnd, material.PerspectiveDepth ? 1 : 0));
         effect.Parameters["DepthScale"].SetValue(material.DepthScale);
         effect.Parameters["CentroidTextureSampling"].SetValue(material.CentroidTextureSampling);
         effect.Parameters["FieldLightingPass"].SetValue((float)material.FieldLighting);

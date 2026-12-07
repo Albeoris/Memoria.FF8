@@ -7,7 +7,9 @@ float4 NativePcCaptureMaximum;
 float4 NativePcCaptureDiffuse;
 float SceneAlphaCoverage; // legacy, opaque, mask, opaque core, fractional, blend
 float4 SceneSampler; // wrap S, wrap T, min filter, mag filter (glTF enums)
-float4 FogParameters; // start, end, perspective depth, texture filter
+float3 FogParameters; // start, end, perspective depth
+float4 TextureFilters0;
+float4 TextureFilters4;
 float3 FogColor;
 float4 ClipRectangle;
 float2 TextureSize;
@@ -568,14 +570,17 @@ PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail)
             float alpha = texel.a == 0 ? 0 : (rgb555.r + rgb555.g + rgb555.b) * NativeAlternatePaletteScale / 255;
             texel = float4(0, 0, 0, alpha);
         }
-        if (FogParameters.w > 2.5)
+        int textureSlot = (int)input.TextureSlot;
+        int filterIndex = textureSlot & 3;
+        float textureFilter = textureSlot < 4 ? TextureFilters0[filterIndex] : TextureFilters4[filterIndex];
+        if (textureFilter > 2.5)
         {
             // Legacy GL_CLAMP clamps UV first. At the edge the linear footprint still includes the zero border.
             float2 clampedUv = saturate(uv);
             float2 coverage = saturate(min(clampedUv, 1 - clampedUv) * textureSize + 0.5);
             texel *= coverage.x * coverage.y;
         }
-        else if (FogParameters.w > 1.5)
+        else if (textureFilter > 1.5)
         {
             float2 cell = interpolatedUv * textureSize - 0.5;
             float2 vertex = floor(cell);
@@ -591,7 +596,7 @@ PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail)
             texel.a = dot(weights, float4(1, 1, 1, 1));
             texel.rgb = (c00.rgb*weights.x + c10.rgb*weights.y + c01.rgb*weights.z + c11.rgb*weights.w) / max(0.00001, texel.a);
         }
-        else if (FogParameters.w > 0)
+        else if (textureFilter > 0)
         {
             // Integer source UVs are smooth RGB texel centers; texel above retains point-sampled cutout coverage.
             float2 texelPosition = clamp(interpolatedUv * textureSize, 0, textureSize - 1);

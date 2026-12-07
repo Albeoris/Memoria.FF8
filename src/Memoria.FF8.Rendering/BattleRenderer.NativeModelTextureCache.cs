@@ -9,12 +9,15 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class BattleRenderer
 {
     private const int MaximumModelTextureVariants = 3;
+    private const int NativeModelBankCount = 7;
     private const int MaximumModelTextureEntries = 24;
     private const int MaximumModelTextureBytes = 64 * 1024 * 1024;
+    private const int MaximumExpandedModelTextureEntries = 96;
+    private const int MaximumExpandedModelTextureBytes = 128 * 1024 * 1024;
     private readonly List<NativeModelTextureVariant> nativeModelTextureVariants = [];
     private int nativeModelTextureVariantBytes;
 
-    private sealed record NativeModelTextureVariant(NativeTextureKey Key, NativeBattlePrimitiveTextureWindow Bounds, ImmutableArray<byte> Data, byte[] Palette, PixelImage Native, PixelImage Model, int Bytes);
+    private sealed record NativeModelTextureVariant(NativeTextureKey Key, string ActorId, NativeBattlePrimitiveTextureWindow Bounds, ImmutableArray<byte> Data, byte[] Palette, PixelImage Native, PixelImage Model, int Bytes);
 
     private bool TryReuseNativeModelTexture(NativeTextureKey key, NativeBattlePcTextureWindowPixels pixels, ReadOnlySpan<byte> palette, [NotNullWhen(true)] out NativeModelTextureVariant? variant)
     {
@@ -36,10 +39,13 @@ public sealed partial class BattleRenderer
         return false;
     }
 
-    private void RetainNativeModelTexture(NativeTextureKey key, NativeBattlePcTextureWindowPixels pixels, ReadOnlySpan<byte> palette, PixelImage native, PixelImage model)
+    private void RetainNativeModelTexture(NativeTextureKey key, string actorId, NativeBattlePcTextureWindowPixels pixels, ReadOnlySpan<byte> palette, PixelImage native, PixelImage model)
     {
+        bool expanded = nativeTextureOwner?.PresentationTextures?.Count > NativeModelBankCount;
+        int maximumEntries = expanded ? MaximumExpandedModelTextureEntries : MaximumModelTextureEntries;
+        int maximumBytes = expanded ? MaximumExpandedModelTextureBytes : MaximumModelTextureBytes;
         long bytes = ((long)native.Pixels.Length + (ReferenceEquals(native, model) ? 0 : model.Pixels.Length)) * 4 + pixels.Data.Length + palette.Length;
-        if (bytes > MaximumModelTextureBytes)
+        if (bytes > maximumBytes)
         {
             return;
         }
@@ -47,7 +53,9 @@ public sealed partial class BattleRenderer
         int variants = 0;
         for (int index = 0; index < nativeModelTextureVariants.Count; index++)
         {
-            if (nativeModelTextureVariants[index].Key == key)
+            // Separate model banks reuse physical page and CLUT addresses. Their real animation
+            // variants compete within an actor, while identical bytes can still share any hit.
+            if (nativeModelTextureVariants[index].Key == key && nativeModelTextureVariants[index].ActorId == actorId)
             {
                 if (first < 0)
                 {
@@ -60,11 +68,11 @@ public sealed partial class BattleRenderer
         {
             RemoveNativeModelTexture(first);
         }
-        while (nativeModelTextureVariants.Count >= MaximumModelTextureEntries || nativeModelTextureVariantBytes > MaximumModelTextureBytes - bytes)
+        while (nativeModelTextureVariants.Count >= maximumEntries || nativeModelTextureVariantBytes > maximumBytes - bytes)
         {
             RemoveNativeModelTexture(0);
         }
-        nativeModelTextureVariants.Add(new(key, new(pixels.X, pixels.Y, pixels.Width, pixels.Height), pixels.Data, palette.ToArray(), native, model, (int)bytes));
+        nativeModelTextureVariants.Add(new(key, actorId, new(pixels.X, pixels.Y, pixels.Width, pixels.Height), pixels.Data, palette.ToArray(), native, model, (int)bytes));
         nativeModelTextureVariantBytes += (int)bytes;
     }
 

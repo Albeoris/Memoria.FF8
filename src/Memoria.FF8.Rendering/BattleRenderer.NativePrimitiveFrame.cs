@@ -950,7 +950,7 @@ public sealed partial class BattleRenderer
                 }
                 if (cacheModel && modelVariant is null)
                 {
-                    RetainNativeModelTexture(modelKey, cachePixels!, modelPalette, raw, texture);
+                    RetainNativeModelTexture(modelKey, modelTextureActorId!, cachePixels!, modelPalette, raw, texture);
                 }
                 if (!primaryOnly && nativeEffectTextureSource is not null && !prefix)
                 {
