@@ -5,9 +5,20 @@ namespace Memoria.FF8.Runtime;
 /// <summary>Retains admitted model payloads for the currently selected pose cycle of a live actor.</summary>
 internal sealed class NativeBattleBodyPacketCycles
 {
-    private const int MaximumRetainedBytes = 16 * 1024 * 1024;
+    private const int OriginalRetainedBytes = 16 * 1024 * 1024;
+    private const int ExpandedRetainedBytes = 96 * 1024 * 1024;
     private readonly Dictionary<BattleModelOwner, Cycle> actors = [];
+    private readonly int maximumRetainedBytes;
     private long retainedBytes;
+
+    internal NativeBattleBodyPacketCycles(int modelCount = NativeBattleSlots.Count)
+    {
+        const int extraModels = ExpandedBattleFormation.MaximumAllies + ExpandedBattleFormation.MaximumEnemies - NativeBattleSlots.Count;
+        int extra = Math.Clamp(modelCount - NativeBattleSlots.Count, 0, extraModels);
+        long rosterBudget = OriginalRetainedBytes + (long)(ExpandedRetainedBytes - OriginalRetainedBytes) * extra / extraModels;
+        // Keep the original cap for native-size rosters. Scale the expansion within a fraction of the managed memory budget.
+        maximumRetainedBytes = (int)Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 64, OriginalRetainedBytes, rosterBudget);
+    }
 
     internal readonly record struct BodySource(ImmutableArray<NativeBattleRawMesh> Geometry, ImmutableArray<NativeBattleRawMesh> Linked, NativeBattleModelTextureBinding? Binding, NativeBattleModelTextureBinding? LinkedBinding, int WeaponObject, uint Color, uint Mask, NativeBattlePilotVisualIdentity? Pilot, NativeBattleModelTextureOwner? Material, string ActorId);
 
@@ -43,7 +54,7 @@ internal sealed class NativeBattleBodyPacketCycles
         }
         cycle.LastCallback = callback;
         Frame? entry = cycle.Frames[sequence.PoseFrame114!.Value];
-        mayRetain = cycle.LastFrameBytes <= MaximumRetainedBytes - retainedBytes + (entry?.Bytes ?? 0);
+        mayRetain = cycle.LastFrameBytes <= maximumRetainedBytes - retainedBytes + (entry?.Bytes ?? 0);
         if (entry is null || entry.Matrices.Length != matrices.Length)
         {
             return null;
@@ -63,7 +74,7 @@ internal sealed class NativeBattleBodyPacketCycles
         Cycle cycle = actors[actor];
         long oldBytes = cycle.Frames[frame]?.Bytes ?? 0;
         cycle.LastFrameBytes = entry.Bytes;
-        if (entry.Bytes > MaximumRetainedBytes - retainedBytes + oldBytes)
+        if (entry.Bytes > maximumRetainedBytes - retainedBytes + oldBytes)
         {
             return;
         }

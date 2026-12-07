@@ -68,6 +68,7 @@ public static class NativeBattleGeometryPackets
         private readonly IReadOnlyList<BattleSceneScreenPoint>? coordinateList;
         private readonly ReadOnlySpan<NativeBattleProjectedVertex> vertices;
         private readonly ReadOnlySpan<BattleSceneScreenPoint> coordinates;
+        private readonly ReadOnlySpan<byte> viewportFlags;
 
         internal VertexInput(IReadOnlyList<NativeBattleProjectedVertex> vertices, IReadOnlyList<BattleSceneScreenPoint>? coordinates)
         {
@@ -76,18 +77,21 @@ public static class NativeBattleGeometryPackets
             HasCoordinates = coordinates is not null;
         }
 
-        internal VertexInput(ReadOnlySpan<NativeBattleProjectedVertex> vertices, ReadOnlySpan<BattleSceneScreenPoint> coordinates, bool hasCoordinates)
+        internal VertexInput(ReadOnlySpan<NativeBattleProjectedVertex> vertices, ReadOnlySpan<BattleSceneScreenPoint> coordinates, bool hasCoordinates, ReadOnlySpan<byte> viewportFlags = default)
         {
             this.vertices = vertices;
             this.coordinates = coordinates;
+            this.viewportFlags = viewportFlags;
             HasCoordinates = hasCoordinates;
         }
 
         internal bool HasCoordinates { get; }
+        internal bool HasViewportFlags => !viewportFlags.IsEmpty;
         internal int Count => vertexList?.Count ?? vertices.Length;
         internal int CoordinateCount => coordinateList?.Count ?? coordinates.Length;
         internal NativeBattleProjectedVertex Vertex(int index) => vertexList is null ? vertices[index] : vertexList[index];
         internal BattleSceneScreenPoint Point(int index) => coordinateList is null ? coordinates[index] : coordinateList[index];
+        internal byte ViewportFlags(int index) => viewportFlags[index];
     }
 
     internal readonly struct ClipContext
@@ -120,6 +124,7 @@ public static class NativeBattleGeometryPackets
         int count = quad ? 4 : 3;
         int vertexCount = vertices.Count;
         bool hasCoordinates = vertices.HasCoordinates;
+        bool hasViewportFlags = vertices.HasViewportFlags;
         Span<NativeBattleProjectedVertex> corners = stackalloc NativeBattleProjectedVertex[4];
         coordinates = coordinates[..count];
         if (hasCoordinates && vertices.CoordinateCount != vertexCount)
@@ -128,6 +133,7 @@ public static class NativeBattleGeometryPackets
         }
         uint anyClip = 0;
         uint sharedClip = uint.MaxValue;
+        int sharedViewportFlags = 15;
         int minDepth = ushort.MaxValue;
         for (int corner = 0; corner < count; corner++)
         {
@@ -141,6 +147,10 @@ public static class NativeBattleGeometryPackets
             if (hasCoordinates)
             {
                 coordinates[corner] = vertices.Point(index);
+                if (hasViewportFlags)
+                {
+                    sharedViewportFlags &= vertices.ViewportFlags(index);
+                }
             }
             anyClip |= vertex.DepthAndClip;
             sharedClip &= vertex.DepthAndClip;
@@ -170,7 +180,7 @@ public static class NativeBattleGeometryPackets
                 }
             }
         }
-        else if (!AcceptExpanded(coordinates[0], coordinates[1], coordinates[2]) || clip.VisibleArea.RejectPolygon(coordinates, clip.NativeClip))
+        else if (hasViewportFlags && sharedViewportFlags != 0 || !AcceptExpanded(coordinates[0], coordinates[1], coordinates[2]) || !hasViewportFlags && clip.VisibleArea.RejectPolygon(coordinates, clip.NativeClip))
         {
             return false;
         }

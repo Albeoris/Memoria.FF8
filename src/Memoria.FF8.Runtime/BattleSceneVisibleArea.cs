@@ -79,19 +79,24 @@ public readonly record struct BattleSceneVisibleArea(double Left, double Top, do
         int common = 15;
         foreach (BattleSceneScreenPoint point in points)
         {
-            int clip = (point.X < Left ? 1 : point.X > Right ? 2 : 0) | (point.Y < Top ? 4 : point.Y > Bottom ? 8 : 0);
-            if (nativeClip)
-            {
-                // The native test rejects when every corner is outside the same axis, on either side.
-                clip |= ((clip & 5) << 1) | ((clip & 10) >> 1);
-            }
-            common &= clip;
+            common &= PolygonClipFlags(point, nativeClip);
             if (common == 0)
             {
                 return false;
             }
         }
         return !points.IsEmpty;
+    }
+
+    internal byte PolygonClipFlags(BattleSceneScreenPoint point, bool nativeClip)
+    {
+        int clip = (point.X < Left ? 1 : point.X > Right ? 2 : 0) | (point.Y < Top ? 4 : point.Y > Bottom ? 8 : 0);
+        if (nativeClip)
+        {
+            // The native test rejects when every corner is outside the same axis, on either side.
+            clip |= ((clip & 5) << 1) | ((clip & 10) >> 1);
+        }
+        return (byte)clip;
     }
 
     private readonly record struct Context(BattleSceneVisibleArea Visible, BattleSceneVisibleArea? NativeDrawArea);

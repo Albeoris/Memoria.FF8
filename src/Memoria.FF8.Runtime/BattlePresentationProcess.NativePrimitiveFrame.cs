@@ -210,7 +210,7 @@ public sealed partial class BattlePresentationProcess
         {
             return Emit(PublishActorProjectionScratch);
         }
-        NativeBattleBodyPacketCycles cycles = nativeBodyPacketCycles ??= new();
+        NativeBattleBodyPacketCycles cycles = nativeBodyPacketCycles ??= new(HostedPlannedModelRoster.Count);
         if (cycles.Find(owner, source, projection, sequence, matrices, callback, out bool mayRetain) is { } retained)
         {
             foreach (ImmutableArray<NativeBattleProjectedVertex> scratch in retained.Scratch)

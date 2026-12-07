@@ -35,6 +35,7 @@ public static class NativeBattleRawGeometryPackets
         NativeBattleProjectedVertex[]? projectionBuffer = null;
         NativeBattleProjectedVertex[]? scratchBuffer = null;
         BattleSceneScreenPoint[]? coordinateBuffer = null;
+        byte[]? viewportBuffer = null;
         NativeBattlePilotModelPose? modelPose = capturedPose ?? (pilotIdentity is { } modelIdentity && !pilotScreenSpace && NativeBattlePilotVisualGeometry.CanCaptureWorld(projection) ? NativeBattlePilotModelPose.Capture(meshes, matrices, projection, modelIdentity, 257, true, pilotContinuous) : null);
         try
         {
@@ -85,8 +86,19 @@ public static class NativeBattleRawGeometryPackets
                 }
                 // Packet and pilot builders copy their published values before the next mesh reuses this storage.
                 ReadOnlySpan<BattleSceneScreenPoint> coordinates = coordinateBuffer is null ? default : coordinateBuffer.AsSpan(0, count);
-                NativeBattleGeometryPackets.VertexInput faceVertices = new(projectionBuffer.AsSpan(0, count), coordinates, coordinateBuffer is not null);
-                AppendProjected5099D0(result, mesh.Polygons, faceVertices, colorFlags28, tableBaseBucket, depthShift, colorDepth36, textureBinding, colorRules, world, meshIdentity, pilotScreenSpace, pilotContinuous, actorId, material, modelResult, modelPose, index);
+                NativeBattleGeometryPackets.ClipContext clip = new(coordinateBuffer is not null);
+                Span<byte> viewportFlags = default;
+                if (!coordinates.IsEmpty)
+                {
+                    viewportBuffer = EnsureScratchSpace(viewportBuffer, count);
+                    viewportFlags = viewportBuffer.AsSpan(0, count);
+                    for (int vertexIndex = 0; vertexIndex < count; vertexIndex++)
+                    {
+                        viewportFlags[vertexIndex] = clip.VisibleArea.PolygonClipFlags(coordinates[vertexIndex], clip.NativeClip);
+                    }
+                }
+                NativeBattleGeometryPackets.VertexInput faceVertices = new(projectionBuffer.AsSpan(0, count), coordinates, coordinateBuffer is not null, viewportFlags);
+                AppendProjected5099D0(result, mesh.Polygons, faceVertices, colorFlags28, tableBaseBucket, depthShift, colorDepth36, textureBinding, colorRules, world, meshIdentity, pilotScreenSpace, pilotContinuous, actorId, material, modelResult, modelPose, index, clip);
             }
             return result?.ToImmutable() ?? [];
         }
@@ -95,6 +107,7 @@ public static class NativeBattleRawGeometryPackets
             ReturnScratchSpace(projectionBuffer);
             ReturnScratchSpace(scratchBuffer);
             ReturnScratchSpace(coordinateBuffer);
+            ReturnScratchSpace(viewportBuffer);
         }
 
         NativeBattleActionMatrix ReadMatrix(NativeBattleRawVertex vertex)
@@ -135,7 +148,7 @@ public static class NativeBattleRawGeometryPackets
         return AppendProjected5099D0(null, polygons, new(projected, null), color, tableBaseBucket, 4, cue, null, colors, null, identity, false, true, modelResult: batch, modelPose: pose, pilotMesh: 0);
     }
 
-    private static int AppendProjected5099D0(ImmutableArray<NativeBattleGeometryPrimitive>.Builder? result, ImmutableArray<NativeBattleRawPolygon> polygons, scoped NativeBattleGeometryPackets.VertexInput projected, uint colorFlags28, int tableBaseBucket, byte depthShift, short? colorDepth36, NativeBattleModelTextureBinding? textureBinding, NativeBattleSummonColors? colorRules, IReadOnlyList<System.Numerics.Vector3>? pilotWorldVertices, NativeBattlePilotVisualIdentity? pilotIdentity, bool pilotScreenSpace, bool pilotContinuous, string? actorId = null, NativeBattleModelTextureOwner? material = null, NativeBattleModelPrimitiveBatch.Builder? modelResult = null, NativeBattlePilotModelPose? modelPose = null, int pilotMesh = -1)
+    private static int AppendProjected5099D0(ImmutableArray<NativeBattleGeometryPrimitive>.Builder? result, ImmutableArray<NativeBattleRawPolygon> polygons, scoped NativeBattleGeometryPackets.VertexInput projected, uint colorFlags28, int tableBaseBucket, byte depthShift, short? colorDepth36, NativeBattleModelTextureBinding? textureBinding, NativeBattleSummonColors? colorRules, IReadOnlyList<System.Numerics.Vector3>? pilotWorldVertices, NativeBattlePilotVisualIdentity? pilotIdentity, bool pilotScreenSpace, bool pilotContinuous, string? actorId = null, NativeBattleModelTextureOwner? material = null, NativeBattleModelPrimitiveBatch.Builder? modelResult = null, NativeBattlePilotModelPose? modelPose = null, int pilotMesh = -1, NativeBattleGeometryPackets.ClipContext? preparedClip = null)
     {
         if (polygons.IsDefault)
         {
@@ -145,7 +158,7 @@ public static class NativeBattleRawGeometryPackets
         Span<uint> words = stackalloc uint[10];
         Span<int> depths = stackalloc int[4];
         Span<BattleSceneScreenPoint> coordinates = stackalloc BattleSceneScreenPoint[4];
-        NativeBattleGeometryPackets.ClipContext clip = new(projected.HasCoordinates);
+        NativeBattleGeometryPackets.ClipContext clip = preparedClip ?? new(projected.HasCoordinates);
         bool retainsAuthoredPolygons = modelResult is not null && modelPose is not null && (uint)pilotMesh < (uint)modelPose.Surfaces.Length && modelPose.Surfaces[pilotMesh].Polygons == polygons;
         int? emission = null;
         int allocationBytes = 0;
