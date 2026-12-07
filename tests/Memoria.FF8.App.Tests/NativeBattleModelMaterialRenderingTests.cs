@@ -177,6 +177,91 @@ public sealed class NativeBattleModelMaterialRenderingTests
         }
     }
 
+    [Theory]
+    [InlineData(false, 16, true)]
+    [InlineData(true, 18, true)]
+    [InlineData(true, 16, false)]
+    public void ActorOwnedSamplersReuseAuthoredImagesAcrossIndependentBanksWithTheSameCoordinates(bool filtering, byte v, bool direct)
+    {
+        NativeBattlePcTextureWindowCache cache = NativeBattlePcTextureWindowCache.Reset4647A0(null).Preprocess462F90(0, Clut).Prepare464BD0().Cache;
+        NativeBattlePrimitiveDrawMode mode = FullWindowMode();
+        NativeBattleLogicalResolvedCommand firstCommand = Quad(10, new("first"), mode, 18, v: v);
+        NativeBattleLogicalResolvedCommand secondCommand = Quad(40, new("second"), mode, 18, v: v);
+        NativeBattleLogicalResolvedCommand cloneCommand = Quad(70, new("clone"), mode, 18, v: v);
+        NativeBattleLogicalResolvedCommand unownedCommand = Quad(100, null, mode, 18, v: v);
+        byte[] palette = new byte[32];
+        BinaryPrimitives.WriteUInt16LittleEndian(palette.AsSpan(2), 0x001F);
+        byte[] words = Enumerable.Repeat((byte)0x11, 96).ToArray();
+        NativeBattleTextureReplacement first = CreateReplacement("first", 80);
+        NativeBattleTextureReplacement second = direct ? CreateReplacement("second", 180) : first with { ActorId = "second" };
+        NativeBattleTextureReplacement clone = first with { ActorId = "clone" };
+        NativeBattleTextureReplacement[] replacements = [first, second, clone];
+        NativeBattleEffectTextureState cloneTexture = CreateActorTexture();
+        NativeBattleEffectTextureState global = CreateActorTexture().Upload45BD30(1, 256, 1, 1, [0, 124]);
+        NativeBattleEffectTextureState textures = global.WithPresentationTexture("first", new(CreateActorTexture(), cache)).WithPresentationTexture("second", new(CreateActorTexture(), cache)).WithPresentationTexture("clone", new(cloneTexture, cache));
+        BattleTextureTrace trace = new();
+        BattleRenderer renderer = new(320, 216) { TextureTrace = trace, TextureFiltering = filtering };
+        NativeBattlePrimitiveFrame frame = Frame([firstCommand, secondCommand, cloneCommand, unownedCommand]);
+        byte[] actual = renderer.RenderNativePrimitiveFrame(frame, textures, replacements: replacements).ToArray();
+        Assert.Equal(direct ? 0 : 1, trace.ModelReplacementImages);
+        Assert.Equal(ForcedComposition(firstCommand, first), ReadQuad(actual, 10));
+        Assert.Equal(ForcedComposition(secondCommand, second), ReadQuad(actual, 40));
+        Assert.Equal(ForcedComposition(cloneCommand, clone), ReadQuad(actual, 70));
+        Assert.Equal(ForcedComposition(unownedCommand, first), ReadQuad(actual, 100));
+
+        NativeBattleEffectTextureState changed = textures.WithPresentationTexture("clone", new(cloneTexture.Upload45BD30(15, 256, 1, 1, [1, 0]), cache));
+        byte[] changedPixels = renderer.RenderNativePrimitiveFrame(frame, changed, replacements: replacements);
+        Assert.Equal(ReadQuad(actual, 10), ReadQuad(changedPixels, 10));
+        Assert.Equal(ReadQuad(actual, 40), ReadQuad(changedPixels, 40));
+        Assert.NotEqual(ReadQuad(actual, 70), ReadQuad(changedPixels, 70));
+
+        NativeBattleEffectTextureState changedWords = textures.WithPresentationTexture("clone", new(CreateActorTexture().Upload45BD30(4, 16, 1, 8, new byte[16]), cache));
+        byte[] changedWordPixels = renderer.RenderNativePrimitiveFrame(frame, changedWords, replacements: replacements);
+        Assert.Equal(ReadQuad(actual, 10), ReadQuad(changedWordPixels, 10));
+        Assert.Equal(ReadQuad(actual, 40), ReadQuad(changedWordPixels, 40));
+        Assert.NotEqual(ReadQuad(actual, 70), ReadQuad(changedWordPixels, 70));
+
+        NativeBattleEffectTextureState CreateActorTexture() => NativeBattleEffectTextureState.FromColdProcess().Upload45BD30(4, 16, 4, 12, words).Upload45BD30(0, 256, 16, 1, palette);
+
+        NativeBattleTextureReplacement CreateReplacement(string owner, byte green)
+        {
+            PixelImage crop = new(32, 24);
+            PixelImage atlas = new(512, 512);
+            atlas.Pixels.AsSpan(31 * atlas.Width + 32, crop.Width).Fill(new(40, 0, 180));
+            for (int y = 0; y < crop.Height; y++)
+            {
+                for (int x = 0; x < crop.Width; x++)
+                {
+                    Rgba32 pixel = new((byte)(x * 4), green, (byte)(y * 8));
+                    crop[x, y] = pixel;
+                    atlas[32 + x, 32 + y] = pixel;
+                }
+            }
+            return new(0, Clut, 16, 16, 16, 12, crop, 4, words.ToImmutableArray(), palette.ToImmutableArray())
+            {
+                ActorId = owner,
+                NativeBattleSampling = new(TextureNativeBattleAllocation.MonsterAtlas, new(() => atlas), 32, 32, 32, 24) { DescriptorPage = 10 }
+            };
+        }
+
+        byte[] ForcedComposition(NativeBattleLogicalResolvedCommand command, NativeBattleTextureReplacement replacement)
+        {
+            int x = (int)(command.Command.WordSpan[1] & 0xFFFF);
+            byte[] baseline = new BattleRenderer(320, 216) { TextureFiltering = filtering }.RenderNativePrimitiveFrame(Frame([command]), textures, replacements: [replacement], effectTextureSource: new StageTextureSource());
+            return ReadQuad(baseline, x);
+        }
+
+        static byte[] ReadQuad(byte[] pixels, int x)
+        {
+            byte[] quad = new byte[20 * 20 * 4];
+            for (int y = 0; y < 20; y++)
+            {
+                pixels.AsSpan(4 * ((10 + y) * 320 + x), 20 * 4).CopyTo(quad.AsSpan(y * 20 * 4));
+            }
+            return quad;
+        }
+    }
+
     [Fact]
     public void PetrifiedActorChangesColorWithoutChangingItsSharedTexture()
     {
@@ -549,11 +634,13 @@ public sealed class NativeBattleModelMaterialRenderingTests
         return new(page) { TextureWindowBits = 0, TextureSelection = cache.Resolve465CE0(page, Clut, 0).Selection };
     }
 
-    private static NativeBattleLogicalResolvedCommand Quad(int x, NativeBattleModelTextureOwner? owner, NativeBattlePrimitiveDrawMode mode, byte u = 0, ushort clut = Clut)
+    private static NativeBattleLogicalResolvedCommand Quad(int x, NativeBattleModelTextureOwner? owner, NativeBattlePrimitiveDrawMode mode, byte u = 0, ushort clut = Clut, byte v = 0)
     {
         uint left = u;
         uint right = left + 7;
-        NativeBattleLogicalCommand command = new(new("off_B6D070", 0, x * 4), 1, 0x2C, [0x2C808080, Point(x, 10), (uint)clut << 16 | left, Point(x + 20, 10), right, Point(x, 30), 7 << 8 | left, Point(x + 20, 30), 7 << 8 | right], 1, [], null)
+        uint top = (uint)v << 8;
+        uint bottom = top + (7 << 8);
+        NativeBattleLogicalCommand command = new(new("off_B6D070", 0, x * 4), 1, 0x2C, [0x2C808080, Point(x, 10), (uint)clut << 16 | top | left, Point(x + 20, 10), top | right, Point(x, 30), bottom | left, Point(x + 20, 30), bottom | right], 1, [], null)
         {
             OrderingBucket = 50,
             ModelTextureOwner = owner

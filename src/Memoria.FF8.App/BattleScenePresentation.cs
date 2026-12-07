@@ -38,7 +38,7 @@ internal sealed partial class BattleScenePresentation
     private float renderedFighterSunShare;
     private GpuTriangleRenderer? renderedGpu;
     private long renderedGpuVersion;
-    private readonly Dictionary<(BattleModel Model, NativeBattleModelTextureBinding Binding, bool Weapon), (object[] Materials, IReadOnlyList<NativeBattleTextureReplacement> Replacements)> replacementBindings = [];
+    private readonly Dictionary<(string Actor, BattleModel Model, NativeBattleModelTextureBinding Binding, bool Weapon), (object[] Materials, IReadOnlyList<NativeBattleTextureReplacement> Replacements)> replacementBindings = [];
     private IReadOnlyList<NativeBattleTextureReplacement>? renderedModelReplacements;
     private long renderedEffectTextureGeneration;
     private readonly BattlePilotPresentationTimeline pilotTimeline = new();

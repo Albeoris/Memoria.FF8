@@ -263,10 +263,10 @@ internal sealed partial class BattleScenePresentation
                 definitions.Add(actorId, new() { Id = actor.Id, Name = actor.Name, IsPlayer = actor.IsPlayer, ModelId = actor.ModelId, Costume = actor.Costume, WeaponId = actor.WeaponId, SceneSlot = actor.SceneSlot });
             }
             EnsureActorResources(actorId, actor.GuardianFormVisual);
-            Add(models[actorId], actor.BodyTextures, false);
+            Add(actorId, models[actorId], actor.BodyTextures, false);
             if (weapons[actorId] is { } weapon && actor.LinkedTextures is { } weaponBinding)
             {
-                Add(weapon, weaponBinding, true);
+                Add(actorId, weapon, weaponBinding, true);
             }
         }
         animatedStageSlots = Enumerable.Range(0, stageSlots).Where(index => result[index].Animation is not null).ToArray();
@@ -277,13 +277,13 @@ internal sealed partial class BattleScenePresentation
             boundReplacements = result.ToArray();
         }
 
-        void Add(BattleModel model, NativeBattleModelTextureBinding binding, bool weapon)
+        void Add(string actorId, BattleModel model, NativeBattleModelTextureBinding binding, bool weapon)
         {
-            var key = (model, binding, weapon);
+            var key = (actorId, model, binding, weapon);
             object[] materials = Materials(model.Textures);
             if (!replacementBindings.TryGetValue(key, out var cached) || !cached.Materials.SequenceEqual(materials))
             {
-                cached = (materials, NativeBattleTextureReplacements.Bind(model, binding, weapon));
+                cached = (materials, NativeBattleTextureReplacements.Bind(model, binding, weapon).Select(replacement => replacement with { ActorId = actorId }).ToArray());
                 replacementBindings[key] = cached;
             }
             result.AddRange(cached.Replacements);

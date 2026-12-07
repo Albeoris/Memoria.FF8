@@ -876,7 +876,9 @@ public sealed partial class BattleRenderer
                     // bounded words it reads so the same exact caches can compare its variants.
                     cachePixels = NativeBattlePcTextureWindowPixels.Capture(window.Row, new(window.X, window.Y, decodeWidth, decodeHeight), textureState);
                 }
-                NativeTextureKey modelKey = key with { Page = rawKey.Page, Clut = rawKey.Clut, Pixels = null, SampleKey = 0 };
+                // This cache stores only the indexed model composition, before effect and scene-copy selection.
+                // Equal window words and live palette bytes produce the same composition across actor banks.
+                NativeTextureKey modelKey = key with { Page = rawKey.Page, Clut = rawKey.Clut, Pixels = null, SampleKey = 0, ModelTextureActorId = null };
                 Span<byte> modelPalette = stackalloc byte[512];
                 int paletteByteOffset = 2 * ((((clut & 0x7FFF) >> 6) * 1024) + (clut & 63) * 16);
                 int paletteBytes = depth == 0 ? 32 : 512;

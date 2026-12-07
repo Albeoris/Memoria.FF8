@@ -11,6 +11,7 @@ namespace Memoria.FF8.Assets;
 public sealed record NativeBattleTextureReplacement(ushort Page, ushort Clut, int U, int V, int Width, int Height, PixelImage Image, int WordWidth, ImmutableArray<byte> PixelWords, ImmutableArray<byte> PaletteWords)
 {
     public string? SourceOwner { get; init; }
+    public string? ActorId { get; init; }
     public TextureNativeBattleSampling? NativeBattleSampling { get; init; }
     public Memoria.FF8.Resources.TextureAnimation? Animation { get; init; }
     public int ImageSourceX { get; init; }
