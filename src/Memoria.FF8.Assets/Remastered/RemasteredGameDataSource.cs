@@ -277,6 +277,20 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IResourc
         }
     }
 
+    public ResourceContent? FindVorbisMusic(string relativeDataPath)
+    {
+        lock (archiveGate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            string relative = new ResourceKey(relativeDataPath).Path;
+            if (!relative.StartsWith("music/", StringComparison.Ordinal) || FindDataFile(relative, out string path) is not { } file || Path.GetExtension(path) != ".ogg")
+            {
+                return null;
+            }
+            return new ResourceContent(new ResourceKey(path), "ogg", file.Revision, file.Origin, file.OpenRead);
+        }
+    }
+
     private string ResolveFileCore(string relativeDataPath)
     {
         ObjectDisposedException.ThrowIf(disposed, this);

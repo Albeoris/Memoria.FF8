@@ -146,7 +146,12 @@ internal sealed partial class RecreateGame : GamePresentationHost
         fieldTexture = GraphicsHostReadiness.Initialize(() => new Texture2D(GraphicsDevice, FieldRenderer.Width, FieldRenderer.Height));
         if (options.AudioEnabled)
         {
-            fieldAudio = new FieldAudioPresentation(options.GameDirectory, movieClock.ToolsDirectory, () => resourceHost.Mods.Catalog) { OutputFactory = () => audioOutput, OwnsSoundOutput = false };
+            fieldAudio = new FieldAudioPresentation(options.GameDirectory, movieClock.ToolsDirectory, () => resourceHost.Mods.Catalog)
+            {
+                OutputFactory = () => audioOutput,
+                OwnsSoundOutput = false,
+                FindVorbisMusic = path => resourceHost.FindVorbisMusic(path)
+            };
         }
         InitializeGameUi(startupDifficulty, initialWorlds?.ActiveGame == Memoria.FF7.Runtime.SessionGame.Ff7);
         if (initialWorlds is not null)

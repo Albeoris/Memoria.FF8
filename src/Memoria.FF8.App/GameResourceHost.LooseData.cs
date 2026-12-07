@@ -12,6 +12,11 @@ internal sealed partial class GameResourceHost
     private ModDiagnostic? startupGuestDiagnostic;
     private bool looseDataSealed;
 
+    internal ResourceContent? FindVorbisMusic(string relativeDataPath)
+    {
+        return Resources.GetSource<RemasteredGameDataSource>()?.FindVorbisMusic(relativeDataPath);
+    }
+
     private ModPreparationResult PrepareWithLooseData(ModCatalogSnapshot catalog)
     {
         if (Resources.GetSource<RemasteredGameDataSource>() is not { } remastered)

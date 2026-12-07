@@ -1,4 +1,5 @@
 using Memoria.FF8.Audio;
+using Memoria.FF8.Resources;
 
 namespace Memoria.FF8;
 
@@ -34,7 +35,7 @@ internal sealed partial class FieldAudioPresentation
         }
     }
 
-    private void QueueStreamMusic(string path, int slot, int track, int volume, bool repeatUntagged)
+    private void QueueStreamMusic(string path, int slot, int track, int volume, bool repeatUntagged, ResourceContent? mounted = null)
     {
         musicKinds[slot] = MusicKind.Stream;
         musicIds[slot] = track;
@@ -47,7 +48,17 @@ internal sealed partial class FieldAudioPresentation
             {
                 if (Path.GetExtension(path).Equals(".ogg", StringComparison.OrdinalIgnoreCase))
                 {
-                    byte[] encoded = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
+                    byte[] encoded;
+                    if (mounted is null)
+                    {
+                        encoded = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        using Stream content = mounted.OpenRead();
+                        encoded = new byte[checked((int)content.Length)];
+                        await content.ReadExactlyAsync(encoded, token).ConfigureAwait(false);
+                    }
                     PcmAudio decoded = await DecodeAsync("pipe:0", encoded, token).ConfigureAwait(false);
                     return PreparedPcmMusic.FromVorbis(decoded, encoded, repeatUntagged ? PcmMusicRepeat.WholeTrackIfUntagged : PcmMusicRepeat.OnlyTagged);
                 }

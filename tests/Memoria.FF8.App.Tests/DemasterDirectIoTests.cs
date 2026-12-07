@@ -164,6 +164,36 @@ public sealed class DemasterDirectIoTests : IDisposable
         Assert.Equal(0, marker.Length);
     }
 
+    [Fact]
+    public void VorbisMusicUsesTheAcceptedDemasterMountAndFallsBackOnRebind()
+    {
+        const string archivePath = "data/music/dmusic/ogg/068s-missile.ogg";
+        const string cuePath = "music/dmusic/068s-missile.sgt";
+        Write("DEMASTER_EXP/" + archivePath, [51]);
+        Write("Mods/Demaster/Music/" + archivePath, [52]);
+        using GameResourceHost host = Open();
+        AssertTrack(host, "Demaster/Music/" + archivePath, 52);
+        Assert.Null(host.FindVorbisMusic("music/dmusic/068s-missle.sgt"));
+
+        Assert.True(host.Mods.SetEnabled("Demaster/Music", false).Success);
+        Assert.True(host.Mods.SetEnabled(ModRuntime.InstalledDemasterPackageId, false).Success);
+        Assert.False(host.Pump(force: true));
+        AssertTrack(host, "Demaster/Music/" + archivePath, 52);
+
+        using GameResourceHost candidate = host.OpenResourceRebindCandidate(BattleDifficulty.Normal);
+        Assert.True(SpinWait.SpinUntil(() => candidate.Pump(force: true), TimeSpan.FromSeconds(5)));
+        AssertTrack(candidate, "main.zzz:" + archivePath, 50);
+
+        static void AssertTrack(GameResourceHost selected, string provenance, int value)
+        {
+            ResourceContent track = Assert.IsType<ResourceContent>(selected.FindVorbisMusic(cuePath));
+            Assert.Equal(provenance, track.Provenance);
+            using Stream content = track.OpenRead();
+            Assert.Equal(value, content.ReadByte());
+            Assert.Equal(-1, content.ReadByte());
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

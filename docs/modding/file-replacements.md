@@ -148,6 +148,8 @@ An enabled Demaster package can provide a loose file at the same `data/` path as
 
 When multiple packages provide the same path, Memoria checks enabled standalone packages in descending priority, then the installed export, then the game archives. It selects each outer `.fl`, `.fi` and `.fs` separately and checks the resulting triplet. Inner membership follows the selected archive listing. A failed triplet reports the three sources. Media paths use the existing cue and localization rules.
 
+Remastered music replacements go in `data/music/dmusic/ogg/` and keep the original numbered filename, such as `013s-battle2.ogg`. Put this directory under `DEMASTER_EXP` or the root of a Demaster package. Existing Junction external music takes precedence for the same cue. Vorbis loop comments use sample positions at the file's own sample rate.
+
 When an edit, enablement change or priority change selects different external data, the game reopens its resource host at a safe boundary. The current scene keeps its accepted data until then. Demaster textures continue to use the existing presentation refresh.
 
 The verified English wrapper requests `ffviii_en.exe.dat`. Memoria can read compatible salary, draw-point and Triple Triad changes from that file as data. It validates all differences against the authenticated game image and declines a contribution with unknown changes. The game installation supplies the authenticated runtime, and an alternative short spelling does not activate the long path. A visible `data/disk/wrong_disk` marker, including an empty file, triggers the current Remastered disc-transition diagnostic.

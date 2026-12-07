@@ -21,12 +21,17 @@ internal sealed class GameFileResources(string gameDirectory) : IDisposable
 
     public string ResolveInstallationFile(string relativePath)
     {
+        return ResolveDataFile(DataPath(relativePath));
+    }
+
+    internal static string DataPath(string relativePath)
+    {
         string path = new ResourceKey(relativePath).Path;
         if (!path.StartsWith("data/", StringComparison.Ordinal))
         {
             throw new NotImplementedException("Game media paths must identify a resource in the logical data tree.");
         }
-        return ResolveDataFile(path[5..]);
+        return path[5..];
     }
 
     public void Dispose()

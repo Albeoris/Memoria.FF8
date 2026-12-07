@@ -2,6 +2,7 @@ using Memoria.FF8.Assets;
 using Memoria.FF8.Audio;
 using Memoria.FF8.Events;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -26,6 +27,7 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
     private int soundPreference = 100;
     private double soundSpeed = 1;
     internal TimeProvider SoundTimeProvider { get; init; } = TimeProvider.System;
+    internal Func<string, ResourceContent?>? FindVorbisMusic { get; init; }
 
     public void SetSoundSpeed(double speed)
     {
@@ -443,7 +445,13 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
         {
             return;
         }
-        string path = gameFiles.ResolveInstallationFile(selectedFilename);
+        string relative = GameFileResources.DataPath(selectedFilename);
+        if (FindVorbisMusic?.Invoke(relative) is { } mounted)
+        {
+            QueueStreamMusic(mounted.Key.Path, slot, track, volume.Value, repeatUntaggedStream, mounted);
+            return;
+        }
+        string path = gameFiles.ResolveDataFile(relative);
         if (Path.GetExtension(path).Equals(".sgt", StringComparison.OrdinalIgnoreCase))
         {
             QueueSegmentMusic([path], slot, track, volume.Value, startPoint: startPoint);
