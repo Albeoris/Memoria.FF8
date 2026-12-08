@@ -43,6 +43,47 @@ public sealed class ExpandedBattleEnemyItemTests
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
     }
 
+    [Fact]
+    public void PhysicalEnemyItemUsesOrdinaryDamageAndKeepsPartyInventoryAcrossContinuation()
+    {
+        const ushort itemId = 19;
+        BattleNativeAction item = new(4, itemId, 7, itemId)
+        {
+            Name = "Physical item", MagicId = 0, AttackType = 1, Power = 52, HitCount = 1, TargetFlags = 0x54, AttackFlags = 0xA0, Hit = 255,
+            DamagePresentation = 0, Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0,
+            Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [], SupplementalRecord = []
+        };
+        NativeBattleAiDefinition ai = new([[0], [4, 201, 12, 0, 0], [0], [0], [0]], Enumerable.Repeat(new NativeBattleAiAbility(4, 0, itemId), 48).ToArray(), 0, []);
+        Assert.Equal(ExpandedAiAdmission.Supported, NativeBattleExpandedAi.Evaluate(ai, [item], 0));
+        Assert.Equal(ExpandedAiAdmission.RequiresUnsupportedService, NativeBattleExpandedAi.Evaluate(ai, [item with { AttackFlags = 0xA2 }], 0));
+        Assert.Equal(ExpandedAiAdmission.RequiresUnsupportedService, NativeBattleExpandedAi.Evaluate(ai, [item with { HitCount = 2 }], 0));
+        Assert.Equal(ExpandedAiAdmission.RequiresUnsupportedService, NativeBattleExpandedAi.Evaluate(ai, [item with { Statuses1 = 0x100 }], 0));
+
+        BattleSession battle = CreateHosted(new()
+        {
+            Items = [new(itemId, 2)],
+            NativeActions = [item],
+            NativeSeed = 0,
+            Combatants =
+            [
+                new() { Id = "ally", Name = "Ally", IsPlayer = true, ModelId = 0, CurrentHp = 900, MaximumHp = 2000, Speed = 1 },
+                new() { Id = "enemy", Name = "Enemy", ModelId = 28, CurrentHp = 700, MaximumHp = 2000, Speed = 1, Attack = 30, InitialAtb = BattleSession.AtbMaximum, NativeAi = ai }
+            ]
+        }, BattleAtbMode.Normal);
+        Assert.Equal("ally", AdvanceToItemAction(battle).TargetId);
+        BattleSession restored = battle.ForkForContinuation();
+        for (int tick = 0; tick < 24 && (battle.ActiveAction is not null || battle.QueuedActions.Count != 0); tick++)
+        {
+            StepHosted(battle);
+            StepHosted(restored);
+        }
+        BattleCombatant ally = Assert.Single(battle.Combatants, actor => actor.IsPlayer);
+        Assert.InRange(ally.CurrentHp, 1, 899);
+        Assert.Equal(2, Assert.Single(battle.Items).Count);
+        Assert.Single(battle.Events, entry => entry.Kind == "EffectContact" && entry.ActorId == "enemy" && entry.TargetId == "ally");
+        Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
+    }
+
     [Theory]
     [InlineData(3, false, true, 2)]
     [InlineData(3, false, true, 0)]

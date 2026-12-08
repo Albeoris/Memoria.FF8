@@ -303,9 +303,9 @@ public static class NativeBattleExpandedAi
     {
         if (action is { Command: 4, KernelSection: 7, TargetFlags: byte flags })
         {
-            // Enemy AI owns the target. Type-2 items use the shared magic contact and native status banks.
-            return (flags & 3) == 0 &&
-                ExpandedBattleActionRules.SupportsContacts(action) && (action.AttackType == 4 || SupportsMagicItem(action));
+            // The AI supplies the target. Command 4 reads the same physical, magic and recovery formulas as the player item lane.
+            return (flags & 3) == 0 && ExpandedBattleActionRules.SupportsContacts(action) &&
+                (action.AttackType == 4 || SupportsMagicItem(action) || SupportsPhysicalItem(action));
         }
         if (action.Command == 236)
         {
@@ -320,6 +320,11 @@ public static class NativeBattleExpandedAi
         return action.Command is 2 or 8 && ExpandedBattleActionRules.SupportsEnemyContacts(action) && action.AttackType is not (5 or 6) &&
             ((action.TargetFlags.GetValueOrDefault() & 3) == 0 || action is { Command: 2, ActionId: 16 } ||
              action is { Command: 8, AttackType: 0, Power: 0, Statuses0: 0, Statuses1: 0, AttackFlags: 3, HitCount: 1 } && (action.TargetFlags.GetValueOrDefault() & 3) == 1);
+    }
+
+    private static bool SupportsPhysicalItem(BattleNativeAction action)
+    {
+        return action is { AttackType: 1, Power: > 0, HitCount: 1, Element: 0, StatusAttack: 0, Statuses0: 0, Statuses1: 0 } && (action.AttackFlags & 3) == 0;
     }
 
     private static bool SupportsMagicItem(BattleNativeAction action)
