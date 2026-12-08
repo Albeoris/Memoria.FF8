@@ -248,6 +248,12 @@ Set `UseTripleTriadRandomLevel` to 1 in the `tuning` array to change deals with 
 
 Set `ForceLimitOncePerTurn` to 1 in the `tuning` array to enable the existing Limit once per turn rule. The first selection for each ready character records the crisis result, including zero, and subsequent selections use it until that character's ATB resets. This setting leaves the player's saved preference in place and applies to newly started battles. A compatibility companion using it declares `native-limit-turn-policy-v1` in its required capabilities.
 
+### Return Damage routing
+
+Set `UsePreMitigationReturnDamage` to 1 in the `tuning` array to change the amount recorded by Return Damage for the native physical and shared magic damage formulas. The contact reverses its rounded Vitality or Spirit scale using the effective defense and the selected formula base, then records that value before target mitigation. A successful recorded hit can contribute through elemental immunity or absorption. Each recorded credit saturates the participant's 16-bit total. Formulas without a recorded stage continue through the ordinary ledger. The returned share still uses the separate `returnDamageDivisor` rule.
+
+Compatibility companions using this operation declare `native-return-damage-routing-v1`.
+
 ### Healing statistics
 
 Set `healingStat` in `gameplay/rules.json` to replace the native type 3 healing amount. Supply `magicWeight` and `spiritWeight` as bytes with a positive sum, `powerScaleNumerator` and `powerScaleDivisor` as positive integers with numerator ≤ divisor ≤ 10,000, and `flatBonus` as an unsigned 16-bit value. The base amount is the integer quotient of power × (Magic × magicWeight + Spirit × spiritWeight) × numerator divided by divisor, plus the flat bonus. A type 3 spell with zero power still uses the flat bonus. Battle uses the existing variance roll after the base amount, and recovery previews use the same formula.

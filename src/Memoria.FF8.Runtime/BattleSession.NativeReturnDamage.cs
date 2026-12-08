@@ -13,7 +13,34 @@ public sealed partial class BattleSession
     //487DF0's current synchronous callback owner; queued copies retain factual provenance only.
     private byte? nativeAiCallbackStage;
 
-    private void AccumulateNativeReturnDamage(BattleCombatant recipient, BattleCombatant source, int magnitude)
+    private void RecordNativeReturnDamageBeforeMitigation(int magnitude, int defense, int defenseBase)
+    {
+        if (!definition.Tuning.UsePreMitigationReturnDamage || nativeContactWorking is not { Actor.IsPlayer: false } contact)
+        {
+            return;
+        }
+        int remaining = defenseBase - defense;
+        contact.ReturnDamageBeforeMitigation = remaining <= 0 ? magnitude : unchecked(defenseBase * magnitude) / remaining;
+    }
+
+    private void CommitNativeReturnDamage(BattleCombatant recipient, int damage, bool healing)
+    {
+        if (nativeContactWorking is not { } contact)
+        {
+            return;
+        }
+        if (!contact.CommittingSecondary && contact.Recipient == recipient && contact.ReturnDamageBeforeMitigation is int recorded)
+        {
+            contact.ReturnDamageBeforeMitigation = null;
+            AccumulateNativeReturnDamage(recipient, contact.Actor, recorded, saturating: true);
+        }
+        else if (!healing)
+        {
+            AccumulateNativeReturnDamage(recipient, contact.Actor, contact.CommittingSecondary ? damage : contact.Magnitude, saturating: false);
+        }
+    }
+
+    private static void AccumulateNativeReturnDamage(BattleCombatant recipient, BattleCombatant source, int magnitude, bool saturating)
     {
         if (!recipient.IsPlayer || recipient.Slot is null || source.IsPlayer || magnitude == 0 ||
             recipient.NativePlayerStatRules is not { NativeStatusPassiveFlags: uint flags } || (flags & 8) == 0)
@@ -21,7 +48,8 @@ public sealed partial class BattleSession
             return;
         }
         ushort before = recipient.NativeReturnDamage ?? throw new NotSupportedException("Return Damage requires the retained participant WORD1D27BDC.");
-        recipient.NativeReturnDamage = unchecked((ushort)(before + magnitude));
+        uint total = unchecked((uint)(before + magnitude));
+        recipient.NativeReturnDamage = saturating ? (ushort)Math.Min(total, ushort.MaxValue) : unchecked((ushort)total);
     }
 
     private void PrepareNativeAiReturnDamage(BattleCombatant actor, BattleAttackCommand command)

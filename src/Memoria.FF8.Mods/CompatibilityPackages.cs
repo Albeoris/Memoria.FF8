@@ -86,6 +86,7 @@ internal static class CompatibilityPackages
         NativeGameplayRules.CardProtectionCapability,
         NativeGameplayRules.TripleTriadTurnClockCapability,
         NativeGameplayRules.TripleTriadRandomLevelCapability,
+        NativeGameplayRules.ReturnDamageRoutingCapability,
         NativeGameplayRules.ExperienceDistributionCapability,
         NativeGameplayRules.CountedFieldItemsCapability,
         NativeMenuRuleMods.Contract,

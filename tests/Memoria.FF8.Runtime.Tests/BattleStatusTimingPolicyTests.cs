@@ -370,6 +370,129 @@ public sealed class BattleStatusTimingPolicyTests
         Assert.Equal(100 - expected, recipient.CurrentHp);
     }
 
+    [Theory]
+    [InlineData(false, 800, 2)]
+    [InlineData(true, 800, 2)]
+    [InlineData(false, 900, 2)]
+    [InlineData(true, 900, 2)]
+    [InlineData(false, 1000, 2)]
+    [InlineData(true, 1000, 2)]
+    [InlineData(true, 800, 30)]
+    public void ReturnDamageSourcesMagicBeforeShellAndAffinityWithSelectedRouting(bool enabled, int elementDefense, byte attackType)
+    {
+        BattleSession session = CreateReturnDamageBattle(enabled, elementDefense, 0x40);
+        BattleCombatant caster = session.Combatants[1];
+        BattleCombatant recipient = session.Combatants[0];
+        var (native, action, command) = ReturnDamageContact(caster, recipient, attackType, element: 1);
+        Assert.IsType<NativeBattleRandomState>(session.Capture().Random).Draw(out byte draw);
+        int spirit = session.ReadEffectiveStat(recipient.Id, BattleStatId.Spirit);
+        int power = native.Power + (native.Formula?.TargetMissingHpPower?.Bonus(recipient.CurrentHp, recipient.MaximumHp) ?? 0);
+        int formula = NativeBattleDamage.Magic(caster.Magic, spirit, power, draw, false, session.Difficulty, defenseBase: 285, doubleCasterStat: true);
+        int restoredMagnitude = formula * 285 / (285 - spirit);
+        int before = recipient.CurrentHp;
+        InvokeReturnDamageContact(session, caster, recipient, native, action, command);
+        Assert.Equal(before - NativeBattleDamage.Element(formula / 2, 1, elementDefense, false, 0), recipient.CurrentHp);
+        ushort amount = enabled ? (ushort)restoredMagnitude : (ushort)Math.Max(0, before - recipient.CurrentHp);
+        Assert.Equal(amount, recipient.NativeReturnDamage);
+
+        BattleSession restored = DetachedExpandedAiFixture.Restore(session.Capture());
+        Assert.Equal(enabled, restored.Capture().Definition.Tuning.UsePreMitigationReturnDamage);
+        Assert.Equal(amount, restored.Combatants[0].NativeReturnDamage);
+        restored.Combatants[0].NativeReturnDamage = 65_530;
+        int beforeSecond = restored.Combatants[0].CurrentHp;
+        InvokeReturnDamageContact(restored, restored.Combatants[1], restored.Combatants[0], native, action, command);
+        ushort expected = enabled ? ushort.MaxValue : unchecked((ushort)(65_530 + Math.Max(0, beforeSecond - restored.Combatants[0].CurrentHp)));
+        Assert.Equal(expected, restored.Combatants[0].NativeReturnDamage);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReturnDamageDoesNotReuseARecordAcrossPhysicalHitsOrMisses(bool enabled)
+    {
+        BattleSession session = CreateReturnDamageBattle(enabled, 800, 0x20);
+        BattleCombatant recipient = session.Combatants[0];
+        BattleCombatant source = session.Combatants[1];
+        var (native, action, command) = ReturnDamageContact(source, recipient, attackType: 1, element: 0);
+        (BattleCombatant[], BattleModelOwner?)[] hits = [([recipient], null), ([recipient], null)];
+        NativeBattleRandomState random = Assert.IsType<NativeBattleRandomState>(session.Capture().Random);
+        int vitality = session.ReadEffectiveStat(recipient.Id, BattleStatId.Vitality);
+        int expected = 0;
+        for (int hit = 0; hit < 2; hit++)
+        {
+            random = random.Draw(out byte critical);
+            random = random.Draw(out byte variance);
+            int raw = NativeBattleDamage.Physical(source.Attack, vitality, native.Power, variance, defenseBase: 285);
+            bool doubled = NativeBattleDamage.PhysicalCritical(native.Critical.GetValueOrDefault(), source.Luck, critical);
+            int multiplier = doubled ? 2 : 1;
+            expected += enabled ? (raw * multiplier) * 285 / (285 - vitality) : (raw / 2) * multiplier;
+        }
+        DetachedExpandedAiFixture.InvokeBattle(session, "ExecuteNativeContactPlan", source, command, action, native, hits, false, null, null);
+        Assert.Equal((ushort)expected, recipient.NativeReturnDamage);
+        int afterHits = recipient.CurrentHp;
+
+        BattleNativeAction miss = native with { Hit = 0 };
+        InvokeReturnDamageContact(session, source, recipient, miss, action with { NativeAction = miss }, command with { NativeAction = miss });
+        Assert.Equal(afterHits, recipient.CurrentHp);
+        Assert.Equal((ushort)expected, recipient.NativeReturnDamage);
+        recipient.NativeStatus1 |= 0x800;
+        InvokeReturnDamageContact(session, source, recipient, native, action, command);
+        Assert.Equal(afterHits, recipient.CurrentHp);
+        Assert.Equal((ushort)expected, recipient.NativeReturnDamage);
+    }
+
+    [Fact]
+    public void ReturnDamageLeavesUnrecordedFixedDamageOnTheOriginalPath()
+    {
+        BattleSession session = CreateReturnDamageBattle(enabled: true, elementDefense: 800, status: 0);
+        BattleCombatant caster = session.Combatants[1];
+        BattleCombatant recipient = session.Combatants[0];
+        recipient.NativeReturnDamage = 65_530;
+        var (native, action, command) = ReturnDamageContact(caster, recipient, attackType: 27, element: 0);
+        int amount = native.Power * 100 - native.Hit.GetValueOrDefault();
+        int before = recipient.CurrentHp;
+        InvokeReturnDamageContact(session, caster, recipient, native, action, command);
+        Assert.Equal(before - amount, recipient.CurrentHp);
+        Assert.Equal(unchecked((ushort)(65_530 + amount)), recipient.NativeReturnDamage);
+    }
+
+    private static BattleSession CreateReturnDamageBattle(bool enabled, int elementDefense, uint status)
+    {
+        BattleNativePlayerStatRules rules = BuildRules(8);
+        BattleNativeCharacterGrowth growth = new(9_000, [0, 100, 0, 80, 0, 0]);
+        int hp = rules.Project([], growth).MaximumHp;
+        return CreateHosted(new()
+        {
+            Tuning = new() { UsePreMitigationReturnDamage = enabled },
+            NativeDamageStages = new(null, null, null, null) { PhysicalDefenseBase = 285, MagicDefenseBase = 285, MagicDoublesCasterStat = true, HalveEnemyMagicDamage = false },
+            Combatants =
+            [
+                new() { Id = "party", Name = "Party", IsPlayer = true, NativePlayerStatRules = rules, NativeGrowth = growth, NativeStatusResistances = rules.ProjectStatusResistances([]).ToArray(), NativeStatus1 = status,
+                    CurrentHp = hp / 2, MaximumHp = hp, ElementDefenses = [elementDefense, 800, 800, 800, 800, 800, 800, 800], Evasion = 150 },
+                new() { Id = "enemy", Name = "Enemy", Attack = 100, Magic = 90, Luck = 0 }
+            ]
+        });
+    }
+
+    private static (BattleNativeAction Native, BattleActionDefinition Action, BattleActionPresentation Command) ReturnDamageContact(BattleCombatant source, BattleCombatant target, byte attackType, byte element)
+    {
+        BattleNativeAction native = new(8, 41, -1, -1)
+        {
+            Name = "Incoming", MagicId = 0, AttackType = attackType, Power = 40, HitCount = attackType == 1 ? (byte)2 : (byte)1, TargetFlags = 0,
+            AttackFlags = attackType == 1 ? (byte)0 : (byte)1, DamagePresentation = 0, Element = element, ElementPercent = 100, Hit = 255,
+            Critical = 0, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, PowerModifier = null, LevelModifier = null, RawRecord = [], SupplementalRecord = [],
+            Formula = attackType == 30 ? new(BattleActionDamageFormula.Magic, BattleActionStatusOperation.Apply) { TargetMissingHpPower = new(18, 90) } : null
+        };
+        BattleActionDefinition action = new(BattleAbility.EnemyAbility, 41, native.Name!, BattleActionEffect.Native, 0, true) { NativeAction = native };
+        BattleActionPresentation command = new(source.Id, target.Id, BattleActionPhase.Recovery, BattleTargetRequest.None, BattleAbility.EnemyAbility, 41) { NativeQueuedCommand = 8, NativeAction = native };
+        return (native, action, command);
+    }
+
+    private static void InvokeReturnDamageContact(BattleSession session, BattleCombatant caster, BattleCombatant recipient, BattleNativeAction native, BattleActionDefinition action, BattleActionPresentation command)
+    {
+        DetachedExpandedAiFixture.InvokeBattle(session, "ResolveInstalledNativeHitWithContact", caster, recipient, command, action, native, null, false, null);
+    }
+
     private static void ApplyPeriodicContact(BattleSession session, BattleCombatant recipient, ushort id)
     {
         BattleNativeAction native = new(0, id, -1, -1)

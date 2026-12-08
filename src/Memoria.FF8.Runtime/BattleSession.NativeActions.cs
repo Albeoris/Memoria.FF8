@@ -260,7 +260,9 @@ public sealed partial class BattleSession
                 int spirit = ignoreSpirit ? 0 : NativeMagicDamageSpirit(recipient, saved, statuses);
                 (int power, statusChance) = ResolveWeaponMagicPower(actor, native, preparedPower);
                 int magic = definition.Tuning.HealingStat is { UseForZombieRevival: true } healing ? healing.ZombieRevivalMagic(actor.Magic, actor.Spirit) : actor.Magic;
-                damage = ModifyNativeMagicDamage(recipient, native, CalculateSharedMagicFormula(actor, native, magic, spirit, preparedPower, power, NextRandomByte()));
+                int rawDamage = CalculateSharedMagicFormula(actor, native, magic, spirit, preparedPower, power, NextRandomByte());
+                RecordNativeReturnDamageBeforeMitigation(rawDamage, spirit, definition.NativeDamageStages?.MagicDefenseBase ?? 265);
+                damage = ModifyNativeMagicDamage(recipient, native, rawDamage);
             }
             else if ((saved & 1) != 0 || recipient.CurrentHp == 0)
             {
@@ -334,6 +336,11 @@ public sealed partial class BattleSession
                 10 or 34 or 36 when native.AttackType == 10 || UsesSelectedTriggerTiming(native) => ReadTriggeredGunbladeDamage(actor, recipient, native.Command, vitality, power, ResolveGunbladeTiming(actor, recipient, command), NextRandomByte, retainSelector: native.AttackType == 10),
                 _ => CalculateNativePhysicalDamage(actor, native, vitality, power, NextRandomByte())
             };
+            if (native.AttackType is 1 or 9 or 36)
+            {
+                int recorded = unchecked(damage * (critical ? 2 : 1) * ((statuses & 0x800000) != 0 ? 2 : 1));
+                RecordNativeReturnDamageBeforeMitigation(recorded, vitality, definition.NativeDamageStages?.PhysicalDefenseBase ?? 265);
+            }
             if (nativeContactWorking is { } physicalContact)
             {
                 physicalContact.ProtectMitigatesDamage = true;
@@ -468,6 +475,7 @@ public sealed partial class BattleSession
                 default:
                     (int power, statusChance) = ResolveWeaponMagicPower(actor, native, preparedPower);
                     damage = CalculateSharedMagicFormula(actor, native, actor.Magic, spirit, preparedPower, power, NextRandomByte());
+                    RecordNativeReturnDamageBeforeMitigation(damage, spirit, definition.NativeDamageStages?.MagicDefenseBase ?? 265);
                     break;
             }
             if (curative)

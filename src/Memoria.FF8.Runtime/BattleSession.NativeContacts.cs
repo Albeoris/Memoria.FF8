@@ -12,6 +12,7 @@ public sealed partial class BattleSession
         public byte Flags { get; set; }
         public byte HitFlags { get; set; }
         public int Magnitude { get; set; }
+        public int? ReturnDamageBeforeMitigation { get; set; }
         public bool Finalized { get; set; }
         public bool FormulaStarted { get; set; }
         public bool ProtectMitigatesDamage { get; set; }
