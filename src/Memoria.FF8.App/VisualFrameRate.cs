@@ -73,7 +73,7 @@ internal sealed class VisualFrameRate : IDisposable
             device.Viewport = new(0, 0, source.Width, source.Height);
             if (hasPrevious)
             {
-                query = CompareImages(source, previous!, bounds, Vector2.Zero);
+                query = CompareImages(source, previous!, bounds);
             }
             UnbindComparisonTextures();
             device.SetRenderTarget(previous);
@@ -133,17 +133,29 @@ internal sealed class VisualFrameRate : IDisposable
             throw new InvalidOperationException("BeginFrame must precede CompleteFrame.");
         }
         device.SetRenderTargets(destination);
-        device.Viewport = destinationViewport;
-        device.ScissorRectangle = destinationScissor;
-        Rectangle bounds = new(0, 0, destinationViewport.Width, destinationViewport.Height);
+        // Draw in target coordinates using the full viewport established by the target bind.
+        Rectangle bounds = destinationViewport.Bounds;
         OcclusionQuery? query = null;
-        if (hasPrevious)
+        try
         {
-            query = CompareImages(current!, previous!, bounds, new(destinationViewport.X, destinationViewport.Y));
+            if (hasPrevious)
+            {
+                query = CompareImages(current!, previous!, bounds);
+            }
+            batch.Begin(blendState: BlendState.Opaque, samplerState: SamplerState.PointClamp);
+            batch.Draw(current!, bounds, Color.White);
+            batch.End();
         }
-        batch.Begin(blendState: BlendState.Opaque, samplerState: SamplerState.PointClamp);
-        batch.Draw(current!, bounds, Color.White);
-        batch.End();
+        catch
+        {
+            query?.Dispose();
+            throw;
+        }
+        finally
+        {
+            device.Viewport = destinationViewport;
+            device.ScissorRectangle = destinationScissor;
+        }
         // The next current surface was sampled as the previous image. Unbind it before using it as a render target.
         UnbindComparisonTextures();
         (current, previous) = (previous, current);
@@ -183,13 +195,13 @@ internal sealed class VisualFrameRate : IDisposable
         }
     }
 
-    private OcclusionQuery CompareImages(Texture2D image, Texture2D previousImage, Rectangle bounds, Vector2 viewportOrigin)
+    private OcclusionQuery CompareImages(Texture2D image, Texture2D previousImage, Rectangle bounds)
     {
         OcclusionQuery query = availableQueries.TryPop(out OcclusionQuery? reusable) ? reusable : new OcclusionQuery(device);
         difference.Parameters["CurrentTexture"].SetValue(image);
         difference.Parameters["PreviousTexture"].SetValue(previousImage);
         difference.Parameters["InverseSize"].SetValue(new Vector2(1f / image.Width, 1f / image.Height));
-        difference.Parameters["ViewportOrigin"].SetValue(viewportOrigin);
+        difference.Parameters["ViewportOrigin"].SetValue(new Vector2(bounds.X, bounds.Y));
         query.Begin();
         batch.Begin(SpriteSortMode.Immediate, queryBlend, SamplerState.PointClamp, DepthStencilState.None, RasterizerState.CullNone, difference);
         batch.Draw(image, bounds, Color.White);

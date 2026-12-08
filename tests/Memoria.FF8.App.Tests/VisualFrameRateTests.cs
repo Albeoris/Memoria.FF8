@@ -253,24 +253,46 @@ public sealed class VisualFrameRateTests
         using GpuTestDevice gpu = new();
         using VisualFrameRate meter = new(gpu.Device);
         using RenderTarget2D destination = gpu.CreateTarget(64, 64);
-        for (int frame = 0; frame <= 1; frame++)
+        using SpriteBatch batch = new(gpu.Device);
+        using Texture2D pixel = new(gpu.Device, 1, 1);
+        pixel.SetData([Color.Red]);
+        Viewport viewport = new(7, 11, 32, 24);
+        Rectangle bounds = viewport.Bounds;
+        Rectangle scissor = new(8, 12, 30, 22);
+        List<VisualFrameComparison> comparisons = [];
+        meter.ComparisonResolved += comparisons.Add;
+        for (int frame = 0; frame <= 2; frame++)
         {
             gpu.Device.SetRenderTarget(destination);
             gpu.Device.Clear(Color.Black);
-            Viewport viewport = new(7, 11, 32, 24);
             gpu.Device.Viewport = viewport;
+            gpu.Device.ScissorRectangle = scissor;
             meter.BeginFrame();
             gpu.Device.Clear(Color.Blue);
+            bool changed = frame == 2;
+            if (changed)
+            {
+                batch.Begin(blendState: BlendState.Opaque, samplerState: SamplerState.PointClamp);
+                batch.Draw(pixel, new Rectangle(bounds.Width - 1, bounds.Height - 1, 1, 1), Color.White);
+                batch.End();
+            }
             meter.CompleteFrame();
             Assert.Equal(viewport, gpu.Device.Viewport);
+            Assert.Equal(scissor, gpu.Device.ScissorRectangle);
             Color[] output = GpuTestDevice.Read(destination);
-            Assert.Equal(Color.Blue, output[11 * 64 + 7]);
-            Assert.Equal(Color.Blue, output[34 * 64 + 38]);
-            Assert.Equal(Color.Black, output[11 * 64 + 6]);
-            Assert.Equal(Color.Black, output[35 * 64 + 38]);
+            Assert.All(output, (color, index) =>
+            {
+                Point position = new(index % destination.Width, index / destination.Width);
+                Color expected = bounds.Contains(position) ? Color.Blue : Color.Black;
+                if (changed && position == new Point(bounds.Right - 1, bounds.Bottom - 1))
+                {
+                    expected = Color.Red;
+                }
+                Assert.Equal(expected, color);
+            });
             meter.Presented(TimeSpan.FromSeconds(frame));
         }
-        Assert.Equal(0, meter.FramesPerSecond!.Value);
+        Assert.Equal(new bool?[] { null, false, true }, comparisons.Select(comparison => comparison.Changed));
     }
 
     [Fact]
