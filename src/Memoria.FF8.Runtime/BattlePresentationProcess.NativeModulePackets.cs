@@ -4,7 +4,7 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
-    private NativeBattleGraphicsState SubmitNativeModulePackets(NativeBattleGraphicsState graphics, int first = 0, int? endExclusive = null)
+    private NativeBattleGraphicsState SubmitNativeModulePackets(NativeBattleGraphicsState graphics, int first = 0, int? endExclusive = null, NativeBattleHeldEffectView? retainedView = null)
     {
         int end = endExclusive ?? graphics.ModuleDraws.Length;
         if (first < 0 || first > end || end > graphics.ModuleDraws.Length)
@@ -53,7 +53,7 @@ public sealed partial class BattlePresentationProcess
             }
             else
             {
-                NativeBattleCameraProjection projection = NativeCamera?.Projection ?? throw new NotSupportedException("Native module packet emission requires its prior projection/register owner.");
+                NativeBattleCameraProjection projection = retainedView?.Projection ?? NativeCamera?.Projection ?? throw new NotSupportedException("Native module packet emission requires its prior projection/register owner.");
                 if (draw.Kind == NativeBattleModuleDrawKind.Impact570860)
                 {
                     graphics = SubmitNativeImpactPackets(graphics, draw, projection, index);
@@ -62,7 +62,7 @@ public sealed partial class BattlePresentationProcess
                 batch = draw.Kind switch
                 {
                     NativeBattleModuleDrawKind.Mesh => NativeBattleModulePackets.EmitMesh572200(draw, meshResource!, projection, 17, 2, rules.SummonColors ?? throw new NotSupportedException("Native572200 requires its authenticated interpolation constants.")),
-                    NativeBattleModuleDrawKind.Sprite => NativeBattleModulePackets.EmitSprite571DC0(draw, projection, NativeCamera!.Roll, 17, 2),
+                    NativeBattleModuleDrawKind.Sprite => NativeBattleModulePackets.EmitSprite571DC0(draw, projection, retainedView?.Roll ?? NativeCamera!.Roll, 17, 2),
                     NativeBattleModuleDrawKind.Defensive => NativeBattleDefensivePackets.Emit570650(draw, resources.NativeDefensiveResources.Single(resource => resource.Variant == draw.Variant), projection, rules.SummonColors ?? throw new NotSupportedException("Native570650 requires its authenticated interpolation constants.")),
                     _ => throw new NotSupportedException($"Native module draw{draw.Kind} requires its original primitive emission contract.")
                 };

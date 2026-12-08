@@ -6,6 +6,78 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void HeldInstalledFireRedrawsMovingParticlesAcrossAFork(bool ember)
+    {
+        using PreparedBattle fixture = new();
+        const string caster = "party-0";
+        BattleSession battle = fixture.CreateReady(caster);
+        BattleActionDefinition fire = SelectInstalledMagic(battle, caster, "Fire");
+        BattlePresentationProcess presentation = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
+        NativeBattleHeldEffectPackets? observed = null;
+        for (int callback = 0; callback < 480; callback++)
+        {
+            if (presentation.Graphics.OriginalEffect is { Binding.Entry: 0x6298A0, ReturnedDescriptor: > 0 })
+            {
+                presentation.CaptureNextReturnedEffectPackets(packets => observed = packets);
+            }
+            battle.Tick();
+            if (observed is not null && presentation.Graphics.OriginalEffect is { ReturnedDescriptor: > 0 } &&
+                observed.FireMotions.Any(motion => IsVisibleMovingParticle(observed, motion)))
+            {
+                break;
+            }
+        }
+        NativeBattleHeldEffectPackets captured = Assert.IsType<NativeBattleHeldEffectPackets>(observed);
+        NativeBattleOriginalEffectState effect = Assert.IsType<NativeBattleOriginalEffectState>(presentation.Graphics.OriginalEffect);
+        NativeBattleFireHeldMotion moving = captured.FireMotions.First(motion => IsVisibleMovingParticle(captured, motion));
+        NativeBattleModuleDraw source = captured.Draws[moving.Draw];
+        NativeBattleModuleAnchor anchor = Assert.IsType<NativeBattleModuleAnchor>(source.Anchor);
+        Assert.Equal(captured.Draws, NativeBattleFireEffect.RedrawHalfFrame(captured.Draws, captured.FireMotions, 0x201));
+        Assert.Throws<InvalidDataException>(() => presentation.RedrawNextReturnedEffectHalfFrame(captured with { SourceCallback = captured.SourceCallback - 1 }));
+        presentation.RedrawNextReturnedEffectHalfFrame(captured);
+        BattleSession fork = battle.ForkForContinuation();
+        BattlePresentationProcess forkPresentation = Assert.IsType<BattlePresentationProcess>(fork.Presentation);
+        BattleSnapshot before = battle.CaptureForContinuation();
+
+        battle.Tick();
+        fork.Tick();
+
+        Assert.Same(effect, presentation.Graphics.OriginalEffect);
+        Assert.NotNull(source.PilotIdentity);
+        (NativeBattleModuleDraw midpoint, int currentIndex) = Assert.Single(presentation.Graphics.ModuleDraws.Select((draw, index) => (draw, index)), pair => pair.draw.PilotIdentity == source.PilotIdentity);
+        Assert.Equal(anchor.X + moving.DeltaX / 2, midpoint.Anchor!.X);
+        Assert.Equal(anchor.Y + moving.DeltaY / 2, midpoint.Anchor.Y);
+        Assert.Equal(anchor.Z + moving.DeltaZ / 2, midpoint.Anchor.Z);
+        Assert.Equal(source.Scale + moving.DeltaScale / 2, midpoint.Scale);
+        Assert.Equal(-(midpoint.Scale >> 3), midpoint.DepthOffset);
+        Assert.NotEqual(anchor.Y, midpoint.Anchor.Y);
+        Assert.Equal(midpoint.Anchor, forkPresentation.Graphics.ModuleDraws[currentIndex].Anchor);
+        NativeBattleHeldEffectView view = Assert.IsType<NativeBattleHeldEffectView>(captured.RedrawView);
+        NativeBattleModulePacketBatch batch = NativeBattleModulePackets.EmitSprite571DC0(midpoint, view.Projection, view.Roll, 17, 2);
+        string[] packets = Submitted(presentation, currentIndex);
+        Assert.NotEmpty(packets);
+        Assert.Equal(batch.Primitives.Select(item => string.Join(" ", item.Primitive.Words.Skip(1))).Order(), packets.Order());
+        Assert.Equal(packets, Submitted(forkPresentation, currentIndex));
+        BattleSnapshot after = battle.CaptureForContinuation();
+        Assert.Equal(before.NativeCrtRandom, after.NativeCrtRandom);
+        Assert.Equal(before.Random!.Indexes, after.Random!.Indexes);
+        Assert.Equal(Assert.Single(before.MagicVitals!.MagicSystem.CommittedActionIds), Assert.Single(after.MagicVitals!.MagicSystem.CommittedActionIds));
+        Assert.Equal(1, Stock(battle.Combatants.Single(actor => actor.Id == caster), fire.Id));
+        Assert.Throws<InvalidDataException>(() => presentation.RedrawNextReturnedEffectHalfFrame(captured));
+
+        bool IsVisibleMovingParticle(NativeBattleHeldEffectPackets packets, NativeBattleFireHeldMotion motion) =>
+            (packets.Draws[motion.Draw].Resource?.Address == 0xDEDF84) == ember &&
+            motion.DeltaY < -2 && motion.DeltaY % 2 != 0 && packets.Submitted.Any(packet => packet.ModuleDraw == motion.Draw);
+
+        static string[] Submitted(BattlePresentationProcess process, int draw) => process.Graphics.PrimitiveFrame!.LastCommands
+            .Where(item => item.Command.ModuleDraw == draw && item.Command.Packet.Bank != NativeBattleHeldEffectPackets.SubmittedBank)
+            .DistinctBy(item => (item.Command.Packet, item.Command.WordOffset))
+            .Select(item => string.Join(" ", item.Command.Words)).ToArray();
+    }
+
     [Fact]
     public void TerminalInstalledFireKeepsItsReturnedDescriptorUntilTheNextLogicFrame()
     {

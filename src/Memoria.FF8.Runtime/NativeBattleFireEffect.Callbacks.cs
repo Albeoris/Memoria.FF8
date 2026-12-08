@@ -13,7 +13,13 @@ public sealed record NativeBattleFireStep(NativeBattleOriginalEffectState Effect
 
 public static partial class NativeBattleFireEffect
 {
-    public static NativeBattleFireStep Step(NativeBattleOriginalEffectState effect, NativeBattleFireInputs inputs)
+    private const int ParticleDepthShift = 3;
+    private const int EmberScaleShift = 6;
+    private const short BurstScaleStep = 64;
+
+    public static NativeBattleFireStep Step(NativeBattleOriginalEffectState effect, NativeBattleFireInputs inputs) => Step(effect, inputs, null);
+
+    internal static NativeBattleFireStep Step(NativeBattleOriginalEffectState effect, NativeBattleFireInputs inputs, ImmutableArray<NativeBattleFireHeldMotion>.Builder? heldMotions)
     {
         effect.Validate(inputs.ModelRoster);
         inputs.Packets.Validate();
@@ -176,12 +182,14 @@ public static partial class NativeBattleFireEffect
             }
             else if (task.Callback == 0x62A0A0)
             {
-                Draw(0xDEDF84, phase, position, scale, -(scale >> 3), 0);
+                heldMotions?.Add(new(draws.Count, 0, Word(task, 22), 0, (short)-(scale >> EmberScaleShift)));
+                Draw(0xDEDF84, phase, position, scale, -(scale >> ParticleDepthShift), 0);
             }
             else
             {
                 NativeBattleModuleResource resource = inputs.Resources.Single(resource => resource.Id == 5 && resource.Address != 0xDEDC2C && resource.Address != 0xDEDDD8 && resource.Address != 0xDEDF84);
-                Draw(resource.Address, 9 - phase, position, scale, -(scale >> 3), 0x10, 0x808080, [], [4, 0, 0, 0]);
+                heldMotions?.Add(new(draws.Count, Word(task, 24), Word(task, 26), Word(task, 28), -BurstScaleStep));
+                Draw(resource.Address, 9 - phase, position, scale, -(scale >> ParticleDepthShift), 0x10, 0x808080, [], [4, 0, 0, 0]);
             }
             if (frozen)
             {
@@ -190,7 +198,7 @@ public static partial class NativeBattleFireEffect
             bool released;
             if (task.Callback == 0x629F90)
             {
-                task = Add(task, 32, -64);
+                task = Add(task, 32, -BurstScaleStep);
                 task = Add(task, 16, Word(task, 24));
                 task = Add(task, 24, -(Word(task, 24) >> 4));
                 task = Add(task, 18, Word(task, 26));
@@ -206,7 +214,7 @@ public static partial class NativeBattleFireEffect
                 {
                     task = Add(task, 18, Word(task, 22));
                     task = Add(task, 22, Word(task, 22) >> 5);
-                    task = Add(task, 28, -(Word(task, 28) >> 6));
+                    task = Add(task, 28, -(Word(task, 28) >> EmberScaleShift));
                 }
                 task = Add(task, 12, 1);
                 released = Word(task, 12) >= 16;

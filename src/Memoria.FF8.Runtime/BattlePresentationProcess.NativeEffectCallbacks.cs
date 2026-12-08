@@ -20,6 +20,12 @@ public sealed partial class BattlePresentationProcess
         captureNextReturnedEffectPackets = (RequireCurrentReturnedEffectPacketOwner(), publish, deferRetirement);
     }
 
+    internal void RedrawNextReturnedEffectHalfFrame(NativeBattleHeldEffectPackets packets)
+    {
+        ArgumentNullException.ThrowIfNull(packets);
+        ReplayNextReturnedEffectPackets(packets with { RedrawHalfFrame = true });
+    }
+
     internal void ReplayNextReturnedEffectPackets(NativeBattleHeldEffectPackets packets)
     {
         ArgumentNullException.ThrowIfNull(packets);
@@ -31,6 +37,18 @@ public sealed partial class BattlePresentationProcess
             packets.RetirementDeferred != (pendingReturnedEffectRetirement == packets.Source))
         {
             throw new InvalidDataException("Held packets do not belong to the current returned effect descriptor and action header.");
+        }
+        if (packets.RedrawHalfFrame)
+        {
+            NativeBattleOriginalEffectState? effect = NativeEffectMemory?.DetachedReturnedTask ?? NativeGraphics?.OriginalEffect;
+            if (effect?.Binding.Entry != NativeBattleFireEffect.Entry || packets.FireMotions.IsDefault || packets.RedrawView is null || !packets.Packets.IsEmpty)
+            {
+                throw new NotSupportedException("The selected returned effect has no admitted held redraw program.");
+            }
+            if (packets.SourceCallback < 0 || NativeGraphics?.Callback - 1 != packets.SourceCallback)
+            {
+                throw new InvalidDataException("A returned effect redraw requires the preceding source callback.");
+            }
         }
         replayNextReturnedEffectPackets = packets;
     }
@@ -83,6 +101,16 @@ public sealed partial class BattlePresentationProcess
             NativeBattleReturnedEffectOwner source = RequireReturnedEffectPacketOwner(task);
             NativeBattlePrimitiveFrame frame = graphics.PrimitiveFrame ?? throw new InvalidDataException("Held effect packets require the current ordering frame.");
             NativeBattlePrimitiveTables tables = resources.NativeGraphics?.PrimitiveTables ?? throw new InvalidDataException("Held effect packets require original primitive command tables.");
+            if (replay.RedrawHalfFrame)
+            {
+                if (task.Binding.Entry != NativeBattleFireEffect.Entry || replay.SourceCallback != graphics.Callback - 1 || replay.Source != source)
+                {
+                    throw new InvalidDataException("A returned effect redraw lost its action or source callback.");
+                }
+                replay = replay with { Draws = NativeBattleFireEffect.RedrawHalfFrame(replay.Draws, replay.FireMotions, graphics.Flags) };
+                returnedPacketFrame = new(graphics.ModuleDraws.Length, replay, null);
+                return graphics with { ModuleDraws = graphics.ModuleDraws.AddRange(replay.Draws) };
+            }
             returnedPacketFrame = new(graphics.ModuleDraws.Length, replay, null);
             return graphics with { ModuleDraws = graphics.ModuleDraws.AddRange(replay.Draws), PrimitiveFrame = frame with { Pending = replay.Replay(source, frame.Pending, tables) } };
         }
@@ -99,12 +127,19 @@ public sealed partial class BattlePresentationProcess
             NativeBattlePrimitiveFrame frame = graphics.PrimitiveFrame ?? throw new InvalidDataException("Held effect packets require the current ordering frame.");
             using NativeBattleHeldPacketCapture held = frame.Pending.BeginHeldPacketCapture();
             int first = graphics.ModuleDraws.Length;
-            advanced = AdvanceNativeOriginalEffectTask(graphics);
+            ImmutableArray<NativeBattleFireHeldMotion>.Builder? fireMotions = task.Binding.Entry == NativeBattleFireEffect.Entry ? ImmutableArray.CreateBuilder<NativeBattleFireHeldMotion>() : null;
+            advanced = AdvanceNativeOriginalEffectTask(graphics, fireMotions);
             if (advanced.ModuleDraws.Length < first || !advanced.ModuleDraws.AsSpan(0, first).SequenceEqual(graphics.ModuleDraws.AsSpan()))
             {
                 throw new InvalidDataException("The returned effect replaced existing module draws outside its source scope.");
             }
-            var packets = new NativeBattleHeldEffectPackets(source, held.Complete()) { Draws = ImmutableArray.Create(advanced.ModuleDraws.AsSpan().Slice(first)) };
+            var packets = new NativeBattleHeldEffectPackets(source, held.Complete())
+            {
+                Draws = ImmutableArray.Create(advanced.ModuleDraws.AsSpan().Slice(first)),
+                SourceCallback = graphics.Callback,
+                FireMotions = fireMotions is null ? default : fireMotions.ToImmutable(),
+                RedrawView = fireMotions is not null && NativeCamera is { Projection: { } projection } camera ? new(projection, camera.Roll) : null
+            };
             returnedPacketFrame = new(first, packets, capture.Publish, capture.DeferRetirement);
         }
         else
@@ -165,6 +200,11 @@ public sealed partial class BattlePresentationProcess
             graphics = SubmitNativeModulePackets(graphics, first: first, endExclusive: end);
             publish(returned.Packets with { Submitted = held.Complete() });
         }
+        else if (returned.Packets.RedrawHalfFrame)
+        {
+            NativeBattleHeldEffectView view = returned.Packets.RedrawView ?? throw new InvalidDataException("A returned effect redraw lost its source projection.");
+            graphics = SubmitNativeModulePackets(graphics, first: first, endExclusive: end, retainedView: view);
+        }
         else
         {
             graphics = ReplayModulePackets(graphics, returned.Packets.Submitted, NativeBattleHeldEffectPackets.SubmittedBank, count, first);
@@ -181,7 +221,7 @@ public sealed partial class BattlePresentationProcess
         return new(descriptor, parameters.Header);
     }
 
-    private NativeBattleGraphicsState AdvanceNativeOriginalEffectTask(NativeBattleGraphicsState graphics)
+    private NativeBattleGraphicsState AdvanceNativeOriginalEffectTask(NativeBattleGraphicsState graphics, ImmutableArray<NativeBattleFireHeldMotion>.Builder? fireMotions = null)
     {
         if (graphics.OriginalEffect is not { ReturnedDescriptor: > 0 } effect)
         {
@@ -195,12 +235,12 @@ public sealed partial class BattlePresentationProcess
         {
             operation.AdmitOrdering(graphics.PrimitiveFrame?.Pending);
         }
-        NativeBattleGraphicsState result = AdvanceNativeOriginalEffectTaskCore(graphics);
+        NativeBattleGraphicsState result = AdvanceNativeOriginalEffectTaskCore(graphics, fireMotions);
         operation.Commit();
         return result;
     }
 
-    private NativeBattleGraphicsState AdvanceNativeOriginalEffectTaskCore(NativeBattleGraphicsState graphics)
+    private NativeBattleGraphicsState AdvanceNativeOriginalEffectTaskCore(NativeBattleGraphicsState graphics, ImmutableArray<NativeBattleFireHeldMotion>.Builder? fireMotions)
     {
         if (graphics.OriginalEffect is not { ReturnedDescriptor: > 0 } effect)
         {
@@ -1250,7 +1290,7 @@ public sealed partial class BattlePresentationProcess
             throw new NotSupportedException($"Native effect{effect.Binding.Effect} requires its original callback scheduler.");
         }
         NativeBattleEffectProgramResources resources = effect.Binding.ProgramResources ?? throw new NotSupportedException("Native Fire callbacks require their original executable resource bank.");
-        NativeBattleFireStep step = NativeBattleFireEffect.Step(effect, new(graphics.Flags, nativeActionPackets, graphics.ActorModels.Roster, nativeCrtRandom ?? throw new NotSupportedException("Native Fire requires the retained55CBD2 CRT random owner."), index => ReadNativeModelAnchor(graphics, index), index => graphics.ActorModels.Get(index).Transform ?? throw new NotSupportedException("Native Fire requires its original model transform."), resources.Sprites.AddRange(this.resources.NativeModuleResources)) { ApplyContact = ApplyContact });
+        NativeBattleFireStep step = NativeBattleFireEffect.Step(effect, new(graphics.Flags, nativeActionPackets, graphics.ActorModels.Roster, nativeCrtRandom ?? throw new NotSupportedException("Native Fire requires the retained55CBD2 CRT random owner."), index => ReadNativeModelAnchor(graphics, index), index => graphics.ActorModels.Get(index).Transform ?? throw new NotSupportedException("Native Fire requires its original model transform."), resources.Sprites.AddRange(this.resources.NativeModuleResources)) { ApplyContact = ApplyContact }, fireMotions);
         nativeCrtRandom = step.CrtRandomAfter;
         foreach (NativeBattleFireSound sound in step.Sounds)
         {

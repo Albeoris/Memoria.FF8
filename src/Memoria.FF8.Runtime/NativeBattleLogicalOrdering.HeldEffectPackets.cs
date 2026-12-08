@@ -4,6 +4,8 @@ namespace Memoria.FF8.Runtime;
 
 internal readonly record struct NativeBattleReturnedEffectOwner(uint Descriptor, BattleActionHeaderReference Header);
 
+internal sealed record NativeBattleHeldEffectView(NativeBattleCameraProjection Projection, short Roll);
+
 internal sealed record NativeBattleHeldEffectPacket(int Bucket, ImmutableArray<uint> Words, ushort Flags, ImmutableArray<int> Depths, int? ModuleDraw, ImmutableArray<BattleSceneScreenPoint>? ProjectedCoordinates, NativeBattlePilotVisualGeometry? Geometry, NativeBattleScreenCoverage? Coverage);
 
 internal sealed record NativeBattleHeldEffectPackets(NativeBattleReturnedEffectOwner Source, ImmutableArray<NativeBattleHeldEffectPacket> Packets)
@@ -13,6 +15,10 @@ internal sealed record NativeBattleHeldEffectPackets(NativeBattleReturnedEffectO
     internal ImmutableArray<NativeBattleModuleDraw> Draws { get; init; } = [];
     internal ImmutableArray<NativeBattleHeldEffectPacket> Submitted { get; init; } = [];
     internal bool RetirementDeferred { get; init; }
+    internal long SourceCallback { get; init; } = -1;
+    internal ImmutableArray<NativeBattleFireHeldMotion> FireMotions { get; init; }
+    internal NativeBattleHeldEffectView? RedrawView { get; init; }
+    internal bool RedrawHalfFrame { get; init; }
 
     internal NativeBattleLogicalOrdering Replay(NativeBattleReturnedEffectOwner source, NativeBattleLogicalOrdering ordering, NativeBattlePrimitiveTables tables)
     {
