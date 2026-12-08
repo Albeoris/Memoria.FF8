@@ -23,7 +23,7 @@ public sealed partial class EventEngine
     public Action<bool>? NativePlayerMovementProcessed { get; set; }
     public bool HostAutomaticBattles { get; set; }
     public bool HasPendingBattle => PendingMenuBattle is not null || PendingHostedBattle is not null || HasPendingRandomBattle?.Invoke() == true;
-    public void AdvanceRandomBattleCallbacks(int callbacks)
+    public void AdvanceRandomBattleCallbacks(int callbacks, int? executedClockCalls = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(callbacks);
         if (HasPendingRandomBattle?.Invoke() != true || Scene.FieldCallbackClock is not { } clock)
@@ -31,17 +31,18 @@ public sealed partial class EventEngine
             throw new InvalidOperationException("Random combat callbacks require their suspended field owner.");
         }
         NativeRandomFieldBattleOwner owner = Scene.NativeRandomFieldBattle is { Result: null, Abandonment: null } random ? random : throw new InvalidOperationException("Random callbacks require their executed native entry owner.");
-        services.SetExamTimer(services.ExamTimer!.AdvanceCallbacks(NativeTimerCallbackKind.Battle, callbacks));
+        services.SetExamTimer(services.ExamTimer!.AdvanceBattleClockCallbacks(callbacks, executedClockCalls));
         services.SetWorldProcess(services.WorldProcess!.AdvanceMainLoopCallbacks(callbacks));
-        Scene.FieldCallbackClock = clock with { RandomBattleCallbacks = checked(clock.RandomBattleCallbacks + callbacks) };
-        Scene.NativeRandomFieldBattle = owner with { Callbacks = checked(owner.Callbacks + callbacks) };
+        long reduction = BattleTimerCallReduction(callbacks, executedClockCalls);
+        Scene.FieldCallbackClock = clock with { RandomBattleCallbacks = checked(clock.RandomBattleCallbacks + callbacks), BattleTimerCallReduction = checked(clock.BattleTimerCallReduction + reduction) };
+        Scene.NativeRandomFieldBattle = owner with { Callbacks = checked(owner.Callbacks + callbacks), BattleTimerCallReduction = checked(owner.BattleTimerCallReduction + reduction) };
     }
     public Func<ushort, ushort, bool>? UseInteractiveBattle { get; set; }
     public Func<ushort, ushort, string?>? ValidateInteractiveBattle { get; set; }
     public NativeBattleCompletion? PendingInteractiveBattle => Scene.NativeBattleCompletions?.LastOrDefault(request => request.Backend == NativeBattleBackend.Interactive && request.ReturnFrame is null && request.Result is null && request.Abandonment is null);
     public NativeBattleCompletion? PendingHostedBattle => Scene.NativeBattleCompletions?.LastOrDefault(request => (request.Backend == NativeBattleBackend.Interactive || HostAutomaticBattles && request.Backend == NativeBattleBackend.AutomaticVictory) && request.ReturnFrame is null && request.Result is null && request.Abandonment is null);
 
-    public void AdvanceInteractiveBattleCallbacks(int callbacks)
+    public void AdvanceInteractiveBattleCallbacks(int callbacks, int? executedClockCalls = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(callbacks);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(callbacks, 30000);
@@ -50,13 +51,15 @@ public sealed partial class EventEngine
         {
             throw new InvalidOperationException("Battle callbacks require an executed interactive BATTLE entry.");
         }
-        NativeExamTimerState timer = (services.ExamTimer ?? throw new NotSupportedException("Battle callbacks require the retained native process timer.")).AdvanceCallbacks(NativeTimerCallbackKind.Battle, callbacks);
+        NativeExamTimerState timer = (services.ExamTimer ?? throw new NotSupportedException("Battle callbacks require the retained native process timer.")).AdvanceBattleClockCallbacks(callbacks, executedClockCalls);
         NativeWorldProcess process = (services.WorldProcess ?? throw new NotSupportedException("Battle callbacks require the retained outer main-loop process.")).AdvanceMainLoopCallbacks(callbacks);
-        NativeFieldCallbackClock next = clock with { BattleCallbacks = checked(clock.BattleCallbacks.Value + callbacks) };
+        NativeFieldCallbackClock next = clock with { BattleCallbacks = checked(clock.BattleCallbacks.Value + callbacks), BattleTimerCallReduction = checked(clock.BattleTimerCallReduction + BattleTimerCallReduction(callbacks, executedClockCalls)) };
         services.SetExamTimer(timer);
         services.SetWorldProcess(process);
         Scene.FieldCallbackClock = next;
     }
+
+    private static long BattleTimerCallReduction(int callbacks, int? executedClockCalls) => executedClockCalls is int calls ? 4L * callbacks - calls : 0;
 
     public void ReturnFromInteractiveBattle(int combatCallbacks, Action? publishCombatOutcome = null, byte nativeResult = 4)
     {

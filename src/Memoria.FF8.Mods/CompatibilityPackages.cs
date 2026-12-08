@@ -124,6 +124,7 @@ internal static class CompatibilityPackages
         NativeEffectPresentationPolicies.Contract,
         NativeEffectProgramAliases.Contract,
         NativeBattleStageMotionResources.Contract,
+        NativeBattlePresentationRateResources.Contract,
         NativeDamagePreparationResources.Contract
     };
 

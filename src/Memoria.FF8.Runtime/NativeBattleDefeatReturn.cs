@@ -10,6 +10,10 @@ public sealed record NativeBattleAbandonedWait(long FiberSequence, int NextOpera
 public sealed record NativeBattleAbandonment(BattleEncounterOccurrence Encounter, NativeBattleDefeatReturnBranch Branch, long EntryClockCalls, long ExitClockCalls, int CombatCallbacks)
 {
     public NativeBattleAbandonedWait? ScriptWait { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public long BattleTimerCallReduction { get; init; }
+
+    internal static bool IsClockIntervalValid(long entry, long exit, int callbacks, long reduction) => entry >= 0 && callbacks >= 0 && reduction >= 0 && reduction <= 2L * callbacks && exit == checked(entry + 4L * callbacks - reduction);
 
     public void Validate()
     {
@@ -18,7 +22,7 @@ public sealed record NativeBattleAbandonment(BattleEncounterOccurrence Encounter
         {
             throw new InvalidDataException("Abandoned BATTLE requires its actual suspended typed wait, without a return frame or completed fiber.");
         }
-        if (Branch.ResumePreviousScene || EntryClockCalls < 0 || CombatCallbacks < 0 || ExitClockCalls != checked(EntryClockCalls + 4L * CombatCallbacks))
+        if (Branch.ResumePreviousScene || !IsClockIntervalValid(EntryClockCalls, ExitClockCalls, CombatCallbacks, BattleTimerCallReduction))
         {
             throw new InvalidDataException("Abandoned battle requires the actual fresh-field75 branch and executed callback interval.");
         }

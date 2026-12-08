@@ -71,7 +71,8 @@ public sealed partial class EventEngine
     {
         NativeBattleDefeatReturnBranch branch = ReadNativeDefeatReturnBranch4706B0();
         long entry = PendingInteractiveBattle?.BattleClockCallsAtEntry ?? PendingMenuBattle?.BattleClockCallsAtEntry ?? Scene.NativeRandomFieldBattle?.BattleClockCallsAtEntry ?? throw new NotSupportedException("Native fresh defeat requires its executed entry clock owner.");
-        NativeBattleAbandonment receipt = new(encounter, branch, entry, services.ExamTimer?.ClockCalls ?? throw new NotSupportedException("Native fresh defeat requires its process timer."), callbacks);
+        long exit = services.ExamTimer?.ClockCalls ?? throw new NotSupportedException("Native fresh defeat requires its process timer.");
+        NativeBattleAbandonment receipt = new(encounter, branch, entry, exit, callbacks) { BattleTimerCallReduction = checked(entry + 4L * callbacks - exit) };
         if (PendingInteractiveBattle is { } request)
         {
             int index = Scene.NativeBattleCompletions!.IndexOf(request);

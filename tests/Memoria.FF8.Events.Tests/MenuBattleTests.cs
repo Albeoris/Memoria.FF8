@@ -39,7 +39,10 @@ internal static partial class Program
             Require(engine.PartyMenu is null && engine.PendingMenuBattle is { Formation: 811, Flags: 16, Callbacks: 0 } && engine.PendingInteractiveBattle is null && engine.Scene.NativeRandomFieldBattle is null, "Menu entry fabricated a script or random encounter.");
             PreparedNativeBattleMusicEntry entry = engine.PrepareNativeMenuBattleMusicEntry(811, 16, music);
             engine.CommitNativeBattleMusicEntry(entry, native => session.SetGlobalSoundProcess(native.SoundProcess));
-            engine.AdvanceMenuBattleCallbacks(2);
+            int? executedClockCalls = result == 2 ? 4 : null;
+            long beforeClock = session.ExamTimer!.ClockCalls;
+            engine.AdvanceMenuBattleCallbacks(2, executedClockCalls);
+            Require(session.ExamTimer!.ClockCalls - beforeClock == (executedClockCalls ?? 8), "Menu battle used the wrong executed clock-call ledger.");
             JsonElement pending = engine.Capture();
             EventEngine clone = Create(CloneMusicSession(session.State));
             clone.Restore(pending);

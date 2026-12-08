@@ -88,9 +88,9 @@ public sealed partial class BattlePresentationProcess
         holdNextStageLogic = true;
     }
 
-    private NativeBattleGraphicsState AdvanceNativeStage506C30(NativeBattleGraphicsState graphics)
+    private NativeBattleGraphicsState AdvanceNativeStage506C30(NativeBattleGraphicsState graphics, bool battleLogic)
     {
-        bool logicPulse = !holdNextStageLogic;
+        bool logicPulse = battleLogic && !holdNextStageLogic;
         holdNextStageLogic = false;
         NativeBattleStageState state = NativeStage ?? throw new NotSupportedException("Native506C30 requires its retained process stage callback owner; migrate the standalone snapshot explicitly.");
         if (state.Task is not { } task)

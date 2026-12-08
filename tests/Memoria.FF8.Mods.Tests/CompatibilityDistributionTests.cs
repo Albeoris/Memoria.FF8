@@ -261,13 +261,25 @@ public sealed class CompatibilityDistributionTests : IDisposable
         Assert.NotNull(battleDraw.Policy);
         if (pinned.Sections.Any(section => section.Id.StartsWith("battle-stage-pacing-", StringComparison.Ordinal)))
         {
-            CompatibilityFeatureState stage = Assert.Single(package.Compatibility.Features, feature => feature.Id == "battle-stage-pacing-pending");
-            Assert.True(stage.IsNotice);
-            Assert.False(stage.EffectiveEnabled);
+            bool paced = pinned.RequiredCapabilities.Contains(NativeBattlePresentationRateResources.Contract);
+            string featureId = paced ? "battle-stage-pacing" : "battle-stage-pacing-pending";
+            CompatibilityFeatureState stage = Assert.Single(package.Compatibility.Features, feature => feature.Id == featureId);
+            Assert.Equal(!paced, stage.IsNotice);
+            Assert.True(stage.EffectiveEnabled == paced, stage.UnavailableReason);
             Assert.False(stage.IsReviewedEquivalent);
             Assert.Equal(40, stage.Sources.Count);
             Assert.All(stage.Sources, source => Assert.EndsWith("30FPSBattleStage.hext", source.Path, StringComparison.Ordinal));
-            Assert.DoesNotContain(runtime.Catalog.Files, file => file.CompatibilityContract == NativeBattleStageMotionResources.Contract);
+            if (paced)
+            {
+                ModFile rate = Assert.Single(runtime.Catalog.Files, file => file.CompatibilityContract == NativeBattlePresentationRateResources.Contract);
+                ModFile motion = Assert.Single(runtime.Catalog.Files, file => file.CompatibilityContract == NativeBattleStageMotionResources.Contract);
+                Assert.Equal(NativeBattlePresentationRateResources.Key, NativeBattlePresentationRateResources.Validate(rate.ReadBytes()));
+                Assert.Equal(NativeBattleStageMotionResources.Key, NativeBattleStageMotionResources.Validate(motion.ReadBytes()));
+            }
+            else
+            {
+                Assert.DoesNotContain(runtime.Catalog.Files, file => file.CompatibilityContract is NativeBattleStageMotionResources.Contract or NativeBattlePresentationRateResources.Contract);
+            }
         }
         if (pinned.RequiredCapabilities.Contains("native-duel-sparse-links-v1"))
         {

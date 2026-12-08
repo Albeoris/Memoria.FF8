@@ -4,7 +4,11 @@ using System.Text.Json.Serialization;
 namespace Memoria.FF8.Runtime;
 
 /// <summary>Committed abandonment fact, excluding its former VM wait and next-operation pointer.</summary>
-public sealed record GameplaySaveAbandonedBattle([property: JsonRequired] string OccurrenceId, [property: JsonRequired] ushort DefeatFlags, [property: JsonRequired] long EntryClockCalls, [property: JsonRequired] long ExitClockCalls, [property: JsonRequired] int CombatCallbacks);
+public sealed record GameplaySaveAbandonedBattle([property: JsonRequired] string OccurrenceId, [property: JsonRequired] ushort DefeatFlags, [property: JsonRequired] long EntryClockCalls, [property: JsonRequired] long ExitClockCalls, [property: JsonRequired] int CombatCallbacks)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public long BattleTimerCallReduction { get; init; }
+}
 
 public sealed record GameplaySaveTransactions
 {
@@ -49,7 +53,7 @@ public sealed record GameplaySaveTransactions
             BattleStatistics = state.BattleStatistics,
             BattleVariables = state.BattleVariables,
             LastNativeBattle = state.LastNativeBattle,
-            AbandonedBattles = state.AbandonedNativeBattles?.Select(value => new GameplaySaveAbandonedBattle(value.Encounter.OccurrenceId, value.Branch.PersistentFlags182, value.EntryClockCalls, value.ExitClockCalls, value.CombatCallbacks)).ToArray(),
+            AbandonedBattles = state.AbandonedNativeBattles?.Select(value => new GameplaySaveAbandonedBattle(value.Encounter.OccurrenceId, value.Branch.PersistentFlags182, value.EntryClockCalls, value.ExitClockCalls, value.CombatCallbacks) { BattleTimerCallReduction = value.BattleTimerCallReduction }).ToArray(),
             PendingDefeats = state.PendingAchievementFacts,
             PendingKillObservations = state.PendingAchievementObservations,
             PendingOriginalObservations = state.PendingOriginalAchievementObservations,
@@ -72,7 +76,7 @@ public sealed record GameplaySaveTransactions
         LastNativeBattle?.Validate(AppliedBattleResults);
         foreach (GameplaySaveAbandonedBattle abandoned in AbandonedBattles ?? [])
         {
-            if (abandoned is null || !AppliedBattleResults.Contains(abandoned.OccurrenceId, StringComparer.Ordinal) || abandoned.EntryClockCalls < 0 || abandoned.CombatCallbacks < 0 || abandoned.ExitClockCalls != abandoned.EntryClockCalls + 4L * abandoned.CombatCallbacks)
+            if (abandoned is null || !AppliedBattleResults.Contains(abandoned.OccurrenceId, StringComparer.Ordinal) || !NativeBattleAbandonment.IsClockIntervalValid(abandoned.EntryClockCalls, abandoned.ExitClockCalls, abandoned.CombatCallbacks, abandoned.BattleTimerCallReduction))
             {
                 throw new InvalidDataException("Gameplay abandonment receipt has no matching committed result.");
             }

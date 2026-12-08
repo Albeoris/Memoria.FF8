@@ -624,11 +624,18 @@ internal sealed partial class GameWorld
         }
         NativeExamTimerState advanced = entry;
         long remaining = saved.NativeHostCallbacks ?? saved.Frame;
+        long? admittedCalls = saved.NativeExamTimer is { } executed ? executed.ClockCalls - entry.ClockCalls : null;
+        if (admittedCalls is long total && (total < checked(2 * remaining) || total > checked(4 * remaining)))
+        {
+            throw new InvalidDataException("Saved battle callback counts disagree with their executed timer calls.");
+        }
         while (remaining > 0)
         {
             int callbacks = (int)Math.Min(remaining, 30000);
-            advanced = advanced.AdvanceCallbacks(NativeTimerCallbackKind.Battle, callbacks);
+            int? clockCalls = admittedCalls is long pending ? (int)Math.Min(4 * callbacks, pending - 2 * (remaining - callbacks)) : null;
+            advanced = advanced.AdvanceBattleClockCallbacks(callbacks, clockCalls);
             remaining -= callbacks;
+            admittedCalls -= clockCalls;
         }
         NativeExamTimerState canonical = saved.NativeExamTimer ?? advanced;
         if (!advanced.HasSameClock(canonical) || timer is null || !System.Text.Json.JsonElement.DeepEquals(System.Text.Json.JsonSerializer.SerializeToElement(canonical), System.Text.Json.JsonSerializer.SerializeToElement(timer)))

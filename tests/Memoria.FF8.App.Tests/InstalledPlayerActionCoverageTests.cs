@@ -1,11 +1,106 @@
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
 {
+    [Fact]
+    public void SelectedThirtyHertzBattleRunsCommonClockStageAndFireAcrossAFork()
+    {
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-battle-rate-");
+        try
+        {
+            string directory = TestResources.GameDirectory;
+            string mods = Path.Combine(temporary.FullName, "Mods");
+            string package = Path.Combine(mods, "Memoria", "BattlePresentation");
+            Directory.CreateDirectory(Path.Combine(package, "tables"));
+            File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"battle-rate-fixture","name":"Battle presentation","package":"Fixtures","description":{"en":"Original battle timing fixture."}}""");
+            File.WriteAllText(Path.Combine(package, NativeBattlePresentationRateResources.DocumentPath), """{"schemaVersion":1,"hostRate":30}""");
+            File.WriteAllText(Path.Combine(package, NativeBattleStageMotionResources.DocumentPath), """{"schemaVersion":1,"motion":{"skyRotationShift":4,"textureFrameShift":4,"shakePhaseBit":1,"pulseAngleStep":64,"colorTransitionTicks":10,"colorTransitionShift":11,"windDurationUnit":60,"windCameraAngleStep":4,"vertexSineScale":2,"vertexBias":9216}}""");
+            using GameResourceHost resources = new(directory, applicationBaseDirectory: temporary.FullName, watch: false, modLocations: new(mods, [mods], mods, mods));
+            using GameAssets assets = new(directory, resources: resources.Resources, modelOverrides: resources);
+            Assert.Equal(30, assets.ReadNativeBattleGraphicsRules().PresentationHostRate);
+            Assert.Equal(0x2400, assets.ReadNativeBattleGraphicsRules().StageMotion!.VertexBias);
+            using PreparedBattle fixture = new(formation: 104, selectedResources: resources.Resources);
+            const string caster = "party-0";
+            BattleSession battle = fixture.Battle;
+            BattlePresentationProcess presentation = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
+            Assert.Equal(19, battle.ReadDefinition().StageId);
+            Assert.Equal(30, presentation.Cadence.CallbacksPerSecond);
+            BattleCombatant casterActor = battle.Combatants.Single(actor => actor.Id == caster);
+            casterActor.NativeAtb = casterActor.NativeAtb! with { Current = 0 };
+            long logicBefore = battle.Frame;
+            long dataBefore = presentation.Graphics.Callback;
+            uint uiBefore = presentation.Graphics.UiServices!.Counter;
+            uint publicationsBefore = presentation.Graphics.UiServices.WindowPublicationCount;
+            byte phaseBefore = presentation.Graphics.UiServices.WindowFrame.GetValueOrDefault();
+            long examBefore = battle.NativeExamTimer!.ClockCalls;
+            Assert.False(battle.WillAdvanceNativeGraphicsPresentation(TimeSpan.FromMilliseconds(20)));
+            Assert.True(battle.WillAdvanceNativeGraphicsPresentation(TimeSpan.FromMilliseconds(40)));
+            battle.AdvanceNativeGraphicsPresentation(TimeSpan.FromSeconds(1));
+            Assert.Equal(logicBefore + 15, battle.Frame);
+            Assert.Equal(dataBefore + 30, presentation.Graphics.Callback);
+            Assert.Equal(uiBefore + 60, presentation.Graphics.UiServices!.Counter);
+            Assert.Equal(examBefore + 60, battle.NativeExamTimer!.ClockCalls);
+            uint publications = presentation.Graphics.UiServices.WindowPublicationCount - publicationsBefore;
+            Assert.InRange(publications, 29u, 30u);
+            Assert.Equal((byte)15, unchecked((byte)(presentation.Graphics.UiServices.WindowFrame!.Value - phaseBefore)));
+            Assert.True(casterActor.NativeAtb!.Current > 0);
+            int stagePhase = presentation.Stage.Specialized!.Counter19;
+            Assert.Equal((short)((stagePhase & 2) == 0 ? 107 : 108), presentation.Camera.Projection?.OffsetY);
+            fixture.TickHosted();
+            BattleSnapshot clocked = battle.CaptureForContinuation();
+            BattleDefinition bound = GameWorld.BindBattleEntryClock(battle.ReadDefinition(), clocked, battle.NativeExamTimer);
+            Assert.Equal(clocked.Definition.NativeExamTimerAtEntry!.ClockCalls, bound.NativeExamTimerAtEntry!.ClockCalls);
+
+            PreparedBattle.Ready(battle, caster);
+            BattleActionDefinition fire = SelectInstalledMagic(battle, caster, "Fire");
+            int firstEvent = battle.Events.Count;
+            for (int callback = 0; callback < 720; callback++)
+            {
+                if (presentation.Graphics.OriginalEffect is { Binding.Entry: 0x6298A0, ReturnedDescriptor: > 0 } && (presentation.Graphics.Callback & 1) != 0)
+                {
+                    break;
+                }
+                battle.Tick();
+            }
+            Assert.Equal(0x6298A0u, presentation.Graphics.OriginalEffect?.Binding.Entry);
+            Assert.Equal(1, presentation.Graphics.Callback & 1);
+            BattleSession fork = battle.ForkForContinuation();
+            long onData = battle.Frame;
+            battle.Tick();
+            fork.Tick();
+            Assert.Equal(onData, battle.Frame);
+            Assert.Equal(onData, fork.Frame);
+            for (int callback = 0; callback < 720 && (presentation.HasActiveAction || fork.Presentation!.HasActiveAction); callback++)
+            {
+                battle.Tick();
+                fork.Tick();
+            }
+            Assert.False(presentation.HasActiveAction);
+            Assert.False(fork.Presentation!.HasActiveAction);
+            BattleSnapshot live = battle.CaptureForContinuation();
+            BattleSnapshot restored = fork.CaptureForContinuation();
+            Assert.Equal(live.Random!.Indexes, restored.Random!.Indexes);
+            Assert.Equal(live.NativeCrtRandom, restored.NativeCrtRandom);
+            Assert.Equal(live.NativeExamTimer!.ClockCalls, restored.NativeExamTimer!.ClockCalls);
+            Assert.Equal(live.NativeExamTimer.Alternatives, restored.NativeExamTimer.Alternatives);
+            Assert.Equal(live.NativeHostCallbacks, restored.NativeHostCallbacks);
+            Assert.Equal(presentation.Stage.Specialized.Counter19, fork.Presentation.Stage.Specialized!.Counter19);
+            Assert.Equal(Assert.Single(live.MagicVitals!.MagicSystem.CommittedActionIds), Assert.Single(restored.MagicVitals!.MagicSystem.CommittedActionIds));
+            Assert.Single(battle.Events.Skip(firstEvent), item => item.Kind == "EffectContact" && item.ActorId == caster);
+            Assert.Equal(1, Stock(casterActor, fire.Id));
+            Assert.Equal(1, Stock(fork.Combatants.Single(actor => actor.Id == caster), fire.Id));
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -733,16 +828,18 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
         private readonly GameWorld world;
         internal BattleSession Battle { get; }
 
-        internal PreparedBattle(bool includeAllPartyModels = false, ushort formation = ExpandedBattleInstalledEntry.Formation, int? unacquiredGuardian = null, int fireStock = 2, BattleWeaponDefinition[]? weapons = null, bool holdEnemyCommands = true)
+        internal PreparedBattle(bool includeAllPartyModels = false, ushort formation = ExpandedBattleInstalledEntry.Formation, int? unacquiredGuardian = null, int fireStock = 2, BattleWeaponDefinition[]? weapons = null, bool holdEnemyCommands = true, ResourceService? selectedResources = null)
         {
             string directory = TestResources.GameDirectory;
-            GameState field = ExpandedBattleEffectMatrixTests.PrepareField(directory);
-            world = ExpandedBattleEffectMatrixTests.StartBattle(directory, field, formation, requireMaximumParty: false, nativeSeed: ExpandedBattleInstalledEntry.Seed, prepareVitals: vitals => Prepare(vitals, reviveTarget: !includeAllPartyModels, unacquiredGuardian, fireStock, weapons), allies: includeAllPartyModels ? 11 : 3, additionalEnemies: 0);
+            GameState field = ExpandedBattleEffectMatrixTests.PrepareField(directory, selectedResources: selectedResources);
+            world = ExpandedBattleEffectMatrixTests.StartBattle(directory, field, formation, requireMaximumParty: false, nativeSeed: ExpandedBattleInstalledEntry.Seed, prepareVitals: vitals => Prepare(vitals, reviveTarget: !includeAllPartyModels, unacquiredGuardian, fireStock, weapons), allies: includeAllPartyModels ? 11 : 3, additionalEnemies: 0, selectedResources: selectedResources);
             Battle = Assert.IsType<BattleSession>(world.Battle);
             Battle.ConfigureDiagnosticScheduling(holdEnemyCommands);
             Battle.SetMode(BattleAtbMode.Normal);
             ExpandedBattleInstalledEntry.WaitForEntry(world, Battle);
         }
+
+        internal void TickHosted() => world.ApplyBattleInput(new(BattleInputKind.Tick));
 
         internal BattleSession CreateReady(string actorId)
         {

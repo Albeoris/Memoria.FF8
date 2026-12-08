@@ -53,7 +53,8 @@ internal sealed class AutoPlayBattleCallbackDeadline(AutoPlayIdleDeadline wallDe
         long silentCallbacks = lastCallback - lastSemanticCallback;
         // At full speed this is the original idle time. Rendering delays do not spend native callback time.
         TimeSpan allowedNativeTime = TimeSpan.FromTicks(checked(idleLimit.Ticks * multiplier));
-        if (BattlePresentationTiming.ElapsedForCallbacks(silentCallbacks) >= allowedNativeTime)
+        TimeSpan elapsed = owner is BattleSession { Presentation: { } presentation } ? presentation.ElapsedForHostCallbacks(silentCallbacks) : BattlePresentationTiming.ElapsedForCallbacks(silentCallbacks);
+        if (elapsed >= allowedNativeTime)
         {
             throw new TimeoutException($"Automatic battle made no semantic progress across {silentCallbacks} native presentation callbacks.");
         }

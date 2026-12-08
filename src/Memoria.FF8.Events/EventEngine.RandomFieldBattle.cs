@@ -6,6 +6,8 @@ public sealed record NativeRandomFieldBattleOwner(RandomEncounterRequest Request
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public NativeBattleAbandonment? Abandonment { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public long BattleTimerCallReduction { get; init; }
 }
 
 public sealed partial class EventEngine
@@ -86,7 +88,7 @@ public sealed partial class EventEngine
                 throw new InvalidDataException("Abandoned random encounter changed its original entry or executed callback interval.");
             }
         }
-        if (random.BattleClockCallsAtEntry is long entry && (entry < random.AllocationClockCalls || saved.ExamTimer is null || entry + 4L * random.Callbacks > saved.ExamTimer.ClockCalls) || random.Result != 1 && random.DefeatBranch is not null)
+        if (random.BattleTimerCallReduction < 0 || random.BattleTimerCallReduction > 2L * random.Callbacks || random.BattleClockCallsAtEntry is long entry && (entry < random.AllocationClockCalls || saved.ExamTimer is null || entry + 4L * random.Callbacks - random.BattleTimerCallReduction > saved.ExamTimer.ClockCalls) || random.Result != 1 && random.DefeatBranch is not null)
         {
             throw new InvalidDataException("Random battle clock or defeat return provenance is contradictory.");
         }

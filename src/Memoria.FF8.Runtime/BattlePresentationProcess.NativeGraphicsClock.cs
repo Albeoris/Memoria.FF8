@@ -7,7 +7,7 @@ public sealed partial class BattlePresentationProcess
 
     private NativeBattleGraphicsState RequireNativeGraphics() => NativeGraphics ?? throw new NotSupportedException("Native graphical descriptors require their explicitly initialized seven-row resource bank.");
 
-    private void AdvanceNativeGraphicsFrameCore(NativeBattleModelLifecycleServices services)
+    private void AdvanceNativeGraphicsFrameCore(NativeBattleModelLifecycleServices services, bool battleLogic)
     {
         if (NativeGraphics is not { } graphics)
         {
@@ -25,9 +25,15 @@ public sealed partial class BattlePresentationProcess
             }
             //500900: descriptor/callback listAA4, then published effect listAA8, then model listA94, then camera5033E0.
             phaseTiming.Advance(NativeBattleTimedPhase.RequestsAndEffects);
-            graphics = ReleaseDeferredReturnedEffect(graphics);
+            if (battleLogic)
+            {
+                graphics = ReleaseDeferredReturnedEffect(graphics);
+            }
             graphics = RetireBrothersCompanion(graphics);
-            graphics = AdvanceNativeGraphicsRequests(graphics);
+            if (battleLogic)
+            {
+                graphics = AdvanceNativeGraphicsRequests(graphics);
+            }
             flags = graphics.Flags;
             graphics = AdvanceNativeAuxiliary(graphics);
             ModulePacketFrame? modulePacketFrame = BeginNextModulePacketFrame();
@@ -63,7 +69,7 @@ public sealed partial class BattlePresentationProcess
                 graphics = DrawBrothersCompanion(graphics);
                 nativeBodyPacketCycles?.RetireUndrawnActors(graphics.Callback);
                 phaseTiming.Advance(NativeBattleTimedPhase.StageAndProducerCommit);
-                graphics = AdvanceNativeStage506C30(graphics);
+                graphics = AdvanceNativeStage506C30(graphics, battleLogic);
                 graphics = graphics with { PrimitiveFrame = graphics.PrimitiveFrame! with { Pending = ordering.Freeze() } };
                 NativeBattleEffectMemory produced = NativeEffectMemory ?? throw new NotSupportedException("Native model producers lost their retained common packet process.");
                 NativeEffectMemory = produced with { PrimitiveProcess = common.Freeze(produced.PrimitiveProcess ?? throw new NotSupportedException("Native model producers lost their retained common packet process.")) };

@@ -15,7 +15,9 @@ internal static partial class Program
     {
         string directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR") ?? throw new InvalidOperationException("Set MEMORIA_FF8_GAME_DIR to the installed game directory.");
         NativeBattleAbandonmentContract();
+        NativeBattleAbandonmentContract(2);
         NativeRandomFieldReturnContract(directory);
+        NativeRandomFieldReturnContract(directory, 2);
         NativeBattleFieldRegistrationContract(directory);
         NativeBattleMusicEntryResources resources = new NativeMusicCatalog(directory).ReadBattleEntryResources();
         GameSession session = CreateNativeMusicSession();
@@ -110,7 +112,7 @@ internal static partial class Program
         Require(JsonElement.DeepEquals(resetSaved, resetClone.Capture()), "Rejected missing reset owner changed the VM.");
     }
 
-    private static void NativeRandomFieldReturnContract(string directory)
+    private static void NativeRandomFieldReturnContract(string directory, int? executedClockCalls = null)
     {
         using GameAssets assets = new(directory);
         FieldAssets field = assets.LoadField(74);
@@ -137,7 +139,9 @@ internal static partial class Program
         Require(live.BeginNativeRandomFieldBattle(request) == 16 && live.PendingHostedBattle is null, "Random entry changed retained flags or fabricated a BATTLE owner.");
         PreparedNativeBattleMusicEntry entry = live.PrepareNativeBattleMusicEntry(94, 16, music);
         live.CommitNativeBattleMusicEntry(entry, native => session.SetGlobalSoundProcess(native.SoundProcess));
-        live.AdvanceRandomBattleCallbacks(1);
+        long beforeClock = session.ExamTimer!.ClockCalls;
+        live.AdvanceRandomBattleCallbacks(1, executedClockCalls);
+        Require(session.ExamTimer!.ClockCalls - beforeClock == (executedClockCalls ?? 4), "Random battle used the wrong executed clock-call ledger.");
         JsonElement suspended = live.Capture();
         GameSession independent = CloneMusicSession(session.State);
         EventEngine clone = Create(independent);

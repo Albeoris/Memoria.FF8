@@ -157,6 +157,20 @@ public sealed partial record NativeExamTimerState
         return AdvanceClockCalls(checked(callbacks * perCallback));
     }
 
+    public NativeExamTimerState AdvanceBattleClockCallbacks(int callbacks, int? executedClockCalls = null)
+    {
+        if (executedClockCalls is not int calls)
+        {
+            return AdvanceCallbacks(NativeTimerCallbackKind.Battle, callbacks);
+        }
+        Validate();
+        if (callbacks is < 0 or > 30000 || calls < 2 * callbacks || calls > OriginalBattleClockCalls * callbacks)
+        {
+            throw new InvalidDataException("Executed battle timer calls do not match the host callback interval.");
+        }
+        return calls == 0 ? this : AdvanceClockCalls(calls);
+    }
+
     internal NativeExamTimerState AdvanceBattleClockFrame(NativeBattleFrameCadence cadence)
     {
         Validate();

@@ -142,6 +142,10 @@ public sealed partial class BattlePresentationProcess
         {
             throw new InvalidDataException("Battle continuation requires its captured stage motion operands.");
         }
+        if (snapshot.Resources.NativeGraphics?.Rules.PresentationHostRate != resources.NativeGraphics?.Rules.PresentationHostRate)
+        {
+            throw new InvalidDataException("Battle continuation requires its captured presentation rate.");
+        }
         _ = resources.RequirePrimitiveExecution();
         if (snapshot.Native.NativeGraphics?.PrimitiveFrame is null || snapshot.Native.NativeEffectMemory?.PrimitiveProcess is null)
         {

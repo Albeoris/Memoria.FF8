@@ -60,9 +60,13 @@ The following `tuning` entries compose independently. A compatibility companion 
 
 Set `CountFieldItemTransfers` to 1 in `gameplay/rules.json`. The field `ADDITEM` instruction reads the full item ID and the signed low byte of quantity, then adds or withdraws from the current inventory. Result register 0 contains the actual nonnegative change. IDs outside 1-255, absent withdrawals and additions with no available capacity return zero. An emptied slot becomes available without changing the order of the remaining slots. A compatibility companion using this setting declares `native-counted-field-items-v1`.
 
+## Native battle presentation rate
+
+Use `tables/battle-presentation-rate.json` with `schemaVersion` 1 and `hostRate` 30. The battle host draws models and stages at 30 Hz and advances the common gameplay logic at 15 Hz. The package can also supply separate stage motion operands through the table below. A companion mounting this rate table declares `native-battle-presentation-30hz-v1`.
+
 ## Native battle stage motion
 
-Use `tables/battle-stage-motion.json` with `schemaVersion` 1 and a `motion` object. The object supplies `skyRotationShift`, `textureFrameShift`, `shakePhaseBit`, `pulseAngleStep`, `colorTransitionTicks`, `colorTransitionShift`, `windDurationUnit`, `windCameraAngleStep`, `vertexSineScale` and `vertexBias`. The limits preserve native texture counts, angle arithmetic and fixed-point color endpoints. The stage host uses these values per callback. Changes to callback cadence require a separate supported execution profile. A companion mounting this table declares `native-battle-stage-motion-v1`.
+Use `tables/battle-stage-motion.json` with `schemaVersion` 1 and a `motion` object. The object supplies `skyRotationShift`, `textureFrameShift`, `shakePhaseBit`, `pulseAngleStep`, `colorTransitionTicks`, `colorTransitionShift`, `windDurationUnit`, `windCameraAngleStep`, `vertexSineScale` and `vertexBias`. The limits preserve native texture counts, angle arithmetic and fixed-point color endpoints. The stage host uses these values per callback. Battle presentation cadence can be selected independently. A companion mounting this table declares `native-battle-stage-motion-v1`.
 
 ## Shared experience on enemy defeat
 

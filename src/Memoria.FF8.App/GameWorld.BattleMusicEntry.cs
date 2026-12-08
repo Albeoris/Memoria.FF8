@@ -133,12 +133,19 @@ internal sealed partial class GameWorld
         {
             throw new InvalidDataException("Native battle callbacks moved behind their published host clock.");
         }
+        long? admittedCalls = active.Presentation?.HostRate == 30 && active.NativeExamTimer is { } executedTimer && session.ExamTimer is { } initialTimer
+            ? executedTimer.ClockCalls - initialTimer.ClockCalls : null;
+        if (admittedCalls is long total && (total < checked(2 * remaining) || total > checked(4 * remaining)))
+        {
+            throw new InvalidDataException("Executed battle timer calls do not match the published host callback interval.");
+        }
         while (remaining > 0)
         {
             int callbacks = (int)Math.Min(remaining, 30000);
+            int? clockCalls = admittedCalls is long pending ? (int)Math.Min(4 * callbacks, pending - 2 * (remaining - callbacks)) : null;
             if (diagnosticBattle is not null)
             {
-                session.SetExamTimer((session.ExamTimer ?? throw new InvalidDataException("Diagnostic battle lost its process clock.")).AdvanceCallbacks(NativeTimerCallbackKind.Battle, callbacks));
+                session.SetExamTimer((session.ExamTimer ?? throw new InvalidDataException("Diagnostic battle lost its process clock.")).AdvanceBattleClockCallbacks(callbacks, clockCalls));
             }
             else if (IsEffectComponentPreview)
             {
@@ -146,19 +153,19 @@ internal sealed partial class GameWorld
             }
             else if (Events.PendingMenuBattle is not null)
             {
-                Events.AdvanceMenuBattleCallbacks(callbacks);
+                Events.AdvanceMenuBattleCallbacks(callbacks, clockCalls);
             }
             else if (session.State.PendingBattleEncounter?.ScriptedOwner is not null)
             {
-                Events.AdvanceInteractiveBattleCallbacks(callbacks);
+                Events.AdvanceInteractiveBattleCallbacks(callbacks, clockCalls);
             }
             else if (session.State.RandomEncounters?.Pending is { Scene: SceneKind.Field })
             {
-                Events.AdvanceRandomBattleCallbacks(callbacks);
+                Events.AdvanceRandomBattleCallbacks(callbacks, clockCalls);
             }
             else if (session.State.RandomEncounters?.Pending is { Scene: SceneKind.WorldMap })
             {
-                session.SetExamTimer(session.ExamTimer!.AdvanceCallbacks(NativeTimerCallbackKind.Battle, callbacks));
+                session.SetExamTimer(session.ExamTimer!.AdvanceBattleClockCallbacks(callbacks, clockCalls));
                 session.SetWorldProcess(session.State.WorldProcess!.AdvanceMainLoopCallbacks(callbacks));
             }
             else
@@ -167,6 +174,7 @@ internal sealed partial class GameWorld
             }
             synchronizedNativeBattleCallbacks += callbacks;
             remaining -= callbacks;
+            admittedCalls -= clockCalls;
         }
         if (active.NativeExamTimer is { } timer)
         {

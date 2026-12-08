@@ -7,13 +7,19 @@ public sealed partial class BattlePresentationProcess
     private NativeBattleModelLifecycleServices? hostedFrameServices;
     private readonly List<byte> pendingTriggerVibrationPatterns = new(4);
 
+    public double HostRate => Cadence.CallbacksPerSecond;
+
+    public TimeSpan ElapsedForHostCallbacks(long callbacks) => Cadence.ElapsedForCallbacks(callbacks);
+
+    internal NativeBattleFrameCadence Cadence => resources.NativeGraphics?.Rules.PresentationHostRate == 30 ? NativeBattleFrameCadence.Data30 : NativeBattleFrameCadence.Original;
+
     internal long AccumulateHostedPresentationElapsed(TimeSpan elapsed)
     {
         if (!HasBattleEntry || NativeGraphics is not { } graphics)
         {
             throw new InvalidOperationException("Hosted cadence requires its initialized presentation process.");
         }
-        BattlePresentationCallbackStep step = BattlePresentationTiming.Advance(graphics.PresentationSubticks, graphics.PresentationHalfSubtick, elapsed);
+        BattlePresentationCallbackStep step = Cadence.Advance(graphics.PresentationSubticks, graphics.PresentationHalfSubtick, elapsed);
         NativeGraphics = graphics with { PresentationSubticks = step.Subticks, PresentationHalfSubtick = step.HalfSubtick };
         return step.Callbacks;
     }
@@ -53,6 +59,8 @@ public sealed partial class BattlePresentationProcess
         {
             throw new InvalidOperationException("Hosted battle frames require their initialized graphics process and roster.");
         }
+        NativeBattleFrameCadence cadence = Cadence;
+        NativeBattleHostFrame schedule = cadence.Frame(graphics.Callback);
         HostedModelRegistry? registry = hostedModelRegistry;
         BattleModelRoster roster = HostedPlannedModelRoster;
         BattlePresentationServices host = services ?? throw new InvalidOperationException("A battle frame requires its bound logical services.");
@@ -72,21 +80,20 @@ public sealed partial class BattlePresentationProcess
             {
                 SettleGuardianFormSkipBoost();
             }
-            if (beforeCore is null)
+            if (beforeCore is null || !schedule.BattleLogic)
             {
                 hostedFrameServices = frameServices;
             }
             BeginHostedRenzokukenUi(frameServices.Renzokuken);
-            int uiPolls = NativeBattleFrameCadence.Original.Frame(graphics.Callback).UiPolls;
-            for (int pre = 0; pre < uiPolls - 1; pre++)
+            for (int pre = 0; pre < schedule.UiPolls - 1; pre++)
             {
-                AdvanceHostedUiPublication(host.PublishVitals, clockPoll, shotUi, duelUi);
+                AdvanceHostedUiPublication(cadence, host.PublishVitals, clockPoll, shotUi, duelUi);
             }
             nativePreCoreUiStack = false;
             DrainHostedRenzokukenUi(renzokukenUi);
             if (NativeGraphics!.UiServices?.PauseDE9 != true)
             {
-                if (beforeCore is not null)
+                if (schedule.BattleLogic && beforeCore is not null)
                 {
                     beforeCore();
                     registry = hostedModelRegistry;
@@ -96,7 +103,7 @@ public sealed partial class BattlePresentationProcess
                     hostedFrameServices = frameServices;
                 }
 
-                if (NativeGraphics is { EntryLifecycle: 3 } entered)
+                if (schedule.BattleLogic && NativeGraphics is { EntryLifecycle: 3 } entered)
                 {
                     NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new NotSupportedException("Native47CCB0 case3 requires its retained action-phase process byte.");
                     NativeGraphics = entered with { EntryLifecycle = 4, EntryReady = true };
@@ -104,16 +111,19 @@ public sealed partial class BattlePresentationProcess
                     clockReady?.Invoke();
                 }
 
-                if (hostedTerminal is not null)
+                if (schedule.BattleLogic && hostedTerminal is not null)
                 {
                     AdvanceTerminalScriptTasks();
                 }
                 NativeGraphics = SynchronizeLimitPresentationScopes(NativeGraphics!);
                 PumpNativeFileIo482590();
-                AdvanceNativeGraphicsFrameCore(frameServices);
+                AdvanceNativeGraphicsFrameCore(frameServices, schedule.BattleLogic);
                 if (hostedTerminal is not null)
                 {
-                    AdvanceNativeOutcomeCountdown47CCB0();
+                    if (schedule.BattleLogic)
+                    {
+                        AdvanceNativeOutcomeCountdown47CCB0();
+                    }
                     ObserveHostedTerminalDrain(frameServices);
                 }
                 if (afterGraphics is not null)
@@ -130,12 +140,14 @@ public sealed partial class BattlePresentationProcess
                 }
                 if (NativeGraphics is { UiServices: { } ui } published && (published.Flags & 4) != 0)
                 {
-                    uint duration = this.resources.NativeGraphics!.Rules.UiPublicationDuration ?? throw new NotSupportedException("Native500900 publication requires its original B8A3E4 duration DWORD.");
+                    uint duration = cadence == NativeBattleFrameCadence.Original
+                        ? resources.NativeGraphics!.Rules.UiPublicationDuration ?? throw new NotSupportedException("Native500900 publication requires its original B8A3E4 duration DWORD.")
+                        : (uint)schedule.UiPolls;
                     NativeGraphics = published with { UiServices = ui.QueuePublication(duration) };
                 }
             }
             BeginHostedRenzokukenUi(host.ReadRenzokuken());
-            AdvanceHostedUiPublication(host.PublishVitals, clockPoll, shotUi, duelUi);
+            AdvanceHostedUiPublication(cadence, host.PublishVitals, clockPoll, shotUi, duelUi);
             DrainHostedRenzokukenUi(renzokukenUi);
             AdvanceNativeScanText537A30();
             PublishNativeScanInputFrame();
@@ -156,11 +168,11 @@ public sealed partial class BattlePresentationProcess
         return frameServices;
     }
 
-    private void AdvanceHostedUiPublication(Action publishVitals, Action<NativeBattleUiServices>? clockPoll, Action<NativeBattleShotWidgetUpdated>? shotUi, Action<NativeBattleDuelWidgetUpdated>? duelUi)
+    private void AdvanceHostedUiPublication(NativeBattleFrameCadence cadence, Action publishVitals, Action<NativeBattleUiServices>? clockPoll, Action<NativeBattleShotWidgetUpdated>? shotUi, Action<NativeBattleDuelWidgetUpdated>? duelUi)
     {
         if (NativeGraphics is { UiServices: { } ui } graphics)
         {
-            ui = ui.AdvancePublication().ApplySelect4A8C50();
+            ui = ui.AdvancePublication(cadence).ApplySelect4A8C50();
             if (!ui.PauseDE9)
             {
                 ui = ui.DispatchCommands4AD400();

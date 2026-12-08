@@ -101,7 +101,7 @@ public sealed partial class BattleSession
         dispatchingExpandedPresentation = true;
         try
         {
-            AdvanceNativeHostTime();
+            AdvanceNativeHostTime(process.Cadence);
             process.Advance(DispatchExpandedCore, ApplyExpandedHostedFrameReceipts);
             NativeExamTimerState? presentedTimer = process.Timer;
             NativeExamTimerState.RequireSameClock(presentedTimer, NativeExamTimer);

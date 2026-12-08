@@ -5,6 +5,8 @@ namespace Memoria.FF8.Events;
 public sealed record NativeMenuBattleOwner(int ItemId, ushort Formation, ushort Flags, SceneKind SourceScene, int SourceFieldId, long SourceFrame, string SourceHash, long AllocationClockCalls, long CallbackBase, int Callbacks, long BattleClockCallsAtEntry, byte? Result = null, long? ReturnFrame = null, NativeBattleDefeatReturnBranch? DefeatBranch = null)
 {
     public NativeBattleAbandonment? Abandonment { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public long BattleTimerCallReduction { get; init; }
 }
 
 public sealed partial class EventEngine
@@ -61,20 +63,21 @@ public sealed partial class EventEngine
         RetainGameplayBattleResultForNativeRequest();
     }
 
-    public void AdvanceMenuBattleCallbacks(int callbacks)
+    public void AdvanceMenuBattleCallbacks(int callbacks, int? executedClockCalls = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(callbacks);
         NativeMenuBattleOwner owner = PendingMenuBattle ?? throw new InvalidOperationException("No native menu battle owns combat callbacks.");
-        NativeExamTimerState timer = services.ExamTimer!.AdvanceCallbacks(NativeTimerCallbackKind.Battle, callbacks);
+        NativeExamTimerState timer = services.ExamTimer!.AdvanceBattleClockCallbacks(callbacks, executedClockCalls);
         NativeWorldProcess process = services.WorldProcess!.AdvanceMainLoopCallbacks(callbacks);
         services.SetExamTimer(timer);
         services.SetWorldProcess(process);
+        long reduction = BattleTimerCallReduction(callbacks, executedClockCalls);
         if (owner.SourceScene == SceneKind.Field)
         {
             NativeFieldCallbackClock clock = Scene.FieldCallbackClock!;
-            Scene.FieldCallbackClock = clock with { MenuBattleCallbacks = checked(clock.MenuBattleCallbacks + callbacks) };
+            Scene.FieldCallbackClock = clock with { MenuBattleCallbacks = checked(clock.MenuBattleCallbacks + callbacks), BattleTimerCallReduction = checked(clock.BattleTimerCallReduction + reduction) };
         }
-        Scene.NativeMenuBattle = owner with { Callbacks = checked(owner.Callbacks + callbacks) };
+        Scene.NativeMenuBattle = owner with { Callbacks = checked(owner.Callbacks + callbacks), BattleTimerCallReduction = checked(owner.BattleTimerCallReduction + reduction) };
     }
 
     public void ReturnFromNativeMenuBattle(int callbacks, byte result, Action publishOutcome)
@@ -105,7 +108,7 @@ public sealed partial class EventEngine
             }
         }
         bool currentField = menu.SourceScene == SceneKind.Field && menu.SourceFieldId == saved.FieldId && menu.SourceHash == saved.ProgramHash && menu.AllocationClockCalls == saved.Scene.NativeFieldInitialization?.TimerClockCallsAtAllocation;
-        if (menu.ItemId is < 1 or > byte.MaxValue || menu.SourceScene is not (SceneKind.Field or SceneKind.WorldMap) || menu.SourceFrame < 1 || menu.SourceHash is not { Length: 64 } || !menu.SourceHash.All(Uri.IsHexDigit) || menu.Callbacks < 0 || menu.CallbackBase < 0 || menu.AllocationClockCalls < 0 || menu.BattleClockCallsAtEntry < menu.AllocationClockCalls || saved.ExamTimer is null || menu.BattleClockCallsAtEntry + 4L * menu.Callbacks > saved.ExamTimer.ClockCalls || (menu.Result is null) != (menu.ReturnFrame is null) || menu.Result is not (null or 2 or 4) && (menu.Result != 1 || menu.DefeatBranch is not { ResumePreviousScene: true }) || menu.Result != 1 && menu.DefeatBranch is not null || menu.Result is null && menu.Abandonment is null && menu.SourceScene == SceneKind.Field && (!currentField || menu.SourceFrame > saved.Frame) || currentField && saved.Scene.FieldCallbackClock?.MenuBattleCallbacks != menu.CallbackBase + menu.Callbacks)
+        if (menu.ItemId is < 1 or > byte.MaxValue || menu.SourceScene is not (SceneKind.Field or SceneKind.WorldMap) || menu.SourceFrame < 1 || menu.SourceHash is not { Length: 64 } || !menu.SourceHash.All(Uri.IsHexDigit) || menu.Callbacks < 0 || menu.CallbackBase < 0 || menu.AllocationClockCalls < 0 || menu.BattleClockCallsAtEntry < menu.AllocationClockCalls || saved.ExamTimer is null || menu.BattleTimerCallReduction < 0 || menu.BattleTimerCallReduction > 2L * menu.Callbacks || menu.BattleClockCallsAtEntry + 4L * menu.Callbacks - menu.BattleTimerCallReduction > saved.ExamTimer.ClockCalls || (menu.Result is null) != (menu.ReturnFrame is null) || menu.Result is not (null or 2 or 4) && (menu.Result != 1 || menu.DefeatBranch is not { ResumePreviousScene: true }) || menu.Result != 1 && menu.DefeatBranch is not null || menu.Result is null && menu.Abandonment is null && menu.SourceScene == SceneKind.Field && (!currentField || menu.SourceFrame > saved.Frame) || currentField && saved.Scene.FieldCallbackClock?.MenuBattleCallbacks != menu.CallbackBase + menu.Callbacks)
         {
             throw new InvalidDataException("Saved menu battle lost its actual physical entry, callback or return owner.");
         }
