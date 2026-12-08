@@ -7,7 +7,7 @@ internal sealed record NativeMagicReflectionCast(BattleActionPresentation Comman
 
 public sealed partial class BattleSession
 {
-    private sealed record NativeMagicReflectionReceipt(BattleActionPresentation Source, BattleCombatant Reflector);
+    private sealed record NativeMagicReflectionReceipt(BattleActionPresentation Source, BattleCombatant Reflector, uint ReflectorStatuses);
 
     private ImmutableArray<NativeMagicReflectionCast> PrepareNativeRepeatReflections(BattleNativeAction source, List<NativeMagicReflectionReceipt> receipts)
     {
@@ -47,7 +47,7 @@ public sealed partial class BattleSession
                 FreeNativeMagic = true,
                 MagicReservationId = null
             };
-            RecordDiagnosticReflection(receipt.Source, command, receipt.Reflector, redirected, source);
+            RecordDiagnosticReflection(receipt.Source, command, receipt, redirected, source);
             result.Add(new(command, CreatePresentationModelOwner(receipt.Reflector)));
         }
         return result.ToImmutable();

@@ -37,11 +37,12 @@ public static class NativeEffectPresentationPolicies
         CustomFanBasis,
         SingleTargetParticleDelay,
         SuppressMissOnInnateStatus,
-        EntityShatter
+        EntityShatter,
+        SummonRecoveryTiming
     }
 
     private sealed record Document([property: JsonRequired] int SchemaVersion, [property: JsonRequired] ushort Effect, [property: JsonRequired] Operation Operation,
-        NativeBattleRecoveryCounters? RecoveryCounters, string? Texture, NativeBattleMadRushTaskLayout? TargetPools, string? Camera, byte? Element, bool? ResetCasterYaw, NativeBattleEffectSpriteRadius? SpriteRadius, uint? Sound, ImmutableArray<NativeBattleEnemyCameraGate>? EnemyPanning, bool? ResetCustomFanAge, bool? SuppressCustomAnimationKey, ImmutableArray<NativeBattleEffectTextureSelector>? TextureRoutes, bool? RetainCustomFanBasis, NativeBattleParticleDelay? SingleTargetParticleDelay, ushort? InnateSavedStatusMask, NativeBattleEntityShatter? Shatter);
+        NativeBattleRecoveryCounters? RecoveryCounters, string? Texture, NativeBattleMadRushTaskLayout? TargetPools, string? Camera, byte? Element, bool? ResetCasterYaw, NativeBattleEffectSpriteRadius? SpriteRadius, uint? Sound, ImmutableArray<NativeBattleEnemyCameraGate>? EnemyPanning, bool? ResetCustomFanAge, bool? SuppressCustomAnimationKey, ImmutableArray<NativeBattleEffectTextureSelector>? TextureRoutes, bool? RetainCustomFanBasis, NativeBattleParticleDelay? SingleTargetParticleDelay, ushort? InnateSavedStatusMask, NativeBattleEntityShatter? Shatter, NativeBattleSummonRecoveryTiming? SummonRecoveryTiming);
 
     public static ResourceKey Validate(byte[] bytes) => Validate(bytes, out _);
 
@@ -55,6 +56,11 @@ public static class NativeEffectPresentationPolicies
     internal static NativeBattleEntityShatter? EntityShatter(ResourceService resources, ushort effect)
     {
         return ReadOptional(resources, effect, Operation.EntityShatter)?.Shatter;
+    }
+
+    internal static NativeBattleSummonRecoveryTiming? SummonRecoveryTiming(ResourceService resources, ushort effect)
+    {
+        return ReadOptional(resources, effect, Operation.SummonRecoveryTiming)?.SummonRecoveryTiming;
     }
 
     internal static NativeBattleRecoveryCounters? RecoveryCounters(ResourceService resources, ushort effect)
@@ -160,6 +166,7 @@ public static class NativeEffectPresentationPolicies
             Operation.StatusSound => document is { Effect: 310, Sound: 300018, Element: null },
             Operation.EnemyPanning => document is { Effect: 0, Element: null, EnemyPanning: { Length: > 0 and <= 16 } gates } &&
                 gates.All(gate => gate is { Model: >= 16 and < 255 } && (gate.Command.HasValue || gate.StatusAttack.HasValue || gate.HasStatusAttack.HasValue || gate.MagicPromptPointerLow.HasValue)) && gates.Distinct().Count() == gates.Length,
+            Operation.SummonRecoveryTiming => document is { Effect: 96, Element: null, SummonRecoveryTiming: { HoldTicks: <= 3600, MusicRecoveryStep: > 0 and <= 127, CameraSegment: < 12, CameraSpeedLimit: > 0 and <= 4096, StageRecoveryStep: > 0 and <= 4096, EnemyRecoveryStep: > 0 and <= 4096 } },
             Operation.EntityShatter => document is { Effect: >= 1 and <= 400, Shatter: not null, Element: null },
             Operation.SuppressMissOnInnateStatus => document is { Effect: >= 1 and <= 400, InnateSavedStatusMask: > 0, Element: null },
             Operation.SingleTargetParticleDelay => document is { Effect: 2, Element: null, SingleTargetParticleDelay.RandomRange: > 0 },
@@ -178,7 +185,7 @@ public static class NativeEffectPresentationPolicies
     }
     private static int CountPayloads(Document document)
     {
-        return new object?[] { document.RecoveryCounters, document.Texture, document.TargetPools, document.Camera, document.ResetCasterYaw, document.SpriteRadius, document.Sound, document.EnemyPanning, document.ResetCustomFanAge, document.SuppressCustomAnimationKey, document.TextureRoutes, document.RetainCustomFanBasis, document.SingleTargetParticleDelay, document.InnateSavedStatusMask, document.Shatter }.Count(value => value is not null);
+        return new object?[] { document.RecoveryCounters, document.Texture, document.TargetPools, document.Camera, document.ResetCasterYaw, document.SpriteRadius, document.Sound, document.EnemyPanning, document.ResetCustomFanAge, document.SuppressCustomAnimationKey, document.TextureRoutes, document.RetainCustomFanBasis, document.SingleTargetParticleDelay, document.InnateSavedStatusMask, document.Shatter, document.SummonRecoveryTiming }.Count(value => value is not null);
     }
     private static bool IsHeroTextureSelector(NativeBattleEffectTextureSelector selector)
     {

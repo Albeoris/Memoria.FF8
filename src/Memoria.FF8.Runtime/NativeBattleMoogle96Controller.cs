@@ -395,7 +395,7 @@ public static class NativeBattleMoogle96Controller
                     {
                         Append(5, 0x733BE0, 0x70, address);
                         Append(5, 0x733CE0, 0x70, address);
-                        task = Next(task.WriteWord(0x44, 30));
+                        task = Next(task.WriteWord(0x44, resources.RecoveryTiming?.HoldTicks ?? 30));
                     }
                     break;
                 case 11:
@@ -618,7 +618,8 @@ public static class NativeBattleMoogle96Controller
         }
         void CameraInitialize(int source, int anchor, NativeBattleMoogleCameraState? reset = null)
         {
-            NativeBattleMoogleCameraStep step = NativeBattleMoogleCamera.Initialize732B10(reset ?? Shared().Camera ?? throw new InvalidDataException("Native Moogle retained camera is missing."), resources.Camera.Sources[source], DogBytes(anchor, 8), 0);
+            ushort? speedLimit = resources.RecoveryTiming is { } timing && source == timing.CameraSegment ? timing.CameraSpeedLimit : null;
+            NativeBattleMoogleCameraStep step = NativeBattleMoogleCamera.Initialize732B10(reset ?? Shared().Camera ?? throw new InvalidDataException("Native Moogle retained camera is missing."), resources.Camera.Sources[source], DogBytes(anchor, 8), 0, speedLimit: speedLimit);
             PublishCamera(step);
         }
         bool CameraAdvance()
@@ -644,7 +645,7 @@ public static class NativeBattleMoogle96Controller
                     Emit(new NativeBattleMoogle96StageFade(fadeIn ? (short?)0 : null, fadeIn, false, !fadeIn));
                     break;
                 case 1:
-                    task = Add(task, 0x1C, fadeIn ? 256 : -256);
+                    task = Add(task, 0x1C, fadeIn ? 256 : -(resources.RecoveryTiming?.StageRecoveryStep ?? 256));
                     bool complete = fadeIn ? Word(task, 0x1C) >= 4096 : Word(task, 0x1C) <= 0;
                     if (complete)
                     {
@@ -684,7 +685,7 @@ public static class NativeBattleMoogle96Controller
                     task = Next(task.WriteWord(0x1C, fadeIn ? (ushort)0 : (ushort)4096));
                     break;
                 case 1:
-                    task = Add(task, 0x1C, fadeIn ? 256 : -256);
+                    task = Add(task, 0x1C, fadeIn ? 256 : -(resources.RecoveryTiming?.EnemyRecoveryStep ?? 256));
                     bool complete = fadeIn ? Word(task, 0x1C) >= 4096 : Word(task, 0x1C) <= 0;
                     if (complete)
                     {
@@ -759,7 +760,7 @@ public static class NativeBattleMoogle96Controller
                     }
                     break;
                 case 3:
-                    task = Add(task, 0x1C, 8);
+                    task = Add(task, 0x1C, resources.RecoveryTiming?.MusicRecoveryStep ?? 8);
                     if (Word(task, 0x1C) >= 127)
                     {
                         task = Next(task.WriteWord(0x1C, 127).WriteByte(0x26, (byte)(task.ReadByte(0x26) | 1)));

@@ -385,7 +385,7 @@ public sealed partial class BattleSession
         ReserveExpandedAiInvocation(cast, hostedHeader);
         deferringExpandedImpacts = true;
         NativeContactPlanResult produced = ExecuteHostedContactPlan(actor, cast, action, native, hitPlan,
-            collectReflection: reflections is null ? null : reflector => reflections.Add(new(cast, reflector)));
+            collectReflection: reflections is null ? null : reflections.Add);
         deferringExpandedImpacts = false;
         if (produced.Contacts.IsEmpty)
         {
@@ -401,7 +401,7 @@ public sealed partial class BattleSession
         }
 
         (BattleActionPresentation? reflection, ImmutableArray<ExpandedBattleContact> reflectedContacts, NativeBattleActionHeaderPreparation? reflectionHeader) =
-            ResolveExpandedReflection(actor, cast, action, produced.Reflector, reflected);
+            ResolveExpandedReflection(actor, cast, action, produced.Reflection, reflected);
         StageExpandedHostedInvocation(cast, hostedHeader, contacts, TakePendingHostedEnemyDraw());
         if (reflection is not null)
         {

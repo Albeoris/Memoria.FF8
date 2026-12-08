@@ -107,6 +107,36 @@ public sealed class EncounterPolicySessionTests
         Assert.Single(restored.Events.Skip(priorEvents), entry => entry.Kind == "ActionComplete" && entry.ActorId == "enemy");
     }
 
+    [Theory]
+    [InlineData(-1111)]
+    [InlineData(120)]
+    public void SingleUseReflectTurnsOnlyTheFirstSpellOfDoubleBackOnTheCaster(short duration)
+    {
+        BattleDefinition source = Create(doubleActive: true, reflect: true).ReadDefinition();
+        BattleSession battle = CreateHosted(source with { Tuning = source.Tuning with { ConsumeReflectOnBounce = true } }, BattleAtbMode.Normal);
+        BattleCombatant party = battle.Combatants.Single(actor => actor.Id == "party");
+        party.NativeStatusTimers[7] = duration;
+        BattleSession fork = battle.ForkForContinuation();
+        for (int callback = 0; callback < 40 && !battle.Events.Any(entry => entry.Kind == "Reflect"); callback++)
+        {
+            StepHosted(battle);
+            StepHosted(fork);
+        }
+        Assert.Single(battle.Events, entry => entry.Kind == "Reflect" && entry.TargetId == "party");
+        Assert.Single(battle.Events, entry => entry.Kind == "Damage" && entry.TargetId == "party");
+        Assert.Single(battle.Events, entry => entry.Kind == "Damage" && entry.TargetId == "enemy");
+        Assert.Equal(0u, party.NativeStatus1 & 0x80);
+        Assert.Equal(-1111, party.NativeStatusTimers[7]);
+        NativeBattleRandomState liveRandom = battle.Capture().Random!;
+        NativeBattleRandomState restoredRandom = fork.Capture().Random!;
+        Assert.Equal(liveRandom.Lane, restoredRandom.Lane);
+        Assert.Equal(liveRandom.Indexes.ToArray(), restoredRandom.Indexes.ToArray());
+        Assert.Equal(battle.Events, fork.Events);
+        BattleSession restored = battle.ForkForContinuation();
+        Assert.Equal(0u, restored.Combatants.Single(actor => actor.Id == "party").NativeStatus1 & 0x80);
+        AssertReflectedInvocation(restored);
+    }
+
     [Fact]
     public void EnemyReflectedFreeMagicPacketSurvivesTheSharedInventorySnapshotValidator()
     {

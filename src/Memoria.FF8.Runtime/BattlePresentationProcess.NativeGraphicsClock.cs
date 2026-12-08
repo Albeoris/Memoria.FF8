@@ -377,7 +377,12 @@ public sealed partial class BattlePresentationProcess
         if (!plan.Secondary && (half.Flags2 & 0x30) != 0)
         {
             byte resourceId = (half.Flags2 & 0x30) switch { 0x10 => 39, 0x20 => 40, _ => 38 };
-            graphics = graphics with { ModuleEffects = graphics.ModuleEffects.AppendModelResource(index, RequireNativeModuleResource(resourceId), 0x100000u | resourceId, graphics.NativeBindings.CaptureAliases(graphics.ActorModels)) };
+            var barriers = this.resources.NativeGraphics!.Rules.StatusBarriers;
+            ushort? impact = barriers.IsDefaultOrEmpty ? null : barriers.FirstOrDefault(barrier => barrier.ImpactResource == resourceId)?.ImpactEffect;
+            if (impact is null || !TryScheduleNativeShatter(impact.Value, index, graphics))
+            {
+                graphics = graphics with { ModuleEffects = graphics.ModuleEffects.AppendModelResource(index, RequireNativeModuleResource(resourceId), 0x100000u | resourceId, graphics.NativeBindings.CaptureAliases(graphics.ActorModels)) };
+            }
         }
         if (!plan.Secondary && (graphics.Flags & 0x10) == 0 && (half.HitFlags & 8) != 0)
         {

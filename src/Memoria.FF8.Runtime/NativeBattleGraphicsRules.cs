@@ -19,6 +19,32 @@ public sealed record NativeBattleGraphicsRules(string ExecutableSha256, Immutabl
     public NativeBattleStageMotion? StageMotion { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? PresentationHostRate { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<NativeBattleStatusBarrier> StatusBarriers { get; init; }
+
+    public NativeBattleGraphicsRules WithStatusBarriers(ImmutableArray<NativeBattleStatusBarrier> barriers)
+    {
+        if (barriers.IsDefaultOrEmpty)
+        {
+            return this;
+        }
+        var map = BattleStatusMap.ToBuilder();
+        HashSet<byte> statuses = [];
+        HashSet<byte> impactResources = [];
+        foreach (NativeBattleStatusBarrier barrier in barriers)
+        {
+            barrier.Validate();
+            sbyte bit = (sbyte)barrier.ModelStatusBit;
+            if (!statuses.Add(barrier.BattleStatusBit) || !impactResources.Add(barrier.ImpactResource) ||
+                SavedStatusMap.Contains(bit) || map.Where((value, index) => index != barrier.BattleStatusBit).Contains(bit) ||
+                map[barrier.BattleStatusBit] >= 0 && map[barrier.BattleStatusBit] != bit)
+            {
+                throw new InvalidDataException("A battle status barrier conflicts with an existing status or impact visual.");
+            }
+            map[barrier.BattleStatusBit] = bit;
+        }
+        return this with { BattleStatusMap = map.ToImmutable(), StatusBarriers = barriers };
+    }
 
     public void Validate()
     {

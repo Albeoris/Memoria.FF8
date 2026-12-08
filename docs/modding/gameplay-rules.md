@@ -17,6 +17,8 @@ The supported automatic startup rules are `SkipPublisherMovie`, `SkipSquareLogo`
 
 | Tuning setting | Values |
 |---|---|
+| `ConsumeReflectOnBounce` | Set to 1 to consume Reflect as soon as an eligible contact produces a reflection. This includes permanent Reflect. |
+| `UseSummonItemPowerForGuardianRecovery` | Set to 1 to use the invoking item’s power as a percentage of maximum HP for each GF assigned to the surviving recipient of a recovery summon. |
 | `DrawBonus` | Whole units 0–100 added by the supported Draw calculation |
 | `ApMultiplier`, `ExperienceMultiplier`, `GuardianExperienceMultiplier` | Whole multipliers 0–100 for their respective rewards |
 | `UnlimitedMagic`, `UnrestrictedScanRotation` | 0 or 1 |
@@ -327,3 +329,9 @@ Use `tables/battle-command-variants.json` with `schemaVersion: 1` and a `variant
 - `Theft` attaches Mug's theft attempt to an additional action with type zero and no element or statuses. Its selected kernel record still supplies its targeting and reaction, and the action retains its own command identity.
 - `WeaponAttack` uses the selected character weapon in an additional command slot. Supply a model `sequence` between 1 and 31, `damagePercent` from 0 to 1,000, and signed `hitAdjustment` from −255 to 255. Hit is clamped before the ordinary accuracy decision. A gunblade uses the existing trigger and its accuracy rules.
 - `RepeatedWeaponAttack` uses command 1/action 0. Supply a model `sequence` between 1 and 31 and the namespaced `requiredAbility` of an equipped character ability extension. If the current model has the sequence, Attack publishes two weapon strikes. A gunblade uses the two timing decisions authored by that sequence.
+
+### Defensive barriers and summon recovery timing
+
+A package can select a defensive status mesh with a schema version 1 document under `tables/battle-status-barriers/`. The `barrier` object selects `battleStatusBit`, `modelStatusBit`, `impactResource` (38–40), `meshVariant` (0–2), `scale` and a 12-bit `rotationStep`. An optional `impactEffect` requests a selected entity-shatter program. Each barrier owns a distinct battle status and defensive impact. A model bit already mapped to a different status produces a diagnostic.
+
+For the Moogle Dance presentation, a `summon-recovery-timing` effect policy for effect 96 accepts a `summonRecoveryTiming` object. Supply `holdTicks`, `musicRecoveryStep`, `cameraSegment`, `cameraSpeedLimit`, `stageRecoveryStep` and `enemyRecoveryStep`. The speed limit applies only to the zero-based camera segment selected by the package. Music gain uses 127 for full volume and the fade scales use 4096 for full intensity.

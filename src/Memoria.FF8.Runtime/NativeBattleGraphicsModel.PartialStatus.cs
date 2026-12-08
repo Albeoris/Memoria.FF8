@@ -16,6 +16,10 @@ public sealed partial record NativeBattleGraphicsModel
 
     public void ValidatePartialStatus()
     {
+        if (StatusBarrierAngles is { } angles && (angles.Count > 3 || angles.Any(entry => entry.Key >= 32 || entry.Value >= 4096)))
+        {
+            throw new InvalidDataException("A saved defensive barrier has an invalid status or rotation.");
+        }
         if ((Flags8KnownBits & ~Flags8KnownMask) != 0 || Flags8 is not null && Flags8KnownMask != 0)
         {
             throw new InvalidDataException("Native model status known bits contradict their observed DWORD owner.");

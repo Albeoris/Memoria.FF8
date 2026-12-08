@@ -134,7 +134,7 @@ public sealed partial class BattleSession
         }
         if (command.Ability == BattleAbility.Attack && actor.NativeAttack is null)
         {
-                throw new NotSupportedException("Hosted ordinary Attack requires its installed native attack record.");
+            throw new NotSupportedException("Hosted ordinary Attack requires its installed native attack record.");
         }
         BattleActionDefinition? drawSpell = null;
         BattleActionDefinition? stockDraw = null;
@@ -313,7 +313,7 @@ public sealed partial class BattleSession
                 int message = miniMogFailure ?? (originalNative.AttackType == 17 ? 50 : 112);
                 QueueNativeSpecialText(actor, target, NativeBattleGlobalText(message), BattleTextIdentity.Global(message));
             }
-            else if (miniMog && !contacts.IsEmpty)
+            else if ((miniMog || command.IndependentGuardian?.Action is { AttackType: 24 }) && !contacts.IsEmpty)
             {
                 QueueNativeSpecialText(actor, target, NativeBattleGlobalText(54), BattleTextIdentity.Global(54));
             }
@@ -321,7 +321,7 @@ public sealed partial class BattleSession
             {
                 devourFollowup = PrepareHostedDevourFollowup(actor);
             }
-            (reflectedCommand, reflectedContacts, reflectedHeader) = ResolveExpandedReflection(actor, resolved, action, produced.Reflector, reflected);
+            (reflectedCommand, reflectedContacts, reflectedHeader) = ResolveExpandedReflection(actor, resolved, action, produced.Reflection, reflected);
             resolvingNativeAction = resolved;
             nativeAffinityAction = HasNativeAffinityAction(actor, resolved, native) ? native : null;
             CompleteNativeActionOwners(actor, resolved, hostedSilence);
@@ -470,12 +470,13 @@ public sealed partial class BattleSession
         }
     }
 
-    private (BattleActionPresentation? Command, ImmutableArray<ExpandedBattleContact> Contacts, NativeBattleActionHeaderPreparation? HostedHeader) ResolveExpandedReflection(BattleCombatant actor, BattleActionPresentation source, BattleActionDefinition action, BattleCombatant? reflector, BattleNativeAction? reflected)
+    private (BattleActionPresentation? Command, ImmutableArray<ExpandedBattleContact> Contacts, NativeBattleActionHeaderPreparation? HostedHeader) ResolveExpandedReflection(BattleCombatant actor, BattleActionPresentation source, BattleActionDefinition action, NativeMagicReflectionReceipt? reflection, BattleNativeAction? reflected)
     {
-        if (reflector is null || reflected is null)
+        if (reflection is null || reflected is null)
         {
             return (null, [], null);
         }
+        BattleCombatant reflector = reflection.Reflector;
         BattleSide side = reflector.IsPlayer ? BattleSide.Enemies : BattleSide.Allies;
         if (ReadNativeRandomActionTarget(side) is not { } redirected)
         {
@@ -483,7 +484,7 @@ public sealed partial class BattleSession
         }
         bool randomReflection = (reflected.TargetFlags.GetValueOrDefault() & 2) != 0;
         BattleActionPresentation command = source with { Ability = BattleAbility.Magic, ActionId = reflected.ActionId, TargetId = redirected.Id, TargetRequest = SelectBattleTarget(redirected, source.TargetRequest.AllowsKnockedOutAllies), DrawCast = false, NativeDraw = null, DrawCastTargetId = null, NativeSequence = 0, NativeQueuedCommand = 247, NativeAction = reflected, FreeNativeMagic = true, MagicReservationId = null };
-        RecordDiagnosticReflection(source, command, reflector, redirected, action.NativeAction!);
+        RecordDiagnosticReflection(source, command, reflection, redirected, action.NativeAction!);
         var reflectionPlan = PlanNativeHits(actor, command, reflected, () => randomReflection && ReadNativeRandomActionTarget(side) is { } randomTarget ? [randomTarget] : [redirected]);
         BattleActionDefinition reflectionAction = new(BattleAbility.Magic, reflected.ActionId, reflected.Name ?? action.Name, BattleActionEffect.Native, reflected.Power, actor.IsPlayer == redirected.IsPlayer) { NativeAction = reflected };
         NativeBattleActionScratch sourceScratch = nativeActionScratch;
@@ -505,7 +506,7 @@ public sealed partial class BattleSession
         }
     }
 
-    private NativeContactPlanResult ExecuteHostedContactPlan(BattleCombatant actor, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native, (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[] plan, bool preliminary = false, Action<BattleCombatant>? collectReflection = null)
+    private NativeContactPlanResult ExecuteHostedContactPlan(BattleCombatant actor, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native, (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[] plan, bool preliminary = false, Action<NativeMagicReflectionReceipt>? collectReflection = null)
     {
         BattleModelRoster roster = ReadBattlePresentationRoster();
         _ = RequirePresentationModelOwner(roster, actor);

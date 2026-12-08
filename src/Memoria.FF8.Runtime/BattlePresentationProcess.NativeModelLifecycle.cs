@@ -42,6 +42,7 @@ public sealed partial class BattlePresentationProcess
                     AdvanceNativeStatusCountdowns(graphics, owner, model, actorFacts);
                 }
                 (graphics, model) = AdvanceNativeStatusIcons(graphics, owner, model);
+                (graphics, model) = AdvanceStatusBarriers(graphics, owner, model);
                 byte? dispatchedKind = model.Kind5;
                 NativeBattleSummonColors lifecycleColors = colorRules with { Transition = modelColors.Color40, Normal = modelColors.Color44 };
                 model = NativeBattleGraphicsModels.AdvanceCover(model);

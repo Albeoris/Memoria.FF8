@@ -142,6 +142,10 @@ public sealed partial class ModPackageInstaller
                 throw new InvalidDataException($"The effect presentation operation requires declared capability '{requiredCapability}'.");
             }
         }
+        foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == NativeBattleStatusBarrierResources.Contract))
+        {
+            _ = NativeBattleStatusBarrierResources.Validate(file.ReadBytes());
+        }
         foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == NativeBattlePresentationRateResources.Contract))
         {
             _ = NativeBattlePresentationRateResources.Validate(file.ReadBytes());

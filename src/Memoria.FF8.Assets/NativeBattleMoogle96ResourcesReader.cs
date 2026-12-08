@@ -168,6 +168,7 @@ public sealed partial class GameAssets
             ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleMoogle96ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
             nativeMoogle96Resources = NativeBattleMoogle96ResourcesReader.Read(memory, files);
         }
-        return nativeMoogle96Resources;
+        NativeBattleSummonRecoveryTiming? timing = NativeEffectPresentationPolicies.SummonRecoveryTiming(resources, 96);
+        return timing is null ? nativeMoogle96Resources : nativeMoogle96Resources with { RecoveryTiming = timing };
     }
 }

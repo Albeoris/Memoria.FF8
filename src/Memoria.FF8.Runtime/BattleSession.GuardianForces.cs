@@ -191,13 +191,21 @@ public sealed partial class BattleSession
         {
             return;
         }
-        NativePocketStationState pocketStation = definition.NativePocketStation ?? throw new NotSupportedException("Moogle Dance requires its original PocketStation saved block.");
-        pocketStation.Validate();
-        byte level = pocketStation.Level;
+        byte percentage;
+        if (command.Ability == BattleAbility.Item && command.IndependentGuardian?.Action is { AttackType: 24 } && definition.Tuning.UseSummonItemPowerForGuardianRecovery)
+        {
+            percentage = FindInstalledNativeAction(4, checked((ushort)command.ActionId)).Power;
+        }
+        else
+        {
+            NativePocketStationState pocketStation = definition.NativePocketStation ?? throw new NotSupportedException("Moogle Dance requires its original PocketStation saved block.");
+            pocketStation.Validate();
+            percentage = Math.Max((byte)1, pocketStation.Level);
+        }
         foreach (int id in recipient.EquipmentIds)
         {
             BattleGuardianForceVital gf = guardianForces.GetValueOrDefault(id) ?? throw new InvalidDataException("Junctioned GF lacks its canonical saved HP owner.");
-            ushort hp = NativeBattleMiniMogRules.RecoverGuardian(gf.HitPoints, gf.MaximumHitPoints, level);
+            ushort hp = NativeBattleMiniMogRules.RecoverGuardianByPercentage(gf.HitPoints, gf.MaximumHitPoints, percentage);
             guardianForces[id] = gf with { HitPoints = hp };
             Log("GuardianForceHealing", actor.Id, recipient.Id, hp - gf.HitPoints, $"Moogle Dance: GF {id} recovers {hp - gf.HitPoints} HP.");
         }

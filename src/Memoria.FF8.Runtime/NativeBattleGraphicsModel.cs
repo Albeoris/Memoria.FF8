@@ -25,6 +25,8 @@ public sealed partial record NativeBattleGraphicsModel(ushort Flags0)
     public uint? Flags8 { get; init; }
     public short? Rotation12 { get; init; }
     public short? Rotation14 { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableDictionary<byte, ushort>? StatusBarrierAngles { get; init; }
     public short? Rotation16 { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ushort? RotationPadding18 { get; init; }

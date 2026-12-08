@@ -23,7 +23,11 @@ public static class NativeBattleMiniMogRules
 
     public static ushort RecoverGuardian(ushort hp, ushort maximum, byte mogLevel)
     {
-        int percentage = Math.Max(1, (int)mogLevel);
+        return RecoverGuardianByPercentage(hp, maximum, Math.Max((byte)1, mogLevel));
+    }
+
+    public static ushort RecoverGuardianByPercentage(ushort hp, ushort maximum, byte percentage)
+    {
         return (ushort)Math.Min(maximum, unchecked((ushort)(hp + percentage * maximum / 100)));
     }
 }

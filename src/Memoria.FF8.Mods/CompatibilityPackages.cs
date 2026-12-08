@@ -90,6 +90,8 @@ internal static class CompatibilityPackages
         NativeGameplayRules.TripleTriadTurnClockCapability,
         NativeGameplayRules.TripleTriadRandomLevelCapability,
         NativeGameplayRules.TargetlessActionFailureCapability,
+        NativeGameplayRules.ConsumableReflectCapability,
+        NativeGameplayRules.SummonItemRecoveryCapability,
         "native-duel-sparse-links-v1",
         NativeGameplayRules.ReturnDamageRoutingCapability,
         NativeGameplayRules.PoisonElementalAffinityCapability,
@@ -133,6 +135,7 @@ internal static class CompatibilityPackages
         NativeCinematicProgramAliases.Contract,
         NativeBattleStageMotionResources.Contract,
         NativeBattlePresentationRateResources.Contract,
+        NativeBattleStatusBarrierResources.Contract,
         NativeDamagePreparationResources.Contract
     };
 

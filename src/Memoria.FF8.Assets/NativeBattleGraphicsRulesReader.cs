@@ -35,15 +35,26 @@ public static class NativeBattleGraphicsRulesReader
 public sealed partial class GameAssets
 {
     private NativeBattleGraphicsRules? nativeBattleGraphicsRules;
+    private NativeBattleGraphicsRules? selectedBattleGraphicsRules;
+    private long battleGraphicsRulesGeneration = -1;
 
     public NativeBattleGraphicsRules ReadNativeBattleGraphicsRules()
     {
+        long generation = resources.CatalogGeneration;
+        if (selectedBattleGraphicsRules is not null && battleGraphicsRulesGeneration == generation)
+        {
+            return selectedBattleGraphicsRules;
+        }
         nativeBattleGraphicsRules ??= NativeBattleGraphicsRulesReader.Read(GameDataResources.ReadNativeMemory(resources));
         NativeBattleStageMotion? stageMotion = NativeBattleStageMotionResources.Read(resources);
         int? presentationHostRate = NativeBattlePresentationRateResources.Read(resources);
         bool showStatusDuringEffects = (ReadStatusDisplayPolicy() & 4) != 0;
-        return showStatusDuringEffects || stageMotion is not null || presentationHostRate is not null
-            ? nativeBattleGraphicsRules with { ShowStatusDuringEffects = showStatusDuringEffects, StageMotion = stageMotion, PresentationHostRate = presentationHostRate }
-            : nativeBattleGraphicsRules;
+        var barriers = NativeBattleStatusBarrierResources.Read(resources);
+        var selected = nativeBattleGraphicsRules.WithStatusBarriers(barriers);
+        selectedBattleGraphicsRules = showStatusDuringEffects || stageMotion is not null || presentationHostRate is not null
+            ? selected with { ShowStatusDuringEffects = showStatusDuringEffects, StageMotion = stageMotion, PresentationHostRate = presentationHostRate }
+            : selected;
+        battleGraphicsRulesGeneration = generation;
+        return selectedBattleGraphicsRules;
     }
 }

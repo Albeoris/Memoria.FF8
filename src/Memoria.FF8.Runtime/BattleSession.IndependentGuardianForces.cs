@@ -46,6 +46,10 @@ public sealed partial class BattleSession
         {
             return HasChild(item.MagicId, 11);
         }
+        if (definition.Tuning.UseSummonItemPowerForGuardianRecovery && installedActions.FindNative(244, item.MagicId, crisis: null) is { KernelSection: 9, AttackType: 24, HitCount: 1, Statuses0: 0, Statuses1: 0 })
+        {
+            return true;
+        }
         return HasChild(item.MagicId, 28, allowElapsedDamage: definition.NativeElapsedCounter.HasValue);
 
         bool HasChild(int id, byte attackType, bool allowElapsedDamage = false)
@@ -136,7 +140,7 @@ public sealed partial class BattleSession
             return command;
         }
         BattleIndependentGuardianInvocation invocation = PrepareIndependentGuardianInvocation(actor, item);
-            return command with { IndependentGuardian = invocation };
+        return command with { IndependentGuardian = invocation };
     }
 
     private BattleIndependentGuardianInvocation PrepareIndependentGuardianInvocation(BattleCombatant actor, BattleNativeAction item)

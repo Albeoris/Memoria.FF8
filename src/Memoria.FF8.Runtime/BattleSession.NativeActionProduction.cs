@@ -5,7 +5,7 @@ namespace Memoria.FF8.Runtime;
 public sealed partial class BattleSession
 {
     private sealed record NativeProducedContacts(ImmutableArray<NativeBattleContactPacket> Contacts, int PublishedCount, NativeBattleDeferredContactKind DeferredContact, BattleModelOwner? Reflector, bool RepeatAborted);
-    private sealed record NativeContactPlanResult(ImmutableArray<NativeBattleContactPacket> Contacts, int PublishedCount, BattleCombatant? Reflector, bool RepeatAborted);
+    private sealed record NativeContactPlanResult(ImmutableArray<NativeBattleContactPacket> Contacts, int PublishedCount, NativeMagicReflectionReceipt? Reflection, bool RepeatAborted);
     private NativeBattleActionProductionContext? nativeProductionContext;
 
     private static BattleNativeAction NativeFailedInvocationControl(BattleNativeAction native)
@@ -13,7 +13,7 @@ public sealed partial class BattleSession
         return native with { Command = 0, ActionId = 9, KernelSection = -1, KernelIndex = -1, MagicId = 0, AttackType = 0, Power = 0, HitCount = 1, AttackFlags = 3, DamagePresentation = 0, Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null };
     }
 
-    private NativeBattleActionProductionResult ProduceNativeActionFacts(BattleCombatant actor, BattleCombatant target, BattleActionPresentation command, BattleActionDefinition action, NativeBattleActionHeaderPreparation header, NativeBattleActionProductionContext context, bool miniMogFailed, Action<BattleCombatant>? collectReflection = null)
+    private NativeBattleActionProductionResult ProduceNativeActionFacts(BattleCombatant actor, BattleCombatant target, BattleActionPresentation command, BattleActionDefinition action, NativeBattleActionHeaderPreparation header, NativeBattleActionProductionContext context, bool miniMogFailed, Action<NativeMagicReflectionReceipt>? collectReflection = null)
     {
         if (header.Caster != CreatePresentationModelOwner(actor) || header.Command != (miniMogFailed ? 0 : NativeHeaderCommand(actor, command, action.NativeAction!)) || context.CompletionCallback is not (0x47DDA0 or 0x47DE70 or 0x47E120))
         {
@@ -44,7 +44,7 @@ public sealed partial class BattleSession
         return new(header, produced.Contacts, count, produced.DeferredContact, produced.Reflector) { RepeatAborted = produced.RepeatAborted };
     }
 
-    private NativeProducedContacts ProduceNativeInstalledContacts(BattleCombatant actor, BattleCombatant target, BattleActionPresentation command, BattleActionDefinition action, NativeBattleActionProductionContext? context = null, Action<BattleCombatant>? collectReflection = null)
+    private NativeProducedContacts ProduceNativeInstalledContacts(BattleCombatant actor, BattleCombatant target, BattleActionPresentation command, BattleActionDefinition action, NativeBattleActionProductionContext? context = null, Action<NativeMagicReflectionReceipt>? collectReflection = null)
     {
         BattleNativeAction native = action.NativeAction!;
         ValidateNativeActionContract(native);
@@ -55,7 +55,7 @@ public sealed partial class BattleSession
         var plan = PlanNativeHits(actor, command, native);
         NativeBattleDeferredContactKind deferred = NativeDeferredContact(actor, command, native);
         NativeContactPlanResult result = ExecuteNativeContactPlan(actor, command, action, native, plan, deferred != NativeBattleDeferredContactKind.None, context, collectReflection);
-        return new(result.Contacts, result.PublishedCount, deferred, result.Reflector is { } reflector ? CreatePresentationModelOwner(reflector) : null, result.RepeatAborted);
+        return new(result.Contacts, result.PublishedCount, deferred, result.Reflection is { } reflection ? CreatePresentationModelOwner(reflection.Reflector) : null, result.RepeatAborted);
     }
 
     private (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[] PlanNativeHits(BattleCombatant actor, BattleActionPresentation command, BattleNativeAction native, Func<BattleCombatant[]>? selectRecipients = null)
@@ -70,7 +70,7 @@ public sealed partial class BattleSession
         return plan;
     }
 
-    private NativeContactPlanResult ExecuteNativeContactPlan(BattleCombatant actor, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native, (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[] plan, bool preliminary, NativeBattleActionProductionContext? context = null, Action<BattleCombatant>? collectReflection = null)
+    private NativeContactPlanResult ExecuteNativeContactPlan(BattleCombatant actor, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native, (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[] plan, bool preliminary, NativeBattleActionProductionContext? context = null, Action<NativeMagicReflectionReceipt>? collectReflection = null)
     {
         foreach (BattleCombatant recipient in combatants.Where(candidate => candidate.Slot is not null))
         {
@@ -78,7 +78,7 @@ public sealed partial class BattleSession
         }
         ValidateEncounterContactCapacity(plan, native, preliminary);
         ImmutableArray<NativeBattleContactPacket>.Builder contacts = ImmutableArray.CreateBuilder<NativeBattleContactPacket>();
-        BattleCombatant? firstReflector = null;
+        NativeMagicReflectionReceipt? firstReflection = null;
         int publishedCount = 0;
         bool allowKo = command.TargetRequest.AllowsKnockedOutAllies;
         bool aborted = false;
@@ -111,12 +111,17 @@ public sealed partial class BattleSession
                     if (NativeActionReflects(recipient, native))
                     {
                         DecrementNativeRemainingHits(recipient);
-                        firstReflector ??= recipient;
-                        collectReflection?.Invoke(recipient);
+                        NativeMagicReflectionReceipt reflection = new(command, recipient, recipient.NativeStatus1);
+                        firstReflection ??= reflection;
+                        collectReflection?.Invoke(reflection);
                         SetNativeReflectionReactionHold(recipient, held: true);
                         StoreNativeHealing(recipient, 1);
                         RecordNativeActionMemory(actor, recipient, command);
                         DispatchNativeActionCounter(recipient);
+                        if (definition.Tuning.ConsumeReflectOnBounce)
+                        {
+                            RemoveNativeStatuses(recipient, 0, 0x80, preservePermanent: false);
+                        }
                         contacts.Add(CreateNativeReflectedContact(recipient, native));
                         Log("Reflect", actor.Id, recipient.Id, 0, $"{recipient.Name} reflects {action.Name}.");
                         continue;
@@ -144,7 +149,7 @@ public sealed partial class BattleSession
                 encounterHitTransaction = null;
             }
         }
-        return new(contacts.ToImmutable(), publishedCount, firstReflector, aborted);
+        return new(contacts.ToImmutable(), publishedCount, firstReflection, aborted);
     }
 
     private static bool HasNativeAffinityAction(BattleCombatant actor, BattleActionPresentation command, BattleNativeAction native)

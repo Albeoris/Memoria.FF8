@@ -103,15 +103,16 @@ public sealed partial class BattleSession
         return header is { } reference && reference.Ordinal < NativeBattleRetainedActionPackets.HeaderCapacity ? reference.Ordinal : null;
     }
 
-    private void RecordDiagnosticReflection(BattleActionPresentation source, BattleActionPresentation reflected, BattleCombatant reflector, BattleCombatant recipient, BattleNativeAction original)
+    private void RecordDiagnosticReflection(BattleActionPresentation source, BattleActionPresentation reflected, NativeMagicReflectionReceipt reflection, BattleCombatant recipient, BattleNativeAction original)
     {
         if (!trackDiagnosticReflections)
         {
             return;
         }
         diagnosticReflectedCasts ??= new(ReferenceEqualityComparer.Instance);
+        BattleCombatant reflector = reflection.Reflector;
         diagnosticReflectedCasts.Add(reflected, new(source, TargetActorReference(reflector), reflector.Slot ?? throw new InvalidDataException("Reflection proof requires the occupied reflector."),
-            ReadDiagnosticOriginalOperand(reflector), reflector.NativeStatus1, TargetActorReference(recipient), recipient.Slot ?? throw new InvalidDataException("Reflection proof requires the occupied recipient."),
+            ReadDiagnosticOriginalOperand(reflector), reflection.ReflectorStatuses, TargetActorReference(recipient), recipient.Slot ?? throw new InvalidDataException("Reflection proof requires the occupied recipient."),
             ReadDiagnosticOriginalOperand(recipient), original,
             reflected.NativeAction ?? throw new InvalidOperationException("A prepared reflection requires its installed action.")));
     }

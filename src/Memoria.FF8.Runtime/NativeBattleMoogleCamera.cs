@@ -24,7 +24,7 @@ public static class NativeBattleMoogleCamera
 {
     public static NativeBattleMoogleCameraState Reset732AF0() => new(new byte[0xEC].ToImmutableArray(), true);
 
-    public static NativeBattleMoogleCameraStep Initialize732B10(NativeBattleMoogleCameraState state, NativeBattleMoogleCameraSource source, ImmutableArray<byte> anchor, int continuation, NativeBattleMoogleCameraCurve? curve = null)
+    public static NativeBattleMoogleCameraStep Initialize732B10(NativeBattleMoogleCameraState state, NativeBattleMoogleCameraSource source, ImmutableArray<byte> anchor, int continuation, NativeBattleMoogleCameraCurve? curve = null, ushort? speedLimit = null)
     {
         state.Validate();
         if (source.Address == 0 || source.Data.IsDefault || source.Data.Length != 0x48 || anchor.IsDefault || anchor.Length != 8)
@@ -54,6 +54,10 @@ public static class NativeBattleMoogleCamera
         foreach ((int destination, int origin) in new (int, int)[] { (0xCE, 0x24), (0xD2, 0x3A), (0xD4, 0x3C), (0xD6, 0x3E), (0xB4, 0x40), (0xB6, 0x42), (0xB8, 0x44) })
         {
             Set(data, destination, Word(source.Data, origin));
+        }
+        if (speedLimit.HasValue)
+        {
+            Set(data, 0xD6, speedLimit.Value);
         }
         Set(data, 0xC6, unchecked(Word(data, 0xC6) + Word(data, 0xE8)) & 4095);
         Set(data, 0xC8, unchecked(Word(data, 0xC8) + Word(data, 0xE8)) & 4095);
