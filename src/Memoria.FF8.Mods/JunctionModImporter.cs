@@ -184,11 +184,11 @@ public static partial class JunctionModImporter
         }
         if (inertNativeDirectives is not null)
         {
-            inertNativeDirectives.AddRange(nativeLibraries.Where(library => folders.Any(folder => folder.Length == 0 || library.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase)))
-                .Select(library => "LoadLibrary " + library));
             metadata = metadata with
             {
                 InertNativeDirectives = inertNativeDirectives.AsReadOnly(),
+                DeclaredLibraries = Array.AsReadOnly(nativeLibraries.ToArray()),
+                SelectedLibraries = Array.AsReadOnly(nativeLibraries.Where(library => folders.Any(folder => folder.Length == 0 || library.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase))).ToArray()),
                 RequiresProfileAdmission = nativeLibraries.Count > 0 || inertNativeDirectives.Count > 0
             };
         }

@@ -111,6 +111,9 @@ public sealed partial class ModRuntime
             List<string> receiptRoots = [];
             HashSet<JunctionHextSection> covered = new(package.JunctionMetadata?.ReviewedHextSections ?? [], ReferenceEqualityComparer.Instance);
             HashSet<JunctionHextSection> documentedDifferences = new(ReferenceEqualityComparer.Instance);
+            HashSet<string> declaredLibraries = new(package.JunctionMetadata?.DeclaredLibraries ?? [], StringComparer.OrdinalIgnoreCase);
+            HashSet<string> selectedLibraries = new(package.JunctionMetadata?.SelectedLibraries ?? [], StringComparer.OrdinalIgnoreCase);
+            HashSet<string> describedLibraries = new(StringComparer.OrdinalIgnoreCase);
             AddReviewedGameplayRules(package, files, identities);
             HashSet<string> featureIds = new(StringComparer.Ordinal);
             Dictionary<CompatibilityMount, (InstalledCompatibility Owner, byte[] Content)> mounts = [];
@@ -127,15 +130,23 @@ public sealed partial class ModRuntime
                     {
                         throw new InvalidDataException($"Several compatibility adapters for '{package.Name}' declare feature '{feature.Id}'.");
                     }
+                    IReadOnlyList<string> sourceLibraries = feature.SourceLibraries ?? [];
+                    string? undeclared = sourceLibraries.FirstOrDefault(path => !declaredLibraries.Contains(path));
+                    if (undeclared is null && sourceLibraries.Count > 0 && !sourceLibraries.Any(selectedLibraries.Contains))
+                    {
+                        continue;
+                    }
                     IReadOnlyDictionary<string, JunctionHextSection> requiredMatches = feature.Notice is null ? matches : evidence.Value;
                     JunctionHextSection[] present = feature.RequiresAll.Where(requiredMatches.ContainsKey).Select(id => requiredMatches[id]).ToArray();
                     string[] missing = feature.RequiresAll.Where(id => !requiredMatches.ContainsKey(id)).ToArray();
                     JunctionHextConflict? conflict = feature.Notice is not null && missing.Length == 0 ? package.JunctionHextConflicts.FirstOrDefault(conflict =>
                         present.Any(section => ReferenceEquals(section, conflict.First.Section) || ReferenceEquals(section, conflict.Second.Section))) : null;
-                    string? reason = missing.Length > 0 ? $"Missing or blocked section requirements: {string.Join(", ", missing)}."
-                        : conflict is not null ? DescribeCompatibilityConflict(conflict) : CheckCompatibilityResources(package, files, packages, feature, selectedResources);
+                    string? libraryProblem = undeclared is not null ? $"The parent does not declare source library '{undeclared}'."
+                        : sourceLibraries.All(selectedLibraries.Contains) ? null : "The parent options select only part of the required source libraries.";
+                    string? reason = libraryProblem ?? (missing.Length > 0 ? $"Missing or blocked section requirements: {string.Join(", ", missing)}."
+                        : conflict is not null ? DescribeCompatibilityConflict(conflict) : CheckCompatibilityResources(package, files, packages, feature, selectedResources));
                     IReadOnlyDictionary<string, string>? notice = null;
-                    if ((reason is null || conflict is not null) && feature.Notice is not null)
+                    if ((reason is null || conflict is not null && libraryProblem is null) && feature.Notice is not null)
                     {
                         notice = CompatibilityPackages.Translations(feature.Notice);
                         reason ??= notice["en"];
@@ -190,6 +201,10 @@ public sealed partial class ModRuntime
                         covered.UnionWith((feature.Covers ?? feature.RequiresAll).Select(id => matches[id]));
                         covered.UnionWith(decodedDocumentCoverage);
                     }
+                    if (reason is null || notice is not null)
+                    {
+                        describedLibraries.UnionWith(sourceLibraries);
+                    }
                     if (!effective)
                     {
                         continue;
@@ -205,7 +220,8 @@ public sealed partial class ModRuntime
                 }
             }
 
-            foreach (string directive in package.JunctionMetadata?.InertNativeDirectives ?? [])
+            string[] pendingDirectives = (package.JunctionMetadata?.InertNativeDirectives ?? []).Concat(selectedLibraries.Where(path => !describedLibraries.Contains(path)).Select(path => "LoadLibrary " + path)).ToArray();
+            foreach (string directive in pendingDirectives)
             {
                 string reason = $"There is no native implementation for {directive}.";
                 states.Add(new($"unavailable/{states.Count}", new Dictionary<string, string> { ["en"] = directive }, new Dictionary<string, string> { ["en"] = reason }, false, false, false, reason, []) { IsNotice = true });
@@ -240,7 +256,7 @@ public sealed partial class ModRuntime
                 || !package.JunctionHextDocuments.All(document => document.IsComplete)
                 || states.Any(feature => feature.UnavailableReason is not null && !feature.IsReviewedEquivalent) || installedReleases.Count == 0 && covered.Count == 0;
             string? message = failed.Count > 0 ? failed[0] : partial
-                ? package.JunctionMetadata?.InertNativeDirectives.Count > 0
+                ? pendingDirectives.Length > 0
                     ? "Some imported patch sections or native directives have no available compatibility implementation."
                     : "Some imported patch sections have no available compatibility implementation."
                 : null;

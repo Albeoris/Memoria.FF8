@@ -50,6 +50,8 @@ public sealed record JunctionManifestMetadata
     public IReadOnlyList<Guid> Before { get; init; } = Array.Empty<Guid>();
     public IReadOnlyList<Guid> After { get; init; } = Array.Empty<Guid>();
     internal IReadOnlyList<string> InertNativeDirectives { get; init; } = [];
+    internal IReadOnlyList<string> DeclaredLibraries { get; init; } = [];
+    internal IReadOnlyList<string> SelectedLibraries { get; init; } = [];
     internal bool RequiresProfileAdmission { get; init; }
 }
 

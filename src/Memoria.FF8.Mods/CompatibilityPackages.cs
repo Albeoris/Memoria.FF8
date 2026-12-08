@@ -43,7 +43,7 @@ internal sealed record CompatibilityDecode(string Contract, string Section)
     public string? DocumentSha256 { get; init; }
 }
 
-internal sealed record CompatibilityFeature(string Id, IReadOnlyDictionary<string, string> Name, IReadOnlyDictionary<string, string> Description, IReadOnlyList<string> RequiresAll, IReadOnlyList<CompatibilityResource>? RequiresResources, IReadOnlyList<CompatibilityMount>? Mount, bool DefaultEnabled, IReadOnlyList<CompatibilityDecode>? Decode = null, IReadOnlyList<string>? Covers = null, IReadOnlyDictionary<string, string>? Notice = null, bool ReviewedEquivalent = false);
+internal sealed record CompatibilityFeature(string Id, IReadOnlyDictionary<string, string> Name, IReadOnlyDictionary<string, string> Description, IReadOnlyList<string> RequiresAll, IReadOnlyList<CompatibilityResource>? RequiresResources, IReadOnlyList<CompatibilityMount>? Mount, bool DefaultEnabled, IReadOnlyList<CompatibilityDecode>? Decode = null, IReadOnlyList<string>? Covers = null, IReadOnlyDictionary<string, string>? Notice = null, bool ReviewedEquivalent = false, IReadOnlyList<string>? SourceLibraries = null);
 
 internal sealed record CompatibilityManifest(int SchemaVersion, string Kind, string Id, string Version, CompatibilityParent Parent, string TargetProfile, string ExecutableSha256, string FingerprintFormat, IReadOnlyList<string> RequiredCapabilities, IReadOnlyList<CompatibilitySection> Sections, IReadOnlyList<CompatibilityFeature> Features)
 {
@@ -60,6 +60,7 @@ internal static class CompatibilityPackages
 {
     internal const string FingerprintFormat = "hext-rva-write-le-v1";
     internal const string ProfileAdmissionContract = "junction-profile-admission-v1";
+    internal const string SourceLibrariesCapability = "junction-source-libraries-v1";
     internal const string DirectoryName = "Compatibility";
     internal const string ManifestName = "compatibility.json";
     internal const long MaximumArtifactBytes = 16 * 1024 * 1024;
@@ -75,6 +76,7 @@ internal static class CompatibilityPackages
     private static readonly HashSet<string> Capabilities = new(StringComparer.Ordinal)
     {
         ProfileAdmissionContract,
+        SourceLibrariesCapability,
         BattleStatusTimingMods.ClassicWaitConfigCapability,
         NativeGameplayRules.Contract,
         NativeGameplayRules.MultiItemCapability,
@@ -213,6 +215,7 @@ internal static class CompatibilityPackages
         HashSet<string> sections = release.Sections.Select(section => section.Id).ToHashSet(StringComparer.Ordinal);
         HashSet<string> featureIds = new(StringComparer.Ordinal);
         HashSet<string> usedPaths = new(StringComparer.Ordinal) { ManifestName, NativeModDescriptor.FileName };
+        HashSet<string> claimedLibraries = new(StringComparer.Ordinal);
         Dictionary<string, string> mountContracts = new(StringComparer.Ordinal);
         foreach (CompatibilityFeature feature in features)
         {
@@ -224,7 +227,9 @@ internal static class CompatibilityPackages
                 || (feature.Notice is null ? feature.Mount is not { Count: > 0 } && feature.Decode is not { Count: > 0 }
                     : feature.DefaultEnabled || feature.Mount is { Count: > 0 } || feature.Decode is { Count: > 0 } || feature.Covers is { Count: > 0 })
                 || feature.ReviewedEquivalent && feature.Notice is null
-                || feature.Mount is { } mounts && (mounts.Any(mount => mount is null || mount.Contract is DrawPointMods.DocumentContract or ProfileAdmissionContract or BattleStatusTimingMods.ClassicWaitConfigCapability || !contracts.Contains(mount.Contract) || !IsLogicalPath(mount.Path)
+                || feature.SourceLibraries is { } libraries && (release.ProfileAdmission is null || !contracts.Contains(SourceLibrariesCapability) || libraries.Count is 0 or > 64
+                    || libraries.Any(path => !IsLogicalPath(path) || path != path.ToLowerInvariant() || !path.EndsWith(".dll", StringComparison.Ordinal) || !claimedLibraries.Add(path)))
+                || feature.Mount is { } mounts && (mounts.Any(mount => mount is null || mount.Contract is DrawPointMods.DocumentContract or ProfileAdmissionContract or SourceLibrariesCapability or BattleStatusTimingMods.ClassicWaitConfigCapability || !contracts.Contains(mount.Contract) || !IsLogicalPath(mount.Path)
                     || !mount.Path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || mount.Path is ManifestName or NativeModDescriptor.FileName || !available.Contains(mount.Path))
                     || mounts.Distinct().Count() != mounts.Count)
                 || feature.Decode is { } decoders && (decoders.Count > 8 || decoders.Any(decoder => decoder is null || !contracts.Contains(decoder.Contract)

@@ -26,6 +26,7 @@ public sealed class JunctionDataResourceTests
     [InlineData("world/dat/wmsetus.obj", "world/wmsetus.obj", NativeDataResourceKind.WorldSettings)]
     [InlineData("direct/world/wmsetfr.obj", "world/wmsetfr.obj", NativeDataResourceKind.WorldSettings)]
     [InlineData("battle/c0m126.dat", "battle/c0m126.dat", NativeDataResourceKind.Enemy)]
+    [InlineData("direct/MAGIC/MAG345.TIM", "magic/mag345.tim", NativeDataResourceKind.BattleEffectTim)]
     [InlineData("menu/mag12.tex", "menu/mag12.tex", NativeDataResourceKind.Texture)]
     [InlineData("menu/hires/sysfld00.tex", "menu/hires/sysfld00.tex", NativeDataResourceKind.Texture)]
     [InlineData("discerr.lzs", "main/discerr.lzs", NativeDataResourceKind.CompressedImage)]

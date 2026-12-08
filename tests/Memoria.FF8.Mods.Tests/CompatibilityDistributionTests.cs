@@ -90,6 +90,8 @@ public sealed class CompatibilityDistributionTests : IDisposable
             <ModInfo>
                 <ID>{ParentId}</ID><Name>Profile fixture</Name><Version>2.13</Version>
                 <LoadLibrary>Content\fixture.dll</LoadLibrary>
+                <LoadLibrary>Content\Implemented.dll</LoadLibrary>
+                <LoadLibrary>Optional\Hidden.dll</LoadLibrary>
                 <FFNxConfig><ff8_fps_limiter>2</ff8_fps_limiter><use_external_sfx>true</use_external_sfx></FFNxConfig>
                 <Compatibility><Require ModID="{substituted}"/><Require ModID="{mandatory}"/><Forbid ModID="{forbidden}"/></Compatibility>
                 <ModFolder Folder="Content"/>
@@ -97,7 +99,8 @@ public sealed class CompatibilityDistributionTests : IDisposable
             </ModInfo>
             """;
         JunctionImporterTests.WriteArchive(parent, 0x10002, ("mod.xml", 0, Encoding.UTF8.GetBytes(details)),
-            ("Content/fixture.dll", 0, [0x4d, 0x5a]), ("Content/example.bin", 0, [8]), ("Content/hext/ff8/en_nv/fixture.hext", 0, Encoding.UTF8.GetBytes(ParentPatch)));
+            ("Content/fixture.dll", 0, [0x4d, 0x5a]), ("Content/Implemented.dll", 0, [1]), ("Optional/Hidden.dll", 0, [2]),
+            ("Content/example.bin", 0, [8]), ("Content/hext/ff8/en_nv/fixture.hext", 0, Encoding.UTF8.GetBytes(ParentPatch)));
         Assert.Throws<NotSupportedException>(() => JunctionModImporter.Open(parent));
         CompatibilityProfileAdmission admission = new(Digest(File.ReadAllBytes(parent)), [substituted]);
         (CompatibilityRelease release, byte[] archive) = BuildArtifact("1.0.0", admission: admission);
@@ -135,6 +138,9 @@ public sealed class CompatibilityDistributionTests : IDisposable
         Assert.Equal(ModEffectiveStatus.Active, admitted.Status);
         Assert.Equal(CompatibilitySupport.Partial, admitted.Compatibility!.Support);
         Assert.Contains(admitted.Compatibility.Features, feature => feature.IsNotice && feature.Name["en"].Contains("fixture.dll"));
+        Assert.DoesNotContain(admitted.Compatibility.Features, feature => feature.IsNotice && feature.Name["en"].Contains("Implemented.dll"));
+        Assert.DoesNotContain(admitted.Compatibility.Features, feature => feature.Id == "second-feature" || feature.Name["en"].Contains("Hidden.dll"));
+        Assert.False(Rules(runtime).AbilityPointCosts.ContainsKey(73));
         Assert.Contains(runtime.Catalog.Files, file => file.RelativePath == "example.bin");
         Assert.DoesNotContain(runtime.Catalog.Files, file => file.RelativePath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(27, Rules(runtime).AbilityPointCosts[72]);
@@ -865,7 +871,7 @@ public sealed class CompatibilityDistributionTests : IDisposable
         JunctionHextDocument document = JunctionHext.Read(patch, "fixture.hext");
         CompatibilitySection[] sections = document.Sections.Take(conflictNotice ? 3 : 2).Select((section, index) => new CompatibilitySection("member-" + index, section.WriteFingerprint, section.DirectiveFingerprint, section.Context)).ToArray();
         string capability = decodeAngelWing ? "native-angel-wing-v1" : decodeDrawPoints ? "native-draw-point-definition-v1" : "native-gf-rules-v1";
-        string[] requiredCapabilities = admission is null ? [capability] : [capability, CompatibilityPackages.ProfileAdmissionContract];
+        string[] requiredCapabilities = admission is null ? [capability] : [capability, CompatibilityPackages.ProfileAdmissionContract, CompatibilityPackages.SourceLibrariesCapability];
         const string fingerprintFormat = "hext-rva-write-le-v1";
         const string kind = "compatibility";
         Dictionary<string, byte[]> payload = new(StringComparer.Ordinal)
@@ -933,6 +939,7 @@ public sealed class CompatibilityDistributionTests : IDisposable
                 name = new { en = name },
                 description = new { en = "Synthetic feature." },
                 requiresAll = required,
+                sourceLibraries = admission is null ? null : new[] { section == "member-0" ? "content/implemented.dll" : "optional/hidden.dll" },
                 covers = sharedEvidence && section == "member-0" ? new[] { section } : evidenceOnly && section == "member-1" ? [] : null,
                 mount = decodeDrawPoints || decodeAngelWing ? [] : new[] { new { contract = capability, path } },
                 decode = decodeDrawPoints || decodeAngelWing ? required.Select(member => new { contract = capability, section = member }).ToArray() : [],
