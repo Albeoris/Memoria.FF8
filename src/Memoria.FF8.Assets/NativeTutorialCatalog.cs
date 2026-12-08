@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Albeoris.Games.FF8.MngrpBin;
 using Albeoris.Games.FF8.MngrpBin.Abstractions;
 using Albeoris.Games.FF8.TextEncoding;
@@ -16,6 +17,7 @@ public sealed record NativeTutorialText(int Index, ushort Offset, string Value, 
 public sealed record NativeTutorialDefinition(NativeTutorialDescriptor Descriptor, ImmutableArray<byte> TextBytes, ImmutableArray<byte> InputBytes, ImmutableArray<byte> CharacterBytes, ImmutableArray<byte> GuardianForceBytes, ImmutableArray<NativeTutorialText> Texts, ImmutableArray<ushort> Inputs)
 {
     public int Id => Descriptor.Id;
+    public string InputSha256 { get; } = Convert.ToHexString(SHA256.HashData(InputBytes.AsSpan()));
     public string Title { get; init; } = "";
     public string Help { get; init; } = "";
 }
@@ -25,9 +27,10 @@ public sealed partial class NativeTutorialCatalog
 {
     private readonly byte[] initial;
     private readonly byte[] kernel;
+    private readonly NativeGuardianForceAbilityResource? abilityResource;
     private readonly string language;
 
-    private NativeTutorialCatalog(string executableHash, string resourceHash, ImmutableArray<NativeTutorialDefinition> tutorials, ImmutableArray<NativeTutorialText> statusLabels, ImmutableArray<NativeTutorialText> switchLabels, byte[] initial, byte[] kernel, string language)
+    private NativeTutorialCatalog(string executableHash, string resourceHash, ImmutableArray<NativeTutorialDefinition> tutorials, ImmutableArray<NativeTutorialText> statusLabels, ImmutableArray<NativeTutorialText> switchLabels, byte[] initial, byte[] kernel, string language, NativeGuardianForceAbilityResource? abilityResource)
     {
         this.language = language;
         ExecutableHash = executableHash;
@@ -37,10 +40,13 @@ public sealed partial class NativeTutorialCatalog
         SwitchLabels = switchLabels;
         this.initial = initial;
         this.kernel = kernel;
+        SourceKernelSha256 = abilityResource?.SourceMap.SourceKernelSha256.ToUpperInvariant() ?? Convert.ToHexString(SHA256.HashData(kernel));
+        this.abilityResource = abilityResource;
     }
 
     public string ExecutableHash { get; }
     public string ResourceHash { get; }
+    public string SourceKernelSha256 { get; }
     public ImmutableArray<NativeTutorialDefinition> Tutorials { get; }
     public ImmutableArray<NativeTutorialText> StatusLabels { get; }
     public ImmutableArray<NativeTutorialText> SwitchLabels { get; }
@@ -72,7 +78,9 @@ public sealed partial class NativeTutorialCatalog
         }
         bool switchTutorial = (tutorial.Descriptor.Flags & 1) != 0;
         template.AsSpan(2724, 3).Fill(255);
-        NativeCharacterVitals state = NativeCharacterInitialization.Read(template, kernel);
+        // The native demo temporarily installs its own saved rows while the selected kernel stays active.
+        NativeGuardianForceAbilityResource? tutorialAbilities = abilityResource?.SourceMap.NormalizeTutorialProgress(template, abilityResource);
+        NativeCharacterVitals state = NativeCharacterInitialization.Read(template, kernel, tutorialAbilities);
         byte[] party = switchTutorial ? [1, 0, 5] : [0, 1, 4];
         // Native4C99E0 installs these slots regardless of ordinary membership, then calls495EF0.
         return (state with { CombatParty = party }).RebuildParty().DeepCopy();
@@ -94,8 +102,14 @@ public sealed partial class NativeTutorialCatalog
 
     public static NativeTutorialCatalog Read(IGameNativeMemorySource memory, byte[] menuHeader, byte[] menuContent, byte[] initial, byte[] kernel, string language)
     {
+        return Read(memory, menuHeader, menuContent, initial, kernel, language, null);
+    }
+
+    internal static NativeTutorialCatalog Read(IGameNativeMemorySource memory, byte[] menuHeader, byte[] menuContent, byte[] initial, byte[] kernel, string language, NativeGuardianForceAbilityResource? abilityResource)
+    {
         ArgumentNullException.ThrowIfNull(memory);
         NativeInitialData.Validate(initial);
+        abilityResource?.Validate(kernel, initial);
         if (menuHeader.Length != 256 * 8)
         {
             throw new InvalidDataException("Native tutorials require the complete original menu directory and initialization template.");
@@ -124,7 +138,12 @@ public sealed partial class NativeTutorialCatalog
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(menuHeader);
         hash.AppendData(menuContent);
-        return new NativeTutorialCatalog(memory.SourceHash, Convert.ToHexString(hash.GetHashAndReset()), tutorials.MoveToImmutable(), ReadGroupedTexts(localizedMenu, textGroup, 7), ReadGroupedTexts(localizedMenu, textGroup, 4), initial.ToArray(), kernel.ToArray(), language);
+        if (abilityResource is not null)
+        {
+            hash.AppendData(SHA256.HashData(kernel));
+            hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(abilityResource.SourceMap.Rules.OrderBy(rule => rule.SourceId)));
+        }
+        return new NativeTutorialCatalog(memory.SourceHash, Convert.ToHexString(hash.GetHashAndReset()), tutorials.MoveToImmutable(), ReadGroupedTexts(localizedMenu, textGroup, 7), ReadGroupedTexts(localizedMenu, textGroup, 4), initial.ToArray(), kernel.ToArray(), language, abilityResource);
 
         ImmutableArray<byte> Resource(int slot)
         {

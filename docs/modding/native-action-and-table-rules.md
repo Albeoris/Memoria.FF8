@@ -149,6 +149,12 @@ Use `tables/menu-rules.json` to select one or more independent operations.
 - `requireLearnedGuardianRefinementLevel` checks each selected recipe's level against the highest-level acquired GF that has learned its refinement ability. Junction assignment and current GF HP do not affect ownership. The original rule uses level 100 for any learned ability.
 - `informationUnlocks` is an array of rules with an `id` to unlock and a `requires` prerequisite. Both are native Information bit IDs from 0 to 127. Opening Information applies matching rules to the current saved facts, including those restored from older saves. All prerequisites are evaluated against the facts available when Information opens. An unlocked entry stays unlocked.
 
+## Tutorial unavailability
+
+Use `tables/tutorial-unavailability.json` in a native package, or mount it with `native-tutorial-unavailability-v1` from a compatibility package. Set `schemaVersion` to 1 and supply a `lessons` array with the original tutorial `id` (0 through 8), SHA-256 digests `inputSha256` for the lesson's exact input resource and `kernelSha256` for the selected `main/kernel.bin`, and a `messages` object keyed by language tag. An English `en` message supplies the fallback.
+
+A notice replaces only the matching lesson and resource pair. Effective package priority resolves duplicate selectors. Other selectors can cover independent versions of the same lesson. Confirm or Cancel closes the notice and returns to the issuing field script or Help menu. The lesson does not initialize its demonstration party while the notice is active.
+
 ## Enemy entry levels
 
 Each UTF-8 JSON document under `tables/enemy-levels/` supplies `schemaVersion` 1, a canonical enemy `model` from 0 through 238 and a fixed `level` from 1 through 300. For example, `{"schemaVersion":1,"model":114,"level":100}` fixes the entry level for `c0m114.dat`. The higher-priority package wins when multiple documents select the same model.

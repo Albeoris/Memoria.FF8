@@ -8,20 +8,20 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
-    private NativeTutorialPlayer? displayedTutorial;
+    private INativeTutorialPresentation? displayedTutorial;
     private MenuController? tutorialParentMenu;
     private bool nativeTutorialBrowserOpen;
     private double tutorialSeconds;
-    private (ResourceService? Owner, NativeTutorialMenuCatalogs Catalogs)? nativeTutorialMenuCatalogs;
+    private (ResourceService? Owner, long Generation, NativeTutorialMenuCatalogs Catalogs)? nativeTutorialMenuCatalogs;
 
     private void ConnectNativeTutorialUi(MenuController menu)
     {
         ResourceService? owner = resourceHost?.Resources;
-        if (nativeTutorialMenuCatalogs is not { } connected || !ReferenceEquals(connected.Owner, owner))
+        long generation = owner?.CatalogGeneration ?? -1;
+        if (nativeTutorialMenuCatalogs is not { } connected || !ReferenceEquals(connected.Owner, owner) || connected.Generation != generation)
         {
-            // The installed lesson data has the original source contract. Session callbacks are rebound below.
-            using GameAssets assets = new(options.GameDirectory);
-            connected = (owner, assets.ReadNativeTutorialMenuCatalogs());
+            using GameAssets assets = new(options.GameDirectory, resources: owner, modelOverrides: resourceHost);
+            connected = (owner, generation, assets.ReadNativeTutorialMenuCatalogs());
             nativeTutorialMenuCatalogs = connected;
         }
         if (resourceHost is not null)
@@ -55,7 +55,7 @@ internal sealed partial class RecreateGame
         {
             events.ObserveNativeMenuButtons(keyboard.HeldFieldButtons);
         }
-        NativeTutorialPlayer? current = world.Tutorial;
+        INativeTutorialPresentation? current = world.Tutorial;
         if (current is not null)
         {
             PresentTutorial(current);
@@ -94,7 +94,7 @@ internal sealed partial class RecreateGame
         return false;
     }
 
-    private void PresentTutorial(NativeTutorialPlayer current)
+    private void PresentTutorial(INativeTutorialPresentation current)
     {
         if (ReferenceEquals(displayedTutorial, current))
         {
@@ -130,7 +130,7 @@ internal sealed partial class RecreateGame
 
     private void ApplyTutorialInput(PlayerAction action)
     {
-        NativeTutorialPlayer player = displayedTutorial ?? world!.Tutorial ?? throw new InvalidOperationException("No tutorial owns this input.");
+        INativeTutorialPresentation player = displayedTutorial ?? world!.Tutorial ?? throw new InvalidOperationException("No tutorial owns this input.");
         world!.Apply(action);
         if (player.IsComplete)
         {

@@ -7,7 +7,7 @@ using Memoria.FF8.Runtime;
 namespace Memoria.FF8.GameUi;
 
 /// <summary>4BE100's original WORD program, presented through semantic menu targets and an exclusively owned tutorial party.</summary>
-internal sealed partial class NativeTutorialPlayer
+internal sealed partial class NativeTutorialPlayer : INativeTutorialPresentation
 {
     // Tutorial presentation uses the menu clock, independently of the field simulation.
     internal const int CallbacksPerSecond = 60;
@@ -113,7 +113,7 @@ internal sealed partial class NativeTutorialPlayer
     public bool WaitingForInput => !complete && messageVisible && delay == 0 && definition.Inputs[pc] >> 12 == 8;
     public object Status => new { TutorialId = definition.Id, Frame = frame, ProgramCounter = pc, Delay = delay, ActionDelay = actionDelay, TextId = textId, MessageVisible = messageVisible, WaitingForInput, IsComplete, Menu.ScreenId, Menu.SelectedIndex, SelectedEntry = Menu.SelectedEntry?.Id };
     internal NativeCharacterVitals Party => party.DeepCopy();
-    internal void RefreshPresentation()
+    public void RefreshPresentation()
     {
         SynchronizeJunctionLayout();
         UpdateMessage();

@@ -185,7 +185,7 @@ internal static partial class MenuPreview
                 throw new ArgumentException("Native tutorial preview requires a standalone --state with a pending tutorial.");
             }
             tutorialWorld.EnsureField();
-            NativeTutorialPlayer tutorial = tutorialWorld.Tutorial ?? throw new InvalidOperationException("No native tutorial is active in this snapshot.");
+            INativeTutorialPresentation tutorial = tutorialWorld.Tutorial ?? throw new InvalidOperationException("No native tutorial is active in this snapshot.");
             tutorial.RefreshPresentation();
             tutorial.Menu.Presentation = presentation;
             tutorial.Menu.ConnectLocalizationText(Localize, () => language);

@@ -83,6 +83,7 @@ internal static class CompatibilityPackages
         NativeGameplayRules.CardProtectionCapability,
         NativeGameplayRules.ExperienceDistributionCapability,
         NativeMenuRuleMods.Contract,
+        NativeTutorialUnavailabilityMods.Contract,
         FieldScriptMods.Contract,
         BattleDrawMods.Contract,
         BattleStatusTimingMods.Contract,

@@ -1,11 +1,15 @@
+using System.Text.Json;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Mods;
 
 namespace Memoria.FF8;
 
 internal sealed partial class GameWorld
 {
-    private NativeTutorialPlayer? tutorial;
+    private INativeTutorialPresentation? tutorial;
+    private NativeTutorialUnavailability? tutorialUnavailability;
     private NativeTutorialRequest? tutorialRequest;
     private NativeMenuTutorialRequest? menuTutorialRequest;
     private SceneEventState? tutorialScene;
@@ -19,7 +23,7 @@ internal sealed partial class GameWorld
         }
     }
 
-    public NativeTutorialPlayer? Tutorial
+    public INativeTutorialPresentation? Tutorial
     {
         get
         {
@@ -28,16 +32,33 @@ internal sealed partial class GameWorld
             if (menuRequest is null && request?.TutorialId is null)
             {
                 tutorial = null;
+                tutorialUnavailability = null;
                 tutorialRequest = null;
                 menuTutorialRequest = null;
                 tutorialScene = null;
                 return null;
             }
-            if (tutorial is null || !ReferenceEquals(tutorialScene, Events.Scene) || tutorialRequest != request || menuTutorialRequest != menuRequest)
+            //4B3216..4B3224 clamp the unsigned native tutorial selection to8.
+            int id = menuRequest?.TutorialId ?? Math.Min(request!.TutorialId!.Value, (byte)8);
+            NativeTutorialCatalog catalog = assets.ReadNativeTutorialCatalog();
+            NativeTutorialDefinition lesson = catalog.Get(id);
+            NativeTutorialUnavailability? unavailable = GameplayPolicy.TutorialUnavailability.GetValueOrDefault((id, lesson.InputSha256, catalog.SourceKernelSha256));
+            if (tutorial is null || !ReferenceEquals(tutorialScene, Events.Scene) || tutorialRequest != request || menuTutorialRequest != menuRequest || !ReferenceEquals(tutorialUnavailability, unavailable))
             {
-                //4B3216..4B3224 clamp the unsigned native tutorial selection to8.
-                int id = menuRequest?.TutorialId ?? Math.Min(request!.TutorialId!.Value, (byte)8);
-                tutorial = new NativeTutorialPlayer(assets.ReadNativeTutorialCatalog(), FieldItemCatalog, id, Events.Scene.NativeTutorialPlayback, Events.Scene.Names, ReadTutorialPreferences);
+                JsonElement? saved = Events.Scene.NativeTutorialPlayback;
+                if (unavailable is not null)
+                {
+                    tutorial = new NativeTutorialNotice(unavailable, () => (modelOverrides as GameResourceHost)?.EffectiveContentLanguage ?? resources?.ResourceLanguage, saved, ReadTutorialPreferences);
+                }
+                else
+                {
+                    if (saved is JsonElement playback && NativeTutorialNotice.IsNoticeSnapshot(playback, id))
+                    {
+                        saved = null;
+                    }
+                    tutorial = new NativeTutorialPlayer(catalog, FieldItemCatalog, id, saved, Events.Scene.Names, ReadTutorialPreferences);
+                }
+                tutorialUnavailability = unavailable;
                 tutorialRequest = request;
                 menuTutorialRequest = menuRequest;
                 tutorialScene = Events.Scene;
@@ -67,7 +88,7 @@ internal sealed partial class GameWorld
             throw new ArgumentOutOfRangeException(nameof(action), "Tutorial input requires one to 30000 callbacks.");
         }
         long frame = Events.Frame;
-        NativeTutorialPlayer? player = Tutorial;
+        INativeTutorialPresentation? player = Tutorial;
         bool accepted;
         if (player is null)
         {
@@ -94,6 +115,7 @@ internal sealed partial class GameWorld
                         Events.CompleteNativeTutorial();
                     }
                     tutorial = null;
+                    tutorialUnavailability = null;
                     tutorialRequest = null;
                     menuTutorialRequest = null;
                     tutorialScene = null;

@@ -32,6 +32,7 @@ internal sealed class GameplayTuningPolicy
     public NativeEquipmentStatBonuses? EquipmentStatBonuses { get; private set; }
     public IReadOnlySet<string> BattleStatusTimingPackageIds { get; private init; } = System.Collections.Frozen.FrozenSet<string>.Empty;
     public NativeMenuRules MenuRules { get; private init; } = NativeMenuRules.Original;
+    public IReadOnlyDictionary<(int Id, string InputSha256, string KernelSha256), NativeTutorialUnavailability> TutorialUnavailability { get; private init; } = System.Collections.Frozen.FrozenDictionary<(int Id, string InputSha256, string KernelSha256), NativeTutorialUnavailability>.Empty;
     public bool CapStatJunctionStockAtLevel { get; private init; }
     public int? JunctionFullStockAt { get; private init; }
     public bool RequireFieldMagicForSpell { get; private init; }
@@ -69,6 +70,10 @@ internal sealed class GameplayTuningPolicy
         {
             throw new InvalidDataException(string.Join(Environment.NewLine, menuDiagnostics.Select(diagnostic => diagnostic.Message)));
         }
+        if (!NativeTutorialUnavailabilityMods.TryPrepare(catalog, out NativeTutorialUnavailabilityMods tutorials, out IReadOnlyList<ModDiagnostic> tutorialDiagnostics))
+        {
+            throw new InvalidDataException(string.Join(Environment.NewLine, tutorialDiagnostics.Select(diagnostic => diagnostic.Message)));
+        }
         GameplayTuningPolicy policy = new()
         {
             StatusStatModifiers = statusMods.Modifiers,
@@ -81,6 +86,7 @@ internal sealed class GameplayTuningPolicy
             StatusTimingPolicy = timing.Policy,
             BattleStatusTimingPackageIds = timing.PackageIds,
             MenuRules = menu.Rules,
+            TutorialUnavailability = tutorials.Lessons,
             JunctionFullStockAt = draw.JunctionFullStockAt,
             CapStatJunctionStockAtLevel = draw.CapStatJunctionStockAtLevel,
             RequireFieldMagicForSpell = draw.RequireFieldMagicForSpell,

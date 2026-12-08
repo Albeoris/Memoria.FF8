@@ -20,6 +20,7 @@ public sealed partial class ModRuntime
         return path.Equals(PostActionHpCostMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(NativeGameplayRules.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(NativeMenuRuleMods.Path, StringComparison.OrdinalIgnoreCase)
+            || path.Equals(NativeTutorialUnavailabilityMods.Path, StringComparison.OrdinalIgnoreCase)
             || path.Equals(BattleDrawMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(BattleStatusTimingMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(CommandSelectionMods.PayloadPath, StringComparison.OrdinalIgnoreCase)

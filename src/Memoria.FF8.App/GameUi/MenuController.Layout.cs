@@ -55,7 +55,10 @@ public sealed partial class MenuController
         var root = new UiPanel { Id = "menu-root", DrawBackground = false, Padding = IsItemImageOpen || classicJunction ? 0 : modWorkspace ? 8 : IsJunctionDashboard || IsBattleLoadoutEditor ? 16 : PresentationProvider.Padding(this), CaptionHeight = 0 };
         var anchored = new UiAnchorPanel { Padding = classicJunction ? new UiThickness(60, 45) : default };
         root.Children.Add(anchored);
-        anchored.Children.Add(classicJunction ? BuildClassicJunctionStage() : IsJunctionDashboard ? BuildJunctionDashboard() : IsBattleLoadoutEditor ? BuildBattleLoadoutView() : IsPlayerWorkspaceScreen ? BuildPlayerSettingsWorkspace() : IsDebugWorkspaceScreen ? BuildDebugWorkspacePage() : IsDebugDrilldownScreen ? BuildDebugDrilldownWorkspace() : IsResponsiveSpecializedSettingsScreen ? BuildResponsiveSpecializedSettingsScreen() : PresentationProvider.Compose(this));
+        if (ScreenId != NativeTutorialNotice.Screen)
+        {
+            anchored.Children.Add(classicJunction ? BuildClassicJunctionStage() : IsJunctionDashboard ? BuildJunctionDashboard() : IsBattleLoadoutEditor ? BuildBattleLoadoutView() : IsPlayerWorkspaceScreen ? BuildPlayerSettingsWorkspace() : IsDebugWorkspaceScreen ? BuildDebugWorkspacePage() : IsDebugDrilldownScreen ? BuildDebugDrilldownWorkspace() : IsResponsiveSpecializedSettingsScreen ? BuildResponsiveSpecializedSettingsScreen() : PresentationProvider.Compose(this));
+        }
         if (IsJunctionDashboard && BuildJunctionTransferModal() is { } junctionModal)
         {
             anchored.Children.Add(junctionModal);

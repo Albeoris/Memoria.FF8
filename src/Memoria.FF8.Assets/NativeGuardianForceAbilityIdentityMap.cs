@@ -198,27 +198,7 @@ public sealed record NativeGuardianForceAbilityIdentityMap([property: JsonRequir
                 }
                 continue;
             }
-            row.Slice(20, 16).Clear();
-            row[20] = (byte)(original[20] & 1);
-            for (int source = 1; source < 128; source++)
-            {
-                if ((original[20 + source / 8] & (1 << (source % 8))) != 0)
-                {
-                    byte canonical = Map((byte)source, $"initial GF {id} learned bank");
-                    if (canonical < 128)
-                    {
-                        row[20 + canonical / 8] |= (byte)(1 << (canonical % 8));
-                    }
-                    else
-                    {
-                        initialExtensions.Add(new(id, canonical));
-                    }
-                }
-            }
-            if (row[64] != byte.MaxValue)
-            {
-                row[64] = Map(row[64], $"initial GF {id} learning target");
-            }
+            NormalizeGuardianProgress(row, original, id, "initial", Map, initialExtensions);
         }
         for (int id = 0; id < 8; id++)
         {
@@ -247,6 +227,70 @@ public sealed record NativeGuardianForceAbilityIdentityMap([property: JsonRequir
         }
         ImmutableArray<byte> removed = Enumerable.Range(1, canonicalLayout.Count - 1).Where(id => !sourcesByCanonical.ContainsKey(id)).Select(id => (byte)id).ToImmutableArray();
         return new(normalized, initialization, new(Convert.ToHexString(SHA256.HashData(normalized)), Convert.ToHexString(SHA256.HashData(initialization)), builtExtensions, removed, initialExtensions.ToImmutableArray(), (CanonicalInitializationGuardianForces ?? []).Select(id => (byte)id).ToImmutableArray(), this));
+    }
+
+    internal NativeGuardianForceAbilityResource NormalizeTutorialProgress(byte[] template, NativeGuardianForceAbilityResource selected)
+    {
+        Dictionary<int, int> identities = Rules.ToDictionary(rule => rule.SourceId, rule => rule.CanonicalId);
+        byte Map(byte source, string owner)
+        {
+            if (source == 0)
+            {
+                return 0;
+            }
+            if (!identities.TryGetValue(source, out int canonical))
+            {
+                throw new InvalidDataException($"Foreign {owner} references GF ability {source} without an explicit canonical identity.");
+            }
+            return (byte)canonical;
+        }
+
+        List<NativeGuardianForceInitialAbilityExtension> learned = [];
+        for (int id = 0; id < 16; id++)
+        {
+            Span<byte> row = template.AsSpan(id * 68, 68);
+            NormalizeGuardianProgress(row, row.ToArray(), id, "tutorial", Map, learned);
+        }
+        for (int id = 0; id < 8; id++)
+        {
+            Span<byte> passives = template.AsSpan(1088 + id * 152 + 84, 4);
+            for (int slot = 0; slot < passives.Length; slot++)
+            {
+                passives[slot] = passives[slot] == byte.MaxValue ? (byte)0 : Map(passives[slot], $"tutorial character {id} equipped passive {slot}");
+            }
+        }
+        return selected with
+        {
+            InitializationSha256 = Convert.ToHexString(SHA256.HashData(template)),
+            InitialExtensions = learned.ToImmutableArray(),
+            CanonicalInitializationGuardianForces = []
+        };
+    }
+
+    private static void NormalizeGuardianProgress(Span<byte> row, ReadOnlySpan<byte> original, int guardian, string sourceOwner, Func<byte, string, byte> map, List<NativeGuardianForceInitialAbilityExtension> extensions)
+    {
+        row.Slice(20, 16).Clear();
+        row[20] = (byte)(original[20] & 1);
+        for (int source = 1; source < 128; source++)
+        {
+            if ((original[20 + source / 8] & (1 << (source % 8))) == 0)
+            {
+                continue;
+            }
+            byte canonical = map((byte)source, $"{sourceOwner} GF {guardian} learned bank");
+            if (canonical < 128)
+            {
+                row[20 + canonical / 8] |= (byte)(1 << (canonical % 8));
+            }
+            else
+            {
+                extensions.Add(new(guardian, canonical));
+            }
+        }
+        if (row[64] != byte.MaxValue)
+        {
+            row[64] = map(row[64], $"{sourceOwner} GF {guardian} learning target");
+        }
     }
 
     public void ValidateSelectedResources(byte[] sourceKernel, byte[] sourceInitialization)

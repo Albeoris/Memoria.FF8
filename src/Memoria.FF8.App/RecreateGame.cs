@@ -1721,7 +1721,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 ReleaseStartupStage();
                 return ControlStatus(request.Compact);
             }
-            if (world?.Tutorial is NativeTutorialPlayer player)
+            if (world?.Tutorial is INativeTutorialPresentation player)
             {
                 PlayerAction tutorialAction = request.Command.Equals("advance", StringComparison.OrdinalIgnoreCase) ? new PlayerAction(PlayerActionKind.Wait, Frames: request.Frames) : request.Action ?? throw new ArgumentException("An action payload is required.");
                 if (tutorialAction.Kind is not (PlayerActionKind.Wait or PlayerActionKind.Confirm or PlayerActionKind.Cancel))

@@ -624,7 +624,7 @@ internal sealed class LocalizationModPreview(ModPreviewResourcesProfile profile,
 
         public LocalizationTutorialPreview? ReadTutorial()
         {
-            NativeTutorialPlayer? player = World.Tutorial;
+            INativeTutorialPresentation? player = World.Tutorial;
             if (!ReferenceEquals(tutorial?.Player, player))
             {
                 LocalizationTutorialPreview? previous = tutorial;

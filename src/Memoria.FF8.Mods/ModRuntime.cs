@@ -763,6 +763,11 @@ public sealed partial class ModRuntime : IModService, IDisposable
         {
             return ("Native menu rule", diagnostics);
         }
+        if (!NativeTutorialUnavailabilityMods.TryPrepare(candidate, out NativeTutorialUnavailabilityMods tutorials, out diagnostics))
+        {
+            return ("Native tutorial", diagnostics);
+        }
+        candidate.PreparedNativeTutorialUnavailability = tutorials;
         candidate.PreparedBattleDrawMods = draw;
         candidate.PreparedBattleStatusTimingMods = timing;
         candidate.PreparedNativeGameplayRules = gameplay;

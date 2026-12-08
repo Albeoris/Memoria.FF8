@@ -5,6 +5,7 @@ using Albeoris.Games.FF8.Jsm;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Mods;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -48,6 +49,133 @@ public sealed class NativeTutorialWorldTests
         Assert.Equal(classic ? "junction" : "junction-dashboard", world.Tutorial!.Menu.ScreenId);
         Assert.Equal(fieldFrame, world.Events.Frame);
         Assert.True(JsonElement.DeepEquals(live, LiveOwners(session)));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void UnavailableLessonRetainsItsRequestAndReturnsFromBothMenuLayouts(bool browser, bool classic)
+    {
+        (string directory, GameState source) = Source();
+        GameSession session = new(source);
+        using GameAssets assets = new(directory);
+        GameplayTuningPolicy unavailable = TutorialNoticePolicy(TutorialNoticeRule(assets.ReadNativeTutorialCatalog()));
+        Assert.Equal("Урок недоступен.", Assert.Single(unavailable.TutorialUnavailability.Values).Message("ru-RU"));
+        GameplayTuningPolicy selected = classic ? unavailable : GameplayTuningPolicy.Empty;
+        UiPreferences preferences = new()
+        {
+            MenuPresentation = classic ? MenuPresentation.Classic : MenuPresentation.Vector,
+            CustomJunctionLayout = classic ? JunctionMenuLayout.Classic : JunctionMenuLayout.Dashboard
+        };
+        using GameWorld world = new(session, directory, sharedAssets: assets, readGameplayPolicy: () => selected) { ReadTutorialPreferences = () => preferences };
+        world.EnsureField();
+        world.Events.Step();
+        if (browser)
+        {
+            world.Events.Scene.UnlockedTutorials.Add(62);
+            world.BeginMenuTutorial(0);
+        }
+        else
+        {
+            FocusOriginalRequest(world, 0);
+        }
+
+        JsonElement? oldPlayback = null;
+        if (!classic)
+        {
+            NativeTutorialPlayer original = Assert.IsType<NativeTutorialPlayer>(world.Tutorial);
+            Assert.True(world.Apply(new PlayerAction(PlayerActionKind.Wait, Frames: 18)).Accepted);
+            oldPlayback = original.Capture();
+            _ = world.Events.Capture();
+            selected = unavailable;
+        }
+
+        NativeTutorialNotice notice = Assert.IsType<NativeTutorialNotice>(world.Tutorial);
+        Assert.Equal("tutorial-unavailable", notice.Menu.ScreenId);
+        Assert.True(notice.WaitingForInput);
+        Assert.Equal(preferences.MenuPresentation, notice.Menu.Presentation);
+        Assert.Equal("Lesson unavailable.", JsonSerializer.SerializeToElement(notice.Status).GetProperty("Notice").GetString());
+        long fieldFrame = world.Events.Frame;
+        JsonElement live = LiveOwners(session);
+        Assert.True(world.Apply(new PlayerAction(PlayerActionKind.Wait, Frames: 300)).Accepted);
+        JsonElement checkpoint = world.Events.Capture();
+        world.Events.Restore(checkpoint);
+        NativeTutorialNotice reopened = Assert.IsType<NativeTutorialNotice>(world.Tutorial);
+        Assert.NotSame(notice, reopened);
+        Assert.Equal(fieldFrame, world.Events.Frame);
+        Assert.True(JsonElement.DeepEquals(reopened.Capture(), notice.Capture()));
+        if (oldPlayback is JsonElement playback)
+        {
+            Assert.True(JsonElement.DeepEquals(playback, reopened.Capture()));
+        }
+        Assert.True(JsonElement.DeepEquals(live, LiveOwners(session)));
+
+        Assert.True(world.Apply(new PlayerAction(classic ? PlayerActionKind.Confirm : PlayerActionKind.Cancel)).Accepted);
+        Assert.Null(world.Tutorial);
+        Assert.Null(world.Events.Scene.NativeTutorialPlayback);
+        if (browser)
+        {
+            Assert.Null(world.Events.Scene.NativeMenuTutorial);
+            Assert.Equal(fieldFrame, world.Events.Frame);
+        }
+        else
+        {
+            Assert.Null(world.Events.Scene.NativeTutorial);
+            Assert.True(world.Events.Frame > fieldFrame);
+        }
+        Assert.True(JsonElement.DeepEquals(live, LiveOwners(session)));
+    }
+
+    [Fact]
+    public void ComposedUnavailabilityUsesBothSourceHashesBeforePriority()
+    {
+        (string directory, GameState source) = Source();
+        using GameAssets assets = new(directory);
+        NativeTutorialCatalog catalog = assets.ReadNativeTutorialCatalog();
+        NativeTutorialUnavailability genuine = TutorialNoticeRule(catalog);
+        NativeTutorialUnavailability otherInput = genuine with { InputSha256 = new string('A', 64) };
+        NativeTutorialUnavailability otherKernel = genuine with { KernelSha256 = new string('B', 64) };
+        GameplayTuningPolicy selected = TutorialNoticePolicy(otherInput, otherKernel);
+        Assert.Equal(2, selected.TutorialUnavailability.Count);
+        GameSession session = new(source);
+        using GameWorld world = new(session, directory, sharedAssets: assets, readGameplayPolicy: () => selected);
+        world.EnsureField();
+        world.Events.Step();
+        world.Events.Scene.UnlockedTutorials.Add(62);
+        world.BeginMenuTutorial(0);
+        Assert.IsType<NativeTutorialPlayer>(world.Tutorial);
+
+        NativeTutorialUnavailability lower = genuine with { Messages = new Dictionary<string, string> { ["en"] = "Second declaration." } };
+        selected = TutorialNoticePolicy(otherInput, otherKernel, genuine, lower);
+        Assert.Equal(3, selected.TutorialUnavailability.Count);
+        NativeTutorialNotice notice = Assert.IsType<NativeTutorialNotice>(world.Tutorial);
+        Assert.Equal("Lesson unavailable.", JsonSerializer.SerializeToElement(notice.Status).GetProperty("Notice").GetString());
+    }
+
+    private static NativeTutorialUnavailability TutorialNoticeRule(NativeTutorialCatalog catalog)
+    {
+        return new(0, catalog.Get(0).InputSha256, catalog.SourceKernelSha256,
+            new Dictionary<string, string> { ["en"] = "Lesson unavailable.", ["ru"] = "Урок недоступен." });
+    }
+
+    private static GameplayTuningPolicy TutorialNoticePolicy(params NativeTutorialUnavailability[] rules)
+    {
+        List<ModPackage> packages = [];
+        List<ModFile> files = [];
+        for (int index = 0; index < rules.Length; index++)
+        {
+            string id = $"test-tutorial-notice-{index}";
+            string descriptorPath = TestResources.ArtifactFile($"{id}-{Guid.NewGuid():N}.json");
+            File.WriteAllBytes(descriptorPath, JsonSerializer.SerializeToUtf8Bytes(new { id, name = "Test", package = "Test", description = new { en = "Test tutorial notice." } }));
+            NativeModDescriptor descriptor = NativeModDescriptor.Read(descriptorPath);
+            ModPackage package = new("Memoria/" + id, "Test", ModFormat.Memoria, null, true, ModEffectiveStatus.Active, ".") { Descriptor = descriptor };
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new { schemaVersion = 1, lessons = new[] { rules[index] } }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            packages.Add(package);
+            files.Add(new(package.Id, ModFormat.Memoria, "tables/tutorial-unavailability.json", 1, () => bytes));
+        }
+        return GameplayTuningPolicy.FromCatalog(new(1, packages, files));
     }
 
     [Fact]

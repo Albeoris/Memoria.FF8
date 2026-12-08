@@ -16,7 +16,7 @@ internal sealed class LocalizationTutorialPreview : IDisposable
     private readonly BattlePreviewCanvas canvas;
     private long callbacks;
 
-    public LocalizationTutorialPreview(GameWorld world, NativeTutorialPlayer player, string? contentLanguage)
+    public LocalizationTutorialPreview(GameWorld world, INativeTutorialPresentation player, string? contentLanguage)
     {
         this.world = world;
         Player = player;
@@ -37,7 +37,7 @@ internal sealed class LocalizationTutorialPreview : IDisposable
         }
     }
 
-    internal NativeTutorialPlayer Player { get; }
+    internal INativeTutorialPresentation Player { get; }
 
     internal bool Advance(PlayerAction input)
     {

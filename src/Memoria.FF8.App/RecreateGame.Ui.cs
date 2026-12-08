@@ -1378,7 +1378,7 @@ internal sealed partial class RecreateGame
             SynchronizeUiMoviePause();
             return GameUiStatus()!;
         }
-        NativeTutorialPlayer? tutorial = world?.Tutorial;
+        INativeTutorialPresentation? tutorial = world?.Tutorial;
         if (tutorial is not null)
         {
             PresentTutorial(tutorial);

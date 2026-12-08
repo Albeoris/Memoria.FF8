@@ -54,7 +54,7 @@ public sealed class NativeGuardianForceAbilityIdentityMapTests
         items[57 * 4 + 1] = items[62 * 4 + 1] = 5;
         items[57 * 4 + 2] = 22;
         items[62 * 4 + 2] = 28;
-        NativeGuardianForceAbilityIdentity[] rules = [.. Enumerable.Range(1, 115).Select(id => new NativeGuardianForceAbilityIdentity(id >= 20 ? id + 6 : id, id)), new(22, 128, "fixture/inert-ability")];
+        NativeGuardianForceAbilityIdentity[] rules = [.. Enumerable.Range(1, 115).Select(id => new NativeGuardianForceAbilityIdentity(id >= 20 ? id + 6 : id, id)), new(20, 130, "fixture/inert-first"), new(21, 131, "fixture/inert-second"), new(22, 128, "fixture/inert-ability"), new(23, 132, "fixture/inert-last")];
         NativeGuardianForceAbilityIdentityMap map = new(1, Digest(selected), Digest(initial), rules, Enumerable.Range(2, 14).ToArray(), Digest(items));
         NormalizedGuardianForceAbilityResources normalized = map.Normalize(selected, initial, installedKernel, installedInitial);
         NativeCharacterVitals stock = NativeCharacterInitialization.Read(normalized.Initialization, normalized.Kernel, normalized.AbilityResource);
@@ -96,6 +96,18 @@ public sealed class NativeGuardianForceAbilityIdentityMapTests
         Assert.True(restored.GuardianForces[0].HasLearnedAbility(128));
         NativeCharacterVitals stockRestored = save.Restore(assets.ReadNewGameCharacterVitals());
         Assert.False(stockRestored.GuardianForces[0].HasLearnedAbility(128));
+
+        NativeTutorialCatalog tutorial = NativeTutorialCatalog.Read(assets.ReadNativeMemory(), assets.ReadResource(new ResourceKey("menu/mngrphd.bin")), assets.ReadResource(new ResourceKey("menu/mngrp.bin")), normalized.Initialization, normalized.Kernel, "en", normalized.AbilityResource);
+        NativeCharacterVitals copied = tutorial.CreateIsolatedParty(0);
+        NativeTutorialCatalog originalTutorial = assets.ReadNativeTutorialCatalog();
+        int tutorialGuardian = Array.FindIndex(originalTutorial.CreateIsolatedParty(0).GuardianForces, gf => gf.HasLearnedAbility(22));
+        Assert.InRange(tutorialGuardian, 0, 15);
+        Assert.True(copied.GuardianForces[tutorialGuardian].HasLearnedAbility(128));
+        Assert.False(copied.GuardianForces[tutorialGuardian].HasLearnedAbility(22));
+        Assert.Equal("fixture/inert-ability", copied.MenuDefinitions.FindExtension(128)!.Id);
+        Assert.DoesNotContain(copied.MenuDefinitions.CanonicalInitializationGuardianForces, id => id == tutorialGuardian);
+        Assert.NotEqual(originalTutorial.ResourceHash, tutorial.ResourceHash);
+        Assert.False(stock.GuardianForces[0].HasLearnedAbility(128));
     }
 
     [Fact]

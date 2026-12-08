@@ -20,7 +20,7 @@ public sealed partial class GameAssets
 
         public NativeTutorialCatalog ReadDemos()
         {
-            return NativeTutorialCatalog.Read(assets.ReadNativeMemory(), Header, Content, assets.Read("main", "init.out"), assets.Read("main", "kernel.bin"), assets.resources.Source.Language);
+            return NativeTutorialCatalog.Read(assets.ReadNativeMemory(), Header, Content, assets.Read("main", "init.out"), assets.Read("main", "kernel.bin"), assets.resources.Source.Language, NativeGuardianForceAbilityResource.Read(assets.resources));
         }
 
         public NativeTutorialBrowserCatalog ReadBrowser()
