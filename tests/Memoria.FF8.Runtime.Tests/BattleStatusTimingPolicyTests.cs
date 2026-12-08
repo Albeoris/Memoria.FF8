@@ -132,6 +132,36 @@ public sealed class BattleStatusTimingPolicyTests
     }
 
     [Theory]
+    [InlineData("enemy", 0x20000u, false)]
+    [InlineData("enemy", 0x40000u, false)]
+    [InlineData("enemy", 0x10u, true)]
+    [InlineData("listed", 0x40000u, true)]
+    [InlineData("party", 0x20000u, true)]
+    public void EnemyModelStatusProtectionPreservesTheChanceRollAndTheSelectedRecipient(string id, uint mask, bool applied)
+    {
+        BattleSession session = new(new()
+        {
+            StatusTimingPolicy = new(EnemyStatusProtections: [new(0x60000, [65])]),
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            NativeStatusRules = new(1, [.. new byte[14]]),
+            Combatants = [
+                new() { Id = "party", Name = "Party", IsPlayer = true, ModelId = 0, NativeStatusResistances = new byte[40] },
+                new() { Id = "listed", Name = "Listed", ModelId = 65, NativeStatusResistances = new byte[40] },
+                new() { Id = "enemy", Name = "Enemy", ModelId = 0, NativeStatusResistances = new byte[40] }]
+        }, BattleAtbMode.Normal);
+        BattleSnapshot before = session.Capture();
+        foreach (BattleSession resumed in new[] { session, BattleSession.Restore(before) })
+        {
+            BattleCombatant target = resumed.Combatants.Single(actor => actor.Id == id);
+            int resistanceIndex = 8 + System.Numerics.BitOperations.TrailingZeroCount(mask);
+            bool result = Assert.IsType<bool>(DetachedExpandedAiFixture.InvokeBattle(resumed, "TryApplyNativeStatus", target, resistanceIndex, mask, true, 0, 0, (byte)200, false));
+            Assert.Equal(applied, result);
+            Assert.Equal(applied, (target.NativeStatus1 & mask) != 0);
+            Assert.Equal(before.Random!.Draw(out _).Indexes.ToArray(), resumed.Capture().Random!.Indexes.ToArray());
+        }
+    }
+
+    [Theory]
     [InlineData(true, 0x0800u, true)]
     [InlineData(true, 0x0400u, false)]
     [InlineData(false, 0x0800u, false)]

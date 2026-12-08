@@ -122,7 +122,7 @@ public sealed partial class ModPackageInstaller
             || !NativeTutorialUnavailabilityMods.TryPrepare(catalog, out _, out diagnostics)
             || !FieldScriptMods.TryPrepare(catalog, out _, out diagnostics)
             || !BattleDrawMods.TryPrepare(catalog, out _, out diagnostics)
-            || !BattleStatusTimingMods.TryPrepare(catalog, out _, out diagnostics))
+            || !BattleStatusTimingMods.ValidateCompatibilityDocuments(catalog, out diagnostics))
         {
             throw new InvalidDataException(diagnostics[0].Message);
         }

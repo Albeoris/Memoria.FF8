@@ -1333,7 +1333,7 @@ public sealed partial class BattleSession
                 NativeStatusId.Poison or NativeStatusId.Blind or NativeStatusId.Silence or NativeStatusId.Sleep or NativeStatusId.Slow or NativeStatusId.Doom => 0.25,
                 _ => 0
             };
-            if (value > 0 && !BlocksAuthoredStatus(statuses, status))
+            if (value > 0 && !BlocksAuthoredStatus(target, statuses, status))
             {
                 int index = (int)status < 16 ? (int)status : (int)status - 8;
                 if (NativeStatusChanceSucceeds(target, index, actor.Magic, EffectiveStat(target, BattleStatId.Spirit), ResolveWeaponMagicPower(actor, native).StatusChance, null, status == NativeStatusId.Ko ? DeathResistanceBonus(target) : 0))

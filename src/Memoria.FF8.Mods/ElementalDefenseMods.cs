@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -35,22 +34,12 @@ public static class ElementalDefenseMods
         }
         try
         {
-            Document? document = JsonSerializer.Deserialize<Document>(ReadBounded(file, 4096), Json);
-            if (document is not { SchemaVersion: 1 } || !CompatibilityPackages.IsLogicalPath(document.SourcePath) || !document.SourcePath.EndsWith(".csv", StringComparison.OrdinalIgnoreCase) || !OfficialModCatalog.IsDigest(document.SourceSha256))
+            Document? document = JsonSerializer.Deserialize<Document>(VerifiedModTable.ReadBounded(file, 4096), Json);
+            if (document is not { SchemaVersion: 1 })
             {
                 throw new InvalidDataException("Elemental defense requires a versioned CSV reference with its SHA-256.");
             }
-            ModFormat format = file.CompatibilityDescriptor is null ? ModFormat.Memoria : ModFormat.Junction;
-            ModFile? source = catalog.FindAll(format, document.SourcePath).FirstOrDefault(candidate => candidate.PackageId.Equals(file.PackageId, StringComparison.OrdinalIgnoreCase));
-            if (source is null || source.ContentStamp is { Length: > MaximumTableBytes })
-            {
-                throw new InvalidDataException("The selected elemental defense CSV is missing or exceeds its size limit.");
-            }
-            byte[] data = ReadBounded(source, MaximumTableBytes);
-            if (!Convert.ToHexString(SHA256.HashData(data)).Equals(document.SourceSha256, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidDataException("The selected elemental defense CSV differs from its declared input.");
-            }
+            byte[] data = VerifiedModTable.ReadCsv(catalog, file, document.SourcePath, document.SourceSha256, MaximumTableBytes);
             NativeElementalDefenseTable table = ReadTable(data);
             prepared = (new EncodedResource(GameAssets.ElementalDefenseKey, Contract, catalog.Generation, $"{file.PackageId}:{file.RelativePath}", JsonSerializer.SerializeToUtf8Bytes(table)), file.PackageId);
             return true;
@@ -62,13 +51,6 @@ public static class ElementalDefenseMods
         }
     }
 
-    private static byte[] ReadBounded(ModFile file, int maximumBytes)
-    {
-        using MemoryStream data = new(new byte[maximumBytes]);
-        data.SetLength(0);
-        file.CopyTo(data);
-        return data.ToArray();
-    }
 
     internal static NativeElementalDefenseTable ReadTable(ReadOnlySpan<byte> data)
     {

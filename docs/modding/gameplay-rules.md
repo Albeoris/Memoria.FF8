@@ -76,6 +76,8 @@ Set `PresentTargetlessActionFailure` to 1 to play the caster's failed-action seq
 
 The `native-duel-sparse-links-v1` capability identifies engines that omit empty successor entries from both manual and automatic Duel selections while preserving valid links to move zero.
 
+A `gameplay/status-timing.json` rule can block incoming battle statuses by enemy model. Set `enemyStatusProtection.battleStatusMask` to the affected bits. Set `exceptModelsPath` and `exceptModelsSha256` to a CSV in the same package containing decimal enemy model IDs, one per line. Blank lines and comments starting with `#` are accepted. Listed enemies follow the regular status rules. All other enemies reject the specified statuses after the ordinary resistance roll. Cures and existing statuses keep their normal behavior. When several mods declare protection for the same status, the higher-priority mod supplies that status's table. The compatibility capability is `native-enemy-status-protection-v1`.
+
 A compatibility companion declaring this setting requires `native-battle-multi-item-v1`. Its ability fingerprint changes only for GF abilities that bind the configured command.
 
 ## Minor revival

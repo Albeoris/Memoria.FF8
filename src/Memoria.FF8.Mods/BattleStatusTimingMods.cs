@@ -7,6 +7,7 @@ namespace Memoria.FF8.Mods;
 
 public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IReadOnlySet<string> PackageIds)
 {
+    internal const string EnemyStatusProtectionCapability = "native-enemy-status-protection-v1";
     internal const string ClassicWaitConfigCapability = "native-classic-wait-config-v1";
     internal const string Contract = "native-status-timing-v1";
     public const string PayloadPath = "gameplay/status-timing.json";
@@ -21,9 +22,19 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
 
     private sealed record Document([property: JsonRequired] int SchemaVersion, BattleFatigueRule? Fatigue, BattleAutoRegenRule? AutoRegen, bool? PreserveCurseWhenIncapacitated,
         BattleAtbTimingRule? Atb, BattleStatusDurationRule? StatusDuration, BattleSummonTimingRule? Summon, BattleWaitTimingRule? Wait, BattleAutoStatusRule[]? AutoStatuses,
-        BattleInitialAtbRule? InitialAtb, BattleAutoBerserkRule? AutoBerserk, bool? InclusiveLowHitPointThreshold, bool? HideCurseInJunctionDefense, BattleDoubleStatusRule? DoubleStatus, BattleStatusProtectionRule? StatusProtection, uint[]? SuppressLevelUpBonusFlags, BattleRegenAmountRule? RegenAmount, BattlePoisonMitigationRule? PoisonMitigation, BattleEnemyCounterStatusRule? EnemyCounterStatus, int? ReturnDamageDivisor, BattleEnemyFormationHpRule[]? EnemyFormationHp, bool? AllowMagicalAuraAndCurseTogether, int[]? AutoPotionHighMissingHpItems, bool? ReadEnemyVitZeroResistance, uint? CardImmunityMask, uint? DevourImmunityMask, ushort? ClearBattleExitSavedStatuses, BattleGuardianStatusChanceRule? GuardianStatusChance, uint? EnemyCriticalStatusMask, bool? ShowStatusDuringEffects);
+        BattleInitialAtbRule? InitialAtb, BattleAutoBerserkRule? AutoBerserk, bool? InclusiveLowHitPointThreshold, bool? HideCurseInJunctionDefense, BattleDoubleStatusRule? DoubleStatus, BattleStatusProtectionRule? StatusProtection, uint[]? SuppressLevelUpBonusFlags, BattleRegenAmountRule? RegenAmount, BattlePoisonMitigationRule? PoisonMitigation, BattleEnemyCounterStatusRule? EnemyCounterStatus, int? ReturnDamageDivisor, BattleEnemyFormationHpRule[]? EnemyFormationHp, bool? AllowMagicalAuraAndCurseTogether, int[]? AutoPotionHighMissingHpItems, bool? ReadEnemyVitZeroResistance, uint? CardImmunityMask, uint? DevourImmunityMask, ushort? ClearBattleExitSavedStatuses, BattleGuardianStatusChanceRule? GuardianStatusChance, uint? EnemyCriticalStatusMask, bool? ShowStatusDuringEffects, EnemyStatusProtectionSource? EnemyStatusProtection);
+
+    internal static bool ValidateCompatibilityDocuments(ModCatalogSnapshot catalog, out IReadOnlyList<ModDiagnostic> diagnostics)
+    {
+        return Read(catalog, resolveReferencedTables: false, out _, out diagnostics);
+    }
 
     public static bool TryPrepare(ModCatalogSnapshot catalog, out BattleStatusTimingMods result, out IReadOnlyList<ModDiagnostic> diagnostics)
+    {
+        return Read(catalog, resolveReferencedTables: true, out result, out diagnostics);
+    }
+
+    private static bool Read(ModCatalogSnapshot catalog, bool resolveReferencedTables, out BattleStatusTimingMods result, out IReadOnlyList<ModDiagnostic> diagnostics)
     {
         if (catalog.PreparedBattleStatusTimingMods is { } prepared)
         {
@@ -60,6 +71,7 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
         BattleGuardianStatusChanceRule? guardianStatusChance = null;
         uint? enemyCriticalStatusMask = null;
         bool? showStatusDuringEffects = null;
+        Dictionary<uint, BattleEnemyStatusProtectionRule> enemyStatusProtections = [];
         Dictionary<byte, BattleEnemyFormationHpRule> enemyFormationHp = [];
         Dictionary<uint, BattleAutoStatusRule> autoStatuses = [];
         HashSet<string> owners = new(StringComparer.OrdinalIgnoreCase);
@@ -87,7 +99,7 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
                 }
                 byte[] source = file.ReadBytes();
                 Document? document = source.Length <= MaximumSize ? JsonSerializer.Deserialize<Document>(source, Json) : null;
-                if (document is not { SchemaVersion: 1 } || document is { Fatigue: null, AutoRegen: null, PreserveCurseWhenIncapacitated: null, Atb: null, StatusDuration: null, Summon: null, Wait: null, AutoStatuses: null or { Length: 0 }, InitialAtb: null, AutoBerserk: null, InclusiveLowHitPointThreshold: null, HideCurseInJunctionDefense: null, DoubleStatus: null, StatusProtection: null, SuppressLevelUpBonusFlags: null or { Length: 0 }, RegenAmount: null, PoisonMitigation: null, EnemyCounterStatus: null, ReturnDamageDivisor: null, EnemyFormationHp: null or { Length: 0 }, AllowMagicalAuraAndCurseTogether: null, AutoPotionHighMissingHpItems: null or { Length: 0 }, ReadEnemyVitZeroResistance: null, CardImmunityMask: null, DevourImmunityMask: null, ClearBattleExitSavedStatuses: null, GuardianStatusChance: null, EnemyCriticalStatusMask: null, ShowStatusDuringEffects: null })
+                if (document is not { SchemaVersion: 1 } || document is { Fatigue: null, AutoRegen: null, PreserveCurseWhenIncapacitated: null, Atb: null, StatusDuration: null, Summon: null, Wait: null, AutoStatuses: null or { Length: 0 }, InitialAtb: null, AutoBerserk: null, InclusiveLowHitPointThreshold: null, HideCurseInJunctionDefense: null, DoubleStatus: null, StatusProtection: null, SuppressLevelUpBonusFlags: null or { Length: 0 }, RegenAmount: null, PoisonMitigation: null, EnemyCounterStatus: null, ReturnDamageDivisor: null, EnemyFormationHp: null or { Length: 0 }, AllowMagicalAuraAndCurseTogether: null, AutoPotionHighMissingHpItems: null or { Length: 0 }, ReadEnemyVitZeroResistance: null, CardImmunityMask: null, DevourImmunityMask: null, ClearBattleExitSavedStatuses: null, GuardianStatusChance: null, EnemyCriticalStatusMask: null, ShowStatusDuringEffects: null, EnemyStatusProtection: null })
                 {
                     throw new InvalidDataException("Battle status timing requires bounded schema version 1 rule definitions.");
                 }
@@ -100,6 +112,23 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
                 document.AutoBerserk?.Validate();
                 document.DoubleStatus?.Validate();
                 document.StatusProtection?.Validate();
+                if (document.EnemyStatusProtection is { } protection)
+                {
+                    protection.Validate();
+                    BattleEnemyStatusProtectionRule? resolved = resolveReferencedTables ? protection.Read(catalog, file) : null;
+                    for (uint remaining = protection.BattleStatusMask; remaining != 0; remaining &= remaining - 1)
+                    {
+                        uint bit = remaining & (0u - remaining);
+                        if (!declarations.Add((package.Id, $"EnemyStatusProtection.{bit}")))
+                        {
+                            throw new InvalidDataException($"'{package.Name}' declares enemy status protection more than once for the same status.");
+                        }
+                        if (resolved is not null && enemyStatusProtections.TryAdd(bit, resolved with { BattleStatusMask = bit }))
+                        {
+                            owners.Add(package.Id);
+                        }
+                    }
+                }
                 document.RegenAmount?.Validate();
                 document.PoisonMitigation?.Validate();
                 document.EnemyCounterStatus?.Validate();
@@ -231,7 +260,7 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
             || statusProtection is not null || suppressedLevelUpBonuses != 0 || regenAmount is not null || poisonMitigation is not null || enemyCounterStatus is not null
             || returnDamageDivisor is not null || enemyFormationHp.Count != 0 || allowMagicalAuraAndCurseTogether is true || autoPotionHighMissingHpItems is not null
             || readEnemyVitZeroResistance is true || cardImmunityMask is not null || devourImmunityMask is not null || clearBattleExitSavedStatuses.GetValueOrDefault() != 0
-            || guardianStatusChance is not null || enemyCriticalStatusMask is not null || showStatusDuringEffects == true;
+            || guardianStatusChance is not null || enemyCriticalStatusMask is not null || showStatusDuringEffects == true || enemyStatusProtections.Count > 0;
         BattleStatusTimingPolicy? policy = hasRules ? new(
             Fatigue: fatigue, AutoRegen: autoRegen, PreserveCurseWhenIncapacitated: preserveCurse is true,
             Atb: atb, StatusDuration: duration, Summon: summon, Wait: wait, AutoStatuses: permanent, InitialAtb: initialAtb,
@@ -241,7 +270,7 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
             EnemyFormationHp: enemyFormationHp.Values.ToImmutableArray(), AllowMagicalAuraAndCurseTogether: allowMagicalAuraAndCurseTogether is true,
             AutoPotionHighMissingHpItems: autoPotionHighMissingHpItems is null ? default : [.. autoPotionHighMissingHpItems], ReadEnemyVitZeroResistance: readEnemyVitZeroResistance is true,
             CardImmunityMask: cardImmunityMask, DevourImmunityMask: devourImmunityMask, ClearBattleExitSavedStatuses: clearBattleExitSavedStatuses.GetValueOrDefault(), GuardianStatusChance: guardianStatusChance,
-            EnemyCriticalStatusMask: enemyCriticalStatusMask, ShowStatusDuringEffects: showStatusDuringEffects ?? false)
+            EnemyCriticalStatusMask: enemyCriticalStatusMask, ShowStatusDuringEffects: showStatusDuringEffects ?? false, EnemyStatusProtections: enemyStatusProtections.Values.ToImmutableArray())
             : null;
         result = errors.Count == 0 ? new(policy, owners) : new(null, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
         diagnostics = errors.AsReadOnly();

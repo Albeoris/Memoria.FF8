@@ -81,6 +81,7 @@ internal static class CompatibilityPackages
         NativeEffectPresentationPolicies.InnateStatusMissFeedbackCapability,
         NativeActionFormulaResources.TargetMissingHpPowerCapability,
         BattleStatusTimingMods.ClassicWaitConfigCapability,
+        BattleStatusTimingMods.EnemyStatusProtectionCapability,
         NativeGameplayRules.Contract,
         NativeGameplayRules.MultiItemCapability,
         NativeGameplayRules.HealingStatCapability,

@@ -222,7 +222,7 @@ public sealed partial class BattleSession
         NativeStatusId semanticStatus = status == NativeStatusId.Invincible && UsesDoubleStatusAlias ? NativeStatusId.Double : status;
         if (HasNativeAngelWing(target) && policy.BlockedIncomingStatuses.Contains(semanticStatus) ||
             semanticStatus == NativeStatusId.Invincible && (!target.IsPlayer || HasUsedInvincibility(target)) ||
-            policy.ExcludedUtilityStatuses.Contains(semanticStatus) || BlocksAuthoredStatus(battle, status) ||
+            policy.ExcludedUtilityStatuses.Contains(semanticStatus) || BlocksAuthoredStatus(target, battle, status) ||
             (saved & 0x40) != 0 && status is NativeStatusId.Ko or NativeStatusId.Doom ||
             (battle & 0x2000000) != 0 && status is NativeStatusId.Silence or NativeStatusId.Berserk or NativeStatusId.Confuse)
         {

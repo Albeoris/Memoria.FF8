@@ -11,15 +11,17 @@ public sealed partial class BattleSession
         return UsesDoubleStatusAlias ? BattleDoubleStatusRule.Project(statuses) : statuses;
     }
 
-    private bool BlocksAuthoredStatus(uint current, uint incoming, bool battle)
+    private bool BlocksAuthoredStatus(BattleCombatant recipient, uint current, uint incoming, bool battle)
     {
-        return definition.StatusTimingPolicy?.StatusProtection?.Blocks(current, incoming, battle) == true;
+        BattleStatusTimingPolicy? policy = definition.StatusTimingPolicy;
+        return policy?.StatusProtection?.Blocks(current, incoming, battle) == true ||
+            battle && policy is { EnemyStatusProtections.IsDefaultOrEmpty: false } && policy.EnemyStatusProtections.Any(rule => rule.Blocks(recipient, incoming));
     }
 
-    private bool BlocksAuthoredStatus(uint current, NativeStatusId incoming)
+    private bool BlocksAuthoredStatus(BattleCombatant recipient, uint current, NativeStatusId incoming)
     {
         int bit = (int)incoming;
-        return BlocksAuthoredStatus(current, 1u << (bit < 16 ? bit : bit - 16), bit >= 16);
+        return BlocksAuthoredStatus(recipient, current, 1u << (bit < 16 ? bit : bit - 16), bit >= 16);
     }
 
     private const int NativeRegenTimer = 4;

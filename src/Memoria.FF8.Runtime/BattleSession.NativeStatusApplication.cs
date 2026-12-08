@@ -86,7 +86,7 @@ public sealed partial class BattleSession
         if (battle)
         {
             if (invincibility && !recipient.IsPlayer || (saved & 0x40) != 0 && (mask & 0x400) != 0 || (statuses & 0x2000000) != 0 && (mask & 0x4000) != 0
-                || BlocksAuthoredStatus(statuses, mask, battle: true))
+                || BlocksAuthoredStatus(recipient, statuses, mask, battle: true))
             {
                 return false;
             }
@@ -109,7 +109,7 @@ public sealed partial class BattleSession
         {
             //491940/4935A0 set E29 before492090;48F9F0 then allows revival's Death on Zombie.
             if (!revival && ((saved & 0x40) != 0 && (mask & 1) != 0 || recipient.HasAutoBerserk && (mask & 0x20) != 0
-                || BlocksAuthoredStatus(statuses, mask, battle: false)) || (statuses & 0x2000000) != 0 && (mask & 0x30) != 0)
+                || BlocksAuthoredStatus(recipient, statuses, mask, battle: false)) || (statuses & 0x2000000) != 0 && (mask & 0x30) != 0)
             {
                 return false;
             }

@@ -179,7 +179,7 @@ public sealed partial class BattleSession
         ushort saved = NativeSavedStatusBits(target);
         if (mask == 0 || (statuses & mask) != 0 || (saved & 5) != 0 || (statuses & (0x200000 | ActiveInvincibilityMask)) != 0 ||
             (action.Element & 8) != 0 && (statuses & 0x2000) != 0 ||
-            BlocksAuthoredStatus(statuses, mask, battle: true) || !StatusStatRules.TryGetStatusId(false, mask, out NativeStatusId status))
+            BlocksAuthoredStatus(target, statuses, mask, battle: true) || !StatusStatRules.TryGetStatusId(false, mask, out NativeStatusId status))
         {
             return false;
         }
@@ -246,12 +246,12 @@ public sealed partial class BattleSession
                 int damageSpirit = NativeMagicDamageSpirit(target, currentSavedStatuses, currentStatuses);
                 int damage = ForecastMagicHit(actor, target, native, powers[cast], damageSpirit, currentStatuses, draw(), target.CurrentHp - total);
                 if (canApplyPoison && (currentSavedStatuses & SavedPoisonMask) == 0 &&
-                    NativeStatusChanceSucceeds(target, (int)NativeStatusId.Poison, powers[cast], spirit, statusChance, draw) && !BlocksAuthoredStatus(currentStatuses, SavedPoisonMask, battle: false))
+                    NativeStatusChanceSucceeds(target, (int)NativeStatusId.Poison, powers[cast], spirit, statusChance, draw) && !BlocksAuthoredStatus(target, currentStatuses, SavedPoisonMask, battle: false))
                 {
                     currentSavedStatuses |= SavedPoisonMask;
                 }
                 if (resistanceIndex >= 0 && (currentStatuses & statusMask) == 0 &&
-                    NativeStatusChanceSucceeds(target, resistanceIndex, powers[cast], spirit, statusChance, draw) && !BlocksAuthoredStatus(currentStatuses, statusMask, battle: true))
+                    NativeStatusChanceSucceeds(target, resistanceIndex, powers[cast], spirit, statusChance, draw) && !BlocksAuthoredStatus(target, currentStatuses, statusMask, battle: true))
                 {
                     currentStatuses |= statusMask;
                 }

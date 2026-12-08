@@ -273,6 +273,17 @@ public sealed class CompatibilityDistributionTests : IDisposable
         {
             Assert.Contains(package.Compatibility.Features, feature => feature.Id == "duel-sparse-links" && feature.IsReviewedEquivalent && feature.IsNotice);
         }
+        if (pinned.RequiredCapabilities.Contains(BattleStatusTimingMods.EnemyStatusProtectionCapability))
+        {
+            Assert.Contains(package.Compatibility.Features, feature => feature.Id == "enemy-double-triple-protection" && feature.EffectiveEnabled);
+            Assert.True(BattleStatusTimingMods.TryPrepare(runtime.Catalog, out BattleStatusTimingMods protections, out var issues), string.Join("\n", issues.Select(issue => issue.Message)));
+            Assert.NotNull(protections.Policy);
+            foreach (uint mask in new uint[] { 0x20000, 0x40000 })
+            {
+                var rule = Assert.Single(protections.Policy.EnemyStatusProtections, rule => rule.BattleStatusMask == mask);
+                Assert.Equal(new[] { 65, 71, 78, 116, 121, 122, 145 }, rule.ExceptModels);
+            }
+        }
         if (pinned.RequiredCapabilities.Contains(NativeGameplayRules.TargetlessActionFailureCapability))
         {
             Assert.Contains(package.Compatibility.Features, feature => feature.Id == "targetless-action-failure" && feature.EffectiveEnabled);

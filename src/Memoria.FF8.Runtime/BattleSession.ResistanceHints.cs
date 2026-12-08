@@ -149,7 +149,7 @@ public sealed partial class BattleSession
         for (ulong mask = profile.StatusMask; mask != 0; mask &= mask - 1)
         {
             NativeStatusId status = (NativeStatusId)BitOperations.TrailingZeroCount(mask);
-            if (BlocksAuthoredStatus(NativeBattleStatusBits(target), status))
+            if (BlocksAuthoredStatus(target, NativeBattleStatusBits(target), status))
             {
                 continue;
             }
