@@ -6,6 +6,7 @@ using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.App.Tests;
 
+[Collection("Installed compatibility profile")]
 public sealed class NativeCommandVariantInstalledTests
 {
     [Theory]

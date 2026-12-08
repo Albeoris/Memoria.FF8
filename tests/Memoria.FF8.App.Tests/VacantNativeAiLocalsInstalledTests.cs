@@ -4,6 +4,7 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
+[Collection("Installed compatibility profile")]
 public sealed class VacantNativeAiLocalsInstalledTests
 {
     [Fact]

@@ -8,6 +8,7 @@ using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 
 namespace Memoria.FF8.App.Tests;
 
+[Collection("Installed compatibility profile")]
 public sealed class InstalledBattleModelTableTests
 {
     [Fact]
