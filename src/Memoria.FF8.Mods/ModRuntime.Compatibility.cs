@@ -28,6 +28,7 @@ public sealed partial class ModRuntime
             || path.Equals(GuardianForceRules.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(VibrationProfileMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || DrawPointMods.IsPath(path)
+            || NativeDataResourceFiles.IsBattleModelTable(path)
             || NativeTableMods.IsPath(path);
     }
 
@@ -38,11 +39,11 @@ public sealed partial class ModRuntime
             return package;
         }
         ModDiagnostic? fallback = diagnostics.FirstOrDefault(diagnostic => diagnostic.PackageId == package.Id
-            && diagnostic.Code is "Junction.BattleTextureFallback" or "Junction.FieldModelFallback" or "resource-rejected");
+            && diagnostic.Code is "Junction.BattleTextureFallback" or "Junction.FieldModelFallback" or "Junction.UnsupportedNativeFamily" or "resource-rejected" or "resource-unused");
         return fallback is null ? package : package with { Compatibility = compatibility with
         {
             Support = CompatibilitySupport.Partial,
-            Message = fallback.Message
+            Message = compatibility.Message ?? fallback.Message
         } };
     }
 
@@ -118,12 +119,15 @@ public sealed partial class ModRuntime
             HashSet<string> featureIds = new(StringComparer.Ordinal);
             Dictionary<CompatibilityMount, (InstalledCompatibility Owner, byte[] Content)> mounts = [];
             List<string> failed = [];
+            HashSet<string> attributedSources = new(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, IReadOnlyList<string>> inactiveAttributions = new(StringComparer.OrdinalIgnoreCase);
             foreach (InstalledCompatibility installed in (profileAdmissions.GetValueOrDefault(package.Id) ?? []).Concat(FindInstalledCompatibility(package, failed, compatibilityIndex)))
             {
                 installedReleases.Add(installed.Release);
                 receiptRoots.Add(installed.ReceiptRoot!);
                 IReadOnlyDictionary<string, JunctionHextSection> matches = CompatibilityPackages.MatchSections(installed.Release, package);
                 Lazy<IReadOnlyDictionary<string, JunctionHextSection>> evidence = new(() => CompatibilityPackages.MatchSections(installed.Release, package, includeConflictedEvidence: true));
+                HashSet<string> effectiveFeatures = new(StringComparer.Ordinal);
                 foreach (CompatibilityFeature feature in installed.Manifest.Features)
                 {
                     if (!featureIds.Add(feature.Id))
@@ -156,7 +160,7 @@ public sealed partial class ModRuntime
                         }
                         else
                         {
-                            documentedDifferences.UnionWith(present.Where(section => matches.Values.Contains(section, ReferenceEqualityComparer.Instance)));
+                            documentedDifferences.UnionWith(present);
                         }
                     }
                     List<(CompatibilityMount Mount, byte[] Content)> decoded = [];
@@ -209,6 +213,7 @@ public sealed partial class ModRuntime
                     {
                         continue;
                     }
+                    effectiveFeatures.Add(feature.Id);
                     foreach ((CompatibilityMount mount, byte[] content) in (feature.Mount ?? []).Select(mount => (mount, installed.Files[mount.Path])).Concat(decoded))
                     {
                         if (mounts.TryGetValue(mount, out var previousMount) && !content.AsSpan().SequenceEqual(previousMount.Content))
@@ -218,29 +223,58 @@ public sealed partial class ModRuntime
                         mounts[mount] = (installed, content);
                     }
                 }
+                foreach (CompatibilitySourceAttribution attribution in installed.Manifest.SourceAttributions ?? [])
+                {
+                    string[] inactive = attribution.RequiresFeatures.Where(id => !effectiveFeatures.Contains(id)).ToArray();
+                    if (inactive.Length == 0)
+                    {
+                        attributedSources.Add(attribution.Source);
+                    }
+                    else
+                    {
+                        inactiveAttributions[attribution.Source] = inactive;
+                    }
+                }
             }
 
-            string[] pendingDirectives = (package.JunctionMetadata?.InertNativeDirectives ?? []).Concat(selectedLibraries.Where(path => !describedLibraries.Contains(path)).Select(path => "LoadLibrary " + path)).ToArray();
+            string[] pendingDirectives = (package.JunctionMetadata?.InertNativeDirectives ?? []).Concat(selectedLibraries.Where(path => !describedLibraries.Contains(path)).Select(path => "LoadLibrary " + path))
+                .Where(directive => !attributedSources.Contains(directive)).ToArray();
             foreach (string directive in pendingDirectives)
             {
-                string reason = $"There is no native implementation for {directive}.";
+                string reason = inactiveAttributions.TryGetValue(directive, out IReadOnlyList<string>? inactive)
+                    ? $"Its managed compatibility features are inactive: {string.Join(", ", inactive)}."
+                    : $"There is no native implementation for {directive}.";
                 states.Add(new($"unavailable/{states.Count}", new Dictionary<string, string> { ["en"] = directive }, new Dictionary<string, string> { ["en"] = reason }, false, false, false, reason, []) { IsNotice = true });
             }
 
             foreach (JunctionHextDocument document in package.JunctionHextDocuments)
             {
-                foreach (JunctionHextSection section in document.Sections.Where(section => !covered.Contains(section) && !documentedDifferences.Contains(section)))
+                bool interpretable = document.IsComplete && !package.IsJunctionHextProfileIndeterminate(document.TargetProfile);
+                var unmatched = document.Sections.Where(section => !covered.Contains(section) && !documentedDifferences.Contains(section) &&
+                    (!interpretable || !section.IsValid || section.Writes.Count != 0));
+                foreach (var group in unmatched.GroupBy(UnsupportedPatchReason))
                 {
-                    JunctionHextConflict? conflict = package.JunctionHextConflicts.FirstOrDefault(conflict => ReferenceEquals(conflict.First.Section, section) || ReferenceEquals(conflict.Second.Section, section));
-                    string reason = conflict is not null ? DescribeCompatibilityConflict(conflict)
-                        : !document.IsComplete || !section.IsValid || package.IsJunctionHextProfileIndeterminate(document.TargetProfile) ? "This patch target could not be parsed safely."
-                        : "No verified compatibility feature covers this section.";
-                    string label = string.IsNullOrWhiteSpace(section.Heading) ? "General" : section.Heading;
-                    states.Add(new($"unavailable/{states.Count}", new Dictionary<string, string> { ["en"] = label }, new Dictionary<string, string> { ["en"] = reason }, false, false, false, reason, [section.Source])
+                    JunctionHextSection[] sections = group.ToArray();
+                    string label = sections.Length == 1 ? SectionLabel(sections[0]) : Path.GetFileName(document.SourcePath);
+                    string reason = sections.Length == 1 || group.Key != "No verified compatibility feature covers this section." ? group.Key
+                        : $"No verified compatibility feature covers {sections.Length} sections of this patch.";
+                    states.Add(new($"unavailable/{states.Count}", new Dictionary<string, string> { ["en"] = label }, new Dictionary<string, string> { ["en"] = reason }, false, false, false, reason, sections.Select(section => section.Source).ToArray())
                     {
-                        SourceHeadings = [label]
+                        SourceHeadings = sections.Select(SectionLabel).ToArray(),
+                        IsNotice = true
                     });
                 }
+
+                string UnsupportedPatchReason(JunctionHextSection section)
+                {
+                    JunctionHextConflict? conflict = package.JunctionHextConflicts.FirstOrDefault(conflict =>
+                        ReferenceEquals(conflict.First.Section, section) || ReferenceEquals(conflict.Second.Section, section));
+                    return conflict is not null ? DescribeCompatibilityConflict(conflict)
+                        : !interpretable || !section.IsValid ? "This patch target could not be parsed safely."
+                        : "No verified compatibility feature covers this section.";
+                }
+
+                static string SectionLabel(JunctionHextSection section) => string.IsNullOrWhiteSpace(section.Heading) ? "General" : section.Heading;
             }
 
             if (failed.Count > 0 && installedReleases.Count == 0 && package.RequestedEnabled

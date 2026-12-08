@@ -45,10 +45,15 @@ internal sealed record CompatibilityDecode(string Contract, string Section)
 
 internal sealed record CompatibilityFeature(string Id, IReadOnlyDictionary<string, string> Name, IReadOnlyDictionary<string, string> Description, IReadOnlyList<string> RequiresAll, IReadOnlyList<CompatibilityResource>? RequiresResources, IReadOnlyList<CompatibilityMount>? Mount, bool DefaultEnabled, IReadOnlyList<CompatibilityDecode>? Decode = null, IReadOnlyList<string>? Covers = null, IReadOnlyDictionary<string, string>? Notice = null, bool ReviewedEquivalent = false, IReadOnlyList<string>? SourceLibraries = null);
 
+internal sealed record CompatibilitySourceAttribution(string Source, IReadOnlyList<string> RequiresFeatures);
+
 internal sealed record CompatibilityManifest(int SchemaVersion, string Kind, string Id, string Version, CompatibilityParent Parent, string TargetProfile, string ExecutableSha256, string FingerprintFormat, IReadOnlyList<string> RequiredCapabilities, IReadOnlyList<CompatibilitySection> Sections, IReadOnlyList<CompatibilityFeature> Features)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CompatibilityProfileAdmission? ProfileAdmission { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<CompatibilitySourceAttribution>? SourceAttributions { get; init; }
 }
 
 internal sealed record InstalledCompatibility(CompatibilityRelease Release, CompatibilityManifest Manifest, NativeModDescriptor Descriptor, IReadOnlyDictionary<string, byte[]> Files)
@@ -61,6 +66,7 @@ internal static class CompatibilityPackages
     internal const string FingerprintFormat = "hext-rva-write-le-v1";
     internal const string ProfileAdmissionContract = "junction-profile-admission-v1";
     internal const string SourceLibrariesCapability = "junction-source-libraries-v1";
+    internal const string SourceAttributionCapability = "junction-source-attribution-v1";
     internal const string DirectoryName = "Compatibility";
     internal const string ManifestName = "compatibility.json";
     internal const long MaximumArtifactBytes = 16 * 1024 * 1024;
@@ -77,6 +83,7 @@ internal static class CompatibilityPackages
     {
         ProfileAdmissionContract,
         SourceLibrariesCapability,
+        SourceAttributionCapability,
         StartupArtworkSlides.Contract,
         NativeEffectPresentationPolicies.InnateStatusMissFeedbackCapability,
         NativeActionFormulaResources.TargetMissingHpPowerCapability,
@@ -254,7 +261,7 @@ internal static class CompatibilityPackages
                 || feature.ReviewedEquivalent && feature.Notice is null
                 || feature.SourceLibraries is { } libraries && (release.ProfileAdmission is null || !contracts.Contains(SourceLibrariesCapability) || libraries.Count is 0 or > 64
                     || libraries.Any(path => !IsLogicalPath(path) || path != path.ToLowerInvariant() || !path.EndsWith(".dll", StringComparison.Ordinal) || !claimedLibraries.Add(path)))
-                || feature.Mount is { } mounts && (mounts.Any(mount => mount is null || mount.Contract is DrawPointMods.DocumentContract or ProfileAdmissionContract or SourceLibrariesCapability or BattleStatusTimingMods.ClassicWaitConfigCapability || !contracts.Contains(mount.Contract) || !IsLogicalPath(mount.Path)
+                || feature.Mount is { } mounts && (mounts.Any(mount => mount is null || mount.Contract is DrawPointMods.DocumentContract or ProfileAdmissionContract or SourceLibrariesCapability or SourceAttributionCapability or BattleStatusTimingMods.ClassicWaitConfigCapability || !contracts.Contains(mount.Contract) || !IsLogicalPath(mount.Path)
                     || !mount.Path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || mount.Path is ManifestName or NativeModDescriptor.FileName || !available.Contains(mount.Path))
                     || mounts.Distinct().Count() != mounts.Count)
                 || feature.Decode is { } decoders && (decoders.Count > 8 || decoders.Any(decoder => decoder is null || !contracts.Contains(decoder.Contract)
@@ -284,6 +291,11 @@ internal static class CompatibilityPackages
                 usedPaths.Add(mount.Path);
             }
         }
+        if (contracts.Contains(SourceAttributionCapability) != (manifest.SourceAttributions is not null) ||
+            manifest.SourceAttributions is { } attributions && !ValidSourceAttributions(attributions, featureIds, claimedLibraries, release.ProfileAdmission))
+        {
+            throw new InvalidDataException("A compatibility source attribution requires an authenticated parent and distinct native features in the same receipt.");
+        }
         if (!usedPaths.SetEquals(available))
         {
             throw new InvalidDataException("The compatibility payload includes files outside its declared feature mounts.");
@@ -294,6 +306,38 @@ internal static class CompatibilityPackages
     private static bool IsDecoderContract(string contract)
     {
         return contract is AngelWingContract or DrawPointMods.Contract or DrawPointMods.DocumentContract or ScanTextContract or TripleTriadDefinitionsContract or TripleTriadTextContract or SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.DamageStagesContract or NativeActionFormulaResources.WeaponDamageContract or NativeBattleEffectScriptPolicies.Contract;
+    }
+
+    private static bool ValidSourceAttributions(IReadOnlyList<CompatibilitySourceAttribution> attributions, HashSet<string> featureIds, HashSet<string> claimedLibraries, CompatibilityProfileAdmission? admission)
+    {
+        if (admission is null || attributions.Count is < 1 or > 64)
+        {
+            return false;
+        }
+        HashSet<string> claimed = new(StringComparer.OrdinalIgnoreCase);
+        foreach (CompatibilitySourceAttribution attribution in attributions)
+        {
+            if (attribution?.Source is not { Length: > 0 and <= 240 } source || !claimed.Add(source) ||
+                attribution.RequiresFeatures is not { Count: > 0 and <= 64 } required || required.Any(id => !featureIds.Contains(id)) ||
+                required.Distinct(StringComparer.Ordinal).Count() != required.Count)
+            {
+                return false;
+            }
+            const string loadLibrary = "LoadLibrary ";
+            if (source.StartsWith(loadLibrary, StringComparison.Ordinal))
+            {
+                string path = source[loadLibrary.Length..];
+                if (!IsLogicalPath(path) || path != path.ToLowerInvariant() || !path.EndsWith(".dll", StringComparison.Ordinal) || claimedLibraries.Contains(path))
+                {
+                    return false;
+                }
+            }
+            else if (source is not ("FFNx ff8_fps_limiter=2" or "FFNx use_external_sfx=true"))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     internal static JunctionHextDocument RequireReviewedDocument(CompatibilityDecode decoder, JunctionHextSection anchor, ModPackage parent)

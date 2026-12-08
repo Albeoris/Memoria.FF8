@@ -79,6 +79,59 @@ public sealed class CompatibilityDistributionTests : IDisposable
     }
 
     [Fact]
+    public void SourceAttributionsFollowAllTheirManagedFeaturesAndKeepUnrelatedGaps()
+    {
+        string parent = Path.Combine(Mods, "Junction", "profile.iroj");
+        Directory.CreateDirectory(Path.GetDirectoryName(parent)!);
+        string details = $"""
+            <ModInfo>
+                <ID>{ParentId}</ID><Name>Profile fixture</Name><Version>2.13</Version>
+                <LoadLibrary>Content\Fixture.dll</LoadLibrary>
+                <FFNxConfig><ff8_fps_limiter>2</ff8_fps_limiter><use_external_sfx>true</use_external_sfx></FFNxConfig>
+                <ModFolder Folder="Content"/>
+            </ModInfo>
+            """;
+        const string extraPatch = "# Offset prelude\n+10\n# First unimplemented write\n401200 = 11\n# Second unimplemented write\n401201 = 22\n";
+        JunctionImporterTests.WriteArchive(parent, 0x10002, ("mod.xml", 0, Encoding.UTF8.GetBytes(details)),
+            ("Content/Fixture.dll", 0, [0x4d, 0x5a]), ("Content/example.bin", 0, [8]),
+            ("Content/hext/ff8/en_nv/fixture.hext", 0, Encoding.UTF8.GetBytes(ParentPatch)),
+            ("Content/hext/ff8/en_nv/gaps.hext", 0, Encoding.UTF8.GetBytes(extraPatch)));
+        CompatibilityProfileAdmission admission = new(Digest(File.ReadAllBytes(parent)), []);
+        CompatibilitySourceAttribution[] attributions =
+        [
+            new("LoadLibrary content/fixture.dll", ["first-feature", "second-feature"]),
+            new("FFNx ff8_fps_limiter=2", ["first-feature"])
+        ];
+        (CompatibilityRelease release, byte[] archive) = BuildArtifact("1.0.0", admission: admission, sourceAttributions: attributions);
+        Directory.CreateDirectory(Index);
+        File.WriteAllBytes(Path.Combine(Index, "compatibility-v1.json"), IndexDocument(1, release));
+        string archivePath = Path.Combine(root, "compatibility.zip");
+        File.WriteAllBytes(archivePath, archive);
+        ModPackageInstaller installer = new(ModPackageInstaller.StateDirectoryFor(Mods), Mods, "Classic/en/fixture");
+        installer.InstallCompatibility(archivePath, release, CancellationToken.None);
+        using ModRuntime runtime = OpenRuntime("Classic");
+        Publish(runtime);
+
+        ModPackage package = Assert.Single(runtime.InstalledPackages);
+        Assert.Equal(ModEffectiveStatus.Active, package.Status);
+        Assert.DoesNotContain(runtime.Catalog.Files, file => file.RelativePath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(package.Compatibility!.Features, HasAttributedSource);
+        Assert.Contains(package.Compatibility.Features, entry => entry.Name["en"] == "FFNx use_external_sfx=true");
+        CompatibilityFeatureState unsupported = Assert.Single(package.Compatibility.Features, entry => entry.Name["en"] == "gaps.hext");
+        Assert.Equal(2, unsupported.Sources.Count);
+        Assert.Equal(new[] { "First unimplemented write", "Second unimplemented write" }, unsupported.SourceHeadings);
+
+        Assert.True(runtime.SetBehaviorSetting(package.Id, "compatibility", "second-feature", 0).Success);
+        Publish(runtime);
+        CompatibilityFeatureState inactive = Assert.Single(Assert.Single(runtime.InstalledPackages).Compatibility!.Features, HasAttributedSource);
+        Assert.Contains("second-feature", inactive.UnavailableReason);
+        Assert.StartsWith("LoadLibrary ", inactive.Name["en"], StringComparison.OrdinalIgnoreCase);
+
+        static bool HasAttributedSource(CompatibilityFeatureState state) => state.Name["en"].StartsWith("LoadLibrary ", StringComparison.OrdinalIgnoreCase)
+            || state.Name["en"] == "FFNx ff8_fps_limiter=2";
+    }
+
+    [Fact]
     public async Task ExactProfileCanAcquireWhileBlockedAndNeverMountsDeclaredLibraries()
     {
         Guid substituted = new("4622c469-cb18-475a-baae-a1ed4882812f");
@@ -232,6 +285,15 @@ public sealed class CompatibilityDistributionTests : IDisposable
         Assert.Equal(CompatibilitySupport.Partial, package.Compatibility!.Support);
         Assert.Equal(pinned.Latest.Version, package.PinnedCompatibilityReleases.Single().Latest.Version);
         Assert.DoesNotContain(runtime.Catalog.Files, file => file.RelativePath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
+
+        if (pinned.RequiredCapabilities.Contains(CompatibilityPackages.SourceAttributionCapability))
+        {
+            Assert.DoesNotContain(package.Compatibility.Features, feature => feature.IsNotice && (
+                feature.Name["en"] is "FFNx ff8_fps_limiter=2" or "FFNx use_external_sfx=true" ||
+                feature.Name["en"].EndsWith("/FujinEffects.dll", StringComparison.OrdinalIgnoreCase)));
+            CompatibilityFeatureState setAddress = Assert.Single(package.Compatibility.Features, feature => feature.IsNotice && feature.Name["en"] == "SetAddr.hext");
+            Assert.Equal(41, setAddress.Sources.Count);
+        }
 
         if (pinned.RequiredCapabilities.Contains(StartupArtworkSlides.Contract))
         {
@@ -985,7 +1047,7 @@ public sealed class CompatibilityDistributionTests : IDisposable
         File.WriteAllText(Path.Combine(Mods, "Junction", "fixture-parent", "mod.xml"), $"<ModInfo><ID>{ParentId}</ID><Name>Fixture parent</Name><Version>2.13</Version><ModFolder Folder=\"Content\" /></ModInfo>");
     }
 
-    private static (CompatibilityRelease Release, byte[] Archive) BuildArtifact(string version, bool requiresResource = false, int secondCost = 36, bool decodeDrawPoints = false, bool sharedEvidence = false, bool evidenceOnly = false, bool includeNotice = false, bool noticeOnly = false, bool noticeIsEquivalent = false, bool decodeAngelWing = false, bool conflictNotice = false, CompatibilityProfileAdmission? admission = null)
+    private static (CompatibilityRelease Release, byte[] Archive) BuildArtifact(string version, bool requiresResource = false, int secondCost = 36, bool decodeDrawPoints = false, bool sharedEvidence = false, bool evidenceOnly = false, bool includeNotice = false, bool noticeOnly = false, bool noticeIsEquivalent = false, bool decodeAngelWing = false, bool conflictNotice = false, CompatibilityProfileAdmission? admission = null, CompatibilitySourceAttribution[]? sourceAttributions = null)
     {
         OfficialModTarget target = new("FFVIII", admission is null ? ["Classic", "Remastered"] : ["Classic"], ["en"]);
         CompatibilityParent parent = new("junction", ParentId, "[2.13,2.13]");
@@ -994,6 +1056,10 @@ public sealed class CompatibilityDistributionTests : IDisposable
         CompatibilitySection[] sections = document.Sections.Take(conflictNotice ? 3 : 2).Select((section, index) => new CompatibilitySection("member-" + index, section.WriteFingerprint, section.DirectiveFingerprint, section.Context)).ToArray();
         string capability = decodeAngelWing ? "native-angel-wing-v1" : decodeDrawPoints ? "native-draw-point-definition-v1" : "native-gf-rules-v1";
         string[] requiredCapabilities = admission is null ? [capability] : [capability, CompatibilityPackages.ProfileAdmissionContract, CompatibilityPackages.SourceLibrariesCapability];
+        if (sourceAttributions is not null)
+        {
+            requiredCapabilities = [.. requiredCapabilities, CompatibilityPackages.SourceAttributionCapability];
+        }
         const string fingerprintFormat = "hext-rva-write-le-v1";
         const string kind = "compatibility";
         Dictionary<string, byte[]> payload = new(StringComparer.Ordinal)
@@ -1017,6 +1083,7 @@ public sealed class CompatibilityDistributionTests : IDisposable
             fingerprintFormat,
             requiredCapabilities,
             profileAdmission = admission,
+            sourceAttributions,
             sections,
             features = new object[]
             {
@@ -1061,7 +1128,7 @@ public sealed class CompatibilityDistributionTests : IDisposable
                 name = new { en = name },
                 description = new { en = "Synthetic feature." },
                 requiresAll = required,
-                sourceLibraries = admission is null ? null : new[] { section == "member-0" ? "content/implemented.dll" : "optional/hidden.dll" },
+                sourceLibraries = admission is null || sourceAttributions is not null ? null : new[] { section == "member-0" ? "content/implemented.dll" : "optional/hidden.dll" },
                 covers = sharedEvidence && section == "member-0" ? new[] { section } : evidenceOnly && section == "member-1" ? [] : null,
                 mount = decodeDrawPoints || decodeAngelWing ? [] : new[] { new { contract = capability, path } },
                 decode = decodeDrawPoints || decodeAngelWing ? required.Select(member => new { contract = capability, section = member }).ToArray() : [],

@@ -28,7 +28,7 @@ public static partial class JunctionEncodedResources
         {
             notices.Add(new("Junction.UnusedFieldMember", "The loose Field filename does not match a native runtime member and is not applied. Localized suffixes are not aliases for the field basename.", file.PackageId, file.RelativePath));
         }
-        foreach (var group in catalog.Files.Where(file => file.Format == ModFormat.Junction && IsUnregisteredNativeFile(file.RelativePath)).GroupBy(file => (file.PackageId, Extension: Path.GetExtension(file.RelativePath).ToLowerInvariant())))
+        foreach (var group in catalog.Files.Where(file => file.Format == ModFormat.Junction && IsUnregisteredNativeFile(file.RelativePath) && !IsIdenticalUnsupportedFieldMember(file, installed)).GroupBy(file => (file.PackageId, Extension: Path.GetExtension(file.RelativePath).ToLowerInvariant())))
         {
             ModFile[] members = group.ToArray();
             notices.Add(new("Junction.UnsupportedNativeFamily", $"{members.Length} native {group.Key.Extension} resource(s) have no registered engine contract and were not applied. Examples: {string.Join(", ", members.Take(3).Select(file => file.RelativePath))}.", group.Key.PackageId, members[0].RelativePath));
@@ -226,7 +226,48 @@ public static partial class JunctionEncodedResources
         string extension = Path.GetExtension(path);
         bool field = path.StartsWith("field/mapdata/", StringComparison.Ordinal) && extension is ".pmp" or ".pvp" or ".tdw";
         bool standalone = (path.StartsWith("menu/", StringComparison.Ordinal) || path.StartsWith("world/", StringComparison.Ordinal) || path.StartsWith("battle/", StringComparison.Ordinal)) && extension is ".bin" or ".msg" or ".obj" or ".one" or ".dc1" or ".dc2" or ".sp1" or ".sp2" or ".vib" or ".tex";
-        return (field || standalone) && Address(relativePath) is null;
+        bool battle = path.StartsWith("battle/", StringComparison.Ordinal) && (extension == ".x" || path == "battle/r0win.dat");
+        bool executable = path.StartsWith("exe/", StringComparison.Ordinal) && (extension is ".bcam" or ".animset" || path is "exe/battle_actor_sounds.bin" or "exe/battle_scan_cameras.bin");
+        return (field || standalone || battle || executable) && Address(relativePath) is null;
+    }
+
+    private static bool IsIdenticalUnsupportedFieldMember(ModFile file, IResourceSource? installed)
+    {
+        if (installed is null)
+        {
+            return false;
+        }
+        string path = file.RelativePath.Replace('\\', '/').ToLowerInvariant();
+        if (path.StartsWith("direct/", StringComparison.Ordinal))
+        {
+            path = path[7..];
+        }
+        string[] parts = path.Split('/');
+        if (parts is not ["field", "mapdata", _, var field, var member] || !IsFieldName(field) ||
+            parts[2] != field[..2] || Path.GetFileNameWithoutExtension(member) != field || Path.GetExtension(member) is not (".pmp" or ".pvp" or ".tdw"))
+        {
+            return false;
+        }
+        try
+        {
+            if (installed.Find(new ResourceKey($"field/{field}/{member}")) is not { } original)
+            {
+                return false;
+            }
+            byte[] selected = file.ReadBytes();
+            if (selected.Length > 64 * 1024)
+            {
+                return false;
+            }
+            using Stream stock = original.OpenRead();
+            byte[] bytes = new byte[selected.Length];
+            stock.ReadExactly(bytes);
+            return bytes.AsSpan().SequenceEqual(selected) && stock.ReadByte() == -1;
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static bool IsFieldName(string name) => name.Length >= 2 && name.All(character => char.IsAsciiLetterOrDigit(character) || character == '_');

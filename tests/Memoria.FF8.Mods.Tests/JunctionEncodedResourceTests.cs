@@ -32,6 +32,20 @@ public sealed class JunctionEncodedResourceTests
     }
 
     [Fact]
+    public void UnregisteredFieldMembersWarnOnlyWhenTheyDifferFromTheInstalledFallback()
+    {
+        using InMemoryResourceSource original = new(new("memory", GameDataEdition.Classic, []));
+        original.Set(new ResourceKey("field/bgryo1_1/bgryo1_1.tdw"), [1, 2, 3], "tdw");
+        original.Set(new ResourceKey("field/bgryo1_1/bgryo1_1.pmp"), [4, 5, 6], "pmp");
+        ModFile identical = new("field", ModFormat.Junction, "direct/field/mapdata/bg/bgryo1_1/bgryo1_1.tdw", 1, () => [1, 2, 3]);
+        ModFile changed = new("field", ModFormat.Junction, "field/mapdata/bg/bgryo1_1/bgryo1_1.pmp", 1, () => [4, 5, 7]);
+        ModFile camera = new("camera", ModFormat.Junction, "direct/exe/effect_005.bcam", 1, () => [1]);
+        Assert.True(JunctionEncodedResources.TryPrepare(new(1, [], [identical, changed, camera]), original, "en", out var encoded, out var diagnostics));
+        Assert.Empty(encoded);
+        Assert.Equal(new[] { changed.RelativePath, camera.RelativePath }, diagnostics.Where(item => item.Code == "Junction.UnsupportedNativeFamily").Select(item => item.RelativePath));
+    }
+
+    [Fact]
     public void EffectiveFirstCandidateIsFrozenAndRetainsResourceMetadata()
     {
         byte[] bytes = Enumerable.Range(0, 16).Select(value => (byte)value).ToArray();
