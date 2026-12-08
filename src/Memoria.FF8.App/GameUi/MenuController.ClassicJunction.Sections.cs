@@ -284,7 +284,8 @@ public sealed partial class MenuController
             int icon = (elemental ? 288 : 272) + effectIndex;
             Place(row, ClassicJunctionRow(value.Name, new UiImageSource(UiImageKind.Icon, icon), null, fitText: true), 0);
             string kind = attack ? "attack" : "defense";
-            Place(row, ClassicJunctionProjectedValue($"junction-{prefix}-{kind}-{effectIndex}", attack ? value.Attack : value.Defense, attack ? projected?.Attack : projected?.Defense, "%", 15), 0, 1);
+            bool signedDefense = elemental && !attack && Character?.JunctionEffects?.UsesSignedElementalDefense == true;
+            Place(row, ClassicJunctionProjectedValue($"junction-{prefix}-{kind}-{effectIndex}", attack ? value.Attack : value.Defense, attack ? projected?.Attack : projected?.Defense, "%", 15, signedDefense), 0, 1);
             Place(values, row, index % columnRows, index / columnRows);
         }
         string caption = (elemental, attack) switch
@@ -299,22 +300,28 @@ public sealed partial class MenuController
         AddClassicJunctionSection(layer, "classic-junction-effect-values", values, ClassicJunctionEffectPanelLeft, top, 545, height, caption);
     }
 
-    private UiElement ClassicJunctionProjectedValue(string id, int? before, int? after, string suffix, float fontSize)
+    private UiElement ClassicJunctionProjectedValue(string id, int? before, int? after, string suffix, float fontSize, bool signedDefense = false)
     {
-        string value = Number(before) + (before.HasValue ? suffix : "");
+        string Format(int? number) => signedDefense && number is int defense ? ElementalDefensePercentage(defense) : Number(number) + (number.HasValue ? suffix : "");
+        string value = Format(before);
         bool changes = after.HasValue && before.HasValue && after != before;
         if (changes)
         {
-            value += " \u2192 " + Number(after) + suffix;
+            value += " \u2192 " + Format(after);
         }
         UiLabel label = ClassicJunctionNumber(value, fontSize);
         label.Id = id;
+        if (signedDefense && (after ?? before) < 0)
+        {
+            label.Color = ClassicJunctionDecrease;
+            return new ClassicJunctionFittedLabel(label);
+        }
         if (changes)
         {
             label.Color = after > before ? ClassicJunctionIncrease : ClassicJunctionDecrease;
-            return new ClassicJunctionFittedLabel(label);
+            return ElementalDefenseReadout(new ClassicJunctionFittedLabel(label), signedDefense && (after ?? before) > 100);
         }
-        return label;
+        return ElementalDefenseReadout(label, signedDefense && before > 100);
     }
 
     private sealed class ClassicJunctionFittedLabel : UiElement

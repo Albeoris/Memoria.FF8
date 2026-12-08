@@ -105,6 +105,8 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeEquipmentStatBonuses? EquipmentStatBonuses { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeElementalDefenseTable? ElementalDefense { get; init; }
     public int FieldMagicRevivalDivisor { get; init; } = 8;
     public int FieldItemRevivalDivisor { get; init; } = 8;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -146,6 +148,7 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
     public void Validate()
     {
         EquipmentStatBonuses?.Validate();
+        ElementalDefense?.Validate();
         HealingStat?.Validate();
         NativeGuardianForceAbilityExtension.Validate(AbilityExtensions);
         if (FieldMagicRevivalDivisor is < 1 or > 16 || FieldItemRevivalDivisor is < 1 or > 16)

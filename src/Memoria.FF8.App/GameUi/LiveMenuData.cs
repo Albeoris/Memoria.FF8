@@ -372,6 +372,7 @@ public static class LiveMenuData
                     continue;
                 }
                 int ownerRow = Enumerable.Range(0, vitals.Records.Length).FirstOrDefault(row => (vitals.Records[row].Junction.GuardianForces & (1 << id)) != 0, -1);
+                int level = NativeStatDefinitions.Level(native.Experience, vitals.Definitions.GuardianForces[id]);
                 string AbilityName(int ability, string original, string key) => NativeAbilityMenuMetadata.CommandName(ability, catalog?.AbilityName(ability) ?? Format(key, original, ability), NativeAbilityMenuMetadata.SupportsSummon(id, state.GameplayPreferences.GuardianFormsEnabled, catalog?.FindGuardianForm), Text);
                 MenuGuardianForce guardianForce = new()
                 {
@@ -379,7 +380,8 @@ public static class LiveMenuData
                     NativeId = id,
                     Owner = ownerRow < 0 ? null : new MenuGuardianForceOwner($"character-{ownerRow}", vitals.Records[ownerRow].CharacterId, CharacterName(state, vitals.Records[ownerRow].CharacterId, names, catalog)),
                     Name = GuardianForceName(state, id, names, catalog),
-                    Level = NativeStatDefinitions.Level(native.Experience, vitals.Definitions.GuardianForces[id]),
+                    Level = level,
+                    ElementalDefense = vitals.Definitions.ElementalDefense?.FindGuardianForce(id, level)?.Percentages ?? default,
                     CurrentHp = native.HitPoints,
                     MaximumHp = vitals.Definitions.GuardianForceMaximum(id, native),
                     Experience = native.Experience <= int.MaxValue ? (int)native.Experience : null,
@@ -563,7 +565,7 @@ public static class LiveMenuData
         int attackMask = spell[38] | spell[39] << 8;
         int attackPercent = spell[36] * quantity / 100;
         MenuJunctionPercentage[] statusEffects = statuses.Select((status, index) => new MenuJunctionPercentage(status.Name, (attackMask & (1 << index)) != 0 ? attackPercent : 0, resistances[status.Index] - 100)).ToArray();
-        return new MenuJunctionEffects(elements, statusEffects);
+        return new MenuJunctionEffects(elements, statusEffects) { UsesSignedElementalDefense = rules.SavedDefinitions.ElementalDefense is not null };
     }
 
     internal static string JunctionSlotName(int slot)

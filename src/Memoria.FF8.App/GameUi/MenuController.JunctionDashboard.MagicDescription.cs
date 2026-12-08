@@ -52,7 +52,7 @@ public sealed partial class MenuController
                 }
                 AddIcon(new UiImageSource(UiImageKind.Icon, (elemental ? 288 : 272) + index));
                 Add(JunctionLabel(value.Name, 14));
-                AddValue(oldValue, newValue.Value, true);
+                AddValue(oldValue, newValue.Value, true, elemental && !attack && before?.JunctionEffects?.UsesSignedElementalDefense == true);
                 separator = true;
             }
         }
@@ -77,12 +77,13 @@ public sealed partial class MenuController
             Place(line, new UiImage { Source = source }, 0, column);
         }
 
-        void AddValue(int current, int next, bool percentage)
+        void AddValue(int current, int next, bool percentage, bool signedDefense = false)
         {
             string suffix = percentage ? "%" : "";
-            UiLabel value = JunctionLabel(Number(current) + suffix + (current == next ? "" : " → " + Number(next) + suffix), 14);
-            value.Color = next == current ? null : next > current ? JunctionIncreaseColor : JunctionDecreaseColor;
-            Add(value);
+            string Format(int number) => signedDefense ? ElementalDefensePercentage(number) : Number(number) + suffix;
+            UiLabel value = JunctionLabel(Format(current) + (current == next ? "" : " → " + Format(next)), 14);
+            value.Color = signedDefense && next < 0 ? JunctionDecreaseColor : next == current ? null : next > current ? JunctionIncreaseColor : JunctionDecreaseColor;
+            Add(ElementalDefenseReadout(value, signedDefense && next > 100));
         }
     }
 }

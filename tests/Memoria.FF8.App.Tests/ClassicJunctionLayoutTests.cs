@@ -7,6 +7,40 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class ClassicJunctionLayoutTests
 {
+    [Fact]
+    public void SignedElementalDefenseDisplaysWeaknessAndAbsorptionAndShowsGuardianRows()
+    {
+        MenuController menu = CreateMenu(100, signedElementalDefense: true);
+        menu.Open("junction");
+        menu.Navigate(MenuInput.Confirm);
+        menu.SelectEntry("junction-options", "junction-magic");
+        menu.Navigate(MenuInput.Confirm);
+        menu.Navigate(MenuInput.Left);
+        Assert.Equal("junction-element", menu.ScreenId);
+        menu.Navigate(MenuInput.Down);
+        menu.AdvanceClassicJunctionTransition(TimeSpan.FromSeconds(1));
+        UiView defense = menu.BuildView();
+        UiLabel weakness = Assert.IsType<UiLabel>(Find(defense, "junction-Elem-defense-0"));
+        Assert.Equal("-15%", weakness.Text);
+        Assert.NotNull(weakness.Color);
+        UiLabel absorption = Assert.IsType<UiLabel>(Find(defense, "junction-Elem-defense-1"));
+        Assert.Equal("Absorb 50%", absorption.Text);
+        Assert.Equal(0xAF, Assert.IsType<UiImage>(Find(defense, "elemental-defense-absorb")).Source?.Id);
+
+        menu.Open("junction");
+        menu.Navigate(MenuInput.Confirm);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("junction-gf", menu.ScreenId);
+        UiView guardians = menu.BuildView();
+        UiElement stats = Find(guardians, "classic-junction-stats");
+        UiElement panel = Find(guardians, "classic-junction-gf-elemental-defense");
+        Assert.True(stats.Bounds.Right <= panel.Bounds.X);
+        Assert.Equal("-2%", Assert.IsType<UiLabel>(Find(guardians, "gf-elemental-defense-3")).Text);
+        menu.Navigate(MenuInput.Alternate);
+        Assert.Equal("gf-abilities", menu.ScreenId);
+        Assert.Equal("5%", Assert.IsType<UiLabel>(Find(menu.BuildView(), "gf-elemental-defense-2")).Text);
+    }
+
     [Theory]
     [InlineData(960, 720, 100)]
     [InlineData(1920, 1080, 100)]
@@ -276,7 +310,7 @@ public sealed class ClassicJunctionLayoutTests
         Assert.False(dim.Pixels.SequenceEqual(bright.Pixels));
     }
 
-    private static MenuController CreateMenu(int textScale)
+    private static MenuController CreateMenu(int textScale, bool signedElementalDefense = false)
     {
         UiPreferences preferences = new()
         {
@@ -290,6 +324,16 @@ public sealed class ClassicJunctionLayoutTests
         string[] elements = ["Fire", "Ice", "Thunder", "Earth", "Poison", "Wind", "Water", "Holy"];
         string[] statuses = ["Death", "Poison", "Petrify", "Darkness", "Silence", "Berserk", "Zombie", "Sleep", "Slow", "Stop", "Curse", "Confuse", "Drain"];
         character.JunctionEffects = new(elements.Select(name => new MenuJunctionPercentage(name, 0, 150)).ToArray(), statuses.Select(name => new MenuJunctionPercentage(name, 0, 100)).ToArray());
+        if (signedElementalDefense)
+        {
+            character.JunctionEffects = character.JunctionEffects with
+            {
+                Elements = elements.Select((name, index) => new MenuJunctionPercentage(name, 0, index == 0 ? -15 : index == 1 ? 150 : 50)).ToArray(),
+                UsesSignedElementalDefense = true
+            };
+            MenuGuardianForce guardian = data.GuardianForces[0];
+            data.GuardianForces[0] = new() { Id = guardian.Id, Name = guardian.Name, ElementalDefense = [0, 0, 5, -2, 0, 0, 0, 0] };
+        }
         MenuController menu = new(() => data, _ => { }) { Presentation = preferences.MenuPresentation };
         menu.ConnectPreferences(() => preferences);
         return menu;

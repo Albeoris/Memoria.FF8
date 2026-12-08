@@ -4,6 +4,23 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class JunctionMagicEligibilityTests
 {
+    [Fact]
+    public void SignedElementalDefenseOverridesManualOffersOnlyForItsFourSlots()
+    {
+        byte[] record = new byte[60];
+        record[40] = 1;
+        NativeElementalDefenseRow weakness = new(7, [-3, 0, 0, 0, 0, 0, 0, 0]);
+        NativeElementalDefenseRow blank = new(7, [0, 0, 0, 0, 0, 0, 0, 0]);
+        Assert.False(NativeJunctionMagicEligibility.HasContribution(record, 11));
+        Assert.True(NativeJunctionMagicEligibility.HasContribution(record, 11, weakness));
+        Assert.True(NativeJunctionMagicEligibility.HasContribution(record, 14, weakness));
+        Assert.False(NativeJunctionMagicEligibility.HasContribution(record, 9, weakness));
+        Assert.True(NativeJunctionMagicEligibility.HasContribution(record, 15, blank));
+        record[34] = 0xff;
+        Assert.True(NativeJunctionMagicEligibility.HasContribution(record, 11));
+        Assert.False(NativeJunctionMagicEligibility.HasContribution(record, 11, blank));
+    }
+
     [Theory]
     [InlineData(32, 9)]
     [InlineData(38, 10)]

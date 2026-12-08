@@ -29,6 +29,7 @@ public sealed partial class GameAssets : IDisposable
     private NativeDrawPointCatalog? nativeDrawPointCatalog;
     private long nativeDrawPointGeneration = -1;
     private (long Generation, NativeEquipmentStatBonuses? Policy) equipmentStatPolicy = (-1, null);
+    private (long Generation, NativeElementalDefenseTable? Policy) elementalDefensePolicy = (-1, null);
     private NativeEncounterTables? nativeEncounterTables;
 
     public GameAssets(string gameDirectory, IAssetOverrideSource? overrides = null, ResourceService? resources = null, IMusicCueResolver? musicCueResolver = null, IModelOverrideSource? modelOverrides = null)
@@ -99,6 +100,7 @@ public sealed partial class GameAssets : IDisposable
     public static ResourceKey EquipmentStatBonusesKey { get; } = new("gameplay/equipment-stat-bonuses");
     public static ResourceKey FieldRevivalDivisorsKey { get; } = new("gameplay/field-revival-divisors");
     public static ResourceKey HealingStatKey { get; } = new("gameplay/healing-stat");
+    public static ResourceKey ElementalDefenseKey { get; } = new("gameplay/elemental-defense");
 
     public NativeStatDefinitions SelectStatPolicies(NativeStatDefinitions definitions)
     {
@@ -111,6 +113,14 @@ public sealed partial class GameAssets : IDisposable
                 : null;
             equipment?.Validate();
             equipmentStatPolicy = (generation, equipment);
+        }
+        if (elementalDefensePolicy.Generation != generation)
+        {
+            NativeElementalDefenseTable? elemental = resources.ReadOptionalEncoded(ElementalDefenseKey) is { } elementalBytes
+                ? System.Text.Json.JsonSerializer.Deserialize<NativeElementalDefenseTable>(elementalBytes) ?? throw new InvalidDataException("The selected elemental defense policy is invalid.")
+                : null;
+            elemental?.Validate();
+            elementalDefensePolicy = (generation, elemental);
         }
         (int magicRevivalDivisor, int itemRevivalDivisor) = resources.ReadOptionalEncoded(FieldRevivalDivisorsKey) switch
         {
@@ -136,6 +146,7 @@ public sealed partial class GameAssets : IDisposable
             FieldItemRevivalDivisor = itemRevivalDivisor,
             HealingStat = healingStat,
             EquipmentStatBonuses = equipmentStatPolicy.Policy,
+            ElementalDefense = elementalDefensePolicy.Policy,
             JunctionFullStockAt = ReadJunctionFullStockThreshold(),
             CapStatJunctionStockAtLevel = resources.ReadOptionalEncoded(StatJunctionLevelCapKey) switch
             {

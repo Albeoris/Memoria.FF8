@@ -6,6 +6,22 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeTutorialAutoTests
 {
     [Fact]
+    public void SignedElementalDefenseAutoWeightsTheSignedRowAndRequiresPositiveScores()
+    {
+        using GameAssets assets = InstalledAssets();
+        NativeTutorialCatalog catalog = assets.ReadNativeTutorialCatalog();
+        NativeCharacterVitals party = Fixture(catalog, 12, new NativeMagicStock(1, 100), new NativeMagicStock(2, 40), new NativeMagicStock(3, 30), new NativeMagicStock(4, 100));
+        NativeElementalDefenseTable table = new(
+            [new(1, [80, -100, 0, 0, 0, 0, 0, 0]), new(2, [20, 0, 0, 0, 0, 0, 0, 0]), new(3, [35, 0, 0, 0, 0, 0, 0, 0]), new(4, [0, 0, 0, 0, 0, 0, 0, 0])],
+            [],
+            []);
+        party = party with { Definitions = party.Definitions with { ElementalDefense = table } };
+        Assert.Equal((byte)3, catalog.AutoJunction(party, 0, 2).Records[0].Junction.MagicJunctions[11]);
+        party = party with { Definitions = party.Definitions with { ElementalDefense = table with { Spells = table.Spells.SetItem(1, new(2, [-20, 0, 0, 0, 0, 0, 0, 0])).SetItem(2, new(3, [-35, 0, 0, 0, 0, 0, 0, 0])) } } };
+        Assert.Equal((byte)0, catalog.AutoJunction(party, 0, 2).Records[0].Junction.MagicJunctions[11]);
+    }
+
+    [Fact]
     public void NativeAutoUsesStockOrderForTiesAndSignedStockCounts()
     {
         using GameAssets assets = InstalledAssets();

@@ -39,9 +39,40 @@ public sealed class BattlePlayerStatReader(byte[] kernel)
                 statusPassiveFlags |= extension.Flags;
             }
         }
-        rules = rules with { NativeStatusPassiveFlags = statusPassiveFlags, LevelBasedStatBonuses = vitals.LevelBasedStatBonuses, EquippedWeapon = vitals.Definitions.EquipmentStatBonuses is null ? null : checked((byte)weapon) };
+        rules = rules with
+        {
+            NativeStatusPassiveFlags = statusPassiveFlags,
+            LevelBasedStatBonuses = vitals.LevelBasedStatBonuses,
+            EquippedWeapon = vitals.Definitions.EquipmentStatBonuses is null ? null : checked((byte)weapon),
+            GuardianForceElementalDefense = ReadGuardianForceElementalDefense(vitals, character.Junction.GuardianForces)
+        };
         rules.Validate();
         return rules;
+    }
+
+    private static ImmutableArray<int> ReadGuardianForceElementalDefense(NativeCharacterVitals vitals, ushort assigned)
+    {
+        if (vitals.Definitions.ElementalDefense is not { } table || assigned == 0)
+        {
+            return default;
+        }
+        int[] contributions = new int[NativeElementalDefenseTable.ElementCount];
+        for (int id = 0; id < vitals.GuardianForces.Length; id++)
+        {
+            if ((assigned & (1 << id)) == 0)
+            {
+                continue;
+            }
+            int level = NativeStatDefinitions.Level(vitals.GuardianForces[id].Experience, vitals.Definitions.GuardianForces[id]);
+            if (table.FindGuardianForce(id, level) is { } tier)
+            {
+                for (int element = 0; element < contributions.Length; element++)
+                {
+                    contributions[element] += tier.Percentages[element];
+                }
+            }
+        }
+        return [.. contributions];
     }
 
     private ReadOnlySpan<byte> Record(int section, int index, int size)

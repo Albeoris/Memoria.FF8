@@ -313,7 +313,10 @@ public static class MenuCatalog
         MenuEntry[] spells = CharacterMagic(c).Where(magic => magic.Quantity > 0).Select(magic =>
         {
             string kind = magic.JunctionAvailable ? "junction-magic" : "junction-magic-reassign";
-            bool eligible = !c.UsesClassicJunctionLayout || (c.ClassicJunctionActionAvailable(kind, magic.Id) && (c.Data.JunctionPlanner is not { } planner || magic.SpellId is int spell && planner.IsMagicCandidate(magic.CharacterId, spell, c.JunctionSlot)));
+            var planner = c.Data.JunctionPlanner;
+            bool restrictMagic = c.UsesClassicJunctionLayout || (planner?.UsesSignedElementalDefense == true && c.JunctionSlot.StartsWith("Elem-Def", StringComparison.Ordinal));
+            bool eligible = (!c.UsesClassicJunctionLayout || c.ClassicJunctionActionAvailable(kind, magic.Id))
+                && (!restrictMagic || planner is null || magic.SpellId is int spell && planner.IsMagicCandidate(magic.CharacterId, spell, c.JunctionSlot));
             string help = c.FormatSystemText("ui.junctionstock.entry.help.junction.to", "Junction {0} to {1}. {2}", magic.Name, c.JunctionSlot, magic.AccessPresentation);
             return new MenuEntry(magic.Id, magic.Name, c.ClassicJunctionText(77, help), Action: new MenuAction(kind, magic.Id, Value: magic.Name), Enabled: available && eligible);
         }).ToArray();

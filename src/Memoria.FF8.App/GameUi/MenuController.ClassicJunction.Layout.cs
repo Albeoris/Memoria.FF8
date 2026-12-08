@@ -35,7 +35,8 @@ public sealed partial class MenuController
                 BuildClassicJunctionGuardianInspection(page);
                 break;
             default:
-                AddClassicJunctionSection(page, "classic-junction-stats", BuildClassicJunctionStats(), 0, 414, 840, 216);
+                bool showGuardianDefense = ScreenId == "junction-gf" && Data.GuardianForces.FirstOrDefault(force => force.Id == SelectedEntry?.Id) is { ElementalDefense.IsDefault: false };
+                AddClassicJunctionSection(page, "classic-junction-stats", BuildClassicJunctionStats(), 0, 414, showGuardianDefense ? 523 : 840, 216);
                 if (ScreenId is "junction-gf" or "junction-gf-confirm")
                 {
                     BuildClassicJunctionGuardianForces(page);
@@ -251,6 +252,10 @@ public sealed partial class MenuController
         MenuGuardianForce? selectedForce = Data.GuardianForces.FirstOrDefault(force => force.Id == entries.ElementAtOrDefault(selected)?.Id);
         string owner = selectedForce is not null && GuardianForceOwner(selectedForce.Id) is { } partyMember ? ClassicJunctionOwnerText(partyMember.Name) : "";
         AddClassicJunctionSection(page, "classic-junction-gf-owner", ClassicJunctionDisplay(owner, 26), 440, 345, 385, 66);
+        if (picking && BuildGuardianForceElementalDefense(selectedForce, compact: true) is { } elementalDefense)
+        {
+            AddClassicJunctionSection(page, "classic-junction-gf-elemental-defense", elementalDefense, 525, 414, 315, 216, ElementalDefenseTitle());
+        }
     }
 
     private void BuildClassicJunctionGuardianInspection(UiAnchorPanel page)
@@ -264,7 +269,12 @@ public sealed partial class MenuController
             Place(grid, ClassicJunctionRow(ability.Name, ability.Icon, null), index % rowsPerColumn, index / rowsPerColumn);
         }
         string title = GuardianForce?.Name ?? SystemText("ui.buildnativeguardianforce.label.abilities", "Abilities");
-        AddClassicJunctionSection(page, "gf-abilities-panel", grid, 0, 150, 840, 480, title);
+        UiElement? elementalDefense = BuildGuardianForceElementalDefense(GuardianForce, compact: true);
+        AddClassicJunctionSection(page, "gf-abilities-panel", grid, 0, 150, elementalDefense is null ? 840 : 600, 480, title);
+        if (elementalDefense is not null)
+        {
+            AddClassicJunctionSection(page, "classic-junction-gf-elemental-defense", elementalDefense, 603, 150, 237, 199, ElementalDefenseTitle());
+        }
     }
 
     private void BuildClassicJunctionConfirmation(UiAnchorPanel page)

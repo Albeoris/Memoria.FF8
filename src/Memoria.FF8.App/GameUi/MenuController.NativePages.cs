@@ -28,7 +28,8 @@ public sealed partial class MenuController
             return page;
         }
 
-        var body = Grid([1], [1, 1.9f], 3);
+        UiElement? elementalDefense = BuildGuardianForceElementalDefense(GuardianForce);
+        var body = Grid([1], elementalDefense is null ? [1, 1.9f] : [1, 1.2f, 0.7f], 3);
         var summary = Grid([2.1f, 1.5f, 1.5f], [1], 8);
         var identity = Grid([1], [1, 1.9f], 8);
         Place(identity, Artwork(UiImageKind.GuardianForcePortrait, GuardianForce?.NativeId), 0, 0);
@@ -57,6 +58,10 @@ public sealed partial class MenuController
         var abilityPanel = Panel(SystemText("ui.buildnativeguardianforce.panel.ability", "ABILITY"), abilities);
         abilityPanel.Id = "gf-abilities-panel";
         Place(body, abilityPanel, 0, 1);
+        if (elementalDefense is not null)
+        {
+            Place(body, Panel(ElementalDefenseTitle(), elementalDefense), 0, 2);
+        }
         Place(page, body, 2);
         return page;
     }

@@ -89,6 +89,8 @@ internal static class CompatibilityPackages
         NativeGameplayRules.TripleTriadTurnClockCapability,
         NativeGameplayRules.TripleTriadRandomLevelCapability,
         NativeGameplayRules.ReturnDamageRoutingCapability,
+        NativeGameplayRules.PoisonElementalAffinityCapability,
+        ElementalDefenseMods.Contract,
         NativeGameplayRules.ExperienceDistributionCapability,
         NativeGameplayRules.CountedFieldItemsCapability,
         NativeMenuRuleMods.Contract,

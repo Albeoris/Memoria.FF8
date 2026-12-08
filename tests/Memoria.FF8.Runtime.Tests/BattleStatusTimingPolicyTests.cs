@@ -371,6 +371,36 @@ public sealed class BattleStatusTimingPolicyTests
     }
 
     [Theory]
+    [InlineData(true, false, 1000)]
+    [InlineData(false, false, 700)]
+    [InlineData(true, true, 700)]
+    [InlineData(false, true, 800)]
+    [InlineData(true, true, 900)]
+    [InlineData(false, true, 1000)]
+    public void PoisonElementalAffinityUsesTheExistingRollAndSignedResult(bool party, bool enabled, int defense)
+    {
+        BattleCombatantDefinition Target(string id) => new() { Id = id, Name = id, IsPlayer = party, MaximumHp = 1000, CurrentHp = 500, ElementDefenses = [900, 900, 900, 900, defense, 900, 900, 900] };
+        BattleCombatantDefinition other = new() { Id = "other", Name = "Other", IsPlayer = !party, MaximumHp = 1000, CurrentHp = 500 };
+        BattleSession session = CreateHosted(new()
+        {
+            Tuning = new() { UsePoisonElementalAffinity = enabled },
+            Combatants = party ? [Target("poisoned"), other] : [other, Target("poisoned")]
+        });
+        BattleCombatant recipient = Assert.Single(session.Combatants, candidate => candidate.Id == "poisoned");
+        NativeBattleRandomState expectedRandom = Assert.IsType<NativeBattleRandomState>(session.Capture().Random).Draw(out byte roll);
+        int baseDamage = (roll % 5 + 5) * 10;
+        int expected = enabled ? baseDamage * (900 - defense) / 100 : baseDamage;
+        ApplyPeriodicContact(session, recipient, 2);
+        Assert.Equal(500 - expected, recipient.CurrentHp);
+        NativeBattleRandomState actualRandom = Assert.IsType<NativeBattleRandomState>(session.Capture().Random);
+        Assert.Equal(expectedRandom.Lane, actualRandom.Lane);
+        Assert.Equal(expectedRandom.Indexes.AsSpan(), actualRandom.Indexes.AsSpan());
+        BattleSession restored = DetachedExpandedAiFixture.Restore(session.Capture());
+        Assert.Equal(enabled, restored.Capture().Definition.Tuning.UsePoisonElementalAffinity);
+        Assert.Equal(recipient.CurrentHp, Assert.Single(restored.Combatants, candidate => candidate.Id == "poisoned").CurrentHp);
+    }
+
+    [Theory]
     [InlineData(false, 800, 2)]
     [InlineData(true, 800, 2)]
     [InlineData(false, 900, 2)]

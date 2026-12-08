@@ -48,12 +48,24 @@ public sealed partial class BattleSession
         int damage = native.ActionId == 2 ? (NextRandomByte() % 5 + 5) * recipient.MaximumHp / 100 : hpCostAmount ?? recipient.MaximumHp / 10;
         if (native.ActionId == 2)
         {
+            if (definition.Tuning.UsePoisonElementalAffinity)
+            {
+                damage = NativeBattleDamage.Element(damage, 1 << 4, EffectiveNativeElementDefense(recipient, 4), physical: false, elementPercent: 0);
+            }
             damage = definition.StatusTimingPolicy?.PoisonMitigation?.Apply(recipient, damage) ?? damage;
-            damage = Math.Min(damage, definition.Tuning.MaximumDamage);
+            damage = Math.Clamp(damage, -definition.Tuning.MaximumDamage, definition.Tuning.MaximumDamage);
+            if (damage < 0)
+            {
+                MarkNativeContactFlags(0, 1);
+            }
         }
         SetNativeContactDamage(damage);
         FinalizeNativeContactPresentation();
-        if (hpCostAmount.HasValue)
+        if (native.ActionId == 2 && damage < 0)
+        {
+            ApplyHealing(recipient, -damage, native.Name!);
+        }
+        else if (hpCostAmount.HasValue)
         {
             ApplyDamage(actor, recipient, damage, native.Name!, counterEligible: false, bypassDamageLimit: true, cause: EncounterHpCause.HpCost);
         }

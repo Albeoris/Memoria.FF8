@@ -68,7 +68,7 @@ public sealed partial class NativeTutorialCatalog
                         < 9 => unchecked((sbyte)magic[0x17 + category]),
                         9 => BitOperations.PopCount((uint)magic[0x20]) * magic[0x21],
                         10 => BitOperations.PopCount((uint)BinaryPrimitives.ReadUInt16LittleEndian(magic[0x26..])) * magic[0x24],
-                        11 => BitOperations.PopCount((uint)magic[0x22]) * magic[0x23],
+                        11 => party.Definitions.ElementalDefense?.FindSpell(stock.SpellId)?.Percentages.Sum(value => (int)value) ?? BitOperations.PopCount((uint)magic[0x22]) * magic[0x23],
                         12 => BitOperations.PopCount((uint)BinaryPrimitives.ReadUInt16LittleEndian(magic[0x28..])) * magic[0x25],
                         _ => throw new InvalidDataException("Original Auto junction priority category is invalid.")
                     };

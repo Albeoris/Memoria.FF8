@@ -47,6 +47,7 @@ public sealed class MenuJunctionPlanner
 
     public string SourceFingerprint { get; }
     public MenuData Snapshot => before ??= View(source);
+    internal bool UsesSignedElementalDefense => source.Definitions.ElementalDefense is not null;
     public string? UnavailableReason => catalog is null ? "Original stat rules are unavailable; derived effects and stat optimization cannot be projected." : null;
 
     public MenuJunctionPlanner(GameState state, IReadOnlyDictionary<int, string>? names = null, LiveMenuCatalog? catalog = null, int? placeId = null)
@@ -75,7 +76,8 @@ public sealed class MenuJunctionPlanner
         {
             return false;
         }
-        return NativeJunctionMagicEligibility.HasContribution(Rules(source, CharacterRow(characterId)).MagicRecords[spellId].AsSpan(), index);
+        NativeElementalDefenseRow? elementalDefense = source.Definitions.ElementalDefense?.FindSpell(spellId);
+        return NativeJunctionMagicEligibility.HasContribution(Rules(source, CharacterRow(characterId)).MagicRecords[spellId].AsSpan(), index, elementalDefense);
     }
 
     public MenuJunctionPlan Plan(MenuAction action)
@@ -256,7 +258,7 @@ public sealed class MenuJunctionPlanner
             sourceRules.Add(row, original);
         }
         NativeCharacterJunction junction = vitals.Records[row].Junction;
-        if (junction.Abilities != source.Records[row].Junction.Abilities)
+        if (junction.Abilities != source.Records[row].Junction.Abilities || junction.GuardianForces != source.Records[row].Junction.GuardianForces)
         {
             return catalog!.ReadStatRules(vitals, row, equippedWeapons[row]);
         }

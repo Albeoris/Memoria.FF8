@@ -4,6 +4,29 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed partial class NativePlayerJunctionStatTests
 {
+    [Fact]
+    public void SignedElementalDefenseCombinesPerSlotRoundingGuardianAndCharacterBeforeClamp()
+    {
+        BattleNativePlayerStatRules rules = Rules(11);
+        ImmutableArray<byte> fallback = rules.MagicRecords[2].SetItem(34, 3).SetItem(35, 91);
+        NativeElementalDefenseTable table = new(
+            [new(1, [-5, 65, 0, 0, 0, 0, 0, 0]), new(3, [-5, 0, 0, 0, 0, 0, 0, 0])],
+            [],
+            [new(0, [-4, 130, -1200, 0, 0, 0, 0, 0])]);
+        rules = rules with
+        {
+            MagicRecords = rules.MagicRecords.SetItem(2, fallback),
+            MagicJunctions = rules.MagicJunctions.SetItem(12, 2).SetItem(13, 3),
+            SavedDefinitions = rules.SavedDefinitions with { ElementalDefense = table },
+            GuardianForceElementalDefense = [-13, 70, 30, 0, 0, 0, 0, 0]
+        };
+        NativeMagicStock[] stocks = [new(1, 25), new(2, 20), new(3, 25)];
+        BattleNativeCharacterGrowth growth = new(0, [0, 0, 0, 0, 0, 0]);
+        Assert.Equal([799, 1000, 0, 800, 800, 800, 800, 800], rules.Project(stocks, growth).ElementDefenses.AsSpan());
+        BattleNativePlayerStatRules stock = rules with { SavedDefinitions = rules.SavedDefinitions with { ElementalDefense = null }, GuardianForceElementalDefense = default };
+        Assert.Equal([818, 818, 800, 800, 800, 800, 800, 800], stock.Project(stocks, growth).ElementDefenses.AsSpan());
+    }
+
     private static BattleNativePlayerStatRules Rules(int slot, byte quantitySpell = 1)
     {
         byte[] character = new byte[36];

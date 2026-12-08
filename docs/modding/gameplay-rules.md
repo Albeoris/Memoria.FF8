@@ -254,6 +254,15 @@ Set `UsePreMitigationReturnDamage` to 1 in the `tuning` array to change the amou
 
 Compatibility companions using this operation declare `native-return-damage-routing-v1`.
 
+### Elemental Poison and signed elemental defense
+
+Set `UsePoisonElementalAffinity` to `1` in the gameplay tuning rules to make periodic Poison use the target's Poison elemental defense. The tick keeps its existing random roll. Immunity gives zero damage and absorption restores HP. Compatibility companions declare `native-poison-elemental-affinity-v1`.
+
+A native package can add `gameplay/elemental-defense.json` with `schemaVersion: 1`, a package-relative CSV `sourcePath`, and its `sourceSha256`. Compatibility companions declare and mount `native-elemental-defense-v1` and reference the selected CSV from the parent package. CSV rows contain an ID followed by eight semicolon-separated signed percentages, in Fire, Ice, Thunder, Earth, Poison, Wind, Water, Holy order. Use the numeric magic ID, `CH<id>` for a character, or `GF<id>@<level>` for a Guardian Force tier. Comments begin with `#`.
+
+Each spell row replaces that spell's kernel Element Defense junction values. Spells without a row retain their kernel values. Characters contribute their assigned GFs' highest qualifying tiers and their own row. Auto-Junction scores signed spell values, and the menu shows weaknesses and absorption.
+
+
 ### Healing statistics
 
 Set `healingStat` in `gameplay/rules.json` to replace the native type 3 healing amount. Supply `magicWeight` and `spiritWeight` as bytes with a positive sum, `powerScaleNumerator` and `powerScaleDivisor` as positive integers with numerator ≤ divisor ≤ 10,000, and `flatBonus` as an unsigned 16-bit value. The base amount is the integer quotient of power × (Magic × magicWeight + Spirit × spiritWeight) × numerator divided by divisor, plus the flat bonus. A type 3 spell with zero power still uses the flat bonus. Battle uses the existing variance roll after the base amount, and recovery previews use the same formula.

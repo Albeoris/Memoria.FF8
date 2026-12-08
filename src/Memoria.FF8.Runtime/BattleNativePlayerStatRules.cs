@@ -12,6 +12,8 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
     public uint? NativeStatusPassiveFlags { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public byte? EquippedWeapon { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<int> GuardianForceElementalDefense { get; init; }
 
     public void Validate()
     {
@@ -20,6 +22,10 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
             throw new InvalidDataException("Native player statistic rules require complete original records and saved junction inputs.");
         }
         SavedDefinitions.Validate();
+        if (!GuardianForceElementalDefense.IsDefault && (SavedDefinitions.ElementalDefense is null || GuardianForceElementalDefense.Length != NativeElementalDefenseTable.ElementCount || GuardianForceElementalDefense.Any(value => value is < 16 * short.MinValue or > 16 * short.MaxValue)))
+        {
+            throw new InvalidDataException("Guardian Force elemental defense requires one signed contribution per element.");
+        }
     }
 
     public BattleNativePlayerStatistics Project(IReadOnlyList<NativeMagicStock> stocks, BattleNativeCharacterGrowth growth)
@@ -73,25 +79,39 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
         int evadeSpell = MagicJunctions[6];
         int hit = Math.Min(255, Math.Min(255, WeaponRecord[7] + MagicRecords[hitSpell][30] * Quantity(hitSpell) / 100) * Percentage(7) / 100);
         int evade = Math.Min(255, Math.Min(255, (speed >> 2) + MagicRecords[evadeSpell][29] * Quantity(evadeSpell) / 100) * Percentage(6) / 100);
-        int[] defenses = new int[8];
-        for (int element = 0; element < defenses.Length; element++)
-        {
-            int total = 800;
-            for (int slot = 11; slot < 15; slot++)
-            {
-                int spell = MagicJunctions[slot];
-                ImmutableArray<byte> magic = MagicRecords[spell];
-                if ((magic[34] & (1 << element)) != 0)
-                {
-                    total += magic[35] * Quantity(spell) / 100;
-                }
-            }
-            defenses[element] = Math.Min(1000, total);
-        }
+        ImmutableArray<int> defenses = ProjectElementalDefense(stocks);
         int elementSpell = MagicJunctions[9];
         byte hpSpell = MagicJunctions[0];
         ushort maximumHp = SavedDefinitions.CharacterMaximum(CharacterId, Level, growth.HitPointBonus, hpSpell, StockQuantity(stocks, hpSpell), Abilities, EquippedWeapon);
-        return new BattleNativePlayerStatistics(maximumHp, Stat(1, 12, 1, 0), Stat(2, 16, 2, 1), Stat(3, 20, 3, 2), Stat(4, 24, 4, 3), speed, Stat(8, 32, 8, 5), hit, evade, defenses.ToImmutableArray(), MagicRecords[elementSpell][32], MagicRecords[elementSpell][33] * Quantity(elementSpell) / 100);
+        return new BattleNativePlayerStatistics(maximumHp, Stat(1, 12, 1, 0), Stat(2, 16, 2, 1), Stat(3, 20, 3, 2), Stat(4, 24, 4, 3), speed, Stat(8, 32, 8, 5), hit, evade, defenses, MagicRecords[elementSpell][32], MagicRecords[elementSpell][33] * Quantity(elementSpell) / 100);
+    }
+
+    private ImmutableArray<int> ProjectElementalDefense(IReadOnlyList<NativeMagicStock> stocks)
+    {
+        NativeElementalDefenseTable? table = SavedDefinitions.ElementalDefense;
+        NativeElementalDefenseRow? character = table?.FindCharacter(CharacterId);
+        int[] defenses = new int[NativeElementalDefenseTable.ElementCount];
+        for (int element = 0; element < defenses.Length; element++)
+        {
+            defenses[element] = 800 + (character?.Percentages[element] ?? 0) + (GuardianForceElementalDefense.IsDefault ? 0 : GuardianForceElementalDefense[element]);
+        }
+        for (int slot = 11; slot < 15; slot++)
+        {
+            int spell = MagicJunctions[slot];
+            int quantity = table is null ? JunctionQuantity(stocks, spell) : StockQuantity(stocks, spell);
+            NativeElementalDefenseRow? selected = table?.FindSpell(spell);
+            ImmutableArray<byte> magic = MagicRecords[spell];
+            for (int element = 0; element < defenses.Length; element++)
+            {
+                int percentage = selected?.Percentages[element] ?? ((magic[34] & (1 << element)) == 0 ? 0 : magic[35]);
+                defenses[element] += percentage * quantity / 100;
+            }
+        }
+        for (int element = 0; element < defenses.Length; element++)
+        {
+            defenses[element] = Math.Clamp(defenses[element], 0, 1000);
+        }
+        return [.. defenses];
     }
 
     public BattleNativeAction ProjectAttack(BattleNativeAction source, IReadOnlyList<NativeMagicStock> stocks, BattleNativePlayerStatistics statistics)

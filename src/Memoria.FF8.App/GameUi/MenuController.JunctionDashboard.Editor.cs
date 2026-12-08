@@ -232,6 +232,14 @@ public sealed partial class MenuController
         else if (junctionEditor == "gf")
         {
             content = BuildJunctionGuardianCapabilities();
+            MenuGuardianForce? selectedGuardian = Data.GuardianForces.FirstOrDefault(force => force.Id == junctionCandidate);
+            if (BuildGuardianForceElementalDefense(selectedGuardian, compact: true) is { } elementalDefense)
+            {
+                UiGrid details = Grid([1], [1.5f, 1], 6);
+                Place(details, content, 0);
+                Place(details, Panel(ElementalDefenseTitle(), elementalDefense), 0, 1);
+                content = details;
+            }
         }
         else if (junctionEditor is "magic" or "command" or "passive")
         {

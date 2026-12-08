@@ -304,6 +304,10 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         }
         StartupPolicy startupPolicy = StartupPolicy.FromCatalog(catalog);
         GameplayTuningPolicy gameplayPolicy = GameplayTuningPolicy.FromCatalog(catalog, statusMods);
+        if (!ElementalDefenseMods.TryPrepare(catalog, out var elementalDefense, out ModDiagnostic? elementalFailure))
+        {
+            return new ModPreparationResult(false, Diagnostics: [elementalFailure!]);
+        }
         if (!JunctionEncodedResources.TryPrepare(catalog, source, Resources.ResourceLanguage, out IReadOnlyList<EncodedResource> encodedResources, out IReadOnlyList<ModDiagnostic> encodedDiagnostics))
         {
             return new ModPreparationResult(false, Diagnostics: encodedDiagnostics);
@@ -603,6 +607,11 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         if (gameplayPolicy.EquipmentStatBonuses is { } equipment)
         {
             encodedResources = encodedResources.Append(new EncodedResource(GameAssets.EquipmentStatBonusesKey, "equipment-stat-bonuses-v1", catalog.Generation, "Native equipment statistic bonuses", System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(equipment))).ToArray();
+        }
+        if (elementalDefense is { } defense)
+        {
+            encodedResources = encodedResources.Append(defense.Resource).ToArray();
+            usable.Add(defense.PackageId);
         }
         GameplayTuning recovery = gameplayPolicy.Apply(new());
         if (recovery.FieldMagicRevivalDivisor != 8 || recovery.FieldItemRevivalDivisor != 8)

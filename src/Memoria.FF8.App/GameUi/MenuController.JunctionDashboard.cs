@@ -505,12 +505,16 @@ public sealed partial class MenuController
             string[] elements = ["Fire", "Ice", "Thunder", "Earth", "Poison", "Wind", "Water", "Holy"];
             string[] statuses = ["Death", "Poison", "Petrify", "Darkness", "Silence", "Berserk", "Zombie", "Sleep", "Slow", "Stop", "Curse", "Confuse", "Drain"];
             string label = J(prefix + "-" + index, value?.Name ?? (elemental ? elements : statuses)[index]);
-            string percentage = value is null ? "—" : (attack ? value.Attack : value.Defense).ToString(CultureInfo.InvariantCulture);
-            if (value is not null && preview is not null && (attack ? value.Attack != preview.Attack : value.Defense != preview.Defense))
+            bool signedDefense = elemental && !attack && Character?.JunctionEffects?.UsesSignedElementalDefense == true;
+            int? before = attack ? value?.Attack : value?.Defense;
+            int? after = attack ? preview?.Attack : preview?.Defense;
+            bool changes = before.HasValue && after.HasValue && before != after;
+            string percentage = before is int numberBefore ? signedDefense ? ElementalDefensePercentage(numberBefore) : numberBefore.ToString(CultureInfo.InvariantCulture) : "—";
+            if (changes)
             {
-                percentage += "→" + (attack ? preview.Attack : preview.Defense);
+                percentage += "→" + (signedDefense ? ElementalDefensePercentage(after!.Value) : after.ToString());
             }
-            if (value is not null)
+            if (before.HasValue && !signedDefense)
             {
                 percentage += "%";
             }
@@ -518,11 +522,15 @@ public sealed partial class MenuController
             readout.Id = prefix + "-readout-" + index;
             Place(readout, JunctionEffectLabel(elemental, index, label, elemental ? 15 : 14), 0);
             UiLabel number = JunctionLabel(percentage, elemental ? 16 : 15, value is null);
-            if (value is not null && preview is not null && (attack ? value.Attack != preview.Attack : value.Defense != preview.Defense))
+            if (signedDefense && (after ?? before) < 0)
             {
-                number.Color = (attack ? preview.Attack > value.Attack : preview.Defense > value.Defense) ? JunctionIncreaseColor : JunctionDecreaseColor;
+                number.Color = JunctionDecreaseColor;
             }
-            Place(readout, number, 0, 1);
+            else if (changes)
+            {
+                number.Color = after > before ? JunctionIncreaseColor : JunctionDecreaseColor;
+            }
+            Place(readout, ElementalDefenseReadout(number, signedDefense && (after ?? before) > 100), 0, 1);
             Place(rows, readout, position % rowCount, position / rowCount);
             position++;
         }

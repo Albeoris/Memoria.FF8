@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
@@ -125,7 +126,10 @@ public sealed class MenuCharacter
 
 public sealed record MenuJunctionPercentage(string Name, int Attack, int Defense);
 
-public sealed record MenuJunctionEffects(IReadOnlyList<MenuJunctionPercentage> Elements, IReadOnlyList<MenuJunctionPercentage> Statuses);
+public sealed record MenuJunctionEffects(IReadOnlyList<MenuJunctionPercentage> Elements, IReadOnlyList<MenuJunctionPercentage> Statuses)
+{
+    public bool UsesSignedElementalDefense { get; init; }
+}
 
 public sealed class MenuLimitMove
 {
@@ -158,6 +162,7 @@ public sealed class MenuGuardianForce
     public string Learning { get; set; } = "Unavailable";
     public string? LearningAbilityId { get; set; }
     public string Element { get; set; } = "Unavailable";
+    public ImmutableArray<short> ElementalDefense { get; init; }
     public List<string> Abilities { get; } = [];
     public List<MenuAbilityChoice> LearningChoices { get; } = [];
 }
