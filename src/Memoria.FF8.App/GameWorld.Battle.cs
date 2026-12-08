@@ -321,6 +321,9 @@ internal sealed partial class GameWorld
             InvincibilityOncePerBattle = session.State.GameplayPreferences.InvincibilityOncePerBattle,
             GuardianForceOncePerBattle = restoredDefinition?.GuardianForceOncePerBattle ?? (modelOverrides as GameResourceHost)?.GuardianRules.OncePerBattle ?? false,
             GuardianForceGrowth = restoredDefinition is null ? (modelOverrides as GameResourceHost)?.GuardianRules.GrowthBonus : restoredDefinition.GuardianForceGrowth,
+            RefinementUnlockNotification = restoredDefinition is null
+                ? GameplayPolicy.MenuRules.RequireLearnedGuardianRefinementLevel ? GameplayPolicy.MenuRules.RefinementUnlockNotification : null
+                : restoredDefinition.RefinementUnlockNotification,
             SelphieCardSlots = session.State.GameplayPreferences.SelphieCardSlots,
             DrawOncePerSpell = session.State.GameplayPreferences.DrawOncePerSpell,
             StrategicPhoenixRecovery = restoredDefinition?.StrategicPhoenixRecovery ?? StrategicAutoPlayPartyEnabled,
@@ -996,7 +999,8 @@ internal sealed partial class GameWorld
         Dictionary<int, int> currentAp = rewarded.ToDictionary(slot => slot, slot => BattleResources.ReadEnemyAbilityPoints(enemyModels[slot]));
         Dictionary<int, BattleEnemyRewardDefinition> currentRewards = rewarded.ToDictionary(slot => slot, slot => BattleResources.ReadEnemyRewards(enemyModels[slot]));
         bool noExperience = NativeBattleRewardDistribution.NoExperience(checked((ushort)(result.Encounter.ScriptedOwner?.Flags ?? 0)), formation.Flags);
-        BattleResultOwners owners = BattleResultProjection.Apply(result, session.State.CharacterVitals ?? throw new InvalidDataException("Battle result lost its canonical party owner."), session.State.Economy ?? throw new InvalidDataException("Battle result lost its canonical economy owner."), currentAp, currentRewards, assets.ReadNativeBattleExperienceDefinition(), session.State.CardInventory, noExperience, NativeItemOrderAliases.From(session.State), admittedBattle, session.State.NewGamePlusRewards);
+        NativeRefinementDefinitions? refinement = admittedBattle?.RefinementUnlockNotification is null ? null : assets.ReadNativeRefinementDefinitions();
+        BattleResultOwners owners = BattleResultProjection.Apply(result, session.State.CharacterVitals ?? throw new InvalidDataException("Battle result lost its canonical party owner."), session.State.Economy ?? throw new InvalidDataException("Battle result lost its canonical economy owner."), currentAp, currentRewards, assets.ReadNativeBattleExperienceDefinition(), session.State.CardInventory, noExperience, NativeItemOrderAliases.From(session.State), admittedBattle, session.State.NewGamePlusRewards, refinement);
         return StrategicAutoPlayPartyEnabled ? owners with { CharacterVitals = StrategicAutoPlayParty.DisableEncNone(owners.CharacterVitals) } : owners;
     }
 }

@@ -27,6 +27,7 @@ public sealed record NativeMenuRules
     public int? WeaponRemodelPriceMultiplier { get; init; }
     public ImmutableSortedDictionary<int, bool> CallShopDreamWorld { get; init; } = ImmutableSortedDictionary<int, bool>.Empty;
     public bool RequireLearnedGuardianRefinementLevel { get; init; }
+    public NativeRefinementUnlockRule? RefinementUnlockNotification { get; init; }
     public ImmutableSortedDictionary<int, int> InformationUnlocks { get; init; } = ImmutableSortedDictionary<int, int>.Empty;
 
     public int MagazineTextLineHeight(byte pageSpacing) => UseMagazinePageLineSpacing && pageSpacing != 0 ? pageSpacing : NativeMagazineLayout.DefaultTextLineHeight;
@@ -56,6 +57,7 @@ public sealed record NativeMenuRules
     public void Validate()
     {
         SeeDRankVisibility?.Validate();
+        RefinementUnlockNotification?.Validate();
         if (SeeDExamLevelDivisor is < 1 or > 100 || SeeDRankPointCap is < OriginalSeeDRankPointCap or > 3199 || WeaponRemodelPriceMultiplier is < 1 or > ushort.MaxValue / 100 ||
             CallShopDreamWorld is null || CallShopDreamWorld.Keys.Any(id => id is < 0 or >= 20) ||
             InformationUnlocks is null || InformationUnlocks.Any(entry => entry.Key is < 0 or >= 128 || entry.Value is < 0 or >= 128 || entry.Key == entry.Value))

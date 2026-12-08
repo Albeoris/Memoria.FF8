@@ -164,6 +164,8 @@ public sealed record BattleDefinition
     public bool GuardianForceOncePerBattle { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GuardianForceGrowthRule? GuardianForceGrowth { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeRefinementUnlockRule? RefinementUnlockNotification { get; init; }
     public bool SelphieCardSlots { get; init; }
     public bool DrawOncePerSpell { get; init; }
     public ImmutableArray<BattleGuardianFormResources> GuardianFormResources { get; init; } = [];

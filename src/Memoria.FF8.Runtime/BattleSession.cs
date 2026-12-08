@@ -1255,6 +1255,7 @@ public sealed partial class BattleSession
         }
         source.Tuning.Validate();
         source.GuardianForceGrowth?.Validate();
+        source.RefinementUnlockNotification?.Validate();
         source.MagicVitals?.Validate();
         source.MagicVitals?.ValidateMagicSystemConsistency();
         if (!source.PartyReplacementCandidates.IsEmpty && (source.EncounterId != 511 || source.MagicVitals is not { } replacementVitals ||

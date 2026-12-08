@@ -45,6 +45,9 @@ public sealed partial class BattleHudController
     private IReadOnlyList<string?> resultTexts = [];
     private Func<int, string> resultItemDescription = _ => "";
     private Func<int, string> resultAbilityName = id => $"Ability {id}";
+    private Func<int, string> resultMagicName = id => $"Magic {id}";
+    private Func<string> resultLanguage = () => "en";
+    private int refinementUnlockIndex = -1;
 
     public BattleResultPage ResultPage { get; private set; }
     internal event Action<bool>? ExperienceCountSoundRequested;
@@ -81,11 +84,13 @@ public sealed partial class BattleHudController
         }
     }
 
-    public void ConfigureResults(IReadOnlyList<string?> texts, Func<int, string>? itemDescription = null, Func<int, string>? abilityName = null)
+    public void ConfigureResults(IReadOnlyList<string?> texts, Func<int, string>? itemDescription = null, Func<int, string>? abilityName = null, Func<int, string>? magicName = null, Func<string>? language = null)
     {
         resultTexts = texts.ToArray();
         resultItemDescription = itemDescription ?? (_ => "");
         resultAbilityName = abilityName ?? (id => $"Ability {id}");
+        resultMagicName = magicName ?? (id => $"Magic {id}");
+        resultLanguage = language ?? (() => "en");
     }
 
     private void InitializeResults()
@@ -286,6 +291,20 @@ public sealed partial class BattleHudController
     internal string ResultDescription(int index) => index < resultLoot.Length && !resultLoot[index].IsCard ? resultItemDescription(resultLoot[index].Id) : "";
     internal string ResultLearnedAbility(int id) => resultAbilityName(id);
 
+    internal string? ResultRefinementUnlockNotice()
+    {
+        if (resultRewards is not { RefinementUnlockTemplate: { } template } rewards || (uint)refinementUnlockIndex >= (uint)rewards.RefinementUnlocks.Length)
+        {
+            return null;
+        }
+        BattleRefinementUnlock learned = rewards.RefinementUnlocks[refinementUnlockIndex];
+        return template.Format(resultLanguage(), new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["guardian"] = guardianForceName(learned.GuardianForceId),
+            ["output"] = learned.IsMagic ? resultMagicName(learned.Output) : itemName(learned.Output)
+        });
+    }
+
     public void ConfirmResult()
     {
         if (session.Outcome is not (BattleOutcome.Victory or BattleOutcome.Escaped) || completionRequested)
@@ -347,13 +366,29 @@ public sealed partial class BattleHudController
         }
         else if (ResultPage == BattleResultPage.GuardianForce)
         {
-            if (!resultGuardianForcePager.MoveNext(resultGuardianForceRows.Length))
+            if (refinementUnlockIndex >= 0)
             {
-                BeginGuardianForceLearning();
+                if (++refinementUnlockIndex >= (resultRewards?.RefinementUnlocks.Length ?? 0))
+                {
+                    BeginGuardianForceLearning();
+                }
+                else
+                {
+                    resultAgeSubticks = 0;
+                }
+            }
+            else if (resultGuardianForcePager.MoveNext(resultGuardianForceRows.Length))
+            {
+                resultAgeSubticks = 0;
+            }
+            else if (resultRewards is { RefinementUnlocks.Length: > 0 })
+            {
+                refinementUnlockIndex = 0;
+                resultAgeSubticks = 0;
             }
             else
             {
-                resultAgeSubticks = 0;
+                BeginGuardianForceLearning();
             }
         }
         if (!completionRequested)

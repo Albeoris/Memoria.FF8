@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
@@ -8,6 +9,45 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class BattleResultsSequenceTests
 {
+    [Fact]
+    public void RefinementUnlockResultsShowEachRecipeInOrderWithLocalizedSelectedNames()
+    {
+        BattleRewardSummary rewards = Summary() with
+        {
+            GuardianForceGrowth = [new(0, 17, 18, []), new(1, 99, 100, [])],
+            RefinementUnlocks = [new(0, 97, 1, 0, 8), new(0, 97, 2, 0, 8), new(1, 108, 141, 1, 141)],
+            RefinementUnlockTemplate = new(ImmutableSortedDictionary<string, string>.Empty
+                .Add("en", "{guardian} can now refine {output}!")
+                .Add("ru", "Теперь {guardian} может создать {output}!"))
+        };
+        string language = "ru-RU";
+        int completions = 0;
+        BattleHudController hud = new(Session(), (_, _) => { }, () => { }, () => { }, () => completions++, previewRewards: () => rewards, guardianForceName: id => id == 0 ? "{output} guardian" : "Guardian 1", itemName: _ => "Item output");
+        hud.ConfigureResults([], magicName: _ => "Magic output", language: () => language);
+        Confirm(hud);
+        Confirm(hud);
+        Confirm(hud);
+        Assert.Equal(BattleResultPage.GuardianForce, hud.ResultPage);
+        Assert.Null(hud.ResultRefinementUnlockNotice());
+        Confirm(hud);
+        const string firstNotice = "Теперь {output} guardian может создать Magic output!";
+        Assert.Equal(firstNotice, hud.ResultRefinementUnlockNotice());
+        RecordingCanvas canvas = new();
+        UiView view = hud.BuildView();
+        view.Resize(960, 672);
+        view.Draw(canvas, new UiTheme());
+        Assert.Contains(firstNotice, canvas.Texts);
+        Confirm(hud);
+        Assert.Equal(firstNotice, hud.ResultRefinementUnlockNotice());
+        language = "fr-CA";
+        Confirm(hud);
+        Assert.Equal("Guardian 1 can now refine Item output!", hud.ResultRefinementUnlockNotice());
+        Assert.Equal(0, completions);
+        Confirm(hud);
+        Assert.Null(hud.ResultRefinementUnlockNotice());
+        Assert.Equal(1, completions);
+    }
+
     [Fact]
     public void ReserveLevelGainUsesInstalledCurveAndKeepsTheNativeResultsOpenUntilCounted()
     {

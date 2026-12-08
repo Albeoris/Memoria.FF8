@@ -7,7 +7,7 @@ public sealed record NativeRefinementAbility(string Name, byte Kind, byte First,
 public sealed record NativeRefinementResult(NativeCharacterVitals Vitals, NativeEconomy Economy, NativeCardInventory? Cards, int Batches);
 
 /// <summary>Original kernel menu-ability ranges and menu-group recipes consumed by4D7180/4D7410.</summary>
-public sealed record NativeRefinementDefinitions(string ExecutableHash, string KernelHash, ImmutableArray<NativeRefinementAbility> Abilities, ImmutableArray<ImmutableArray<NativeRefinementRecipe?>> Tables)
+public sealed partial record NativeRefinementDefinitions(string ExecutableHash, string KernelHash, ImmutableArray<NativeRefinementAbility> Abilities, ImmutableArray<ImmutableArray<NativeRefinementRecipe?>> Tables)
 {
     public ImmutableArray<string> TableHashes { get; init; } = [];
     public int ItemRecordCount { get; init; } = 199;

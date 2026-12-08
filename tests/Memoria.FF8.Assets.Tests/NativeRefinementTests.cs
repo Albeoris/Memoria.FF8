@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using Memoria.FF8.Runtime;
 
@@ -5,6 +6,53 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeRefinementTests
 {
+    [Fact]
+    public void BattleRefinementUnlockUsesResultLearningHighestPriorLevelAndDistinctRecipeRows()
+    {
+        using GameAssets assets = Assets();
+        const int thunderRefine = 97;
+        NativeRefinementDefinitions definitions = assets.ReadNativeRefinementDefinitions();
+        NativeRefinementAbility ability = definitions.Ability(thunderRefine);
+        NativeRefinementRecipe recipe = definitions.Recipe(thunderRefine, ability.First) with { Requirement = 18 };
+        ImmutableArray<NativeRefinementRecipe?> table = definitions.Tables[ability.Kind];
+        table = table.SetItem(ability.First, recipe).SetItem(ability.First + 1, recipe).SetItem(ability.First + 2, recipe);
+        definitions = definitions with { Tables = definitions.Tables.SetItem(ability.Kind, table) };
+        NativeRefinementUnlockRule rule = new(new(ImmutableSortedDictionary<string, string>.Empty.Add("en", "{guardian} can refine {output}.")), 2);
+
+        NativeCharacterVitals before = Learned(assets, thunderRefine);
+        SetGuardian(before, 0, 17, acquired: true, learned: false);
+        SetGuardian(before, 1, 17, acquired: true, learned: true);
+        SetGuardian(before, 2, 60, acquired: false, learned: true);
+        NativeCharacterVitals after = before.DeepCopy();
+        SetGuardian(after, 0, 18, acquired: true, learned: true);
+        SetGuardian(after, 1, 18, acquired: true, learned: true);
+
+        Assert.Equal(new[]
+        {
+            new BattleRefinementUnlock(0, thunderRefine, ability.First, ability.Kind, recipe.Output),
+            new BattleRefinementUnlock(0, thunderRefine, ability.First + 1, ability.Kind, recipe.Output)
+        }, definitions.BattleUnlocks(before, after, rule));
+        Assert.Empty(definitions.BattleUnlocks(after, after, rule));
+        SetGuardian(after, 0, 17, acquired: true, learned: true);
+        SetGuardian(after, 1, 17, acquired: true, learned: false);
+        Assert.Empty(definitions.BattleUnlocks(before, after, rule));
+        SetGuardian(after, 0, 18, acquired: true, learned: true);
+        SetGuardian(before, 1, 25, acquired: true, learned: true);
+        SetGuardian(after, 1, 25, acquired: true, learned: true);
+        Assert.Empty(definitions.BattleUnlocks(before, after, rule));
+
+        void SetGuardian(NativeCharacterVitals vitals, int id, int level, bool acquired, bool learned)
+        {
+            vitals.GuardianForces[id] = vitals.GuardianForces[id] with
+            {
+                Flags = acquired ? (byte)1 : (byte)0,
+                HitPoints = 0,
+                Experience = NativeStatDefinitions.ExperienceForLevel(level, vitals.Definitions.GuardianForces[id]),
+                LearnedBank = learned ? new NativeGuardianForceLearnedBank(0, 0).Add(thunderRefine) : new(0, 0)
+            };
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

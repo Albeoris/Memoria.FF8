@@ -9,13 +9,15 @@ public sealed record BattleRewardSummary(IReadOnlyDictionary<byte, ushort> Chara
     public IReadOnlyList<byte> ReserveExperienceRows { get; init; } = [];
     public BattleCharacterRewardPresentation[] CharacterGrowth { get; init; } = [];
     public BattleGuardianForceRewardPresentation[] GuardianForceGrowth { get; init; } = [];
+    public BattleRefinementUnlock[] RefinementUnlocks { get; init; } = [];
+    public LocalizedResultTemplate? RefinementUnlockTemplate { get; init; }
 }
 public sealed record BattleResultOwners(NativeCharacterVitals CharacterVitals, NativeEconomy Economy, NativeCardInventory? Cards, BattleRewardSummary Rewards);
 
 /// <summary>Applies observed persistent battle effects and current reward rules without constructing or dispatching combat.</summary>
 public static partial class BattleResultProjection
 {
-    public static BattleResultOwners Apply(BattleResult result, NativeCharacterVitals sourceVitals, NativeEconomy sourceEconomy, IReadOnlyDictionary<int, int> currentEnemyAbilityPoints, IReadOnlyDictionary<int, BattleEnemyRewardDefinition> currentEnemyRewards, NativeBattleExperienceDefinition experienceDefinition, NativeCardInventory? sourceCards, bool noExperience, NativeItemOrderAliases? itemOrderAliases = null, BattleDefinition? admittedBattle = null, NewGamePlusRewardRules? newGamePlusRewards = null)
+    public static BattleResultOwners Apply(BattleResult result, NativeCharacterVitals sourceVitals, NativeEconomy sourceEconomy, IReadOnlyDictionary<int, int> currentEnemyAbilityPoints, IReadOnlyDictionary<int, BattleEnemyRewardDefinition> currentEnemyRewards, NativeBattleExperienceDefinition experienceDefinition, NativeCardInventory? sourceCards, bool noExperience, NativeItemOrderAliases? itemOrderAliases = null, BattleDefinition? admittedBattle = null, NewGamePlusRewardRules? newGamePlusRewards = null, NativeRefinementDefinitions? refinement = null)
     {
         newGamePlusRewards?.Validate();
         result.Validate();
@@ -260,7 +262,22 @@ public static partial class BattleResultProjection
         {
             vitals = MagicCastingService.RecoverVictory(vitals, result.Encounter.OccurrenceId);
         }
-        return new BattleResultOwners(vitals.RebuildParty(), loot.Economy, loot.Cards, new BattleRewardSummary(experience.Characters, experience.GuardianForces, abilityPoints, loot.ItemsGranted, loot.CardsGranted) { AbilityPointsNotice = abilityPointsNotice, LootOffers = NativeBattleResultPresentation.GroupLootOffers(loot.Offers), ReserveExperienceRows = experience.ReserveRows, CharacterGrowth = NativeBattleResultPresentation.BuildCharacters(rewardSourceVitals, vitals, [.. party, .. experience.ReserveRows]), GuardianForceGrowth = NativeBattleResultPresentation.BuildGuardianForces(rewardSourceVitals, vitals) });
+        BattleGuardianForceRewardPresentation[] guardianGrowth = NativeBattleResultPresentation.BuildGuardianForces(rewardSourceVitals, vitals);
+        NativeRefinementUnlockRule? unlockRule = admittedBattle?.RefinementUnlockNotification;
+        BattleRefinementUnlock[] refinementUnlocks = unlockRule is not null && guardianGrowth.Any(growth => growth.FinalLevel > growth.PreviousLevel)
+            ? (refinement ?? throw new InvalidDataException("Refinement results require the selected recipe definitions.")).BattleUnlocks(rewardSourceVitals, vitals, unlockRule)
+            : [];
+        BattleRewardSummary rewards = new(experience.Characters, experience.GuardianForces, abilityPoints, loot.ItemsGranted, loot.CardsGranted)
+        {
+            AbilityPointsNotice = abilityPointsNotice,
+            LootOffers = NativeBattleResultPresentation.GroupLootOffers(loot.Offers),
+            ReserveExperienceRows = experience.ReserveRows,
+            CharacterGrowth = NativeBattleResultPresentation.BuildCharacters(rewardSourceVitals, vitals, [.. party, .. experience.ReserveRows]),
+            GuardianForceGrowth = guardianGrowth,
+            RefinementUnlocks = refinementUnlocks,
+            RefinementUnlockTemplate = refinementUnlocks.Length == 0 ? null : unlockRule!.Template
+        };
+        return new BattleResultOwners(vitals.RebuildParty(), loot.Economy, loot.Cards, rewards);
     }
 
     public static int[] EligibleGuardianForces(NativeCharacterVitals vitals, IReadOnlyList<byte>? battleRows = null, bool includeDefeatedGuardians = false)

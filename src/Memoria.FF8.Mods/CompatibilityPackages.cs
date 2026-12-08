@@ -97,6 +97,7 @@ internal static class CompatibilityPackages
         NativeGameplayRules.ExperienceDistributionCapability,
         NativeGameplayRules.CountedFieldItemsCapability,
         NativeMenuRuleMods.Contract,
+        NativeMenuRuleMods.RefinementUnlockNotificationsCapability,
         NativeMenuRuleMods.MagazineLineSpacingCapability,
         NativeTutorialUnavailabilityMods.Contract,
         FieldScriptMods.Contract,

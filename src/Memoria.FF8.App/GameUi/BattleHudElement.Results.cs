@@ -78,6 +78,10 @@ internal sealed partial class BattleHudElement
         else if (controller.ResultPage == BattleResultPage.GuardianForce)
         {
             DrawResultGuardianForces(canvas, theme);
+            if (controller.ResultRefinementUnlockNotice() is { } notice)
+            {
+                ResultPopup(canvas, theme, notice, 113);
+            }
         }
     }
 
