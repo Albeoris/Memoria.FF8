@@ -84,7 +84,7 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         return (Consume(economy, slot), subject);
     }
 
-    public (NativeEconomy Economy, NativeLimitProgress Progress, bool Changed) LearnBlueMagic(NativeCharacterVitals vitals, NativeEconomy economy, NativeLimitProgress progress, int itemId, int row)
+    public (NativeEconomy Economy, NativeLimitProgress Progress, bool Changed) LearnBlueMagic(NativeCharacterVitals vitals, NativeEconomy economy, NativeLimitProgress progress, int itemId, int row, byte? requiredStock = null, int? inventorySlot = null)
     {
         vitals.Validate();
         economy.Validate();
@@ -98,8 +98,8 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         {
             throw new InvalidOperationException("Blue Magic items require the current native Quistis menu target.");
         }
-        int slot = Array.FindIndex(economy.Items, stock => stock.ItemId == itemId && stock.Count > 0);
-        if (slot < 0)
+        int slot = BlueMagicStockSlot(economy, itemId, requiredStock is null ? null : inventorySlot);
+        if (requiredStock is null && slot < 0)
         {
             throw new InvalidOperationException("The selected Blue Magic item stock is exhausted.");
         }
@@ -107,7 +107,20 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         {
             return (economy, progress, false);
         }
-        return (Consume(economy, slot), progress with { BlueMagicFlags = (ushort)(progress.BlueMagicFlags | (1 << Power)) }, true);
+        byte cost = requiredStock ?? 1;
+        ArgumentOutOfRangeException.ThrowIfZero(cost);
+        if (slot < 0 || economy.Items[slot].Count < cost)
+        {
+            throw new InvalidOperationException("The selected Blue Magic item stack has fewer copies than the learning requirement.");
+        }
+        return (Consume(economy, slot, cost), progress with { BlueMagicFlags = (ushort)(progress.BlueMagicFlags | (1 << Power)) }, true);
+    }
+
+    public static int BlueMagicStockSlot(NativeEconomy economy, int itemId, int? inventorySlot)
+    {
+        return inventorySlot is int slot
+            ? (uint)slot < economy.Items.Length && economy.Items[slot].ItemId == itemId && economy.Items[slot].Count != 0 ? slot : -1
+            : Array.FindIndex(economy.Items, stock => stock.ItemId == itemId && stock.Count > 0);
     }
 
     public (NativeCharacterVitals Vitals, NativeEconomy Economy, bool Changed) Use(NativeCharacterVitals vitals, NativeEconomy economy, int itemId, int row, BattleNativePlayerStatRules? statRules = null, int? forgottenAbility = null, NativeFieldItemContext? context = null)
@@ -328,11 +341,11 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         return (ushort)result;
     }
 
-    private static NativeEconomy Consume(NativeEconomy economy, int slot)
+    private static NativeEconomy Consume(NativeEconomy economy, int slot, byte quantity = 1)
     {
         NativeEconomy inventory = economy.DeepCopy();
         NativeItemStock stock = inventory.Items[slot];
-        inventory.Items[slot] = stock.Count == 1 ? new NativeItemStock(0, 0) : stock with { Count = (byte)(stock.Count - 1) };
+        inventory.Items[slot] = stock.Count == quantity ? new NativeItemStock(0, 0) : stock with { Count = (byte)(stock.Count - quantity) };
         return inventory;
     }
 

@@ -208,6 +208,7 @@ internal sealed partial class GameWorld : IDisposable
         Events.ReadFieldMagicStatRules = (vitals, row) => BattleResources.ReadPlayerNativeStatRules(vitals, row, session.State.BattleLoadouts?.ResolveWeaponId(vitals.Records[row].CharacterId));
         Events.IsFieldMagicAvailable = (spell, seals) => FieldItemCatalog.IsFieldMagic(spell, seals);
         Events.ResolveNativeFieldItem = id => FieldItemCatalog.FieldItem(id);
+        Events.ResolveBlueMagicLearningCost = BlueMagicLearningCost;
         Events.PreserveOtherGuardianCompatibility = () => (modelOverrides as GameResourceHost)?.GuardianRules.PreserveOtherCompatibility == true;
         Events.ResolveNativeFieldItemStatRules = assets.ReadFieldItemStatRules;
         Events.ResolveNativeAutoJunction = (vitals, row, priority) => assets.ReadNativeTutorialCatalog().AutoJunction(vitals, row, priority);
@@ -769,6 +770,10 @@ internal sealed partial class GameWorld : IDisposable
         {
             return ApplyItemNaming(action, namingItem);
         }
+        if (action.Kind == PlayerActionKind.UseFieldItem && ReadBlueMagicLearningStockMessage(action) is { } insufficientStock)
+        {
+            return new PlayerActionResult(false, NextTrigger, 0, insufficientStock) { PresentMenuRejection = true };
+        }
         int acquiredBeforeItem = action.Kind == PlayerActionKind.UseFieldItem ? AcquiredGuardianForceMask() : 0;
         if (action.Kind is PlayerActionKind.TriadSelectCard or PlayerActionKind.TriadPlaceCard or PlayerActionKind.TriadAutoMove or PlayerActionKind.TriadTradeCard || Events.PendingTripleTriad is not null && action.Kind is PlayerActionKind.Confirm or PlayerActionKind.Cancel or PlayerActionKind.Wait)
         {
@@ -776,7 +781,7 @@ internal sealed partial class GameWorld : IDisposable
         }
         if (session.State.Scene == SceneKind.WorldMap)
         {
-            PlayerActionResult worldResult = action.Kind == PlayerActionKind.ReadMagazinePage ? worldScene!.ReadMagazinePage(action, FieldItemCatalog.MagazinePage(action.Value, action.Quantity ?? -1)) : action.Kind == PlayerActionKind.UseFieldItem ? worldScene!.UseFieldItem(action, FieldItemCatalog.FieldItem(action.Value) ?? throw new NotSupportedException("World item use requires original installed metadata."), assets.ReadFieldItemStatRules) : action.Kind == PlayerActionKind.RefineItems ? worldScene!.RefineItems(action, assets.ReadNativeRefinementDefinitions()) : worldScene!.Apply(action);
+            PlayerActionResult worldResult = action.Kind == PlayerActionKind.ReadMagazinePage ? worldScene!.ReadMagazinePage(action, FieldItemCatalog.MagazinePage(action.Value, action.Quantity ?? -1)) : action.Kind == PlayerActionKind.UseFieldItem ? worldScene!.UseFieldItem(action, FieldItemCatalog.FieldItem(action.Value) ?? throw new NotSupportedException("World item use requires original installed metadata."), assets.ReadFieldItemStatRules, BlueMagicLearningCost(action.Value)) : action.Kind == PlayerActionKind.RefineItems ? worldScene!.RefineItems(action, assets.ReadNativeRefinementDefinitions()) : worldScene!.Apply(action);
             ObservePendingBattle();
             if (Field is not null && session.State.Scene != SceneKind.WorldMap)
             {

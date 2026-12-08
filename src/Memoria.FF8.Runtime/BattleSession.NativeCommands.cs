@@ -243,7 +243,7 @@ public sealed partial class BattleSession
         QueueNativePlayerCommand(actorId, targetId, command, actionId, sequence, crisis, strategicEmergencyCure: false);
     }
 
-    private void QueueNativePlayerCommand(string actorId, string targetId, byte command, ushort actionId, byte sequence, byte? crisis, bool strategicEmergencyCure, bool strategicRecovery = false)
+    private void QueueNativePlayerCommand(string actorId, string targetId, byte command, ushort actionId, byte sequence, byte? crisis, bool strategicEmergencyCure, bool strategicRecovery = false, bool selectedLimit = false)
     {
         RequireNoPendingSlotsDeal();
         RequireNativeEntryReady();
@@ -254,7 +254,13 @@ public sealed partial class BattleSession
         {
             throw new InvalidOperationException("Native player command requires an active battle and a ready player.");
         }
-        bool limit = actor.NativeLimit?.Command == command;
+        BattleActionDefinition? devour = selectedLimit && command == 7 ? GetDevourLimitChoice(actorId) : null;
+        bool devourLimit = devour is { Available: true, NativeAction.ActionId: var devourId } && actionId == devourId;
+        bool limit = devourLimit || actor.NativeLimit?.Command == command;
+        if (selectedLimit && command == 7 && !devourLimit)
+        {
+            throw new InvalidOperationException("Devour is unavailable for this Limit selection.");
+        }
         if (limit && !SupportsPlayerLimitSelection(actorId))
         {
             throw new NotSupportedException("This command requires a battle process outside the expanded host.");
@@ -268,7 +274,10 @@ public sealed partial class BattleSession
                 throw new InvalidOperationException("Native Limit command has no current owned crisis selection.");
             }
             crisis = currentCrisis;
-            ValidateNativeLimitSelection(actor, command, actionId);
+            if (!devourLimit)
+            {
+                ValidateNativeLimitSelection(actor, command, actionId);
+            }
         }
         else
         {
@@ -288,7 +297,7 @@ public sealed partial class BattleSession
                 QueueNativeDuelInvocation(actor, target, crisis!.Value);
                 return;
             }
-            BattleNativeAction native = FindNativeCommandAction(actor, command, actionId, crisis);
+            BattleNativeAction native = FindNativeCommandAction(actor, command, actionId, devourLimit ? null : crisis);
             if (limit && command == 16)
             {
                 QueueSlots(actor, native, sequence, nativeSlotsRolls[actorId], strategicEmergencyCure, strategicRecovery);
@@ -308,7 +317,7 @@ public sealed partial class BattleSession
             {
                 throw new NotSupportedException("The equipped command requires a battle process outside the expanded host.");
             }
-            BattleActionDefinition expandedAction = limit ? ExpandedLimitDefinition(actor, native) : ExpandedOrdinaryCommandDefinition(actor, native);
+            BattleActionDefinition expandedAction = devourLimit ? devour! : limit ? ExpandedLimitDefinition(actor, native) : ExpandedOrdinaryCommandDefinition(actor, native);
             QueueExpandedPlayerAction(actor, target, expandedAction, sequence, strategicEmergencyCure, strategicRecovery);
             return;
     }

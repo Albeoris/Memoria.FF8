@@ -706,9 +706,14 @@ internal sealed partial class RecreateGame
             int itemId = int.Parse(action.SubjectId.AsSpan("item-".Length), System.Globalization.CultureInfo.InvariantCulture);
             int row = action.Kind == "item-battle" ? 0 : int.Parse(action.TargetId.AsSpan(action.TargetId.StartsWith("item-target-", StringComparison.Ordinal) ? "item-target-".Length : "character-".Length), System.Globalization.CultureInfo.InvariantCulture);
             int countBefore = session.State.Economy!.Items.Where(item => item.ItemId == itemId).Sum(item => item.Count);
-            PlayerActionResult result = world!.Apply(new PlayerAction(PlayerActionKind.UseFieldItem, itemId, Text: string.IsNullOrEmpty(action.Value) ? null : action.Value, Quantity: row));
+            PlayerActionResult result = world!.Apply(new PlayerAction(PlayerActionKind.UseFieldItem, itemId, Text: string.IsNullOrEmpty(action.Value) ? null : action.Value, Quantity: row) { NativeItemSlot = action.NativeItemSlot });
             if (!result.Accepted)
             {
+                if (result is { PresentMenuRejection: true, Detail: string feedback })
+                {
+                    gameMenus!.PresentActionRejection(feedback);
+                    return;
+                }
                 throw new NotSupportedException(result.Detail ?? "The current field cannot accept item use.");
             }
             int countAfter = session.State.Economy!.Items.Where(item => item.ItemId == itemId).Sum(item => item.Count);

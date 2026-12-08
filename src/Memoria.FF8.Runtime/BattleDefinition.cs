@@ -166,6 +166,8 @@ public sealed record BattleDefinition
     public GuardianForceGrowthRule? GuardianForceGrowth { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeRefinementUnlockRule? RefinementUnlockNotification { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeDevourRules? DevourRules { get; init; }
     public bool SelphieCardSlots { get; init; }
     public bool DrawOncePerSpell { get; init; }
     public ImmutableArray<BattleGuardianFormResources> GuardianFormResources { get; init; } = [];
@@ -340,6 +342,8 @@ public sealed record BattleAttackCommand(string ActorId, string TargetId, [prope
     public BattleReservedItemFollowup? NativeItemFollowup { get; init; }
     public BattleNativeSpecialContext? NativeSpecial { get; init; }
     public BattleNativeAction? NativeAction { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte? DevourCrisisLevel { get; init; }
     public byte? NativeSequence { get; init; }
 }
 public sealed record BattleActionPresentation(string ActorId, string TargetId, BattleActionPhase Phase, [property: JsonIgnore] BattleTargetRequest TargetRequest, BattleAbility Ability = BattleAbility.Attack, int ActionId = 0, bool DrawCast = false)
@@ -381,6 +385,8 @@ public sealed record BattleActionPresentation(string ActorId, string TargetId, B
     public BattleReservedItemFollowup? NativeItemFollowup { get; init; }
     public BattleNativeSpecialContext? NativeSpecial { get; init; }
     public short? GunbladeTriggerTiming { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte? DevourCrisisLevel { get; init; }
     public BattleNativeAction? NativeAction { get; init; }
     public byte? NativeSequence { get; init; }
 }
@@ -532,6 +538,7 @@ public sealed record BattleSnapshot
     public BattleStock[] ScriptedRewards { get; init; } = [];
     public BattleStock[]? NativeRewardItems { get; init; }
     [JsonIgnore]
+    public int[]? NativeVictoryOnlyRewardItemPositions { get; init; }
     internal BattlePreviousTarget? NativeLastAllocatedTarget { get; init; }
     public NativeBattleScriptState NativeScriptState { get; init; } = new();
     public BattleNativeLimitState[] NativeLimits { get; init; } = [];

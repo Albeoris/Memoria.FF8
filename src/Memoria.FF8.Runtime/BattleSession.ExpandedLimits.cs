@@ -22,14 +22,15 @@ public sealed partial class BattleSession
             ((action.Statuses1 & 0x10000) == 0 || action is { KernelSection: 19, AttackType: 2, Power: 0, HitCount: 1, Statuses0: 0, Statuses1: 0x10000 } && (flags & 0x70) == 0x50);
     }
 
-    private static BattleActionDefinition ExpandedLimitDefinition(BattleCombatant actor, BattleNativeAction native)
+    private BattleActionDefinition ExpandedLimitDefinition(BattleCombatant actor, BattleNativeAction native)
     {
         if (actor.NativeLimit?.Command == 14 && IsExpandedShotAction(native))
         {
             byte flags = (native.TargetFlags!.Value & 0x10) != 0 ? (byte)0x50 : (byte)0x40;
             return CreateNativePlayerActionChoice(BattleAbility.LimitBreak, native, flags, native.Name);
         }
-        if (actor.NativeLimit?.Command != native.Command || !SupportsExpandedLimit(native) && !SupportsSlotsAction(native))
+        if (!(IsDevourCommand(native) && OwnsDevourLimit(actor)) &&
+            (actor.NativeLimit?.Command != native.Command || !SupportsExpandedLimit(native) && !SupportsSlotsAction(native)))
         {
             throw new NotSupportedException("The expanded battle cannot execute this Limit's native invocation or contact contract.");
         }
@@ -73,7 +74,8 @@ public sealed partial class BattleSession
         {
             NativeQueuedCommand = native.Command,
             NativeAction = native,
-            NativeSequence = nativeSequence
+            NativeSequence = nativeSequence,
+            DevourCrisisLevel = definition.DevourRules?.Chance is not null && native.AttackType == 19 ? nativeLimitLevels.GetValueOrDefault(actor.Id, actor.LimitTurnCrisis.GetValueOrDefault()) : null
         };
     }
 

@@ -7,6 +7,56 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattleCardDevourAdmissionTests
 {
+    [Fact]
+    public void AuthoredDevourChanceUsesExactGateFactorThresholdAndSingleDraw()
+    {
+        NativeDevourChanceRule rule = new(65, 5, 35, 5, 2, 90);
+        int draws = 0;
+        byte random = 50;
+        byte Draw()
+        {
+            draws++;
+            return random;
+        }
+        Assert.False(rule.Roll(66, 100, 4, 100, Draw));
+        Assert.False(rule.Roll(65, 100, 4, 0, Draw));
+        Assert.Equal(0, draws);
+        Assert.True(rule.Roll(65, 100, 4, 100, Draw));
+        random = 51;
+        Assert.False(rule.Roll(65, 100, 4, 100, Draw));
+        random = 25;
+        Assert.True(rule.Roll(65, 100, 4, 50, Draw));
+        random = 26;
+        Assert.False(rule.Roll(65, 100, 4, 50, Draw));
+        Assert.Equal(4, draws);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AuthoredDevourRewardUsesTargetModelAndPersistsOneOrderedVictoryRow(bool matched)
+    {
+        NativeDevourRules rules = new(new(65, 100, 0, 0, 100, 100),
+            ImmutableSortedDictionary<int, NativeDevourEnemyRule>.Empty.Add(matched ? 22 : 23, new(130, 2, 100)),
+            ImmutableSortedDictionary<int, byte>.Empty, null);
+        BattleSession battle = Create(19, special: new(4, 4, [1, 1, 1], 10), keepOtherEnemy: true, devourRules: rules);
+        Use(battle, 19);
+        Complete(battle);
+        BattleSnapshot snapshot = battle.Capture();
+        BattleSession restored = BattleSession.Restore(snapshot);
+        Assert.Equal(snapshot.NativeRewardItems!, restored.NativeRewardItems);
+        if (matched)
+        {
+            Assert.Equal(new BattleStock(130, 2), Assert.Single(restored.NativeRewardItems));
+            Assert.Equal(0, Assert.Single(snapshot.NativeVictoryOnlyRewardItemPositions!));
+        }
+        else
+        {
+            Assert.Empty(restored.NativeRewardItems);
+            Assert.Null(snapshot.NativeVictoryOnlyRewardItemPositions);
+        }
+    }
+
     [Theory]
     [InlineData((byte)17, 0x40000000u, true)]
     [InlineData((byte)17, 0x80000000u, false)]
@@ -50,8 +100,11 @@ public sealed class NativeBattleCardDevourAdmissionTests
         if (type == 19)
         {
             NativeBattleWeaponSetupMemory memory = Assert.IsType<NativeBattleWeaponSetupMemory>(battle.Capture().NativeActionScratch!.WeaponSetupMemory);
-            Assert.Equal((byte?)1, memory.DevourPublication);
+            Assert.Equal((byte?)0, memory.DevourPublication);
             Assert.Equal((byte?)0, memory.DevourEffect);
+            NativeBattleActionHeaderSlot followup = battle.Presentation.NativeActionPackets.ReadHeader(new BattleActionHeaderReference(1));
+            Assert.Equal((byte)0, followup.Command);
+            Assert.Equal((ushort)10, followup.Action);
         }
         BattleSession restored = battle.ForkForContinuation();
         Complete(battle);
@@ -264,12 +317,14 @@ public sealed class NativeBattleCardDevourAdmissionTests
 
     private static void Use(BattleSession battle, byte type)
     {
+        int before = battle.Presentation!.NativeActionPackets.ActionCount;
         battle.QueueNativePlayerCommand("party-0", "enemy", type == 17 ? (byte)29 : (byte)7, type == 17 ? (ushort)10 : (ushort)9);
-        for (int frame = 0; frame < 20 && battle.Presentation!.NativeActionPackets.ActionCount == 0; frame++)
+        for (int frame = 0; frame < 20 && battle.Presentation!.NativeActionPackets.ActionCount == before; frame++)
         {
             StepHosted(battle);
         }
-        Assert.Equal((byte)1, battle.Presentation!.NativeActionPackets.ActionCount);
+        NativeBattleActionPacketsState packets = battle.Presentation!.NativeActionPackets;
+        Assert.InRange(packets.ActionCount - before, 1, type == 19 ? 2 : 1);
     }
 
     private static void Complete(BattleSession battle)
@@ -281,7 +336,7 @@ public sealed class NativeBattleCardDevourAdmissionTests
     }
 
 
-    private static BattleSession Create(byte type, int actorHp = 1000, int targetHp = 1, NativeCardInventory? cards = null, BattleNativeEnemySpecial? special = null, ushort saved = 0, uint enemyFlags = 0, BattleStatusTimingPolicy? statusTimingPolicy = null, uint enemyBattleStatuses = 0, bool keepOtherEnemy = false, bool sharedGunblade = false)
+    private static BattleSession Create(byte type, int actorHp = 1000, int targetHp = 1, NativeCardInventory? cards = null, BattleNativeEnemySpecial? special = null, ushort saved = 0, uint enemyFlags = 0, BattleStatusTimingPolicy? statusTimingPolicy = null, uint enemyBattleStatuses = 0, bool keepOtherEnemy = false, bool sharedGunblade = false, NativeDevourRules? devourRules = null)
     {
         byte command = type == 17 ? (byte)29 : (byte)7;
         ushort id = type == 17 ? (ushort)10 : (ushort)9;
@@ -311,6 +366,7 @@ public sealed class NativeBattleCardDevourAdmissionTests
             NativeActions = [action],
             ActionDefinitions = [new(BattleAbility.NativeCommand, command << 16 | id, "Special", BattleActionEffect.Native, 0, false) { NativeAction = action }],
             NativeCards = cards ?? NativeCardInventory.CreateNewGame(),
+            DevourRules = devourRules,
             NativeMessageSpeed = 1,
             NativeGlobalMessages = messages,
             NativeCardNames = Enumerable.Range(0, 110).Select(index => (string?)$"Card{index}").ToArray(),

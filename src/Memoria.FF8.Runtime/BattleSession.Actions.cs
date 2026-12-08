@@ -61,7 +61,7 @@ public sealed partial class BattleSession
         }
         if (ability is BattleAbility.NativeCommand or BattleAbility.LimitBreak)
         {
-            QueueNativePlayerCommand(actorId, targetId, checked((byte)(actionId >> 16)), unchecked((ushort)actionId), 0, null, strategicEmergencyCure, strategicRecovery);
+            QueueNativePlayerCommand(actorId, targetId, checked((byte)(actionId >> 16)), unchecked((ushort)actionId), 0, null, strategicEmergencyCure, strategicRecovery, ability == BattleAbility.LimitBreak);
             return;
         }
         if (ability == BattleAbility.Attack)

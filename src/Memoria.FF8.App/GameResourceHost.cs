@@ -308,6 +308,10 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             return new ModPreparationResult(false, Diagnostics: [elementalFailure!]);
         }
+        if (!DevourRuleMods.TryPrepare(catalog, out var devourRules, out ModDiagnostic? devourFailure))
+        {
+            return new ModPreparationResult(false, Diagnostics: [devourFailure!]);
+        }
         if (!JunctionEncodedResources.TryPrepare(catalog, source, Resources.ResourceLanguage, out IReadOnlyList<EncodedResource> encodedResources, out IReadOnlyList<ModDiagnostic> encodedDiagnostics))
         {
             return new ModPreparationResult(false, Diagnostics: encodedDiagnostics);
@@ -612,6 +616,11 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             encodedResources = encodedResources.Append(defense.Resource).ToArray();
             usable.Add(defense.PackageId);
+        }
+        if (devourRules is { } devour)
+        {
+            encodedResources = encodedResources.Append(devour.Resource).ToArray();
+            usable.Add(devour.PackageId);
         }
         GameplayTuning recovery = gameplayPolicy.Apply(new());
         if (recovery.FieldMagicRevivalDivisor != 8 || recovery.FieldItemRevivalDivisor != 8)

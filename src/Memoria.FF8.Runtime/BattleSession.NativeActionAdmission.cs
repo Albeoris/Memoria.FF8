@@ -202,7 +202,8 @@ public sealed partial class BattleSession
             NativeQueuedCommand = command.NativeQueuedCommand, NativeAction = command.NativeAction, NativeSequence = command.NativeSequence, GuardianFormAction = command.GuardianFormAction,
             GuardianFormLearnedAbility = command.GuardianFormLearnedAbility, GuardianFormInvocation = command.GuardianFormInvocation, FreeNativeMagic = command.FreeNativeMagic,
             ReservedNativeItemSlot = command.ReservedNativeItemSlot, NativeItemFollowup = command.NativeItemFollowup, StrategicPhoenix = command.StrategicPhoenix, StrategicEmergencyCure = command.StrategicEmergencyCure,
-            AngelWingCasts = command.AngelWingCasts
+            AngelWingCasts = command.AngelWingCasts,
+            DevourCrisisLevel = command.DevourCrisisLevel
         };
     }
 }

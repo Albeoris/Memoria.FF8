@@ -70,8 +70,8 @@ public sealed partial class BattleSession
         bool shot = IsShotCallback(command.NativeLimitCallback);
         bool ordinaryLimit = command is { Ability: BattleAbility.LimitBreak, NativeLimitCallback: null, NativeAction: { } native } &&
             command.NativeQueuedCommand == native.Command && command.ActionId == (native.Command << 16 | native.ActionId) &&
-            GetActor(command.ActorId).NativeLimit?.Command == native.Command &&
-            (command.NativeSlots is { } slots ? CanCastSlots(native, slots) : SupportsExpandedLimit(native));
+            (IsDevourCommand(native) && OwnsDevourLimit(GetActor(command.ActorId)) ||
+                GetActor(command.ActorId).NativeLimit?.Command == native.Command && (command.NativeSlots is { } slots ? CanCastSlots(native, slots) : SupportsExpandedLimit(native)));
         if (command.GuardianFormAction is not null || command.GuardianFormLearnedAbility is not null)
         {
             ValidateGuardianFormPresentation(command);

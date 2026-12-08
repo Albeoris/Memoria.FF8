@@ -112,9 +112,13 @@ public sealed partial class BattleSession
                     throw new InvalidDataException("Rejected Devour invocation must use its internal zero command.");
                 }
                 int effectIndex = devour.DevourEffect ?? throw new InvalidDataException("Devour lacks its prepared level-band effect BYTE.");
-                int attackerHp = DevourAttackerHp(actor, recipient);
-                //4922B0 ->48F0C0 consumes the roll even when equal HP yields a zero success threshold.
-                if (!NativeBattleMonsterActionRules.RollDevour((uint)recipient.CurrentHp, attackerHp, () => checked((byte)NextRandomByte())))
+                NativeDevourRules? devourRules = definition.DevourRules;
+                NativeDevourEnemyRule? enemyRule = recipient.IsPlayer ? null : devourRules?.Enemies.GetValueOrDefault(recipient.ModelId);
+                byte NextDevourRoll() => checked((byte)NextRandomByte());
+                bool succeeds = devourRules?.Chance is { } chance
+                    ? chance.Roll((uint)recipient.CurrentHp, (uint)recipient.MaximumHp, command.DevourCrisisLevel.GetValueOrDefault(), enemyRule?.ChanceFactor ?? 100, NextDevourRoll)
+                    : NativeBattleMonsterActionRules.RollDevour((uint)recipient.CurrentHp, DevourAttackerHp(actor, recipient), NextDevourRoll);
+                if (!succeeds)
                 {
                     RecordWeaponSetupMemory(WeaponSetupMemory with { DevourPublication = 0 });
                     MarkNativeContactFlags(0, 4);
@@ -127,6 +131,11 @@ public sealed partial class BattleSession
                 QueueNativeSpecialText(actor, recipient, effect.Description ?? "");
                 MarkNativeContactFlags(1, 0);
                 CommitNativeSpecialContact(actor, recipient, "Devour", devour.DevourOutcome ?? throw new InvalidDataException("Devour lacks its original outcome BYTE."), true);
+                if (enemyRule is { RewardItem: > 0, RewardQuantity: > 0 } && nativeRewardItems.Count < 24)
+                {
+                    nativeVictoryOnlyRewardItemPositions.Add(nativeRewardItems.Count);
+                    nativeRewardItems.Add(new(enemyRule.RewardItem, enemyRule.RewardQuantity));
+                }
                 if (!preparingExpandedHostedAction)
                 {
                     ApplyNativeDevourEffect(actor, native, effect);

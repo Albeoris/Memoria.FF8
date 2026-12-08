@@ -7,7 +7,10 @@ public sealed partial class BattleSession
     private const uint NativeEnemyRewardedFlag = 0x40000;
     private readonly List<BattleEnemyDefeat> enemyDefeats = [];
     private readonly List<BattleStock> nativeRewardItems = [];
-    public IReadOnlyList<BattleStock> NativeRewardItems => nativeRewardItems.AsReadOnly();
+    private readonly HashSet<int> nativeVictoryOnlyRewardItemPositions = [];
+    public IReadOnlyList<BattleStock> NativeRewardItems => Outcome == BattleOutcome.Escaped && nativeVictoryOnlyRewardItemPositions.Count != 0
+        ? nativeRewardItems.Where((_, position) => !nativeVictoryOnlyRewardItemPositions.Contains(position)).ToArray()
+        : nativeRewardItems.AsReadOnly();
     public IReadOnlyList<BattleEnemyDefeat> EnemyDefeats => enemyDefeats.AsReadOnly();
 
     private void ObserveEnemyDefeat(BattleCombatant? actor, BattleCombatant target)

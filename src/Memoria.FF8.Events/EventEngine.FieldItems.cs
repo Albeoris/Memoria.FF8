@@ -5,6 +5,7 @@ namespace Memoria.FF8.Events;
 public sealed partial class EventEngine
 {
     public Func<int, NativeFieldItem?>? ResolveNativeFieldItem { get; set; }
+    public Func<int, byte?>? ResolveBlueMagicLearningCost { get; set; }
     public Func<bool>? PreserveOtherGuardianCompatibility { get; set; }
     public Func<NativeCharacterVitals, int, BattleNativePlayerStatRules>? ResolveNativeFieldItemStatRules { get; set; }
 
@@ -26,7 +27,7 @@ public sealed partial class EventEngine
         (NativeCharacterVitals Vitals, NativeEconomy Economy, bool Changed) next;
         if (item.Type == 19)
         {
-            var learned = item.LearnBlueMagic(vitals, economy, services.LimitProgress ?? throw new NotSupportedException("Blue Magic items require saved Limit progression."), action.Value, action.Quantity!.Value);
+            var learned = item.LearnBlueMagic(vitals, economy, services.LimitProgress ?? throw new NotSupportedException("Blue Magic items require saved Limit progression."), action.Value, action.Quantity!.Value, ResolveBlueMagicLearningCost?.Invoke(action.Value), action.NativeItemSlot);
             next = (vitals, learned.Economy, learned.Changed);
             progress = learned.Progress;
         }

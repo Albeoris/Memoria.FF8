@@ -272,6 +272,17 @@ A native package can add `gameplay/elemental-defense.json` with `schemaVersion: 
 
 Each spell row replaces that spell's kernel Element Defense junction values. Spells without a row retain their kernel values. Characters contribute their assigned GFs' highest qualifying tiers and their own row. Auto-Junction scores signed spell values, and the menu shows weaknesses and absorption.
 
+## Devour rules
+
+Add `gameplay/devour.json` with `schemaVersion: 1`, a package-relative CSV `sourcePath`, and its `sourceSha256`. Compatibility companions declare and mount `native-devour-rules-v1` and reference the verified CSV from the selected parent. The rule adds Devour to Quistis's Blue Magic Limit menu, using the installed Devour action and its original enemy admission.
+
+The CSV accepts these semicolon-separated rows. Comments begin with `#`.
+
+- `devour;<model ID>;<item ID>;<quantity>[;<chance factor %>]` sets the chance multiplier and optional victory reward for an enemy model. Use item ID 0 to set a factor alone. The omitted factor is 100%.
+- `chance;<parameter>;<percent>` accepts `gate`, `base`, `hp`, `crisis`, `min`, and `max`. The defaults are 50, 5, 35, 5, 2, and 60, respectively. If the file contains no chance rows, the game uses the existing Devour chance.
+- `learn;<item ID>;<quantity>` sets the number of copies consumed from a single stack to learn the item’s Blue Magic. Other learning items consume one.
+- `text;<message>` sets the insufficient-stock message. Include `{n}`, `{have}`, and `{item}` for the required quantity, the selected stack's quantity, and the installed item name.
+
 
 ### Healing statistics
 

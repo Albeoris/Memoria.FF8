@@ -258,6 +258,57 @@ public sealed class NativeFieldItemTests
     }
 
     [Fact]
+    public void BlueMagicLearningQuantityUsesOnlyTheSelectedPhysicalStack()
+    {
+        using GameAssets assets = Assets();
+        NativeFieldItem item = LiveMenuCatalog.ReadInstalled(assets).FieldItem(127)!;
+        NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals().WithMemberFlags(3, true);
+        NativeEconomy economy = assets.ReadNewGameEconomy().DeepCopy();
+        NativeLimitProgress progress = assets.ReadNewGameLimitProgress();
+        economy.Items[0] = new(127, 2);
+        economy.Items[1] = new(127, 1);
+        Assert.Throws<InvalidOperationException>(() => item.LearnBlueMagic(vitals, economy, progress, 127, 3, 3));
+        Assert.Equal(new NativeItemStock(127, 2), economy.Items[0]);
+        Assert.Equal(new NativeItemStock(127, 1), economy.Items[1]);
+
+        economy.Items[1] = new(127, 3);
+        GameState state = new() { Scene = SceneKind.Field, CharacterVitals = vitals, Economy = economy, LimitProgress = progress };
+        LiveMenuCatalog catalog = LiveMenuCatalog.ReadInstalled(assets);
+        MenuController controller = null!;
+        controller = new(() => LiveMenuData.Build(state, catalog: catalog), action =>
+        {
+            if (action.NativeItemSlot == 0)
+            {
+                controller.PresentActionRejection("Need 3 Spider Web (have 2)");
+                return;
+            }
+            Assert.Equal(1, action.NativeItemSlot);
+            var learned = item.LearnBlueMagic(vitals, state.Economy!, state.LimitProgress!, 127, 3, 3, action.NativeItemSlot);
+            Assert.True(learned.Changed);
+            state = state with { Economy = learned.Economy, LimitProgress = learned.Progress };
+        });
+        List<MenuSound> sounds = [];
+        controller.SoundRequested += sounds.Add;
+        controller.Open("item-use", false);
+        controller.SelectEntry("item-use", "item-127");
+        controller.Navigate(MenuInput.Confirm);
+        controller.Navigate(MenuInput.Confirm);
+        Assert.Equal("Need 3 Spider Web (have 2)", controller.Message);
+        Assert.Equal(MenuSound.Error, sounds[^1]);
+        Assert.Equal("item-target", controller.ScreenId);
+        Assert.Equal(progress, state.LimitProgress);
+        controller.Navigate(MenuInput.Cancel);
+        controller.SelectEntry("item-use", "item-127-slot-1");
+        controller.Navigate(MenuInput.Confirm);
+        Assert.Equal(3, controller.Item!.Quantity);
+        controller.Navigate(MenuInput.Confirm);
+        Assert.Equal((ushort)(progress.BlueMagicFlags | 2), state.LimitProgress!.BlueMagicFlags);
+        Assert.Equal(new NativeItemStock(127, 2), state.Economy!.Items[0]);
+        Assert.Equal(new NativeItemStock(0, 0), state.Economy.Items[1]);
+        Assert.False(item.LearnBlueMagic(vitals, state.Economy, state.LimitProgress, 127, 3, 3).Changed);
+    }
+
+    [Fact]
     public void AmnesiaClearsAbilityLearningAndUnsupportedJunctionsThenScrollRestoresRule()
     {
         using GameAssets assets = Assets();

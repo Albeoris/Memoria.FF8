@@ -13,10 +13,12 @@ public sealed partial class MenuController
     private MenuData? _liveData;
     private bool sortMagicByName;
     private MenuSound? actionSound;
+    private bool actionRejected;
     private string _characterId = "";
     private string weaponShopCharacterId = "";
     private string _gfId = "";
     private string _itemId = "";
+    private int? nativeItemSlot;
     private string _magicId = "";
     private string _cardId = "";
     private string _recipeId = "";
@@ -64,6 +66,14 @@ public sealed partial class MenuController
     public void SetActionSound(MenuSound sound)
     {
         actionSound = sound;
+    }
+
+    internal void PresentActionRejection(string text)
+    {
+        actionRejected = true;
+        Message = text;
+        SetActionSound(MenuSound.Error);
+        _view = null;
     }
 
     public bool BattleDebugAvailable => BattleDebugRequested is not null;
@@ -147,7 +157,7 @@ public sealed partial class MenuController
     public int CharacterSelectionIndex => _characterSelectionIndex;
     public IReadOnlyList<MenuCharacter> CharacterChoices => Data.Characters.Where(character => !string.IsNullOrWhiteSpace(character.Id)).OrderByDescending(character => character.InParty).ToArray();
     public MenuGuardianForce? GuardianForce => Data.GuardianForces.FirstOrDefault(g => g.Id == _gfId) ?? Data.GuardianForces.FirstOrDefault();
-    public MenuItem? Item => _itemId.Length == 0 ? Data.Items.FirstOrDefault() : Data.Items.FirstOrDefault(i => i.Id == _itemId);
+    public MenuItem? Item => _itemId.Length == 0 ? Data.Items.FirstOrDefault() : Data.Items.FirstOrDefault(item => item.Id == _itemId && (nativeItemSlot is null || item.NativeItemSlot == nativeItemSlot));
     public MenuMagic? Magic => _magicId.Length > 0 ? Data.Magic.FirstOrDefault(m => m.Id == _magicId && m.CharacterId == Character?.Id) : Data.Magic.FirstOrDefault(m => m.CharacterId == Character?.Id);
     public MenuCard? Card => Data.Cards.FirstOrDefault(c => c.Id == _cardId) ?? Data.Cards.FirstOrDefault();
     public MenuRecipe? Recipe => _recipeId.Length > 0 ? Data.Recipes.FirstOrDefault(r => r.Id == _recipeId) : Data.Recipes.FirstOrDefault();
@@ -1183,6 +1193,7 @@ public sealed partial class MenuController
                 return;
             case "select-item":
                 _itemId = action.SubjectId;
+                nativeItemSlot = action.NativeItemSlot;
                 if (!IsDemo && ScreenId == "item-use" && Item?.NativeMagazinePages.Length > 0)
                 {
                     ShowMagazinePage(0);
@@ -1295,7 +1306,7 @@ public sealed partial class MenuController
             action = action.Kind switch
             {
                 "party-switch" or "junction-exchange" => action with { SubjectId = _exchangeId },
-                "item-use" => action with { SubjectId = Item?.Id ?? "" },
+                "item-use" => action with { SubjectId = Item?.Id ?? "", NativeItemSlot = Item?.NativeItemSlot },
                 "magic-native-sort" => action with { TargetId = Character?.Id ?? "" },
                 "junction-gf" => action with { TargetId = Character?.Id ?? "" },
                 "junction-off" => action with { TargetId = Character?.Id ?? "" },
@@ -1312,7 +1323,12 @@ public sealed partial class MenuController
             {
                 return;
             }
+            actionRejected = false;
             _liveAction(action);
+            if (actionRejected)
+            {
+                return;
+            }
             if (junctionBefore is not null && readClassicJunctionVitals?.Invoke() is { } junctionAfter)
             {
                 classicJunctionVisit?.ObserveMutation(junctionBefore, junctionAfter);
@@ -1346,6 +1362,7 @@ public sealed partial class MenuController
                 }
                 ScreenId = "item-use";
                 _itemId = "";
+                nativeItemSlot = null;
             }
             if (action.Kind is "party-switch" or "junction-exchange")
             {

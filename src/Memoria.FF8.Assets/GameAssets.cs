@@ -30,6 +30,7 @@ public sealed partial class GameAssets : IDisposable
     private long nativeDrawPointGeneration = -1;
     private (long Generation, NativeEquipmentStatBonuses? Policy) equipmentStatPolicy = (-1, null);
     private (long Generation, NativeElementalDefenseTable? Policy) elementalDefensePolicy = (-1, null);
+    private (long Generation, NativeDevourRules? Policy) devourPolicy = (-1, null);
     private NativeEncounterTables? nativeEncounterTables;
 
     public GameAssets(string gameDirectory, IAssetOverrideSource? overrides = null, ResourceService? resources = null, IMusicCueResolver? musicCueResolver = null, IModelOverrideSource? modelOverrides = null)
@@ -101,6 +102,21 @@ public sealed partial class GameAssets : IDisposable
     public static ResourceKey FieldRevivalDivisorsKey { get; } = new("gameplay/field-revival-divisors");
     public static ResourceKey HealingStatKey { get; } = new("gameplay/healing-stat");
     public static ResourceKey ElementalDefenseKey { get; } = new("gameplay/elemental-defense");
+    public static ResourceKey DevourRulesKey { get; } = new("gameplay/devour");
+
+    public NativeDevourRules? ReadNativeDevourRules()
+    {
+        long generation = resources.Generation;
+        if (devourPolicy.Generation != generation)
+        {
+            NativeDevourRules? selected = resources.ReadOptionalEncoded(DevourRulesKey) is { } bytes
+                ? System.Text.Json.JsonSerializer.Deserialize<NativeDevourRules>(bytes) ?? throw new InvalidDataException("The selected Devour rules are invalid.")
+                : null;
+            selected?.Validate();
+            devourPolicy = (generation, selected);
+        }
+        return devourPolicy.Policy;
+    }
 
     public NativeStatDefinitions SelectStatPolicies(NativeStatDefinitions definitions)
     {

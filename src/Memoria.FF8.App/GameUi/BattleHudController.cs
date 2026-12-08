@@ -145,6 +145,10 @@ public sealed partial class BattleHudController
         {
             return NativeLimitFamilyActions;
         }
+        if (BlueMagicBranchChoices() is { } blueMagicBranch)
+        {
+            return blueMagicBranch;
+        }
         if (multiItemCommand is not null && multiItemPickCount == 0)
         {
             return MultiItemModeChoices();
@@ -565,7 +569,7 @@ public sealed partial class BattleHudController
             ConfirmScanCommand();
             return;
         }
-        if (PrepareNativeLimitFamilySelection(actor))
+        if (PrepareNativeLimitFamilySelection(actor) || ConfirmBlueMagicLimitBranch(actor))
         {
             return;
         }
@@ -920,7 +924,7 @@ public sealed partial class BattleHudController
             CancelScanCommand();
             return;
         }
-        if (CancelNativeLimitFamilySelection())
+        if (CancelBlueMagicLimitBranch() || CancelNativeLimitFamilySelection())
         {
             return;
         }

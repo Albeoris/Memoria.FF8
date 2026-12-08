@@ -10,7 +10,10 @@ public enum MenuInput
     Up, Down, Left, Right, Confirm, Cancel, PageLeft, PageRight, Alternate, Tab, PageUp, PageDown, FocusLeft, FocusRight, Actions, ReverseTab, SwitchColumn
 }
 
-public sealed record MenuAction(string Kind, string SubjectId = "", string TargetId = "", string Value = "");
+public sealed record MenuAction(string Kind, string SubjectId = "", string TargetId = "", string Value = "")
+{
+    public int? NativeItemSlot { get; init; }
+}
 
 public sealed class MenuData
 {
@@ -191,6 +194,7 @@ public sealed class MenuItem
     public int? NativeFieldNameSubject { get; set; }
     public bool NativeFieldTargetsGuardianForce { get; set; }
     public bool NativeFieldQuistisOnly { get; set; }
+    public int? NativeItemSlot { get; init; }
     public bool NativeFieldForgetsAbility { get; set; }
     public bool NativeFieldInventoryTarget { get; set; }
     public string Id { get; set; } = "";

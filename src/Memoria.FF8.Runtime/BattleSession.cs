@@ -501,6 +501,7 @@ public sealed partial class BattleSession
             PersistentAiVariables = persistentAiVariables?.ToArray(),
             ScriptedRewards = scriptedRewards.ToArray(),
             NativeRewardItems = nativeRewardItems.ToArray(),
+            NativeVictoryOnlyRewardItemPositions = nativeVictoryOnlyRewardItemPositions.Count == 0 ? null : nativeVictoryOnlyRewardItemPositions.Order().ToArray(),
             NativeLimits = CaptureNativeLimits(),
             PendingSlotsDeal = PendingSlotsDeal,
             GuardianForces = GuardianForces.ToArray(),
@@ -1256,6 +1257,7 @@ public sealed partial class BattleSession
         source.Tuning.Validate();
         source.GuardianForceGrowth?.Validate();
         source.RefinementUnlockNotification?.Validate();
+        source.DevourRules?.Validate();
         source.MagicVitals?.Validate();
         source.MagicVitals?.ValidateMagicSystemConsistency();
         if (!source.PartyReplacementCandidates.IsEmpty && (source.EncounterId != 511 || source.MagicVitals is not { } replacementVitals ||
@@ -1469,6 +1471,7 @@ public sealed partial class BattleSession
         }
         else if (snapshot.ActiveAction is { } action)
         {
+            ValidateDevourCrisis(command.NativeAction, command.DevourCrisisLevel);
             ValidateGuardianFormPresentation(action);
             ValidateNativeAiCommandStage(GetActor(action.ActorId), action.Ability, action.NativeAiCallbackStage);
             ValidateAngelWingCasts(action.ActorId, action.TargetId, action.Ability, action.ActionId, action.FreeNativeMagic, action.AngelWingCasts);
@@ -1492,6 +1495,7 @@ public sealed partial class BattleSession
                 throw new InvalidDataException("Invalid saved gunblade trigger input.");
             }
         }
+            ValidateDevourCrisis(action.NativeAction, action.DevourCrisisLevel);
         // A native callback can wait in the FIFO behind the same actor's selected command.
         if (queuedCallbackOwners is not null)
         {
@@ -1579,6 +1583,14 @@ public sealed partial class BattleSession
         ValidateGuardianSummonOwner();
         RestoreNativeScannedModels(snapshot.NativeScannedModels);
         strategicActionUses = snapshot.StrategicActionUses;
+        foreach (int position in snapshot.NativeVictoryOnlyRewardItemPositions ?? [])
+        {
+            if ((uint)position >= rewardItems.Length || !nativeVictoryOnlyRewardItemPositions.Add(position) ||
+                definition.DevourRules is null || !definition.DevourRules.Enemies.Values.Any(rule => rule.RewardItem == rewardItems[position].Id && rule.RewardQuantity == rewardItems[position].Count))
+            {
+                throw new InvalidDataException("A saved victory-only reward requires a distinct bank position and an installed reward rule.");
+            }
+        }
         if (snapshot.StrategicSelfBerserk?.Any(actor => !byId.TryGetValue(actor, out BattleCombatant? combatant) || !combatant.IsPlayer) == true)
         {
             throw new InvalidDataException("Saved voluntary Berserk requires an original player actor.");
@@ -1673,7 +1685,8 @@ public sealed partial class BattleSession
         bool expandedRenzokuken = renzokuken is not null && nativeQueuedCommand == 5 && actor.IsPlayer && !target.IsPlayer;
         bool expandedDuel = actor is { IsPlayer: true, NativeLimit.Command: 11 } && !target.IsPlayer &&
             (duel is not null && nativeAction is null && nativeQueuedCommand == 11 || IsDuelCallback(limitCallback) && IsExpandedDuelMove(nativeAction) && nativeQueuedCommand == nativeAction!.Command && actionId == (nativeAction.Command << 16 | nativeAction.ActionId));
-        if (ability == BattleAbility.LimitBreak && !expandedRenzokuken && !expandedDuel && (nativeAction is null || !SupportsPlayerLimitSelection(actorId) || !expandedShot && !expandedSlots && (!SupportsExpandedLimit(nativeAction) || actor.NativeLimit?.Command != nativeAction.Command) || nativeQueuedCommand != nativeAction.Command || actionId != (nativeAction.Command << 16 | nativeAction.ActionId) || !allowDefeatedTarget && !expandedShot && ExpandedActionTargets(actor, targetId, ability, actionId, targetRequest, nativeAction).Length == 0))
+        bool expandedDevour = nativeAction is not null && IsDevourCommand(nativeAction) && OwnsDevourLimit(actor) && !target.IsPlayer;
+        if (ability == BattleAbility.LimitBreak && !expandedRenzokuken && !expandedDuel && (nativeAction is null || !SupportsPlayerLimitSelection(actorId) || !expandedShot && !expandedSlots && !expandedDevour && (!SupportsExpandedLimit(nativeAction) || actor.NativeLimit?.Command != nativeAction.Command) || nativeQueuedCommand != nativeAction.Command || actionId != (nativeAction.Command << 16 | nativeAction.ActionId) || !allowDefeatedTarget && !expandedShot && ExpandedActionTargets(actor, targetId, ability, actionId, targetRequest, nativeAction).Length == 0))
         {
             throw new InvalidDataException("Saved expanded Limit lacks its installed command or logical recipients.");
         }
@@ -1866,6 +1879,8 @@ public sealed partial class BattleSession
         nativeScriptState = candidate.nativeScriptState.DeepCopy();
         nativeReactionOrder = candidate.nativeReactionOrder;
         nativePartyStatusMirrors = candidate.nativePartyStatusMirrors;
+        nativeVictoryOnlyRewardItemPositions.Clear();
+        nativeVictoryOnlyRewardItemPositions.UnionWith(candidate.nativeVictoryOnlyRewardItemPositions);
         nativeElementAttack = candidate.nativeElementAttack;
         NativeVibrationProcess = candidate.NativeVibrationProcess;
         NativeGlobalSoundProcess = candidate.NativeGlobalSoundProcess;

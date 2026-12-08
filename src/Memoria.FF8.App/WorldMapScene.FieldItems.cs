@@ -7,7 +7,7 @@ internal sealed partial class WorldMapScene
 {
     internal Func<bool>? PreserveOtherGuardianCompatibility { get; set; }
 
-    public PlayerActionResult UseFieldItem(PlayerAction action, NativeFieldItem item, Func<NativeCharacterVitals, int, BattleNativePlayerStatRules> statRules)
+    public PlayerActionResult UseFieldItem(PlayerAction action, NativeFieldItem item, Func<NativeCharacterVitals, int, BattleNativePlayerStatRules> statRules, byte? blueMagicLearningCost = null)
     {
         if (action.Value is <= 0 or > 255 || action.Quantity is null or < 0 or >= NativeCharacterVitals.ExtendedRecordCount and < 16 or > 31 || action.Text is not null && (item.Type != 18 || !int.TryParse(action.Text, out int forgotten) || forgotten is < 0 or > 127) || action.Frames != 1 || action.Horizontal != 0 || action.Vertical != 0 || action.CameraHorizontal != 0)
         {
@@ -25,7 +25,7 @@ internal sealed partial class WorldMapScene
         (NativeCharacterVitals Vitals, NativeEconomy Economy, bool Changed) next;
         if (item.Type == 19)
         {
-            var learned = item.LearnBlueMagic(vitals, economy, session.State.LimitProgress ?? throw new NotSupportedException("Blue Magic items require saved Limit progression."), action.Value, action.Quantity.Value);
+            var learned = item.LearnBlueMagic(vitals, economy, session.State.LimitProgress ?? throw new NotSupportedException("Blue Magic items require saved Limit progression."), action.Value, action.Quantity.Value, blueMagicLearningCost, action.NativeItemSlot);
             next = (vitals, learned.Economy, learned.Changed);
             progress = learned.Progress;
         }

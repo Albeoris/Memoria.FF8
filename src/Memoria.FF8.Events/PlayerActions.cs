@@ -73,9 +73,16 @@ public sealed record PlayerAction(PlayerActionKind Kind, int Value = 0, string? 
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool DialogueTextPresented { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? NativeItemSlot { get; init; }
 }
 public sealed record PlayerTrigger(PlayerTriggerKind Kind, int FieldId, long Frame, int? MessageId, string? Text);
-public sealed record PlayerActionResult(bool Accepted, PlayerTrigger Trigger, int FramesAdvanced, string? Detail = null, bool NativeInputObserved = false);
+public sealed record PlayerActionResult(bool Accepted, PlayerTrigger Trigger, int FramesAdvanced, string? Detail = null, bool NativeInputObserved = false)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PresentMenuRejection { get; init; }
+}
 public sealed record PlayerActionObservation(long Index, int FieldId, long Frame, PlayerAction Action, PlayerActionResult Result);
 public sealed record WalkmeshPosition(Vector3 Position, int Triangle);
 public sealed record BranchDecision(int FieldId, int ObjectId, int ScriptId, int Operation, long Frame, string Predicate, int Value, bool ConditionPassed, int JumpTarget, long ActionIndex);

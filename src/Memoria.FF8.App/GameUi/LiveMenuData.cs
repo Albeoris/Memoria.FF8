@@ -61,8 +61,13 @@ public static class LiveMenuData
                 result.SupportedActions.Add("item-sort");
             }
             bool restAllowed = NativeFieldItemContext.AllowsRest(state.Scene, state.WorldControls?.Menu209);
-            foreach (NativeItemStock item in economy.Items.Where(item => item.ItemId != 0 && item.Count != 0))
+            for (int slot = 0; slot < economy.Items.Length; slot++)
             {
+                NativeItemStock item = economy.Items[slot];
+                if (item.ItemId == 0 || item.Count == 0)
+                {
+                    continue;
+                }
                 bool canUseInMenu = !itemSealed && state.Scene is SceneKind.Field or SceneKind.WorldMap;
                 MenuItemDefinition? effective = catalog?.ItemDefinition(item.ItemId);
                 UiImageSource? useImage = canUseInMenu && effective?.Use is not null ? new UiImageSource(UiImageKind.ItemUseImage, item.ItemId) : null;
@@ -84,6 +89,7 @@ public static class LiveMenuData
                     NativeFieldNameSubject = definition?.Type switch { 12 => 2, 13 => GameNames.BokoSubject, _ => null },
                     NativeFieldTargetsGuardianForce = definition is not null && (definition.SupportsGuardianForceUse || definition.Type == 11),
                     NativeFieldQuistisOnly = definition?.SupportsBlueMagicUse == true,
+                    NativeItemSlot = definition?.SupportsBlueMagicUse == true ? slot : null,
                     NativeFieldForgetsAbility = definition?.Type == 18,
                     NativeFieldInventoryTarget = definition is not null && (definition.SupportsInventoryUse || definition.SupportsRestUse),
                     RecoveryTargetScores = useImage.HasValue ? new(StringComparer.Ordinal) : catalog?.ItemRecoveryTargetScores(state, item.ItemId) ?? new(StringComparer.Ordinal)

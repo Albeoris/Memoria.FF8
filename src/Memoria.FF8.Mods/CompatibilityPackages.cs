@@ -94,6 +94,7 @@ internal static class CompatibilityPackages
         NativeGameplayRules.ReturnDamageRoutingCapability,
         NativeGameplayRules.PoisonElementalAffinityCapability,
         ElementalDefenseMods.Contract,
+        DevourRuleMods.Contract,
         NativeGameplayRules.ExperienceDistributionCapability,
         NativeGameplayRules.CountedFieldItemsCapability,
         NativeMenuRuleMods.Contract,

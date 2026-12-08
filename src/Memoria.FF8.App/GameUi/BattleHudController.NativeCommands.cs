@@ -273,6 +273,8 @@ public sealed partial class BattleHudController
         }
         SelectingNativeLimitFamilies = false;
         nativeLimitFamilyChosen = false;
+        selectingBlueMagicBranch = false;
+        selectingBlueMagicSpells = false;
         nativeLimitSelectionActorId = actor?.Id;
         nativeLimitCommandSelected = false;
         limitCommandReveal = 0;
