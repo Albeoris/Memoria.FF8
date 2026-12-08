@@ -18,7 +18,8 @@ public enum NativeDataResourceKind
     CompressedImage,
     GuardianForceAbilityIdentities,
     BattleEffectTim,
-    BattleCinematicFile
+    BattleCinematicFile,
+    BattleEffectProgramSource
 }
 
 /// <summary>Canonical native binary resource families with independently validated layouts.</summary>
@@ -72,13 +73,17 @@ public static class NativeDataResourceFiles
             return NativeDataResourceKind.AreaNames;
         }
         string[] parts = path.Split('/');
-        if (parts.Length == 2 && parts[0] == "magic" && parts[1].Length == 10 && parts[1].StartsWith("mag", StringComparison.Ordinal) && !parts[1].AsSpan(3, 3).ContainsAnyExceptInRange('0', '9') && parts[1][6..] == ".tim")
+        if (parts.Length == 2 && parts[0] == "magic" && IsBattleEffectTimName(parts[1]))
         {
             return NativeDataResourceKind.BattleEffectTim;
         }
         if (parts.Length == 2 && parts[0] == "magic" && IsBattleCinematicStem(Path.GetFileNameWithoutExtension(parts[1])) && Path.GetExtension(parts[1]) is ".00" or ".01")
         {
             return NativeDataResourceKind.BattleCinematicFile;
+        }
+        if (parts.Length == 2 && parts[0] == "fujineffects" && parts[1].Length == 17 && parts[1].StartsWith("effect_", StringComparison.Ordinal) && parts[1].EndsWith(".fxprog", StringComparison.Ordinal) && !parts[1].AsSpan(7, 3).ContainsAnyExceptInRange('0', '9'))
+        {
+            return NativeDataResourceKind.BattleEffectProgramSource;
         }
         if (parts.Length == 2 && parts[0] == "battle" && parts[1].Length == 10 && parts[1].StartsWith("c0m", StringComparison.Ordinal) && parts[1].AsSpan(3, 3).ContainsAnyExceptInRange('0', '9') == false && parts[1][6..] == ".dat")
         {
@@ -110,6 +115,12 @@ public static class NativeDataResourceFiles
             }
         }
         return null;
+    }
+
+    public static bool IsBattleEffectTimName(string? name)
+    {
+        return name is { Length: >= 5 and <= 36 } && name.EndsWith(".tim", StringComparison.Ordinal) &&
+            name[..^4].All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '_');
     }
 
     public static bool IsBattleCinematicStem(string? stem) => stem is { Length: 8 } && stem.StartsWith("mag", StringComparison.Ordinal) && !stem.AsSpan(3, 3).ContainsAnyExceptInRange('0', '9') && stem.AsSpan(6).SequenceEqual("_b");

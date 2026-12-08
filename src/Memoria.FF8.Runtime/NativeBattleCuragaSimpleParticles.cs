@@ -9,7 +9,7 @@ public static partial class NativeBattleCuragaParticles
 {
     public static NativeBattleCuragaLeafStep AdvanceSimple(NativeBattleCuragaFrame frame, uint address, NativeBattleCuragaResources resources, Func<NativeBattleCuragaFrame, NativeBattleCuragaOperation, NativeBattleCuragaFrame> execute)
     {
-        NativeBattleCuragaFamilyProfile profile = NativeBattleCuragaFamilyProfile.ForEffect(frame.Effect.Binding.Effect);
+        NativeBattleCuragaFamilyProfile profile = NativeBattleCuragaFamilyProfile.ForEffect(frame.Effect.Binding.RecoveryProgramEffect);
         if (resources.Effect != profile.Effect)
         {
             throw new InvalidDataException("Native Curaga family resources belong to another module.");

@@ -156,7 +156,11 @@ public sealed partial class ModPackageInstaller
         }
         foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == NativeEffectProgramAliases.Contract))
         {
-            _ = NativeEffectProgramAliases.Validate(file.ReadBytes());
+            _ = NativeEffectProgramAliases.Validate(file.ReadBytes(), out string? requiredCapability);
+            if (requiredCapability is not null && !installed.Release.RequiredCapabilities.Contains(requiredCapability, StringComparer.Ordinal))
+            {
+                throw new InvalidDataException($"The effect alias requires declared capability '{requiredCapability}'.");
+            }
         }
         foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == NativeEnemyFixedLevelResources.Contract))
         {

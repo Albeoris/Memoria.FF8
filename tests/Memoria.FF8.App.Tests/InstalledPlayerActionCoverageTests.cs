@@ -7,6 +7,101 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData("Cura", 25, 357, "curasq.tim")]
+    [InlineData("Curaga", 28, 358, "curagasq.tim")]
+    public void SelectedHealingAliasUsesItsAlternateTextureAndRetimedCamera(string spellName, ushort source, ushort alias, string filename)
+    {
+        string fixtureKey = $"App.Tests.InstalledPlayerActionCoverageTests.SelectedHealing.{source}";
+        string authoredTexture = TestResources.FixturePath(fixtureKey + ".texture");
+        string authoredCamera = TestResources.FixturePath(fixtureKey + ".camera");
+        string directory = TestResources.GameDirectory;
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-healing-alias-");
+        try
+        {
+            string mods = Path.Combine(temporary.FullName, "Mods");
+            string binaries = Path.Combine(mods, "Junction", "ArchiveMembers");
+            Directory.CreateDirectory(Path.Combine(binaries, "magic"));
+            File.WriteAllText(Path.Combine(binaries, "mod.xml"), "<ModInfo><Name>Battle archive members</Name></ModInfo>");
+            File.WriteAllText(Path.Combine(binaries, "mod.ini"), "enabled = 1");
+            File.Copy(authoredTexture, Path.Combine(binaries, "magic", filename));
+            string? expectedAura = null;
+            string? programDigest = null;
+            if (source == 25)
+            {
+                string guide = TestResources.FixturePath(fixtureKey + ".program");
+                byte[] program = File.ReadAllBytes(guide);
+                programDigest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(program));
+                expectedAura = File.ReadLines(guide).Single(line => line.StartsWith("data layouts.aura ", StringComparison.Ordinal))["data layouts.aura ".Length..];
+                string programPath = Path.Combine(binaries, "FujinEffects", $"effect_{alias:000}.fxprog");
+                Directory.CreateDirectory(Path.GetDirectoryName(programPath)!);
+                File.WriteAllBytes(programPath, program);
+            }
+
+            using IResourceSource installed = GameDataSourceFactory.Open(directory, null, "en");
+            ResourceService stock = new(installed);
+            using BattleAssets originalBattle = new(directory, resources: stock);
+            int spellId = Assert.Single(originalBattle.ActionDefinitions, action => action.Ability == BattleAbility.Magic && action.Name == spellName).Id;
+            byte[] kernel = stock.Read(new ResourceKey("main/kernel.bin"));
+            int spellTable = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(kernel.AsSpan(8));
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(kernel.AsSpan(spellTable + spellId * 60 + 4), alias);
+            File.WriteAllBytes(Path.Combine(binaries, "kernel.bin"), kernel);
+
+            string package = Path.Combine(mods, "Memoria", "HealingAlias");
+            string payload = Path.Combine(package, NativeEffectPresentationPolicies.Directory, $"{alias}-native-program-alias.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(payload)!);
+            File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"healing-alias-fixture","name":"Healing alias","package":"Fixtures","description":{"en":"Healing renderer fixture."}}""");
+            File.WriteAllText(payload, System.Text.Json.JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                effect = alias,
+                operation = "healing-program-alias",
+                sourceEffect = source,
+                texture = filename,
+                cameraDurationMultiplier = 2,
+                auraProgramSha256 = programDigest
+            }));
+            File.WriteAllText(Path.Combine(package, NativeBattlePresentationRateResources.DocumentPath), """{"schemaVersion":1,"hostRate":30}""");
+
+            using GameResourceHost resources = new(directory, applicationBaseDirectory: temporary.FullName, watch: false, modLocations: new(mods, [mods], mods, mods));
+            using GameAssets assets = new(directory, resources: resources.Resources, modelOverrides: resources);
+            var effects = assets.ReadNativeEffectCatalogForEffects([source, alias]);
+            NativeBattleEffectBinding selected = effects[alias - 1];
+            Assert.Equal(alias, selected.Effect);
+            Assert.Equal(effects[source - 1].Entry, selected.Entry);
+            Assert.Equal(effects[source - 1].Initializer, selected.Initializer);
+            NativeBattleEffectHeapAllocation camera = selected.CuraResources?.Animation ?? selected.CuragaResources!.Animation;
+            Assert.Equal(File.ReadAllBytes(authoredCamera), camera.Data.ToArray());
+            if (expectedAura is not null)
+            {
+                Assert.Equal(Convert.FromHexString(expectedAura), selected.CuraResources!.Scenes[1].Data.ToArray());
+            }
+            NativeBattleEffectInitializerAsset texture = Assert.Single(NativeBattleEffectInitializerPolicy.Assets(selected));
+            Assert.Equal(filename, texture.Name);
+            Assert.Equal(File.ReadAllBytes(authoredTexture), texture.Data.ToArray());
+
+            using PreparedBattle fixture = new(selectedResources: resources.Resources);
+            string caster = spellId <= 25 ? "party-0" : "party-1";
+            BattleSession battle = fixture.CreateReady(caster);
+            BattleCombatant actor = battle.Combatants.Single(item => item.Id == caster);
+            actor.CurrentHp = 1;
+            BattleHudController hud = Hud(battle, caster, BattleAbility.Magic);
+            while (hud.MagicNextSectionAvailable && !hud.ActionChoices.Any(choice => choice.Id == spellId))
+            {
+                hud.Navigate(MenuInput.PageRight);
+            }
+            Pick(hud, spellId);
+            Assert.Equal(new[] { alias }, Resolve(battle, actor, hud, spellName, actor.Id));
+            Assert.Single(battle.Events, item => item.Kind == "EffectContact" && item.ActorId == caster);
+            Assert.True(actor.CurrentHp > 1);
+            Assert.Equal(1, Stock(actor, spellId));
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void SelectedBioCinematicPlaysItsTwoFilesThroughTheExistingBattleOwner()
     {

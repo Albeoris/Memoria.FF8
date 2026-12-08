@@ -357,6 +357,15 @@ public sealed class CompatibilityDistributionTests : IDisposable
                     Assert.Equal(Assert.Single(resources, resource => resource.Key.Path == $"magic/{file.Name}").Fingerprint, Convert.ToHexString(SHA256.HashData(file.Data.AsSpan())), ignoreCase: true);
                 }
             }
+            if (pinned.RequiredCapabilities.Contains(NativeEffectProgramAliases.HealingContract))
+            {
+                Assert.Contains(package.Compatibility.Features, feature => feature.Id == "cura-curaga-presentation" && feature.EffectiveEnabled);
+                foreach ((int row, ushort effect) in new (int, ushort)[] { (22, 357), (23, 358) })
+                {
+                    Assert.Equal(effect, Assert.Single(battle.NativeActions, action => action.Command == 2 && action.KernelIndex == row).MagicId);
+                    Assert.Contains(aliases, alias => alias.Key.Path == $"tables/native-effect-presentation/{effect}/native-program-alias");
+                }
+            }
             if (pinned.RequiredCapabilities.Contains(NativeEffectPresentationPolicies.InnateStatusMissFeedbackCapability))
             {
                 Assert.Contains(package.Compatibility.Features, feature => feature.Id == "holy-water-miss-feedback" && feature.EffectiveEnabled);

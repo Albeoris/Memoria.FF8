@@ -31,7 +31,7 @@ public sealed partial class BattlePresentationProcess
             current = current with { Memory = NativeEffectMemory ?? throw new InvalidDataException("Native Cura lost its canonical process memory.") };
             NativeBattleCuraParticleInputs particleInputs = new(inputs, nativeCrtRandom ?? throw new NotSupportedException("Native Cura requires its55CBD2 CRT random owner."), Execute) { Projection = projection };
             NativeBattleModulePoolTask task = new NativeBattleEffectHierarchy(current.Effect.Pools).Read(address);
-            NativeBattleCuraParticleStep leaf = NativeBattleCuraFamilyProfile.ForEffect(effect.Binding.Effect).IsSpriteCallback(task.Callback) ? NativeBattleCuraParticles.AdvanceSprite(current, address, resources, particleInputs) : NativeBattleCuraParticles.AdvanceLarge(current, address, resources, particleInputs);
+            NativeBattleCuraParticleStep leaf = NativeBattleCuraFamilyProfile.ForEffect(effect.Binding.RecoveryProgramEffect).IsSpriteCallback(task.Callback) ? NativeBattleCuraParticles.AdvanceSprite(current, address, resources, particleInputs) : NativeBattleCuraParticles.AdvanceLarge(current, address, resources, particleInputs);
             nativeCrtRandom = leaf.CrtRandomAfter;
             NativeEffectMemory = leaf.Frame.Memory;
             return new(leaf.Frame, leaf.Result);
@@ -78,7 +78,7 @@ public sealed partial class BattlePresentationProcess
                 case NativeBattleCuraActorDrawOperation actor:
                     NativeBattleCureActorContext context = current.State.ActorContext ?? throw new NotSupportedException("Native88BDA0 requires its executed88CA90 shared actor context.");
                     NativeBattleGraphicsModel target = graphics.ActorModels.Get(context.Target);
-                    short? contextF4 = NativeBattleCuraFamilyProfile.ForEffect(effect.Binding.Effect).ReadContextF4(NativeEffectMemory!);
+                    short? contextF4 = NativeBattleCuraFamilyProfile.ForEffect(effect.Binding.RecoveryProgramEffect).ReadContextF4(NativeEffectMemory!);
                     NativeBattleCureActorPacketBatch batch;
                     if (ReadNativeForeignModel(context.Target) is { } foreign)
                     {

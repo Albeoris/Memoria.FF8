@@ -51,7 +51,7 @@ public static partial class NativeBattleCuragaNodeKinematics
 
     public static NativeBattleCuragaNodeDrawStep CommitBatch(NativeBattleCuragaFrame result, NativeBattleLogicalOrdering ordering, NativeBattleGfGeometryBatch batch)
     {
-        if (NativeBattleCuragaFamilyProfile.ForGenericNodes(result.Effect.Binding.Effect).StreamsPacketProducers)
+        if (NativeBattleCuragaFamilyProfile.ForGenericNodes(result.Effect.Binding.RecoveryProgramEffect).StreamsPacketProducers)
         {
             throw new NotSupportedException("The generic node module requires its actual sprite or mesh packet producer.");
         }
@@ -62,7 +62,7 @@ public static partial class NativeBattleCuragaNodeKinematics
     {
         if (batch.Attempts.Length != 0)
         {
-            NativeBattleCuragaFamilyProfile profile = NativeBattleCuragaFamilyProfile.ForGenericNodes(result.Effect.Binding.Effect);
+            NativeBattleCuragaFamilyProfile profile = NativeBattleCuragaFamilyProfile.ForGenericNodes(result.Effect.Binding.RecoveryProgramEffect);
             if (profile.UsesCommonPacketCursor || meshes && profile.UsesSplitPacketCursors)
             {
                 NativeBattleCommonPacketWrite common = NativeBattleCommonPacketArena.Append(result.Memory.PrimitiveProcess ?? throw new NotSupportedException("Native generic node packets require their allocated common packet owner."), ordering, batch);

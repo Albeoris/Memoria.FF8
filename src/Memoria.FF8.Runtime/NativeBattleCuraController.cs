@@ -31,7 +31,7 @@ public static class NativeBattleCuraController
     {
         effect.Validate();
         packets.Validate();
-        NativeBattleCuraFamilyProfile profile = NativeBattleCuraFamilyProfile.ForEffect(effect.Binding.Effect);
+        NativeBattleCuraFamilyProfile profile = NativeBattleCuraFamilyProfile.ForEffect(effect.Binding.RecoveryProgramEffect);
         if (resources.Effect != profile.Effect)
         {
             throw new InvalidDataException("Native Cura family resources belong to another module.");
@@ -70,7 +70,7 @@ public static class NativeBattleCuraController
             return new(frame, [], []);
         }
         RequireController(frame.Effect);
-        NativeBattleCuraFamilyProfile profile = NativeBattleCuraFamilyProfile.ForEffect(frame.Effect.Binding.Effect);
+        NativeBattleCuraFamilyProfile profile = NativeBattleCuraFamilyProfile.ForEffect(frame.Effect.Binding.RecoveryProgramEffect);
         if (resources.Effect != profile.Effect)
         {
             throw new InvalidDataException("Native Cura family resources belong to another module.");
@@ -239,7 +239,7 @@ public static class NativeBattleCuraController
 
     private static void RequireController(NativeBattleOriginalEffectState effect)
     {
-        NativeBattleCuraFamilyProfile profile = NativeBattleCuraFamilyProfile.ForEffect(effect.Binding.Effect);
+        NativeBattleCuraFamilyProfile profile = NativeBattleCuraFamilyProfile.ForEffect(effect.Binding.RecoveryProgramEffect);
         if (effect.Binding.Entry != profile.Entry || effect.Parameters is null || effect.ReturnedDescriptor != profile.Pools[0].Descriptor || effect.Pools.IsDefault || effect.Pools.Length != 4)
         {
             throw new InvalidDataException("Native Cura family requires its executed original pool owners.");

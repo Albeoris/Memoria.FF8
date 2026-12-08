@@ -214,6 +214,9 @@ public sealed record NativeBattleEffectBinding(ushort Effect, uint Entry, uint I
 
     [JsonIgnore]
     public ushort CinematicProgramEffect => CinematicSourceEffect ?? Effect;
+
+    [JsonIgnore]
+    internal ushort RecoveryProgramEffect => CuraResources?.Effect ?? CuragaResources?.Effect ?? Effect;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeBattleEffectPresentationVariant? PresentationVariant { get; init; }
 

@@ -8,9 +8,10 @@ using Memoria.FF8.Runtime;
 namespace Memoria.FF8.Assets;
 
 /// <summary>Registers a reviewed stock effect program at an empty effect ID with a compatible initializer TIM.</summary>
-public static class NativeEffectProgramAliases
+public static partial class NativeEffectProgramAliases
 {
     public const string Contract = "native-effect-program-alias-v1";
+    public const string HealingContract = "native-healing-program-alias-v1";
     public const string FileSuffix = "-native-program-alias.json";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -20,17 +21,24 @@ public static class NativeEffectProgramAliases
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    private sealed record Rule([property: JsonRequired] int SchemaVersion, [property: JsonRequired] ushort Effect, [property: JsonRequired] string Operation, [property: JsonRequired] ushort SourceEffect, [property: JsonRequired] string Texture);
+    private sealed record Rule([property: JsonRequired] int SchemaVersion, [property: JsonRequired] ushort Effect, [property: JsonRequired] string Operation, [property: JsonRequired] ushort SourceEffect, [property: JsonRequired] string Texture, int? CameraDurationMultiplier, string? AuraProgramSha256);
     private readonly record struct Rectangle(ushort X, ushort Y, ushort Width, ushort Height);
     private readonly record struct TimLayout(uint Flags, Rectangle Palette, Rectangle Image);
 
-    public static ResourceKey Validate(byte[] bytes) => Key(Read(bytes).Effect);
+    public static ResourceKey Validate(byte[] bytes) => Validate(bytes, out _);
+
+    public static ResourceKey Validate(byte[] bytes, out string? requiredCapability)
+    {
+        Rule rule = Read(bytes);
+        requiredCapability = rule.Operation == "healing-program-alias" ? HealingContract : null;
+        return Key(rule.Effect);
+    }
 
     public static ResourceKey ValidateSelected(byte[] bytes, ResourceService resources)
     {
         Rule rule = Read(bytes);
         IGameNativeImageSource image = GameDataResources.ReadNativeMemory(resources) as IGameNativeImageSource ?? throw new NotSupportedException("Native effect aliases require the authenticated original executable image.");
-        _ = Bind(rule, NativeBattleEffectCatalogReader.Read(image), resources);
+        _ = Bind(rule, NativeBattleEffectCatalogReader.Read(image), image, resources);
         return Key(rule.Effect);
     }
 
@@ -41,7 +49,7 @@ public static class NativeEffectProgramAliases
         _ = ReadTimLayout(bytes);
     }
 
-    internal static ImmutableArray<NativeBattleEffectBinding> Apply(ImmutableArray<NativeBattleEffectBinding> stock, ResourceService resources)
+    internal static ImmutableArray<NativeBattleEffectBinding> Apply(ImmutableArray<NativeBattleEffectBinding> stock, IGameNativeImageSource image, ResourceService resources)
     {
         ImmutableArray<NativeBattleEffectBinding>.Builder? selected = null;
         for (ushort effect = 1; effect <= stock.Length; effect++)
@@ -56,19 +64,20 @@ public static class NativeEffectProgramAliases
                 throw new InvalidDataException($"Native effect alias {effect} does not match its published identity.");
             }
             selected ??= stock.ToBuilder();
-            selected[effect - 1] = Bind(rule, stock, resources);
+            selected[effect - 1] = Bind(rule, stock, image, resources);
         }
         return selected is null ? stock : selected.MoveToImmutable();
     }
 
-    private static NativeBattleEffectBinding Bind(Rule rule, ImmutableArray<NativeBattleEffectBinding> stock, ResourceService resources)
+    private static NativeBattleEffectBinding Bind(Rule rule, ImmutableArray<NativeBattleEffectBinding> stock, IGameNativeImageSource image, ResourceService resources)
     {
         if (stock[rule.Effect - 1] is not { Entry: 0, Initializer: 0 })
         {
             throw new InvalidDataException($"Native effect alias {rule.Effect} requires an empty original catalog entry.");
         }
         NativeBattleEffectBinding source = stock[rule.SourceEffect - 1];
-        if (!IsReviewedProgram(source) || source.InitializerIsRet != false || source.InitializerResource is not { } original || source.InitializerResources is not null)
+        bool healing = rule.Operation == "healing-program-alias";
+        if (!(healing ? IsReviewedHealingProgram(source) : IsReviewedProgram(source)) || source.InitializerIsRet != false || source.InitializerResource is not { } original || source.InitializerResources is not null)
         {
             throw new InvalidDataException($"Native effect alias {rule.Effect} requires a reviewed original single-TIM program.");
         }
@@ -78,12 +87,29 @@ public static class NativeEffectProgramAliases
         {
             throw new InvalidDataException($"Native effect alias {rule.Effect} must preserve the initializer TIM pixel mode and upload rectangles of effect {rule.SourceEffect}.");
         }
-        return source with
+        NativeBattleEffectBinding alias = source with
         {
             Effect = rule.Effect,
             InitializerResource = original with { Name = rule.Texture },
             InitializerAsset = new(rule.Texture, ImmutableArray.CreateRange(alternate))
         };
+        if (healing && rule.CameraDurationMultiplier is int multiplier)
+        {
+            if (source.Effect == 25)
+            {
+                NativeBattleCuraResources cura = NativeBattleCuraResourcesReader.Read(image, source.Effect);
+                ImmutableArray<NativeBattleCuraSceneResource> scenes = cura.Scenes;
+                if (rule.AuraProgramSha256 is { } digest)
+                {
+                    ResourceKey program = new($"fujineffects/effect_{rule.Effect:000}.fxprog");
+                    scenes = scenes.SetItem(1, SelectAura(scenes[1], resources.Read(program), digest));
+                }
+                return alias with { CuraResources = cura with { Animation = NativeBattleCameraDurationScale.Apply(cura.Animation, multiplier), Scenes = scenes } };
+            }
+            NativeBattleCuragaResources curaga = NativeBattleCuragaResourcesReader.Read(image, source.Effect);
+            return alias with { CuragaResources = curaga with { Animation = NativeBattleCameraDurationScale.Apply(curaga.Animation, multiplier) } };
+        }
+        return alias;
     }
 
     private static ResourceKey Key(ushort effect) => new($"tables/native-effect-presentation/{effect}/native-program-alias");
@@ -91,16 +117,40 @@ public static class NativeEffectProgramAliases
     private static Rule Read(byte[] bytes)
     {
         Rule? rule = JsonSerializer.Deserialize<Rule>(bytes, Json);
-        if (rule is not { SchemaVersion: 1, Operation: "native-program-alias", Effect: >= 1 and <= 400, SourceEffect: >= 1 and <= 400, Texture: { Length: 10 } texture } || rule.Effect == rule.SourceEffect || !texture.StartsWith("mag", StringComparison.Ordinal) || !texture.EndsWith(".tim", StringComparison.Ordinal) || texture.AsSpan(3, 3).ContainsAnyExceptInRange('0', '9'))
+        if (rule is not { SchemaVersion: 1, Effect: >= 1 and <= 400, SourceEffect: >= 1 and <= 400 } || rule.Effect == rule.SourceEffect || !NativeDataResourceFiles.IsBattleEffectTimName(rule.Texture))
         {
-            throw new InvalidDataException("Native effect aliases require an effect ID, a reviewed single-TIM source program and a canonical magic TIM name.");
+            throw new InvalidDataException("Native effect aliases require distinct effect IDs and a canonical magic TIM name.");
         }
-        return rule;
+        switch (rule)
+        {
+            case { Operation: "native-program-alias", CameraDurationMultiplier: null, AuraProgramSha256: null, Texture: { Length: 10 } texture } when texture.StartsWith("mag", StringComparison.Ordinal) && !texture.AsSpan(3, 3).ContainsAnyExceptInRange('0', '9'):
+                return rule;
+            case { Operation: "healing-program-alias", CameraDurationMultiplier: >= 1 and <= 4 } when rule.AuraProgramSha256 is null ||
+                rule.SourceEffect == 25 && rule.AuraProgramSha256 is { Length: 64 } digest && digest.All(Uri.IsHexDigit):
+                return rule;
+            default:
+                throw new InvalidDataException("Native effect aliases require a supported single-TIM operation and its authored parameters.");
+        }
     }
 
     private static bool IsReviewedProgram(NativeBattleEffectBinding binding)
     {
         return binding.Entry is 0x6DA300 or 0x6D6310 or 0x61ABA0;
+    }
+
+    private static bool IsReviewedHealingProgram(NativeBattleEffectBinding binding)
+    {
+        if (binding.Effect == 25)
+        {
+            NativeBattleCuraFamilyProfile profile = NativeBattleCuraFamilyProfile.ForEffect(binding.Effect);
+            return binding.Entry == profile.Entry && binding.Initializer == profile.Initializer && binding.InitializerResource == new NativeBattleEffectInitializerResource(profile.TextureName, profile.InitializerGlobal);
+        }
+        if (binding.Effect == 28)
+        {
+            NativeBattleCuragaFamilyProfile profile = NativeBattleCuragaFamilyProfile.ForEffect(binding.Effect);
+            return binding.Entry == profile.Entry && binding.Initializer == profile.Initializer && binding.InitializerResource == new NativeBattleEffectInitializerResource("mag027-051.tim", profile.InitializerGlobal);
+        }
+        return false;
     }
 
     private static TimLayout ReadTimLayout(ReadOnlySpan<byte> bytes)

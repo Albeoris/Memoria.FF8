@@ -127,6 +127,7 @@ internal static class CompatibilityPackages
         NativeEffectPresentationPolicies.Contract,
         NativeEffectPresentationPolicies.EntityShatterCapability,
         NativeEffectProgramAliases.Contract,
+        NativeEffectProgramAliases.HealingContract,
         NativeCinematicProgramAliases.Contract,
         NativeBattleStageMotionResources.Contract,
         NativeBattlePresentationRateResources.Contract,

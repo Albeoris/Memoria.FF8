@@ -39,7 +39,7 @@ public static class NativeBattleCuragaController
     {
         effect.Validate();
         packets.Validate();
-        NativeBattleCuragaFamilyProfile profile = NativeBattleCuragaFamilyProfile.ForEffect(effect.Binding.Effect);
+        NativeBattleCuragaFamilyProfile profile = NativeBattleCuragaFamilyProfile.ForEffect(effect.Binding.RecoveryProgramEffect);
         RequireResources(profile, resources);
         NativeBattleEffectParameters parameters = effect.Parameters ?? throw new InvalidDataException("Native87DB10 requires50AFC0 parameters.");
         if (effect.Binding.Entry != profile.Entry)
@@ -93,7 +93,7 @@ public static class NativeBattleCuragaController
             return new(frame, [], []);
         }
         RequireController(frame.Effect);
-        NativeBattleCuragaFamilyProfile profile = NativeBattleCuragaFamilyProfile.ForEffect(frame.Effect.Binding.Effect);
+        NativeBattleCuragaFamilyProfile profile = NativeBattleCuragaFamilyProfile.ForEffect(frame.Effect.Binding.RecoveryProgramEffect);
         RequireResources(profile, resources);
         NativeBattleEffectParameters parameters = frame.Effect.Parameters!;
         inputs.Camera.Validate();
@@ -322,7 +322,7 @@ public static class NativeBattleCuragaController
     private static void RequireController(NativeBattleOriginalEffectState effect)
     {
         effect.Validate();
-        NativeBattleCuragaFamilyProfile profile = NativeBattleCuragaFamilyProfile.ForEffect(effect.Binding.Effect);
+        NativeBattleCuragaFamilyProfile profile = NativeBattleCuragaFamilyProfile.ForEffect(effect.Binding.RecoveryProgramEffect);
         if (effect.Binding.Entry != profile.Entry || effect.Parameters is null || effect.ReturnedDescriptor != profile.Pools[0].Descriptor || effect.Pools.Length != profile.Pools.Length)
         {
             throw new InvalidDataException("Native87DC50 requires its executed87DB10 physical controller.");

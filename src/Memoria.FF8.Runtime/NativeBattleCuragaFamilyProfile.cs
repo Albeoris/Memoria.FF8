@@ -53,7 +53,7 @@ public sealed class NativeBattleCuragaFamilyProfile
 
     public static NativeBattleCuragaFamilyProfile ForGenericTask(NativeBattleCuragaFrame frame, uint taskAddress)
     {
-        ushort effect = frame.Effect.Binding.Effect;
+        ushort effect = frame.Effect.Binding.RecoveryProgramEffect;
         return effect == 60 ? ForGenericBank(effect, new NativeBattleEffectHierarchy(frame.Effect.Pools).Read(taskAddress).ReadDword(0x30)) : ForGenericNodes(effect);
     }
 

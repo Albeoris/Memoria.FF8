@@ -15,7 +15,7 @@ public static partial class NativeBattleCuraParticles
 {
     public static NativeBattleCuraParticleStep AdvanceSprite(NativeBattleCuraFrame frame, uint address, NativeBattleCuraResources resources, NativeBattleCuraParticleInputs inputs)
     {
-        NativeBattleCuraFamilyProfile profile = NativeBattleCuraFamilyProfile.ForEffect(frame.Effect.Binding.Effect);
+        NativeBattleCuraFamilyProfile profile = NativeBattleCuraFamilyProfile.ForEffect(frame.Effect.Binding.RecoveryProgramEffect);
         if (resources.Effect != profile.Effect)
         {
             throw new InvalidDataException("Native Cura family resources belong to another module.");
