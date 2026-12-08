@@ -15,12 +15,22 @@ internal sealed partial class InstalledBattlePresentation
     private readonly NativeBattleGraphicsRules rules;
     private readonly Dictionary<(int Model, int Costume, int? Weapon), NativeBattleGraphicsResource> partyResources = [];
     private readonly Dictionary<int, NativeBattleGraphicsResource> enemyResources = [];
+    private readonly Dictionary<int, NativeBattleGraphicsResource> enemyVariantResources = [];
+    private readonly BattleEnemyVariantResources? enemyVariants;
 
     private InstalledBattlePresentation(GameAssets game, BattleAssets assets, BattleDefinition definition, BattleEncounter? encounter, IReadOnlyDictionary<string, NativeBattleVector>? retainedPositions)
     {
         this.game = game;
         this.assets = assets;
         this.definition = definition;
+        if (definition.EnemyVariantAdmission is { } variants)
+        {
+            enemyVariants = BattleEnemyVariantResources.Read(game.Resources);
+            if (enemyVariants is null || !enemyVariants.PaletteSourceSha256.Equals(variants.PaletteSourceSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("The selected palette bank differs from the battle encounter's admitted enemy variants.");
+            }
+        }
         positions = new(definition, encounter, ReadEnemyResource, retainedPositions);
         tables = assets.ReadNativePrimitiveTables();
         softwareTable = assets.ReadNativeSoftwarePrimitiveTable();
@@ -143,7 +153,17 @@ internal sealed partial class InstalledBattlePresentation
     {
         if (!actor.IsPlayer)
         {
-            return ReadEnemyResource(actor.ModelId);
+            NativeBattleGraphicsResource original = ReadEnemyResource(actor.ModelId);
+            if (!owner.IsEnemyVariant(actor.ModelId))
+            {
+                return original;
+            }
+            if (!enemyVariantResources.TryGetValue(actor.ModelId, out NativeBattleGraphicsResource? variant))
+            {
+                variant = BattleEnemyVariantPalettes.Apply(original, actor.ModelId, enemyVariants!.Palettes);
+                enemyVariantResources.Add(actor.ModelId, variant);
+            }
+            return variant;
         }
         var key = (actor.ModelId, actor.Costume, actor.WeaponId);
         if (!partyResources.TryGetValue(key, out NativeBattleGraphicsResource? resource))

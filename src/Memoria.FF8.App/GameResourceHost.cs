@@ -312,6 +312,10 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             return new ModPreparationResult(false, Diagnostics: [devourFailure!]);
         }
+        if (!BattleEnemyVariantMods.TryPrepare(catalog, out var enemyVariants, out ModDiagnostic? variantFailure))
+        {
+            return new ModPreparationResult(false, Diagnostics: [variantFailure!]);
+        }
         if (!JunctionEncodedResources.TryPrepare(catalog, source, Resources.ResourceLanguage, out IReadOnlyList<EncodedResource> encodedResources, out IReadOnlyList<ModDiagnostic> encodedDiagnostics))
         {
             return new ModPreparationResult(false, Diagnostics: encodedDiagnostics);
@@ -621,6 +625,11 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             encodedResources = encodedResources.Append(devour.Resource).ToArray();
             usable.Add(devour.PackageId);
+        }
+        if (enemyVariants is { } variants)
+        {
+            encodedResources = encodedResources.Append(variants.Resource).ToArray();
+            usable.Add(variants.PackageId);
         }
         GameplayTuning recovery = gameplayPolicy.Apply(new());
         if (recovery.FieldMagicRevivalDivisor != 8 || recovery.FieldItemRevivalDivisor != 8)

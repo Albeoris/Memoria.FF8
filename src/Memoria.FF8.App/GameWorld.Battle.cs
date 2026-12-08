@@ -324,8 +324,9 @@ internal sealed partial class GameWorld
             RefinementUnlockNotification = restoredDefinition is null
                 ? GameplayPolicy.MenuRules.RequireLearnedGuardianRefinementLevel ? GameplayPolicy.MenuRules.RefinementUnlockNotification : null
                 : restoredDefinition.RefinementUnlockNotification,
-            SelphieCardSlots = session.State.GameplayPreferences.SelphieCardSlots,
             DevourRules = restoredDefinition is null ? assets.ReadNativeDevourRules() : restoredDefinition.DevourRules,
+            EnemyVariantAdmission = restoredDefinition is null ? ReadEnemyVariantAdmission(encounterId) : restoredDefinition.EnemyVariantAdmission,
+            SelphieCardSlots = session.State.GameplayPreferences.SelphieCardSlots,
             DrawOncePerSpell = session.State.GameplayPreferences.DrawOncePerSpell,
             StrategicPhoenixRecovery = restoredDefinition?.StrategicPhoenixRecovery ?? StrategicAutoPlayPartyEnabled,
             GuardianFormsEnabled = restoredDefinition?.GuardianFormsEnabled ?? session.State.GameplayPreferences.GuardianFormsEnabled,
@@ -854,6 +855,7 @@ internal sealed partial class GameWorld
         BattleResult result = new(encounter, active.Outcome, party.ToArray(), items.ToArray(), defeated, eligible, debugVictory, debugVictory ? BattleRewardPolicy.DebugNoRewards : BattleRewardPolicy.NativeCombat, debugVictory ? [] : active.EnemyDefeats.ToArray()) { EnemySlotCount = completed.Definition.EnemySlotCount, NativeResult = debugVictory ? null : active.NativeResult, Tuning = completed.Definition.Tuning, ChocoboRewardsBefore = completed.Definition.ChocoboRewards, ChocoboRewardsAfter = completed.ChocoboRewards, NativeKnownMagicBefore = completed.Definition.NativeKnownMagic, NativeKnownMagicAfter = completed.NativeKnownMagic, NativeScannedModelsBefore = completed.Definition.NativeScannedModels, NativeScannedModelsAfter = completed.NativeScannedModels, NativeItemInventoryAfter = completed.NativeItemInventory!.ToArray(), GuardianForceCompatibilityChanges = CaptureGuardianForceCompatibilityChanges(completed, party), GuardianForceCounterChanges = active.GuardianForceCounterChanges, GuardianForceChanges = active.GuardianForces.Where(gf => gf.HitPoints != completed.Definition.GuardianForces.Single(initial => initial.Id == gf.Id).HitPoints).Select(gf => new BattleGuardianForceChange(gf.Id, completed.Definition.GuardianForces.Single(initial => initial.Id == gf.Id).HitPoints, gf.HitPoints)).ToArray(), ScriptedItems = debugVictory ? [] : active.ScriptedRewards.ToArray(), NativeRewardItems = debugVictory ? [] : active.NativeRewardItems.ToArray(), PersistentAiVariablesBefore = debugVictory ? null : completed.Definition.PersistentAiVariables?.ToArray(), PersistentAiVariablesAfter = debugVictory ? null : completed.PersistentAiVariables?.ToArray(), NativeScriptEffects = debugVictory ? new() : active.NativeScriptState, NativeGrowthChanges = CaptureNativeGrowthChanges(active, completed), NativeDeathCountChanges = CaptureNativeDeathCounts(active, completed), NativeCardChange = completed.NativeCards is { } cards && completed.Definition.NativeCards is { } beforeCards ? new(beforeCards.DeepCopy(), cards.DeepCopy()) : null, NativeCrtRandomBefore = completed.Definition.NativeCrtRandom, NativeCrtRandomAfter = completed.NativeCrtRandom, NativeGlobalRandomChange = active.NativeGlobalRandomChange };
         result = result with
         {
+            EnemyVariants = completed.EnemyVariants,
             UsesOriginalEnemySlots = completed.Definition.UsesOriginalEnemySlots,
             AddedEnemySources = completed.Definition.AddedEnemySources,
             PartyOccupancyChanges = active.PartyOccupancyChanges,
@@ -966,7 +968,7 @@ internal sealed partial class GameWorld
         NativeSavedBattleFlags? savedFlags = ProjectSavedBattleFlagEffect(result);
         byte achievementFlags = BattleResources.LoadEncounter(expected.Formation).Flags;
         PendingEntityName[] pendingNames = result.NativeScriptEffects.AcquiredGuardianForces.Select(id => GameNames.GuardianForceSubject(id)).Select(subject => new PendingEntityName(subject, ReadNameDefault(subject), "battle:" + expected.OccurrenceId)).ToArray();
-        session.CommitBattleResult(expected, owners.CharacterVitals, owners.Economy, owners.Cards, variables, savedFlags, result.NativeScriptEffects.SavedBattleFlagsBefore, result.NativeCrtRandomAfter, result.NativeCrtRandomBefore, result.NativeScriptEffects.SavedBattleFlagsSetMask, result.NativeScriptEffects.SavedBattleFlagsClearMask, result.NativeScannedModelsBefore, result.NativeScannedModelsAfter, result.NativeScriptEffects.LimitSpecialFlagsBefore, result.NativeScriptEffects.LimitSpecialFlagsAfter, result.NativeScriptEffects.LimitSpecialSetMask, result.NativeScriptEffects.ShotFlagsBefore, result.NativeScriptEffects.ShotFlagsAfter, result.NativeScriptEffects.ShotFlagsSetMask, result.NativeGlobalRandomChange, result.NativeKnownMagicBefore, result.NativeKnownMagicAfter, guardianForceCounters: result.GuardianForceCounterChanges, achievementDefeats: result.RewardPolicy == BattleRewardPolicy.NativeCombat ? result.EnemyDefeats : [], achievementOutcome: result.Outcome, achievementFormationFlags: achievementFlags, achievementRewardPolicy: result.RewardPolicy, chocoboRewardsBefore: result.ChocoboRewardsBefore, chocoboRewardsAfter: result.ChocoboRewardsAfter, nativeResult: result.NativeResult);
+        session.CommitBattleResult(expected, owners.CharacterVitals, owners.Economy, owners.Cards, variables, savedFlags, result.NativeScriptEffects.SavedBattleFlagsBefore, result.NativeCrtRandomAfter, result.NativeCrtRandomBefore, result.NativeScriptEffects.SavedBattleFlagsSetMask, result.NativeScriptEffects.SavedBattleFlagsClearMask, result.NativeScannedModelsBefore, result.NativeScannedModelsAfter, result.NativeScriptEffects.LimitSpecialFlagsBefore, result.NativeScriptEffects.LimitSpecialFlagsAfter, result.NativeScriptEffects.LimitSpecialSetMask, result.NativeScriptEffects.ShotFlagsBefore, result.NativeScriptEffects.ShotFlagsAfter, result.NativeScriptEffects.ShotFlagsSetMask, result.NativeGlobalRandomChange, result.NativeKnownMagicBefore, result.NativeKnownMagicAfter, guardianForceCounters: result.GuardianForceCounterChanges, achievementDefeats: result.RewardPolicy == BattleRewardPolicy.NativeCombat ? result.EnemyDefeats : [], achievementOutcome: result.Outcome, achievementFormationFlags: achievementFlags, achievementRewardPolicy: result.RewardPolicy, chocoboRewardsBefore: result.ChocoboRewardsBefore, chocoboRewardsAfter: result.ChocoboRewardsAfter, nativeResult: result.NativeResult, enemyVariantRandom: result.EnemyVariants?.Random);
         Events.Scene.UnlockedTutorials.UnionWith(result.NativeScriptEffects.UnlockedTutorials);
         session.EnqueueEntityNames(pendingNames);
         LastBattleRewards = owners.Rewards;
@@ -1004,8 +1006,22 @@ internal sealed partial class GameWorld
         {
             throw new InvalidDataException("Battle reward facts name an enemy without an admitted reward slot.");
         }
-        Dictionary<int, int> currentAp = rewarded.ToDictionary(slot => slot, slot => BattleResources.ReadEnemyAbilityPoints(enemyModels[slot]));
-        Dictionary<int, BattleEnemyRewardDefinition> currentRewards = rewarded.ToDictionary(slot => slot, slot => BattleResources.ReadEnemyRewards(enemyModels[slot]));
+        BattleEnemyVariantAdmission? variants = admittedBattle?.EnemyVariantAdmission;
+        if ((variants is null) != (result.EnemyVariants is null) || result.EnemyVariants is { } selected && selected.Selections.Keys.Any(model => !variants!.Rules.EligibleModels.Contains(model)))
+        {
+            throw new InvalidDataException("Battle rewards disagree with the admitted encounter's enemy variant selections.");
+        }
+        Dictionary<int, int> currentAp = [];
+        Dictionary<int, BattleEnemyRewardDefinition> currentRewards = [];
+        foreach (int slot in rewarded)
+        {
+            int model = enemyModels[slot];
+            int points = BattleResources.ReadEnemyAbilityPoints(model);
+            BattleEnemyRewardDefinition rewards = BattleResources.ReadEnemyRewards(model);
+            BattleEnemyVariantRewards? variant = ReadEnemyVariantRewards(result, variants, model);
+            currentAp.Add(slot, variant?.AbilityPoints(points) ?? points);
+            currentRewards.Add(slot, variant?.Apply(rewards) ?? rewards);
+        }
         bool noExperience = NativeBattleRewardDistribution.NoExperience(checked((ushort)(result.Encounter.ScriptedOwner?.Flags ?? 0)), formation.Flags);
         NativeRefinementDefinitions? refinement = admittedBattle?.RefinementUnlockNotification is null ? null : assets.ReadNativeRefinementDefinitions();
         BattleResultOwners owners = BattleResultProjection.Apply(result, session.State.CharacterVitals ?? throw new InvalidDataException("Battle result lost its canonical party owner."), session.State.Economy ?? throw new InvalidDataException("Battle result lost its canonical economy owner."), currentAp, currentRewards, assets.ReadNativeBattleExperienceDefinition(), session.State.CardInventory, noExperience, NativeItemOrderAliases.From(session.State), admittedBattle, session.State.NewGamePlusRewards, refinement);

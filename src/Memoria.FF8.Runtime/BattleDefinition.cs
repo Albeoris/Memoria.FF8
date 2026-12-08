@@ -168,6 +168,7 @@ public sealed record BattleDefinition
     public NativeRefinementUnlockRule? RefinementUnlockNotification { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeDevourRules? DevourRules { get; init; }
+    public BattleEnemyVariantAdmission? EnemyVariantAdmission { get; init; }
     public bool SelphieCardSlots { get; init; }
     public bool DrawOncePerSpell { get; init; }
     public ImmutableArray<BattleGuardianFormResources> GuardianFormResources { get; init; } = [];
@@ -538,6 +539,7 @@ public sealed record BattleSnapshot
     public BattleStock[] ScriptedRewards { get; init; } = [];
     public BattleStock[]? NativeRewardItems { get; init; }
     public int[]? NativeVictoryOnlyRewardItemPositions { get; init; }
+    public BattleEnemyVariantState? EnemyVariants { get; init; }
     [JsonIgnore]
     internal BattlePreviousTarget? NativeLastAllocatedTarget { get; init; }
     public NativeBattleScriptState NativeScriptState { get; init; } = new();

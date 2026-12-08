@@ -41,10 +41,15 @@ public sealed partial class BattleSession
             guardianForce = checked((byte)(action!.NativeAction is { } native ? native.ActionId - 64 : action.ActionId));
         }
         NativeSharedExperienceBasis? sharedExperience = ObserveSharedExperienceBasis(target, nativeCommand);
+        BattleEnemyVariantRewards? variant = ReadEnemyVariantRewards(target);
+        if (variant is not null)
+        {
+            rewards = variant.Apply(rewards);
+        }
         // Native494410 grants card486750, then drop486650 before accruing EXP/AP494AF0.
         //Both chance rolls precede their bank-capacity checks. A full item bank suppresses only the rarity roll; stolen800 suppresses both item rolls.
         bool card = rewards.SelectCard(checked((byte)NextRandomByte())) && enemyDefeats.Count(defeat => defeat.CardSelected) < 8;
-        sbyte selection = (target.NativeCombatantFlags & 0x800) != 0 ? (sbyte)-1 : rewards.SelectDrop(checked((byte)NextRandomByte())) && nativeRewardItems.Count < 24 ? BattleEnemyRewardDefinition.SelectDropSlot(checked((byte)NextRandomByte()), definition.RareItem, definition.Tuning.RareItem) : (sbyte)-1;
+        sbyte selection = (target.NativeCombatantFlags & 0x800) != 0 ? (sbyte)-1 : rewards.SelectDrop(checked((byte)NextRandomByte())) && nativeRewardItems.Count < 24 ? SelectEnemyItemSlot(variant?.DropWeights) : (sbyte)-1;
         if (selection >= 0)
         {
             nativeRewardItems.Add(rewards.Drop(target.Level, selection));
@@ -76,6 +81,12 @@ public sealed partial class BattleSession
         {
             actor.NativeKillCount = unchecked((ushort)(actor.NativeKillCount + 1));
         }
+    }
+
+    private sbyte SelectEnemyItemSlot(BattleEnemyVariantWeights? weights)
+    {
+        byte sample = checked((byte)NextRandomByte());
+        return weights?.Select(sample) ?? BattleEnemyRewardDefinition.SelectDropSlot(sample, definition.RareItem, definition.Tuning.RareItem);
     }
 
     private void RestoreEnemyDefeats(BattleEnemyDefeat[] defeats)

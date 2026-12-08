@@ -56,6 +56,7 @@ public sealed partial class BattleSession
             BattleCombatant next = CreateNativeAllocation(allocation);
             nativeAllocations.Add(allocation);
             next.BindRosterSlot(request.Slot, bindNative: request.OriginalSlot.HasValue);
+            SelectEnemyVariant(next.ModelId);
             BattleEnemyActorReference actor = new(next.Id);
             added.Add(new(actor, new BattleEnemyActorModel(actor), request.Slot, request.OriginalSlot, allocation.Generation));
         }

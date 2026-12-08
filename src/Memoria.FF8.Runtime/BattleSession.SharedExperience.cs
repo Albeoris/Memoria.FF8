@@ -75,7 +75,7 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("The selected enemy information does not match the admitted reward definition.");
         }
-        return (resourceId, basis);
+        return (resourceId, ReadEnemyVariantRewards(target)?.Experience(basis) ?? basis);
     }
 }
 

@@ -75,6 +75,8 @@ public sealed partial record BattleResult([property: JsonRequired] BattleEncount
     public NativeScannedModels? NativeScannedModelsAfter { get; init; }
     public BattleStock[] ScriptedItems { get; init; } = [];
     public BattleStock[]? NativeRewardItems { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BattleEnemyVariantState? EnemyVariants { get; init; }
     public BattleEnemyRemainingExperience[] RemainingEnemyExperience { get; init; } = [];
     public uint[]? PersistentAiVariablesBefore { get; init; }
     public uint[]? PersistentAiVariablesAfter { get; init; }
@@ -99,6 +101,14 @@ public sealed partial record BattleResult([property: JsonRequired] BattleEncount
             throw new InvalidDataException("Battle outcome requires its observed encounter occurrence.");
         }
         Encounter.Validate();
+        if (EnemyVariants is { } variants)
+        {
+            if (variants.Selections is null || variants.Selections.Keys.Any(model => model is < 0 or > 239) || variants.Random is null)
+            {
+                throw new InvalidDataException("Battle results require their retained enemy variant selections and random owner.");
+            }
+            variants.Random.Validate();
+        }
         GuardianForceGrowth?.Validate();
         if (SuppressCharacterExperience && Tuning?.UseSavedExperienceSetting != true)
         {

@@ -91,6 +91,8 @@ public sealed record GameState
     public NativeKnownMagic? KnownMagic { get; init; }
     public NativeScannedModels? ScannedModels { get; init; }
     public NativeCrtRandomState? CrtRandom { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BattleEnemyVariantRandom? EnemyVariantRandom { get; init; }
     [JsonRequired]
     public BattleEncounterOccurrence? PendingBattleEncounter { get; init; }
     [JsonRequired]

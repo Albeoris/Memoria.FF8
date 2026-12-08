@@ -15,6 +15,15 @@ internal static class VerifiedModTable
     internal static byte[] ReadCsv(ModCatalogSnapshot catalog, ModFile owner, string path, string digest, int maximumBytes)
     {
         ValidateCsvReference(path, digest);
+        return ReadSource(catalog, owner, path, digest, maximumBytes);
+    }
+
+    internal static byte[] ReadSource(ModCatalogSnapshot catalog, ModFile owner, string path, string digest, int maximumBytes)
+    {
+        if (!CompatibilityPackages.IsLogicalPath(path) || !OfficialModCatalog.IsDigest(digest))
+        {
+            throw new InvalidDataException("The selected source requires a package-relative path and its SHA-256.");
+        }
         ModFormat format = owner.CompatibilityDescriptor is null ? ModFormat.Memoria : ModFormat.Junction;
         ModFile? source = catalog.FindAll(format, path).FirstOrDefault(candidate => candidate.PackageId.Equals(owner.PackageId, StringComparison.OrdinalIgnoreCase));
         if (source is null)

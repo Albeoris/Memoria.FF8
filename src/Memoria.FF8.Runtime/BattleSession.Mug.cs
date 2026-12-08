@@ -11,6 +11,11 @@ public sealed partial class BattleSession
         }
         NativeBattleMugDefinition mug = recipient.NativeMug ?? throw new NotSupportedException("Native Mug requires the recipient's original monster steal rate and all twelve level-band item entries.");
         mug.Validate();
+        BattleEnemyVariantRewards? variant = ReadEnemyVariantRewards(recipient);
+        if (variant is not null)
+        {
+            mug = variant.Apply(mug);
+        }
         if (mug.Rate == 0)
         {
             QueueNativeMugMessage(actor, recipient, NativeBattleGlobalText(18));
@@ -32,7 +37,7 @@ public sealed partial class BattleSession
             return;
         }
         //4867C0 shares486650's four-slot probability thresholds, including unreachable rare threshold261.
-        BattleStock stolen = mug.Item(recipient.Level, BattleEnemyRewardDefinition.SelectDropSlot((byte)NextRandomByte(), definition.RareItem, definition.Tuning.RareItem));
+        BattleStock stolen = mug.Item(recipient.Level, SelectEnemyItemSlot(variant?.MugWeights));
         recipient.NativeCombatantFlags |= 0x800;
         AddNativeBattleItem(stolen.Id, stolen.Count);
         //48FE20 formats the stolen item through 47EA30, which also names field items.

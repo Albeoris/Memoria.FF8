@@ -276,6 +276,16 @@ A native package can add `gameplay/elemental-defense.json` with `schemaVersion: 
 
 Each spell row replaces that spell's kernel Element Defense junction values. Spells without a row retain their kernel values. Characters contribute their assigned GFs' highest qualifying tiers and their own row. Auto-Junction scores signed spell values, and the menu shows weaknesses and absorption.
 
+## Random encounter enemy variants
+
+Add `gameplay/battle-enemy-variants.json` with `schemaVersion: 1` and two source references, `rules` and `palettes`. Each uses a package-relative `path` and `sha256`. Compatibility companions declare and mount `native-battle-enemy-variants-v1` and reference the verified CSV and palette bank from the selected parent.
+
+The rule samples each eligible species once per random encounter, using the active party's average Luck. The result is shared by all copies and retained across saves. The independent random stream leaves ordinary battle draws unchanged. Scripted and diagnostic starts retain their existing variants.
+
+CSV comments begin with `#`. Use `can_be_shiny` and `no_shiny_encounter` followed by semicolon-separated canonical model or formation IDs. The chance fields are `chance_base`, `chance_per_luck`, and `chance_max`, each followed by a percent. `force;1` selects all eligible models in admitted encounters. `xp_percent`, `ap_percent`, `drop_rate_percent`, and `mug_rate_percent` use integer percentages. Optional `drop_weights` and `mug_weights` supply four nonnegative weights in order from common to rarest.
+
+Version 1 palette banks use the four-byte `SHNY` signature, a little-endian 32-bit version and row count, then their rows. Each row contains a model ID and color count as unsigned 16-bit integers, a 32-bit FNV-1a digest of the original palette bytes, and the replacement color words. The palette applies to the enemy's installed TIM before native model relocation.
+
 ## Devour rules
 
 Add `gameplay/devour.json` with `schemaVersion: 1`, a package-relative CSV `sourcePath`, and its `sourceSha256`. Compatibility companions declare and mount `native-devour-rules-v1` and reference the verified CSV from the selected parent. The rule adds Devour to Quistis's Blue Magic Limit menu, using the installed Devour action and its original enemy admission.
