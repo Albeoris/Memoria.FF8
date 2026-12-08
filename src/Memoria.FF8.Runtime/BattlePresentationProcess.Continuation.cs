@@ -66,6 +66,7 @@ internal sealed record BattlePresentationSnapshot(BattlePresentationResources Re
     internal ImmutableDictionary<int, long>? DiagnosticGenerations { get; init; }
     internal NativeBattleHeldEffectPackets? PendingReturnedEffectReplay { get; init; }
     internal NativeBattleHeldModulePackets? PendingModuleEffectReplay { get; init; }
+    internal bool PendingStageLogicHold { get; init; }
 }
 
 public sealed partial class BattlePresentationProcess
@@ -127,7 +128,8 @@ public sealed partial class BattlePresentationProcess
             PhysicalPartyBattleStatuses = physicalPartyBattleStatuses,
             DiagnosticGenerations = diagnosticHeaderGenerations?.ToImmutableDictionary(),
             PendingReturnedEffectReplay = replayNextReturnedEffectPackets,
-            PendingModuleEffectReplay = nextModulePacketFrame?.Replay
+            PendingModuleEffectReplay = nextModulePacketFrame?.Replay,
+            PendingStageLogicHold = holdNextStageLogic
         };
         return NativeBattleStorageSnapshots.CapturePrivate(snapshot);
     }
@@ -181,6 +183,10 @@ public sealed partial class BattlePresentationProcess
         if (snapshot.PendingModuleEffectReplay is { } modules)
         {
             ReplayNextModuleEffectPackets(modules);
+        }
+        if (snapshot.PendingStageLogicHold)
+        {
+            HoldNextStageLogic();
         }
         nativeCrtRandom = snapshot.Shared.CrtRandom;
         nativeBattleUiRandom = snapshot.Shared.UiRandom;

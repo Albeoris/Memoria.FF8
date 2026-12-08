@@ -26,12 +26,31 @@ public sealed class NativeBattleStageMotionTests
         Word(22, 40);
         NativeBattleStageTextureStep held = NativeBattleStageTextureMotion.Advance50CB20(source.ToImmutableArray(), 0, Motion);
         Assert.Empty(held.Copies);
-        NativeBattleStageTextureStep next = NativeBattleStageTextureMotion.Advance50CB20(held.Source, 0, Motion);
+        NativeBattleStageTextureStep next = NativeBattleStageTextureMotion.Advance50CB20(held.Source, 0, Motion, advanceDisplacedStrip: false);
         Assert.Equal(new NativeBattleTextureCopy(300, 296, 8, 2, 100, 276), Assert.Single(next.Copies));
         Word(14, 47);
         NativeBattleStageTextureStep wrapped = NativeBattleStageTextureMotion.Advance50CB20(source.ToImmutableArray(), 0, Motion);
         Assert.Equal((ushort)2, BinaryPrimitives.ReadUInt16LittleEndian(wrapped.Source.AsSpan(14, 2)));
         Assert.Equal(new NativeBattleTextureCopy(200, 286, 8, 2, 100, 276), Assert.Single(wrapped.Copies));
+
+        void Word(int offset, ushort value) => BinaryPrimitives.WriteUInt16LittleEndian(source.AsSpan(offset), value);
+    }
+
+    [Fact]
+    public void DisplacedStripCopiesOnlyDuringLogicPulse()
+    {
+        byte[] source = new byte[16];
+        Word(0, 2);
+        Word(4, 100);
+        Word(6, 20);
+        Word(8, 8);
+        Word(10, 2);
+        source[13] = 3;
+        ImmutableArray<byte> original = source.ToImmutableArray();
+        NativeBattleStageTextureStep held = NativeBattleStageTextureMotion.Advance50CB20(original, 0, Motion, advanceDisplacedStrip: false);
+        Assert.Equal(original, held.Source);
+        Assert.Empty(held.Copies);
+        Assert.Equal(new[] { new NativeBattleTextureCopy(100, 276, 8, 2, 100, 273), new NativeBattleTextureCopy(100, 273, 8, 3, 100, 275) }, NativeBattleStageTextureMotion.Advance50CB20(held.Source, 0, Motion).Copies);
 
         void Word(int offset, ushort value) => BinaryPrimitives.WriteUInt16LittleEndian(source.AsSpan(offset), value);
     }

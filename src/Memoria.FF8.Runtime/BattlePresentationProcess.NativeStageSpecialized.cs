@@ -5,7 +5,7 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
-    private NativeBattleGraphicsState AdvanceNativeSpecializedStage(NativeBattleGraphicsState graphics, NativeBattleStageState stage, NativeBattleStageTask task)
+    private NativeBattleGraphicsState AdvanceNativeSpecializedStage(NativeBattleGraphicsState graphics, NativeBattleStageState stage, NativeBattleStageTask task, bool logicPulse)
     {
         NativeBattleCameraState camera = NativeCamera ?? throw new NotSupportedException("Native specialized stage requires its retained camera owner.");
         short shake = camera.ScreenOffsetScratchY ?? (camera.ProjectionOffsetsCleared ? (short)0 : throw new NotSupportedException("Native specialized stage requires its screen-offset Y WORD."));
@@ -17,7 +17,7 @@ public sealed partial class BattlePresentationProcess
         }
         if (step.Texture0)
         {
-            AdvanceNativeStageTexture(0);
+            AdvanceNativeStageTexture(0, logicPulse);
         }
         if (step.Overlay is { } overlay)
         {

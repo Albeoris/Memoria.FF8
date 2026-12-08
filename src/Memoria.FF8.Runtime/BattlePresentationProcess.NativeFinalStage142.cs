@@ -29,7 +29,7 @@ public sealed partial class BattlePresentationProcess
         NativeStage = stage with { FinalStage142 = NativeBattleFinalStage142.UpdateTarget3(state, actors.ToImmutable()) };
     }
 
-    private NativeBattleGraphicsState AdvanceNativeFinalStage142(NativeBattleGraphicsState graphics, NativeBattleStageState stage, NativeBattleStageTask task)
+    private NativeBattleGraphicsState AdvanceNativeFinalStage142(NativeBattleGraphicsState graphics, NativeBattleStageState stage, NativeBattleStageTask task, bool logicPulse)
     {
         NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new NotSupportedException("Native512980 requires its effect process.");
         NativeBattlePrimitiveProcess process = memory.PrimitiveProcess ?? throw new NotSupportedException("Native512980 requires its actual framebuffer owner.");
@@ -59,7 +59,7 @@ public sealed partial class BattlePresentationProcess
                     NativeEffectMemory = memory with { PcRenderRequest = request.Request47CF50(0, 255, 255, 255, 127) };
                     break;
                 case NativeBattleFinalStage142CommandKind.Texture0:
-                    AdvanceNativeFinalStage142Texture0();
+                    AdvanceNativeStageTexture(0, logicPulse);
                     break;
                 case NativeBattleFinalStage142CommandKind.StandardStage:
                     NativeBattleCameraProjection projection = NativeCamera!.Projection ?? throw new NotSupportedException("Native512980 requires its prior camera projection.");
@@ -71,24 +71,6 @@ public sealed partial class BattlePresentationProcess
             }
         }
         return graphics;
-    }
-
-    private void AdvanceNativeFinalStage142Texture0()
-    {
-        NativeBattleStageState stage = NativeStage!;
-        NativeBattleStageTextureStep motion = NativeBattleStageTextureMotion.Advance50CB20(stage.TextureAnimations, 0, StageMotion);
-        NativeStage = stage with { TextureAnimations = motion.Source };
-        if (motion.Copies.IsEmpty)
-        {
-            return;
-        }
-        NativeBattleEffectMemory memory = NativeEffectMemory!;
-        NativeBattleEffectTextureState textures = memory.Textures ?? throw new NotSupportedException("Native512980 requires its retained texture-copy queue.");
-        foreach (NativeBattleTextureCopy copy in motion.Copies)
-        {
-            textures = textures.EnqueueCopy505EB0(copy.SourceX, copy.SourceY, copy.Width, copy.Height, copy.DestinationX, copy.DestinationY);
-        }
-        NativeEffectMemory = memory with { Textures = textures };
     }
 
     private NativeBattleGraphicsState SubmitNativeFinalStage142Overlay(NativeBattleGraphicsState graphics, NativeBattleFinalStage142Command command, byte buffer)

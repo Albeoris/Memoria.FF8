@@ -4,7 +4,7 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
-    private NativeBattleGraphicsState AdvanceNativeStage137(NativeBattleGraphicsState graphics, NativeBattleStageState stage, NativeBattleStageTask task)
+    private NativeBattleGraphicsState AdvanceNativeStage137(NativeBattleGraphicsState graphics, NativeBattleStageState stage, NativeBattleStageTask task, bool logicPulse)
     {
         if (task.Phase == 1)
         {
@@ -38,7 +38,7 @@ public sealed partial class BattlePresentationProcess
         }
         if (task.Phase == 1 && (stage.Flags & 2) == 0 && NativeStage.TextureAnimations is not null)
         {
-            AdvanceNativeStageTexture(0);
+            AdvanceNativeStageTexture(0, logicPulse);
         }
         return graphics;
 

@@ -9,7 +9,7 @@ public sealed partial class BattlePresentationProcess
         return graphics with { UiServices = ui with { Windows = windows.RequestVitalsVisibility4B1830(0, false).RequestVitalsVisibility4B1830(2, false) } };
     }
 
-    private NativeBattleGraphicsState AdvanceNativeStage147(NativeBattleGraphicsState graphics, NativeBattleStageState state, NativeBattleStageTask task)
+    private NativeBattleGraphicsState AdvanceNativeStage147(NativeBattleGraphicsState graphics, NativeBattleStageState state, NativeBattleStageTask task, bool logicPulse)
     {
         NativeBattleStageExtendedState extended = state.Extended ?? throw new InvalidDataException("Native511EF0 requires its retained stage process state.");
         NativeBattleStage147State owner = extended.Stage147;
@@ -26,7 +26,7 @@ public sealed partial class BattlePresentationProcess
         {
             for (int texture = 0; texture < 2; texture++)
             {
-                NativeBattleStageTextureStep motion = NativeBattleStageTextureMotion.Advance50CB20(state.TextureAnimations, checked((ushort)texture), StageMotion);
+                NativeBattleStageTextureStep motion = NativeBattleStageTextureMotion.Advance50CB20(state.TextureAnimations, checked((ushort)texture), StageMotion, advanceDisplacedStrip: logicPulse);
                 state = state with { TextureAnimations = motion.Source };
                 if (!motion.Copies.IsEmpty)
                 {
@@ -43,7 +43,7 @@ public sealed partial class BattlePresentationProcess
         NativeBattleActionMatrix view = NativeCamera?.Projection?.View ?? throw new InvalidDataException("Native511EF0 requires its prior view matrix.");
         state = state.Step500FD0(view, StageMotion);
         graphics = SubmitNativeStagePackets(graphics, state);
-        if (task.Callback.Address == 0x511EB0)
+        if (task.Callback.Address == 0x511EB0 || !logicPulse)
         {
             NativeStage = state;
             return graphics;

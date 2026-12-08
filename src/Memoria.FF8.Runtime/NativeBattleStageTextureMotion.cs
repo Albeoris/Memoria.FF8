@@ -8,7 +8,7 @@ public sealed record NativeBattleStageTextureStep(ImmutableArray<byte> Source, I
 public static class NativeBattleStageTextureMotion
 {
     /// <summary>51B0D0/50CB20 with original WORD-relative selector and native quarter-row256 offset.</summary>
-    public static NativeBattleStageTextureStep Advance50CB20(ImmutableArray<byte>? original, ushort selector, NativeBattleStageMotion? motion = null)
+    public static NativeBattleStageTextureStep Advance50CB20(ImmutableArray<byte>? original, ushort selector, NativeBattleStageMotion? motion = null, bool advanceDisplacedStrip = true)
     {
         ImmutableArray<byte> source = original ?? throw new NotSupportedException("Native50CB20 requires its retained stage texture-animation resource.");
         ushort Word(int offset)
@@ -37,6 +37,10 @@ public static class NativeBattleStageTextureMotion
         byte speed = source[start + 9];
         if (count == 0)
         {
+            if (!advanceDisplacedStrip)
+            {
+                return new(source, []);
+            }
             //50CA80 reuses its source rectangle with height replaced by the displaced strip size.
             return new(source, [new(x, y, width, height, x, unchecked((short)(y - speed))), new(x, unchecked((short)(y - speed)), width, speed, x, unchecked((short)(height + y - speed)))]);
         }

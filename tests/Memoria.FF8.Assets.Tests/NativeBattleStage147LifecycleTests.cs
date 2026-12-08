@@ -9,7 +9,7 @@ public sealed class NativeBattleStage147LifecycleTests
     [Theory]
     [InlineData(136, 88)]
     [InlineData(1000, 0)]
-    public void OriginalIntroLoadsPartyDescentAndEnemySequenceThenContinuesAfterJsonRestore(int encounterId, int enemyModel)
+    public void OriginalIntroLoadsPartyDescentAndEnemySequenceThenContinuesAcrossPrivateFork(int encounterId, int enemyModel)
     {
         using GameAssets game = new(TestResources.GameDirectory);
         using BattleAssets assets = new(game.GameDirectory);
@@ -86,8 +86,9 @@ public sealed class NativeBattleStage147LifecycleTests
             }
             if (intro.Subphase == 4 && intro.Counter == 7 && !restoredDescent)
             {
+                VerifyHeldLandingFrame(battle);
                 string json = JsonSerializer.Serialize(battle.Capture());
-                restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(json)!);
+                restored = battle.ForkForContinuation();
                 Assert.Equal(json, JsonSerializer.Serialize(restored.Capture()));
                 restoredDescent = true;
             }
@@ -133,5 +134,32 @@ public sealed class NativeBattleStage147LifecycleTests
         battle.Tick();
         restored!.Tick();
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
+    }
+
+    private static void VerifyHeldLandingFrame(BattleSession battle)
+    {
+        BattleSession held = battle.ForkForContinuation();
+        BattlePresentationProcess presentation = Assert.IsType<BattlePresentationProcess>(held.Presentation);
+        long callback = presentation.Graphics.Callback;
+        NativeBattleStage147State landing = presentation.Stage.Extended!.Stage147;
+        short z = ReadOriginalModelCell(presentation.Graphics, 0).Transform!.Position28.Z;
+        presentation.HoldNextStageLogic();
+        BattleSession fork = held.ForkForContinuation();
+        BattlePresentationProcess forkPresentation = Assert.IsType<BattlePresentationProcess>(fork.Presentation);
+
+        held.Tick();
+        fork.Tick();
+
+        Assert.Equal(callback + 1, presentation.Graphics.Callback);
+        Assert.Equal(landing, presentation.Stage.Extended!.Stage147);
+        Assert.Equal(landing, forkPresentation.Stage.Extended!.Stage147);
+        Assert.Equal(z, ReadOriginalModelCell(presentation.Graphics, 0).Transform!.Position28.Z);
+        Assert.Contains(presentation.Graphics.PrimitiveFrame!.LastCommands, item => item.Command.TextureSourceOwner == "battle/a0stg147.x");
+        Assert.Contains(forkPresentation.Graphics.PrimitiveFrame!.LastCommands, item => item.Command.TextureSourceOwner == "battle/a0stg147.x");
+
+        held.Tick();
+        fork.Tick();
+        Assert.Equal(landing.Counter + 1, presentation.Stage.Extended!.Stage147.Counter);
+        Assert.Equal(presentation.Stage.Extended.Stage147, forkPresentation.Stage.Extended!.Stage147);
     }
 }

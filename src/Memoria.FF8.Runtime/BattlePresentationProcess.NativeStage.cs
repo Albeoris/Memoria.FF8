@@ -77,8 +77,21 @@ public sealed partial class BattlePresentationProcess
         NativeEffectMemory = memory with { PrimitiveProcess = next, Textures = textures };
     }
 
+    private bool holdNextStageLogic;
+
+    internal void HoldNextStageLogic()
+    {
+        if (!HasBattleEntry || holdNextStageLogic)
+        {
+            throw new InvalidOperationException("A stage logic hold requires one pending ordinary battle stage callback.");
+        }
+        holdNextStageLogic = true;
+    }
+
     private NativeBattleGraphicsState AdvanceNativeStage506C30(NativeBattleGraphicsState graphics)
     {
+        bool logicPulse = !holdNextStageLogic;
+        holdNextStageLogic = false;
         NativeBattleStageState state = NativeStage ?? throw new NotSupportedException("Native506C30 requires its retained process stage callback owner; migrate the standalone snapshot explicitly.");
         if (state.Task is not { } task)
         {
@@ -86,11 +99,11 @@ public sealed partial class BattlePresentationProcess
         }
         if (task.Callback.Address == NativeBattleFinalStage142.CallbackAddress)
         {
-            return AdvanceNativeFinalStage142(graphics, state, task);
+            return AdvanceNativeFinalStage142(graphics, state, task, logicPulse);
         }
         if (NativeBattleStageSpecialized.Supports(task.Callback.Address))
         {
-            return AdvanceNativeSpecializedStage(graphics, state, task);
+            return AdvanceNativeSpecializedStage(graphics, state, task, logicPulse);
         }
         if (task.Callback.Address == NativeBattleStage37.CallbackAddress)
         {
@@ -98,11 +111,11 @@ public sealed partial class BattlePresentationProcess
         }
         if (task.Callback.Address == NativeBattleStage137.CallbackAddress)
         {
-            return AdvanceNativeStage137(graphics, state, task);
+            return AdvanceNativeStage137(graphics, state, task, logicPulse);
         }
         if (task.Callback.Address is NativeBattleStage147.CallbackAddress or 0x511EB0)
         {
-            return AdvanceNativeStage147(graphics, state, task);
+            return AdvanceNativeStage147(graphics, state, task, logicPulse);
         }
         if (task.Phase == 0)
         {
@@ -115,17 +128,17 @@ public sealed partial class BattlePresentationProcess
         }
         if (task.Callback.UpdateTexture0 == true && (state.Flags & 2) == 0)
         {
-            AdvanceNativeStageTexture(0);
+            AdvanceNativeStageTexture(0, logicPulse);
         }
         return DrawNativeStandardStage(graphics);
     }
 
     private NativeBattleStageMotion? StageMotion => resources.NativeGraphics?.Rules.StageMotion;
 
-    private void AdvanceNativeStageTexture(ushort selector)
+    private void AdvanceNativeStageTexture(ushort selector, bool logicPulse)
     {
         NativeBattleStageState state = NativeStage ?? throw new NotSupportedException("Native50CB20 requires its stage owner.");
-        NativeBattleStageTextureStep motion = NativeBattleStageTextureMotion.Advance50CB20(state.TextureAnimations, selector, StageMotion);
+        NativeBattleStageTextureStep motion = NativeBattleStageTextureMotion.Advance50CB20(state.TextureAnimations, selector, StageMotion, advanceDisplacedStrip: logicPulse);
         NativeStage = state with { TextureAnimations = motion.Source };
         if (motion.Copies.IsEmpty)
         {
