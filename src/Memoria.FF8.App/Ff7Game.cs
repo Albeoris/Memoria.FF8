@@ -51,6 +51,7 @@ internal sealed partial class Ff7Game : GamePresentationHost
     }
 
     protected override string WindowIconResource => ApplicationWindowIcon.Meteor;
+    private bool PauseForWindowFocus => !IsActive && scene.PresentationPreferences.PauseOnFocusLoss && launchOptions?.ControlDirectory is null;
 
     protected override void LoadGameContent()
     {
@@ -147,7 +148,7 @@ internal sealed partial class Ff7Game : GamePresentationHost
                 worldTransfer.Dispose();
                 worldTransfer = null;
                 scene.ShowNotice("World transfer failed: " + failure.Message, 8);
-                scene.SetFocusPaused(!IsActive);
+                scene.SetFocusPaused(PauseForWindowFocus);
                 ResetElapsedTime();
             }
             presentationPacer.RequestFrameLimit(60);
@@ -160,7 +161,7 @@ internal sealed partial class Ff7Game : GamePresentationHost
         {
             scene.ToggleWindowMode();
         }
-        scene.SetFocusPaused(mappingMenu is not null || saveMenu.IsOpen || updateSave.Paused || !IsActive && launchOptions?.ControlDirectory is null);
+        scene.SetFocusPaused(mappingMenu is not null || saveMenu.IsOpen || updateSave.Paused || PauseForWindowFocus);
         if (!updateSave.Paused && launchOptions?.ControlStep != true)
         {
             GamePadState pad = physicalInput.ReadController();

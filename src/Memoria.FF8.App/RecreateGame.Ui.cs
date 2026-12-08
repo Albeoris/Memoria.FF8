@@ -320,6 +320,8 @@ internal sealed partial class RecreateGame
         data.SupportedActions.Add("config:Random encounters");
         data.Settings["Window mode"] = uiPreferences.BorderlessWindow ? "Borderless" : "Windowed";
         data.SupportedActions.Add("config:Window mode");
+        data.Settings["On focus loss"] = uiPreferences.FocusLossLabel;
+        data.SupportedActions.Add("config:On focus loss");
         data.Settings["Native field shadows"] = uiPreferences.NativeFieldShadows ? "On" : "Off";
         data.SupportedActions.Add("config:Native field shadows");
         data.Settings["Field side bars"] = uiPreferences.BlurFieldSideBars ? "Blur" : "Black";

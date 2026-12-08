@@ -83,6 +83,47 @@ public sealed class FieldAudioPresentationTests
     }
 
     [Fact]
+    public void BattleReturnReplacesBattleVoicesWithTheRetainedFieldCrackle()
+    {
+        string directory = InstalledGame();
+        GlobalSoundResource Resource(int sample) => GameWorld.CreateMutedGlobalSoundResource(GlobalAudioFormat.Read(directory, sample))!;
+        GameSession session = GameSession.CreateColdProcess();
+        EventEngine engine = new(session) { ResolveGlobalSoundResource = Resource };
+        PcmMixer mixer = new();
+        ManualSoundClock clock = new();
+        using FieldAudioPresentation presentation = new(directory, "") { OutputFactory = () => new(mixer), SoundTimeProvider = clock };
+        presentation.Attach(engine);
+        byte[] program = Program((Jsm.Opcode.LBL, 0), (Jsm.Opcode.PSHN_L, 68), (Jsm.Opcode.PSHN_L, 1), (Jsm.Opcode.PSHN_L, 128), (Jsm.Opcode.PSHN_L, 127), (Jsm.Opcode.EFFECTPLAY, 0), (Jsm.Opcode.RET, 0));
+        engine.LoadField(100, program, []);
+        engine.Step();
+        Assert.Equal(new GameplaySaveFieldLoopSound(1, 68, 127, 64), Assert.Single(engine.Scene.GameplayLoopSounds.Values));
+        short[] original = new short[4096];
+        mixer.Render(original);
+        Assert.Contains(original, sample => sample != 0);
+
+        presentation.StopSounds();
+        presentation.Execute(new GlobalSoundRequest(10, 4, 4, 3, 128, 64, 127, 100, Resource(10)));
+        Assert.Equal(3, Assert.Single(presentation.CapturePresentationSounds(0)).Voice);
+
+        List<object> commands = [];
+        engine.AudioCommandExecuted += commands.Add;
+        JsonElement before = engine.Capture();
+        NativeGlobalSoundProcess? soundProcess = session.GlobalSoundProcess;
+        NativeBattleMusicReturnReceipt returned = new(0x10, null, null, null, null, 0, 0);
+        engine.PublishGameplayBattleFieldReturnAudio(returned);
+
+        Assert.Collection(commands, receipt => Assert.Same(returned, receipt), playback => Assert.IsType<GameplayLoopSoundPlayback>(playback));
+        PresentationSoundVoice crackle = Assert.Single(presentation.CapturePresentationSounds(0));
+        Assert.Equal((1, 68, 127u, 64u), (crackle.Voice, crackle.SampleIndex, crackle.Volume, crackle.Pan));
+        short[] restored = new short[original.Length];
+        mixer.Render(restored);
+        Assert.Equal(original, restored);
+        Assert.Same(soundProcess, session.GlobalSoundProcess);
+        Assert.True(JsonElement.DeepEquals(before, engine.Capture()));
+        Assert.Null(presentation.Error);
+    }
+
+    [Fact]
     public void InstalledCatalogAndAmbientPcmUseOriginalAssets()
     {
         string directory = InstalledGame();

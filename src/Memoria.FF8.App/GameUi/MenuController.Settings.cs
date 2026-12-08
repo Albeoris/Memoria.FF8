@@ -140,6 +140,7 @@ public sealed partial class MenuController
             "Anti-aliasing" => preferences.Graphics.AntiAliasingLabel,
             "Texture filtering" => preferences.Graphics.TextureFiltering ? "On" : "Off",
             "Window mode" => preferences.BorderlessWindow ? "Borderless" : "Windowed",
+            "On focus loss" => preferences.FocusLossLabel,
             "V-Sync" => preferences.VSync ? "On" : "Off",
             "Native field shadows" => preferences.NativeFieldShadows ? "On" : "Off",
             "Field side bars" => preferences.BlurFieldSideBars ? "Blur" : "Black",

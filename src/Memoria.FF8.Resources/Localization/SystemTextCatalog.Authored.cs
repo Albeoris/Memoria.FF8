@@ -1292,6 +1292,10 @@ public static partial class SystemTextCatalog
         defaults["setting.window-mode.help"] = "Choose a resizable window or borderless full-screen display. Alt\u002BEnter toggles the mode. Shared across saves and retained across launches.";
         defaults["setting.window-mode.option.0"] = "Windowed";
         defaults["setting.window-mode.option.1"] = "Borderless";
+        defaults["setting.focus-loss"] = "On focus loss";
+        defaults["setting.focus-loss.help"] = "Pause when switching away from the game, or keep the game and its audio running in the background.";
+        defaults["setting.focus-loss.option.0"] = "Pause";
+        defaults["setting.focus-loss.option.1"] = "Keep running";
         defaults["setting.world-cap"] = "World map";
         defaults["setting.world-cap.help"] = "World travel presentation limit. Simulation remains at its original rate; 60 and 120 FPS interpolate movement and camera between updates. V-Sync may limit output further.";
         defaults["setting.world-cap.option.0"] = "30";

@@ -55,16 +55,24 @@ internal sealed partial class RecreateGame
         {
             return;
         }
+        // Explicitly controlled diagnostic hosts must also work with a hidden window.
+        bool pause = !active && uiPreferences.PauseOnFocusLoss && options.ControlDirectory is null;
         if (!active)
         {
-            SuspendRecordedBattle();
-            PauseChocoboJourneyInput();
+            if (uiPreferences.PauseOnFocusLoss)
+            {
+                SuspendRecordedBattle();
+                PauseChocoboJourneyInput();
+            }
+            else
+            {
+                chocoboJourneyClock.DiscardPendingInput();
+                ClearChocoboJourneyInput();
+            }
             physicalInput.LoseFocus();
             ResetUnfocusedInput();
         }
         windowActivityInitialized = true;
-        // Explicitly controlled diagnostic hosts must also work with a hidden window.
-        bool pause = !active && options.ControlDirectory is null;
         if (focusPaused == pause)
         {
             return;

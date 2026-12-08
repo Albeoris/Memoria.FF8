@@ -175,6 +175,15 @@ internal sealed partial class RecreateGame
         }
         chocoboJourneyClock.Reset();
         chocoboJourneyAudio?.Pause();
+        ClearChocoboJourneyInput();
+    }
+
+    private void ClearChocoboJourneyInput()
+    {
+        if (!chocoboJourneyActive)
+        {
+            return;
+        }
         if (session.ChocoboWorldPlay is not null)
         {
             session.ClearChocoboWorldInput();
@@ -221,9 +230,21 @@ internal sealed partial class RecreateGame
         long started = Stopwatch.GetTimestamp();
         try
         {
-            if (!physicalInput.CanRead || TraceModalOpen || updateSave.Paused)
+            if (TraceModalOpen || updateSave.Paused)
             {
                 PauseChocoboJourneyInput();
+                return true;
+            }
+            if (!physicalInput.CanRead)
+            {
+                if (!uiPreferences.PauseOnFocusLoss && !IsActive && !IsChocoboJourneyMenu && chocoboJourneyOverlay == ChocoboJourneyOverlay.None)
+                {
+                    AdvanceChocoboJourney(gameTime, ChocoboWorldButtons.None);
+                }
+                else
+                {
+                    PauseChocoboJourneyInput();
+                }
                 return true;
             }
             GamePadState pad = physicalInput.ReadController();
@@ -301,9 +322,7 @@ internal sealed partial class RecreateGame
                 session.ClearChocoboWorldInput();
             }
             ChocoboWorldButtons held = ChocoboJourneyClock.ReadButtons(input, keyboard.HeldControlButtons, keyboard.JourneyControlHeld);
-            chocoboJourneyAudio?.Update(uiPreferences.SoundVolume);
-            chocoboJourneyClock.Advance(gameTime.ElapsedGameTime, held, TickChocoboJourney);
-            chocoboJourneyAudio?.UpdateMusic(uiPreferences.MusicVolume);
+            AdvanceChocoboJourney(gameTime, held);
             return true;
         }
         finally
@@ -312,6 +331,13 @@ internal sealed partial class RecreateGame
             base.Update(gameTime);
             metrics.Update(started);
         }
+    }
+
+    private void AdvanceChocoboJourney(GameTime gameTime, ChocoboWorldButtons held)
+    {
+        chocoboJourneyAudio?.Update(uiPreferences.SoundVolume);
+        chocoboJourneyClock.Advance(gameTime.ElapsedGameTime, held, TickChocoboJourney);
+        chocoboJourneyAudio?.UpdateMusic(uiPreferences.MusicVolume);
     }
 
     private void TickChocoboJourney(ChocoboWorldButtons held)

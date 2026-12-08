@@ -90,7 +90,7 @@ internal sealed partial class Ff7Game
                     playerSaveView = null;
                     keyboard.SuppressHeldUiInput();
                     scene.SuppressInitialPresses();
-                    scene.SetFocusPaused(!IsActive);
+                    scene.SetFocusPaused(PauseForWindowFocus);
                 }
             }
             else if (input.QuickLoad)

@@ -43,6 +43,6 @@ internal sealed partial class Ff7Game
         mappingMenu?.Dispose();
         mappingMenu = null;
         scene.SuppressInitialPresses();
-        scene.SetFocusPaused(worldTransfer is not null || !IsActive);
+        scene.SetFocusPaused(worldTransfer is not null || PauseForWindowFocus);
     }
 }

@@ -212,6 +212,7 @@ public static class MenuSettings
         new("Scan hints", SystemTextCatalog.Defaults["setting.scan-hints.help"], ["Off", "Targets", "Full"]),
         new("Achievement progress", "Choose which achievement notifications appear during play. Achievements are tracked in all modes.", Enum.GetNames<AchievementNotificationMode>()),
         new("Window mode", "Choose a resizable window or borderless full-screen display. Alt+Enter toggles the mode. Shared across saves and retained across launches.", ["Windowed", "Borderless"]),
+        new("On focus loss", SystemTextCatalog.Defaults["setting.focus-loss.help"], ["Pause", "Keep running"]),
         new("Native field shadows", "Show original circular character shadows in FFVIII fields, including when used as the lighting fallback.", ["On", "Off"]),
         new("Field side bars", SystemTextCatalog.Defaults["setting.field-side-bars.help"], ["Black", "Blur"]),
         new("V-Sync", "Synchronize presentation with display refresh; frame limits may cap it further. Shared across saves for this user.", ["On", "Off"]),

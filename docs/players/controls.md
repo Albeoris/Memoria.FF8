@@ -115,6 +115,8 @@ Graphics preferences are shared by FFVIII and FFVII and remain selected when usi
 
 **Settings → Display & Graphics → Window mode** selects **Windowed** (the default) or **Borderless** full-screen display. **Alt+Enter** toggles the same setting. Your choice is shared across saves and saved across launches.
 
+**Settings → Display & Graphics → On focus loss** defaults to **Pause**. Select **Keep running** to continue gameplay and audio when another window has focus. This preference applies across saves and launches.
+
 Open **Settings → Display & Graphics → Frame rate limits** to choose **Field and movies: 30 or 60** (default 60). At 60 FPS, field movement and animation interpolate between the original simulation frames. Scripts, movement rules and gameplay timing retain their original rate. Movies retain their own playback timing. **V-Sync** can limit presentation further when the display cannot reach the selected rate.
 
 **Settings → Display & Graphics → FPS counter** displays completed presentations per real second as **FPS** and visible RGB changes as **Changes/s**. A still scene can show 60 FPS and 0 Changes/s. Repeated identical frames and the overlay itself do not count as changes. Both measurements include rendering, pacing and V-Sync waits; neither is the configured limit or simulation speed.

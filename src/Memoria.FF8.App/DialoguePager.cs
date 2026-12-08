@@ -8,6 +8,7 @@ internal sealed class DialoguePager
     public int PageIndex { get; private set; }
     private double elapsed;
     private readonly UiTextReveal reveal = new();
+    private int? lastPresentedChoice;
 
     public int VisibleCharacters => reveal.VisibleCharacters;
     internal void SelectPreviewPage(int page, IReadOnlyList<DialogueVisualPage> pages)
@@ -22,6 +23,17 @@ internal sealed class DialoguePager
         PageIndex = Math.Clamp(previous.PageIndex, 0, Math.Max(0, pages.Count - 1));
         elapsed = previous.elapsed;
         reveal.RevealAll(Math.Min(previous.VisibleCharacters, CharacterCount(pages[PageIndex])));
+        lastPresentedChoice = previous.lastPresentedChoice;
+    }
+
+    internal bool PresentChoiceCursor(int row)
+    {
+        if (row == lastPresentedChoice)
+        {
+            return false;
+        }
+        lastPresentedChoice = row;
+        return true;
     }
 
     public void UpdateReveal(TimeSpan delta, DialogueVisualPage page, int speed, bool instant = false)

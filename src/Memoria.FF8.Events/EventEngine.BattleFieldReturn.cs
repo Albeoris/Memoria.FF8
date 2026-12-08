@@ -139,7 +139,7 @@ public sealed partial class EventEngine
         CommitBattleFieldReturnTransport(prepared.Transport);
         Scene.NativeBattleFieldReturn = new(prepared.Reload, prepared.Owners.Music.Receipt);
         Scene.NativeBattleFieldReload = null;
-        AudioCommandExecuted?.Invoke(prepared.Owners.Music.Receipt);
+        PublishGameplayBattleFieldReturnAudio(prepared.Owners.Music.Receipt);
     }
 
     public NativeBattleMusicReturnReceipt CommitGameplayBattleFieldReturnTransport(NativeBattleMusicProcessState process, ushort flags, byte nativeResult, NativeBattleMusicEntryResources resources)
@@ -158,6 +158,8 @@ public sealed partial class EventEngine
         ArgumentNullException.ThrowIfNull(receipt);
         receipt.Validate();
         AudioCommandExecuted?.Invoke(receipt);
+        // The output stop above releases battle voices. Restore the field's retained loop selections before its next callback.
+        ResumeGameplayLoopSounds();
     }
 
     private void CommitBattleFieldReturnTransport(PreparedBattleFieldReturnTransport prepared)

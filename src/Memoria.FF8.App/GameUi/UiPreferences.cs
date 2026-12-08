@@ -22,6 +22,8 @@ internal sealed partial record UiPreferences
     public int WindowWidth { get; init; } = 1024;
     public int WindowHeight { get; init; } = 768;
     public bool BorderlessWindow { get; init; }
+    public bool PauseOnFocusLoss { get; init; } = true;
+    internal string FocusLossLabel => PauseOnFocusLoss ? "Pause" : "Keep running";
     public bool VSync { get; init; } = true;
     public bool NativeFieldShadows { get; init; } = true;
     public bool BlurFieldSideBars { get; init; }
@@ -306,6 +308,15 @@ internal sealed partial record UiPreferences
                 "Windowed" => this with { BorderlessWindow = false },
                 "Borderless" => this with { BorderlessWindow = true },
                 _ => throw new ArgumentException("Window mode requires Windowed or Borderless.")
+            };
+        }
+        if (key == "On focus loss")
+        {
+            return value switch
+            {
+                "Pause" => this with { PauseOnFocusLoss = true },
+                "Keep running" => this with { PauseOnFocusLoss = false },
+                _ => throw new ArgumentException("Focus loss requires Pause or Keep running.")
             };
         }
         if (key == "V-Sync")

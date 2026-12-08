@@ -1,4 +1,5 @@
 using Memoria.FF8.Events;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -150,6 +151,51 @@ public sealed class DialoguePageCacheTests
 
         Assert.Same(first.Pager, computedAgain.Pager);
         Assert.Equal(1, computedAgain.Pager.PageIndex);
+    }
+
+    [Fact]
+    public void Field_choice_cursor_presents_each_row_change_and_resets_on_reopening()
+    {
+        var cache = new DialoguePageCache();
+        var dialogue = new DialogueState(0, 1, "Choose{Line}First{Line}Second", 8, 8, 1, 2, 1, 1, NativeWindow: new NativeDialogueWindowState(1, 4096, 0));
+        var first = Get(cache, dialogue);
+        Assert.True(first.Pager.PresentChoiceCursor(1));
+        Assert.False(first.Pager.PresentChoiceCursor(1));
+
+        int selection = 1;
+        var down = new InputFrame(0, 0, false, false, false, false, MenuVertical: 1);
+        DialoguePresentation.ResolveInput(dialogue, down, ref selection, "");
+        Assert.True(first.Pager.PresentChoiceCursor(selection));
+        DialoguePresentation.ResolveInput(dialogue, down, ref selection, "");
+        Assert.False(first.Pager.PresentChoiceCursor(selection));
+
+        var cancel = down with { MenuVertical = 0, Cancel = true };
+        DialoguePresentation.ResolveInput(dialogue, cancel, ref selection, "");
+        Assert.True(first.Pager.PresentChoiceCursor(selection));
+        DialoguePresentation.ResolveInput(dialogue, cancel, ref selection, "");
+        Assert.False(first.Pager.PresentChoiceCursor(selection));
+
+        var reflow = cache.Get(dialogue, null, "Consolas", 12, dialogue.Text, false, CreatePages, retainPosition: true);
+        Assert.NotSame(first.Pager, reflow.Pager);
+        Assert.False(reflow.Pager.PresentChoiceCursor(selection));
+
+        var reopened = dialogue with { NativeWindow = dialogue.NativeWindow! with { } };
+        Assert.True(Get(cache, reopened).Pager.PresentChoiceCursor(1));
+    }
+
+    [Fact]
+    public void Native_world_choice_cursor_retains_its_presentation_when_the_native_row_changes()
+    {
+        var cache = new DialoguePageCache();
+        var dialogue = new DialogueState(0, 4, "Choose{Line}First{Line}Second", 8, 8, 1, 2, 1, 2, Operation: WorldMapScene.NativeEventChoiceOperation);
+        var first = Get(cache, dialogue, valueIdentity: true);
+        Assert.True(first.Pager.PresentChoiceCursor(dialogue.InitialChoice!.Value));
+
+        var moved = dialogue with { InitialChoice = 2 };
+        var next = Get(cache, moved, valueIdentity: true);
+        Assert.Same(first.Pager, next.Pager);
+        Assert.True(next.Pager.PresentChoiceCursor(moved.InitialChoice!.Value));
+        Assert.False(next.Pager.PresentChoiceCursor(moved.InitialChoice.Value));
     }
 
     [Theory]

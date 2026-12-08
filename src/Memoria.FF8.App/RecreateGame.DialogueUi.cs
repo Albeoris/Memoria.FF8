@@ -1,5 +1,6 @@
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Events;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
@@ -241,11 +242,22 @@ internal sealed partial class RecreateGame
             position.Y += lineHeight * page.SpeakerScale + DialogueLayout.SpeakerGap * scale;
         }
         int remaining = presentation.Pager.VisibleCharacters;
-        bool nativeWorldChoice = session.State.Scene == SceneKind.WorldMap && dialogue.Operation == WorldMapScene.NativeEventChoiceOperation;
+        bool worldDialogue = session.State.Scene == SceneKind.WorldMap;
+        bool nativeWorldChoice = worldDialogue && dialogue.Operation == WorldMapScene.NativeEventChoiceOperation;
+        DialogueState? focusedDialogue = worldDialogue ? dialogue : events?.CurrentDialogue;
+        bool focused = focusedDialogue?.Channel == dialogue.Channel;
         int choice = nativeWorldChoice ? dialogue.InitialChoice ?? 0 : selectedChoice;
+        if (!nativeWorldChoice && focused && focusedDialogue is { CanConfirm: true, FirstChoice: not null } && presentedDialogue != focusedDialogue &&
+            (presentedDialogue is null || !DialoguePageCache.SameOpening(presentedDialogue, focusedDialogue, worldDialogue)))
+        {
+            // The engine can open the window after this frame has sampled dialogue input.
+            choice = DialoguePresentation.ResolveDraft(dialogue, worldDialogue ? null : session.State.DialogueDraft, "").Selection;
+        }
+        int selectedRow = DialoguePresentation.ResolveSelection(dialogue, choice);
         int translatedRowOffset = display.FirstChoice.GetValueOrDefault() - dialogue.FirstChoice.GetValueOrDefault();
-        int choiceLine = DialoguePresentation.ResolveSelection(dialogue, choice) + translatedRowOffset;
-        if (authoringDraftPreview is not null && IsEditingAuthoringOccurrence(dialogue) && localizationWorkbench.Session?.Mode == Localization.Authoring.LocalizationSessionMode.Preview)
+        int choiceLine = selectedRow + translatedRowOffset;
+        bool authoringPreview = authoringDraftPreview is not null && IsEditingAuthoringOccurrence(dialogue);
+        if (authoringPreview && localizationWorkbench.Session?.Mode == Localization.Authoring.LocalizationSessionMode.Preview)
         {
             choiceLine = AuthoringPreviewChoiceLine(page, localizationWorkbench.PreviewChoice, choiceLine);
         }
@@ -255,6 +267,10 @@ internal sealed partial class RecreateGame
             {
                 UiRect? artworkPointer = !style.HasPanel && DialogueField is not null ? DialoguePresentation.FieldArtworkChoicePointer(dialogue, scriptWindow, page, choiceLine - translatedRowOffset, viewport) : null;
                 uiCanvas!.MenuPointer(artworkPointer ?? new UiRect(position.X, position.Y, DialogueLayout.ChoiceIndent(lineHeight) - DialogueLayout.ChoicePointerGap, lineHeight));
+                if (focused && dialogue.CanConfirm && !authoringPreview && presentation.Pager.PresentChoiceCursor(selectedRow))
+                {
+                    fieldAudio?.PlayUiSound(MenuSound.Move);
+                }
             }
             foreach (var run in line.Runs)
             {

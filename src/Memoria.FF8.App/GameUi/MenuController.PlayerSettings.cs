@@ -284,7 +284,7 @@ public sealed partial class MenuController
 
     private string PlayerSettingGroup(string id) => id switch
     {
-        "Window mode" or "V-Sync" => "display",
+        "Window mode" or "On focus loss" or "V-Sync" => "display",
         "Anti-aliasing" or "Texture filtering" or "Native field shadows" or "Field side bars" => "quality",
         "Show FPS" or "config-frame-limits" => "frame-rate",
         "Graphics backend" => "advanced",

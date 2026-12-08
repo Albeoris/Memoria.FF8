@@ -22,7 +22,7 @@ internal static class SettingsPlacement
     internal static readonly IReadOnlyDictionary<string, SettingsPage> Pages = new Dictionary<string, SettingsPage>(StringComparer.Ordinal)
     {
         ["config-graphics"] = new("Display & Graphics", "Configure display output, image quality and frame rates.",
-            ["Window mode", "V-Sync", "Anti-aliasing", "Texture filtering", "Native field shadows", "Field side bars", "Show FPS", "config-frame-limits", "Graphics backend"]),
+            ["Window mode", "On focus loss", "V-Sync", "Anti-aliasing", "Texture filtering", "Native field shadows", "Field side bars", "Show FPS", "config-frame-limits", "Graphics backend"]),
         ["config-frame-limits"] = new("Frame rate limits", "Presentation caps; simulation speed is unchanged. V-Sync can limit output further.",
             ["Field FPS", "World FPS", "Battle FPS", "Menu FPS"]),
         ["config-graphics-api"] = new("Graphics API", "Choose an available graphics API. It applies after restarting.", []),
@@ -65,6 +65,7 @@ internal static class SettingsPlacement
             ["Highlight HP changes"] = "battle-hp-changes",
             ["Scan hints"] = "scan-hints",
             ["Window mode"] = "window-mode",
+            ["On focus loss"] = "focus-loss",
             ["V-Sync"] = "vsync",
             ["Native field shadows"] = "native-field-shadows",
             ["Field side bars"] = "field-side-bars",
@@ -172,6 +173,7 @@ internal static class SettingsPlacement
                 "Scan hints" => "UiPreferences.BattleScanHints",
                 "Experience gains" => "NativeInputConfiguration.Options",
                 "Window mode" => "UiPreferences.BorderlessWindow",
+                "On focus loss" => "UiPreferences.PauseOnFocusLoss",
                 "V-Sync" => "UiPreferences.VSync",
                 "Native field shadows" => "UiPreferences.NativeFieldShadows",
                 "Field side bars" => "UiPreferences.BlurFieldSideBars",
