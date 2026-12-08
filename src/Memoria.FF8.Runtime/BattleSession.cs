@@ -789,7 +789,11 @@ public sealed partial class BattleSession
         //48FE20 passes its original action actor as494410.a5 for both halves.
         //Return Damage consumes formula magnitude before HP/KO clamping.
         BattleCombatant? nativeSource = nativeContactWorking?.Actor ?? actor;
-        CommitNativeReturnDamage(target, amount, healing: false);
+        if (nativeContactWorking is { } contact)
+        {
+            int magnitude = contact.CommittingSecondary ? amount : contact.Magnitude;
+            AccumulateNativeReturnDamage(target, contact.Actor, magnitude);
+        }
         if (ApplyGuardianFormDamage(actor, target, amount, source, counterEligible, publishDamage))
         {
             return;
@@ -872,7 +876,6 @@ public sealed partial class BattleSession
         {
             return;
         }
-        CommitNativeReturnDamage(actor, 0, healing: true);
         if (actor.GuardianFormVitals is not null)
         {
             MarkGuardianFormContact(actor);
