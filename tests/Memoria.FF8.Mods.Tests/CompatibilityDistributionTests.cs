@@ -267,6 +267,13 @@ public sealed class CompatibilityDistributionTests : IDisposable
             Assert.True(NativeGameplayRules.TryPrepare(runtime.Catalog, out NativeGameplayRules rules, out _));
             Assert.Equal(new NativeHealingStatRule(48, 55, 67, 10000, 15, true), rules.HealingStat);
         }
+        if (pinned.RequiredCapabilities.Contains(NativeGameplayRules.CountedFieldItemsCapability))
+        {
+            Assert.Contains(package.Compatibility.Features, feature => feature.Id == "counted-field-item-transfers" && feature.EffectiveEnabled);
+            Assert.True(NativeGameplayRules.TryPrepare(runtime.Catalog, out NativeGameplayRules rules, out _));
+            Assert.Equal(1m, rules.Tuning[NativeGameplaySetting.CountFieldItemTransfers].Value);
+            Assert.Throws<InvalidDataException>(() => NativeGameplayRules.Apply(new(), NativeGameplaySetting.CountFieldItemTransfers, 2));
+        }
         if (pinned.RequiredCapabilities.Contains(NativeGameplayRules.ExperienceDistributionCapability))
         {
             Assert.True(NativeGameplayRules.TryPrepare(runtime.Catalog, out NativeGameplayRules experience, out _));

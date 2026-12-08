@@ -5,6 +5,7 @@ namespace Memoria.FF8.Runtime;
 public sealed partial class GameSession
 {
     public NativeEconomy? Economy => State.Economy;
+    public bool CountFieldItemTransfers => State.Scene == SceneKind.Field && State.GameplayPreferences.Tuning.CountFieldItemTransfers;
     public bool CanStoreEconomy => true;
 
     public void InitializeNewGameEconomy(NativeEconomy economy)

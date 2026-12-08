@@ -198,28 +198,55 @@ public sealed record NativeEconomy
         return next;
     }
 
-    private static int AddExtendedItem(NativeItemStock[] items, int itemId, int quantity)
+    public NativeEconomy TransferFieldItem(int itemId, int requestedQuantity, out int transferred)
     {
-        if (itemId is < 1 or > byte.MaxValue || quantity == 0)
-        {
-            return 0;
-        }
-        int index = Array.FindIndex(items, item => item.ItemId == itemId);
+        Validate();
+        int quantity = unchecked((sbyte)requestedQuantity);
+        int index = FindClampedTransferSlot(Items, itemId, quantity, out _);
         if (index < 0)
         {
-            if (quantity < 0)
-            {
-                return 0;
-            }
-            index = Array.FindIndex(items, item => item.ItemId == 0);
-            if (index < 0)
-            {
-                return 1;
-            }
+            transferred = 0;
+            return this;
+        }
+        int before = Items[index].ItemId == 0 ? 0 : Items[index].Count;
+        int change = quantity > 0 ? Math.Min(quantity, Math.Max(0, 100 - before)) : Math.Max(quantity, -before);
+        transferred = Math.Abs(change);
+        if (change == 0)
+        {
+            return this;
+        }
+        NativeEconomy next = DeepCopy();
+        int count = before + change;
+        next.Items[index] = count == 0 ? new NativeItemStock(0, 0) : new NativeItemStock((byte)itemId, (byte)count);
+        return next;
+    }
+
+    private static int AddExtendedItem(NativeItemStock[] items, int itemId, int quantity)
+    {
+        int index = FindClampedTransferSlot(items, itemId, quantity, out bool inventoryFull);
+        if (index < 0)
+        {
+            return inventoryFull ? 1 : 0;
         }
         int count = (int)Math.Clamp((long)items[index].Count + quantity, 0, 100);
         items[index] = count == 0 ? new NativeItemStock(0, 0) : new NativeItemStock((byte)itemId, (byte)count);
         return count == 100 ? 1 : 0;
+    }
+
+    private static int FindClampedTransferSlot(NativeItemStock[] items, int itemId, int quantity, out bool inventoryFull)
+    {
+        inventoryFull = false;
+        if (itemId is < 1 or > byte.MaxValue || quantity == 0)
+        {
+            return -1;
+        }
+        int index = Array.FindIndex(items, item => item.ItemId == itemId);
+        if (index < 0 && quantity > 0)
+        {
+            index = Array.FindIndex(items, item => item.ItemId == 0);
+            inventoryFull = index < 0;
+        }
+        return index;
     }
 
     public NativeEconomy AddGil(int quantity, bool past)

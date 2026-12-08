@@ -56,6 +56,10 @@ The following `tuning` entries compose independently. A compatibility companion 
 | `ReserveExperienceDivisor` | Set an integer from 1 through 60,000 as the reserve EXP divisor. Recruited reserves outside the active party receive the average-level shared pool divided by this value, rounded down, during ordinary battles. KO, Petrify, the level cap, dream sequences and suppressed active shared EXP affect eligibility. Reserves have no finishing EXP, and the battle results display their awards and level gains. |
 | `GuardianExperienceBelowOwnerLevel` | Set to 1 to divide shared GF EXP among the owner's living junctioned GFs below the owner's pre-award level. Other junctioned GFs lose shared and finishing EXP. Eligible owners' GFs receive AP even when KO. |
 
+## Counted field item transfers
+
+Set `CountFieldItemTransfers` to 1 in `gameplay/rules.json`. The field `ADDITEM` instruction reads the full item ID and the signed low byte of quantity, then adds or withdraws from the current inventory. Result register 0 contains the actual nonnegative change. IDs outside 1–255, absent withdrawals and additions with no available capacity return zero. An emptied slot becomes available without changing the order of the remaining slots. A compatibility companion using this setting declares `native-counted-field-items-v1`.
+
 ## Native battle stage motion
 
 Use `tables/battle-stage-motion.json` with `schemaVersion` 1 and a `motion` object. The object supplies `skyRotationShift`, `textureFrameShift`, `shakePhaseBit`, `pulseAngleStep`, `colorTransitionTicks`, `colorTransitionShift`, `windDurationUnit`, `windCameraAngleStep`, `vertexSineScale` and `vertexBias`. The limits preserve native texture counts, angle arithmetic and fixed-point color endpoints. The stage host uses these values per callback. Changes to callback cadence require a separate supported execution profile. A companion mounting this table declares `native-battle-stage-motion-v1`.

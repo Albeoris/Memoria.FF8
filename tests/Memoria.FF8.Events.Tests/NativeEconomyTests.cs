@@ -1,8 +1,10 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Albeoris.Games.FF8.Jsm;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
+using Memoria.FF8.Mods;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Events.Tests;
@@ -172,9 +174,146 @@ internal static partial class Program
         Console.WriteLine("Native economy: authentic198pairs/5000/3000/initialbank0; item rawwidth/order/BYTEwrap; gilDWORDwrap/unsignedceiling; bank-only writes and nextcallback copy; independentrestore, missing-state/alias/publisher refusals pass.");
     }
 
-    private sealed class RejectingEconomyServices(NativeEconomy economy) : IEventServices
+    private static void NativeCountedFieldItemsContract(string gameDirectory)
+    {
+        using GameAssets assets = new(gameDirectory);
+        NativeEconomy original = assets.ReadNewGameEconomy();
+        foreach (int width in new[] { NativeEconomy.ItemSlotCount, NativeEconomy.ExtendedItemSlotCount })
+        {
+            NativeEconomy inventory = original with { Items = Enumerable.Range(0, width).Select(slot => slot == 0 ? new NativeItemStock(2, 4) : slot == 1 ? new NativeItemStock(3, 99) : new NativeItemStock(0, 0)).ToArray() };
+            NativeEconomy absent = inventory.TransferFieldItem(255, -2, out int absentAmount);
+            Require(absentAmount == 0 && absent.Items.SequenceEqual(inventory.Items), "Absent withdrawal bound an empty slot.");
+            foreach (int invalid in new[] { 0, 256, 258, -254, int.MaxValue })
+            {
+                NativeEconomy untouched = inventory.TransferFieldItem(invalid, -1, out int ignored);
+                Require(ignored == 0 && untouched.Items.SequenceEqual(inventory.Items), "A full invalid item ID aliased a live byte slot.");
+            }
+            NativeEconomy removed = inventory.TransferFieldItem(2, 250, out int quantity);
+            Require(quantity == 4 && removed.Items[0] == new NativeItemStock(0, 0) && removed.Items[1] == inventory.Items[1], "Counted signed low-byte withdrawal did not erase exactly its live slot.");
+            NativeEconomy added = removed.TransferFieldItem(3, 258, out int gain);
+            Require(gain == 1 && added.Items[1].Count == 100 && added.ItemOrder!.SequenceEqual(inventory.ItemOrder!), "Counted addition ignored the stock cap or reordered battle items.");
+            added = added.TransferFieldItem(255, 511, out gain);
+            Require(gain == 0 && added.Items[0].ItemId == 0, "An unsupported debit created slot 255 stock.");
+            added = added.TransferFieldItem(255, int.MinValue + 127, out gain);
+            Require(gain == 100 && added.Items[0] == new NativeItemStock(255, 100), "Counted stock did not reuse the emptied slot or cap signed-byte addition.");
+            added = added.TransferFieldItem(255, 0x80, out int minimum);
+            Require(minimum == 100 && added.Items[0] == new NativeItemStock(0, 0), "The signed low-byte minimum did not withdraw all available stock.");
+            NativeEconomy full = inventory with { Items = Enumerable.Repeat(new NativeItemStock(3, 99), width).ToArray() };
+            NativeEconomy held = full.TransferFieldItem(2, 1, out int noCapacity);
+            Require(noCapacity == 0 && held.Items.SequenceEqual(full.Items), "A counted addition evicted a row in a full inventory.");
+
+            byte[] program = SyntheticObjects([1, (16 << 7) | 1],
+            [
+                [(Jsm.Opcode.LBL, 0), (Jsm.Opcode.RET, 8)],
+                [(Jsm.Opcode.LBL, 1), (Jsm.Opcode.PSHN_L, 250), (Jsm.Opcode.PSHN_L, 2), (Jsm.Opcode.ADDITEM, 0), (Jsm.Opcode.PSHN_L, 2), (Jsm.Opcode.WAIT, 0), (Jsm.Opcode.PSHI_L, 0), (Jsm.Opcode.POPM_L, 1100), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)],
+                [(Jsm.Opcode.LBL, 16), (Jsm.Opcode.RET, 8)],
+                [(Jsm.Opcode.LBL, 17), (Jsm.Opcode.PSHN_L, 2), (Jsm.Opcode.PSHN_L, 3), (Jsm.Opcode.ADDITEM, 0), (Jsm.Opcode.PSHI_L, 0), (Jsm.Opcode.POPM_L, 1104), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)]
+            ]);
+            (GameSession Session, EventEngine Engine) Open()
+            {
+                GameSession owner = GameSession.CreateColdProcess();
+                owner.StartNewGame();
+                owner.SetGameplayPreferences(new() { Tuning = new() { CountFieldItemTransfers = true } });
+                owner.InitializeNewGameCharacterVitals(assets.ReadNewGameCharacterVitals());
+                owner.InitializeNewGameEconomy(inventory);
+                EventEngine engine = new(owner);
+                engine.LoadField(600, program, [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
+                engine.Step();
+                return (owner, engine);
+            }
+            (GameSession live, EventEngine interpreter) = Open();
+            List<ScriptCommand> receipts = [];
+            interpreter.CommandExecuted += command =>
+            {
+                if (command.Name == "ADDITEM")
+                {
+                    receipts.Add(command);
+                }
+            };
+            interpreter.Step();
+            Require(receipts.Count == 2 && receipts[0].ObjectId != receipts[1].ObjectId && receipts[0].Arguments.SequenceEqual([250, 2]) && receipts[1].Arguments.SequenceEqual([2, 3]), "The two field scripts did not issue their original counted transfers.");
+            Require(live.State.Variables[1104] == 1 && live.Economy!.Items[0].ItemId == 0 && live.Economy.Items[1].Count == 100, "The live item owner was not published before script observation.");
+            (GameSession reopened, EventEngine fork) = Open();
+            fork.Restore(interpreter.Capture());
+            fork.CommandExecuted += command => Require(command.Name != "ADDITEM", "Reopening replayed an already committed counted inventory transfer.");
+            for (int step = 0; step < 3; step++)
+            {
+                interpreter.Step();
+                fork.Step();
+            }
+            Require(reopened.State.Variables[1100] == 4 && reopened.State.Variables[1104] == 1 && receipts.Count == 2 && JsonElement.DeepEquals(interpreter.Capture(), fork.Capture()), "Separate objects or the saved result-0 register lost their actual transfer receipt.");
+            RejectingEconomyServices rejected = new(inventory.CopyGilToEventBank(), countFieldItemTransfers: true);
+            EventEngine refusal = new(rejected, NativeEventMemory.FromDWords(new Dictionary<int, int>()));
+            refusal.LoadField(600, program, [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
+            refusal.Step();
+            try
+            {
+                refusal.Step();
+                throw new InvalidOperationException("The counted transfer ignored its rejecting economy owner.");
+            }
+            catch (EventScriptException) when (refusal.LastFault?.Opcode == "ADDITEM")
+            {
+            }
+            JsonElement heldResult = refusal.Capture().GetProperty("Fibers").EnumerateArray().Single(fiber => fiber.GetProperty("ScriptId").GetInt32() == 1);
+            Require(!heldResult.GetProperty("Results").EnumerateObject().Any() && heldResult.GetProperty("Stack").EnumerateArray().Select(value => value.GetInt32()).SequenceEqual([2, 250]) && rejected.Economy!.Items[0].Count == 4, "Rejected counted publication emitted a result or consumed the original stack or inventory.");
+        }
+        Console.WriteLine("Counted field ADDITEM: both inventory widths, full DWORD ID, signed low byte, free row, clamp, independent script results and no replay after restore passed.");
+    }
+
+    private sealed record CountedFieldItemSource(string ParentArchive, string ResourcePath, string ProgramSha256, string FieldName, int Operation, int ItemId, int Quantity);
+
+    private static void NativeCountedFieldItemResourceContract(string gameDirectory)
+    {
+        string specification = TestResources.FixturePath("counted-field-items-source");
+        CountedFieldItemSource fixture = JsonSerializer.Deserialize<CountedFieldItemSource>(File.ReadAllText(specification)) ?? throw new InvalidDataException("A counted field item fixture requires its exact source and operands.");
+        using GameAssets assets = new(gameDirectory);
+        FieldLogicResources installed = assets.ReadFieldLogicResources(fixture.FieldName);
+        JunctionArchive parent = new(Path.GetFullPath(fixture.ParentArchive, Path.GetDirectoryName(Path.GetFullPath(specification))!));
+        using Stream source = (parent.Find(fixture.ResourcePath) ?? throw new InvalidDataException("Missing selected field source.")).OpenRead();
+        using MemoryStream buffer = new();
+        source.CopyTo(buffer);
+        byte[] sourceBytes = buffer.ToArray();
+        Require(string.Equals(Convert.ToHexString(SHA256.HashData(sourceBytes)), fixture.ProgramSha256, StringComparison.OrdinalIgnoreCase), "The selected source field script no longer matches its audited digest.");
+        JsmProgram program = JsmProgram.Read(sourceBytes);
+        int operation = fixture.Operation;
+        Require(program.Operations[operation].Opcode == Jsm.Opcode.ADDITEM && program.Operations[operation - 2].Parameter == fixture.Quantity && program.Operations[operation - 1].Parameter == fixture.ItemId, "The selected script does not retain its original inventory operands.");
+
+        // The extracted command runs in a bounded field script component. Do not execute unrelated story branches from this fixture.
+        byte[] component = SyntheticObjects([1],
+        [
+            [(Jsm.Opcode.LBL, 0), (Jsm.Opcode.RET, 8)],
+            [(Jsm.Opcode.LBL, 1), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.ADDITEM, 0), (Jsm.Opcode.PSHI_L, 0), (Jsm.Opcode.POPM_L, 1100), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)]
+        ]);
+        int commandStart = JsmProgram.Read(component).Operations[3].Offset;
+        sourceBytes.AsSpan(program.Operations[operation - 2].Offset, 12).CopyTo(component.AsSpan(commandStart, 12));
+        GameSession session = GameSession.CreateColdProcess();
+        session.StartNewGame();
+        session.SetGameplayPreferences(new() { Tuning = new() { CountFieldItemTransfers = true } });
+        session.InitializeNewGameCharacterVitals(assets.ReadNewGameCharacterVitals());
+        NativeEconomy economy = assets.ReadNewGameEconomy();
+        economy.Items[4] = new(checked((byte)fixture.ItemId), 4);
+        session.InitializeNewGameEconomy(economy);
+        EventEngine engine = new(session);
+        engine.LoadField(installed.Id, component, [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
+        List<ScriptCommand> receipts = [];
+        engine.CommandExecuted += command =>
+        {
+            if (command.Name == "ADDITEM")
+            {
+                receipts.Add(command);
+            }
+        };
+        engine.Step();
+        engine.Step();
+        Require(receipts.Count == 1 && receipts[0].FieldId == installed.Id && receipts[0].Arguments.SequenceEqual([fixture.Quantity, fixture.ItemId]), "The original source operands did not produce the native interpreter receipt.");
+        Require(session.State.Variables[1100] == 1 && session.Economy!.Items[4].Count == 3, "The original source withdrawal did not debit the live inventory and return one.");
+        Console.WriteLine($"Selected field {installed.Id} {installed.Name}, operation {operation}: ADDITEM ({fixture.Quantity}, {fixture.ItemId}), published count 3, script result 1.");
+    }
+
+    private sealed class RejectingEconomyServices(NativeEconomy economy, bool countFieldItemTransfers = false) : IEventServices
     {
         public NativeEconomy? Economy => economy;
+        public bool CountFieldItemTransfers => countFieldItemTransfers;
         public bool CanStoreEconomy => true;
         public NativeEventRandomState? EventRandom { get; private set; } = NativeEventRandomState.FromColdProcess().ClearSavedStateForNewGame();
         public bool CanStoreEventRandom => true;

@@ -372,6 +372,7 @@ public interface IEventServices
     {
         throw new NotSupportedException("Native salary presentation process ownership is not implemented by this event service.");
     }
+    bool CountFieldItemTransfers => false;
     bool CanStoreEconomy => false;
     void SetEconomy(NativeEconomy economy)
     {

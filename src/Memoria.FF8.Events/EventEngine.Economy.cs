@@ -46,9 +46,21 @@ public sealed partial class EventEngine
     {
         NativeEconomy economy = services.Economy!;
         int[] args = fiber.Stack.Take(opcode == Jsm.Opcode.ADDITEM ? 2 : 1).Reverse().ToArray();
-        NativeEconomy next = opcode == Jsm.Opcode.ADDITEM ? economy.AddItem(args[1], args[0], out _) : economy.AddGil(args[0], opcode == Jsm.Opcode.ADDPASTGIL);
+        bool counted = opcode == Jsm.Opcode.ADDITEM && services.CountFieldItemTransfers;
+        int transferred = 0;
+        NativeEconomy next = opcode switch
+        {
+            Jsm.Opcode.ADDITEM when counted => economy.TransferFieldItem(args[1], args[0], out transferred),
+            Jsm.Opcode.ADDITEM => economy.AddItem(args[1], args[0], out _),
+            _ => economy.AddGil(args[0], opcode == Jsm.Opcode.ADDPASTGIL)
+        };
         PublishNativeEconomy(fiber, next);
-        return Pop(fiber, args.Length);
+        int[] operands = Pop(fiber, args.Length);
+        if (counted)
+        {
+            fiber.Results[0] = NativeScalarValue.Exact(transferred);
+        }
+        return operands;
     }
 
     private bool TryReadNativeEconomyMemory(JsmOperation operation, out int value)

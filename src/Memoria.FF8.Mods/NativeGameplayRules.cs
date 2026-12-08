@@ -62,7 +62,8 @@ public enum NativeGameplaySetting
     ReserveExperienceDivisor,
     GuardianExperienceBelowOwnerLevel,
     ForceLimitOncePerTurn,
-    ProtectedCommonCardMaximumId
+    ProtectedCommonCardMaximumId,
+    CountFieldItemTransfers
 }
 
 public sealed record NativeGameplayOverride([property: JsonRequired] NativeGameplaySetting Setting, [property: JsonRequired] decimal Value);
@@ -85,6 +86,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
     internal const string LimitTurnPolicyCapability = "native-limit-turn-policy-v1";
     internal const string CardProtectionCapability = "native-card-protection-v1";
     internal const string ExperienceDistributionCapability = "native-experience-distribution-v1";
+    internal const string CountedFieldItemsCapability = "native-counted-field-items-v1";
     public const string PayloadPath = "gameplay/rules.json";
     internal const string InvalidDocument = "Memoria.InvalidGameplayRules";
     private const int MaximumBytes = 64 * 1024;
@@ -325,6 +327,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             NativeGameplaySetting.RevealScanAffinities => tuning with { RevealScanAffinities = Boolean(value) },
             NativeGameplaySetting.UseExpandedEnemyTypes => tuning with { UseExpandedEnemyTypes = Boolean(value) },
             NativeGameplaySetting.UseRegularRenzokukenAgainstStoppedTargets => tuning with { UseRegularRenzokukenAgainstStoppedTargets = Boolean(value) },
+            NativeGameplaySetting.CountFieldItemTransfers => tuning with { CountFieldItemTransfers = Boolean(value) },
             NativeGameplaySetting.SharedExperienceScaleLimit => tuning with { SharedExperienceScaleLimit = Integer(value) },
             NativeGameplaySetting.IndividualBattleExperience => tuning with { IndividualBattleExperience = Boolean(value) },
             NativeGameplaySetting.ReserveExperienceDivisor => tuning with { ReserveExperienceDivisor = Integer(value) },
