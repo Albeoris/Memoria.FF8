@@ -388,6 +388,16 @@ public sealed class CompatibilityDistributionTests : IDisposable
                 NativeBattleEffectBinding binding = assets.ReadNativeEffectCatalogForEffects([smoke.MagicId])[smoke.MagicId - 1];
                 Assert.Equal(249, binding.CannonBlow151Resources!.Smoke!.Options.PaletteRow);
             }
+            if (pinned.RequiredCapabilities.Contains(NativeEffectProgramAliases.IceWindContract))
+            {
+                Assert.Contains(package.Compatibility.Features, feature => feature.Id == "arctic-wind-presentation" && feature.EffectiveEnabled);
+                BattleNativeAction arctic = Assert.Single(battle.NativeActions, action => action.Command == 4 && action.KernelIndex == 20);
+                Assert.Equal((ushort)350, arctic.MagicId);
+                NativeBattleEffectBinding binding = assets.ReadNativeEffectCatalogForEffects([arctic.MagicId])[arctic.MagicId - 1];
+                Assert.Equal(23, binding.Effect173Resources!.IceWind!.ContactTick);
+                Assert.Equal("DED29A1A579FDFAEAF3EFD743DA5DC42D525BD860F3DA9C43D974E9B2A74E3C2", Convert.ToHexString(SHA256.HashData(binding.Effect173Resources.Camera.Data.AsSpan())));
+                Assert.Equal("78B124E461F0384B052590666BB317E594FE95F1B2E12CB179FC0770065FED5A", Convert.ToHexString(SHA256.HashData(binding.Effect173Resources.SelectedOgg.AsSpan())));
+            }
             if (pinned.RequiredCapabilities.Contains(NativeEffectPresentationPolicies.InnateStatusMissFeedbackCapability))
             {
                 Assert.Contains(package.Compatibility.Features, feature => feature.Id == "holy-water-miss-feedback" && feature.EffectiveEnabled);

@@ -14,6 +14,30 @@ public sealed record NativeGlobalSoundAllocation([property: JsonRequired] byte? 
 /// <summary>The explicit managed bufferless backend owns native46B0F0 rotation and32 original-effect-ID words; transient output owns no native FF8 sound/music buffers or DirectMusic handles.</summary>
 public sealed record NativeGlobalSoundProcess
 {
+    public static int MapSample(uint effectId)
+    {
+        uint group = effectId / 10000;
+        if (group == 69)
+        {
+            return effectId == 690000 ? 2060 : checked((int)(effectId - 688040));
+        }
+        uint offset = group switch
+        {
+            1 => 2150,
+            21 => 150,
+            22 => 180,
+            24 => 370,
+            30 => 710,
+            35 => 980,
+            40 => 1230,
+            41 => 1510,
+            42 => 1920,
+            50 => 2784,
+            _ => 0
+        };
+        return checked((int)(effectId % 10000 + offset));
+    }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeSpuProcess? Spu { get; init; }
 

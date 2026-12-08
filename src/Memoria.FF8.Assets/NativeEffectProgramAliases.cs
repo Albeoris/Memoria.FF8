@@ -13,6 +13,7 @@ public static partial class NativeEffectProgramAliases
     public const string Contract = "native-effect-program-alias-v1";
     public const string HealingContract = "native-healing-program-alias-v1";
     public const string CannonSmokeContract = "native-cannon-smoke-alias-v1";
+    public const string IceWindContract = "native-ice-wind-alias-v1";
     public const string FileSuffix = "-native-program-alias.json";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -22,7 +23,7 @@ public static partial class NativeEffectProgramAliases
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    private sealed record Rule([property: JsonRequired] int SchemaVersion, [property: JsonRequired] ushort Effect, [property: JsonRequired] string Operation, [property: JsonRequired] ushort SourceEffect, [property: JsonRequired] string Texture, int? CameraDurationMultiplier, string? AuraProgramSha256, NativeBattleCureRingTuning? RingTuning, NativeBattleCannonSmoke? Smoke);
+    private sealed record Rule([property: JsonRequired] int SchemaVersion, [property: JsonRequired] ushort Effect, [property: JsonRequired] string Operation, [property: JsonRequired] ushort SourceEffect, [property: JsonRequired] string Texture, int? CameraDurationMultiplier, string? AuraProgramSha256, NativeBattleCureRingTuning? RingTuning, NativeBattleCannonSmoke? Smoke, NativeBattleIceWind? IceWind, string? CameraProgramSha256);
     private readonly record struct Rectangle(ushort X, ushort Y, ushort Width, ushort Height);
     private readonly record struct TimLayout(uint Flags, Rectangle Palette, Rectangle Image);
 
@@ -35,6 +36,7 @@ public static partial class NativeEffectProgramAliases
         {
             "healing-program-alias" => HealingContract,
             "cannon-smoke-alias" => CannonSmokeContract,
+            "ice-wind-alias" => IceWindContract,
             _ => null
         };
         return Key(rule.Effect);
@@ -86,6 +88,9 @@ public static partial class NativeEffectProgramAliases
         {
             "healing-program-alias" => IsReviewedHealingProgram(source),
             "cannon-smoke-alias" => IsReviewedCannonProgram(source),
+            "ice-wind-alias" => source is { Effect: 173, Entry: NativeBattleEffect173Profile.Entry, Initializer: NativeBattleEffect173Profile.Initializer } &&
+                source.InitializerResource == new NativeBattleEffectInitializerResource("mag172.tim", NativeBattleEffect173Profile.InitializerGlobal) &&
+                rule.Texture == source.InitializerResource.Name,
             _ => IsReviewedProgram(source)
         };
         if (!sourceMatches || source.InitializerIsRet != false || source.InitializerResource is not { } original || source.InitializerResources is not null)
@@ -114,6 +119,17 @@ public static partial class NativeEffectProgramAliases
             NativeBattleCannonBlow151Resources cannon = NativeBattleCannonBlow151ResourcesReader.Read(image);
             NativeBattleCannonSmokeSprites sprites = new(smoke, SmokeSprite(cannon.SpriteA, smoke.PaletteRow, 1), SmokeSprite(cannon.SpriteA, smoke.PaletteRow, 2));
             return alias with { CannonBlow151Resources = cannon with { Camera = NativeBattleCameraDurationScale.Apply(cannon.Camera, smokeRate), Smoke = sprites } };
+        }
+        if (rule.IceWind is { } wind && rule.CameraProgramSha256 is { } cameraDigest)
+        {
+            ResourceKey program = new($"fujineffects/effect_{rule.Effect:000}.fxprog");
+            byte[] camera = ReadProgramData(resources.Read(program), cameraDigest, "res.camera", 32, 4096);
+            NativeBattleEffect173Resources ice = NativeBattleEffect173ResourcesReader.Read(image, alias.InitializerAsset!);
+            int sample = NativeGlobalSoundProcess.MapSample(wind.Sound);
+            byte[]? sound = resources.ReadOptionalEncoded(new ResourceKey($"sfx/battle_{sample}.ogg"));
+            ice = ice with { Camera = new(ice.Camera.Identity, [.. camera]), IceWind = wind, SelectedOgg = sound is null ? default : [.. sound] };
+            ice.Validate();
+            return alias with { Effect173Resources = ice };
         }
         if (rule.Operation == "healing-program-alias" && rule.CameraDurationMultiplier is int multiplier)
         {
@@ -147,6 +163,15 @@ public static partial class NativeEffectProgramAliases
         if (rule is not { SchemaVersion: 1, Effect: >= 1 and <= 400, SourceEffect: >= 1 and <= 400 } || rule.Effect == rule.SourceEffect || !NativeDataResourceFiles.IsBattleEffectTimName(rule.Texture))
         {
             throw new InvalidDataException("Native effect aliases require distinct effect IDs and a canonical magic TIM name.");
+        }
+        if (rule.Operation == "ice-wind-alias" && rule is { CameraDurationMultiplier: null, AuraProgramSha256: null, RingTuning: null, Smoke: null, IceWind: { } wind, CameraProgramSha256: { Length: 64 } cameraDigest } && cameraDigest.All(Uri.IsHexDigit))
+        {
+            wind.Validate();
+            return rule;
+        }
+        if (rule.IceWind is not null || rule.CameraProgramSha256 is not null)
+        {
+            throw new InvalidDataException("Only a reviewed ice wind may select this camera and timing data.");
         }
         switch (rule)
         {

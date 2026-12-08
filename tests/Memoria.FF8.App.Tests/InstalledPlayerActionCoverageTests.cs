@@ -8,6 +8,123 @@ namespace Memoria.FF8.App.Tests;
 public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
 {
     [Fact]
+    public void SelectedIceWindPublishesTargetGeometryAndSelectedAudioWithOneItemContact()
+    {
+        const string fixtureKey = "App.Tests.InstalledPlayerActionCoverageTests.SelectedIceWind";
+        byte[] program = File.ReadAllBytes(TestResources.FixturePath(fixtureKey + ".program"));
+        byte[] camera = File.ReadAllBytes(TestResources.FixturePath(fixtureKey + ".camera"));
+        byte[] ogg = File.ReadAllBytes(TestResources.FixturePath(fixtureKey + ".sound"));
+        byte[] selectedItem = File.ReadAllBytes(TestResources.FixturePath(fixtureKey + ".item"));
+        Assert.Equal(24, selectedItem.Length);
+        string directory = TestResources.GameDirectory;
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-ice-wind-");
+        try
+        {
+            string mods = Path.Combine(temporary.FullName, "Mods");
+            string binaries = Path.Combine(mods, "Junction", "ArchiveMembers");
+            Directory.CreateDirectory(Path.Combine(binaries, "fujineffects"));
+            Directory.CreateDirectory(Path.Combine(binaries, "sfx"));
+            File.WriteAllText(Path.Combine(binaries, "mod.xml"), "<ModInfo><Name>Battle archive members</Name></ModInfo>");
+            File.WriteAllText(Path.Combine(binaries, "mod.ini"), "enabled = 1");
+            File.WriteAllBytes(Path.Combine(binaries, "fujineffects", "effect_350.fxprog"), program);
+            File.WriteAllBytes(Path.Combine(binaries, "sfx", "battle_1338.ogg"), ogg);
+
+            using IResourceSource installed = GameDataSourceFactory.Open(directory, null, "en");
+            ResourceService stock = new(installed);
+            byte[] kernel = stock.Read(new ResourceKey("main/kernel.bin"));
+            int table = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(kernel.AsSpan(4 + 4 * 7));
+            const int item = 20;
+            const ushort effect = 350;
+            Assert.Equal(effect, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(selectedItem.AsSpan(4)));
+            selectedItem.AsSpan(4).CopyTo(kernel.AsSpan(table + item * 24 + 4));
+            File.WriteAllBytes(Path.Combine(binaries, "kernel.bin"), kernel);
+
+            string package = Path.Combine(mods, "Memoria", "IceWind");
+            string payload = Path.Combine(package, NativeEffectPresentationPolicies.Directory, $"{effect}-native-program-alias.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(payload)!);
+            File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"ice-wind-fixture","name":"Ice wind","package":"Fixtures","description":{"en":"Ice wind fixture."}}""");
+            NativeBattleIceWind options = new(2, 3, 8, 23, 38, 8, 30, 384, 400108,
+                new(30, 1500, 800, 1600, 3200, 40, 40, 1, -300, 512), new(3000, 3570, 500, 10), new(5, 800, 1024, 1536, 2560), 0xF1, 1500);
+            File.WriteAllText(payload, System.Text.Json.JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                effect,
+                operation = "ice-wind-alias",
+                sourceEffect = 173,
+                texture = "mag172.tim",
+                cameraProgramSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(program)),
+                iceWind = options
+            }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
+            File.WriteAllText(Path.Combine(package, NativeBattlePresentationRateResources.DocumentPath), """{"schemaVersion":1,"hostRate":30}""");
+
+            using GameResourceHost resources = new(directory, applicationBaseDirectory: temporary.FullName, watch: false, modLocations: new(mods, [mods], mods, mods));
+            using GameAssets assets = new(directory, resources: resources.Resources, modelOverrides: resources);
+            NativeBattleEffectBinding selected = assets.ReadNativeEffectCatalogForEffects([effect])[effect - 1];
+            Assert.Equal(camera, selected.Effect173Resources!.Camera.Data.ToArray());
+            Assert.Equal(ogg, selected.Effect173Resources.SelectedOgg.ToArray());
+
+            using PreparedBattle fixture = new(formation: 67, selectedResources: resources.Resources, itemCommand: true, extraItem: item);
+            const string caster = "party-0";
+            BattleSession battle = fixture.CreateReady(caster);
+            BattleCombatant actor = battle.Combatants.Single(entry => entry.Id == caster);
+            int before = Assert.Single(battle.Items, stock => stock.Id == item).Count;
+            BattleHudController hud = Hud(battle, caster, BattleAbility.Item);
+            Pick(hud, item);
+            List<NativeBattleModuleSound> sounds = [];
+            bool crystal = false;
+            bool trail = false;
+            int maximumPuffs = 0;
+            int? contactAge = null;
+            BattleSession? fork = null;
+            Assert.Equal(new[] { effect }, Resolve(battle, actor, hud, "Ice wind", inspectFrame: current =>
+            {
+                BattlePresentationProcess presentation = current.Presentation!;
+                sounds.AddRange(presentation.LastStep.Sounds.Where(sound => sound.Sound == options.Sound));
+                if (fork is not null)
+                {
+                    fork.Tick();
+                    Assert.Equal(presentation.Graphics.OriginalEffect?.RequestedEffect, fork.Presentation!.Graphics.OriginalEffect?.RequestedEffect);
+                    Assert.Equal(current.Items.ToArray(), fork.Items.ToArray());
+                    Assert.Equal(presentation.NativeEffectMemory!.Effect173!.IceTrailSpots.AsEnumerable(), fork.Presentation.NativeEffectMemory!.Effect173!.IceTrailSpots.AsEnumerable());
+                    Assert.Equal(current.Combatants.Select(entry => entry.CurrentHp), fork.Combatants.Select(entry => entry.CurrentHp));
+                }
+                if (presentation.Graphics.OriginalEffect is not { RequestedEffect: effect } active || presentation.NativeEffectMemory?.Effect173 is not { } state)
+                {
+                    return;
+                }
+                maximumPuffs = Math.Max(maximumPuffs, Enumerable.Range(0, 100).Count(index => (state.ReadDword(NativeBattleEffect173Profile.FirstRecordsAddress + (uint)(24 * index)) & 2) != 0));
+                var tasks = active.Pools.SelectMany(pool => pool.Slots).Where(task => (task.Flags & 1) != 0);
+                crystal |= tasks.Any(task => task.Callback == 0x5D90B0);
+                trail |= tasks.Any(task => task.Callback == 0x5D83E0);
+                if (contactAge is null && current.Events.Any(entry => entry.Kind == "EffectContact" && entry.ActorId == caster))
+                {
+                    contactAge = Assert.Single(tasks, task => task.Callback == NativeBattleEffect173Profile.MainCallback).ReadWord(12) - 1;
+                }
+                if (fork is null && trail)
+                {
+                    fork = current.ForkForContinuation();
+                }
+            }));
+            Assert.Equal(30, maximumPuffs);
+            Assert.True(crystal);
+            Assert.True(trail);
+            Assert.NotNull(fork);
+            Assert.Equal(options.ContactTick, contactAge);
+            Assert.Equal(ogg, Assert.Single(sounds).SelectedOgg.ToArray());
+            string tools = new MovieClock(GameSession.CreateColdProcess(), directory).ToolsDirectory;
+            PcmAudio sound = FieldAudioPresentation.DecodeSelectedBattleSound(tools, Assert.Single(sounds).SelectedOgg);
+            Assert.NotEmpty(sound.Bytes);
+            Assert.Contains(sound.Bytes, value => value != 0);
+            Assert.Single(battle.Events, entry => entry.Kind == "EffectContact" && entry.ActorId == caster);
+            Assert.Equal(before - 1, Assert.Single(battle.Items, entry => entry.Id == item).Count);
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void SelectedCannonSmokePublishesTheCanisterAndCloudWithOneItemContact()
     {
         const string fixtureKey = "App.Tests.InstalledPlayerActionCoverageTests.SelectedSmoke";

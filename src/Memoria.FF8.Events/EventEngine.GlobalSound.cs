@@ -24,29 +24,7 @@ public sealed partial class EventEngine
     /// <summary>Resolves the mapped global sample descriptor and an explicit muted/failed backend, independently of the field-local EFFECTLOAD bank.</summary>
     public Func<int, GlobalSoundResource?>? ResolveGlobalSoundResource { get; set; }
 
-    public static int MapGlobalSoundSample(uint effectId)
-    {
-        uint group = effectId / 10000;
-        if (group == 69)
-        {
-            return effectId == 690000 ? 2060 : checked((int)(effectId - 688040));
-        }
-        uint offset = group switch
-        {
-            1 => 2150,
-            21 => 150,
-            22 => 180,
-            24 => 370,
-            30 => 710,
-            35 => 980,
-            40 => 1230,
-            41 => 1510,
-            42 => 1920,
-            50 => 2784,
-            _ => 0
-        };
-        return checked((int)(effectId % 10000 + offset));
-    }
+    public static int MapGlobalSoundSample(uint effectId) => NativeGlobalSoundProcess.MapSample(effectId);
 
     private static bool ValidGlobalSoundResource(GlobalSoundResource resource, int sample)
     {

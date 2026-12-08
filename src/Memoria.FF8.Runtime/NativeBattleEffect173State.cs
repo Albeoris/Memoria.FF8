@@ -7,6 +7,8 @@ namespace Memoria.FF8.Runtime;
 
 public sealed record NativeBattleEffect173State([property: JsonRequired] NativeBattleEffectArena Storage, [property: JsonRequired] ImmutableDictionary<uint, NativeBattleEffectArena?> FixedBanks, [property: JsonRequired] NativeBattleEffectArena? CommonQueueStorage)
 {
+    public ImmutableArray<NativeBattleVector> IceTrailSpots { get; init; } = [];
+
     public static NativeBattleEffect173State FromColdProcess() => new(NativeBattleEffectArena.Clear(), Pools.ToImmutableDictionary(pool => pool.Bank, _ => (NativeBattleEffectArena?)NativeBattleEffectArena.Clear()), NativeBattleEffectArena.Clear());
 
     public static NativeBattleEffect173State FromUnknown()
@@ -115,6 +117,10 @@ public sealed record NativeBattleEffect173State([property: JsonRequired] NativeB
     public void Validate()
     {
         Storage.Validate();
+        if (IceTrailSpots.IsDefault || IceTrailSpots.Length > 8 || IceTrailSpots.Any(spot => spot.Y > 0))
+        {
+            throw new InvalidDataException("Ice trail snapshots require bounded physical target positions.");
+        }
         if (CommonQueueStorage is { } queue)
         {
             NativeBattleEffectStateOwnership.ValidateBank(queue, CommonQueueLength);

@@ -6,6 +6,10 @@ namespace Memoria.FF8.Runtime;
 
 public sealed record NativeBattleEffect173Resources(NativeBattleEffectInitializerAsset MainTim, NativeBattleEffectHeapAllocation Camera, ImmutableDictionary<uint, NativeBattleStaticMeshResource> Meshes, ImmutableDictionary<uint, NativeBattleModuleResource> ProjectedSprites, NativeBattleGfAnimationSource Programme, ImmutableArray<uint> Palette, ImmutableArray<uint> MeshSources, ImmutableArray<uint> FaceRecordAddresses, uint ProgrammeFlags, ImmutableArray<uint> Sounds, ImmutableArray<byte> BirthRows, ImmutableDictionary<uint, ImmutableArray<byte>> StaticFronts)
 {
+    public NativeBattleIceWind? IceWind { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<byte> SelectedOgg { get; init; }
+
     public NativeBattleStaticMeshResource ReadMesh(uint address) => Meshes.TryGetValue(address, out NativeBattleStaticMeshResource? source) ? source : throw new NotSupportedException($"Effect173 mesh 0x{address:X8} is unsupported.");
     public NativeBattleModuleResource Sprite(uint address) => ProjectedSprites.TryGetValue(address, out NativeBattleModuleResource? sprite) ? sprite : throw new NotSupportedException($"Effect173 sprite 0x{address:X8} is unsupported.");
     public NativeBattleModuleResource ReadSprite(uint address) => Sprite(address);
@@ -18,7 +22,7 @@ public sealed record NativeBattleEffect173Resources(NativeBattleEffectInitialize
 
     public void Validate()
     {
-        if (MainTim is null || MainTim.Name != "mag172.tim" || MainTim.Data.IsDefault || MainTim.Data.Length != TextureLength || Camera is null || Camera.Data.IsDefault || Camera.Data.Length != CameraLength || Meshes is null || Meshes.Count != MeshAddresses.Length || ProjectedSprites is null || ProjectedSprites.Count != SpriteAddresses.Length || Programme is null || Programme.Address != ProgrammeAddress || Programme.Data.IsDefault || Programme.Data.Length != ProgrammeLength || Palette.IsDefault || Palette.Length != 16 || MeshSources.IsDefault || MeshSources.Length != 5 || FaceRecordAddresses.IsDefault || FaceRecordAddresses.Length != 5 || Sounds.IsDefault || Sounds.Length != 2 || BirthRows.IsDefault || BirthRows.Length != 32 || StaticFronts is null)
+        if (MainTim is null || MainTim.Name != "mag172.tim" || MainTim.Data.IsDefault || MainTim.Data.Length != TextureLength || Camera is null || Camera.Data.IsDefault || (IceWind is null ? Camera.Data.Length != CameraLength : Camera.Data.Length is < 32 or > 4096) || Meshes is null || Meshes.Count != MeshAddresses.Length || ProjectedSprites is null || ProjectedSprites.Count != SpriteAddresses.Length || Programme is null || Programme.Address != ProgrammeAddress || Programme.Data.IsDefault || Programme.Data.Length != ProgrammeLength || Palette.IsDefault || Palette.Length != 16 || MeshSources.IsDefault || MeshSources.Length != 5 || FaceRecordAddresses.IsDefault || FaceRecordAddresses.Length != 5 || Sounds.IsDefault || Sounds.Length != 2 || BirthRows.IsDefault || BirthRows.Length != 32 || StaticFronts is null)
         {
             throw new InvalidDataException("Effect173 requires its complete selected original resources.");
         }
@@ -77,7 +81,12 @@ public sealed record NativeBattleEffect173Resources(NativeBattleEffectInitialize
             throw new InvalidDataException("Effect173 programme geometry leaves its selected source.");
         }
         _ = new NativeBattleGfAnimationWorkspace(new byte[ProgrammeWorkspaceLength].ToImmutableArray()).Initialize7016B0(Programme, ProgrammeWorkspaceLength);
-        if (Word(Camera.Data, 0) != 2 || Word(Camera.Data, 2) != 8 || Word(Camera.Data, 4) != 24 || Word(Camera.Data, 6) != CameraLength)
+        IceWind?.Validate();
+        if (!SelectedOgg.IsDefault)
+        {
+            NativeBattleModuleSound.ValidateSelectedOgg(SelectedOgg.AsSpan());
+        }
+        if (Word(Camera.Data, 0) != 2 || Word(Camera.Data, 2) != 8 || Word(Camera.Data, 4) != 24 || Word(Camera.Data, 6) != Camera.Data.Length)
         {
             throw new InvalidDataException("Effect173 camera directory leaves its original input.");
         }

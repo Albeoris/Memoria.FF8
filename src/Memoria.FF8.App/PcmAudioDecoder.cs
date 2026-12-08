@@ -109,13 +109,20 @@ internal static class PcmAudioDecoder
         return DecodeAsync(toolsDirectory, path, input, rate, channels, CancellationToken.None).GetAwaiter().GetResult();
     }
 
-    internal static Task<byte[]> DecodeAsync(string toolsDirectory, string path, byte[]? input, int rate, int channels, CancellationToken cancellationToken, TimeSpan? timeout = null, int outputCapacity = 0)
+    internal static Task<byte[]> DecodeAsync(string toolsDirectory, string path, byte[]? input, int rate, int channels, CancellationToken cancellationToken, TimeSpan? timeout = null, int outputCapacity = 0, int? maximumSeconds = null)
     {
         var start = new ProcessStartInfo(MediaToolsInstallation.ResolveExecutable(toolsDirectory, "ffmpeg")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = input is not null, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (string argument in new[] { "-nostdin", "-v", "error", "-i", path, "-vn", "-f", "s16le", "-acodec", "pcm_s16le", "-ar", rate.ToString(System.Globalization.CultureInfo.InvariantCulture), "-ac", channels.ToString(System.Globalization.CultureInfo.InvariantCulture), "pipe:1" })
+        foreach (string argument in new[] { "-nostdin", "-v", "error", "-i", path, "-vn", "-f", "s16le", "-acodec", "pcm_s16le", "-ar", rate.ToString(System.Globalization.CultureInfo.InvariantCulture), "-ac", channels.ToString(System.Globalization.CultureInfo.InvariantCulture) })
         {
             start.ArgumentList.Add(argument);
         }
+        if (maximumSeconds is int seconds)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(seconds);
+            start.ArgumentList.Add("-t");
+            start.ArgumentList.Add(seconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        start.ArgumentList.Add("pipe:1");
         return AudioDecodeProcess.RunAsync(start, input, cancellationToken, timeout, outputCapacity);
     }
 }

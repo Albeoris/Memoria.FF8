@@ -9,19 +9,8 @@ public static partial class NativeEffectProgramAliases
 {
     private static NativeBattleCuraSceneResource SelectAura(NativeBattleCuraSceneResource stock, byte[] program, string digest)
     {
-        ValidateProgramSource(program);
-        if (!Convert.ToHexString(SHA256.HashData(program)).Equals(digest, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidDataException("A recovery aura requires its exact selected program source.");
-        }
-        const string prefix = "data layouts.aura ";
-        string[] fields = new UTF8Encoding(false, true).GetString(program).Split('\n').Where(line => line.StartsWith(prefix, StringComparison.Ordinal)).Take(2).ToArray();
-        if (fields.Length != 1 || fields[0].TrimEnd('\r').Length != prefix.Length + 2 * stock.Data.Length)
-        {
-            throw new InvalidDataException("A recovery aura source must contain exactly one complete selected scene.");
-        }
         ReadOnlySpan<byte> original = stock.Data.AsSpan();
-        byte[] selected = Convert.FromHexString(fields[0].AsSpan(prefix.Length).TrimEnd('\r'));
+        byte[] selected = ReadProgramData(program, digest, "layouts.aura", original.Length, original.Length);
         int count = BinaryPrimitives.ReadInt32LittleEndian(original);
         int mesh = BinaryPrimitives.ReadInt32LittleEndian(original[8..]);
         if (count != 1 || mesh < 12 || mesh > original.Length - 12)
@@ -45,6 +34,28 @@ public static partial class NativeEffectProgramAliases
             }
         }
         return stock with { Data = [.. selected] };
+    }
+
+    private static byte[] ReadProgramData(byte[] program, string digest, string field, int minimumBytes, int maximumBytes)
+    {
+        ValidateProgramSource(program);
+        if (!Convert.ToHexString(SHA256.HashData(program)).Equals(digest, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("The selected effect data requires its exact program source.");
+        }
+        string prefix = $"data {field} ";
+        string[] fields = new UTF8Encoding(false, true).GetString(program).Split('\n').Where(line => line.StartsWith(prefix, StringComparison.Ordinal)).Take(2).ToArray();
+        ReadOnlySpan<char> value = fields.Length == 1 ? fields[0].AsSpan(prefix.Length).TrimEnd('\r') : [];
+        if (value.Length < 2 * minimumBytes || value.Length > 2 * maximumBytes || (value.Length & 1) != 0)
+        {
+            throw new InvalidDataException($"The program source must contain one bounded {field} data field.");
+        }
+        byte[] data = new byte[value.Length / 2];
+        if (Convert.FromHexString(value, data, out int consumed, out int written) != System.Buffers.OperationStatus.Done || consumed != value.Length || written != data.Length)
+        {
+            throw new InvalidDataException($"The {field} data field must contain complete hexadecimal bytes.");
+        }
+        return data;
     }
 
     public static void ValidateProgramSource(ReadOnlySpan<byte> bytes)

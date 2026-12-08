@@ -363,7 +363,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
                 ResourceContent? original = source.Find(resource.Key);
                 if (NativeDataResourceFiles.Classify(resource.Key) is NativeDataResourceKind kind)
                 {
-                    if (original is null && kind is not (NativeDataResourceKind.Texture or NativeDataResourceKind.CompressedImage or NativeDataResourceKind.WorldSettings or NativeDataResourceKind.GuardianForceAbilityIdentities or NativeDataResourceKind.BattleEffectTim or NativeDataResourceKind.BattleCinematicFile or NativeDataResourceKind.BattleEffectProgramSource))
+                    if (original is null && kind is not (NativeDataResourceKind.Texture or NativeDataResourceKind.CompressedImage or NativeDataResourceKind.WorldSettings or NativeDataResourceKind.GuardianForceAbilityIdentities or NativeDataResourceKind.BattleEffectTim or NativeDataResourceKind.BattleCinematicFile or NativeDataResourceKind.BattleEffectProgramSource or NativeDataResourceKind.BattleSound))
                     {
                         throw new NotSupportedException($"The selected game source does not provide resource {resource.Key}.");
                     }
@@ -380,7 +380,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
                     {
                         staticFileDiagnostics.Add(new("resource-unused", $"Standalone refinement table {resource.Key} was validated and published, but the current native menu consumes the embedded menu-group tables.", owner.PackageId, owner.RelativePath));
                     }
-                    else if (original is null && kind is not (NativeDataResourceKind.WorldSettings or NativeDataResourceKind.GuardianForceAbilityIdentities or NativeDataResourceKind.BattleEffectTim or NativeDataResourceKind.BattleCinematicFile or NativeDataResourceKind.BattleEffectProgramSource))
+                    else if (original is null && kind is not (NativeDataResourceKind.WorldSettings or NativeDataResourceKind.GuardianForceAbilityIdentities or NativeDataResourceKind.BattleEffectTim or NativeDataResourceKind.BattleCinematicFile or NativeDataResourceKind.BattleEffectProgramSource or NativeDataResourceKind.BattleSound))
                     {
                         staticFileDiagnostics.Add(new("resource-unused", $"Resource {resource.Key} was validated and published, but the selected source provides no original target for this identity.", owner.PackageId, owner.RelativePath));
                     }

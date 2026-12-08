@@ -129,6 +129,7 @@ internal static class CompatibilityPackages
         NativeEffectProgramAliases.Contract,
         NativeEffectProgramAliases.HealingContract,
         NativeEffectProgramAliases.CannonSmokeContract,
+        NativeEffectProgramAliases.IceWindContract,
         NativeCinematicProgramAliases.Contract,
         NativeBattleStageMotionResources.Contract,
         NativeBattlePresentationRateResources.Contract,

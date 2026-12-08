@@ -143,7 +143,7 @@ public static partial class NativeBattleEffect173Lower
                         int velocity = L173S(row, 16 + axis * 2);
                         row = L173Word(L173Word(row, 8 + axis * 2, L173S(row, 8 + axis * 2) + velocity), 16 + axis * 2, velocity - (velocity >> 5));
                     }
-                    if (L173S(row, 10) < -300)
+                    if (L173S(row, 10) < (resources.IceWind?.Cloud.Floor ?? -300))
                     {
                         int velocity = L173S(row, 18);
                         row = L173Word(L173Word(row, 10, L173S(row, 10) + velocity), 18, velocity - (velocity >> 5));
@@ -160,7 +160,14 @@ public static partial class NativeBattleEffect173Lower
         }
         NativeBattleModulePoolTask task = Read(frame, address);
         int age = Signed(task, 12);
-        if (age is >= 0 and <= 30)
+        if (resources.IceWind is { } wind)
+        {
+            if (age == 0)
+            {
+                frame = BirthIceCloud(frame, inputs, wind);
+            }
+        }
+        else if (age is >= 0 and <= 30)
         {
             NativeBattleActionMatrix rotation = NativeBattleGfMatrices.Euler56CD50(new(0, Signed(task, 24), 0));
             NativeBattleEffectArena direction = frame.State.ReadView(0x2398A68, 12);

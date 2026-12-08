@@ -7,6 +7,10 @@ public static partial class NativeBattleEffect173Controller
 {
     public static NativeBattleEffect173Step AdvanceMain5D7570(NativeBattleEffect173Frame frame, uint address, NativeBattleEffect173Resources resources, NativeBattleEffect173Inputs inputs)
     {
+        if (frame.Effect.Binding.Effect173Resources?.IceWind is { } wind)
+        {
+            return AdvanceIceWind(frame, address, resources, inputs, wind);
+        }
         BattleModelOwner actor = frame.State.ReadActor(CasterGlobal);
         NativeBattleEffect173PointStep point = inputs.Point502170(frame, actor, 0xF0, 4096, ReadBytes(frame, AnchorAddress, 8));
         frame = WriteBytes(point.Frame, AnchorAddress, point.Output8, 8);

@@ -383,7 +383,14 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
     internal void PlayBattleModuleSoundStrict(NativeBattleModuleSound sound)
     {
         uint pan = ResolveNativeModuleSoundPan(sound);
-        PlayPresentationSound(sound.Sound, ResolveNativeModuleSoundVoice(sound), pan, sound.Volume);
+        int voice = ResolveNativeModuleSoundVoice(sound);
+        if (!sound.SelectedOgg.IsDefault && sound.Volume <= 127 && pan <= 127)
+        {
+            SoundSample sample = ReadSelectedBattleSound(sound);
+            PlaySoundSample(sample, voice, sound.Volume, pan, sample.Resource!.LoopPolicy);
+            return;
+        }
+        PlayPresentationSound(sound.Sound, voice, pan, sound.Volume);
     }
 
     internal static uint ResolveNativeModuleSoundPan(NativeBattleModuleSound sound)

@@ -12,7 +12,7 @@ public sealed partial class BattlePresentationProcess
         NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new NotSupportedException("Effect173 requires its current process memory.");
         NativeBattleEffect173Frame frame = new(memory, effect, nativeCrtRandom ?? throw new NotSupportedException("Effect173 requires its current CRT stream."), memory.Effect173 ?? throw new NotSupportedException("Effect173 requires its retained storage.")) { Staging = NativeFileStaging ?? throw new NotSupportedException("Effect173 requires its current addressed memory.") };
         NativeBattleEffect173Inputs inputs = null!;
-        inputs = new(this.resources.NativeGraphics?.Rules.SummonColors ?? throw new NotSupportedException("Effect173 requires its arithmetic constants."), _ => graphics.Flags, _ => nativeActionPackets, (_, actor) => graphics.ActorModels.Get(actor), (_, actor) => NativeBattlePackedMatrix32.FromMatrix(graphics.ActorModels.Get(actor).GeometryWorldMatrix ?? throw new NotSupportedException("Effect173 requires its current world matrix."), null), _ => Camera().CapturePackedView1D97778(), _ => Camera().Projection ?? throw new NotSupportedException("Effect173 requires its current projection."), _ => Camera().Roll, Point502170, Execute);
+        inputs = new(this.resources.NativeGraphics?.Rules.SummonColors ?? throw new NotSupportedException("Effect173 requires its arithmetic constants."), _ => graphics.Flags, _ => nativeActionPackets, (_, actor) => graphics.ActorModels.Get(actor), (_, actor) => NativeBattlePackedMatrix32.FromMatrix(graphics.ActorModels.Get(actor).GeometryWorldMatrix ?? throw new NotSupportedException("Effect173 requires its current world matrix."), null), _ => Camera().CapturePackedView1D97778(), _ => Camera().Projection ?? throw new NotSupportedException("Effect173 requires its current projection."), _ => Camera().Roll, Point502170, Execute) { ReadFloorY = ReadFloorY };
         frame = initialize ? NativeBattleEffect173Controller.Initialize(frame, resources, inputs) : NativeBattleEffect173Controller.Advance(frame, resources, inputs);
         Publish(frame);
         return graphics with { OriginalEffect = frame.Effect };
@@ -43,6 +43,23 @@ public sealed partial class BattlePresentationProcess
             return new(current with { Memory = observed, Staging = NativeFileStaging }, retained.Write(0, BitConverter.GetBytes(point.X)).Write(2, BitConverter.GetBytes(point.Y)).Write(4, BitConverter.GetBytes(point.Z)));
         }
 
+        short ReadFloorY(BattleModelOwner actor)
+        {
+            NativeBattleGraphicsModel model = graphics.ActorModels.Get(actor);
+            if ((model.Flags0 & 2) == 0)
+            {
+                return 0;
+            }
+            NativeBattlePoseSource pose = NativeGraphicsPoseResource(graphics, actor).PoseSource ?? throw new NotSupportedException("Ice trail requires its current target skeleton.");
+            int bones = Math.Min((int)pose.Skeleton[0], 0xEF);
+            short low = short.MinValue;
+            for (byte bone = 0; bone < bones; bone++)
+            {
+                low = Math.Max(low, NativeBattlePoseMatrices.ReadBone(model, pose, bone, 0).Y);
+            }
+            return low == short.MinValue ? (short)0 : Math.Min((short)0, low);
+        }
+
         NativeBattleEffect173Frame Execute(NativeBattleEffect173Frame current, NativeBattleEffect173Operation operation)
         {
             switch (operation)
@@ -67,9 +84,9 @@ public sealed partial class BattlePresentationProcess
                     NativeStage = stage with { Groups = stage.Groups.Select(group => group with { ColorDepth = unchecked((short)intensity.Amount), ColorFlags = intensity.Color }).ToImmutableArray() };
                     return current;
                 case NativeBattleEffect173Sound501330 sound:
-                    uint descriptor = BinaryPrimitives.ReadUInt32LittleEndian(resources.ReadStatic(sound.SourceAddress, 4));
+                    uint descriptor = sound.SelectedSound ?? BinaryPrimitives.ReadUInt32LittleEndian(resources.ReadStatic(sound.SourceAddress, 4));
                     Publish(current);
-                    PublishNativeModuleSound(new(descriptor, sound.Flags, null) { Pan = sound.Pan });
+                    PublishNativeModuleSound(new(descriptor, sound.Flags, null) { Pan = sound.Pan, SelectedOgg = sound.SelectedSound is null ? default : resources.SelectedOgg });
                     return Import(current);
                 case NativeBattleEffect173AllContacts506BA0 contacts:
                     Publish(current);

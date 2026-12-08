@@ -27,7 +27,7 @@ public static partial class NativeBattleEffect173Controller
         root = root.WriteSlot(rootSlot, root.Slots[rootSlot].WriteWord(12, 0));
         (child, int mainSlot) = child.Append(MainCallback);
         child = child.WriteSlot(mainSlot, child.Slots[mainSlot].WriteWord(12, 0));
-        frame = frame with { State = frame.State.DetachBank(0).DetachBank(1), Effect = frame.Effect with { Pools = [root, child], ReturnedDescriptor = RootDescriptor } };
+        frame = frame with { State = frame.State.DetachBank(0).DetachBank(1) with { IceTrailSpots = [] }, Effect = frame.Effect with { Pools = [root, child], ReturnedDescriptor = RootDescriptor } };
         for (int index = 0; index < FirstRecordCount; index++)
         {
             frame = WriteBytes(frame, FirstRecordsAddress + (uint)(index * FirstRecordStride), NativeBattleEffectArena.Clear(), 4);
@@ -176,7 +176,8 @@ public static partial class NativeBattleEffect173Controller
 
     private static void RequireBinding(NativeBattleEffect173Frame frame)
     {
-        if (frame.Effect.RequestedEffect != Effect || frame.Effect.Binding.Entry != Entry || frame.Effect.Binding.Initializer != Initializer)
+        if (frame.Effect.Binding.Entry != Entry || frame.Effect.Binding.Initializer != Initializer ||
+            (frame.Effect.RequestedEffect != Effect && (frame.Effect.RequestedEffect != frame.Effect.Binding.Effect || frame.Effect.Binding.Effect173Resources?.IceWind is null)))
         {
             throw new InvalidDataException("Effect173 requires its selected entry.");
         }

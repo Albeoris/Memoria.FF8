@@ -106,6 +106,15 @@ public static partial class NativeBattleEffect173Lower
         }
         NativeBattleModulePoolTask task = Read(frame, address);
         int age = Signed(task, 12);
+        if (frame.Effect.Binding.Effect173Resources?.IceWind is { } wind)
+        {
+            if (age >= 0 && age < wind.Crystals.Count)
+            {
+                frame = BirthIceCrystal(frame, resources, inputs, wind, age);
+            }
+            short nextAge = (short)(age + 1);
+            return new(Write(frame, address, Read(frame, address).WriteWord(12, (ushort)nextAge)), nextAge >= wind.Crystals.Count ? 2 : 0);
+        }
         if (age is >= 0 and <= 30)
         {
             NativeBattleActionMatrix rotation = NativeBattleGfMatrices.Euler56CD50(new(0, Signed(task, 24), 0));

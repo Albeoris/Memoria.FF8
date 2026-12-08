@@ -29,31 +29,79 @@ public static partial class NativeBattleEffect173Lower
             throw new InvalidDataException("Shard drawing leaves its selected current bank directory.");
         }
         int age = Signed(task, 12);
-        NativeBattleActionMatrix local = NativeBattlePoseMatrices.Scale56BEF0(NativeBattleGfMatrices.Euler56CE30(new(0, Signed(task, 0x18), 0)), Signed(task, 0x1C), Signed(task, 0x1C), Signed(task, 0x1C)) with { X = Signed(task, 16), Y = Signed(task, 18), Z = Signed(task, 20) };
-        NativeBattlePackedMatrix32 composed = NativeBattlePackedMatrix32.FromMatrix(NativeBattleGfMatrices.Compose56C2F0(inputs.ReadView(frame).ReadMatrix(), local), null);
+        NativeBattleActionMatrix rotation = NativeBattleGfMatrices.Euler56CE30(new(0, Signed(task, 0x18), 0));
+        short scale = Signed(task, 0x1C);
         (frame, uint temporary) = Allocate(frame, 172);
         uint source = resources.MeshSources[index];
         NativeBattleStaticMeshResource mesh = resources.ReadMesh(source);
         int polygon = BinaryPrimitives.ReadInt32LittleEndian(mesh.Bytes.AsSpan());
-        int count = BinaryPrimitives.ReadInt32LittleEndian(mesh.Bytes.AsSpan().Slice(polygon + 24, 4));
+        int count = BinaryPrimitives.ReadInt32LittleEndian(mesh.Bytes.AsSpan(polygon + 24, 4));
         uint recordAddress = resources.FaceRecordAddresses[index];
-        NativeBattleEffectArena context = Context(frame, temporary, 172);
-        context = L173Put(L173Put(L173Put(L173Put(context, 0, source), 8, 0), 0x1C, 0x30), 0x20, unchecked((uint)(age >= 10 ? age - 10 : age)));
-        context = L173Put(context, 0x24, unchecked((uint)index));
-        context = CopyBytes(PackedArena(composed), 0, context, 0x6C, 32);
-        NativeBattleEffect173Mesh172Step drawn = NativeBattleEffect173Mesh172.DrawLoaded(frame.Memory, mesh, context, frame.State.ReadView(recordAddress, count * 32), recordAddress, inputs.ReadProjection(frame), inputs.Colors, age >= 10, L173Paused(frame, inputs), pilotIdentity: NativeBattlePilotVisualLifetimes.Identity(173, task) with { ResourceGeneration = source });
-        context = L173Put(drawn.Context172, 0x24, drawn.Batch.AllocationBytes != 0 ? 1u : 0u);
-        frame = frame with { Memory = drawn.Memory, State = frame.State.WriteView(recordAddress, drawn.Records, count * 32) };
-        frame = PublishContext(frame, temporary, context, 172);
-        frame = inputs.Execute(frame, new NativeBattleEffect173DrawBatch(drawn.Batch, L173Cursor));
+        bool paused = L173Paused(frame, inputs);
+        bool drew = false;
+        int growTicks = resources.IceWind?.Trail.GrowTicks ?? 10;
+        if (resources.IceWind is null)
+        {
+            NativeBattleActionMatrix local = NativeBattlePoseMatrices.Scale56BEF0(rotation, scale, scale, scale) with { X = Signed(task, 16), Y = Signed(task, 18), Z = Signed(task, 20) };
+            Draw(local, 0, paused);
+        }
+        else
+        {
+            int top = 0;
+            int vertices = BinaryPrimitives.ReadInt32LittleEndian(mesh.Bytes.AsSpan().Slice(4));
+            for (int vertex = 0; vertex < vertices; vertex++)
+            {
+                top = Math.Min(top, BinaryPrimitives.ReadInt16LittleEndian(mesh.Bytes.AsSpan(10 + 8 * vertex, 2)));
+            }
+            NativeBattleIceTrail trail = resources.IceWind.Trail;
+            int back = trail.Back * scale >> 12;
+            int spot = 0;
+            foreach (NativeBattleVector position in frame.State.IceTrailSpots)
+            {
+                uint offset = frame.State.ReadDword(L173Cursor) - frame.State.ReadDword(NativeBattleEffect173Profile.ArenaGlobal);
+                uint bankEnd = offset < 0xC000 ? 0xC000u : 0x18000u;
+                if (offset > bankEnd || count * 40 > bankEnd - offset)
+                {
+                    break;
+                }
+                int vertical = scale;
+                if (position.Y < 0 && top < 0)
+                {
+                    vertical = Math.Clamp(((trail.Reach - position.Y) << 12) / -top, scale, short.MaxValue);
+                }
+                NativeBattleActionMatrix local = NativeBattlePoseMatrices.Scale56BEF0(rotation, scale, (short)vertical, scale) with
+                {
+                    X = position.X - (back * rotation.Rotation[2] >> 12),
+                    Y = 0,
+                    Z = position.Z - (back * rotation.Rotation[8] >> 12)
+                };
+                Draw(local, spot, paused || spot != 0);
+                spot++;
+            }
+        }
         frame = Release(frame, 172);
-        if (L173Paused(frame, inputs))
+        if (paused)
         {
             return new(frame, 0);
         }
         short next = unchecked((short)(age + 1));
         frame = Write(frame, address, Read(frame, address).WriteWord(12, unchecked((ushort)next)));
-        return new(frame, next > 10 && L173U(context, 0x24) == 0 ? 2 : 0);
+        return new(frame, next > growTicks && !drew ? 2 : 0);
+
+        void Draw(NativeBattleActionMatrix local, int spot, bool drawOnly)
+        {
+            NativeBattlePackedMatrix32 composed = NativeBattlePackedMatrix32.FromMatrix(NativeBattleGfMatrices.Compose56C2F0(inputs.ReadView(frame).ReadMatrix(), local), null);
+            NativeBattleEffectArena context = Context(frame, temporary, 172);
+            context = L173Put(L173Put(L173Put(L173Put(context, 0, source), 8, 0), 0x1C, 0x30), 0x20, unchecked((uint)(age >= growTicks ? age - growTicks : age)));
+            context = L173Put(context, 0x24, unchecked((uint)index));
+            context = CopyBytes(PackedArena(composed), 0, context, 0x6C, 32);
+            NativeBattleEffect173Mesh172Step drawn = NativeBattleEffect173Mesh172.DrawLoaded(frame.Memory, mesh, context, frame.State.ReadView(recordAddress, count * 32), recordAddress, inputs.ReadProjection(frame), inputs.Colors, age >= growTicks, drawOnly, pilotIdentity: NativeBattlePilotVisualLifetimes.Identity(173, task, spot) with { ResourceGeneration = source });
+            bool hasPackets = drawn.Batch.AllocationBytes != 0;
+            drew |= hasPackets;
+            frame = frame with { Memory = drawn.Memory, State = frame.State.WriteView(recordAddress, drawn.Records, count * 32) };
+            frame = PublishContext(frame, temporary, L173Put(drawn.Context172, 0x24, hasPackets ? 1u : 0u), 172);
+            frame = inputs.Execute(frame, new NativeBattleEffect173DrawBatch(drawn.Batch, L173Cursor));
+        }
     }
 
     private static NativeBattleEffect173Step AdvanceStatic(NativeBattleEffect173Frame frame, uint address, NativeBattleEffect173Resources resources, NativeBattleEffect173Inputs inputs)

@@ -19,7 +19,8 @@ public enum NativeDataResourceKind
     GuardianForceAbilityIdentities,
     BattleEffectTim,
     BattleCinematicFile,
-    BattleEffectProgramSource
+    BattleEffectProgramSource,
+    BattleSound
 }
 
 /// <summary>Canonical native binary resource families with independently validated layouts.</summary>
@@ -80,6 +81,11 @@ public static class NativeDataResourceFiles
         if (parts.Length == 2 && parts[0] == "magic" && IsBattleCinematicStem(Path.GetFileNameWithoutExtension(parts[1])) && Path.GetExtension(parts[1]) is ".00" or ".01")
         {
             return NativeDataResourceKind.BattleCinematicFile;
+        }
+        if (parts.Length == 2 && parts[0] == "sfx" && parts[1] is { Length: >= 12 and <= 16 } sound && sound.StartsWith("battle_", StringComparison.Ordinal) &&
+            sound.EndsWith(".ogg", StringComparison.Ordinal) && !sound.AsSpan(7, sound.Length - 11).ContainsAnyExceptInRange('0', '9'))
+        {
+            return NativeDataResourceKind.BattleSound;
         }
         if (parts.Length == 2 && parts[0] == "fujineffects" && parts[1].Length == 17 && parts[1].StartsWith("effect_", StringComparison.Ordinal) && parts[1].EndsWith(".fxprog", StringComparison.Ordinal) && !parts[1].AsSpan(7, 3).ContainsAnyExceptInRange('0', '9'))
         {
