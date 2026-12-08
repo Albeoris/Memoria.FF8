@@ -261,13 +261,19 @@ public sealed partial class BattlePresentationProcess
                 _ = RequireHostedContactActorFacts(graphics, services, secondaryCover);
             }
         }
+        // AA uses the global active header even when its model still runs another action's sequence.
+        bool publishLogicalContact = hostedPresentationInvocation is not { Provenance: BattlePresentationInvocationProvenance.Gameplay } ||
+            sequenceContact is not { } sequence || sequence.OwnsContacts(graphics.PendingContacts) && !IsOrdinaryActionSequencePending(graphics, hostedPresentationInvocation, sequence.Header);
         NativeBattleGraphicsRules rules = this.resources.NativeGraphics!.Rules;
         foreach (NativeBattleContactPacket packet in graphics.PendingContacts)
         {
             NativeBattleContactHalf primary = packet.Primary;
             uint rawStatus = services.Facts[primary.Recipient]!.RawBattleStatuses!.Value;
             NativeBattleContactEffectPlan plan = NativeBattleContactEffects.Plan(primary, graphics.ActorModels, rules, rawStatus);
-            services.EmitContact(packet, ReadHostedRenzokukenContact(packet), origin, hostedPresentationInvocation, sequenceContact, primaryPopupReached: plan.Loaded);
+            if (publishLogicalContact)
+            {
+                services.EmitContact(packet, ReadHostedRenzokukenContact(packet), origin, hostedPresentationInvocation, sequenceContact, primaryPopupReached: plan.Loaded);
+            }
             graphics = ApplyNativeGraphicsContact(graphics, primary, plan, services);
             if (plan.Loaded && packet.Secondary is { } half)
             {
@@ -277,6 +283,19 @@ public sealed partial class BattlePresentationProcess
             presentationContacts.Add(packet);
         }
         return graphics with { PendingContacts = [] };
+    }
+
+    internal static bool IsOrdinaryActionSequencePending(NativeBattleGraphicsState graphics, HostedPresentationInvocation invocation, BattleActionHeaderReference header)
+    {
+        if (graphics.ActionGraphics is not { Callback: 0x50BB00 } action || action.Header != header || invocation.Header != header)
+        {
+            return false;
+        }
+        NativeBattleDescriptorPacket packet = graphics.Descriptors.Packets[invocation.DescriptorSlot];
+        // 50BB00 phase 2 selects the source's native sequence. An earlier AA belongs to an already-running sequence.
+        return packet.Serial == invocation.DescriptorSerial && packet.Command == 104 && packet.Header == header &&
+            graphics.Descriptors.Tasks.Any(task => (task.Flags & 1) != 0 && task.Kind == NativeBattleDescriptorTaskKind.Action104 &&
+                task.PacketSlot == invocation.DescriptorSlot && task.Header == header && task.Phase < 3);
     }
 
     private static NativeBattleModelActorFacts RequireHostedContactActorFacts(NativeBattleGraphicsState graphics, NativeBattleModelLifecycleServices services, BattleModelOwner owner)

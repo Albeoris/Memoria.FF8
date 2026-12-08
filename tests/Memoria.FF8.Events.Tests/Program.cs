@@ -88,6 +88,8 @@ internal static partial class Program
                 ["native-copy-info"] = () => NativeCopyInfoContract(selectedGameDirectory),
                 ["native-junction"] = () => NativeDreamJunctionContract(selectedGameDirectory),
                 ["native-economy"] = () => NativeEconomyContract(selectedGameDirectory),
+                ["native-counted-field-items"] = () => NativeCountedFieldItemsContract(selectedGameDirectory),
+                ["native-counted-field-item-resource"] = () => NativeCountedFieldItemResourceContract(selectedGameDirectory),
                 ["native-salary-payout"] = () => NativeSalaryPayoutContract(selectedGameDirectory),
                 ["native-jump-budget"] = NativeJumpBudgetContract,
                 ["map-jump-origin"] = NativeMapJumpOriginContract,

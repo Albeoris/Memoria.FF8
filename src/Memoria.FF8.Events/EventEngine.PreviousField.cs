@@ -37,10 +37,25 @@ public sealed partial class EventEngine
         Scene.PreviousFieldWord84 = value;
     }
 
-    private bool TryReadPreviousFieldWord(JsmOperation operation, out int value)
+    private bool TryReadPreviousFieldMemory(JsmOperation operation, out int value)
     {
-        value = Scene.PreviousFieldWord84.GetValueOrDefault();
-        return Scene.PreviousFieldWord84 is not null && operation.Parameter == 84 && operation.Opcode is Jsm.Opcode.PSHM_W or Jsm.Opcode.PSHSM_W;
+        value = 0;
+        if (Scene.PreviousFieldWord84 is not ushort word)
+        {
+            return false;
+        }
+        if (operation.Parameter == 84 && operation.Opcode is Jsm.Opcode.PSHM_W or Jsm.Opcode.PSHSM_W)
+        {
+            value = word;
+            return true;
+        }
+        if (operation.Parameter is 84 or 85 && operation.Opcode is Jsm.Opcode.PSHM_B or Jsm.Opcode.PSHSM_B)
+        {
+            // Both byte opcodes address the same little-endian event bank as the WORD.
+            value = (byte)(word >> ((operation.Parameter - 84) * 8));
+            return true;
+        }
+        return false;
     }
 
     private string? UnsupportedPreviousFieldAccess(JsmOperation operation)
@@ -56,16 +71,16 @@ public sealed partial class EventEngine
         {
             return null;
         }
-        bool exact = operation.Parameter == 84 && operation.Opcode is Jsm.Opcode.PSHM_W or Jsm.Opcode.PSHSM_W or Jsm.Opcode.POPM_W;
+        bool supported = TryReadPreviousFieldMemory(operation, out _) || operation.Parameter == 84 && operation.Opcode == Jsm.Opcode.POPM_W;
         if (Scene.PreviousFieldWord84 is null && !(operation.Opcode == Jsm.Opcode.POPM_W && operation.Parameter == 84))
         {
             // Unallocated diagnostic memory remains generic; field identity
             // does not establish previous-field provenance.
             return null;
         }
-        if (!exact)
+        if (!supported)
         {
-            return "Native previous-field WORD84 requires an exact WORD access; overlapping widths preserve PC and operands";
+            return "Native previous-field WORD84 supports its signed and unsigned reads and its exact WORD store; other overlapping accesses preserve PC and operands";
         }
         foreach ((int address, NativeMemoryValue value) in EventMemory.Cells)
         {

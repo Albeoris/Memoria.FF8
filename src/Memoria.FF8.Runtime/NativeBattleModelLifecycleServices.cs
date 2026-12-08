@@ -25,7 +25,16 @@ internal enum NativeBattleContactOrigin
     SourceModelSequence,
     BombGlowDirector
 }
-internal readonly record struct NativeBattleModelSequenceContact(BattleActionHeaderReference Header, BattleModelOwner HeaderSource, BattleModelOwner Owner);
+internal readonly record struct NativeBattleModelSequenceContact(BattleActionHeaderReference Header, BattleModelOwner HeaderSource, BattleModelOwner Owner, BattleModelOwner? ReflectedCaster = null)
+{
+    internal bool OwnsContacts(ImmutableArray<NativeBattleContactPacket> contacts)
+    {
+        BattleModelOwner model = Owner;
+        return model == HeaderSource || model == ReflectedCaster || contacts.Any(packet =>
+            model == packet.Primary.Recipient || model == packet.Primary.CoverSource ||
+            model == packet.Secondary?.Recipient || model == packet.Secondary?.CoverSource);
+    }
+}
 
 internal abstract record NativeBattlePresentationReceipt;
 internal sealed record NativeBattlePresentationContactReceived(NativeBattleContactPacket Packet, HostedRenzokukenContact? Renzokuken = null, BattlePresentationProcess.HostedPresentationInvocation? Invocation = null, bool PrimaryPopupReached = true) : NativeBattlePresentationReceipt;

@@ -11,9 +11,9 @@ public sealed partial class BattlePresentationProcess
         {
             return ApplyNativeHeaderContacts(graphics, index);
         }
-        BattleModelOwner source = nativeActionPackets.ReadHeader(index).Source;
-        NativeBattleContactOrigin origin = sequenceOwner == source ? NativeBattleContactOrigin.SourceModelSequence : NativeBattleContactOrigin.Ordinary;
-        return ApplyNativeHeaderContacts(graphics, index, origin, new(index, source, sequenceOwner));
+        NativeBattleActionHeaderSlot header = nativeActionPackets.ReadHeader(index);
+        NativeBattleContactOrigin origin = sequenceOwner == header.Source ? NativeBattleContactOrigin.SourceModelSequence : NativeBattleContactOrigin.Ordinary;
+        return ApplyNativeHeaderContacts(graphics, index, origin, new(index, header.Source, sequenceOwner, header.ReflectedCaster));
     }
 
     private NativeBattleGraphicsState ApplyNativeHeaderContacts(NativeBattleGraphicsState graphics, BattleActionHeaderReference header, NativeBattleContactOrigin origin = NativeBattleContactOrigin.Ordinary, NativeBattleModelSequenceContact? sequenceContact = null)

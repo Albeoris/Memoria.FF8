@@ -19,6 +19,47 @@ public sealed class NativeBattleHostedModelLifecycleTests
     private static readonly NativeBattleGraphicsResource EnemySequence = new([1, 0, 4, 0, 0xB8, 12, 4, 0x91, 0, 19, 0x9D, 0xA0, 0, 0xA1]) { AnimationFrames = [2], TextBank = ["Original enemy text"], PoseSource = StandingPose };
 
     [Fact]
+    public void Hosted_aa_uses_current_header_participants_across_every_physical_occurrence()
+    {
+        NativeBattleModelSequenceContact source = new(new(2), LeadAlly, LeadAlly);
+        NativeBattleContactPacket first = new(new(FifthEnemy, 0, 0, 0, 0, 23, 0), null) { Occurrence = new(4) };
+        NativeBattleContactPacket second = new(new(LastEnemy, 0, 0, 8, 0, 51, 0) { CoverSource = LastAlly },
+            new(FourthAlly, 0, 0, 8, 0, 5, 0) { CoverSource = MissingAlly }) { Occurrence = new(5) };
+
+        Assert.True(source.OwnsContacts([first, second]));
+        Assert.True((source with { Owner = FifthEnemy }).OwnsContacts([first, second]));
+        Assert.True((source with { Owner = LastEnemy }).OwnsContacts([first, second]));
+        Assert.True((source with { Owner = FourthAlly }).OwnsContacts([first, second]));
+        Assert.True((source with { Owner = LastAlly }).OwnsContacts([first, second]));
+        Assert.True((source with { Owner = MissingAlly }).OwnsContacts([first, second]));
+        Assert.True((source with { Owner = ForeignEnemy, ReflectedCaster = ForeignEnemy }).OwnsContacts([first, second]));
+        Assert.False((source with { Owner = ForeignEnemy }).OwnsContacts([first, second]));
+        Assert.False((source with { Owner = LastEnemy }).OwnsContacts([first]));
+        Assert.False((source with { Owner = LastAlly }).OwnsContacts([first]));
+    }
+
+    [Fact]
+    public void Hosted_ordinary_aa_waits_for_the_exact_descriptor_to_select_the_action_sequence()
+    {
+        BattleActionHeaderReference header = new(0);
+        var (queued, packetSlot) = NativeBattleDescriptorState.Clear().Enqueue(104, 0, NativeBattleEffectParameterWindow.HeaderBase);
+        var (descriptors, taskSlot) = queued.AppendTask(NativeBattleDescriptorTaskKind.Action104, packetSlot);
+        byte serial = descriptors.Packets[packetSlot].Serial;
+        BattlePresentationProcess.HostedPresentationInvocation action = new(1, packetSlot, serial, header);
+        NativeBattleActionGraphicsState ordinary = new(header, new BattleRetainedModelReference.CanonicalOwner(FifthEnemy), new(0), BattleRetainedModelSelection.Empty, BattleRetainedModelSelection.Empty, null, null, 0, null, 0x50BB00);
+        NativeBattleGraphicsState graphics = Graphics(Session(expanded: true)) with { ActionGraphics = ordinary, Descriptors = descriptors };
+
+        Assert.True(BattlePresentationProcess.IsOrdinaryActionSequencePending(graphics, action, header));
+        Assert.False(BattlePresentationProcess.IsOrdinaryActionSequencePending(graphics, action with { DescriptorSerial = unchecked((byte)(serial + 1)) }, header));
+        Assert.False(BattlePresentationProcess.IsOrdinaryActionSequencePending(graphics, action, header.Advance(1)));
+        Assert.False(BattlePresentationProcess.IsOrdinaryActionSequencePending(graphics with { ActionGraphics = ordinary with { Callback = 0x50A9A0 } }, action, header));
+
+        NativeBattleDescriptorTask task = descriptors.Tasks[taskSlot];
+        NativeBattleDescriptorState selected = descriptors with { Tasks = descriptors.Tasks.SetItem(taskSlot, task with { Payload = task.Payload.SetItem(1, 3) }) };
+        Assert.False(BattlePresentationProcess.IsOrdinaryActionSequencePending(graphics with { Descriptors = selected }, action, header));
+    }
+
+    [Fact]
     public void Bomb_director_and_source_sequence_share_one_logical_contact_in_the_current_frame()
     {
         NativeBattleContactPacket bomb = new(new(FifthEnemy, 0, 0, 0, 0, 0, 0), null) { Occurrence = new(4) };

@@ -29,6 +29,24 @@ internal static partial class Program
         first.LoadField(160, content, [], previousFieldId: 159);
         Require(first.Scene.PreviousFieldWord84 == 159, "The next actual field load retained an earlier script-written WORD84.");
 
+        byte[] byteReads = SyntheticProgram(
+            (Jsm.Opcode.LBL, 0), (Jsm.Opcode.PSHM_B, 84), (Jsm.Opcode.POPI_L, 3), (Jsm.Opcode.PSHSM_B, 84), (Jsm.Opcode.POPI_L, 4),
+            (Jsm.Opcode.PSHM_B, 85), (Jsm.Opcode.POPI_L, 5), (Jsm.Opcode.PSHSM_B, 85), (Jsm.Opcode.POPI_L, 6), (Jsm.Opcode.PSHM_W, 84), (Jsm.Opcode.POPI_L, 7),
+            (Jsm.Opcode.PSHN_L, 3), (Jsm.Opcode.WAIT, 0), (Jsm.Opcode.RET, 0));
+        EventEngine byteReader = new(new GameSession(new GameState()));
+        byteReader.LoadField(168, byteReads, [], previousFieldId: 0xC8AC);
+        JsonElement beforeByteReads = byteReader.Capture();
+        EventEngine reloadedBytes = new(new GameSession(new GameState()));
+        reloadedBytes.LoadField(168, byteReads, []);
+        reloadedBytes.Restore(beforeByteReads);
+        reloadedBytes.Step();
+        JsonElement read = reloadedBytes.Capture().GetProperty("Fibers")[0].GetProperty("Results");
+        Require(read.GetProperty("3").GetInt32() == 172 && read.GetProperty("4").GetInt32() == -84
+            && read.GetProperty("5").GetInt32() == 200 && read.GetProperty("6").GetInt32() == -56 && read.GetProperty("7").GetInt32() == 0xC8AC,
+            "Previous-field byte aliases must project the low and high bytes of the restored WORD with their respective signedness.");
+        Require(reloadedBytes.Scene.PreviousFieldWord84 == 0xC8AC && !reloadedBytes.EventMemory.Cells.ContainsKey(84) && !reloadedBytes.EventMemory.Cells.ContainsKey(85),
+            "Reading a previous-field byte must not introduce a second memory owner.");
+
         JsonNode malformed = JsonNode.Parse(resumed.Capture().GetRawText())!;
         SetCapturedCell(malformed, 84, 4, 160);
         string before = resumed.Capture().GetRawText();
