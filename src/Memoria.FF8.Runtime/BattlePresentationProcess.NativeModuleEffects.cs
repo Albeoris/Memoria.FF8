@@ -2,7 +2,7 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
-    private NativeBattleGraphicsState AdvanceNativeModuleEffects(NativeBattleGraphicsState graphics)
+    private NativeBattleGraphicsState AdvanceNativeModuleEffects(NativeBattleGraphicsState graphics, Action<NativeBattleModuleTask>? observeDrawSource = null)
     {
         if (graphics.OriginalEffect is { Binding.Effect: 18 } effect)
         {
@@ -30,7 +30,7 @@ public sealed partial class BattlePresentationProcess
             ReadModelRotation14 = index => graphics.ActorModels.Get(index).Rotation14 ?? throw new NotSupportedException("Native module effect requires the loaded model rotationWORD14."),
             TransformModelPosition = (index, local) => NativeBattlePoseMatrices.TransformModulePosition570CC0(graphics.ActorModels.Get(index), local),
             ReadModelTransform = index => graphics.ActorModels.Get(index).Transform ?? throw new NotSupportedException("Native module effect requires its model WORD36/38 transform owner.")
-        }, Dispatch, ObserveNativeModuleStack);
+        }, Dispatch, Observe);
         nativeCrtRandom = step.CrtRandomAfter;
         foreach (NativeBattleModuleDraw draw in step.Draws)
         {
@@ -41,6 +41,12 @@ public sealed partial class BattlePresentationProcess
             }
         }
         return graphics with { ModuleEffects = step.State, ModuleDraws = step.Draws };
+
+        void Observe(NativeBattleModuleTask task)
+        {
+            ObserveNativeModuleStack(task);
+            observeDrawSource?.Invoke(task);
+        }
 
         NativeBattleModuleCallback Dispatch(NativeBattleModuleState modules, int slot, NativeBattleModuleInputs inputs)
         {

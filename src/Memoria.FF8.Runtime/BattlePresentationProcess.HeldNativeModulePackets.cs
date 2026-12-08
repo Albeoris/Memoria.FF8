@@ -6,6 +6,8 @@ internal sealed record NativeBattleHeldModulePackets(long SourceCallback, Immuta
 {
     internal const string DirectBank = "HeldModuleDirect";
     internal const string SubmittedBank = "HeldModuleSubmitted";
+    internal NativeBattleHeldCastingFrame? Casting { get; init; }
+    internal bool RedrawHalfFrame { get; init; }
 }
 
 public sealed partial class BattlePresentationProcess
@@ -16,6 +18,7 @@ public sealed partial class BattlePresentationProcess
         internal NativeBattleHeldModulePackets? Replay { get; } = replay;
         internal ImmutableArray<NativeBattleModuleDraw> Draws { get; set; } = [];
         internal ImmutableArray<NativeBattleHeldEffectPacket> Direct { get; set; } = [];
+        internal NativeBattleHeldCastingFrame? Casting { get; set; }
     }
 
     private ModulePacketFrame? nextModulePacketFrame;
@@ -30,6 +33,12 @@ public sealed partial class BattlePresentationProcess
         nextModulePacketFrame = new(publish, null);
     }
 
+    internal void RedrawNextModuleEffectHalfFrame(NativeBattleHeldModulePackets packets)
+    {
+        ArgumentNullException.ThrowIfNull(packets);
+        ReplayNextModuleEffectPackets(packets with { RedrawHalfFrame = true });
+    }
+
     internal void ReplayNextModuleEffectPackets(NativeBattleHeldModulePackets packets)
     {
         ArgumentNullException.ThrowIfNull(packets);
@@ -40,6 +49,10 @@ public sealed partial class BattlePresentationProcess
         if (NativeGraphics?.Callback != checked(packets.SourceCallback + 1) || packets.SourceCallback < 0 || packets.Draws.IsDefault || packets.Direct.IsDefault || packets.Submitted.IsDefault)
         {
             throw new InvalidDataException("Held module packets require the preceding module list callback and its retained draws.");
+        }
+        if (packets.RedrawHalfFrame && (packets.Casting is null || !packets.Direct.IsEmpty))
+        {
+            throw new NotSupportedException("The selected module draws include an operation without an admitted halfway redraw.");
         }
         nextModulePacketFrame = new(null, packets);
     }
@@ -55,15 +68,41 @@ public sealed partial class BattlePresentationProcess
     {
         if (frame.Replay is { } replay)
         {
+            if (replay.RedrawHalfFrame)
+            {
+                NativeBattleHeldCastingFrame redraw = replay.Casting ?? throw new InvalidDataException("Held module redraw lost its casting source.");
+                frame.Draws = NativeBattleModuleState.RedrawCastingHalfFrame(replay.Draws, redraw);
+                return graphics with { ModuleDraws = frame.Draws };
+            }
             frame.Draws = replay.Draws;
             return ReplayModulePackets(graphics with { ModuleDraws = frame.Draws }, replay.Direct, NativeBattleHeldModulePackets.DirectBank, 0);
         }
         NativeBattleLogicalOrdering ordering = RequireModulePacketOrdering(graphics);
         using NativeBattleHeldPacketCapture capture = ordering.BeginHeldPacketCapture();
-        NativeBattleGraphicsState advanced = AdvanceNativeModuleEffects(graphics);
+        Dictionary<NativeBattlePilotVisualIdentity, NativeBattleHeldCastingTask> casting = new();
+        bool ambiguous = false;
+        NativeBattleGraphicsState advanced = AdvanceNativeModuleEffects(graphics, ObserveSource);
         frame.Draws = advanced.ModuleDraws;
         frame.Direct = capture.Complete();
+        if (!ambiguous && casting.Count != 0 && NativeCamera is { Projection: { } projection } camera)
+        {
+            ImmutableArray<NativeBattleHeldCastingTask?> tasks = frame.Draws.Select(draw => draw.PresentationOwnerEffect is null && draw.PilotIdentity is { } identity ? casting.GetValueOrDefault(Occurrence(identity)) : null).ToImmutableArray();
+            if (tasks.Any(task => task is not null) && !frame.Draws.Where((draw, index) => draw.Kind != NativeBattleModuleDrawKind.Sound && tasks[index] is null).Any())
+            {
+                frame.Casting = new(tasks, new(projection, camera.Roll), (graphics.Flags & 1) != 0);
+            }
+        }
         return advanced;
+
+        void ObserveSource(NativeBattleModuleTask task)
+        {
+            if (task.PresentationOwnerEffect is null && task.PilotIdentity is { Effect: 0 } identity && NativeBattleModuleState.HasCastingHalfFrame(task.Kind))
+            {
+                ambiguous |= !casting.TryAdd(Occurrence(identity), new(task.Kind, task.Payload));
+            }
+        }
+
+        static NativeBattlePilotVisualIdentity Occurrence(NativeBattlePilotVisualIdentity identity) => identity with { Primitive = 0, ResourceGeneration = 0 };
     }
 
     private NativeBattleGraphicsState FinishModulePacketFrame(NativeBattleGraphicsState graphics, ModulePacketFrame frame)
@@ -73,7 +112,11 @@ public sealed partial class BattlePresentationProcess
         {
             throw new InvalidDataException("Deferred module draws no longer match their source callback prefix.");
         }
-        if (frame.Replay is { } replay)
+        if (frame.Replay is { RedrawHalfFrame: true, Casting: { } casting })
+        {
+            graphics = SubmitNativeModulePackets(graphics, endExclusive: count, retainedView: casting.View);
+        }
+        else if (frame.Replay is { } replay)
         {
             graphics = ReplayModulePackets(graphics, replay.Submitted, NativeBattleHeldModulePackets.SubmittedBank, count);
         }
@@ -82,7 +125,7 @@ public sealed partial class BattlePresentationProcess
             NativeBattleLogicalOrdering ordering = RequireModulePacketOrdering(graphics);
             using NativeBattleHeldPacketCapture capture = ordering.BeginHeldPacketCapture(count);
             graphics = SubmitNativeModulePackets(graphics, endExclusive: count);
-            frame.Publish!(new(graphics.Callback, frame.Draws, frame.Direct, capture.Complete()));
+            frame.Publish!(new(graphics.Callback, frame.Draws, frame.Direct, capture.Complete()) { Casting = frame.Casting });
         }
         return graphics;
     }

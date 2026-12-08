@@ -126,6 +126,106 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void HeldInstalledCastingRedrawsTheFourRegisteredChildrenAcrossAFork()
+    {
+        using PreparedBattle fixture = new();
+        const string caster = "party-0";
+        BattleSession battle = fixture.CreateReady(caster);
+        SelectInstalledMagic(battle, caster, "Blizzard");
+        BattlePresentationProcess presentation = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
+        NativeBattleHeldModulePackets? observed = null;
+        for (int callback = 0; callback < 480; callback++)
+        {
+            presentation.CaptureNextModuleEffectPackets(packets => observed = packets);
+            battle.Tick();
+            if (observed is { Casting: { Frozen: false } casting } && MovingChildren(observed, casting).Count() == 4)
+            {
+                break;
+            }
+        }
+        NativeBattleHeldModulePackets held = Assert.IsType<NativeBattleHeldModulePackets>(observed);
+        NativeBattleHeldCastingFrame source = Assert.IsType<NativeBattleHeldCastingFrame>(held.Casting);
+        int[] moving = MovingChildren(held, source).ToArray();
+        Assert.Equal(4, moving.Length);
+        Assert.True(held.Draws.SequenceEqual(NativeBattleModuleState.RedrawCastingHalfFrame(held.Draws, source with { Frozen = true })));
+        Assert.Throws<InvalidDataException>(() => presentation.RedrawNextModuleEffectHalfFrame(held with { SourceCallback = held.SourceCallback - 1 }));
+        Assert.Throws<NotSupportedException>(() => presentation.RedrawNextModuleEffectHalfFrame(held with { Casting = null }));
+        presentation.RedrawNextModuleEffectHalfFrame(held);
+        BattleSession fork = battle.ForkForContinuation();
+        BattlePresentationProcess forkPresentation = Assert.IsType<BattlePresentationProcess>(fork.Presentation);
+        BattleSnapshot before = battle.CaptureForContinuation();
+        NativeBattleModuleState modules = presentation.Graphics.ModuleEffects;
+
+        battle.Tick();
+        fork.Tick();
+
+        Assert.Same(modules, presentation.Graphics.ModuleEffects);
+        foreach (int i in moving)
+        {
+            NativeBattleModuleDraw initial = held.Draws[i];
+            NativeBattleModuleDraw redraw = presentation.Graphics.ModuleDraws[i];
+            Assert.Equal(initial.PilotIdentity, redraw.PilotIdentity);
+            Assert.Equal(initial.Phase, redraw.Phase);
+            Assert.Equal(initial.MeshFlags, redraw.MeshFlags);
+            Assert.NotEqual(initial, redraw);
+            NativeBattleHeldCastingTask task = Assert.IsType<NativeBattleHeldCastingTask>(source.Tasks[i]);
+            switch (task.Kind)
+            {
+                case NativeBattleModuleKind.CastingRing5753A0:
+                {
+                    NativeBattleVector oldScale = Assert.IsType<NativeBattleVector>(initial.MeshScale);
+                    NativeBattleVector newScale = Assert.IsType<NativeBattleVector>(redraw.MeshScale);
+                    Assert.Equal(oldScale.Y + Word(task, 22) / 2, newScale.Y);
+                    Assert.Equal(oldScale.X, newScale.X);
+                    break;
+                }
+                case NativeBattleModuleKind.CastingGround575250:
+                {
+                    NativeBattleVector oldScale = Assert.IsType<NativeBattleVector>(initial.MeshScale);
+                    NativeBattleVector newScale = Assert.IsType<NativeBattleVector>(redraw.MeshScale);
+                    Assert.Equal(oldScale.X + Word(task, 18) / 2, newScale.X);
+                    Assert.Equal(newScale.X, newScale.Z);
+                    Assert.Equal(initial.MeshFade + 146, redraw.MeshFade);
+                    break;
+                }
+                case NativeBattleModuleKind.CastingParticle574F50:
+                    Assert.Equal(initial.Anchor!.Y + Word(task, 10) / 2, redraw.Anchor!.Y);
+                    Assert.Equal(initial.Scale, redraw.Scale);
+                    break;
+                case NativeBattleModuleKind.CastingTrail5751A0:
+                    Assert.Equal(initial.Anchor!.Y + Word(task, 10) / 2, redraw.Anchor!.Y);
+                    Assert.Equal(initial.Scale - 32, redraw.Scale);
+                    break;
+            }
+            Assert.Equal(redraw, forkPresentation.Graphics.ModuleDraws[i]);
+            string[] packets = Submitted(presentation, i);
+            if (task.Kind != NativeBattleModuleKind.CastingGround575250 || held.Submitted.Any(packet => packet.ModuleDraw == i))
+            {
+                Assert.NotEmpty(packets);
+            }
+            Assert.Equal(packets, Submitted(forkPresentation, i));
+        }
+        Assert.Equal(before.NativeCrtRandom, battle.CaptureForContinuation().NativeCrtRandom);
+        Assert.Equal(before.NativeCrtRandom, fork.CaptureForContinuation().NativeCrtRandom);
+        Assert.Throws<InvalidDataException>(() => presentation.RedrawNextModuleEffectHalfFrame(held));
+
+        static short Word(NativeBattleHeldCastingTask task, int offset) => System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(task.Payload.AsSpan().Slice(offset));
+
+        static IEnumerable<int> MovingChildren(NativeBattleHeldModulePackets packets, NativeBattleHeldCastingFrame casting)
+        {
+            System.Collections.Immutable.ImmutableArray<NativeBattleModuleDraw> redraw = NativeBattleModuleState.RedrawCastingHalfFrame(packets.Draws, casting);
+            return Enumerable.Range(0, redraw.Length)
+                .Where(i => casting.Tasks[i] is { } task && redraw[i] != packets.Draws[i] &&
+                    (task.Kind == NativeBattleModuleKind.CastingGround575250 || packets.Submitted.Any(packet => packet.ModuleDraw == i)))
+                .DistinctBy(i => casting.Tasks[i]!.Kind);
+        }
+
+        static string[] Submitted(BattlePresentationProcess process, int draw) => process.Graphics.PrimitiveFrame!.LastCommands
+            .Where(item => item.Command.ModuleDraw == draw && item.Command.Packet.Bank != NativeBattleHeldModulePackets.SubmittedBank)
+            .Select(item => string.Join(" ", item.Command.Words)).ToArray();
+    }
+
+    [Fact]
     public void HeldInstalledModuleDrawsKeepTheirDeferredSourceIndicesAcrossAFork()
     {
         using PreparedBattle fixture = new();
