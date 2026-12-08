@@ -17,7 +17,7 @@ public sealed partial class TripleTriadController
     private readonly IReadOnlyDictionary<int, int> collection;
     private readonly int[] opponent;
     private readonly List<int> deck = [];
-    private readonly int[] available;
+    private int[] available;
     private int[][] recentDecks = [];
     private bool completingRecentDeck;
     private UiView? view;
@@ -184,7 +184,22 @@ public sealed partial class TripleTriadController
     {
         int[] hand = recentDecks[deckIndex];
         int id = hand[slot];
-        return hand.Take(slot + 1).Count(card => card == id) <= collection.GetValueOrDefault(id);
+        return available.Contains(id) && hand.Take(slot + 1).Count(card => card == id) <= collection.GetValueOrDefault(id);
+    }
+
+    internal void RestrictRandomLevelSelection(TripleTriadRandomLevelSelection selection)
+    {
+        selection.Validate();
+        if (deck.Count != 0 || Match is not null)
+        {
+            throw new InvalidOperationException("The Random card pool must be resolved before deck selection.");
+        }
+        int[] filtered = available.Where(selection.Includes).ToArray();
+        if (filtered.Sum(id => collection[id]) < Options.HandSize)
+        {
+            throw new InvalidDataException("The Random level restriction does not contain a complete hand.");
+        }
+        available = filtered;
     }
 
     public void ChooseDeck(int index)
@@ -274,7 +289,7 @@ public sealed partial class TripleTriadController
 
     public void RestoreDeck(IReadOnlyList<int> selected)
     {
-        if (Match is not null || selected.Count > Options.HandSize || selected.GroupBy(id => id).Any(group => collection.GetValueOrDefault(group.Key) < group.Count()))
+        if (Match is not null || selected.Count > Options.HandSize || selected.GroupBy(id => id).Any(group => !available.Contains(group.Key) || collection.GetValueOrDefault(group.Key) < group.Count()))
         {
             throw new InvalidDataException("Saved Triple Triad selection exceeds its original collection.");
         }

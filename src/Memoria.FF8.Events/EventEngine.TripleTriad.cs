@@ -14,6 +14,8 @@ public sealed record NativeTripleTriadRequest(int Version, int FieldId, string P
     public int HandSize { get; init; } = 5;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TripleTriadClockSetup? TurnClock { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UseRandomLevelSelection { get; init; }
 
     [JsonIgnore]
     public TripleTriadRules Rules => DecodeRules(NativeRuleMask);
@@ -72,7 +74,8 @@ public sealed partial class EventEngine
             Width = services.GameplayPreferences.TripleTriad.Width,
             Height = services.GameplayPreferences.TripleTriad.Height,
             HandSize = services.GameplayPreferences.TripleTriad.HandSize,
-            TurnClock = ReadTripleTriadClock()
+            TurnClock = ReadTripleTriadClock(),
+            UseRandomLevelSelection = services.GameplayPreferences.Tuning.UseTripleTriadRandomLevel && (raw[1] & 8) != 0
         };
     }
 
@@ -167,6 +170,10 @@ public sealed partial class EventEngine
         }
         ImmutableArray<int> raw = request.RawOperands;
         request.TurnClock?.Validate();
+        if (request.UseRandomLevelSelection && (raw[1] & 8) == 0)
+        {
+            throw new InvalidDataException("A saved Random level selection requires the original Random rule.");
+        }
         // AvailableCards is the original CARDGAME count retained in R0 above; rematch settlements may change the current inventory.
         if (request.OpponentOwner != unchecked((byte)raw[0]) || request.NativeRuleMask != raw[1] || request.TradeRule != unchecked((byte)raw[2]) || request.RareChance != unchecked((byte)raw[3]) || request.Argument4 != unchecked((byte)raw[4]) || request.Argument5 != unchecked((byte)raw[5]) || request.CommonLevelMask != unchecked((byte)raw[6]))
         {

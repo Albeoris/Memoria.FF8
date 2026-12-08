@@ -17,6 +17,8 @@ public sealed record NativeTripleTriadPlayState
     public int? ProtectedCommonCardMaximumId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TripleTriadTurnClock? TurnClock { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TripleTriadRandomLevelSelection? RandomLevelSelection { get; init; }
     [JsonRequired]
     public required int Version { get; init; }
     [JsonRequired]
@@ -60,6 +62,11 @@ public sealed record NativeTripleTriadPlayState
             throw new InvalidDataException("Native Triple Triad match arrays are incomplete.");
         }
         TurnClock?.Validate(HandSize);
+        RandomLevelSelection?.Validate();
+        if (RandomLevelSelection is { } selection && (!RulesAccepted || RedrawsUsed != 0 || SelectedCards.Any(card => !selection.Includes(card))))
+        {
+            throw new InvalidDataException("A saved manually selected Random hand disagrees with its level restriction.");
+        }
         if (Match?.ForfeitingPlayer is not (null or 0) || (TurnClock?.Expired == true) != (Match?.ForfeitingPlayer == 0)
             || TurnClock is { PlacementRemainingMicroseconds: > 0 } && (Match is not { CurrentPlayer: 1 } || Match.Board.All(card => card is null) || RewardParticipants is not null))
         {

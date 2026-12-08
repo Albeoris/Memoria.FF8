@@ -12,6 +12,103 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class TripleTriadRematchInventoryTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LevelBasedRandomDealsCommonOpponentFirstAndRestoresManualDeck(bool enoughLowerCards)
+    {
+        string directory = TestResources.GameDirectory;
+        Assert.SkipUnless(Directory.Exists(directory), "Installed card resources are required.");
+        NativeCardInventory cards = NativeCardInventory.CreateNewGame();
+        int[] lower = enoughLowerCards ? [0, 1, 2] : [0];
+        foreach (int id in lower.Concat([11, 12, 33, 34, 35, 36, 37, 85]))
+        {
+            cards = cards.Acquire(id, out _);
+        }
+        cards = cards.Transfer(85, 51, out _);
+        GameSession cold = GameSession.CreateColdProcess();
+        cold.StartNewGame();
+        GameSession session = new(cold.State with
+        {
+            Scene = SceneKind.Field,
+            FieldId = 147,
+            FieldLoadContext = NativeFieldLoadContext.FromOriginalSave(147),
+            CardInventory = cards,
+            SeeD = null,
+            GameplayPreferences = cold.State.GameplayPreferences with { TripleTriad = new TripleTriadSettings { RandomRedraws = 2 } },
+            WorldControls = NativeWorldControlState.CreateNewGame() with { EventFlags104 = 0x10 }
+        });
+        string path = TestResources.ArtifactFile($"level-based-random-mod-{enoughLowerCards}.json");
+        File.WriteAllText(path, """{"id":"test-level-based-random","name":"Test","package":"Test","description":{"en":"Test level-based Random."}}""");
+        ModPackage package = new("Memoria/test-level-based-random", "Test", ModFormat.Memoria, null, true, ModEffectiveStatus.Active, ".") { Descriptor = NativeModDescriptor.Read(path) };
+        ModFile rules = new(package.Id, ModFormat.Memoria, NativeGameplayRules.PayloadPath, 1, () => """{"schemaVersion":1,"tuning":[{"setting":"UseTripleTriadRandomLevel","value":1},{"setting":"ProtectedCommonCardMaximumId","value":10}]}"""u8.ToArray());
+        GameplayTuningPolicy policy = GameplayTuningPolicy.FromCatalog(new(1, [package], [rules]));
+        using GameWorld world = CreateWorld(session, directory, TripleTriadTradeRule.One, true, 147, 51, policy, commonLevelMask: 2);
+        Assert.True(world.Events.TalkTo(0, true));
+        world.Events.Step();
+        TripleTriadController controller = world.EnsureTripleTriad()!;
+        for (int tick = 0; tick < 45 && controller.AwaitingRules; tick++)
+        {
+            world.AdvanceTripleTriadPrompt(0);
+        }
+        NativeTripleTriadPlayState play = session.State.TripleTriadPlay!;
+        Assert.True(world.Events.PendingTripleTriad!.UseRandomLevelSelection);
+        uint seed = play.DealRandomState!.Value;
+        TripleTriadOpponentHand expectedOpponent = TripleTriadOpponentGenerator.Generate(cards, 0, 200, 2, seed);
+        Assert.Equal(expectedOpponent.Cards, play.OpponentHand);
+        Assert.All(play.OpponentHand, id => Assert.InRange(id, 11, 21));
+        uint choiceSeed = new TripleTriadRandom(expectedOpponent.RandomState).Draw(out _).State;
+        Assert.Equal(choiceSeed, play.RandomState);
+        Assert.Equal(new TripleTriadRandomLevelSelection(2, enoughLowerCards ? (byte)3 : (byte)0), play.RandomLevelSelection);
+        Assert.Empty(controller.Deck);
+        Assert.False(controller.Redraw());
+        controller.ChooseCard(33);
+        Assert.Equal(!enoughLowerCards, controller.Deck.Contains(33));
+        controller.ChooseCard(0);
+        Assert.Contains(0, controller.Deck);
+        Assert.Equal(choiceSeed, session.State.TripleTriadPlay!.RandomState);
+        string save = TestResources.ArtifactFile($"random-level-selection-{enoughLowerCards}.json");
+        session.Save(save);
+        if (enoughLowerCards)
+        {
+            NativeTripleTriadPlayState current = session.State.TripleTriadPlay!;
+            GameSession changedPool = new(session.State with { TripleTriadPlay = current with { RandomLevelSelection = new TripleTriadRandomLevelSelection(2, 0) } });
+            using GameWorld invalidWorld = CreateWorld(changedPool, directory, TripleTriadTradeRule.One, true, 147, 51, policy, commonLevelMask: 2);
+            Assert.Throws<InvalidDataException>(() => invalidWorld.EnsureTripleTriad());
+        }
+        GameSession restored = new(GameSession.Load(save));
+        using GameWorld resumedWorld = CreateWorld(restored, directory, TripleTriadTradeRule.One, true, 147, 51, policy, commonLevelMask: 2);
+        TripleTriadController resumed = resumedWorld.EnsureTripleTriad()!;
+        Assert.Equal(controller.Deck.ToArray(), resumed.Deck.ToArray());
+        Assert.Equal(controller.Available.ToArray(), resumed.Available.ToArray());
+        foreach (int id in enoughLowerCards ? new[] { 1, 2, 11, 12 } : new[] { 34, 35, 36 })
+        {
+            resumed.ChooseCard(id);
+        }
+        Assert.NotNull(resumed.Match);
+        Assert.False(resumed.CanRedraw);
+        Assert.Equal(TripleTriadPreparation.TossStartingSide(choiceSeed).RandomState, restored.State.TripleTriadPlay!.RandomState);
+        if (resumed.Match.CurrentPlayer == 1)
+        {
+            Assert.True(resumed.AdvanceOpponent());
+        }
+        Assert.True(resumed.CompleteInstantly(true));
+        resumed.Navigate(UiKey.Confirm);
+        resumed.SelectTradeCard(0);
+        Assert.True(resumed.AwaitingReplay);
+        resumed.Navigate(UiKey.Confirm);
+        TripleTriadController replay = resumedWorld.EnsureTripleTriad()!;
+        NativeTripleTriadPlayState replayPlay = restored.State.TripleTriadPlay!;
+        Assert.True(replayPlay.IsReplay);
+        Assert.Empty(replay.Deck);
+        Assert.False(replay.Redraw());
+        TripleTriadOpponentHand replayOpponent = TripleTriadOpponentGenerator.Generate(restored.CardInventory!, 0, 200, 2, replayPlay.DealRandomState!.Value);
+        Assert.Equal(replayOpponent.Cards, replayPlay.OpponentHand);
+        var (replaySelection, replayRandomState) = TripleTriadRandomLevelSelection.Roll(restored.CardInventory!, 2, replayOpponent.RandomState, 5);
+        Assert.Equal(replaySelection, replayPlay.RandomLevelSelection);
+        Assert.Equal(replayRandomState, replayPlay.RandomState);
+    }
+
     [Fact]
     public void TimedHumanPlacementResumesBeforeAwardingIncrementAndExpirySettles()
     {
@@ -580,11 +677,11 @@ public sealed class TripleTriadRematchInventoryTests
         return GameplayTuningPolicy.FromCatalog(new(1, [package], [rules]));
     }
 
-    private static GameWorld CreateWorld(GameSession session, string directory, TripleTriadTradeRule rule, bool randomDeck, int fieldId = 600, int owner = 121, GameplayTuningPolicy? policy = null)
+    private static GameWorld CreateWorld(GameSession session, string directory, TripleTriadTradeRule rule, bool randomDeck, int fieldId = 600, int owner = 121, GameplayTuningPolicy? policy = null, int commonLevelMask = 127)
     {
         GameWorld world = new(session, directory, readGameplayPolicy: policy is null ? null : () => policy);
         List<(Jsm.Opcode Opcode, int Parameter)> operations = [(Jsm.Opcode.LBL, 0), (Jsm.Opcode.RET, 8), (Jsm.Opcode.LBL, 1), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8), (Jsm.Opcode.LBL, 2)];
-        operations.AddRange(new[] { owner, randomDeck ? 9 : 1, (int)rule, 200, 7, 4, 127 }.Select(value => (Jsm.Opcode.PSHN_L, value)));
+        operations.AddRange(new[] { owner, randomDeck ? 9 : 1, (int)rule, 200, 7, 4, commonLevelMask }.Select(value => (Jsm.Opcode.PSHN_L, value)));
         operations.AddRange([(Jsm.Opcode.CARDGAME, 0), (Jsm.Opcode.RET, 8)]);
         byte[] bytes = new byte[18 + operations.Count * 4];
         bytes[3] = 1;

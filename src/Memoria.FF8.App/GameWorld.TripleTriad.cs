@@ -97,14 +97,21 @@ internal sealed partial class GameWorld
         string CardName(int id) => CrossoverCardKey.TryFromMatchId(id, out CrossoverCardKey key) ? cards.CrossoverCards![key.EnemyId].Definition.Name : tripleTriadCatalog.Name(id);
         TripleTriadController controller = new(definitions, collection, play.OpponentHand, CardName, request.Rules, options: options);
         controller.TurnClock = play.TurnClock;
-        controller.RestoreRedrawsUsed(play.RedrawsUsed);
-        controller.RedrawHand = () =>
+        if (play.RandomLevelSelection is { } selection)
         {
-            NativeTripleTriadPlayState current = session.State.TripleTriadPlay!;
-            TripleTriadPreparedHand hand = TripleTriadPreparation.SelectRandomHand(cards, current.RandomState, options.HandSize);
-            session.SetTripleTriadPlay(current with { RandomState = hand.RandomState, RedrawsUsed = current.RedrawsUsed + 1 });
-            return hand.Cards;
-        };
+            controller.RestrictRandomLevelSelection(selection);
+        }
+        controller.RestoreRedrawsUsed(play.RedrawsUsed);
+        if (!request.UseRandomLevelSelection)
+        {
+            controller.RedrawHand = () =>
+            {
+                NativeTripleTriadPlayState current = session.State.TripleTriadPlay!;
+                TripleTriadPreparedHand hand = TripleTriadPreparation.SelectRandomHand(cards, current.RandomState, options.HandSize);
+                session.SetTripleTriadPlay(current with { RandomState = hand.RandomState, RedrawsUsed = current.RedrawsUsed + 1 });
+                return hand.Cards;
+            };
+        }
         controller.ConfigureCardModHints(tripleTriadCatalog.Refinements, GameSession.CanUseCardMod(session.State.CharacterVitals), session.State.GameplayPreferences.CardModOnce, session.State.RefinedCardIds, cards.CrossoverCards);
         controller.CreateMatch = selected =>
         {
@@ -196,8 +203,12 @@ internal sealed partial class GameWorld
         if (prompt.Phase == TripleTriadPromptPhase.Accepted)
         {
             NativeTripleTriadRequest request = Events.PendingTripleTriad!;
-            TripleTriadOpponentHand opponent = TripleTriadOpponentGenerator.Generate(session.CardInventory!, request.OpponentOwner, request.RareChance, request.CommonLevelMask, prompt.RandomState, play.HandSize);
-            session.SetTripleTriadPlay(play with { Prompt = prompt, RandomState = opponent.RandomState, RulesAccepted = true, DealRandomState = prompt.RandomState, OpponentHand = opponent.Cards.ToArray() });
+            var (opponent, selection, randomState) = PrepareTripleTriadDecks(request, session.CardInventory!, prompt.RandomState, play.HandSize);
+            session.SetTripleTriadPlay(play with { Prompt = prompt, RandomState = randomState, RulesAccepted = true, DealRandomState = prompt.RandomState, OpponentHand = opponent.Cards.ToArray(), RandomLevelSelection = selection });
+            if (selection is not null)
+            {
+                controller.RestrictRandomLevelSelection(selection);
+            }
             controller.CompleteRulesPrompt(true);
         }
         else if (prompt.Phase == TripleTriadPromptPhase.Cancelled)
@@ -246,18 +257,18 @@ internal sealed partial class GameWorld
         {
             return;
         }
-        if (play.RedrawsUsed > 0 && !request.Rules.HasFlag(TripleTriadRules.Random))
+        if (play.RedrawsUsed > 0 && (!request.Rules.HasFlag(TripleTriadRules.Random) || request.UseRandomLevelSelection))
         {
             throw new InvalidDataException("Only a Random-rule hand can use redraws.");
         }
-        TripleTriadOpponentHand expectedOpponent = TripleTriadOpponentGenerator.Generate(cards, request.OpponentOwner, request.RareChance, request.CommonLevelMask, play.DealRandomState!.Value, play.HandSize);
-        if (!play.OpponentHand.SequenceEqual(expectedOpponent.Cards))
+        var (expectedOpponent, expectedSelection, dealRandomState) = PrepareTripleTriadDecks(request, cards, play.DealRandomState!.Value, play.HandSize);
+        if (!play.OpponentHand.SequenceEqual(expectedOpponent.Cards) || expectedSelection != play.RandomLevelSelection)
         {
             throw new InvalidDataException("Saved Triple Triad opponent hand disagrees with its native deal.");
         }
-        uint initialBoardSeed = expectedOpponent.RandomState;
+        uint initialBoardSeed = dealRandomState;
         TripleTriadPreparedHand? expectedPlayer = null;
-        if (request.Rules.HasFlag(TripleTriadRules.Random) && play.SelectedCards.Length != 0)
+        if (request.Rules.HasFlag(TripleTriadRules.Random) && !request.UseRandomLevelSelection && play.SelectedCards.Length != 0)
         {
             expectedPlayer = TripleTriadPreparation.SelectRandomHand(cards, expectedOpponent.RandomState, play.HandSize);
             initialBoardSeed = expectedPlayer.RandomState;
@@ -294,10 +305,22 @@ internal sealed partial class GameWorld
                 }
             }
         }
-        else if (play.RandomState != expectedOpponent.RandomState)
+        else if (play.RandomState != dealRandomState)
         {
             throw new InvalidDataException("An unfinished manual selection has consumed unexpected native random draws.");
         }
+    }
+
+    private static (TripleTriadOpponentHand Opponent, TripleTriadRandomLevelSelection? Selection, uint RandomState) PrepareTripleTriadDecks(NativeTripleTriadRequest request, NativeCardInventory cards, uint seed, int handSize)
+    {
+        byte rareOwner = request.UseRandomLevelSelection ? (byte)0 : request.OpponentOwner;
+        TripleTriadOpponentHand opponent = TripleTriadOpponentGenerator.Generate(cards, rareOwner, request.RareChance, request.CommonLevelMask, seed, handSize);
+        if (!request.UseRandomLevelSelection)
+        {
+            return (opponent, null, opponent.RandomState);
+        }
+        var (selection, randomState) = TripleTriadRandomLevelSelection.Roll(cards, request.CommonLevelMask, opponent.RandomState, handSize);
+        return (opponent, selection, randomState);
     }
 
     private void CaptureTripleTriad()
@@ -396,7 +419,7 @@ internal sealed partial class GameWorld
         NativeTripleTriadRequest request = Events.PendingTripleTriad!;
         TripleTriadSettings options = tripleTriad!.Options;
         uint seed = inventory.TripleTriadRandomState!.Value;
-        TripleTriadOpponentHand opponent = TripleTriadOpponentGenerator.Generate(inventory, request.OpponentOwner, request.RareChance, request.CommonLevelMask, seed, options.HandSize);
+        var (opponent, selection, randomState) = PrepareTripleTriadDecks(request, inventory, seed, options.HandSize);
         NativeTripleTriadPlayState play = new()
         {
             Version = 1,
@@ -409,9 +432,10 @@ internal sealed partial class GameWorld
             TurnClock = request.TurnClock?.Start(),
             RequestIdentity = TripleTriadIdentity(request),
             InitialRandomState = seed,
-            RandomState = opponent.RandomState,
+            RandomState = randomState,
             DealRandomState = seed,
             OpponentHand = opponent.Cards.ToArray(),
+            RandomLevelSelection = selection,
             SelectedCards = [],
             RulesAccepted = true,
             IsReplay = true,
@@ -426,7 +450,7 @@ internal sealed partial class GameWorld
 
     private void SelectTripleTriadRandomHand(TripleTriadController controller, NativeCardInventory cards, NativeTripleTriadRequest request)
     {
-        if (!request.Rules.HasFlag(TripleTriadRules.Random))
+        if (!request.Rules.HasFlag(TripleTriadRules.Random) || request.UseRandomLevelSelection)
         {
             return;
         }

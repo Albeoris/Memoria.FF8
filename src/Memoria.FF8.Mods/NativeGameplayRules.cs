@@ -64,7 +64,8 @@ public enum NativeGameplaySetting
     ForceLimitOncePerTurn,
     ProtectedCommonCardMaximumId,
     CountFieldItemTransfers,
-    UseTripleTriadTurnClock
+    UseTripleTriadTurnClock,
+    UseTripleTriadRandomLevel
 }
 
 public sealed record NativeGameplayOverride([property: JsonRequired] NativeGameplaySetting Setting, [property: JsonRequired] decimal Value);
@@ -87,6 +88,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
     internal const string LimitTurnPolicyCapability = "native-limit-turn-policy-v1";
     internal const string CardProtectionCapability = "native-card-protection-v1";
     internal const string TripleTriadTurnClockCapability = "native-triple-triad-turn-clock-v1";
+    internal const string TripleTriadRandomLevelCapability = "native-triple-triad-random-level-v1";
     internal const string ExperienceDistributionCapability = "native-experience-distribution-v1";
     internal const string CountedFieldItemsCapability = "native-counted-field-items-v1";
     public const string PayloadPath = "gameplay/rules.json";
@@ -331,6 +333,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             NativeGameplaySetting.UseRegularRenzokukenAgainstStoppedTargets => tuning with { UseRegularRenzokukenAgainstStoppedTargets = Boolean(value) },
             NativeGameplaySetting.CountFieldItemTransfers => tuning with { CountFieldItemTransfers = Boolean(value) },
             NativeGameplaySetting.UseTripleTriadTurnClock => tuning with { UseTripleTriadTurnClock = Boolean(value) },
+            NativeGameplaySetting.UseTripleTriadRandomLevel => tuning with { UseTripleTriadRandomLevel = Boolean(value) },
             NativeGameplaySetting.SharedExperienceScaleLimit => tuning with { SharedExperienceScaleLimit = Integer(value) },
             NativeGameplaySetting.IndividualBattleExperience => tuning with { IndividualBattleExperience = Boolean(value) },
             NativeGameplaySetting.ReserveExperienceDivisor => tuning with { ReserveExperienceDivisor = Integer(value) },

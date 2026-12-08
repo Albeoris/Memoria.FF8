@@ -240,6 +240,10 @@ Set `UseTripleTriadTurnClock` to 1 in the `tuning` array to give `CARDGAME` an o
 
 The clock runs on the human player's turn and carries through standalone saves. It resets for a new round of Sudden Death. The display rounds positive seconds up and gives one more second at zero before awarding the other side the round. The active trade rule then uses that outcome and the board's actual card ownership. Compatibility companions using this operation declare `native-triple-triad-turn-clock-v1`.
 
+### Triple Triad Random levels
+
+Set `UseTripleTriadRandomLevel` to 1 in the `tuning` array to change deals with the native Random rule. The opponent draws common cards first. The same saved card RNG then rolls one of the opponent's common levels, and the player selects their own hand. The allowed levels start at the rolled level and extend through lower levels until they can supply the full hand. The selection becomes unrestricted if those levels cannot supply enough copies. Automatic redraws are available only with the ordinary random-hand rule. Compatibility companions using the level-based operation declare `native-triple-triad-random-level-v1`.
+
 ### Limit rolls per ATB cycle
 
 Set `ForceLimitOncePerTurn` to 1 in the `tuning` array to enable the existing Limit once per turn rule. The first selection for each ready character records the crisis result, including zero, and subsequent selections use it until that character's ATB resets. This setting leaves the player's saved preference in place and applies to newly started battles. A compatibility companion using it declares `native-limit-turn-policy-v1` in its required capabilities.
