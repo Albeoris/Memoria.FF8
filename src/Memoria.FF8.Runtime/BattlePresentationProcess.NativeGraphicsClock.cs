@@ -275,8 +275,13 @@ public sealed partial class BattlePresentationProcess
         foreach (NativeBattleContactPacket packet in graphics.PendingContacts)
         {
             NativeBattleContactHalf primary = packet.Primary;
-            uint rawStatus = services.Facts[primary.Recipient]!.RawBattleStatuses!.Value;
-            NativeBattleContactEffectPlan plan = NativeBattleContactEffects.Plan(primary, graphics.ActorModels, rules, rawStatus);
+            NativeBattleModelActorFacts target = services.Facts[primary.Recipient]!;
+            NativeBattleContactEffectPlan plan = NativeBattleContactEffects.Plan(primary, graphics.ActorModels, rules, target.RawBattleStatuses!.Value);
+            if (!target.IsParty && (primary.HitFlags & 4) != 0 && NativeEffectMemory is { Active: 1 } memory &&
+                graphics.OriginalEffect is { Binding.SuppressedMissInnateStatuses: ushort mask } effect && memory.SelectedIndex == effect.SelectedIndex && (target.InnateSavedStatuses & mask) != 0)
+            {
+                plan = plan with { ContactFlags = (ushort)(plan.ContactFlags | 1) };
+            }
             if (publishLogicalContact)
             {
                 services.EmitContact(packet, ReadHostedRenzokukenContact(packet), origin, hostedPresentationInvocation, sequenceContact, primaryPopupReached: plan.Loaded);

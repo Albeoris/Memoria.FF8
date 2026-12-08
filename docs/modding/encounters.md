@@ -143,3 +143,5 @@ The camera is one encounter-wide semantic target. Independent documents writing 
 
 
 The `native-effect-presentation-v1` operation `single-target-particle-delay` selects the Fire director's spawn schedule for effect 2. Set `singleTargetParticleDelay.randomRange` to a nonzero byte and `indexStep` to a byte. Each of the four particles uses one existing CRT draw modulo the range, plus its zero-based index times the step. The multiple-target director has its own schedule.
+
+The `suppress-miss-on-innate-status` operation takes an `effect` (1–400) and a nonzero 16-bit `innateSavedStatusMask`. During the selected effect, a primary miss against an enemy with a matching innate status sets the popup's suppression flag. The regular presentation rules still decide whether a forced popup takes priority. Combat receives the original contact and its status result. Compatibility manifests can require the `native-innate-status-miss-feedback-v1` capability for this operation.

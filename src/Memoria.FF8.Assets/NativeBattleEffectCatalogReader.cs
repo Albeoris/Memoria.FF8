@@ -201,6 +201,11 @@ public sealed partial class GameAssets
         {
             int index = catalog[requestedEffect - 1].Entry == 0 ? 0 : requestedEffect - 1;
             NativeBattleEffectBinding binding = catalog[index];
+            if (binding.Effect == requestedEffect && NativeEffectPresentationPolicies.SuppressedMissInnateStatuses(this.resources, requestedEffect) is ushort mask)
+            {
+                binding = binding with { SuppressedMissInnateStatuses = mask };
+                catalog = catalog.SetItem(index, binding);
+            }
             if (binding.Effect == 32)
             {
                 binding = binding with { ProtectResources = ReadNativeProtectResources() };

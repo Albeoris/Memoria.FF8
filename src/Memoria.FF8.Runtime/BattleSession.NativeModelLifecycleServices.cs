@@ -15,6 +15,7 @@ public sealed partial class BattleSession
             NativeBattleModelActorFacts captured = new(actor.Id, actor.IsPlayer, actor.ModelId, actor.NativeStatusTimers[12], actor.NativeStatusTimers[10])
             {
                 EnemyMessages = actor.NativeAi?.Texts,
+                InnateSavedStatuses = actor.NativeTemplate?.NativeStatusAllocation?.Saved ?? 0,
                 RawBattleStatuses = NativeBattleStatusBits(actor),
                 CurrentHp = actor.CurrentHp,
                 MaximumHp = actor.MaximumHp
@@ -56,6 +57,7 @@ public sealed partial class BattleSession
                 PresentationSavedStatus = actor.NativePresentationStatus.Saved,
                 PresentationBattleStatus = actor.NativePresentationStatus.Battle,
                 Information246 = actor.NativeInformation246,
+                InnateSavedStatuses = actor.NativeTemplate?.NativeStatusAllocation?.Saved ?? 0,
                 PendingAllocationStatistics = actor.NativeAllocationPendingStatistics
             });
         }

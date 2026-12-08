@@ -78,6 +78,7 @@ internal static class CompatibilityPackages
         ProfileAdmissionContract,
         SourceLibrariesCapability,
         StartupArtworkSlides.Contract,
+        NativeEffectPresentationPolicies.InnateStatusMissFeedbackCapability,
         NativeActionFormulaResources.TargetMissingHpPowerCapability,
         BattleStatusTimingMods.ClassicWaitConfigCapability,
         NativeGameplayRules.Contract,

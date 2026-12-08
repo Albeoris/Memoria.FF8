@@ -9,6 +9,7 @@ internal sealed record NativeBattleModelActorFacts(string ActorId, bool IsParty,
     internal int? CurrentHp { get; init; }
     internal int? MaximumHp { get; init; }
     internal byte? Information246 { get; init; }
+    internal ushort InnateSavedStatuses { get; init; }
     internal ushort SavedStatus { get; init; }
     internal ushort? PresentationSavedStatus { get; init; }
     internal uint? PresentationBattleStatus { get; init; }

@@ -120,6 +120,32 @@ public sealed class NativeBattleHostedContactGraphicsTests
         Assert.Equal(packet, Assert.Single(Contacts(session)));
     }
 
+    [Theory]
+    [InlineData(64, 64, true, true, 4, false)]
+    [InlineData(64, 0, true, true, 4, true)]
+    [InlineData(0, 64, true, true, 4, true)]
+    [InlineData(64, 64, false, true, 4, true)]
+    [InlineData(64, 64, true, false, 4, true)]
+    [InlineData(64, 64, true, true, 0, true)]
+    [InlineData(64, 64, true, true, 20, true)]
+    public void EffectMissFeedbackUsesTheActiveEffectAndInnateEnemyStatus(ushort mask, ushort innate, bool active, bool matchingEffect, byte hitFlags, bool showsPrimary)
+    {
+        var (session, graphics) = Fixture(expanded: false);
+        BattleModelOwner ally = new BattlePartyActorModel(new("ally-0"));
+        NativeBattleModelLifecycleServices captured = session.CaptureModelLifecycleServices(graphics.ActorModels.Roster);
+        NativeBattleModelLifecycleServices services = new(captured.Facts.SetItem(FirstEnemy, captured.Facts[FirstEnemy] with { InnateSavedStatuses = innate, SavedStatus = 64 }));
+        NativeBattleHostedTestFixture.SetProperty(session.Presentation!, nameof(BattlePresentationProcess.NativeEffectMemory),
+            NativeBattleEffectMemory.FromColdProcess() with { Active = active ? 1 : 0, SelectedIndex = matchingEffect ? 295 : 0 });
+        NativeBattleEffectBinding binding = new(296, 1, 0) { SuppressedMissInnateStatuses = mask == 0 ? null : mask };
+        NativeBattleContactPacket packet = new(new(FirstEnemy, 5, 0, hitFlags, 0, 0, 0), new(ally, 5, 0, 4, 0, 0, 0));
+        NativeBattleGraphicsState result = Consume(session, graphics with { OriginalEffect = new(296, 295, binding, null, null), PendingContacts = [packet] }, services);
+        var text = result.Effects.Slots.Where(task => task.Kind == NativeBattleEffectKind.DamageText5069B0).ToArray();
+        Assert.Equal(showsPrimary, text.Any(task => task.ModelOwner == FirstEnemy));
+        Assert.Contains(text, task => task.ModelOwner == ally && task.Glyphs.SequenceEqual(new byte[] { 16, 0 }));
+        Assert.Equal(packet, Assert.Single(Contacts(session)));
+        Assert.Equal(packet, Assert.Single(services.ReadOrderedReceipts().OfType<NativeBattlePresentationContactReceived>()).Packet);
+    }
+
     private static (BattleSession Session, NativeBattleGraphicsState Graphics) Fixture(bool expanded, bool hole = false)
     {
         BattleDefinition definition = new()
@@ -155,7 +181,7 @@ public sealed class NativeBattleHostedContactGraphicsTests
 
     private static NativeBattleGraphicsState Consume(BattleSession session, NativeBattleGraphicsState graphics, NativeBattleModelLifecycleServices services)
     {
-        return (NativeBattleGraphicsState)typeof(BattlePresentationProcess).GetMethod("ConsumeHostedNativeGraphicsContacts", PrivateInstance)!.Invoke(session.Presentation!, [graphics, services, NativeBattleContactOrigin.Ordinary])!;
+        return (NativeBattleGraphicsState)typeof(BattlePresentationProcess).GetMethod("ConsumeHostedNativeGraphicsContacts", PrivateInstance)!.Invoke(session.Presentation!, [graphics, services, NativeBattleContactOrigin.Ordinary, null])!;
     }
 
     private static List<NativeBattleContactPacket> Contacts(BattleSession session) => (List<NativeBattleContactPacket>)typeof(BattlePresentationProcess).GetField("presentationContacts", PrivateInstance)!.GetValue(session.Presentation!)!;

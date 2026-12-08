@@ -297,7 +297,7 @@ public sealed class CompatibilityDistributionTests : IDisposable
         }
         ResourceService selected = new(installed);
         selected.Prepare(null, encodedResources: resources).Commit();
-        if (pinned.RequiredCapabilities.Contains(NativeEffectProgramAliases.Contract) || pinned.RequiredCapabilities.Contains(NativeActionFormulaResources.TargetMissingHpPowerCapability))
+        if (pinned.RequiredCapabilities.Contains(NativeEffectProgramAliases.Contract) || pinned.RequiredCapabilities.Contains(NativeActionFormulaResources.TargetMissingHpPowerCapability) || pinned.RequiredCapabilities.Contains(NativeEffectPresentationPolicies.InnateStatusMissFeedbackCapability))
         {
             Assert.True(NativeTableMods.TryBuildResources(runtime.Catalog, selected, out IReadOnlyList<EncodedResource> tables, out _, out IReadOnlyList<ModDiagnostic> tableDiagnostics), string.Join("\n", tableDiagnostics.Select(issue => issue.Message)));
             EncodedResource[] aliases = tables.Where(resource => resource.Content.Format == NativeEffectProgramAliases.Contract).ToArray();
@@ -309,6 +309,19 @@ public sealed class CompatibilityDistributionTests : IDisposable
             published.Prepare(null, encodedResources: resources.Concat(tables)).Commit();
             using GameAssets assets = new(game!, resources: published);
             using BattleAssets battle = new(game!, published);
+            if (pinned.RequiredCapabilities.Contains(NativeEffectPresentationPolicies.InnateStatusMissFeedbackCapability))
+            {
+                Assert.Contains(package.Compatibility.Features, feature => feature.Id == "holy-water-miss-feedback" && feature.EffectiveEnabled);
+                var item = Assert.Single(battle.NativeActions, action => action.KernelSection == 7 && action.KernelIndex == 15 && action.Command == 4);
+                Assert.Equal((ushort)296, item.MagicId);
+                Assert.Equal("Holy Water", item.Name);
+                var effects = assets.ReadNativeEffectCatalogForEffects([296]);
+                Assert.Equal((ushort)64, effects[295].SuppressedMissInnateStatuses);
+                Assert.Null(effects[294].SuppressedMissInnateStatuses);
+                var enemy = battle.ReadEnemyNativeStatusData(25);
+                Assert.Equal(1, enemy.Information247 & 1);
+                Assert.Equal(64, enemy.Saved & 64);
+            }
             if (pinned.RequiredCapabilities.Contains(NativeActionFormulaResources.TargetMissingHpPowerCapability))
             {
                 BattleNativeAction spell = Assert.Single(battle.NativeActions, action => action.Command == 2 && action.KernelIndex == 43);

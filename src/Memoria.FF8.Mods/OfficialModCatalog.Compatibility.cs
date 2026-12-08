@@ -63,7 +63,7 @@ public static partial class OfficialModCatalog
         if (release is null || release.Kind != "compatibility" || !NativeModDescriptor.IsId(release.Id) || !NativeModDescriptor.IsId(release.TargetProfile)
             || !IsDigest(release.ExecutableSha256) || !IsDigest(release.ManifestSha256) || release.FingerprintFormat != CompatibilityPackages.FingerprintFormat
             || release.Parent is not { Format: "junction", Id: var parentId } || parentId == Guid.Empty || !CompatibilityPackages.TryParentRange(release.Parent.VersionRange, out _, out _)
-            || release.RequiredCapabilities is not { Count: > 0 and <= 32 } || release.RequiredCapabilities.Any(capability => !NativeModDescriptor.IsId(capability))
+            || release.RequiredCapabilities is not { Count: > 0 and <= 128 } || release.RequiredCapabilities.Any(capability => !NativeModDescriptor.IsId(capability))
             || release.RequiredCapabilities.Distinct(StringComparer.Ordinal).Count() != release.RequiredCapabilities.Count
             || release.Sections is not { Count: > 0 and <= 1024 } || release.Sections.Any(section => section is null || !NativeModDescriptor.IsId(section.Id)
                 || (section.WriteFingerprint is null && section.DirectiveFingerprint is null)
