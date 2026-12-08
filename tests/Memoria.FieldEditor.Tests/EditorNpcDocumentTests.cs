@@ -1,5 +1,6 @@
 using Memoria.FF8.Assets;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Platform.FieldEditing;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FieldEditor.Tests;
@@ -67,6 +68,24 @@ public sealed class EditorNpcDocumentTests
         draft.SetNpc(actor);
         draft.RemoveVariable(global);
         Assert.Empty(draft.Patch.Variables);
+    }
+
+    [Fact]
+    public void Script_only_actor_can_edit_handlers_without_acquiring_a_model_or_placement()
+    {
+        using GameAssets assets = InstalledAssets();
+        EditorDocument draft = new(new(assets, 226), null);
+        draft.SetNpc(new() { Name = "controller", ScriptOnly = true });
+        draft.SetNpcHandler("controller", new() { Name = "update", Event = FieldScriptActorEvent.Update });
+
+        FieldEditorPick pick = new(null, 186, new(1234, 76, -242));
+        Assert.Throws<InvalidOperationException>(() => draft.SetNpcPlacement("controller", pick));
+        Assert.Throws<InvalidOperationException>(() => draft.SetNpcDirection("controller", 64));
+        FieldScriptActor actor = Assert.Single(draft.Npcs);
+        Assert.True(actor.ScriptOnly);
+        Assert.Null(actor.Model);
+        Assert.Null(actor.Placement);
+        Assert.Equal(FieldScriptActorEvent.Update, Assert.Single(actor.Handlers).Event);
     }
 
     private static FieldScriptActor Actor(string name)

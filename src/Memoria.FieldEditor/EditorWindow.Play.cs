@@ -697,13 +697,14 @@ internal sealed partial class EditorWindow
         {
             FieldEditorActor? live = inspected.Actors.FirstOrDefault(candidate => candidate.ObjectId == CurrentActorId);
             FieldScriptActor? npc = SelectedNpc;
+            FieldScriptActorPlacement? npcPlacement = npc?.Placement;
             EditorSite? target = site is { Kind: EditorSiteKind.Move or EditorSiteKind.Place } movement && !selected.IsRoutePointRemoved(movement) ? movement : null;
             if (site is { Kind: EditorSiteKind.Move } route)
             {
                 await ProjectRoutePointsAsync(current, selected, route);
             }
-            FieldEditorPoint? position = npc is not null ? new(npc.Placement.X, npc.Placement.Y, npc.Placement.Z) : SelectedWaypoint is { } waypoint ? new(waypoint.X, waypoint.Y, waypoint.Z) : target is not null ? new(selected.Value(target, 0), selected.Value(target, 1), selected.Value(target, 2)) : live?.Position;
-            if (position is { } point)
+            FieldEditorPoint? position = npcPlacement is not null ? new(npcPlacement.X, npcPlacement.Y, npcPlacement.Z) : SelectedWaypoint is { } waypoint ? new(waypoint.X, waypoint.Y, waypoint.Z) : target is not null ? new(selected.Value(target, 0), selected.Value(target, 1), selected.Value(target, 2)) : live?.Position;
+            if (position is { } point && (npc is null || npcPlacement is not null))
             {
                 FieldEditorScreenPoint? center = await current.ProjectAsync(point, lifetime.Token);
                 if (current != host)
@@ -712,9 +713,9 @@ internal sealed partial class EditorWindow
                 }
                 viewport.Target = center;
                 bool editable = center is not null && pendingSource is null && !questionAfter;
-                viewport.CanDragTarget = editable && (target is not null || npc is not null || SelectedWaypoint is not null);
+                viewport.CanDragTarget = editable && (target is not null || npcPlacement is not null || SelectedWaypoint is not null);
                 rotationSite = site is { Kind: EditorSiteKind.Direction } direction ? direction : target is { Kind: EditorSiteKind.Place } ? selected.Field.DirectionSite(target) : null;
-                int? facing = npc?.Placement.Direction ?? (rotationSite is { } bearing ? selected.Value(bearing, 0) : null);
+                int? facing = npcPlacement?.Direction ?? (rotationSite is { } bearing ? selected.Value(bearing, 0) : null);
                 if (editable && facing is int nativeDirection && center is { } projection)
                 {
                     FieldEditorScreenPoint? x = await current.ProjectAsync(point with { X = point.X + 96 }, lifetime.Token);
@@ -734,8 +735,9 @@ internal sealed partial class EditorWindow
     private void BeginMove()
     {
         ResetMove();
-        int? from = SelectedNpc?.Placement.Triangle ?? (document is { } selected && site is { Kind: EditorSiteKind.Place } point ? selected.Parameter(point) : inspected?.Actors.FirstOrDefault(item => item.ObjectId == CurrentActorId)?.Triangle);
-        if (preferredGroundTriangle is int floor && (SelectedNpc is not null || site is { Kind: EditorSiteKind.Place }))
+        FieldScriptActorPlacement? placement = SelectedNpc?.Placement;
+        int? from = placement?.Triangle ?? (document is { } selected && site is { Kind: EditorSiteKind.Place } point ? selected.Parameter(point) : inspected?.Actors.FirstOrDefault(item => item.ObjectId == CurrentActorId)?.Triangle);
+        if (preferredGroundTriangle is int floor && (placement is not null || site is { Kind: EditorSiteKind.Place }))
         {
             from = floor;
         }
@@ -819,7 +821,7 @@ internal sealed partial class EditorWindow
                 {
                     await PreviewChangeAsync(new(placement.ObjectId, position.X, position.Y, position.Z));
                 }
-                else if (SelectedNpc is not null && CurrentActorId is int actor)
+                else if (SelectedNpc is { Placement: not null } && CurrentActorId is int actor)
                 {
                     await PreviewChangeAsync(new(actor, position.X, position.Y, position.Z));
                 }
@@ -852,7 +854,7 @@ internal sealed partial class EditorWindow
             await DraftChangedAsync();
             return;
         }
-        if (result?.Position is not null && document is { } editable && SelectedNpc is { } npc)
+        if (result?.Position is not null && document is { } editable && SelectedNpc is { Placement: not null } npc)
         {
             editable.SetNpcPlacement(npc.Name, result);
             await DraftChangedAsync();
@@ -897,7 +899,7 @@ internal sealed partial class EditorWindow
     private async Task CommitRotateAsync()
     {
         EnsureVisualEdit();
-        if (document is { } editable && SelectedNpc is { } npc && rotationValue is int angle)
+        if (document is { } editable && SelectedNpc is { Placement: not null } npc && rotationValue is int angle)
         {
             editable.SetNpcDirection(npc.Name, angle);
             await DraftChangedAsync();
@@ -922,9 +924,8 @@ internal sealed partial class EditorWindow
             float? direction = selected.Field.DirectionSite(placement) is { } bearing ? selected.Value(bearing, 0) : null;
             await PreviewChangeAsync(new(placement.ObjectId, selected.Value(placement, 0), selected.Value(placement, 1), selected.Value(placement, 2), Direction: direction));
         }
-        else if (SelectedNpc is { } npc && CurrentActorId is int id)
+        else if (SelectedNpc is { Placement: { } point } && CurrentActorId is int id)
         {
-            FieldScriptActorPlacement point = npc.Placement;
             await PreviewChangeAsync(new(id, point.X, point.Y, point.Z, Direction: point.Direction));
         }
         else if (site is { Kind: EditorSiteKind.Direction } facing)

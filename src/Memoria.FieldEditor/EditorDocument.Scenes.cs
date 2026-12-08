@@ -101,13 +101,15 @@ internal sealed partial class EditorDocument
     public void SetNpcPlacement(string name, FieldEditorPick pick)
     {
         FieldScriptActor actor = Patch.Actors.Single(item => item.Name == name);
-        SetNpc(actor with { Placement = ActorPlacement(pick, actor.Placement.Direction) });
+        FieldScriptActorPlacement placement = actor.Placement ?? throw new InvalidOperationException("The selected actor has no walkmesh placement.");
+        SetNpc(actor with { Placement = ActorPlacement(pick, placement.Direction) });
     }
 
     public void SetNpcDirection(string name, int direction)
     {
         FieldScriptActor actor = Patch.Actors.Single(item => item.Name == name);
-        SetNpc(actor with { Placement = actor.Placement with { Direction = direction } });
+        FieldScriptActorPlacement placement = actor.Placement ?? throw new InvalidOperationException("The selected actor has no walkmesh placement.");
+        SetNpc(actor with { Placement = placement with { Direction = direction } });
     }
 
     public static FieldScriptActorPlacement ActorPlacement(FieldEditorPick pick, int direction)

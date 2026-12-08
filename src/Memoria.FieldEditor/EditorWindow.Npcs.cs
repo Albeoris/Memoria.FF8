@@ -18,7 +18,8 @@ internal sealed partial class EditorWindow
 
     private Control BuildNpcRow(FieldScriptActor npc)
     {
-        return Row(Copy($"{npc.DisplayName ?? npc.Name} · {T("Package NPC", "NPC пакета")}"), Action(T("Properties", "Свойства"), () =>
+        string kind = npc.ScriptOnly ? T("Script-only actor", "Скриптовый актёр") : T("Package NPC", "NPC пакета");
+        return Row(Copy($"{npc.DisplayName ?? npc.Name} · {kind}"), Action(T("Properties", "Свойства"), () =>
         {
             sceneInspector.Children.Clear();
             sceneInspector.Children.Add(BuildNpcInspector(npc));
@@ -34,13 +35,20 @@ internal sealed partial class EditorWindow
             return result;
         }
         result.Children.Add(Heading(npc.DisplayName ?? npc.Name));
-        result.Children.Add(Copy($"{npc.Name} · {T("Triangle", "Треугольник")} {npc.Placement.Triangle} ({npc.Placement.X}, {npc.Placement.Y}, {npc.Placement.Z})"));
-        string package = selected.Mod?.Id ?? "editor-draft";
-        if (inspected?.Actors.FirstOrDefault(actor => actor.Package == package && actor.Name == npc.Name) is { } actor)
+        if (npc.Placement is { } placement)
         {
-            result.Children.Add(BuildActorPreview(actor));
+            result.Children.Add(Copy($"{npc.Name} · {T("Triangle", "Треугольник")} {placement.Triangle} ({placement.X}, {placement.Y}, {placement.Z})"));
+            string package = selected.Mod?.Id ?? "editor-draft";
+            if (inspected?.Actors.FirstOrDefault(actor => actor.Package == package && actor.Name == npc.Name) is { } actor)
+            {
+                result.Children.Add(BuildActorPreview(actor));
+            }
+            result.Children.Add(Action(T("Name, model and visibility…", "Имя, модель и видимость…"), () => EditNpcAsync(selected, npc, placement)));
         }
-        result.Children.Add(Action(T("Name, model and visibility…", "Имя, модель и видимость…"), () => EditNpcAsync(selected, npc, npc.Placement)));
+        else
+        {
+            result.Children.Add(Copy($"{npc.Name} · {T("Script-only actor", "Скриптовый актёр")}"));
+        }
         result.Children.Add(Action(T("Talk…", "При разговоре…"), () => EditNpcHandlerAsync(selected, npc, npc.Handlers.FirstOrDefault(body => body.Event == FieldScriptActorEvent.Talk), FieldScriptActorEvent.Talk)));
         foreach (FieldScriptActorHandler body in npc.Handlers.Where(body => body.Event != FieldScriptActorEvent.Talk))
         {
@@ -65,11 +73,12 @@ internal sealed partial class EditorWindow
         string nextName = Enumerable.Range(1, ushort.MaxValue).Select(value => $"npc_{value}").First(name => selected.Npcs.All(item => item.Name != name));
         TextBox key = new() { Name = "NpcKey", Text = original?.Name ?? nextName, IsReadOnly = original is not null };
         TextBox display = new() { Name = "NpcDisplayName", Text = original?.DisplayName ?? "" };
-        int fieldId = original?.Model.FieldId ?? selected.Field.Id;
+        FieldScriptActorModel? originalModel = original?.Model;
+        int fieldId = originalModel?.FieldId ?? selected.Field.Id;
         TextBox donor = IntegerBox(fieldId);
         ComboBox models = new() { Name = "NpcModel" };
         FieldEditorModel[] available = [];
-        TextBox idle = IntegerBox(original?.Model.IdleAnimation ?? 0), walk = IntegerBox(original?.Model.WalkAnimation ?? 1), run = IntegerBox(original?.Model.RunAnimation ?? 2);
+        TextBox idle = IntegerBox(originalModel?.IdleAnimation ?? 0), walk = IntegerBox(originalModel?.WalkAnimation ?? 1), run = IntegerBox(originalModel?.RunAnimation ?? 2);
         TextBox direction = IntegerBox(placement.Direction);
         TextBox storyMinimum = new() { Text = original?.Visibility?.StoryMinimum?.ToString(CultureInfo.InvariantCulture) };
         TextBox storyMaximum = new() { Text = original?.Visibility?.StoryMaximum?.ToString(CultureInfo.InvariantCulture) };
@@ -78,7 +87,7 @@ internal sealed partial class EditorWindow
         ComboBox variable = new() { ItemsSource = globals.Select(item => item.Length > 0 ? item : T("Always", "Без условия")).ToArray(), SelectedIndex = Math.Max(0, Array.IndexOf(globals, original?.Visibility?.Variable ?? "")) };
         TextBox equals = IntegerBox(original?.Visibility?.EqualsValue ?? 1);
         TextBlock failure = Copy("");
-        LoadModels(fieldId, original?.Model.ModelId);
+        LoadModels(fieldId, originalModel?.ModelId);
         StackPanel form = EditorDialogs.FormColumn(Labeled(T("Stable ID", "Постоянный ID"), key), Labeled(T("Displayed name", "Имя на экране"), display),
             Row(Labeled(T("Model donor field", "Поле-источник модели"), donor), Action(T("Load models", "Загрузить модели"), () =>
             {
