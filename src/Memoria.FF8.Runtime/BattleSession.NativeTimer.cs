@@ -11,7 +11,7 @@ public sealed partial class BattleSession
             NativeHostCallbacks = checked(callbacks + 1);
             if (NativeExamTimer is { } timer)
             {
-                NativeExamTimer = timer.AdvanceCallbacks(NativeTimerCallbackKind.Battle, 1);
+                NativeExamTimer = timer.AdvanceBattleClockFrame(NativeBattleFrameCadence.Original);
             }
         }
     }

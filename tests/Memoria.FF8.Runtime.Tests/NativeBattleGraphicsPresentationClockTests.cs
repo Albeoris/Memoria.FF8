@@ -46,6 +46,27 @@ public sealed class NativeBattleGraphicsPresentationClockTests
     }
 
     [Theory]
+    [InlineData(30, 2)]
+    [InlineData(60, 1)]
+    public void ExamClockPreservesAdmittedCallsAndFractionalStateAcrossSplitHostFrames(int hostRate, int callsPerFrame)
+    {
+        NativeBattleFrameCadence cadence = hostRate == 30 ? NativeBattleFrameCadence.Data30 : NativeBattleFrameCadence.Display60;
+        NativeExamTimerState initial = NativeExamTimerState.FromColdProcess().SetRemaining(600);
+        NativeExamTimerState timer = initial.AdvanceBattleClockFrame(cadence);
+        Assert.Equal(callsPerFrame, timer.ClockCalls);
+        Assert.Equal((uint)callsPerFrame * NativeExamTimerState.Increment, Assert.Single(timer.Alternatives).FirstPhase);
+        timer = System.Text.Json.JsonSerializer.Deserialize<NativeExamTimerState>(System.Text.Json.JsonSerializer.Serialize(timer))!;
+        for (int hostFrame = 1; hostFrame < 2 * hostRate; hostFrame++)
+        {
+            timer = timer.AdvanceBattleClockFrame(cadence);
+        }
+        NativeExamTimerState equivalent = initial.AdvanceCallbacks(NativeTimerCallbackKind.Battle, 30);
+        Assert.Equal(120, timer.ClockCalls);
+        Assert.Equal(equivalent.Alternatives, timer.Alternatives);
+        Assert.Equal(598, timer.RequireRemaining());
+    }
+
+    [Theory]
     [InlineData(30)]
     [InlineData(60)]
     [InlineData(120)]

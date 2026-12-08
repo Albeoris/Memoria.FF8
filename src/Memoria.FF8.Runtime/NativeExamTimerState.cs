@@ -22,6 +22,7 @@ public sealed partial record NativeExamTimerState
 {
     public const uint Increment = 2191;
     public const uint Threshold = 0x20000;
+    internal const int OriginalBattleClockCalls = 4;
     [JsonRequired]
     public required int Version { get; init; }
     [JsonRequired]
@@ -149,10 +150,21 @@ public sealed partial record NativeExamTimerState
         {
             NativeTimerCallbackKind.NormalField or NativeTimerCallbackKind.World => 2,
             NativeTimerCallbackKind.Menu => 1,
-            NativeTimerCallbackKind.Battle or NativeTimerCallbackKind.MovieField => 4,
+            NativeTimerCallbackKind.Battle => OriginalBattleClockCalls,
+            NativeTimerCallbackKind.MovieField => 4,
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
-        int calls = checked(callbacks * perCallback);
+        return AdvanceClockCalls(checked(callbacks * perCallback));
+    }
+
+    internal NativeExamTimerState AdvanceBattleClockFrame(NativeBattleFrameCadence cadence)
+    {
+        Validate();
+        return AdvanceClockCalls(cadence.ExamClockCallsPerFrame);
+    }
+
+    private NativeExamTimerState AdvanceClockCalls(int calls)
+    {
         if (Alternatives.Length == 1 && Alternatives[0].FirstPhase == Alternatives[0].LastPhase)
         {
             NativeTimerAlternative source = Alternatives[0];
