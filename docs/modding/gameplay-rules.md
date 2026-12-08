@@ -284,6 +284,14 @@ A native package can add `gameplay/elemental-defense.json` with `schemaVersion: 
 
 Each spell row replaces that spell's kernel Element Defense junction values. Spells without a row retain their kernel values. Characters contribute their assigned GFs' highest qualifying tiers and their own row. Auto-Junction scores signed spell values, and the menu shows weaknesses and absorption.
 
+## Guardian Force Boost
+
+Add `gameplay/guardian-boost.json` with `schemaVersion: 1`, a package-relative CSV `sourcePath`, and its `sourceSha256`. Compatibility companions declare and mount `native-guardian-boost-v1` and reference the verified CSV from the selected parent.
+
+The CSV accepts `start`, `reset`, `max`, and `unused` followed by a semicolon and a percentage from 1 to 255. `show_base;1` displays the starting value before the first press. A safe press increases Boost by one, up to the cap. A red-window press resets it. The final damage uses `unused` if no press registered.
+
+`tier;<threshold>;<safe percent>;<red percent>` scales a newly rolled phase at or above the given Boost threshold. The highest qualifying tier applies. Phase percentages range from 1 to 1,000. The optional `min_safe` and `min_x` each supply a minimum of 1 to 255 native timer steps for scaled phases. The original kernel still determines the delay before Boost opens and the total duration available to Boost.
+
 ## Random encounter enemy variants
 
 Add `gameplay/battle-enemy-variants.json` with `schemaVersion: 1` and two source references, `rules` and `palettes`. Each uses a package-relative `path` and `sha256`. Compatibility companions declare and mount `native-battle-enemy-variants-v1` and reference the verified CSV and palette bank from the selected parent.

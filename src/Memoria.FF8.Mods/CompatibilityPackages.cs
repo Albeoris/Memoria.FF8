@@ -97,6 +97,7 @@ internal static class CompatibilityPackages
         NativeGameplayRules.PoisonElementalAffinityCapability,
         ElementalDefenseMods.Contract,
         DevourRuleMods.Contract,
+        NativeGuardianBoostResources.Contract,
         BattleEnemyVariantResources.Contract,
         NativeGameplayRules.ExperienceDistributionCapability,
         NativeGameplayRules.CountedFieldItemsCapability,

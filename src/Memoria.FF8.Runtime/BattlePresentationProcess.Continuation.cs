@@ -150,6 +150,11 @@ public sealed partial class BattlePresentationProcess
         {
             throw new InvalidDataException("Battle continuation requires its captured presentation rate.");
         }
+        NativeGuardianBoostProfile? expectedBoost = snapshot.Resources.GuardianBoostProfile;
+        if (expectedBoost is null ? resources.GuardianBoostProfile is not null : !expectedBoost.Matches(resources.GuardianBoostProfile))
+        {
+            throw new InvalidDataException("Battle continuation requires its captured GF Boost profile.");
+        }
         _ = resources.RequirePrimitiveExecution();
         if (snapshot.Native.NativeGraphics?.PrimitiveFrame is null || snapshot.Native.NativeEffectMemory?.PrimitiveProcess is null)
         {
@@ -227,6 +232,7 @@ public sealed partial class BattlePresentationProcess
         pendingHostedGuardianBoost = snapshot.PendingGuardianBoost;
         lastHostedGuardianBoostAcknowledged = snapshot.LastGuardianBoostAcknowledged;
         hostedGuardianBoostWidgetOwner = snapshot.GuardianBoostOwner;
+        snapshot.GuardianBoost?.Validate(resources.GuardianBoostProfile);
         nativeGuardianBoost = snapshot.GuardianBoost;
         hostedGuardianBoostMappedButtons = snapshot.GuardianBoostMappedButtons;
         pendingHostedDuelSelection = snapshot.DuelSelection;

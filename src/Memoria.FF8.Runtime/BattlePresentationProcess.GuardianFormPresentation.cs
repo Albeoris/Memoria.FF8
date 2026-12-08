@@ -168,7 +168,7 @@ public sealed partial class BattlePresentationProcess
             return;
         }
         bool enabled = (NativeGraphics?.UiServices?.Flags942 & 1) != 0;
-        NativeBattleGuardianBoostStep completed = NativeBattleGuardianBoostSkip.Complete(widget, enabled, nativeBattleUiRandom);
+        NativeBattleGuardianBoostStep completed = NativeBattleGuardianBoostSkip.Complete(widget, enabled, nativeBattleUiRandom, resources.GuardianBoostProfile);
         nativeGuardianBoost = completed.Widget;
         nativeBattleUiRandom = completed.Random;
         if (completed.RecomputePercent is byte percent)

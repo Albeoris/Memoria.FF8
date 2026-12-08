@@ -312,6 +312,10 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             return new ModPreparationResult(false, Diagnostics: [devourFailure!]);
         }
+        if (!GuardianBoostMods.TryPrepare(catalog, out var guardianBoost, out ModDiagnostic? boostFailure))
+        {
+            return new ModPreparationResult(false, Diagnostics: [boostFailure!]);
+        }
         if (!BattleEnemyVariantMods.TryPrepare(catalog, out var enemyVariants, out ModDiagnostic? variantFailure))
         {
             return new ModPreparationResult(false, Diagnostics: [variantFailure!]);
@@ -625,6 +629,11 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             encodedResources = encodedResources.Append(devour.Resource).ToArray();
             usable.Add(devour.PackageId);
+        }
+        if (guardianBoost is { } boost)
+        {
+            encodedResources = encodedResources.Append(boost.Resource).ToArray();
+            usable.Add(boost.PackageId);
         }
         if (enemyVariants is { } variants)
         {

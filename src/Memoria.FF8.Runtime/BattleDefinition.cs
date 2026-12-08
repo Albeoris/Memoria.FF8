@@ -168,6 +168,8 @@ public sealed record BattleDefinition
     public NativeRefinementUnlockRule? RefinementUnlockNotification { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeDevourRules? DevourRules { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeGuardianBoostProfile? GuardianBoostProfile { get; init; }
     public BattleEnemyVariantAdmission? EnemyVariantAdmission { get; init; }
     public bool SelphieCardSlots { get; init; }
     public bool DrawOncePerSpell { get; init; }

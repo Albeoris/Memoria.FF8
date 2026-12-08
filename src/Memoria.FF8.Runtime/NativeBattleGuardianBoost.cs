@@ -9,14 +9,15 @@ public sealed record NativeBattleGuardianBoost([property: JsonRequired] byte Pha
     public bool PendingPress { get; init; }
     [JsonRequired]
     public long ComponentSubframeTicks { get; init; }
-    public static NativeBattleGuardianBoost Register(byte initialWindowFrames, byte durationFrames, bool enabled)
+    public static NativeBattleGuardianBoost Register(byte initialWindowFrames, byte durationFrames, bool enabled, NativeGuardianBoostProfile? profile = null)
     {
-        return new(0, checked((short)(15 * durationFrames)), checked((short)(15 * initialWindowFrames)), -1, enabled, 0, 0, 0);
+        return new(0, checked((short)(15 * durationFrames)), checked((short)(15 * initialWindowFrames)), -1, enabled, 0, 0, profile is { ShowBase: true } ? profile.Start : (ushort)0);
     }
 
-    public void Validate()
+    public void Validate(NativeGuardianBoostProfile? profile = null)
     {
-        if (Phase > 6 || Window is < -1 or > 1 || InputGrace > 4 || Percent > 250 || DisplayPercent > 250 || Phase == 6 && Enabled || ComponentSubframeTicks is < 0 or >= TimeSpan.TicksPerSecond)
+        int maximum = profile?.Maximum ?? 250;
+        if (Phase > 6 || Window is < -1 or > 1 || InputGrace > 4 || Percent > maximum || DisplayPercent > maximum || Phase == 6 && Enabled || ComponentSubframeTicks is < 0 or >= TimeSpan.TicksPerSecond)
         {
             throw new InvalidDataException("Native GF Boost state differs from56DD70's retained widget fields.");
         }
@@ -28,9 +29,9 @@ public sealed record NativeBattleGuardianBoostStep(NativeBattleGuardianBoost Wid
 public static class NativeBattleGuardianBoostRules
 {
     /// <summary>One56DD70 callback. InputEnabled is widgetBYTE30 bit0; Pressed is the original input mask80 edge.</summary>
-    public static NativeBattleGuardianBoostStep Advance(NativeBattleGuardianBoost widget, bool frame33, bool inputEnabled, bool pressed, NativeBattleUiRandomState? random)
+    public static NativeBattleGuardianBoostStep Advance(NativeBattleGuardianBoost widget, bool frame33, bool inputEnabled, bool pressed, NativeBattleUiRandomState? random, NativeGuardianBoostProfile? profile = null)
     {
-        widget.Validate();
+        widget.Validate(profile);
         byte grace = widget.InputGrace == 0 ? (byte)0 : (byte)(widget.InputGrace - 1);
         widget = widget with { InputGrace = grace };
         byte? recompute = null;
@@ -50,7 +51,7 @@ public static class NativeBattleGuardianBoostRules
             case 3:
                 int first = DrawWindow(ref random);
                 int second = DrawWindow(ref random);
-                widget = widget with { Phase = 4, Window = 1, WindowRemaining = checked((short)(15 * (first + second))) };
+                widget = widget with { Phase = 4, Window = 1, WindowRemaining = Length(first + second, safe: true) };
                 break;
             case 4:
                 if (frame33)
@@ -66,8 +67,8 @@ public static class NativeBattleGuardianBoostRules
                 {
                     if (inputEnabled && pressed)
                     {
-                        ushort value = widget.Percent == 0 ? (ushort)75 : widget.Percent;
-                        value = widget.Window != 0 ? (ushort)Math.Min(250, value + 1) : (ushort)75;
+                        ushort value = widget.Percent == 0 ? (ushort)(profile?.Start ?? 75) : widget.Percent;
+                        value = widget.Window != 0 ? (ushort)Math.Min(profile?.Maximum ?? 250, value + 1) : (ushort)(profile?.Reset ?? 75);
                         widget = widget with { Percent = value, DisplayPercent = widget.Window != 0 ? value : widget.DisplayPercent };
                     }
                     if (widget.WindowRemaining <= 0)
@@ -78,23 +79,34 @@ public static class NativeBattleGuardianBoostRules
                         {
                             duration += DrawWindow(ref random);
                         }
-                        widget = widget with { Window = window, WindowRemaining = checked((short)(15 * duration)) };
+                        widget = widget with { Window = window, WindowRemaining = Length(duration, window != 0) };
                     }
                 }
                 break;
             case 5:
-                recompute = widget.Percent == 0 ? (byte)100 : checked((byte)widget.Percent);
+                recompute = widget.Percent == 0 ? profile?.Unused ?? (byte)100 : checked((byte)widget.Percent);
                 widget = widget with { Phase = 6, Window = 0, Enabled = false };
                 break;
             case 6:
                 unregister = true;
                 break;
         }
-        if (widget.DisplayPercent > widget.Percent)
+        ushort displayedTarget = widget.Percent == 0 && profile is { ShowBase: true } ? profile.Start : widget.Percent;
+        if (profile is { ShowBase: true } && widget.DisplayPercent < displayedTarget)
         {
-            widget = widget with { DisplayPercent = (ushort)Math.Max(widget.Percent, widget.DisplayPercent - 3) };
+            widget = widget with { DisplayPercent = displayedTarget };
+        }
+        else if (widget.DisplayPercent > displayedTarget)
+        {
+            widget = widget with { DisplayPercent = (ushort)Math.Max(displayedTarget, widget.DisplayPercent - 3) };
         }
         return new(widget, random, recompute, unregister);
+
+        short Length(int seconds, bool safe)
+        {
+            short stock = checked((short)(15 * seconds));
+            return profile?.WindowLength(stock, safe, widget.Percent) ?? stock;
+        }
     }
 
     private static int DrawWindow(ref NativeBattleUiRandomState? random)

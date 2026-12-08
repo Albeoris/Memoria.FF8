@@ -1260,6 +1260,7 @@ public sealed partial class BattleSession
         source.GuardianForceGrowth?.Validate();
         source.RefinementUnlockNotification?.Validate();
         source.DevourRules?.Validate();
+        source.GuardianBoostProfile?.Validate();
         source.EnemyVariantAdmission?.Validate(source.EncounterId);
         source.MagicVitals?.Validate();
         source.MagicVitals?.ValidateMagicSystemConsistency();

@@ -24,6 +24,7 @@ public sealed class BattlePresentationResources
                 action.Id is >= 0 and < 16 && action.NativeGuardianBoostAvailable.HasValue &&
                 action.NativeAction is { KernelSection: 2, RawRecord.Length: 132 } native && native.KernelIndex == action.Id)
             .ToImmutableDictionary(action => checked((ushort)(action.Id + 64)), action => (action.NativeAction!.RawRecord[128], action.NativeAction.RawRecord[129], action.NativeGuardianBoostAvailable!.Value));
+        GuardianBoostProfile = source.GuardianBoostProfile;
         EncounterId = source.EncounterId;
         StageId = source.StageId;
         UnrestrictedScanRotation = source.Tuning.UnrestrictedScanRotation;
@@ -114,6 +115,7 @@ public sealed class BattlePresentationResources
     internal ImmutableArray<NativeBattleDefensiveResource> NativeDefensiveResources { get; }
     internal NativeBattleActionCameraRules? NativeActionCameraRules { get; }
     internal ImmutableDictionary<ushort, (byte First, byte Second, bool Enabled)> GuardianBoost { get; }
+    internal NativeGuardianBoostProfile? GuardianBoostProfile { get; }
     internal int? EncounterId { get; }
     internal double? EncounterElevation { get; }
     internal bool GuardianFormsEnabled { get; }

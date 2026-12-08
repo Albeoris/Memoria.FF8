@@ -326,6 +326,7 @@ internal sealed partial class GameWorld
                 ? GameplayPolicy.MenuRules.RequireLearnedGuardianRefinementLevel ? GameplayPolicy.MenuRules.RefinementUnlockNotification : null
                 : restoredDefinition.RefinementUnlockNotification,
             DevourRules = restoredDefinition is null ? assets.ReadNativeDevourRules() : restoredDefinition.DevourRules,
+            GuardianBoostProfile = restoredDefinition is null ? NativeGuardianBoostResources.Read(assets.Resources) : restoredDefinition.GuardianBoostProfile,
             EnemyVariantAdmission = restoredDefinition is null ? ReadEnemyVariantAdmission(encounterId) : restoredDefinition.EnemyVariantAdmission,
             SelphieCardSlots = session.State.GameplayPreferences.SelphieCardSlots,
             DrawOncePerSpell = session.State.GameplayPreferences.DrawOncePerSpell,

@@ -4,6 +4,54 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattleGuardianBoostTests
 {
+    internal static NativeGuardianBoostProfile ReviewedProfile { get; } = new(40, 40, 250, 100, true, 4, 6,
+        [new(40, 60, 90), new(75, 60, 80), new(80, 55, 70), new(85, 50, 60), new(90, 40, 50), new(95, 35, 35), new(100, 30, 30), new(110, 23, 25), new(120, 15, 20)]);
+
+    [Fact]
+    public void AuthoredBoostKeepsKernelClocksAndSeparatesVisibleBaseFromUntouchedDamage()
+    {
+        NativeGuardianBoostProfile profile = ReviewedProfile;
+        NativeBattleGuardianBoost widget = NativeBattleGuardianBoost.Register(1, 2, true, profile);
+        Assert.Equal((short)15, widget.WindowRemaining);
+        Assert.Equal((short)30, widget.Remaining);
+        Assert.Equal((ushort)40, widget.DisplayPercent);
+        Assert.Equal((ushort)0, widget.Percent);
+        NativeBattleUiRandomState random = new(42);
+        NativeBattleGuardianBoostStep safe = NativeBattleGuardianBoostRules.Advance(widget with { Phase = 3 }, false, true, false, random, profile);
+        NativeBattleUiRandomState expected = random.Draw(out ushort first).Draw(out ushort second);
+        Assert.Equal(expected, safe.Random);
+        Assert.Equal(15 * (first / 10922 % 3 + second / 10922 % 3 + 2) * 60 / 100, safe.Widget.WindowRemaining);
+        Assert.Equal(widget.Remaining, safe.Widget.Remaining);
+        Assert.Equal((byte)100, NativeBattleGuardianBoostSkip.Complete(safe.Widget, true, safe.Random, profile).RecomputePercent);
+        Assert.Equal((byte)85, NativeBattleGuardianBoostSkip.Complete(safe.Widget, true, safe.Random, profile with { Unused = 85 }).RecomputePercent);
+    }
+
+    [Fact]
+    public void AuthoredBoostPressPrecedesTheNextPhaseTierAndTheResetDisplayDecays()
+    {
+        NativeGuardianBoostProfile profile = ReviewedProfile;
+        NativeBattleGuardianBoost widget = new(4, 100, 1, 1, true, 0, 99, 99);
+        NativeBattleUiRandomState random = new(42);
+        NativeBattleGuardianBoostStep red = NativeBattleGuardianBoostRules.Advance(widget, true, true, true, random, profile);
+        NativeBattleUiRandomState afterRed = random.Draw(out ushort next);
+        Assert.Equal(afterRed, red.Random);
+        Assert.Equal((ushort)100, red.Widget.Percent);
+        Assert.Equal((ushort)100, red.Widget.DisplayPercent);
+        Assert.Equal((sbyte)0, red.Widget.Window);
+        Assert.Equal(Math.Max(6, 15 * (next / 10922 % 3 + 1) * 30 / 100), red.Widget.WindowRemaining);
+
+        NativeBattleGuardianBoostStep safe = NativeBattleGuardianBoostRules.Advance(red.Widget with { WindowRemaining = 1 }, true, true, true, red.Random, profile);
+        NativeBattleUiRandomState afterSafe = afterRed.Draw(out ushort first).Draw(out ushort second);
+        Assert.Equal(afterSafe, safe.Random);
+        Assert.Equal((ushort)40, safe.Widget.Percent);
+        Assert.Equal((ushort)97, safe.Widget.DisplayPercent);
+        Assert.Equal((sbyte)1, safe.Widget.Window);
+        Assert.Equal(15 * (first / 10922 % 3 + second / 10922 % 3 + 2) * 60 / 100, safe.Widget.WindowRemaining);
+        NativeGuardianBoostProfile restoredProfile = JsonSerializer.Deserialize<NativeGuardianBoostProfile>(JsonSerializer.Serialize(profile))!;
+        NativeBattleGuardianBoost restored = JsonSerializer.Deserialize<NativeBattleGuardianBoost>(JsonSerializer.Serialize(safe.Widget))!;
+        Assert.Equal(NativeBattleGuardianBoostSkip.Complete(safe.Widget, true, safe.Random, profile), NativeBattleGuardianBoostSkip.Complete(restored, true, safe.Random, restoredProfile));
+    }
+
     [Fact]
     public void Preparation_counts_only_publication_edges_then_uses_two_UI_draws()
     {

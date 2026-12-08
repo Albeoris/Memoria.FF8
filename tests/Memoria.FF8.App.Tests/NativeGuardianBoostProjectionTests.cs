@@ -6,6 +6,55 @@ namespace Memoria.FF8.App.Tests;
 public sealed class NativeGuardianBoostProjectionTests
 {
     [Fact]
+    public void InstalledBoostProfileRetainsItsInputAndWindowAcrossAnActiveContinuation()
+    {
+        string? mods = Environment.GetEnvironmentVariable("MEMORIA_FF8_PRELOAD_MODS_DIRECTORY");
+        Assert.SkipUnless(mods is not null && Directory.Exists(mods) && Directory.Exists(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(mods))!, "Official")), "Requires an installed compatibility fixture with an offline release index.");
+        string root = Path.GetDirectoryName(Path.GetFullPath(mods!))!;
+        string directory = TestResources.GameDirectory;
+        using GameResourceHost host = new(directory, root, watch: false, resourceLanguage: "en", modLocations: new(mods!, [], mods!, mods!), compatibilityCatalogDirectory: Path.Combine(root, "Official"));
+        NativeGuardianBoostProfile? profile = NativeGuardianBoostResources.Read(host.Resources);
+        Assert.SkipUnless(profile is not null, "Fixture must include the authenticated Boost profile.");
+        Assert.Equal((byte)40, profile.Start);
+        Assert.Equal((byte)40, profile.Reset);
+        Assert.Equal((byte)250, profile.Maximum);
+        Assert.Equal((byte)100, profile.Unused);
+        Assert.True(profile.ShowBase);
+        Assert.Equal((short)4, profile.MinimumSafe);
+        Assert.Equal((short)6, profile.MinimumRed);
+        Assert.Equal(9, profile.Tiers.Length);
+        using GameAssets game = new(directory, resources: host.Resources);
+        using BattleAssets assets = new(directory, host.Resources, host);
+        BattleDefinition definition = NativeBattleTestDefinitions.CreateTargetGuardianDefinition(game, assets, 0, 116, out NativeBattleGraphicsDefinition graphics);
+        definition = definition with { GuardianBoostProfile = profile, ActionDefinitions = [definition.ActionDefinitions[0] with { NativeGuardianBoostAvailable = true }] };
+        BattleSession live = NativeBattleTypedFixture.CreateBattle(definition, BattleAtbMode.TurnBased, graphics);
+        for (int callback = 0; callback < 400 && (!live.NativeEntryReady || !live.Combatants.Single(actor => actor.Id == "party").IsReady); callback++)
+        {
+            live.Tick();
+        }
+        live.QueueAction("party", "enemy", BattleAbility.GuardianForce, 0);
+        live.PublishNativeGuardianBoostMappedButtons(0x100);
+        for (int callback = 0; callback < 1200 && live.NativeGuardianBoost is not { Phase: 4, InputGrace: > 1 }; callback++)
+        {
+            live.Tick();
+        }
+        Assert.Equal(30, live.Presentation!.HostRate);
+        NativeBattleGuardianBoost before = Assert.IsType<NativeBattleGuardianBoost>(live.NativeGuardianBoost);
+        Assert.Equal((byte)4, before.Phase);
+        Assert.Equal((sbyte)1, before.Window);
+        Assert.Equal((ushort)40, before.DisplayPercent);
+        Assert.Equal((ushort)0, before.Percent);
+        Assert.True(live.PressNativeGuardianBoost());
+        BattleSession restored = live.ForkForContinuation();
+        Assert.True(restored.NativeGuardianBoost!.PendingPress);
+        live.Tick();
+        restored.Tick();
+        Assert.Equal((ushort)41, live.NativeGuardianBoost!.Percent);
+        Assert.Equal(live.NativeGuardianBoost, restored.NativeGuardianBoost);
+        Assert.Equal(live.Capture().NativeBattleUiRandom, restored.Capture().NativeBattleUiRandom);
+    }
+
+    [Fact]
     public void Boost_uses_the_selected_guardians_learned_modifier_flag_and_original_kernel_timers()
     {
         using GameAssets assets = new(TestResources.GameDirectory);
