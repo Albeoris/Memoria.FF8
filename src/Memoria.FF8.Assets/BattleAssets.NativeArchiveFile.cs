@@ -9,6 +9,10 @@ public sealed partial class BattleAssets
 {
     public NativeBattleArchiveFile ReadNativeBattleFile(ushort fileId)
     {
+        if (NativeBattleArchiveFile.ExtendedEnemyFileName(fileId) is { } extendedName)
+        {
+            return new(fileId, extendedName, ImmutableArray.CreateRange(Read(extendedName)));
+        }
         IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(this.resources);
         uint nameAddress = BinaryPrimitives.ReadUInt32LittleEndian(NativeBattleEffectStaticResourcesReader.Read(memory, checked(0xB84CCC + (uint)fileId * 4), 4).AsSpan());
         byte[] nameBytes = NativeBattleEffectStaticResourcesReader.Read(memory, nameAddress, 128).ToArray();

@@ -6,7 +6,37 @@ namespace Memoria.FF8.Runtime;
 /// <summary>An original B84CCC file-directory selection read through the battle archive.</summary>
 public sealed record NativeBattleArchiveFile(ushort FileId, string Name, ImmutableArray<byte> Bytes)
 {
+    private const int OriginalFileCount = 1117;
+    private const int FirstExtendedEnemyModel = 144;
+    private const int LastExtendedEnemyModel = 199;
+    private const int EnemyComIdOffset = 16;
+
     public int Section(int index) => NativeBattleDatDirectory.Section(Bytes.AsSpan(), index);
+
+    public static ushort EnemyModelFileId(byte combatModel)
+    {
+        int enemyModel = combatModel - EnemyComIdOffset;
+        if (enemyModel is < 0 or > LastExtendedEnemyModel)
+        {
+            throw new NotSupportedException($"Combat model {combatModel} has no native enemy battle file.");
+        }
+        // Appended files leave original character and weapon slots in place.
+        return checked((ushort)(enemyModel < FirstExtendedEnemyModel ? combatModel + 150 : OriginalFileCount + enemyModel - FirstExtendedEnemyModel));
+    }
+
+    public static string? ExtendedEnemyFileName(ushort fileId)
+    {
+        if (fileId < OriginalFileCount)
+        {
+            return null;
+        }
+        int enemyModel = FirstExtendedEnemyModel + fileId - OriginalFileCount;
+        if (enemyModel > LastExtendedEnemyModel)
+        {
+            throw new NotSupportedException($"Native battle file {fileId} lies beyond the supported battle file directory.");
+        }
+        return $"c0m{enemyModel:000}.dat";
+    }
 }
 
 public static class NativeBattleDatDirectory

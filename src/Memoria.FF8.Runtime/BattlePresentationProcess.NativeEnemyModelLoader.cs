@@ -126,7 +126,7 @@ public sealed partial class BattlePresentationProcess
             binding = this.resources.NativeGraphics!.Bindings.SingleOrDefault(candidate => candidate.ActorId == enemy.Actor.ActorId && candidate.ModelId == modelId);
         }
         return binding is { } loaded && loaded.ModelId == modelId && loaded.Resource.ModelLoadSources is { } sources
-            ? sources.SingleOrDefault(source => source.ModelId == modelId && !source.Linked && source.Selector == 0 && source.FileId == modelId + 150)
+            ? sources.SingleOrDefault(source => source.ModelId == modelId && !source.Linked && source.Selector == 0 && source.FileId == NativeBattleArchiveFile.EnemyModelFileId(modelId))
             : null;
     }
 

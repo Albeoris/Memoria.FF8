@@ -94,7 +94,7 @@ public sealed partial class BattleAssets
     {
         if (modelId >= 16 && !linked)
         {
-            NativeBattleArchiveFile enemy = ReadNativeBattleFile(checked((ushort)(modelId + 150)));
+            NativeBattleArchiveFile enemy = ReadNativeBattleFile(NativeBattleArchiveFile.EnemyModelFileId(modelId));
             return ApplyNativeModelAnimationOverride(new(modelId, false, 0, checked((short)enemy.FileId), enemy.Name, enemy.Bytes));
         }
         if (modelId >= 11 || linked && modelId == 7)
