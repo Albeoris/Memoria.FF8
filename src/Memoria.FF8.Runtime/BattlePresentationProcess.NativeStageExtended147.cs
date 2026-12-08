@@ -26,7 +26,7 @@ public sealed partial class BattlePresentationProcess
         {
             for (int texture = 0; texture < 2; texture++)
             {
-                NativeBattleStageTextureStep motion = NativeBattleStageTextureMotion.Advance50CB20(state.TextureAnimations, checked((ushort)texture));
+                NativeBattleStageTextureStep motion = NativeBattleStageTextureMotion.Advance50CB20(state.TextureAnimations, checked((ushort)texture), StageMotion);
                 state = state with { TextureAnimations = motion.Source };
                 if (!motion.Copies.IsEmpty)
                 {
@@ -41,7 +41,7 @@ public sealed partial class BattlePresentationProcess
             }
         }
         NativeBattleActionMatrix view = NativeCamera?.Projection?.View ?? throw new InvalidDataException("Native511EF0 requires its prior view matrix.");
-        state = state.Step500FD0(view);
+        state = state.Step500FD0(view, StageMotion);
         graphics = SubmitNativeStagePackets(graphics, state);
         if (task.Callback.Address == 0x511EB0)
         {

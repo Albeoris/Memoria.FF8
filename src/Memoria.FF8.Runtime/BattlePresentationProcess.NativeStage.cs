@@ -120,10 +120,12 @@ public sealed partial class BattlePresentationProcess
         return DrawNativeStandardStage(graphics);
     }
 
+    private NativeBattleStageMotion? StageMotion => resources.NativeGraphics?.Rules.StageMotion;
+
     private void AdvanceNativeStageTexture(ushort selector)
     {
         NativeBattleStageState state = NativeStage ?? throw new NotSupportedException("Native50CB20 requires its stage owner.");
-        NativeBattleStageTextureStep motion = NativeBattleStageTextureMotion.Advance50CB20(state.TextureAnimations, selector);
+        NativeBattleStageTextureStep motion = NativeBattleStageTextureMotion.Advance50CB20(state.TextureAnimations, selector, StageMotion);
         NativeStage = state with { TextureAnimations = motion.Source };
         if (motion.Copies.IsEmpty)
         {
@@ -141,7 +143,7 @@ public sealed partial class BattlePresentationProcess
     private NativeBattleGraphicsState DrawNativeStandardStage(NativeBattleGraphicsState graphics)
     {
         NativeBattleCameraProjection projection = NativeCamera?.Projection ?? throw new NotSupportedException("Native500FD0 requires its prior5033E0 camera matrix; a final-frame camera reconstruction is unsupported.");
-        NativeStage = NativeStage!.Step500FD0(projection.View ?? throw new NotSupportedException("Native500FD0 requires its actual prior5033E0 view matrix."));
+        NativeStage = NativeStage!.Step500FD0(projection.View ?? throw new NotSupportedException("Native500FD0 requires its actual prior5033E0 view matrix."), StageMotion);
         return SubmitNativeStagePackets(graphics, NativeStage);
     }
 

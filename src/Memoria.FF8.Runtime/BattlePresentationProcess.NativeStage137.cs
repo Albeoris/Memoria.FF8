@@ -20,7 +20,7 @@ public sealed partial class BattlePresentationProcess
             NativeBattleCameraPoint eye = (camera.CapturedPose ?? throw new NotSupportedException("Native50E300 requires its captured camera pose.")).Eye;
             capturedEye = new(eye.X, eye.Y, eye.Z);
         }
-        NativeBattleStage137Step step = NativeBattleStage137.Advance50DFF0(extended.Stage137, task.Phase, stage.Flags, stage.RotationSpeed, shake, unchecked((ushort)graphics.Flags), camera.Mask, capturedEye, () => NextNativeGlobalRandom(), DrawCrt);
+        NativeBattleStage137Step step = NativeBattleStage137.Advance50DFF0(extended.Stage137, task.Phase, stage.Flags, stage.RotationSpeed, shake, unchecked((ushort)graphics.Flags), camera.Mask, capturedEye, () => NextNativeGlobalRandom(), DrawCrt, StageMotion);
         NativeStage = stage with { Extended = extended with { Stage137 = step.State }, Task = task with { Phase = step.Phase }, RotationSpeed = step.RotationSpeed };
         if (step.CameraShake != shake)
         {
@@ -29,7 +29,7 @@ public sealed partial class BattlePresentationProcess
         if (step.DeformTick is int tick)
         {
             ImmutableArray<NativeBattleRawMesh> meshes = NativeStage.MutableGeometry ?? throw new NotSupportedException("Native50E120 requires its retained writable stage geometry.");
-            NativeStage = NativeStage with { MutableGeometry = meshes.Select(mesh => mesh.StageGroup is 0 or 1 or 2 ? NativeBattleStage137.Deform50E120(mesh, mesh.StageGroup == 2 ? tick : tick / 2) : mesh).ToImmutableArray() };
+            NativeStage = NativeStage with { MutableGeometry = meshes.Select(mesh => mesh.StageGroup is 0 or 1 or 2 ? NativeBattleStage137.Deform50E120(mesh, mesh.StageGroup == 2 ? tick : tick / 2, StageMotion) : mesh).ToImmutableArray() };
         }
         if (step.CameraEye is { } position)
         {

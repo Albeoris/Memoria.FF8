@@ -8,7 +8,7 @@ public sealed record NativeBattleStageTextureStep(ImmutableArray<byte> Source, I
 public static class NativeBattleStageTextureMotion
 {
     /// <summary>51B0D0/50CB20 with original WORD-relative selector and native quarter-row256 offset.</summary>
-    public static NativeBattleStageTextureStep Advance50CB20(ImmutableArray<byte>? original, ushort selector)
+    public static NativeBattleStageTextureStep Advance50CB20(ImmutableArray<byte>? original, ushort selector, NativeBattleStageMotion? motion = null)
     {
         ImmutableArray<byte> source = original ?? throw new NotSupportedException("Native50CB20 requires its retained stage texture-animation resource.");
         ushort Word(int offset)
@@ -40,12 +40,13 @@ public static class NativeBattleStageTextureMotion
             //50CA80 reuses its source rectangle with height replaced by the displaced strip size.
             return new(source, [new(x, y, width, height, x, unchecked((short)(y - speed))), new(x, unchecked((short)(y - speed)), width, speed, x, unchecked((short)(height + y - speed)))]);
         }
+        int shift = (motion ?? NativeBattleStageMotion.Original).TextureFrameShift;
         ushort counter = Word(start + 10);
-        ushort next = (ushort)((counter + speed) % (8 * count + 8));
+        ushort next = (ushort)((counter + speed) % ((count + 1) << shift));
         byte[] changed = source.ToArray();
         BinaryPrimitives.WriteUInt16LittleEndian(changed.AsSpan(start + 10), next);
-        int frame = next >> 3;
-        if (frame == counter >> 3)
+        int frame = next >> shift;
+        if (frame == counter >> shift)
         {
             return new(changed.ToImmutableArray(), []);
         }

@@ -41,7 +41,7 @@ public sealed partial class BattlePresentationProcess
             // with original geometry and the initialized camera, using disposable working storage.
             // Native entry still owns the actual camera, texture state, packet writes and publication.
             NativeBattleCameraProjection projection = NativeBattleCameraState.FromColdProcess().Initialize500520().PublishProjection(4).Projection!;
-            NativeBattleStageState stage = initialStage.Initialize500EA0(source).Step500FD0(projection.View!);
+            NativeBattleStageState stage = initialStage.Initialize500EA0(source).Step500FD0(projection.View!, StageMotion);
             NativeBattleStageModelPackets stagePackets = new(stageId, geometry);
             NativeBattleHostedModelPackets hosted = new();
             using NativeBattleLogicalOrderingTransaction ordering = new(NativeBattleLogicalOrdering.Clear(primitive.PacketBuffer));

@@ -129,6 +129,10 @@ public sealed partial class BattlePresentationProcess
 
     internal static BattlePresentationProcess Restore(BattlePresentationResources resources, BattlePresentationSnapshot snapshot, BattlePresentationServices? services, Func<ushort, NativeBattleEffectBinding>? resolveEffect, BattleExternalEffectHostBindings? externalHost = null)
     {
+        if (snapshot.Resources.NativeGraphics?.Rules.StageMotion != resources.NativeGraphics?.Rules.StageMotion)
+        {
+            throw new InvalidDataException("Battle continuation requires its captured stage motion operands.");
+        }
         _ = resources.RequirePrimitiveExecution();
         if (snapshot.Native.NativeGraphics?.PrimitiveFrame is null || snapshot.Native.NativeEffectMemory?.PrimitiveProcess is null)
         {

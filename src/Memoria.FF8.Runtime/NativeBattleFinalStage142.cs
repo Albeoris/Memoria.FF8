@@ -83,9 +83,11 @@ public static class NativeBattleFinalStage142
         return new(state, stage, phase, cameraShake, commands.ToImmutable());
     }
 
-    public static NativeBattleFinalStage142Step Advance(NativeBattleFinalStage142State state, NativeBattleStageState stage, short phase, byte framebuffer, short cameraShake)
+    public static NativeBattleFinalStage142Step Advance(NativeBattleFinalStage142State state, NativeBattleStageState stage, short phase, byte framebuffer, short cameraShake, NativeBattleStageMotion? motion = null)
     {
         state.Validate();
+        motion ??= NativeBattleStageMotion.Original;
+        motion.ValidateColorCounters(state.FlashCountdown, state.TransitionA, state.TransitionB);
         if (framebuffer > 1)
         {
             throw new NotSupportedException("Native final stage requires its actual double-buffer selector.");
@@ -103,7 +105,7 @@ public static class NativeBattleFinalStage142
         if (state.FlashCountdown != 0)
         {
             int count = unchecked(state.FlashCountdown - 1);
-            int t = unchecked(count << 12) / 5;
+            int t = motion.ColorFraction(count);
             int difference = unchecked(state.CurrentRatio - state.CapturedTarget);
             int cue = unchecked(4096 - (unchecked(difference * t) >> 12) - state.CapturedTarget);
             state = state with { FlashCountdown = count };
@@ -116,37 +118,41 @@ public static class NativeBattleFinalStage142
         }
         else if (state.TargetRatio < state.CurrentRatio)
         {
-            state = state with { CapturedTarget = state.TargetRatio, FlashCountdown = 5 };
+            state = state with { CapturedTarget = state.TargetRatio, FlashCountdown = motion.ColorTransitionTicks };
         }
         if ((stage.Flags & 8) == 0)
         {
             if (state.TransitionA != 0)
             {
-                int t = unchecked(state.TransitionA << 12) / 5;
+                int t = motion.ColorFraction(state.TransitionA);
                 stage = LowRotation(stage, unchecked(((t * 48) >> 12) + 8));
                 if (cameraShake == 0)
                 {
-                    cameraShake = state.AlternatorA != 0 ? (short)1 : (short)-1;
-                    state = state with { AlternatorA = state.AlternatorA == 0 ? 1 : 0 };
+                    int phaseCounter = state.AlternatorA;
+                    cameraShake = (phaseCounter & motion.ShakePhaseMask) != 0 ? (short)1 : (short)-1;
+                    int next = unchecked(phaseCounter + 1);
+                    state = state with { AlternatorA = motion.ShakePhaseBit == 0 ? next & 1 : next };
                 }
                 commands.Add(new(NativeBattleFinalStage142CommandKind.FarColor, 0, 16, 16));
                 Overlay(ref state, commands, t, 64, 16);
-                if (state.TransitionA < 5)
+                if (state.TransitionA < motion.ColorTransitionTicks)
                 {
                     state = state with { TransitionA = unchecked(state.TransitionA + 1) };
                 }
             }
             if (state.TransitionB != 0)
             {
-                int t = unchecked(state.TransitionB << 12) / 5;
+                int t = motion.ColorFraction(state.TransitionB);
                 stage = LowRotation(stage, unchecked(((t * 392) >> 12) + 8));
                 if (cameraShake == 0)
                 {
-                    cameraShake = state.AlternatorB != 0 ? (short)1 : (short)-2;
-                    state = state with { AlternatorB = state.AlternatorB == 0 ? 1 : 0 };
+                    int phaseCounter = state.AlternatorB;
+                    cameraShake = (phaseCounter & motion.ShakePhaseMask) != 0 ? (short)1 : (short)-2;
+                    int next = unchecked(phaseCounter + 1);
+                    state = state with { AlternatorB = motion.ShakePhaseBit == 0 ? next & 1 : next };
                 }
                 commands.Add(new(NativeBattleFinalStage142CommandKind.PcRenderRequest, 255, 255, 255));
-                if (state.TransitionB < 5)
+                if (state.TransitionB < motion.ColorTransitionTicks)
                 {
                     state = state with { TransitionB = unchecked(state.TransitionB + 1) };
                 }

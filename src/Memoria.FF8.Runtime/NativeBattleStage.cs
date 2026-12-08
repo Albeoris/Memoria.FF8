@@ -112,10 +112,11 @@ public sealed partial record NativeBattleStageState([property: JsonRequired] uin
         return result;
     }
 
-    public NativeBattleStageState Step500FD0(NativeBattleActionMatrix camera)
+    public NativeBattleStageState Step500FD0(NativeBattleActionMatrix camera, NativeBattleStageMotion? motion = null)
     {
         Validate();
         camera.Validate();
+        int skyRotationShift = (motion ?? NativeBattleStageMotion.Original).SkyRotationShift;
         ImmutableArray<NativeBattleStageGroup>.Builder groups = Groups.ToBuilder();
         for (int index = 0; index < 4; index++)
         {
@@ -128,7 +129,7 @@ public sealed partial record NativeBattleStageState([property: JsonRequired] uin
             {
                 group = group.Counter >= group.FrameCount ? Select509440(group) : Advance508F90(group);
             }
-            short angle = index == 3 ? unchecked((short)((short)Rotation >> 3)) : (short)0;
+            short angle = index == 3 ? unchecked((short)((short)Rotation >> skyRotationShift)) : (short)0;
             group = group with { Matrices = NativeBattlePoseMatrices.ComposeStageCamera(group.Matrices, camera, angle) };
             groups[index] = group;
         }

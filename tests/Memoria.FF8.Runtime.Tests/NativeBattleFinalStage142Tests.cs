@@ -136,7 +136,8 @@ public sealed class NativeBattleFinalStage142Tests
     public void HP_target_uses_first_enabled_identity8C_descriptor_in_actor_order_and_signed_quantization()
     {
         NativeBattleFinalStage142State state = NativeBattleFinalStage142State.FromColdProcess();
-        ImmutableArray<NativeBattleFinalStage142Actor> actors = [new((BattleEnemyModelOwner)OriginalOwner(6), 2, 0x8C, 1, 4), new((BattleEnemyModelOwner)OriginalOwner(3), 4, 0x8C, 1, 4), new((BattleEnemyModelOwner)OriginalOwner(5), 2, 0x8C, 3, 4), new((BattleEnemyModelOwner)OriginalOwner(4), 2, 0x8C, 1, 3)];
+        // The native stage-contact producer presents visible banks in physical-slot order.
+        ImmutableArray<NativeBattleFinalStage142Actor> actors = [new((BattleEnemyModelOwner)OriginalOwner(3), 4, 0x8C, 1, 4), new((BattleEnemyModelOwner)OriginalOwner(4), 2, 0x8C, 1, 3), new((BattleEnemyModelOwner)OriginalOwner(5), 2, 0x8C, 3, 4), new((BattleEnemyModelOwner)OriginalOwner(6), 2, 0x8C, 1, 4)];
         NativeBattleFinalStage142State sampled = NativeBattleFinalStage142.UpdateTarget3(state, actors);
         Assert.Equal(1536, sampled.TargetRatio);
         sampled = NativeBattleFinalStage142.UpdateTarget3(state, actors.Select(actor => actor with { Identity = 1 }).ToImmutableArray());

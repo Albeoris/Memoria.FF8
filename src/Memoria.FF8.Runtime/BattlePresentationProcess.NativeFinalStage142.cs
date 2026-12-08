@@ -36,7 +36,7 @@ public sealed partial class BattlePresentationProcess
         byte buffer = process.Buffer80 ?? throw new NotSupportedException("Native512980 requires its framebuffer selector.");
         NativeBattleCameraState camera = NativeCamera ?? throw new NotSupportedException("Native512980 requires its camera process.");
         short shake = camera.ScreenOffsetScratchY ?? (camera.ProjectionOffsetsCleared ? (short)0 : throw new NotSupportedException("Native512980 requires its actual screen-offset Y scratch WORD."));
-        NativeBattleFinalStage142Step step = NativeBattleFinalStage142.Advance(stage.FinalStage142 ?? throw new NotSupportedException("Native512980 requires its retained specialized stage owner."), stage, task.Phase, buffer, shake);
+        NativeBattleFinalStage142Step step = NativeBattleFinalStage142.Advance(stage.FinalStage142 ?? throw new NotSupportedException("Native512980 requires its retained specialized stage owner."), stage, task.Phase, buffer, shake, StageMotion);
         NativeStage = step.Stage with { Task = task with { Phase = step.Phase }, FinalStage142 = step.State };
         if (step.CameraShake != shake)
         {
@@ -63,7 +63,7 @@ public sealed partial class BattlePresentationProcess
                     break;
                 case NativeBattleFinalStage142CommandKind.StandardStage:
                     NativeBattleCameraProjection projection = NativeCamera!.Projection ?? throw new NotSupportedException("Native512980 requires its prior camera projection.");
-                    NativeStage = NativeStage!.Step500FD0(projection.View ?? throw new NotSupportedException("Native512980 requires its prior camera matrix."));
+                    NativeStage = NativeStage!.Step500FD0(projection.View ?? throw new NotSupportedException("Native512980 requires its prior camera matrix."), StageMotion);
                     graphics = SubmitNativeStagePackets(graphics, NativeStage);
                     break;
                 default:
@@ -76,7 +76,7 @@ public sealed partial class BattlePresentationProcess
     private void AdvanceNativeFinalStage142Texture0()
     {
         NativeBattleStageState stage = NativeStage!;
-        NativeBattleStageTextureStep motion = NativeBattleStageTextureMotion.Advance50CB20(stage.TextureAnimations, 0);
+        NativeBattleStageTextureStep motion = NativeBattleStageTextureMotion.Advance50CB20(stage.TextureAnimations, 0, StageMotion);
         NativeStage = stage with { TextureAnimations = motion.Source };
         if (motion.Copies.IsEmpty)
         {

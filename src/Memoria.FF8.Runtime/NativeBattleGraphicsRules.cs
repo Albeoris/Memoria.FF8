@@ -15,9 +15,13 @@ public sealed record NativeBattleGraphicsRules(string ExecutableSha256, Immutabl
     public ImmutableArray<uint>? ActorSounds1120 { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public NativeBattleStatusIconResources? StatusIcons { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public NativeBattleStageMotion? StageMotion { get; init; }
+
     public void Validate()
     {
         StatusIcons?.Validate();
+        StageMotion?.Validate();
         if (VictoryModelSections is { } victory && (victory.IsDefault || victory.Length != 6 || victory.Any(row => row is null || row.Model >= 16 || row.Section is < 2 or > 7) || victory.Select(row => row.Model).Distinct().Count() != 6))
         {
             throw new InvalidDataException("Native503040 requires its six authenticated model/section BYTE pairs.");

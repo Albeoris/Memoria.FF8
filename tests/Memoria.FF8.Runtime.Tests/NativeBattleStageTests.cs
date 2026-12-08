@@ -53,6 +53,17 @@ public sealed class NativeBattleStageTests
         Assert.Equal(NativeBattlePoseMatrices.RotationWords(new(0, -4096, 0)).ToArray(), stage.Groups[3].Matrices[0].Rotation.ToArray());
     }
 
+    [Fact]
+    public void SelectedSkyShiftKeepsTheSignedLowWordAndOriginalRotationAccumulator()
+    {
+        NativeBattleStageState stage = NativeBattleStageState.FromColdProcess().Reset506C50().Initialize500EA0(Source()) with { Rotation = 0x8000 };
+        NativeBattleActionMatrix camera = new([4096, 0, 0, 0, 4096, 0, 0, 0, 4096], 0, 0, 0, 4096);
+        NativeBattleStageState selected = stage.Step500FD0(camera, NativeBattleStageMotion.Original with { SkyRotationShift = 4 });
+        Assert.Equal(stage.Step500FD0(camera).Rotation, selected.Rotation);
+        Assert.Equal(camera.Rotation.ToArray(), selected.Groups[0].Matrices[0].Rotation.ToArray());
+        Assert.Equal(NativeBattlePoseMatrices.RotationWords(new(0, -2048, 0)).ToArray(), selected.Groups[3].Matrices[0].Rotation.ToArray());
+    }
+
     private static NativeBattleStageSource Source()
     {
         byte[] skeleton = new byte[64];

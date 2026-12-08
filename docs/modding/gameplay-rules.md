@@ -56,6 +56,10 @@ The following `tuning` entries compose independently. A compatibility companion 
 | `ReserveExperienceDivisor` | Set an integer from 1 through 60,000 as the reserve EXP divisor. Recruited reserves outside the active party receive the average-level shared pool divided by this value, rounded down, during ordinary battles. KO, Petrify, the level cap, dream sequences and suppressed active shared EXP affect eligibility. Reserves have no finishing EXP, and the battle results display their awards and level gains. |
 | `GuardianExperienceBelowOwnerLevel` | Set to 1 to divide shared GF EXP among the owner's living junctioned GFs below the owner's pre-award level. Other junctioned GFs lose shared and finishing EXP. Eligible owners' GFs receive AP even when KO. |
 
+## Native battle stage motion
+
+Use `tables/battle-stage-motion.json` with `schemaVersion` 1 and a `motion` object. The object supplies `skyRotationShift`, `textureFrameShift`, `shakePhaseBit`, `pulseAngleStep`, `colorTransitionTicks`, `colorTransitionShift`, `windDurationUnit`, `windCameraAngleStep`, `vertexSineScale` and `vertexBias`. The limits preserve native texture counts, angle arithmetic and fixed-point color endpoints. The stage host uses these values per callback. Changes to callback cadence require a separate supported execution profile. A companion mounting this table declares `native-battle-stage-motion-v1`.
+
 ## Shared experience on enemy defeat
 
 Set `sharedExperienceOnDefeat` in `gameplay/rules.json` with one `battleStatus` bit and a `multiplier` from 2 through 16. For example, `{"schemaVersion":1,"sharedExperienceOnDefeat":{"battleStatus":536870912,"multiplier":4}}` uses the fourth multiple for the selected battle status. An eligible defeat updates the unsigned 16-bit base shared by live enemies using the same model resource. Later defeats and escape experience use the updated base until that resource is released. Each earlier defeat keeps the base observed at its own defeat. Personal killer and GF kill experience, AP, Card and Devour keep their existing rules.

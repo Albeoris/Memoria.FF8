@@ -9,7 +9,7 @@ public sealed partial class BattlePresentationProcess
     {
         NativeBattleCameraState camera = NativeCamera ?? throw new NotSupportedException("Native specialized stage requires its retained camera owner.");
         short shake = camera.ScreenOffsetScratchY ?? (camera.ProjectionOffsetsCleared ? (short)0 : throw new NotSupportedException("Native specialized stage requires its screen-offset Y WORD."));
-        NativeBattleStageSpecializedStep step = NativeBattleStageSpecialized.Advance(stage.Specialized ?? throw new NotSupportedException("Native specialized stage requires its retained process state."), task.Callback.Address, task.Phase, stage.Flags, stage.RotationSpeed, shake, DrawGlobal, DrawCrt);
+        NativeBattleStageSpecializedStep step = NativeBattleStageSpecialized.Advance(stage.Specialized ?? throw new NotSupportedException("Native specialized stage requires its retained process state."), task.Callback.Address, task.Phase, stage.Flags, stage.RotationSpeed, shake, DrawGlobal, DrawCrt, StageMotion);
         NativeStage = stage with { Specialized = step.State, Task = task with { Phase = step.Phase }, RotationSpeed = step.RotationSpeed };
         if (step.CameraShake != shake)
         {

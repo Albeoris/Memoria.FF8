@@ -72,7 +72,7 @@ public sealed partial class BattlePresentationProcess
         NativeBattleStageExtendedState extended = stage.Extended ?? throw new NotSupportedException("Native518F50 requires its retained process state.");
         NativeBattleCameraState camera = NativeCamera ?? throw new NotSupportedException("Native518F50 requires its camera process.");
         short shake = camera.ScreenOffsetScratchY ?? (camera.ProjectionOffsetsCleared ? (short)0 : throw new NotSupportedException("Native518F50 requires its actual screen-offset scratch WORD."));
-        NativeBattleStage37Step step = NativeBattleStage37.Advance518F50(extended.Stage37, task.Phase, stage.RotationSpeed, shake);
+        NativeBattleStage37Step step = NativeBattleStage37.Advance518F50(extended.Stage37, task.Phase, stage.RotationSpeed, shake, StageMotion);
         NativeStage = stage with { Extended = extended with { Stage37 = step.State }, Task = task with { Phase = step.Phase }, RotationSpeed = step.RotationSpeed };
         if (step.CameraShake != shake)
         {

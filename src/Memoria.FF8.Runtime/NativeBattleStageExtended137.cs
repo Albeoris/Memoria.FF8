@@ -38,7 +38,7 @@ public static class NativeBattleStage137
 
     public static NativeBattleStage137State Initialize50DF10(NativeBattleStage137State state, uint geometryAddress) => state with { Deforming = true, ShakeAmplitude = 0, Variants = (state.Variants ?? NativeBattleStageVariant137State.Unknown()) with { Index = 0, Counter = 300, GeometryAddress = geometryAddress } };
 
-    public static (NativeBattleStage137State State, short RotationSpeed) CompleteVariant50E3C0(NativeBattleStage137State state, short rotationSpeed, Func<uint> random, Func<int> globalRandom)
+    public static (NativeBattleStage137State State, short RotationSpeed) CompleteVariant50E3C0(NativeBattleStage137State state, short rotationSpeed, Func<uint> random, Func<int> globalRandom, NativeBattleStageMotion? motion = null)
     {
         NativeBattleStageVariant137State variants = state.Variants ?? throw new NotSupportedException("Native stage variant rebuild requires its retained variant process.");
         variants.Validate();
@@ -51,14 +51,15 @@ public static class NativeBattleStage137
         state = state with { Variants = variants with { Index = next, Counter = 200 } };
         if (next == 0)
         {
-            state = StartWave(state with { Deforming = false }, random, globalRandom);
+            state = StartWave(state with { Deforming = false }, (motion ?? NativeBattleStageMotion.Original).WindDurationUnit, random, globalRandom);
             rotationSpeed = 0;
         }
         return (state, rotationSpeed);
     }
 
-    public static NativeBattleStage137Step Advance50DFF0(NativeBattleStage137State state, short phase, uint flags, short rotationSpeed, short cameraShake, ushort graphicsFlags, ushort cameraMask, NativeBattleVector capturedEye, Func<uint> random, Func<int> globalRandom)
+    public static NativeBattleStage137Step Advance50DFF0(NativeBattleStage137State state, short phase, uint flags, short rotationSpeed, short cameraShake, ushort graphicsFlags, ushort cameraMask, NativeBattleVector capturedEye, Func<uint> random, Func<int> globalRandom, NativeBattleStageMotion? motion = null)
     {
+        motion ??= NativeBattleStageMotion.Original;
         if (phase == 0)
         {
             return new(state with { ShakePeriod = (int)(random() % 30 + 30) }, 1, rotationSpeed, cameraShake, null, null);
@@ -79,7 +80,7 @@ public static class NativeBattleStage137
             rotationSpeed = 0;
             if (state.WaveCounter == 0)
             {
-                state = StartWave(state, random, globalRandom);
+                state = StartWave(state, motion.WindDurationUnit, random, globalRandom);
             }
             else if (state.WaveDelay != 0)
             {
@@ -88,7 +89,10 @@ public static class NativeBattleStage137
             else
             {
                 int counter = state.WaveCounter;
-                int fraction = counter > 60 ? 4096 - NativeBattleCameraMath.Sine(NativeBattleCameraMath.Sine(((counter - 60) << 12) / state.WaveRise / 4) / 4) : counter > 30 ? 4096 : 4096 - NativeBattleCameraMath.Sine((counter << 12) / 30 / 4 + 1024);
+                int unit = motion.WindDurationUnit;
+                int fraction = counter > 2 * unit
+                    ? 4096 - NativeBattleCameraMath.Sine(NativeBattleCameraMath.Sine(((counter - 2 * unit) << 12) / state.WaveRise / 4) / 4)
+                    : counter > unit ? 4096 : 4096 - NativeBattleCameraMath.Sine((counter << 12) / unit / 4 + 1024);
                 rotationSpeed = unchecked((short)((fraction * state.WaveAmplitude) >> 12));
                 state = state with { WaveCounter = counter - 1 };
             }
@@ -98,13 +102,13 @@ public static class NativeBattleStage137
             }
             else
             {
-                int sine = NativeBattleCameraMath.Sine(unchecked(8 * state.CameraCounter));
+                int sine = NativeBattleCameraMath.Sine(unchecked(motion.WindCameraAngleStep * state.CameraCounter));
                 position = new(unchecked((short)(capturedEye.X + ((2000 * sine) >> 12))), unchecked((short)(capturedEye.Y + ((-500 * sine) >> 12))), capturedEye.Z);
                 state = state with { CameraCounter = unchecked(state.CameraCounter + 1) };
             }
         }
         state = state with { CallbackCounter = unchecked(state.CallbackCounter + 1) };
-        if ((state.CallbackCounter & 1) != 0 && state.ShakeAmplitude != 0 && cameraShake == 0)
+        if ((state.CallbackCounter & motion.ShakePhaseMask) != 0 && state.ShakeAmplitude != 0 && cameraShake == 0)
         {
             int period = unchecked(state.ShakePeriod - 1);
             cameraShake = unchecked((short)(period > 0 ? state.ShakeAmplitude : 2 * state.ShakeAmplitude));
@@ -113,20 +117,21 @@ public static class NativeBattleStage137
         return new(state, phase, rotationSpeed, cameraShake, position, deform);
     }
 
-    private static NativeBattleStage137State StartWave(NativeBattleStage137State state, Func<uint> random, Func<int> globalRandom)
+    private static NativeBattleStage137State StartWave(NativeBattleStage137State state, int unit, Func<uint> random, Func<int> globalRandom)
     {
-        int delay = (int)(random() % 30 + 30);
-        uint sample = random();
+        int delay = (int)(random() % (uint)unit) + unit;
+        int rise = (int)(random() % (uint)unit) + unit;
         int amplitude = (int)(random() % 768 + 256);
         if (globalRandom() < 0x4000)
         {
             amplitude = -amplitude;
         }
-        return state with { WaveDelay = delay, WaveCounter = (int)(sample % 30 + 90), WaveRise = (int)(sample % 30 + 30), WaveAmplitude = amplitude };
+        return state with { WaveDelay = delay, WaveCounter = rise + 2 * unit, WaveRise = rise, WaveAmplitude = amplitude };
     }
 
-    public static NativeBattleRawMesh Deform50E120(NativeBattleRawMesh mesh, int tick)
+    public static NativeBattleRawMesh Deform50E120(NativeBattleRawMesh mesh, int tick, NativeBattleStageMotion? motion = null)
     {
+        motion ??= NativeBattleStageMotion.Original;
         NativeBattleVector Deform(NativeBattleVector vertex)
         {
             if (vertex.Y <= 0)
@@ -135,7 +140,7 @@ public static class NativeBattleStage137
             }
             double value = Math.Atan2(vertex.X, vertex.Z) * (double)651.89862060546875f + 4503601774854144d;
             int angle = unchecked((int)((uint)BitConverter.DoubleToInt64Bits(value) + 0x80000000u));
-            int delta = unchecked(4 * NativeBattleCameraMath.Sine(unchecked(tick + (angle << 10))) + 0x4000) >> 12;
+            int delta = unchecked(motion.VertexSineScale * NativeBattleCameraMath.Sine(unchecked(tick + (angle << 10))) + motion.VertexBias) >> 12;
             return vertex with { Y = unchecked((short)(vertex.Y - delta)) };
         }
         ImmutableArray<NativeBattleRawVertexGroup>? packed = mesh.PackedVertexGroups;

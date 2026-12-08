@@ -39,6 +39,8 @@ public sealed partial class GameAssets
     public NativeBattleGraphicsRules ReadNativeBattleGraphicsRules()
     {
         nativeBattleGraphicsRules ??= NativeBattleGraphicsRulesReader.Read(GameDataResources.ReadNativeMemory(resources));
-        return (ReadStatusDisplayPolicy() & 4) != 0 ? nativeBattleGraphicsRules with { ShowStatusDuringEffects = true } : nativeBattleGraphicsRules;
+        NativeBattleStageMotion? stageMotion = NativeBattleStageMotionResources.Read(resources);
+        bool showStatusDuringEffects = (ReadStatusDisplayPolicy() & 4) != 0;
+        return showStatusDuringEffects || stageMotion is not null ? nativeBattleGraphicsRules with { ShowStatusDuringEffects = showStatusDuringEffects, StageMotion = stageMotion } : nativeBattleGraphicsRules;
     }
 }
