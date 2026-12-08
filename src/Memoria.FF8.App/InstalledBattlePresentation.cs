@@ -106,7 +106,7 @@ internal sealed partial class InstalledBattlePresentation
             PcUiIcons = assets.ReadNativePcUiIcons().Binding,
             LimitPresentations = assets.ReadNativeLimitPresentations(bindings.Select(binding => owner.GetCombatantDefinition(binding.ActorId)).ToArray(), bindings)
         };
-        return new BattlePresentationResources(definition, graphics, game.ReadNativeCinematicModelOperands) { VibrationProfiles = game.ReadVibrationProfiles() };
+        return new BattlePresentationResources(definition, graphics, game.ReadNativeCinematicModelOperands) { VibrationProfiles = game.ReadVibrationProfiles(), ReadEntityShatterProgram = game.ReadNativeShatterProgram };
     }
 
     private NativeBattleGraphicsBinding PrepareModelBinding(BattleSession owner, BattleModelOwner modelOwner, BattleRosterSlot slot)

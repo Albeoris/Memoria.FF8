@@ -68,6 +68,8 @@ internal sealed record BattlePresentationSnapshot(BattlePresentationResources Re
     internal NativeBattleReturnedEffectOwner? PendingReturnedEffectRetirement { get; init; }
     internal NativeBattleHeldModulePackets? PendingModuleEffectReplay { get; init; }
     internal bool PendingStageLogicHold { get; init; }
+    internal ImmutableArray<EntityShatterRun> EntityShatters { get; init; } = [];
+    internal uint NextEntityShatterSerial { get; init; }
 }
 
 public sealed partial class BattlePresentationProcess
@@ -131,7 +133,9 @@ public sealed partial class BattlePresentationProcess
             PendingReturnedEffectReplay = replayNextReturnedEffectPackets,
             PendingReturnedEffectRetirement = pendingReturnedEffectRetirement,
             PendingModuleEffectReplay = nextModulePacketFrame?.Replay,
-            PendingStageLogicHold = holdNextStageLogic
+            PendingStageLogicHold = holdNextStageLogic,
+            EntityShatters = entityShatters,
+            NextEntityShatterSerial = nextEntityShatterSerial
         };
         return NativeBattleStorageSnapshots.CapturePrivate(snapshot);
     }
@@ -202,6 +206,8 @@ public sealed partial class BattlePresentationProcess
         {
             HoldNextStageLogic();
         }
+        entityShatters = snapshot.EntityShatters;
+        nextEntityShatterSerial = snapshot.NextEntityShatterSerial;
         nativeCrtRandom = snapshot.Shared.CrtRandom;
         nativeBattleUiRandom = snapshot.Shared.UiRandom;
         nativeGlobalRandom = snapshot.Shared.GlobalRandom;

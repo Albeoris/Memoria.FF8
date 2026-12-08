@@ -7,6 +7,100 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SelectedEntityShatterUsesItsResidentGeometryAlongsideAnOrdinaryFireCast(bool splitCadence)
+    {
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-entity-shatter-");
+        try
+        {
+            string directory = TestResources.GameDirectory;
+            string mods = Path.Combine(temporary.FullName, "Mods");
+            string package = Path.Combine(mods, "Memoria", "EntityShatter");
+            string payload = Path.Combine(package, NativeEffectPresentationPolicies.Directory, "359-entity-shatter.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(payload)!);
+            File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"entity-shatter-fixture","name":"Entity shatter","package":"Fixtures","description":{"en":"Resident shatter fixture."}}""");
+            File.WriteAllText(payload, """{"schemaVersion":1,"effect":359,"operation":"entity-shatter","shatter":{"model":8,"scale":5120,"turn":0,"wholeTicks":3,"sound":114,"breakSound":null,"speed":20,"speedRandom":16,"rise":12,"gravity":4,"spin":160,"life":14,"fadeAfter":6,"burstModel":4,"burstScale":1024,"burstTicks":0}}""");
+            if (splitCadence)
+            {
+                File.WriteAllText(Path.Combine(package, NativeBattlePresentationRateResources.DocumentPath), """{"schemaVersion":1,"hostRate":30}""");
+            }
+            using GameResourceHost resources = new(directory, applicationBaseDirectory: temporary.FullName, watch: false, modLocations: new(mods, [mods], mods, mods));
+            using GameAssets assets = new(directory, resources: resources.Resources, modelOverrides: resources);
+            NativeBattleShatterProgram program = Assert.IsType<NativeBattleShatterProgram>(assets.ReadNativeShatterProgram(359));
+            Assert.Equal(8, program.Whole.Id);
+            Assert.NotEmpty(program.Fragments);
+            Assert.All(program.Fragments, face => Assert.True(face.Mesh.Bytes.Length < program.Whole.Bytes.Length));
+            using PreparedBattle fixture = new(selectedResources: resources.Resources);
+            const string caster = "party-0";
+            BattleSession battle = fixture.CreateReady(caster);
+            SelectInstalledMagic(battle, caster, "Fire");
+            BattlePresentationProcess presentation = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
+            for (int callback = 0; callback < 480 && presentation.Graphics.OriginalEffect is not { Binding.Entry: 0x6298A0, ReturnedDescriptor: > 0 }; callback++)
+            {
+                battle.Tick();
+            }
+            NativeBattleOriginalEffectState fire = Assert.IsType<NativeBattleOriginalEffectState>(presentation.Graphics.OriginalEffect);
+            Assert.Equal(0x6298A0u, fire.Binding.Entry);
+            BattleEnemyActorModel target = battle.ReadBattlePresentationRoster().Owners.OfType<BattleEnemyActorModel>().First();
+            BattleSession withoutShatter = battle.ForkForContinuation();
+            Assert.False(presentation.TryScheduleNativeShatter(358, target));
+            Assert.True(presentation.TryScheduleNativeShatter(359, target));
+            Assert.Equal(fire.ReturnedDescriptor, presentation.Graphics.OriginalEffect!.ReturnedDescriptor);
+            int startSounds = 0;
+            for (int callback = 0; callback < 2 && Assert.Single(presentation.CaptureSnapshot().EntityShatters).NextTick == 0; callback++)
+            {
+                battle.Tick();
+                withoutShatter.Tick();
+                startSounds += presentation.LastStep.Sounds.Count(sound => sound.Sound == 114 && sound.Flags == 0x8000);
+            }
+            Assert.Equal(1, startSounds);
+            Assert.Equal(1, Assert.Single(presentation.CaptureSnapshot().EntityShatters).NextTick);
+            BattleSession fork = battle.ForkForContinuation();
+            BattlePresentationProcess restored = Assert.IsType<BattlePresentationProcess>(fork.Presentation);
+            int visibleWhole = 0;
+            int visibleShards = 0;
+            for (int callback = 1; callback <= 34 && !presentation.CaptureSnapshot().EntityShatters.IsEmpty; callback++)
+            {
+                battle.Tick();
+                withoutShatter.Tick();
+                fork.Tick();
+                Assert.DoesNotContain(presentation.LastStep.Sounds, sound => sound.Sound == 114);
+                var actual = Commands(presentation);
+                Assert.Equal(actual, Commands(restored));
+                if (presentation.CaptureSnapshot().EntityShatters.FirstOrDefault() is { } run)
+                {
+                    if (run.LastDrawnTick < 3)
+                    {
+                        visibleWhole += actual.Length;
+                    }
+                    else
+                    {
+                        visibleShards += actual.Length;
+                    }
+                }
+            }
+            Assert.True(visibleWhole > 0);
+            Assert.True(visibleShards > 0);
+            Assert.Empty(presentation.CaptureSnapshot().EntityShatters);
+            Assert.Empty(restored.CaptureSnapshot().EntityShatters);
+            BattleSnapshot effectBranch = battle.CaptureForContinuation();
+            BattleSnapshot plain = withoutShatter.CaptureForContinuation();
+            Assert.Equal(plain.Random!.Indexes, effectBranch.Random!.Indexes);
+            Assert.Equal(plain.NativeCrtRandom, effectBranch.NativeCrtRandom);
+            Assert.Equal(plain.MagicVitals!.MagicSystem.CommittedActionIds, effectBranch.MagicVitals!.MagicSystem.CommittedActionIds);
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+
+        static (int Primitive, string Words)[] Commands(BattlePresentationProcess process) => process.Graphics.PrimitiveFrame!.LastCommands
+            .Where(item => item.Command.PilotGeometry?.Identity.Effect == 359)
+            .Select(item => (item.Command.PilotGeometry!.Identity.Primitive, string.Join(" ", item.Command.Words))).ToArray();
+    }
+
     [Fact]
     public void SelectedThirtyHertzBattleRunsCommonClockStageAndFireAcrossAFork()
     {

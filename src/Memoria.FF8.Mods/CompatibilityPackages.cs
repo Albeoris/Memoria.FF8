@@ -123,6 +123,7 @@ internal static class CompatibilityPackages
         NativeActionFormulaResources.WeaponDamageContract,
         NativeBattleEffectScriptPolicies.Contract,
         NativeEffectPresentationPolicies.Contract,
+        NativeEffectPresentationPolicies.EntityShatterCapability,
         NativeEffectProgramAliases.Contract,
         NativeBattleStageMotionResources.Contract,
         NativeBattlePresentationRateResources.Contract,

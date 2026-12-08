@@ -12,6 +12,11 @@ public static class NativeBattleDefensivePackets
         {
             throw new InvalidDataException("Native570650 requires its selected off_C81678 defensive mesh.");
         }
+        return Emit570650(draw, new NativeBattleStaticMeshResource(checked((byte)(8 + resource.Variant)), resource.Address, resource.Bytes), projection, colors);
+    }
+
+    internal static NativeBattleModulePacketBatch Emit570650(NativeBattleModuleDraw draw, NativeBattleStaticMeshResource resource, NativeBattleCameraProjection projection, NativeBattleSummonColors? colors)
+    {
         short phase = unchecked((short)draw.Phase);
         uint flags = 0x33;
         int fade = 0;
@@ -27,7 +32,7 @@ public static class NativeBattleDefensivePackets
         }
         short scale = unchecked((short)draw.Scale);
         NativeBattleModuleDraw mesh = draw with { MeshRotation = new(0, draw.Rotation, draw.Orientation), MeshScale = new(scale, scale, scale), MeshFlags = flags, MeshFade = fade, PilotIdentity = draw.PilotIdentity is { } identity ? identity with { ResourceGeneration = resource.Address } : null };
-        return NativeBattleModulePackets.EmitMesh572200(mesh, new(checked((byte)(8 + resource.Variant)), resource.Address, resource.Bytes), projection, 17, 2, colors);
+        return NativeBattleModulePackets.EmitMesh572200(mesh, resource, projection, 17, 2, colors);
     }
 }
 

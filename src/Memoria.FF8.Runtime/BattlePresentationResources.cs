@@ -5,9 +5,12 @@ namespace Memoria.FF8.Runtime;
 /// <summary>Installed graphics, audio and text resources required by the battle presentation process.</summary>
 public sealed class BattlePresentationResources
 {
+    private readonly ImmutableHashSet<byte> nativeWeaponCommandVariants;
+
     public BattlePresentationResources(BattleDefinition source, NativeBattleGraphicsDefinition? graphics, Func<NativeBattleEffectBinding, NativeBattleCinematicModelOperands>? readCinematicModelOperands = null, NativeBattleColdPresentationTemplate? coldTemplate = null)
     {
         ArgumentNullException.ThrowIfNull(source);
+        nativeWeaponCommandVariants = source.NativeCommandVariants?.Where(rule => rule.Kind == NativeBattleCommandVariantKind.WeaponAttack).Select(rule => rule.Command).ToImmutableHashSet() ?? [];
         ReadCinematicModelOperands = readCinematicModelOperands;
         SourceGrouping = new(source);
         GuardianFormResources = source.GuardianFormResources;
@@ -59,6 +62,8 @@ public sealed class BattlePresentationResources
         InitialUiRandom = source.NativeBattleUiRandom;
     }
 
+    internal bool IsNativeWeaponCommand(byte command) => command is 1 or 12 or 28 || nativeWeaponCommandVariants.Contains(command);
+
     internal NativeBattleEffectMemory CreateInitialEffectMemory()
     {
         NativeBattleEffectMemory memory = NativeBattleStorageSnapshots.Fork(InitialState?.EffectMemory ?? NativeBattleEffectMemory.FromColdProcess()).ReleaseReturnedTask();
@@ -92,6 +97,7 @@ public sealed class BattlePresentationResources
         return graphics;
     }
 
+    public Func<ushort, NativeBattleShatterProgram?>? ReadEntityShatterProgram { get; init; }
     public VibrationProfileCatalog VibrationProfiles { get; init; } = VibrationProfileCatalog.BuiltIn;
 
     internal BattleSourceGrouping SourceGrouping { get; }

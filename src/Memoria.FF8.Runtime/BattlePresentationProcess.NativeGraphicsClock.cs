@@ -56,6 +56,7 @@ public sealed partial class BattlePresentationProcess
                 graphics = ApplyNativeGraphicsStatus509CD0(graphics, owner, 16);
             }
             graphics = graphics with { Effects = effects.State };
+            graphics = AdvanceEntityShatters(graphics, battleLogic);
             graphics = FrameGuardianFormIdleCamera(graphics, services.GuardianForm);
             NativeBattlePrimitiveFrame primitiveFrame = graphics.PrimitiveFrame ?? throw new InvalidDataException("Native model producers require their initialized primitive frame.");
             using NativeBattleLogicalOrderingTransaction ordering = new(primitiveFrame.Pending);
