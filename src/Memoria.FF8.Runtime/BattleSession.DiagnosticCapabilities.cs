@@ -78,7 +78,7 @@ public sealed partial class BattleSession
                 accepted = true;
                 break;
             }
-            if (definition.LimitOncePerTurn && actor.LimitTurnCrisis is not null)
+            if (definition.EffectiveLimitOncePerTurn && actor.LimitTurnCrisis is not null)
             {
                 break;
             }

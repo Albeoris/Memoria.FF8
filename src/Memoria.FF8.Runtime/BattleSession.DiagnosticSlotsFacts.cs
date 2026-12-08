@@ -7,6 +7,6 @@ public sealed partial class BattleSession
     public BattleDiagnosticSlotsFacts ObserveDiagnosticSlotsFacts(string actorId)
     {
         BattleCombatant actor = combatants.Single(candidate => candidate.Id == actorId);
-        return new(definition.LimitProgress?.SpecialMagicFlags, definition.NativeLimitsDisabled, definition.LimitOncePerTurn, actor.LimitTurnCrisis, random);
+        return new(definition.LimitProgress?.SpecialMagicFlags, definition.NativeLimitsDisabled, definition.EffectiveLimitOncePerTurn, actor.LimitTurnCrisis, random);
     }
 }

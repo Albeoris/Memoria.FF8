@@ -56,7 +56,7 @@ internal sealed partial class CrossoverGuestHostActions
         return PrepareLimitSelection(hostTick, source, deadParty, reroll: false);
     }
 
-    public bool RerollOnReselect => !encounter.Preferences.LimitOncePerTurn;
+    public bool RerollOnReselect => !encounter.Preferences.EffectiveLimitOncePerTurn;
 
     public Action? PrepareLimitReselection(long hostTick, Ff7BattleAiActor source, int deadParty)
     {

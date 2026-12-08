@@ -29,6 +29,7 @@ public sealed class MenuData
     public bool ExperienceGainsPreferenceLocked { get; set; }
     public bool BattleWaitForced { get; set; }
     public bool LimitOncePerTurnPreferenceLocked { get; set; }
+    public bool LimitOncePerTurnForced { get; set; }
     public bool SelphieCardSlotsPreferenceLocked { get; set; }
     public bool DrawOncePerSpellPreferenceLocked { get; set; }
     public bool GuardianFormsPreferenceLocked { get; set; }

@@ -273,6 +273,7 @@ internal sealed partial class RecreateGame
             data.SupportedActions.Add("config:Experience gains");
         }
         data.Settings["Limit once per turn"] = ReadCurrentUiPreferences().LimitOncePerTurn ? "On" : "Off";
+        data.LimitOncePerTurnForced = IsLimitOncePerTurnForced();
         data.SupportedActions.Add("config:Limit once per turn");
         data.Settings["Selphie card Slots"] = ReadCurrentUiPreferences().SelphieCardSlots ? "On" : "Off";
         data.SupportedActions.Add("config:Selphie card Slots");
@@ -844,6 +845,14 @@ internal sealed partial class RecreateGame
         };
     }
 
+    private bool IsLimitOncePerTurnForced()
+    {
+        return ActiveBattle?.ForceLimitOncePerTurn
+            ?? session.State.Battle?.Definition.Tuning.ForceLimitOncePerTurn
+            ?? resourceHost?.GameplayPolicy.ForcesLimitOncePerTurn
+            ?? session.State.GameplayPreferences.Tuning.ForceLimitOncePerTurn;
+    }
+
     private void ApplyCurrentBattleSettings(UiPreferences preferences, string key)
     {
         if (key == "Draw once per spell" && (ActiveBattle is not null || session.HasActiveBattle || session.State.PendingBattleEncounter is not null) && preferences.DrawOncePerSpell != session.State.GameplayPreferences.DrawOncePerSpell)
@@ -857,6 +866,10 @@ internal sealed partial class RecreateGame
         if (key == "Limit once per turn" && (ActiveBattle is not null || session.HasActiveBattle || session.State.PendingBattleEncounter is not null) && preferences.LimitOncePerTurn != session.State.GameplayPreferences.LimitOncePerTurn)
         {
             throw new InvalidOperationException("Limit once per turn cannot change until the battle ends.");
+        }
+        if (key == "Limit once per turn" && IsLimitOncePerTurnForced())
+        {
+            throw new InvalidOperationException("The active rules require one Limit roll per ATB cycle.");
         }
         if (key == "Selphie card Slots" && (ActiveBattle is not null || session.HasActiveBattle || session.State.PendingBattleEncounter is not null) && preferences.SelphieCardSlots != session.State.GameplayPreferences.SelphieCardSlots)
         {

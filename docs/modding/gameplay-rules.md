@@ -222,6 +222,10 @@ Percentage damage uses the prepared power times the selected HP divided by sixte
 | `level-change-immunity` | `ignoreLevelChangeImmunity` set to `true` skips the native immunity flag for level change. The hit roll, rebinding checks and change still use the ordinary battle owner. |
 | `level-change-text` | `suppressLevelChangeText` set to `true` suppresses the successful level change message. |
 
+### Limit rolls per ATB cycle
+
+Set `ForceLimitOncePerTurn` to 1 in the `tuning` array to enable the existing Limit once per turn rule. The first selection for each ready character records the crisis result, including zero, and subsequent selections use it until that character's ATB resets. This setting leaves the player's saved preference in place and applies to newly started battles. A compatibility companion using it declares `native-limit-turn-policy-v1` in its required capabilities.
+
 ### Healing statistics
 
 Set `healingStat` in `gameplay/rules.json` to replace the native type 3 healing amount. Supply `magicWeight` and `spiritWeight` as bytes with a positive sum, `powerScaleNumerator` and `powerScaleDivisor` as positive integers with numerator ≤ divisor ≤ 10,000, and `flatBonus` as an unsigned 16-bit value. The base amount is the integer quotient of power × (Magic × magicWeight + Spirit × spiritWeight) × numerator divided by divisor, plus the flat bonus. A type 3 spell with zero power still uses the flat bonus. Battle uses the existing variance roll after the base amount, and recovery previews use the same formula.

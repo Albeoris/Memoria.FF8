@@ -1402,7 +1402,7 @@ public sealed partial class BattleSession
             actor.CurrentHp = saved.CurrentHp;
             RestoreNativeStatus(actor, saved.NativeStatus);
             RestoreNativeAtb(actor, saved.NativeAtb, saved.Atb);
-            if (saved.LimitTurnCrisis is > 4 || saved.LimitTurnCrisis is not null && (!definition.LimitOncePerTurn || !actor.IsPlayer || actor.NativeLimit is null))
+            if (saved.LimitTurnCrisis is > 4 || saved.LimitTurnCrisis is not null && (!definition.EffectiveLimitOncePerTurn || !actor.IsPlayer || actor.NativeLimit is null))
             {
                 throw new InvalidDataException("Saved turn Limit result has invalid character ownership or crisis level.");
             }

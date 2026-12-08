@@ -157,6 +157,8 @@ public sealed record BattleDefinition
     public EncounterCompiledDefinition? EncounterMod { get; init; }
     public bool GuardianFormsEnabled { get; init; }
     public bool LimitOncePerTurn { get; init; }
+    [JsonIgnore]
+    public bool EffectiveLimitOncePerTurn => LimitOncePerTurn || Tuning.ForceLimitOncePerTurn;
     public bool InvincibilityOncePerBattle { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool GuardianForceOncePerBattle { get; init; }

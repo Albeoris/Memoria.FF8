@@ -35,6 +35,7 @@ internal sealed class GameplayTuningPolicy
     public bool CapStatJunctionStockAtLevel { get; private init; }
     public int? JunctionFullStockAt { get; private init; }
     public bool RequireFieldMagicForSpell { get; private init; }
+    public bool ForcesLimitOncePerTurn => settings.TryGetValue(NativeGameplaySetting.ForceLimitOncePerTurn, out var entry) && entry.Value == 1;
     public IReadOnlySet<string> BattleDrawPackageIds { get; private init; } = System.Collections.Frozen.FrozenSet<string>.Empty;
     public IReadOnlySet<string> PostActionHpCostPackageIds { get; private init; } = System.Collections.Frozen.FrozenSet<string>.Empty;
 
@@ -108,7 +109,7 @@ internal sealed class GameplayTuningPolicy
 
     public GameplayTuning Apply(GameplayTuning configured)
     {
-        GameplayTuning result = configured with { LevelBasedStatBonuses = LevelBasedStatBonusesEnabled, Slots = slots ?? configured.Slots, CardRate = cardRate ?? configured.CardRate, EscapeHealth = escapeHealth ?? configured.EscapeHealth, DevourHp = devourHp ?? configured.DevourHp, HealingStat = healingStat, SharedExperienceOnDefeat = sharedExperience ?? configured.SharedExperienceOnDefeat };
+        GameplayTuning result = configured with { LevelBasedStatBonuses = LevelBasedStatBonusesEnabled, Slots = slots ?? configured.Slots, CardRate = cardRate ?? configured.CardRate, EscapeHealth = escapeHealth ?? configured.EscapeHealth, DevourHp = devourHp ?? configured.DevourHp, HealingStat = healingStat, ForceLimitOncePerTurn = false, SharedExperienceOnDefeat = sharedExperience ?? configured.SharedExperienceOnDefeat };
         foreach (var (setting, entry) in settings)
         {
             result = NativeGameplayRules.Apply(result, setting, entry.Value);

@@ -13,6 +13,7 @@ public sealed record BattleNativeLimitState(string ActorId, byte CrisisLevel)
 public sealed partial class BattleSession
 {
     private readonly Dictionary<string, byte> nativeLimitLevels = new(StringComparer.Ordinal);
+    public bool ForceLimitOncePerTurn => definition.Tuning.ForceLimitOncePerTurn;
 
     /// <summary>Reports the castle seal without removing the command from the actor's bindings.</summary>
     public bool IsPlayerCommandSealed(string actorId, byte command)
@@ -213,7 +214,7 @@ public sealed partial class BattleSession
         {
             return 0;
         }
-        if (definition.LimitOncePerTurn && actor.LimitTurnCrisis is byte retainedCrisis)
+        if (definition.EffectiveLimitOncePerTurn && actor.LimitTurnCrisis is byte retainedCrisis)
         {
             nativeLimitLevels[actorId] = retainedCrisis;
             return retainedCrisis;
@@ -229,7 +230,7 @@ public sealed partial class BattleSession
             crisis = 2;
         }
         nativeLimitLevels[actorId] = crisis;
-        if (definition.LimitOncePerTurn)
+        if (definition.EffectiveLimitOncePerTurn)
         {
             actor.LimitTurnCrisis = crisis;
         }

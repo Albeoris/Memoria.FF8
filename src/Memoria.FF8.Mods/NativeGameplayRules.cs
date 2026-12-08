@@ -60,7 +60,8 @@ public enum NativeGameplaySetting
     MultiItemCommand,
     IndividualBattleExperience,
     ReserveExperienceDivisor,
-    GuardianExperienceBelowOwnerLevel
+    GuardianExperienceBelowOwnerLevel,
+    ForceLimitOncePerTurn
 }
 
 public sealed record NativeGameplayOverride([property: JsonRequired] NativeGameplaySetting Setting, [property: JsonRequired] decimal Value);
@@ -80,6 +81,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
     internal const string Contract = "native-gameplay-rules-v1";
     internal const string MultiItemCapability = "native-battle-multi-item-v1";
     internal const string HealingStatCapability = "native-healing-stat-v1";
+    internal const string LimitTurnPolicyCapability = "native-limit-turn-policy-v1";
     internal const string ExperienceDistributionCapability = "native-experience-distribution-v1";
     public const string PayloadPath = "gameplay/rules.json";
     internal const string InvalidDocument = "Memoria.InvalidGameplayRules";
@@ -336,6 +338,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             NativeGameplaySetting.DuelManualLearnedMask => tuning with { DuelManualLearnedMask = checked((ushort)Integer(value)) },
             NativeGameplaySetting.HonorDuelFinisherFlag => tuning with { HonorDuelFinisherFlag = Boolean(value) },
             NativeGameplaySetting.DisablePauseDuringDuel => tuning with { DisablePauseDuringDuel = Boolean(value) },
+            NativeGameplaySetting.ForceLimitOncePerTurn => tuning with { ForceLimitOncePerTurn = Boolean(value) },
             NativeGameplaySetting.AiAddRandomOnOperand203 => tuning with { AiAddRandomOnOperand203 = Boolean(value) },
             NativeGameplaySetting.UseCrtBattleRandom => tuning with { UseCrtBattleRandom = Boolean(value) },
             NativeGameplaySetting.ShowStatusImmunityFeedback => tuning with { ShowStatusImmunityFeedback = Boolean(value) },

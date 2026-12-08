@@ -28,6 +28,7 @@ internal sealed partial class Ff7Scene
         Set("Difficulty", preferences.Difficulty.ToString());
         Set("Gunblade trigger", preferences.GunbladeMode.ToString());
         Set("Limit once per turn", Toggle(preferences.LimitOncePerTurn));
+        data.LimitOncePerTurnForced = IsGuestLimitOncePerTurnForced(preferences);
         Set("Invincibility once per battle", Toggle(preferences.InvincibilityOncePerBattle));
         Set("Selphie card Slots", Toggle(preferences.SelphieCardSlots));
         Set("Draw once per spell", Toggle(preferences.DrawOncePerSpell));
@@ -59,6 +60,11 @@ internal sealed partial class Ff7Scene
             : null;
     }
 
+    private bool IsGuestLimitOncePerTurnForced(GameplayPreferences preferences)
+    {
+        return OriginGameplayResources?.GameplayPolicy.ForcesLimitOncePerTurn ?? preferences.Tuning.ForceLimitOncePerTurn;
+    }
+
     private bool ApplyGuestGameplaySetting(MenuAction action)
     {
         if (!GuestGameplaySettings.Contains(action.SubjectId))
@@ -71,6 +77,10 @@ internal sealed partial class Ff7Scene
         }
         GameplaySaveRules rules = progression.Rules;
         GameplayPreferences current = rules.PendingPreferences ?? rules.Preferences;
+        if (action.SubjectId == "Limit once per turn" && IsGuestLimitOncePerTurnForced(current))
+        {
+            throw new InvalidOperationException("The active rules require one Limit roll per ATB cycle.");
+        }
         if (NewGameSettings.IsLocked(action.SubjectId, current.Difficulty))
         {
             throw new InvalidOperationException("Hardcore gameplay rules must remain enabled.");

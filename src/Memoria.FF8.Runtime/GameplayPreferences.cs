@@ -56,6 +56,8 @@ public sealed record GameplayPreferences : IJsonOnDeserializing, IJsonOnDeserial
 
     [NewGameOption("Limit once per turn")]
     public bool LimitOncePerTurn { get; init; }
+    [JsonIgnore]
+    public bool EffectiveLimitOncePerTurn => LimitOncePerTurn || Tuning.ForceLimitOncePerTurn;
     [NewGameOption("Invincibility once per battle")]
     public bool InvincibilityOncePerBattle
     {
