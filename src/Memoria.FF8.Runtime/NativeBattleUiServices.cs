@@ -11,6 +11,10 @@ public sealed record NativeBattleUiServices([property: JsonRequired] uint Counte
     public sbyte? Menu955 { get; init; }
     public ushort? HeldButtons16 { get; init; }
     public NativeBattleUiWindows? Windows { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte? WindowFrame { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public uint WindowPublicationCount { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public BattleWaitInteraction WaitInteraction { get; init; }
     public static NativeBattleUiServices Initialize()
@@ -19,11 +23,23 @@ public sealed record NativeBattleUiServices([property: JsonRequired] uint Counte
         return new(0, 0, 1, false, null, 0x40, -1, 0, false) { HeldButtons16 = 0, Windows = NativeBattleUiWindows.Initialize4A94D0() };
     }
 
-    public NativeBattleUiServices AdvancePublication()
+    public NativeBattleUiServices AdvancePublication() => AdvancePublication(NativeBattleFrameCadence.Original);
+
+    internal NativeBattleUiServices AdvancePublication(NativeBattleFrameCadence cadence)
     {
         uint next = unchecked(Counter + 1);
         bool published = PendingPublication && Duration <= unchecked(next - LastPublication);
-        return this with { Counter = next, LastPublication = published ? next : LastPublication, PendingPublication = !published && PendingPublication, Frame33 = published };
+        if (!published)
+        {
+            return this with { Counter = next, Frame33 = false };
+        }
+        // A fresh Frame33 publication still takes effect when the visible window phase holds.
+        byte windowFrame = WindowFrame.GetValueOrDefault();
+        if (WindowPublicationCount % cadence.UiWindowPublicationDivisor == 0)
+        {
+            windowFrame = unchecked((byte)(windowFrame + 1));
+        }
+        return this with { Counter = next, LastPublication = next, PendingPublication = false, Frame33 = true, WindowFrame = windowFrame, WindowPublicationCount = unchecked(WindowPublicationCount + 1) };
     }
 
     public NativeBattleUiServices QueuePublication(uint duration)

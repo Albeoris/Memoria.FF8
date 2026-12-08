@@ -86,6 +86,7 @@ public sealed partial class BattleHudController
         activeBattleMessage is { IsAutomaticActionTitle: true } && BattleMessageIsActionTitle;
 
     internal double BattlePresentationSeconds => battlePresentationSeconds;
+    internal byte? NativeUiWindowFrame => session.Presentation?.NativeGraphics?.UiServices?.WindowFrame;
 
     internal double BattleCallbackRate => BattlePresentationTiming.CallbacksPerSecond;
 

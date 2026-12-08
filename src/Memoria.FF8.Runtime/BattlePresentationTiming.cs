@@ -26,6 +26,7 @@ internal sealed class NativeBattleFrameCadence
 
     internal double CallbacksPerSecond => (double)numerator / Denominator;
     internal int UiPollsPerFrame => BattlePresentationTiming.NativeUiServicePollsPerCallback / logicPeriod;
+    internal int UiWindowPublicationDivisor => logicPeriod;
     // The battle clock filters calls to 4701B0 independently of UI publication.
     internal int ExamClockCallsPerFrame => NativeExamTimerState.OriginalBattleClockCalls / logicPeriod;
 

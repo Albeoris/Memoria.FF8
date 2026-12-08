@@ -5,6 +5,32 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleUiServicesTests
 {
     [Theory]
+    [InlineData(30, 2)]
+    [InlineData(60, 4)]
+    public void Fresh_publication_keeps_Frame33_while_the_native_window_byte_advances_at_logic_rate(int hostRate, int divisor)
+    {
+        NativeBattleFrameCadence cadence = hostRate == 30 ? NativeBattleFrameCadence.Data30 : NativeBattleFrameCadence.Display60;
+        NativeBattleUiServices state = NativeBattleUiServices.Initialize() with { WindowFrame = 254 };
+        for (int frame = 0; frame < 3 * divisor; frame++)
+        {
+            for (int pre = 1; pre < cadence.UiPollsPerFrame; pre++)
+            {
+                state = state.AdvancePublication(cadence);
+                Assert.False(state.Frame33);
+            }
+            state = state.QueuePublication((uint)cadence.UiPollsPerFrame).AdvancePublication(cadence);
+            Assert.True(state.Frame33);
+            Assert.Equal((uint)(frame + 1), state.WindowPublicationCount);
+            Assert.Equal(unchecked((byte)(255 + frame / divisor)), state.WindowFrame);
+            if (frame == divisor)
+            {
+                state = JsonSerializer.Deserialize<NativeBattleUiServices>(JsonSerializer.Serialize(state))!;
+            }
+        }
+        Assert.Equal((byte)1, state.WindowFrame);
+    }
+
+    [Theory]
     [InlineData(-1, 0x10, true, null, true)]
     [InlineData(4, 0x10, true, null, true)]
     [InlineData(2, 0, true, null, true)]

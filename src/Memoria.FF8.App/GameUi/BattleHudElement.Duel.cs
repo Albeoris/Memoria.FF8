@@ -45,7 +45,8 @@ internal sealed partial class BattleHudElement
         int timerHundredths = NativeBattleDuelRules.DisplayHundredths(state.RemainingTimer);
         int seconds = timerHundredths / 100;
         int hundredths = timerHundredths % 100;
-        byte modulation = seconds < 3 && ((int)(controller.BattlePresentationSeconds * 4) & 1) != 0 ? (byte)64 : (byte)128;
+        int blinkFrame = controller.NativeUiWindowFrame ?? (int)(controller.BattlePresentationSeconds * 4);
+        byte modulation = seconds < 3 && (blinkFrame & 1) != 0 ? (byte)64 : (byte)128;
         // Icon111 has a +4 X sprite offset. Digit cells retain their size with 25% narrower gaps.
         canvas.Image(new UiImageSource(UiImageKind.Icon, 111), Rect(777, 525, 72, 24));
         canvas.ImageStretched(new UiImageSource(UiImageKind.SystemTimerDigit, seconds / 10) { RgbModulation = modulation }, Rect(777, 558, 45, 96));
