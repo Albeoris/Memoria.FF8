@@ -201,7 +201,9 @@ public sealed partial class BattleSession
         {
             return false;
         }
-        GetActor(allocation.Id).BindRosterSlot(null);
+        BattleCombatant retired = GetActor(allocation.Id);
+        RetainPhysicalAiLocals(retired);
+        retired.BindRosterSlot(null);
         nativeAllocations[index] = completed;
         return true;
     }

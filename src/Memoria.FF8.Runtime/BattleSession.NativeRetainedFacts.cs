@@ -16,6 +16,7 @@ public sealed partial class BattleSession
             memory.Validate();
         }
         nativePartyStatusMirrors = memory.PartyStatusMirrors;
+        nativeAiVacantLocals = memory.AiLocals;
         RestoreNativePresentationStatusMemory(memory.PresentationStatusMemory);
         nativeActionScratch = memory.ActionScratch with { PublishedTargetCount = memory.ActionScratch.LastPublishedTargetCountE05 };
         RestoreNativeElementAttack(memory.ElementAttack);

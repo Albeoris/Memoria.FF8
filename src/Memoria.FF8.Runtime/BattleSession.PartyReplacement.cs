@@ -35,6 +35,7 @@ public sealed partial class BattleSession
             int bit = 1 << actor.NativeActorIndex.Value;
             RecordWeaponSetupMemory(memory with { PartySlotKnockouts = checked((byte)(memory.PartySlotKnockouts | bit)), KnownPartySlots = checked((byte)(memory.KnownPartySlots | bit)) });
         }
+        RetainPhysicalAiLocals(actor);
         actor.BindRosterSlot(null);
         NativeCharacterVital[] records = vitals.Records.ToArray();
         ushort hp = checked((ushort)actor.HumanHitPoints);

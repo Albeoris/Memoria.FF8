@@ -109,6 +109,34 @@ public sealed class ExpandedNumericAiTargetTests
         Assert.Equal("party-3", Assert.Single(invocation.Contacts).RecipientId);
     }
 
+    [Theory]
+    [InlineData(0u, 0, 0, true)]
+    [InlineData(253u, 0, 253, true)]
+    [InlineData(0x80000000u, 2, 253, true)]
+    [InlineData(0x80000000u, 1, 253, false)]
+    [InlineData(252u, 0, 253, false)]
+    public void LocalConditionReadsTheVacantPhysicalRowWithUnsignedDwordSemantics(uint retained, byte comparison, ushort right, bool branch)
+    {
+        BattleSession previous = Create([0]);
+        BattleCombatant owner = Assert.Single(previous.Combatants, actor => actor.NativeActorIndex == 6);
+        owner.AiVariables[4] = retained;
+        NativeBattleRetainedMemory memory = NativeBattleRetainedMemory.Capture(previous.Capture(), NativeBattleRetainedMemory.FromColdProcess().ColdExecutableSha256);
+        byte[] callback = [14, 222, 6, 2, 224, 222, comparison, (byte)right, (byte)(right >> 8), 3, 0, 14, 225, 9, 0];
+
+        BattleSession battle = Create([0], enemyCount: 1, turn: callback, memory: memory);
+        BattleSession fork = Restore(battle.Capture());
+        Assert.DoesNotContain(battle.Combatants, actor => actor.NativeActorIndex == 6);
+        NativeBattleRandomState? before = battle.Capture().Random;
+        DetachedExpandedAiFixture.InterpretScalarCallback(battle, "enemy-0", 1);
+        DetachedExpandedAiFixture.InterpretScalarCallback(fork, "enemy-0", 1);
+        Assert.Equal(branch ? 9u : 0u, Enemy(battle.Capture()).NativeParticipant!.Variables[5]);
+        Assert.Equal(Enemy(battle.Capture()).NativeParticipant!.Variables, Enemy(fork.Capture()).NativeParticipant!.Variables);
+        DetachedExpandedAiFixture.AssertSameRandom(before, battle.Capture().Random);
+
+        BattleSession unavailable = Restore(fork.Capture() with { NativeAiLocals = null });
+        Assert.Contains("Native AI operand 6", Assert.Throws<NotSupportedException>(() => DetachedExpandedAiFixture.InterpretScalarCallback(unavailable, "enemy-0", 1)).Message);
+    }
+
     [Fact]
     public void AdmissionRequiresOriginalSlotsAndPrivateRestoreRejectsUnknownCanonicalTarget()
     {
@@ -175,7 +203,7 @@ public sealed class ExpandedNumericAiTargetTests
         return Assert.Single(snapshot.Combatants, actor => actor.Id == "enemy-0");
     }
 
-    private static BattleSession Create(byte[] init, int enemyCount = 4, bool knockedOutFourth = false, byte[]? turn = null, bool originalEnemySlots = true)
+    private static BattleSession Create(byte[] init, int enemyCount = 4, bool knockedOutFourth = false, byte[]? turn = null, bool originalEnemySlots = true, NativeBattleRetainedMemory? memory = null)
     {
         NativeCharacterVitals frozen = MagicSystemFixture.Create() with { CombatParty = [0, 255, 255] };
         BattleCombatantDefinition[] allies = Enumerable.Range(0, 4).Select(row => new BattleCombatantDefinition
@@ -195,7 +223,7 @@ public sealed class ExpandedNumericAiTargetTests
         BattleSession battle = new(new BattleDefinition
         {
             UsesOriginalEnemySlots = originalEnemySlots, MagicVitals = frozen, Combatants = [.. allies, .. enemies],
-            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(), InitialRandom = NativeBattleRandomState.ForecastPhase(3), NativeActions = [Action()]
+            NativeRetainedMemory = memory ?? NativeBattleRetainedMemory.FromColdProcess(), InitialRandom = NativeBattleRandomState.ForecastPhase(3), NativeActions = [Action()]
         }, BattleAtbMode.Normal);
         foreach (BattleCombatant enemy in battle.Combatants.Where(actor => !actor.IsPlayer))
         {

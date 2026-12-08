@@ -19,7 +19,11 @@ public sealed partial class BattleSession
         }
         else if (subject is >= 220 and <= 227)
         {
-            BattleCombatant owner = FindNativeConditionActor(actor, selector);
+            (BattleCombatant? owner, uint? retained) = ReadNativeLocalConditionOwner(actor, selector, subject - 220);
+            if (owner is null)
+            {
+                return NativeBattleAiCondition.CompareNumbers(retained!.Value, comparison, value);
+            }
             if (owner.AiActorReferences.TryGetValue(subject - 220, out NativeBattleAiActorValue reference) && reference.OriginalOperand is null)
             {
                 // A native reference occupies slot 0..6. Constants above that range are distinct markers.

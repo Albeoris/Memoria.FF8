@@ -11,6 +11,7 @@ public sealed partial class BattleSession
         NativeBattleRetainedMemory retained = new(process.NativeActionPackets.ExportRetained(), nativeScriptState.AllocationControl, nativePartyStatusMirrors, nativeActionScratch, null, coldExecutableSha256)
         {
             PresentationStatusMemory = nativePresentationStatusMemory,
+            AiLocals = logical.NativeAiLocals,
             ElementAttack = nativeElementAttack,
             ActionMemory = nativeActionMemory
         };

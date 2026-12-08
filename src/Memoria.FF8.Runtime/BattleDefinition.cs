@@ -498,6 +498,8 @@ public sealed record BattleSnapshot
     public NativeBattlePresentationStatusMemory? NativePresentationStatusMemory { get; init; }
     [System.Text.Json.Serialization.JsonRequired]
     public NativeBattlePartyStatusMirrors? NativePartyStatusMirrors { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public NativeBattleAiLocalMemory? NativeAiLocals { get; init; }
     [System.Text.Json.Serialization.JsonRequired]
     public NativeBattleActionScratch? NativeActionScratch { get; init; }
     [System.Text.Json.Serialization.JsonRequired]

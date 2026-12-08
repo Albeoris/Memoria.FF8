@@ -455,6 +455,7 @@ public sealed partial class BattleSession
             NativeTimedAction = CaptureNativeTimedAction(),
             NativeReactionOrder = nativeReactionOrder,
             NativePartyStatusMirrors = nativePartyStatusMirrors,
+            NativeAiLocals = CapturePhysicalAiLocals(),
             NativeVibrationProcess = NativeVibrationProcess,
             NativeGlobalSoundProcess = NativeGlobalSoundProcess,
             NativeMusicProcess = NativeMusicProcess,
@@ -1378,6 +1379,8 @@ public sealed partial class BattleSession
         nativeScriptState = snapshot.NativeScriptState?.DeepCopy() ?? throw new InvalidDataException("Native battle script state is missing.");
         nativePartyStatusMirrors = snapshot.NativePartyStatusMirrors ?? throw new InvalidDataException("Native party prior-status mirrors are missing; explicitly migrate the standalone snapshot.");
         nativePartyStatusMirrors.Validate();
+        snapshot.NativeAiLocals?.Validate();
+        nativeAiVacantLocals = snapshot.NativeAiLocals;
         snapshot.NativeVibrationProcess?.Validate();
         NativeVibrationProcess = snapshot.NativeVibrationProcess;
         snapshot.NativeGlobalSoundProcess?.Validate();
@@ -1900,6 +1903,7 @@ public sealed partial class BattleSession
         nativeScriptState = candidate.nativeScriptState.DeepCopy();
         nativeReactionOrder = candidate.nativeReactionOrder;
         nativePartyStatusMirrors = candidate.nativePartyStatusMirrors;
+        nativeAiVacantLocals = candidate.nativeAiVacantLocals;
         nativeElementAttack = candidate.nativeElementAttack;
         NativeVibrationProcess = candidate.NativeVibrationProcess;
         NativeGlobalSoundProcess = candidate.NativeGlobalSoundProcess;
