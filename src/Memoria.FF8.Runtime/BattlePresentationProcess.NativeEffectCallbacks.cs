@@ -4,19 +4,20 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
-    private sealed record ReturnedPacketFrame(int FirstDraw, NativeBattleHeldEffectPackets Packets, Action<NativeBattleHeldEffectPackets>? Publish);
+    private sealed record ReturnedPacketFrame(int FirstDraw, NativeBattleHeldEffectPackets Packets, Action<NativeBattleHeldEffectPackets>? Publish, bool DeferRetirement = false);
 
-    private (NativeBattleReturnedEffectOwner Source, Action<NativeBattleHeldEffectPackets> Publish)? captureNextReturnedEffectPackets;
+    private (NativeBattleReturnedEffectOwner Source, Action<NativeBattleHeldEffectPackets> Publish, bool DeferRetirement)? captureNextReturnedEffectPackets;
     private NativeBattleHeldEffectPackets? replayNextReturnedEffectPackets;
+    private NativeBattleReturnedEffectOwner? pendingReturnedEffectRetirement;
 
-    internal void CaptureNextReturnedEffectPackets(Action<NativeBattleHeldEffectPackets> publish)
+    internal void CaptureNextReturnedEffectPackets(Action<NativeBattleHeldEffectPackets> publish, bool deferRetirement = false)
     {
         ArgumentNullException.ThrowIfNull(publish);
-        if (captureNextReturnedEffectPackets is not null || replayNextReturnedEffectPackets is not null)
+        if (captureNextReturnedEffectPackets is not null || replayNextReturnedEffectPackets is not null || pendingReturnedEffectRetirement is not null)
         {
             throw new InvalidOperationException("The next returned effect callback already has a held packet consumer.");
         }
-        captureNextReturnedEffectPackets = (RequireCurrentReturnedEffectPacketOwner(), publish);
+        captureNextReturnedEffectPackets = (RequireCurrentReturnedEffectPacketOwner(), publish, deferRetirement);
     }
 
     internal void ReplayNextReturnedEffectPackets(NativeBattleHeldEffectPackets packets)
@@ -26,11 +27,29 @@ public sealed partial class BattlePresentationProcess
         {
             throw new InvalidOperationException("The next returned effect callback already has a held packet operation.");
         }
-        if (RequireCurrentReturnedEffectPacketOwner() != packets.Source || packets.Draws.IsDefault || packets.Submitted.IsDefault)
+        if (RequireCurrentReturnedEffectPacketOwner() != packets.Source || packets.Draws.IsDefault || packets.Submitted.IsDefault ||
+            packets.RetirementDeferred != (pendingReturnedEffectRetirement == packets.Source))
         {
             throw new InvalidDataException("Held packets do not belong to the current returned effect descriptor and action header.");
         }
         replayNextReturnedEffectPackets = packets;
+    }
+
+    private NativeBattleGraphicsState ReleaseDeferredReturnedEffect(NativeBattleGraphicsState graphics)
+    {
+        if (pendingReturnedEffectRetirement is not { } retired || replayNextReturnedEffectPackets is not null)
+        {
+            return graphics;
+        }
+        pendingReturnedEffectRetirement = null;
+        NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new InvalidDataException("Deferred returned effect retirement requires its memory owner.");
+        NativeBattleOriginalEffectState? effect = memory.DetachedReturnedTask ?? graphics.OriginalEffect;
+        if (memory.ReturnedTaskPointer1D96AAC != retired.Descriptor || effect is null || effect.ReturnedDescriptor != retired.Descriptor || effect.Parameters?.Header != retired.Header)
+        {
+            return graphics;
+        }
+        NativeEffectMemory = memory with { ReturnedTaskPointer1D96AAC = 0, DetachedReturnedTask = null };
+        return memory.DetachedReturnedTask is null ? graphics with { OriginalEffect = effect with { ReturnedDescriptor = 0 } } : graphics;
     }
 
     private NativeBattleGraphicsState AdvanceNativeOriginalEffect(NativeBattleGraphicsState graphics, out ReturnedPacketFrame? returnedPacketFrame)
@@ -52,6 +71,7 @@ public sealed partial class BattlePresentationProcess
             return graphics;
         }
         NativeBattleOriginalEffectState selected = graphics.OriginalEffect ?? throw new InvalidDataException("Native returned task has no current module selection.");
+        bool detached = memory.DetachedReturnedTask is not null;
         NativeBattleOriginalEffectState task = memory.DetachedReturnedTask ?? selected;
         if (task.ReturnedDescriptor != memory.ReturnedTaskPointer1D96AAC)
         {
@@ -85,7 +105,7 @@ public sealed partial class BattlePresentationProcess
                 throw new InvalidDataException("The returned effect replaced existing module draws outside its source scope.");
             }
             var packets = new NativeBattleHeldEffectPackets(source, held.Complete()) { Draws = ImmutableArray.Create(advanced.ModuleDraws.AsSpan().Slice(first)) };
-            returnedPacketFrame = new(first, packets, capture.Publish);
+            returnedPacketFrame = new(first, packets, capture.Publish, capture.DeferRetirement);
         }
         else
         {
@@ -95,6 +115,20 @@ public sealed partial class BattlePresentationProcess
         memory = NativeEffectMemory!;
         if (current.ReturnedDescriptor == 0)
         {
+            if (returnedPacketFrame is { DeferRetirement: true } prepared)
+            {
+                NativeBattleReturnedEffectOwner source = prepared.Packets.Source;
+                NativeBattleOriginalEffectState terminal = current with { ReturnedDescriptor = source.Descriptor };
+                if (RequireReturnedEffectPacketOwner(terminal) != source)
+                {
+                    throw new InvalidDataException("A completed returned effect lost its selected action header before deferred retirement.");
+                }
+                terminal.Validate(nativeActionPackets.Roster);
+                NativeEffectMemory = memory with { ReturnedTaskPointer1D96AAC = source.Descriptor, DetachedReturnedTask = detached ? terminal : null };
+                pendingReturnedEffectRetirement = source;
+                returnedPacketFrame = prepared with { Packets = prepared.Packets with { RetirementDeferred = true } };
+                return advanced with { OriginalEffect = detached ? selected : terminal };
+            }
             NativeEffectMemory = memory with { ReturnedTaskPointer1D96AAC = 0, DetachedReturnedTask = null };
         }
         else if (memory.DetachedReturnedTask is not null)

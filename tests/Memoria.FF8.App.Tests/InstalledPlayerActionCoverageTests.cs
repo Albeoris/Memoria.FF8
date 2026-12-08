@@ -7,6 +7,53 @@ namespace Memoria.FF8.App.Tests;
 public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
 {
     [Fact]
+    public void TerminalInstalledFireKeepsItsReturnedDescriptorUntilTheNextLogicFrame()
+    {
+        using PreparedBattle fixture = new();
+        const string caster = "party-0";
+        BattleSession battle = fixture.CreateReady(caster);
+        BattleActionDefinition fire = SelectInstalledMagic(battle, caster, "Fire");
+        BattlePresentationProcess presentation = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
+        NativeBattleHeldEffectPackets? observed = null;
+        for (int callback = 0; callback < 720; callback++)
+        {
+            if (presentation.Graphics.OriginalEffect is { Binding.Effect: 2, ReturnedDescriptor: > 0 })
+            {
+                presentation.CaptureNextReturnedEffectPackets(packets => observed = packets, deferRetirement: true);
+            }
+            battle.Tick();
+            if (observed is { RetirementDeferred: true })
+            {
+                break;
+            }
+        }
+        NativeBattleHeldEffectPackets terminal = Assert.IsType<NativeBattleHeldEffectPackets>(observed);
+        Assert.True(terminal.RetirementDeferred);
+        Assert.Equal(terminal.Source.Descriptor, presentation.Graphics.OriginalEffect?.ReturnedDescriptor);
+        string receipt = Assert.Single(battle.CaptureForContinuation().MagicVitals!.MagicSystem.CommittedActionIds);
+        Assert.Throws<InvalidDataException>(() => presentation.ReplayNextReturnedEffectPackets(terminal with { RetirementDeferred = false }));
+        presentation.ReplayNextReturnedEffectPackets(terminal);
+        BattleSession fork = battle.ForkForContinuation();
+        BattlePresentationProcess forkPresentation = Assert.IsType<BattlePresentationProcess>(fork.Presentation);
+
+        battle.Tick();
+        fork.Tick();
+        Assert.Equal(terminal.Source.Descriptor, presentation.Graphics.OriginalEffect?.ReturnedDescriptor);
+        Assert.Equal(terminal.Source.Descriptor, forkPresentation.Graphics.OriginalEffect?.ReturnedDescriptor);
+
+        battle.Tick();
+        fork.Tick();
+        Assert.NotEqual(terminal.Source.Descriptor, presentation.Graphics.OriginalEffect?.ReturnedDescriptor);
+        Assert.NotEqual(terminal.Source.Descriptor, forkPresentation.Graphics.OriginalEffect?.ReturnedDescriptor);
+        Assert.Null(battle.CaptureForContinuation().PresentationContinuation!.PendingReturnedEffectRetirement);
+        Assert.Null(fork.CaptureForContinuation().PresentationContinuation!.PendingReturnedEffectRetirement);
+        Assert.Equal(receipt, Assert.Single(battle.CaptureForContinuation().MagicVitals!.MagicSystem.CommittedActionIds));
+        Assert.Equal(receipt, Assert.Single(fork.CaptureForContinuation().MagicVitals!.MagicSystem.CommittedActionIds));
+        Assert.Equal(1, Stock(battle.Combatants.Single(actor => actor.Id == caster), fire.Id));
+        Assert.Equal(1, Stock(fork.Combatants.Single(actor => actor.Id == caster), fire.Id));
+    }
+
+    [Fact]
     public void HeldInstalledModuleDrawsKeepTheirDeferredSourceIndicesAcrossAFork()
     {
         using PreparedBattle fixture = new();

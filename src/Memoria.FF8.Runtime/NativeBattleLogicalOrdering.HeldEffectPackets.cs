@@ -12,6 +12,7 @@ internal sealed record NativeBattleHeldEffectPackets(NativeBattleReturnedEffectO
     internal const string SubmittedBank = "HeldReturnedSubmitted";
     internal ImmutableArray<NativeBattleModuleDraw> Draws { get; init; } = [];
     internal ImmutableArray<NativeBattleHeldEffectPacket> Submitted { get; init; } = [];
+    internal bool RetirementDeferred { get; init; }
 
     internal NativeBattleLogicalOrdering Replay(NativeBattleReturnedEffectOwner source, NativeBattleLogicalOrdering ordering, NativeBattlePrimitiveTables tables)
     {

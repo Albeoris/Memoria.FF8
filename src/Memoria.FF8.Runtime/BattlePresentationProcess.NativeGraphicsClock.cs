@@ -25,6 +25,7 @@ public sealed partial class BattlePresentationProcess
             }
             //500900: descriptor/callback listAA4, then published effect listAA8, then model listA94, then camera5033E0.
             phaseTiming.Advance(NativeBattleTimedPhase.RequestsAndEffects);
+            graphics = ReleaseDeferredReturnedEffect(graphics);
             graphics = RetireBrothersCompanion(graphics);
             graphics = AdvanceNativeGraphicsRequests(graphics);
             flags = graphics.Flags;

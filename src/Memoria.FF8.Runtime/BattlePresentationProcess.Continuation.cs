@@ -65,6 +65,7 @@ internal sealed record BattlePresentationSnapshot(BattlePresentationResources Re
     internal long DiagnosticGeneration { get; init; }
     internal ImmutableDictionary<int, long>? DiagnosticGenerations { get; init; }
     internal NativeBattleHeldEffectPackets? PendingReturnedEffectReplay { get; init; }
+    internal NativeBattleReturnedEffectOwner? PendingReturnedEffectRetirement { get; init; }
     internal NativeBattleHeldModulePackets? PendingModuleEffectReplay { get; init; }
     internal bool PendingStageLogicHold { get; init; }
 }
@@ -128,6 +129,7 @@ public sealed partial class BattlePresentationProcess
             PhysicalPartyBattleStatuses = physicalPartyBattleStatuses,
             DiagnosticGenerations = diagnosticHeaderGenerations?.ToImmutableDictionary(),
             PendingReturnedEffectReplay = replayNextReturnedEffectPackets,
+            PendingReturnedEffectRetirement = pendingReturnedEffectRetirement,
             PendingModuleEffectReplay = nextModulePacketFrame?.Replay,
             PendingStageLogicHold = holdNextStageLogic
         };
@@ -176,6 +178,14 @@ public sealed partial class BattlePresentationProcess
         presentationNativeTargets = [];
         PublishNativeState(snapshot.Native);
         nativeActionPackets = snapshot.Native.NativeActionPackets ?? throw new InvalidDataException("Battle presentation continuation has no action packet state.");
+        if (snapshot.PendingReturnedEffectRetirement is { } returned)
+        {
+            if (RequireCurrentReturnedEffectPacketOwner() != returned)
+            {
+                throw new InvalidDataException("Deferred returned effect retirement lost its saved descriptor and action header.");
+            }
+            pendingReturnedEffectRetirement = returned;
+        }
         if (snapshot.PendingReturnedEffectReplay is { } replay)
         {
             ReplayNextReturnedEffectPackets(replay);
