@@ -51,6 +51,7 @@ public static class StartupArtworkSlides
             return true;
         }
         List<StartupArtworkSlide> result = [];
+        HashSet<ModFile> selectedSources = [];
         List<ModDiagnostic> errors = [];
         var active = catalog.Packages.Where(package => package.Status == ModEffectiveStatus.Active).ToDictionary(package => package.Id, StringComparer.OrdinalIgnoreCase);
         foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Memoria && (file.CompatibilityContract == Contract || file.CompatibilityContract is null && file.RelativePath.Equals(DocumentPath, StringComparison.OrdinalIgnoreCase))))
@@ -86,6 +87,7 @@ public static class StartupArtworkSlides
                         throw new InvalidDataException("Startup artwork must be inside its package directory.");
                     }
                     result.Add(new(ModImageDecoder.DecodeWholeContent(artwork).Image, entry.FadeInMilliseconds, entry.HoldMilliseconds, entry.FadeOutMilliseconds));
+                    selectedSources.Add(artwork);
                 }
             }
             catch (Exception exception) when (exception is JsonException or InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or OverflowException)
@@ -99,6 +101,7 @@ public static class StartupArtworkSlides
         {
             return false;
         }
+        catalog.PreparedStartupSlideSources = selectedSources;
         catalog.PreparedStartupSlides = slides;
         return true;
     }

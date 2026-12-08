@@ -126,7 +126,7 @@ public sealed partial class FfnxTextureResolver(ModCatalogSnapshot catalog) : IT
             {
                 usable.Add(file.PackageId);
             }
-            else
+            else if (catalog.PreparedStartupSlideSources?.Contains(file) != true)
             {
                 diagnostics.Add(new("ffnx-unsupported-target", $"Texture '{file.RelativePath}' has no native texture consumer in source '{source.Id}'.", file.PackageId, file.RelativePath));
             }

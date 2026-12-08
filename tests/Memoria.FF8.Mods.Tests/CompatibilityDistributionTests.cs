@@ -302,6 +302,9 @@ public sealed class CompatibilityDistributionTests : IDisposable
             StartupArtworkSlide artwork = Assert.Single(slides);
             Assert.Equal((1920, 1200), (artwork.Image.Width, artwork.Image.Height));
             Assert.Equal((500, 4500, 500), (artwork.FadeInMilliseconds, artwork.HoldMilliseconds, artwork.FadeOutMilliseconds));
+            ModFile source = Assert.Single(runtime.Catalog.PreparedStartupSlideSources!);
+            DemasterInspection inspection = FfnxTextureResolver.Inspect(new("classic", GameDataEdition.Classic, ["classic-ffnx"]), runtime.Catalog);
+            Assert.DoesNotContain(inspection.Diagnostics, issue => issue.Code == "ffnx-unsupported-target" && issue.RelativePath == source.RelativePath);
         }
         using IResourceSource installed = GameDataSourceFactory.Open(game!);
         Assert.Equal(GameDataEdition.Classic, installed.Descriptor.Edition);
