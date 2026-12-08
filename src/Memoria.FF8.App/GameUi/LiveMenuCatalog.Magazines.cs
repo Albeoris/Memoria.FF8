@@ -9,17 +9,19 @@ namespace Memoria.FF8.GameUi;
 public sealed partial class LiveMenuCatalog
 {
     private readonly Dictionary<int, NativeMagazinePage[]> magazines = [];
-    private readonly Dictionary<byte, (Func<string>[] Lines, Func<string>[] Layout)> magazinePresentation = [];
+    private readonly Dictionary<byte, (Func<string>[] Lines, Func<string>[] Layout, byte LineSpacing)> magazinePresentation = [];
 
-    public NativeMagazinePage[] MagazinePages(int itemId) => magazines.TryGetValue(itemId, out NativeMagazinePage[]? pages) ? pages.Select(ProjectMagazinePage).ToArray() : [];
+    public NativeMagazinePage[] MagazinePages(int itemId) => MagazinePages(itemId, NativeMenuRules.Original);
 
-    private NativeMagazinePage ProjectMagazinePage(NativeMagazinePage page)
+    public NativeMagazinePage[] MagazinePages(int itemId, NativeMenuRules rules) => magazines.TryGetValue(itemId, out NativeMagazinePage[]? pages) ? pages.Select(page => ProjectMagazinePage(page, rules)).ToArray() : [];
+
+    private NativeMagazinePage ProjectMagazinePage(NativeMagazinePage page, NativeMenuRules rules)
     {
         var presentation = magazinePresentation[page.PageId];
         return page with
         {
             Text = presentation.Lines.Select(read => read()).ToArray(),
-            Layout = page.Layout is { } layout ? layout with { Texts = layout.Texts.Select((text, index) => text with { Text = presentation.Layout[index]() }).ToArray(), Images = layout.Images.ToArray(), Icons = layout.Icons.ToArray(), Buttons = layout.Buttons.ToArray() } : null
+            Layout = page.Layout is { } layout ? layout with { Texts = layout.Texts.Select((text, index) => text with { Text = presentation.Layout[index](), LineHeight = rules.MagazineTextLineHeight(presentation.LineSpacing) }).ToArray(), Images = layout.Images.ToArray(), Icons = layout.Icons.ToArray(), Buttons = layout.Buttons.ToArray() } : null
         };
     }
 
@@ -155,7 +157,7 @@ public sealed partial class LiveMenuCatalog
                     Buttons = buttons.ToArray()
                 };
                 pages.Add(new NativeMagazinePage(itemId, (byte)id, row[24], row[26], row[27], lines.ToArray()) { Layout = layout });
-                magazinePresentation[(byte)id] = (linePresentation.ToArray(), layoutPresentation.ToArray());
+                magazinePresentation[(byte)id] = (linePresentation.ToArray(), layoutPresentation.ToArray(), row[25]);
             }
             magazines.Add(itemId, pages.ToArray());
         }

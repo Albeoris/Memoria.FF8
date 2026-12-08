@@ -1,11 +1,51 @@
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class NativeMagazineLayoutTests
 {
+    [Fact]
+    public void InventoryPageMovesTextBaselinesWithoutShrinkingTheGlyphCell()
+    {
+        NativeMagazineLayout layout = new(0, 0, 320, 240, [new NativeMagazineText(10, 20, "One\nTwo", LineHeight: 12)], [], null);
+        MagazinePageElement page = new(layout, null);
+        page.Arrange(new UiRect(0, 0, 320, 240));
+        UiElement first = Assert.Single(page.Children, child => child.Id == "magazine-text-0-0");
+        UiElement second = Assert.Single(page.Children, child => child.Id == "magazine-text-0-1");
+        Assert.Equal(12f, second.Bounds.Y - first.Bounds.Y);
+        Assert.Equal(16f, first.Bounds.Height);
+        Assert.Equal(first.Bounds.Height, second.Bounds.Height);
+    }
+
+    [Fact]
+    public void SelectedMagazineSpacingComesFromTheCurrentPage()
+    {
+        using GameAssets original = Assets();
+        ResourceKey key = new("menu/mmag.bin");
+        byte[] pages = original.ReadResource(key);
+        pages[25] = 12;
+        pages[68 + 25] = 0;
+        using IResourceSource source = GameDataSourceFactory.Open(original.GameDirectory);
+        ResourceService resources = new(source);
+        resources.Prepare(null, encodedResources: [new EncodedResource(key, "bin", 1, "fixture", pages)]).Commit();
+        using GameAssets selectedAssets = new(original.GameDirectory, resources: resources);
+        LiveMenuCatalog catalog = LiveMenuCatalog.ReadInstalled(selectedAssets);
+        NativeMenuRules rules = new() { UseMagazinePageLineSpacing = true };
+        NativeMagazineLayout selected = catalog.MagazinePages(177, rules).Single(page => page.PageId == 0).Layout!;
+        NativeMagazineLayout standard = catalog.MagazinePage(177, 0).Layout!;
+        Assert.NotEmpty(selected.Texts);
+        Assert.All(selected.Texts, text => Assert.Equal(12, text.LineHeight));
+        Assert.All(standard.Texts, text => Assert.Equal(16, text.LineHeight));
+        Assert.Equal(standard.Texts.Select(text => (text.X, text.Y, text.FontSize)), selected.Texts.Select(text => (text.X, text.Y, text.FontSize)));
+        NativeMagazinePage second = Enumerable.Range(177, 22).SelectMany(item => catalog.MagazinePages(item, rules)).Single(page => page.PageId == 1);
+        Assert.NotEmpty(second.Layout!.Texts);
+        Assert.All(second.Layout.Texts, text => Assert.Equal(16, text.LineHeight));
+    }
+
     [Fact]
     public void EveryInventoryPageRetainsNativePlacementAndArtworkIdentity()
     {

@@ -11,6 +11,17 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class NativeTutorialTextRenderTests
 {
+    [Fact]
+    public void PageLineSpacingMovesTheNextLineWithoutResizingItsIcon()
+    {
+        NativeTutorialTextElement text = new("{Key FireElement}\n{Key IceElement}", 128, null, 12);
+        text.Arrange(new UiRect(5, 6, 256, 200));
+        UiImage[] icons = text.Children.OfType<UiImage>().ToArray();
+        Assert.Equal(2, icons.Length);
+        Assert.Equal(24f, icons[1].Bounds.Y - icons[0].Bounds.Y);
+        Assert.All(icons, icon => Assert.Equal(new UiSize(32, 32), new UiSize(icon.Bounds.Width, icon.Bounds.Height)));
+    }
+
     [Theory]
     [InlineData((TextTagKey)64, 7)]
     [InlineData(TextTagKey.JunctionMarker, 192)]

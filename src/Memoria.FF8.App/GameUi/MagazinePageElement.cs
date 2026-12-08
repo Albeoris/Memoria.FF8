@@ -40,7 +40,7 @@ internal sealed class MagazinePageElement(NativeMagazineLayout layout, string? f
             int lastLine = Array.FindLastIndex(lines, line => line.Length > 0);
             if (lastLine >= 0)
             {
-                height = Math.Max(height, text.Y + (lastLine + 1) * text.LineHeight);
+                height = Math.Max(height, text.Y + lastLine * text.LineHeight + NativeMagazineLayout.DefaultTextLineHeight);
             }
         }
         float scaleX = bounds.Width / width;
@@ -80,7 +80,7 @@ internal sealed class MagazinePageElement(NativeMagazineLayout layout, string? f
                 {
                     float advance = SystemTextLayout.MeasureAdvance(lines[line], size, fontFamily);
                     MagazineLine number = new(lines[line], size, fontFamily) { Id = $"magazine-text-{index}-{line}" };
-                    number.Arrange(new UiRect(bounds.X + text.X * scaleX - advance, bounds.Y + (text.Y + line * text.LineHeight) * scaleY, advance + 2, text.LineHeight * scaleY));
+                    number.Arrange(new UiRect(bounds.X + text.X * scaleX - advance, bounds.Y + (text.Y + line * text.LineHeight) * scaleY, advance + 2, NativeMagazineLayout.DefaultTextLineHeight * scaleY));
                     Children.Add(number);
                 }
                 continue;
@@ -99,7 +99,7 @@ internal sealed class MagazinePageElement(NativeMagazineLayout layout, string? f
                 foreach (NativeMagazineText other in layout.Texts)
                 {
                     int lineCount = other.Text.Count(character => character == '\n') + 1;
-                    if (other.X > text.X && y < other.Y + lineCount * other.LineHeight && y + text.FontSize > other.Y)
+                    if (other.X > text.X && y < other.Y + (lineCount - 1) * other.LineHeight + NativeMagazineLayout.DefaultTextLineHeight && y + text.FontSize > other.Y)
                     {
                         float otherLeft = other.X;
                         if (other.RightAligned)
@@ -124,7 +124,7 @@ internal sealed class MagazinePageElement(NativeMagazineLayout layout, string? f
                     continue;
                 }
                 MagazineLine label = new(lines[line], size, fontFamily) { Id = $"magazine-text-{index}-{line}" };
-                label.Arrange(new UiRect(bounds.X + text.X * scaleX, bounds.Y + (text.Y + line * text.LineHeight) * scaleY, widths[line], text.LineHeight * scaleY));
+                label.Arrange(new UiRect(bounds.X + text.X * scaleX, bounds.Y + (text.Y + line * text.LineHeight) * scaleY, widths[line], NativeMagazineLayout.DefaultTextLineHeight * scaleY));
                 Children.Add(label);
             }
         }

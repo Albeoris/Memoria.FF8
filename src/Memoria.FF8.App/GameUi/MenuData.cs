@@ -14,6 +14,7 @@ public sealed record MenuAction(string Kind, string SubjectId = "", string Targe
 public sealed class MenuData
 {
     public string SessionId { get; set; } = "";
+    internal NativeMenuRules MenuRules { get; init; } = NativeMenuRules.Original;
     [System.Text.Json.Serialization.JsonIgnore]
     public MenuJunctionPlanner? JunctionPlanner { get; set; }
     internal Func<int, bool, string?>? ReadClassicJunctionText { get; init; }

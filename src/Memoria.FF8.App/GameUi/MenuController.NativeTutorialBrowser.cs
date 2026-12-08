@@ -187,7 +187,7 @@ public sealed partial class MenuController
         int originY = System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(page.Metadata.AsSpan().Slice(2, 2));
         foreach (NativeTutorialPageText placement in page.Placements)
         {
-            canvas.Children.Add(new NativeTutorialTextElement(NativeBrowserText(NativeMenuText(page.TextResource, null, placement.TextIndex, placement.Value)), 384 - originX - placement.X, _readPreferences?.Invoke().UiFontFamily)
+            canvas.Children.Add(new NativeTutorialTextElement(NativeBrowserText(NativeMenuText(page.TextResource, null, placement.TextIndex, placement.Value)), 384 - originX - placement.X, _readPreferences?.Invoke().UiFontFamily, Data.MenuRules.MagazineTextLineHeight(page.Metadata[25]))
             {
                 Id = $"native-tutorial-text-{placement.TextIndex}",
                 FontSize = 27 * TextScale,

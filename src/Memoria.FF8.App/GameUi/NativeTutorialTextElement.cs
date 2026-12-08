@@ -3,11 +3,12 @@ using Albeoris.Games.FF8.TextEncoding.Tags;
 using Memoria.FF8.Ui;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Resources.Localization;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.GameUi;
 
-/// <summary>Places tutorial text and inline icons on the original page's sixteen-unit line grid.</summary>
-internal sealed partial class NativeTutorialTextElement(string text, float nativeWidth, string? fontFamily) : UiElement
+/// <summary>Places tutorial text and inline icons at their authored page positions.</summary>
+internal sealed partial class NativeTutorialTextElement(string text, float nativeWidth, string? fontFamily, int lineSpacing = NativeMagazineLayout.DefaultTextLineHeight) : UiElement
 {
     public string Text { get; } = text;
     private readonly LocalizationTextBinding? binding = LocalizationTextTrace.Find(text);
@@ -18,13 +19,13 @@ internal sealed partial class NativeTutorialTextElement(string text, float nativ
         Bounds = bounds;
         Children.Clear();
         float scale = bounds.Width / nativeWidth;
-        float lineHeight = 16 * scale;
+        float glyphHeight = NativeMagazineLayout.DefaultTextLineHeight * scale;
         using SystemTextMeasurer measurer = SystemTextLayout.CreateMeasurer(FontSize, fontFamily);
         string[] lines = Text.Split('\n');
         for (int line = 0; line < lines.Length; line++)
         {
             float x = bounds.X;
-            float y = bounds.Y + line * lineHeight;
+            float y = bounds.Y + line * lineSpacing * scale;
             int cursor = 0;
             foreach (Match match in KeyTag().Matches(lines[line]))
             {
@@ -34,9 +35,9 @@ internal sealed partial class NativeTutorialTextElement(string text, float nativ
                 }
                 AddText(lines[line][cursor..match.Index]);
                 UiImage image = new() { Source = new UiImageSource(UiImageKind.Icon, icon) };
-                image.Arrange(new UiRect(x, y, lineHeight, lineHeight));
+                image.Arrange(new UiRect(x, y, glyphHeight, glyphHeight));
                 Children.Add(image);
-                x += lineHeight;
+                x += glyphHeight;
                 cursor = match.Index + match.Length;
             }
             AddText(lines[line][cursor..]);
@@ -51,7 +52,7 @@ internal sealed partial class NativeTutorialTextElement(string text, float nativ
                 {
                     string displayed = binding is null ? visible : LocalizationTextTrace.Attach(visible, binding);
                     TutorialTextRun run = new(displayed, FontSize, fontFamily);
-                    run.Arrange(new UiRect(left, y, Math.Max(1, bounds.Right - left), lineHeight));
+                    run.Arrange(new UiRect(left, y, Math.Max(1, bounds.Right - left), glyphHeight));
                     Children.Add(run);
                 }
                 x += advance;

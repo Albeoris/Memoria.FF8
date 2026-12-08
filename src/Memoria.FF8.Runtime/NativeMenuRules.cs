@@ -23,10 +23,13 @@ public sealed record NativeMenuRules
     public int SeeDExamLevelDivisor { get; init; } = 1;
     public int SeeDRankPointCap { get; init; } = OriginalSeeDRankPointCap;
     public bool WideWeaponRemodelPrice { get; init; }
+    public bool UseMagazinePageLineSpacing { get; init; }
     public int? WeaponRemodelPriceMultiplier { get; init; }
     public ImmutableSortedDictionary<int, bool> CallShopDreamWorld { get; init; } = ImmutableSortedDictionary<int, bool>.Empty;
     public bool RequireLearnedGuardianRefinementLevel { get; init; }
     public ImmutableSortedDictionary<int, int> InformationUnlocks { get; init; } = ImmutableSortedDictionary<int, int>.Empty;
+
+    public int MagazineTextLineHeight(byte pageSpacing) => UseMagazinePageLineSpacing && pageSpacing != 0 ? pageSpacing : NativeMagazineLayout.DefaultTextLineHeight;
 
     public int? VisibleSeeDRank(GameState state)
     {

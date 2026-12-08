@@ -84,6 +84,7 @@ internal static class CompatibilityPackages
         NativeGameplayRules.ExperienceDistributionCapability,
         NativeGameplayRules.CountedFieldItemsCapability,
         NativeMenuRuleMods.Contract,
+        NativeMenuRuleMods.MagazineLineSpacingCapability,
         NativeTutorialUnavailabilityMods.Contract,
         FieldScriptMods.Contract,
         BattleDrawMods.Contract,

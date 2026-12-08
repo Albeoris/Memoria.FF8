@@ -35,6 +35,7 @@ public static class LiveMenuData
         catalog?.SetTextNames(textNames);
         MenuData result = new()
         {
+            MenuRules = menuRules ?? NativeMenuRules.Original,
             ReadClassicJunctionText = catalog is null ? null : catalog.ReadClassicJunctionText,
             PartyCapacity = BattlePartySelectionPolicy.ResolveCapacity(state, Math.Max(3, state.GameplayPreferences.BattleAllyCount)),
             PartyRestriction = state.GameplayPreferences.BattleAllyCount > 3 ? BattlePartySelectionPolicy.GetRestriction(state) : BattlePartySelectionRestriction.None,
@@ -74,7 +75,7 @@ public static class LiveMenuData
                     Name = catalog?.ItemName(item.ItemId) ?? Format("fallback.item.name", "Item {0}", item.ItemId),
                     Quantity = item.Count,
                     UseImage = useImage,
-                    NativeMagazinePages = canUseInMenu && !useImage.HasValue ? catalog?.MagazinePages(item.ItemId) ?? [] : [],
+                    NativeMagazinePages = canUseInMenu && !useImage.HasValue ? catalog?.MagazinePages(item.ItemId, result.MenuRules) ?? [] : [],
                     NativeMagazinePageUnavailableReasons = useImage.HasValue ? [] : catalog?.MagazineUnavailableReasons(item.ItemId, state) ?? [],
                     Description = catalog?.ItemDescription(item.ItemId) ?? Text("projection.item.effect-unavailable", "Item effect unavailable; using, discarding and refining are unsupported."),
                     NativeFieldUseSupported = canUseInMenu && !revivalBlocked && definition is not null && (definition.SupportsNameUse && (definition.Type != 13 || state.PocketStation?.ChocoboName is not null || names?.ContainsKey(GameNames.BokoSubject) == true || SavedName(state, GameNames.BokoSubject) is not null) || definition.SupportsBattleUse && state.CharacterVitals?.DreamEnabled == false && !MenuBattleTimerBlocked(state) || definition.SupportsCharacterUse || definition.SupportsGuardianForceUse || definition.SupportsInventoryUse || definition.SupportsRestUse && restAllowed || definition.CanLearnBlueMagic(state.LimitProgress) && state.CharacterVitals?.DreamEnabled == false),
