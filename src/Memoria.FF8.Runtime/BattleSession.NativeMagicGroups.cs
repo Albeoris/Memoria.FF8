@@ -210,6 +210,7 @@ public sealed partial class BattleSession
         bool slots = command.NativeSlots is not null;
         BattleActionDefinition action = slots ? ExpandedLimitDefinition(actor, command.NativeAction!) : FindAction(BattleAbility.Magic, command.ActionId);
         bool producedContacts = false;
+        bool missingTarget = false;
         int firstOperation = expandedOperationCursor.Operations.Length;
         bool groupCasts = actor.IsPlayer || HasEncounterPolicy(actor);
         List<NativeMagicReflectionReceipt>? reflections = groupCasts ? [] : null;
@@ -254,6 +255,7 @@ public sealed partial class BattleSession
                 }
                 if (target is null)
                 {
+                    missingTarget = true;
                     return false;
                 }
                 if (targets.Selection is BattleTargetSelection.Explicit { Actors.Length: 1 })
@@ -261,7 +263,8 @@ public sealed partial class BattleSession
                     targets = new(new BattleTargetSelection.Explicit([TargetActorReference(target)]), targets.Eligibility, targets.AllowsKnockedOutAllies, targets.Replacement, targets.DeathCallbackSelf);
                 }
                 BattleActionPresentation cast = MagicGroupInvocation(command, action, targets, target);
-                (bool hasContacts, bool completed) = PublishExpandedMagicGroupInvocation(actor, cast, action, reflections);
+                (bool hasContacts, bool completed, bool empty) = PublishExpandedMagicGroupInvocation(actor, cast, action, reflections);
+                missingTarget |= empty;
                 producedContacts |= hasContacts;
                 return completed;
             });
@@ -279,6 +282,15 @@ public sealed partial class BattleSession
             deferringExpandedImpacts = false;
             resolvingNativeAction = null;
             nativeActionCommitDepth--;
+        }
+        if (!producedContacts && missingTarget && CanPresentTargetlessAction(command.NativeLimitCallback))
+        {
+            if (!producingExpandedAiCallback)
+            {
+                nativeReactionOrder = null;
+            }
+            FinishTargetlessAction(actor, command with { MagicReservationId = null });
+            return;
         }
         if (producingExpandedAiCallback)
         {
@@ -340,7 +352,7 @@ public sealed partial class BattleSession
             catalog[action.MagicId - 1] is { Entry: not 0 } binding && binding.Effect == action.MagicId;
     }
 
-    private (bool HasContacts, bool Completed) PublishExpandedMagicGroupInvocation(BattleCombatant actor, BattleActionPresentation cast, BattleActionDefinition action, List<NativeMagicReflectionReceipt>? reflections, (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[]? preparedHits = null)
+    private (bool HasContacts, bool Completed, bool MissingTarget) PublishExpandedMagicGroupInvocation(BattleCombatant actor, BattleActionPresentation cast, BattleActionDefinition action, List<NativeMagicReflectionReceipt>? reflections, (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[]? preparedHits = null)
     {
         BattleNativeAction native = action.NativeAction!;
         if (cast.NativeSlots is not null)
@@ -354,7 +366,7 @@ public sealed partial class BattleSession
         var hitPlan = preparedHits ?? PlanNativeHits(actor, cast, native);
         if (hitPlan.Length == 0 || hitPlan[0].Targets.Length == 0)
         {
-            return (false, false);
+            return (false, false, true);
         }
         BattleNativeAction? reflected = null;
         if (hitPlan.Any(hit => hit.Targets.Any(recipient => NativeActionReflects(recipient, native))))
@@ -362,7 +374,7 @@ public sealed partial class BattleSession
             reflected = definition.NativeActions.SingleOrDefault(candidate => candidate.Command == 247 && candidate.ActionId == native.ActionId && candidate.CrisisLevel is null);
             if (reflected is null || !ExpandedBattleActionRules.SupportsContacts(reflected) && !ExpandedBattleActionRules.SupportsMagicCure(reflected))
             {
-                return (false, false);
+                return (false, false, false);
             }
         }
 
@@ -379,13 +391,13 @@ public sealed partial class BattleSession
         {
             expandedOperationCursor.Operations = expandedOperationCursor.Operations.RemoveAt(operationStart);
             producingExpandedAiInvocation = null;
-            return (false, false);
+            return (false, false, false);
         }
         ImmutableArray<ExpandedBattleContact> contacts = ToHostedContacts(produced);
         if (reflections is not null)
         {
             StageExpandedHostedInvocation(cast, hostedHeader, contacts, TakePendingHostedEnemyDraw());
-            return (true, !produced.RepeatAborted && produced.PublishedCount != 0);
+            return (true, !produced.RepeatAborted && produced.PublishedCount != 0, false);
         }
 
         (BattleActionPresentation? reflection, ImmutableArray<ExpandedBattleContact> reflectedContacts, NativeBattleActionHeaderPreparation? reflectionHeader) =
@@ -396,7 +408,7 @@ public sealed partial class BattleSession
             StageExpandedHostedInvocation(reflection, reflectionHeader!, reflectedContacts, null);
         }
         // Preserve contacts from a partial invocation, while leaving its stock and affinity uncommitted.
-        return (true, !produced.RepeatAborted && produced.PublishedCount != 0);
+        return (true, !produced.RepeatAborted && produced.PublishedCount != 0, false);
     }
 
     private BattleCombatant? SelectMagicGroupTarget(BattleMagicCastInvocation invocation, Func<BattleCombatant, bool> eligible, bool groupTarget = false)

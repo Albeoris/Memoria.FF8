@@ -88,6 +88,8 @@ internal static class CompatibilityPackages
         NativeGameplayRules.CardProtectionCapability,
         NativeGameplayRules.TripleTriadTurnClockCapability,
         NativeGameplayRules.TripleTriadRandomLevelCapability,
+        NativeGameplayRules.TargetlessActionFailureCapability,
+        "native-duel-sparse-links-v1",
         NativeGameplayRules.ReturnDamageRoutingCapability,
         NativeGameplayRules.PoisonElementalAffinityCapability,
         ElementalDefenseMods.Contract,

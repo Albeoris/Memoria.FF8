@@ -19,6 +19,7 @@ public sealed partial class BattleSession
         internal ExpandedAiInvocationReservation? Reservation { get; init; }
         internal ImmutableArray<ExpandedHostedInvocation> FollowingCasts { get; init; } = [];
         internal ImmutableArray<ExpandedHostedInvocation> ConcurrentCasts { get; init; } = [];
+        internal bool IsTargetlessFailure => Header is { Command: 0, Sequence: 10, Action: 9, Effect: 0, Data: null } && Contacts.IsEmpty;
         internal bool PendingGunblade { get; init; }
         internal bool PendingGuardian { get; init; }
         internal BattleActionHeaderReference? HeaderReference { get; init; }

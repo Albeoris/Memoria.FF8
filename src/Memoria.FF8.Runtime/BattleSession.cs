@@ -956,7 +956,7 @@ public sealed partial class BattleSession
         {
             return nativeDuelProcesses.ContainsKey(actorId);
         }
-        return graphic is not null || ExpandedActionTargets(GetActor(actorId), targetId, ability, actionId, request, native).Length != 0;
+        return CanPresentTargetlessAction(callback) || graphic is not null || ExpandedActionTargets(GetActor(actorId), targetId, ability, actionId, request, native).Length != 0;
     }
 
     private BattleOutcome DetermineOutcome()
@@ -1621,6 +1621,7 @@ public sealed partial class BattleSession
         }
         bool native = nativeAction is not null || graphic is not null || renzokuken is not null || duel is not null;
         bool installedNativeAction = native || HasInstalledNativeAction(actor, new(actorId, targetId, targetRequest, ability, actionId) { NativeAction = nativeAction, NativeGraphic = graphic });
+        allowDefeatedTarget |= installedNativeAction && CanPresentTargetlessAction(limitCallback);
         ValidateNativePlayerReaction(actor, ability, nativeAction, reaction);
         if (reaction == BattleNativePlayerReaction.AutomaticGuardian &&
             (!IsExpandedAutomaticGuardian(nativeAction, reaction) || nativeQueuedCommand != 245 || actionId != nativeAction!.ActionId ||

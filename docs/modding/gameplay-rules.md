@@ -58,7 +58,7 @@ The following `tuning` entries compose independently. A compatibility companion 
 
 ## Counted field item transfers
 
-Set `CountFieldItemTransfers` to 1 in `gameplay/rules.json`. The field `ADDITEM` instruction reads the full item ID and the signed low byte of quantity, then adds or withdraws from the current inventory. Result register 0 contains the actual nonnegative change. IDs outside 1–255, absent withdrawals and additions with no available capacity return zero. An emptied slot becomes available without changing the order of the remaining slots. A compatibility companion using this setting declares `native-counted-field-items-v1`.
+Set `CountFieldItemTransfers` to 1 in `gameplay/rules.json`. The field `ADDITEM` instruction reads the full item ID and the signed low byte of quantity, then adds or withdraws from the current inventory. Result register 0 contains the actual nonnegative change. IDs outside 1-255, absent withdrawals and additions with no available capacity return zero. An emptied slot becomes available without changing the order of the remaining slots. A compatibility companion using this setting declares `native-counted-field-items-v1`.
 
 ## Native battle stage motion
 
@@ -71,6 +71,10 @@ Set `sharedExperienceOnDefeat` in `gameplay/rules.json` with one `battleStatus` 
 ## Multi-item commands
 
 Set `MultiItemCommand` to an equipped native command ID to offer Single and Double item selection. Each selection keeps its own item and target. Double reserves both items when submitted and resolves them as separate ordinary Item actions, with battle reactions between them. Cancelling an unfinished pick releases its reservation. Junction data and learned GF abilities determine which actors can use the configured command.
+
+Set `PresentTargetlessActionFailure` to 1 to play the caster's failed-action sequence when a queued action reaches execution with no target for any cast. The action produces no contact or message. Each split item has an independent reservation and target. A failed pick returns its own item. A spell group charges only casts that reached execution. Compatibility packages can require `native-targetless-action-failure-v1`.
+
+The `native-duel-sparse-links-v1` capability identifies engines that omit empty successor entries from both manual and automatic Duel selections while preserving valid links to move zero.
 
 A compatibility companion declaring this setting requires `native-battle-multi-item-v1`. Its ability fingerprint changes only for GF abilities that bind the configured command.
 

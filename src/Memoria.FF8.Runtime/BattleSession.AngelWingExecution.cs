@@ -118,7 +118,7 @@ public sealed partial class BattleSession
                 }
 
                 int operationCount = expandedOperationCursor.Operations.Length;
-                (bool producedContacts, bool completed) = PublishExpandedMagicGroupInvocation(actor, cast, action, reflections: null, hits);
+                (bool producedContacts, bool completed, _) = PublishExpandedMagicGroupInvocation(actor, cast, action, reflections: null, hits);
                 if (completed)
                 {
                     nativeAffinityAction = native;

@@ -269,6 +269,16 @@ public sealed class CompatibilityDistributionTests : IDisposable
             Assert.All(stage.Sources, source => Assert.EndsWith("30FPSBattleStage.hext", source.Path, StringComparison.Ordinal));
             Assert.DoesNotContain(runtime.Catalog.Files, file => file.CompatibilityContract == NativeBattleStageMotionResources.Contract);
         }
+        if (pinned.RequiredCapabilities.Contains("native-duel-sparse-links-v1"))
+        {
+            Assert.Contains(package.Compatibility.Features, feature => feature.Id == "duel-sparse-links" && feature.IsReviewedEquivalent && feature.IsNotice);
+        }
+        if (pinned.RequiredCapabilities.Contains(NativeGameplayRules.TargetlessActionFailureCapability))
+        {
+            Assert.Contains(package.Compatibility.Features, feature => feature.Id == "targetless-action-failure" && feature.EffectiveEnabled);
+            Assert.True(NativeGameplayRules.TryPrepare(runtime.Catalog, out NativeGameplayRules rules, out _));
+            Assert.Equal(1m, rules.Tuning[NativeGameplaySetting.PresentTargetlessActionFailure].Value);
+        }
         if (pinned.RequiredCapabilities.Contains(NativeGameplayRules.LimitTurnPolicyCapability))
         {
             Assert.Contains(package.Compatibility.Features, feature => feature.Id == "limit-once-per-turn" && feature.EffectiveEnabled);

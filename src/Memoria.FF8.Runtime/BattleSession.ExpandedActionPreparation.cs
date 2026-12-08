@@ -158,7 +158,7 @@ public sealed partial class BattleSession
                 ExecutesPlayerCommand = strategicActionUses is not null &&
                     candidate.expandedOperationCursor.Operations.OfType<ExpandedHostedInvocation>().Any(invocation => invocation.Command.ActorId == command.ActorId && invocation.Header.Command != 0),
                 CostedAction = candidate.definition.PostActionHpCosts.IsEmpty ? null : candidate.expandedOperationCursor.Operations.OfType<ExpandedHostedInvocation>()
-                    .Where(invocation => invocation.Command.ActorId == command.ActorId && invocation.Command.Ability == command.Ability && invocation.Command.ActionId == command.ActionId)
+                    .Where(invocation => !invocation.IsTargetlessFailure && invocation.Command.ActorId == command.ActorId && invocation.Command.Ability == command.Ability && invocation.Command.ActionId == command.ActionId)
                     .Select(invocation => invocation.Command.NativeAction)
                     .FirstOrDefault(invoked => invoked is not null && candidate.definition.PostActionHpCosts.Any(cost => cost.Command == invoked.Command && cost.ActionId == invoked.ActionId))
             };

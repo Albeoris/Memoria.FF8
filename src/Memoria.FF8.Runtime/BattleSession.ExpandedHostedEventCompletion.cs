@@ -148,7 +148,7 @@ public sealed partial class BattleSession
             {
                 StageExpandedHostedInternalContact(actor, 6, cost.Calculate(actor.MaximumHp), costedAction!.Name);
             }
-            else if (actionCommand is 28 or 243)
+            else if (actionCommand is 28 or 243 && !expandedOperationCursor.Operations.OfType<ExpandedHostedInvocation>().Any(invocation => invocation.Command.ActorId == actor.Id && invocation.IsTargetlessFailure))
             {
                 StageExpandedHostedInternalContact(actor, 6);
             }

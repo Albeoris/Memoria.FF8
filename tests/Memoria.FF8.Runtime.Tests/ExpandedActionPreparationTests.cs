@@ -212,6 +212,45 @@ public sealed class ExpandedActionPreparationTests
     }
 
     [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public void TargetlessMagicRetainsOnlyDispatchedCasts(int count, bool firstStillValid)
+    {
+        BattleDefinition definition = Create(secondEnemy: true, groupSpell: count == 1).ReadDefinition();
+        BattleSession session = new(definition with { Tuning = definition.Tuning with { PresentTargetlessActionFailure = true } }, BattleAtbMode.TurnBased);
+        BattleSnapshot initial = session.Capture();
+        session = BattleSession.Restore(initial with { NativeScriptState = initial.NativeScriptState with { DisableAutomaticTargetReplacement = true } });
+        session.Combatants[0].NativeStatus1 |= 0x20000;
+        session.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: count == 2 ? ["enemy", "other-enemy"] : null);
+        ReachCommit(session);
+        session.Combatants.Single(actor => actor.Id == "enemy").Untargetable = !firstStillValid;
+        session.Combatants.Single(actor => actor.Id == "other-enemy").Untargetable = true;
+        BattleSnapshot pending = session.Capture();
+        BattleSession restored = BattleSession.Restore(pending);
+        foreach (BattleSession candidate in new[] { session, restored })
+        {
+            var previousActions = candidate.Combatants.Select(actor => actor.LastNativeAction).ToArray();
+            var (_, header) = StageHostedInvocation(candidate);
+            if (firstStillValid)
+            {
+                Assert.Equal((byte)2, header.Command);
+                Assert.Equal((ushort)1, header.Action);
+                Assert.Equal(2, candidate.MagicVitals!.GetMagicCount(1, 1));
+            }
+            else
+            {
+                Assert.Equal(((byte)0, (byte)10, (ushort)9, (ushort)0), (header.Command, header.Sequence, header.Action, header.Effect));
+                Assert.Null(header.Data);
+                Assert.Equal(3, candidate.MagicVitals!.GetMagicCount(1, 1));
+                Assert.Equal(JsonSerializer.Serialize(pending.Random), JsonSerializer.Serialize(candidate.Capture().Random));
+                Assert.Equal(previousActions, candidate.Combatants.Select(actor => actor.LastNativeAction));
+            }
+            Assert.Empty(candidate.MagicVitals!.MagicSystem.Reservations);
+        }
+    }
+
+    [Theory]
     [InlineData(BattleAbility.Draw, 1, 0x47EBD0u, 6)]
     [InlineData(BattleAbility.Magic, 1, 0x47E970u, 1)]
     [InlineData(BattleAbility.NativeCommand, Card, 0x47EC70u, 50)]
@@ -545,12 +584,12 @@ public sealed class ExpandedActionPreparationTests
 
     private static string Snapshot(BattleSession battle) => JsonSerializer.Serialize(battle.Capture());
 
-    private static BattleSession Create(bool card = false, bool miniMog = false, bool potionItem = false, bool gunblade = false, bool failSpecial = false, bool enemyWithMagicStock = false, bool secondEnemy = false)
+    private static BattleSession Create(bool card = false, bool miniMog = false, bool potionItem = false, bool gunblade = false, bool failSpecial = false, bool enemyWithMagicStock = false, bool secondEnemy = false, bool groupSpell = false)
     {
         NativeCharacterVitals vitals = MagicSystemFixture.Stock(MagicSystemFixture.Create(), 1, 1, 3);
         BattleNativeAction fire = new(2, 1, 1, 1)
         {
-            Name = "Fire", MagicId = 1, AttackType = 2, Power = 20, HitCount = 1, TargetFlags = 0x50, AttackFlags = 1,
+            Name = "Fire", MagicId = 1, AttackType = 2, Power = 20, HitCount = 1, TargetFlags = groupSpell ? (byte)0x40 : (byte)0x50, AttackFlags = 1,
             DamagePresentation = 0, Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0,
             Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [.. new byte[60]], SupplementalRecord = []
         };

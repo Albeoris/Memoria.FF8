@@ -49,8 +49,15 @@ public sealed partial class BattleSession
             CompleteExpandedProducedCommand(NativeCommandPresentation(command), "Shot ending cancelled without a target.");
             return;
         }
-        if (!CanExecuteExpandedAction(actor, command.NativeAiCallbackStage, command.TargetRequest) && !CanNativeSupportCommandAct(actor, command.NativePlayerReaction) ||
-            !CanExecuteMagicReservation(actor, command) || command.NativeGraphic is null && command.MagicCasts.IsDefaultOrEmpty && command.AngelWingCasts.IsEmpty && !IsShotCallback(command.NativeLimitCallback) && ResolveExpandedExecutionTargets(actor, command.TargetId, command.Ability, command.ActionId, command.TargetRequest, command.NativeAction).Length == 0)
+        if (!CanExecuteExpandedAction(actor, command.NativeAiCallbackStage, command.TargetRequest) && !CanNativeSupportCommandAct(actor, command.NativePlayerReaction) || !CanExecuteMagicReservation(actor, command))
+        {
+            RefundCancelledNativeItem(command);
+            actor.IsBusy = false;
+            return;
+        }
+        bool empty = command.NativeGraphic is null && command.MagicCasts.IsDefaultOrEmpty && command.AngelWingCasts.IsEmpty && !IsShotCallback(command.NativeLimitCallback) &&
+            ResolveExpandedExecutionTargets(actor, command.TargetId, command.Ability, command.ActionId, command.TargetRequest, command.NativeAction).Length == 0;
+        if (empty && !CanPresentTargetlessAction(command.NativeLimitCallback))
         {
             RefundCancelledNativeItem(command);
             actor.IsBusy = false;
@@ -60,7 +67,10 @@ public sealed partial class BattleSession
         {
             command = PrepareIndependentGuardianItem(actor, command);
         }
-        command = PrepareGuardianFormTurn(actor, command);
+        if (!empty)
+        {
+            command = PrepareGuardianFormTurn(actor, command);
+        }
         ActiveAction = NativeCommandPresentation(command);
         BeginNativeBattleActionPause();
         string name = command.NativeGraphic is not null ? "Native graphical effect" : command.NativeAction?.Name ?? ActionName(command.Ability, command.ActionId);
@@ -90,7 +100,7 @@ public sealed partial class BattleSession
 
     private void CommitExpandedAction(BattleActionPresentation command)
     {
-            RequireOrdinaryExpandedHostedCommand(command);
+        RequireOrdinaryExpandedHostedCommand(command);
         BattleCombatant actor = GetActor(command.ActorId);
         BattleCombatant target = GetActor(command.TargetId);
         if (!command.AngelWingCasts.IsEmpty)
@@ -107,7 +117,7 @@ public sealed partial class BattleSession
         BattleCombatant[] recipients = ResolveExpandedExecutionTargets(actor, command.TargetId, command.Ability, command.ActionId, command.TargetRequest, graphicAction ?? command.NativeAction);
         bool silencedMagic = (command.Ability == BattleAbility.Magic || command.NativeAction?.Command == 2) && (NativeSavedStatusBits(actor) & 0x10) != 0;
         if (!CanExecuteExpandedAction(actor, command.NativeAiCallbackStage, command.TargetRequest) && !CanNativeSupportCommandAct(actor, command.NativePlayerReaction) ||
-            !CanExecuteMagicReservation(actor, new(command.ActorId, command.TargetId, command.TargetRequest, command.Ability, command.ActionId) { MagicReservationId = command.MagicReservationId, GuardianFormAction = command.GuardianFormAction }, admitSilencedInvocation: true) || graphicAction is null && recipients.Length == 0)
+            !CanExecuteMagicReservation(actor, new(command.ActorId, command.TargetId, command.TargetRequest, command.Ability, command.ActionId) { MagicReservationId = command.MagicReservationId, GuardianFormAction = command.GuardianFormAction }, admitSilencedInvocation: true))
         {
             if (silencedMagic && (command.FreeNativeMagic && HasNativeAngelWing(actor) || command.TargetRequest.Eligibility == BattleTargetEligibility.CompelledAction) && CanNativeBattleActorAct(actor))
             {
@@ -115,6 +125,11 @@ public sealed partial class BattleSession
             }
             RefundCancelledNativeItem(command);
             CompleteExpandedProducedCommand(command, "Expanded action cancelled.");
+            return;
+        }
+        if (graphicAction is null && recipients.Length == 0)
+        {
+            FinishTargetlessAction(actor, command);
             return;
         }
         if (command.Ability == BattleAbility.Attack && actor.NativeAttack is null)
@@ -131,7 +146,7 @@ public sealed partial class BattleSession
                 recipients = ResolveBattleTargets(command.TargetRequest, sampleRandom: false);
                 if (recipients.Length == 0)
                 {
-                    CompleteExpandedProducedCommand(command, "Expanded Draw Cast has no supported recipient.");
+                    FinishTargetlessAction(actor, command);
                     return;
                 }
             }
@@ -367,6 +382,32 @@ public sealed partial class BattleSession
         {
             // Contact preparation has consumed the special result into the staged invocation.
             ActiveAction = command with { Phase = BattleActionPhase.Recovery, MagicReservationId = null, NativeSpecial = null };
+        }
+    }
+
+    private bool CanPresentTargetlessAction(NativeLimitCallback? callback)
+    {
+        return definition.Tuning.PresentTargetlessActionFailure && callback is null;
+    }
+
+    private void FinishTargetlessAction(BattleCombatant actor, BattleActionPresentation command)
+    {
+        if (!CanPresentTargetlessAction(command.NativeLimitCallback))
+        {
+            RefundCancelledNativeItem(command);
+            CompleteExpandedProducedCommand(command, "Expanded action cancelled.");
+            return;
+        }
+
+        // Each split Item keeps its own reservation until that pick executes or fails.
+        RefundCancelledNativeItem(command with { NativeItemFollowup = null });
+        NativeBattleActionHeaderPreparation header = new(CreatePresentationModelOwner(actor), 0, 10, -1, 9, 0, null);
+        nativeActionScratch = nativeActionScratch with { Command = 0, Action = 9 };
+        ReserveExpandedAiInvocation(command, header);
+        StageExpandedHostedInvocation(command, header, [], null);
+        if (!producingExpandedAiCallback)
+        {
+            ActiveAction = command with { Phase = BattleActionPhase.Recovery, MagicReservationId = null };
         }
     }
 
