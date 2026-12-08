@@ -38,6 +38,8 @@ Both editions accept the following Junction package resources at the next journe
 
 The effect slots are 110 for victory, 111 for a level up, 113 for recovery, 115 for battle entry, 117 for rest, 118 for an encounter jingle, 119 and 120 for the two Mog scene cues, and 121 for a find.
 
+On standalone Remastered, the battle entry cue uses the three installed samples from FFVIII's ordinary encounter transition. The rest cue is silent by default, as in the original inn recovery operation. An available companion or package WAVE supplies the corresponding effect.
+
 The original MIDI score uses the companion's tempo and the Classic DLS instrument bank with 2 dB of headroom. The **Music volume** and **Sound volume** preferences apply separately to all sources. A host overlay pauses the music, which resumes from the same position. Losing focus follows the **On focus loss** setting.
 
 ## Reward ownership

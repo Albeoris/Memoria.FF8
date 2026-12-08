@@ -110,7 +110,8 @@ internal static partial class Program
             RejectGameplayMenu(() => (captured with { ScriptMenu = null }).Validate());
             RejectGameplayMenu(() => (captured with { ScriptMenu = menu with { Kind = (GameplaySaveScriptMenuKind)2 } }).Validate());
             var invalid = Create(source.Session.State with { FieldLoadContext = NativeFieldLoadContext.FromGameplayContinuation(74), EventState = null });
-            RejectGameplayMenu(() => invalid.Engine.RestoreGameplaySaveFieldContinuation(captured, facts with { FieldParty = [2, 1, 0] }));
+            // Reordering a committed party is valid. Replacing a member with someone outside the selection is not.
+            RejectGameplayMenu(() => invalid.Engine.RestoreGameplaySaveFieldContinuation(captured, facts with { FieldParty = [3, 1, 0] }));
             Require(invalid.Session.EventMemory.Read(1100, 4).RequireExact() == 0, "Invalid pending menu context granted its post-menu reward.");
         }
         if (save && phase == GameplaySaveScriptMenuPhase.Closing)

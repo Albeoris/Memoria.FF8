@@ -44,7 +44,8 @@ public sealed record NativeBattleMusicEntryReceipt([property: JsonRequired] usho
 
     public void Validate()
     {
-        if (PriorBank > 1 || Bank != (KeptMusic ? PriorBank : PriorBank ^ 1) || ReturnBank != (Bank ^ 1) || KeptMusic && (EarlyStop || Playback is not null) || !KeptMusic && Playback is null || Sounds.IsDefault || Sounds.Length != 3)
+        ReadOnlySpan<uint> soundIds = NativeBattleMusicEntry.EncounterSoundIds(SpecialSounds);
+        if (PriorBank > 1 || Bank != (KeptMusic ? PriorBank : PriorBank ^ 1) || ReturnBank != (Bank ^ 1) || KeptMusic && (EarlyStop || Playback is not null) || !KeptMusic && Playback is null || Sounds.IsDefault || Sounds.Length != soundIds.Length)
         {
             throw new InvalidDataException("Native52CE30 receipt lost its actual keep/buffer/return/sound branches.");
         }
@@ -53,11 +54,10 @@ public sealed record NativeBattleMusicEntryReceipt([property: JsonRequired] usho
         {
             throw new InvalidDataException("Native52CE30 plain play requires channel0, its old gain, a separate changed-ID stop and final gain127.");
         }
-        uint first = SpecialSounds ? 0x84u : 10u;
         for (int index = 0; index < Sounds.Length; index++)
         {
             NativeBattleModuleSound sound = Sounds[index];
-            if (sound is null || sound.Sound != first + index || sound.Flags != 0 || sound.RawPan != 128 || sound.Pan != 128 || sound.Volume != 127 || sound.Anchor is not null)
+            if (sound is null || sound.Sound != soundIds[index] || sound.Flags != 0 || sound.RawPan != 128 || sound.Pan != 128 || sound.Volume != 127 || sound.Anchor is not null)
             {
                 throw new InvalidDataException("Native52CE30 requires its exact three encounter SFX calls in order.");
             }
@@ -74,6 +74,8 @@ public sealed record NativeBattleMusicEntryPreparation(NativeBattleMusicProcessS
 
 public static class NativeBattleMusicEntry
 {
+    public static ReadOnlySpan<uint> EncounterSoundIds(bool special) => special ? [132, 133, 134] : [10, 11, 12];
+
     public static NativeBattleMusicEntryPreparation Prepare52CE30(ushort encounter, ushort flags, NativeMusicProcessState buffers, byte? music203, int? primaryChannel, NativeGlobalSoundProcess sound, NativeBattleMusicEntryResources resources, ushort? priorReturnChannel = null, ushort? currentFieldWord = null)
     {
         bool keep = (flags & 0x10) != 0;
@@ -112,11 +114,11 @@ public static class NativeBattleMusicEntry
         byte finalBank = buffers.Bank201!.Value;
         byte returnBank = checked((byte)(finalBank ^ 1));
         bool special = resources.SpecialEncounters.Contains(encounter);
-        uint firstSound = special ? 0x84u : 10u;
-        ImmutableArray<NativeBattleModuleSound>.Builder sounds = ImmutableArray.CreateBuilder<NativeBattleModuleSound>(3);
-        for (uint index = 0; index < 3; index++)
+        ReadOnlySpan<uint> soundIds = EncounterSoundIds(special);
+        ImmutableArray<NativeBattleModuleSound>.Builder sounds = ImmutableArray.CreateBuilder<NativeBattleModuleSound>(soundIds.Length);
+        foreach (uint soundId in soundIds)
         {
-            NativeBattleModuleSound request = new(firstSound + index, 0, null) { RawPan = 128, Pan = 128, Volume = 127 };
+            NativeBattleModuleSound request = new(soundId, 0, null) { RawPan = 128, Pan = 128, Volume = 127 };
             (NativeGlobalSoundProcess allocated, NativeBattleModuleSound committed) = request.Commit46B2A0(nextSound);
             nextSound = allocated;
             sounds.Add(committed);

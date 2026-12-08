@@ -21,14 +21,14 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
     internal const int FindWave = 121;
     internal const int LevelUpWave = 111;
 
-    internal Func<int, PcmAudio?>? ReadFallbackEffect { get; init; }
+    internal Func<int, IReadOnlyList<PcmAudio>>? ReadFallbackEffect { get; init; }
     internal Func<ChocoboWorldMusic, ResourceContent?>? FindMusicReplacement { get; init; }
     internal Func<ChocoboWorldMusic, ResourceContent?>? FindFallbackMusic { get; init; }
     internal Func<ChocoboWorldMusic, ResourceContent, CancellationToken, Task<PreparedPcmMusic>>? DecodeVorbis { get; init; }
 
-    private readonly Dictionary<int, PcmAudio?> effects = [];
+    private readonly Dictionary<int, IReadOnlyList<PcmAudio>> effects = [];
     private readonly HashSet<ChocoboWorldMusic> unavailableTracks = [];
-    private PcmAudioOutput.Buffer? playing;
+    private readonly List<PcmAudioOutput.Buffer> playing = [];
     private ChocoboWorldMusic? desiredMusic;
     private AudioDecodeQueue? musicQueue;
     private SegmentMusicBank? musicBank;
@@ -81,19 +81,28 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
 
     internal void Update(int percent)
     {
-        if (playing is null)
+        if (playing.Count == 0)
         {
             return;
         }
-        if (percent == 0 || !playing.IsPlaying)
+        if (percent == 0)
         {
             Stop();
             return;
         }
         int gain = FieldAudioPresentation.OutputGain(0, percent);
-        if (playing.GainValue != gain)
+        for (int index = playing.Count - 1; index >= 0; index--)
         {
-            playing.Volume(gain);
+            PcmAudioOutput.Buffer voice = playing[index];
+            if (!voice.IsPlaying)
+            {
+                voice.Dispose();
+                playing.RemoveAt(index);
+            }
+            else if (voice.GainValue != gain)
+            {
+                voice.Volume(gain);
+            }
         }
     }
 
@@ -258,17 +267,23 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
         }
         try
         {
-            if (!effects.TryGetValue(id, out PcmAudio? effect))
+            if (!effects.TryGetValue(id, out var clips))
             {
-                effect = ReadEffect(id);
-                effects.Add(id, effect);
+                clips = ReadEffect(id);
+                effects.Add(id, clips);
             }
-            if (effect is not null)
+            if (clips.Count == 0)
             {
-                Stop();
-                playing = output.Create(effect.Bytes, effect.SampleRate, effect.Channels, output.Effects);
-                playing.Volume(FieldAudioPresentation.OutputGain(0, percent));
-                playing.Play(loop: false);
+                return;
+            }
+            Stop();
+            int gain = FieldAudioPresentation.OutputGain(0, percent);
+            foreach (PcmAudio clip in clips)
+            {
+                PcmAudioOutput.Buffer voice = output.Create(clip.Bytes, clip.SampleRate, clip.Channels, output.Effects);
+                playing.Add(voice);
+                voice.Volume(gain);
+                voice.Play(loop: false);
             }
         }
         catch (Exception exception) when (IsAudioError(exception))
@@ -278,7 +293,7 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
         }
     }
 
-    private PcmAudio? ReadEffect(int id)
+    private IReadOnlyList<PcmAudio> ReadEffect(int id)
     {
         try
         {
@@ -286,7 +301,7 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
             if (!content.IsDefaultOrEmpty)
             {
                 DecodedWave wave = WaveFileDecoder.Read(content.ToArray());
-                return new PcmAudio(wave.Pcm, wave.SampleRate, wave.Channels);
+                return [new(wave.Pcm, wave.SampleRate, wave.Channels)];
             }
         }
         catch (Exception exception) when (IsAudioError(exception))
@@ -295,12 +310,12 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
         }
         try
         {
-            return ReadFallbackEffect?.Invoke(id);
+            return ReadFallbackEffect?.Invoke(id) ?? [];
         }
         catch (Exception exception) when (IsAudioError(exception))
         {
             ReportFailure(exception);
-            return null;
+            return [];
         }
     }
 
@@ -310,8 +325,11 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
 
     internal void Stop()
     {
-        playing?.Dispose();
-        playing = null;
+        foreach (PcmAudioOutput.Buffer voice in playing)
+        {
+            voice.Dispose();
+        }
+        playing.Clear();
     }
 
     internal void Pause()

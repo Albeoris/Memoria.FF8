@@ -152,13 +152,21 @@ public sealed class ChocoboJourneyAudioTests
         using GameAssets game = new(directory);
         RemasteredGameDataSource source = Assert.IsType<RemasteredGameDataSource>(game.Resources.GetSource<RemasteredGameDataSource>());
         ChocoboJourneyInstalledAudio installed = new(game.Resources, source.FindVorbisMusic);
-        foreach (int id in new[] { 111, 113, 115, 117, 118, 119, 120, 121 })
+        foreach (int id in new[] { 111, 113, 118, 119, 120, 121 })
         {
-            PcmAudio sound = Assert.IsType<PcmAudio>(installed.ReadEffect(id));
+            PcmAudio sound = Assert.Single(installed.ReadEffect(id));
             Assert.Contains(sound.Bytes, sample => sample != 0);
         }
         int levelUp = EventEngine.MapGlobalSoundSample(new NativeMusicCatalog(game.Resources).MenuSound((int)MenuSound.LevelUp));
-        Assert.Equal(PcmAudioDecoder.ReadSample(game.Resources, levelUp).Bytes, installed.ReadEffect(ChocoboJourneyAudio.LevelUpWave)!.Bytes);
+        Assert.Equal(PcmAudioDecoder.ReadSample(game.Resources, levelUp).Bytes, Assert.Single(installed.ReadEffect(ChocoboJourneyAudio.LevelUpWave)).Bytes);
+        IReadOnlyList<PcmAudio> entry = installed.ReadEffect(ChocoboJourneyAudio.BattleStartWave);
+        Assert.Equal(3, entry.Count);
+        for (int index = 0; index < entry.Count; index++)
+        {
+            PcmAudio expected = PcmAudioDecoder.ReadSample(game.Resources, 10 + index);
+            Assert.Equal(expected.Bytes, entry[index].Bytes);
+        }
+        Assert.Empty(installed.ReadEffect(ChocoboJourneyAudio.RestWave));
 
         ResourceContent song = Assert.IsType<ResourceContent>(installed.FindMusic(track));
         if (track == ChocoboWorldMusic.Victory)

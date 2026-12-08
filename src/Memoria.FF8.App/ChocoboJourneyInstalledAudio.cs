@@ -2,6 +2,7 @@ using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Resources;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
@@ -23,27 +24,33 @@ internal sealed class ChocoboJourneyInstalledAudio(ResourceService resources, Fu
 
     private ResourceContent? FindCatalogTrack(int track) => findMusic("music/dmusic/" + Path.GetFileName(Catalog.MusicFileResolved(track)));
 
-    internal PcmAudio? ReadEffect(int id)
+    internal IReadOnlyList<PcmAudio> ReadEffect(int id)
     {
+        if (id == ChocoboJourneyAudio.BattleStartWave)
+        {
+            ReadOnlySpan<uint> soundIds = NativeBattleMusicEntry.EncounterSoundIds(special: false);
+            PcmAudio[] samples = new PcmAudio[soundIds.Length];
+            for (int index = 0; index < samples.Length; index++)
+            {
+                samples[index] = ReadSound(soundIds[index]);
+            }
+            return samples;
+        }
         MenuSound? cue = id switch
         {
-            ChocoboJourneyAudio.BattleStartWave => MenuSound.BattleCommandCursor,
             ChocoboJourneyAudio.SceneJingleWave => MenuSound.GuardianForceAbilityLearned,
             ChocoboJourneyAudio.LevelUpWave => MenuSound.LevelUp,
             ChocoboJourneyAudio.RecoveryWave => MenuSound.Recovery,
-            ChocoboJourneyAudio.RestWave => MenuSound.StatusRecovery,
             ChocoboJourneyAudio.MogArrivalWave => MenuSound.Junction,
             ChocoboJourneyAudio.MogSceneWave => MenuSound.Confirm,
             ChocoboJourneyAudio.FindWave => MenuSound.SaveLoadComplete,
             _ => null
         };
-        if (cue is not { } menu)
-        {
-            return null;
-        }
-        int sample = EventEngine.MapGlobalSoundSample(Catalog.MenuSound((int)menu));
-        return PcmAudioDecoder.ReadSample(resources, sample);
+        // The original inn REST operation heals without issuing a sound request.
+        return cue is { } menu ? [ReadSound(Catalog.MenuSound((int)menu))] : [];
     }
+
+    private PcmAudio ReadSound(uint effect) => PcmAudioDecoder.ReadSample(resources, EventEngine.MapGlobalSoundSample(effect));
 
     internal static async Task<PreparedPcmMusic> DecodeMusic(string toolsDirectory, ChocoboWorldMusic track, ResourceContent content, CancellationToken token)
     {
