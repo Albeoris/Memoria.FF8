@@ -8,6 +8,9 @@ public sealed record NativeBattleCannonBlow151State([property: JsonRequired] Nat
 {
     private static readonly (uint Address, int Length)[] GlobalRanges = [(FirstTargetGlobal, 4), (ParticleABase, ParticleBankBytes * 2), (ControlPointsAddress, 0x20), (TargetPointAddress, 8), (CurveMatrixAddress, 0x20), (ParametersGlobal, 12), (CasterPointGlobal, 8), (SamplesAddress, SamplesLength), (WorkingGlobal, 8)];
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeBattleCannonSmokeState? Smoke { get; init; }
+
     public static NativeBattleCannonBlow151State FromColdProcess() => new(NativeBattleEffectArena.Clear(), NativeBattleEffectArena.Clear(), NativeBattleEffectArena.Clear());
     public static NativeBattleCannonBlow151State FromUnknown()
     {
@@ -21,6 +24,12 @@ public sealed record NativeBattleCannonBlow151State([property: JsonRequired] Nat
 
     public void Validate()
     {
+        if (Smoke is { } smoke && (smoke.Tick is < 0 or > 512 || smoke.PathPoint is < 0 or > 37 ||
+            smoke.PathStep is < 2 or > 5 || smoke.CanisterAge is < 0 or > 32 || smoke.Puffs.IsDefault ||
+            smoke.Puffs.Length > 512 || smoke.Puffs.Any(puff => puff is { Frame: < 0 or > 15 } || puff is { Wait: < 0 or > 20 })))
+        {
+            throw new InvalidDataException("The retained smoke presentation state exceeds its bounded sprite bank.");
+        }
         Globals.Validate();
         foreach (NativeBattleEffectStorageRange region in Globals.EnumerateDataRanges())
         {

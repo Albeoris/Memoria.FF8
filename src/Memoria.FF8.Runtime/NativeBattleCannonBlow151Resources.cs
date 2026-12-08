@@ -6,8 +6,17 @@ namespace Memoria.FF8.Runtime;
 
 public sealed record NativeBattleCannonBlow151Resources(NativeBattleStaticMeshResource MeshA, NativeBattleStaticMeshResource MeshB, NativeBattleStaticMeshResource MeshC, NativeBattleStaticMeshResource MeshD, NativeBattleStaticMeshResource ScrollingMesh, NativeBattleModuleResource SpriteA, NativeBattleModuleResource SpriteB, NativeBattleModuleResource SpriteC, NativeBattleModuleResource SpriteD, NativeBattleModuleResource SpriteE, NativeBattleEffectHeapAllocation Camera, uint Sound)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public NativeBattleCannonSmokeSprites? Smoke { get; init; }
+
     public void Validate()
     {
+        if (Smoke is { } smoke)
+        {
+            smoke.Options.Validate();
+            RequireSprite(smoke.Additive, SpriteAAddress, 0x1AC, 16);
+            RequireSprite(smoke.Subtractive, SpriteAAddress, 0x1AC, 16);
+        }
         MeshResource(MeshA, MeshAAddress, 0x688, 60, [0, 0, 0, 0, 0, 48, 0, 0]);
         MeshResource(MeshB, MeshBAddress, 0x510, 49, [0, 0, 0, 36, 0, 0, 0, 0]);
         MeshResource(MeshC, MeshCAddress, 0xC30, 73, [0, 0, 0, 0, 0, 0, 12, 60]);

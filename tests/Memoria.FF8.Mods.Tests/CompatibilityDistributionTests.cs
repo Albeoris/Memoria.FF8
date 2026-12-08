@@ -380,6 +380,14 @@ public sealed class CompatibilityDistributionTests : IDisposable
                 Assert.Equal((ushort)355, Assert.Single(battle.NativeActions, action => action.Command == 4 && action.KernelIndex == 3).MagicId);
                 Assert.Contains(aliases, alias => alias.Key.Path == "tables/native-effect-presentation/355/native-program-alias");
             }
+            if (pinned.RequiredCapabilities.Contains(NativeEffectProgramAliases.CannonSmokeContract))
+            {
+                Assert.Contains(package.Compatibility.Features, feature => feature.Id == "smoke-grenade-presentation" && feature.EffectiveEnabled);
+                BattleNativeAction smoke = Assert.Single(battle.NativeActions, action => action.Command == 4 && action.KernelIndex == 34);
+                Assert.Equal((ushort)360, smoke.MagicId);
+                NativeBattleEffectBinding binding = assets.ReadNativeEffectCatalogForEffects([smoke.MagicId])[smoke.MagicId - 1];
+                Assert.Equal(249, binding.CannonBlow151Resources!.Smoke!.Options.PaletteRow);
+            }
             if (pinned.RequiredCapabilities.Contains(NativeEffectPresentationPolicies.InnateStatusMissFeedbackCapability))
             {
                 Assert.Contains(package.Compatibility.Features, feature => feature.Id == "holy-water-miss-feedback" && feature.EffectiveEnabled);

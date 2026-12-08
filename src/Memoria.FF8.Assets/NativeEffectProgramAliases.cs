@@ -12,6 +12,7 @@ public static partial class NativeEffectProgramAliases
 {
     public const string Contract = "native-effect-program-alias-v1";
     public const string HealingContract = "native-healing-program-alias-v1";
+    public const string CannonSmokeContract = "native-cannon-smoke-alias-v1";
     public const string FileSuffix = "-native-program-alias.json";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -21,7 +22,7 @@ public static partial class NativeEffectProgramAliases
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    private sealed record Rule([property: JsonRequired] int SchemaVersion, [property: JsonRequired] ushort Effect, [property: JsonRequired] string Operation, [property: JsonRequired] ushort SourceEffect, [property: JsonRequired] string Texture, int? CameraDurationMultiplier, string? AuraProgramSha256, NativeBattleCureRingTuning? RingTuning);
+    private sealed record Rule([property: JsonRequired] int SchemaVersion, [property: JsonRequired] ushort Effect, [property: JsonRequired] string Operation, [property: JsonRequired] ushort SourceEffect, [property: JsonRequired] string Texture, int? CameraDurationMultiplier, string? AuraProgramSha256, NativeBattleCureRingTuning? RingTuning, NativeBattleCannonSmoke? Smoke);
     private readonly record struct Rectangle(ushort X, ushort Y, ushort Width, ushort Height);
     private readonly record struct TimLayout(uint Flags, Rectangle Palette, Rectangle Image);
 
@@ -30,7 +31,12 @@ public static partial class NativeEffectProgramAliases
     public static ResourceKey Validate(byte[] bytes, out string? requiredCapability)
     {
         Rule rule = Read(bytes);
-        requiredCapability = rule.Operation == "healing-program-alias" ? HealingContract : null;
+        requiredCapability = rule.Operation switch
+        {
+            "healing-program-alias" => HealingContract,
+            "cannon-smoke-alias" => CannonSmokeContract,
+            _ => null
+        };
         return Key(rule.Effect);
     }
 
@@ -76,14 +82,20 @@ public static partial class NativeEffectProgramAliases
             throw new InvalidDataException($"Native effect alias {rule.Effect} requires an empty original catalog entry.");
         }
         NativeBattleEffectBinding source = stock[rule.SourceEffect - 1];
-        bool healing = rule.Operation == "healing-program-alias";
-        if (!(healing ? IsReviewedHealingProgram(source) : IsReviewedProgram(source)) || source.InitializerIsRet != false || source.InitializerResource is not { } original || source.InitializerResources is not null)
+        bool sourceMatches = rule.Operation switch
+        {
+            "healing-program-alias" => IsReviewedHealingProgram(source),
+            "cannon-smoke-alias" => IsReviewedCannonProgram(source),
+            _ => IsReviewedProgram(source)
+        };
+        if (!sourceMatches || source.InitializerIsRet != false || source.InitializerResource is not { } original || source.InitializerResources is not null)
         {
             throw new InvalidDataException($"Native effect alias {rule.Effect} requires a reviewed original single-TIM program.");
         }
         byte[] alternate = resources.Read(new ResourceKey($"magic/{rule.Texture}"));
         byte[] originalTexture = resources.Read(new ResourceKey($"magic/{original.Name}"));
-        if (ReadTimLayout(alternate) != ReadTimLayout(originalTexture))
+        TimLayout layout = ReadTimLayout(alternate);
+        if (layout != ReadTimLayout(originalTexture))
         {
             throw new InvalidDataException($"Native effect alias {rule.Effect} must preserve the initializer TIM pixel mode and upload rectangles of effect {rule.SourceEffect}.");
         }
@@ -93,7 +105,17 @@ public static partial class NativeEffectProgramAliases
             InitializerResource = original with { Name = rule.Texture },
             InitializerAsset = new(rule.Texture, ImmutableArray.CreateRange(alternate))
         };
-        if (healing && rule.CameraDurationMultiplier is int multiplier)
+        if (rule.Smoke is { } smoke && rule.CameraDurationMultiplier is int smokeRate)
+        {
+            if (smoke.PaletteRow < layout.Palette.Y || smoke.PaletteRow >= layout.Palette.Y + layout.Palette.Height)
+            {
+                throw new InvalidDataException("A cannon smoke palette must be inside the selected initializer TIM.");
+            }
+            NativeBattleCannonBlow151Resources cannon = NativeBattleCannonBlow151ResourcesReader.Read(image);
+            NativeBattleCannonSmokeSprites sprites = new(smoke, SmokeSprite(cannon.SpriteA, smoke.PaletteRow, 1), SmokeSprite(cannon.SpriteA, smoke.PaletteRow, 2));
+            return alias with { CannonBlow151Resources = cannon with { Camera = NativeBattleCameraDurationScale.Apply(cannon.Camera, smokeRate), Smoke = sprites } };
+        }
+        if (rule.Operation == "healing-program-alias" && rule.CameraDurationMultiplier is int multiplier)
         {
             if (source.Effect is 1 or 50)
             {
@@ -128,12 +150,15 @@ public static partial class NativeEffectProgramAliases
         }
         switch (rule)
         {
-            case { Operation: "native-program-alias", CameraDurationMultiplier: null, AuraProgramSha256: null, RingTuning: null, Texture: { Length: 10 } texture } when texture.StartsWith("mag", StringComparison.Ordinal) && !texture.AsSpan(3, 3).ContainsAnyExceptInRange('0', '9'):
+            case { Operation: "native-program-alias", CameraDurationMultiplier: null, AuraProgramSha256: null, RingTuning: null, Smoke: null, Texture: { Length: 10 } texture } when texture.StartsWith("mag", StringComparison.Ordinal) && !texture.AsSpan(3, 3).ContainsAnyExceptInRange('0', '9'):
                 return rule;
-            case { Operation: "healing-program-alias", CameraDurationMultiplier: >= 1 and <= 4 } when
+            case { Operation: "healing-program-alias", CameraDurationMultiplier: >= 1 and <= 4, Smoke: null } when
                 (rule.AuraProgramSha256 is null || rule.SourceEffect == 25 && rule.AuraProgramSha256 is { Length: 64 } digest && digest.All(Uri.IsHexDigit)) &&
                 (rule.RingTuning is null || rule.SourceEffect is 1 or 50):
                 rule.RingTuning?.Validate();
+                return rule;
+            case { Operation: "cannon-smoke-alias", CameraDurationMultiplier: >= 1 and <= 4, AuraProgramSha256: null, RingTuning: null, Smoke: { } smoke }:
+                smoke.Validate();
                 return rule;
             default:
                 throw new InvalidDataException("Native effect aliases require a supported single-TIM operation and its authored parameters.");

@@ -7,6 +7,131 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
 {
+    [Fact]
+    public void SelectedCannonSmokePublishesTheCanisterAndCloudWithOneItemContact()
+    {
+        const string fixtureKey = "App.Tests.InstalledPlayerActionCoverageTests.SelectedSmoke";
+        string textureFile = TestResources.FixturePath(fixtureKey + ".texture");
+        string cameraFile = TestResources.FixturePath(fixtureKey + ".camera");
+        byte[] selectedItem = File.ReadAllBytes(TestResources.FixturePath(fixtureKey + ".item"));
+        Assert.Equal(24, selectedItem.Length);
+        string directory = TestResources.GameDirectory;
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-cannon-smoke-");
+        try
+        {
+            string mods = Path.Combine(temporary.FullName, "Mods");
+            string binaries = Path.Combine(mods, "Junction", "ArchiveMembers");
+            Directory.CreateDirectory(Path.Combine(binaries, "magic"));
+            File.WriteAllText(Path.Combine(binaries, "mod.xml"), "<ModInfo><Name>Battle archive members</Name></ModInfo>");
+            File.WriteAllText(Path.Combine(binaries, "mod.ini"), "enabled = 1");
+            File.Copy(textureFile, Path.Combine(binaries, "magic", "smokegr.tim"));
+
+            using IResourceSource installed = GameDataSourceFactory.Open(directory, null, "en");
+            ResourceService stock = new(installed);
+            byte[] kernel = stock.Read(new ResourceKey("main/kernel.bin"));
+            int table = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(kernel.AsSpan(4 + 4 * 7));
+            const int item = 20;
+            const ushort effect = 360;
+            Assert.Equal(effect, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(selectedItem.AsSpan(4)));
+            selectedItem.AsSpan(4).CopyTo(kernel.AsSpan(table + item * 24 + 4));
+            File.WriteAllBytes(Path.Combine(binaries, "kernel.bin"), kernel);
+
+            string package = Path.Combine(mods, "Memoria", "CannonSmoke");
+            string payload = Path.Combine(package, NativeEffectPresentationPolicies.Directory, $"{effect}-native-program-alias.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(payload)!);
+            File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"cannon-smoke-fixture","name":"Cannon smoke","package":"Fixtures","description":{"en":"Smoke renderer fixture."}}""");
+            NativeBattleCannonSmoke options = new(249, 12, 10, 14,
+                new(140, 5, 60, 60, 200, 20, 170, 5, 768, 3072, 2560, 4, 2, 14, 6, 4, 6, 4, 118, 118, 118, 118, 30, 40),
+                new(1024, 300, 40, 255, 9), new(2, 60, 896, 512, 80, 12, 6, 110, 120));
+            File.WriteAllText(payload, System.Text.Json.JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                effect,
+                operation = "cannon-smoke-alias",
+                sourceEffect = 151,
+                texture = "smokegr.tim",
+                cameraDurationMultiplier = 2,
+                smoke = options
+            }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
+            File.WriteAllText(Path.Combine(package, NativeBattlePresentationRateResources.DocumentPath), """{"schemaVersion":1,"hostRate":30}""");
+
+            using GameResourceHost resources = new(directory, applicationBaseDirectory: temporary.FullName, watch: false, modLocations: new(mods, [mods], mods, mods));
+            using GameAssets assets = new(directory, resources: resources.Resources, modelOverrides: resources);
+            NativeBattleEffectBinding selected = assets.ReadNativeEffectCatalogForEffects([effect])[effect - 1];
+            Assert.Equal(File.ReadAllBytes(cameraFile), selected.CannonBlow151Resources!.Camera.Data.ToArray());
+            Assert.Equal(File.ReadAllBytes(textureFile), selected.InitializerAsset!.Data.ToArray());
+            var bank = Assert.IsType<NativeBattleCannonSmokeSprites>(selected.CannonBlow151Resources.Smoke);
+            Assert.False(bank.Additive.Bytes.AsSpan().SequenceEqual(bank.Subtractive.Bytes.AsSpan()));
+
+            using PreparedBattle fixture = new(formation: 67, selectedResources: resources.Resources, itemCommand: true, extraItem: item);
+            const string caster = "party-0";
+            BattleSession battle = fixture.CreateReady(caster);
+            BattleCombatant actor = battle.Combatants.Single(entry => entry.Id == caster);
+            int before = Assert.Single(battle.Items, stock => stock.Id == item).Count;
+            BattleHudController hud = Hud(battle, caster, BattleAbility.Item);
+            Pick(hud, item);
+            int maximumPuffs = 0;
+            int sounds = 0;
+            HashSet<uint> blendModes = [];
+            bool canister = false;
+            BattleSession? fork = null;
+            Assert.Equal(new[] { effect }, Resolve(battle, actor, hud, "Smoke projectile", inspectFrame: current =>
+            {
+                BattlePresentationProcess presentation = current.Presentation!;
+                sounds += presentation.LastStep.Sounds.Count(sound => sound.Sound == 400089);
+                foreach (var packet in presentation.Graphics.PrimitiveFrame!.LastCommands.Select(entry => entry.Command))
+                {
+                    if (packet.Words.Length == 9 && packet.Words[2] >> 22 == 249)
+                    {
+                        blendModes.Add((packet.Words[4] >> 21) & 3);
+                    }
+                }
+                if (fork is not null)
+                {
+                    fork.Tick();
+                    Assert.Equal(presentation.NativeEffectMemory?.CannonBlow151?.Smoke, fork.Presentation!.NativeEffectMemory?.CannonBlow151?.Smoke, SmokeStateComparer.Instance);
+                }
+                if (presentation.NativeEffectMemory?.CannonBlow151?.Smoke is not { } state)
+                {
+                    return;
+                }
+                canister |= state.PathPoint is > 0 and < 32;
+                int alive = state.Puffs.Count(puff => puff is not null);
+                maximumPuffs = Math.Max(maximumPuffs, alive);
+                if (fork is null && alive >= 140)
+                {
+                    fork = current.ForkForContinuation();
+                }
+            }));
+            Assert.True(canister);
+            Assert.True(maximumPuffs >= 140);
+            Assert.Contains(1u, blendModes);
+            Assert.Contains(2u, blendModes);
+            Assert.NotNull(fork);
+            Assert.Null(battle.Presentation!.NativeEffectMemory?.CannonBlow151?.Smoke);
+            Assert.Equal(1, sounds);
+            Assert.Single(battle.Events, entry => entry.Kind == "EffectContact" && entry.ActorId == caster);
+            Assert.Equal(before - 1, Assert.Single(battle.Items, entry => entry.Id == item).Count);
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
+    private sealed class SmokeStateComparer : IEqualityComparer<NativeBattleCannonSmokeState?>
+    {
+        internal static SmokeStateComparer Instance { get; } = new();
+
+        public bool Equals(NativeBattleCannonSmokeState? first, NativeBattleCannonSmokeState? second)
+        {
+            return first is null ? second is null : second is not null && first.Tick == second.Tick && first.PathPoint == second.PathPoint &&
+                first.PathStep == second.PathStep && first.CanisterAge == second.CanisterAge && first.Puffs.SequenceEqual(second.Puffs);
+        }
+
+        public int GetHashCode(NativeBattleCannonSmokeState? value) => value?.Tick ?? 0;
+    }
+
     [Theory]
     [InlineData("Cure", 1, 356, "curesq.tim")]
     [InlineData("Potion", 50, 353, "mag000-049.tim")]

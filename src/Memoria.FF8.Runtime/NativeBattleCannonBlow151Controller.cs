@@ -28,7 +28,7 @@ public static partial class NativeBattleCannonBlow151Controller
         int tim = frame.Effect.ResourcePointers.SingleOrDefault(pointer => pointer.GlobalAddress == 0x244F930)?.ArenaOffset ?? throw new NotSupportedException("Cannon Blow requires its executed texture initializer.");
         (textures, _) = textures.EnqueueArenaTim505E30(arena, tim);
         frame = Dword(frame, 0x244F930, checked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)tim));
-        return frame with { Memory = frame.Memory with { Textures = textures }, Effect = frame.Effect with { Pools = [roots, children], ReturnedDescriptor = 0x244D698, DrawArenaOffset = null }, State = frame.State with { RootBankStorage = null, ChildBankStorage = null } };
+        return frame with { Memory = frame.Memory with { Textures = textures }, Effect = frame.Effect with { Pools = [roots, children], ReturnedDescriptor = 0x244D698, DrawArenaOffset = null }, State = frame.State with { RootBankStorage = null, ChildBankStorage = null, Smoke = resources.Smoke is null ? null : new(0, 0, 5, 0, []) } };
     }
 
     public static NativeBattleCannonBlow151Frame Advance(NativeBattleCannonBlow151Frame frame, NativeBattleCannonBlow151Resources resources, NativeBattleCannonBlow151Inputs inputs)

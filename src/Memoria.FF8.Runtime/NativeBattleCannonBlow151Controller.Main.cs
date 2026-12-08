@@ -15,6 +15,10 @@ public static partial class NativeBattleCannonBlow151Controller
         {
             frame = PrepareTrajectory(frame, index, inputs);
         }
+        if (resources.Smoke is { } smoke)
+        {
+            return AdvanceSmoke(frame, address, age, resources.Sound, smoke, inputs);
+        }
         if (age == 1)
         {
             (frame, uint child) = Spawn(frame, 0x60D260, index);

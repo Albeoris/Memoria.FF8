@@ -82,7 +82,7 @@ public sealed partial class BattlePresentationProcess
                     graphics = graphics with { Auxiliary = auxiliary };
                     return current;
                 case NativeBattleCannonBlow151DrawSprite180 sprite:
-                    return DrawSprite(current, sprite.TemporaryAddress, sprite.SourceAddress, sprite.TableBaseBucket, unchecked((byte)(sprite.DepthShift & 31)), sprite.PilotIdentity);
+                    return DrawSprite(current, sprite.TemporaryAddress, sprite.SourceAddress, sprite.TableBaseBucket, unchecked((byte)(sprite.DepthShift & 31)), sprite.PilotIdentity, sprite.SmokeBlend);
                 case NativeBattleCannonBlow151DrawStatic88 mesh:
                     return DrawMesh(current, mesh.TemporaryAddress, mesh.SourceAddress, mesh.TableBaseBucket, unchecked((byte)(mesh.DepthShift & 31)), mesh.PilotIdentity);
                 case NativeBattleCannonBlow151DrawScrolling124 scrolling:
@@ -92,9 +92,14 @@ public sealed partial class BattlePresentationProcess
             }
         }
 
-        NativeBattleCannonBlow151Frame DrawSprite(NativeBattleCannonBlow151Frame current, uint address, uint sourceAddress, int bucket, byte shift, NativeBattlePilotVisualIdentity? pilotIdentity)
+        NativeBattleCannonBlow151Frame DrawSprite(NativeBattleCannonBlow151Frame current, uint address, uint sourceAddress, int bucket, byte shift, NativeBattlePilotVisualIdentity? pilotIdentity, int smokeBlend)
         {
-            NativeBattleModuleResource resource = resources.ReadSprite(sourceAddress);
+            NativeBattleModuleResource resource = smokeBlend switch
+            {
+                1 => resources.Smoke?.Additive ?? throw new InvalidDataException("The smoke operation has no selected additive sprite sequence."),
+                2 => resources.Smoke?.Subtractive ?? throw new InvalidDataException("The smoke operation has no selected subtractive sprite sequence."),
+                _ => resources.ReadSprite(sourceAddress)
+            };
             NativeBattleFileStaging staging = current.Staging ?? throw new NotSupportedException("Cannon Blow sprite requires its actual temporary memory.");
             NativeBattleEffectArena temporary = Temporary(staging, address, 180);
             if (BinaryPrimitives.ReadUInt32LittleEndian(temporary.Read(0, 4)) != sourceAddress)

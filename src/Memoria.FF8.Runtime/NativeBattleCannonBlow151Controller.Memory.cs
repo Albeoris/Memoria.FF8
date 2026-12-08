@@ -134,7 +134,7 @@ public static partial class NativeBattleCannonBlow151Controller
     private static NativeBattleCannonBlow151Frame Copy(NativeBattleCannonBlow151Frame frame, uint source, uint destination, int length) => frame with { State = frame.State.WriteView(destination, frame.State.ReadView(source, length), length) };
     private static void RequireBinding(NativeBattleCannonBlow151Frame frame)
     {
-        if (frame.Effect.RequestedEffect != 151 || frame.Effect.Binding.Entry != 0x60C9C0 || frame.Effect.Binding.Initializer != 0x60C9A0)
+        if ((frame.Effect.RequestedEffect != 151 && frame.Effect.Binding.CannonBlow151Resources?.Smoke is null) || frame.Effect.Binding.Entry != 0x60C9C0 || frame.Effect.Binding.Initializer != 0x60C9A0)
         {
             throw new InvalidDataException("Cannon Blow requires its original selected entry.");
         }
@@ -180,6 +180,6 @@ public static partial class NativeBattleCannonBlow151Controller
             throw new InvalidDataException("Cannon Blow bank transfer requires the actual closed queue and exclusive inactive task owners.");
         }
         NativeBattleEffectArena[] storage = frame.Effect.Pools.Select(NativeBattleEffectTaskMemory.CaptureBank).ToArray();
-        return frame with { Effect = frame.Effect with { Pools = [] }, State = frame.State with { RootBankStorage = storage[0], ChildBankStorage = storage[1] } };
+        return frame with { Effect = frame.Effect with { Pools = [] }, State = frame.State with { RootBankStorage = storage[0], ChildBankStorage = storage[1], Smoke = null } };
     }
 }

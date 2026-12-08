@@ -17,6 +17,9 @@ public sealed record NativeBattleCannonBlow151Sound(uint Packed, uint Flags, byt
 public sealed record NativeBattleCannonBlow151ContactsAll(BattleActionHeaderReference Header) : NativeBattleCannonBlow151Operation;
 public sealed record NativeBattleCannonBlow151AdjustShake(short Delta) : NativeBattleCannonBlow151Operation;
 public sealed record NativeBattleCannonBlow151DrawStatic88(uint TemporaryAddress, uint SourceAddress, int TableBaseBucket = 17, int DepthShift = 2) : NativeBattleCannonBlow151Operation;
-public sealed record NativeBattleCannonBlow151DrawSprite180(uint TemporaryAddress, uint SourceAddress, int TableBaseBucket = 17, int DepthShift = 2) : NativeBattleCannonBlow151Operation;
+public sealed record NativeBattleCannonBlow151DrawSprite180(uint TemporaryAddress, uint SourceAddress, int TableBaseBucket = 17, int DepthShift = 2) : NativeBattleCannonBlow151Operation
+{
+    internal int SmokeBlend { get; init; }
+}
 public sealed record NativeBattleCannonBlow151DrawScrolling124(uint TemporaryAddress, uint SourceAddress, int TableBaseBucket = 17, int DepthShift = 2) : NativeBattleCannonBlow151Operation;
 public sealed record NativeBattleCannonBlow151ReleaseCommon(uint SourceAddress, uint TaskAddress) : NativeBattleCannonBlow151Operation;

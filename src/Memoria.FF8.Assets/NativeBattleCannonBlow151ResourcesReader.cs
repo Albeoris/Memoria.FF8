@@ -10,7 +10,11 @@ public static class NativeBattleCannonBlow151ResourcesReader
 {
     public static NativeBattleCannonBlow151Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleCannonBlow151Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag150.tim\0")
         {
             throw new InvalidDataException("Cannon Blow requires its original initializer texture name.");
