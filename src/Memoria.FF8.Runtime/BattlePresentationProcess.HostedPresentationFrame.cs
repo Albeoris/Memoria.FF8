@@ -77,7 +77,8 @@ public sealed partial class BattlePresentationProcess
                 hostedFrameServices = frameServices;
             }
             BeginHostedRenzokukenUi(frameServices.Renzokuken);
-            for (int pre = 0; pre < BattlePresentationTiming.NativeUiServicePollsPerCallback - 1; pre++)
+            int uiPolls = NativeBattleFrameCadence.Original.Frame(graphics.Callback).UiPolls;
+            for (int pre = 0; pre < uiPolls - 1; pre++)
             {
                 AdvanceHostedUiPublication(host.PublishVitals, clockPoll, shotUi, duelUi);
             }

@@ -245,6 +245,16 @@ public sealed class CompatibilityDistributionTests : IDisposable
         NativeDrawPointCatalog drawPoints = NativeDrawPointCatalogReader.Read(executable, extractedKernel.ToArray());
         Assert.True(BattleDrawMods.TryPrepare(runtime.Catalog, out BattleDrawMods battleDraw, out _));
         Assert.NotNull(battleDraw.Policy);
+        if (pinned.Sections.Any(section => section.Id.StartsWith("battle-stage-pacing-", StringComparison.Ordinal)))
+        {
+            CompatibilityFeatureState stage = Assert.Single(package.Compatibility.Features, feature => feature.Id == "battle-stage-pacing-pending");
+            Assert.True(stage.IsNotice);
+            Assert.False(stage.EffectiveEnabled);
+            Assert.False(stage.IsReviewedEquivalent);
+            Assert.Equal(40, stage.Sources.Count);
+            Assert.All(stage.Sources, source => Assert.EndsWith("30FPSBattleStage.hext", source.Path, StringComparison.Ordinal));
+            Assert.DoesNotContain(runtime.Catalog.Files, file => file.CompatibilityContract == NativeBattleStageMotionResources.Contract);
+        }
         if (pinned.RequiredCapabilities.Contains(NativeGameplayRules.LimitTurnPolicyCapability))
         {
             Assert.Contains(package.Compatibility.Features, feature => feature.Id == "limit-once-per-turn" && feature.EffectiveEnabled);

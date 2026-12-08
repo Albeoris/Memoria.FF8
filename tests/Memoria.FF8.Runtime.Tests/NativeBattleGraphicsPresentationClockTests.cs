@@ -5,6 +5,47 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleGraphicsPresentationClockTests
 {
     [Theory]
+    [InlineData(30, 2)]
+    [InlineData(60, 1)]
+    public void SplitFramePlansKeepFifteenLogicTicksThirtyDataTicksAndSixtyUiPolls(int hostRate, int pollsPerFrame)
+    {
+        NativeBattleFrameCadence cadence = hostRate == 30 ? NativeBattleFrameCadence.Data30 : NativeBattleFrameCadence.Display60;
+        Assert.Equal(hostRate, cadence.CallbacksPerSecond);
+        BattlePresentationCallbackStep elapsed = cadence.Advance(0, false, TimeSpan.FromSeconds(2));
+        Assert.Equal(new(hostRate * 2, 0, false), elapsed);
+        NativeBattleHostFrame[] frames = Enumerable.Range(0, hostRate * 2).Select(ordinal => cadence.Frame(ordinal)).ToArray();
+        Assert.Equal(30, frames.Count(frame => frame.BattleLogic));
+        Assert.Equal(60, frames.Count(frame => frame.BattleData));
+        Assert.Equal(120, frames.Sum(frame => frame.UiPolls));
+        Assert.Equal(TimeSpan.FromSeconds(2), cadence.ElapsedForUiPolls(120));
+        Assert.All(frames, frame => Assert.Equal(pollsPerFrame, frame.UiPolls));
+        Assert.Equal(Enumerable.Range(0, 4), frames.Take(4 / pollsPerFrame).SelectMany(frame => Enumerable.Range(frame.FirstUiPoll, frame.UiPolls)));
+        Assert.True(frames[0].BattleLogic && frames[0].BattleData);
+        Assert.False(frames[1].BattleLogic);
+        Assert.Equal(hostRate == 30, frames[1].BattleData);
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(60)]
+    public void SplitFramePlanKeepsTheNextPhaseAcrossFractionalTimePartitionsAndRestoration(int hostRate)
+    {
+        NativeBattleFrameCadence cadence = hostRate == 30 ? NativeBattleFrameCadence.Data30 : NativeBattleFrameCadence.Display60;
+        BattlePresentationCallbackStep elapsed = cadence.Advance(0, false, TimeSpan.FromTicks(498_017));
+        long nextOrdinal = elapsed.Callbacks;
+        Assert.InRange(nextOrdinal, 1, 2);
+        elapsed = System.Text.Json.JsonSerializer.Deserialize<BattlePresentationCallbackStep>(System.Text.Json.JsonSerializer.Serialize(elapsed));
+        BattlePresentationCallbackStep remainder = cadence.Advance(elapsed.Subticks, elapsed.HalfSubtick, TimeSpan.FromTicks(TimeSpan.TicksPerSecond - 498_017));
+        Assert.Equal(hostRate, nextOrdinal + remainder.Callbacks);
+        Assert.Equal(0, remainder.Subticks);
+        Assert.False(remainder.HalfSubtick);
+        NativeBattleHostFrame firstResumed = cadence.Frame(nextOrdinal);
+        Assert.False(firstResumed.BattleLogic);
+        Assert.True(firstResumed.FirstUiPoll > 0);
+        Assert.Equal(cadence.Frame(nextOrdinal + hostRate), firstResumed);
+    }
+
+    [Theory]
     [InlineData(30)]
     [InlineData(60)]
     [InlineData(120)]
