@@ -402,6 +402,151 @@ public sealed class AuthoredRosterBattleHostTests
         }
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void TargetlessFirstMultiItemPickPreservesOnlyTheRemainingReservation(bool enabled, bool invalidSecond)
+    {
+        const string casterId = "party-0";
+        const int protectiveItem = 18;
+        const int potion = 1;
+        int secondItem = invalidSecond ? protectiveItem : potion;
+        string directory = TestResources.GameDirectory;
+        using GameAssets game = new(directory);
+        GameSession session = new(ExpandedBattleEffectMatrixTests.PrepareField(directory, game.ReadColdProcessNativeBattleMemory()));
+        session.SetExamTimer(session.ExamTimer!.SetRemaining(600));
+        GameplayTuning tuning = session.State.GameplayPreferences.Tuning with { MultiItemCommand = 13, PresentTargetlessActionFailure = enabled };
+        session.ConfigureGameplayTuning(tuning, tuning);
+        using GameWorld world = new(session, directory, sharedAssets: game, applyEncounterMods: (definition, _) =>
+        {
+            NativeItemStock[] inventory = Enumerable.Repeat(new NativeItemStock(0, 0), definition.NativeItemInventory!.Length).ToArray();
+            inventory[0] = new(protectiveItem, invalidSecond ? (byte)2 : (byte)1);
+            if (!invalidSecond)
+            {
+                inventory[1] = new(potion, 1);
+            }
+            return definition with
+            {
+                Combatants = definition.Combatants.Select(actor => actor.Id == casterId
+                    ? actor with { NativeCommands = actor.NativeCommands.Add(new(13, "W-Item", 0x82, 0)) }
+                    : actor).ToArray(),
+                NativeItemInventory = inventory
+            };
+        });
+        ExpandedBattleInstalledEntry.Prepare(world, session, current => PrepareParty(current, 2), 89, allies: 3, additionalEnemies: 0);
+        world.ConfigureGameplayPreferences(session.State.GameplayPreferences with { InvincibilityOncePerBattle = true });
+        world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: BattleAtbMode.TurnBased, NativeSeed: Seed));
+        BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+        battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true);
+        TickUntil(world, () => battle.NativeEntryReady && battle.QueuedActions.Count == 0 && battle.ActiveAction is null, "targetless multi-item scenario entry");
+        BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == casterId);
+        BattleCombatant firstTarget = battle.Combatants.Single(actor => actor.IsPlayer && actor.IsActive && actor.Id != casterId);
+        caster.CurrentHp = 11;
+        Ready(world, caster);
+        world.ApplyBattleInput(new(BattleInputKind.Action, ActorId: casterId, TargetId: firstTarget.Id, Ability: BattleAbility.Item, ActionId: protectiveItem)
+        {
+            MultiItem = new(13, [new(protectiveItem, firstTarget.Id), new(secondItem, casterId)])
+        });
+        BattleAttackCommand queued = Assert.Single(battle.QueuedActions);
+        Assert.Equal(secondItem, queued.NativeItemFollowup?.ItemId);
+        Assert.Empty(battle.Items);
+
+        firstTarget.ReceivedInvincibility = true;
+        BattleActionDefinition protective = Assert.IsType<BattleActionDefinition>(battle.GetActionDefinition(BattleAbility.Item, protectiveItem));
+        Assert.True(battle.TreatsAsInvincibilityItem(protective));
+        Assert.False(battle.CanReceiveInvincibility(firstTarget, protective.NativeAction!));
+        if (invalidSecond)
+        {
+            caster.ReceivedInvincibility = true;
+            Assert.False(battle.CanReceiveInvincibility(caster, protective.NativeAction!));
+            Assert.Equal(queued.ReservedNativeItemSlot, queued.NativeItemFollowup?.InventorySlot);
+        }
+        int start = battle.Events.Count;
+        BattleSession beforeDispatch = battle.ForkForContinuation();
+        Assert.False(beforeDispatch.CanReceiveInvincibility(beforeDispatch.Combatants.Single(actor => actor.Id == firstTarget.Id), protective.NativeAction!));
+        BattleModelOwner owner = battle.ReadPresentationModelOwner(casterId);
+        NativeBattleActionHeaderSlot? failure = null;
+        NativeBattleActionHeaderSlot? restoredFailure = null;
+        TickUntil(world, () =>
+        {
+            failure ??= FindFailure(battle, owner);
+            if (!AtReservationBoundary(battle))
+            {
+                beforeDispatch.Tick();
+                restoredFailure ??= FindFailure(beforeDispatch, owner);
+            }
+            return AtReservationBoundary(battle);
+        }, "first item reservation release");
+        Assert.True(AtReservationBoundary(beforeDispatch));
+        Assert.Equal(battle.Items, beforeDispatch.Items);
+        Assert.Equal(failure, restoredFailure);
+        Assert.DoesNotContain(battle.Events.Skip(start), entry => entry is { Kind: "EffectContact" or "NativeText", ActorId: casterId });
+
+        if (!enabled)
+        {
+            Assert.Null(failure);
+            Assert.Equal(1, Stock(battle, protectiveItem));
+            Assert.Equal(1, Stock(battle, potion));
+            Assert.Equal(11, caster.CurrentHp);
+            return;
+        }
+
+        NativeBattleActionHeaderSlot failed = Assert.IsType<NativeBattleActionHeaderSlot>(failure);
+        Assert.Equal((byte)10, failed.Sequence);
+        Assert.Equal((ushort)9, failed.Action);
+        Assert.Equal((ushort)0, failed.Effect);
+        Assert.Equal(0, failed.ReadContactCount());
+        Assert.Null(failed.Data);
+        Assert.Null(failed.PresentationData);
+        BattleAttackCommand remaining = Assert.Single(battle.QueuedActions);
+        Assert.Equal(casterId, remaining.TargetId);
+        Assert.Equal(queued.NativeItemFollowup?.InventorySlot, remaining.ReservedNativeItemSlot);
+        Assert.Equal(1, Stock(battle, protectiveItem));
+        Assert.Equal(0, Stock(battle, potion));
+        BattleSession betweenItems = battle.ForkForContinuation();
+        TickUntil(world, () =>
+        {
+            if (battle.QueuedActions.Count == 0 && battle.ActiveAction is null)
+            {
+                return true;
+            }
+            beforeDispatch.Tick();
+            betweenItems.Tick();
+            return false;
+        }, "remaining item settlement");
+
+        Assert.Equal(invalidSecond ? 2 : 1, Stock(battle, protectiveItem));
+        Assert.Equal(0, Stock(battle, potion));
+        BattleEvent[] healing = battle.Events.Skip(start).Where(entry => entry is { Kind: "EffectHealing", ActorId: casterId }).ToArray();
+        if (invalidSecond)
+        {
+            Assert.Empty(healing);
+            Assert.Equal(11, caster.CurrentHp);
+        }
+        else
+        {
+            Assert.Equal(casterId, Assert.Single(healing).TargetId);
+            Assert.True(caster.CurrentHp > 11);
+        }
+        foreach (BattleSession resumed in new[] { beforeDispatch, betweenItems })
+        {
+            Assert.Empty(resumed.QueuedActions);
+            Assert.Null(resumed.ActiveAction);
+            Assert.Equal(battle.Items, resumed.Items);
+            Assert.Equal(caster.CurrentHp, resumed.Combatants.Single(actor => actor.Id == casterId).CurrentHp);
+            Assert.Equal(battle.Events.Skip(start), resumed.Events.Skip(start));
+        }
+
+        bool AtReservationBoundary(BattleSession current) => current.ActiveAction is null &&
+            (enabled ? current.QueuedActions is [var next] && next.NativeItemFollowup is null && next.ReservedNativeItemSlot is not null : current.QueuedActions.Count == 0);
+
+        static int Stock(BattleSession current, int item) => current.Items.Where(stock => stock.Id == item).Sum(stock => stock.Count);
+
+        static NativeBattleActionHeaderSlot? FindFailure(BattleSession current, BattleModelOwner owner) =>
+            current.Presentation!.ActionPackets.PublishedHeaders().Select(entry => entry.Slot).FirstOrDefault(slot => slot.Source == owner && slot.Command == 0);
+    }
+
     [Fact]
     public void MultiItemBehaviorChangesOnlyTheAbilityFingerprintsWithAnActualCommandBinding()
     {
