@@ -12,6 +12,95 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class TripleTriadRematchInventoryTests
 {
+    [Fact]
+    public void TimedHumanPlacementResumesBeforeAwardingIncrementAndExpirySettles()
+    {
+        string directory = TestResources.GameDirectory;
+        Assert.SkipUnless(Directory.Exists(directory), "Installed card resources are required.");
+        NativeCardInventory cards = NativeCardInventory.CreateNewGame();
+        foreach (int id in Enumerable.Range(0, 5))
+        {
+            cards = cards.Acquire(id, out _);
+        }
+        GameSession cold = GameSession.CreateColdProcess();
+        cold.StartNewGame();
+        NativeEventMemory memory = cold.EventMemory.Write(1020, 2, NativeScalarValue.Exact(1)).Write(1022, 1, NativeScalarValue.Exact(1));
+        GameSession session = new(cold.State with
+        {
+            Scene = SceneKind.Field,
+            FieldId = 600,
+            FieldLoadContext = NativeFieldLoadContext.FromOriginalSave(600),
+            CardInventory = cards,
+            EventMemory = memory,
+            SeeD = null,
+            WorldControls = NativeWorldControlState.CreateNewGame() with { EventFlags104 = 0x10 }
+        });
+        string descriptorPath = TestResources.ArtifactFile("timed-card-test-mod.json");
+        File.WriteAllText(descriptorPath, """{"id":"test-timed-cards","name":"Test","package":"Test","description":{"en":"Test timed cards."}}""");
+        ModPackage package = new("Memoria/test-timed-cards", "Test", ModFormat.Memoria, null, true, ModEffectiveStatus.Active, ".") { Descriptor = NativeModDescriptor.Read(descriptorPath) };
+        ModFile rules = new(package.Id, ModFormat.Memoria, NativeGameplayRules.PayloadPath, 1, () => """{"schemaVersion":1,"tuning":[{"setting":"UseTripleTriadTurnClock","value":1}]}"""u8.ToArray());
+        GameplayTuningPolicy policy = GameplayTuningPolicy.FromCatalog(new(1, [package], [rules]));
+        using GameWorld world = CreateWorld(session, directory, TripleTriadTradeRule.One, false, policy: policy);
+        Assert.True(world.Events.TalkTo(0, true));
+        world.Events.Step();
+        TripleTriadController controller = world.EnsureTripleTriad()!;
+        Assert.Equal(new TripleTriadClockSetup(1, 1), world.Events.PendingTripleTriad!.TurnClock);
+        Assert.Equal(0, (int)session.EventMemory.Read(1020, 2));
+        for (int tick = 0; tick < 45 && controller.AwaitingRules; tick++)
+        {
+            world.AdvanceTripleTriadPrompt(0);
+            world.AdvanceTripleTriadClock(TimeSpan.FromMilliseconds(100));
+        }
+        foreach (int id in Enumerable.Range(0, 5))
+        {
+            controller.ChooseCard(id);
+        }
+        if (controller.Match!.CurrentPlayer == 1)
+        {
+            world.AdvanceTripleTriadClock(TimeSpan.FromMilliseconds(100));
+            Assert.True(controller.AdvanceOpponent());
+        }
+        Assert.Equal(1_000_000, session.State.TripleTriadPlay!.TurnClock!.RemainingMicroseconds);
+        controller.EnablePresentation();
+        int opponentCell = Enumerable.Range(0, 9).FirstOrDefault(index => controller.Match.Board[index] is not null, -1);
+        int cell = opponentCell < 0 ? 0 : Enumerable.Range(0, 9).MaxBy(index => Math.Abs(index / 3 - opponentCell / 3) + Math.Abs(index % 3 - opponentCell % 3));
+        controller.Play(0, cell);
+        TimeSpan frame = TimeSpan.FromMilliseconds(100);
+        world.AdvanceTripleTriadClock(frame);
+        controller.AdvancePresentation(frame);
+        Assert.Equal(900_000, session.State.TripleTriadPlay!.TurnClock!.RemainingMicroseconds);
+        Assert.True(session.State.TripleTriadPlay.TurnClock.PlacementRemainingMicroseconds > 0);
+        string path = TestResources.ArtifactFile("timed-card-placement.json");
+        session.Save(path);
+        GameSession restored = new(GameSession.Load(path));
+        using GameWorld resumedWorld = CreateWorld(restored, directory, TripleTriadTradeRule.One, false, policy: policy);
+        TripleTriadController resumed = resumedWorld.EnsureTripleTriad()!;
+        Assert.True(resumed.IsAnimating);
+        Assert.False(resumed.AdvanceOpponent());
+        for (int index = 0; index < 12 && resumed.IsAnimating; index++)
+        {
+            resumedWorld.AdvanceTripleTriadClock(frame);
+        }
+        Assert.False(resumed.IsAnimating);
+        Assert.True(restored.State.TripleTriadPlay!.TurnClock!.RemainingMicroseconds > 1_000_000);
+        Assert.True(resumed.AdvanceOpponent());
+        uint random = restored.State.TripleTriadPlay!.RandomState;
+        int placed = resumed.Match!.Board.Count(card => card is not null);
+        for (int index = 0; index < 40 && resumed.Match.Outcome == TripleTriadOutcome.InProgress; index++)
+        {
+            resumedWorld.AdvanceTripleTriadClock(frame);
+        }
+        Assert.Equal(TripleTriadOutcome.OpponentWin, resumed.Match.Outcome);
+        Assert.Equal(placed, resumed.Match.Board.Count(card => card is not null));
+        Assert.Equal(random, restored.State.TripleTriadPlay!.RandomState);
+        Assert.Equal(0, resumed.DisplayClockSeconds);
+        resumed.Navigate(UiKey.Confirm);
+        Assert.True(resumed.AwaitingReplay);
+        resumed.Navigate(UiKey.Cancel);
+        Assert.Equal(1, restored.CardInventory!.TripleTriadStatistics!.Losses);
+        Assert.Equal(4, restored.CardInventory.TotalAvailableCount);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

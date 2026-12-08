@@ -75,12 +75,12 @@ internal sealed partial class GameWorld
         bool entering = play is null;
         if (play is null)
         {
-            play = new NativeTripleTriadPlayState { Version = 1, BlockedCellCount = options.BlockedCellCount, UseModifiedSamePlus = options.UseModifiedSamePlus, Width = options.Width, Height = options.Height, HandSize = options.HandSize, RequestIdentity = TripleTriadIdentity(request), InitialRandomState = seed, RandomState = seed, DealRandomState = null, OpponentHand = [], SelectedCards = [], RulesAccepted = false, Prompt = TripleTriadPromptState.Create(seed), Match = null, ProtectedCommonCardMaximumId = session.State.GameplayPreferences.Tuning.ProtectedCommonCardMaximumId };
+            play = new NativeTripleTriadPlayState { Version = 1, BlockedCellCount = options.BlockedCellCount, UseModifiedSamePlus = options.UseModifiedSamePlus, Width = options.Width, Height = options.Height, HandSize = options.HandSize, RequestIdentity = TripleTriadIdentity(request), InitialRandomState = seed, RandomState = seed, DealRandomState = null, OpponentHand = [], SelectedCards = [], RulesAccepted = false, Prompt = TripleTriadPromptState.Create(seed), Match = null, ProtectedCommonCardMaximumId = session.State.GameplayPreferences.Tuning.ProtectedCommonCardMaximumId, TurnClock = request.TurnClock?.Start() };
             session.SetTripleTriadPlay(play);
         }
         play.Validate();
         options = options with { Width = play.Width, Height = play.Height, HandSize = play.HandSize, BlockedCellCount = play.BlockedCellCount, UseModifiedSamePlus = play.UseModifiedSamePlus };
-        if (play.BlockedCellCount != request.BlockedCellCount || play.UseModifiedSamePlus != request.UseModifiedSamePlus || play.RequestIdentity != TripleTriadIdentity(request) || play.InitialRandomState != seed)
+        if (play.BlockedCellCount != request.BlockedCellCount || play.UseModifiedSamePlus != request.UseModifiedSamePlus || play.RequestIdentity != TripleTriadIdentity(request) || play.InitialRandomState != seed || play.TurnClock?.Setup != request.TurnClock)
         {
             throw new InvalidDataException("Saved Triple Triad module disagrees with its original request or saved RNG.");
         }
@@ -96,6 +96,7 @@ internal sealed partial class GameWorld
         }
         string CardName(int id) => CrossoverCardKey.TryFromMatchId(id, out CrossoverCardKey key) ? cards.CrossoverCards![key.EnemyId].Definition.Name : tripleTriadCatalog.Name(id);
         TripleTriadController controller = new(definitions, collection, play.OpponentHand, CardName, request.Rules, options: options);
+        controller.TurnClock = play.TurnClock;
         controller.RestoreRedrawsUsed(play.RedrawsUsed);
         controller.RedrawHand = () =>
         {
@@ -126,6 +127,7 @@ internal sealed partial class GameWorld
             NativeTripleTriadPlayState current = session.State.TripleTriadPlay!;
             TripleTriadPreparedBoard board = TripleTriadPreparation.GenerateElements(request.Rules, current.RandomState, options.Width, options.Height);
             match.RestartSuddenDeath(match.CurrentPlayer, board.Elements);
+            controller.TurnClock = current.TurnClock?.Setup.Start();
             session.SetTripleTriadPlay(current with { RandomState = board.RandomState });
         };
         controller.RestoreDeck(play.SelectedCards);
@@ -162,6 +164,23 @@ internal sealed partial class GameWorld
         CaptureTripleTriad();
         SetTripleTriadPromptFade(controller, session.State.TripleTriadPlay!.Prompt);
         return controller;
+    }
+
+    public bool AdvanceTripleTriadClock(TimeSpan elapsed)
+    {
+        if (tripleTriad?.AdvanceTurnClock(elapsed) != true || session.State.TripleTriadPlay is not { } play)
+        {
+            return false;
+        }
+        if (tripleTriad.TurnClock?.Expired == true || (play.TurnClock is { PlacementRemainingMicroseconds: > 0 } && tripleTriad.TurnClock is { PlacementRemainingMicroseconds: 0 }))
+        {
+            CaptureTripleTriad();
+        }
+        else
+        {
+            session.SetTripleTriadPlay(play with { TurnClock = tripleTriad.TurnClock });
+        }
+        return true;
     }
 
     public void AdvanceTripleTriadPrompt(int? choice = null)
@@ -287,8 +306,8 @@ internal sealed partial class GameWorld
         {
             return;
         }
-        NativeTripleTriadPlayState candidate = play with { SelectedCards = tripleTriad.Deck.ToArray(), Match = tripleTriad.Match?.CaptureSnapshot() };
-        if (candidate.RewardParticipants is null && tripleTriad.Match is { Outcome: not TripleTriadOutcome.InProgress, CanRestartSuddenDeath: false } completed)
+        NativeTripleTriadPlayState candidate = play with { SelectedCards = tripleTriad.Deck.ToArray(), Match = tripleTriad.Match?.CaptureSnapshot(), TurnClock = tripleTriad.TurnClock };
+        if (candidate.RewardParticipants is null && candidate.TurnClock is not { PlacementRemainingMicroseconds: > 0 } && tripleTriad.Match is { Outcome: not TripleTriadOutcome.InProgress, CanRestartSuddenDeath: false } completed)
         {
             TripleTriadPreparedRewardPool pool = TripleTriadPreparation.GenerateRewardPool(completed.CaptureSnapshot(), candidate.RandomState);
             candidate = candidate with { RewardParticipants = pool.Participants.ToArray(), RewardRandomState = candidate.RandomState, RandomState = pool.RandomState };
@@ -312,7 +331,7 @@ internal sealed partial class GameWorld
         int? protection = play.ProtectedCommonCardMaximumId;
         int losingSide = match.Outcome == TripleTriadOutcome.PlayerWin ? 1 : 0;
         int[] eligibleSlots = Enumerable.Range(0, match.HandSize).Where(slot => participants[losingSide * match.HandSize + slot]).ToArray();
-        int difference = Math.Abs(match.PlayerScore - match.OpponentScore);
+        int difference = TripleTriadTrade.DifferenceForWinner(match.PlayerScore, match.HandSize, match.Outcome);
         IReadOnlyList<int> losingHand = losingSide == 1 ? play.OpponentHand : play.SelectedCards;
         bool originalAllOrder = protection is not null && match.Outcome == TripleTriadOutcome.OpponentWin && (rule == TripleTriadTradeRule.All
             || rule == TripleTriadTradeRule.Diff && match.HandSize == 5 && difference >= 5);
@@ -348,7 +367,7 @@ internal sealed partial class GameWorld
         NativeTripleTriadRequest request = Events.PendingTripleTriad!;
         NativeTripleTriadPlayState play = session.State.TripleTriadPlay!;
         TripleTriadMatch match = tripleTriad!.Match!;
-        TripleTriadTradeResult settlement = TripleTriadTrade.Settle(session.CardInventory!, play.SelectedCards, play.OpponentHand, match.OriginalInstanceFinalOwners, (TripleTriadTradeRule)request.TradeRule, request.OpponentOwner, play.RewardParticipants!, selectedSlots, play.ProtectedCommonCardMaximumId);
+        TripleTriadTradeResult settlement = TripleTriadTrade.Settle(session.CardInventory!, play.SelectedCards, play.OpponentHand, match.OriginalInstanceFinalOwners, (TripleTriadTradeRule)request.TradeRule, request.OpponentOwner, play.RewardParticipants!, selectedSlots, play.ProtectedCommonCardMaximumId, match.ForfeitingPlayer);
         int result = match.Outcome == TripleTriadOutcome.PlayerWin ? 0 : match.Outcome == TripleTriadOutcome.OpponentWin ? 1 : 2;
         NativeCardInventory next = settlement.Inventory.CompleteMatch(result, play.RandomState);
         bool rareCardLost = settlement.LostCardIds.Any(id => id is >= NativeCardInventory.CommonCardCount and < NativeCardInventory.CardCount);
@@ -387,6 +406,7 @@ internal sealed partial class GameWorld
             Height = options.Height,
             HandSize = options.HandSize,
             ProtectedCommonCardMaximumId = session.State.GameplayPreferences.Tuning.ProtectedCommonCardMaximumId,
+            TurnClock = request.TurnClock?.Start(),
             RequestIdentity = TripleTriadIdentity(request),
             InitialRandomState = seed,
             RandomState = opponent.RandomState,
@@ -462,6 +482,16 @@ internal sealed partial class GameWorld
                 for (int callback = 0; callback < action.Frames && Events.PendingTripleTriad is not null && controller.AwaitingRules; callback++)
                 {
                     AdvanceTripleTriadPrompt();
+                }
+                break;
+            case PlayerActionKind.Wait when controller.TurnClock is { Expired: false }:
+                TimeSpan frame = TimeSpan.FromSeconds(1d / 60);
+                for (int callback = 0; callback < action.Frames; callback++)
+                {
+                    if (!AdvanceTripleTriadClock(frame))
+                    {
+                        break;
+                    }
                 }
                 break;
             default:

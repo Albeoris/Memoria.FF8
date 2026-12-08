@@ -17,16 +17,26 @@ public sealed record TripleTriadTradeResult(NativeCardInventory Inventory, IRead
 /// <summary>Atomic equivalent of native deck withdrawal (537380) and final acquisition (535AE0).</summary>
 public static class TripleTriadTrade
 {
+    public static int DifferenceForWinner(int playerScore, int handSize, TripleTriadOutcome outcome)
+    {
+        return outcome switch
+        {
+            TripleTriadOutcome.PlayerWin => Math.Max(0, 2 * (playerScore - handSize)),
+            TripleTriadOutcome.OpponentWin => Math.Max(0, 2 * (handSize - playerScore)),
+            _ => 0
+        };
+    }
+
     /// <param name="finalOwners">Owners indexed by original side * hand size + original hand slot. Player is 0, opponent is 1; include the unplayed card.</param>
     /// <param name="rewardParticipants">Whether each original instance belongs to the final reward pool. Cards outside the pool cannot change inventory ownership.</param>
     /// <param name="selectedLosingHandSlots">For One, Diff and All, the distinct slots in the losing original hand which the winner takes, including after Sudden Death.</param>
-    public static TripleTriadTradeResult Settle(NativeCardInventory inventory, IReadOnlyList<int> playerHand, IReadOnlyList<int> opponentHand, IReadOnlyList<int> finalOwners, TripleTriadTradeRule rule, int opponentOwner, IReadOnlyList<bool> rewardParticipants, IReadOnlyList<int>? selectedLosingHandSlots = null, int? protectedCommonCardMaximumId = null)
+    public static TripleTriadTradeResult Settle(NativeCardInventory inventory, IReadOnlyList<int> playerHand, IReadOnlyList<int> opponentHand, IReadOnlyList<int> finalOwners, TripleTriadTradeRule rule, int opponentOwner, IReadOnlyList<bool> rewardParticipants, IReadOnlyList<int>? selectedLosingHandSlots = null, int? protectedCommonCardMaximumId = null, int? forfeitingPlayer = null)
     {
-        return SettleAfterSuddenDeath(inventory, playerHand, opponentHand, playerHand, opponentHand, finalOwners, rule, opponentOwner, rewardParticipants, selectedLosingHandSlots, protectedCommonCardMaximumId);
+        return SettleAfterSuddenDeath(inventory, playerHand, opponentHand, playerHand, opponentHand, finalOwners, rule, opponentOwner, rewardParticipants, selectedLosingHandSlots, protectedCommonCardMaximumId, forfeitingPlayer);
     }
 
     /// <summary>Sudden Death redistributes play instances; One/Diff/All still trade the original selection, while Direct uses final ownership. Ownership and participation masks always use original instance order.</summary>
-    public static TripleTriadTradeResult SettleAfterSuddenDeath(NativeCardInventory inventory, IReadOnlyList<int> originalPlayerHand, IReadOnlyList<int> originalOpponentHand, IReadOnlyList<int> playerHand, IReadOnlyList<int> opponentHand, IReadOnlyList<int> finalOwners, TripleTriadTradeRule rule, int opponentOwner, IReadOnlyList<bool> rewardParticipants, IReadOnlyList<int>? selectedLosingHandSlots = null, int? protectedCommonCardMaximumId = null)
+    public static TripleTriadTradeResult SettleAfterSuddenDeath(NativeCardInventory inventory, IReadOnlyList<int> originalPlayerHand, IReadOnlyList<int> originalOpponentHand, IReadOnlyList<int> playerHand, IReadOnlyList<int> opponentHand, IReadOnlyList<int> finalOwners, TripleTriadTradeRule rule, int opponentOwner, IReadOnlyList<bool> rewardParticipants, IReadOnlyList<int>? selectedLosingHandSlots = null, int? protectedCommonCardMaximumId = null, int? forfeitingPlayer = null)
     {
         ArgumentNullException.ThrowIfNull(inventory);
         ArgumentNullException.ThrowIfNull(playerHand);
@@ -36,7 +46,7 @@ public static class TripleTriadTrade
         ArgumentNullException.ThrowIfNull(originalPlayerHand);
         ArgumentNullException.ThrowIfNull(originalOpponentHand);
         inventory.Validate();
-        if (!Enum.IsDefined(rule) || (uint)opponentOwner > byte.MaxValue || opponentOwner == 0xF0)
+        if (!Enum.IsDefined(rule) || (uint)opponentOwner > byte.MaxValue || opponentOwner == 0xF0 || forfeitingPlayer is < 0 or > 1)
         {
             throw new ArgumentException("Settlement requires a native trade rule and a non-player NPC ownership byte.");
         }
@@ -73,7 +83,13 @@ public static class TripleTriadTrade
             }
         }
         int playerScore = finalOwners.Count(owner => owner == 0);
-        int winner = playerScore > handSize ? 0 : playerScore < handSize ? 1 : -1;
+        TripleTriadOutcome outcome = forfeitingPlayer switch
+        {
+            0 => TripleTriadOutcome.OpponentWin,
+            1 => TripleTriadOutcome.PlayerWin,
+            _ => playerScore > handSize ? TripleTriadOutcome.PlayerWin : playerScore < handSize ? TripleTriadOutcome.OpponentWin : TripleTriadOutcome.Draw
+        };
+        int winner = outcome == TripleTriadOutcome.PlayerWin ? 0 : outcome == TripleTriadOutcome.OpponentWin ? 1 : -1;
         int losingOffset = winner == 0 ? handSize : 0;
         int[] eligibleSlots = winner < 0 ? [] : Enumerable.Range(0, handSize).Where(slot => rewardParticipants[losingOffset + slot]).ToArray();
         if (winner == 1 && rule != TripleTriadTradeRule.Direct)
@@ -83,7 +99,7 @@ public static class TripleTriadTrade
         int count = rule switch
         {
             TripleTriadTradeRule.One when winner >= 0 => Math.Min(1, eligibleSlots.Length),
-            TripleTriadTradeRule.Diff when winner >= 0 => Math.Min(eligibleSlots.Length, Math.Abs(playerScore * 2 - handSize * 2)),
+            TripleTriadTradeRule.Diff when winner >= 0 => Math.Min(eligibleSlots.Length, DifferenceForWinner(playerScore, handSize, outcome)),
             TripleTriadTradeRule.All when winner >= 0 => eligibleSlots.Length,
             _ => 0
         };

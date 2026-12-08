@@ -20,13 +20,14 @@ internal static partial class Program
         talk.AddRange(raw.Select(value => (Jsm.Opcode.PSHN_L, value)));
         talk.AddRange([(Jsm.Opcode.CARDGAME, 0), (Jsm.Opcode.PSHI_L, 0), (Jsm.Opcode.POPM_L, 904), (Jsm.Opcode.PSHI_L, 1), (Jsm.Opcode.POPM_L, 908), (Jsm.Opcode.RET, 8)]);
         byte[] content = SyntheticObjects([2], [[(Jsm.Opcode.LBL, 0), (Jsm.Opcode.RET, 8)], [(Jsm.Opcode.LBL, 1), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)], talk.ToArray()]);
-        (GameSession Session, EventEngine Engine) Create(NativeCardInventory inventory, bool host, int boardSize = 3)
+        (GameSession Session, EventEngine Engine) Create(NativeCardInventory inventory, bool host, int boardSize = 3, bool clockEnabled = false, int? clockSeconds = null)
         {
             NativeWorldControlState controls = NativeWorldControlState.CreateNewGame();
             GameSession fresh = GameSession.CreateColdProcess();
             fresh.StartNewGame();
-            fresh.SetGameplayPreferences(fresh.GameplayPreferences with { TripleTriad = new TripleTriadSettings { Width = boardSize, Height = boardSize } });
-            GameSession session = new(fresh.State with { Scene = SceneKind.Field, FieldId = 600, FieldLoadContext = NativeFieldLoadContext.FromOriginalSave(600), CardInventory = inventory, SeeD = null, WorldControls = controls with { EventFlags104 = controls.EventFlags104 | 0x10 } });
+            fresh.SetGameplayPreferences(fresh.GameplayPreferences with { TripleTriad = new TripleTriadSettings { Width = boardSize, Height = boardSize }, Tuning = fresh.GameplayPreferences.Tuning with { UseTripleTriadTurnClock = clockEnabled } });
+            NativeEventMemory memory = clockSeconds is int seconds ? fresh.EventMemory.Write(1020, 2, NativeScalarValue.Exact(seconds)).Write(1022, 1, NativeScalarValue.Exact(5)).Write(1023, 1, NativeScalarValue.Exact(77)) : fresh.EventMemory;
+            GameSession session = new(fresh.State with { Scene = SceneKind.Field, FieldId = 600, FieldLoadContext = NativeFieldLoadContext.FromOriginalSave(600), CardInventory = inventory, EventMemory = memory, SeeD = null, WorldControls = controls with { EventFlags104 = controls.EventFlags104 | 0x10 } });
             EventEngine engine = new(session);
             if (host)
             {
@@ -122,6 +123,18 @@ internal static partial class Program
         {
             JsonElement fiber = missing.Capture().GetProperty("Fibers").EnumerateArray().Single(fiber => fiber.GetProperty("ScriptId").GetInt32() == 2);
             Require(fiber.GetProperty("Position").GetInt32() == missing.LastFault!.Operation && fiber.GetProperty("Stack").GetArrayLength() == 7, "Missing CARDGAME host changed its PC or operands before rejection.");
+        }
+        foreach (bool clockEnabled in new[] { false, true })
+        {
+            foreach (bool eligible in new[] { false, true })
+            {
+                var (session, engine) = Create(eligible ? cards : cards.Transfer(0, 121, out _), eligible, clockEnabled: clockEnabled, clockSeconds: 30);
+                Require(engine.TalkTo(0, true), "Clock test did not queue its card challenge.");
+                engine.Step();
+                TripleTriadClockSetup? expected = clockEnabled && eligible ? new(30, 5) : null;
+                Require(engine.PendingTripleTriad?.TurnClock == expected, "The clock did not retain the challenge's authored input.");
+                Require((int)session.EventMemory.Read(1020, 2) == (clockEnabled ? 0 : 30) && (int)session.EventMemory.Read(1022, 1) == (clockEnabled ? 0 : 5) && (int)session.EventMemory.Read(1023, 1) == 77, "CARDGAME changed the wrong event bytes.");
+            }
         }
         Console.WriteLine("Native CARDGAME: seven DWORDs and BYTE casts, rule adapter, challenge entry, min deck, host suspension, result/cancel, independent restore and rejection PASS.");
     }

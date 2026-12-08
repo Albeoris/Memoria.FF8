@@ -15,6 +15,8 @@ public sealed record NativeTripleTriadPlayState
     public int RedrawsUsed { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? ProtectedCommonCardMaximumId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TripleTriadTurnClock? TurnClock { get; init; }
     [JsonRequired]
     public required int Version { get; init; }
     [JsonRequired]
@@ -57,6 +59,12 @@ public sealed record NativeTripleTriadPlayState
         {
             throw new InvalidDataException("Native Triple Triad match arrays are incomplete.");
         }
+        TurnClock?.Validate(HandSize);
+        if (Match?.ForfeitingPlayer is not (null or 0) || (TurnClock?.Expired == true) != (Match?.ForfeitingPlayer == 0)
+            || TurnClock is { PlacementRemainingMicroseconds: > 0 } && (Match is not { CurrentPlayer: 1 } || Match.Board.All(card => card is null) || RewardParticipants is not null))
+        {
+            throw new InvalidDataException("A saved timed Triple Triad turn disagrees with its match result.");
+        }
         if ((RewardParticipants is null) != (RewardRandomState is null))
         {
             throw new InvalidDataException("A saved reward pool requires its exact sampling seed.");
@@ -68,7 +76,7 @@ public sealed record NativeTripleTriadPlayState
                 throw new InvalidDataException("A reward pool requires a completed final round.");
             }
             int score = Match.Board.Count(card => card?.Owner == 0) + Match.Hands[0].Count(card => card.HasValue);
-            if (Match.Rules.HasFlag(TripleTriadRules.SuddenDeath) && score == HandSize)
+            if (Match.ForfeitingPlayer is null && Match.Rules.HasFlag(TripleTriadRules.SuddenDeath) && score == HandSize)
             {
                 throw new InvalidDataException("A continuing Sudden Death round cannot publish rewards.");
             }

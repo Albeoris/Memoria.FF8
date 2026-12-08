@@ -37,7 +37,7 @@ public sealed partial class TripleTriadController
 
     public event Action<TripleTriadSound>? SoundRequested;
     public TripleTriadMoveResult? PresentedMove { get; private set; }
-    public bool IsAnimating => PresentedMove is not null || IsTradeAnimating;
+    public bool IsAnimating => PresentedMove is not null || IsTradeAnimating || TurnClock is { PlacementRemainingMicroseconds: > 0 };
     public double PresentationSeconds { get; private set; }
     public double PlacementProgress => Math.Clamp(presentationTime / PlacementDuration, 0, 1);
     public string? CaptureAnnouncement
@@ -133,7 +133,7 @@ public sealed partial class TripleTriadController
             RequestSound(TripleTriadSound.Flip);
             soundedWaves++;
         }
-        double duration = PlacementDuration + (move.CapturedCells.Count == 0 ? 0 : (move.Captures.Max(capture => capture.Wave) + 1) * (FlipDuration + FlipSettleDuration));
+        double duration = MovePresentationSeconds(move);
         if (presentationTime >= duration)
         {
             ClearPresentation();
@@ -142,6 +142,11 @@ public sealed partial class TripleTriadController
                 RequestSound(move.Outcome == TripleTriadOutcome.PlayerWin ? TripleTriadSound.Win : move.Outcome == TripleTriadOutcome.OpponentWin ? TripleTriadSound.Lose : TripleTriadSound.Draw);
             }
         }
+    }
+
+    private static double MovePresentationSeconds(TripleTriadMoveResult move)
+    {
+        return PlacementDuration + (move.Captures.Count == 0 ? 0 : (move.Captures.Max(capture => capture.Wave) + 1) * (FlipDuration + FlipSettleDuration));
     }
 
     public (int Owner, float Width, float Height) PresentedCard(int cell, int finalOwner)

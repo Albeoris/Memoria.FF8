@@ -115,7 +115,7 @@ internal sealed class GameplayTuningPolicy
 
     public GameplayTuning Apply(GameplayTuning configured)
     {
-        GameplayTuning result = configured with { LevelBasedStatBonuses = LevelBasedStatBonusesEnabled, Slots = slots ?? configured.Slots, CardRate = cardRate ?? configured.CardRate, EscapeHealth = escapeHealth ?? configured.EscapeHealth, DevourHp = devourHp ?? configured.DevourHp, HealingStat = healingStat, ForceLimitOncePerTurn = false, ProtectedCommonCardMaximumId = null, SharedExperienceOnDefeat = sharedExperience ?? configured.SharedExperienceOnDefeat };
+        GameplayTuning result = configured with { LevelBasedStatBonuses = LevelBasedStatBonusesEnabled, Slots = slots ?? configured.Slots, CardRate = cardRate ?? configured.CardRate, EscapeHealth = escapeHealth ?? configured.EscapeHealth, DevourHp = devourHp ?? configured.DevourHp, HealingStat = healingStat, ForceLimitOncePerTurn = false, ProtectedCommonCardMaximumId = null, UseTripleTriadTurnClock = false, SharedExperienceOnDefeat = sharedExperience ?? configured.SharedExperienceOnDefeat };
         foreach (var (setting, entry) in settings)
         {
             result = NativeGameplayRules.Apply(result, setting, entry.Value);

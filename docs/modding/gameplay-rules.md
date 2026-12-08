@@ -234,6 +234,12 @@ Percentage damage uses the prepared power times the selected HP divided by sixte
 
 Set `ProtectedCommonCardMaximumId` to an ID from 0 to 76 in the `tuning` array to reserve the final copy of owned common cards from ID 0 through that ID. Card Mod uses the spendable count for recipe admission and batch limits, including when a separate rule waives its debit. Triple Triad applies the floor to losses after a match. Ranked transfers consider the next eligible card, and Direct exchanges account for copies gained in the same exchange. Entering a match captures the active rule for that deal. Compatibility companions using this operation declare `native-card-protection-v1` in their required capabilities.
 
+### Triple Triad turn clock
+
+Set `UseTripleTriadTurnClock` to 1 in the `tuning` array to give `CARDGAME` an optional human turn clock. Before `CARDGAME`, set event WORD 1020 to the starting seconds and BYTE 1022 to the increment earned after a placement finishes. The instruction consumes both values, including when the player's deck is too small to play. A zero starting value keeps the match untimed.
+
+The clock runs on the human player's turn and carries through standalone saves. It resets for a new round of Sudden Death. The display rounds positive seconds up and gives one more second at zero before awarding the other side the round. The active trade rule then uses that outcome and the board's actual card ownership. Compatibility companions using this operation declare `native-triple-triad-turn-clock-v1`.
+
 ### Limit rolls per ATB cycle
 
 Set `ForceLimitOncePerTurn` to 1 in the `tuning` array to enable the existing Limit once per turn rule. The first selection for each ready character records the crisis result, including zero, and subsequent selections use it until that character's ATB resets. This setting leaves the player's saved preference in place and applies to newly started battles. A compatibility companion using it declares `native-limit-turn-policy-v1` in its required capabilities.

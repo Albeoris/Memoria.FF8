@@ -45,6 +45,12 @@ internal sealed partial class TripleTriadElementView(TripleTriadController contr
         else
         {
             DrawMatch(canvas, theme, controller.Match);
+            if (controller.DisplayClockSeconds is int seconds)
+            {
+                string text = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                UiColor color = seconds <= 10 ? new UiColor(173, 41, 30) : Ink;
+                canvas.OutlinedText(text, 28, new UiRect(30, 21, 136, 34), color, Gold, 0.8f);
+            }
         }
         if (controller.Match is { } match && controller.TradingHand is null && (controller.IsAnimating || match.Outcome != TripleTriadOutcome.InProgress) || controller.AwaitingTradeConfirmation)
         {

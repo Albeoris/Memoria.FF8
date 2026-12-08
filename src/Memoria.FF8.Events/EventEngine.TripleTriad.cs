@@ -12,6 +12,8 @@ public sealed record NativeTripleTriadRequest(int Version, int FieldId, string P
     public int Width { get; init; } = 3;
     public int Height { get; init; } = 3;
     public int HandSize { get; init; } = 5;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TripleTriadClockSetup? TurnClock { get; init; }
 
     [JsonIgnore]
     public TripleTriadRules Rules => DecodeRules(NativeRuleMask);
@@ -36,6 +38,9 @@ public sealed record NativeTripleTriadRequest(int Version, int FieldId, string P
 
 public sealed partial class EventEngine
 {
+    private const int TripleTriadClockSeconds = 1020;
+    private const int TripleTriadClockIncrement = 1022;
+
     public Func<NativeTripleTriadRequest, string?>? ValidateTripleTriad { get; set; }
     public NativeTripleTriadRequest? PendingTripleTriad => Scene.TripleTriadRequest;
 
@@ -60,7 +65,26 @@ public sealed partial class EventEngine
     {
         ImmutableArray<int> raw = fiber.Stack.Take(7).Reverse().ToImmutableArray();
         int count = services.CardInventory!.TotalAvailableCount;
-        return new NativeTripleTriadRequest(1, FieldId, programHash, Frame, fiber.ObjectId, fiber.Script.Id, fiber.Position, fiber.Sequence, raw, unchecked((byte)raw[0]), raw[1], unchecked((byte)raw[2]), unchecked((byte)raw[3]), unchecked((byte)raw[4]), unchecked((byte)raw[5]), unchecked((byte)raw[6]), count) { BlockedCellCount = services.GameplayPreferences.TripleTriad.BlockedCellCount, UseModifiedSamePlus = services.GameplayPreferences.TripleTriad.UseModifiedSamePlus, Width = services.GameplayPreferences.TripleTriad.Width, Height = services.GameplayPreferences.TripleTriad.Height, HandSize = services.GameplayPreferences.TripleTriad.HandSize };
+        return new NativeTripleTriadRequest(1, FieldId, programHash, Frame, fiber.ObjectId, fiber.Script.Id, fiber.Position, fiber.Sequence, raw, unchecked((byte)raw[0]), raw[1], unchecked((byte)raw[2]), unchecked((byte)raw[3]), unchecked((byte)raw[4]), unchecked((byte)raw[5]), unchecked((byte)raw[6]), count)
+        {
+            BlockedCellCount = services.GameplayPreferences.TripleTriad.BlockedCellCount,
+            UseModifiedSamePlus = services.GameplayPreferences.TripleTriad.UseModifiedSamePlus,
+            Width = services.GameplayPreferences.TripleTriad.Width,
+            Height = services.GameplayPreferences.TripleTriad.Height,
+            HandSize = services.GameplayPreferences.TripleTriad.HandSize,
+            TurnClock = ReadTripleTriadClock()
+        };
+    }
+
+    private TripleTriadClockSetup? ReadTripleTriadClock()
+    {
+        if (!services.GameplayPreferences.Tuning.UseTripleTriadTurnClock)
+        {
+            return null;
+        }
+        int seconds = (int)EventMemory.Read(TripleTriadClockSeconds, 2);
+        int increment = (int)EventMemory.Read(TripleTriadClockIncrement, 1);
+        return seconds == 0 ? null : new TripleTriadClockSetup((ushort)seconds, (byte)increment);
     }
 
     private string? UnsupportedTripleTriad(Fiber fiber, JsmOperation operation)
@@ -82,17 +106,17 @@ public sealed partial class EventEngine
             return "CARDGAME requires its ordinary issuing field fiber without a competing scene owner";
         }
         services.CardInventory.Validate();
-        NativeTripleTriadRequest request = PrepareTripleTriad(fiber);
-        if (request.AvailableCards < services.GameplayPreferences.TripleTriad.HandSize)
-        {
-            return null;
-        }
-        if (ValidateTripleTriad is null)
-        {
-            return "CARDGAME requires an installed interactive Triple Triad host";
-        }
         try
         {
+            NativeTripleTriadRequest request = PrepareTripleTriad(fiber);
+            if (request.AvailableCards < request.HandSize)
+            {
+                return null;
+            }
+            if (ValidateTripleTriad is null)
+            {
+                return "CARDGAME requires an installed interactive Triple Triad host";
+            }
             _ = NeedsNativeSalaryTransitionReset();
             return ValidateTripleTriad(request);
         }
@@ -106,6 +130,10 @@ public sealed partial class EventEngine
     {
         // Execute's caller has advanced the PC; retain the original issuing operation.
         NativeTripleTriadRequest request = PrepareTripleTriad(fiber) with { Operation = fiber.Position - 1 };
+        if (services.GameplayPreferences.Tuning.UseTripleTriadTurnClock)
+        {
+            SetEventMemory(EventMemory.Clear(TripleTriadClockSeconds, TripleTriadClockIncrement + 1));
+        }
         if (request.AvailableCards >= services.GameplayPreferences.TripleTriad.HandSize)
         {
             ResetNativeSalaryForTransition(fiber);
@@ -138,6 +166,7 @@ public sealed partial class EventEngine
             throw new InvalidDataException("Saved CARDGAME request disagrees with its exact issuing program, fiber, result bank or scene owner.");
         }
         ImmutableArray<int> raw = request.RawOperands;
+        request.TurnClock?.Validate();
         // AvailableCards is the original CARDGAME count retained in R0 above; rematch settlements may change the current inventory.
         if (request.OpponentOwner != unchecked((byte)raw[0]) || request.NativeRuleMask != raw[1] || request.TradeRule != unchecked((byte)raw[2]) || request.RareChance != unchecked((byte)raw[3]) || request.Argument4 != unchecked((byte)raw[4]) || request.Argument5 != unchecked((byte)raw[5]) || request.CommonLevelMask != unchecked((byte)raw[6]))
         {

@@ -69,6 +69,8 @@ public sealed record TripleTriadSnapshot
     public int Height { get; init; } = 3;
     public bool UseModifiedSamePlus { get; init; }
     public int[] BlockedCells { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ForfeitingPlayer { get; init; }
     [JsonRequired]
     public required int Version { get; init; }
     [JsonRequired]
@@ -116,6 +118,7 @@ public sealed class TripleTriadMatch
         Rules = snapshot.Rules;
         StartingPlayer = snapshot.StartingPlayer;
         CurrentPlayer = snapshot.CurrentPlayer;
+        ForfeitingPlayer = snapshot.ForfeitingPlayer;
         Round = snapshot.Round;
         initialHands = snapshot.InitialHands.Select(hand => hand.ToArray()).ToArray();
         instanceOrder = snapshot.InstanceOrder.ToArray();
@@ -142,6 +145,7 @@ public sealed class TripleTriadMatch
     public TripleTriadRules Rules { get; }
     public int StartingPlayer { get; private set; }
     public int CurrentPlayer { get; private set; }
+    public int? ForfeitingPlayer { get; private set; }
     public int Round { get; private set; }
     public IReadOnlyList<IReadOnlyList<int>> InitialHands => initialHands.Select(hand => (IReadOnlyList<int>)Array.AsReadOnly(hand.ToArray())).ToArray();
     public IReadOnlyList<IReadOnlyList<int?>> Hands => hands.Select(hand => (IReadOnlyList<int?>)Array.AsReadOnly(hand.ToArray())).ToArray();
@@ -162,13 +166,18 @@ public sealed class TripleTriadMatch
 
     public int PlayerScore => Score(0);
     public int OpponentScore => Score(1);
-    public TripleTriadOutcome Outcome => RemainingMoveCount > 0 ? TripleTriadOutcome.InProgress : PlayerScore > OpponentScore ? TripleTriadOutcome.PlayerWin : PlayerScore < OpponentScore ? TripleTriadOutcome.OpponentWin : TripleTriadOutcome.Draw;
+    public TripleTriadOutcome Outcome => ForfeitingPlayer switch
+    {
+        0 => TripleTriadOutcome.OpponentWin,
+        1 => TripleTriadOutcome.PlayerWin,
+        _ => RemainingMoveCount > 0 ? TripleTriadOutcome.InProgress : PlayerScore > OpponentScore ? TripleTriadOutcome.PlayerWin : PlayerScore < OpponentScore ? TripleTriadOutcome.OpponentWin : TripleTriadOutcome.Draw
+    };
     public bool CanRestartSuddenDeath => Rules.HasFlag(TripleTriadRules.SuddenDeath) && Outcome == TripleTriadOutcome.Draw;
 
     internal static bool IsRoundComplete(TripleTriadSnapshot snapshot)
     {
         return snapshot.BlockedCells.All(cell => (uint)cell < snapshot.Board.Length && snapshot.Board[cell] is null)
-            && CountRemainingMoves(snapshot.Board, snapshot.InitialHands[0].Length, snapshot.Board.Length - snapshot.BlockedCells.Length) == 0;
+            && (snapshot.ForfeitingPlayer.HasValue || CountRemainingMoves(snapshot.Board, snapshot.InitialHands[0].Length, snapshot.Board.Length - snapshot.BlockedCells.Length) == 0);
     }
 
     private static int CountRemainingMoves(TripleTriadPlacedCard?[] board, int handSize, int playableCellCount) => Math.Min(playableCellCount, handSize * 2) - board.Count(card => card is not null);
@@ -224,6 +233,7 @@ public sealed class TripleTriadMatch
         Rules = Rules,
         StartingPlayer = StartingPlayer,
         CurrentPlayer = CurrentPlayer,
+        ForfeitingPlayer = ForfeitingPlayer,
         Round = Round,
         InitialHands = initialHands.Select(hand => hand.ToArray()).ToArray(),
         InstanceOrder = instanceOrder.ToArray(),
@@ -467,6 +477,16 @@ public sealed class TripleTriadMatch
         }
     }
 
+    public void Forfeit(int player)
+    {
+        ValidatePlayer(player);
+        if (ForfeitingPlayer.HasValue || player != CurrentPlayer && board.All(card => card is null))
+        {
+            throw new InvalidOperationException("The selected player cannot forfeit this Triple Triad round.");
+        }
+        ForfeitingPlayer = player;
+    }
+
     public void RestartSuddenDeath(int startingPlayer, IReadOnlyList<TripleTriadElement>? boardElements = null)
     {
         if (!CanRestartSuddenDeath)
@@ -621,6 +641,10 @@ public sealed class TripleTriadMatch
             }
         }
         int placed = sources.Count;
+        if (snapshot.ForfeitingPlayer is < 0 or > 1 || snapshot.ForfeitingPlayer is int forfeiting && forfeiting != snapshot.CurrentPlayer && placed == 0)
+        {
+            throw new InvalidDataException("A saved Triple Triad forfeit has no valid player.");
+        }
         if (placedByPlayer[snapshot.StartingPlayer] != (placed + 1) / 2 || placedByPlayer[1 - snapshot.StartingPlayer] != placed / 2 || snapshot.CurrentPlayer != (placed % 2 == 0 ? snapshot.StartingPlayer : 1 - snapshot.StartingPlayer))
         {
             throw new InvalidDataException("Snapshot turns do not agree with the cards placed by each player.");

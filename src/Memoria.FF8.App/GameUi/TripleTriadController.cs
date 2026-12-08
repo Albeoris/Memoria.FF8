@@ -126,6 +126,8 @@ public sealed partial class TripleTriadController
     public IReadOnlyList<int> Deck => deck.AsReadOnly();
     public TripleTriadRules Rules { get; }
     public TripleTriadMatch? Match { get; private set; }
+    internal TripleTriadTurnClock? TurnClock { get; set; }
+    internal int? DisplayClockSeconds => Match is not null && TradePhase == TripleTriadTradePhase.None && !AwaitingReplay ? TurnClock?.DisplaySeconds : null;
     public int Selection { get; private set; }
     public IReadOnlyList<int[]> RecentDecks => recentDecks;
     public int RecentDeckSelection { get; private set; } = -1;
@@ -560,10 +562,31 @@ public sealed partial class TripleTriadController
         TripleTriadPlacedCard?[] before = Match.Board.ToArray();
         TripleTriadMoveResult result = Match.Play(handIndex, cellIndex);
         PresentMove(result, before);
+        TurnClock = TurnClock?.BeginHumanPlacement(PresentedMove is null ? TimeSpan.Zero : TimeSpan.FromSeconds(MovePresentationSeconds(result)));
         ChoosingCell = false;
         ResetTurnSelection();
         SetSystemMessage(() => Match.Outcome == TripleTriadOutcome.InProgress ? SystemText("card.ui.play.opponent.is.thinking", "Opponent is thinking…") : ResultText());
         Changed?.Invoke();
+    }
+
+    internal bool AdvanceTurnClock(TimeSpan elapsed)
+    {
+        if (TurnClock is not { } clock || Match is null)
+        {
+            return false;
+        }
+        bool selectingMove = Match is { CurrentPlayer: 0, Outcome: TripleTriadOutcome.InProgress } && !AwaitingRules && !AwaitingReplay && !AwaitingOpeningConfirmation && !IsAnimating && TradingHand is null;
+        TurnClock = clock.Advance(elapsed, selectingMove);
+        if (!clock.Expired && TurnClock.Expired)
+        {
+            Match.Forfeit(0);
+            ClearPresentation();
+            ChoosingCell = false;
+            ResetTurnSelection();
+            Message = ResultText();
+            RequestSound(TripleTriadSound.Lose);
+        }
+        return clock != TurnClock;
     }
 
     public bool AdvanceOpponent()

@@ -51,6 +51,7 @@ internal sealed partial class RecreateGame
         {
             return true;
         }
+        world.AdvanceTripleTriadClock(elapsed);
         controller.AdvancePresentation(elapsed);
         if (UpdatePlayerSaves(input))
         {
