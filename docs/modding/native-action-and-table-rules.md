@@ -51,7 +51,7 @@ On successful completion, the player caster pays the cost once, including when s
 
 ## Battle damage rules
 
-Place formula bindings at `tables/action-formulas.json`. Each binding assigns an unused attack type from 37 through 255. The selected kernel continues to provide power, element, targeting, presentation and status masks.
+Place formula bindings at `tables/action-formulas.json`. A binding can use an empty damage dispatch slot (30 or 31) or an extension type from 37 through 255. The selected kernel supplies the base power, element, targeting, presentation and status masks. Bindings from active packages compose by attack type. The higher-priority package supplies the binding when two packages select the same type.
 
 ```json
 {
@@ -60,7 +60,7 @@ Place formula bindings at `tables/action-formulas.json`. Each binding assigns an
 }
 ```
 
-The formula uses the ordinary magic damage calculation. On the final hit it removes the selected statuses after mitigation, preserving the original protection of permanent effects. An unassigned attack type requires a supported binding to resolve its contacts.
+The example uses the ordinary magic damage calculation and removes the selected statuses after mitigation on the final hit, preserving permanent effects. Select `"statuses": "Apply"` for ordinary offensive magic status handling. A formula may include `"targetMissingHpPower": { "maximumBonus": 18, "missingPercentForMaximum": 90 }`. Each contact adds an integer bonus proportional to the recipient's missing HP, reaching the maximum at the configured percentage. With base power 22 a recipient at 55 percent HP gives power 31. Exact-profile adapters using the target HP curve declare the `native-target-missing-hp-power-v1` capability.
 
 Set `maximum` in `tables/primary-damage-limit.json` to an integer from 1 through 65535. This value sets the upper limit on the native primary contact amount. Secondary drain keeps its own limit.
 

@@ -35,6 +35,7 @@ internal static partial class BattleActionKernelReader
                 5 or 6 => BattleActionEffect.Revive,
                 12 => BattleActionEffect.Scan,
                 32 => BattleActionEffect.FullHeal,
+                _ when action.Formula is { Damage: BattleActionDamageFormula.Magic, Statuses: BattleActionStatusOperation.Apply } => action.Power > 0 || action.Formula.TargetMissingHpPower is not null ? BattleActionEffect.Damage : BattleActionEffect.Status,
                 _ when action.Formula?.Statuses == BattleActionStatusOperation.Remove && action.Power == 0 => BattleActionEffect.RemoveStatus,
                 _ => BattleActionEffect.Native
             };

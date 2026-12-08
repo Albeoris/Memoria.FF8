@@ -9,6 +9,7 @@ public static class NativeActionFormulaResources
 {
     public static ResourceKey Key { get; } = new("tables/battle-action-formulas");
     public const string Contract = "native-battle-action-formulas-v1";
+    public const string TargetMissingHpPowerCapability = "native-target-missing-hp-power-v1";
     public static ResourceKey PrimaryDamageLimit { get; } = new("tables/primary-damage-limit");
     public const string PrimaryDamageLimitContract = "native-primary-damage-limit-v1";
     public const string DamageStagesContract = "native-battle-damage-stages-v1";
@@ -38,7 +39,7 @@ public static class NativeActionFormulaResources
     };
 
     private sealed record Document([property: JsonRequired] int SchemaVersion, [property: JsonRequired] Entry[] Formulas);
-    private sealed record Entry([property: JsonRequired] byte AttackType, [property: JsonRequired] BattleActionDamageFormula Damage, [property: JsonRequired] BattleActionStatusOperation Statuses);
+    private sealed record Entry([property: JsonRequired] byte AttackType, [property: JsonRequired] BattleActionDamageFormula Damage, [property: JsonRequired] BattleActionStatusOperation Statuses, BattleTargetMissingHpPower? TargetMissingHpPower);
     private sealed record DamageLimitDocument([property: JsonRequired] int SchemaVersion, [property: JsonRequired] int Maximum);
     private sealed record DamageStageDocument([property: JsonRequired] int SchemaVersion, [property: JsonRequired] DamageStage Stage, [property: JsonRequired] int Value, int? Multiplier, int? GuardianForce, byte? Element, uint? RequiredBattleStatus, byte? Command, byte? Action, int? KernelSection);
     private sealed record WeaponDamageDocument([property: JsonRequired] int SchemaVersion, [property: JsonRequired] NativeBattleWeaponDamageRules Rules);
@@ -206,6 +207,23 @@ public static class NativeActionFormulaResources
         return bytes;
     }
 
+    public static byte[] ComposeFormulas(IReadOnlyList<byte[]> documents)
+    {
+        if (documents.Count == 1)
+        {
+            return ValidateDocument(documents[0]);
+        }
+        Dictionary<byte, Entry> selected = [];
+        foreach (byte[] bytes in documents)
+        {
+            foreach ((byte type, BattleActionFormula formula) in Read(bytes))
+            {
+                selected.TryAdd(type, new(type, formula.Damage, formula.Statuses, formula.TargetMissingHpPower));
+            }
+        }
+        return JsonSerializer.SerializeToUtf8Bytes(new Document(1, selected.Values.OrderBy(entry => entry.AttackType).ToArray()), Json);
+    }
+
     internal static int? ReadPrimaryDamageLimit(ResourceService resources)
     {
         return resources.ReadOptionalEncoded(PrimaryDamageLimit) is { } bytes ? ReadPrimaryDamageLimit(bytes) : null;
@@ -230,17 +248,18 @@ public static class NativeActionFormulaResources
     private static IReadOnlyDictionary<byte, BattleActionFormula> Read(byte[] bytes)
     {
         Document? document = JsonSerializer.Deserialize<Document>(bytes, Json);
-        if (document is not { SchemaVersion: 1, Formulas.Length: > 0 and <= 219 })
+        if (document is not { SchemaVersion: 1, Formulas.Length: > 0 and <= 221 })
         {
             throw new InvalidDataException("A battle action formula document requires schema version 1 and at least one unused attack type binding.");
         }
         Dictionary<byte, BattleActionFormula> result = [];
         foreach (Entry entry in document.Formulas)
         {
-            if (entry is null || entry.AttackType <= 36 || !result.TryAdd(entry.AttackType, new(entry.Damage, entry.Statuses)))
+            if (entry is null || entry.AttackType is not (30 or 31 or >= 37) || !result.TryAdd(entry.AttackType, new(entry.Damage, entry.Statuses) { TargetMissingHpPower = entry.TargetMissingHpPower }))
             {
-                throw new InvalidDataException("Battle action formula bindings require distinct attack types in the range 37–255.");
+                throw new InvalidDataException("Battle action formula bindings require distinct empty dispatch types 30, 31 or 37 through 255.");
             }
+            entry.TargetMissingHpPower?.Validate();
         }
         return result;
     }

@@ -7,9 +7,33 @@ public sealed record BattleNativePresentationInvocation(byte Command, ushort Arg
 
 public enum BattleActionDamageFormula { Magic }
 
-public enum BattleActionStatusOperation { Remove }
+public enum BattleActionStatusOperation { Remove, Apply }
 
-public sealed record BattleActionFormula(BattleActionDamageFormula Damage, BattleActionStatusOperation Statuses);
+public sealed record BattleTargetMissingHpPower(int MaximumBonus, int MissingPercentForMaximum)
+{
+    public void Validate()
+    {
+        if (MaximumBonus is < 1 or > byte.MaxValue || MissingPercentForMaximum is < 1 or > 100)
+        {
+            throw new InvalidDataException("Target missing-HP power requires a maximum bonus of 1 through 255 and a missing HP threshold of 1 through 100 percent.");
+        }
+    }
+
+    public int Bonus(int currentHp, int maximumHp)
+    {
+        if (maximumHp <= 0)
+        {
+            return 0;
+        }
+        long missing = maximumHp - Math.Clamp(currentHp, 0, maximumHp);
+        return (int)Math.Min(MaximumBonus, missing * MaximumBonus * 100 / ((long)maximumHp * MissingPercentForMaximum));
+    }
+}
+
+public sealed record BattleActionFormula(BattleActionDamageFormula Damage, BattleActionStatusOperation Statuses)
+{
+    public BattleTargetMissingHpPower? TargetMissingHpPower { get; init; }
+}
 
 /// <summary>Original kernel inputs for the shared48FE20/4922B0 action consumer, with their exact source record.</summary>
 public sealed record BattleNativeAction(byte Command, ushort ActionId, int KernelSection, int KernelIndex)

@@ -156,7 +156,9 @@ public sealed partial class BattleSession
     public static bool IsSmartSpell(BattleActionDefinition action)
     {
         if (action.Ability != BattleAbility.Magic || action.Id is < 1 or > NativeMagicStock.MaximumSpellId || !action.Available || action.Allies || action.AllTargets ||
-            action.NativeAction is not { Command: 2, AttackType: 2 or 22, Power: > 0, HitCount: 1, TargetFlags: byte flags } native ||
+            action.NativeAction is not { Command: 2, HitCount: 1, TargetFlags: byte flags } native ||
+            (native.AttackType is not (2 or 22) && native.Formula is not { Damage: BattleActionDamageFormula.Magic, Statuses: BattleActionStatusOperation.Apply }) ||
+            (native.Power == 0 && native.Formula?.TargetMissingHpPower is null) ||
             (flags & 0x30) != 0x10 || (flags & 2) != 0)
         {
             return false;
@@ -189,7 +191,7 @@ public sealed partial class BattleSession
     private string SmartRevision(BattleCombatant actor, BattleCombatant target)
     {
         string state = string.Join('|', actor.Id, target.Id, SmartIndexIdentity(target), actor.Attack, actor.Magic, actor.Luck, actor.WeaponId, actor.ModelId, actor.IsActive, actor.IsAlive, actor.NativeAttack, actor.NativePlayerStatRules?.NativeStatusPassiveFlags, string.Join(',', actor.NativePlayerStatRules?.MagicJunctions ?? []), string.Join(',', actor.NativeCommandSlots), string.Join(',', actor.Abilities), actor.MagicRecordId is int row ? magicVitals?.MagicSystem.AttackModes[row] : null, target.Defense, target.Spirit, target.Evasion, target.Luck, target.CurrentHp, target.IsActive, target.Untargetable, NativeSavedStatusBits(actor), NativeBattleStatusBits(actor), NativeSavedStatusBits(target), NativeBattleStatusBits(target), target.NativeCombatantFlags, string.Join(',', target.NativeStatusResistances), string.Join(',', target.ElementDefenses), GunbladeMode, magicVitals?.MagicSystem.InfiniteMagic, magicVitals?.MagicSystem.UnlimitedMagic, magicVitals?.MagicSystem.SharedMagicStock, string.Join(',', actor.MagicStocks.Select(stock => $"{stock.Id}:{stock.Count}:{GetAvailableMagicCasts(actor.Id, stock.Id)}")));
-        state += "|" + string.Join(',', definition.StatusStatModifiers);
+        state += "|" + target.MaximumHp + "|" + string.Join(',', definition.StatusStatModifiers);
         state += "|" + string.Join(',', nativeKnownMagic?.Words ?? []) + "|" + string.Join(';', enemies.Select(source => $"{source.Id}:{SmartIndexIdentity(source)}:{source.Level}:{source.IsActive}:{source.IsAlive}:{source.IsEjected}:{source.Untargetable}:{string.Join(',', source.NativeDrawSlots.Select(slot => $"{slot.Id}:{slot.Resistance}"))}")) + "|" + actor.Level;
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(state)));
     }
@@ -242,7 +244,7 @@ public sealed partial class BattleSession
             {
                 int spirit = EffectiveStat(target, BattleStatId.Spirit, currentSavedStatuses, currentStatuses);
                 int damageSpirit = NativeMagicDamageSpirit(target, currentSavedStatuses, currentStatuses);
-                int damage = ForecastMagicHit(actor, target, native, powers[cast], damageSpirit, currentStatuses, draw());
+                int damage = ForecastMagicHit(actor, target, native, powers[cast], damageSpirit, currentStatuses, draw(), target.CurrentHp - total);
                 if (canApplyPoison && (currentSavedStatuses & SavedPoisonMask) == 0 &&
                     NativeStatusChanceSucceeds(target, (int)NativeStatusId.Poison, powers[cast], spirit, statusChance, draw) && !BlocksAuthoredStatus(currentStatuses, SavedPoisonMask, battle: false))
                 {
@@ -332,10 +334,10 @@ public sealed partial class BattleSession
         }, Math.Max(1, target.CurrentHp));
     }
 
-    private int ForecastMagicHit(BattleCombatant actor, BattleCombatant target, BattleNativeAction native, int magic, int spirit, uint statuses, byte roll)
+    private int ForecastMagicHit(BattleCombatant actor, BattleCombatant target, BattleNativeAction native, int magic, int spirit, uint statuses, byte roll, int? remainingHp = null)
     {
         (int initialPower, native) = PrepareNativeFormulaOperands(actor, native);
-        (initialPower, native, bool ignoreSpirit) = PrepareSharedMagicDispatch(actor, native, initialPower);
+        (initialPower, native, bool ignoreSpirit) = PrepareSharedMagicDispatch(actor, native, initialPower, remainingHp ?? target.CurrentHp, target.MaximumHp);
         (int power, byte statusChance) = ResolveWeaponMagicPower(actor, native, initialPower);
         int damage = CalculateSharedMagicFormula(actor, native, magic, native.AttackType == 22 || ignoreSpirit ? 0 : spirit, initialPower, power, roll);
         return ApplyNativeLevelMatchedMagicDamage(actor, target, native.Command, statusChance, ForecastMagicMitigation(target, native, damage, statuses));

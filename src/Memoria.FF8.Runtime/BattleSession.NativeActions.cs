@@ -78,11 +78,12 @@ public sealed partial class BattleSession
 
     private static void ValidateNativeActionContract(BattleNativeAction action)
     {
+        action.Formula?.TargetMissingHpPower?.Validate();
         if (action.PresentationOnly && (action.Command != 0 || action.ActionId != 9 || action.MagicId != 0 || action.AttackType != 0 || action.Power != 0 || action.HitCount != 1 || action.Element != 0 || action.Statuses0 != 0 || action.Statuses1 != 0 || action.AttackFlags != 3 || action.DamagePresentation != 0))
         {
             throw new InvalidDataException("A presentation-only action requires the empty native control command without damage, status or effect payloads.");
         }
-        if (action.AttackType is not (0 or 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 26 or 27 or 28 or 29 or 30 or 31 or 32 or 33 or 34 or 35 or 36))
+        if (action.AttackType > 36 && action.Formula?.Damage != BattleActionDamageFormula.Magic)
         {
             throw new NotSupportedException($"Native action {action.Command}/{action.ActionId} attack type {action.AttackType} requires its original invocation or persistent effect owner.");
         }
@@ -255,7 +256,7 @@ public sealed partial class BattleSession
                     Log("Miss", actor.Id, recipient.Id, 0, $"{action.Name}: {recipient.Name} is immune.");
                     return;
                 }
-                (preparedPower, native, bool ignoreSpirit) = PrepareSharedMagicDispatch(actor, native, preparedPower);
+                (preparedPower, native, bool ignoreSpirit) = PrepareSharedMagicDispatch(actor, native, preparedPower, recipient.CurrentHp, recipient.MaximumHp);
                 int spirit = ignoreSpirit ? 0 : NativeMagicDamageSpirit(recipient, saved, statuses);
                 (int power, statusChance) = ResolveWeaponMagicPower(actor, native, preparedPower);
                 int magic = definition.Tuning.HealingStat is { UseForZombieRevival: true } healing ? healing.ZombieRevivalMagic(actor.Magic, actor.Spirit) : actor.Magic;
@@ -376,7 +377,7 @@ public sealed partial class BattleSession
             }
             if (magic)
             {
-                (preparedPower, native, bool ignoreSpirit) = PrepareSharedMagicDispatch(actor, native, preparedPower);
+                (preparedPower, native, bool ignoreSpirit) = PrepareSharedMagicDispatch(actor, native, preparedPower, recipient.CurrentHp, recipient.MaximumHp);
                 if (ignoreSpirit)
                 {
                     spirit = 0;
@@ -388,8 +389,8 @@ public sealed partial class BattleSession
                 case 0:
                 case 12:
                 case 14:
-                case 30:
-                case 31:
+                case 30 when native.Formula is null:
+                case 31 when native.Formula is null:
                     MarkNativeContactFlags(1, 0);
                     damage = 0;
                     applyStatuses = false;

@@ -2,8 +2,9 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattleSession
 {
-    private (int Power, BattleNativeAction Action, bool IgnoreSpirit) PrepareSharedMagicDispatch(BattleCombatant actor, BattleNativeAction action, int power)
+    private (int Power, BattleNativeAction Action, bool IgnoreSpirit) PrepareSharedMagicDispatch(BattleCombatant actor, BattleNativeAction action, int power, int targetHp, int targetMaximumHp)
     {
+        power += action.Formula?.TargetMissingHpPower?.Bonus(targetHp, targetMaximumHp) ?? 0;
         NativeBattleDamagePreparation? rules = definition.NativeDamagePreparation;
         if (actor.NativeActorIndex is not (>= 0 and < NativeBattleSlots.AllyCount) || rules is null)
         {

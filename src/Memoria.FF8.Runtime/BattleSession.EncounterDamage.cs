@@ -67,7 +67,7 @@ public sealed partial class BattleSession
             return;
         }
         ImmutableArray<EncounterDamageRoute> routes = ResolveEncounterDamageRoutes();
-        bool mayDamage = !deferred && (native.AttackType is not (0 or 12 or 13 or 14 or 16 or 17 or 23 or 30 or 31) || native.Command == 0 && native.ActionId is 2 or 4 or 6);
+        bool mayDamage = !deferred && (native.UsesMagicDamageFormula || native.AttackType is not (0 or 12 or 13 or 14 or 16 or 17 or 23 or 30 or 31) || native.Command == 0 && native.ActionId is 2 or 4 or 6);
         int required = 0;
         foreach (var (targets, _) in plan)
         {

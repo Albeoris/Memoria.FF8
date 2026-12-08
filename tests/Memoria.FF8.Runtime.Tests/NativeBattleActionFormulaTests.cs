@@ -57,6 +57,51 @@ public sealed class NativeBattleActionFormulaTests
         }
     }
 
+    [Theory]
+    [InlineData(10000, 22)]
+    [InlineData(9999, 22)]
+    [InlineData(9500, 23)]
+    [InlineData(5500, 31)]
+    [InlineData(1001, 39)]
+    [InlineData(1000, 40)]
+    [InlineData(1, 40)]
+    public void EmptyDispatchCanUseRecipientHealthAtMagicContact(int currentHp, byte expectedPower)
+    {
+        BattleNativeAction source = new(8, 11, 3, 11)
+        {
+            MagicId = 0, AttackType = 30, Power = 22, HitCount = 1, TargetFlags = null, AttackFlags = 0x61, DamagePresentation = 0,
+            Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null,
+            RawRecord = [.. new byte[20]], SupplementalRecord = []
+        };
+        BattleTargetMissingHpPower curve = new(18, 90);
+        Assert.Equal(expectedPower - source.Power, curve.Bonus(currentHp, 10000));
+        BattleSession comparison = Create(source with { AttackType = 2, Power = expectedPower });
+        BattleSession selected = Create(source with { Formula = new(BattleActionDamageFormula.Magic, BattleActionStatusOperation.Apply) { TargetMissingHpPower = curve } });
+        BattleSession restored = selected.ForkForContinuation();
+        NativeBattleContactPacket expected = FirstContact(comparison);
+        NativeBattleContactPacket actual = FirstContact(selected);
+        Assert.True(actual.Primary.PresentedAmount > 0);
+        Assert.Equal(expected.Primary.PresentedAmount, actual.Primary.PresentedAmount);
+        Assert.Equal(actual, FirstContact(restored));
+        Assert.Equal(comparison.Capture().Random!.Indexes.ToArray(), selected.Capture().Random!.Indexes.ToArray());
+        Assert.Equal(0, FirstContact(Create(source)).Primary.PresentedAmount);
+
+        BattleSession Create(BattleNativeAction action)
+        {
+            NativeBattleAiAbility[] abilities = Enumerable.Repeat(new NativeBattleAiAbility(0, 0, 0), 48).ToArray();
+            abilities[0] = new(8, 1, action.ActionId);
+            return CreateHosted(new()
+            {
+                NativeActions = [action],
+                Combatants = [
+                    new() { Id = "target", Name = "Target", IsPlayer = true, CurrentHp = currentHp, MaximumHp = 10000, NativeDeathCount = 0 },
+                    new() { Id = "caster", Name = "Caster", CurrentHp = 32, MaximumHp = 3000, Magic = 36, InitialAtb = BattleSession.AtbMaximum,
+                        NativeCombatantFlags = 0x10, NativeAi = new([[0], [4, 201, 12, 0, 0], [0], [0], [0]], abilities, 0, []) }
+                ]
+            }, BattleAtbMode.Normal);
+        }
+    }
+
     private static NativeBattleContactPacket FirstContact(BattleSession battle)
     {
         for (int callback = 0; callback < 20 && battle.Presentation!.NativeActionPackets.ActionCount == 0; callback++)

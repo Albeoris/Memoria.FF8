@@ -289,15 +289,27 @@ public sealed class CompatibilityDistributionTests : IDisposable
         }
         ResourceService selected = new(installed);
         selected.Prepare(null, encodedResources: resources).Commit();
-        if (pinned.RequiredCapabilities.Contains(NativeEffectProgramAliases.Contract))
+        if (pinned.RequiredCapabilities.Contains(NativeEffectProgramAliases.Contract) || pinned.RequiredCapabilities.Contains(NativeActionFormulaResources.TargetMissingHpPowerCapability))
         {
             Assert.True(NativeTableMods.TryBuildResources(runtime.Catalog, selected, out IReadOnlyList<EncodedResource> tables, out _, out IReadOnlyList<ModDiagnostic> tableDiagnostics), string.Join("\n", tableDiagnostics.Select(issue => issue.Message)));
             EncodedResource[] aliases = tables.Where(resource => resource.Content.Format == NativeEffectProgramAliases.Contract).ToArray();
-            Assert.NotEmpty(aliases);
+            if (pinned.RequiredCapabilities.Contains(NativeEffectProgramAliases.Contract))
+            {
+                Assert.NotEmpty(aliases);
+            }
             ResourceService published = new(installed);
             published.Prepare(null, encodedResources: resources.Concat(tables)).Commit();
             using GameAssets assets = new(game!, resources: published);
             using BattleAssets battle = new(game!, published);
+            if (pinned.RequiredCapabilities.Contains(NativeActionFormulaResources.TargetMissingHpPowerCapability))
+            {
+                BattleNativeAction spell = Assert.Single(battle.NativeActions, action => action.Command == 2 && action.KernelIndex == 43);
+                Assert.Equal((byte)30, spell.AttackType);
+                Assert.Equal((byte)22, spell.Power);
+                Assert.Equal(BattleActionStatusOperation.Apply, spell.Formula!.Statuses);
+                Assert.Equal(new BattleTargetMissingHpPower(18, 90), spell.Formula.TargetMissingHpPower);
+                Assert.Equal(40, spell.Power + spell.Formula.TargetMissingHpPower!.Bonus(10, 100));
+            }
             var bindings = assets.ReadNativeEffectCatalog();
             foreach (EncodedResource alias in aliases)
             {

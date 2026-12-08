@@ -6,6 +6,21 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleActionCatalogTests
 {
+    [Fact]
+    public void FormulaDocumentsComposeByAttackTypeInPackagePriorityOrder()
+    {
+        byte[] high = """{"schemaVersion":1,"formulas":[{"attackType":30,"damage":"Magic","statuses":"Apply","targetMissingHpPower":{"maximumBonus":18,"missingPercentForMaximum":90}}]}"""u8.ToArray();
+        byte[] low = """{"schemaVersion":1,"formulas":[{"attackType":30,"damage":"Magic","statuses":"Remove"},{"attackType":37,"damage":"Magic","statuses":"Remove"}]}"""u8.ToArray();
+        using JsonDocument result = JsonDocument.Parse(NativeActionFormulaResources.ComposeFormulas([high, low]));
+        var rows = result.RootElement.GetProperty("formulas").EnumerateArray().ToArray();
+        Assert.Equal(new[] { 30, 37 }, rows.Select(row => row.GetProperty("attackType").GetInt32()));
+        Assert.Equal("Apply", rows[0].GetProperty("statuses").GetString());
+        Assert.Equal("Remove", rows[1].GetProperty("statuses").GetString());
+        Assert.Equal(18, rows[0].GetProperty("targetMissingHpPower").GetProperty("maximumBonus").GetInt32());
+        Assert.Throws<InvalidDataException>(() => NativeActionFormulaResources.ValidateDocument("""{"schemaVersion":1,"formulas":[{"attackType":2,"damage":"Magic","statuses":"Apply"}]}"""u8.ToArray()));
+        Assert.Throws<InvalidDataException>(() => NativeActionFormulaResources.ValidateDocument("""{"schemaVersion":1,"formulas":[{"attackType":30,"damage":"Magic","statuses":"Apply","targetMissingHpPower":{"maximumBonus":18,"missingPercentForMaximum":0}}]}"""u8.ToArray()));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

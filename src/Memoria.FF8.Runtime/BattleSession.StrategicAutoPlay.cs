@@ -1283,7 +1283,7 @@ public sealed partial class BattleSession
         }
 
         double score = 0;
-        if ((native.AttackType is 2 or 22 || native.Formula?.Damage == BattleActionDamageFormula.Magic) && native.Power > 0)
+        if ((native.AttackType is 2 or 22 || native.Formula?.Damage == BattleActionDamageFormula.Magic) && (native.Power > 0 || native.Formula?.TargetMissingHpPower is not null))
         {
             BattleDamageForecast forecast = ForecastMagic(actor, target, native, 1);
             score = StrategicDamageScore(target, forecast.ExpectedDamage, forecast.KillProbability);

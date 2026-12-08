@@ -242,7 +242,7 @@ public static partial class NativeTableMods
     {
         HashSet<ResourceKey> keys = [];
         Dictionary<ResourceKey, List<TableContribution>> tables = [];
-        Dictionary<ResourceKey, List<(ModFile File, byte[] Bytes)>> weaponDamage = [];
+        Dictionary<ResourceKey, List<(ModFile File, byte[] Bytes)>> damageDocuments = [];
         List<(ModFile File, NativeStockIdentityResources Document)> stockIdentities = [];
         HashSet<string> owners = new(StringComparer.OrdinalIgnoreCase);
         List<EncodedResource> result = [];
@@ -280,12 +280,12 @@ public static partial class NativeTableMods
                     stockIdentities.Add((file, NativeStockIdentityResources.ReadDocument(input)));
                     continue;
                 }
-                if (contract == NativeActionFormulaResources.WeaponDamageContract)
+                if (contract is NativeActionFormulaResources.WeaponDamageContract or NativeActionFormulaResources.Contract)
                 {
-                    ResourceKey key = NativeActionFormulaResources.ValidateWeaponDamage(input);
-                    if (!weaponDamage.TryGetValue(key, out List<(ModFile File, byte[] Bytes)>? contributions))
+                    ResourceKey key = contract == NativeActionFormulaResources.Contract ? NativeActionFormulaResources.Key : NativeActionFormulaResources.ValidateWeaponDamage(input);
+                    if (!damageDocuments.TryGetValue(key, out List<(ModFile File, byte[] Bytes)>? contributions))
                     {
-                        weaponDamage.Add(key, contributions = []);
+                        damageDocuments.Add(key, contributions = []);
                     }
                     contributions.Add((file, input));
                     continue;
@@ -297,7 +297,6 @@ public static partial class NativeTableMods
                 }
                 (ResourceKey Key, byte[] Bytes) prepared = contract switch
                 {
-                    NativeActionFormulaResources.Contract => (NativeActionFormulaResources.Key, NativeActionFormulaResources.ValidateDocument(input)),
                     NativeActionFormulaResources.PrimaryDamageLimitContract => (NativeActionFormulaResources.PrimaryDamageLimit, NativeActionFormulaResources.ValidatePrimaryDamageLimit(input)),
                     NativeActionFormulaResources.DamageStagesContract => (NativeActionFormulaResources.ValidateDamageStage(input), input),
                     NativeEnemyFixedLevelResources.Contract => (NativeEnemyFixedLevelResources.Validate(input), input),
@@ -332,15 +331,18 @@ public static partial class NativeTableMods
                 failures.Add(new("Memoria.InvalidNativeTable", exception.Message, file.PackageId, file.RelativePath));
             }
         }
-        foreach (var (key, contributions) in weaponDamage)
+        foreach (var (key, contributions) in damageDocuments)
         {
             try
             {
-                byte[] bytes = NativeActionFormulaResources.ComposeWeaponDamage(contributions.Select(item => item.Bytes).ToArray());
-                result.Add(new(key, NativeActionFormulaResources.WeaponDamageContract, catalog.Generation, string.Join(";", contributions.Select(item => $"{item.File.PackageId}:{item.File.RelativePath}")), bytes));
+                byte[][] documents = contributions.Select(item => item.Bytes).ToArray();
+                bool actionFormulas = key == NativeActionFormulaResources.Key;
+                byte[] bytes = actionFormulas ? NativeActionFormulaResources.ComposeFormulas(documents) : NativeActionFormulaResources.ComposeWeaponDamage(documents);
+                string contract = actionFormulas ? NativeActionFormulaResources.Contract : NativeActionFormulaResources.WeaponDamageContract;
+                result.Add(new(key, contract, catalog.Generation, string.Join(";", contributions.Select(item => $"{item.File.PackageId}:{item.File.RelativePath}")), bytes));
                 owners.UnionWith(contributions.Select(item => item.File.PackageId));
             }
-            catch (InvalidDataException exception)
+            catch (Exception exception) when (exception is JsonException or InvalidDataException)
             {
                 ModFile file = contributions[0].File;
                 failures.Add(new("Memoria.InvalidNativeTable", exception.Message, file.PackageId, file.RelativePath));
