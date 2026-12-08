@@ -8,6 +8,7 @@ public sealed record BattleNativeDuelChoice(byte MoveSetId, byte ActionId, strin
 public static class NativeBattleDuelRules
 {
     internal const uint WindowUpdater = 0x4AF840;
+    public const byte EmptySuccessor = byte.MaxValue;
 
     public static int DisplayHundredths(short remainingTimer)
     {
@@ -77,7 +78,7 @@ public static class NativeBattleDuelRules
             BattleNativeDuelChoice[] learned = choices.Where(choice => choice.Learned).ToArray();
             if (learned.Length == 0)
             {
-                return Select(state, choices[0]);
+                return choices.Count == 0 ? RequestWidgetClose(state) : Select(state, choices[0]);
             }
             int index = nextUiRandom() / (0x8000 / learned.Length);
             if (index >= learned.Length)
@@ -148,7 +149,7 @@ public static class NativeBattleDuelRules
     {
         Validate(rules);
         int offset = 4 * moveSet;
-        return offset < rules.DuelMoveSets.Length ? rules.DuelMoveSets[offset] : throw new InvalidDataException("Native Duel move set lies outside kernel23.");
+        return moveSet != EmptySuccessor && offset < rules.DuelMoveSets.Length ? rules.DuelMoveSets[offset] : throw new InvalidDataException("Native Duel move set lies outside kernel23.");
     }
 
     public static ImmutableArray<BattleNativeDuelChoice> Choices(BattleNativeLimitDefinition rules, byte moveSet, ushort learned, IReadOnlyList<BattleNativeAction> actions)
@@ -158,6 +159,10 @@ public static class NativeBattleDuelRules
         for (int choice = 1; choice <= 3; choice++)
         {
             byte nextSet = rules.DuelMoveSets[4 * moveSet + choice];
+            if (nextSet == EmptySuccessor)
+            {
+                continue;
+            }
             byte id = ActionId(rules, nextSet);
             BattleNativeAction action = actions.Single(candidate => candidate.Command == 241 && candidate.ActionId == id);
             bool finisher = IsFinisher(action);

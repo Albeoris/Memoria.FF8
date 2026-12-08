@@ -1,6 +1,7 @@
 using System.Reflection;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 
@@ -80,6 +81,11 @@ public sealed class ExpandedHostedDuelTests
         }
         GameWorld world = new(session, directory, sharedAssets: assets, applyEncounterMods: ordinaryFinisher ? (definition, _) => definition with
         {
+            Combatants = definition.Combatants.Select(actor => actor.Id == ZellId ? actor with
+            {
+                NativeLimit = actor.NativeLimit is { Command: 11 } limit ? WithEmptyRows(limit) : actor.NativeLimit,
+                NativeLimitFamilies = actor.NativeLimitFamilies?.Select(family => family.Definition.Command == 11 ? family with { Definition = WithEmptyRows(family.Definition) } : family).ToArray()
+            } : actor).ToArray(),
             NativeActions = definition.NativeActions.Select(action => action is { Command: 241, ActionId: < 6 }
                 ? action with { RawRecord = action.RawRecord.SetItem(17, (byte)(action.RawRecord[17] | 1)) }
                 : action).ToArray()
@@ -112,6 +118,16 @@ public sealed class ExpandedHostedDuelTests
             throw;
         }
         world.Dispose();
+
+        static BattleNativeLimitDefinition WithEmptyRows(BattleNativeLimitDefinition source)
+        {
+            var moves = source.DuelMoveSets.ToBuilder();
+            for (int row = 3; row < moves.Count; row += 4)
+            {
+                moves[row] = NativeBattleDuelRules.EmptySuccessor;
+            }
+            return source with { DuelMoveSets = moves.ToImmutable() };
+        }
     }
 
     private static void VerifyRejectedOpening(GameWorld world)
@@ -199,7 +215,11 @@ public sealed class ExpandedHostedDuelTests
         if (ordinaryFinisher)
         {
             AdvanceUntil(() => process.ActiveActionToken is null);
-            BattleNativeDuelChoice move = battle.GetNativeDuelChoices(ZellId).First(choice => choice.Finisher && choice.ActionId < 6);
+            IReadOnlyList<BattleNativeDuelChoice> choices = battle.GetNativeDuelChoices(ZellId);
+            Assert.Equal(2, choices.Count);
+            BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { });
+            Assert.Equal(choices.Where(choice => choice.Learned).Select(choice => choice.MoveSetId), hud.NativeDuelChoices.Select(choice => choice.MoveSetId));
+            BattleNativeDuelChoice move = choices.First(choice => choice.Finisher && choice.ActionId < 6);
             int priorHeaders = headers.Count;
             PostChoice(move);
             BattleNativeDuelState pendingClose = Assert.IsType<BattleNativeDuelState>(battle.GetNativeDuel(ZellId));

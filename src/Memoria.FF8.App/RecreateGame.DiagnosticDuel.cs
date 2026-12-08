@@ -98,7 +98,7 @@ internal sealed partial class RecreateGame
             for (int index = 1; index <= 3; index++)
             {
                 byte next = rules.DuelMoveSets[4 * current.Set + index];
-                if (next == byte.MaxValue || !visited.Add(next))
+                if (next == NativeBattleDuelRules.EmptySuccessor || !visited.Add(next))
                 {
                     continue;
                 }

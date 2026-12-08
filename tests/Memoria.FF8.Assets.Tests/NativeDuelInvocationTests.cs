@@ -8,6 +8,67 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeDuelInvocationTests
 {
     [Fact]
+    public void EmptyDuelRowsNeverReplaceTheLegitimateMoveZero()
+    {
+        using BattleAssets assets = new(TestResources.GameDirectory);
+        BattleNativeLimitDefinition installed = assets.ReadNativeLimitDefinition(1);
+        const byte moveSet = 1;
+        const byte end = NativeBattleDuelRules.EmptySuccessor;
+        BattleNativeLimitDefinition rules = installed with { DuelMoveSets = installed.DuelMoveSets.SetItem(4 * moveSet + 2, end) };
+        ImmutableArray<BattleNativeDuelChoice> choices = NativeBattleDuelRules.Choices(rules, moveSet, 1, assets.NativeActions);
+        Assert.Equal(new byte[] { 0, 6 }, choices.Select(choice => choice.MoveSetId));
+        BattleNativeDuelChoice zero = choices[0];
+        Assert.Equal(0, zero.ActionId);
+        Assert.True(zero.Learned);
+        Assert.False(choices[1].Learned);
+        Assert.Equal(0, NativeBattleDuelRules.ActionId(rules, 0));
+        Assert.Throws<InvalidDataException>(() => NativeBattleDuelRules.ActionId(rules, end));
+
+        BattleNativeDuelState state = new(moveSet, BattleTargetRequest.None, 400, 279, BattleNativeDuelPhase.Ready)
+        {
+            Selection1D28DEF = 254, WidgetPhase = 4, WidgetRevealQ12 = 4096, AutomaticCountdown = 31
+        };
+        int draws = 0;
+        ushort Draw()
+        {
+            draws++;
+            return 32767;
+        }
+        BattleNativeDuelState automatic = NativeBattleDuelRules.AdvanceWidget(state, true, 0, true, choices, Draw);
+        Assert.Equal((byte)0, automatic.Selection1D28DEF);
+        Assert.Equal(1, draws);
+
+        foreach (ushort pulse in zero.Buttons)
+        {
+            state = NativeBattleDuelRules.AdvanceWidget(state, true, pulse, false, choices, Draw);
+        }
+        Assert.Equal((byte)0, state.Selection1D28DEF);
+        Assert.Equal(BattleNativeDuelPhase.AwaitingEffect, state.Phase);
+        Assert.Equal(1, draws);
+    }
+
+    [Fact]
+    public void AllEmptyNativeDuelRowsHaveNoHiddenManualOrAutomaticChoice()
+    {
+        using BattleAssets assets = new(TestResources.GameDirectory);
+        BattleNativeLimitDefinition rules = assets.ReadNativeLimitDefinition(1);
+        const byte moveSet = 11;
+        Assert.Equal(8, NativeBattleDuelRules.ActionId(rules, moveSet));
+        ImmutableArray<BattleNativeDuelChoice> choices = NativeBattleDuelRules.Choices(rules, moveSet, 0x3FF, assets.NativeActions);
+        Assert.Empty(choices);
+        BattleNativeDuelState state = new(moveSet, BattleTargetRequest.None, 400, 279, BattleNativeDuelPhase.Ready)
+        {
+            Selection1D28DEF = 254, WidgetPhase = 4, WidgetRevealQ12 = 4096, AutomaticCountdown = 31
+        };
+        BattleNativeDuelState manual = NativeBattleDuelRules.AdvanceWidget(state, true, 0x40, false, choices, static () => throw new InvalidOperationException());
+        Assert.Equal((byte)254, manual.Selection1D28DEF);
+        Assert.Equal(BattleNativeDuelPhase.Ready, manual.Phase);
+        BattleNativeDuelState automatic = NativeBattleDuelRules.AdvanceWidget(state, true, 0, true, choices, static () => throw new InvalidOperationException());
+        Assert.Equal((byte)255, automatic.Selection1D28DEF);
+        Assert.Equal(BattleNativeDuelPhase.Finisher, automatic.Phase);
+    }
+
+    [Fact]
     public void Manual_native_matching_accepts_an_unlearned_finisher_and_uses_its_exact_button_words()
     {
         using GameAssets game = new(TestResources.GameDirectory);
@@ -72,7 +133,6 @@ public sealed class NativeDuelInvocationTests
         const ushort mask = 0x3B0;
         int setCount = rules.DuelMoveSets.Length / 4;
         BattleNativeDuelChoice[] moves = Enumerable.Range(0, setCount)
-            .Where(set => rules.DuelMoveSets.Skip(4 * set + 1).Take(3).All(target => target < setCount))
             .SelectMany(set => NativeBattleDuelRules.Choices(rules, (byte)set, 0, assets.NativeActions)).DistinctBy(choice => choice.ActionId).ToArray();
         Assert.Equal(0x3B0, moves.Where(move => (mask & (1 << move.ActionId)) != 0).Aggregate(0, (found, move) => found | 1 << move.ActionId));
         foreach (BattleNativeDuelChoice move in moves)
