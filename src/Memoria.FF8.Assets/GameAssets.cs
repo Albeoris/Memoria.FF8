@@ -16,7 +16,7 @@ public sealed partial class GameAssets : IDisposable
     private readonly IGameArchiveSource archiveSource;
     private readonly IResourceSource? ownedSource;
     private readonly string[] fieldNames;
-    private readonly Dictionary<int, FieldSoundEffectTable> fieldSoundEffects = [];
+    private readonly Dictionary<int, FieldSoundEffectTable?> fieldSoundEffects = [];
     private readonly IAssetOverrideSource? overrides;
     private readonly IModelOverrideSource? modelOverrides;
     private readonly ResourceService resources;
@@ -431,18 +431,29 @@ public sealed partial class GameAssets : IDisposable
 
     public FieldSoundEffectTable LoadFieldSoundEffects(int fieldId)
     {
-        if (fieldSoundEffects.TryGetValue(fieldId, out FieldSoundEffectTable? cached))
-        {
-            return cached;
-        }
+        return LoadOptionalFieldSoundEffects(fieldId, out string memberName) ?? throw new FileNotFoundException($"Original field sound table {memberName} is unavailable.");
+    }
+
+    public FieldSoundEffectTable? LoadOptionalFieldSoundEffects(int fieldId, out string memberName)
+    {
         if ((uint)fieldId >= fieldNames.Length || string.IsNullOrWhiteSpace(fieldNames[fieldId]))
         {
             throw new ArgumentOutOfRangeException(nameof(fieldId));
         }
         string name = fieldNames[fieldId];
-        string archivePath = $"field/{name}";
-        FieldSoundEffectTable table = FieldSoundEffectTable.Read(name + ".sfx", Read(archivePath, name + ".sfx"));
-        fieldSoundEffects.Add(fieldId, table);
+        memberName = name + ".sfx";
+        if (!fieldSoundEffects.TryGetValue(fieldId, out FieldSoundEffectTable? table))
+        {
+            try
+            {
+                table = FieldSoundEffectTable.Read(memberName, Read($"field/{name}", memberName));
+            }
+            catch (FileNotFoundException)
+            {
+                table = null;
+            }
+            fieldSoundEffects.Add(fieldId, table);
+        }
         return table;
     }
 

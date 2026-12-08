@@ -503,11 +503,13 @@ internal sealed partial class GameWorld : IDisposable
     private void LoadPinnedField(FieldAssets next, IDisposable lease, FieldTransition? arrival, System.Text.Json.JsonElement? snapshot, bool restoreDeparting, EventEngine.PreparedFieldRestore? preparedRestore)
     {
         Events.ReadNativeFieldRegistrationResources = () => next.NativeRegistration;
-        Events.ResolveFieldSoundEffectTable = () =>
+        NativeFieldSoundTable ReadFieldSoundTable(int fieldId)
         {
-            FieldSoundEffectTable table = assets.LoadFieldSoundEffects(next.Id);
-            return new NativeFieldSoundTable(table.MemberName, table.Sha256, table.EffectIds);
-        };
+            FieldSoundEffectTable? table = assets.LoadOptionalFieldSoundEffects(fieldId, out string memberName);
+            return new NativeFieldSoundTable(memberName, table?.Sha256, table?.EffectIds ?? []);
+        }
+        Events.ReadNativeFieldSoundTable = ReadFieldSoundTable;
+        Events.ResolveFieldSoundEffectTable = () => ReadFieldSoundTable(next.Id);
         Events.AnimationFrameCount = next.GetAnimationFrameCount;
         Events.ReadNativeEmptyAnimationTerminals = models => assets.ReadNativeEmptyAnimationTerminals(next, models);
         Events.ReadNativeEyes = model => (uint)model < next.Models.Count ? next.Models[model].NativeEyes : null;
@@ -635,6 +637,7 @@ internal sealed partial class GameWorld : IDisposable
                 Events.Restore(saved, preparedRestore);
             }
             Events.CompleteNativeFieldParticleMigration();
+            Events.BindNativeFieldSoundWord();
         }
         if (!legacyGameplayProjection && snapshot is not null && !session.HasActiveBattle && !HasRetiredWorldBattleFieldAllocation() && Events.Scene.NativeFieldRegistration is { } registration)
         {

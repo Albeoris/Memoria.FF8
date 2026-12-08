@@ -334,6 +334,9 @@ public sealed class SceneEventState
     public List<NativeFieldSoundRequest> NativeFieldSoundRequests { get; } = [];
     [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeRetainedFieldSoundWord? NativeFieldSoundWord { get; internal set; }
+    [JsonInclude]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeFieldParticlesState? NativeFieldParticles { get; internal set; }
     [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

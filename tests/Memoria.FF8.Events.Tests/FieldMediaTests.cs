@@ -101,7 +101,69 @@ internal static partial class Program
         JsonElement held = adjacent.Capture().GetProperty("Fibers").EnumerateArray().Single(f => f.GetProperty("ScriptId").GetInt32() == 1);
         Require(held.GetProperty("Stack").GetArrayLength() == 3 && adjacent.Scene.NativeFieldSoundRequests.Count == 0, "Unknown adjacent SFX index consumed original operands.");
 
+        RetainedFieldSoundWordContract();
         NativeDisplayOffsetContract();
+    }
+
+    private static void RetainedFieldSoundWordContract()
+    {
+        static NativeFieldSoundTable Table(int fieldId) => fieldId == 101
+            ? new NativeFieldSoundTable("source.sfx", new string('A', 64), [10228])
+            : new NativeFieldSoundTable($"field{fieldId}.sfx", null, []);
+
+        static EventEngine NewEngine() => new(CreateInitializedSession())
+        {
+            ReadNativeFieldSoundTable = Table,
+            ResolveGlobalSoundResource = MutedGlobalSample
+        };
+
+        static void Load(EventEngine engine, int fieldId, byte[] program)
+        {
+            engine.ResolveFieldSoundEffectTable = () => Table(fieldId);
+            engine.LoadField(fieldId, program, [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
+            engine.Step();
+        }
+
+        byte[] soundProgram = FieldMediaProgram((Jsm.Opcode.PSHN_L, 127), (Jsm.Opcode.PSHN_L, 64), (Jsm.Opcode.PSHN_L, 1), (Jsm.Opcode.EFFECTPLAY2, 0), (Jsm.Opcode.PSHN_L, 127), (Jsm.Opcode.PSHN_L, 64), (Jsm.Opcode.PSHN_L, 1), (Jsm.Opcode.EFFECTPLAY2, 1));
+        EventEngine original = NewEngine();
+        Load(original, 101, FieldMediaProgram());
+        JsonNode legacy = JsonNode.Parse(original.Capture().GetRawText())!;
+        legacy["Scene"]!.AsObject().Remove("NativeFieldSoundWord");
+        original.Restore(JsonSerializer.SerializeToElement(legacy));
+        original.BindNativeFieldSoundWord();
+        Require(original.Scene.NativeFieldSoundWord is { FieldId: 101, EffectId: 10228 }, "An older snapshot with a present original SFX table must recover the first DWORD from that table.");
+        Load(original, 102, FieldMediaProgram());
+        Load(original, 103, soundProgram);
+        EventEngine reopened = NewEngine();
+        Load(reopened, 103, soundProgram);
+        reopened.Restore(original.Capture());
+        original.Step();
+        reopened.Step();
+        Require(JsonElement.DeepEquals(original.Capture(), reopened.Capture()), "Independent restore lost the retained SFX DWORD through absent tables.");
+        Require(reopened.Scene.NativeFieldSoundRequests[0] is { TableHash: null, TableCount: 0, RetainedWord.FieldId: 101, Sound.OriginalEffectId: 10228 } &&
+            reopened.Scene.NativeFieldSoundRequests[1] is { TableHash: null, TableCount: 0, RetainedWord: null, Sound: null }, "Missing table must retain DWORD zero and reject positive indices at native count zero.");
+        JsonNode corrupt = JsonNode.Parse(reopened.Capture().GetRawText())!;
+        corrupt["Scene"]!["NativeFieldSoundWord"]!["EffectId"] = 42;
+        try
+        {
+            reopened.Restore(JsonSerializer.SerializeToElement(corrupt));
+            throw new InvalidOperationException("A forged retained DWORD was accepted.");
+        }
+        catch (InvalidDataException)
+        {
+        }
+
+        EventEngine cold = NewEngine();
+        Load(cold, 103, soundProgram);
+        try
+        {
+            cold.Step();
+            throw new InvalidOperationException("An unknown first DWORD was accepted.");
+        }
+        catch (EventScriptException) when (cold.LastFault?.Opcode == "EFFECTPLAY2")
+        {
+        }
+        Require(cold.Scene.NativeFieldSoundRequests.Count == 0, "An unresolved loader DWORD emitted a sound request.");
     }
 
     private static void NativeDisplayOffsetContract()

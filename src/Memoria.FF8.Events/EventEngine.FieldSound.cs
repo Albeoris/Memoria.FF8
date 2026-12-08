@@ -1,9 +1,15 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Events;
 
-public sealed record NativeFieldSoundTable(string MemberName, string Sha256, ImmutableArray<uint> EffectIds);
-public sealed record NativeFieldSoundRequest(int Version, int FieldId, string ProgramHash, int ObjectId, int ScriptId, int Operation, long Frame, int EffectIndex, string TableMember, string TableHash, int TableCount, uint RawVolume, uint RawPan, uint RawChannelMask, GlobalSoundRequest? Sound);
+public sealed record NativeFieldSoundTable(string MemberName, string? Sha256, ImmutableArray<uint> EffectIds);
+public sealed record NativeRetainedFieldSoundWord(int FieldId, string MemberName, string Sha256, uint EffectId);
+public sealed record NativeFieldSoundRequest(int Version, int FieldId, string ProgramHash, int ObjectId, int ScriptId, int Operation, long Frame, int EffectIndex, string TableMember, string? TableHash, int TableCount, uint RawVolume, uint RawPan, uint RawChannelMask, GlobalSoundRequest? Sound)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeRetainedFieldSoundWord? RetainedWord { get; init; }
+}
 public sealed record NativeMediaHistoryBoundary(int FieldSounds, int ParticleRequests);
 
 public sealed partial class EventEngine
@@ -11,6 +17,30 @@ public sealed partial class EventEngine
     private readonly Dictionary<long, (NativeFieldSoundRequest Request, Memoria.FF8.Runtime.NativeGlobalSoundProcess? Process)> preparedFieldSounds = [];
 
     public Func<NativeFieldSoundTable?>? ResolveFieldSoundEffectTable { get; set; }
+    public Func<int, NativeFieldSoundTable>? ReadNativeFieldSoundTable { get; set; }
+
+    public void BindNativeFieldSoundWord()
+    {
+        if (NativeRuntimeProfile is { IsVerified: true } && ReadNativeFieldSoundTable?.Invoke(FieldId) is { Sha256: { } hash } current && !current.EffectIds.IsDefaultOrEmpty)
+        {
+            Scene.NativeFieldSoundWord = new NativeRetainedFieldSoundWord(FieldId, current.MemberName, hash, current.EffectIds[0]);
+        }
+    }
+
+    private bool IsValidRetainedFieldSoundWord(NativeRetainedFieldSoundWord word)
+    {
+        if ((uint)word.FieldId > ushort.MaxValue || !IsNativeHash(word.Sha256) || !IsFieldSoundMember(word.MemberName))
+        {
+            return false;
+        }
+        return ReadNativeFieldSoundTable is null || ReadNativeFieldSoundTable(word.FieldId) is { } source &&
+            source.MemberName == word.MemberName && source.Sha256 == word.Sha256 && !source.EffectIds.IsDefaultOrEmpty && source.EffectIds[0] == word.EffectId;
+    }
+
+    private static bool IsFieldSoundMember(string? member)
+    {
+        return !string.IsNullOrWhiteSpace(member) && member.EndsWith(".sfx", StringComparison.OrdinalIgnoreCase);
+    }
 
     private static bool IsNativeHash(string? value)
     {
@@ -32,15 +62,16 @@ public sealed partial class EventEngine
         {
             return $"EFFECTPLAY2 field table: {exception.Message}";
         }
-        if (table is null || table.EffectIds.IsDefault || !IsNativeHash(table.Sha256) || string.IsNullOrWhiteSpace(table.MemberName) || !table.MemberName.EndsWith(".sfx", StringComparison.OrdinalIgnoreCase))
+        if (table is null || table.EffectIds.IsDefault || !IsFieldSoundMember(table.MemberName) || (table.Sha256 is null ? !table.EffectIds.IsEmpty : !IsNativeHash(table.Sha256)))
         {
             return "EFFECTPLAY2 requires original field SFX metadata";
         }
-        // Native51FF00 checks index>count, rather than >=count. Its equal-count
-        // access reads adjacent loader memory, whose identity is not established.
-        if (effectIndex == table.EffectIds.Length)
+        // Native 471010 resets the count on a missing table and retains the backing DWORDs.
+        // 51FF00 admits index == count. Only the first retained DWORD is represented here.
+        NativeRetainedFieldSoundWord? retained = table.EffectIds.IsEmpty && effectIndex == 0 ? Scene.NativeFieldSoundWord : null;
+        if (effectIndex == table.EffectIds.Length && retained is null)
         {
-            return "EFFECTPLAY2 equal-count index requires the original adjacent loader DWORD";
+            return "EFFECTPLAY2 equal-count index requires the original retained loader DWORD";
         }
         int[] arguments = fiber.Stack.Take(3).Reverse().ToArray();
         uint volume = unchecked((uint)arguments[0]);
@@ -48,7 +79,7 @@ public sealed partial class EventEngine
         uint rawMask = unchecked((uint)arguments[2]);
         GlobalSoundRequest? sound = null;
         PreparedGlobalSoundEmission? emission = null;
-        if (effectIndex >= 0 && effectIndex < table.EffectIds.Length)
+        if (retained is not null || effectIndex >= 0 && effectIndex < table.EffectIds.Length)
         {
             if (services.GlobalSoundProcess is not Memoria.FF8.Runtime.NativeGlobalSoundProcess process || !services.CanStoreGlobalSoundProcess)
             {
@@ -56,7 +87,7 @@ public sealed partial class EventEngine
             }
             try
             {
-                emission = PrepareGlobalSound(table.EffectIds[effectIndex], rawMask, unchecked((byte)pan), volume & 127, process);
+                emission = PrepareGlobalSound(retained?.EffectId ?? table.EffectIds[effectIndex], rawMask, unchecked((byte)pan), volume & 127, process);
                 sound = emission.Request;
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or ArgumentException or ArithmeticException or NotSupportedException)
@@ -64,7 +95,7 @@ public sealed partial class EventEngine
                 return $"EFFECTPLAY2 global descriptor: {exception.Message}";
             }
         }
-        preparedFieldSounds[fiber.Sequence] = (new NativeFieldSoundRequest(1, FieldId, programHash, fiber.ObjectId, fiber.Script.Id, fiber.Position, Frame, effectIndex, table.MemberName, table.Sha256, table.EffectIds.Length, volume, pan, rawMask, sound), emission?.Process);
+        preparedFieldSounds[fiber.Sequence] = (new NativeFieldSoundRequest(1, FieldId, programHash, fiber.ObjectId, fiber.Script.Id, fiber.Position, Frame, effectIndex, table.MemberName, table.Sha256, table.EffectIds.Length, volume, pan, rawMask, sound) { RetainedWord = retained }, emission?.Process);
         return null;
     }
 
@@ -97,10 +128,18 @@ public sealed partial class EventEngine
     private void ValidateFieldSoundCheckpoint(Checkpoint saved)
     {
         ValidateNativeMediaHistoryBoundary(saved.Scene);
+        if (saved.Scene.NativeFieldSoundWord is { } word && !IsValidRetainedFieldSoundWord(word))
+        {
+            throw new InvalidDataException("Saved native field SFX loader word has inconsistent source provenance.");
+        }
         foreach ((NativeFieldSoundRequest request, int index) in saved.Scene.NativeFieldSoundRequests.Select((request, index) => (request, index)))
         {
             bool rejected = request.EffectIndex < 0 || request.EffectIndex > request.TableCount;
-            if (request.Version != 1 || (uint)request.FieldId > ushort.MaxValue || !IsNativeHash(request.ProgramHash) || request.ObjectId < 0 || request.ScriptId < 0 || request.Operation < 0 || request.Frame < 0 || request.TableCount < 0 || !IsNativeHash(request.TableHash) || string.IsNullOrWhiteSpace(request.TableMember) || !request.TableMember.EndsWith(".sfx", StringComparison.OrdinalIgnoreCase) || request.EffectIndex == request.TableCount || rejected != (request.Sound is null))
+            bool validHash = request.TableHash is null ? request.TableCount == 0 : IsNativeHash(request.TableHash);
+            bool validIndex = request.RetainedWord is { } retained
+                ? request.TableCount == 0 && request.EffectIndex == 0 && request.Sound?.OriginalEffectId == retained.EffectId && IsValidRetainedFieldSoundWord(retained)
+                : request.EffectIndex != request.TableCount && rejected == (request.Sound is null);
+            if (request.Version != 1 || (uint)request.FieldId > ushort.MaxValue || !IsNativeHash(request.ProgramHash) || request.ObjectId < 0 || request.ScriptId < 0 || request.Operation < 0 || request.Frame < 0 || request.TableCount < 0 || !validHash || !IsFieldSoundMember(request.TableMember) || !validIndex)
             {
                 throw new InvalidDataException("Saved field SFX request has inconsistent table, operand or native range provenance.");
             }
@@ -117,6 +156,7 @@ public sealed partial class EventEngine
 
     private void CopyNativeMediaHistory(SceneEventState previous)
     {
+        Scene.NativeFieldSoundWord = previous.NativeFieldSoundWord;
         Scene.NativeFieldSoundRequests.AddRange(previous.NativeFieldSoundRequests);
         Scene.NativeParticleRequests.AddRange(previous.NativeParticleRequests);
         Scene.NativeMediaHistoryBoundary = new NativeMediaHistoryBoundary(Scene.NativeFieldSoundRequests.Count, Scene.NativeParticleRequests.Count);

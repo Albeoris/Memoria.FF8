@@ -241,6 +241,10 @@ public sealed partial class EventEngine
         Scene.AllSoundVolumeTransition = previousScene.AllSoundVolumeTransition;
         Scene.AllSoundVolume = previousScene.AllSoundVolume;
         CopyNativeMediaHistory(previousScene);
+        if (!restoringCheckpoint)
+        {
+            BindNativeFieldSoundWord();
+        }
         InitializeNativeFieldParticles(previousScene, coldNativeCamera);
         CopyNativeMusicLoad(previousScene, nativeRuntimeProfile, restoringCheckpoint);
         InitializePreviousField(previousFieldId);
