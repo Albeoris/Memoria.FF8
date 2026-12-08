@@ -74,7 +74,7 @@ public static partial class JunctionEncodedResources
         {
             PrepareBattleDatChunks(catalog, installed, language, selected, encountered, failures);
         }
-        foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Junction))
+        foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Junction || file.Format == ModFormat.Memoria && NativeDataResourceFiles.IsBattleModelTable(file.RelativePath)))
         {
             try
             {

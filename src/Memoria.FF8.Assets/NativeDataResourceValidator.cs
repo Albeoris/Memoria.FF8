@@ -88,6 +88,18 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
                 case NativeDataResourceKind.BattleEffectProgramSource:
                     NativeEffectProgramAliases.ValidateProgramSource(bytes);
                     break;
+                case NativeDataResourceKind.BattleActorSounds:
+                    if (bytes.Length != NativeBattleActorSounds.ExtendedByteLength)
+                    {
+                        throw new InvalidDataException("An external actor sound table must contain 216 rows of seven 32-bit sound IDs.");
+                    }
+                    break;
+                case NativeDataResourceKind.BattleScanCameras:
+                    if (bytes.Length != NativeBattleScanCameraProfile.ExtendedByteLength)
+                    {
+                        throw new InvalidDataException("An external Scan camera table must contain 262 rows of 16 bytes.");
+                    }
+                    break;
                 case NativeDataResourceKind.BattleSound:
                     NativeBattleModuleSound.ValidateSelectedOgg(bytes);
                     break;

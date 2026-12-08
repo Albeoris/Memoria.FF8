@@ -34,6 +34,12 @@ public static class NativeBattleScanModelSelection
         return models.Owners.First(ring.Contains);
     }
 
+    internal static ushort CameraRow(BattleActorModels models, BattleModelOwner source, Func<BattleModelOwner, byte> readResourceSequence, bool extended)
+    {
+        byte identity = ReadCategory(models.Get(source));
+        return extended && identity >= 160 ? (ushort)(identity + 6) : Category84D410(models, source, readResourceSequence);
+    }
+
     public static byte Category84D410(BattleActorModels models, BattleModelOwner source, Func<BattleModelOwner, byte> readResourceSequence)
     {
         NativeBattleGraphicsModel model = models.Get(source);

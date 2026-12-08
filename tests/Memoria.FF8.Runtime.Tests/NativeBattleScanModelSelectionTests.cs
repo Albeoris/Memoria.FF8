@@ -54,6 +54,16 @@ public sealed class NativeBattleScanModelSelectionTests
     }
 
     [Theory]
+    [InlineData(0x24, 160)]
+    [InlineData(160, 166)]
+    [InlineData(255, 261)]
+    public void ExtendedCameraTableKeepsTheSixAlternateRowsAheadOfNewModels(byte category, ushort expected)
+    {
+        BattleActorModels models = Models().Set(Source, new(0) { ModelId4 = category, SequenceState = new() { MeshMask124 = uint.MaxValue } });
+        Assert.Equal(expected, NativeBattleScanModelSelection.CameraRow(models, Source, _ => throw new InvalidDataException(), extended: true));
+    }
+
+    [Theory]
     [InlineData(0x24, 0xFFFFFFFFu, 0xA0)]
     [InlineData(0x25, 0xFFFFFFFFu, 0xA0)]
     [InlineData(0x24, 0xFFFFFFFEu, 0x24)]

@@ -51,6 +51,10 @@ public sealed partial class GameAssets
         bool showStatusDuringEffects = (ReadStatusDisplayPolicy() & 4) != 0;
         var barriers = NativeBattleStatusBarrierResources.Read(resources);
         var selected = nativeBattleGraphicsRules.WithStatusBarriers(barriers);
+        if (resources.ReadOptionalEncoded(NativeTableResources.BattleActorSounds) is { } sounds)
+        {
+            selected = selected with { ActorSounds1120 = NativeMusicCatalog.DecodeBattleActorSounds(sounds) };
+        }
         selectedBattleGraphicsRules = showStatusDuringEffects || stageMotion is not null || presentationHostRate is not null
             ? selected with { ShowStatusDuringEffects = showStatusDuringEffects, StageMotion = stageMotion, PresentationHostRate = presentationHostRate }
             : selected;

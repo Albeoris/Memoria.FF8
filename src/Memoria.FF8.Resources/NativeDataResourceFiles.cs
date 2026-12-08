@@ -20,15 +20,33 @@ public enum NativeDataResourceKind
     BattleEffectTim,
     BattleCinematicFile,
     BattleEffectProgramSource,
-    BattleSound
+    BattleSound,
+    BattleActorSounds,
+    BattleScanCameras
 }
 
 /// <summary>Canonical native binary resource families with independently validated layouts.</summary>
 public static class NativeDataResourceFiles
 {
+    public const string BattleActorSoundsPath = "exe/battle_actor_sounds.bin";
+    public const string BattleScanCamerasPath = "exe/battle_scan_cameras.bin";
+
+    public static bool IsBattleModelTable(string path)
+    {
+        return path.Equals(BattleActorSoundsPath, StringComparison.OrdinalIgnoreCase) || path.Equals(BattleScanCamerasPath, StringComparison.OrdinalIgnoreCase);
+    }
+
     public static NativeDataResourceKind? Classify(ResourceKey key)
     {
         string path = key.Path;
+        if (path == BattleActorSoundsPath)
+        {
+            return NativeDataResourceKind.BattleActorSounds;
+        }
+        if (path == BattleScanCamerasPath)
+        {
+            return NativeDataResourceKind.BattleScanCameras;
+        }
         if (path == "main/init.out")
         {
             return NativeDataResourceKind.InitialData;

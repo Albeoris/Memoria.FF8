@@ -8,7 +8,7 @@ public static partial class NativeBattleEffect68Lower
 {
     private static (ushort Category, NativeBattleScanByteOwner Profile) Profile(NativeBattleEffect68Frame frame, BattleModelOwner actor, NativeBattleEffect68Resources resources, NativeBattleEffect68Inputs inputs)
     {
-        byte category = NativeBattleScanModelSelection.Category84D410(inputs.ReadActorModels(frame), actor, owner => inputs.ReadResourceSequence(frame, owner));
+        ushort category = NativeBattleScanModelSelection.CameraRow(inputs.ReadActorModels(frame), actor, owner => inputs.ReadResourceSequence(frame, owner), resources.SelectedScanCameraRows.HasValue);
         NativeBattleScanCameraProfile profile = resources.ReadCameraProfile(category);
         return (category, new(profile.Bytes, Enumerable.Repeat(true, 16).ToImmutableArray()));
     }

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Resources;
 
@@ -9,11 +10,27 @@ public sealed partial class GameAssets
     private long nativeScanTextGeneration = -1;
     private readonly Dictionary<ushort, NativeBattleScanCameraProfile> nativeScanCameraProfiles = [];
 
+    private long scanCameraGeneration = -1;
+    private ImmutableArray<byte>? selectedScanCameraRows;
+
+    private ImmutableArray<byte>? ReadSelectedScanCameraRows()
+    {
+        long generation = resources.CatalogGeneration;
+        if (scanCameraGeneration != generation)
+        {
+            selectedScanCameraRows = resources.ReadOptionalEncoded(NativeTableResources.BattleScanCameras)?.ToImmutableArray();
+            nativeScanCameraProfiles.Clear();
+            scanCameraGeneration = generation;
+        }
+        return selectedScanCameraRows;
+    }
+
     public NativeBattleScanCameraProfile ReadNativeScanCameraProfile(ushort category)
     {
+        ImmutableArray<byte>? rows = ReadSelectedScanCameraRows();
         if (!nativeScanCameraProfiles.TryGetValue(category, out NativeBattleScanCameraProfile? profile))
         {
-            profile = NativeBattleScanTextResourcesReader.ReadCameraProfile(ReadNativeMemory(), category);
+            profile = rows is { } selected ? NativeBattleScanCameraProfile.FromTable(selected, category) : NativeBattleScanTextResourcesReader.ReadCameraProfile(ReadNativeMemory(), category);
             nativeScanCameraProfiles.Add(category, profile);
         }
         return profile;

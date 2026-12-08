@@ -55,6 +55,6 @@ public sealed partial class GameAssets
             using IFlArchive magic = OpenArchive("magic");
             nativeEffect68Resources = NativeBattleEffect68ResourcesReader.Read(ReadNativeExecutable(), new("mag039-067.tim", Read(magic, "mag039-067.tim").ToImmutableArray()));
         }
-        return nativeEffect68Resources;
+        return ReadSelectedScanCameraRows() is { } rows ? nativeEffect68Resources with { SelectedScanCameraRows = rows } : nativeEffect68Resources;
     }
 }

@@ -162,8 +162,9 @@ public sealed partial class BattlePresentationProcess
         }
         NativeBattleScanViewerProfile Profile(NativeBattleScanFrame current, BattleModelOwner actor)
         {
-            ushort category = hostOwnsScanResults ? (ushort)0 : NativeBattleScanModelSelection.Category84D410(graphics.ActorModels, actor, ReadResourceSequence);
-            NativeBattleScanCameraProfile profile = current.Effect.Binding.ScanCameraProfiles?.Single(item => item.Category == category) ?? throw new NotSupportedException("Native Scan requires its original category camera profile.");
+            var profiles = current.Effect.Binding.ScanCameraProfiles ?? throw new NotSupportedException("Scan requires its selected camera profiles.");
+            ushort category = hostOwnsScanResults ? (ushort)0 : NativeBattleScanModelSelection.CameraRow(graphics.ActorModels, actor, ReadResourceSequence, profiles.Length == NativeBattleScanCameraProfile.ExtendedCount);
+            NativeBattleScanCameraProfile profile = profiles.Single(item => item.Category == category);
             NativeBattleScanByteOwner bytes = new(profile.Bytes, Enumerable.Repeat(true, 16).ToImmutableArray());
             if (hostOwnsScanResults)
             {

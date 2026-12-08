@@ -35,7 +35,7 @@ public sealed partial class BattlePresentationProcess
         NativeBattleGraphicsResource resource = binding.Resource;
         byte soundModel = binding.ModelId < 16 ? resource.SequenceSoundModelId ?? resource.CombatStyleModelId ?? binding.ModelId : binding.ModelId;
         byte triggerModel = binding.ModelId < 16 ? resource.CombatStyleModelId ?? binding.ModelId : binding.ModelId;
-        if (includeGunblade && triggerModel < 160)
+        if (includeGunblade && triggerModel < actorSounds.Length / NativeBattleActorSounds.SlotsPerModel)
         {
             effects.Add(NativeBattleTriggerAudio.ReadEffect(triggerModel, actorSounds));
         }

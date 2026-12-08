@@ -6,6 +6,8 @@ namespace Memoria.FF8.Runtime;
 
 public sealed record NativeBattleEffect68Resources(NativeBattleEffectInitializerAsset MainTim, uint Sound, ImmutableDictionary<uint, NativeBattleStaticMeshResource> Meshes, ImmutableDictionary<uint, NativeBattleModuleResource> Sprites, ImmutableDictionary<uint, ImmutableArray<byte>> VertexBanks, ImmutableDictionary<uint, ImmutableArray<byte>> StaticFronts)
 {
+    public ImmutableArray<byte>? SelectedScanCameraRows { get; init; }
+
     public NativeBattleStaticMeshResource ReadMesh(uint address) => Meshes.TryGetValue(address, out NativeBattleStaticMeshResource? source) ? source : throw new NotSupportedException($"Effect68 mesh 0x{address:X8} is unsupported.");
     public NativeBattleModuleResource Sprite(uint address) => Sprites.TryGetValue(address, out NativeBattleModuleResource? source) ? source : throw new NotSupportedException($"Effect68 sprite 0x{address:X8} is unsupported.");
     public NativeBattleModuleResource ReadSprite(uint address) => Sprite(address);
@@ -33,6 +35,10 @@ public sealed record NativeBattleEffect68Resources(NativeBattleEffectInitializer
 
     public NativeBattleScanCameraProfile ReadCameraProfile(ushort category)
     {
+        if (SelectedScanCameraRows is { } selected)
+        {
+            return NativeBattleScanCameraProfile.FromTable(selected, category);
+        }
         if (category >= ProfileCount)
         {
             throw new InvalidDataException("Effect68 camera category leaves its original profile directory.");

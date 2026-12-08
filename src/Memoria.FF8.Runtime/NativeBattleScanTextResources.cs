@@ -2,7 +2,21 @@ using System.Collections.Immutable;
 
 namespace Memoria.FF8.Runtime;
 
-public sealed record NativeBattleScanCameraProfile(ushort Category, uint Address, ImmutableArray<byte> Bytes);
+public sealed record NativeBattleScanCameraProfile(ushort Category, uint Address, ImmutableArray<byte> Bytes)
+{
+    public const int ExtendedCount = 262;
+    public const int RowSize = 16;
+    public const int ExtendedByteLength = ExtendedCount * RowSize;
+
+    public static NativeBattleScanCameraProfile FromTable(ImmutableArray<byte> bytes, ushort index)
+    {
+        if (bytes.IsDefault || bytes.Length != ExtendedByteLength || index >= ExtendedCount)
+        {
+            throw new InvalidDataException("A selected Scan camera requires a complete table and a valid row.");
+        }
+        return new(index, 0, bytes.Slice(index * RowSize, RowSize));
+    }
+}
 
 /// <summary>Original Scan description bytecode; presentation uses the application's system fonts.</summary>
 public sealed record NativeBattleScanTextResources(ImmutableArray<ushort> DescriptionOffsets, ImmutableArray<byte> DescriptionBytes)

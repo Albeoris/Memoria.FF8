@@ -113,10 +113,14 @@ public sealed partial class BattlePresentationProcess
         {
             int frame = task.ReadWord(12);
             NativeBattleGraphicsModel actor = graphics.ActorModels.Get(caster);
-            if ((frame is 20 or 40) && actor.ModelId4 is < 160)
+            if ((frame is 20 or 40) && actor.ModelId4 is byte model && model < NativeBattleActorSounds.ExtendedModels)
             {
-                uint sound = this.resources.NativeGraphics!.Rules.ActorSounds1120!.Value[actor.ModelId4.Value * 7];
-                PublishNativeModuleSound(new(sound, 0, null) { Pan = 128 });
+                var sounds = this.resources.NativeGraphics!.Rules.ActorSounds1120 ?? throw new NotSupportedException("Landing requires the native actor sound table.");
+                if (model < sounds.Length / NativeBattleActorSounds.SlotsPerModel)
+                {
+                    uint sound = sounds[model * NativeBattleActorSounds.SlotsPerModel];
+                    PublishNativeModuleSound(new(sound, 0, null) { Pan = 128 });
+                }
             }
             if (frame < 85)
             {

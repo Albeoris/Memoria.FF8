@@ -37,16 +37,20 @@ public static class NativeBattleSequenceAudio
         if (sound.ActorSound && !overridden)
         {
             //5015A0 returns without calling46B2A0 when either original operand is outside its table.
-            if (identity >= 160 || sound.SoundId >= 7)
+            if (sound.SoundId >= NativeBattleActorSounds.SlotsPerModel || identity >= NativeBattleActorSounds.ExtendedModels || identity >= NativeBattleActorSounds.OriginalModels && actorSounds1120 is null)
             {
                 return null;
             }
             ImmutableArray<uint> table = actorSounds1120 ?? throw new NotSupportedException("Native5015A0 requires the authenticated B8A418 actor sound table.");
-            if (table.IsDefault || table.Length != 160 * 7)
+            if (!NativeBattleActorSounds.IsValid(table))
             {
-                throw new InvalidDataException("Native5015A0 actor sound table requires1120 DWORDs.");
+                throw new InvalidDataException("Native5015A0 actor sound table requires seven sound IDs for each supported actor identity.");
             }
-            effect = table[identity * 7 + sound.SoundId];
+            if (identity >= table.Length / NativeBattleActorSounds.SlotsPerModel)
+            {
+                return null;
+            }
+            effect = table[identity * NativeBattleActorSounds.SlotsPerModel + sound.SoundId];
         }
         //Zero is an original sound ID too:5015A0/501740 do not suppress its46B2A0 call.
         return effect;

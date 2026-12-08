@@ -6,6 +6,8 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeTableResources
 {
+    public static ResourceKey BattleActorSounds { get; } = new(NativeDataResourceFiles.BattleActorSoundsPath);
+    public static ResourceKey BattleScanCameras { get; } = new(NativeDataResourceFiles.BattleScanCamerasPath);
     public static ResourceKey ScanText { get; } = new("text/enemy-scan");
     public static ResourceKey CardDefinitions { get; } = new("tables/triple-triad-definitions");
     public static ResourceKey CardNames { get; } = new("text/card-names");
