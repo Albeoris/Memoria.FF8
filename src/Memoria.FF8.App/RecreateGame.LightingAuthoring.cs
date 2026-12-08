@@ -595,9 +595,8 @@ internal sealed partial class RecreateGame
         return lightingEditor!.Viewport.Map(bounds.Width, bounds.Height, world!.RenderWidth, world.RenderHeight);
     }
 
-    private void DrawLightingField(Rectangle bounds)
+    private void DrawLightingField(Rectangle bounds, Texture2D texture)
     {
-        Texture2D texture = PresentedFieldTexture;
         LightingEditorViewportMapping mapping = lightingEditor!.Viewport.Map(bounds.Width, bounds.Height, texture.Width, texture.Height);
         Microsoft.Xna.Framework.Vector2 position = new(bounds.X + mapping.FrameOrigin.X, bounds.Y + mapping.FrameOrigin.Y);
         Microsoft.Xna.Framework.Vector2 scale = new(mapping.FieldScale.X, mapping.FieldScale.Y);

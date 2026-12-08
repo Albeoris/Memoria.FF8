@@ -59,8 +59,9 @@ internal sealed partial class RecreateGame
             return;
         }
         bool battlePresented = ActiveBattle is not null && battleScene is not null && ReferenceEquals(ActiveBattle, texturePresentedBattle);
-        bool fieldPresented = ActiveBattle is null && world?.CanPresentCurrentField == true && field?.Id == session.State.FieldId && texturePresentedScene == SceneKind.Field && texturePresentedField == session.State.FieldId && ReferenceEquals(world, texturePresentedWorldOwner);
-        bool worldPresented = ActiveBattle is null && world?.WorldScene is { IsPresentationDeferred: false } scene && texturePresentedScene == SceneKind.WorldMap && ReferenceEquals(scene, texturePresentedWorld) && ReferenceEquals(world, texturePresentedWorldOwner);
+        bool hasFieldSurface = PresentedFieldTexture is not null;
+        bool fieldPresented = hasFieldSurface && ActiveBattle is null && world?.CanPresentCurrentField == true && field?.Id == session.State.FieldId && texturePresentedScene == SceneKind.Field && texturePresentedField == session.State.FieldId && ReferenceEquals(world, texturePresentedWorldOwner);
+        bool worldPresented = hasFieldSurface && ActiveBattle is null && world?.WorldScene is { IsPresentationDeferred: false } scene && texturePresentedScene == SceneKind.WorldMap && ReferenceEquals(scene, texturePresentedWorld) && ReferenceEquals(world, texturePresentedWorldOwner);
         bool exclusive = startup.Active || worldTransfer is not null || crossoverSetup is not null || modelBrowser is not null || textureBrowser is not null || sceneInspector is not null || battleDebug is not null || lightingEditor is not null || localizationWorkbench.CapturesSimulation || authoringCandidates is not null || gameMenus is { IsOpen: true, IsDemo: true };
         if (!TextureSceneEligibility.CanCapture(session.State.Scene, InFf7, battlePresented, fieldPresented, worldPresented, fieldFaulted || fieldRenderFaulted, exclusive, options.SoftwareRenderer))
         {

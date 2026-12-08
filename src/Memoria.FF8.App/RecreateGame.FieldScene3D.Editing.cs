@@ -415,11 +415,10 @@ internal sealed partial class RecreateGame
 
     private void DrawScene3DPreview(Microsoft.Xna.Framework.Rectangle bounds)
     {
-        if (scene3DDraft is null || gameMenus?.ScreenId is not (Scene3DEditorScreen or "field-scene-3d-placement" or "field-scene-3d-modules"))
+        if (scene3DDraft is null || gameMenus?.ScreenId is not (Scene3DEditorScreen or "field-scene-3d-placement" or "field-scene-3d-modules") || PresentedFieldTexture is not { } surface)
         {
             return;
         }
-        var surface = PresentedFieldTexture;
         var canvas = gameMenus.GetScene3DWorkshopCanvas();
         if (canvas.IsEmpty)
         {

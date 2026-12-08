@@ -185,7 +185,7 @@ internal sealed partial class RecreateGame
         autoPlay?.BindSession(nextSession);
         worldSimulationOwner = null;
         worldSimulationClock.Reset();
-        fieldGpuPresented = false;
+        presentedFieldTexture = null;
         worldPresentationDeferred = false;
         fieldSeconds = 0;
         previousWorld?.Dispose();

@@ -323,7 +323,7 @@ internal sealed partial class RecreateGame
         {
             return (layout, new PixelBounds(0, 0, layout.OutputWidth, layout.OutputHeight));
         }
-        if (!EditorCanInspect || editorSurface is null || !CanDrawFieldSurface() || !ReferenceEquals(texturePresentedWorldOwner, world) || world?.EditorFieldRenderer is not { } renderer)
+        if (!EditorCanInspect || editorSurface is null || ReadDrawableFieldTexture() is null || !ReferenceEquals(texturePresentedWorldOwner, world) || world?.EditorFieldRenderer is not { } renderer)
         {
             return null;
         }

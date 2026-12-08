@@ -85,8 +85,13 @@ internal sealed partial class RecreateGame
         battleEntryCapture = PresentedFieldTexture;
         battleEntryPrevious?.Dispose();
         battleEntryNext?.Dispose();
-        battleEntryPrevious = new RenderTarget2D(GraphicsDevice, battleEntryCapture.Width, battleEntryCapture.Height);
-        battleEntryNext = new RenderTarget2D(GraphicsDevice, battleEntryCapture.Width, battleEntryCapture.Height);
+        battleEntryPrevious = null;
+        battleEntryNext = null;
+        if (battleEntryCapture is { } capture)
+        {
+            battleEntryPrevious = new RenderTarget2D(GraphicsDevice, capture.Width, capture.Height);
+            battleEntryNext = new RenderTarget2D(GraphicsDevice, capture.Width, capture.Height);
+        }
         battleEntryRenderedCounter = -1;
         battleEntryStarted = Stopwatch.GetTimestamp();
         battleEntryCallbackStarted = battleEntryStarted;
@@ -479,6 +484,11 @@ internal sealed partial class RecreateGame
 
     private void DrawBattleEntry(GameTime gameTime)
     {
+        if (battleEntryCapture is not { IsDisposed: false } || battleEntryPrevious is not { IsDisposed: false } || battleEntryNext is not { IsDisposed: false })
+        {
+            DrawBattleEntrySurface(gameTime, null);
+            return;
+        }
         while (battleEntryRenderedCounter < battleEntryTransition!.Counter)
         {
             RenderBattleEntryCallback(battleEntryTransition.Sample(battleEntryRenderedCounter + 1));
@@ -486,15 +496,18 @@ internal sealed partial class RecreateGame
         DrawBattleEntrySurface(gameTime, battleEntryPrevious!);
     }
 
-    private void DrawBattleEntrySurface(GameTime gameTime, Texture2D surface)
+    private void DrawBattleEntrySurface(GameTime gameTime, Texture2D? surface)
     {
         Rectangle bounds = GraphicsDevice.Viewport.Bounds;
-        PixelBounds fit = ViewportLayout.Fit(surface.Width, surface.Height, bounds.Width, bounds.Height);
         BeginMeasuredFrame();
         GraphicsDevice.Clear(Color.Black);
         text.BeginFrame();
         batch.Begin(samplerState: SamplerState.LinearClamp);
-        batch.Draw(surface, new Rectangle(fit.X, fit.Y, fit.Width, fit.Height), Color.White);
+        if (surface is { IsDisposed: false })
+        {
+            PixelBounds fit = ViewportLayout.Fit(surface.Width, surface.Height, bounds.Width, bounds.Height);
+            batch.Draw(surface, new Rectangle(fit.X, fit.Y, fit.Width, fit.Height), Color.White);
+        }
         DrawFps(bounds);
         if (authoringExitRequested)
         {

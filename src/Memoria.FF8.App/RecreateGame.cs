@@ -57,10 +57,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
     private Texture2D fieldTexture = null!;
     private GpuTriangleRenderer? fieldGpu;
     private GpuTriangleRenderer? battleGpu;
-    private bool fieldGpuPresented;
+    private Texture2D? presentedFieldTexture;
     private FieldSideBarBlur? fieldSideBarBlur;
     private PixelBounds? presentedFieldContentBounds;
-    private Texture2D PresentedFieldTexture => fieldGpuPresented ? fieldGpu!.Target : fieldTexture;
+    private Texture2D? PresentedFieldTexture => presentedFieldTexture is { IsDisposed: false } texture ? texture : null;
     private DialogueState? presentedDialogue;
     private int selectedChoice;
     private string enteredName = "Squall";
@@ -1496,7 +1496,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         capturingControls = false;
         uiMovieSuspended = false;
         resumeGameplayAudio = false;
-        fieldGpuPresented = false;
+        presentedFieldTexture = null;
         playerLoadSurfacePending = preparedWorld is not null;
         worldPresentationDeferred = false;
         presentedDialogue = null;
@@ -1805,7 +1805,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 CanPresentCurrentField = world?.CanPresentCurrentField,
                 FieldCallbackClock = events?.Scene.FieldCallbackClock,
                 MovieMaskPlayback = events?.Scene.NativeMovieMask?.Playback,
-                FieldGpuPresented = fieldGpuPresented,
+                FieldGpuPresented = PresentedFieldTexture is RenderTarget2D,
                 FieldGpuPresentationVersion = fieldGpu?.PresentationVersion
             },
             ExamTimer = session.State.ExamTimer is NativeExamTimerState timer ? new { timer.DisplayEnabled, timer.DisplayX, timer.DisplayY, Text = timer.FieldDisplayText(), RemainingMinimum = timer.Alternatives.Min(alternative => alternative.Remaining), RemainingMaximum = timer.Alternatives.Max(alternative => alternative.Remaining) } : null,
@@ -1887,13 +1887,17 @@ internal sealed partial class RecreateGame : GamePresentationHost
         FieldCamera? sceneInspectionCamera = Scene3DInspectionCamera();
         FieldCamera? inspectionCamera = lightingEditor is { InspectionView: true } && world.Field is { } inspectionField ? lightingEditor.InspectionCamera(inspectionField.GetCamera(world.Events.Scene.CameraIndex)) : sceneInspectionCamera;
         byte[] pixels = world.Render(lightingEditor is not null ? lightingFrozenTime : scene3DDraft is not null ? scene3DFrozenTime : elapsed, uiPreferences.RareCardMarkers, fieldGpu, worldInterpolation, fieldInterpolation, smoothField, uiPreferences.NativeFieldShadows, inspectionCamera, lightingEditor?.PreviewInspectionBackdrop == true || sceneInspectionCamera is not null, events?.PendingTripleTriad is null ? null : uiTheme);
+        if (world.ActiveTripleTriad is not null)
+        {
+            return;
+        }
         double renderMilliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         started = Stopwatch.GetTimestamp();
         if (fieldGpu is null)
         {
             fieldTexture.SetData(pixels);
         }
-        fieldGpuPresented = fieldGpu is not null;
+        presentedFieldTexture = fieldGpu?.Target ?? fieldTexture;
         texturePresentedScene = session.State.Scene;
         presentedFieldContentBounds = texturePresentedScene == SceneKind.Field ? world.FieldContentBounds : null;
         texturePresentedField = world.Field?.Id ?? -1;
@@ -1945,14 +1949,17 @@ internal sealed partial class RecreateGame : GamePresentationHost
             DrawBattleEntry(gameTime);
             return;
         }
-        if ((autoPlayBattleEntrySurface ?? (autoPlay?.FieldRestorePending == true ? PresentedFieldTexture : null)) is { } suspendedSurface)
+        if (autoPlayBattleEntryPreparation is not null || autoPlay?.FieldRestorePending == true)
         {
-            DrawBattleEntrySurface(gameTime, suspendedSurface);
+            DrawBattleEntrySurface(gameTime, autoPlayBattleEntrySurface ?? PresentedFieldTexture);
             return;
         }
         UpdateLocationWindowTitle();
         // Catch-up updates advance the VM only. Rasterize once for the frame actually presented.
-        if (!updateSave.Paused && ActiveBattle is null && world?.ActiveTripleTriad is null && (gameMenus?.IsOpen != true || scene3DDraft is not null) && !fieldFaulted && !fieldRenderFaulted && world is not null && (session.State.Scene == SceneKind.WorldMap || world.CanPresentCurrentField))
+        // A device reset can discard the held frame while menus or an update save freeze gameplay.
+        bool restoreFieldSurface = presentedFieldTexture is { IsDisposed: true };
+        bool renderFieldSurface = restoreFieldSurface || !updateSave.Paused && (gameMenus?.IsOpen != true || scene3DDraft is not null);
+        if (renderFieldSurface && ActiveBattle is null && world?.ActiveTripleTriad is null && !fieldFaulted && !fieldRenderFaulted && world is not null && (session.State.Scene == SceneKind.WorldMap || world.CanPresentCurrentField))
         {
             try
             {
@@ -1971,7 +1978,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
                             }
                             fieldTexture.SetData(moviePixels);
                         }
-                        fieldGpuPresented = fieldGpu is not null;
+                        presentedFieldTexture = fieldGpu?.Target ?? fieldTexture;
                         break;
                     case FieldPresentationRenderer.Field:
                         using (diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.SceneRender))
@@ -2054,28 +2061,27 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             if (!fieldRenderFaulted)
             {
-                if (world?.Field is not null)
-                {
-                    Texture2D surface = PresentedFieldTexture;
-                    PixelBounds fit = ViewportLayout.Fit(surface.Width, surface.Height, bounds.Width, bounds.Height);
-                    Rectangle target = new(bounds.X + fit.X, bounds.Y + fit.Y, fit.Width, fit.Height);
-                    batch.Draw(surface, target, Color.White);
-                    if (world.MovieContentBounds is { } content)
-                    {
-                        movie.DrawSubtitles(batch, target, content, surface);
-                    }
-                }
-                else
+                if (world?.Field is null)
                 {
                     movie.Draw(batch, bounds);
                 }
+                else if (PresentedFieldTexture is { } movieSurface)
+                {
+                    PixelBounds fit = ViewportLayout.Fit(movieSurface.Width, movieSurface.Height, bounds.Width, bounds.Height);
+                    Rectangle target = new(bounds.X + fit.X, bounds.Y + fit.Y, fit.Width, fit.Height);
+                    batch.Draw(movieSurface, target, Color.White);
+                    if (world.MovieContentBounds is { } content)
+                    {
+                        movie.DrawSubtitles(batch, target, content, movieSurface);
+                    }
+                }
             }
         }
-        else if (CanDrawFieldSurface() && (session.State.Scene == SceneKind.WorldMap || session.State.Scene == SceneKind.Field && world?.Field is not null))
+        else if ((session.State.Scene == SceneKind.WorldMap || session.State.Scene == SceneKind.Field && world?.Field is not null) && ReadDrawableFieldTexture() is { } sceneSurface)
         {
             if (lightingEditor is not null)
             {
-                DrawLightingField(bounds);
+                DrawLightingField(bounds, sceneSurface);
             }
             else
             {
@@ -2086,8 +2092,8 @@ internal sealed partial class RecreateGame : GamePresentationHost
                     sceneInspector.TextScale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
                     fieldBounds = SceneInspectorPreviewBounds(sceneInspector, bounds);
                 }
-                PixelBounds fit = ViewportLayout.Fit(PresentedFieldTexture.Width, PresentedFieldTexture.Height, fieldBounds.Width, fieldBounds.Height);
-                batch.Draw(PresentedFieldTexture, new Rectangle(fieldBounds.X + fit.X, fieldBounds.Y + fit.Y, fit.Width, fit.Height), Color.White);
+                PixelBounds fit = ViewportLayout.Fit(sceneSurface.Width, sceneSurface.Height, fieldBounds.Width, fieldBounds.Height);
+                batch.Draw(sceneSurface, new Rectangle(fieldBounds.X + fit.X, fieldBounds.Y + fit.Y, fit.Width, fit.Height), Color.White);
                 if (fieldSideBars is { } sideBars)
                 {
                     fieldSideBarBlur!.Draw(batch, sideBars.Left, sideBars.Right);
@@ -2181,12 +2187,11 @@ internal sealed partial class RecreateGame : GamePresentationHost
     {
         if (!uiPreferences.BlurFieldSideBars || startup.Active || presentBattle || world?.Field is null || world.ActiveTripleTriad is not null ||
             fieldEditor?.IsAuthoringPreview == true || lightingEditor is not null || sceneInspector is not null || scene3DDraft is not null ||
-            session.State.Scene != SceneKind.Field || texturePresentedScene != SceneKind.Field || !ReferenceEquals(texturePresentedWorldOwner, world) || !CanDrawFieldSurface() ||
+            session.State.Scene != SceneKind.Field || texturePresentedScene != SceneKind.Field || !ReferenceEquals(texturePresentedWorldOwner, world) || ReadDrawableFieldTexture() is not { } surface ||
             presentedFieldContentBounds is not { Width: > 0, Height: > 0 } content)
         {
             return null;
         }
-        Texture2D surface = PresentedFieldTexture;
         Viewport viewport = GraphicsDevice.Viewport;
         PixelBounds fit = ViewportLayout.Fit(surface.Width, surface.Height, viewport.Width, viewport.Height);
         Rectangle target = new(viewport.X + fit.X, viewport.Y + fit.Y, fit.Width, fit.Height);
@@ -2200,11 +2205,19 @@ internal sealed partial class RecreateGame : GamePresentationHost
         return (left, right);
     }
 
-    private bool CanDrawFieldSurface()
+    private Texture2D? ReadDrawableFieldTexture()
     {
         // A newly loaded session or a terminal defeat can still have the outgoing texture.
-        return !playerLoadSurfacePending && texturePresentedScene is SceneKind.Field or SceneKind.WorldMap && (session.State.FieldLoadContext?.Origin != NativeFieldLoadOrigin.BattleDefeat ||
-            texturePresentedScene == SceneKind.Field && texturePresentedField == session.State.FieldId && ReferenceEquals(texturePresentedWorldOwner, world));
+        if (playerLoadSurfacePending || texturePresentedScene is not (SceneKind.Field or SceneKind.WorldMap))
+        {
+            return null;
+        }
+        if (session.State.FieldLoadContext?.Origin == NativeFieldLoadOrigin.BattleDefeat &&
+            (texturePresentedScene != SceneKind.Field || texturePresentedField != session.State.FieldId || !ReferenceEquals(texturePresentedWorldOwner, world)))
+        {
+            return null;
+        }
+        return PresentedFieldTexture;
     }
 
     private void CapturePresentedFrame(GameTime gameTime)

@@ -14,39 +14,11 @@ public sealed class ClassroomCameraTransitionTests
         GameSession session = GameSession.CreateColdProcess();
         session.StartNewGame();
         using GameWorld world = new(session, directory);
-        int centeringMoves = 0;
-        for (int action = 0; action < 6000 && session.State.FieldId != 232; action++)
+        StorySafeMovieSkipTests.ReachCorridorMovie(session, world);
+        Assert.True(world.Apply(new PlayerAction(PlayerActionKind.SkipMovie)).Accepted);
+        for (int callback = 0; callback < 500 && session.State.FieldId == 229; callback++)
         {
-            world.EnsureField();
-            DialogueState? dialogue = world.Events.CurrentDialogue;
-            PlayerAction next;
-            if (session.IsMoviePlaying)
-            {
-                next = new(PlayerActionKind.SkipMovie);
-            }
-            else if (dialogue?.IsNamePrompt == true)
-            {
-                next = new(PlayerActionKind.EnterName, Text: "Squall");
-            }
-            else if (dialogue is { CanConfirm: true, FirstChoice: int choice })
-            {
-                next = new(PlayerActionKind.Choose, choice);
-            }
-            else if (world.Events.CanConfirmDialogue)
-            {
-                next = new(PlayerActionKind.Confirm);
-            }
-            else if (world.Events.FieldId == 229 && world.Events.IsUserControlEnabled)
-            {
-                next = centeringMoves++ < 2 ? new(PlayerActionKind.Move, Horizontal: -1) : new(PlayerActionKind.Move, Vertical: 1);
-            }
-            else
-            {
-                next = new(PlayerActionKind.Wait);
-            }
-            PlayerActionResult result = world.Apply(next);
-            Assert.True(result.Accepted);
-            AdvanceClosingDialogue(world, next, result);
+            world.AdvanceAutoPlayInputFrame();
         }
         world.EnsureField();
         Assert.Equal(232, world.Field!.Id);
@@ -58,10 +30,10 @@ public sealed class ClassroomCameraTransitionTests
         for (int callback = 0; callback < 1000 && !returnSeen; callback++)
         {
             int previousCamera = world.Events.Scene.CameraIndex;
-            PlayerAction next = new(world.Events.CanConfirmDialogue ? PlayerActionKind.Confirm : PlayerActionKind.Wait);
+            PlayerAction next = OpeningInputHarness.SelectAction(session.IsMoviePlaying, world.Events.CurrentDialogue);
             PlayerActionResult result = world.Apply(next);
             Assert.True(result.Accepted);
-            AdvanceClosingDialogue(world, next, result);
+            OpeningInputHarness.AdvanceUnchangedInput(world, result);
             int camera = world.Events.Scene.CameraIndex;
             if (previousCamera == 1 && camera == 0)
             {
@@ -112,16 +84,5 @@ public sealed class ClassroomCameraTransitionTests
         Assert.True(JsonElement.DeepEquals(world.Events.Capture(), replay.Events.Capture()));
         Assert.Equal(world.Render(TimeSpan.Zero), replay.Render(TimeSpan.Zero));
         Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(session.PrepareSnapshot()), JsonSerializer.SerializeToElement(replaySession.PrepareSnapshot())), "The next ordinary input must retain the complete reconstructed GameState.");
-    }
-
-    private static void AdvanceClosingDialogue(GameWorld world, PlayerAction action, PlayerActionResult result)
-    {
-        if (action.Kind == PlayerActionKind.Wait && result.FramesAdvanced == 0 && world.Events.CurrentDialogue is { CanConfirm: false, IsNamePrompt: false })
-        {
-            long frame = world.Events.Frame;
-            world.AdvanceAutoPlayInputFrame();
-            Assert.Equal(frame + 1, world.Events.Frame);
-            Assert.Null(world.Events.LastFault);
-        }
     }
 }
