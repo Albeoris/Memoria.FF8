@@ -9,6 +9,9 @@ internal sealed record NativeBattleHeldEffectPacket(int Bucket, ImmutableArray<u
 internal sealed record NativeBattleHeldEffectPackets(NativeBattleReturnedEffectOwner Source, ImmutableArray<NativeBattleHeldEffectPacket> Packets)
 {
     internal const string BankName = "HeldEffect";
+    internal const string SubmittedBank = "HeldReturnedSubmitted";
+    internal ImmutableArray<NativeBattleModuleDraw> Draws { get; init; } = [];
+    internal ImmutableArray<NativeBattleHeldEffectPacket> Submitted { get; init; } = [];
 
     internal NativeBattleLogicalOrdering Replay(NativeBattleReturnedEffectOwner source, NativeBattleLogicalOrdering ordering, NativeBattlePrimitiveTables tables)
     {
@@ -19,7 +22,7 @@ internal sealed record NativeBattleHeldEffectPackets(NativeBattleReturnedEffectO
         return ReplayPackets(Packets, BankName, 0, ordering, tables);
     }
 
-    internal static NativeBattleLogicalOrdering ReplayPackets(ImmutableArray<NativeBattleHeldEffectPacket> packets, string bank, int moduleDrawCount, NativeBattleLogicalOrdering ordering, NativeBattlePrimitiveTables tables)
+    internal static NativeBattleLogicalOrdering ReplayPackets(ImmutableArray<NativeBattleHeldEffectPacket> packets, string bank, int moduleDrawCount, NativeBattleLogicalOrdering ordering, NativeBattlePrimitiveTables tables, int firstModuleDraw = 0)
     {
         tables.Validate();
         using NativeBattleLogicalOrdering.Builder links = new(ordering);
@@ -36,7 +39,8 @@ internal sealed record NativeBattleHeldEffectPackets(NativeBattleReturnedEffectO
                 throw new InvalidDataException("Held battle packet refers outside its retained module draws.");
             }
             ValidateCommands(packet.Words, tables.WordLengths);
-            links.Prepend(packet.Bucket, new(bank, buffer, offset), packet.Words, packet.Flags, packet.Depths, packet.ModuleDraw, projectedCoordinates: packet.ProjectedCoordinates, pilotGeometry: packet.Geometry, screenCoverage: packet.Coverage);
+            int? drawIndex = packet.ModuleDraw is int relativeDraw ? checked(firstModuleDraw + relativeDraw) : null;
+            links.Prepend(packet.Bucket, new(bank, buffer, offset), packet.Words, packet.Flags, packet.Depths, drawIndex, projectedCoordinates: packet.ProjectedCoordinates, pilotGeometry: packet.Geometry, screenCoverage: packet.Coverage);
             offset = checked(offset + packet.Words.Length * sizeof(uint));
         }
         return links.ToImmutable();
@@ -65,12 +69,13 @@ internal sealed record NativeBattleHeldEffectPackets(NativeBattleReturnedEffectO
     }
 }
 
-internal sealed class NativeBattleHeldPacketCapture(int moduleDrawCount, Func<bool> hasOpenOrderingScope, Action release) : IDisposable
+internal sealed class NativeBattleHeldPacketCapture(int firstModuleDraw, int moduleDrawCount, Func<bool> hasOpenOrderingScope, Action release) : IDisposable
 {
     private bool disposed;
 
     internal List<NativeBattleHeldEffectPacket?> Packets { get; } = [];
-    internal bool AcceptsModuleDraw(int? draw) => draw is null || (uint)draw.Value < (uint)moduleDrawCount;
+    internal bool AcceptsModuleDraw(int? draw) => draw is not int index || index >= firstModuleDraw && index - firstModuleDraw < moduleDrawCount;
+    internal int? RelativeModuleDraw(int? draw) => draw - firstModuleDraw;
 
     internal ImmutableArray<NativeBattleHeldEffectPacket> Complete()
     {
@@ -96,23 +101,24 @@ internal sealed class NativeBattleHeldPacketCapture(int moduleDrawCount, Func<bo
 
 public sealed partial record NativeBattleLogicalOrdering
 {
-    internal NativeBattleHeldPacketCapture BeginHeldPacketCapture(int moduleDrawCount = 0)
+    internal NativeBattleHeldPacketCapture BeginHeldPacketCapture(int moduleDrawCount = 0, int firstModuleDraw = 0)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(moduleDrawCount);
-        return RequireOwner().BeginHeldPacketCapture(moduleDrawCount);
+        ArgumentOutOfRangeException.ThrowIfNegative(firstModuleDraw);
+        return RequireOwner().BeginHeldPacketCapture(firstModuleDraw, moduleDrawCount);
     }
 
     private sealed partial class Owner
     {
         private NativeBattleHeldPacketCapture? heldPacketCapture;
 
-        internal NativeBattleHeldPacketCapture BeginHeldPacketCapture(int moduleDrawCount)
+        internal NativeBattleHeldPacketCapture BeginHeldPacketCapture(int firstModuleDraw, int moduleDrawCount)
         {
             if (heldPacketCapture is not null || HasMarks)
             {
                 throw new InvalidOperationException("Held battle packet capture must start at the outer producer boundary.");
             }
-            var capture = new NativeBattleHeldPacketCapture(moduleDrawCount, () => HasMarks, () => heldPacketCapture = null);
+            var capture = new NativeBattleHeldPacketCapture(firstModuleDraw, moduleDrawCount, () => HasMarks, () => heldPacketCapture = null);
             heldPacketCapture = capture;
             return capture;
         }

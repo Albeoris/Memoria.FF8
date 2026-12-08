@@ -1025,7 +1025,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                     payload.Add(words[0] & 0xFF000000);
                     payload.AddRange(words.AsSpan().Slice(1, count - 1));
                     ImmutableArray<uint> retainedWords = payload.MoveToImmutable();
-                    capture.Packets.Add(new(bucket, retainedWords, flags20, vertexPayload4.ToImmutableArray(), moduleDraw, projectedCoordinates?.ToImmutableArray(), pilotGeometry.AuthoredGeometry, screenCoverage));
+                    capture.Packets.Add(new(bucket, retainedWords, flags20, vertexPayload4.ToImmutableArray(), capture.RelativeModuleDraw(moduleDraw), projectedCoordinates?.ToImmutableArray(), pilotGeometry.AuthoredGeometry, screenCoverage));
                 }
             }
             if (HasMarks)

@@ -84,14 +84,14 @@ public sealed partial class BattlePresentationProcess
             graphics = SubmitNativeModulePackets(graphics, endExclusive: count);
             frame.Publish!(new(graphics.Callback, frame.Draws, frame.Direct, capture.Complete()));
         }
-        return SubmitNativeModulePackets(graphics, first: count);
+        return graphics;
     }
 
-    private NativeBattleGraphicsState ReplayModulePackets(NativeBattleGraphicsState graphics, ImmutableArray<NativeBattleHeldEffectPacket> packets, string bank, int moduleDrawCount)
+    private NativeBattleGraphicsState ReplayModulePackets(NativeBattleGraphicsState graphics, ImmutableArray<NativeBattleHeldEffectPacket> packets, string bank, int moduleDrawCount, int firstModuleDraw = 0)
     {
         NativeBattlePrimitiveFrame frame = graphics.PrimitiveFrame ?? throw new InvalidDataException("Held module packets require the current ordering frame.");
         NativeBattlePrimitiveTables tables = resources.NativeGraphics?.PrimitiveTables ?? throw new InvalidDataException("Held module packets require original primitive command tables.");
-        return graphics with { PrimitiveFrame = frame with { Pending = NativeBattleHeldEffectPackets.ReplayPackets(packets, bank, moduleDrawCount, frame.Pending, tables) } };
+        return graphics with { PrimitiveFrame = frame with { Pending = NativeBattleHeldEffectPackets.ReplayPackets(packets, bank, moduleDrawCount, frame.Pending, tables, firstModuleDraw) } };
     }
 
     private static NativeBattleLogicalOrdering RequireModulePacketOrdering(NativeBattleGraphicsState graphics) => graphics.PrimitiveFrame?.Pending ?? throw new InvalidDataException("Held module packets require the current ordering frame.");

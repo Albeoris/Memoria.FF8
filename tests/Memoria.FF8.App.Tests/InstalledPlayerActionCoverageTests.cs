@@ -12,7 +12,7 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
         using PreparedBattle fixture = new();
         const string caster = "party-0";
         BattleSession battle = fixture.CreateReady(caster);
-        SelectBlizzard(battle, caster);
+        SelectInstalledMagic(battle, caster, "Blizzard");
         BattlePresentationProcess presentation = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
         NativeBattleHeldModulePackets? retained = null;
         for (int callback = 0; callback < 480; callback++)
@@ -52,29 +52,36 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
             .ToArray();
     }
 
-    [Fact]
-    public void HeldInstalledBlizzardPacketsRejoinTheCurrentBattleFrameAcrossAFork()
+    [Theory]
+    [InlineData("Blizzard", false)]
+    [InlineData("Fire", true)]
+    public void HeldInstalledReturnedEffectPacketsRejoinTheCurrentBattleFrameAcrossAFork(string spellName, bool deferred)
     {
         using PreparedBattle fixture = new();
         const string caster = "party-0";
         BattleSession battle = fixture.CreateReady(caster);
-        BattleActionDefinition blizzard = SelectBlizzard(battle, caster);
+        BattleActionDefinition spell = SelectInstalledMagic(battle, caster, spellName);
         BattlePresentationProcess presentation = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
         NativeBattleHeldEffectPackets? captured = null;
         for (int callback = 0; callback < 480; callback++)
         {
-            if (presentation.Graphics.OriginalEffect is { Binding.Effect: 144, ReturnedDescriptor: > 0 })
+            if (presentation.Graphics.OriginalEffect is { ReturnedDescriptor: > 0 } source && (deferred ? source.Binding.Entry == 0x6298A0 : source.Binding.Effect == 144))
             {
                 presentation.CaptureNextReturnedEffectPackets(packets => captured = packets);
             }
             battle.Tick();
-            if (captured is { Packets.IsEmpty: false } && presentation.Graphics.OriginalEffect?.ReturnedDescriptor == captured.Source.Descriptor)
+            if (captured is not null && !(deferred ? captured.Submitted : captured.Packets).IsEmpty && presentation.Graphics.OriginalEffect?.ReturnedDescriptor == captured.Source.Descriptor)
             {
                 break;
             }
         }
         NativeBattleHeldEffectPackets held = Assert.IsType<NativeBattleHeldEffectPackets>(captured);
-        Assert.NotEmpty(held.Packets);
+        Assert.NotEmpty(deferred ? held.Submitted : held.Packets);
+        string replayBank = deferred ? NativeBattleHeldEffectPackets.SubmittedBank : NativeBattleHeldEffectPackets.BankName;
+        if (deferred)
+        {
+            Assert.All(held.Submitted, packet => Assert.InRange(packet.ModuleDraw ?? -1, 0, held.Draws.Length - 1));
+        }
         BattleSnapshot checkpoint = battle.CaptureForContinuation();
         BattleSession.BattleLogicalContinuation continuation = Assert.IsType<BattleSession.BattleLogicalContinuation>(checkpoint.LogicalContinuation);
         BattleSession.ExpandedHostedEvent casting = Assert.IsType<BattleSession.ExpandedHostedEvent>(continuation.Event);
@@ -83,9 +90,9 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
         BattleSession.ExpandedHostedInvocation nativeCast = Assert.Single(continuation.Operations.Operations.OfType<BattleSession.ExpandedHostedInvocation>());
         Assert.Equal(receipt, nativeCast.Command.MagicReservationId);
         Assert.Equal(2, nativeCast.Header.Command);
-        Assert.Equal(blizzard.Id, nativeCast.Header.Action);
+        Assert.Equal(spell.Id, nativeCast.Header.Action);
         Assert.Equal(receipt, Assert.Single(checkpoint.MagicVitals!.MagicSystem.CommittedActionIds));
-        Assert.Equal(1, Stock(battle.Combatants.Single(actor => actor.Id == caster), blizzard.Id));
+        Assert.Equal(1, Stock(battle.Combatants.Single(actor => actor.Id == caster), spell.Id));
         const string differentReceipt = "another-committed-cast";
         BattleSnapshot mismatched = checkpoint with
         {
@@ -106,14 +113,14 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
         Assert.Equal(graphicsCallback + 1, forkPresentation.Graphics.Callback);
         Assert.Same(before, presentation.Graphics.OriginalEffect);
         var commands = presentation.Graphics.PrimitiveFrame!.LastCommands;
-        Assert.Contains(commands, command => command.Command.Packet.Bank != NativeBattleHeldEffectPackets.BankName);
+        Assert.Contains(commands, command => command.Command.Packet.Bank != replayBank);
         string[] liveHeld = HeldCommands(presentation);
         Assert.NotEmpty(liveHeld);
         Assert.Equal(liveHeld, HeldCommands(forkPresentation));
 
         battle.Tick();
         fork.Tick();
-        Assert.DoesNotContain(presentation.Graphics.PrimitiveFrame!.LastCommands, command => command.Command.Packet.Bank == NativeBattleHeldEffectPackets.BankName);
+        Assert.DoesNotContain(presentation.Graphics.PrimitiveFrame!.LastCommands, command => command.Command.Packet.Bank == replayBank);
         Assert.Equal(presentation.Graphics.OriginalEffect?.ReturnedDescriptor, forkPresentation.Graphics.OriginalEffect?.ReturnedDescriptor);
         for (int callback = 0; callback < 1024 && (presentation.HasActiveAction || forkPresentation.HasActiveAction); callback++)
         {
@@ -129,28 +136,28 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
         Assert.Equal(liveResult.NativeCrtRandom, forkResult.NativeCrtRandom);
         Assert.Equal(receipt, Assert.Single(liveResult.MagicVitals!.MagicSystem.CommittedActionIds));
         Assert.Equal(receipt, Assert.Single(forkResult.MagicVitals!.MagicSystem.CommittedActionIds));
-        Assert.Equal(1, Stock(battle.Combatants.Single(actor => actor.Id == caster), blizzard.Id));
-        Assert.Equal(1, Stock(fork.Combatants.Single(actor => actor.Id == caster), blizzard.Id));
+        Assert.Equal(1, Stock(battle.Combatants.Single(actor => actor.Id == caster), spell.Id));
+        Assert.Equal(1, Stock(fork.Combatants.Single(actor => actor.Id == caster), spell.Id));
 
-        static string[] HeldCommands(BattlePresentationProcess process) => process.Graphics.PrimitiveFrame!.LastCommands
-            .Where(item => item.Command.Packet.Bank == NativeBattleHeldEffectPackets.BankName)
-            .Select(item => string.Join(" ", item.Command.Words.Select(word => word.ToString("X8"))))
+        string[] HeldCommands(BattlePresentationProcess process) => process.Graphics.PrimitiveFrame!.LastCommands
+            .Where(item => item.Command.Packet.Bank == replayBank)
+            .Select(item => $"{item.Command.ModuleDraw}:{string.Join(" ", item.Command.Words.Select(word => word.ToString("X8")))}")
             .ToArray();
     }
 
-    private static BattleActionDefinition SelectBlizzard(BattleSession battle, string caster)
+    private static BattleActionDefinition SelectInstalledMagic(BattleSession battle, string caster, string name)
     {
-        BattleActionDefinition blizzard = Assert.Single(Enumerable.Range(1, 25)
+        BattleActionDefinition spell = Assert.Single(Enumerable.Range(1, 25)
             .Select(id => battle.GetActionDefinition(BattleAbility.Magic, id))
-            .OfType<BattleActionDefinition>(), action => action.Name == "Blizzard");
+            .OfType<BattleActionDefinition>(), action => action.Name == name);
         BattleHudController hud = Hud(battle, caster, BattleAbility.Magic);
-        while (hud.MagicNextSectionAvailable && !hud.ActionChoices.Any(choice => choice.Id == blizzard.Id))
+        while (hud.MagicNextSectionAvailable && !hud.ActionChoices.Any(choice => choice.Id == spell.Id))
         {
             hud.Navigate(MenuInput.PageRight);
         }
-        Pick(hud, blizzard.Id);
+        Pick(hud, spell.Id);
         ConfirmTarget(hud, null);
-        return blizzard;
+        return spell;
     }
 
     [Fact]

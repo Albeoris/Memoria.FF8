@@ -465,7 +465,7 @@ public sealed partial class BattlePresentationProcess
         }
         if (EffectPresentationInvoked && (presentationSelectedModulePhase is null || presentationSelectedModulePhase >= 3 && !presentationSelectedModuleComplete))
         {
-            graphics = AdvanceNativeOriginalEffect(graphics);
+            graphics = AdvanceNativeOriginalEffect(graphics, out _);
         }
         if (IsHostedGuardianSummon)
         {

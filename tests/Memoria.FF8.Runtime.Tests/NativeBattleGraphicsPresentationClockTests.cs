@@ -35,6 +35,13 @@ public sealed class NativeBattleGraphicsPresentationClockTests
         Assert.Equal(new[] { NativeBattleHeldEffectPackets.BankName, "CurrentModel" }, commands.Select(command => command.Packet.Bank));
         Assert.Equal((byte)1, commands[0].Packet.Buffer);
         Assert.Equal(new uint[] { 0xE1000002, 0xE1000003 }, commands.Select(command => Assert.Single(command.Words)));
+
+        using NativeBattleHeldPacketCapture late = source.BeginHeldPacketCapture(moduleDrawCount: 2, firstModuleDraw: 8);
+        source.Prepend(32, new("Effect", 0, 12), [0x01000000, 0xE1000004], 0, [], moduleDraw: 9);
+        var deferred = late.Complete();
+        Assert.Equal(1, Assert.Single(deferred).ModuleDraw);
+        current = NativeBattleHeldEffectPackets.ReplayPackets(deferred, NativeBattleHeldEffectPackets.SubmittedBank, 2, current, tables, firstModuleDraw: 2);
+        Assert.Equal(3, Assert.Single(current.Traverse(tables.WordLengths), command => command.Packet.Bank == NativeBattleHeldEffectPackets.SubmittedBank).ModuleDraw);
     }
 
     [Theory]

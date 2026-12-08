@@ -4,6 +4,8 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
+    private sealed record ReturnedPacketFrame(int FirstDraw, NativeBattleHeldEffectPackets Packets, Action<NativeBattleHeldEffectPackets>? Publish);
+
     private (NativeBattleReturnedEffectOwner Source, Action<NativeBattleHeldEffectPackets> Publish)? captureNextReturnedEffectPackets;
     private NativeBattleHeldEffectPackets? replayNextReturnedEffectPackets;
 
@@ -24,15 +26,16 @@ public sealed partial class BattlePresentationProcess
         {
             throw new InvalidOperationException("The next returned effect callback already has a held packet operation.");
         }
-        if (RequireCurrentReturnedEffectPacketOwner() != packets.Source)
+        if (RequireCurrentReturnedEffectPacketOwner() != packets.Source || packets.Draws.IsDefault || packets.Submitted.IsDefault)
         {
             throw new InvalidDataException("Held packets do not belong to the current returned effect descriptor and action header.");
         }
         replayNextReturnedEffectPackets = packets;
     }
 
-    private NativeBattleGraphicsState AdvanceNativeOriginalEffect(NativeBattleGraphicsState graphics)
+    private NativeBattleGraphicsState AdvanceNativeOriginalEffect(NativeBattleGraphicsState graphics, out ReturnedPacketFrame? returnedPacketFrame)
     {
+        returnedPacketFrame = null;
         NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new NotSupportedException("Native500900 requires its retained returned-task pointer.");
         if (graphics.OriginalEffect is { Binding.Effect: 208 or 211 or 219 or 227 or 228 or 236 or 237 or 243 or 244 or 245 or 246 or 247 or 248 or 250 or 253 or 254 or 255 or 261 or 262 or 263 or 264 or 265 or 266 or 267 or 268 or 269 or 270 or 274 or 276 or 279 or 282 or 283 or 286 or 289 or 290 or 298 or 301 or 303 or 308 or 314 or 315 or 316 or 318 or 319 or 324 or 327 or 328 or 329 or 330 or 331 } captureOwner)
         {
@@ -60,7 +63,8 @@ public sealed partial class BattlePresentationProcess
             NativeBattleReturnedEffectOwner source = RequireReturnedEffectPacketOwner(task);
             NativeBattlePrimitiveFrame frame = graphics.PrimitiveFrame ?? throw new InvalidDataException("Held effect packets require the current ordering frame.");
             NativeBattlePrimitiveTables tables = resources.NativeGraphics?.PrimitiveTables ?? throw new InvalidDataException("Held effect packets require original primitive command tables.");
-            return graphics with { PrimitiveFrame = frame with { Pending = replay.Replay(source, frame.Pending, tables) } };
+            returnedPacketFrame = new(graphics.ModuleDraws.Length, replay, null);
+            return graphics with { ModuleDraws = graphics.ModuleDraws.AddRange(replay.Draws), PrimitiveFrame = frame with { Pending = replay.Replay(source, frame.Pending, tables) } };
         }
         graphics = graphics with { OriginalEffect = task };
         NativeBattleGraphicsState advanced;
@@ -74,12 +78,14 @@ public sealed partial class BattlePresentationProcess
             }
             NativeBattlePrimitiveFrame frame = graphics.PrimitiveFrame ?? throw new InvalidDataException("Held effect packets require the current ordering frame.");
             using NativeBattleHeldPacketCapture held = frame.Pending.BeginHeldPacketCapture();
+            int first = graphics.ModuleDraws.Length;
             advanced = AdvanceNativeOriginalEffectTask(graphics);
-            if (advanced.ModuleDraws != graphics.ModuleDraws)
+            if (advanced.ModuleDraws.Length < first || !advanced.ModuleDraws.AsSpan(0, first).SequenceEqual(graphics.ModuleDraws.AsSpan()))
             {
-                throw new NotSupportedException("Held returned effect packets require explicit ownership of deferred module draw submissions.");
+                throw new InvalidDataException("The returned effect replaced existing module draws outside its source scope.");
             }
-            capture.Publish(new(source, held.Complete()));
+            var packets = new NativeBattleHeldEffectPackets(source, held.Complete()) { Draws = ImmutableArray.Create(advanced.ModuleDraws.AsSpan().Slice(first)) };
+            returnedPacketFrame = new(first, packets, capture.Publish);
         }
         else
         {
@@ -100,8 +106,36 @@ public sealed partial class BattlePresentationProcess
 
     private NativeBattleReturnedEffectOwner RequireCurrentReturnedEffectPacketOwner()
     {
+        if (!HasBattleEntry)
+        {
+            throw new InvalidOperationException("Held returned effects require an ordinary battle graphics frame.");
+        }
         NativeBattleOriginalEffectState effect = NativeEffectMemory?.DetachedReturnedTask ?? NativeGraphics?.OriginalEffect ?? throw new InvalidDataException("Held battle packets require an active returned effect.");
         return RequireReturnedEffectPacketOwner(effect);
+    }
+
+    private NativeBattleGraphicsState FinishReturnedPacketFrame(NativeBattleGraphicsState graphics, ReturnedPacketFrame returned, int firstUnsubmittedDraw)
+    {
+        int first = returned.FirstDraw;
+        int count = returned.Packets.Draws.Length;
+        int end = checked(first + count);
+        if (first < firstUnsubmittedDraw || graphics.ModuleDraws.Length < end || !graphics.ModuleDraws.AsSpan(first, count).SequenceEqual(returned.Packets.Draws.AsSpan()))
+        {
+            throw new InvalidDataException("Deferred returned effect draws no longer match their source callback range.");
+        }
+        graphics = SubmitNativeModulePackets(graphics, first: firstUnsubmittedDraw, endExclusive: first);
+        if (returned.Publish is { } publish)
+        {
+            NativeBattleLogicalOrdering ordering = RequireModulePacketOrdering(graphics);
+            using NativeBattleHeldPacketCapture held = ordering.BeginHeldPacketCapture(count, first);
+            graphics = SubmitNativeModulePackets(graphics, first: first, endExclusive: end);
+            publish(returned.Packets with { Submitted = held.Complete() });
+        }
+        else
+        {
+            graphics = ReplayModulePackets(graphics, returned.Packets.Submitted, NativeBattleHeldEffectPackets.SubmittedBank, count, first);
+        }
+        return SubmitNativeModulePackets(graphics, first: end);
     }
 
     private static NativeBattleReturnedEffectOwner RequireReturnedEffectPacketOwner(NativeBattleOriginalEffectState effect)
