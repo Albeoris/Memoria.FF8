@@ -6,6 +6,8 @@ namespace Memoria.FF8.Runtime;
 public sealed record NativeBattleCureResources(NativeBattleEffectHeapAllocation Animation, ImmutableArray<NativeBattleModuleResource> Sprites, uint Sound)
 {
     public ushort Effect { get; init; } = 1;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeBattleCureRingTuning? RingTuning { get; init; }
 }
 public sealed record NativeBattleCureState([property: JsonRequired] int SourceArenaOffset, [property: JsonRequired] int? PrimaryDrawCursor, [property: JsonRequired] int? SecondaryDrawCursor, [property: JsonRequired] NativeBattleActionMatrix? CopiedCamera)
 {
@@ -31,7 +33,7 @@ public static class NativeBattleCureController
     {
         effect.Validate();
         packets.Validate();
-        NativeBattleCureFamilyProfile profile = NativeBattleCureFamilyProfile.ForEffect(effect.Binding.Effect);
+        NativeBattleCureFamilyProfile profile = NativeBattleCureFamilyProfile.ForEffect(effect.Binding.RecoveryProgramEffect);
         if (resources.Effect != profile.Effect)
         {
             throw new InvalidDataException("Native Cure family resources belong to another module.");
@@ -80,7 +82,7 @@ public static class NativeBattleCureController
             return new(frame, [], []);
         }
         RequireController(frame.Effect);
-        NativeBattleCureFamilyProfile profile = NativeBattleCureFamilyProfile.ForEffect(frame.Effect.Binding.Effect);
+        NativeBattleCureFamilyProfile profile = NativeBattleCureFamilyProfile.ForEffect(frame.Effect.Binding.RecoveryProgramEffect);
         if (resources.Effect != profile.Effect)
         {
             throw new InvalidDataException("Native Cure family resources belong to another module.");
@@ -264,7 +266,7 @@ public static class NativeBattleCureController
 
     private static void RequireController(NativeBattleOriginalEffectState effect)
     {
-        NativeBattleCureFamilyProfile profile = NativeBattleCureFamilyProfile.ForEffect(effect.Binding.Effect);
+        NativeBattleCureFamilyProfile profile = NativeBattleCureFamilyProfile.ForEffect(effect.Binding.RecoveryProgramEffect);
         if (effect.Binding.Entry != profile.Entry || effect.Parameters is null || effect.ReturnedDescriptor != profile.Pools[0].Descriptor || effect.Pools.Length != 4)
         {
             throw new InvalidDataException("Native Cure family scheduler requires its four initialized original descriptors.");

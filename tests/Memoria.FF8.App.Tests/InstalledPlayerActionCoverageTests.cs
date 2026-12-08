@@ -8,12 +8,16 @@ namespace Memoria.FF8.App.Tests;
 public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
 {
     [Theory]
+    [InlineData("Cure", 1, 356, "curesq.tim")]
+    [InlineData("Potion", 50, 353, "mag000-049.tim")]
     [InlineData("Cura", 25, 357, "curasq.tim")]
     [InlineData("Curaga", 28, 358, "curagasq.tim")]
     public void SelectedHealingAliasUsesItsAlternateTextureAndRetimedCamera(string spellName, ushort source, ushort alias, string filename)
     {
         string fixtureKey = $"App.Tests.InstalledPlayerActionCoverageTests.SelectedHealing.{source}";
-        string authoredTexture = TestResources.FixturePath(fixtureKey + ".texture");
+        bool item = source == 50;
+        BattleAbility ability = item ? BattleAbility.Item : BattleAbility.Magic;
+        string? authoredTexture = item ? null : TestResources.FixturePath(fixtureKey + ".texture");
         string authoredCamera = TestResources.FixturePath(fixtureKey + ".camera");
         string directory = TestResources.GameDirectory;
         DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-healing-alias-");
@@ -24,7 +28,10 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
             Directory.CreateDirectory(Path.Combine(binaries, "magic"));
             File.WriteAllText(Path.Combine(binaries, "mod.xml"), "<ModInfo><Name>Battle archive members</Name></ModInfo>");
             File.WriteAllText(Path.Combine(binaries, "mod.ini"), "enabled = 1");
-            File.Copy(authoredTexture, Path.Combine(binaries, "magic", filename));
+            if (authoredTexture is not null)
+            {
+                File.Copy(authoredTexture, Path.Combine(binaries, "magic", filename));
+            }
             string? expectedAura = null;
             string? programDigest = null;
             if (source == 25)
@@ -41,10 +48,10 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
             using IResourceSource installed = GameDataSourceFactory.Open(directory, null, "en");
             ResourceService stock = new(installed);
             using BattleAssets originalBattle = new(directory, resources: stock);
-            int spellId = Assert.Single(originalBattle.ActionDefinitions, action => action.Ability == BattleAbility.Magic && action.Name == spellName).Id;
+            int actionId = Assert.Single(originalBattle.ActionDefinitions, action => action.Ability == ability && action.Name == spellName).Id;
             byte[] kernel = stock.Read(new ResourceKey("main/kernel.bin"));
-            int spellTable = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(kernel.AsSpan(8));
-            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(kernel.AsSpan(spellTable + spellId * 60 + 4), alias);
+            int table = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(kernel.AsSpan(4 + 4 * (item ? 7 : 1)));
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(kernel.AsSpan(table + actionId * (item ? 24 : 60) + 4), alias);
             File.WriteAllBytes(Path.Combine(binaries, "kernel.bin"), kernel);
 
             string package = Path.Combine(mods, "Memoria", "HealingAlias");
@@ -59,8 +66,18 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
                 sourceEffect = source,
                 texture = filename,
                 cameraDurationMultiplier = 2,
-                auraProgramSha256 = programDigest
-            }));
+                auraProgramSha256 = programDigest,
+                ringTuning = item ? new NativeBattleCureRingTuning
+                {
+                    RingScale = 3072,
+                    RingEndTick = 16,
+                    GlowTicks = 16,
+                    GlowBrightness = 40,
+                    SparkleLastTick = 6,
+                    MoteCounts = [1, 1, 1, 1],
+                    GlintsEnabled = false
+                } : null
+            }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
             File.WriteAllText(Path.Combine(package, NativeBattlePresentationRateResources.DocumentPath), """{"schemaVersion":1,"hostRate":30}""");
 
             using GameResourceHost resources = new(directory, applicationBaseDirectory: temporary.FullName, watch: false, modLocations: new(mods, [mods], mods, mods));
@@ -70,7 +87,7 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
             Assert.Equal(alias, selected.Effect);
             Assert.Equal(effects[source - 1].Entry, selected.Entry);
             Assert.Equal(effects[source - 1].Initializer, selected.Initializer);
-            NativeBattleEffectHeapAllocation camera = selected.CuraResources?.Animation ?? selected.CuragaResources!.Animation;
+            NativeBattleEffectHeapAllocation camera = selected.CureResources?.Animation ?? selected.CuraResources?.Animation ?? selected.CuragaResources!.Animation;
             Assert.Equal(File.ReadAllBytes(authoredCamera), camera.Data.ToArray());
             if (expectedAura is not null)
             {
@@ -78,23 +95,27 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
             }
             NativeBattleEffectInitializerAsset texture = Assert.Single(NativeBattleEffectInitializerPolicy.Assets(selected));
             Assert.Equal(filename, texture.Name);
-            Assert.Equal(File.ReadAllBytes(authoredTexture), texture.Data.ToArray());
+            byte[] expectedTexture = authoredTexture is null ? stock.Read(new ResourceKey($"magic/{filename}")) : File.ReadAllBytes(authoredTexture);
+            Assert.Equal(expectedTexture, texture.Data.ToArray());
 
-            using PreparedBattle fixture = new(selectedResources: resources.Resources);
-            string caster = spellId <= 25 ? "party-0" : "party-1";
+            using PreparedBattle fixture = new(selectedResources: resources.Resources, itemCommand: item);
+            string caster = item || actionId <= 25 ? "party-0" : "party-1";
             BattleSession battle = fixture.CreateReady(caster);
-            BattleCombatant actor = battle.Combatants.Single(item => item.Id == caster);
+            BattleCombatant actor = battle.Combatants.Single(entry => entry.Id == caster);
             actor.CurrentHp = 1;
-            BattleHudController hud = Hud(battle, caster, BattleAbility.Magic);
-            while (hud.MagicNextSectionAvailable && !hud.ActionChoices.Any(choice => choice.Id == spellId))
+            int RemainingStock() => item ? battle.Items.FirstOrDefault(entry => entry.Id == actionId)?.Count ?? 0 : Stock(actor, actionId);
+            int before = RemainingStock();
+            Assert.True(before > 0);
+            BattleHudController hud = Hud(battle, caster, ability);
+            while (hud.MagicNextSectionAvailable && !hud.ActionChoices.Any(choice => choice.Id == actionId))
             {
                 hud.Navigate(MenuInput.PageRight);
             }
-            Pick(hud, spellId);
+            Pick(hud, actionId);
             Assert.Equal(new[] { alias }, Resolve(battle, actor, hud, spellName, actor.Id));
-            Assert.Single(battle.Events, item => item.Kind == "EffectContact" && item.ActorId == caster);
+            Assert.Single(battle.Events, entry => entry.Kind == "EffectContact" && entry.ActorId == caster);
             Assert.True(actor.CurrentHp > 1);
-            Assert.Equal(1, Stock(actor, spellId));
+            Assert.Equal(before - 1, RemainingStock());
         }
         finally
         {
@@ -1087,11 +1108,11 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
         private readonly GameWorld world;
         internal BattleSession Battle { get; }
 
-        internal PreparedBattle(bool includeAllPartyModels = false, ushort formation = ExpandedBattleInstalledEntry.Formation, int? unacquiredGuardian = null, int fireStock = 2, BattleWeaponDefinition[]? weapons = null, bool holdEnemyCommands = true, ResourceService? selectedResources = null)
+        internal PreparedBattle(bool includeAllPartyModels = false, ushort formation = ExpandedBattleInstalledEntry.Formation, int? unacquiredGuardian = null, int fireStock = 2, BattleWeaponDefinition[]? weapons = null, bool holdEnemyCommands = true, ResourceService? selectedResources = null, bool itemCommand = false)
         {
             string directory = TestResources.GameDirectory;
             GameState field = ExpandedBattleEffectMatrixTests.PrepareField(directory, selectedResources: selectedResources);
-            world = ExpandedBattleEffectMatrixTests.StartBattle(directory, field, formation, requireMaximumParty: false, nativeSeed: ExpandedBattleInstalledEntry.Seed, prepareVitals: vitals => Prepare(vitals, reviveTarget: !includeAllPartyModels, unacquiredGuardian, fireStock, weapons), allies: includeAllPartyModels ? 11 : 3, additionalEnemies: 0, selectedResources: selectedResources);
+            world = ExpandedBattleEffectMatrixTests.StartBattle(directory, field, formation, requireMaximumParty: false, nativeSeed: ExpandedBattleInstalledEntry.Seed, prepareVitals: vitals => Prepare(vitals, reviveTarget: !includeAllPartyModels, unacquiredGuardian, fireStock, weapons, itemCommand), allies: includeAllPartyModels ? 11 : 3, additionalEnemies: 0, selectedResources: selectedResources);
             Battle = Assert.IsType<BattleSession>(world.Battle);
             Battle.ConfigureDiagnosticScheduling(holdEnemyCommands);
             Battle.SetMode(BattleAtbMode.Normal);
@@ -1117,7 +1138,7 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
             Assert.True(fork.CanChoosePlayerCommand(actorId));
         }
 
-        private static NativeCharacterVitals Prepare(NativeCharacterVitals vitals, bool reviveTarget, int? unacquiredGuardian, int fireStock, BattleWeaponDefinition[]? weapons)
+        private static NativeCharacterVitals Prepare(NativeCharacterVitals vitals, bool reviveTarget, int? unacquiredGuardian, int fireStock, BattleWeaponDefinition[]? weapons, bool itemCommand)
         {
             for (int id = 0; id < 16; id++)
             {
@@ -1153,7 +1174,7 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
                 {
                     magic[0] = new(1, (byte)fireStock);
                 }
-                uint commands = row == 0 ? Command(2) | (Command(3) << 8) | (Command(6) << 16) : Command(2);
+                uint commands = row == 0 ? Command(2) | (Command(3) << 8) | (Command(itemCommand ? (byte)4 : (byte)6) << 16) : Command(2);
                 records[row] = caster with { Junction = caster.Junction with { Commands = commands }, MagicInventory = magic, GuardianForceCompatibility = Enumerable.Repeat((ushort)1000, 16).ToArray() };
             }
             if (reviveTarget)

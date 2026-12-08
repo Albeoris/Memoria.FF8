@@ -1799,11 +1799,11 @@ public sealed partial class GameAssets
             }
             if (binding.Entry == 0x81FA10)
             {
-                binding = binding with { CureResources = ReadNativePotion50Resources() };
+                binding = binding with { CureResources = binding.CureResources ?? ReadNativePotion50Resources() };
             }
             if (binding.Entry == 0x8D6A00)
             {
-                binding = binding with { CureResources = ReadNativeCureResources() };
+                binding = binding with { CureResources = binding.CureResources ?? ReadNativeCureResources() };
                 catalog = catalog.SetItem(index, binding);
             }
             if (binding.Entry is 0x8649C0 or 0x8D4450)

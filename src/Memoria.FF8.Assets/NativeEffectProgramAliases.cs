@@ -21,7 +21,7 @@ public static partial class NativeEffectProgramAliases
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    private sealed record Rule([property: JsonRequired] int SchemaVersion, [property: JsonRequired] ushort Effect, [property: JsonRequired] string Operation, [property: JsonRequired] ushort SourceEffect, [property: JsonRequired] string Texture, int? CameraDurationMultiplier, string? AuraProgramSha256);
+    private sealed record Rule([property: JsonRequired] int SchemaVersion, [property: JsonRequired] ushort Effect, [property: JsonRequired] string Operation, [property: JsonRequired] ushort SourceEffect, [property: JsonRequired] string Texture, int? CameraDurationMultiplier, string? AuraProgramSha256, NativeBattleCureRingTuning? RingTuning);
     private readonly record struct Rectangle(ushort X, ushort Y, ushort Width, ushort Height);
     private readonly record struct TimLayout(uint Flags, Rectangle Palette, Rectangle Image);
 
@@ -95,6 +95,11 @@ public static partial class NativeEffectProgramAliases
         };
         if (healing && rule.CameraDurationMultiplier is int multiplier)
         {
+            if (source.Effect is 1 or 50)
+            {
+                NativeBattleCureResources cure = NativeBattleCureResourcesReader.Read(image, source.Effect);
+                return alias with { CureResources = cure with { Animation = NativeBattleCameraDurationScale.Apply(cure.Animation, multiplier), RingTuning = rule.RingTuning } };
+            }
             if (source.Effect == 25)
             {
                 NativeBattleCuraResources cura = NativeBattleCuraResourcesReader.Read(image, source.Effect);
@@ -123,10 +128,12 @@ public static partial class NativeEffectProgramAliases
         }
         switch (rule)
         {
-            case { Operation: "native-program-alias", CameraDurationMultiplier: null, AuraProgramSha256: null, Texture: { Length: 10 } texture } when texture.StartsWith("mag", StringComparison.Ordinal) && !texture.AsSpan(3, 3).ContainsAnyExceptInRange('0', '9'):
+            case { Operation: "native-program-alias", CameraDurationMultiplier: null, AuraProgramSha256: null, RingTuning: null, Texture: { Length: 10 } texture } when texture.StartsWith("mag", StringComparison.Ordinal) && !texture.AsSpan(3, 3).ContainsAnyExceptInRange('0', '9'):
                 return rule;
-            case { Operation: "healing-program-alias", CameraDurationMultiplier: >= 1 and <= 4 } when rule.AuraProgramSha256 is null ||
-                rule.SourceEffect == 25 && rule.AuraProgramSha256 is { Length: 64 } digest && digest.All(Uri.IsHexDigit):
+            case { Operation: "healing-program-alias", CameraDurationMultiplier: >= 1 and <= 4 } when
+                (rule.AuraProgramSha256 is null || rule.SourceEffect == 25 && rule.AuraProgramSha256 is { Length: 64 } digest && digest.All(Uri.IsHexDigit)) &&
+                (rule.RingTuning is null || rule.SourceEffect is 1 or 50):
+                rule.RingTuning?.Validate();
                 return rule;
             default:
                 throw new InvalidDataException("Native effect aliases require a supported single-TIM operation and its authored parameters.");
@@ -140,6 +147,11 @@ public static partial class NativeEffectProgramAliases
 
     private static bool IsReviewedHealingProgram(NativeBattleEffectBinding binding)
     {
+        if (binding.Effect is 1 or 50)
+        {
+            NativeBattleCureFamilyProfile profile = NativeBattleCureFamilyProfile.ForEffect(binding.Effect);
+            return binding.Entry == profile.Entry && binding.Initializer == profile.Initializer && binding.InitializerResource == new NativeBattleEffectInitializerResource(profile.TextureName, profile.InitializerGlobal);
+        }
         if (binding.Effect == 25)
         {
             NativeBattleCuraFamilyProfile profile = NativeBattleCuraFamilyProfile.ForEffect(binding.Effect);

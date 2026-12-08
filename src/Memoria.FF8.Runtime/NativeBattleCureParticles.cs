@@ -19,12 +19,13 @@ public static partial class NativeBattleCureParticles
 {
     public static NativeBattleCureParticleStep AdvancePrivate(NativeBattleCureFrame frame, uint address, NativeBattleCureResources resources, NativeBattleCureParticleInputs inputs)
     {
-        NativeBattleCureFamilyProfile profile = NativeBattleCureFamilyProfile.ForEffect(frame.Effect.Binding.Effect);
+        NativeBattleCureFamilyProfile profile = NativeBattleCureFamilyProfile.ForEffect(frame.Effect.Binding.RecoveryProgramEffect);
         if (resources.Effect != profile.Effect)
         {
             throw new InvalidDataException("Native Cure family resources belong to another module.");
         }
         NativeBattleEffectParameters parameters = frame.Effect.Parameters ?? throw new InvalidDataException("Native Cure particles require50AFC0 parameters.");
+        NativeBattleCureRingTuning ring = resources.RingTuning ?? NativeBattleCureRingTuning.Stock;
         NativeBattleEffectHierarchy hierarchy = new(frame.Effect.Pools);
         NativeBattleModulePoolTask task = hierarchy.Read(address);
         NativeCrtRandomState random = inputs.CrtRandom;
@@ -122,7 +123,7 @@ public static partial class NativeBattleCureParticles
                     IncrementPhase();
                     break;
                 case 1:
-                    if (Word(task, 0x24) >= 20)
+                    if (Word(task, 0x24) >= ring.RingEndTick)
                     {
                         task = task.WriteDword(0x4C, profile.Sprite(0x1641FCC)).WriteWord(0x52, 4);
                         IncrementPhase();
@@ -153,7 +154,8 @@ public static partial class NativeBattleCureParticles
                 task = task.WriteWord(0x42, (ushort)angle);
                 task = Add(task, 0x1C, unchecked(NativeBattleCameraMath.Sine(angle) * Word(task, 0x68)) / 4096);
                 task = Add(task, 0x20, unchecked(NativeBattleCameraMath.Cosine(angle) * Word(task, 0x68)) / 4096);
-                if ((task.ReadByte(0x26) & 2) != 0 && Word(task, 0x24) is > 0 and < 17)
+                int age = Word(task, 0x24);
+                if ((task.ReadByte(0x26) & 2) != 0 && age >= ring.SparkleFirstTick && age <= ring.SparkleLastTick)
                 {
                     _ = Append(2, 0x8D80B0, 108);
                 }
@@ -161,16 +163,19 @@ public static partial class NativeBattleCureParticles
             if ((task.ReadByte(0x26) & 2) != 0)
             {
                 SpawnSparks();
-                SpawnWedges();
+                if (ring.GlintsEnabled)
+                {
+                    SpawnWedges();
+                }
             }
             if ((task.ReadByte(0x26) & 8) != 0)
             {
                 Execute(new NativeBattleCureActorDrawOperation(task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner, new(Word(task, 0x1C), Word(task, 0x1E), Word(task, 0x20)), Word(task, 0x1E)) { PilotIdentity = frame.Effect.Binding.Effect is 1 or 50 ? NativeBattlePilotVisualLifetimes.Identity(frame.Effect.Binding.Effect, task, 10) : null });
             }
-            DrawSprite();
-            if (Word(task, 0x24) < 20 && (task.ReadByte(0x26) & 4) == 0)
+            DrawSprite(ring.RingScale);
+            if (Word(task, 0x24) < ring.GlowTicks && (task.ReadByte(0x26) & 4) == 0)
             {
-                byte gray = unchecked((byte)(60 - 3 * task.ReadByte(0x24)));
+                byte gray = unchecked((byte)(ring.GlowBrightness - ring.GlowFade * task.ReadByte(0x24)));
                 uint color = (uint)(gray | gray << 8 | gray << 16);
                 Draw(profile.Sprite(0x1642504), 0, new(Word(task, 0x1C), 0, Word(task, 0x20), 0), 0, 4, color, NativeBattlePoseMatrices.RotationWords(new(1024, 0, 0)));
             }
@@ -183,7 +188,8 @@ public static partial class NativeBattleCureParticles
             {
                 return;
             }
-            int count = counter > 10 ? 2 : counter > 8 ? 3 : counter > 6 ? 2 : 1;
+            int band = counter > 10 ? 3 : counter > 8 ? 2 : counter > 6 ? 1 : 0;
+            int count = ring.MoteCounts[band];
             for (int particle = 0; particle < count; particle++)
             {
                 int angle = Rand() & 0xFFF;
@@ -267,18 +273,18 @@ public static partial class NativeBattleCureParticles
 
         void IncrementPhase() => task = task.WriteByte(0x29, unchecked((byte)(task.ReadByte(0x29) + 1)));
 
-        void DrawSprite()
+        void DrawSprite(int scale = 4096)
         {
             if ((task.ReadByte(0x26) & 4) == 0)
             {
-                Draw(task.ReadDword(0x4C), Word(task, 0x50), new(Word(task, 0x1C), Word(task, 0x1E), Word(task, 0x20), 0), Word(task, 0x54), 0, 0x808080, []);
+                Draw(task.ReadDword(0x4C), Word(task, 0x50), new(Word(task, 0x1C), Word(task, 0x1E), Word(task, 0x20), 0), Word(task, 0x54), 0, 0x808080, [], scale);
             }
         }
 
-        void Draw(uint resourceAddress, int phase, NativeBattleModuleAnchor anchor, int depthOffset, ushort flags, uint color, System.Collections.Immutable.ImmutableArray<short> rotation)
+        void Draw(uint resourceAddress, int phase, NativeBattleModuleAnchor anchor, int depthOffset, ushort flags, uint color, System.Collections.Immutable.ImmutableArray<short> rotation, int scale = 4096)
         {
             NativeBattleModuleResource resource = resources.Sprites.Single(resource => resource.Address == resourceAddress);
-            NativeBattleModuleDraw draw = new(NativeBattleModuleDrawKind.Sprite, 0) { Resource = resource, SpriteFrame = resource.SpriteFrame(phase), Anchor = anchor, Phase = unchecked((ushort)phase), Scale = 4096, DepthOffset = depthOffset, Direction = 4096, SpriteFlags = flags, SpriteColor = color, SpriteWorldRotation = rotation, PilotIdentity = frame.Effect.Binding.Effect is 1 or 50 ? NativeBattlePilotVisualLifetimes.Identity(frame.Effect.Binding.Effect, task, flags == 0 ? 0 : 1) : null };
+            NativeBattleModuleDraw draw = new(NativeBattleModuleDrawKind.Sprite, 0) { Resource = resource, SpriteFrame = resource.SpriteFrame(phase), Anchor = anchor, Phase = unchecked((ushort)phase), Scale = scale, DepthOffset = depthOffset, Direction = 4096, SpriteFlags = flags, SpriteColor = color, SpriteWorldRotation = rotation, PilotIdentity = frame.Effect.Binding.Effect is 1 or 50 ? NativeBattlePilotVisualLifetimes.Identity(frame.Effect.Binding.Effect, task, flags == 0 ? 0 : 1) : null };
             Execute(new NativeBattleCureSpriteOperation(draw));
         }
     }

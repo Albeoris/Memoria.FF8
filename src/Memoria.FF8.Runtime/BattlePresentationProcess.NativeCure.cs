@@ -69,7 +69,7 @@ public sealed partial class BattlePresentationProcess
                     NativeBattleCureActorContext context = current.State.ActorContext ?? throw new NotSupportedException("Native8D7110 requires its executed8D8280 shared actor context.");
                     NativeBattleGraphicsModel target = graphics.ActorModels.Get(context.Target);
                     NativeBattleActionMatrix copiedCamera = current.State.CopiedCamera ?? throw new NotSupportedException("Native8D7110 requires8D6B30's copied camera.");
-                    short? contextF4 = effect.Binding.Effect == 50 ? NativeEffectMemory!.Potion50ContextF4 : NativeEffectMemory!.CureContextF4;
+                    short? contextF4 = effect.Binding.RecoveryProgramEffect == 50 ? NativeEffectMemory!.Potion50ContextF4 : NativeEffectMemory!.CureContextF4;
                     NativeBattleCureActorPacketBatch batch;
                     if (ReadNativeForeignModel(context.Target) is { } foreign)
                     {

@@ -120,7 +120,7 @@ public static class NativeDataResourceFiles
     public static bool IsBattleEffectTimName(string? name)
     {
         return name is { Length: >= 5 and <= 36 } && name.EndsWith(".tim", StringComparison.Ordinal) &&
-            name[..^4].All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '_');
+            name[..^4].All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character is '_' or '-');
     }
 
     public static bool IsBattleCinematicStem(string? stem) => stem is { Length: 8 } && stem.StartsWith("mag", StringComparison.Ordinal) && !stem.AsSpan(3, 3).ContainsAnyExceptInRange('0', '9') && stem.AsSpan(6).SequenceEqual("_b");

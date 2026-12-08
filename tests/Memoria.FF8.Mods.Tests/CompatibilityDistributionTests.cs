@@ -366,6 +366,14 @@ public sealed class CompatibilityDistributionTests : IDisposable
                     Assert.Contains(aliases, alias => alias.Key.Path == $"tables/native-effect-presentation/{effect}/native-program-alias");
                 }
             }
+            if (package.Compatibility.Features.Any(feature => feature.Id == "cure-potion-presentation"))
+            {
+                Assert.Contains(package.Compatibility.Features, feature => feature.Id == "cure-potion-presentation" && feature.EffectiveEnabled);
+                Assert.Equal((ushort)356, Assert.Single(battle.NativeActions, action => action.Command == 2 && action.KernelIndex == 21).MagicId);
+                Assert.Equal((ushort)353, Assert.Single(battle.NativeActions, action => action.Command == 4 && action.KernelIndex == 1).MagicId);
+                Assert.Contains(aliases, alias => alias.Key.Path == "tables/native-effect-presentation/356/native-program-alias");
+                Assert.Contains(aliases, alias => alias.Key.Path == "tables/native-effect-presentation/353/native-program-alias");
+            }
             if (pinned.RequiredCapabilities.Contains(NativeEffectPresentationPolicies.InnateStatusMissFeedbackCapability))
             {
                 Assert.Contains(package.Compatibility.Features, feature => feature.Id == "holy-water-miss-feedback" && feature.EffectiveEnabled);
@@ -396,7 +404,7 @@ public sealed class CompatibilityDistributionTests : IDisposable
                 ushort effect = document.RootElement.GetProperty("effect").GetUInt16();
                 ushort original = document.RootElement.GetProperty("sourceEffect").GetUInt16();
                 string texture = document.RootElement.GetProperty("texture").GetString()!;
-                ushort[] spells = battle.NativeActions.Where(action => action.Command == 2 && action.MagicId == effect).Select(action => action.ActionId).ToArray();
+                ushort[] spells = battle.NativeActions.Where(action => action.Command is 2 or 4 && action.MagicId == effect).Select(action => action.ActionId).ToArray();
                 Assert.NotEmpty(spells);
                 ResourceKey textureKey = new($"magic/{texture}");
                 EncodedResource selectedTexture = Assert.Single(resources, resource => resource.Key == textureKey);
