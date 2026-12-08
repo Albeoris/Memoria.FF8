@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Platform;
 
 namespace Memoria.FF8;
 
@@ -59,7 +60,7 @@ public sealed class ModDirectoryResourceLease : IDisposable
                     lease.IsWriter = true;
                     return lease;
                 }
-                catch (IOException exception) when (IsSharingViolation(exception))
+                catch (IOException exception) when (FileLock.IsConflict(exception))
                 {
                     lease.runtime?.Dispose();
                     lease.runtime = null;
@@ -128,7 +129,7 @@ public sealed class ModDirectoryResourceLease : IDisposable
         {
             return new(path, mode, FileAccess.ReadWrite, FileShare.None);
         }
-        catch (IOException exception) when (IsSharingViolation(exception))
+        catch (IOException exception) when (FileLock.IsConflict(exception))
         {
             return null;
         }
@@ -159,12 +160,6 @@ public sealed class ModDirectoryResourceLease : IDisposable
                 Thread.Sleep(25);
             }
         }
-    }
-
-    private static bool IsSharingViolation(IOException exception)
-    {
-        int code = exception.HResult & 0xffff;
-        return code is 32 or 33 || !OperatingSystem.IsWindows() && code is 11 or 13;
     }
 
     private static void RejectLinks(string path)

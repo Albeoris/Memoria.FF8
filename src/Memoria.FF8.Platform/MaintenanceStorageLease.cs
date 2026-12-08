@@ -32,19 +32,12 @@ public static class MaintenanceStorageLease
                 ? new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)
                 : new(path, FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read);
         }
-        catch (IOException exception) when (IsLockConflict(exception))
+        catch (IOException exception) when (FileLock.IsConflict(exception))
         {
             throw new InvalidOperationException(writer
                 ? "Close running Memoria games and other maintenance operations before changing storage."
                 : "Wait until Memoria Maintenance finishes before starting the game.", exception);
         }
-    }
-
-    private static bool IsLockConflict(IOException exception)
-    {
-        int code = exception.HResult & 0xffff;
-        // Darwin reports EWOULDBLOCK as 35 when another participant holds a conflicting lock.
-        return code is 32 or 33 || !OperatingSystem.IsWindows() && code is 11 or 13 || OperatingSystem.IsMacOS() && code == 35;
     }
 
     private static void RejectLink(string path)
