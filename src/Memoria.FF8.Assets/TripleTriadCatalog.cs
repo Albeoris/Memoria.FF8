@@ -56,6 +56,8 @@ public sealed class TripleTriadCatalog
         return LocalizationTextTrace.Attach(resolved.Text, resolved.Binding with { Category = resolved.Binding.Category ?? "Cards", File = resolved.Binding.File ?? NameLocalizationTable });
     }
 
+    internal string? ClockDescription(TripleTriadClockSetup clock) => NativeTripleTriadClockText.Format(resources?.FindText(StaticTextResource.CardTexts), clock);
+
     public int TradePriority(int cardId)
     {
         if ((uint)cardId >= CardCount)

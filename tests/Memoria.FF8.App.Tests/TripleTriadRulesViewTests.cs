@@ -1,7 +1,9 @@
 using Bitmap = SkiaSharp.SKBitmap;
 using Color = SkiaSharp.SKColor;
 
+using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
@@ -118,6 +120,43 @@ public sealed class TripleTriadRulesViewTests
     }
 
     [Fact]
+    public void SelectedClockRowsReachTheTimedRulesPromptWithoutClaimingOtherChanges()
+    {
+        string selectedFile = TestResources.FixturePath("App.Tests.TripleTriadRulesViewTests.SelectedClockText");
+        string game = TestResources.GameDirectory;
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-card-clock-text-");
+        try
+        {
+            string mods = Path.Combine(temporary.FullName, "Mods");
+            string junction = Path.Combine(mods, "Junction", "ClockText");
+            Directory.CreateDirectory(Path.Combine(junction, "exe"));
+            File.WriteAllText(Path.Combine(junction, "mod.xml"), "<ModInfo><Name>Card text fixture</Name></ModInfo>");
+            File.WriteAllText(Path.Combine(junction, "mod.ini"), "enabled = 1");
+            File.Copy(selectedFile, Path.Combine(junction, "exe", "card_texts.msd"));
+
+            using GameResourceHost host = new(game, applicationBaseDirectory: temporary.FullName, watch: false, modLocations: new(mods, [mods], mods, mods));
+            StaticTextResource table = Assert.IsType<StaticTextResource>(host.Resources.FindText(StaticTextResource.CardTexts));
+            Assert.DoesNotContain(host.Mods.Diagnostics, issue => issue.Code == "resource-unused" && issue.RelativePath == "exe/card_texts.msd");
+            Assert.Empty(NativeTripleTriadClockText.FindOtherChangedRows(table, host.Resources));
+            Assert.Equal(new[] { 0 }, NativeTripleTriadClockText.FindOtherChangedRows(table with { Texts = table.Texts.SetItem(0, "Other notice") }, host.Resources));
+
+            TripleTriadCatalog catalog = TripleTriadCatalog.Load(game, host.Resources);
+            string clock = Assert.IsType<string>(catalog.ClockDescription(new(45, 3)));
+            Assert.Equal("· Clock 45 +3s", clock);
+            Assert.Equal("· Clock 45", catalog.ClockDescription(new(45, 0)));
+            RecordingCanvas canvas = Draw(Create(TripleTriadRules.Open, "One", clock));
+            int row = canvas.Texts.FindIndex(entry => entry.Text == clock);
+            Assert.Equal("·  Trade Rule: One", canvas.Texts[row - 1].Text);
+            Assert.Equal("Play", canvas.Texts[row + 1].Text);
+            Assert.Equal("Quit", canvas.Texts[row + 2].Text);
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void OriginalArtworkRendersOneRuleAndAllRules()
     {
         string directory = TestResources.GameDirectory;
@@ -139,10 +178,10 @@ public sealed class TripleTriadRulesViewTests
         }
     }
 
-    private static TripleTriadController Create(TripleTriadRules rules, string tradeRule)
+    private static TripleTriadController Create(TripleTriadRules rules, string tradeRule, string? clockDescription = null)
     {
         TripleTriadCard[] cards = Enumerable.Range(0, 110).Select(id => new TripleTriadCard(id, 1, 1, 1, 1, TripleTriadElement.None)).ToArray();
-        TripleTriadController controller = new(cards, Enumerable.Range(0, 5).ToDictionary(id => id, _ => 1), [5, 6, 7, 8, 9], id => id.ToString(), rules);
+        TripleTriadController controller = new(cards, Enumerable.Range(0, 5).ToDictionary(id => id, _ => 1), [5, 6, 7, 8, 9], id => id.ToString(), rules) { RulesClockDescription = clockDescription };
         controller.BeginRulesPrompt(tradeRule, () =>
         {
         }, () =>

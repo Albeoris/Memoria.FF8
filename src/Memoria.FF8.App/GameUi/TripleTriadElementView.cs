@@ -87,24 +87,30 @@ internal sealed partial class TripleTriadElementView(TripleTriadController contr
             TripleTriadRules.Random => controller.SystemText("card.rule.random", "Random"),
             _ => rule.ToString()
         }).ToArray();
-        string[] lines = [controller.SystemText("card.ui.drawrules.rules", "Rules:"), .. rules.Select(rule => LocalizationTextComposition.Concat("·  ", rule)), LocalizationTextComposition.Concat(controller.SystemText("card.ui.drawrules.trade.rule", "·  Trade Rule: "), controller.TradeRuleDescription), controller.SystemText("card.ui.drawrules.play", "Play"), controller.SystemText("card.ui.drawrules.quit", "Quit")];
+        List<string> lines = [controller.SystemText("card.ui.drawrules.rules", "Rules:"), .. rules.Select(rule => LocalizationTextComposition.Concat("·  ", rule)), LocalizationTextComposition.Concat(controller.SystemText("card.ui.drawrules.trade.rule", "·  Trade Rule: "), controller.TradeRuleDescription)];
+        if (controller.RulesClockDescription is { } clock)
+        {
+            lines.Add(clock);
+        }
+        lines.Add(controller.SystemText("card.ui.drawrules.play", "Play"));
+        lines.Add(controller.SystemText("card.ui.drawrules.quit", "Quit"));
         UiSize[] sizes = lines.Select(line => canvas.MeasureText(line, fontSize, float.PositiveInfinity)).ToArray();
         float rowHeight = Math.Max(38, sizes.Max(size => size.Height) + 8);
-        float width = sizes.Select((size, index) => size.Width + (index >= lines.Length - 2 ? choiceIndent : padding)).Max() + padding + 4;
-        float height = 22 + lines.Length * rowHeight + padding;
+        float width = sizes.Select((size, index) => size.Width + (index >= lines.Count - 2 ? choiceIndent : padding)).Max() + padding + 4;
+        float height = 22 + lines.Count * rowHeight + padding;
         UiRect panel = new(Bounds.X + (Bounds.Width - width) / 2, Bounds.Y + (Bounds.Height - height) / 2, width, height);
         theme.Panel(canvas, panel);
         canvas.OutlinedText(controller.SystemText("card.ui.drawrules.info", "INFO."), 14, new UiRect(panel.X + 10, panel.Y + 2, width - 20, 17), theme.Foreground, new UiColor(0, 0, 0), 1);
-        for (int index = 0; index < lines.Length; index++)
+        for (int index = 0; index < lines.Count; index++)
         {
-            float indent = index >= lines.Length - 2 ? choiceIndent : padding;
+            float indent = index >= lines.Count - 2 ? choiceIndent : padding;
             UiRect line = new(panel.X + indent, panel.Y + 22 + index * rowHeight, width - indent - padding, rowHeight);
             canvas.Text(lines[index], fontSize, line, theme.Foreground, UiAlignment.Center);
-            if (index == lines.Length - 2)
+            if (index == lines.Count - 2)
             {
                 playBounds = line;
             }
-            else if (index == lines.Length - 1)
+            else if (index == lines.Count - 1)
             {
                 quitBounds = line;
             }

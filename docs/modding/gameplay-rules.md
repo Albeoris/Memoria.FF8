@@ -262,6 +262,8 @@ Set `UseTripleTriadTurnClock` to 1 in the `tuning` array to give `CARDGAME` an o
 
 The clock runs on the human player's turn and carries through standalone saves. It resets for a new round of Sudden Death. The display rounds positive seconds up and gives one more second at zero before awarding the other side the round. The active trade rule then uses that outcome and the board's actual card ownership. Compatibility companions using this operation declare `native-triple-triad-turn-clock-v1`.
 
+To supply the text for a timed rules prompt, include the 29-row `direct/exe/card_texts.msd` table. Row 26 supplies the clock label and row 27 supplies the increment unit. The prompt appends the starting seconds and adds the increment only when nonzero. The text overlay applies to these two clock rows.
+
 ### Triple Triad Random levels
 
 Set `UseTripleTriadRandomLevel` to 1 in the `tuning` array to change deals with the native Random rule. The opponent draws common cards first. The same saved card RNG then rolls one of the opponent's common levels, and the player selects their own hand. The allowed levels start at the rolled level and extend through lower levels until they can supply the full hand. The selection becomes unrestricted if those levels cannot supply enough copies. Automatic redraws are available only with the ordinary random-hand rule. Compatibility companions using the level-based operation declare `native-triple-triad-random-level-v1`.

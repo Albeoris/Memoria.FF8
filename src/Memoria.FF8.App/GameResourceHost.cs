@@ -436,6 +436,22 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         }
         foreach (StaticTextResource text in textResources.Where(text => text.Key != StaticTextResource.CardNames && text.Key != StaticTextResource.BattleScans && text.Key != StaticTextResource.DrawPointMessages))
         {
+            if (text.Key == StaticTextResource.CardTexts)
+            {
+                try
+                {
+                    int[] unused = NativeTripleTriadClockText.FindOtherChangedRows(text, new ResourceService(installedFallback));
+                    if (unused.Length != 0)
+                    {
+                        staticFileDiagnostics.Add(new("resource-unused", $"The selected Triple Triad text changes rows {string.Join(", ", unused)} outside the supported clock label and increment unit.", text.PackageId, text.RelativePath));
+                    }
+                }
+                catch (Exception exception) when (exception is InvalidDataException or IOException or NotSupportedException)
+                {
+                    staticFileDiagnostics.Add(new("resource-unused", $"Could not verify which Triple Triad text rows change outside the clock labels: {exception.Message}", text.PackageId, text.RelativePath));
+                }
+                continue;
+            }
             staticFileDiagnostics.Add(new("resource-unused", $"Text table {text.Key} was published, but the current interface has no native indexed consumer for it. Authored interface localization remains separate.", text.PackageId, text.RelativePath));
         }
         if (!PrepareVoices(catalog, encodedResources, out ExternalVoiceResolver? voiceResolver, out IReadOnlyList<EncodedResource> voiceResources, out IReadOnlyList<ModDiagnostic> voiceDiagnostics))

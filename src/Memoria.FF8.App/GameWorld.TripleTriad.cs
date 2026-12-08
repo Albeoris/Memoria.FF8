@@ -95,8 +95,11 @@ internal sealed partial class GameWorld
             }
         }
         string CardName(int id) => CrossoverCardKey.TryFromMatchId(id, out CrossoverCardKey key) ? cards.CrossoverCards![key.EnemyId].Definition.Name : tripleTriadCatalog.Name(id);
-        TripleTriadController controller = new(definitions, collection, play.OpponentHand, CardName, request.Rules, options: options);
-        controller.TurnClock = play.TurnClock;
+        TripleTriadController controller = new(definitions, collection, play.OpponentHand, CardName, request.Rules, options: options)
+        {
+            TurnClock = play.TurnClock,
+            RulesClockDescription = request.TurnClock is { } clock ? tripleTriadCatalog.ClockDescription(clock) : null
+        };
         if (play.RandomLevelSelection is { } selection)
         {
             controller.RestrictRandomLevelSelection(selection);

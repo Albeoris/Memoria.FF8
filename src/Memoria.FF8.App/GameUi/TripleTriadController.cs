@@ -127,6 +127,7 @@ public sealed partial class TripleTriadController
     public TripleTriadRules Rules { get; }
     public TripleTriadMatch? Match { get; private set; }
     internal TripleTriadTurnClock? TurnClock { get; set; }
+    internal string? RulesClockDescription { get; init; }
     internal int? DisplayClockSeconds => Match is not null && TradePhase == TripleTriadTradePhase.None && !AwaitingReplay ? TurnClock?.DisplaySeconds : null;
     public int Selection { get; private set; }
     public IReadOnlyList<int[]> RecentDecks => recentDecks;
