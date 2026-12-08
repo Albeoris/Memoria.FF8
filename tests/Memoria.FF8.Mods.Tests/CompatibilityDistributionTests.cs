@@ -374,6 +374,12 @@ public sealed class CompatibilityDistributionTests : IDisposable
                 Assert.Contains(aliases, alias => alias.Key.Path == "tables/native-effect-presentation/356/native-program-alias");
                 Assert.Contains(aliases, alias => alias.Key.Path == "tables/native-effect-presentation/353/native-program-alias");
             }
+            if (package.Compatibility.Features.Any(feature => feature.Id == "greater-potion-presentation"))
+            {
+                Assert.Contains(package.Compatibility.Features, feature => feature.Id == "greater-potion-presentation" && feature.EffectiveEnabled);
+                Assert.Equal((ushort)355, Assert.Single(battle.NativeActions, action => action.Command == 4 && action.KernelIndex == 3).MagicId);
+                Assert.Contains(aliases, alias => alias.Key.Path == "tables/native-effect-presentation/355/native-program-alias");
+            }
             if (pinned.RequiredCapabilities.Contains(NativeEffectPresentationPolicies.InnateStatusMissFeedbackCapability))
             {
                 Assert.Contains(package.Compatibility.Features, feature => feature.Id == "holy-water-miss-feedback" && feature.EffectiveEnabled);
@@ -407,18 +413,18 @@ public sealed class CompatibilityDistributionTests : IDisposable
                 ushort[] spells = battle.NativeActions.Where(action => action.Command is 2 or 4 && action.MagicId == effect).Select(action => action.ActionId).ToArray();
                 Assert.NotEmpty(spells);
                 ResourceKey textureKey = new($"magic/{texture}");
-                EncodedResource selectedTexture = Assert.Single(resources, resource => resource.Key == textureKey);
+                string selectedTextureHash = Convert.ToHexString(SHA256.HashData(published.Read(textureKey)));
                 Assert.Equal(bindings[original - 1].Entry, bindings[effect - 1].Entry);
                 Assert.Equal(bindings[original - 1].InitializerResource!.GlobalAddress, bindings[effect - 1].InitializerResource!.GlobalAddress);
                 Assert.Equal(texture, bindings[effect - 1].InitializerAsset!.Name);
-                Assert.Equal(selectedTexture.Fingerprint, Convert.ToHexString(SHA256.HashData(bindings[effect - 1].InitializerAsset!.Data.AsSpan())), ignoreCase: true);
+                Assert.Equal(selectedTextureHash, Convert.ToHexString(SHA256.HashData(bindings[effect - 1].InitializerAsset!.Data.AsSpan())), ignoreCase: true);
                 var materialized = assets.ReadNativeEffectCatalogForEffects([original, effect]);
                 (NativeBattleEffectMemory memory, NativeBattleOriginalEffectState initialized) = NativeBattleOriginalEffects.Initialize(NativeBattleEffectMemory.FromColdProcess(), NativeBattleOriginalEffects.Select(effect, materialized));
                 NativeBattleEffectResourcePointer pointer = Assert.Single(initialized.ResourcePointers);
                 Assert.Equal(bindings[original - 1].InitializerResource!.GlobalAddress, pointer.GlobalAddress);
                 string originalTextureHash = Convert.ToHexString(SHA256.HashData(materialized[original - 1].InitializerAsset!.Data.AsSpan()));
                 string aliasTextureHash = Convert.ToHexString(SHA256.HashData(memory.Arena!.Read(pointer.ArenaOffset, bindings[effect - 1].InitializerAsset!.Data.Length)));
-                Assert.Equal(selectedTexture.Fingerprint, aliasTextureHash, ignoreCase: true);
+                Assert.Equal(selectedTextureHash, aliasTextureHash, ignoreCase: true);
                 Console.WriteLine($"spell-rows={string.Join(",", spells)} effect={effect} program={original} source-tim={materialized[original - 1].InitializerAsset!.Name} source-sha256={originalTextureHash} alias-tim={texture} alias-sha256={aliasTextureHash}");
             }
         }

@@ -17,6 +17,7 @@ public sealed record NativeBattleCureParticleStep(NativeBattleCureFrame Frame, N
 /// <summary>Cure's8D6D80/8D7F60/8D80B0 task callbacks; packet/actor operations execute at their native callback point.</summary>
 public static partial class NativeBattleCureParticles
 {
+    internal const int RingRoleOffset = 0x56;
     public static NativeBattleCureParticleStep AdvancePrivate(NativeBattleCureFrame frame, uint address, NativeBattleCureResources resources, NativeBattleCureParticleInputs inputs)
     {
         NativeBattleCureFamilyProfile profile = NativeBattleCureFamilyProfile.ForEffect(frame.Effect.Binding.RecoveryProgramEffect);
@@ -43,7 +44,7 @@ public static partial class NativeBattleCureParticles
                 break;
             case 0x8D80B0:
                 AdvanceMovingSprite(true);
-                DrawSprite();
+                DrawSprite(ring.SparkleScale);
                 break;
             default:
                 throw new NotSupportedException($"Native Cure private particle callback{task.Callback:X} has no original owner.");
@@ -62,6 +63,8 @@ public static partial class NativeBattleCureParticles
             random = random.Draw(out ushort value);
             return value;
         }
+
+        int RandomInRange(int minimum, int maximum) => minimum + Rand() % (maximum - minimum + 1);
 
         void Put() => hierarchy = hierarchy.Write(address, task);
 
@@ -106,20 +109,25 @@ public static partial class NativeBattleCureParticles
 
         void AdvanceRing()
         {
+            bool primary = ring.SecondaryRingTick is null || task.ReadWord(RingRoleOffset) == 0;
             switch (unchecked((sbyte)task.ReadByte(0x29)))
             {
                 case 0:
                     task = task.WriteByte(0x26, (byte)(task.ReadByte(0x26) | 2)).WriteDword(0x4C, profile.Sprite(0x1641F78));
                     task = CopyFirstAnchor(task, 0x60).WriteWord(0x62, unchecked((ushort)TopY(task)));
-                    short radius = unchecked((short)(2 * SpanXZ(task)));
-                    task = task.WriteWord(0x68, unchecked((ushort)(radius > 1024 ? 1024 : radius)));
+                    int radius = Math.Min(ring.RingRadiusMaximum, unchecked((short)(ring.RingRadiusNumerator * SpanXZ(task))));
+                    task = task.WriteWord(0x68, unchecked((ushort)radius));
                     NativeBattleModulePoolTask first = FirstLevel(task);
                     short height = unchecked((short)(first.ReadWord(0x52) - first.ReadWord(0x4A)));
-                    short division = unchecked((short)((height + 256) / -20));
+                    short division = unchecked((short)((height + ring.RingClimbAbove) / -ring.RingClimbTicks));
                     task = task.WriteWord(0x5A, unchecked((ushort)(division / 4)));
-                    Execute(new NativeBattleCureActorInitializeOperation(task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner));
-                    task = task.WriteByte(0x26, (byte)(task.ReadByte(0x26) | 8));
-                    Execute(new NativeBattleCureActorVisibilityOperation(task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner, true));
+                    if (primary)
+                    {
+                        BattleModelOwner owner = task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner;
+                        Execute(new NativeBattleCureActorInitializeOperation(owner));
+                        task = task.WriteByte(0x26, (byte)(task.ReadByte(0x26) | 8));
+                        Execute(new NativeBattleCureActorVisibilityOperation(owner, true));
+                    }
                     IncrementPhase();
                     break;
                 case 1:
@@ -132,10 +140,13 @@ public static partial class NativeBattleCureParticles
                 case 2:
                     if (AdvanceSpriteFrame())
                     {
-                        uint rootAddress = task.ReadDword(0x10);
-                        NativeBattleModulePoolTask root = hierarchy.Read(rootAddress);
-                        hierarchy = hierarchy.Write(rootAddress, root.WriteByte(0x63, 0));
-                        Execute(new NativeBattleCureActorVisibilityOperation(task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner, false));
+                        if (primary)
+                        {
+                            uint rootAddress = task.ReadDword(0x10);
+                            NativeBattleModulePoolTask root = hierarchy.Read(rootAddress);
+                            hierarchy = hierarchy.Write(rootAddress, root.WriteByte(0x63, 0));
+                            Execute(new NativeBattleCureActorVisibilityOperation(task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner, false));
+                        }
                         task = task.WriteByte(0x26, (byte)((task.ReadByte(0x26) & 0xF5) | 1));
                         IncrementPhase();
                     }
@@ -150,7 +161,7 @@ public static partial class NativeBattleCureParticles
                 task = task.WriteDword(0x1C, task.ReadDword(0x60)).WriteDword(0x20, task.ReadDword(0x64));
                 ushort step = unchecked((ushort)((task.ReadWord(0x24) << 2) + point));
                 task = Add(task, 0x1E, unchecked((short)(task.ReadWord(0x5A) * step)));
-                int angle = step << 7 & 0xFFF;
+                int angle = step * ring.RingAngleStep & 0xFFF;
                 task = task.WriteWord(0x42, (ushort)angle);
                 task = Add(task, 0x1C, unchecked(NativeBattleCameraMath.Sine(angle) * Word(task, 0x68)) / 4096);
                 task = Add(task, 0x20, unchecked(NativeBattleCameraMath.Cosine(angle) * Word(task, 0x68)) / 4096);
@@ -160,9 +171,9 @@ public static partial class NativeBattleCureParticles
                     _ = Append(2, 0x8D80B0, 108);
                 }
             }
-            if ((task.ReadByte(0x26) & 2) != 0)
+            if (primary && (task.ReadByte(0x26) & 2) != 0)
             {
-                SpawnSparks();
+                SpawnMotes();
                 if (ring.GlintsEnabled)
                 {
                     SpawnWedges();
@@ -173,7 +184,7 @@ public static partial class NativeBattleCureParticles
                 Execute(new NativeBattleCureActorDrawOperation(task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner, new(Word(task, 0x1C), Word(task, 0x1E), Word(task, 0x20)), Word(task, 0x1E)) { PilotIdentity = frame.Effect.Binding.Effect is 1 or 50 ? NativeBattlePilotVisualLifetimes.Identity(frame.Effect.Binding.Effect, task, 10) : null });
             }
             DrawSprite(ring.RingScale);
-            if (Word(task, 0x24) < ring.GlowTicks && (task.ReadByte(0x26) & 4) == 0)
+            if (primary && Word(task, 0x24) < ring.GlowTicks && (task.ReadByte(0x26) & 4) == 0)
             {
                 byte gray = unchecked((byte)(ring.GlowBrightness - ring.GlowFade * task.ReadByte(0x24)));
                 uint color = (uint)(gray | gray << 8 | gray << 16);
@@ -181,28 +192,23 @@ public static partial class NativeBattleCureParticles
             }
         }
 
-        void SpawnSparks()
+        void SpawnMotes()
         {
             short counter = Word(task, 0x24);
-            if (counter <= 1 || counter >= 32767)
+            if (counter >= 32767)
             {
                 return;
             }
-            int band = counter > 10 ? 3 : counter > 8 ? 2 : counter > 6 ? 1 : 0;
-            int count = ring.MoteCounts[band];
+            int count = NativeBattleCureRingTuning.SpawnCount(counter, ring.MoteTicks, ring.MoteCounts);
             for (int particle = 0; particle < count; particle++)
             {
                 int angle = Rand() & 0xFFF;
                 NativeBattleEffectHierarchyAppend appended = Append(2, 0x8D7F60, 108);
                 NativeBattleModulePoolTask child = CopyFirstAnchor(hierarchy.Read(appended.Address), 0x1C).WriteWord(0x1E, task.ReadWord(0x1E));
                 int difference = Word(task, 0x1E) - TopY(task);
-                int offset = unchecked(difference * (Rand() & 31)) / -48;
+                int offset = unchecked(difference * RandomInRange(ring.MoteDropMinimum, ring.MoteDropMaximum)) / -48;
                 child = Add(child, 0x1E, offset);
-                short radius = unchecked((short)(3 * SpanXZ(task) / 2));
-                if (radius > 1024)
-                {
-                    radius = 1024;
-                }
+                int radius = Math.Min(ring.MoteRadiusMaximum, unchecked((short)(ring.MoteRadiusNumerator * SpanXZ(task) / ring.MoteRadiusDenominator)));
                 child = child.WriteWord(0x68, unchecked((ushort)radius));
                 child = Add(child, 0x1C, unchecked(radius * NativeBattleCameraMath.Sine(angle)) / 4096);
                 child = Add(child, 0x20, unchecked(radius * NativeBattleCameraMath.Cosine(angle)) / 4096);
@@ -214,11 +220,11 @@ public static partial class NativeBattleCureParticles
         void SpawnWedges()
         {
             short counter = Word(task, 0x24);
-            if (counter <= 3 || counter >= 11)
+            if (counter > ring.GlintLastTick)
             {
                 return;
             }
-            int count = counter > 8 ? 4 : counter > 6 ? 3 : 2;
+            int count = NativeBattleCureRingTuning.SpawnCount(counter, ring.GlintTicks, ring.GlintCounts);
             for (int particle = 0; particle < count; particle++)
             {
                 NativeBattleEffectHierarchyAppend appended = Append(3, 0x8DCC20, 92);
@@ -232,14 +238,16 @@ public static partial class NativeBattleCureParticles
             switch (unchecked((sbyte)task.ReadByte(0x29)))
             {
                 case 0:
-                    task = task.WriteDword(0x4C, profile.Sprite(trail ? 0x1642238u : 0x164205Cu)).WriteWord(0x52, trail ? (ushort)8 : (ushort)16);
+                    task = task.WriteDword(0x4C, profile.Sprite(trail ? 0x1642238u : 0x164205Cu)).WriteWord(0x52, trail ? checked((ushort)ring.SparkleFrames) : (ushort)16);
                     if (trail)
                     {
-                        task = task.WriteWord(0x58, unchecked((ushort)((Rand() & 31) - 16))).WriteWord(0x5C, unchecked((ushort)((Rand() & 31) - 16))).WriteWord(0x5A, (ushort)((Rand() & 15) + 16));
+                        int low = -ring.SparkleSpread;
+                        int high = ring.SparkleSpread - 1;
+                        task = task.WriteWord(0x58, unchecked((ushort)RandomInRange(low, high))).WriteWord(0x5C, unchecked((ushort)RandomInRange(low, high))).WriteWord(0x5A, checked((ushort)RandomInRange(ring.SparkleRiseMinimum, ring.SparkleRiseMaximum)));
                     }
                     else
                     {
-                        task = task.WriteWord(0x58, 0).WriteWord(0x5C, 0).WriteWord(0x5A, unchecked((ushort)(-8 - (Rand() & 15))));
+                        task = task.WriteWord(0x58, 0).WriteWord(0x5C, 0).WriteWord(0x5A, unchecked((ushort)-RandomInRange(ring.MoteRiseMinimum, ring.MoteRiseMaximum)));
                     }
                     IncrementPhase();
                     break;

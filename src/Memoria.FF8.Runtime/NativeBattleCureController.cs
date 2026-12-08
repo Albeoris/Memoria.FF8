@@ -207,10 +207,18 @@ public static class NativeBattleCureController
             switch (unchecked((sbyte)task.ReadByte(0x29)))
             {
                 case 0:
-                    state = state.Append8DC540(2, profile.Callback(0x8D6D80), 108, address, Select).Hierarchy;
+                    state = SpawnRing(state, secondary: false);
                     state = IncrementPhase(state, address);
                     break;
                 case 1:
+                    if (resources.RingTuning?.SecondaryRingTick is int secondaryTick)
+                    {
+                        if (task.ReadWord(0x24) < secondaryTick)
+                        {
+                            break;
+                        }
+                        state = SpawnRing(state, secondary: true);
+                    }
                     state = IncrementPhase(state, address);
                     break;
                 case 2:
@@ -238,6 +246,21 @@ public static class NativeBattleCureController
             state = state.Write(address, task);
             bool complete = (task.ReadByte(0x26) & 1) != 0 && task.ReadByte(0x28) == 0;
             return new(complete ? state.Complete8DC530(address) : state, complete ? 2 : 0);
+
+            NativeBattleEffectHierarchy SpawnRing(NativeBattleEffectHierarchy queue, bool secondary)
+            {
+                NativeBattleEffectHierarchyAppend append = queue.Append8DC540(2, profile.Callback(0x8D6D80), 108, address, Select);
+                if (resources.RingTuning?.SecondaryRingTick is null)
+                {
+                    return append.Hierarchy;
+                }
+                if (append.Address == 0)
+                {
+                    throw new InvalidDataException("The selected recovery effect has no free slot for its authored ring.");
+                }
+                NativeBattleModulePoolTask spawned = append.Hierarchy.Read(append.Address);
+                return append.Hierarchy.Write(append.Address, spawned.WriteWord(NativeBattleCureParticles.RingRoleOffset, secondary ? (ushort)1 : (ushort)0));
+            }
         }
     }
 

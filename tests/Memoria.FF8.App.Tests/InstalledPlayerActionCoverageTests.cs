@@ -10,6 +10,7 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
     [Theory]
     [InlineData("Cure", 1, 356, "curesq.tim")]
     [InlineData("Potion", 50, 353, "mag000-049.tim")]
+    [InlineData("X-Potion", 50, 355, "mag000-049.tim")]
     [InlineData("Cura", 25, 357, "curasq.tim")]
     [InlineData("Curaga", 28, 358, "curagasq.tim")]
     public void SelectedHealingAliasUsesItsAlternateTextureAndRetimedCamera(string spellName, ushort source, ushort alias, string filename)
@@ -67,16 +68,52 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
                 texture = filename,
                 cameraDurationMultiplier = 2,
                 auraProgramSha256 = programDigest,
-                ringTuning = item ? new NativeBattleCureRingTuning
+                ringTuning = alias switch
                 {
-                    RingScale = 3072,
-                    RingEndTick = 16,
-                    GlowTicks = 16,
-                    GlowBrightness = 40,
-                    SparkleLastTick = 6,
-                    MoteCounts = [1, 1, 1, 1],
-                    GlintsEnabled = false
-                } : null
+                    353 => new NativeBattleCureRingTuning
+                    {
+                        RingScale = 3072,
+                        RingEndTick = 16,
+                        GlowTicks = 16,
+                        GlowBrightness = 40,
+                        SparkleLastTick = 6,
+                        MoteCounts = [1, 1, 1, 1],
+                        GlintsEnabled = false
+                    },
+                    355 => new NativeBattleCureRingTuning
+                    {
+                        RingScale = 6144,
+                        RingRadiusNumerator = 0,
+                        RingAngleStep = 0,
+                        RingClimbAbove = 400,
+                        RingClimbTicks = 18,
+                        RingEndTick = 22,
+                        SecondaryRingTick = 6,
+                        GlowTicks = 24,
+                        GlowBrightness = 110,
+                        GlowFade = 4,
+                        SparkleFirstTick = 4,
+                        SparkleLastTick = 20,
+                        SparkleScale = 5120,
+                        SparkleFrames = 14,
+                        SparkleSpread = 64,
+                        SparkleRiseMinimum = 24,
+                        SparkleRiseMaximum = 56,
+                        MoteTicks = [2, 6, 10, 16],
+                        MoteCounts = [2, 3, 3, 1],
+                        MoteRadiusNumerator = 2,
+                        MoteRadiusDenominator = 1,
+                        MoteRadiusMaximum = 1400,
+                        MoteDropMinimum = 44,
+                        MoteDropMaximum = 48,
+                        MoteRiseMinimum = 14,
+                        MoteRiseMaximum = 30,
+                        GlintLastTick = 17,
+                        GlintTicks = [15, 16, 17, 99],
+                        GlintCounts = [2, 2, 1, 0]
+                    },
+                    _ => null
+                }
             }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
             File.WriteAllText(Path.Combine(package, NativeBattlePresentationRateResources.DocumentPath), """{"schemaVersion":1,"hostRate":30}""");
 
@@ -98,7 +135,7 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
             byte[] expectedTexture = authoredTexture is null ? stock.Read(new ResourceKey($"magic/{filename}")) : File.ReadAllBytes(authoredTexture);
             Assert.Equal(expectedTexture, texture.Data.ToArray());
 
-            using PreparedBattle fixture = new(selectedResources: resources.Resources, itemCommand: item);
+            using PreparedBattle fixture = new(selectedResources: resources.Resources, itemCommand: item, extraItem: item ? actionId : null);
             string caster = item || actionId <= 25 ? "party-0" : "party-1";
             BattleSession battle = fixture.CreateReady(caster);
             BattleCombatant actor = battle.Combatants.Single(entry => entry.Id == caster);
@@ -112,7 +149,24 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
                 hud.Navigate(MenuInput.PageRight);
             }
             Pick(hud, actionId);
-            Assert.Equal(new[] { alias }, Resolve(battle, actor, hud, spellName, actor.Id));
+            int simultaneousRings = 0;
+            int firstSecondaryTick = -1;
+            Assert.Equal(new[] { alias }, Resolve(battle, actor, hud, spellName, actor.Id, inspectFrame: current =>
+            {
+                if (!item || current.Presentation!.Graphics.OriginalEffect is not { Cure: not null } active)
+                {
+                    return;
+                }
+                NativeBattleCureFamilyProfile profile = NativeBattleCureFamilyProfile.ForEffect(source);
+                NativeBattleModulePoolTask[] live = active.Pools[2].Slots.Where(task => (task.Flags & 1) != 0 && task.Callback == profile.Callback(0x8D6D80)).ToArray();
+                simultaneousRings = Math.Max(simultaneousRings, live.Length);
+                if (alias == 355 && firstSecondaryTick < 0 && live.Any(task => task.ReadWord(NativeBattleCureParticles.RingRoleOffset) == 1))
+                {
+                    firstSecondaryTick = Assert.Single(active.Pools[1].Slots, task => (task.Flags & 1) != 0).ReadWord(0x24);
+                }
+            }));
+            Assert.Equal(alias == 355 ? 2 : item ? 1 : 0, simultaneousRings);
+            Assert.Equal(alias == 355 ? 7 : -1, firstSecondaryTick);
             Assert.Single(battle.Events, entry => entry.Kind == "EffectContact" && entry.ActorId == caster);
             Assert.True(actor.CurrentHp > 1);
             Assert.Equal(before - 1, RemainingStock());
@@ -1040,7 +1094,7 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
         hud.Choose(choice);
     }
 
-    private ushort[] Resolve(BattleSession battle, BattleCombatant actor, BattleHudController hud, string name, string? targetId = null, bool triggerGunblade = false)
+    private ushort[] Resolve(BattleSession battle, BattleCombatant actor, BattleHudController hud, string name, string? targetId = null, bool triggerGunblade = false, Action<BattleSession>? inspectFrame = null)
     {
         int before = battle.Events.Count;
         long firstFrame = battle.Frame;
@@ -1061,6 +1115,7 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
                 battle.QueueNativeScanInput(BattleScanButton.Confirm);
             }
             battle.Tick();
+            inspectFrame?.Invoke(battle);
             if (battle.Presentation!.Graphics.OriginalEffect is { ReturnedDescriptor: > 0 } effect)
             {
                 descriptors.Add(effect.RequestedEffect);
@@ -1108,10 +1163,14 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
         private readonly GameWorld world;
         internal BattleSession Battle { get; }
 
-        internal PreparedBattle(bool includeAllPartyModels = false, ushort formation = ExpandedBattleInstalledEntry.Formation, int? unacquiredGuardian = null, int fireStock = 2, BattleWeaponDefinition[]? weapons = null, bool holdEnemyCommands = true, ResourceService? selectedResources = null, bool itemCommand = false)
+        internal PreparedBattle(bool includeAllPartyModels = false, ushort formation = ExpandedBattleInstalledEntry.Formation, int? unacquiredGuardian = null, int fireStock = 2, BattleWeaponDefinition[]? weapons = null, bool holdEnemyCommands = true, ResourceService? selectedResources = null, bool itemCommand = false, int? extraItem = null)
         {
             string directory = TestResources.GameDirectory;
             GameState field = ExpandedBattleEffectMatrixTests.PrepareField(directory, selectedResources: selectedResources);
+            if (extraItem is int item)
+            {
+                field = field with { Economy = field.Economy!.AddItem(item, 2, out _) };
+            }
             world = ExpandedBattleEffectMatrixTests.StartBattle(directory, field, formation, requireMaximumParty: false, nativeSeed: ExpandedBattleInstalledEntry.Seed, prepareVitals: vitals => Prepare(vitals, reviveTarget: !includeAllPartyModels, unacquiredGuardian, fireStock, weapons, itemCommand), allies: includeAllPartyModels ? 11 : 3, additionalEnemies: 0, selectedResources: selectedResources);
             Battle = Assert.IsType<BattleSession>(world.Battle);
             Battle.ConfigureDiagnosticScheduling(holdEnemyCommands);
