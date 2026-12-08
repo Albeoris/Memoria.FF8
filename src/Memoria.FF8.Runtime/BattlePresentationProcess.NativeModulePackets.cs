@@ -4,14 +4,19 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
-    private NativeBattleGraphicsState SubmitNativeModulePackets(NativeBattleGraphicsState graphics)
+    private NativeBattleGraphicsState SubmitNativeModulePackets(NativeBattleGraphicsState graphics, int first = 0, int? endExclusive = null)
     {
-        if (graphics.ModuleDraws.IsEmpty)
+        int end = endExclusive ?? graphics.ModuleDraws.Length;
+        if (first < 0 || first > end || end > graphics.ModuleDraws.Length)
+        {
+            throw new InvalidDataException("Native module packet submission must stay within its admitted draw range.");
+        }
+        if (first == end)
         {
             return graphics;
         }
         NativeBattleGraphicsRules rules = resources.NativeGraphics!.Rules;
-        for (int index = 0; index < graphics.ModuleDraws.Length; index++)
+        for (int index = first; index < end; index++)
         {
             NativeBattleModuleDraw draw = graphics.ModuleDraws[index];
             if (draw.Kind == NativeBattleModuleDrawKind.Sound)

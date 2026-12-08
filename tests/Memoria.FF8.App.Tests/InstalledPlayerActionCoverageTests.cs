@@ -7,21 +7,58 @@ namespace Memoria.FF8.App.Tests;
 public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
 {
     [Fact]
+    public void HeldInstalledModuleDrawsKeepTheirDeferredSourceIndicesAcrossAFork()
+    {
+        using PreparedBattle fixture = new();
+        const string caster = "party-0";
+        BattleSession battle = fixture.CreateReady(caster);
+        SelectBlizzard(battle, caster);
+        BattlePresentationProcess presentation = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
+        NativeBattleHeldModulePackets? retained = null;
+        for (int callback = 0; callback < 480; callback++)
+        {
+            presentation.CaptureNextModuleEffectPackets(packets => retained = packets);
+            battle.Tick();
+            if (retained is { Submitted.IsEmpty: false })
+            {
+                break;
+            }
+        }
+        NativeBattleHeldModulePackets held = Assert.IsType<NativeBattleHeldModulePackets>(retained);
+        Assert.NotEmpty(held.Submitted);
+        Assert.Contains(held.Submitted, packet => packet.ModuleDraw.HasValue);
+        Assert.Equal(held.SourceCallback + 1, presentation.Graphics.Callback);
+        presentation.ReplayNextModuleEffectPackets(held);
+        BattleSession fork = battle.ForkForContinuation();
+        BattlePresentationProcess forkPresentation = Assert.IsType<BattlePresentationProcess>(fork.Presentation);
+
+        battle.Tick();
+        fork.Tick();
+
+        Assert.Equal(held.SourceCallback + 2, presentation.Graphics.Callback);
+        Assert.Equal(held.SourceCallback + 2, forkPresentation.Graphics.Callback);
+        Assert.Equal(held.Draws.Select(draw => (draw.Kind, draw.Phase)), presentation.Graphics.ModuleDraws.Take(held.Draws.Length).Select(draw => (draw.Kind, draw.Phase)));
+        Assert.All(held.Submitted, packet => Assert.InRange(packet.ModuleDraw ?? -1, 0, held.Draws.Length - 1));
+        var commands = presentation.Graphics.PrimitiveFrame!.LastCommands;
+        Assert.Contains(commands, command => command.Command.Packet.Bank != NativeBattleHeldModulePackets.SubmittedBank);
+        string[] liveHeld = HeldCommands(presentation);
+        Assert.NotEmpty(liveHeld);
+        Assert.Equal(liveHeld, HeldCommands(forkPresentation));
+        Assert.Throws<InvalidDataException>(() => presentation.ReplayNextModuleEffectPackets(held));
+
+        static string[] HeldCommands(BattlePresentationProcess process) => process.Graphics.PrimitiveFrame!.LastCommands
+            .Where(item => item.Command.Packet.Bank == NativeBattleHeldModulePackets.SubmittedBank)
+            .Select(item => $"{item.Command.ModuleDraw}:{string.Join(" ", item.Command.Words.Select(word => word.ToString("X8")))}")
+            .ToArray();
+    }
+
+    [Fact]
     public void HeldInstalledBlizzardPacketsRejoinTheCurrentBattleFrameAcrossAFork()
     {
         using PreparedBattle fixture = new();
         const string caster = "party-0";
         BattleSession battle = fixture.CreateReady(caster);
-        BattleActionDefinition blizzard = Assert.Single(Enumerable.Range(1, 25)
-            .Select(id => battle.GetActionDefinition(BattleAbility.Magic, id))
-            .OfType<BattleActionDefinition>(), action => action.Name == "Blizzard");
-        BattleHudController hud = Hud(battle, caster, BattleAbility.Magic);
-        while (hud.MagicNextSectionAvailable && !hud.ActionChoices.Any(choice => choice.Id == blizzard.Id))
-        {
-            hud.Navigate(MenuInput.PageRight);
-        }
-        Pick(hud, blizzard.Id);
-        ConfirmTarget(hud, null);
+        BattleActionDefinition blizzard = SelectBlizzard(battle, caster);
         BattlePresentationProcess presentation = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
         NativeBattleHeldEffectPackets? captured = null;
         for (int callback = 0; callback < 480; callback++)
@@ -99,6 +136,21 @@ public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
             .Where(item => item.Command.Packet.Bank == NativeBattleHeldEffectPackets.BankName)
             .Select(item => string.Join(" ", item.Command.Words.Select(word => word.ToString("X8"))))
             .ToArray();
+    }
+
+    private static BattleActionDefinition SelectBlizzard(BattleSession battle, string caster)
+    {
+        BattleActionDefinition blizzard = Assert.Single(Enumerable.Range(1, 25)
+            .Select(id => battle.GetActionDefinition(BattleAbility.Magic, id))
+            .OfType<BattleActionDefinition>(), action => action.Name == "Blizzard");
+        BattleHudController hud = Hud(battle, caster, BattleAbility.Magic);
+        while (hud.MagicNextSectionAvailable && !hud.ActionChoices.Any(choice => choice.Id == blizzard.Id))
+        {
+            hud.Navigate(MenuInput.PageRight);
+        }
+        Pick(hud, blizzard.Id);
+        ConfirmTarget(hud, null);
+        return blizzard;
     }
 
     [Fact]

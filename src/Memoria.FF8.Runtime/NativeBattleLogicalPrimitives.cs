@@ -1013,7 +1013,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             AppendProxy(reference, words, flags20, vertexPayload4, moduleDraw, roots[rootIndex], rootBuffer, LinkAddress(roots[rootIndex], rootBuffer), false, projectedCoordinates, textureSourceOwner, pilotGeometry, presentationActorId, screenCoverage, sceneCapture, modelTextureOwner, placement: placement, placementRow: placementRow, hosted: hosted, disjointRange: disjointRange);
             if (heldPacketCapture is { } capture)
             {
-                if (rootBuffer != tableBuffer || moduleDraw is not null || textureSourceOwner is not null || presentationActorId is not null || sceneCapture is not null || modelTextureOwner is not null || placement is not null || hosted ||
+                if (rootBuffer != tableBuffer || !capture.AcceptsModuleDraw(moduleDraw) || textureSourceOwner is not null || presentationActorId is not null || sceneCapture is not null || modelTextureOwner is not null || placement is not null || hosted ||
                     pilotGeometry.ModelPose is not null || pilotGeometry.ForeignSurface is not null || !pilotGeometry.IsEmpty && pilotGeometry.AuthoredGeometry is null)
                 {
                     capture.Packets.Add(null);
@@ -1025,7 +1025,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                     payload.Add(words[0] & 0xFF000000);
                     payload.AddRange(words.AsSpan().Slice(1, count - 1));
                     ImmutableArray<uint> retainedWords = payload.MoveToImmutable();
-                    capture.Packets.Add(new(bucket, retainedWords, flags20, vertexPayload4.ToImmutableArray(), projectedCoordinates?.ToImmutableArray(), pilotGeometry.AuthoredGeometry, screenCoverage));
+                    capture.Packets.Add(new(bucket, retainedWords, flags20, vertexPayload4.ToImmutableArray(), moduleDraw, projectedCoordinates?.ToImmutableArray(), pilotGeometry.AuthoredGeometry, screenCoverage));
                 }
             }
             if (HasMarks)

@@ -65,6 +65,7 @@ internal sealed record BattlePresentationSnapshot(BattlePresentationResources Re
     internal long DiagnosticGeneration { get; init; }
     internal ImmutableDictionary<int, long>? DiagnosticGenerations { get; init; }
     internal NativeBattleHeldEffectPackets? PendingReturnedEffectReplay { get; init; }
+    internal NativeBattleHeldModulePackets? PendingModuleEffectReplay { get; init; }
 }
 
 public sealed partial class BattlePresentationProcess
@@ -73,7 +74,7 @@ public sealed partial class BattlePresentationProcess
     {
         RequireIdle();
         if (hostedFrameServices is not null || nativePreRootStack is not null ||
-            captureNextReturnedEffectPackets is not null ||
+            captureNextReturnedEffectPackets is not null || nextModulePacketFrame?.Publish is not null ||
             HasBattleEntry && (hostedEntryRoster is null || hostedEntryAliases is null || hostedEntryDescriptors is null || hostedModelPackets is null))
         {
             throw new InvalidOperationException("Battle presentation continuation requires its entered callback boundary.");
@@ -125,7 +126,8 @@ public sealed partial class BattlePresentationProcess
             DiagnosticGeneration = diagnosticHeaderGeneration,
             PhysicalPartyBattleStatuses = physicalPartyBattleStatuses,
             DiagnosticGenerations = diagnosticHeaderGenerations?.ToImmutableDictionary(),
-            PendingReturnedEffectReplay = replayNextReturnedEffectPackets
+            PendingReturnedEffectReplay = replayNextReturnedEffectPackets,
+            PendingModuleEffectReplay = nextModulePacketFrame?.Replay
         };
         return NativeBattleStorageSnapshots.CapturePrivate(snapshot);
     }
@@ -175,6 +177,10 @@ public sealed partial class BattlePresentationProcess
         if (snapshot.PendingReturnedEffectReplay is { } replay)
         {
             ReplayNextReturnedEffectPackets(replay);
+        }
+        if (snapshot.PendingModuleEffectReplay is { } modules)
+        {
+            ReplayNextModuleEffectPackets(modules);
         }
         nativeCrtRandom = snapshot.Shared.CrtRandom;
         nativeBattleUiRandom = snapshot.Shared.UiRandom;

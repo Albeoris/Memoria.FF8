@@ -73,13 +73,13 @@ public sealed partial class BattlePresentationProcess
                 throw new InvalidDataException("Held packet capture cannot replace its selected returned effect owner.");
             }
             NativeBattlePrimitiveFrame frame = graphics.PrimitiveFrame ?? throw new InvalidDataException("Held effect packets require the current ordering frame.");
-            using NativeBattleHeldPacketCapture held = frame.Pending.BeginReturnedEffectPacketCapture(source);
+            using NativeBattleHeldPacketCapture held = frame.Pending.BeginHeldPacketCapture();
             advanced = AdvanceNativeOriginalEffectTask(graphics);
             if (advanced.ModuleDraws != graphics.ModuleDraws)
             {
                 throw new NotSupportedException("Held returned effect packets require explicit ownership of deferred module draw submissions.");
             }
-            capture.Publish(held.Complete());
+            capture.Publish(new(source, held.Complete()));
         }
         else
         {

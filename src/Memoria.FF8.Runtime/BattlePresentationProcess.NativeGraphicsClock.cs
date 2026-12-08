@@ -29,13 +29,14 @@ public sealed partial class BattlePresentationProcess
             graphics = AdvanceNativeGraphicsRequests(graphics);
             flags = graphics.Flags;
             graphics = AdvanceNativeAuxiliary(graphics);
-            graphics = AdvanceNativeModuleEffects(graphics);
+            ModulePacketFrame? modulePacketFrame = BeginNextModulePacketFrame();
+            graphics = modulePacketFrame is null ? AdvanceNativeModuleEffects(graphics) : AdvanceModulePacketFrame(graphics, modulePacketFrame);
             graphics = AdvanceNativeOriginalEffect(graphics);
             graphics = AdvanceConcurrentEffects(graphics);
             graphics = AdvanceGuardianFormPresentation(graphics, services);
             phaseTiming.Advance(NativeBattleTimedPhase.PacketsContactsAndStatus);
             flags = graphics.Flags;
-            graphics = SubmitNativeModulePackets(graphics);
+            graphics = modulePacketFrame is null ? SubmitNativeModulePackets(graphics) : FinishModulePacketFrame(graphics, modulePacketFrame);
             graphics = ConsumeNativeGraphicsContacts(graphics);
             NativeBattleEffectsStep effects = graphics.Effects.Advance(graphics.ActorModels, owner => ProjectNativeDamageText(graphics, owner));
             foreach (BattleModelOwner owner in effects.ResetModelStatuses)

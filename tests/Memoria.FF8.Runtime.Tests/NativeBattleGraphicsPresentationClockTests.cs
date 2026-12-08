@@ -11,14 +11,14 @@ public sealed class NativeBattleGraphicsPresentationClockTests
         NativeBattleLogicalOrdering source = NativeBattleLogicalOrdering.Clear();
         NativeBattleReturnedEffectOwner identity = new(0x20DFAB8, new(3));
         NativeBattleHeldEffectPackets held;
-        using (NativeBattleHeldPacketCapture capture = source.BeginReturnedEffectPacketCapture(identity))
+        using (NativeBattleHeldPacketCapture capture = source.BeginHeldPacketCapture())
         {
             using (NativeBattleLogicalOrdering.Builder rolledBack = new(source))
             {
                 rolledBack.Prepend(17, new("Effect", 0, 0), [0x01000000, 0xE1000001], 0, []);
             }
             source = source.Prepend(17, new("Effect", 0, 4), [0x01FFFFFF, 0xE1000002], 0, []);
-            held = capture.Complete();
+            held = new(identity, capture.Complete());
         }
         NativeBattleHeldEffectPacket packet = Assert.Single(held.Packets);
         Assert.Equal(0x01000000u, packet.Words[0]);
