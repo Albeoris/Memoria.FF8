@@ -102,6 +102,50 @@ public sealed class NativeBattleActionFormulaTests
         }
     }
 
+    [Theory]
+    [InlineData(10000, 22)]
+    [InlineData(5500, 31)]
+    [InlineData(1000, 40)]
+    public void PlayerSpellUsesTheFifthEnemyHealthWithoutAnOriginalSlot(int currentHp, byte expectedPower)
+    {
+        BattleNativeAction spell = new(2, 43, 1, 43)
+        {
+            MagicId = 14, AttackType = 30, Power = 22, HitCount = 1, TargetFlags = 0x50, AttackFlags = 1, DamagePresentation = 0,
+            Element = 128, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null,
+            RawRecord = [.. new byte[60]], SupplementalRecord = []
+        };
+        BattleSession comparison = Cast(spell with { AttackType = 2, Power = expectedPower });
+        BattleSession selected = Cast(spell with { Formula = new(BattleActionDamageFormula.Magic, BattleActionStatusOperation.Apply) { TargetMissingHpPower = new(18, 90) } });
+        BattleSession restored = selected.ForkForContinuation();
+        NativeBattleContactPacket contact = FirstContact(selected);
+        Assert.Equal(new BattleEnemyActorModel(new("enemy-4")), contact.Primary.Recipient);
+        Assert.True(contact.Primary.PresentedAmount > 0);
+        Assert.Equal(FirstContact(comparison).Primary.PresentedAmount, contact.Primary.PresentedAmount);
+        Assert.Equal(contact, FirstContact(restored));
+        Assert.Equal(comparison.Capture().Random!.Indexes.ToArray(), selected.Capture().Random!.Indexes.ToArray());
+
+        BattleSession Cast(BattleNativeAction action)
+        {
+            BattleCombatantDefinition caster = new()
+            {
+                Id = "caster", Name = "Caster", IsPlayer = true, Magic = 36, MaximumHp = 1000, CurrentHp = 1000, ModelId = 1,
+                InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.Magic], NativeMagicInventory = BattleCombatant.ExpandMagicStocks([new(43, 2)])
+            };
+            BattleSession battle = CreateHosted(new()
+            {
+                NativeActions = [action],
+                ActionDefinitions = [new(BattleAbility.Magic, 43, "Spell", BattleActionEffect.Native, action.Power, false) { NativeAction = action }],
+                Combatants = [caster, .. Enumerable.Range(1, 2).Select(i => new BattleCombatantDefinition { Id = $"ally-{i}", Name = "Ally", IsPlayer = true, ModelId = i + 1, CurrentHp = 1000, MaximumHp = 1000 }),
+                    .. Enumerable.Range(0, 5).Select(i => new BattleCombatantDefinition { Id = $"enemy-{i}", Name = "Enemy", CurrentHp = i == 4 ? currentHp : 10000, MaximumHp = 10000 })]
+            });
+            BattleCombatant target = battle.Combatants[7];
+            Assert.Equal(BattleRosterSlot.Enemy(4), target.Slot);
+            Assert.Null(target.NativeActorIndex);
+            battle.QueueAction(caster.Id, target.Id, BattleAbility.Magic, 43);
+            return battle;
+        }
+    }
+
     private static NativeBattleContactPacket FirstContact(BattleSession battle)
     {
         for (int callback = 0; callback < 20 && battle.Presentation!.NativeActionPackets.ActionCount == 0; callback++)
