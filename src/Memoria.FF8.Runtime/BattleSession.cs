@@ -272,7 +272,7 @@ public sealed partial class BattleSession
         }
     }
 
-    private bool HasPendingTurn => nativeScriptState.WaitCounters.Length != 0 || QueuedActions.Count != 0 || ActiveAction is not null || nativeTimedAction is not null || NativeScriptAllocationPending || HasPendingExpandedDoom || HasPendingPartyReplacement;
+    private bool HasPendingTurn => nativeScriptState.WaitCounters.Length != 0 || actions.Any(command => !IsHeldByNativeRearFacing(command)) || ActiveAction is not null || nativeTimedAction is not null || NativeScriptAllocationPending || HasPendingExpandedDoom || HasPendingPartyReplacement;
 
     private bool HasExpiredGuardianForm => guardianForms?.Values.Any(form => form is { Phase: BattleGuardianFormPhase.Active, RemainingTicks: 0 }) == true;
 
@@ -476,7 +476,7 @@ public sealed partial class BattleSession
             NativeExamTimer = NativeExamTimer,
             Outcome = Outcome,
             DebugOutcome = DebugOutcome,
-            Combatants = combatants.Select(actor => new BattleCombatantSnapshot(actor.Id, actor.HumanHitPoints, actor.Atb) { NativeAtb = actor.NativeAtb, LimitTurnCrisis = actor.LimitTurnCrisis, ReceivedInvincibility = actor.ReceivedInvincibility, GuardianForceCompatibility = actor.GuardianForceCompatibility?.ToArray(), NativeMagicInventory = actor.NativeMagicInventory.ToArray(), NativeDrawSlots = actor.NativeDrawSlots.ToArray(), DrawnMagicIds = actor.DrawnMagicIds.ToArray(), NativeParticipant = CaptureNativeParticipant(actor), NativeStatus = CaptureNativeStatus(actor) }).ToArray(),
+            Combatants = combatants.Select(actor => new BattleCombatantSnapshot(actor.Id, actor.HumanHitPoints, actor.Atb) { NativeAtb = actor.NativeAtb, NativeRearFacingFreeze = actor.NativeRearFacingFreeze, LimitTurnCrisis = actor.LimitTurnCrisis, ReceivedInvincibility = actor.ReceivedInvincibility, GuardianForceCompatibility = actor.GuardianForceCompatibility?.ToArray(), NativeMagicInventory = actor.NativeMagicInventory.ToArray(), NativeDrawSlots = actor.NativeDrawSlots.ToArray(), DrawnMagicIds = actor.DrawnMagicIds.ToArray(), NativeParticipant = CaptureNativeParticipant(actor), NativeStatus = CaptureNativeStatus(actor) }).ToArray(),
             NativeAllocations = CaptureNativeAllocations(),
             PartyOccupancyChanges = PartyOccupancyChanges,
             PendingPartyReplacements = pendingPartyReplacements,
@@ -1419,6 +1419,7 @@ public sealed partial class BattleSession
             actor.CurrentHp = saved.CurrentHp;
             RestoreNativeStatus(actor, saved.NativeStatus);
             RestoreNativeAtb(actor, saved.NativeAtb, saved.Atb);
+            RestoreNativeRearFacingFreeze(actor, saved.NativeRearFacingFreeze);
             if (saved.LimitTurnCrisis is > 4 || saved.LimitTurnCrisis is not null && (!definition.EffectiveLimitOncePerTurn || !actor.IsPlayer || actor.NativeLimit is null))
             {
                 throw new InvalidDataException("Saved turn Limit result has invalid character ownership or crisis level.");
@@ -1835,6 +1836,7 @@ public sealed partial class BattleSession
             actor.HumanHitPoints = replacement.HumanHitPoints;
             RestoreNativeStatus(actor, CaptureNativeStatus(replacement));
             actor.NativeAtb = replacement.NativeAtb;
+            actor.NativeRearFacingFreeze = replacement.NativeRearFacingFreeze;
             if (replacement.NativeAtb is null)
             {
                 actor.Atb = replacement.Atb;

@@ -23,9 +23,14 @@ public sealed record NativeBattleAtbState([property: JsonRequired] int Maximum, 
         {
             return this;
         }
-        int rate = (battleStatuses & 4) != 0 ? 5 : (battleStatuses & 2) != 0 ? 15 : 10;
-        int gain = rate * multiplier * (speed + speedBias) / 100;
+        int gain = FrameGain(speed, multiplier, battleStatuses, speedBias);
         return this with { Current = Math.Min(Maximum, Current + gain) };
+    }
+
+    internal static int FrameGain(byte speed, byte multiplier, uint battleStatuses, int speedBias)
+    {
+        int rate = (battleStatuses & 4) != 0 ? 5 : (battleStatuses & 2) != 0 ? 15 : 10;
+        return rate * multiplier * (speed + speedBias) / 100;
     }
 }
 
@@ -114,9 +119,11 @@ public sealed partial class BattleSession
         {
             return;
         }
+        nativeGauge.Validate();
         bool wasReady = actor.IsReady;
-        actor.NativeAtb = nativeGauge.Advance(actor.NativeAtbSpeed, definition.NativeClockRules!.AtbSpeedMultiplier, actor.NativeCombatantFlags, NativeSavedStatusBits(actor), NativeBattleStatusBits(actor),
-            definition.StatusTimingPolicy?.Atb?.ParticipantSpeedBias ?? 30);
+        int gain = NativeBattleAtbState.FrameGain(actor.NativeAtbSpeed, definition.NativeClockRules!.AtbSpeedMultiplier, NativeBattleStatusBits(actor), definition.StatusTimingPolicy?.Atb?.ParticipantSpeedBias ?? 30);
+        gain = ConsumeNativeRearFacingFreeze(actor, gain);
+        actor.NativeAtb = nativeGauge with { Current = Math.Min(nativeGauge.Maximum, nativeGauge.Current + gain) };
         PublishNativeFullGaugeRegistration(actor);
         if (!wasReady && actor.IsReady)
         {

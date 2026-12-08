@@ -334,11 +334,12 @@ The `statusDuration` rule accepts an optional fourteen-byte `enemyDurations` tab
 
 ### Equipped battle command variants
 
-Use `tables/battle-command-variants.json` with `schemaVersion: 1` and a `variants` array. Every entry specifies a distinct native `command` byte, its `actionId`, and a `kind`. A compatibility package mounts this document as `native-battle-command-variants-v1`.
+Use `tables/battle-command-variants.json` with `schemaVersion: 1` and a `variants` array. Every entry specifies a distinct native `command` byte, its `actionId`, and a `kind`. A compatibility package mounts this document as `native-battle-command-variants-v1`. To add or override a single slot independently, place the same document under `tables/battle-command-variants/<command>.json` with exactly one matching entry. Slot-specific entries take precedence over the aggregate document.
 
 - `Theft` attaches Mug's theft attempt to an additional action with type zero and no element or statuses. Its selected kernel record still supplies its targeting and reaction, and the action retains its own command identity.
 - `WeaponAttack` uses the selected character weapon in an additional command slot. Supply a model `sequence` between 1 and 31, `damagePercent` from 0 to 1,000, and signed `hitAdjustment` from −255 to 255. Hit is clamped before the ordinary accuracy decision. A gunblade uses the existing trigger and its accuracy rules.
 - `RepeatedWeaponAttack` uses command 1/action 0. Supply a model `sequence` between 1 and 31 and the namespaced `requiredAbility` of an equipped character ability extension. If the current model has the sequence, Attack publishes two weapon strikes. A gunblade uses the two timing decisions authored by that sequence.
+- `RearFacing` uses an additional action with a zero-power physical formula, the rear-facing status bit and its status-only contact flags. Supply a `rearFacing` object with `resistancePercent`, `immuneAlwaysResists`, `freezePercent`, and `delayReadyTurn`. Confuse defense sets the resistance chance. The freeze consumes the configured percentage of a full gauge in native ATB units and can hold queued ordinary turns while reactions proceed. Physical attacks clear the direction through their ordinary contact rules, and enemies turn forward when their turn script runs. Compatibility packages using this variant require `native-rear-facing-commands-v1`.
 
 ### Defensive barriers and summon recovery timing
 

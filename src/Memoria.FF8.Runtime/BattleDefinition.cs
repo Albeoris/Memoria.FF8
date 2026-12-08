@@ -436,6 +436,8 @@ public sealed record BattleCombatantSnapshot(string Id, int CurrentHp, int Atb)
     public byte? LimitTurnCrisis { get; init; }
     public bool ReceivedInvincibility { get; init; }
     public NativeBattleAtbState? NativeAtb { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeRearFacingFreeze? NativeRearFacingFreeze { get; init; }
     public ushort[]? GuardianForceCompatibility { get; init; }
     public NativeBattleStatusSnapshot? NativeStatus { get; init; }
     public BattleStock[] MagicStocks { get; init; } = [];

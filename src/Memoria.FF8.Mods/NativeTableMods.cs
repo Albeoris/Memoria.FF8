@@ -100,6 +100,10 @@ public static partial class NativeTableMods
         {
             return NativeEnemyFixedLevelResources.Contract;
         }
+        if (path.StartsWith(NativeBattleCommandVariantResources.Directory, StringComparison.OrdinalIgnoreCase) && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            return NativeBattleCommandVariantResources.Contract;
+        }
         return path.ToLowerInvariant() switch
         {
             "tables/scan-text.json" => CompatibilityPackages.ScanTextContract,
@@ -311,7 +315,7 @@ public static partial class NativeTableMods
                     NativeActionFormulaResources.DamageStagesContract => (NativeActionFormulaResources.ValidateDamageStage(input), input),
                     NativeEnemyFixedLevelResources.Contract => (NativeEnemyFixedLevelResources.Validate(input), input),
                     NativeDamagePreparationResources.Contract => (NativeDamagePreparationResources.Validate(input), input),
-                    NativeBattleCommandVariantResources.Contract => (NativeBattleCommandVariantResources.Validate(input), input),
+                    NativeBattleCommandVariantResources.Contract => (NativeBattleCommandVariantResources.Validate(file.RelativePath, input), input),
                     NativeEffectPresentationPolicies.Contract => (NativeEffectPresentationPolicies.Validate(input), input),
                     NativeBattleStageMotionResources.Contract => (NativeBattleStageMotionResources.Validate(input), input),
                     NativeBattleStatusBarrierResources.Contract => (NativeBattleStatusBarrierResources.Validate(input), input),

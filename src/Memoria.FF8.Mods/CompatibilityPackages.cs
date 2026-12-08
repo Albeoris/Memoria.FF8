@@ -133,6 +133,7 @@ internal static class CompatibilityPackages
         NativeEnemyFixedLevelResources.Contract,
         NativeActionFormulaResources.WeaponDamageContract,
         NativeBattleCommandVariantResources.Contract,
+        NativeBattleCommandVariantResources.RearFacingCapability,
         NativeBattleEffectScriptPolicies.Contract,
         NativeEffectPresentationPolicies.Contract,
         NativeEffectPresentationPolicies.EntityShatterCapability,

@@ -93,6 +93,10 @@ public sealed partial class BattleSession
             SetStrategicSelfBerserk(recipient.Id, enabled: false);
         }
         recipient.NativeStatus1 &= ~battleMask;
+        if ((battleMask & NativeRearFacingRule.Status) != 0)
+        {
+            recipient.NativeRearFacingFreeze = null;
+        }
         for (int bit = 0; bit < 14; bit++)
         {
             if ((battleMask & (1u << bit)) != 0

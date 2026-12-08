@@ -49,7 +49,19 @@ public sealed partial class BattleSession
             uint mask = 1u << bit;
             if ((action.Statuses1 & mask) != 0)
             {
-                applied |= TryApplyNativeStatus(recipient, bit + 8, mask, true, attack, defense, action.StatusAttack, action.AttackType is 5 or 6);
+                NativeRearFacingRule? direction = mask == NativeRearFacingRule.Status ? ReadNativeRearFacingRule(action) : null;
+                if (direction is not null && !CanApplyNativeRearFacing(recipient, direction))
+                {
+                    continue;
+                }
+                if (TryApplyNativeStatus(recipient, bit + 8, mask, true, attack, defense, action.StatusAttack, action.AttackType is 5 or 6))
+                {
+                    applied = true;
+                    if (direction is not null)
+                    {
+                        StartNativeRearFacingFreeze(recipient, direction);
+                    }
+                }
             }
         }
         MarkNativeContactStatusResult(recipient, action, applied);

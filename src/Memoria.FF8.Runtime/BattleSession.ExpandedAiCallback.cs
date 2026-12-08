@@ -161,6 +161,10 @@ public sealed partial class BattleSession
             else
             {
                 RunNativeAi(actor, request.Stage);
+                if (request.Stage == 1)
+                {
+                    ClearEnemyNativeRearFacingOnTurn(actor);
+                }
             }
         }
         finally

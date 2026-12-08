@@ -11,6 +11,7 @@ public sealed partial class BattlePresentationProcess
         internal sealed record Barrier : HostedDispatchControl;
         internal sealed record ResetCounts : HostedDispatchControl;
         internal sealed record Model(ushort Command, BattleModelOwner Owner) : HostedDispatchControl;
+        internal sealed record StatusClear(BattleModelOwner Owner, byte BattleBit) : HostedDispatchControl;
         internal abstract record LoadModel(BattleModelOwner ModelOwner, BattleRosterSlot Slot, NativeBattleModelSlot? OriginalSlot) : HostedDispatchControl;
         internal sealed record LoadEnemy(BattleEnemyActorModel Owner, BattleRosterSlot Slot, NativeBattleModelSlot? OriginalSlot, int SceneSlot, int ModelId) : LoadModel(Owner, Slot, OriginalSlot);
         internal sealed record LoadParty(BattlePartyActorModel Owner, BattlePartyActorModel Outgoing, BattleRosterSlot Slot, NativeBattleModelSlot? OriginalSlot, byte SavedHighBit0) : LoadModel(Owner, Slot, OriginalSlot);
@@ -197,6 +198,10 @@ public sealed partial class BattlePresentationProcess
                             graphics = SetPartyReplacementVitals(graphics, partyReplacement.OriginalSlot, false);
                         }
                         (descriptors, slot) = descriptors.Enqueue(10, 128, partyReplacement.Callback);
+                        break;
+                    case HostedDispatchControl.StatusClear status when status.BattleBit < 32 && roster.Contains(status.Owner):
+                        //47E330(actor, 1, bit, 0) clears only the graphics projection of its battle bit.
+                        (descriptors, slot) = descriptors.EnqueueModel(119, 240, 0, status.Owner, aliases, value: status.BattleBit);
                         break;
                     case HostedDispatchControl.Model model when model.Command is 105 or 106 or 113 && roster.Contains(model.Owner):
                         uint argument = model.Command == 113 ? 0x487670u : 0;
