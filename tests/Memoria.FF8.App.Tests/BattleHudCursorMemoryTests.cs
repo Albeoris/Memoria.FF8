@@ -260,6 +260,34 @@ public sealed class BattleHudCursorMemoryTests
     }
 
     [Fact]
+    public void ExtendedItemMenuCompactsPhysicalHolesInSavedRankOrderBeforeAdditionalItems()
+    {
+        NativeItemStock[] slots = Enumerable.Repeat(new NativeItemStock(0, 0), NativeEconomy.ExtendedItemSlotCount).ToArray();
+        slots[2] = new(200, 1);
+        slots[11] = new(1, 2);
+        slots[25] = new(18, 0);
+        slots[34] = new(199, 1);
+        slots[47] = new(2, 1);
+        slots[210] = new(33, 1);
+        byte[] ranks = Enumerable.Range(0, 32).Select(id => (byte)id).ToArray();
+        (ranks[0], ranks[1]) = (ranks[1], ranks[0]);
+        BattleSession battle = Create(definition => definition with
+        {
+            ActionDefinitions = new[] { 200, 33, 1, 199, 18, 2 }.Select(id => BattleHudTestActions.WithNativeRecord(new(BattleAbility.Item, id, $"Item {id}", BattleActionEffect.Damage, 10, false))).ToArray(),
+            NativeItemInventory = slots,
+            NativeBattleItemOrder = [.. ranks]
+        });
+        List<BattleInput> inputs = [];
+        BattleHudController hud = Hud(battle, inputs.Add);
+        OpenCommand(hud, BattleAbility.Item);
+        Assert.Equal(new[] { 2, 1, 199, 200 }, hud.ActionChoices.Select(action => action.Id));
+        hud.Choose(2);
+        hud.SelectTarget("enemy", true);
+        Assert.Equal(199, Assert.Single(inputs).ActionId);
+        Assert.Equal(slots, battle.Capture().NativeItemInventory);
+    }
+
+    [Fact]
     public void DepletedAcceptedItemFallsBackToFirstRemainingChoiceAndNavigatesFromIt()
     {
         using GameAssets game = new(TestResources.GameDirectory);
