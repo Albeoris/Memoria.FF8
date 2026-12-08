@@ -1,7 +1,6 @@
 using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
-using System.Text.Json;
 using static Memoria.FF8.Runtime.NativeBattlePoisonGas171Controller;
 using static Memoria.FF8.Runtime.NativeBattlePoisonGas171Profile;
 
@@ -209,7 +208,7 @@ public sealed class NativeBattlePoisonGas171ChildrenTests
         {
             Assert.Throws<NotSupportedException>(() => actual.Frame.State.ReadWord(bank + 14));
         }
-        var restored = NativeBattleTestSnapshots.RestoreJson<NativeBattlePoisonGas171Frame>(NativeBattleTestSnapshots.Json(actual.Frame))!;
+        var restored = NativeBattleTestSnapshots.Independent(actual.Frame);
         Assert.Equal(NativeBattleTestSnapshots.Json(AdvanceSlots(actual.Frame, ChildBank, Resources, Inputs()).Frame), NativeBattleTestSnapshots.Json(AdvanceSlots(restored, ChildBank, Resources, Inputs()).Frame));
     }
 
@@ -309,7 +308,7 @@ public sealed class NativeBattlePoisonGas171ChildrenTests
         NativeBattleOriginalEffectState effect = new(171, 170, new(171, Entry, Initializer), null, RootDescriptor) { Pools = [root, child] };
         NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { GeometryRegisters = NativeBattleGeometryRegisters.Unknown(), ScriptedColorRegisters = NativeBattleScriptedColorRegisters.Unknown(), ModuleSpriteBillboard21DFED0 = NativeBattlePackedMatrix32.FromMatrix(NativeBattleCuragaMatrices.Identity8DD770(), null) };
         NativeBattlePoisonGas171Frame frame = new(memory, effect, new(123), NativeBattlePoisonGas171State.FromColdProcess()) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()) };
-        frame = frame with { State = frame.State.WriteDword(CasterGlobal, 3) };
+        frame = frame with { State = frame.State.WriteModelOwner(CasterGlobal, OriginalOwner(3), OriginalAliases) };
         return Write(frame, ChildBank, Read(frame, ChildBank).WriteWord(12, age).WriteWord(14, 1).WriteWord(0x10, 100).WriteWord(0x12, 200).WriteWord(0x14, 300).WriteWord(0x16, 77).WriteWord(0x18, 0).WriteWord(0x1A, 7).WriteWord(0x1C, 4096));
     }
 
