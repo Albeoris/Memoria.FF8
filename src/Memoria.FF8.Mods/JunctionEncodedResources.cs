@@ -88,8 +88,7 @@ public static partial class JunctionEncodedResources
                 {
                     continue;
                 }
-                int presentationLimit = ChocoboWorldPresentationResource.TryFrameId(key, out _) ? ChocoboWorldPresentationResource.FrameBytes
-                    : ChocoboWorldPresentationResource.TryWaveId(key, out _) ? ChocoboWorldPresentationResource.MaximumWaveBytes : 0;
+                int presentationLimit = ChocoboWorldPresentationResource.MaximumBytes(key);
                 if (presentationLimit != 0 && (file.ResolveFileSegment()?.Length ?? file.ContentStamp?.Length) > presentationLimit)
                 {
                     throw new InvalidDataException("A Chocobo World presentation resource exceeds the supported size.");

@@ -23,6 +23,7 @@ public sealed partial class ChocoboWorldPresentationAssets
 {
     private readonly ImmutableDictionary<int, ChocoboWorldBitmap> frames;
     private readonly ImmutableDictionary<int, ImmutableArray<byte>> waves;
+    private ImmutableDictionary<ResourceKey, ResourceContent> MusicReplacements { get; init; } = ImmutableDictionary<ResourceKey, ResourceContent>.Empty;
     internal ImmutableDictionary<ChocoboWorldMusic, ImmutableArray<byte>> MusicStreams { get; init; } = ImmutableDictionary<ChocoboWorldMusic, ImmutableArray<byte>>.Empty;
 
     internal ChocoboWorldPresentationAssets(ImmutableDictionary<int, ChocoboWorldBitmap> frames, ImmutableDictionary<int, ImmutableArray<byte>> waves)
@@ -35,10 +36,22 @@ public sealed partial class ChocoboWorldPresentationAssets
     public bool TryGetWave(int id, out ImmutableArray<byte> wave) => waves.TryGetValue(id, out wave);
     public bool TryGetMusicStream(ChocoboWorldMusic track, out ImmutableArray<byte> stream) => MusicStreams.TryGetValue(track, out stream);
 
+    public ResourceContent? FindMusicReplacement(ChocoboWorldMusic track)
+    {
+        ResourceKey key = track switch
+        {
+            ChocoboWorldMusic.Travel => ChocoboWorldPresentationResource.TravelMusicKey,
+            ChocoboWorldMusic.Battle => ChocoboWorldPresentationResource.BattleMusicKey,
+            _ => throw new ArgumentOutOfRangeException(nameof(track))
+        };
+        return MusicReplacements.GetValueOrDefault(key);
+    }
+
     internal static ChocoboWorldPresentationAssets? Overlay(ChocoboWorldPresentationAssets? original, IEnumerable<EncodedResource> selected)
     {
         var frames = (original?.frames ?? ImmutableDictionary<int, ChocoboWorldBitmap>.Empty).ToBuilder();
         var waves = (original?.waves ?? ImmutableDictionary<int, ImmutableArray<byte>>.Empty).ToBuilder();
+        var musicReplacements = (original?.MusicReplacements ?? ImmutableDictionary<ResourceKey, ResourceContent>.Empty).ToBuilder();
         foreach (EncodedResource resource in selected)
         {
             if (ChocoboWorldPresentationResource.TryFrameId(resource.Key, out int frameId))
@@ -56,9 +69,23 @@ public sealed partial class ChocoboWorldPresentationAssets
                 byte[] bytes = ReadResource(resource, ChocoboWorldPresentationResource.MaximumWaveBytes);
                 waves[waveId] = ImmutableArray.CreateRange(bytes);
             }
+            else if (ChocoboWorldPresentationResource.IsMusic(resource.Key))
+            {
+                musicReplacements[resource.Key] = resource.Content;
+            }
         }
         var musicStreams = original?.MusicStreams ?? ImmutableDictionary<ChocoboWorldMusic, ImmutableArray<byte>>.Empty;
-        return frames.Count == 0 && waves.Count == 0 && musicStreams.IsEmpty ? null : new(frames.ToImmutable(), waves.ToImmutable()) { MusicStreams = musicStreams, DisplayData = original?.DisplayData, CompanionDirectory = original?.CompanionDirectory };
+        if (frames.Count == 0 && waves.Count == 0 && musicStreams.IsEmpty && musicReplacements.Count == 0)
+        {
+            return null;
+        }
+        return new(frames.ToImmutable(), waves.ToImmutable())
+        {
+            MusicStreams = musicStreams,
+            MusicReplacements = musicReplacements.ToImmutable(),
+            DisplayData = original?.DisplayData,
+            CompanionDirectory = original?.CompanionDirectory
+        };
     }
 
     private static byte[] ReadResource(EncodedResource resource, int maximumBytes)
@@ -105,7 +132,7 @@ public sealed partial class GameAssets
 
     private static T? SelectCompanionExecutable<T>(string directory, string? configuredExecutable, Func<string, T?> read) where T : class
     {
-        string gameDirectory = Path.GetFullPath(directory);
+        string gameDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
         const string filename = "Chocobo_EN.exe";
         string local = Path.Combine(gameDirectory, filename);
         string? common = Directory.GetParent(gameDirectory)?.FullName;

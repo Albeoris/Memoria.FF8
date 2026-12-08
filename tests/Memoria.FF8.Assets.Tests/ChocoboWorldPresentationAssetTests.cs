@@ -96,6 +96,7 @@ public sealed class ChocoboWorldPresentationAssetTests
         if (string.Equals(installation, siblingDirectory, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
         {
             Assert.Equal(executable, discovered);
+            Assert.Equal(executable, GameAssets.FindChocoboWorldExecutable(remastered! + Path.DirectorySeparatorChar, configuredExecutable: null));
             string missing = Path.Combine(siblingDirectory, Guid.NewGuid().ToString("N"), "Chocobo_EN.exe");
             Assert.Equal(executable, GameAssets.FindChocoboWorldExecutable(remastered!, missing));
             Assert.Equal(installation, assets.ReadChocoboWorldPresentationAssets(configuredExecutable: null)?.CompanionDirectory);

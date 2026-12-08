@@ -99,6 +99,28 @@ public sealed class ChocoboJourneyNativeDisplayTests
         Assert.Equal("0e1440e4fda1dcc3017c5e13375f3ea0dc240545b8c714f7198ee4831ca1868f", FrameSequence(play, ChocoboWorldButtons.None, 8));
     }
 
+    [Fact]
+    public void Remastered_uses_the_original_walking_frames_and_route_map()
+    {
+        string directory = PlayerLoadPresentationTests.InstalledDirectory(GameDataEdition.Remastered);
+        string classic = PlayerLoadPresentationTests.InstalledDirectory(GameDataEdition.Classic);
+        string sibling = Path.Combine(Directory.GetParent(Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)))!.FullName, "FINAL FANTASY VIII");
+        Assert.SkipUnless(Path.TrimEndingDirectorySeparator(Path.GetFullPath(classic)).Equals(sibling, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal), "Select adjacent Classic and Remastered installations.");
+        using GameAssets assets = new(Path.TrimEndingDirectorySeparator(directory) + Path.DirectorySeparatorChar);
+        Assert.Equal(GameDataEdition.Remastered, assets.Resources.Source.Edition);
+        ChocoboWorldPresentationAssets? resources = assets.ReadChocoboWorldPresentationAssets(configuredExecutable: null);
+        Assert.NotNull(resources?.DisplayData);
+        ChocoboJourneyNativeDisplay CreateDisplay() => new(resources!, new FixedClock());
+        byte[] image = World(1);
+        image[15] = 2;
+        image[53] = 1;
+        BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(16), 0x1200);
+        BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(18), 0x1200);
+        ChocoboWorldPlayState play = new() { World = image.ToImmutableArray(), RandomSeed = 1 };
+        Assert.Equal(Open().ComposeRouteMap(play).ToArray(), CreateDisplay().ComposeRouteMap(play).ToArray());
+        Assert.Equal("717fd358e908456916c1511837e75ec0041c403d4e4a0274a9bcde364530b9c5", FrameSequence(play, ChocoboWorldButtons.None, 16, CreateDisplay));
+    }
+
     [Theory]
     [InlineData(160, 0x66, 0x66, 0, 0, "9f89b97b1e702264e17c46185e14f042bfc543d5df1bfc39fb37046e20c14d01")]
     [InlineData(53, 6, 1, 1024, 10239, "95fbda025dff1fd0414f1515bb607c223095ff19a8967b09026e04ae9a27bb1a")]
@@ -128,9 +150,10 @@ public sealed class ChocoboJourneyNativeDisplayTests
         Assert.Equal(expected, FrameSequence(play, ChocoboWorldButtons.None, frames));
     }
 
-    private static string FrameSequence(ChocoboWorldPlayState play, ChocoboWorldButtons held, int count)
+    private static string FrameSequence(ChocoboWorldPlayState play, ChocoboWorldButtons held, int count, Func<ChocoboJourneyNativeDisplay>? createDisplay = null)
     {
-        ChocoboJourneyNativeDisplay display = Open();
+        createDisplay ??= Open;
+        ChocoboJourneyNativeDisplay display = createDisplay();
         using MemoryStream frames = new();
         for (int tick = 0; tick < count; tick++)
         {
@@ -142,7 +165,7 @@ public sealed class ChocoboJourneyNativeDisplayTests
             play = next with { World = image.ToImmutableArray(), ScrollingGround = presentation.Ground, GroundScrollParity = presentation.GroundScrollParity, DamageDisplayAge = presentation.DamageDisplayAge };
             if (tick == count / 2)
             {
-                display = Open();
+                display = createDisplay();
             }
         }
         return Convert.ToHexStringLower(SHA256.HashData(frames.ToArray()));

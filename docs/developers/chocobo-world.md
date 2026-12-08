@@ -22,11 +22,21 @@ An outdoor cycle takes about 82 seconds of active companion time. The sun rises 
 
 ## Graphics and audio resources
 
-Both Classic and Remastered can use the graphics, sound effects and travel and battle music from a supported English Classic companion installation. Memoria looks for `Chocobo_EN.exe` in the selected game directory, then at the path in `MEMORIA_FF8_CHOCOBO_WORLD_EXE`, then in the sibling `FINAL FANTASY VIII` directory used by Steam. For Classic installed elsewhere, set `MEMORIA_FF8_CHOCOBO_WORLD_EXE` to the full executable path before starting Memoria. Keep the executable in its Classic installation so the synthesizer can resolve `Data/Music/dmusic/FF8.dls` from the same directory.
+Both editions use the same LCD renderer when the supported English Classic companion supplies its sprites, tile masks and animation tables. Memoria reads `Chocobo_EN.exe` from the selected game directory, then from `MEMORIA_FF8_CHOCOBO_WORLD_EXE`, then from the neighboring Steam `FINAL FANTASY VIII` directory. A trailing directory separator on the selected game path works with the neighboring-installation lookup. For Classic installed elsewhere, set the variable to the full executable path before starting Memoria. The executable stays in its Classic installation so the synthesizer can read `Data/Music/dmusic/FF8.dls` from the same directory.
 
-The music uses the companion's original MIDI streams and the Classic installation's DLS instrument bank. This preserves the sequence and tempo and gives playback the instrument timbres of that bank, with 2 dB of headroom at full music volume. The host uses the **Music volume** and **Sound volume** preferences separately. Opening a host overlay or losing focus pauses the music, which resumes from the same position.
+Without that companion, Memoria draws the LCD using its built-in monochrome masks and drawing routines. The simpler assets and animations differ from the Classic presentation. Remastered supplies substitute audio from the selected installation. Travel uses `chocoworld.ogg` or `064s-choco.ogg`, battle uses `005s-battle.ogg`, and the one-shots use cues from the Remastered sound bank.
 
-Both editions can load package replacements through `direct/chocobo-world/frames/<id>.mono32` and `direct/chocobo-world/sounds/<id>.wav`. If the companion is unavailable, the built-in display and any package replacements remain available. Original score playback requires the companion and a readable instrument bank.
+Both editions accept the following Junction package resources at the next journey entry. The active package with highest precedence supplies each address. Companion assets supply remaining addresses, with installed Remastered audio available when the corresponding companion cue or score is unavailable.
+
+| Address | Format |
+| --- | --- |
+| `direct/chocobo-world/frames/<id>.mono32` | 32 little-endian 32-bit rows, top to bottom. Bit 0 is the leftmost pixel. The built-in LCD uses actor slots 53, 55, 57, 61, 179, 188, 191, 197 and 198. The Classic animation tables select additional frame slots. |
+| `direct/chocobo-world/sounds/<id>.wav` | Mono or stereo PCM WAVE, 8 or 16 bits, 8–48 kHz, up to 1 MiB. |
+| `direct/chocobo-world/music/travel.ogg` and `direct/chocobo-world/music/battle.ogg` | Ogg Vorbis, up to 16 MiB per track, decoded through the configured FFmpeg. Vorbis loop comments set the loop range. Untagged tracks repeat from the beginning. |
+
+The effect slots are 110 for victory, 111 for a level up, 113 for recovery, 115 for battle entry, 117 for rest, 118 for an encounter jingle, 119 and 120 for the two Mog scene cues, and 121 for a find.
+
+The original MIDI score uses the companion's tempo and the Classic DLS instrument bank with 2 dB of headroom. The **Music volume** and **Sound volume** preferences apply separately to all sources. A host overlay pauses the music, which resumes from the same position. Losing focus follows the **On focus loss** setting.
 
 ## Reward ownership
 

@@ -130,9 +130,9 @@ internal sealed partial class RecreateGame
             throw ChocoboText.Create("chocobo.journey.attach.help").InvalidOperation();
         }
         LoadChocoboJourneyResources();
-        if (options.AudioEnabled && chocoboJourneyResources is { } resources)
+        if (options.AudioEnabled)
         {
-            chocoboJourneyAudio = new(audioOutput, id => resources.TryGetWave(id, out var wave) ? wave : default, track => resources.TryGetMusicStream(track, out var midi) ? midi : default, token => ReadChocoboJourneyInstrumentBank(resources.CompanionDirectory ?? options.GameDirectory, token));
+            chocoboJourneyAudio = CreateChocoboJourneyAudio(chocoboJourneyResources);
         }
         chocoboJourneyActive = true;
         chocoboJourneyOverlay = ChocoboJourneyOverlay.None;
@@ -348,6 +348,24 @@ internal sealed partial class RecreateGame
         {
             chocoboJourneyAudio.UpdatePlaybackState(before, after, uiPreferences.SoundVolume);
         }
+    }
+
+    private ChocoboJourneyAudio CreateChocoboJourneyAudio(ChocoboWorldPresentationAssets? resources)
+    {
+        ChocoboJourneyInstalledAudio? installed = resourceHost is { Resources.Source.Edition: GameDataEdition.Remastered } host
+            ? new(host.Resources, host.FindVorbisMusic)
+            : null;
+        string toolsDirectory = movieClock.ToolsDirectory;
+        return new(audioOutput,
+            id => resources?.TryGetWave(id, out var wave) == true ? wave : default,
+            track => resources?.TryGetMusicStream(track, out var midi) == true ? midi : default,
+            resources?.CompanionDirectory is { } companion ? token => ReadChocoboJourneyInstrumentBank(companion, token) : null)
+        {
+            FindMusicReplacement = resources is null ? null : resources.FindMusicReplacement,
+            FindFallbackMusic = installed is null ? null : installed.FindMusic,
+            ReadFallbackEffect = installed is null ? null : installed.ReadEffect,
+            DecodeVorbis = (content, token) => ChocoboJourneyInstalledAudio.DecodeMusic(toolsDirectory, content, token)
+        };
     }
 
     private static async Task<byte[]> ReadChocoboJourneyInstrumentBank(string gameDirectory, CancellationToken token)

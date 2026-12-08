@@ -1,7 +1,9 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Assets.Remastered;
 using Memoria.FF8.Audio;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Tests;
 
@@ -134,6 +136,57 @@ public sealed class ChocoboJourneyAudioTests
         audio.UpdatePlaybackState(travel, travel with { World = travel.World.SetItem(47, 8) }, 0);
         mixer.Render(frames);
         Assert.All(frames, sample => Assert.Equal(0, sample));
+    }
+
+    [Theory]
+    [InlineData(ChocoboWorldMusic.Travel, 1)]
+    [InlineData(ChocoboWorldMusic.Battle, 3)]
+    public async Task Remastered_music_and_effects_are_available_without_the_companion(ChocoboWorldMusic track, byte phase)
+    {
+        string directory = PlayerLoadPresentationTests.InstalledDirectory(GameDataEdition.Remastered);
+        string tools = MediaToolsInstallation.ResolveDirectory();
+        Assert.SkipUnless(File.Exists(MediaToolsInstallation.ResolveExecutable(tools, "ffmpeg")), "Set MEMORIA_FF8_MEDIA_TOOLS to the FFmpeg directory.");
+        using GameAssets game = new(directory);
+        RemasteredGameDataSource source = Assert.IsType<RemasteredGameDataSource>(game.Resources.GetSource<RemasteredGameDataSource>());
+        ChocoboJourneyInstalledAudio installed = new(game.Resources, source.FindVorbisMusic);
+        foreach (int id in new[] { 110, 111, 113, 115, 117, 118, 119, 120, 121 })
+        {
+            PcmAudio sound = Assert.IsType<PcmAudio>(installed.ReadEffect(id));
+            Assert.Contains(sound.Bytes, sample => sample != 0);
+        }
+
+        ResourceContent song = Assert.IsType<ResourceContent>(installed.FindMusic(track));
+        PreparedPcmMusic prepared = await ChocoboJourneyInstalledAudio.DecodeMusic(tools, song, TestContext.Current.CancellationToken);
+        Assert.True(prepared.Repeats);
+        Assert.True(prepared.EndFrames > prepared.Pcm.SampleRate);
+
+        PcmMixer mixer = new();
+        using PcmAudioOutput output = new(mixer);
+        using ChocoboJourneyAudio audio = new(output, _ => default)
+        {
+            FindFallbackMusic = installed.FindMusic,
+            ReadFallbackEffect = installed.ReadEffect,
+            DecodeVorbis = (content, _) =>
+            {
+                Assert.Equal(song.Key, content.Key);
+                return Task.FromResult(prepared);
+            }
+        };
+        var play = new ChocoboWorldPlayState { World = ImmutableArray.CreateRange(new byte[512]).SetItem(47, phase), RandomSeed = 17 };
+        short[] frames = new short[4096];
+        audio.UpdatePlaybackState(null, play, 0);
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            audio.UpdateMusic(100);
+            mixer.Render(frames);
+            return frames.Any(sample => sample != 0);
+        }, TimeSpan.FromSeconds(5)));
+        audio.Pause();
+        mixer.Render(frames);
+        Assert.All(frames, sample => Assert.Equal(0, sample));
+        audio.Play(115, 100);
+        mixer.Render(frames);
+        Assert.Contains(frames, sample => sample != 0);
     }
 
     private static ImmutableArray<byte> TestWave()

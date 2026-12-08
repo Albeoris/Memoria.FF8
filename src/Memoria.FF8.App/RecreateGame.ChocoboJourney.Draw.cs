@@ -23,6 +23,10 @@ internal sealed partial class RecreateGame
             using GameAssets assets = new(options.GameDirectory, resources: resourceHost?.Resources);
             chocoboJourneyResources = assets.ReadChocoboWorldPresentationAssets();
             chocoboNativeDisplay = chocoboJourneyResources?.DisplayData is null ? null : new(chocoboJourneyResources);
+            if (chocoboNativeDisplay is null)
+            {
+                Console.WriteLine("Chocobo World: using Memoria's LCD graphics. To use the Classic graphics, select a supported Chocobo_EN.exe with MEMORIA_FF8_CHOCOBO_WORLD_EXE.");
+            }
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException)
         {

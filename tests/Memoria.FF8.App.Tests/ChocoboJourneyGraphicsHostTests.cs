@@ -27,19 +27,6 @@ public sealed class ChocoboJourneyGraphicsHostTests
         try
         {
             string save = Path.Combine(root, "fixture.json");
-            using GameAssets assets = new(gameDirectory);
-            GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(assets, world);
-            using (FileStream destination = File.Create(save))
-            {
-                GameplaySaveCodec.Write(destination, document);
-            }
-            GameState initial = PlayerStateLoader.Load(save, gameDirectory, assets);
-            NativePocketStationState pocket = initial.PocketStation ?? assets.ReadNewGamePocketStation();
-            GameSession session = new(initial with
-            {
-                PocketStation = pocket with { Raw = pocket.Raw.SetItem(0, (byte)(pocket.Flags | 1)) },
-                GameplayPreferences = initial.GameplayPreferences with { ChocoboWorldMode = ChocoboWorldMode.Memoria }
-            });
             string settings = Path.Combine(root, "settings");
             string mods = Directory.CreateDirectory(Path.Combine(root, "mods")).FullName;
             string preferencesPath = new GlobalSettingsPaths(isolatedDirectory: settings).UiPreferencesPath;
@@ -47,7 +34,7 @@ public sealed class ChocoboJourneyGraphicsHostTests
             preferences.Save(preferencesPath);
             LaunchOptions options = new()
             {
-                GameDirectory = gameDirectory,
+                GameDirectory = Path.TrimEndingDirectorySeparator(gameDirectory) + Path.DirectorySeparatorChar,
                 ResourceLanguage = "en",
                 MuteAudio = true,
                 AchievementsLocalOnly = true,
@@ -61,6 +48,25 @@ public sealed class ChocoboJourneyGraphicsHostTests
                 ControlDirectory = Path.Combine(root, "controls"),
                 ControlExclusive = true
             };
+            GameState initial;
+            NativePocketStationState pocket;
+            // Use the same resource selection as the host, including the selected kernel on a modded installation.
+            using (GameResourceHost resources = GameResourceHost.OpenForPlayerLoad(options))
+            using (GameAssets assets = new(options.GameDirectory, resources: resources.Resources, modelOverrides: resources))
+            {
+                GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(assets, world);
+                using (FileStream destination = File.Create(save))
+                {
+                    GameplaySaveCodec.Write(destination, document);
+                }
+                initial = PlayerStateLoader.Load(save, options.GameDirectory, assets, modelOverrides: resources);
+                pocket = initial.PocketStation ?? assets.ReadNewGamePocketStation();
+            }
+            GameSession session = new(initial with
+            {
+                PocketStation = pocket with { Raw = pocket.Raw.SetItem(0, (byte)(pocket.Flags | 1)) },
+                GameplayPreferences = initial.GameplayPreferences with { ChocoboWorldMode = ChocoboWorldMode.Memoria }
+            });
             KeyboardState keys = default;
             MouseState mouse = default;
             bool focused = true;
@@ -99,6 +105,10 @@ public sealed class ChocoboJourneyGraphicsHostTests
             Assert.True(Assert.Single(menu.Entries).Enabled);
             Tap(Keys.X);
             Assert.True(Read<bool>(game, "chocoboJourneyActive"));
+            if (GameAssets.FindChocoboWorldExecutable(gameDirectory) is not null)
+            {
+                Assert.IsType<ChocoboJourneyNativeDisplay>(OwnerField("chocoboNativeDisplay").GetValue(game));
+            }
             Assert.NotNull(session.ChocoboWorldPlay);
             Assert.Empty(game.GraphicsDevice.GetRenderTargets());
             Assert.False(Read<VisualFrameRate>(game, "visualFrameRate").HasAwaitingPresentation);

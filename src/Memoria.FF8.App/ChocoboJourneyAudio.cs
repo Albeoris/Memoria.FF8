@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Audio;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -10,25 +11,30 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
     private const int MusicTicksPerQuarter = 480;
     // Keep the installed bank's battle mix below full-scale PCM at 100% music volume.
     internal const int MusicBankGain = -200;
-    private const int BattleStartWave = 115;
-    private const int WinWave = 110;
-    private const int RecoveryWave = 113;
-    private const int RestWave = 117;
-    private const int SceneJingleWave = 118;
-    private const int MogArrivalWave = 119;
-    private const int MogSceneWave = 120;
-    private const int FindWave = 121;
-    private const int LevelUpWave = 111;
+    internal const int BattleStartWave = 115;
+    internal const int WinWave = 110;
+    internal const int RecoveryWave = 113;
+    internal const int RestWave = 117;
+    internal const int SceneJingleWave = 118;
+    internal const int MogArrivalWave = 119;
+    internal const int MogSceneWave = 120;
+    internal const int FindWave = 121;
+    internal const int LevelUpWave = 111;
 
-    private readonly Dictionary<int, DecodedWave?> effects = [];
+    internal Func<int, PcmAudio?>? ReadFallbackEffect { get; init; }
+    internal Func<ChocoboWorldMusic, ResourceContent?>? FindMusicReplacement { get; init; }
+    internal Func<ChocoboWorldMusic, ResourceContent?>? FindFallbackMusic { get; init; }
+    internal Func<ResourceContent, CancellationToken, Task<PreparedPcmMusic>>? DecodeVorbis { get; init; }
+
+    private readonly Dictionary<int, PcmAudio?> effects = [];
+    private readonly HashSet<ChocoboWorldMusic> unavailableTracks = [];
     private PcmAudioOutput.Buffer? playing;
-    private bool unavailable;
     private ChocoboWorldMusic? desiredMusic;
     private AudioDecodeQueue? musicQueue;
     private SegmentMusicBank? musicBank;
     private SegmentMusicSource? music;
+    private PcmMusicPlayback? streamedMusic;
     private int musicGain;
-    private bool musicUnavailable;
     private bool sceneJingleReady = true;
 
     internal static int? Cue(ChocoboWorldPlayState? before, ChocoboWorldPlayState after, bool sceneJingleReady = true)
@@ -132,7 +138,7 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
 
     internal void UpdateMusic(int percent)
     {
-        if (musicUnavailable || desiredMusic is not { } track || readMusic is null || readInstrumentBank is null)
+        if (desiredMusic is not { } track)
         {
             return;
         }
@@ -142,45 +148,91 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
         {
             if (active.Error is { } error)
             {
-                MusicFailed(error);
+                MusicFailed(track, error);
                 return;
             }
             active.Volume(musicGain);
             active.Resume();
             return;
         }
-        if (musicUnavailable || percent == 0 || musicQueue?.IsPending(this) == true)
+        if (streamedMusic is { } streamed)
+        {
+            streamed.SetGain(musicGain);
+            streamed.Pause(false);
+            return;
+        }
+        if (percent == 0 || unavailableTracks.Contains(track) || musicQueue?.IsPending(this) == true)
         {
             return;
         }
-        ImmutableArray<byte> bytes = readMusic(track);
-        if (bytes.IsDefaultOrEmpty)
+        ResourceContent? replacement = FindMusicReplacement?.Invoke(track);
+        ResourceContent? fallback = FindFallbackMusic?.Invoke(track);
+        ImmutableArray<byte> midi = readMusic?.Invoke(track) ?? default;
+        if (replacement is null && fallback is null && (midi.IsDefaultOrEmpty || readInstrumentBank is null))
         {
+            unavailableTracks.Add(track);
             return;
         }
-        musicQueue ??= new AudioDecodeQueue(MusicFailed);
-        musicQueue.Queue(this, async token =>
+        musicQueue ??= new AudioDecodeQueue(ReportFailure);
+        musicQueue.Queue(this, token => PrepareMusic(replacement, midi, fallback, token), prepared =>
         {
-            musicBank ??= new SegmentMusicBank(await readInstrumentBank(token).ConfigureAwait(false));
-            token.ThrowIfCancellationRequested();
-            return musicBank.PrepareMidiStream(bytes.AsSpan(), MusicTicksPerQuarter, output.SampleRate, 0);
-        }, prepared =>
-        {
-            prepared.Volume(musicGain);
-            output.AddSource(prepared, output.Music);
-            music = prepared;
-        });
+            if (prepared.Midi is { } original)
+            {
+                original.Volume(musicGain);
+                output.AddSource(original, output.Music);
+                music = original;
+            }
+            else if (prepared.Stream is { } pcm)
+            {
+                streamedMusic = pcm.Start(output, 0, loopStarted: false, musicGain, volume: 100, paused: false);
+            }
+            else
+            {
+                unavailableTracks.Add(track);
+            }
+        }, failed: exception => MusicFailed(track, exception));
     }
 
-    private void MusicFailed(Exception exception)
+    private async Task<(SegmentMusicSource? Midi, PreparedPcmMusic? Stream)> PrepareMusic(ResourceContent? replacement, ImmutableArray<byte> midi, ResourceContent? fallback, CancellationToken token)
+    {
+        if (replacement is not null && DecodeVorbis is { } decode)
+        {
+            try
+            {
+                return (null, await decode(replacement, token).ConfigureAwait(false));
+            }
+            catch (Exception exception) when (IsAudioError(exception))
+            {
+                ReportFailure(exception);
+            }
+        }
+        if (!midi.IsDefaultOrEmpty && readInstrumentBank is not null)
+        {
+            try
+            {
+                musicBank ??= new SegmentMusicBank(await readInstrumentBank(token).ConfigureAwait(false));
+                token.ThrowIfCancellationRequested();
+                return (musicBank.PrepareMidiStream(midi.AsSpan(), MusicTicksPerQuarter, output.SampleRate, 0), null);
+            }
+            catch (Exception exception) when (IsAudioError(exception))
+            {
+                ReportFailure(exception);
+            }
+        }
+        return fallback is not null && DecodeVorbis is { } decodeFallback ? (null, await decodeFallback(fallback, token).ConfigureAwait(false)) : (null, null);
+    }
+
+    private void MusicFailed(ChocoboWorldMusic track, Exception exception)
     {
         RemoveMusic();
-        musicUnavailable = true;
-        Console.Error.WriteLine(exception.Message);
+        unavailableTracks.Add(track);
+        ReportFailure(exception);
     }
 
     private void RemoveMusic()
     {
+        streamedMusic?.Dispose();
+        streamedMusic = null;
         if (music is { } active)
         {
             output.RemoveSource(active);
@@ -190,33 +242,61 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
 
     internal void Play(int id, int percent)
     {
-        if (unavailable || percent == 0)
+        if (percent == 0)
         {
             return;
         }
         try
         {
-            if (!effects.TryGetValue(id, out DecodedWave? effect))
+            if (!effects.TryGetValue(id, out PcmAudio? effect))
             {
-                ImmutableArray<byte> content = readWave(id);
-                effect = content.IsDefaultOrEmpty ? null : WaveFileDecoder.Read(content.ToArray());
+                effect = ReadEffect(id);
                 effects.Add(id, effect);
             }
             if (effect is not null)
             {
                 Stop();
-                playing = output.Create(effect.Pcm, effect.SampleRate, effect.Channels, output.Effects);
+                playing = output.Create(effect.Bytes, effect.SampleRate, effect.Channels, output.Effects);
                 playing.Volume(FieldAudioPresentation.OutputGain(0, percent));
                 playing.Play(loop: false);
             }
         }
-        catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException or NotSupportedException or DllNotFoundException)
+        catch (Exception exception) when (IsAudioError(exception))
         {
             Stop();
-            unavailable = true;
-            Console.Error.WriteLine(exception.Message);
+            ReportFailure(exception);
         }
     }
+
+    private PcmAudio? ReadEffect(int id)
+    {
+        try
+        {
+            ImmutableArray<byte> content = readWave(id);
+            if (!content.IsDefaultOrEmpty)
+            {
+                DecodedWave wave = WaveFileDecoder.Read(content.ToArray());
+                return new PcmAudio(wave.Pcm, wave.SampleRate, wave.Channels);
+            }
+        }
+        catch (Exception exception) when (IsAudioError(exception))
+        {
+            ReportFailure(exception);
+        }
+        try
+        {
+            return ReadFallbackEffect?.Invoke(id);
+        }
+        catch (Exception exception) when (IsAudioError(exception))
+        {
+            ReportFailure(exception);
+            return null;
+        }
+    }
+
+    private static bool IsAudioError(Exception exception) => exception is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException or DllNotFoundException or System.ComponentModel.Win32Exception;
+
+    private static void ReportFailure(Exception exception) => Console.Error.WriteLine($"Chocobo World audio: {exception.Message}");
 
     internal void Stop()
     {
@@ -228,6 +308,7 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
     {
         Stop();
         music?.Pause();
+        streamedMusic?.Pause(true);
     }
 
     public void Dispose()

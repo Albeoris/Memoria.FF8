@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace Memoria.FF8.Resources;
 
-/// <summary>Package interchange for optional monochrome presentation frames and PCM audio.</summary>
+/// <summary>Package interchange for optional monochrome frames, PCM effects and Vorbis music.</summary>
 public static class ChocoboWorldPresentationResource
 {
     public const int FirstHexGlyphId = 1024;
@@ -11,9 +11,12 @@ public static class ChocoboWorldPresentationResource
     public const int FrameSize = 32;
     public const int FrameBytes = FrameSize * sizeof(uint);
     public const int MaximumWaveBytes = 1024 * 1024;
+    public const int MaximumMusicBytes = 16 * 1024 * 1024;
 
     public static ResourceKey FrameKey(int id) => new(FormattableString.Invariant($"chocobo-world/frames/{id}.mono32"));
     public static ResourceKey WaveKey(int id) => new(FormattableString.Invariant($"chocobo-world/sounds/{id}.wav"));
+    public static ResourceKey TravelMusicKey { get; } = new("chocobo-world/music/travel.ogg");
+    public static ResourceKey BattleMusicKey { get; } = new("chocobo-world/music/battle.ogg");
 
     public static ResourceKey? Address(string path)
     {
@@ -30,11 +33,29 @@ public static class ChocoboWorldPresentationResource
         {
             return WaveKey(sound);
         }
+        if (normalized == TravelMusicKey.Path || normalized == BattleMusicKey.Path)
+        {
+            return new ResourceKey(normalized);
+        }
         return null;
     }
 
     public static bool TryFrameId(ResourceKey key, out int id) => TryFindId(key.Path ?? string.Empty, "chocobo-world/frames/", ".mono32", out id);
     public static bool TryWaveId(ResourceKey key, out int id) => TryFindId(key.Path ?? string.Empty, "chocobo-world/sounds/", ".wav", out id);
+    public static bool IsMusic(ResourceKey key) => key == TravelMusicKey || key == BattleMusicKey;
+
+    public static int MaximumBytes(ResourceKey key)
+    {
+        if (TryFrameId(key, out _))
+        {
+            return FrameBytes;
+        }
+        if (TryWaveId(key, out _))
+        {
+            return MaximumWaveBytes;
+        }
+        return IsMusic(key) ? MaximumMusicBytes : 0;
+    }
 
     public static void Validate(ResourceKey key, ReadOnlySpan<byte> bytes)
     {
@@ -48,6 +69,16 @@ public static class ChocoboWorldPresentationResource
         else if (TryWaveId(key, out _))
         {
             ValidateWave(bytes);
+        }
+        else if (IsMusic(key))
+        {
+            const int pageHeaderBytes = 27;
+            if (bytes.Length is < pageHeaderBytes or > MaximumMusicBytes || !bytes[..4].SequenceEqual("OggS"u8) || bytes[4] != 0 ||
+                bytes[26] == 0 || bytes.Length < pageHeaderBytes + bytes[26] + 30 || bytes[27] < 30 ||
+                !bytes.Slice(pageHeaderBytes + bytes[26], 7).SequenceEqual("\u0001vorbis"u8))
+            {
+                throw new InvalidDataException($"Resource {key} must start with an Ogg Vorbis identification packet and fit within {MaximumMusicBytes} bytes.");
+            }
         }
     }
 
