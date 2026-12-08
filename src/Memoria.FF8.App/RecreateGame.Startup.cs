@@ -120,12 +120,20 @@ internal sealed partial class RecreateGame
             }
             if (!startupTextures.ContainsKey(frame.ResourceIndex))
             {
-                if (!TryReadStartupPicture(frame.ResourceIndex, out PixelImage? original))
+                PixelImage image;
+                if (startup.Stage == StartupStage.AdditionalArtwork)
+                {
+                    image = startup.Policy.Slides[startup.SlideIndex].Image;
+                }
+                else if (TryReadStartupPicture(frame.ResourceIndex, out PixelImage? original))
+                {
+                    image = NativeStartupArtwork.ResolvePicture(frame.ResourceIndex, original!, resourceHost?.Resources);
+                }
+                else
                 {
                     fieldAudio?.Update();
                     return true;
                 }
-                PixelImage image = NativeStartupArtwork.ResolvePicture(frame.ResourceIndex, original!, resourceHost?.Resources);
                 Texture2D texture = new(GraphicsDevice, image.Width, image.Height);
                 texture.SetData(image.Pixels.Select(color => Color.FromNonPremultiplied(color.R, color.G, color.B, color.A)).ToArray());
                 startupTextures.Add(frame.ResourceIndex, texture);
@@ -154,8 +162,12 @@ internal sealed partial class RecreateGame
         return true;
     }
 
-    private NativeStartupCreditsFrame SampleStartupPicture(TimeSpan elapsed) =>
-        startup.Stage == StartupStage.SquareLogo ? NativeStartupCredits.SampleSquare(elapsed) : NativeStartupCredits.SampleCredits(elapsed, startup.Policy.SkipCreditsPause);
+    private NativeStartupCreditsFrame SampleStartupPicture(TimeSpan elapsed) => startup.Stage switch
+    {
+        StartupStage.AdditionalArtwork => startup.Policy.Slides[startup.SlideIndex].Sample(-1 - startup.SlideIndex, elapsed),
+        StartupStage.SquareLogo => NativeStartupCredits.SampleSquare(elapsed),
+        _ => NativeStartupCredits.SampleCredits(elapsed, startup.Policy.SkipCreditsPause)
+    };
 
     private bool TryReadStartupPicture(int index, out PixelImage? image)
     {
@@ -202,7 +214,8 @@ internal sealed partial class RecreateGame
         }
         PixelBounds fit = ViewportLayout.Fit(640, 480, bounds.Width, bounds.Height);
         Rectangle target = new(bounds.X + fit.X, bounds.Y + fit.Y + fit.Height / 12, fit.Width, fit.Height * 5 / 6);
-        PixelBounds artwork = NativeStartupArtwork.PictureBounds(frame.ResourceIndex, texture.Width, texture.Height, target.Width, target.Height);
+        PixelBounds artwork = startup.Stage == StartupStage.AdditionalArtwork ? ViewportLayout.Fit(texture.Width, texture.Height, target.Width, target.Height)
+            : NativeStartupArtwork.PictureBounds(frame.ResourceIndex, texture.Width, texture.Height, target.Width, target.Height);
         batch.Draw(texture, new Rectangle(target.X + artwork.X, target.Y + artwork.Y, artwork.Width, artwork.Height), Color.White);
         // Native5302C0 adds white (mode1) or subtracts intensity (mode2) per color channel.
         startupSubtract ??= new BlendState { ColorBlendFunction = BlendFunction.ReverseSubtract, ColorSourceBlend = Blend.One, ColorDestinationBlend = Blend.One, AlphaSourceBlend = Blend.Zero, AlphaDestinationBlend = Blend.One };

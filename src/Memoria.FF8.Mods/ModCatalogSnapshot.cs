@@ -29,6 +29,7 @@ public sealed class ModCatalogSnapshot
     internal NativeGameplayRules? PreparedNativeGameplayRules { get; set; }
     internal NativeMenuRuleMods? PreparedNativeMenuRules { get; set; }
     internal NativeTutorialUnavailabilityMods? PreparedNativeTutorialUnavailability { get; set; }
+    internal IReadOnlyList<StartupArtworkSlide>? PreparedStartupSlides { get; set; }
     internal BattleDrawMods? PreparedBattleDrawMods { get; set; }
     internal BattleStatusTimingMods? PreparedBattleStatusTimingMods { get; set; }
     internal GuardianForceRules? PreparedGuardianForceRules { get; set; }

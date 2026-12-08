@@ -260,6 +260,7 @@ public sealed partial class ModPackageInstaller
             || !NativeGameplayRules.TryPrepare(catalog, out _, out diagnostics)
             || !NativeMenuRuleMods.TryPrepare(catalog, out _, out diagnostics)
             || !NativeTutorialUnavailabilityMods.TryPrepare(catalog, out _, out diagnostics)
+            || !StartupArtworkSlides.TryPrepare(catalog, out _, out diagnostics)
             || !BattleDrawMods.TryPrepare(catalog, out _, out diagnostics)
             || !BattleStatusTimingMods.TryPrepare(catalog, out _, out diagnostics))
         {

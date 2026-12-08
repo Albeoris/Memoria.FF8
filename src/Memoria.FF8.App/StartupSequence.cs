@@ -6,6 +6,7 @@ internal enum StartupStage
 {
     SquareEnixMovie,
     PublisherMovie,
+    AdditionalArtwork,
     SquareLogo,
     Credits,
     Complete
@@ -19,6 +20,7 @@ internal sealed class StartupSequence(bool enabled)
     public const double PublisherStartSeconds = 30 * 1001d / 30000;
     public StartupStage Stage { get; private set; } = enabled ? StartupStage.SquareEnixMovie : StartupStage.Complete;
     public TimeSpan Elapsed { get; private set; }
+    public int SlideIndex { get; private set; }
     public bool Active => Stage != StartupStage.Complete;
     public bool IsConfigured => configured;
     public StartupPolicy Policy { get; private set; } = StartupPolicy.Default;
@@ -81,7 +83,14 @@ internal sealed class StartupSequence(bool enabled)
     {
         if (Active)
         {
-            Stage++;
+            if (Stage == StartupStage.AdditionalArtwork && SlideIndex + 1 < Policy.Slides.Count)
+            {
+                SlideIndex++;
+            }
+            else
+            {
+                Stage++;
+            }
             Elapsed = TimeSpan.Zero;
             SkipConfiguredStages();
         }
@@ -106,7 +115,7 @@ internal sealed class StartupSequence(bool enabled)
 
     private void SkipConfiguredStages()
     {
-        while ((Stage is StartupStage.SquareEnixMovie or StartupStage.PublisherMovie && Policy.SkipPublisherMovie) || (Stage == StartupStage.SquareLogo && Policy.SkipSquareLogo) || (Stage == StartupStage.Credits && Policy.SkipCreditsImages))
+        while ((Stage is StartupStage.SquareEnixMovie or StartupStage.PublisherMovie && Policy.SkipPublisherMovie) || (Stage == StartupStage.AdditionalArtwork && Policy.Slides.Count == 0) || (Stage == StartupStage.SquareLogo && Policy.SkipSquareLogo) || (Stage == StartupStage.Credits && Policy.SkipCreditsImages))
         {
             Stage++;
             Elapsed = TimeSpan.Zero;

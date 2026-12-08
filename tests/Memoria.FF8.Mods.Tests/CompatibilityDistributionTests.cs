@@ -233,6 +233,14 @@ public sealed class CompatibilityDistributionTests : IDisposable
         Assert.Equal(pinned.Latest.Version, package.PinnedCompatibilityReleases.Single().Latest.Version);
         Assert.DoesNotContain(runtime.Catalog.Files, file => file.RelativePath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
 
+        if (pinned.RequiredCapabilities.Contains(StartupArtworkSlides.Contract))
+        {
+            Assert.Contains(package.Compatibility.Features, feature => feature.Id == "startup-artwork" && feature.EffectiveEnabled);
+            Assert.True(StartupArtworkSlides.TryPrepare(runtime.Catalog, out var slides, out var issues), string.Join("\n", issues.Select(issue => issue.Message)));
+            StartupArtworkSlide artwork = Assert.Single(slides);
+            Assert.Equal((1920, 1200), (artwork.Image.Width, artwork.Image.Height));
+            Assert.Equal((500, 4500, 500), (artwork.FadeInMilliseconds, artwork.HoldMilliseconds, artwork.FadeOutMilliseconds));
+        }
         using IResourceSource installed = GameDataSourceFactory.Open(game!);
         Assert.Equal(GameDataEdition.Classic, installed.Descriptor.Edition);
         ResourceKey kernelKey = new("main/kernel.bin");

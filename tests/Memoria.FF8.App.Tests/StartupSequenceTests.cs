@@ -70,10 +70,10 @@ public sealed class StartupSequenceTests
     }
 
     [Theory]
-    [InlineData(false, false, 2)]
-    [InlineData(true, false, 3)]
-    [InlineData(false, true, 2)]
-    [InlineData(true, true, 4)]
+    [InlineData(false, false, (int)StartupStage.SquareLogo)]
+    [InlineData(true, false, (int)StartupStage.Credits)]
+    [InlineData(false, true, (int)StartupStage.SquareLogo)]
+    [InlineData(true, true, (int)StartupStage.Complete)]
     public void Natural_repeat_respects_skips_and_resets_elapsed(bool skipSquare, bool skipCredits, int expected)
     {
         StartupSequence sequence = new(true);
@@ -107,6 +107,72 @@ public sealed class StartupSequenceTests
         Assert.False(sequence.Active);
         Assert.True(sequence.TryConfigure(new(true, true, true, true), 1));
         Assert.False(sequence.Active);
+    }
+
+    [Theory]
+    [InlineData(0, 255, false)]
+    [InlineData(250, 128, false)]
+    [InlineData(499, 1, false)]
+    [InlineData(500, 0, false)]
+    [InlineData(4999, 0, false)]
+    [InlineData(5000, 0, false)]
+    [InlineData(5250, 127, false)]
+    [InlineData(5499, 254, false)]
+    [InlineData(5500, 255, true)]
+    public void ArtworkFadeUsesElapsedMilliseconds(int milliseconds, byte overlay, bool finished)
+    {
+        StartupArtworkSlide slide = new(new(1, 1), 500, 4500, 500);
+        var frame = slide.Sample(-1, TimeSpan.FromMilliseconds(milliseconds));
+        Assert.False(frame.OverlayIsWhite);
+        Assert.Equal(overlay, frame.OverlayValue);
+        Assert.Equal(finished, frame.Finished);
+    }
+
+    [Fact]
+    public void AdditionalSlidesAreSkippableAndPlayOnlyOnTheFirstPass()
+    {
+        StartupArtworkSlide still = new(new(1, 1), 0, 1, 0);
+        StartupSequence sequence = new(true);
+        StartupPolicy policy = new(SkipPublisherMovie: true) { Slides = [still, still] };
+        sequence.Configure(policy);
+        Assert.Equal(StartupStage.AdditionalArtwork, sequence.Stage);
+        Assert.Equal(0, sequence.SlideIndex);
+        Assert.Equal((byte)0, still.Sample(-1, TimeSpan.Zero).OverlayValue);
+        Assert.True(still.Sample(-1, TimeSpan.FromMilliseconds(1)).Finished);
+        sequence.Advance(TimeSpan.FromMilliseconds(1));
+        sequence.Next();
+        Assert.Equal(1, sequence.SlideIndex);
+        Assert.Equal(TimeSpan.Zero, sequence.Elapsed);
+        Assert.True(sequence.HandleInput(true, false));
+        Assert.Equal(StartupStage.SquareLogo, sequence.Stage);
+        sequence.Next();
+        Assert.Equal(StartupStage.Credits, sequence.Stage);
+        sequence.RepeatCredits();
+        Assert.Equal(StartupStage.SquareLogo, sequence.Stage);
+
+        StartupSequence cancelled = new(true);
+        cancelled.Configure(policy);
+        Assert.True(cancelled.HandleInput(false, true));
+        Assert.False(cancelled.Active);
+    }
+
+    [Fact]
+    public void StartupArtworkBindsImagesWithinItsOwnEnabledPackage()
+    {
+        ModPackage owner = NativeGameplayFixture.Package("slides", ModEffectiveStatus.Active);
+        ModPackage higher = NativeGameplayFixture.Package("other", ModEffectiveStatus.Active);
+        byte[] image = Memoria.FF8.Assets.Localization.LocalizationArtworkExporter.EncodePng(new(2, 1));
+        ModFile picture = new(owner.Id, ModFormat.Memoria, "shell/picture.png", 1, () => image);
+        ModFile other = new(higher.Id, ModFormat.Memoria, picture.RelativePath, 1, () => throw new InvalidOperationException());
+        ModFile document = new(owner.Id, ModFormat.Memoria, StartupArtworkSlides.DocumentPath, 1,
+            () => """{"schemaVersion":1,"slides":[{"image":"shell/picture.png","fadeInMilliseconds":0,"holdMilliseconds":10,"fadeOutMilliseconds":0}]}"""u8.ToArray());
+        ModCatalogSnapshot catalog = new(1, [higher, owner], [other, document, picture]);
+        var slide = Assert.Single(StartupPolicy.FromCatalog(catalog).Slides);
+        Assert.Equal(2, slide.Image.Width);
+        Assert.Equal(10, slide.HoldMilliseconds);
+        Assert.False(StartupArtworkSlides.TryPrepare(new(2, [higher, owner], [document, other]), out _, out var diagnostics));
+        Assert.Equal(owner.Id, Assert.Single(diagnostics).PackageId);
+        Assert.Empty(StartupPolicy.FromCatalog(new(3, [owner with { Status = ModEffectiveStatus.Disabled }], [document])).Slides);
     }
 
     [Fact]

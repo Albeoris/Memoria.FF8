@@ -768,6 +768,10 @@ public sealed partial class ModRuntime : IModService, IDisposable
             return ("Native tutorial", diagnostics);
         }
         candidate.PreparedNativeTutorialUnavailability = tutorials;
+        if (!StartupArtworkSlides.TryPrepare(candidate, out _, out diagnostics))
+        {
+            return ("Startup slides", diagnostics);
+        }
         candidate.PreparedBattleDrawMods = draw;
         candidate.PreparedBattleStatusTimingMods = timing;
         candidate.PreparedNativeGameplayRules = gameplay;
