@@ -1,9 +1,42 @@
 using static Memoria.FF8.Tests.NativeBattleTypedFixture;
+using System.Collections.Immutable;
 
 namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattleGraphicsPresentationClockTests
 {
+    [Fact]
+    public void HeldPacketCaptureUsesAcceptedInsertionsAndRebuildsCurrentOrderingLinks()
+    {
+        NativeBattleLogicalOrdering source = NativeBattleLogicalOrdering.Clear();
+        NativeBattleReturnedEffectOwner identity = new(0x20DFAB8, new(3));
+        NativeBattleHeldEffectPackets held;
+        using (NativeBattleHeldPacketCapture capture = source.BeginReturnedEffectPacketCapture(identity))
+        {
+            using (NativeBattleLogicalOrdering.Builder rolledBack = new(source))
+            {
+                rolledBack.Prepend(17, new("Effect", 0, 0), [0x01000000, 0xE1000001], 0, []);
+            }
+            source = source.Prepend(17, new("Effect", 0, 4), [0x01FFFFFF, 0xE1000002], 0, []);
+            held = capture.Complete();
+        }
+        NativeBattleHeldEffectPacket packet = Assert.Single(held.Packets);
+        Assert.Equal(0x01000000u, packet.Words[0]);
+        Assert.Equal(0xE1000002u, packet.Words[1]);
+        NativeBattleLogicalOrdering current = NativeBattleLogicalOrdering.Clear().SelectTable(1);
+        current = current.Prepend(17, new("CurrentModel", 1, 0), [0x01000000, 0xE1000003], 0, []);
+        NativeBattlePrimitiveTables tables = new(new byte[256].ToImmutableArray(), new byte[256].ToImmutableArray(), new uint[256].ToImmutableArray(), new uint[256].ToImmutableArray(), new uint[256].ToImmutableArray());
+        Assert.Throws<InvalidDataException>(() => held.Replay(identity with { Header = new(4) }, current, tables));
+        NativeBattleHeldEffectPacket unsupported = packet with { Words = [0x01000000, 0xA0000000] };
+        Assert.Throws<NotSupportedException>(() => (held with { Packets = [packet, unsupported] }).Replay(identity, current, tables));
+        Assert.Single(current.Traverse(tables.WordLengths));
+        current = held.Replay(identity, current, tables);
+        var commands = current.Traverse(tables.WordLengths);
+        Assert.Equal(new[] { NativeBattleHeldEffectPackets.BankName, "CurrentModel" }, commands.Select(command => command.Packet.Bank));
+        Assert.Equal((byte)1, commands[0].Packet.Buffer);
+        Assert.Equal(new uint[] { 0xE1000002, 0xE1000003 }, commands.Select(command => Assert.Single(command.Words)));
+    }
+
     [Theory]
     [InlineData(30, 2)]
     [InlineData(60, 1)]

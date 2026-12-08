@@ -572,10 +572,12 @@ public sealed partial class BattleSession
             string? settledReservation = completion?.Event.Command.MagicReservationId;
             if (completion is null && presentation is not null && continuation?.Event is
                 {
-                    Command: { Ability: BattleAbility.Magic, MagicCasts.Length: > 1, MagicReservationId: string reservation } group,
+                    Command: { Ability: BattleAbility.Magic, MagicReservationId: string reservation } cast,
                     ActivePresentation: { Phase: BattleActionPhase.Recovery, MagicReservationId: null } recovery
-                } && ReferenceEquals(snapshot.ActiveAction, recovery) && recovery.ActorId == group.ActorId && recovery.ActionId == group.ActionId &&
-                session.magicVitals?.MagicSystem.CommittedActionIds.Contains(reservation, StringComparer.Ordinal) == true)
+                } && ReferenceEquals(snapshot.ActiveAction, recovery) && recovery.ActorId == cast.ActorId && recovery.ActionId == cast.ActionId &&
+                session.magicVitals?.MagicSystem.CommittedActionIds.Contains(reservation, StringComparer.Ordinal) == true &&
+                (cast.MagicCasts.Length > 1 || continuation.Operations.Operations.OfType<ExpandedHostedInvocation>().Any(invocation => invocation.Command is { Ability: BattleAbility.Magic, FreeNativeMagic: false, NativeAction: { Command: 2 } native } source &&
+                    source.ActorId == cast.ActorId && source.ActionId == cast.ActionId && source.MagicReservationId == reservation && invocation.Header.Command == 2 && invocation.Header.Action == native.ActionId && (cast.NativeAction?.ActionId ?? cast.ActionId) == native.ActionId)))
             {
                 settledRecovery = recovery;
                 settledReservation = reservation;
@@ -787,11 +789,7 @@ public sealed partial class BattleSession
         //48FE20 passes its original action actor as494410.a5 for both halves.
         //Return Damage consumes formula magnitude before HP/KO clamping.
         BattleCombatant? nativeSource = nativeContactWorking?.Actor ?? actor;
-        if (nativeContactWorking is { } contact)
-        {
-            int magnitude = contact.CommittingSecondary ? amount : contact.Magnitude;
-            AccumulateNativeReturnDamage(target, contact.Actor, magnitude);
-        }
+        CommitNativeReturnDamage(target, amount, healing: false);
         if (ApplyGuardianFormDamage(actor, target, amount, source, counterEligible, publishDamage))
         {
             return;
@@ -874,6 +872,7 @@ public sealed partial class BattleSession
         {
             return;
         }
+        CommitNativeReturnDamage(actor, 0, healing: true);
         if (actor.GuardianFormVitals is not null)
         {
             MarkGuardianFormContact(actor);

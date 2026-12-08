@@ -585,6 +585,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         internal int Ranges;
         internal int Indices;
         internal int Edits;
+        internal int HeldPacketCount;
         internal OrderingRoots Table = null!;
         internal OrderingRoots? Other;
         internal PacketBank Bank = null!;
@@ -1010,6 +1011,23 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                 placement = null;
             }
             AppendProxy(reference, words, flags20, vertexPayload4, moduleDraw, roots[rootIndex], rootBuffer, LinkAddress(roots[rootIndex], rootBuffer), false, projectedCoordinates, textureSourceOwner, pilotGeometry, presentationActorId, screenCoverage, sceneCapture, modelTextureOwner, placement: placement, placementRow: placementRow, hosted: hosted, disjointRange: disjointRange);
+            if (heldPacketCapture is { } capture)
+            {
+                if (rootBuffer != tableBuffer || moduleDraw is not null || textureSourceOwner is not null || presentationActorId is not null || sceneCapture is not null || modelTextureOwner is not null || placement is not null || hosted ||
+                    pilotGeometry.ModelPose is not null || pilotGeometry.ForeignSurface is not null || !pilotGeometry.IsEmpty && pilotGeometry.AuthoredGeometry is null)
+                {
+                    capture.Packets.Add(null);
+                }
+                else
+                {
+                    int count = 1 + (int)(words[0] >> 24);
+                    ImmutableArray<uint>.Builder payload = ImmutableArray.CreateBuilder<uint>(count);
+                    payload.Add(words[0] & 0xFF000000);
+                    payload.AddRange(words.AsSpan().Slice(1, count - 1));
+                    ImmutableArray<uint> retainedWords = payload.MoveToImmutable();
+                    capture.Packets.Add(new(bucket, retainedWords, flags20, vertexPayload4.ToImmutableArray(), projectedCoordinates?.ToImmutableArray(), pilotGeometry.AuthoredGeometry, screenCoverage));
+                }
+            }
             if (HasMarks)
             {
                 tableUndo.Add((roots, rootIndex, roots[rootIndex]));
@@ -1043,6 +1061,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                 return;
             }
             AppendProxy(reference, words, flags20, vertexPayload4, moduleDraw, new(false, -1), 0, previousAddress, !retainAuthoredPayload, pilotGeometry: pilotGeometry, screenCoverage: screenCoverage, sceneCapture: sceneCapture, projectedCoordinates: projectedCoordinates, modelTextureOwner: modelTextureOwner, addressedNextAddress: retainAuthoredPayload ? previousAddress : null);
+            heldPacketCapture?.Packets.Add(null);
         }
 
         private void AppendProxy(NativeBattlePrimitiveReference reference, NativeBattleImmutableSlice<uint> words, ushort flags20, NativeBattleImmutableSlice<int> vertexPayload4, int? moduleDraw, NativeBattlePrimitiveLink next, byte nextBuffer, uint previousAddress, bool physicalRead, NativeBattleImmutableSlice<BattleSceneScreenPoint>? projectedCoordinates = null, string? textureSourceOwner = null, NativeBattlePilotGeometryReference pilotGeometry = default, string? presentationActorId = null, NativeBattleScreenCoverage? screenCoverage = null, NativeBattleSceneCapture? sceneCapture = null, NativeBattleModelTextureOwner? modelTextureOwner = null, uint? addressedNextAddress = null, NativeBattlePlacedModelPrimitives? placement = null, int placementRow = 0, bool hosted = false, PacketRangeIndex? disjointRange = null)
@@ -1255,6 +1274,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             mark.Ranges = rangeUndo.Count;
             mark.Indices = indexUndo.Count;
             mark.Edits = edits.Count;
+            mark.HeldPacketCount = heldPacketCapture?.Packets.Count ?? 0;
             mark.Table = table;
             mark.Other = otherTable;
             mark.Bank = bank;
@@ -1374,6 +1394,10 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             proxyUndo.Trim(mark.ProxiesUndo);
             Trim(tableUndo, mark.Tables);
             Trim(edits, mark.Edits);
+            if (heldPacketCapture is { } capture)
+            {
+                Trim(capture.Packets, mark.HeldPacketCount);
+            }
             if (!ReferenceEquals(prior, mark.Bank))
             {
                 collectionGeneration++;

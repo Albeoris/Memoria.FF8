@@ -64,6 +64,7 @@ internal sealed record BattlePresentationSnapshot(BattlePresentationResources Re
     internal long? LastStepAction { get; init; }
     internal long DiagnosticGeneration { get; init; }
     internal ImmutableDictionary<int, long>? DiagnosticGenerations { get; init; }
+    internal NativeBattleHeldEffectPackets? PendingReturnedEffectReplay { get; init; }
 }
 
 public sealed partial class BattlePresentationProcess
@@ -72,6 +73,7 @@ public sealed partial class BattlePresentationProcess
     {
         RequireIdle();
         if (hostedFrameServices is not null || nativePreRootStack is not null ||
+            captureNextReturnedEffectPackets is not null ||
             HasBattleEntry && (hostedEntryRoster is null || hostedEntryAliases is null || hostedEntryDescriptors is null || hostedModelPackets is null))
         {
             throw new InvalidOperationException("Battle presentation continuation requires its entered callback boundary.");
@@ -122,7 +124,8 @@ public sealed partial class BattlePresentationProcess
             LastStepAction = LastStepActionToken,
             DiagnosticGeneration = diagnosticHeaderGeneration,
             PhysicalPartyBattleStatuses = physicalPartyBattleStatuses,
-            DiagnosticGenerations = diagnosticHeaderGenerations?.ToImmutableDictionary()
+            DiagnosticGenerations = diagnosticHeaderGenerations?.ToImmutableDictionary(),
+            PendingReturnedEffectReplay = replayNextReturnedEffectPackets
         };
         return NativeBattleStorageSnapshots.CapturePrivate(snapshot);
     }
@@ -169,6 +172,10 @@ public sealed partial class BattlePresentationProcess
         presentationNativeTargets = [];
         PublishNativeState(snapshot.Native);
         nativeActionPackets = snapshot.Native.NativeActionPackets ?? throw new InvalidDataException("Battle presentation continuation has no action packet state.");
+        if (snapshot.PendingReturnedEffectReplay is { } replay)
+        {
+            ReplayNextReturnedEffectPackets(replay);
+        }
         nativeCrtRandom = snapshot.Shared.CrtRandom;
         nativeBattleUiRandom = snapshot.Shared.UiRandom;
         nativeGlobalRandom = snapshot.Shared.GlobalRandom;

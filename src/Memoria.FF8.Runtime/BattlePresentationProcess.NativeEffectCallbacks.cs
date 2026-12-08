@@ -4,6 +4,33 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
+    private (NativeBattleReturnedEffectOwner Source, Action<NativeBattleHeldEffectPackets> Publish)? captureNextReturnedEffectPackets;
+    private NativeBattleHeldEffectPackets? replayNextReturnedEffectPackets;
+
+    internal void CaptureNextReturnedEffectPackets(Action<NativeBattleHeldEffectPackets> publish)
+    {
+        ArgumentNullException.ThrowIfNull(publish);
+        if (captureNextReturnedEffectPackets is not null || replayNextReturnedEffectPackets is not null)
+        {
+            throw new InvalidOperationException("The next returned effect callback already has a held packet consumer.");
+        }
+        captureNextReturnedEffectPackets = (RequireCurrentReturnedEffectPacketOwner(), publish);
+    }
+
+    internal void ReplayNextReturnedEffectPackets(NativeBattleHeldEffectPackets packets)
+    {
+        ArgumentNullException.ThrowIfNull(packets);
+        if (captureNextReturnedEffectPackets is not null || replayNextReturnedEffectPackets is not null)
+        {
+            throw new InvalidOperationException("The next returned effect callback already has a held packet operation.");
+        }
+        if (RequireCurrentReturnedEffectPacketOwner() != packets.Source)
+        {
+            throw new InvalidDataException("Held packets do not belong to the current returned effect descriptor and action header.");
+        }
+        replayNextReturnedEffectPackets = packets;
+    }
+
     private NativeBattleGraphicsState AdvanceNativeOriginalEffect(NativeBattleGraphicsState graphics)
     {
         NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new NotSupportedException("Native500900 requires its retained returned-task pointer.");
@@ -13,6 +40,12 @@ public sealed partial class BattlePresentationProcess
         }
         if (memory.ReadReturnedTask5044B0() == 0)
         {
+            if (captureNextReturnedEffectPackets is not null || replayNextReturnedEffectPackets is not null)
+            {
+                captureNextReturnedEffectPackets = null;
+                replayNextReturnedEffectPackets = null;
+                throw new InvalidDataException("Held packets cannot draw after their returned effect descriptor retired.");
+            }
             return graphics;
         }
         NativeBattleOriginalEffectState selected = graphics.OriginalEffect ?? throw new InvalidDataException("Native returned task has no current module selection.");
@@ -21,7 +54,37 @@ public sealed partial class BattlePresentationProcess
         {
             throw new InvalidDataException("Native500900 returned-task pointer disagrees with its actual pool owner.");
         }
-        NativeBattleGraphicsState advanced = AdvanceNativeOriginalEffectTask(graphics with { OriginalEffect = task });
+        if (replayNextReturnedEffectPackets is { } replay)
+        {
+            replayNextReturnedEffectPackets = null;
+            NativeBattleReturnedEffectOwner source = RequireReturnedEffectPacketOwner(task);
+            NativeBattlePrimitiveFrame frame = graphics.PrimitiveFrame ?? throw new InvalidDataException("Held effect packets require the current ordering frame.");
+            NativeBattlePrimitiveTables tables = resources.NativeGraphics?.PrimitiveTables ?? throw new InvalidDataException("Held effect packets require original primitive command tables.");
+            return graphics with { PrimitiveFrame = frame with { Pending = replay.Replay(source, frame.Pending, tables) } };
+        }
+        graphics = graphics with { OriginalEffect = task };
+        NativeBattleGraphicsState advanced;
+        if (captureNextReturnedEffectPackets is { } capture)
+        {
+            captureNextReturnedEffectPackets = null;
+            NativeBattleReturnedEffectOwner source = RequireReturnedEffectPacketOwner(task);
+            if (capture.Source != source)
+            {
+                throw new InvalidDataException("Held packet capture cannot replace its selected returned effect owner.");
+            }
+            NativeBattlePrimitiveFrame frame = graphics.PrimitiveFrame ?? throw new InvalidDataException("Held effect packets require the current ordering frame.");
+            using NativeBattleHeldPacketCapture held = frame.Pending.BeginReturnedEffectPacketCapture(source);
+            advanced = AdvanceNativeOriginalEffectTask(graphics);
+            if (advanced.ModuleDraws != graphics.ModuleDraws)
+            {
+                throw new NotSupportedException("Held returned effect packets require explicit ownership of deferred module draw submissions.");
+            }
+            capture.Publish(held.Complete());
+        }
+        else
+        {
+            advanced = AdvanceNativeOriginalEffectTask(graphics);
+        }
         NativeBattleOriginalEffectState current = advanced.OriginalEffect ?? throw new InvalidDataException("Native500900 lost its polled returned-task owner.");
         memory = NativeEffectMemory!;
         if (current.ReturnedDescriptor == 0)
@@ -33,6 +96,21 @@ public sealed partial class BattlePresentationProcess
             NativeEffectMemory = memory with { DetachedReturnedTask = current };
         }
         return memory.DetachedReturnedTask is null ? advanced : advanced with { OriginalEffect = selected };
+    }
+
+    private NativeBattleReturnedEffectOwner RequireCurrentReturnedEffectPacketOwner()
+    {
+        NativeBattleOriginalEffectState effect = NativeEffectMemory?.DetachedReturnedTask ?? NativeGraphics?.OriginalEffect ?? throw new InvalidDataException("Held battle packets require an active returned effect.");
+        return RequireReturnedEffectPacketOwner(effect);
+    }
+
+    private static NativeBattleReturnedEffectOwner RequireReturnedEffectPacketOwner(NativeBattleOriginalEffectState effect)
+    {
+        if (effect.ReturnedDescriptor is not uint descriptor || descriptor == 0 || effect.Parameters is not { } parameters)
+        {
+            throw new InvalidDataException("Held effect packets require their actual returned descriptor and action header.");
+        }
+        return new(descriptor, parameters.Header);
     }
 
     private NativeBattleGraphicsState AdvanceNativeOriginalEffectTask(NativeBattleGraphicsState graphics)
