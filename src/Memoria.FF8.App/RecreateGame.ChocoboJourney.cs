@@ -364,7 +364,7 @@ internal sealed partial class RecreateGame
             FindMusicReplacement = resources is null ? null : resources.FindMusicReplacement,
             FindFallbackMusic = installed is null ? null : installed.FindMusic,
             ReadFallbackEffect = installed is null ? null : installed.ReadEffect,
-            DecodeVorbis = (content, token) => ChocoboJourneyInstalledAudio.DecodeMusic(toolsDirectory, content, token)
+            DecodeVorbis = (track, content, token) => ChocoboJourneyInstalledAudio.DecodeMusic(toolsDirectory, track, content, token)
         };
     }
 

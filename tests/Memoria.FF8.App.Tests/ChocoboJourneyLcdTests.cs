@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -13,8 +14,9 @@ public sealed class ChocoboJourneyLcdTests
         uint[] nextStep = lcd.Compose(Travel(16), null).ToArray();
 
         Assert.Contains(step, row => row != 0);
-        Assert.Equal(step.Skip(1), nextStep.Take(31));
-        Assert.Equal(0U, nextStep[31]);
+        Assert.Equal(step.Skip(1).Take(25), nextStep.Take(25));
+        Assert.Equal(ChocoboWorldLcdArt.Trail[0], step[27]);
+        Assert.Equal(System.Numerics.BitOperations.RotateRight(ChocoboWorldLcdArt.Trail[0], 1), nextStep[27]);
     }
 
     [Fact]

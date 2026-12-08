@@ -109,6 +109,10 @@ public sealed class ChocoboJourneyGraphicsHostTests
             {
                 Assert.IsType<ChocoboJourneyNativeDisplay>(OwnerField("chocoboNativeDisplay").GetValue(game));
             }
+            else
+            {
+                Assert.Null(OwnerField("chocoboNativeDisplay").GetValue(game));
+            }
             Assert.NotNull(session.ChocoboWorldPlay);
             Assert.Empty(game.GraphicsDevice.GetRenderTargets());
             Assert.False(Read<VisualFrameRate>(game, "visualFrameRate").HasAwaitingPresentation);

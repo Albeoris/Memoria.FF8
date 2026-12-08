@@ -7,21 +7,28 @@ namespace Memoria.FF8;
 
 internal sealed class ChocoboJourneyInstalledAudio(ResourceService resources, Func<string, ResourceContent?> findMusic)
 {
+    private const int VictoryTrack = 1;
+    private const int BattleTrack = 5;
+    private const int ChocoboTrack = 64;
     private NativeMusicCatalog? catalog;
+    private NativeMusicCatalog Catalog => catalog ??= new(resources);
 
     internal ResourceContent? FindMusic(ChocoboWorldMusic track) => track switch
     {
-        ChocoboWorldMusic.Travel => findMusic("music/dmusic/ogg/chocoworld.ogg") ?? findMusic("music/dmusic/ogg/064s-choco.ogg"),
-        ChocoboWorldMusic.Battle => findMusic("music/dmusic/ogg/005s-battle.ogg"),
+        ChocoboWorldMusic.Travel => findMusic("music/dmusic/chocoworld.sgt") ?? FindCatalogTrack(ChocoboTrack),
+        ChocoboWorldMusic.Battle => FindCatalogTrack(BattleTrack),
+        ChocoboWorldMusic.Victory => FindCatalogTrack(VictoryTrack),
         _ => throw new ArgumentOutOfRangeException(nameof(track))
     };
+
+    private ResourceContent? FindCatalogTrack(int track) => findMusic("music/dmusic/" + Path.GetFileName(Catalog.MusicFileResolved(track)));
 
     internal PcmAudio? ReadEffect(int id)
     {
         MenuSound? cue = id switch
         {
             ChocoboJourneyAudio.BattleStartWave => MenuSound.BattleCommandCursor,
-            ChocoboJourneyAudio.WinWave or ChocoboJourneyAudio.SceneJingleWave => MenuSound.GuardianForceAbilityLearned,
+            ChocoboJourneyAudio.SceneJingleWave => MenuSound.GuardianForceAbilityLearned,
             ChocoboJourneyAudio.LevelUpWave => MenuSound.LevelUp,
             ChocoboJourneyAudio.RecoveryWave => MenuSound.Recovery,
             ChocoboJourneyAudio.RestWave => MenuSound.StatusRecovery,
@@ -34,12 +41,11 @@ internal sealed class ChocoboJourneyInstalledAudio(ResourceService resources, Fu
         {
             return null;
         }
-        catalog ??= new NativeMusicCatalog(resources);
-        int sample = EventEngine.MapGlobalSoundSample(catalog.MenuSound((int)menu));
+        int sample = EventEngine.MapGlobalSoundSample(Catalog.MenuSound((int)menu));
         return PcmAudioDecoder.ReadSample(resources, sample);
     }
 
-    internal static async Task<PreparedPcmMusic> DecodeMusic(string toolsDirectory, ResourceContent content, CancellationToken token)
+    internal static async Task<PreparedPcmMusic> DecodeMusic(string toolsDirectory, ChocoboWorldMusic track, ResourceContent content, CancellationToken token)
     {
         using Stream source = content.OpenRead();
         if (source.Length is <= 0 or > ChocoboWorldPresentationResource.MaximumMusicBytes)
@@ -51,6 +57,9 @@ internal sealed class ChocoboJourneyInstalledAudio(ResourceService resources, Fu
         const int rate = 44100;
         const int channels = 2;
         byte[] pcm = await PcmAudioDecoder.DecodeAsync(toolsDirectory, "pipe:0", encoded, rate, channels, token).ConfigureAwait(false);
-        return PreparedPcmMusic.FromVorbis(new(pcm, rate, channels), encoded, PcmMusicRepeat.WholeTrackIfUntagged);
+        PcmAudio sound = new(pcm, rate, channels);
+        return track == ChocoboWorldMusic.Victory
+            ? new(sound, new(0, pcm.Length), repeats: false)
+            : PreparedPcmMusic.FromVorbis(sound, encoded, PcmMusicRepeat.WholeTrackIfUntagged);
     }
 }

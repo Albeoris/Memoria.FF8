@@ -15,7 +15,8 @@ internal readonly record struct ChocoboWorldTile(int X, int Y, ulong Ink, ulong 
 public enum ChocoboWorldMusic
 {
     Travel,
-    Battle
+    Battle,
+    Victory
 }
 
 /// <summary>Read-only snapshots of selected presentation resources.</summary>
@@ -38,13 +39,14 @@ public sealed partial class ChocoboWorldPresentationAssets
 
     public ResourceContent? FindMusicReplacement(ChocoboWorldMusic track)
     {
-        ResourceKey key = track switch
+        ResourceKey? key = track switch
         {
             ChocoboWorldMusic.Travel => ChocoboWorldPresentationResource.TravelMusicKey,
             ChocoboWorldMusic.Battle => ChocoboWorldPresentationResource.BattleMusicKey,
+            ChocoboWorldMusic.Victory => null,
             _ => throw new ArgumentOutOfRangeException(nameof(track))
         };
-        return MusicReplacements.GetValueOrDefault(key);
+        return key is { } address ? MusicReplacements.GetValueOrDefault(address) : null;
     }
 
     internal static ChocoboWorldPresentationAssets? Overlay(ChocoboWorldPresentationAssets? original, IEnumerable<EncodedResource> selected)

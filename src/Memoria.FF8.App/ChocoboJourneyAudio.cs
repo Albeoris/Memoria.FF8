@@ -24,7 +24,7 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
     internal Func<int, PcmAudio?>? ReadFallbackEffect { get; init; }
     internal Func<ChocoboWorldMusic, ResourceContent?>? FindMusicReplacement { get; init; }
     internal Func<ChocoboWorldMusic, ResourceContent?>? FindFallbackMusic { get; init; }
-    internal Func<ResourceContent, CancellationToken, Task<PreparedPcmMusic>>? DecodeVorbis { get; init; }
+    internal Func<ChocoboWorldMusic, ResourceContent, CancellationToken, Task<PreparedPcmMusic>>? DecodeVorbis { get; init; }
 
     private readonly Dictionary<int, PcmAudio?> effects = [];
     private readonly HashSet<ChocoboWorldMusic> unavailableTracks = [];
@@ -101,9 +101,19 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
     {
         int? wave = Cue(before, after, sceneJingleReady);
         ChocoboWorldMusic? desired = desiredMusic;
-        if (wave is SceneJingleWave or MogArrivalWave or WinWave)
+        if (wave is SceneJingleWave or MogArrivalWave)
         {
             desired = null;
+        }
+        if (wave == WinWave)
+        {
+            bool useInstalledFanfare = FindFallbackMusic is not null && readWave(WinWave).IsDefaultOrEmpty;
+            desired = useInstalledFanfare ? ChocoboWorldMusic.Victory : null;
+            if (useInstalledFanfare)
+            {
+                wave = null;
+                Stop();
+            }
         }
         int phase = after.World[47];
         if (before?.World[47] != phase)
@@ -174,7 +184,7 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
             return;
         }
         musicQueue ??= new AudioDecodeQueue(ReportFailure);
-        musicQueue.Queue(this, token => PrepareMusic(replacement, midi, fallback, token), prepared =>
+        musicQueue.Queue(this, token => PrepareMusic(track, replacement, midi, fallback, token), prepared =>
         {
             if (prepared.Midi is { } original)
             {
@@ -193,13 +203,13 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
         }, failed: exception => MusicFailed(track, exception));
     }
 
-    private async Task<(SegmentMusicSource? Midi, PreparedPcmMusic? Stream)> PrepareMusic(ResourceContent? replacement, ImmutableArray<byte> midi, ResourceContent? fallback, CancellationToken token)
+    private async Task<(SegmentMusicSource? Midi, PreparedPcmMusic? Stream)> PrepareMusic(ChocoboWorldMusic track, ResourceContent? replacement, ImmutableArray<byte> midi, ResourceContent? fallback, CancellationToken token)
     {
         if (replacement is not null && DecodeVorbis is { } decode)
         {
             try
             {
-                return (null, await decode(replacement, token).ConfigureAwait(false));
+                return (null, await decode(track, replacement, token).ConfigureAwait(false));
             }
             catch (Exception exception) when (IsAudioError(exception))
             {
@@ -219,7 +229,7 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
                 ReportFailure(exception);
             }
         }
-        return fallback is not null && DecodeVorbis is { } decodeFallback ? (null, await decodeFallback(fallback, token).ConfigureAwait(false)) : (null, null);
+        return fallback is not null && DecodeVorbis is { } decodeFallback ? (null, await decodeFallback(track, fallback, token).ConfigureAwait(false)) : (null, null);
     }
 
     private void MusicFailed(ChocoboWorldMusic track, Exception exception)

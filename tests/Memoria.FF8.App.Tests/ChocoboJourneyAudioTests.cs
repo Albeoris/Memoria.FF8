@@ -3,6 +3,8 @@ using System.Collections.Immutable;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Assets.Remastered;
 using Memoria.FF8.Audio;
+using Memoria.FF8.Events;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Tests;
@@ -141,6 +143,7 @@ public sealed class ChocoboJourneyAudioTests
     [Theory]
     [InlineData(ChocoboWorldMusic.Travel, 1)]
     [InlineData(ChocoboWorldMusic.Battle, 3)]
+    [InlineData(ChocoboWorldMusic.Victory, 3)]
     public async Task Remastered_music_and_effects_are_available_without_the_companion(ChocoboWorldMusic track, byte phase)
     {
         string directory = PlayerLoadPresentationTests.InstalledDirectory(GameDataEdition.Remastered);
@@ -149,15 +152,25 @@ public sealed class ChocoboJourneyAudioTests
         using GameAssets game = new(directory);
         RemasteredGameDataSource source = Assert.IsType<RemasteredGameDataSource>(game.Resources.GetSource<RemasteredGameDataSource>());
         ChocoboJourneyInstalledAudio installed = new(game.Resources, source.FindVorbisMusic);
-        foreach (int id in new[] { 110, 111, 113, 115, 117, 118, 119, 120, 121 })
+        foreach (int id in new[] { 111, 113, 115, 117, 118, 119, 120, 121 })
         {
             PcmAudio sound = Assert.IsType<PcmAudio>(installed.ReadEffect(id));
             Assert.Contains(sound.Bytes, sample => sample != 0);
         }
+        int levelUp = EventEngine.MapGlobalSoundSample(new NativeMusicCatalog(game.Resources).MenuSound((int)MenuSound.LevelUp));
+        Assert.Equal(PcmAudioDecoder.ReadSample(game.Resources, levelUp).Bytes, installed.ReadEffect(ChocoboJourneyAudio.LevelUpWave)!.Bytes);
 
         ResourceContent song = Assert.IsType<ResourceContent>(installed.FindMusic(track));
-        PreparedPcmMusic prepared = await ChocoboJourneyInstalledAudio.DecodeMusic(tools, song, TestContext.Current.CancellationToken);
-        Assert.True(prepared.Repeats);
+        if (track == ChocoboWorldMusic.Victory)
+        {
+            Assert.EndsWith("/001s-win.ogg", song.Key.Path, StringComparison.Ordinal);
+        }
+        else if (track == ChocoboWorldMusic.Battle)
+        {
+            Assert.EndsWith("/005s-battle.ogg", song.Key.Path, StringComparison.Ordinal);
+        }
+        PreparedPcmMusic prepared = await ChocoboJourneyInstalledAudio.DecodeMusic(tools, track, song, TestContext.Current.CancellationToken);
+        Assert.Equal(track != ChocoboWorldMusic.Victory, prepared.Repeats);
         Assert.True(prepared.EndFrames > prepared.Pcm.SampleRate);
 
         PcmMixer mixer = new();
@@ -166,15 +179,24 @@ public sealed class ChocoboJourneyAudioTests
         {
             FindFallbackMusic = installed.FindMusic,
             ReadFallbackEffect = installed.ReadEffect,
-            DecodeVorbis = (content, _) =>
+            DecodeVorbis = (requested, content, _) =>
             {
+                Assert.Equal(track, requested);
                 Assert.Equal(song.Key, content.Key);
                 return Task.FromResult(prepared);
             }
         };
         var play = new ChocoboWorldPlayState { World = ImmutableArray.CreateRange(new byte[512]).SetItem(47, phase), RandomSeed = 17 };
         short[] frames = new short[4096];
-        audio.UpdatePlaybackState(null, play, 0);
+        if (track == ChocoboWorldMusic.Victory)
+        {
+            var victory = play with { World = play.World.SetItem(52, 16) };
+            audio.UpdatePlaybackState(play, victory, 0);
+        }
+        else
+        {
+            audio.UpdatePlaybackState(null, play, 0);
+        }
         Assert.True(SpinWait.SpinUntil(() =>
         {
             audio.UpdateMusic(100);
@@ -185,6 +207,24 @@ public sealed class ChocoboJourneyAudioTests
         mixer.Render(frames);
         Assert.All(frames, sample => Assert.Equal(0, sample));
         audio.Play(115, 100);
+        mixer.Render(frames);
+        Assert.Contains(frames, sample => sample != 0);
+    }
+
+    [Fact]
+    public void Victory_wave_override_takes_precedence_over_the_installed_fanfare()
+    {
+        PcmMixer mixer = new();
+        using PcmAudioOutput output = new(mixer);
+        using ChocoboJourneyAudio audio = new(output, id => id == ChocoboJourneyAudio.WinWave ? TestWave() : default)
+        {
+            FindFallbackMusic = _ => throw new InvalidOperationException("The selected victory wave should play by itself.")
+        };
+        var battle = new ChocoboWorldPlayState { World = ImmutableArray.CreateRange(new byte[512]).SetItem(47, 3), RandomSeed = 17 };
+        var victory = battle with { World = battle.World.SetItem(52, 16) };
+        audio.UpdatePlaybackState(battle, victory, 100);
+        audio.UpdateMusic(100);
+        short[] frames = new short[64];
         mixer.Render(frames);
         Assert.Contains(frames, sample => sample != 0);
     }
