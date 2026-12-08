@@ -61,7 +61,8 @@ public enum NativeGameplaySetting
     IndividualBattleExperience,
     ReserveExperienceDivisor,
     GuardianExperienceBelowOwnerLevel,
-    ForceLimitOncePerTurn
+    ForceLimitOncePerTurn,
+    ProtectedCommonCardMaximumId
 }
 
 public sealed record NativeGameplayOverride([property: JsonRequired] NativeGameplaySetting Setting, [property: JsonRequired] decimal Value);
@@ -82,6 +83,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
     internal const string MultiItemCapability = "native-battle-multi-item-v1";
     internal const string HealingStatCapability = "native-healing-stat-v1";
     internal const string LimitTurnPolicyCapability = "native-limit-turn-policy-v1";
+    internal const string CardProtectionCapability = "native-card-protection-v1";
     internal const string ExperienceDistributionCapability = "native-experience-distribution-v1";
     public const string PayloadPath = "gameplay/rules.json";
     internal const string InvalidDocument = "Memoria.InvalidGameplayRules";
@@ -339,6 +341,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             NativeGameplaySetting.HonorDuelFinisherFlag => tuning with { HonorDuelFinisherFlag = Boolean(value) },
             NativeGameplaySetting.DisablePauseDuringDuel => tuning with { DisablePauseDuringDuel = Boolean(value) },
             NativeGameplaySetting.ForceLimitOncePerTurn => tuning with { ForceLimitOncePerTurn = Boolean(value) },
+            NativeGameplaySetting.ProtectedCommonCardMaximumId => tuning with { ProtectedCommonCardMaximumId = Integer(value) },
             NativeGameplaySetting.AiAddRandomOnOperand203 => tuning with { AiAddRandomOnOperand203 = Boolean(value) },
             NativeGameplaySetting.UseCrtBattleRandom => tuning with { UseCrtBattleRandom = Boolean(value) },
             NativeGameplaySetting.ShowStatusImmunityFeedback => tuning with { ShowStatusImmunityFeedback = Boolean(value) },

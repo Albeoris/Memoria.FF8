@@ -6,7 +6,7 @@ public sealed record TripleTriadRefinementResult(NativeCardInventory Cards, Nati
 /// <summary>Publishes both inventory candidates together only when the complete conversion fits.</summary>
 public static class TripleTriadRefinementService
 {
-    public static bool TryApply(NativeCardInventory cards, NativeEconomy economy, TripleTriadRefinement recipe, out TripleTriadRefinementResult result, int batches = 1)
+    public static bool TryApply(NativeCardInventory cards, NativeEconomy economy, TripleTriadRefinement recipe, out TripleTriadRefinementResult result, int batches = 1, int? protectedCommonCardMaximumId = null)
     {
         ArgumentNullException.ThrowIfNull(cards);
         ArgumentNullException.ThrowIfNull(economy);
@@ -20,7 +20,7 @@ public static class TripleTriadRefinementService
         int required = checked(recipe.RequiredCards * batches);
         int produced = checked(recipe.ItemCount * batches);
         result = new TripleTriadRefinementResult(cards.DeepCopy(), economy.DeepCopy(), 0, 0);
-        if (cards.AvailableCount(recipe.CardId) < required)
+        if (cards.SpendableCount(recipe.CardId, protectedCommonCardMaximumId) < required)
         {
             return false;
         }

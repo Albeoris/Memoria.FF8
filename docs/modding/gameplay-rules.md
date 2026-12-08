@@ -226,6 +226,10 @@ Percentage damage uses the prepared power times the selected HP divided by sixte
 | `level-change-immunity` | `ignoreLevelChangeImmunity` set to `true` skips the native immunity flag for level change. The hit roll, rebinding checks and change still use the ordinary battle owner. |
 | `level-change-text` | `suppressLevelChangeText` set to `true` suppresses the successful level change message. |
 
+### Common-card protection
+
+Set `ProtectedCommonCardMaximumId` to an ID from 0 to 76 in the `tuning` array to reserve the final copy of owned common cards from ID 0 through that ID. Card Mod uses the spendable count for recipe admission and batch limits, including when a separate rule waives its debit. Triple Triad applies the floor to losses after a match. Ranked transfers consider the next eligible card, and Direct exchanges account for copies gained in the same exchange. Entering a match captures the active rule for that deal. Compatibility companions using this operation declare `native-card-protection-v1` in their required capabilities.
+
 ### Limit rolls per ATB cycle
 
 Set `ForceLimitOncePerTurn` to 1 in the `tuning` array to enable the existing Limit once per turn rule. The first selection for each ready character records the crisis result, including zero, and subsequent selections use it until that character's ATB resets. This setting leaves the player's saved preference in place and applies to newly started battles. A compatibility companion using it declares `native-limit-turn-policy-v1` in its required capabilities.

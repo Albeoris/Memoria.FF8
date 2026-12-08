@@ -223,6 +223,54 @@ public sealed class TripleTriadTradeTests
         Assert.Equal(before, inventory.Cards);
     }
 
+    [Theory]
+    [InlineData(TripleTriadTradeRule.One, 1)]
+    [InlineData(TripleTriadTradeRule.Diff, 2)]
+    [InlineData(TripleTriadTradeRule.All, 3)]
+    public void ProtectedTradeLossesRetainOneCopyAndContinueInTheRequestedOrder(TripleTriadTradeRule rule, int count)
+    {
+        int[] player = [10, 10, 0, 11, 12];
+        int[] opponent = [0, 10, 20, 21, 22];
+        NativeCardInventory inventory = Own(player);
+        int[] ordered = rule == TripleTriadTradeRule.All ? [0, 1, 2, 3, 4] : [2, 1, 0, 3, 4];
+        int[] eligible = TripleTriadTrade.FilterPlayerLosses(inventory, player, ordered, 10);
+        Assert.Equal(rule == TripleTriadTradeRule.All ? new[] { 0, 3, 4 } : new[] { 1, 3, 4 }, eligible);
+        TripleTriadTradeResult result = TripleTriadTrade.Settle(inventory, player, opponent, Owners(4), rule, 121, Participants(10), eligible.Take(count).ToArray(), 10);
+        Assert.Equal(new[] { 10, 11, 12 }.Take(count), result.LostCardIds);
+        Assert.Equal(1, result.Inventory.AvailableCount(0));
+        Assert.Equal(1, result.Inventory.AvailableCount(10));
+        Assert.Equal(inventory.TripleTriadRandomState, result.Inventory.TripleTriadRandomState);
+        Assert.Throws<ArgumentException>(() => TripleTriadTrade.Settle(inventory, player, opponent, Owners(4), rule, 121, Participants(10), ordered.Take(count).ToArray(), 10));
+    }
+
+    [Fact]
+    public void ProtectionDoesNotBlockOpponentCardsOrOpposingDirectSwapsAndCapsTwoCopyLossAfterSuddenDeath()
+    {
+        int[] player = [0, 0, 1, 10, 11];
+        int[] opponent = [0, 1, 10, 2, 13];
+        NativeCardInventory inventory = Own(player);
+        TripleTriadTradeResult won = TripleTriadTrade.Settle(inventory, player, opponent, Owners(6), TripleTriadTradeRule.One, 121, Participants(10), [3], 10);
+        Assert.Equal(new[] { 2 }, won.GainedCardIds);
+
+        int[] owners = [1, 1, 1, 1, 1, 1, 0, 0, 0, 1];
+        int[] adjusted = TripleTriadTrade.ProtectDirectOwners(inventory, player, opponent, owners, Participants(10), 10);
+        Assert.Equal(new[] { 1, 0, 1, 1, 1, 1, 0, 0, 0, 1 }, adjusted);
+        TripleTriadTradeResult trade = TripleTriadTrade.SettleAfterSuddenDeath(inventory, player, opponent, [0, 1, 1, 10, 2], [0, 0, 10, 11, 13], owners, TripleTriadTradeRule.Direct, 121, Participants(10), protectedCommonCardMaximumId: 10);
+        Assert.Equal(new[] { 0, 11 }, trade.LostCardIds);
+        Assert.Equal(new[] { 2 }, trade.GainedCardIds);
+        Assert.Equal(1, trade.Inventory.AvailableCount(0));
+        Assert.Equal(1, trade.Inventory.AvailableCount(1));
+        Assert.Equal(1, trade.Inventory.AvailableCount(10));
+        Assert.Equal(0, trade.Inventory.AvailableCount(11));
+        Assert.True(trade.TookOpponentInstance);
+        Assert.Equal(2, inventory.AvailableCount(0));
+
+        owners[5] = 0;
+        trade = TripleTriadTrade.Settle(inventory, player, opponent, owners, TripleTriadTradeRule.Direct, 121, Participants(10), protectedCommonCardMaximumId: 10);
+        Assert.Equal(new[] { 1, 1, 1, 1, 1, 0, 0, 0, 0, 1 }, TripleTriadTrade.ProtectDirectOwners(inventory, player, opponent, owners, Participants(10), 10));
+        Assert.Equal(1, trade.Inventory.AvailableCount(0));
+    }
+
     private static bool[] Participants(int count) => Enumerable.Repeat(true, count).ToArray();
 
     private static int[] Owners(int score)

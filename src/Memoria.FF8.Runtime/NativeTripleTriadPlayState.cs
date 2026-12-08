@@ -13,6 +13,8 @@ public sealed record NativeTripleTriadPlayState
     public int Height { get; init; } = 3;
     public int HandSize { get; init; } = 5;
     public int RedrawsUsed { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ProtectedCommonCardMaximumId { get; init; }
     [JsonRequired]
     public required int Version { get; init; }
     [JsonRequired]
@@ -39,6 +41,10 @@ public sealed record NativeTripleTriadPlayState
     public void Validate()
     {
         Prompt.Validate();
+        if (ProtectedCommonCardMaximumId is < 0 or >= NativeCardInventory.CommonCardCount)
+        {
+            throw new InvalidDataException("A saved card trade uses an invalid last-copy boundary.");
+        }
         if (Prompt.Phase == TripleTriadPromptPhase.Cancelled || Prompt.Phase == TripleTriadPromptPhase.FadingIn && Prompt.RandomState != InitialRandomState)
         {
             throw new InvalidDataException("An active card module cannot contain a returned quit prompt or random draws during its initial fade.");

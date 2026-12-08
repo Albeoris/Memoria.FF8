@@ -80,6 +80,7 @@ internal static class CompatibilityPackages
         NativeGameplayRules.MultiItemCapability,
         NativeGameplayRules.HealingStatCapability,
         NativeGameplayRules.LimitTurnPolicyCapability,
+        NativeGameplayRules.CardProtectionCapability,
         NativeGameplayRules.ExperienceDistributionCapability,
         NativeMenuRuleMods.Contract,
         FieldScriptMods.Contract,

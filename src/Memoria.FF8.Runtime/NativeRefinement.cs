@@ -125,7 +125,7 @@ public sealed record NativeRefinementDefinitions(string ExecutableHash, string K
         return -1;
     }
 
-    public int MaximumBatches(NativeCharacterVitals vitals, NativeEconomy economy, NativeCardInventory? cards, int abilityId, int recipeIndex, int row, bool cardModOnce = false, IReadOnlyList<int>? refinedCardIds = null, bool requireLearnedGuardianLevel = false)
+    public int MaximumBatches(NativeCharacterVitals vitals, NativeEconomy economy, NativeCardInventory? cards, int abilityId, int recipeIndex, int row, bool cardModOnce = false, IReadOnlyList<int>? refinedCardIds = null, bool requireLearnedGuardianLevel = false, int? protectedCommonCardMaximumId = null)
     {
         if (RecipeOrNull(abilityId, recipeIndex) is not { } recipe)
         {
@@ -158,7 +158,7 @@ public sealed record NativeRefinementDefinitions(string ExecutableHash, string K
         {
             return 0;
         }
-        int ingredients = kind == 4 ? cards?.AvailableCount(recipe.Ingredient) ?? 0 : kind == 2 ? vitals.GetMagicCount(row, recipe.Ingredient) : economy.Items.FirstOrDefault(stock => stock.ItemId == recipe.Ingredient)?.Count ?? 0;
+        int ingredients = kind == 4 ? cards?.SpendableCount(recipe.Ingredient, protectedCommonCardMaximumId) ?? 0 : kind == 2 ? vitals.GetMagicCount(row, recipe.Ingredient) : economy.Items.FirstOrDefault(stock => stock.ItemId == recipe.Ingredient)?.Count ?? 0;
         int output = magicOutput ? vitals.GetMagicCount(row, recipe.Output) : economy.Items.FirstOrDefault(stock => stock.ItemId == recipe.Output)?.Count ?? 0;
         //4D8FAE rounds capacity UP: the last complete batch may lose excess output at100.
         int maximum = Math.Max(0, Math.Min(ingredients / recipe.IngredientCount, (100 - output + recipe.OutputCount - 1) / recipe.OutputCount));
@@ -169,10 +169,10 @@ public sealed record NativeRefinementDefinitions(string ExecutableHash, string K
         return maximum;
     }
 
-    public NativeRefinementResult Refine(NativeCharacterVitals vitals, NativeEconomy economy, NativeCardInventory? cards, int abilityId, int recipeIndex, int row, int batches, bool cardModOnce = false, IReadOnlyList<int>? refinedCardIds = null, NativeItemOrderAliases? itemOrderAliases = null, bool requireLearnedGuardianLevel = false)
+    public NativeRefinementResult Refine(NativeCharacterVitals vitals, NativeEconomy economy, NativeCardInventory? cards, int abilityId, int recipeIndex, int row, int batches, bool cardModOnce = false, IReadOnlyList<int>? refinedCardIds = null, NativeItemOrderAliases? itemOrderAliases = null, bool requireLearnedGuardianLevel = false, int? protectedCommonCardMaximumId = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(batches, 1);
-        int maximum = MaximumBatches(vitals, economy, cards, abilityId, recipeIndex, row, cardModOnce, refinedCardIds, requireLearnedGuardianLevel);
+        int maximum = MaximumBatches(vitals, economy, cards, abilityId, recipeIndex, row, cardModOnce, refinedCardIds, requireLearnedGuardianLevel, protectedCommonCardMaximumId);
         if (batches > maximum)
         {
             throw new InvalidOperationException("Refinement requires an eligible learned GF ability, sufficient ingredients and output capacity.");

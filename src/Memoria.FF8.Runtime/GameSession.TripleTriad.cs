@@ -81,7 +81,7 @@ public sealed partial class GameSession
         {
             return false;
         }
-        if (!TripleTriadRefinementService.TryApply(cards, economy, recipe, out TripleTriadRefinementResult result, batches))
+        if (!TripleTriadRefinementService.TryApply(cards, economy, recipe, out TripleTriadRefinementResult result, batches, State.GameplayPreferences.Tuning.ProtectedCommonCardMaximumId))
         {
             return false;
         }

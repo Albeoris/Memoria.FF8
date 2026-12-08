@@ -20,13 +20,13 @@ public static class TripleTriadTrade
     /// <param name="finalOwners">Owners indexed by original side * hand size + original hand slot. Player is 0, opponent is 1; include the unplayed card.</param>
     /// <param name="rewardParticipants">Whether each original instance belongs to the final reward pool. Cards outside the pool cannot change inventory ownership.</param>
     /// <param name="selectedLosingHandSlots">For One, Diff and All, the distinct slots in the losing original hand which the winner takes, including after Sudden Death.</param>
-    public static TripleTriadTradeResult Settle(NativeCardInventory inventory, IReadOnlyList<int> playerHand, IReadOnlyList<int> opponentHand, IReadOnlyList<int> finalOwners, TripleTriadTradeRule rule, int opponentOwner, IReadOnlyList<bool> rewardParticipants, IReadOnlyList<int>? selectedLosingHandSlots = null)
+    public static TripleTriadTradeResult Settle(NativeCardInventory inventory, IReadOnlyList<int> playerHand, IReadOnlyList<int> opponentHand, IReadOnlyList<int> finalOwners, TripleTriadTradeRule rule, int opponentOwner, IReadOnlyList<bool> rewardParticipants, IReadOnlyList<int>? selectedLosingHandSlots = null, int? protectedCommonCardMaximumId = null)
     {
-        return SettleAfterSuddenDeath(inventory, playerHand, opponentHand, playerHand, opponentHand, finalOwners, rule, opponentOwner, rewardParticipants, selectedLosingHandSlots);
+        return SettleAfterSuddenDeath(inventory, playerHand, opponentHand, playerHand, opponentHand, finalOwners, rule, opponentOwner, rewardParticipants, selectedLosingHandSlots, protectedCommonCardMaximumId);
     }
 
     /// <summary>Sudden Death redistributes play instances; One/Diff/All still trade the original selection, while Direct uses final ownership. Ownership and participation masks always use original instance order.</summary>
-    public static TripleTriadTradeResult SettleAfterSuddenDeath(NativeCardInventory inventory, IReadOnlyList<int> originalPlayerHand, IReadOnlyList<int> originalOpponentHand, IReadOnlyList<int> playerHand, IReadOnlyList<int> opponentHand, IReadOnlyList<int> finalOwners, TripleTriadTradeRule rule, int opponentOwner, IReadOnlyList<bool> rewardParticipants, IReadOnlyList<int>? selectedLosingHandSlots = null)
+    public static TripleTriadTradeResult SettleAfterSuddenDeath(NativeCardInventory inventory, IReadOnlyList<int> originalPlayerHand, IReadOnlyList<int> originalOpponentHand, IReadOnlyList<int> playerHand, IReadOnlyList<int> opponentHand, IReadOnlyList<int> finalOwners, TripleTriadTradeRule rule, int opponentOwner, IReadOnlyList<bool> rewardParticipants, IReadOnlyList<int>? selectedLosingHandSlots = null, int? protectedCommonCardMaximumId = null)
     {
         ArgumentNullException.ThrowIfNull(inventory);
         ArgumentNullException.ThrowIfNull(playerHand);
@@ -76,6 +76,10 @@ public static class TripleTriadTrade
         int winner = playerScore > handSize ? 0 : playerScore < handSize ? 1 : -1;
         int losingOffset = winner == 0 ? handSize : 0;
         int[] eligibleSlots = winner < 0 ? [] : Enumerable.Range(0, handSize).Where(slot => rewardParticipants[losingOffset + slot]).ToArray();
+        if (winner == 1 && rule != TripleTriadTradeRule.Direct)
+        {
+            eligibleSlots = FilterPlayerLosses(inventory, originalPlayerHand, eligibleSlots, protectedCommonCardMaximumId);
+        }
         int count = rule switch
         {
             TripleTriadTradeRule.One when winner >= 0 => Math.Min(1, eligibleSlots.Length),
@@ -92,10 +96,15 @@ public static class TripleTriadTrade
         {
             throw new ArgumentException("The selected losing-hand slots must match the native trade count and must be distinct.");
         }
+        if (winner == 1 && rule != TripleTriadTradeRule.Direct && FilterPlayerLosses(inventory, originalPlayerHand, selected, protectedCommonCardMaximumId).Length != selected.Length)
+        {
+            throw new ArgumentException("The selected trade would take a protected last copy.");
+        }
         bool[] keep = Enumerable.Range(0, handSize * 2).Select(slot => slot < handSize).ToArray();
         if (rule == TripleTriadTradeRule.Direct)
         {
-            keep = finalOwners.Select((owner, slot) => rewardParticipants[slot] ? owner == 0 : slot < handSize).ToArray();
+            int[] protectedOwners = ProtectDirectOwners(inventory, originalPlayerHand, originalOpponentHand, finalOwners, rewardParticipants, protectedCommonCardMaximumId);
+            keep = protectedOwners.Select((owner, slot) => rewardParticipants[slot] ? owner == 0 : slot < handSize).ToArray();
         }
         else if (winner >= 0)
         {
@@ -140,6 +149,48 @@ public static class TripleTriadTrade
         int[] gains = Difference(keptCards, originalPlayerHand);
         int[] losses = Difference(originalPlayerHand, keptCards);
         return new TripleTriadTradeResult(next, gains, losses, overflow.ToArray()) { TookOpponentInstance = keep.Skip(handSize).Any(value => value) };
+    }
+
+    public static int[] FilterPlayerLosses(NativeCardInventory inventory, IReadOnlyList<int> originalPlayerHand, IEnumerable<int> candidateSlots, int? protectedCommonCardMaximumId)
+    {
+        if (protectedCommonCardMaximumId is null)
+        {
+            return candidateSlots.ToArray();
+        }
+        Dictionary<int, int> spent = [];
+        List<int> eligible = [];
+        foreach (int slot in candidateSlots)
+        {
+            int id = originalPlayerHand[slot];
+            int previous = spent.GetValueOrDefault(id);
+            if (previous < inventory.SpendableCount(id, protectedCommonCardMaximumId))
+            {
+                eligible.Add(slot);
+                spent[id] = previous + 1;
+            }
+        }
+        return eligible.ToArray();
+    }
+
+    public static int[] ProtectDirectOwners(NativeCardInventory inventory, IReadOnlyList<int> originalPlayerHand, IReadOnlyList<int> originalOpponentHand, IReadOnlyList<int> finalOwners, IReadOnlyList<bool> rewardParticipants, int? protectedCommonCardMaximumId)
+    {
+        int[] selected = finalOwners.ToArray();
+        if (protectedCommonCardMaximumId is null)
+        {
+            return selected;
+        }
+        int handSize = originalPlayerHand.Count;
+        int[] cards = originalPlayerHand.Concat(originalOpponentHand).ToArray();
+        var lost = Enumerable.Range(0, handSize).Where(slot => rewardParticipants[slot] && selected[slot] == 1 && NativeCardInventory.HasProtection(cards[slot], protectedCommonCardMaximumId)).GroupBy(slot => cards[slot]);
+        foreach (IGrouping<int, int> loss in lost)
+        {
+            int gained = Enumerable.Range(handSize, handSize).Count(slot => rewardParticipants[slot] && selected[slot] == 0 && cards[slot] == loss.Key);
+            if (inventory.PlayableCount(loss.Key) + gained == loss.Count())
+            {
+                selected[loss.Last()] = 0;
+            }
+        }
+        return selected;
     }
 
     private static int[] Difference(IEnumerable<int> source, IEnumerable<int> subtract)

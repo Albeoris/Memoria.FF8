@@ -75,7 +75,7 @@ internal sealed partial class GameWorld
         bool entering = play is null;
         if (play is null)
         {
-            play = new NativeTripleTriadPlayState { Version = 1, BlockedCellCount = options.BlockedCellCount, UseModifiedSamePlus = options.UseModifiedSamePlus, Width = options.Width, Height = options.Height, HandSize = options.HandSize, RequestIdentity = TripleTriadIdentity(request), InitialRandomState = seed, RandomState = seed, DealRandomState = null, OpponentHand = [], SelectedCards = [], RulesAccepted = false, Prompt = TripleTriadPromptState.Create(seed), Match = null };
+            play = new NativeTripleTriadPlayState { Version = 1, BlockedCellCount = options.BlockedCellCount, UseModifiedSamePlus = options.UseModifiedSamePlus, Width = options.Width, Height = options.Height, HandSize = options.HandSize, RequestIdentity = TripleTriadIdentity(request), InitialRandomState = seed, RandomState = seed, DealRandomState = null, OpponentHand = [], SelectedCards = [], RulesAccepted = false, Prompt = TripleTriadPromptState.Create(seed), Match = null, ProtectedCommonCardMaximumId = session.State.GameplayPreferences.Tuning.ProtectedCommonCardMaximumId };
             session.SetTripleTriadPlay(play);
         }
         play.Validate();
@@ -307,29 +307,40 @@ internal sealed partial class GameWorld
         }
         TripleTriadTradeRule rule = (TripleTriadTradeRule)request.TradeRule;
         CaptureTripleTriad();
-        IReadOnlyList<bool> participants = session.State.TripleTriadPlay!.RewardParticipants!;
+        NativeTripleTriadPlayState play = session.State.TripleTriadPlay!;
+        IReadOnlyList<bool> participants = play.RewardParticipants!;
+        int? protection = play.ProtectedCommonCardMaximumId;
         int losingSide = match.Outcome == TripleTriadOutcome.PlayerWin ? 1 : 0;
         int[] eligibleSlots = Enumerable.Range(0, match.HandSize).Where(slot => participants[losingSide * match.HandSize + slot]).ToArray();
+        int difference = Math.Abs(match.PlayerScore - match.OpponentScore);
+        IReadOnlyList<int> losingHand = losingSide == 1 ? play.OpponentHand : play.SelectedCards;
+        bool originalAllOrder = protection is not null && match.Outcome == TripleTriadOutcome.OpponentWin && (rule == TripleTriadTradeRule.All
+            || rule == TripleTriadTradeRule.Diff && match.HandSize == 5 && difference >= 5);
+        IEnumerable<int> orderedSlots = rule == TripleTriadTradeRule.Direct ? [] : originalAllOrder ? eligibleSlots : eligibleSlots.OrderByDescending(slot => CrossoverCardKey.TryFromMatchId(losingHand[slot], out CrossoverCardKey key) ? CrossoverCards.TradePriority(session.CardInventory!.CrossoverCards![key.EnemyId].Definition) : tripleTriadCatalog!.TradePriority(losingHand[slot])).ThenBy(slot => slot);
+        if (match.Outcome == TripleTriadOutcome.OpponentWin && rule != TripleTriadTradeRule.Direct)
+        {
+            orderedSlots = TripleTriadTrade.FilterPlayerLosses(session.CardInventory!, play.SelectedCards, orderedSlots, protection);
+        }
+        int[] available = orderedSlots.ToArray();
         int count = rule switch
         {
-            TripleTriadTradeRule.One => Math.Min(1, eligibleSlots.Length),
-            TripleTriadTradeRule.Diff => Math.Min(eligibleSlots.Length, Math.Abs(match.PlayerScore - match.OpponentScore)),
-            TripleTriadTradeRule.All => eligibleSlots.Length,
+            TripleTriadTradeRule.One => Math.Min(1, available.Length),
+            TripleTriadTradeRule.Diff => Math.Min(available.Length, difference),
+            TripleTriadTradeRule.All => available.Length,
             _ => 0
         };
         if (match.Outcome == TripleTriadOutcome.Draw)
         {
             count = 0;
         }
-        NativeTripleTriadPlayState play = session.State.TripleTriadPlay!;
         bool chooseCards = match.Outcome == TripleTriadOutcome.PlayerWin && count > 0 && count < eligibleSlots.Length && rule is TripleTriadTradeRule.One or TripleTriadTradeRule.Diff;
-        IReadOnlyList<int> losingHand = match.Outcome == TripleTriadOutcome.PlayerWin ? play.OpponentHand : play.SelectedCards;
-        int[] slots = [];
-        if (!chooseCards)
+        int[] slots = chooseCards ? [] : available.Take(count).ToArray();
+        IReadOnlyList<int> owners = match.OriginalInstanceFinalOwners;
+        if (rule == TripleTriadTradeRule.Direct && protection is not null)
         {
-            slots = eligibleSlots.OrderByDescending(slot => CrossoverCardKey.TryFromMatchId(losingHand[slot], out CrossoverCardKey key) ? CrossoverCards.TradePriority(session.CardInventory!.CrossoverCards![key.EnemyId].Definition) : tripleTriadCatalog!.TradePriority(losingHand[slot])).ThenBy(slot => slot).Take(count).ToArray();
+            owners = TripleTriadTrade.ProtectDirectOwners(session.CardInventory!, play.SelectedCards, play.OpponentHand, owners, participants, protection);
         }
-        tripleTriad!.BeginTradeSettlement(play.SelectedCards, play.OpponentHand, match.OriginalInstanceFinalOwners, rule, count, chooseCards, slots, CompleteTripleTriad, participants);
+        tripleTriad!.BeginTradeSettlement(play.SelectedCards, play.OpponentHand, owners, rule, count, chooseCards, slots, CompleteTripleTriad, participants);
     }
 
     private void CompleteTripleTriad(int[] selectedSlots)
@@ -337,7 +348,7 @@ internal sealed partial class GameWorld
         NativeTripleTriadRequest request = Events.PendingTripleTriad!;
         NativeTripleTriadPlayState play = session.State.TripleTriadPlay!;
         TripleTriadMatch match = tripleTriad!.Match!;
-        TripleTriadTradeResult settlement = TripleTriadTrade.Settle(session.CardInventory!, play.SelectedCards, play.OpponentHand, match.OriginalInstanceFinalOwners, (TripleTriadTradeRule)request.TradeRule, request.OpponentOwner, play.RewardParticipants!, selectedSlots);
+        TripleTriadTradeResult settlement = TripleTriadTrade.Settle(session.CardInventory!, play.SelectedCards, play.OpponentHand, match.OriginalInstanceFinalOwners, (TripleTriadTradeRule)request.TradeRule, request.OpponentOwner, play.RewardParticipants!, selectedSlots, play.ProtectedCommonCardMaximumId);
         int result = match.Outcome == TripleTriadOutcome.PlayerWin ? 0 : match.Outcome == TripleTriadOutcome.OpponentWin ? 1 : 2;
         NativeCardInventory next = settlement.Inventory.CompleteMatch(result, play.RandomState);
         bool rareCardLost = settlement.LostCardIds.Any(id => id is >= NativeCardInventory.CommonCardCount and < NativeCardInventory.CardCount);
@@ -375,6 +386,7 @@ internal sealed partial class GameWorld
             Width = options.Width,
             Height = options.Height,
             HandSize = options.HandSize,
+            ProtectedCommonCardMaximumId = session.State.GameplayPreferences.Tuning.ProtectedCommonCardMaximumId,
             RequestIdentity = TripleTriadIdentity(request),
             InitialRandomState = seed,
             RandomState = opponent.RandomState,

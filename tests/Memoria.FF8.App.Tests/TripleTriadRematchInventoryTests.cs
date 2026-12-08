@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Albeoris.Games.FF8.Jsm;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Mods;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
@@ -230,7 +231,10 @@ public sealed class TripleTriadRematchInventoryTests
     [InlineData(TripleTriadTradeRule.One, false, true)]
     [InlineData(TripleTriadTradeRule.All, false, true)]
     [InlineData(TripleTriadTradeRule.Direct, false, true)]
-    public void ConsecutiveHostMatchesPublishExactlyOneSettlementAndRestoreFreshControllers(TripleTriadTradeRule rule, bool strongDeck, bool randomDeck)
+    [InlineData(TripleTriadTradeRule.One, false, false, true)]
+    [InlineData(TripleTriadTradeRule.All, false, false, true)]
+    [InlineData(TripleTriadTradeRule.Direct, false, false, true)]
+    public void ConsecutiveHostMatchesPublishExactlyOneSettlementAndRestoreFreshControllers(TripleTriadTradeRule rule, bool strongDeck, bool randomDeck, bool protectCommonCards = false)
     {
         string directory = TestResources.GameDirectory;
         Assert.SkipUnless(Directory.Exists(directory), "Installed card resources are required.");
@@ -252,7 +256,9 @@ public sealed class TripleTriadRematchInventoryTests
             SeeD = null,
             WorldControls = NativeWorldControlState.CreateNewGame() with { EventFlags104 = 0x10 }
         });
-        using GameWorld world = CreateWorld(session, directory, rule, randomDeck);
+        int? protection = protectCommonCards ? 10 : null;
+        GameplayTuningPolicy? policy = protection is null ? null : CardProtectionPolicy();
+        using GameWorld world = CreateWorld(session, directory, rule, randomDeck, policy: policy);
         Assert.True(world.Events.TalkTo(0, true));
         world.Events.Step();
         TripleTriadController controller = world.EnsureTripleTriad()!;
@@ -294,13 +300,19 @@ public sealed class TripleTriadRematchInventoryTests
                 Assert.Equal(strongDeck ? TripleTriadOutcome.PlayerWin : TripleTriadOutcome.OpponentWin, match.Outcome);
             }
             NativeTripleTriadPlayState play = session.State.TripleTriadPlay!;
+            Assert.Equal(protection, play.ProtectedCommonCardMaximumId);
             int[] slots = rule == TripleTriadTradeRule.Direct || match.Outcome == TripleTriadOutcome.Draw ? [] : rule == TripleTriadTradeRule.All ? [0, 1, 2, 3, 4] : [0];
             if (rule == TripleTriadTradeRule.One && match.Outcome == TripleTriadOutcome.OpponentWin)
             {
-                slots = [Enumerable.Range(0, 5).OrderByDescending(slot => catalog.TradePriority(selected[slot])).ThenBy(slot => slot).First()];
+                IEnumerable<int> ranked = Enumerable.Range(0, 5).OrderByDescending(slot => catalog.TradePriority(selected[slot])).ThenBy(slot => slot);
+                slots = TripleTriadTrade.FilterPlayerLosses(session.CardInventory!, selected, ranked, protection).Take(1).ToArray();
+            }
+            if (rule == TripleTriadTradeRule.All && match.Outcome == TripleTriadOutcome.OpponentWin)
+            {
+                slots = TripleTriadTrade.FilterPlayerLosses(session.CardInventory!, selected, slots, protection);
             }
             int result = match.Outcome == TripleTriadOutcome.PlayerWin ? 0 : match.Outcome == TripleTriadOutcome.OpponentWin ? 1 : 2;
-            TripleTriadTradeResult settlement = TripleTriadTrade.Settle(session.CardInventory!, selected, play.OpponentHand, match.OriginalInstanceFinalOwners, rule, 121, play.RewardParticipants!, slots);
+            TripleTriadTradeResult settlement = TripleTriadTrade.Settle(session.CardInventory!, selected, play.OpponentHand, match.OriginalInstanceFinalOwners, rule, 121, play.RewardParticipants!, slots, protection);
             NativeCardInventory expected = settlement.Inventory.CompleteMatch(result, play.RandomState);
             controller.Navigate(UiKey.Confirm);
             if (!controller.AwaitingReplay)
@@ -317,6 +329,13 @@ public sealed class TripleTriadRematchInventoryTests
             Assert.DoesNotContain(session.State.PendingOriginalAchievementActions, fact => fact.Kind == OriginalAchievementActionKind.CardsClubMaster);
             Assert.Contains(session.State.PendingOriginalAchievementActions, fact => fact.Kind == OriginalAchievementActionKind.CardPlayed);
             Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(session.CardInventory));
+            if (protection is int lastCardId)
+            {
+                for (int id = 0; id <= lastCardId; id++)
+                {
+                    Assert.True(session.CardInventory!.AvailableCount(id) >= 1);
+                }
+            }
             Assert.Equal(round + 1, expected.TripleTriadStatistics!.Wins + expected.TripleTriadStatistics.Losses + expected.TripleTriadStatistics.Draws);
             Assert.Equal(frame, world.Events.Frame);
             Assert.Equal(randomDeck ? 5 : 0, replay.Deck.Count);
@@ -333,7 +352,7 @@ public sealed class TripleTriadRematchInventoryTests
                 Assert.Equal(nextStarter.RandomState, nextPlay.RandomState);
                 Assert.Equal(JsonSerializer.Serialize(freshMatch.CaptureSnapshot()), JsonSerializer.Serialize(replay.Match!.CaptureSnapshot()));
                 GameSession beforeSelection = new(session.State with { TripleTriadPlay = nextPlay with { SelectedCards = [], Match = null, RandomState = nextOpponent.RandomState } });
-                using GameWorld resumedSelection = CreateWorld(beforeSelection, directory, rule, randomDeck);
+                using GameWorld resumedSelection = CreateWorld(beforeSelection, directory, rule, randomDeck, policy: policy);
                 Assert.Equal(nextPlayer.Cards, resumedSelection.EnsureTripleTriad()!.Deck);
                 Assert.Equal(JsonSerializer.Serialize(freshMatch.CaptureSnapshot()), JsonSerializer.Serialize(resumedSelection.ActiveTripleTriad!.Match!.CaptureSnapshot()));
             }
@@ -355,7 +374,7 @@ public sealed class TripleTriadRematchInventoryTests
                 Assert.Equal(expected.AvailableCount(id) - replay.Deck.Count(card => card == id), replay.Remaining(id));
             }
             GameSession reloaded = new(JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State))!);
-            using GameWorld restored = CreateWorld(reloaded, directory, rule, randomDeck);
+            using GameWorld restored = CreateWorld(reloaded, directory, rule, randomDeck, policy: policy);
             TripleTriadController loaded = restored.EnsureTripleTriad()!;
             Assert.Equal(replay.Available, loaded.Available);
             Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(reloaded.CardInventory));
@@ -367,7 +386,7 @@ public sealed class TripleTriadRematchInventoryTests
                 loaded.ChooseCard(nextHand[0]);
             }
             GameSession selectedReload = new(JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(reloaded.State))!);
-            using GameWorld selectedWorld = CreateWorld(selectedReload, directory, rule, randomDeck);
+            using GameWorld selectedWorld = CreateWorld(selectedReload, directory, rule, randomDeck, policy: policy);
             TripleTriadController selectedController = selectedWorld.EnsureTripleTriad()!;
             Assert.Equal(loaded.Deck, selectedController.Deck);
             foreach (int id in nextHand.Skip(1))
@@ -462,9 +481,19 @@ public sealed class TripleTriadRematchInventoryTests
         }
     }
 
-    private static GameWorld CreateWorld(GameSession session, string directory, TripleTriadTradeRule rule, bool randomDeck, int fieldId = 600, int owner = 121)
+    private static GameplayTuningPolicy CardProtectionPolicy()
     {
-        GameWorld world = new(session, directory);
+        string path = TestResources.ArtifactFile("card-protection-mod.json");
+        File.WriteAllText(path, """{"id":"test-card-protection","name":"Test","package":"Test","description":{"en":"Test card protection."}}""");
+        NativeModDescriptor descriptor = NativeModDescriptor.Read(path);
+        ModPackage package = new("Memoria/test-card-protection", "Test", ModFormat.Memoria, null, true, ModEffectiveStatus.Active, ".") { Descriptor = descriptor };
+        ModFile rules = new(package.Id, ModFormat.Memoria, NativeGameplayRules.PayloadPath, 1, () => """{"schemaVersion":1,"tuning":[{"setting":"ProtectedCommonCardMaximumId","value":10}]}"""u8.ToArray());
+        return GameplayTuningPolicy.FromCatalog(new(1, [package], [rules]));
+    }
+
+    private static GameWorld CreateWorld(GameSession session, string directory, TripleTriadTradeRule rule, bool randomDeck, int fieldId = 600, int owner = 121, GameplayTuningPolicy? policy = null)
+    {
+        GameWorld world = new(session, directory, readGameplayPolicy: policy is null ? null : () => policy);
         List<(Jsm.Opcode Opcode, int Parameter)> operations = [(Jsm.Opcode.LBL, 0), (Jsm.Opcode.RET, 8), (Jsm.Opcode.LBL, 1), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8), (Jsm.Opcode.LBL, 2)];
         operations.AddRange(new[] { owner, randomDeck ? 9 : 1, (int)rule, 200, 7, 4, 127 }.Select(value => (Jsm.Opcode.PSHN_L, value)));
         operations.AddRange([(Jsm.Opcode.CARDGAME, 0), (Jsm.Opcode.RET, 8)]);

@@ -6,6 +6,25 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class CardModOnceTests
 {
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public void LastCopyProtectionAppliesToBothCardModModes(bool once, int retained)
+    {
+        GameSession session = Session(1, once);
+        session.ConfigureGameplayTuning(new(), new() { ProtectedCommonCardMaximumId = 10 });
+        TripleTriadRefinement recipe = Recipe with { RequiredCards = 1 };
+        GameState before = session.State;
+        Assert.False(session.RefineCard(recipe));
+        Assert.Same(before, session.State);
+        session.SetCardInventory(session.State.CardInventory!.Acquire(0, out _).Acquire(11, out _));
+        Assert.True(session.RefineCard(recipe));
+        Assert.Equal(retained, session.State.CardInventory!.AvailableCount(0));
+        Assert.False(session.RefineCard(recipe));
+        Assert.True(session.RefineCard(recipe with { CardId = 11 }));
+        Assert.Equal(once ? 1 : 0, session.State.CardInventory!.AvailableCount(11));
+    }
+
     private static readonly TripleTriadRefinement Recipe = new(0, 2, 118, 5);
 
     [Fact]

@@ -296,7 +296,7 @@ internal sealed partial class Ff7Scene
         {
             throw new InvalidOperationException("Refinement requires an available FFVIII recipient.");
         }
-        NativeRefinementResult next = definitions.Refine(vitals, state.Economy!, state.CardInventory, input.Value, recipe, row, input.Quantity!.Value, state.GameplayPreferences.CardModOnce, state.RefinedCardIds, NativeItemOrderAliases.From(state), GuestMenuRules?.RequireLearnedGuardianRefinementLevel == true);
+        NativeRefinementResult next = definitions.Refine(vitals, state.Economy!, state.CardInventory, input.Value, recipe, row, input.Quantity!.Value, state.GameplayPreferences.CardModOnce, state.RefinedCardIds, NativeItemOrderAliases.From(state), GuestMenuRules?.RequireLearnedGuardianRefinementLevel == true, state.GameplayPreferences.Tuning.ProtectedCommonCardMaximumId);
         GameplaySaveProgression progress = document.Progression!;
         GameplaySaveCollections collections = progress.Collections with { Cards = next.Cards };
         if (kind == 4)

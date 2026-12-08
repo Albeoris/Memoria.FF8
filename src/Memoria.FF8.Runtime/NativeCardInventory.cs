@@ -32,6 +32,17 @@ public sealed record NativeCardInventory
 
     public int PlayableCount(int cardId) => CrossoverCardKey.TryFromMatchId(cardId, out CrossoverCardKey key) ? CrossoverCardCount(key) : AvailableCount(cardId);
 
+    public int SpendableCount(int cardId, int? protectedCommonCardMaximumId)
+    {
+        int owned = PlayableCount(cardId);
+        return HasProtection(cardId, protectedCommonCardMaximumId) && owned > 0 ? owned - 1 : owned;
+    }
+
+    internal static bool HasProtection(int cardId, int? protectedCommonCardMaximumId)
+    {
+        return cardId is >= 0 and < CommonCardCount && cardId <= protectedCommonCardMaximumId;
+    }
+
     public NativeCardInventory AcquireCrossoverCard(CrossoverCardKey key, CrossoverCardDefinition definition, out int result)
     {
         if (definition is not { IsValid: true })

@@ -6,6 +6,31 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeRefinementTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CardModUsesSpendableStockInBothPreviewAndExecution(bool once)
+    {
+        using GameAssets assets = Assets();
+        const int cardMod = 115;
+        NativeRefinementDefinitions definitions = assets.ReadNativeRefinementDefinitions();
+        int index = definitions.FindRecipeIndex(cardMod, 0);
+        NativeRefinementRecipe recipe = definitions.Recipe(cardMod, index);
+        NativeCharacterVitals vitals = Learned(assets, cardMod);
+        NativeEconomy economy = assets.ReadNewGameEconomy();
+        NativeCardInventory cards = NativeCardInventory.CreateNewGame();
+        for (int copy = 0; copy < recipe.IngredientCount; copy++)
+        {
+            cards = cards.Acquire(0, out _);
+        }
+        Assert.Equal(0, definitions.MaximumBatches(vitals, economy, cards, cardMod, index, 0, once, protectedCommonCardMaximumId: 10));
+        Assert.Throws<InvalidOperationException>(() => definitions.Refine(vitals, economy, cards, cardMod, index, 0, 1, once, protectedCommonCardMaximumId: 10));
+        cards = cards.Acquire(0, out _);
+        Assert.Equal(1, definitions.MaximumBatches(vitals, economy, cards, cardMod, index, 0, once, protectedCommonCardMaximumId: 10));
+        NativeRefinementResult refined = definitions.Refine(vitals, economy, cards, cardMod, index, 0, 1, once, protectedCommonCardMaximumId: 10);
+        Assert.Equal(once ? recipe.IngredientCount + 1 : 1, refined.Cards!.AvailableCount(0));
+    }
+
+    [Theory]
     [InlineData(97)]
     [InlineData(98)]
     [InlineData(99)]
