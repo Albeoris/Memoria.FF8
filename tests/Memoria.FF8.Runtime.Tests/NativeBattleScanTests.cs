@@ -10,14 +10,18 @@ public sealed class NativeBattleScanTests
     [InlineData(31)]
     [InlineData(32)]
     [InlineData(159)]
-    public void NativeScanSetsTheOriginalModelBitAndPreservesItAcrossPrivateContinuation(int model)
+    [InlineData(239)]
+    public void NativeScanSetsTheExactComBitAndPreservesItAcrossPrivateContinuation(int model)
     {
         BattleSession battle = Create(model);
 
         Hit(battle);
 
-        Assert.True(battle.Capture().NativeScannedModels!.Contains(model));
-        Assert.True(battle.ForkForContinuation().Capture().NativeScannedModels!.Contains(model));
+        NativeScannedModels history = battle.Capture().NativeScannedModels!;
+        Assert.True(history.Contains(model));
+        int nativeModel = model + 16;
+        Assert.Equal(1u << (nativeModel % 32), history.Words[nativeModel / 32]);
+        Assert.True(battle.ForkForContinuation().Capture().NativeScannedModels!.SameValue(history));
         Assert.Single(battle.Events, entry => entry.Kind == "Scan");
     }
 
@@ -58,7 +62,7 @@ public sealed class NativeBattleScanTests
     {
         BattleSession battle = Create(known: false);
 
-        Assert.Contains("current saved160-bit", Assert.Throws<NotSupportedException>(() => Hit(battle)).Message);
+        Assert.Contains("current saved model", Assert.Throws<NotSupportedException>(() => Hit(battle)).Message);
     }
 
     [Fact]
@@ -91,6 +95,35 @@ public sealed class NativeBattleScanTests
         BattleSession restored = battle.ForkForContinuation();
         Assert.Equal(observation.Affinities, Assert.Single(restored.ScanKnowledge.Observations).Affinities);
         StepHosted(restored);
+    }
+
+    [Fact]
+    public void PartyAndEnemyWithTheSameLocalNumberSetIndependentNativeBits()
+    {
+        NativeScannedModels empty = NativeScannedModels.FromNativeWords([0, 0, 0, 0, 0]);
+        NativeScannedModels enemy = empty.Add(false, 4);
+        Assert.True(enemy.Contains(false, 4));
+        Assert.False(enemy.Contains(true, 4));
+        NativeScannedModels both = enemy.Add(true, 4);
+        Assert.True(both.Contains(false, 4));
+        Assert.True(both.Contains(true, 4));
+        Assert.Equal((1u << 4) | (1u << 20), both.ToVanillaWords()[0]);
+    }
+
+    [Fact]
+    public void RecentScanPromotesUnambiguousLegacyHistoryWithoutDroppingAnyEntry()
+    {
+        NativeScannedModels legacy = Empty() with { Words = [1u << 19, 0, 0, 0, 1u << 31] };
+        BattleSession battle = Create(144, history: legacy);
+        Hit(battle);
+        NativeScannedModels after = battle.Capture().NativeScannedModels!;
+        Assert.True(after.Contains(19));
+        Assert.True(after.Contains(144));
+        Assert.True(after.Contains(159));
+        Assert.Equal((1u << 15) | 1u, after.Words[5]);
+        Assert.Throws<NotSupportedException>(() => after.ToVanillaWords());
+        NativeScannedModels.ValidateReceipt(legacy, after);
+        Assert.Throws<InvalidDataException>(() => NativeScannedModels.ValidateReceipt(after, legacy));
     }
 
     private static NativeScannedModels Empty()

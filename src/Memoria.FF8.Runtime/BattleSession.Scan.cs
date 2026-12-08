@@ -11,12 +11,12 @@ public sealed partial class BattleSession
 
     public bool CanRecordPartyScan(BattleCombatant target)
     {
-        return nativeScannedModels is not null && (uint)target.ModelId < 160;
+        return nativeScannedModels is not null && NativeScannedModels.CanTrack(target.IsPlayer, target.ModelId);
     }
 
     private void ResolveNativeScan(BattleCombatant actor, BattleCombatant recipient)
     {
-        NativeScannedModels? history = actor.IsPlayer ? nativeScannedModels ?? throw new NotSupportedException("Native Scan requires the current saved160-bit model history; an old unknown bank must be explicitly migrated.") : null;
+        NativeScannedModels? history = actor.IsPlayer ? nativeScannedModels ?? throw new NotSupportedException("Native Scan requires the current saved model history; an old unknown bank must be explicitly migrated.") : null;
         BattleObserverSide observer = actor.IsPlayer ? BattleObserverSide.Party : BattleObserverSide.Enemy;
         scanKnowledge = scanKnowledge.Observe(new(observer, recipient.Id, actor.Id, Frame, recipient.ElementDefenses.Select(BattleKnownAffinity.FromNativeDefense).ToImmutableArray()));
         if (!actor.IsPlayer)
@@ -26,9 +26,9 @@ public sealed partial class BattleSession
         }
         NativeScannedModels before = history!;
         int model = recipient.ModelId;
-        bool known = before.Contains(model);
+        bool known = before.Contains(recipient.IsPlayer, model);
         bool show = definition.Tuning.UseStandardScan || definition.Tuning.UseSavedExperienceSetting || !known || (definition.NativeScanAlwaysShow ?? throw new NotSupportedException("Repeated native Scan requires the actual saved options DWORD1CFE73C bit100."));
-        nativeScannedModels = before.Add(model);
+        nativeScannedModels = before.Add(recipient.IsPlayer, model);
         if (!show)
         {
             MarkNativeContactFlags(2, 0);

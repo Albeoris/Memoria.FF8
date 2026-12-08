@@ -332,9 +332,10 @@ public static partial class NativePcSaveConverter
         }
         if (state.ScannedModels is { } scans)
         {
-            for (int index = 0; index < 5; index++)
+            var words = scans.ToVanillaWords();
+            for (int index = 0; index < words.Length; index++)
             {
-                D(3260 + index * 4, scans.Words[index]);
+                D(ScanHistoryOffset + index * sizeof(uint), words[index]);
             }
         }
         if (state.SavedBattleFlags is { } flags)

@@ -73,6 +73,10 @@ public sealed partial class GameSession : IEventServices
     public GameSession(GameState state)
     {
         state = ChocoboRewardTransactions.Reconcile(NormalizeGuardianForceCompatibilityState(state));
+        if (state.ScannedModels is { } scans)
+        {
+            state = state with { ScannedModels = scans.AsNative() };
+        }
         Validate(state);
         State = state;
         movieReturnScene = SceneKind.Field;

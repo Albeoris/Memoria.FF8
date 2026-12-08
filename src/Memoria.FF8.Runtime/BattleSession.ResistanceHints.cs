@@ -92,7 +92,7 @@ public sealed partial class BattleSession
         {
             return false;
         }
-        if ((uint)target.ModelId < 160 && nativeScannedModels?.Contains(target.ModelId) == true)
+        if (nativeScannedModels?.Contains(target.IsPlayer, target.ModelId) == true)
         {
             return true;
         }

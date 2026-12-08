@@ -23,6 +23,43 @@ public sealed class GameplaySaveStateRestorationTests
     }
 
     [Fact]
+    public void ScanHistoryRoundTripsAnExtendedComBankThroughPortableProgression()
+    {
+        NativeScannedModels history = NativeScannedModels.FromNativeWords([0, 0, 0, 0, 0])
+            .Add(true, 4)
+            .Add(false, 145)
+            .Add(false, 239);
+        GameplaySaveComponentDocument document = Document(Source() with { ScannedModels = history });
+        using MemoryStream stream = new();
+        GameplaySaveCodec.Write(stream, document);
+        stream.Position = 0;
+        GameState restored = GameplaySaveStateRestoration.Restore(GameplaySaveCodec.Read(stream), Initialized());
+        Assert.True(restored.ScannedModels!.SameValue(history));
+        Assert.False(restored.ScannedModels.Contains(false, 4));
+        Assert.Equal(history.Words, restored.ScannedModels.Words);
+    }
+
+    [Fact]
+    public void ScanHistoryRoundTripsAnOlderSaveAndClearsOnlyItsAmbiguousModelNumbers()
+    {
+        NativeScannedModels saved = new(NativeInputConfiguration.OriginalInitHash, [(1u << 3) | (1u << 15) | (1u << 16), 0, 0, 0, 1u << 31]);
+        GameplaySaveComponentDocument document = Document(Source() with { ScannedModels = saved });
+        using MemoryStream stream = new();
+        GameplaySaveCodec.Write(stream, document);
+        stream.Position = 0;
+        GameState restored = GameplaySaveStateRestoration.Restore(GameplaySaveCodec.Read(stream), Initialized());
+        NativeScannedModels history = restored.ScannedModels!;
+        Assert.False(history.Contains(true, 3));
+        Assert.False(history.Contains(false, 3));
+        Assert.False(history.Contains(true, 15));
+        Assert.False(history.Contains(false, 15));
+        Assert.True(history.Contains(false, 16));
+        Assert.True(history.Contains(false, 159));
+        Assert.Equal(1u, history.Words[1]);
+        Assert.Equal(1u << 15, history.Words[5]);
+    }
+
+    [Fact]
     public void Restores_nondefault_semantic_owners_with_current_installed_definitions()
     {
         GameState source = Source();
@@ -67,7 +104,7 @@ public sealed class GameplaySaveStateRestorationTests
         Assert.Equal(Hash('b'), restored.ShotAvailability.KernelSha256);
         Assert.Equal(source.CardInventory!.Cards, restored.CardInventory!.Cards);
         Assert.Equal(source.KnownMagic!.Words, restored.KnownMagic!.Words);
-        Assert.Equal(source.ScannedModels!.Words, restored.ScannedModels!.Words);
+        Assert.True(source.ScannedModels!.SameValue(restored.ScannedModels!));
         Assert.Equal(source.PocketStation!.Raw, restored.PocketStation!.Raw);
         Assert.Equal(source.PocketStation.ChocoboName, restored.PocketStation.ChocoboName);
         Assert.Equal(source.RefinedCardIds, restored.RefinedCardIds);

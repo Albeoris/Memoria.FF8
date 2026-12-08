@@ -106,7 +106,7 @@ public sealed partial class BattleSession
 
     public BattleStrategicAutoPlayProgress ReadStrategicAutoPlayProgress()
     {
-        int previouslyKnown = strategicAutoPlayEnemyTypes.Count(model => (uint)model < 160 && definition.NativeScannedModels?.Contains(model) == true);
+        int previouslyKnown = strategicAutoPlayEnemyTypes.Count(model => definition.NativeScannedModels?.Contains(model) == true);
         int known = strategicAutoPlayEnemyTypes.Count(IsStrategicScanTypeKnown);
         int missing = strategicAutoPlayDrawable.Count(entry => entry.Spell >= 64
             ? guardianForces.GetValueOrDefault(entry.Spell - 64)?.Acquired != true
@@ -421,7 +421,7 @@ public sealed partial class BattleSession
         return false;
     }
 
-    private bool IsStrategicScanTypeKnown(int model) => (uint)model < 160 && nativeScannedModels?.Contains(model) == true;
+    private bool IsStrategicScanTypeKnown(int model) => nativeScannedModels?.Contains(model) == true;
 
     private bool IsStrategicStockUnderLethalPressure(BattleCombatant[] livingEnemies)
     {

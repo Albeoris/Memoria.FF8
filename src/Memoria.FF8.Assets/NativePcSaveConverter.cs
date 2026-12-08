@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Security.Cryptography;
 using Albeoris.Games.FF8.TextEncoding;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Resources;
 
 namespace Memoria.FF8.Assets;
 
@@ -41,7 +42,8 @@ public static partial class NativePcSaveConverter
             SeeD = session.State.SeeD! with { SalaryTable = assets.ReadNativeSalaryTable() }
         };
         NativeGuardianForceAbilityResource? identity = sourceKernelSha256 is null ? null : NativeGuardianForceAbilityResource.Read(assets.Resources);
-        return Import(file, defaults, id => assets.LoadField(id).Name, assets.Resources.Source.Language, sourceKernelSha256, identity);
+        byte[]? sourceScene = identity is null ? null : assets.Resources.Read(new ResourceKey("battle/scene.out"));
+        return Import(file, defaults, id => assets.LoadField(id).Name, assets.Resources.Source.Language, sourceKernelSha256, identity, sourceScene);
     }
 
     public static GameState Import(byte[] file, GameState defaults, Func<int, string> resolveFieldName, string language)
@@ -49,7 +51,7 @@ public static partial class NativePcSaveConverter
         return Import(file, defaults, resolveFieldName, language, null, null);
     }
 
-    internal static GameState Import(byte[] file, GameState defaults, Func<int, string> resolveFieldName, string language, string? sourceKernelSha256, NativeGuardianForceAbilityResource? identity)
+    internal static GameState Import(byte[] file, GameState defaults, Func<int, string> resolveFieldName, string language, string? sourceKernelSha256, NativeGuardianForceAbilityResource? identity, byte[]? sourceScene = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(defaults);
@@ -74,6 +76,7 @@ public static partial class NativePcSaveConverter
             throw new NotSupportedException("Importing this native save requires the matching reviewed profile and an explicit source kernel fingerprint. Use --import-save with --source-kernel-sha256.");
         }
         byte[] block = translated?.Block ?? original.Block;
+        bool relocatedScanHistory = translated is not null && sourceScene is not null && HasRelocatedScanHistory(sourceScene);
         FF8Encoding encoding = NativeTextEncoding.Create(language);
         Dictionary<int, string> names = [];
         foreach ((int subject, int offset) in new[] { (0, 408), (1, 420), (2, 432), (GameNames.BokoSubject, 444), (GameNames.GrieverSubject, Main + 2732) }.Concat(Enumerable.Range(0, 16).Select(gf => (16 + gf, Main + gf * 68))))
@@ -174,7 +177,7 @@ public static partial class NativePcSaveConverter
             LimitProgress = defaults.LimitProgress is { } limits ? limits with { BlueMagicFlags = W(2756), DuelFlags = W(2758), SpecialMagicFlags = B(2761), AngeloFlags = B(2762), PetPalsFlags = B(2763), TrainingSelection = B(2747), TrainingCounters = block.AsSpan(Main + 2764, 8).ToArray().ToImmutableArray(), Options978 = W(3280) } : null,
             PocketStation = defaults.PocketStation is { } pocket ? pocket with { Raw = block.AsSpan(Main + 4880, 64).ToArray().ToImmutableArray(), ChocoboName = block.AsSpan(444, 12).ToArray().ToImmutableArray() } : null,
             KnownMagic = defaults.KnownMagic is { } magic ? magic with { Words = Enumerable.Range(0, 2).Select(index => D(3252 + index * 4)).ToImmutableArray() } : null,
-            ScannedModels = defaults.ScannedModels is { } scans ? scans with { Words = Enumerable.Range(0, 5).Select(index => D(3260 + index * 4)).ToImmutableArray() } : null,
+            ScannedModels = defaults.ScannedModels is null ? null : ReadScanHistory(block, relocatedScanHistory),
             SavedBattleFlags = defaults.SavedBattleFlags is { } flags ? flags with { Value = B(3282), KnownMask = null, FieldWrite = null, WitchFieldWrite = null } : null,
             BattleStatistics = new NativeBattleStatistics(D(3212), W(3216), W(3218)),
             FullBattlePlaythrough = true,
@@ -193,7 +196,7 @@ public static partial class NativePcSaveConverter
         Dictionary<int, NativeMemoryValue> cells = [];
         for (int address = 0; address < 1536; address++)
         {
-            if (address is >= 1024 and < 1408 || rootRegions.Any(region => region.Contains(address, 1)) || sceneRegions.Any(region => region.Contains(address, 1)))
+            if (address is >= 1024 and < 1408 || (relocatedScanHistory && address is >= RelocatedScanHistoryOffset and < RelocatedScanHistoryEnd) || rootRegions.Any(region => region.Contains(address, 1)) || sceneRegions.Any(region => region.Contains(address, 1)))
             {
                 continue;
             }

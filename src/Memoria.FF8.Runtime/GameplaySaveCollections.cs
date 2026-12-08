@@ -62,9 +62,13 @@ public sealed record GameplaySaveCollections
 
     public void Validate()
     {
-        if (Dresses is { Length: not 8 } || ShopHistory is { } shops && (shops.IsDefault || shops.Length != 400) || KnownMagic is { } magic && (magic.IsDefault || magic.Length != 2) || ScannedModels is { } scans && (scans.IsDefault || scans.Length != 5) || ChocoboRewards is null || RefinedCardIds.IsDefault || RefinedCardIds.Any(card => card is < 0 or >= NativeCardInventory.CardCount) || RefinedCardIds.Distinct().Count() != RefinedCardIds.Length)
+        if (Dresses is { Length: not 8 } || ShopHistory is { } shops && (shops.IsDefault || shops.Length != 400) || KnownMagic is { } magic && (magic.IsDefault || magic.Length != 2) || ChocoboRewards is null || RefinedCardIds.IsDefault || RefinedCardIds.Any(card => card is < 0 or >= NativeCardInventory.CardCount) || RefinedCardIds.Distinct().Count() != RefinedCardIds.Length)
         {
             throw new InvalidDataException("Gameplay collection components are malformed.");
+        }
+        if (ScannedModels is { } scanWords)
+        {
+            new NativeScannedModels(NativeInputConfiguration.OriginalInitHash, scanWords).Validate();
         }
         ChocoboWorldJourney?.Validate();
         Cards?.Validate();
