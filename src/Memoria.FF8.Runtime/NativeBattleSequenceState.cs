@@ -101,6 +101,7 @@ public sealed record NativeBattleSequenceInputs(byte? EntryAdvantage, ushort? Ca
     public Action<byte, int>? WriteExternal { get; init; }
     public Func<NativeBattleGraphicsModel, byte, int, NativeBattleGraphicsModel>? WriteModelExternal { get; init; }
     public Action<NativeBattleAuxiliaryProgram, bool, byte>? ScheduleSoundParticle { get; init; }
+    internal Action<NativeBattleGraphicsResource, byte, int>? ObserveStandingRestore { get; init; }
     public Func<NativeBattleGraphicsModel, NativeBattleGraphicsModel>? ApplyActionContacts { get; init; }
     public Func<NativeBattleGraphicsModel, NativeBattleGraphicsModel>? ApplyNextContact { get; init; }
     public Func<NativeBattleGraphicsModel, NativeBattleGraphicsModel>? ApplyCurrentContact { get; init; }

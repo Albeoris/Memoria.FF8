@@ -70,6 +70,52 @@ public sealed class NativeBattleContactFreeSequenceTests
         Assert.Null(NativeBattleContactFreeSequence.ReadSourceRemoval(Resource("BB01A000A1E6FD"), 1));
     }
 
+    [Fact]
+    public void Standing_restore_accepts_an_appearance_service_and_uses_the_reached_a2_cursor()
+    {
+        NativeBattleGraphicsResource resource = Resource("C100A802A2");
+        NativeBattleContactFreeSequence proof = Assert.IsType<NativeBattleContactFreeSequence>(NativeBattleContactFreeSequence.ReadStandingRestore(resource, 1));
+        Assert.Equal(1, proof.Sequence);
+        Assert.Equal([4], proof.RetiredOffsets);
+        Assert.Null(NativeBattleContactFreeSequence.Read(resource, 1));
+        Assert.Null(NativeBattleContactFreeSequence.ReadSourceRemoval(resource, 1));
+    }
+
+    [Fact]
+    public void Standing_restore_reports_the_executing_sequence_before_selecting_the_default()
+    {
+        NativeBattleGraphicsResource resource = new(Convert.FromHexString("02000600080000A9C100A2").ToImmutableArray()) { AnimationFrames = [1] };
+        BattleModelOwner owner = new BattleEnemyActorModel(new("enemy"));
+        NativeBattleGraphicsModel source = Retired(0) with { Sequence = 2, ResourceFlags44 = 1 };
+        List<(byte Sequence, int Offset)> witnessed = [];
+
+        NativeBattleSequenceStep returned = NativeBattleSequenceMachine.Advance(owner, source, resource, new(null, null)
+        {
+            ObserveStandingRestore = (observedResource, sequence, offset) =>
+            {
+                Assert.Same(resource, observedResource);
+                witnessed.Add((sequence, offset));
+            }
+        });
+
+        Assert.Equal([(2, 2)], witnessed);
+        Assert.Equal((byte)1, returned.Model.Sequence);
+        Assert.Contains(returned.Cues, cue => cue.Kind == NativeBattleSequenceCueKind.RestoreStanding);
+    }
+
+    [Theory]
+    [InlineData("AAA2")]
+    [InlineData("B7A2")]
+    [InlineData("A501A2")]
+    [InlineData("A806A2")]
+    [InlineData("A802AC00")]
+    [InlineData("A802A9")]
+    [InlineData("E6FFA2")]
+    public void Standing_restore_does_not_certify_an_impact_external_service_or_unreached_return(string program)
+    {
+        Assert.Null(NativeBattleContactFreeSequence.ReadStandingRestore(Resource(program), 1));
+    }
+
     [Theory]
     [InlineData(7, true)]
     [InlineData(8, false)]
@@ -147,14 +193,15 @@ public sealed class NativeBattleContactFreeSequenceTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Retirement_requires_the_same_header_and_rejects_damage_or_receipt_replay(bool removeSource)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Retirement_requires_the_same_header_and_rejects_damage_or_receipt_replay(bool removeSource, bool restoreStanding)
     {
         BattleSession logical = new(new() { Combatants = [new() { Id = "ally", Name = "Ally", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }], NativeGlobalRandom = new(123) }, BattleAtbMode.TurnBased);
         var (roster, aliases) = logical.ReadBattlePresentationPacketBindings();
         NativeBattleGraphicsState graphics = NativeBattleHostedTestFixture.Graphics(roster, aliases, owner => NativeBattleGraphicsModels.ClearUnloadedModel(null, null, null, null, null) with { ModelId4 = owner is BattlePartyModelOwner ? (byte)1 : (byte)103 }) with { EntryReady = true };
-        NativeBattleGraphicsResource resource = Resource(removeSource ? SourceRemovalLoop : "A39DA9E6FF");
+        NativeBattleGraphicsResource resource = Resource(restoreStanding ? "C100A802A2" : removeSource ? SourceRemovalLoop : "A39DA9E6FF");
         NativeBattleGraphicsDefinition resources = NativeBattleHostedTestFixture.CreateGraphicsDefinition(new NativeBattleGraphicsBinding("ally", 1, resource), new NativeBattleGraphicsBinding("enemy", 103, resource));
         BattlePresentationProcess process = NativeBattleHostedTestFixture.SeedProcess(logical, graphics, resources);
         NativeBattleHostedTestFixture.SetProperty(process, nameof(BattlePresentationProcess.NativeEffectMemory), NativeBattleEffectMemory.FromColdProcess() with { Textures = NativeBattleEffectTextureState.FromColdProcess() });
@@ -184,6 +231,20 @@ public sealed class NativeBattleContactFreeSequenceTests
             NativeBattleHostedTestFixture.SetProperty(process, nameof(BattlePresentationProcess.NativeGraphics), process.Graphics with { ActorModels = process.Graphics.ActorModels.Set(owner, source with { SequenceState = source.SequenceState! with { Pending3 = 7 } }) });
             Assert.False(process.HasHostedContactFreeRetirement(token, reference, header));
             NativeBattleHostedTestFixture.SetProperty(process, nameof(BattlePresentationProcess.NativeGraphics), process.Graphics with { ActorModels = process.Graphics.ActorModels.Set(owner, source) });
+        }
+        if (restoreStanding)
+        {
+            NativeBattleContactFreeSequence sequence = Assert.IsType<NativeBattleContactFreeSequence>(NativeBattleContactFreeSequence.ReadStandingRestore(resource, 1));
+            var retired = new BattlePresentationProcess.HostedContactFreeRetirement(token, reference, process.ActionPackets.ReadHeader(reference), null);
+            var proof = new BattlePresentationProcess.HostedContactFreeStandingRestore(owner, sequence);
+            Assert.False(process.HasHostedContactFreeRetirement(token, reference, header));
+            Set("hostedContactFreeRetirement", retired with { StandingRestore = proof });
+            Assert.False(process.HasHostedContactFreeRetirement(token, reference, header));
+            Set("hostedContactFreeRetirement", retired with { StandingRestore = proof with { Observed = true, Owner = new BattlePartyActorModel(new("ally")) } });
+            Assert.False(process.HasHostedContactFreeRetirement(token, reference, header));
+            Set("hostedContactFreeRetirement", retired with { StandingRestore = proof with { Observed = true, Sequence = sequence with { Sequence = 2 } } });
+            Assert.False(process.HasHostedContactFreeRetirement(token, reference, header));
+            Set("hostedContactFreeRetirement", retired with { StandingRestore = proof with { Observed = true } });
         }
         Assert.True(process.HasHostedContactFreeRetirement(token, reference, header));
         Assert.False(process.HasHostedContactFreeRetirement(token + 1, reference, header));

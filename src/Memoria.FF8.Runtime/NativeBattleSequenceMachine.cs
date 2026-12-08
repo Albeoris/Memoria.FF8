@@ -289,6 +289,7 @@ public static class NativeBattleSequenceMachine
                         RestoreStanding();
                         byte next = state.Pending3 != 0 && resource.Contains(state.Pending3) ? state.Pending3 : DefaultSequence();
                         state = state with { Pending3 = 0 };
+                        inputs.ObserveStandingRestore?.Invoke(resource, executingSequence, origin - resource.SequenceStart(executingSequence));
                         SwitchSequence(next);
                         break;
                     case 0xA3:

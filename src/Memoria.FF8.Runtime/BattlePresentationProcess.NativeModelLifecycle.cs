@@ -225,6 +225,7 @@ public sealed partial class BattlePresentationProcess
                             models = graphics.ActorModels;
                             return models.Get(owner);
                         },
+                        ObserveStandingRestore = (restoredResource, restoredSequence, offset) => ObserveHostedContactFreeStandingRestore(graphics, owner, restoredResource, restoredSequence, offset),
                         ApplyActionContacts = current =>
                         {
                             models = models.Set(owner, current);

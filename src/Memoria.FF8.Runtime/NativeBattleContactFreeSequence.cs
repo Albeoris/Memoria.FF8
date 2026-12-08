@@ -4,14 +4,26 @@ namespace Memoria.FF8.Runtime;
 
 internal sealed record NativeBattleContactFreeSequence(ImmutableArray<byte> Program, byte Sequence, ImmutableHashSet<int> RetiredOffsets)
 {
+    private enum Retirement
+    {
+        Hold,
+        RemoveSource,
+        RestoreStanding
+    }
+
     internal static NativeBattleContactFreeSequence? Read(NativeBattleGraphicsResource resource, byte sequence)
-        => Read(resource, sequence, removesSource: false);
+        => Read(resource, sequence, Retirement.Hold);
 
     internal static NativeBattleContactFreeSequence? ReadSourceRemoval(NativeBattleGraphicsResource resource, byte sequence)
-        => Read(resource, sequence, removesSource: true);
+        => Read(resource, sequence, Retirement.RemoveSource);
 
-    private static NativeBattleContactFreeSequence? Read(NativeBattleGraphicsResource resource, byte sequence, bool removesSource)
+    internal static NativeBattleContactFreeSequence? ReadStandingRestore(NativeBattleGraphicsResource resource, byte sequence)
+        => Read(resource, sequence, Retirement.RestoreStanding);
+
+    private static NativeBattleContactFreeSequence? Read(NativeBattleGraphicsResource resource, byte sequence, Retirement retirement)
     {
+        bool removesSource = retirement == Retirement.RemoveSource;
+        bool restoresStanding = retirement == Retirement.RestoreStanding;
         if (sequence == 0 || !resource.Contains(sequence))
         {
             return null;
@@ -24,7 +36,8 @@ internal sealed record NativeBattleContactFreeSequence(ImmutableArray<byte> Prog
             int origin = position;
             byte opcode = NativeBattleSequenceEncoding.ReadOpcode(resource.SequenceSection, ref position);
             bool sourceRemovalOpcode = removesSource && opcode is 0xA0 or 0xA1 or 0xA8 or 0xBB;
-            if (!(opcode < 0x80 || opcode is 0x91 or 0x9D or 0xA9 or >= 0xC0 and <= 0xF3 || opcode == 0xA3 && !removesSource || sourceRemovalOpcode))
+            bool standingRestoreOpcode = restoresStanding && opcode is 0xA2 or 0xA8;
+            if (!(opcode < 0x80 || opcode is 0x91 or 0x9D or 0xA9 or >= 0xC0 and <= 0xF3 || opcode == 0xA3 && retirement == Retirement.Hold || sourceRemovalOpcode || standingRestoreOpcode))
             {
                 return null;
             }
@@ -33,7 +46,8 @@ internal sealed record NativeBattleContactFreeSequence(ImmutableArray<byte> Prog
             {
                 return null;
             }
-            if (opcode == 0xE5 && resource.SequenceSection[position] is >= 8 and < 120 || opcode == 0xA8 && resource.SequenceSection[position] != 6)
+            // A8 kind 2 runs the model's appearance service. Kind 6 retires the source through its separate removal path.
+            if (opcode == 0xE5 && resource.SequenceSection[position] is >= 8 and < 120 || opcode == 0xA8 && resource.SequenceSection[position] != (removesSource ? 6 : 2))
             {
                 return null;
             }
@@ -53,6 +67,11 @@ internal sealed record NativeBattleContactFreeSequence(ImmutableArray<byte> Prog
             }
             if (!visited.Add(current))
             {
+                continue;
+            }
+            if (restoresStanding && instruction.Opcode == 0xA2)
+            {
+                retired.Add(current.Offset - start);
                 continue;
             }
             if (current.Retired)
