@@ -210,6 +210,11 @@ public sealed record NativeBattleEffectPresentationVariant(NativeBattleEffectIni
 public sealed record NativeBattleEffectBinding(ushort Effect, uint Entry, uint Initializer)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ushort? CinematicSourceEffect { get; init; }
+
+    [JsonIgnore]
+    public ushort CinematicProgramEffect => CinematicSourceEffect ?? Effect;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeBattleEffectPresentationVariant? PresentationVariant { get; init; }
 
     [JsonIgnore]

@@ -82,6 +82,9 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
                 case NativeDataResourceKind.BattleEffectTim:
                     NativeEffectProgramAliases.ValidateTim(bytes);
                     break;
+                case NativeDataResourceKind.BattleCinematicFile:
+                    NativeCinematicProgramAliases.ValidateMember(content.Key, bytes);
+                    break;
                 case NativeDataResourceKind.CompressedImage:
                     _ = content.Key.Path == "main/ff8.lzs" ? NativeStartupArtwork.Decode(bytes) : NativeLzsArtwork.Decode(bytes);
                     break;

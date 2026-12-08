@@ -34,6 +34,9 @@ public sealed record NativeBattleCinematicResources([property: JsonRequired] uin
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool UsesArchiveVibrationReplacement { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InitializerFileStem { get; init; }
+
     int INativeBattleScriptedTextureProfile.TextureCount => TextureProfile.Count;
     int INativeBattleScriptedTextureProfile.BindingEffect => NativeBattleCinematicProfile.ForInitializationAddress(TextureProfile.InitializationAddress).Effect;
     uint INativeBattleScriptedTextureProfile.InitializationAddress => TextureProfile.InitializationAddress;

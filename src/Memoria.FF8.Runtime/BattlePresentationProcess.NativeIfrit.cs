@@ -15,7 +15,7 @@ public sealed partial class BattlePresentationProcess
     private NativeBattleGraphicsState EnterNativeCinematic(NativeBattleGraphicsState graphics)
     {
         NativeBattleOriginalEffectState effect = graphics.OriginalEffect ?? throw new InvalidDataException("Native cinematic entry requires its selected effect.");
-        NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(effect.Binding.Effect);
+        NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(effect.Binding.CinematicProgramEffect);
         NativeBattleScriptedInitializationDirectories directories = effect.Binding.ScriptedInitializationDirectories ?? throw new NotSupportedException("Native cinematic requires its original initialization and owner directories.");
         BattleModelOwner? entryCaster = GuardianFormEntryCaster(graphics);
         ImmutableArray<NativeBattleEffectInitializerAsset> assets = NativeBattleEffectInitializerPolicy.Assets(effect.Binding);
@@ -49,7 +49,8 @@ public sealed partial class BattlePresentationProcess
     private NativeBattleGraphicsState AdvanceNativeCinematic(NativeBattleGraphicsState graphics)
     {
         NativeBattleOriginalEffectState effect = graphics.OriginalEffect!;
-        if (effect.Binding.Effect is 208 or 211 or 219 or 228 or 236 or 237 or 243 or 244 or 245 or 246 or 247 || (NativeBattleCinematic30Presentation.Owns(effect.Binding.Effect) || NativeBattleCinematic31Presentation.Owns(effect.Binding.Effect) || NativeBattleCinematic33Presentation.Owns(effect.Binding.Effect)))
+        NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(effect.Binding.CinematicProgramEffect);
+        if (profile.Effect is 208 or 211 or 219 or 228 or 236 or 237 or 243 or 244 or 245 or 246 or 247 || (NativeBattleCinematic30Presentation.Owns(effect.Binding.CinematicProgramEffect) || NativeBattleCinematic31Presentation.Owns(effect.Binding.CinematicProgramEffect) || NativeBattleCinematic33Presentation.Owns(effect.Binding.CinematicProgramEffect)))
         {
             effect = effect with { PresentationPackets = [] };
             graphics = graphics with { OriginalEffect = effect };
@@ -58,7 +59,6 @@ public sealed partial class BattlePresentationProcess
         NativeBattleEffectParameters? outputParameters = effect.Parameters;
         BattleModelOwner? entryCaster = GuardianFormEntryCaster(graphics);
         NativeBattleCinematicResources resources = effect.Binding.CinematicResources ?? throw new NotSupportedException("Native cinematic requires its authenticated cinematic tables and resources.");
-        NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(effect.Binding.Effect);
         ImmutableArray<NativeBattleEffectInitializerAsset> assets = NativeBattleEffectInitializerPolicy.Assets(effect.Binding);
         if (assets.Length != 2)
         {
@@ -138,7 +138,7 @@ public sealed partial class BattlePresentationProcess
             packetScope = new(process.PacketBank!, process.PacketBuffer, checked((int)input.CommonCursor), checked((int)Read(manager + 0x7C)), Read(manager + 0xD4), Read(manager + 0xD8));
         }
         NativeBattleOriginalEffectState result = advanced.Effect with { Parameters = outputParameters, PresentationPacketScope = packetScope };
-        if (effect.Binding.Effect is 208 or 211 or 219 or 228 or 236 or 237 or 243 or 244 or 245 or 246 or 247 || (NativeBattleCinematic30Presentation.Owns(effect.Binding.Effect) || NativeBattleCinematic31Presentation.Owns(effect.Binding.Effect) || NativeBattleCinematic33Presentation.Owns(effect.Binding.Effect)))
+        if (profile.Effect is 208 or 211 or 219 or 228 or 236 or 237 or 243 or 244 or 245 or 246 or 247 || (NativeBattleCinematic30Presentation.Owns(effect.Binding.CinematicProgramEffect) || NativeBattleCinematic31Presentation.Owns(effect.Binding.CinematicProgramEffect) || NativeBattleCinematic33Presentation.Owns(effect.Binding.CinematicProgramEffect)))
         {
             result = result with { PresentationPackets = graphics.OriginalEffect!.PresentationPackets };
         }
@@ -678,7 +678,7 @@ public sealed partial class BattlePresentationProcess
                     return transferred.Frame;
                 case 6:
                 case 8:
-                    NativeBattleCinematicIoStep io = NativeBattleCinematicIoCommands.Execute(current, program, resources, NativeBattleCinematicProfile.ForEffect(effect.Binding.Effect).LoadCallback);
+                    NativeBattleCinematicIoStep io = NativeBattleCinematicIoCommands.Execute(current, program, resources, NativeBattleCinematicProfile.ForEffect(effect.Binding.CinematicProgramEffect).LoadCallback);
                     if (io.Request is not null)
                     {
                         NativeEffectMemory = RequireWaterMemory() with { Arena = io.Frame.Arena, ScriptedEffects = io.Frame.Core };

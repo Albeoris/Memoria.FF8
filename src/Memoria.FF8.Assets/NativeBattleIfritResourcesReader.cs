@@ -42,23 +42,25 @@ public sealed partial class GameAssets
 
     public NativeBattleCinematicModelOperands ReadNativeCinematicModelOperands(NativeBattleEffectBinding binding)
     {
-        if (!NativeBattleCinematicProfile.IsSupported(binding.Effect))
+        if (!NativeBattleCinematicProfile.IsSupported(binding.CinematicProgramEffect))
         {
             return new([], true);
         }
-        NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(binding.Effect);
+        NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(binding.CinematicProgramEffect);
         ImmutableArray<NativeBattleEffectInitializerResource> files = NativeBattleEffectInitializerPolicy.Resources(binding);
-        if (binding.Entry != profile.Entry || binding.Initializer != profile.Initializer || files.Length != 2 || files[0].Name != profile.InitialFile || files[0].GlobalAddress != profile.File0Publication)
+        string initialFile = binding.CinematicSourceEffect is null ? profile.InitialFile : (binding.CinematicResources?.InitializerFileStem ?? throw new InvalidDataException("A cinematic alias requires its selected initializer stem.")) + ".00";
+        if (binding.Entry != profile.Entry || binding.Initializer != profile.Initializer || files.Length != 2 || files[0].Name != initialFile || files[0].GlobalAddress != profile.File0Publication)
         {
             throw new InvalidDataException("Cinematic model operands require the selected native initializer resource.");
         }
-        if (!nativeCinematicModelOperands.TryGetValue(profile.Effect, out NativeBattleCinematicModelOperands? operands))
+        if (!nativeCinematicModelOperands.TryGetValue(binding.Effect, out NativeBattleCinematicModelOperands? operands))
         {
-            using var magic = OpenArchive("magic");
             IGameNativeMemorySource image = ReadNativeCinematicImage();
             byte[] instructionTable = image.Read(profile.InstructionTable, 0x200 * sizeof(uint));
-            operands = NativeBattleCinematicOperandReader.Read(Read(magic, files[0].Name).ToImmutableArray(), profile, opcode => BinaryPrimitives.ReadUInt32LittleEndian(instructionTable.AsSpan(opcode * sizeof(uint))));
-            nativeCinematicModelOperands.Add(profile.Effect, operands);
+            ImmutableArray<NativeBattleEffectInitializerAsset> assets = NativeBattleEffectInitializerPolicy.Assets(binding);
+            ImmutableArray<byte> program = assets.IsEmpty ? Read("magic", files[0].Name).ToImmutableArray() : assets[0].Data;
+            operands = NativeBattleCinematicOperandReader.Read(program, profile, opcode => BinaryPrimitives.ReadUInt32LittleEndian(instructionTable.AsSpan(opcode * sizeof(uint))));
+            nativeCinematicModelOperands.Add(binding.Effect, operands);
         }
         return operands;
     }

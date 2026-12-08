@@ -1050,7 +1050,7 @@ public sealed partial class BattlePresentationProcess
         {
             return AdvanceNativeWaterA9B870(graphics);
         }
-        if (NativeBattleCinematicProfile.IsSupported(effect.Binding.Effect))
+        if (NativeBattleCinematicProfile.IsSupported(effect.Binding.CinematicProgramEffect))
         {
             return AdvanceNativeCinematic(graphics);
         }

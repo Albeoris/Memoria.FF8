@@ -76,7 +76,7 @@ public static class NativeBattleGuardianAnimationFinale
             {
                 return false;
             }
-            NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(effect.Binding.Effect);
+            NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(effect.Binding.CinematicProgramEffect);
             NativeBattleEffectResourcePointer? source = effect.ResourcePointers.SingleOrDefault(pointer => pointer.GlobalAddress == profile.File0Publication);
             NativeBattleEffectResourcePointer? slots = effect.ResourcePointers.SingleOrDefault(pointer => pointer.GlobalAddress == profile.File1Publication);
             var assets = NativeBattleEffectInitializerPolicy.Assets(effect.Binding);

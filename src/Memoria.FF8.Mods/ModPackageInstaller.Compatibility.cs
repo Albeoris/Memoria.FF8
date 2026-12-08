@@ -150,6 +150,10 @@ public sealed partial class ModPackageInstaller
         {
             _ = NativeBattleStageMotionResources.Validate(file.ReadBytes());
         }
+        foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == NativeCinematicProgramAliases.Contract))
+        {
+            _ = NativeCinematicProgramAliases.Validate(file.ReadBytes());
+        }
         foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == NativeEffectProgramAliases.Contract))
         {
             _ = NativeEffectProgramAliases.Validate(file.ReadBytes());

@@ -9,7 +9,7 @@ public sealed partial class BattlePresentationProcess
     {
         using NativeBattlePhaseTiming.DetailScope timing = NativeBattlePhaseTiming.MeasureDetail(NativeBattleTimedDetail.EffectCinematicMesh);
         NativeBattleOriginalEffectState effect = graphics.OriginalEffect ?? throw new NotSupportedException("Native cinematic mesh requires its selected original effect.");
-        NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(effect.Binding.Effect);
+        NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(effect.Binding.CinematicProgramEffect);
         if (resources.TextureProfile.InitializationAddress != profile.InitializationAddress || resources.TextureProfile.OwnerDirectoryAddress != profile.OwnerDirectoryAddress)
         {
             throw new InvalidDataException("Native cinematic mesh resources disagree with their selected static directory owner.");

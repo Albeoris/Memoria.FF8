@@ -66,7 +66,7 @@ public static class NativeBattleCinematicEntry
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(effect);
-        if (profile != NativeBattleCinematicProfile.ForEffect(profile.Effect) || effect.Binding.Effect != profile.Effect || effect.Binding.Entry != profile.Entry || effect.Binding.Initializer != profile.Initializer)
+        if (profile != NativeBattleCinematicProfile.ForEffect(profile.Effect) || effect.Binding.CinematicProgramEffect != profile.Effect || effect.Binding.Entry != profile.Entry || effect.Binding.Initializer != profile.Initializer)
         {
             throw new InvalidDataException("Native cinematic execution requires its actual selected profile, entry and initializer.");
         }

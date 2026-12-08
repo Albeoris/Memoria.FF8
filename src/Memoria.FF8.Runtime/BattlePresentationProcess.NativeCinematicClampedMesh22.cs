@@ -7,7 +7,7 @@ public sealed partial class BattlePresentationProcess
 {
     private (NativeBattleWaterExecutionFrame Frame, NativeBattleGraphicsState Graphics) DrawNativeCinematicClampedMesh22(NativeBattleWaterExecutionFrame frame, int secondFileLength, NativeBattleCinematicResources resources, NativeBattleGraphicsState graphics)
     {
-        NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(graphics.OriginalEffect!.Binding.Effect);
+        NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(graphics.OriginalEffect!.Binding.CinematicProgramEffect);
         NativeBattleWaterSlotBank bank = NativeBattleWaterInstructionDispatcher.CurrentBank(frame, secondFileLength);
         NativeBattleEffectMemory memory = RequireWaterMemory();
         NativeBattleScriptedGraphicsMemory controls = memory.ScriptedGraphics ?? throw new NotSupportedException("Native clamped mesh requires its retained graphics controls.");

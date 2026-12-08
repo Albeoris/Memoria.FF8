@@ -330,7 +330,7 @@ public sealed class CompatibilityDistributionTests : IDisposable
         }
         ResourceService selected = new(installed);
         selected.Prepare(null, encodedResources: resources).Commit();
-        if (pinned.RequiredCapabilities.Contains(NativeEffectProgramAliases.Contract) || pinned.RequiredCapabilities.Contains(NativeActionFormulaResources.TargetMissingHpPowerCapability) || pinned.RequiredCapabilities.Contains(NativeEffectPresentationPolicies.InnateStatusMissFeedbackCapability))
+        if (pinned.RequiredCapabilities.Contains(NativeEffectProgramAliases.Contract) || pinned.RequiredCapabilities.Contains(NativeCinematicProgramAliases.Contract) || pinned.RequiredCapabilities.Contains(NativeActionFormulaResources.TargetMissingHpPowerCapability) || pinned.RequiredCapabilities.Contains(NativeEffectPresentationPolicies.InnateStatusMissFeedbackCapability))
         {
             Assert.True(NativeTableMods.TryBuildResources(runtime.Catalog, selected, out IReadOnlyList<EncodedResource> tables, out _, out IReadOnlyList<ModDiagnostic> tableDiagnostics), string.Join("\n", tableDiagnostics.Select(issue => issue.Message)));
             EncodedResource[] aliases = tables.Where(resource => resource.Content.Format == NativeEffectProgramAliases.Contract).ToArray();
@@ -342,6 +342,21 @@ public sealed class CompatibilityDistributionTests : IDisposable
             published.Prepare(null, encodedResources: resources.Concat(tables)).Commit();
             using GameAssets assets = new(game!, resources: published);
             using BattleAssets battle = new(game!, published);
+            if (pinned.RequiredCapabilities.Contains(NativeCinematicProgramAliases.Contract))
+            {
+                Assert.Contains(package.Compatibility.Features, feature => feature.Id == "bio-cinematic" && feature.EffectiveEnabled);
+                BattleNativeAction bio = Assert.Single(battle.NativeActions, action => action.Command == 2 && action.KernelIndex == 57);
+                Assert.Equal("Bio", bio.Name);
+                Assert.Equal((ushort)349, bio.MagicId);
+                NativeBattleEffectBinding binding = assets.ReadNativeEffectCatalogForEffects([bio.MagicId])[bio.MagicId - 1];
+                Assert.Equal((ushort)231, binding.CinematicProgramEffect);
+                var paired = NativeBattleEffectInitializerPolicy.Assets(binding);
+                Assert.Equal(new[] { "mag348_b.00", "mag348_b.01" }, paired.Select(file => file.Name));
+                foreach (NativeBattleEffectInitializerAsset file in paired)
+                {
+                    Assert.Equal(Assert.Single(resources, resource => resource.Key.Path == $"magic/{file.Name}").Fingerprint, Convert.ToHexString(SHA256.HashData(file.Data.AsSpan())), ignoreCase: true);
+                }
+            }
             if (pinned.RequiredCapabilities.Contains(NativeEffectPresentationPolicies.InnateStatusMissFeedbackCapability))
             {
                 Assert.Contains(package.Compatibility.Features, feature => feature.Id == "holy-water-miss-feedback" && feature.EffectiveEnabled);

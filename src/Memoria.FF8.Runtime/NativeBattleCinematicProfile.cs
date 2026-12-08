@@ -11,6 +11,8 @@ public sealed record NativeBattleCinematicProfile(int Effect, uint Entry, uint I
 {
     internal NativeBattleCinematicContactPublication ContactPublication { get; init; } = NativeBattleCinematicContactPublication.Required;
 
+    public bool SupportsPairedAlias => LastSource < SourceBase && ContactPublication == NativeBattleCinematicContactPublication.Required;
+
     public static bool IsSupported(int effect) => effect is 6 or 18 or 75 or 77 or 248 or 201 or 202 or 203 or 204 or 205 or 206 or 208 or 211 or 219 or 220 or 221 or 223 or 228 or 229 or 230 or 231 or 232 or 233 or 234 or 235 or 236 or 238 or 239 or 240 or 241 or 242 or 249 or 250 or 252 or 253 or 254 or 255 or 256 or 257 or 258 or 261 or 262 or 263 or 264 or 265 or 266 or 267 or 268 or 270 or 243 or 244 or 245 or 246 or 247 or 237 or 331 or 269;
 
     public static NativeBattleCinematicProfile ForInitializationAddress(uint address)

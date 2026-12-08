@@ -48,7 +48,8 @@ public static class NativeBattleCinematicTextureMetadata
         uint relative = ArenaDword(unchecked(directory + (uint)index * 4));
         uint source = unchecked(directory + (clut ? relative : relative & 0xFFFFFF));
         int effectIndex = NativeBattleEffectIdentity.IndexFromBindingEffect(profile.BindingEffect);
-        NativeBattleTextureOrigin? origin = rectangle.Width > 0 && rectangle.Height > 0 ? new($"mag{effectIndex:000}_b.{sourceIndex:00}", index, clut ? NativeBattleTextureRole.Clut : NativeBattleTextureRole.Pixels, profile.BitsPerPixel(index), rectangle.Width, rectangle.Height) : null;
+        string stem = (profile as NativeBattleCinematicResources)?.InitializerFileStem ?? $"mag{effectIndex:000}_b";
+        NativeBattleTextureOrigin? origin = rectangle.Width > 0 && rectangle.Height > 0 ? new($"{stem}.{sourceIndex:00}", index, clut ? NativeBattleTextureRole.Clut : NativeBattleTextureRole.Pixels, profile.BitsPerPixel(index), rectangle.Width, rectangle.Height) : null;
         return new(rectangleAddress, rectangle, source, map, null) { Origin = origin };
 
         uint Directory(uint managerOffset, int descriptorOffset)

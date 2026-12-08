@@ -920,7 +920,7 @@ public sealed partial class BattlePresentationProcess
         {
             return EnterNativeWaterA9B200(graphics);
         }
-        if (NativeBattleCinematicProfile.IsSupported(effect.Binding.Effect))
+        if (NativeBattleCinematicProfile.IsSupported(effect.Binding.CinematicProgramEffect))
         {
             return EnterNativeCinematic(graphics);
         }

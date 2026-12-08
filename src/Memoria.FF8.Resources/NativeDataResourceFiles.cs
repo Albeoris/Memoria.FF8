@@ -17,7 +17,8 @@ public enum NativeDataResourceKind
     Texture,
     CompressedImage,
     GuardianForceAbilityIdentities,
-    BattleEffectTim
+    BattleEffectTim,
+    BattleCinematicFile
 }
 
 /// <summary>Canonical native binary resource families with independently validated layouts.</summary>
@@ -75,6 +76,10 @@ public static class NativeDataResourceFiles
         {
             return NativeDataResourceKind.BattleEffectTim;
         }
+        if (parts.Length == 2 && parts[0] == "magic" && IsBattleCinematicStem(Path.GetFileNameWithoutExtension(parts[1])) && Path.GetExtension(parts[1]) is ".00" or ".01")
+        {
+            return NativeDataResourceKind.BattleCinematicFile;
+        }
         if (parts.Length == 2 && parts[0] == "battle" && parts[1].Length == 10 && parts[1].StartsWith("c0m", StringComparison.Ordinal) && parts[1].AsSpan(3, 3).ContainsAnyExceptInRange('0', '9') == false && parts[1][6..] == ".dat")
         {
             return NativeDataResourceKind.Enemy;
@@ -106,6 +111,8 @@ public static class NativeDataResourceFiles
         }
         return null;
     }
+
+    public static bool IsBattleCinematicStem(string? stem) => stem is { Length: 8 } && stem.StartsWith("mag", StringComparison.Ordinal) && !stem.AsSpan(3, 3).ContainsAnyExceptInRange('0', '9') && stem.AsSpan(6).SequenceEqual("_b");
 
     public static string? Group(ResourceKey key) => key.Path switch
     {

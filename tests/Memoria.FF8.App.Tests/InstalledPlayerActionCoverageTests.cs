@@ -7,6 +7,76 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class InstalledPlayerActionCoverageTests(ITestOutputHelper output)
 {
+    [Fact]
+    public void SelectedBioCinematicPlaysItsTwoFilesThroughTheExistingBattleOwner()
+    {
+        const string fixtureKey = "App.Tests.InstalledPlayerActionCoverageTests.SelectedCinematic";
+        string source0 = TestResources.FixturePath(fixtureKey + ".0");
+        string source1 = TestResources.FixturePath(fixtureKey + ".1");
+        string directory = TestResources.GameDirectory;
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-cinematic-alias-");
+        try
+        {
+            string mods = Path.Combine(temporary.FullName, "Mods");
+            string binaries = Path.Combine(mods, "Junction", "ArchiveMembers");
+            Directory.CreateDirectory(Path.Combine(binaries, "magic"));
+            File.WriteAllText(Path.Combine(binaries, "mod.xml"), "<ModInfo><Name>Battle archive members</Name></ModInfo>");
+            File.WriteAllText(Path.Combine(binaries, "mod.ini"), "enabled = 1");
+            File.Copy(source0, Path.Combine(binaries, "magic", "mag348_b.00"));
+            File.Copy(source1, Path.Combine(binaries, "magic", "mag348_b.01"));
+
+            using IResourceSource installed = GameDataSourceFactory.Open(directory, null, "en");
+            ResourceService stock = new(installed);
+            using BattleAssets originalBattle = new(directory, resources: stock);
+            int spellId = Assert.Single(originalBattle.ActionDefinitions, action => action.Ability == BattleAbility.Magic && action.Name == "Bio").Id;
+            byte[] kernel = stock.Read(new ResourceKey("main/kernel.bin"));
+            int spellTable = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(kernel.AsSpan(8));
+            // Select the alias on the existing spell without replacing any unrelated gameplay records.
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(kernel.AsSpan(spellTable + spellId * 60 + 4), 349);
+            File.WriteAllBytes(Path.Combine(binaries, "kernel.bin"), kernel);
+
+            string package = Path.Combine(mods, "Memoria", "CinematicAlias");
+            string payload = Path.Combine(package, NativeEffectPresentationPolicies.Directory, "349-cinematic-program-alias.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(payload)!);
+            File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"cinematic-alias-fixture","name":"Cinematic alias","package":"Fixtures","description":{"en":"Paired cinematic fixture."}}""");
+            File.WriteAllText(payload, """{"schemaVersion":1,"effect":349,"sourceEffect":231,"initializerStem":"mag348_b"}""");
+
+            using GameResourceHost resources = new(directory, applicationBaseDirectory: temporary.FullName, watch: false, modLocations: new(mods, [mods], mods, mods));
+            using GameAssets assets = new(directory, resources: resources.Resources, modelOverrides: resources);
+            var effects = assets.ReadNativeEffectCatalogForEffects([231, 349]);
+            NativeBattleEffectBinding selected = effects[348];
+            NativeBattleEffectBinding unchanged = effects[230];
+            Assert.Equal(349, selected.Effect);
+            Assert.Equal(231, selected.CinematicProgramEffect);
+            Assert.Equal(unchanged.Entry, selected.Entry);
+            Assert.Equal(unchanged.Initializer, selected.Initializer);
+            Assert.Equal("mag348_b", selected.CinematicResources!.InitializerFileStem);
+            var files = NativeBattleEffectInitializerPolicy.Assets(selected);
+            Assert.Equal(new[] { "mag348_b.00", "mag348_b.01" }, files.Select(file => file.Name));
+            Assert.Equal(File.ReadAllBytes(source0), files[0].Data.ToArray());
+            Assert.Equal(File.ReadAllBytes(source1), files[1].Data.ToArray());
+            Assert.Equal("mag230_b.00", NativeBattleEffectInitializerPolicy.Assets(unchanged)[0].Name);
+
+            using PreparedBattle fixture = new(selectedResources: resources.Resources);
+            string caster = spellId <= 25 ? "party-0" : "party-1";
+            BattleSession battle = fixture.CreateReady(caster);
+            BattleCombatant actor = battle.Combatants.Single(item => item.Id == caster);
+            BattleHudController hud = Hud(battle, caster, BattleAbility.Magic);
+            while (hud.MagicNextSectionAvailable && !hud.ActionChoices.Any(choice => choice.Id == spellId))
+            {
+                hud.Navigate(MenuInput.PageRight);
+            }
+            Pick(hud, spellId);
+            Assert.Equal(new ushort[] { 349 }, Resolve(battle, actor, hud, "Bio"));
+            Assert.Single(battle.Events, item => item.Kind == "EffectContact" && item.ActorId == caster);
+            Assert.Equal(1, Stock(actor, spellId));
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
