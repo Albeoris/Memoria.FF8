@@ -1460,6 +1460,7 @@ public sealed partial class BattleSession
             {
                 throw new InvalidDataException("Queued expanded commands prepare their special action at impact.");
             }
+            ValidateDevourCrisis(command.NativeAction, command.DevourCrisisLevel);
             ValidateSavedAction(command.ActorId, command.TargetId, busy, command.Ability, command.ActionId, !command.MagicCasts.IsDefaultOrEmpty || !command.AngelWingCasts.IsEmpty || command.SmartAttack is not null, command.NativeAction, command.TargetRequest, command.NativeGraphic, command.NativeRenzokuken, command.NativePlayerReaction, duel: command.NativeDuel, slots: command.NativeSlots, nativeQueuedCommand: command.NativeQueuedCommand, aiCallbackStage: command.NativeAiCallbackStage, limitCallback: command.NativeLimitCallback, guardianFormLearnedAbility: command.GuardianFormLearnedAbility, guardianFormAction: command.GuardianFormAction, angelWingTactics: !command.AngelWingCasts.IsEmpty);
             ValidateNativeActionInventory(byId[command.ActorId], command.Ability, command.NativeAction, command.ReservedNativeItemSlot, command.FreeNativeMagic);
             ValidateNativeMultiItemFollowup(command.ActorId, command.Ability, command.NativeQueuedCommand, command.ReservedNativeItemSlot, command.NativeItemFollowup);
@@ -1471,7 +1472,6 @@ public sealed partial class BattleSession
         }
         else if (snapshot.ActiveAction is { } action)
         {
-            ValidateDevourCrisis(command.NativeAction, command.DevourCrisisLevel);
             ValidateGuardianFormPresentation(action);
             ValidateNativeAiCommandStage(GetActor(action.ActorId), action.Ability, action.NativeAiCallbackStage);
             ValidateAngelWingCasts(action.ActorId, action.TargetId, action.Ability, action.ActionId, action.FreeNativeMagic, action.AngelWingCasts);
@@ -1484,6 +1484,7 @@ public sealed partial class BattleSession
                 throw new InvalidDataException("Invalid battle action admission state.");
             }
             bool committedFormReturn = IsRetainedGuardianFormReturn(action);
+            ValidateDevourCrisis(action.NativeAction, action.DevourCrisisLevel);
             ValidateSavedAction(action.ActorId, action.TargetId, busy, action.Ability, action.ActionId, !action.MagicCasts.IsDefaultOrEmpty || !action.AngelWingCasts.IsEmpty || action.Phase == BattleActionPhase.Recovery, action.NativeAction, action.TargetRequest, action.NativeGraphic, action.NativeRenzokuken, reaction: action.NativePlayerReaction, duel: action.NativeDuel, slots: action.NativeSlots, nativeQueuedCommand: action.NativeQueuedCommand, aiCallbackStage: action.NativeAiCallbackStage, limitCallback: action.NativeLimitCallback, guardianFormLearnedAbility: action.GuardianFormLearnedAbility, guardianFormAction: action.GuardianFormAction, committedFormReturn: committedFormReturn, angelWingTactics: !action.AngelWingCasts.IsEmpty);
             ValidateIndependentGuardianInvocation(byId[action.ActorId], action);
             if (action.NativeSpecial is not null)
@@ -1495,7 +1496,6 @@ public sealed partial class BattleSession
                 throw new InvalidDataException("Invalid saved gunblade trigger input.");
             }
         }
-            ValidateDevourCrisis(action.NativeAction, action.DevourCrisisLevel);
         // A native callback can wait in the FIFO behind the same actor's selected command.
         if (queuedCallbackOwners is not null)
         {
