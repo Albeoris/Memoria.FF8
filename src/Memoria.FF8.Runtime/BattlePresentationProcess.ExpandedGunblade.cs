@@ -15,7 +15,7 @@ public sealed partial class BattlePresentationProcess
         NativeBattleActionHeaderSlot header = nativeActionPackets.ReadHeader(invocation.Header);
         bool reached = widget.SourceMagicId is ushort resource
             ? header is { Command: 5 } && header.Effect == resource
-            : header.Command is 1 or 12 or 28;
+            : resources.IsNativeWeaponCommand(header.Command);
         if (header.Source != actor || !reached)
         {
             throw new InvalidDataException("Gunblade input does not belong to the active hosted header.");

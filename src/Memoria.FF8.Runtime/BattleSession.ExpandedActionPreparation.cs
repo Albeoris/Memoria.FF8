@@ -120,6 +120,7 @@ public sealed partial class BattleSession
         {
             candidate.readHostedAiHeapMessage = process.ReadAiHeapMessage;
             candidate.readHostedEnemyExperience = process.ReadEnemySharedExperience;
+            candidate.readHostedWeaponSequence = process.HasStandingWeaponSequence;
         }
         return candidate;
     }

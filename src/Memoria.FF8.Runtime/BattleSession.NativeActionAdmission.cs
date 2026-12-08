@@ -71,10 +71,19 @@ public sealed partial class BattleSession
         }
         byte original = NativeHeaderCommand(actor, command, native);
         byte sequence = ResolveNativeDispatchSequence(actor, original, command.NativeSequence ?? 0, native.ActionId);
+        if (native.HitCount == 2 && FindNativeCommandVariant(original, native.ActionId, NativeBattleCommandVariantKind.RepeatedWeaponAttack) is { Sequence: byte repeatedSequence })
+        {
+            sequence = repeatedSequence;
+        }
         ushort action = original == 14 ? checked((ushort)(native.ActionId + 101)) : native.ActionId;
         ushort effect = original is 0 or 1 or 12 or 28 ? (ushort)0 : native.MagicId;
         sbyte camera = -1;
         NativeBattleActionDataReference? data = null;
+        if (FindNativeWeaponVariant(command, native) is { Sequence: byte weaponSequence })
+        {
+            NativeBattleActionDataReference title = new(0x47EBD0, original) { FormattedText = native.Name };
+            return new(owner, original, weaponSequence, camera, action, 0, title) { PresentationData = ReadPresentationData(native, original, false) };
+        }
         switch (original)
         {
             case 2:

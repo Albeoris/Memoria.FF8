@@ -30,7 +30,7 @@ public sealed partial class BattleSession
             receipt.Owner != invocation.Header.Source || !roster.Contains(receipt.Owner) || receipt.Owner is not BattlePartyModelOwner ||
             receipt.ActorId != RequireCanonicalGraphicsActorId(receipt.Owner) || receipt.ActorId != invocation.Command.ActorId ||
             receipt.Widget is not { SourceMagicId: null } widget || widget.Actor != receipt.Owner ||
-            widget.Block.Timeline.InputThresholds.Length != 1 || process.TriggerWidget is not { } current ||
+            widget.Block.Timeline.InputThresholds.Length != invocation.Contacts.Length || process.TriggerWidget is not { } current ||
             current.Actor != widget.Actor || !ReferenceEquals(current.Block, widget.Block) ||
             current.SourceSequence != widget.SourceSequence || current.SourceAbOffset != widget.SourceAbOffset || current.SourceMagicId != widget.SourceMagicId)
         {
@@ -58,18 +58,21 @@ public sealed partial class BattleSession
         BattleModelRoster roster = process.Graphics.ActorModels.Roster;
         receipt.Validate(roster);
         if (expandedHostedActionToken is not long token || process.ActiveActionToken != token ||
-            CurrentExpandedHostedInvocation is not { PendingGunblade: true, Contacts: [var previous] } invocation ||
-            receipt is not { ContactIndex: 1, TotalContacts: 1 } || receipt.Actor != invocation.Header.Source ||
-            invocation.Header.Command is not (1 or 12 or 28) || expandedInvocationProgress?.ExpectedContacts != 1 || expandedInvocationProgress?.Occurrences.Count != 0 ||
+            CurrentExpandedHostedInvocation is not { PendingGunblade: true } invocation ||
+            receipt.ContactIndex != invocation.CompletedGunbladeContacts + 1 || receipt.TotalContacts != invocation.Contacts.Length || receipt.Actor != invocation.Header.Source ||
+            !IsNativeWeaponCommand(invocation.Header.Command) || expandedInvocationProgress?.ExpectedContacts != invocation.Contacts.Length ||
+            expandedInvocationProgress?.Occurrences.Any(occurrence => occurrence >= invocation.CompletedGunbladeContacts) != false ||
             expandedInvocationProgress?.Roster?.Contains(receipt.Actor) != true || !ReferenceEquals(expandedInvocationProgress?.Command, invocation.Command) ||
             nativeReactionOrder is null)
         {
             throw new InvalidDataException("Hosted Gunblade receipt does not replace its unacknowledged ordinary placeholder.");
         }
+        int index = invocation.CompletedGunbladeContacts;
+        ExpandedBattleContact previous = invocation.Contacts[index];
         BattleCombatant actor = GetActor(invocation.Command.ActorId);
         BattleCombatant recipient = GetActor(previous.RecipientId);
         if (RequirePresentationModelOwner(roster, actor) != receipt.Actor ||
-            RequirePresentationModelOwner(roster, recipient) != previous.Packet.Primary.Recipient || recipient.NativeRemainingHits != 0)
+            RequirePresentationModelOwner(roster, recipient) != previous.Packet.Primary.Recipient)
         {
             throw new InvalidDataException("Hosted Gunblade placeholder lost its original caster or recipient.");
         }
@@ -78,7 +81,13 @@ public sealed partial class BattleSession
         {
             candidate.pendingEnemyDraw ??= invocation.EnemyDraw;
             NativeBattleContactPacket packet = candidate.ResolveExpandedGunbladeContact(invocation, previous, receipt);
-            return invocation with { Contacts = [new(previous.RecipientId, packet)], EnemyDraw = candidate.TakePendingHostedEnemyDraw(), PendingGunblade = false };
+            return invocation with
+            {
+                Contacts = invocation.Contacts.SetItem(index, new(previous.RecipientId, packet)),
+                EnemyDraw = candidate.TakePendingHostedEnemyDraw(),
+                CompletedGunbladeContacts = index + 1,
+                PendingGunblade = index + 1 < invocation.Contacts.Length
+            };
         }, trigger: receipt);
     }
 
@@ -86,7 +95,12 @@ public sealed partial class BattleSession
     {
         BattleCombatant actor = GetActor(invocation.Command.ActorId);
         BattleCombatant recipient = GetActor(previous.RecipientId);
-        (BattleNativeAction native, short timing) = PrepareNativeTriggerHit(actor, recipient, invocation.Header.Command, receipt);
+        bool repeated = IsRepeatedWeaponAttackHeader(invocation.Header);
+        (BattleNativeAction native, short timing) = PrepareNativeTriggerHit(actor, recipient, invocation.Header.Command, receipt, repeated);
+        if (FindNativeWeaponVariant(invocation.Command, native) is { } variant)
+        {
+            native = native with { ActionId = variant.ActionId, Name = invocation.Command.NativeAction?.Name ?? native.Name };
+        }
         RecordWeaponSetupGunblade(receipt, timing);
         BattleActionPresentation contact = invocation.Command with { NativeAction = native, GunbladeTriggerTiming = timing };
         BattleActionDefinition action = new(contact.Ability, contact.ActionId, native.Name ?? "Gunblade", BattleActionEffect.Native, native.Power, false) { NativeAction = native };
@@ -95,6 +109,7 @@ public sealed partial class BattleSession
         nativeActionCommitDepth++;
         try
         {
+            recipient.NativeRemainingHits = invocation.Contacts.Skip(invocation.CompletedGunbladeContacts).Count(entry => entry.RecipientId == recipient.Id);
             return ResolveInstalledNativeHitWithContact(actor, recipient, contact, action, native);
         }
         finally

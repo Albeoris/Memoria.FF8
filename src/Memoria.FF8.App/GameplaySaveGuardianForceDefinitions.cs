@@ -15,10 +15,10 @@ internal static class GameplaySaveGuardianForceDefinitions
         {
             return vitals;
         }
-        return BindAbilityBehavior(vitals, assets.ReadNativeRefinementDefinitions(), policy.MenuRules, policy.Apply(configured));
+        return BindAbilityBehavior(vitals, assets.ReadNativeRefinementDefinitions(), policy.MenuRules, policy.Apply(configured), NativeBattleCommandVariantResources.Read(assets.Resources));
     }
 
-    internal static NativeCharacterVitals BindAbilityBehavior(NativeCharacterVitals vitals, NativeRefinementDefinitions refinement, NativeMenuRules menuRules, GameplayTuning tuning)
+    internal static NativeCharacterVitals BindAbilityBehavior(NativeCharacterVitals vitals, NativeRefinementDefinitions refinement, NativeMenuRules menuRules, GameplayTuning tuning, IReadOnlyList<NativeBattleCommandVariant>? commandVariants = null)
     {
         NativeGuardianForceMenuDefinitions menu = vitals.MenuDefinitions;
         ImmutableDictionary<int, string>.Builder behavior = ImmutableDictionary.CreateBuilder<int, string>();
@@ -57,6 +57,17 @@ internal static class GameplaySaveGuardianForceDefinitions
             NativeRefinementRecipe?[] recipes = refinement.Tables[ability.Kind].AsSpan(ability.First, ability.Last - ability.First + 1).ToArray();
             bool levelGate = menuRules.RequireLearnedGuardianRefinementLevel && recipes.Any(recipe => recipe is { Requirement: > 1 and <= 100 });
             behavior.Add(id, Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Recipes = recipes, LevelGate = levelGate }))));
+        }
+        foreach (NativeBattleCommandVariant variant in commandVariants ?? [])
+        {
+            for (int id = 1; id < menu.AbilityCount; id++)
+            {
+                bool matches = variant.RequiredAbility is string required ? vitals.Definitions.FindAbilityExtension(id)?.Id == required : menu.CommandForAbility(id) == variant.Command;
+                if (menu.IsAvailableAbility(id) && matches)
+                {
+                    behavior[id] = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Previous = behavior.GetValueOrDefault(id), Variant = variant })));
+                }
+            }
         }
         return vitals with { MenuDefinitions = menu with { AbilityBehaviorFingerprints = behavior.ToImmutable(), AbilityBehaviorBound = true } };
     }

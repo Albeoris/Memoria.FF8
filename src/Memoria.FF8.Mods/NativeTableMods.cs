@@ -104,6 +104,7 @@ public static partial class NativeTableMods
             "tables/seed-salary.json" => CompatibilityPackages.SeeDSalaryContract,
             "tables/action-formulas.json" => NativeActionFormulaResources.Contract,
             "tables/primary-damage-limit.json" => NativeActionFormulaResources.PrimaryDamageLimitContract,
+            NativeBattleCommandVariantResources.DocumentPath => NativeBattleCommandVariantResources.Contract,
             NativeStockIdentityResources.DocumentPath => NativeStockIdentityResources.Contract,
             NativeBattleStageMotionResources.DocumentPath => NativeBattleStageMotionResources.Contract,
             NativeBattlePresentationRateResources.DocumentPath => NativeBattlePresentationRateResources.Contract,
@@ -256,7 +257,7 @@ public static partial class NativeTableMods
         foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Memoria))
         {
             string? contract = file.CompatibilityContract ?? Prescription(file.RelativePath);
-            if (contract is not (CompatibilityPackages.ScanTextContract or CompatibilityPackages.TripleTriadDefinitionsContract or CompatibilityPackages.TripleTriadTextContract or CompatibilityPackages.SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.PrimaryDamageLimitContract or NativeActionFormulaResources.DamageStagesContract or NativeActionFormulaResources.WeaponDamageContract or NativeBattleEffectScriptPolicies.Contract or NativeEffectPresentationPolicies.Contract or NativeEffectProgramAliases.Contract or NativeCinematicProgramAliases.Contract or NativeBattleStageMotionResources.Contract or NativeBattlePresentationRateResources.Contract or NativeDamagePreparationResources.Contract or NativeEnemyFixedLevelResources.Contract or NativeStockIdentityResources.Contract)
+            if (contract is not (CompatibilityPackages.ScanTextContract or CompatibilityPackages.TripleTriadDefinitionsContract or CompatibilityPackages.TripleTriadTextContract or CompatibilityPackages.SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.PrimaryDamageLimitContract or NativeActionFormulaResources.DamageStagesContract or NativeActionFormulaResources.WeaponDamageContract or NativeBattleEffectScriptPolicies.Contract or NativeEffectPresentationPolicies.Contract or NativeEffectProgramAliases.Contract or NativeCinematicProgramAliases.Contract or NativeBattleStageMotionResources.Contract or NativeBattlePresentationRateResources.Contract or NativeDamagePreparationResources.Contract or NativeEnemyFixedLevelResources.Contract or NativeStockIdentityResources.Contract or NativeBattleCommandVariantResources.Contract)
                 || !active.TryGetValue(file.PackageId, out ModPackage? package))
             {
                 continue;
@@ -306,6 +307,7 @@ public static partial class NativeTableMods
                     NativeActionFormulaResources.DamageStagesContract => (NativeActionFormulaResources.ValidateDamageStage(input), input),
                     NativeEnemyFixedLevelResources.Contract => (NativeEnemyFixedLevelResources.Validate(input), input),
                     NativeDamagePreparationResources.Contract => (NativeDamagePreparationResources.Validate(input), input),
+                    NativeBattleCommandVariantResources.Contract => (NativeBattleCommandVariantResources.Validate(input), input),
                     NativeEffectPresentationPolicies.Contract => (NativeEffectPresentationPolicies.Validate(input), input),
                     NativeBattleStageMotionResources.Contract => (NativeBattleStageMotionResources.Validate(input), input),
                     NativeBattlePresentationRateResources.Contract => (NativeBattlePresentationRateResources.Validate(input), input),

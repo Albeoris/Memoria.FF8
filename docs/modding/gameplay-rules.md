@@ -313,3 +313,11 @@ A `wait` object in `gameplay/status-timing.json` can set `forceWait` to apply it
 Set `showStatusDuringEffects` to true to keep status sprites and the Doom/Petrifying counters visible during combat effects. Model invisibility and explicit suppression by an effect still hide them.
 
 The `statusDuration` rule accepts an optional fourteen-byte `enemyDurations` table in native battle-status order. Party timers use the selected kernel. The optional `savedStatuses` array starts a clock when an action successfully applies Blind (mask 8) or Silence (mask 16). Each entry specifies `mask`, `partyDuration` and `enemyDuration`. Starting statuses and direct AI bit assignments retain their existing lifetimes. To clear these statuses when recording party results, include their bits in `clearBattleExitSavedStatuses`.
+
+### Equipped battle command variants
+
+Use `tables/battle-command-variants.json` with `schemaVersion: 1` and a `variants` array. Every entry specifies a distinct native `command` byte, its `actionId`, and a `kind`. A compatibility package mounts this document as `native-battle-command-variants-v1`.
+
+- `Theft` attaches Mug's theft attempt to an additional action with type zero and no element or statuses. Its selected kernel record still supplies its targeting and reaction, and the action retains its own command identity.
+- `WeaponAttack` uses the selected character weapon in an additional command slot. Supply a model `sequence` between 1 and 31, `damagePercent` from 0 to 1,000, and signed `hitAdjustment` from −255 to 255. Hit is clamped before the ordinary accuracy decision. A gunblade uses the existing trigger and its accuracy rules.
+- `RepeatedWeaponAttack` uses command 1/action 0. Supply a model `sequence` between 1 and 31 and the namespaced `requiredAbility` of an equipped character ability extension. If the current model has the sequence, Attack publishes two weapon strikes. A gunblade uses the two timing decisions authored by that sequence.

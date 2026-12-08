@@ -163,4 +163,9 @@ public sealed partial class BattlePresentationProcess
     {
         return ReadStandingPresentationModelResource(RequireNativeGraphics(), owner) ?? throw new InvalidDataException("An encounter template requires its inherited standing model resource.");
     }
+
+    internal bool HasStandingWeaponSequence(BattleModelOwner owner, byte sequence)
+    {
+        return ReadStandingPresentationModelResource(RequireNativeGraphics(), owner)?.ContainsNativeIndex505850(sequence) == true;
+    }
 }

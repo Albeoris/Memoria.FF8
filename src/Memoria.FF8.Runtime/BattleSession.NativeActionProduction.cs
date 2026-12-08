@@ -29,7 +29,7 @@ public sealed partial class BattleSession
             formulaCommand = command with { NativeQueuedCommand = 0, NativeAction = control };
             formulaAction = action with { NativeAction = control };
         }
-        else if (header.Command == 38)
+        else if (IsExpandedMiniMogAction(action.NativeAction))
         {
             BattleNativeAction dance = action.NativeAction! with { ActionId = header.Action };
             formulaCommand = command with { NativeAction = dance };
@@ -103,7 +103,8 @@ public sealed partial class BattleSession
                         aborted = true;
                         break;
                     }
-                    if (hit == 0 && (command.NativeQueuedCommand ?? native.Command) == 12)
+                    bool theft = FindNativeCommandVariant(command.NativeQueuedCommand ?? native.Command, native.ActionId, NativeBattleCommandVariantKind.Theft)?.Matches(native) == true;
+                    if (hit == 0 && ((command.NativeQueuedCommand ?? native.Command) == 12 || theft))
                     {
                         ResolveNativeMug(actor, recipient);
                     }
@@ -154,6 +155,10 @@ public sealed partial class BattleSession
     private NativeBattleDeferredContactKind NativeDeferredContact(BattleCombatant actor, BattleActionPresentation command, BattleNativeAction native)
     {
         byte original = command.NativeQueuedCommand ?? native.Command;
+        if (UsesNativeWeaponVariant(original) && !command.HasGuardianFormAction && HasEquippedGunblade(actor))
+        {
+            return NativeBattleDeferredContactKind.OrdinaryGunblade;
+        }
         return original switch
         {
             1 or 12 or 28 when !command.HasGuardianFormAction && HasEquippedGunblade(actor) => NativeBattleDeferredContactKind.OrdinaryGunblade,

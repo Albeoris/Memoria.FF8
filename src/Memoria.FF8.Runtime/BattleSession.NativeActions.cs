@@ -26,6 +26,12 @@ public sealed partial class BattleSession
         {
             return NativePostActionEffect(id);
         }
+        if (crisis is null && FindNativeCommandVariant(command, id, NativeBattleCommandVariantKind.WeaponAttack) is not null)
+        {
+            BattleNativeAction attack = actor.NativeAttack ?? throw new NotSupportedException("A native weapon command variant requires the equipped weapon and junction metadata.");
+            BattleNativeCommandBinding? binding = learnedBinding ?? actor.NativeCommands.FirstOrDefault(candidate => candidate.Command == command);
+            return attack with { Command = command, DispatchCommand = command, ActionId = id, Name = binding?.Name ?? definition.NativeCommandNames.ElementAtOrDefault(command) ?? attack.Name, TargetFlags = binding?.TargetFlags ?? attack.TargetFlags };
+        }
         if (command == 38 && id == byte.MaxValue && crisis is null)
         {
             BattleNativeAction dance = FindInstalledNativeAction(240, 6);
@@ -192,6 +198,11 @@ public sealed partial class BattleSession
             return;
         }
         byte setupCommand = command.NativeQueuedCommand ?? native.Command;
+        NativeBattleCommandVariant? weaponVariant = FindNativeWeaponVariant(command, native);
+        if (weaponVariant is not null && native.Hit is byte hit)
+        {
+            native = native with { Hit = weaponVariant.ApplyHit(hit) };
+        }
         NativeBattleWeaponSetupPowerRule? weaponSetup = FindWeaponSetupPower(actor, native, setupCommand);
         bool redirectedWeaponSetup = RedirectWeaponSetupAttackType(weaponSetup);
         if (redirectedWeaponSetup)
@@ -571,6 +582,10 @@ public sealed partial class BattleSession
         {
             damage = randomBonus.AddToSignedAmount(damage, NextRandomByte());
         }
+        if (weaponVariant is not null)
+        {
+            damage = weaponVariant.ApplyDamage(damage);
+        }
         damage = ApplyFinalStatusDamageMultiplier(actor, native, damage, stockAngelWingMultiplies: definition.AngelWingPolicy is null || !curative);
         if (nativeContactWorking is { CoverSource: not null })
         {
@@ -800,9 +815,9 @@ public sealed partial class BattleSession
         return unchecked((byte)(percent + (weapon?.AddPercent ?? 0)));
     }
 
-    private static bool UsesNativeWeaponJunctionSetup(BattleNativeAction action, byte command)
+    private bool UsesNativeWeaponJunctionSetup(BattleNativeAction action, byte command)
     {
-        return action.KernelSection == 4 && command is 1 or 12 or 28 or 243 or 248 or 253;
+        return action.KernelSection == 4 && (command is 1 or 12 or 28 or 243 or 248 or 253 || UsesNativeWeaponVariant(command));
     }
 
     private int CalculateNativeCure(BattleCombatant actor, int power, int randomByte)

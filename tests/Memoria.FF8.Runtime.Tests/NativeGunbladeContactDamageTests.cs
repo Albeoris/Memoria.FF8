@@ -50,11 +50,12 @@ public sealed class NativeGunbladeContactDamageTests
         Assert.Equal(random, JsonSerializer.Serialize(session.Capture().Random));
     }
 
-    private static BattleSession Create(bool berserk, bool immune, int? defenseBase = null, bool accuracyGate = false, int evasion = 0)
+    private static BattleSession Create(bool berserk, bool immune, int? defenseBase = null, bool accuracyGate = false, int evasion = 0, NativeBattleCommandVariant[]? variants = null)
     {
         return new(new BattleDefinition
         {
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            NativeCommandVariants = variants,
             NativeDamageStages = new(null, null, null, null) { PhysicalDefenseBase = defenseBase, GunbladeChecksAccuracy = accuracyGate, MaximumHitChecksAccuracy = accuracyGate },
             Combatants =
             [
@@ -97,18 +98,37 @@ public sealed class NativeGunbladeContactDamageTests
         Assert.Equal(expected, NativeBattleDamage.PhysicalHits(255, 0, 255, 0, 0, targetStatus, 255, true));
     }
 
+    [Fact]
+    public void WeaponVariantComposesWithGunbladeDamageAndAdjustsHitBeforeTheRoll()
+    {
+        NativeBattleCommandVariant rule = new(38, 255, NativeBattleCommandVariantKind.WeaponAttack) { Sequence = 13, DamagePercent = 200, HitAdjustment = -30 };
+        BattleSession ordinary = Create(false, false);
+        BattleSession boosted = Create(false, false, variants: [rule]);
+        NativeBattleContactPacket ordinaryHit = Resolve(ordinary, 253, 25, 4);
+        NativeBattleContactPacket boostedHit = Resolve(boosted, 253, 25, 4, queuedCommand: 38, actionId: 255);
+        Assert.Equal(ordinaryHit.Primary.PresentedAmount * 2, boostedHit.Primary.PresentedAmount);
+        Assert.Equal(JsonSerializer.Serialize(ordinary.Capture().Random), JsonSerializer.Serialize(boosted.Capture().Random));
+
+        BattleSession checkedHit = Create(false, false, accuracyGate: true, evasion: 230, variants: [rule]);
+        NativeBattleRandomState afterHit = checkedHit.Capture().Random!.Draw(out _);
+        NativeBattleContactPacket missed = Resolve(checkedHit, 253, 25, 4, queuedCommand: 38, actionId: 255);
+        Assert.Equal(0, missed.Primary.Amount6);
+        Assert.DoesNotContain(checkedHit.Events, item => item.Kind == "Damage");
+        Assert.Equal(JsonSerializer.Serialize(afterHit), JsonSerializer.Serialize(checkedHit.Capture().Random));
+    }
+
     [UnsafeAccessor(UnsafeAccessorKind.Method)]
     private static extern void BeginNativeReactionBatch(BattleSession session);
 
     [UnsafeAccessor(UnsafeAccessorKind.Method)]
     private static extern NativeBattleContactPacket ResolveInstalledNativeHitWithContact(BattleSession session, BattleCombatant actor, BattleCombatant target, BattleActionPresentation presentation, BattleActionDefinition action, BattleNativeAction native, BattleModelOwner? cover, bool preliminary, int? hpCostAmount);
 
-    private static NativeBattleContactPacket Resolve(BattleSession session, byte command, short timing, byte sequence)
+    private static NativeBattleContactPacket Resolve(BattleSession session, byte command, short timing, byte sequence, byte? queuedCommand = null, ushort actionId = 0)
     {
         BattleCombatant actor = session.Combatants.Single(item => item.Id == "party");
         BattleCombatant target = session.Combatants.Single(item => item.Id == "enemy");
-        BattleNativeAction native = new(command, 0, -1, -1) { MagicId = 0, AttackType = 10, Power = 20, HitCount = 1, AttackFlags = 0, TargetFlags = 0, PowerModifier = 0, LevelModifier = 0, DamagePresentation = sequence, Element = 0, ElementPercent = 0, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = 255, Critical = 0, RawRecord = [], SupplementalRecord = [] };
-        BattleActionPresentation presentation = new(actor.Id, target.Id, BattleActionPhase.Windup, new BattleTargetRequest(new BattleTargetSelection.Explicit([target.IsPlayer ? new BattlePartyActorReference(target.Id) : new BattleEnemyActorReference(target.Id)]), BattleTargetEligibility.SavedStatus, false, BattleTargetReplacement.None), BattleAbility.Attack, 0) { NativeAction = native, NativeQueuedCommand = command, GunbladeTriggerTiming = timing };
+        BattleNativeAction native = new(command, actionId, -1, -1) { MagicId = 0, AttackType = 10, Power = 20, HitCount = 1, AttackFlags = 0, TargetFlags = 0, PowerModifier = 0, LevelModifier = 0, DamagePresentation = sequence, Element = 0, ElementPercent = 0, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = 255, Critical = 0, RawRecord = [], SupplementalRecord = [] };
+        BattleActionPresentation presentation = new(actor.Id, target.Id, BattleActionPhase.Windup, new BattleTargetRequest(new BattleTargetSelection.Explicit([target.IsPlayer ? new BattlePartyActorReference(target.Id) : new BattleEnemyActorReference(target.Id)]), BattleTargetEligibility.SavedStatus, false, BattleTargetReplacement.None), BattleAbility.Attack, 0) { NativeAction = native, NativeQueuedCommand = queuedCommand ?? command, GunbladeTriggerTiming = timing };
         BattleActionDefinition action = new(BattleAbility.Attack, 0, "Trigger contact", BattleActionEffect.Native, 20, false) { NativeAction = native };
         BeginNativeReactionBatch(session);
         return ResolveInstalledNativeHitWithContact(session, actor, target, presentation, action, native, null, false, null);

@@ -43,11 +43,12 @@ public sealed partial class BattleSession
         candidate.expandedOperationCursor.Operations = [invocation with { Contacts = default, Reservation = reservation }];
         bool routesAdmitted = guardian is not null || renzokuken is not null || trigger is not null && invocation.PendingGunblade;
         (ExpandedHostedInvocation resolved, ImmutableArray<NativeBattleContactPacket> routed) = candidate.CollectDeferredRoutedGraphicsContacts(routesAdmitted, () => resolve(candidate));
-        resolved = resolved with { RoutedGraphicsContacts = routed };
+        bool repeatedWeaponAttack = trigger is not null && invocation.PendingGunblade && IsRepeatedWeaponAttackHeader(invocation.Header);
+        resolved = resolved with { RoutedGraphicsContacts = repeatedWeaponAttack ? invocation.RoutedGraphicsContacts.AddRange(routed) : routed };
         if (!ReferenceEquals(resolved.Command, invocation.Command) || resolved.Header != invocation.Header ||
             resolved.HeaderReference != invocation.HeaderReference || resolved.FirstContact != invocation.FirstContact ||
             resolved.Contacts.IsDefault || resolved.Contacts.Length != invocation.Contacts.Length ||
-            resolved.PendingGunblade || resolved.PendingGuardian)
+            resolved.PendingGunblade && !repeatedWeaponAttack || resolved.PendingGuardian)
         {
             throw new InvalidDataException("Hosted recompute must resolve the complete existing invocation without changing its owners.");
         }
@@ -64,14 +65,14 @@ public sealed partial class BattleSession
         ImmutableArray<ExpandedHostedOperation> suffix = candidate.expandedOperationCursor.Operations.RemoveAt(0);
         ImmutableArray<HostedDispatchHeader> headers = suffix.OfType<ExpandedHostedInvocation>().Select(write => new HostedDispatchHeader(write.Header, write.Contacts.Select(contact => contact.Packet).ToImmutableArray())).ToImmutableArray();
         PreparedHostedGuardianFormChange? form = PrepareStagedHostedGuardianForm(process, candidate);
-        PreparedHostedContactReplacement replacement = process.PrepareRecomputedContacts(token, resolved.Contacts.Select(contact => contact.Packet).ToImmutableArray(), headers, trigger, guardian, allocations, form, resolved.RoutedGraphicsContacts);
+        PreparedHostedContactReplacement replacement = process.PrepareRecomputedContacts(token, resolved.Contacts.Select(contact => contact.Packet).ToImmutableArray(), headers, trigger, guardian, allocations, form, routed);
         NativeBattleEffectContactBridge<string>? bridge = PrepareExpandedHostedContactBridge(resolved, roster);
         ImmutableArray<ExpandedHostedOperation> updated = BindExpandedRecomputeSuffix(originalOperations.SetItem(current, resolved), suffix, replacement, replacement.ReplacementPackets.Roster);
 
         PreparedActionPublication publication = new(this, candidate, RestoreSnapshot(before, proof, seed.Definition));
         if (expandedOperationCursor.Operations != originalOperations || expandedOperationCursor.Current != current || expandedOperationCursor.Next != next ||
             !ReferenceEquals(expandedHostedEvent, hostedEvent) || expandedHostedActionToken != token ||
-            !ReferenceEquals(expandedInvocationProgress, progress) || progress.Occurrences.Count != (renzokuken is null ? 0 : acknowledged))
+            !ReferenceEquals(expandedInvocationProgress, progress) || progress.Occurrences.Count != (renzokuken is null && !repeatedWeaponAttack ? 0 : acknowledged))
         {
             throw new InvalidOperationException("The hosted recompute source changed before publication.");
         }

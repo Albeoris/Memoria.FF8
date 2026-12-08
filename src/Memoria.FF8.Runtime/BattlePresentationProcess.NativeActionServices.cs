@@ -55,7 +55,7 @@ public sealed partial class BattlePresentationProcess
         }
         BattleModelTargets selection = context.CoverActors.IsEmpty ? context.ResolveTargets(graphics) : context.ResolveCover(graphics);
         BattleModelTargets effective = selection;
-        if (selection.IsEmpty && header.Command is 1 or 12 or 28)
+        if (selection.IsEmpty && resources.IsNativeWeaponCommand(header.Command))
         {
             effective = effective.Add(context.FirstTargetBinding?.Resolve(graphics.ActorModels, graphics.NativeBindings) ?? source);
         }

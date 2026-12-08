@@ -33,9 +33,9 @@ public sealed partial class BattleSession
         return ability == BattleAbility.Attack && actor.IsPlayer && HasEquippedGunblade(actor) && actor.WeaponId is not null;
     }
 
-    private static bool IsGunbladeAction(BattleCombatant actor, BattleActionPresentation action)
+    private bool IsGunbladeAction(BattleCombatant actor, BattleActionPresentation action)
     {
-        return actor.GuardianFormVitals is null && actor.IsPlayer && HasEquippedGunblade(actor) && actor.WeaponId is not null && (action.Ability == BattleAbility.Attack || action.NativeAction?.Command is 1 or 12 or 28 or 243 or 248 or 253);
+        return actor.GuardianFormVitals is null && actor.IsPlayer && HasEquippedGunblade(actor) && actor.WeaponId is not null && (action.Ability == BattleAbility.Attack || action.NativeAction?.Command is 243 or 248 or 253 || action.NativeAction is { } native && IsNativeWeaponCommand(action.NativeQueuedCommand ?? native.Command));
     }
 
     private static bool HasEquippedGunblade(BattleCombatant actor)

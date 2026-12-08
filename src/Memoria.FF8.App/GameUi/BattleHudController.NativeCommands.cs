@@ -235,7 +235,9 @@ public sealed partial class BattleHudController
             (choice.Command is > 0 and <= byte.MaxValue && (session.IsPlayerCommandSealed(actor.Id, (byte)choice.Command) ||
                 session.HasNativeMultiItemCommand(actor.Id, (byte)choice.Command)) ||
                 session.GetNativePlayerActionChoices(actor.Id, limits: false, command: choice.Command).Count > 0));
-        BattleCommandPresentation[] commands = choices.Select(choice => choice.Ability == BattleAbility.LimitBreak ? LimitCommand(actor) : choice).ToArray();
+        string? repeatedAttackName = session.NativeRepeatedAttackName(actor.Id);
+        BattleCommandPresentation[] commands = choices.Select(choice => choice.Ability == BattleAbility.LimitBreak ? LimitCommand(actor) :
+            choice.Command == 1 && repeatedAttackName is not null ? choice with { Name = repeatedAttackName } : choice).ToArray();
         if (nativeLimitCommandSelected && NativeLimitInspectable && commands.Length > 0)
         {
             commands[0] = LimitCommand(actor);

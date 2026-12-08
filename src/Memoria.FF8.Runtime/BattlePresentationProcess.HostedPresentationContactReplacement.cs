@@ -66,13 +66,14 @@ public sealed partial class BattlePresentationProcess
                     throw new InvalidDataException("Contact replacement requires the exact pending Renzokuken widget step.");
                 }
             }
-            else if (acknowledgeTrigger is not { ContactIndex: 1, TotalContacts: 1 } || header.Command is not (1 or 12 or 28))
+            else if (!resources.IsNativeWeaponCommand(header.Command) ||
+                (resources.IsRepeatedWeaponAttackHeader(header) ? acknowledgeTrigger.TotalContacts != 2 || original.Length != 2 : acknowledgeTrigger is not { ContactIndex: 1, TotalContacts: 1 } || original.Length != 1))
             {
                 throw new InvalidDataException("Contact replacement does not acknowledge this invocation's pending ordinary Gunblade receipt.");
             }
-            if (!ReferenceEquals(originalGraphics.PendingTrigger, acknowledgeTrigger) || acknowledgeTrigger.Actor != caster || original.Length != 1)
+            if (!ReferenceEquals(originalGraphics.PendingTrigger, acknowledgeTrigger) || acknowledgeTrigger.Actor != caster || renzokuken is not null && original.Length != 1)
             {
-                throw new InvalidDataException("Contact replacement requires the active caster's exact pending trigger and single physical contact.");
+                throw new InvalidDataException("Contact replacement requires the active caster's exact pending trigger and admitted physical contact.");
             }
             replacementGraphics = graphics with { PendingTrigger = null };
         }
@@ -86,7 +87,7 @@ public sealed partial class BattlePresentationProcess
         }
         if (!routed.IsDefaultOrEmpty)
         {
-            bool weaponTrigger = acknowledgeTrigger is not null && (header.Command is 1 or 12 or 28 || renzokuken is not null);
+            bool weaponTrigger = acknowledgeTrigger is not null && (resources.IsNativeWeaponCommand(header.Command) || renzokuken is not null);
             bool guardianBoost = acknowledgeGuardian is not null && header.Command == 254;
             if (!weaponTrigger && !guardianBoost)
             {
@@ -104,6 +105,14 @@ public sealed partial class BattlePresentationProcess
         }
         PreparedHostedModelRegistry? admission = native.PrepareHostedModelRegistry(graphics, allocations);
         NativeBattleActionPacketsState replacement = packets.ReplaceHeaderContacts(invocation.Header, replacements);
+        if (acknowledgeTrigger is { TotalContacts: 2, ContactIndex: 2 } && resources.IsRepeatedWeaponAttackHeader(header))
+        {
+            if (replacement.ActiveHeader != invocation.Header || replacement.ActiveContact != header.FirstContact)
+            {
+                throw new InvalidDataException("A repeated weapon trigger requires the active action's first contact cursor.");
+            }
+            replacement = replacement.AdvanceContact();
+        }
         if (admission is { Replacement.Roster: { } planned })
         {
             replacement = replacement.WithRoster(planned, graphics.NativeBindings.CaptureAliases(graphics.ActorModels, planned));

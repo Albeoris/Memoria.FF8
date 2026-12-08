@@ -2,15 +2,15 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattleSession
 {
-    private (BattleNativeAction Action, short Timing) PrepareNativeTriggerHit(BattleCombatant actor, BattleCombatant recipient, byte headerCommand, NativeBattleTriggerReceipt receipt)
+    private (BattleNativeAction Action, short Timing) PrepareNativeTriggerHit(BattleCombatant actor, BattleCombatant recipient, byte headerCommand, NativeBattleTriggerReceipt receipt, bool repeatedWeaponAttack = false)
     {
-        bool ordinary = receipt.TotalContacts == 1;
+        bool ordinary = receipt.TotalContacts == 1 || repeatedWeaponAttack;
         byte command = ordinary ? headerCommand switch { 12 => (byte)248, 28 => (byte)243, _ => (byte)253 } : (byte)251;
         bool last = receipt.ContactIndex == receipt.TotalContacts;
         //48F480 reads E03 only when the supplied contact index equals the total.
         bool finisher = last && (nativeActionScratch.FinisherPendingE03 ?? throw new NotSupportedException("Native48F480 requires the retained E03 finisher byte."));
         bool deferred = !last || finisher;
-        byte sequence = deferred ? (byte)255 : command == 251 ? (NativeSavedStatusBits(recipient) & 1) != 0 ? (byte)4 : (byte)255 : (byte)4;
+        byte sequence = repeatedWeaponAttack ? (byte)4 : deferred ? (byte)255 : command == 251 ? (NativeSavedStatusBits(recipient) & 1) != 0 ? (byte)4 : (byte)255 : (byte)4;
         BattleNativeAction weapon = actor.NativeAttack ?? throw new NotSupportedException("Native485160 requires the retained actor's weapon/junction metadata.");
         byte power = ordinary ? weapon.Power : actor.NativeLimit?.RenzokukenPower ?? actor.NativePlayerStatRules?.CharacterRecord[33] ?? throw new NotSupportedException("Native251 requires its character kernel power byte33.");
         power = definition.NativeWeaponDamage?.TriggerPower?.FirstOrDefault(rule => rule.Matches(actor, command, power))?.ResultPower ?? power;

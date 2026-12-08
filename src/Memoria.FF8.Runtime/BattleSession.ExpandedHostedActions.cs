@@ -21,6 +21,7 @@ public sealed partial class BattleSession
         internal ImmutableArray<ExpandedHostedInvocation> ConcurrentCasts { get; init; } = [];
         internal bool IsTargetlessFailure => Header is { Command: 0, Sequence: 10, Action: 9, Effect: 0, Data: null } && Contacts.IsEmpty;
         internal bool PendingGunblade { get; init; }
+        internal int CompletedGunbladeContacts { get; init; }
         internal bool PendingGuardian { get; init; }
         internal BattleActionHeaderReference? HeaderReference { get; init; }
         internal BattleContactCursor FirstContact { get; init; }
@@ -131,9 +132,9 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("A hosted event cannot defer pending Draw without an expected impact.");
         }
-        if (pendingGunblade && (contacts.Length != 1 || header.Command is not (1 or 12 or 28)))
+        if (pendingGunblade && (!IsNativeWeaponCommand(header.Command) || contacts.Length != (IsRepeatedWeaponAttackHeader(header) ? 2 : 1)))
         {
-            throw new InvalidDataException("Hosted ordinary Gunblade requires one preliminary contact and its original command.");
+            throw new InvalidDataException("Hosted Gunblade requires each preliminary contact and its original command.");
         }
         if (pendingGuardian && (pendingGunblade || contacts.IsEmpty || header.Command != 254))
         {
@@ -420,7 +421,7 @@ public sealed partial class BattleSession
                         throw new InvalidDataException("A hosted control invocation published an unexpected contact.");
                     }
                     ValidateExpandedHostedRenzokukenContact(contact, actionToken.Value);
-                    if (CurrentExpandedHostedInvocation is { PendingGunblade: true } or { PendingGuardian: true })
+                    if (CurrentExpandedHostedInvocation is { PendingGuardian: true })
                     {
                         throw new InvalidDataException("Hosted action published a placeholder before recomputation.");
                     }
@@ -438,6 +439,10 @@ public sealed partial class BattleSession
                         break;
                     }
                     (int impact, string recipient) = contactBridge.ResolveOccurrence(contact.Packet);
+                    if (CurrentExpandedHostedInvocation is { PendingGunblade: true } gunblade && impact >= gunblade.CompletedGunbladeContacts)
+                    {
+                        throw new InvalidDataException("Hosted action published a Gunblade placeholder before recomputation.");
+                    }
                     if (impact >= progress.ExpectedContacts)
                     {
                         throw new InvalidDataException("Hosted graphics published a contact outside its action header traversal.");

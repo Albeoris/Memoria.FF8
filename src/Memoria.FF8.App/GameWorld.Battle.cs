@@ -312,6 +312,7 @@ internal sealed partial class GameWorld
             StatusTimingPolicy = restoredDefinition is null ? GameplayPolicy.StatusTimingPolicy : restoredDefinition.StatusTimingPolicy,
             NativePrimaryDamageLimit = restoredDefinition is null ? BattleResources.NativePrimaryDamageLimit : restoredDefinition.NativePrimaryDamageLimit,
             NativeDamageStages = restoredDefinition is null ? BattleResources.NativeDamageStages : restoredDefinition.NativeDamageStages,
+            NativeCommandVariants = restoredDefinition is null ? BattleResources.NativeCommandVariants : restoredDefinition.NativeCommandVariants,
             NativeDamagePreparation = restoredDefinition is null ? BattleResources.NativeDamagePreparation : restoredDefinition.NativeDamagePreparation,
             NativeWeaponDamage = restoredDefinition is null ? BattleResources.NativeWeaponDamage : restoredDefinition.NativeWeaponDamage,
             WeaponSetupAttackTypes = restoredDefinition?.WeaponSetupAttackTypes ?? BattleResources.ReadWeaponSetupAttackTypes(),
@@ -539,7 +540,8 @@ internal sealed partial class GameWorld
 
     private BattleDefinition BindExpandedEnemyMug(BattleDefinition definition)
     {
-        if (!definition.Combatants.Any(actor => actor.IsPlayer && actor.NativeCommandSlots.Contains((byte)12)))
+        if (!definition.Combatants.Any(actor => actor.IsPlayer && (actor.NativeCommandSlots.Contains((byte)12) ||
+            definition.NativeCommandVariants?.Any(rule => rule.Kind == NativeBattleCommandVariantKind.Theft && actor.NativeCommandSlots.Contains(rule.Command)) == true)))
         {
             return definition;
         }

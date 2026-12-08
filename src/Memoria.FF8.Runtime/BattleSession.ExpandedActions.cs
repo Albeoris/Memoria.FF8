@@ -170,6 +170,11 @@ public sealed partial class BattleSession
             action = action with { Name = child.Name ?? action.Name, Level = independent.Level, NativeAction = child };
         }
         BattleNativeAction originalNative = action.NativeAction!;
+        if (FindNativeRepeatedAttack(actor, command.NativeQueuedCommand ?? originalNative.Command, originalNative.ActionId) is { } repeated && repeated.Rule.Matches(originalNative))
+        {
+            originalNative = originalNative with { HitCount = 2, Name = repeated.Ability.Name };
+            action = action with { NativeAction = originalNative, Name = repeated.Ability.Name ?? action.Name };
+        }
         if (originalNative is { Command: 246, ActionId: 43 })
         {
             PrepareDoomExpiration(actor);
@@ -230,9 +235,9 @@ public sealed partial class BattleSession
         }
         bool sampleTargets = command.Ability != BattleAbility.GuardianForce && command.TargetRequest.Selection is BattleTargetSelection.RandomOnSide;
         var hitPlan = PlanNativeHits(actor, formulaCommand, native, sampleTargets ? null : () => recipients);
-        if (hostedGunblade && (hitPlan.Length != 1 || hitPlan[0].Targets.Length != 1))
+        if (hostedGunblade && (hitPlan.Length != (IsRepeatedWeaponAttackHeader(hostedHeader) ? 2 : 1) || hitPlan.Any(hit => hit.Targets.Length != 1)))
         {
-            throw new InvalidDataException("Ordinary hosted Gunblade requires its single placeholder recipient.");
+            throw new InvalidDataException("Hosted Gunblade requires one placeholder recipient per scheduled strike.");
         }
         bool hasReflector = hitPlan.Any(hit => hit.Targets.Any(recipient => NativeActionReflects(recipient, native)));
         BattleNativeAction? reflected = null;

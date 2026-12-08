@@ -163,6 +163,12 @@ public sealed partial class BattleSession
 
     private bool SupportsExpandedOrdinaryCommand(BattleCombatant actor, BattleNativeAction action, bool guardianForm = false)
     {
+        if (definition.NativeCommandVariants?.FirstOrDefault(rule => rule.Matches(action)) is { } variant)
+        {
+            return action.TargetFlags is byte targets && (targets & 0x71) == 0x50 && action is { PresentationOnly: false, CrisisLevel: null } &&
+                (variant.Kind == NativeBattleCommandVariantKind.Theft ? enemies.Any(enemy => enemy.NativeMug is not null) :
+                    !guardianForm && actor.IsPlayer && (action.AttackType == 10 && HasEquippedGunblade(actor) || ExpandedBattleActionRules.SupportsContacts(action)));
+        }
         if (guardianForm && action is { Command: 28, DispatchCommand: 28, ActionId: 0, KernelSection: 3, TargetFlags: byte formTargets })
         {
             return (formTargets & 0x31) == 0x10 && action.UsesPhysicalDamageFormula && ExpandedBattleActionRules.SupportsContacts(action);

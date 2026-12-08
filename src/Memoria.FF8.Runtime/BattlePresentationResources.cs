@@ -6,11 +6,13 @@ namespace Memoria.FF8.Runtime;
 public sealed class BattlePresentationResources
 {
     private readonly ImmutableHashSet<byte> nativeWeaponCommandVariants;
+    private readonly NativeBattleCommandVariant? repeatedWeaponAttack;
 
     public BattlePresentationResources(BattleDefinition source, NativeBattleGraphicsDefinition? graphics, Func<NativeBattleEffectBinding, NativeBattleCinematicModelOperands>? readCinematicModelOperands = null, NativeBattleColdPresentationTemplate? coldTemplate = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         nativeWeaponCommandVariants = source.NativeCommandVariants?.Where(rule => rule.Kind == NativeBattleCommandVariantKind.WeaponAttack).Select(rule => rule.Command).ToImmutableHashSet() ?? [];
+        repeatedWeaponAttack = source.NativeCommandVariants?.SingleOrDefault(rule => rule.Kind == NativeBattleCommandVariantKind.RepeatedWeaponAttack);
         ReadCinematicModelOperands = readCinematicModelOperands;
         SourceGrouping = new(source);
         GuardianFormResources = source.GuardianFormResources;
@@ -63,6 +65,11 @@ public sealed class BattlePresentationResources
     }
 
     internal bool IsNativeWeaponCommand(byte command) => command is 1 or 12 or 28 || nativeWeaponCommandVariants.Contains(command);
+
+    internal bool IsRepeatedWeaponAttackHeader(NativeBattleActionHeaderSlot header)
+    {
+        return repeatedWeaponAttack is { } rule && rule.Command == header.Command && rule.ActionId == header.Action && rule.Sequence == header.Sequence;
+    }
 
     internal NativeBattleEffectMemory CreateInitialEffectMemory()
     {
