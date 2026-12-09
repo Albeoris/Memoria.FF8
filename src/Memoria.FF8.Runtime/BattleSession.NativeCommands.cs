@@ -317,7 +317,7 @@ public sealed partial class BattleSession
             }
             if (IsGuardianCommandBlocked(native))
             {
-                throw new InvalidOperationException("Another Guardian Force is already summoned.");
+                throw new InvalidOperationException("Guardian Forces cannot be summoned while another character is in Guardian Form.");
             }
             if (!limit && !SupportsExpandedOrdinaryCommand(actor, native))
             {

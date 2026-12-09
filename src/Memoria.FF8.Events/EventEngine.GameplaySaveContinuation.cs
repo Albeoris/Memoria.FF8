@@ -4,6 +4,38 @@ namespace Memoria.FF8.Events;
 
 public sealed partial class EventEngine
 {
+    public GameplaySaveSceneFacts CaptureGameplaySaveFieldFacts()
+    {
+        if (services is not GameSession session || session.State.Scene != SceneKind.Field || session.State.FieldId != FieldId)
+        {
+            throw new InvalidOperationException("Gameplay field facts require their current field process.");
+        }
+        Dictionary<int, string> names = session.State.OriginalSave?.Names.ToDictionary() ?? [];
+        foreach ((int subject, string name) in session.State.GameplaySceneFacts?.Names ?? [])
+        {
+            names[subject] = name;
+        }
+        foreach ((int subject, string name) in Scene.Names)
+        {
+            names[subject] = name;
+        }
+        GameplaySaveSceneMusic music = new(Scene.LoadedMusic, Scene.MusicPlaying, Scene.MusicVolume, Scene.NativeBattleMusic203, Scene.SoundMusicVolume197, Scene.SoundMusicVolume198, ReadChannel(Scene.MusicChannel108), ReadChannel(Scene.MusicChannel112), Scene.WorldMusicSelection?.Music);
+        NativeBattleFlagWrite? battleMode = Scene.NativeBattleFlagWrites?.LastOrDefault();
+        return new(GameplaySaveSceneFactsOrigin.Field, FieldId, names, Scene.UnlockedTutorials.ToArray(), Scene.Party.Select(character => checked((byte)character)).ToArray(), Scene.PartyPower, Scene.MenuEnabled, Scene.RunEnabled, Scene.MapJumpDisabled, Scene.PlaceId, Scene.NativeSalaryMovementUnits, music, null)
+        {
+            DrawPointIndex242 = Scene.DrawPointIndex,
+            RequestedMusic213 = Scene.MusicProcess?.Requested213,
+            CompletedMusic214 = Scene.MusicProcess?.Complete214,
+            PersistentBattleMode = battleMode?.PersistentFlags,
+            ActiveBattleMode = battleMode?.ActiveFlags
+        };
+
+        static GameplaySaveMusicChannel? ReadChannel(NativeMusicChannelState? channel)
+        {
+            return channel is null ? null : new(channel.ChannelId, channel.MusicId, channel.ChoiceMask);
+        }
+    }
+
     public GameplaySaveFieldContinuation CaptureGameplaySaveFieldContinuation()
     {
         if (services is not GameSession session || session.State.Scene != SceneKind.Field || session.State.FieldId != FieldId || session.State.Battle is not null || session.State.PendingBattleEncounter is not null || NativeRuntimeProfile is not { IsVerified: true })

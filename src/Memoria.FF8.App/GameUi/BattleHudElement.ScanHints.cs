@@ -165,9 +165,9 @@ internal sealed partial class BattleHudElement
         modelHintBounds.Clear();
         modelHintBounds.Add(spellMenu);
         modelHintBounds.Add(drewExpandedParty ? Rect(partyList.Panel.X, partyList.Panel.Y, partyList.Panel.Width, partyList.Panel.Height) : Rect(BattleHudLayout.PartyLeft, BattleHudLayout.PartyTop, 438, 132));
-        if (drewBattleMessage)
+        if (battleMessageBounds is { } message)
         {
-            modelHintBounds.Add(Layout.MessagePanel);
+            modelHintBounds.Add(message);
         }
         float scale = Scale;
         float padding = 3 * scale;

@@ -10,7 +10,7 @@ public sealed class IndependentGuardianItemTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void ItemAndJunctionedGuardianShareOneSummonAcrossPartyMembers(bool itemFirst)
+    public void ItemAndJunctionedGuardianCanQueueTogetherAcrossPartyMembers(bool itemFirst)
     {
         using BattleAssets assets = new(TestResources.GameDirectory);
         BattleDefinition definition = CreateExpanded(assets, 32, 0, 0).ReadDefinition();
@@ -27,22 +27,20 @@ public sealed class IndependentGuardianItemTests
         {
             battle.QueueAction("party-10", "enemy-10", BattleAbility.Item, 32);
             Assert.True(battle.IsGuardianSummonOccupied);
-            Assert.False(battle.CanSelectExpandedGuardianForce(caller.Id, 0));
-            Assert.Throws<InvalidOperationException>(() => battle.QueueAction(caller.Id, "enemy-0", BattleAbility.GuardianForce, 0));
-            BattleSession restored = BattleSession.Restore(battle.Capture());
-            Assert.True(restored.IsGuardianSummonOccupied);
-            Assert.False(restored.CanSelectExpandedGuardianForce(caller.Id, 0));
-            Assert.Empty(restored.GuardianForceCasts);
-            Assert.Equal(1, Assert.Single(restored.Items).Count);
+            Assert.True(battle.CanSelectExpandedGuardianForce(caller.Id, 0));
+            battle.QueueAction(caller.Id, "enemy-0", BattleAbility.GuardianForce, 0);
         }
         else
         {
             battle.QueueAction(caller.Id, "enemy-0", BattleAbility.GuardianForce, 0);
             Assert.True(battle.IsGuardianSummonOccupied);
-            Assert.Throws<InvalidOperationException>(() => battle.QueueAction("party-10", "enemy-10", BattleAbility.Item, 32));
-            Assert.Equal(2, Assert.Single(battle.Items).Count);
-            Assert.True(battle.CanChoosePlayerCommand("party-10"));
+            battle.QueueAction("party-10", "enemy-10", BattleAbility.Item, 32);
         }
+        BattleSession restored = BattleSession.Restore(battle.Capture());
+        Assert.True(restored.IsGuardianSummonOccupied);
+        Assert.Equal(caller.Id, Assert.Single(restored.GuardianForceCasts).ActorId);
+        Assert.Equal("party-10", Assert.Single(restored.QueuedActions).ActorId);
+        Assert.Equal(1, Assert.Single(restored.Items).Count);
     }
 
     [Theory]

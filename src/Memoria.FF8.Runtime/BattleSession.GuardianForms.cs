@@ -8,6 +8,12 @@ public sealed partial class BattleSession
     private long lastGuardianFormInvocation;
 
     public bool GuardianFormsEnabled => definition.GuardianFormsEnabled;
+    private bool HasGuardianFormInScene => guardianForms?.Values.Any(form => form.Phase != BattleGuardianFormPhase.Charging) == true;
+
+    public bool IsGuardianFormBlockingSummons(string? actorId = null)
+    {
+        return guardianForms?.Values.Any(form => form.EntryCompleted && form.ActorId != actorId) == true;
+    }
 
     public BattleGuardianFormState? GetGuardianForm(string actorId)
     {
@@ -21,11 +27,12 @@ public sealed partial class BattleSession
 
     public bool CanRequestGuardianForm(string actorId, int guardianForceId)
     {
-        if (!GuardianFormsEnabled || IsGuardianSummonOccupied || !definition.GuardianFormResources.Any(resource => resource.GuardianForceId == guardianForceId) || !byId.TryGetValue(actorId, out BattleCombatant? actor))
+        if (!GuardianFormsEnabled || IsGuardianFormBlockingSummons(actorId) || GetGuardianForm(actorId) is not null ||
+            !definition.GuardianFormResources.Any(resource => resource.GuardianForceId == guardianForceId) || !byId.TryGetValue(actorId, out BattleCombatant? actor))
         {
             return false;
         }
-        return CanChoosePlayerCommand(actorId) && !HasUsedGuardianForceSummon(guardianForceId) && !IsPlayerCommandSealed(actor, 3) && CanNativeBattleActorAct(actor) && (actor.NativeStatus0 & 0x35) == 0 && (actor.NativeStatus1 & 0x14000) == 0 && actor.Abilities.Contains(BattleAbility.GuardianForce) && actor.EquipmentIds.Contains(guardianForceId) && guardianForces.GetValueOrDefault(guardianForceId) is { Acquired: true, HitPoints: > 0 };
+        return CanChoosePlayerCommand(actorId) && IsGuardianForceAvailableForSummon(guardianForceId) && !IsPlayerCommandSealed(actor, 3) && CanNativeBattleActorAct(actor) && (actor.NativeStatus0 & 0x35) == 0 && (actor.NativeStatus1 & 0x14000) == 0 && actor.Abilities.Contains(BattleAbility.GuardianForce) && actor.EquipmentIds.Contains(guardianForceId);
     }
 
     public BattleActionDefinition GetGuardianFormActionDefinition(string actorId, BattleGuardianFormAction action)
@@ -689,6 +696,7 @@ public sealed partial class BattleSession
             throw new InvalidDataException("Invalid GF transformation feature metadata.");
         }
         HashSet<int> owners = [];
+        HashSet<long> invocations = [];
         foreach (BattleGuardianFormState form in saved.Forms)
         {
             BattleGuardianFormResources[] variants = GuardianFormVariants(form.GuardianForceId);
@@ -709,9 +717,10 @@ public sealed partial class BattleSession
             {
                 throw new InvalidDataException("Invalid saved GF form action uses.");
             }
-            if (!(guardianForms ??= new(StringComparer.Ordinal)).TryAdd(form.ActorId, form))
+            if (!invocations.Add(form.InvocationId) || form.Phase != BattleGuardianFormPhase.Charging && HasGuardianFormInScene ||
+                !(guardianForms ??= new(StringComparer.Ordinal)).TryAdd(form.ActorId, form))
             {
-                throw new InvalidDataException("Duplicate saved GF transformation actor.");
+                throw new InvalidDataException("Conflicting saved GF transformation actors, invocations or scene owners.");
             }
             if (form.Phase is BattleGuardianFormPhase.Active or BattleGuardianFormPhase.Finishing)
             {

@@ -72,7 +72,7 @@ internal sealed class BattleHudDrawBuffer : IUiCanvas, IBattleMessageCanvas, INa
                     BattleHudElement.DrawModelPointer(canvas, theme, operation.Bounds, operation.Size, visual.GetActorBounds(operation.Text!));
                     break;
                 case OperationKind.Message:
-                    canvas.BattleMessage(operation.Message!, operation.Size, operation.Bounds, operation.Seconds);
+                    canvas.BattleMessage(operation.Message!, operation.Size, operation.Bounds, operation.Seconds, operation.Family);
                     break;
             }
         }
@@ -98,7 +98,7 @@ internal sealed class BattleHudDrawBuffer : IUiCanvas, IBattleMessageCanvas, INa
     public void MenuPointer(UiRect bounds) => Add(new(OperationKind.Pointer, bounds));
     public void Image(UiImageSource image, UiRect bounds) => Add(new(OperationKind.Image, bounds, Image: image));
     public void ImageStretched(UiImageSource image, UiRect bounds) => Add(new(OperationKind.Stretched, bounds, Image: image));
-    public void BattleMessage(DialogueDocument document, float size, UiRect bounds, double seconds) => Add(new(OperationKind.Message, bounds, Size: size, Message: document, Seconds: seconds));
+    public void BattleMessage(DialogueDocument document, float size, UiRect bounds, double seconds, string? fontFamily = null) => Add(new(OperationKind.Message, bounds, Size: size, Family: fontFamily, Message: document, Seconds: seconds));
     internal void AddTargetAnchor(string actorId, UiRect viewport, float scale) => Add(new(OperationKind.TargetAnchor, viewport, Size: scale, Text: actorId));
 
     public void PushClip(UiRect bounds)

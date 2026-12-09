@@ -40,7 +40,8 @@ public sealed partial class FieldRenderer
         }
         if (changed)
         {
-            backgroundAtlas.Clear();
+            SharedBackgroundAtlas?.Remove(field.Background);
+            backgroundAtlas = new(ReferenceEqualityComparer.Instance);
             subtractiveImages.Clear();
         }
         backgroundTextureGeneration = generation;
@@ -83,6 +84,7 @@ public sealed partial class FieldRenderer
         Dictionary<PixelImage, BackgroundAtlasRegion> atlas = BackgroundTextureAtlas.Build(all);
         return new PreparedFieldTextures(atlas.Values.Select(region => region.Image).Distinct<PixelImage>(ReferenceEqualityComparer.Instance).ToArray(), backgroundAtlas.Values.Select(region => region.Image).Distinct<PixelImage>(ReferenceEqualityComparer.Instance).ToArray(), () =>
         {
+            SharedBackgroundAtlas?.Remove(field.Background);
             backgroundAtlas = atlas;
             subtractiveImages.Clear();
             foreach (var pair in subtractive)

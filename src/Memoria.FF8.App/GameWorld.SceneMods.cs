@@ -41,7 +41,7 @@ internal sealed partial class GameWorld
         {
             if (renderer is null || renderer.OutputWidth != renderWidth || renderer.OutputHeight != renderHeight)
             {
-                renderer = new FieldRenderer(presentationField ?? Field, renderWidth, renderHeight);
+                renderer = CreateFieldRenderer(presentationField ?? Field, renderWidth, renderHeight);
             }
             RevalidateDebugAnimations();
             return;
@@ -143,7 +143,7 @@ internal sealed partial class GameWorld
             }
         }
         FieldAssets next = field with { Models = Array.AsReadOnly(models.ToArray()), Background = presentationTiles };
-        FieldRenderer nextRenderer = new(next, renderWidth, renderHeight);
+        FieldRenderer nextRenderer = CreateFieldRenderer(next, renderWidth, renderHeight);
         modBackgrounds.Clear();
         modBackgroundVisibility.Clear();
         foreach (var pair in backgrounds)

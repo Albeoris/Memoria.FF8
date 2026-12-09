@@ -7,31 +7,34 @@ public sealed partial class BattleSession
     public bool CanSelectExpandedGuardianForce(string actorId, int guardianForceId)
     {
         BattleCombatant actor = GetActor(actorId);
-        if (IsGuardianSummonOccupied || IsPlayerCommandSealed(actor, 3) || HasUsedGuardianForceSummon(guardianForceId))
+        if (IsGuardianFormBlockingSummons(actorId) || GetGuardianForm(actorId) is not null || guardianForceCasts.ContainsKey(actorId) ||
+            IsPlayerCommandSealed(actor, 3) || !IsGuardianForceAvailableForSummon(guardianForceId))
         {
             return false;
         }
         BattleActionDefinition action = FindAction(BattleAbility.GuardianForce, guardianForceId);
         return actor.IsPlayer && actor.EquipmentIds.Contains(guardianForceId) && action.Available &&
             SupportsExpandedAction(action) && actor.GuardianForceCompatibility is { Count: 16 } && definition.NativeBattleSpeed is not null &&
-            CanNativeBattleActorAct(actor) && (actor.NativeStatus0 & 0x35) == 0 && (actor.NativeStatus1 & 0x14000) == 0 &&
-            guardianForces.GetValueOrDefault(guardianForceId) is { Acquired: true, HitPoints: > 0 };
+            CanNativeBattleActorAct(actor) && (actor.NativeStatus0 & 0x35) == 0 && (actor.NativeStatus1 & 0x14000) == 0;
+    }
+
+    private bool IsGuardianForceChargeDispatchable(BattleGuardianForceCast cast)
+    {
+        BattleCombatant actor = byId[cast.ActorId];
+        return (actor.NativeCombatantFlags & 0x400) == 0 &&
+            ((actor.NativeStatus1 & 0x80000000) == 0 || cast.RemainingTicks == 0 && !HasGuardianFormInScene);
     }
 
     private void DispatchExpandedGuardianForceCharges()
     {
         foreach (BattleGuardianForceCast cast in guardianForceCasts.Values.ToArray())
         {
+            if (!IsGuardianForceChargeDispatchable(cast))
+            {
+                continue;
+            }
             BattleCombatant actor = GetActor(cast.ActorId);
-            if ((actor.NativeCombatantFlags & 0x400) != 0)
-            {
-                continue;
-            }
             bool summoning = (actor.NativeStatus1 & 0x80000000) != 0;
-            if (summoning && cast.RemainingTicks != 0)
-            {
-                continue;
-            }
             BattleActionDefinition action = FindAction(BattleAbility.GuardianForce, cast.Command.ActionId);
             if (summoning && cast.Command.GuardianFormInvocation is not null)
             {
@@ -39,6 +42,7 @@ public sealed partial class BattleSession
                 {
                     BattlePresentationProcess process = Presentation ?? throw new InvalidOperationException("A completed GF form charge requires its battle presentation process.");
                     BeginExpandedHostedGuardianFormEntry(process, actor, cast);
+                    return;
                 }
                 continue;
             }

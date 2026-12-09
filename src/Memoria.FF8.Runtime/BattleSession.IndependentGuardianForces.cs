@@ -24,7 +24,7 @@ public sealed partial class BattleSession
 
     public bool IsGuardianCommandBlocked(BattleNativeAction? action)
     {
-        return IsPlayerGuardianInvocation(action) && IsGuardianSummonOccupied;
+        return IsPlayerGuardianInvocation(action) && IsGuardianFormBlockingSummons();
     }
 
     private BattleNativeAction? IndependentGuardianItem(BattleAttackCommand command)

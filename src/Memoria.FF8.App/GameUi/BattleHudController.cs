@@ -573,6 +573,11 @@ public sealed partial class BattleHudController
         {
             return;
         }
+        if (SelectedCommand == BattleAbility.GuardianForce && session.IsGuardianFormBlockingSummons(actor.Id))
+        {
+            ShowCommandError(SystemText("battle.ui.guardian-force.active-form", "Guardian Forces cannot be summoned while another character is in Guardian Form."));
+            return;
+        }
         if (ConfirmGuardianFormCommand(actor))
         {
             return;

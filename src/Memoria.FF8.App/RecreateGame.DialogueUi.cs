@@ -97,6 +97,11 @@ internal sealed partial class RecreateGame
         }
     }
 
+    private DrawPointStockAward? ReadPresentedDrawPointAward(DialogueState dialogue)
+    {
+        return session.State.Scene == SceneKind.WorldMap ? world?.WorldScene?.ReadDrawPointStockAward(dialogue) : events?.ReadDrawPointStockAward(dialogue);
+    }
+
     private void UpdateDialoguePages(TimeSpan elapsed)
     {
         var visible = VisibleDialogues.ToArray();
@@ -173,7 +178,7 @@ internal sealed partial class RecreateGame
 
     private bool AdvanceDialoguePages(bool includeChoices = true)
     {
-        var channels = VisibleDialogues.Where(dialogue => dialogue.CanConfirm && (includeChoices || dialogue.FirstChoice is null)).Select(dialogue =>
+        var channels = VisibleDialogues.Where(dialogue => dialogue.CanConfirm && (includeChoices || dialogue.FirstChoice is null) && ReadPresentedDrawPointAward(dialogue) is null).Select(dialogue =>
         {
             var presentation = GetDialoguePages(dialogue);
             return (Dialogue: dialogue, presentation.Pager, presentation.Pages);

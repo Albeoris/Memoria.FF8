@@ -8,10 +8,10 @@ using Memoria.FF8.Resources.Localization;
 namespace Memoria.FF8;
 
 /// <summary>Reads current Unicode presentation values without changing the battle's original native content owners.</summary>
-internal sealed class LocalizationBattlePresentation(ResourceService resources, Func<int, string?>? installedCharacterName = null)
+internal sealed class LocalizationBattlePresentation(ResourceService resources, Func<int, string?>? installedCharacterName = null, Func<string>? interfaceLanguage = null)
 {
     internal long CatalogGeneration => resources.CatalogGeneration;
-    internal string SystemText(string id, string original) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(resources.Localize, id, original);
+    internal string SystemText(string id, string original) => SystemTextCatalog.Translate(resources.Localize, id, original, interfaceLanguage?.Invoke() ?? resources.ResourceLanguage);
 
     internal string GlobalMessage(int ordinal, string original) => Kernel("MiscTexts", "Text", ordinal, original);
 

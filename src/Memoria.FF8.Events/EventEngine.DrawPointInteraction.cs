@@ -5,6 +5,8 @@ using System.Text.Json.Serialization;
 namespace Memoria.FF8.Events;
 
 /// <summary>Executed522770 request and its process selection globals; actor WORD516 is the sole phase word.</summary>
+public readonly record struct DrawPointStockAward(byte CharacterId, int MagicId, int Acquired, int Stock);
+
 public sealed record NativeDrawPointInteraction([property: JsonRequired] int FieldId, [property: JsonRequired] string ProgramHash, [property: JsonRequired] long Frame, [property: JsonRequired] int ObjectId, [property: JsonRequired] int ScriptId, [property: JsonRequired] int Operation, [property: JsonRequired] long OwnerSequence, [property: JsonRequired] int RawArgument, [property: JsonRequired] byte PointIndex, [property: JsonRequired] byte PointByte, [property: JsonRequired] byte DepletionAtIssue, [property: JsonRequired] uint RandomStateBefore, [property: JsonRequired] uint RandomStateAfter, [property: JsonRequired] short Quantity, [property: JsonRequired] string CommonMessageHash)
 {
     public bool SharedSelection { get; init; }
@@ -20,6 +22,23 @@ public sealed partial class EventEngine
 {
     public Func<NativeDrawPointCatalog>? ReadNativeDrawPointCatalog { get; set; }
     public event Action<(int MagicId, int Acquired, int Stock)>? DrawPointMagicAcquired;
+
+    public DrawPointStockAward? ReadDrawPointStockAward(DialogueState? dialogue = null)
+    {
+        if (Scene.DrawPointInteraction is not { Acquired: > 0, CombatSlot: int slot } current ||
+            services.CharacterVitals is not { } vitals)
+        {
+            return null;
+        }
+        if (dialogue is not null && (current.Message != 5 || dialogue is not { Channel: 6, MessageId: -1, FirstChoice: null } ||
+            (dialogue.ObjectId, dialogue.ScriptId, dialogue.Operation) != (current.ObjectId, current.ScriptId, current.Operation)))
+        {
+            return null;
+        }
+        int row = vitals.CombatParty[slot];
+        int magicId = current.PointByte & 63;
+        return new(vitals.Records[row].CharacterId, magicId, current.Acquired.Value, vitals.GetMagicCount(row, magicId));
+    }
 
     private (NativeDrawPointCatalog Catalog, NativeCharacterVitals Vitals, byte Eligible) PrepareDrawPointParty()
     {

@@ -55,8 +55,14 @@ public sealed partial class BattleSession
             actor.IsBusy = false;
             return;
         }
+        string targetId = command.TargetId;
+        BattleTargetRequest request = command.TargetRequest;
+        if (command is { Ability: BattleAbility.Draw, ActionId: < 64, SmartAttack: null })
+        {
+            (targetId, request) = ResolvePlayerDrawTarget(actor, GetActor(targetId), request, command.ActionId, command.DrawCast);
+        }
         bool empty = command.NativeGraphic is null && command.MagicCasts.IsDefaultOrEmpty && command.AngelWingCasts.IsEmpty && !IsShotCallback(command.NativeLimitCallback) &&
-            ResolveExpandedExecutionTargets(actor, command.TargetId, command.Ability, command.ActionId, command.TargetRequest, command.NativeAction).Length == 0;
+            ResolveExpandedExecutionTargets(actor, targetId, command.Ability, command.ActionId, request, command.NativeAction).Length == 0;
         if (empty && !CanPresentTargetlessAction(command.NativeLimitCallback))
         {
             RefundCancelledNativeItem(command);
@@ -112,6 +118,15 @@ public sealed partial class BattleSession
         {
             ResolveExpandedMagicGroup(actor, command);
             return;
+        }
+        if (command is { Ability: BattleAbility.Draw, ActionId: < 64, SmartAttack: null })
+        {
+            (string sourceId, BattleTargetRequest request) = ResolvePlayerDrawTarget(actor, target, command.TargetRequest, command.ActionId, command.DrawCast);
+            if (sourceId != target.Id)
+            {
+                target = GetActor(sourceId);
+                command = command with { TargetId = sourceId, TargetRequest = request };
+            }
         }
         BattleNativeAction? graphicAction = command.NativeGraphic is { } graphic ? NativeGraphicContactAction(actor, graphic.MagicId) : null;
         BattleCombatant[] recipients = ResolveExpandedExecutionTargets(actor, command.TargetId, command.Ability, command.ActionId, command.TargetRequest, graphicAction ?? command.NativeAction);

@@ -226,15 +226,19 @@ public sealed class BattlePreviewCanvasTests
         BattleSession session = BattleSession.Restore(original.Capture() with { Events = [notice] });
         BattleHudController hud = new(session, session.QueueAttack, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible) { ShowEnemySpellNames = true };
         using Bitmap bitmap = new(960, 672, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
+        UiRect panel;
         using (BattlePreviewCanvas canvas = new(bitmap))
         {
             UiView view = hud.BuildView();
             view.Resize(bitmap.Width, bitmap.Height);
-            view.Draw(canvas, new VectorUiTheme { FontFamily = SystemFontCatalog.DefaultFamily });
+            UiTheme theme = new VectorUiTheme { FontFamily = SystemFontCatalog.DefaultFamily };
+            view.Draw(canvas, theme);
+            using Bitmap reference = new(bitmap.Width, bitmap.Height, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
+            using BattlePreviewCanvas referenceCanvas = new(reference);
+            panel = TopMessagePopup.Draw(referenceCanvas, theme, DialogueTextFormatter.Parse(message), new UiRect(0, 0, bitmap.Width, bitmap.Height), 10);
         }
 
-        BattleHudLayout layout = new(new(0, 0, bitmap.Width, bitmap.Height));
-        UiRect content = layout.MessageText;
+        UiRect content = panel.Inset(DialoguePresentation.Padding * bitmap.Height / 240f);
         int top = (int)content.Bottom;
         int bottom = -1;
         int left = (int)content.Right;
@@ -254,7 +258,6 @@ public sealed class BattlePreviewCanvasTests
         }
 
         Assert.True(bottom > top);
-        UiRect panel = layout.MessagePanel;
         float centerY = panel.Y + panel.Height / 2;
         float centerX = panel.X + panel.Width / 2;
         Assert.InRange((top + bottom + 1) / 2f, centerY - 4, centerY + 4);

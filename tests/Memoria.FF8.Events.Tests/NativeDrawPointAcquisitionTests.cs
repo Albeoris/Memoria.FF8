@@ -114,6 +114,10 @@ internal static partial class Program
                 (_, EventEngine restored) = Create();
                 restored.Restore(state);
                 Require(JsonElement.DeepEquals(state, restored.Capture()), "Eligible draw-point stage did not independently restore exactly.");
+                if (engine.CurrentDialogue is { } dialogue && engine.ReadDrawPointStockAward(dialogue) is { } result)
+                {
+                    Require(restored.CurrentDialogue is { } restoredDialogue && restored.ReadDrawPointStockAward(restoredDialogue) == result, "The named stock award did not restore with the result dialogue.");
+                }
                 engine.Step();
                 restored.Step();
                 Require(JsonElement.DeepEquals(engine.Capture(), restored.Capture()), "Eligible draw-point stage continuation changed after independent restore.");
@@ -259,6 +263,9 @@ internal static partial class Program
                 Require(Phase() == 7 && engine.Scene.DrawPointInteraction is { Message: 5 } acquired && acquired.Acquired == expectedAcquired && session.MessageVariables!.At(7) == expectedAcquired && session.CharacterVitals!.Records[0].MagicInventory[0] == new NativeMagicStock((byte)magic, checked((byte)(initialCount + expectedAcquired))), "Successful native acquisition did not stop at100 and publish the actual accepted count to message variable7.");
                 StepRestored();
                 Require(engine.CurrentDialogue!.Text.Contains(expectedAcquired.ToString(), StringComparison.Ordinal), "Successful draw text did not expand canonical message variable7.");
+                DrawPointStockAward award = new(session.CharacterVitals!.Records[0].CharacterId, magic, expectedAcquired, initialCount + expectedAcquired);
+                Require(engine.ReadDrawPointStockAward(engine.CurrentDialogue) == award, "The draw result did not project a named stock award.");
+                Require(engine.ReadDrawPointStockAward(engine.CurrentDialogue with { FirstChoice = 1 }) is null, "The result popup replaced a choice dialogue.");
                 Require(session.EventRandom.DrawPoints!.Depletion.All(value => value == 0), "Successful draw depleted before final message acknowledgement.");
                 WaitForNativeWindowReady(engine, 6, engine.Step);
                 Require(engine.Apply(new PlayerAction(PlayerActionKind.Confirm)).Accepted, "Successful acquisition message refused acknowledgement.");

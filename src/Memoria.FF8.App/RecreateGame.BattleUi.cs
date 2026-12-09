@@ -366,7 +366,7 @@ internal sealed partial class RecreateGame
             battleHud.ConfigureResults(PresentationBattleResources.ReadNativeGlobalBattleMessages(), id => liveMenuCatalog?.ItemDescription(id) ?? "", id => liveMenuCatalog?.AbilityName(id) ?? $"Ability {id}", id => liveMenuCatalog?.MagicName(id) ?? $"Magic {id}", EffectiveUiLanguage);
             if (resourceHost is not null)
             {
-                battleHud.ConfigureLocalization(new LocalizationBattlePresentation(resourceHost.Resources, id => liveMenuCatalog?.CharacterName(id)));
+                battleHud.ConfigureLocalization(new LocalizationBattlePresentation(resourceHost.Resources, id => liveMenuCatalog?.CharacterName(id), EffectiveUiLanguage));
                 string occurrenceScope = Guid.NewGuid().ToString("N");
                 battleHud.DialoguePresented += (binding, channel, id, rendered) => ObserveBoundAuthoringDialogue(binding, channel, occurrenceScope + ":" + id, rendered);
             }
@@ -381,6 +381,8 @@ internal sealed partial class RecreateGame
         battleHud!.OriginalCompatibleLayout = OriginalTextLayout;
         battleHud.ShowActorDialogue = !ReferenceEquals(diagnosticIdleBattle?.Battle, active);
         battleHud!.TextScale = uiPreferences.TextScale / 100f * uiPreferences.UiFontSize / 24f;
+        battleHud.PopupFontSize = NativeGameFonts ? NativeDialogueLineHeight : uiPreferences.DialogueFontSize;
+        battleHud.PopupFontFamily = uiPreferences.DialogueFontFamily;
         battleHud.CursorMemory = uiPreferences.CursorMemory;
         battleHud.ScanHintMode = uiPreferences.BattleScanHints;
         battleHud.ShowEnemySpellNames = uiPreferences.ShowEnemySpellNames;

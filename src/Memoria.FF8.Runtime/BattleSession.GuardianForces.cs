@@ -67,32 +67,19 @@ public sealed partial class BattleSession
         }
     }
 
-    public bool IsGuardianSummonOccupied => CountGuardianSummonOwners() != 0;
+    // Native automatic support uses this broader guard independently of player command admission.
+    public bool IsGuardianSummonOccupied => guardianForms is { Count: > 0 } || guardianForceCasts.Count != 0 ||
+        actions.Any(command => command.Ability == BattleAbility.GuardianForce || IsIndependentGuardianSummon(command.Ability, command.ActionId, command.NativeAction)) ||
+        ActiveAction is { } active && (active.Ability == BattleAbility.GuardianForce || IsIndependentGuardianSummon(active.Ability, active.ActionId, active.NativeAction));
 
-    private int CountGuardianSummonOwners()
+    private bool IsGuardianForceAvailableForSummon(int guardianForceId)
     {
-        // A transformation owns its invocation through charge, entry and finisher.
-        int count = guardianForms?.Count ?? 0;
-        count += guardianForceCasts.Values.Count(cast => cast.Command.GuardianFormInvocation is null);
-        count += actions.Count(command => IsSeparateSummon(command.Ability, command.ActionId, command.NativeAction, command.GuardianFormInvocation));
-        if (ActiveAction is { } active && IsSeparateSummon(active.Ability, active.ActionId, active.NativeAction, active.GuardianFormInvocation))
-        {
-            count++;
-        }
-        return count;
-    }
-
-    private bool IsSeparateSummon(BattleAbility ability, int actionId, BattleNativeAction? native, BattleGuardianFormInvocation? form)
-    {
-        return form is null && (ability == BattleAbility.GuardianForce || IsIndependentGuardianSummon(ability, actionId, native));
-    }
-
-    private void ValidateGuardianSummonOwner()
-    {
-        if (CountGuardianSummonOwners() > 1)
-        {
-            throw new InvalidDataException("This battle checkpoint contains overlapping GF summons. Resume from a checkpoint before the second summon was requested.");
-        }
+        return guardianForces.GetValueOrDefault(guardianForceId) is { Acquired: true, HitPoints: > 0 } &&
+            !HasUsedGuardianForceSummon(guardianForceId) &&
+            guardianForms?.Values.Any(form => form.GuardianForceId == guardianForceId) != true &&
+            !guardianForceCasts.Values.Any(cast => cast.Command.ActionId == guardianForceId) &&
+            !actions.Any(command => command.Ability == BattleAbility.GuardianForce && command.ActionId == guardianForceId) &&
+            !(ActiveAction is { Ability: BattleAbility.GuardianForce } active && active.ActionId == guardianForceId);
     }
 
     private void AcquireGuardianForceInBattle(int id)
@@ -105,9 +92,9 @@ public sealed partial class BattleSession
     private void QueueGuardianForce(BattleCombatant actor, BattleAttackCommand command)
     {
         BattleGuardianForceVital gf = guardianForces.GetValueOrDefault(command.ActionId) ?? throw new NotSupportedException("Native GF summoning requires its canonical saved HP owner.");
-        if (!gf.Acquired || gf.HitPoints == 0 || IsGuardianSummonOccupied || HasUsedGuardianForceSummon(gf.Id))
+        if (!IsGuardianForceAvailableForSummon(gf.Id) || IsGuardianFormBlockingSummons(actor.Id))
         {
-            throw new InvalidOperationException("Summoning requires a living GF and an unoccupied summon slot.");
+            throw new InvalidOperationException("Summoning requires a living GF available to the caster.");
         }
         IReadOnlyList<ushort> compatibility = actor.GuardianForceCompatibility is { Count: 16 } bank ? bank : throw new NotSupportedException("Native GF charge requires all sixteen saved character compatibility WORDs.");
         byte speed = definition.NativeBattleSpeed ?? throw new NotSupportedException("Native GF charge requires the saved battle speed BYTE.");
@@ -268,7 +255,7 @@ public sealed partial class BattleSession
             {
                 throw new InvalidDataException("Invalid saved GF cast owner.");
             }
-                ValidateExpandedGuardianForceCharge(actor, cast);
+            ValidateExpandedGuardianForceCharge(actor, cast);
             actor.IsBusy = true;
         }
     }

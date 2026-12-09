@@ -1,4 +1,5 @@
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
@@ -171,11 +172,49 @@ public sealed class BattleHudGuardianFormTests
         Assert.Equal((int)BattleGuardianFormAction.HeavyStrike, Assert.Single(inputs).ActionId);
 
         hud.SelectParty("other");
+        UiTheme theme = new();
+        BattleUiTests.TestCanvas canvas = new();
+        hud.BuildView().Draw(canvas, theme);
+        Assert.Equal(theme.ReadableAccent(new UiColor(255, 255, 0)), Assert.Single(canvas.TextDraws, draw => draw.Text == "GF").Color);
+
+        using InMemoryResourceSource source = new(new("test", GameDataEdition.Classic, []));
+        string interfaceLanguage = "en";
+        hud.ConfigureLocalization(new(new ResourceService(source), interfaceLanguage: () => interfaceLanguage));
         hud.Choose(1);
-        Assert.Empty(hud.ActionChoices);
+        Assert.Equal("Guardian Forces cannot be summoned while another character is in Guardian Form.", hud.Message);
+        interfaceLanguage = "ru";
+        hud.Choose(1);
+        Assert.Equal("Нельзя призвать Стража, пока другой персонаж находится в облике Стража.", hud.Message);
+        Assert.False(hud.SelectingAction);
         Assert.False(hud.SelectingGuardianFormAction);
         Assert.DoesNotContain(inputs, input => input.Kind == BattleInputKind.GuardianFormActivate || input.Ability == BattleAbility.GuardianForce);
         Assert.True(battle.CanChoosePlayerCommand("other"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OtherCharactersCanOpenTheirGuardianForceMenuDuringACharge(bool transform)
+    {
+        BattleSession battle = Create();
+        if (transform)
+        {
+            battle.RequestGuardianForm("actor", 2);
+        }
+        else
+        {
+            battle.QueueAction("actor", "enemy", BattleAbility.GuardianForce, 2);
+        }
+
+        BattleHudController hud = Hud(battle, []);
+        hud.SelectParty("other");
+        UiTheme theme = new();
+        BattleUiTests.TestCanvas canvas = new();
+        hud.BuildView().Draw(canvas, theme);
+        Assert.Equal(theme.Foreground, Assert.Single(canvas.TextDraws, draw => draw.Text == "GF").Color);
+        hud.Choose(1);
+        Assert.True(hud.SelectingAction);
+        Assert.Equal(0, Assert.Single(hud.ActionChoices).Id);
     }
 
     [Fact]

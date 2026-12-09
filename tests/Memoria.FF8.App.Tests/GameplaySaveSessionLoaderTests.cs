@@ -130,7 +130,9 @@ public sealed class GameplaySaveSessionLoaderTests
         GameSession session = new(legacy);
         using GameWorld world = new(session, directory, sharedAssets: assets);
         world.EnsureField();
+        GameplaySaveSceneFacts? previousFacts = GameplaySaveSceneFacts.FromPreparedState(session.PrepareSnapshot());
         GameplaySaveComponentDocument recaptured = world.CaptureGameplaySave();
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(previousFacts), JsonSerializer.SerializeToElement(recaptured.Progression!.SceneFacts)));
         Assert.Null(recaptured.Progression!.OriginalResidue);
         Assert.NotNull(recaptured.Progression.NativeInteroperability);
     }

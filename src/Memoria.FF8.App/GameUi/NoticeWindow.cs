@@ -9,8 +9,8 @@ internal sealed class NoticeWindow
     public const double QuickSaveDurationSeconds = 1;
 
     private Func<string>? message;
-    private UiView? view;
-    private string? viewText;
+    private DialogueDocument? document;
+    private string? documentText;
 
     public double RemainingSeconds { get; private set; }
     public string? Text => RemainingSeconds > 0 ? message?.Invoke() : null;
@@ -32,14 +32,13 @@ internal sealed class NoticeWindow
         RemainingSeconds = 0;
     }
 
-    public void Draw(IUiCanvas canvas, UiTheme theme, float width, float height, string text)
+    public void Draw(IUiCanvas canvas, UiTheme theme, float width, float height, string text, float fontSize = 10, string? fontFamily = null)
     {
-        if (view is null || viewText != text)
+        if (document is null || documentText != text)
         {
-            view = new UiView(new NoticeElement(text));
-            viewText = text;
+            document = DialogueTextFormatter.Parse(text);
+            documentText = text;
         }
-        view.Resize(width, height);
-        view.Draw(canvas, theme);
+        TopMessagePopup.Draw(canvas, theme, document, new UiRect(0, 0, width, height), fontSize, fontFamily ?? theme.FontFamily);
     }
 }

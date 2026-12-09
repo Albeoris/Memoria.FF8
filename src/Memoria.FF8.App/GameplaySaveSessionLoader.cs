@@ -119,7 +119,7 @@ internal static class GameplaySaveSessionLoader
         }
         GameSession candidateSession = new(restored);
         using MovieClock clock = new(candidateSession, gameDirectory);
-        using GameWorld candidate = new(candidateSession, gameDirectory, clock, selectedResources, sharedAssets: assets, modelOverrides: modelOverrides, readGameplayPolicy: selectedPolicy, gameplaySaveFacts: facts, readSceneMods: readSceneMods);
+        using GameWorld candidate = new(candidateSession, gameDirectory, clock, selectedResources, sharedAssets: assets, modelOverrides: modelOverrides, readGameplayPolicy: selectedPolicy, gameplaySaveFacts: facts, readSceneMods: readSceneMods) { AllocateSoftwareFieldFramebuffer = false };
         candidate.EnsureField();
         if (document.Resume.Kind == GameplaySaveResumeKind.Field)
         {

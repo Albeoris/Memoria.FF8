@@ -58,7 +58,7 @@ public sealed partial class FieldRenderer
         bool smoothLayer = tile.PreparedColorLayer && tile.BlendMode == MapBlendMode.None;
         BackgroundAtlasRegion region = smoothLayer
             ? new(tile.ResolvedImage, Vector2.Zero, Vector2.One)
-            : GpuBackgroundRegion(subtractive ? SubtractiveImage(tile) : tile.ResolvedImage);
+            : GpuBackgroundRegion(tile, subtractive);
         TriangleMaterial material = GpuMaterial(region.Image, blend, !translucentPass) with
         {
             MinimumAlpha = blended && !translucentPass ? 0.75f : 1f / 255,

@@ -1,0 +1,2 @@
+id	en	fr	de	it	es	ja	ru
+draw-point.stock-award.recipient	{0} stocked {1} ({2}/100) {3}.	{0} a stocké {1} {3} ({2}/100).	{0} hat {1} Einheiten {3} aufgenommen ({2}/100).	{0} ha accumulato {1} unità di {3} ({2}/100).	{0} absorbió {1} unidades de {3} ({2}/100).	{0}は{3}を{1}個ストックした（{2}/100）。	{0} вытягивает {1} ед. магии «{3}» ({2}/100).

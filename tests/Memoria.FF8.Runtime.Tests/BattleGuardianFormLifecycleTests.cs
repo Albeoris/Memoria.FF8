@@ -44,50 +44,52 @@ public sealed class BattleGuardianFormLifecycleTests
         Assert.Empty(Actor(battle).MagicStocks);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void PartySummonSlotStaysOccupiedAcrossChargeAndQueuedActionRestores(bool transform)
+    [Fact]
+    public void OrdinarySummonsChargeIndependentlyAndExecuteInReadyOrderAcrossRestore()
     {
         BattleDefinition definition = SummonDefinition(15);
+        definition.Combatants[0] = definition.Combatants[0] with { GuardianForceCompatibility = Enumerable.Repeat((ushort)70, 16).ToArray() };
+        definition.Combatants[1] = definition.Combatants[1] with { GuardianForceCompatibility = Enumerable.Repeat((ushort)35, 16).ToArray() };
         BattleSession battle = new(definition, BattleAtbMode.Normal);
-        int first = transform ? 2 : 0;
-        int second = transform ? 0 : 2;
-        string firstActor = transform ? "actor" : "other";
-        string secondActor = transform ? "other" : "actor";
-        if (transform)
-        {
-            battle.RequestGuardianForm(firstActor, first);
-        }
-        else
-        {
-            battle.QueueAction(firstActor, "enemy", BattleAbility.GuardianForce, first);
-        }
+        battle.QueueAction("actor", "enemy", BattleAbility.GuardianForce, 2);
+        Assert.True(battle.CanSelectExpandedGuardianForce("other", 0));
+        battle.QueueAction("other", "enemy", BattleAbility.GuardianForce, 0);
         battle = RoundTrip(battle.Capture());
         Assert.True(battle.IsGuardianSummonOccupied);
-        Assert.False(battle.CanSelectExpandedGuardianForce(secondActor, second));
-        Assert.False(battle.CanRequestGuardianForm("actor", 2));
-        Assert.Throws<InvalidOperationException>(() => battle.QueueAction(secondActor, "enemy", BattleAbility.GuardianForce, second));
-        Assert.True(battle.CanChoosePlayerCommand(secondActor));
-        Assert.Equal(BattleSession.AtbMaximum, battle.Combatants.Single(actor => actor.Id == secondActor).Atb);
-        Assert.Single(battle.GuardianForceCasts);
-        if (transform)
-        {
-            battle = ReadySummonForm(definition);
-            Assert.Equal(BattleGuardianFormPhase.Active, battle.GetGuardianForm(firstActor)!.Phase);
-            battle.QueueGuardianFormAction(firstActor, "enemy", BattleGuardianFormAction.HellFire);
-            battle = RoundTrip(battle.Capture());
-            Assert.Equal(BattleGuardianFormPhase.Finishing, battle.GetGuardianForm(firstActor)!.Phase);
-        }
-        else
-        {
-            DispatchExpandedGuardianForceCharges(battle);
-            Assert.Empty(battle.GuardianForceCasts);
-            battle = RoundTrip(battle.Capture());
-        }
-        Assert.Single(battle.QueuedActions);
-        Assert.True(battle.IsGuardianSummonOccupied);
-        Assert.False(battle.CanSelectExpandedGuardianForce(secondActor, second));
+        Assert.False(battle.IsGuardianFormBlockingSummons("other"));
+        Assert.Equal(new ushort[] { 8, 4 }, battle.GuardianForceCasts.Select(cast => cast.RemainingTicks));
+
+        DispatchGuardianForceCasts(battle);
+        DispatchGuardianForceCasts(battle);
+        DispatchExpandedGuardianForceCharges(battle);
+        Assert.Equal("actor", Assert.Single(battle.GuardianForceCasts).ActorId);
+        Assert.Equal("other", Assert.Single(battle.QueuedActions).ActorId);
+        DispatchAction(battle);
+        BattleActionPresentation first = Assert.IsType<BattleActionPresentation>(battle.ActiveAction);
+        Assert.Equal("other", first.ActorId);
+
+        DispatchGuardianForceCasts(battle);
+        DispatchGuardianForceCasts(battle);
+        DispatchExpandedGuardianForceCharges(battle);
+        battle = RoundTrip(battle.Capture());
+        Assert.Empty(battle.GuardianForceCasts);
+        Assert.Equal("actor", Assert.Single(battle.QueuedActions).ActorId);
+        CompleteActionPresentation(battle, battle.ActiveAction!, "First summon completed.", true);
+        DispatchAction(battle);
+        Assert.Equal("actor", Assert.IsType<BattleActionPresentation>(battle.ActiveAction).ActorId);
+    }
+
+    [Fact]
+    public void GuardianFormChargeDoesNotBlockAnotherActorsSummon()
+    {
+        BattleSession battle = new(SummonDefinition(15), BattleAtbMode.Normal);
+        battle.QueueAction("other", "enemy", BattleAbility.GuardianForce, 0);
+        Assert.True(battle.CanRequestGuardianForm("actor", 2));
+        battle.RequestGuardianForm("actor", 2);
+        battle = RoundTrip(battle.Capture());
+        Assert.Equal(BattleGuardianFormPhase.Charging, battle.GetGuardianForm("actor")!.Phase);
+        Assert.False(battle.IsGuardianFormBlockingSummons("other"));
+        Assert.Equal(2, battle.GuardianForceCasts.Count);
     }
 
     [Fact]
@@ -167,10 +169,13 @@ public sealed class BattleGuardianFormLifecycleTests
     }
 
     [Fact]
-    public void LegacyCheckpointWithActiveIfritAndAnotherChargeReportsConflictingOwners()
+    public void ActiveIfritDefersAnAlreadyAcceptedChargeAcrossRestoreUntilReturn()
     {
         BattleDefinition definition = SummonDefinition(19);
         BattleSession battle = ReadySummonForm(definition);
+        Assert.True(battle.IsGuardianFormBlockingSummons("other"));
+        Assert.False(battle.CanSelectExpandedGuardianForce("other", 0));
+        Assert.Throws<InvalidOperationException>(() => battle.QueueAction("other", "enemy", BattleAbility.GuardianForce, 0));
         BattleSnapshot overlap = battle.Capture();
 
         BattleSession classic = new(definition, BattleAtbMode.Normal);
@@ -179,8 +184,19 @@ public sealed class BattleGuardianFormLifecycleTests
         overlap.Combatants[1] = charged.Combatants[1];
         overlap = overlap with { GuardianForceCasts = charged.GuardianForceCasts };
 
-        InvalidDataException error = Assert.Throws<InvalidDataException>(() => RoundTrip(overlap));
-        Assert.Contains("overlapping GF summons", error.Message);
+        battle = RoundTrip(overlap);
+        Assert.Equal((ushort)0, Assert.Single(battle.GuardianForceCasts).RemainingTicks);
+        Assert.False(HasGuardianForceTimeBoundary(battle));
+        DispatchExpandedGuardianForceCharges(battle);
+        Assert.Single(battle.GuardianForceCasts);
+        Assert.Empty(battle.QueuedActions);
+
+        ReturnGuardianForm(battle, Actor(battle), false);
+        Assert.False(battle.IsGuardianFormBlockingSummons("other"));
+        Assert.True(HasGuardianForceTimeBoundary(battle));
+        DispatchExpandedGuardianForceCharges(battle);
+        Assert.Empty(battle.GuardianForceCasts);
+        Assert.Equal("other", Assert.Single(battle.QueuedActions).ActorId);
     }
 
     [Theory]
@@ -714,6 +730,9 @@ public sealed class BattleGuardianFormLifecycleTests
 
     [UnsafeAccessor(UnsafeAccessorKind.Method)]
     private static extern void DispatchExpandedGuardianForceCharges(BattleSession battle);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_HasGuardianForceTimeBoundary")]
+    private static extern bool HasGuardianForceTimeBoundary(BattleSession battle);
 
     [UnsafeAccessor(UnsafeAccessorKind.Method)]
     private static extern void DispatchGuardianFormTransitions(BattleSession battle);

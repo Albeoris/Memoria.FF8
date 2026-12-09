@@ -26,6 +26,7 @@ internal sealed partial class GameWorld : IDisposable
     private readonly IDisposable snapshotPreparation;
     private bool diagnosticAllocationFaulted;
     private FieldRenderer? renderer;
+    private readonly FieldRenderer.BackgroundAtlasCache backgroundAtlases = new();
     private WorldMapScene? worldScene;
     private SpuWaveAudioOutput? spuAudio;
     private int renderWidth = FieldRenderer.Width;
@@ -292,7 +293,7 @@ internal sealed partial class GameWorld : IDisposable
         snapshotPreparation = session.BindSnapshotPreparation(PrepareSnapshot);
     }
 
-    private GameState PrepareSnapshot(GameState state)
+    private GameState PrepareSaveScene(GameState state)
     {
         Events.RequireClosedAbilityShop();
         state = PrepareSceneLightingSnapshot(state);
@@ -300,6 +301,12 @@ internal sealed partial class GameWorld : IDisposable
         {
             throw new NotSupportedException("Diagnostic battle lifecycle persistence is unsupported; retain the declared recipe and restart a fresh process instead.");
         }
+        return state;
+    }
+
+    private GameState PrepareSnapshot(GameState state)
+    {
+        state = PrepareSaveScene(state);
         if (!Events.HasFieldProgram && state.WorldEventState is not null)
         {
             return state with { WorldEventState = Events.CaptureWorldEventState() };
@@ -670,7 +677,13 @@ internal sealed partial class GameWorld : IDisposable
 
     public int RenderWidth => renderWidth;
     public int RenderHeight => renderHeight;
+    internal bool AllocateSoftwareFieldFramebuffer { get; init; } = true;
     internal PixelBounds? FieldContentBounds => renderer?.ContentBounds;
+
+    private FieldRenderer CreateFieldRenderer(FieldAssets field, int width, int height)
+    {
+        return new(field, width, height, AllocateSoftwareFieldFramebuffer) { SharedBackgroundAtlas = backgroundAtlases };
+    }
 
     public bool SetRenderSize(int width, int height)
     {
@@ -680,7 +693,7 @@ internal sealed partial class GameWorld : IDisposable
         }
         if (session.State.Scene != SceneKind.WorldMap)
         {
-            renderer = new FieldRenderer(presentationField ?? Field ?? throw new InvalidOperationException("A field must be loaded before selecting its render target."), width, height);
+            renderer = CreateFieldRenderer(presentationField ?? Field ?? throw new InvalidOperationException("A field must be loaded before selecting its render target."), width, height);
         }
         renderWidth = width;
         renderHeight = height;

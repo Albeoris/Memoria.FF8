@@ -5,6 +5,8 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class BattleHudController
 {
+    internal float PopupFontSize { get; set; } = 10;
+    internal string? PopupFontFamily { get; set; }
     private readonly Queue<BattleEvent> battleMessages = new();
     private int messageEventCursor;
     private bool collectedInitialMessages;

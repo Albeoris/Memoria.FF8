@@ -168,6 +168,98 @@ public sealed class NativePlayerDrawTests
         Assert.Equal(12, battle.Combatants.Single(actor => actor.Id == "fallen").CurrentHp);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void QueuedDrawUsesTheBestLivingDonorWhenTheOriginalDies(bool cast, bool diesDuringWindup)
+    {
+        BattleDefinition definition = Create().Capture().Definition;
+        BattleCombatantDefinition weakSource = definition.Combatants[4] with { NativeDrawSlots = [new(2, 23), new(0, 0), new(0, 0), new(0, 0)] };
+        BattleCombatantDefinition bestSource = weakSource with { Id = "source3", NativeDrawSlots = [new(2, 16), new(0, 0), new(0, 0), new(0, 0)] };
+        BattleSession battle = CreateHosted(definition with { Combatants = [.. definition.Combatants.Take(4), weakSource, bestSource] });
+        BattleSession control = battle.ForkForContinuation();
+        string? recipient = cast ? "ally" : null;
+        byte[] randomBefore = battle.Capture().Random!.Indexes.ToArray();
+        battle.QueueAction("party", "source", BattleAbility.Draw, 2, cast, drawCastTargetId: recipient);
+        control.QueueAction("party", "source3", BattleAbility.Draw, 2, cast, drawCastTargetId: recipient);
+
+        foreach (BattleSession session in new[] { battle, control })
+        {
+            if (diesDuringWindup)
+            {
+                StepHosted(session);
+                Assert.Equal(BattleActionPhase.Windup, session.ActiveAction!.Phase);
+                Assert.Null(session.ActiveAction.NativeDraw);
+            }
+            BattleCombatant source = session.Combatants.Single(actor => actor.Id == "source");
+            source.CurrentHp = 0;
+            source.NativeStatus0 |= 1;
+            Assert.Equal(randomBefore, session.Capture().Random!.Indexes.ToArray());
+            Assert.False(session.KnownMagic!.Contains(2));
+            Assert.DoesNotContain(session.Combatants[0].MagicStocks, stock => stock.Id == 2);
+            Assert.All(session.Combatants.Where(actor => !actor.IsPlayer), actor => Assert.Empty(actor.DrawnMagicIds));
+        }
+
+        BattleSession restored = battle.ForkForContinuation();
+        foreach (BattleSession session in new[] { battle, control, restored })
+        {
+            StepDraw(session);
+            Assert.True(session.ActiveAction is not null, string.Join(" | ", session.Events.Select(entry => $"{entry.Kind}, {entry.ActorId}, {entry.TargetId}, {entry.Message}")));
+            BattleActionPresentation active = Assert.IsType<BattleActionPresentation>(session.ActiveAction);
+            Assert.Equal("source3", active.TargetId);
+            Assert.Equal(recipient, active.DrawCastTargetId);
+            BattleNativeDrawContext draw = Assert.IsType<BattleNativeDrawContext>(active.NativeDraw);
+            Assert.False(draw.Failed);
+            NativeBattleActionPacketsState packets = session.Presentation!.NativeActionPackets;
+            BattleActionHeaderReference header = Assert.IsType<BattleActionHeaderReference>(packets.ActiveHeader);
+            BattleModelOwner target = cast ? new BattlePartyActorModel(new("ally")) : new BattleEnemyActorModel(new("source3"));
+            Assert.Equal(target, Assert.Single(packets.ReadHeaderContacts(header)).Primary.Recipient);
+            Assert.Equal(new byte[] { 2 }, session.Combatants.Single(actor => actor.Id == "source3").DrawnMagicIds);
+            Assert.All(session.Combatants.Where(actor => actor.Id is "source" or "source2"), actor => Assert.Empty(actor.DrawnMagicIds));
+            Assert.Equal(cast ? 0 : draw.Quantity, session.Combatants[0].MagicStocks.FirstOrDefault(stock => stock.Id == 2)?.Count ?? 0);
+            Assert.True(session.KnownMagic!.Contains(2));
+            Complete(session);
+            Assert.Equal("source3", Assert.Single(session.Events, entry => entry.Kind == "Draw").TargetId);
+            Assert.Equal(cast, session.Combatants[1].CurrentHp > 10);
+            Assert.Equal(500, session.Combatants.Single(actor => actor.Id == "source3").CurrentHp);
+        }
+        Assert.Equal(control.Capture().Random!.Indexes.ToArray(), battle.Capture().Random!.Indexes.ToArray());
+        Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void QueuedDrawKeepsTheTargetlessFallbackWhenNoLivingDonorHasTheSpell(bool cast, bool diesDuringWindup)
+    {
+        BattleSession battle = Create();
+        battle.QueueAction("party", "source", BattleAbility.Draw, 2, cast, drawCastTargetId: cast ? "ally" : null);
+        if (diesDuringWindup)
+        {
+            StepHosted(battle);
+            Assert.Equal(BattleActionPhase.Windup, battle.ActiveAction!.Phase);
+        }
+        BattleCombatant source = battle.Combatants.Single(actor => actor.Id == "source");
+        source.CurrentHp = 0;
+        source.NativeStatus0 |= 1;
+        byte[] randomBefore = battle.Capture().Random!.Indexes.ToArray();
+
+        StepDraw(battle);
+
+        Assert.Null(battle.ActiveAction);
+        Assert.Empty(battle.QueuedActions);
+        Assert.False(battle.Combatants[0].IsBusy);
+        Assert.DoesNotContain(battle.Events, entry => entry.Kind == "Draw");
+        Assert.Equal(randomBefore, battle.Capture().Random!.Indexes.ToArray());
+        Assert.False(battle.KnownMagic!.Contains(2));
+        Assert.DoesNotContain(battle.Combatants[0].MagicStocks, stock => stock.Id == 2);
+        Assert.Equal(10, battle.Combatants[1].CurrentHp);
+    }
+
     [Fact]
     public void GuardianForceDrawPreservesSavedHpAndRefreshesBothSourcesOnAdmission()
     {

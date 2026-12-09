@@ -28,7 +28,7 @@ internal sealed partial class BattleHudElement : UiElement
     private bool drewPartyHpGauges;
     private int? requestedPartyStart;
     private bool drewExpandedParty;
-    private bool drewBattleMessage;
+    private UiRect? battleMessageBounds;
     private float Top => Layout.Top;
 
     public BattleHudElement(BattleHudController controller)
@@ -48,9 +48,9 @@ internal sealed partial class BattleHudElement : UiElement
         canvas.Text(value, size * Scale * controller.TextScale, Rect(x, y, width, height), color ?? (muted ? theme.Muted : theme.Foreground));
     }
 
-    private void ChoiceText(IUiCanvas canvas, UiTheme theme, string value, float x, float y, float width, float size, bool muted)
+    private void ChoiceText(IUiCanvas canvas, UiTheme theme, string value, float x, float y, float width, float size, bool muted, UiColor? color = null)
     {
-        canvas.Text(value, size * Scale * controller.TextScale, Rect(x, y, width, 26), muted ? theme.Muted : theme.Foreground, UiAlignment.Start, UiTextFlow.SingleLine);
+        canvas.Text(value, size * Scale * controller.TextScale, Rect(x, y, width, 26), color ?? (muted ? theme.Muted : theme.Foreground), UiAlignment.Start, UiTextFlow.SingleLine);
     }
 
     protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
@@ -69,7 +69,7 @@ internal sealed partial class BattleHudElement : UiElement
     private void DrawPresentation(IUiCanvas canvas, UiTheme theme)
     {
         drewExpandedParty = false;
-        drewBattleMessage = false;
+        battleMessageBounds = null;
         drewPartyHpGauges = theme is VectorUiTheme && controller.ShowBattleHpGauges;
         if (controller.CardSlotsOwnsInput)
         {
@@ -106,21 +106,7 @@ internal sealed partial class BattleHudElement : UiElement
         }
         if (controller.BattleMessageVisible && controller.BattleMessageDocument is { } battleMessage && session.Outcome == BattleOutcome.Active)
         {
-            drewBattleMessage = true;
-            theme.Panel(canvas, Layout.MessagePanel);
-            float messageSize = (controller.BattleMessageIsActionTitle ? 26 : 20) * Scale * controller.TextScale;
-            if (canvas is IBattleMessageCanvas rich)
-            {
-                rich.BattleMessage(battleMessage, messageSize, Layout.MessageText, controller.BattlePresentationSeconds);
-            }
-            else
-            {
-                UiRect bounds = Layout.MessageText;
-                string message = battleMessage.Text;
-                float width = canvas.MeasureText(message, messageSize, bounds.Width).Width;
-                float inset = Math.Max(0, (bounds.Width - width) / 2);
-                canvas.Text(message, messageSize, bounds with { X = bounds.X + inset, Width = bounds.Width - inset }, theme.Foreground, UiAlignment.Center);
-            }
+            battleMessageBounds = TopMessagePopup.Draw(canvas, theme, battleMessage, Bounds, controller.PopupFontSize, controller.PopupFontFamily, controller.BattlePresentationSeconds);
         }
         BattleCombatant? selectedActor = controller.SelectedActor;
         bool canAttack = !controller.CommandMenuHidden && selectedActor is not null && session.Outcome == BattleOutcome.Active;
@@ -260,7 +246,8 @@ internal sealed partial class BattleHudElement : UiElement
                 }
                 else
                 {
-                    ChoiceText(canvas, theme, choices[start + row], 60, y, labelWidth, fontSize / controller.TextScale, unavailable);
+                    UiColor? color = controller.IsGuardianForceCommandChoiceBlocked(start + row) ? theme.ReadableAccent(new UiColor(255, 255, 0)) : null;
+                    ChoiceText(canvas, theme, choices[start + row], 60, y, labelWidth, fontSize / controller.TextScale, unavailable, color);
                 }
                 if (rightArrows[start + row])
                 {

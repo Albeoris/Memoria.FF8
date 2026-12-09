@@ -73,6 +73,7 @@ public sealed class WorldDrawPointInteractionTests
         Assert.True(world.Apply(confirm).Accepted);
         DialogueState choice = Assert.IsType<DialogueState>(world.CurrentDialogue);
         Assert.Equal(-2, choice.MessageId);
+        Assert.Null(world.WorldScene!.ReadDrawPointStockAward(choice));
         Assert.StartsWith("Select the recipient{Line}Skip this point", choice.Text);
         Assert.Equal(choice.LastChoice!.Value + 1, choice.Text.Split("{Line}").Length);
         Assert.Equal(1, choice.CancelChoice);
@@ -100,6 +101,7 @@ public sealed class WorldDrawPointInteractionTests
         Assert.Equal(NativeWorldDrawPointPhase.Acquired, session.State.World.DrawPoint!.Phase);
         DialogueState acquired = Assert.IsType<DialogueState>(world.CurrentDialogue);
         Assert.Equal(-2, acquired.MessageId);
+        Assert.Equal(new DrawPointStockAward(before.Records[party[slot]].CharacterId, point.MagicId, acquisition.Quantity, stock), world.WorldScene!.ReadDrawPointStockAward(acquired));
         Assert.Contains(" added to stock ", acquired.Text);
         Assert.Contains("Localized spell", acquired.Text);
         Assert.Contains(acquisition.Quantity.ToString(CultureInfo.InvariantCulture), acquired.Text);

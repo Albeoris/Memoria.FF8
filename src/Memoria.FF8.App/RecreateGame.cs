@@ -79,7 +79,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
     private readonly GameUi.NoticeWindow noticeWindow = new();
     private double drawPointNoticeSeconds;
     private SceneEventState? drawPointNoticeScene;
-    private (int MagicId, int Acquired, int Stock) drawPointAward;
+    private DrawPointStockAward drawPointAward;
     private bool userPaused;
     private readonly UpdateSaveHandoff updateSave;
 
@@ -776,6 +776,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             ReadTutorialPreferences = ReadCurrentUiPreferences,
             ReadCrossoverCardArt = ReadCrossoverCardArtwork,
+            AllocateSoftwareFieldFramebuffer = options.SoftwareRenderer,
             CaptureEditorPicking = fieldEditor is not null,
             EditorInitialScene = fieldEditor?.StartupScene,
             EditorInitialParty = fieldEditor is null ? null : FieldEditorStartup.FieldParty(options, fieldEditor.TestState),
@@ -790,11 +791,14 @@ internal sealed partial class RecreateGame : GamePresentationHost
         next.ConfigureMovementSpeeds(uiPreferences.FieldMovementSpeedPercent, uiPreferences.WorldMovementSpeedPercent);
         fieldAudio?.Attach(next.Events);
         drawPointNoticeSeconds = 0;
-        next.Events.DrawPointMagicAcquired += award =>
+        next.Events.DrawPointMagicAcquired += _ =>
         {
-            drawPointAward = award;
-            drawPointNoticeScene = next.Events.Scene;
-            drawPointNoticeSeconds = 2.5;
+            if (next.Events.Scene.DrawPointInteraction is { SharedSelection: true } && next.Events.ReadDrawPointStockAward() is { } award)
+            {
+                drawPointAward = award;
+                drawPointNoticeScene = next.Events.Scene;
+                drawPointNoticeSeconds = 2.5;
+            }
         };
         next.WorldVehicleSound += frame => fieldAudio?.PresentWorldVehicleSounds(frame);
         resumeGameplayAudio = session.State.EventState is not null || session.State.DepartingFieldState is not null || session.State.WorldEventState is not null;
@@ -2114,12 +2118,21 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             DrawFieldBars(bounds, bars);
         }
+        DrawPointStockAward? drawPointResult = null;
         if (sceneInspector is null && events is not null && session.State.DebugView?.DialogueVisible != false && DialoguePresentation.CanDraw(session.State.Scene, field?.Id == session.State.FieldId, presentBattle))
         {
             PixelBounds viewport = ViewportLayout.Fit(320, 240, bounds.Width, bounds.Height);
             foreach (DialogueState dialogue in DialoguePresentation.DrawOrder(VisibleDialogues))
             {
-                DrawDialogueUi(bounds, viewport, dialogue, gameTime.TotalGameTime.TotalSeconds);
+                DrawPointStockAward? award = ReadPresentedDrawPointAward(dialogue);
+                if (award is not null)
+                {
+                    drawPointResult = award;
+                }
+                else
+                {
+                    DrawDialogueUi(bounds, viewport, dialogue, gameTime.TotalGameTime.TotalSeconds);
+                }
             }
         }
         if (sceneInspector is null && ActiveBattle is null && session.State.Scene == SceneKind.Field && session.State.ExamTimer is { DisplayEnabled: true } timer)
@@ -2147,19 +2160,25 @@ internal sealed partial class RecreateGame : GamePresentationHost
             DrawGameUi(bounds);
             DrawScene3DPreview(bounds);
         }
-        bool showDrawPointNotice = drawPointNoticeSeconds > 0 && !saveMenu.IsOpen && noticeWindow.RemainingSeconds <= 0 && sceneInspector is null && ActiveBattle is null && session.State.Scene == SceneKind.Field && gameMenus?.IsOpen != true && events?.Scene == drawPointNoticeScene;
+        if (drawPointResult is null && drawPointNoticeSeconds > 0 && noticeWindow.RemainingSeconds <= 0 && sceneInspector is null && ActiveBattle is null && session.State.Scene == SceneKind.Field && session.State.DebugView?.DialogueVisible != false && events?.CurrentDialogue is null && events?.Scene == drawPointNoticeScene)
+        {
+            drawPointResult = drawPointAward;
+        }
+        bool showDrawPointNotice = drawPointResult is not null && !saveMenu.IsOpen && gameMenus?.IsOpen != true;
         if (saveMenu.IsOpen)
         {
             DrawPlayerSaveMenu(bounds, uiScale);
         }
+        else if (showDrawPointNotice && drawPointResult is { } result && world is not null)
+        {
+            EnsureLiveMenuCatalog();
+            string recipient = LiveMenuData.CharacterName(session.State, result.CharacterId, events?.Scene.Names, liveMenuCatalog);
+            string spell = liveMenuCatalog?.MagicName(result.MagicId) ?? world.ValidationAssets.ReadNativeDrawPointCatalog().MagicNames[result.MagicId];
+            DrawNoticeUi(bounds, FormatAuthored("draw-point.stock-award.recipient", "{0} stocked {1} ({2}/100) {3}.", recipient, result.Acquired, result.Stock, spell), false);
+        }
         else if (noticeWindow.Text is { } notice)
         {
             DrawNoticeUi(bounds, notice, false);
-        }
-        else if (showDrawPointNotice && world is not null)
-        {
-            string spell = liveMenuCatalog?.MagicName(drawPointAward.MagicId) ?? world.ValidationAssets.ReadNativeDrawPointCatalog().MagicNames[drawPointAward.MagicId];
-            DrawNoticeUi(bounds, FormatAuthored("draw-point.stock-award", "Stocked {0} ({1}/100) {2}.", drawPointAward.Acquired, drawPointAward.Stock, spell), false);
         }
         if (!showDrawPointNotice)
         {

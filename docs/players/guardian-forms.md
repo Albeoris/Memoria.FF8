@@ -44,6 +44,6 @@ Learned battle commands come from the summoned GF, including item-taught abiliti
 
 The form lasts 30 seconds of advancing battle simulation time. Existing battle pauses also pause its lifetime. Choosing the finisher ends the form early. Expiry schedules the finisher as soon as the form can finish its current action. If a status prevents the finisher, the character returns immediately. Returning consumes the turn and does not refill either HP pool.
 
-The party can summon one GF at a time. A charge reserves the summon until it is interrupted, the classic summon finishes, or the form returns. Other characters can use their normal commands while the summon is occupied.
+Several characters can charge their GFs at once. Ordinary summons execute in sequence. While a character is in Guardian Form, **GF** appears yellow for the other characters. They can use their other commands, and any summons they already started wait for the transformed character to return.
 
 The form's Hell Fire omits the earlier emergence. Press **Escape battle (left)** (default **D / left trigger**) to skip ahead to the falling meteor finale, which plays at normal speed. This uses the existing remappable battle control. Skip preserves earned Boost and completes the attack and cleanup once. The same input skips Brotherly Love to its own finale. It also works for all sixteen ordinary junctionable GF summons. The scene holds its last displayed frame while advancing to the finale, and controls remain responsive. Damage, contact counts and status effects still follow the original attack.

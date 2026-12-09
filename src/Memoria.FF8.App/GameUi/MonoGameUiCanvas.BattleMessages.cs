@@ -5,7 +5,7 @@ namespace Memoria.FF8.GameUi;
 
 internal interface IBattleMessageCanvas
 {
-    void BattleMessage(DialogueDocument document, float size, UiRect bounds, double seconds);
+    void BattleMessage(DialogueDocument document, float size, UiRect bounds, double seconds, string? fontFamily = null);
 }
 
 internal sealed partial class MonoGameUiCanvas
@@ -13,7 +13,7 @@ internal sealed partial class MonoGameUiCanvas
     private sealed record BattleMessageLayout(DialogueVisualLine[] Lines, float LineHeight);
     private readonly Dictionary<(DialogueDocument Document, float Size, float Width, string Family), BattleMessageLayout> battleMessageLayouts = [];
 
-    public void BattleMessage(DialogueDocument document, float size, UiRect bounds, double seconds)
+    public void BattleMessage(DialogueDocument document, float size, UiRect bounds, double seconds, string? fontFamily = null)
     {
         if (document.Binding is { } binding && InspectText is not null)
         {
@@ -28,10 +28,11 @@ internal sealed partial class MonoGameUiCanvas
             DrawNativeBattleMessage(document, size, bounds, seconds);
             return;
         }
-        var key = (document, size, bounds.Width, text.FontFamily);
+        string family = fontFamily ?? text.FontFamily;
+        var key = (document, size, bounds.Width, family);
         if (!battleMessageLayouts.TryGetValue(key, out BattleMessageLayout? layout))
         {
-            using SystemTextMeasurer measure = new(size, text.FontFamily);
+            using SystemTextMeasurer measure = new(size, family);
             layout = new(document.Pages.SelectMany(page => page.Lines).SelectMany(line => DialogueLayout.Wrap(line, bounds.Width, measure.Measure, false, measure.LineHeight, icon => DialogueIconAdvance(icon, measure.LineHeight))).ToArray(), measure.LineHeight);
             if (battleMessageLayouts.Count >= 32)
             {
@@ -57,11 +58,11 @@ internal sealed partial class MonoGameUiCanvas
                 }
                 else if (placed.Run.IsButton)
                 {
-                    ButtonPrompt.Draw(batch, pixel, text, placed.Run.Text, size, new Vector2(bounds.X + x, y), layout.LineHeight, color.A / 255f, text.FontFamily, clip, this);
+                    ButtonPrompt.Draw(batch, pixel, text, placed.Run.Text, size, new Vector2(bounds.X + x, y), layout.LineHeight, color.A / 255f, family, clip, this);
                 }
                 else
                 {
-                    text.DrawWrappedClipped(batch, placed.Run.Text, size, new Vector2(bounds.X + x, y), Math.Max(1, bounds.Width - x), color, clip);
+                    text.DrawWrappedClipped(batch, placed.Run.Text, size, new Vector2(bounds.X + x, y), Math.Max(1, bounds.Width - x), color, clip, family);
                 }
             }
             y += layout.LineHeight;

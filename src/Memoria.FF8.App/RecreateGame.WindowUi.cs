@@ -148,7 +148,7 @@ internal sealed partial class RecreateGame
         {
             if (uiCanvas is not null)
             {
-                noticeWindow.Draw(uiCanvas, uiTheme, bounds.Width, bounds.Height, message);
+                noticeWindow.Draw(uiCanvas, CreateUiTheme(8), bounds.Width, bounds.Height, message, NativeGameFonts ? NativeDialogueLineHeight : uiPreferences.DialogueFontSize, uiPreferences.DialogueFontFamily);
             }
             return;
         }

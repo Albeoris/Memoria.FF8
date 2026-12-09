@@ -108,14 +108,14 @@ public sealed partial class BattleSession
             case BattleAbility.Item:
                 if (IsGuardianCommandBlocked(action.NativeAction))
                 {
-                    throw new InvalidOperationException("Another Guardian Force is already summoned.");
+                    throw new InvalidOperationException("Guardian Forces cannot be summoned while another character is in Guardian Form.");
                 }
                 reservedItemSlot = ConsumeNativeItem(actionId);
                 break;
             case BattleAbility.GuardianForce:
                 if (!CanSelectExpandedGuardianForce(actor.Id, actionId))
                 {
-                    throw new InvalidOperationException("Summoning requires a living junctioned GF, a caster able to charge, and an unoccupied summon slot.");
+                    throw new InvalidOperationException("Summoning requires an available junctioned GF and a caster able to charge.");
                 }
                 break;
             default:

@@ -202,7 +202,7 @@ internal sealed partial class GameWorld
     private void PublishReloadedBattleField(FieldAssets field)
     {
         Field = field;
-        renderer = new FieldRenderer(field, renderWidth, renderHeight);
+        renderer = CreateFieldRenderer(field, renderWidth, renderHeight);
         ResetFieldPresentation();
     }
 

@@ -7,6 +7,29 @@ public sealed partial class BattleSession
     private static bool IsEligibleDrawOpponent(BattleCombatant actor, BattleCombatant source)
         => IsAvailableDrawSource(source) && source.IsPlayer != actor.IsPlayer;
 
+    private (string SourceId, BattleTargetRequest Request) ResolvePlayerDrawTarget(BattleCombatant actor, BattleCombatant source, BattleTargetRequest request, int selection, bool cast)
+    {
+        if ((NativeSavedStatusBits(source) & 1) == 0)
+        {
+            return (source.Id, request);
+        }
+
+        // A queued Stock command can still resolve if another action fills the stock first.
+        int capacity = cast ? 100 : Math.Max(1, GetMagicStockCapacity(actor.Id, selection));
+        BattleCombatant? replacement = null;
+        int bestScore = 0;
+        foreach (BattleCombatant candidate in combatants.Where(candidate => IsEligibleDrawOpponent(actor, candidate) && candidate.NativeDrawSlots.Any(slot => slot.Id == selection)))
+        {
+            int score = NativeBattleDrawRules.SourceScore(capacity, cast, random => PreviewDrawQuantity(actor, candidate, selection, random));
+            if (score > bestScore)
+            {
+                replacement = candidate;
+                bestScore = score;
+            }
+        }
+        return replacement is null ? (source.Id, request) : (replacement.Id, cast ? request : SelectBattleTarget(replacement));
+    }
+
     private void QueuePlayerDraw(string actorId, string sourceId, int selection, bool cast, string? castTargetId, bool strategicEmergencyCure, bool strategicRecovery)
     {
         BattleCombatant actor = GetActor(actorId);

@@ -7,8 +7,10 @@ namespace Memoria.FF8.Assets;
 public sealed partial class GameAssets
 {
     private const long ColdFieldByteLimit = 64L * 1024 * 1024;
+    private const long RevisitableFieldByteLimit = 128L * 1024 * 1024;
     private readonly Dictionary<int, LinkedListNode<CachedField>> fields = [];
     private readonly LinkedList<CachedField> recentFields = [];
+    private CachedField? lastUnpinnedField;
     private long fieldCacheCatalogGeneration = -1;
     private bool disposed;
 
@@ -128,6 +130,10 @@ public sealed partial class GameAssets
         entry.Pins--;
         if (!disposed)
         {
+            if (entry.Pins == 0)
+            {
+                lastUnpinnedField = entry;
+            }
             TrimFieldCache();
         }
     }
@@ -140,8 +146,12 @@ public sealed partial class GameAssets
     private void TrimFieldCache()
     {
         long bytes = MeasureColdFieldBytes();
+        // Keep a recently departed room available for a return crossing even when
+        // its selected texture pack makes it larger than the inspection cache.
+        long limit = lastUnpinnedField is { Pins: 0 } previous && previous.BaseBytes + previous.Textures.EstimateBytes() is > ColdFieldByteLimit and <= RevisitableFieldByteLimit
+            ? RevisitableFieldByteLimit : ColdFieldByteLimit;
         LinkedListNode<CachedField>? node = recentFields.First;
-        while (bytes > ColdFieldByteLimit && node is not null)
+        while (bytes > limit && node is not null)
         {
             LinkedListNode<CachedField>? next = node.Next;
             CachedField entry = node.Value;
@@ -150,6 +160,11 @@ public sealed partial class GameAssets
                 bytes -= entry.BaseBytes + entry.Textures.EstimateBytes();
                 fields.Remove(entry.Field.Id);
                 recentFields.Remove(node);
+                if (ReferenceEquals(lastUnpinnedField, entry))
+                {
+                    lastUnpinnedField = null;
+                    limit = ColdFieldByteLimit;
+                }
                 entry.Textures.Dispose();
             }
             node = next;
@@ -165,6 +180,7 @@ public sealed partial class GameAssets
         }
         recentFields.Clear();
         fields.Clear();
+        lastUnpinnedField = null;
     }
 
     private AssetTextureScope? GetFieldTextureScope(FieldAssets field)

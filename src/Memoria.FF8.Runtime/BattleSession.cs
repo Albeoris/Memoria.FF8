@@ -276,7 +276,7 @@ public sealed partial class BattleSession
 
     private bool HasExpiredGuardianForm => guardianForms?.Values.Any(form => form is { Phase: BattleGuardianFormPhase.Active, RemainingTicks: 0 }) == true;
 
-    private bool HasGuardianForceTimeBoundary => HasExpiredGuardianForm || guardianForceCasts.Values.Any(cast => cast.RemainingTicks == 0 || (byId[cast.ActorId].NativeStatus1 & 0x80000000) == 0);
+    private bool HasGuardianForceTimeBoundary => HasExpiredGuardianForm || guardianForceCasts.Values.Any(IsGuardianForceChargeDispatchable);
 
     private bool ExpandedTimedLimitOwnsInput => nativeShotProcesses.Count != 0 || nativeRenzokukenProcesses.Count != 0 || nativeDuelProcesses.Count != 0;
 
@@ -895,7 +895,7 @@ public sealed partial class BattleSession
     {
         ReconcileExpandedShot();
         ReconcileExpandedDuel();
-        if (expandedHostedEvent is null && ActiveAction is { } active && (!CanRetainBattleActionActor(byId[active.ActorId], active.NativePlayerReaction, active.NativeAiCallbackStage, active.TargetRequest) || active.Phase == BattleActionPhase.Windup && active.MagicCasts.IsDefaultOrEmpty && active.AngelWingCasts.IsEmpty && !CanRetainTargets(active.ActorId, active.TargetId, active.Ability, active.ActionId, active.NativeAction, active.TargetRequest, active.NativeGraphic, active.NativeLimitCallback)))
+        if (expandedHostedEvent is null && ActiveAction is { } active && (!CanRetainBattleActionActor(byId[active.ActorId], active.NativePlayerReaction, active.NativeAiCallbackStage, active.TargetRequest) || active.Phase == BattleActionPhase.Windup && active.MagicCasts.IsDefaultOrEmpty && active.AngelWingCasts.IsEmpty && !CanRetainTargets(active.ActorId, active.TargetId, active.Ability, active.ActionId, active.NativeAction, active.TargetRequest, active.NativeGraphic, active.NativeLimitCallback, active.DrawCast, active.SmartAttack is null)))
         {
             RefundCancelledNativeItem(active);
             CompleteExpandedHostedActionPause();
@@ -926,7 +926,7 @@ public sealed partial class BattleSession
                 continue;
             }
             BattleCombatant actor = byId[command.ActorId];
-            if (CanRetainBattleActionActor(actor, command.NativePlayerReaction, command.NativeAiCallbackStage, command.TargetRequest) && (!command.MagicCasts.IsDefaultOrEmpty || !command.AngelWingCasts.IsEmpty || command.NativeRenzokuken is not null || (command.NativeDuel is not null || command.SmartAttack is not null || RequiresExpandedCompelledReplacement(actor, command)) || CanRetainTargets(command.ActorId, command.TargetId, command.Ability, command.ActionId, command.NativeAction, command.TargetRequest, command.NativeGraphic, command.NativeLimitCallback)))
+            if (CanRetainBattleActionActor(actor, command.NativePlayerReaction, command.NativeAiCallbackStage, command.TargetRequest) && (!command.MagicCasts.IsDefaultOrEmpty || !command.AngelWingCasts.IsEmpty || command.NativeRenzokuken is not null || (command.NativeDuel is not null || command.SmartAttack is not null || RequiresExpandedCompelledReplacement(actor, command)) || CanRetainTargets(command.ActorId, command.TargetId, command.Ability, command.ActionId, command.NativeAction, command.TargetRequest, command.NativeGraphic, command.NativeLimitCallback, command.DrawCast)))
             {
                 actions.Enqueue(command);
             }
@@ -950,7 +950,7 @@ public sealed partial class BattleSession
         }
     }
 
-    private bool CanRetainTargets(string actorId, string targetId, BattleAbility ability, int actionId, BattleNativeAction? native, BattleTargetRequest request, BattleNativeGraphicCommand? graphic, NativeLimitCallback? callback)
+    private bool CanRetainTargets(string actorId, string targetId, BattleAbility ability, int actionId, BattleNativeAction? native, BattleTargetRequest request, BattleNativeGraphicCommand? graphic, NativeLimitCallback? callback, bool drawCast, bool allowDrawRetarget = true)
     {
         if (IsShotCallback(callback))
         {
@@ -960,7 +960,12 @@ public sealed partial class BattleSession
         {
             return nativeDuelProcesses.ContainsKey(actorId);
         }
-        return CanPresentTargetlessAction(callback) || graphic is not null || ExpandedActionTargets(GetActor(actorId), targetId, ability, actionId, request, native).Length != 0;
+        BattleCombatant actor = GetActor(actorId);
+        if (allowDrawRetarget && ability == BattleAbility.Draw && actionId < 64)
+        {
+            (targetId, request) = ResolvePlayerDrawTarget(actor, GetActor(targetId), request, actionId, drawCast);
+        }
+        return CanPresentTargetlessAction(callback) || graphic is not null || ExpandedActionTargets(actor, targetId, ability, actionId, request, native).Length != 0;
     }
 
     private BattleOutcome DetermineOutcome()
@@ -1608,7 +1613,6 @@ public sealed partial class BattleSession
         ValidateNativeDuelControlOwners();
         RestoreNativeBattleUiRandom(snapshot.NativeBattleUiRandom);
         ValidateGuardianFormOwners();
-        ValidateGuardianSummonOwner();
         RestoreNativeScannedModels(snapshot.NativeScannedModels);
         strategicActionUses = snapshot.StrategicActionUses;
         if (snapshot.StrategicSelfBerserk?.Any(actor => !byId.TryGetValue(actor, out BattleCombatant? combatant) || !combatant.IsPlayer) == true)
@@ -1728,7 +1732,9 @@ public sealed partial class BattleSession
         bool formEntry = ability == BattleAbility.GuardianForce && actorId == targetId && GetGuardianForm(actorId) is { Phase: BattleGuardianFormPhase.Charging };
         bool validTargetSide = native || formEntry || ability == BattleAbility.Attack || (ability == BattleAbility.Draw ? actor.IsPlayer != target.IsPlayer : CanSelectEitherTargetSide(FindAction(ability, actionId)) || (actor.IsPlayer == target.IsPlayer) == FindAction(ability, actionId).Allies);
         bool unique = busy.Add(actorId);
-        bool validTarget = renzokuken is not null || graphic is not null || allowDefeatedTarget || FindInvincibilityItem(ability, actionId) is not null || ActionHasValidTarget(targetRequest, graphic);
+        bool defeatedStockDonor = ability == BattleAbility.Draw && actionId < 64 && nativeQueuedCommand == 6 && !target.IsAlive &&
+            targetRequest.Selection is BattleTargetSelection.Explicit drawSelection && drawSelection.Actors.Length == 1 && drawSelection.Actors[0] == TargetActorReference(target);
+        bool validTarget = renzokuken is not null || graphic is not null || allowDefeatedTarget || defeatedStockDonor || FindInvincibilityItem(ability, actionId) is not null || ActionHasValidTarget(targetRequest, graphic);
         if (ability == BattleAbility.GuardianForce && !allowDefeatedTarget)
         {
             validTarget = ExpandedActionTargets(actor, targetId, ability, actionId, targetRequest).Length != 0;

@@ -13,6 +13,12 @@ public sealed partial class BattleHudController
 
     public bool SelectingGuardianFormAction { get; private set; }
     public bool HasGuardianFormCommands => SelectedActor is { } actor && session.GetGuardianForm(actor.Id) is { Phase: BattleGuardianFormPhase.Active, RemainingTicks: > 0 };
+    internal bool IsGuardianForceCommandChoiceBlocked(int index)
+    {
+        return !SelectingAction && !SelectingTarget && !HasGuardianFormCommands && SelectedActor is { } actor &&
+            Commands.ElementAtOrDefault(index) == BattleAbility.GuardianForce && session.IsGuardianFormBlockingSummons(actor.Id);
+    }
+
     public string GuardianFormCommandLabel => HasGuardianFormCommands ? GuardianFormLabel(SelectedGuardianFormCommand) : string.Empty;
     internal bool ShowingGuardianFormList => HasGuardianFormCommands && !SelectingTarget;
     private IReadOnlyList<BattleGuardianFormCommand> GuardianFormCommands => drawingPresentation ? presentationGuardianFormCommands ??= session.GetGuardianFormCommands(SelectedActor!.Id) : session.GetGuardianFormCommands(SelectedActor!.Id);

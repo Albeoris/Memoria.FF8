@@ -247,6 +247,39 @@ public sealed class GpuFieldBackgroundAtlasTests
     }
 
     [Fact]
+    public void Revisited_field_reuses_its_atlas_until_the_background_image_changes()
+    {
+        using InMemoryResourceSource source = new(new ResourceSourceDescriptor("atlas-validation", GameDataEdition.Classic, []));
+        ResourceService resources = new(source);
+        PixelImage original = Solid(16, 16, new(180, 90, 30, 255));
+        TextureBuildContext tileContext = new(new(new ResourceKey("field/atlas"), "floor"), source.Descriptor, 1, "rgba", 16, 16, () => original);
+        AssetHandle<TextureValue> tile = resources.GetTexture(tileContext);
+        FieldAssets field = Field([Tile(0, 0, original) with { Texture = tile }]);
+        FieldRenderer.BackgroundAtlasCache cache = new();
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        Dictionary<int, int> states = [];
+        FieldRenderer originalVisit = new(field, 320, 224, allocateSoftwareFramebuffer: false) { TriangleRenderer = gpu, SharedBackgroundAtlas = cache };
+        originalVisit.Render(states, [], TimeSpan.Zero);
+        PixelImage page = Assert.Single(gpu.PresentedTextureImages);
+        Color[] firstPixels = GpuTestDevice.Read(gpu.Target);
+
+        FieldRenderer repeatVisit = new(field, 320, 224, allocateSoftwareFramebuffer: false) { TriangleRenderer = gpu, SharedBackgroundAtlas = cache };
+        repeatVisit.Render(states, [], TimeSpan.Zero);
+        Assert.Same(page, Assert.Single(gpu.PresentedTextureImages));
+        Assert.Equal(0, gpu.FrameTextureUploads);
+        Assert.Equal(firstPixels, GpuTestDevice.Read(gpu.Target));
+
+        PixelImage replacement = Solid(16, 16, new(20, 100, 160, 255));
+        _ = resources.GetTexture(new(tileContext.Key, tileContext.Source, 2, tileContext.Layout, 16, 16, () => replacement));
+        FieldRenderer updatedVisit = new(field, 320, 224, allocateSoftwareFramebuffer: false) { TriangleRenderer = gpu, SharedBackgroundAtlas = cache };
+        updatedVisit.Render(states, [], TimeSpan.Zero);
+        Assert.NotSame(page, Assert.Single(gpu.PresentedTextureImages));
+        Assert.Equal(1, gpu.FrameTextureUploads);
+        Assert.NotEqual(firstPixels, GpuTestDevice.Read(gpu.Target));
+    }
+
+    [Fact]
     public void Unrelated_texture_publications_keep_subtractive_pages_and_pixels_resident()
     {
         using InMemoryResourceSource source = new(new ResourceSourceDescriptor("atlas-validation", GameDataEdition.Classic, []));

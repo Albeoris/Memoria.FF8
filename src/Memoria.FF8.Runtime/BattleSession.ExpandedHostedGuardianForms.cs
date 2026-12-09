@@ -16,7 +16,7 @@ public sealed partial class BattleSession
     private HostedGuardianFormFrameFacts CaptureExpandedHostedGuardianFormFacts()
     {
         bool hasAction = ActiveAction is not null || resolvingNativeAction is not null || expandedHostedEvent is not null;
-        if (guardianForms?.Values.SingleOrDefault() is not { Phase: not BattleGuardianFormPhase.Charging } form)
+        if (guardianForms?.Values.SingleOrDefault(form => form.Phase != BattleGuardianFormPhase.Charging) is not { } form)
         {
             return new(null, null, hasAction, false);
         }

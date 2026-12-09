@@ -174,7 +174,8 @@ internal sealed partial class NativeBattleFileStagingWorkingOwner
             int count = Math.Min(destination.Length - offset, PageLength - first);
             Span<byte> data = destination.Slice(offset, count);
             Span<bool> known = destinationKnown.Slice(offset, count);
-            if (pages.TryGetValue(pageAddress, out NativeBattleStagingPage? page))
+            bool hasPage = pages.TryGetValue(pageAddress, out NativeBattleStagingPage? page);
+            if (page is not null)
             {
                 page.ReadWithKnownness(first, data, known);
             }
@@ -184,12 +185,34 @@ internal sealed partial class NativeBattleFileStagingWorkingOwner
                 known.Clear();
                 NativeBattleTelemetry.Record(1025, NativeBattleTrafficKind.ZeroFill, count * 2L);
             }
-            for (int index = 0; index < count; index++)
+            ulong end = (ulong)current + (uint)count;
+            foreach (NativeBattleLoaderZeroRegion region in zeros)
             {
-                if (!known[index] && LoaderZero(checked(current + (uint)index)))
+                if (region.Address >= end)
                 {
-                    data[index] = 0;
-                    known[index] = true;
+                    break;
+                }
+                ulong start = Math.Max(current, region.Address);
+                ulong last = Math.Min(end, (ulong)region.Address + (uint)region.Length);
+                if (last <= start)
+                {
+                    continue;
+                }
+                int begin = (int)(start - current);
+                int finish = (int)(last - current);
+                if (!hasPage)
+                {
+                    known[begin..finish].Fill(true);
+                    continue;
+                }
+                // Explicitly written bytes take precedence over implicit loader zeros.
+                for (int index = begin; index < finish; index++)
+                {
+                    if (!known[index])
+                    {
+                        data[index] = 0;
+                        known[index] = true;
+                    }
                 }
             }
             offset += count;
