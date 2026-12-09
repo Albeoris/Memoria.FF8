@@ -2,6 +2,12 @@
 
 These files belong in a native mod with a `mod.json` descriptor. They also serve as typed payloads for reviewed compatibility companions. The engine resolves action, weapon and table identities against the selected game resources.
 
+## Fixed slot pairs in enemy AI
+
+The native battle AI `TARGET` instruction (opcode `0x04`) accepts selectors 228 through 248. They enumerate the 21 pairs of distinct physical slots in order, starting with (0, 1), (0, 2), through (0, 6), then (1, 2) through (1, 6), ending with (5, 6). Slots 0–2 belong to the party and slots 3–6 to enemies. For example, operand 229 requests slots 0 and 2, producing target mask `0x05` for the following action. The action applies its usual target eligibility and replacement rules. If replacement shifts the pair's mask, every occupied physical slot in the resulting mask can receive the action. Vacant positions and bits outside the seven slots produce no contact. An empty result finishes without a hit. AI conditions and target filters retain their own operand meanings.
+
+A compatibility manifest can require `native-battle-ai-slot-pairs-v1` when its selected enemy scripts use these operands.
+
 ## Automatic command selection
 
 Place a rule at `gameplay/command-selection.json`.

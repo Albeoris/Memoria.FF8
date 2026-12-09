@@ -99,6 +99,7 @@ internal static class CompatibilityPackages
         NativeGameplayRules.TargetlessActionFailureCapability,
         NativeGameplayRules.ConsumableReflectCapability,
         NativeGameplayRules.SummonItemRecoveryCapability,
+        "native-battle-ai-slot-pairs-v1",
         "native-battle-model-tables-v1",
         "native-duel-sparse-links-v1",
         NativeGameplayRules.ReturnDamageRoutingCapability,

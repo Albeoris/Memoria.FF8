@@ -19,6 +19,159 @@ public sealed class NativeBattleAiTargetTests
         Assert.Equal(expected, ReadPublishedTargetMask(battle.CaptureForContinuation()));
     }
 
+    [Theory]
+    [InlineData(228, 0, 1)]
+    [InlineData(229, 0, 2)]
+    [InlineData(230, 0, 3)]
+    [InlineData(231, 0, 4)]
+    [InlineData(232, 0, 5)]
+    [InlineData(233, 0, 6)]
+    [InlineData(234, 1, 2)]
+    [InlineData(235, 1, 3)]
+    [InlineData(236, 1, 4)]
+    [InlineData(237, 1, 5)]
+    [InlineData(238, 1, 6)]
+    [InlineData(239, 2, 3)]
+    [InlineData(240, 2, 4)]
+    [InlineData(241, 2, 5)]
+    [InlineData(242, 2, 6)]
+    [InlineData(243, 3, 4)]
+    [InlineData(244, 3, 5)]
+    [InlineData(245, 3, 6)]
+    [InlineData(246, 4, 5)]
+    [InlineData(247, 4, 6)]
+    [InlineData(248, 5, 6)]
+    public void NativePairSelectorsPublishTheirTwoPhysicalSlots(byte selector, byte first, byte second)
+    {
+        BattleSession battle = Create([4, selector], fullRosters: true);
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
+
+        Assert.Equal((ushort)((1 << first) | (1 << second)), ReadPublishedTargetMask(snapshot));
+        AssertPublishedRecipients(snapshot, first, second);
+    }
+
+    [Fact]
+    public void SelectorsAdjacentToPairRangeKeepTheirLocalAndModelMeanings()
+    {
+        BattleSession local = Create([14, 227, 6, 4, 227], fullRosters: true);
+        BattleSession model = Create([4, 249], enemyModel: 233);
+
+        Assert.Equal((ushort)0x40, ReadPublishedTargetMask(local.CaptureForContinuation()));
+        Assert.Equal((ushort)0x08, ReadPublishedTargetMask(model.CaptureForContinuation()));
+    }
+
+    [Theory]
+    [InlineData(229, 0x05, 0)]
+    [InlineData(239, 0x0C, 3)]
+    public void NativePairSelectorsRetainTheirAuthoredMaskWhenOneSlotIsEmpty(byte selector, ushort mask, byte survivor)
+    {
+        BattleSession battle = Create([4, selector]);
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
+
+        Assert.Equal(mask, ReadPublishedTargetMask(snapshot));
+        AssertPublishedRecipients(snapshot, survivor);
+    }
+
+    [Fact]
+    public void NativePairReplacementSkipsTheVacantHalfOfTheShiftedMask()
+    {
+        BattleSession battle = Create([4, 234]);
+        BattleSnapshot checkpoint = battle.CaptureForContinuation();
+        BattleSnapshot restored = RestoreHosted(checkpoint).CaptureForContinuation();
+
+        Assert.Equal(1, ReadPreviousOriginalTarget(battle));
+        Assert.Equal((ushort)0x06, ReadPublishedTargetMask(checkpoint));
+        AssertPublishedRecipients(checkpoint, 0);
+        Assert.Equal((ushort)0x06, ReadPublishedTargetMask(restored));
+        AssertPublishedRecipients(restored, 0);
+    }
+
+    [Fact]
+    public void NativePairReplacementSkipsABitShiftedBeyondThePhysicalBank()
+    {
+        BattleSession battle = Create([4, 245], fullRosters: true, configure: session =>
+        {
+            session.Combatants.Single(actor => actor.Id == "enemy").Untargetable = true;
+            session.Combatants.Single(actor => actor.Id == "enemy-4").Untargetable = true;
+        });
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
+
+        Assert.Equal((ushort)0x48, ReadPublishedTargetMask(snapshot));
+        Assert.Equal(0x90, NativeBattleTargetRequestAdapter.ResolveObservedOriginalWord(0x48, 0x37, disableAutomaticReplacement: false));
+        AssertPublishedRecipients(snapshot, 4);
+    }
+
+    [Fact]
+    public void ExhaustedNativePairWithoutOccupantsCompletesWithoutContacts()
+    {
+        BattleSession battle = Create([4, 234], configure: session => session.Combatants.Single(actor => actor.Id == "party").Untargetable = true);
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
+
+        Assert.Equal(1, ReadPreviousOriginalTarget(battle));
+        Assert.Null(snapshot.ActiveAction);
+        Assert.Equal(0, snapshot.ReadFixturePresentation().NativeActionPackets!.ActionCount);
+        Assert.Empty(snapshot.QueuedActions);
+        Assert.Single(battle.Events, entry => entry.Kind == "ActionComplete" && entry.ActorId == "enemy");
+        Assert.DoesNotContain(battle.Events, entry => entry.Kind == "EffectContact");
+    }
+
+    [Fact]
+    public void NativePairReplacementKeepsTheOccupiedOtherSideInTheShiftedMask()
+    {
+        BattleSession battle = Create([4, 229], fullRosters: true, configure: session =>
+        {
+            session.Combatants.Single(actor => actor.Id == "party").Untargetable = true;
+            session.Combatants.Single(actor => actor.Id == "party-3").Untargetable = true;
+        });
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
+
+        Assert.Equal((ushort)0x05, ReadPublishedTargetMask(snapshot));
+        AssertPublishedRecipients(snapshot, 1, 3);
+    }
+
+    [Theory]
+    [InlineData(false, false, false, false, false)]
+    [InlineData(true, true, false, false, false)]
+    [InlineData(true, false, true, true, false)]
+    [InlineData(true, false, true, false, true)]
+    public void NativePairSelectorsUseTheNormalTargetEligibility(bool active, bool dead, bool hidden, bool untargetable, bool selected)
+    {
+        BattleSession battle = Create([4, 229], fullRosters: true, configure: session =>
+        {
+            BattleCombatant actor = session.Combatants.Single(actor => actor.Id == "party-3");
+            actor.IsActive = active;
+            if (dead)
+            {
+                actor.CurrentHp = 0;
+                actor.NativeStatus0 |= 1;
+            }
+            actor.Hidden = hidden;
+            actor.Untargetable = untargetable;
+        });
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
+
+        Assert.Equal((ushort)0x05, ReadPublishedTargetMask(snapshot));
+        AssertPublishedRecipients(snapshot, selected ? [0, 2] : [0]);
+    }
+
+    [Fact]
+    public void NativePairTargetsKeepBothRecipientsOnEachHitAndAcrossRestore()
+    {
+        BattleSession battle = Create([4, 238], fullRosters: true, hitCount: 2);
+        BattleSnapshot checkpoint = battle.CaptureForContinuation();
+        BattleSession restored = RestoreHosted(checkpoint);
+        BattleSnapshot restoredCheckpoint = restored.CaptureForContinuation();
+
+        Assert.Equal((ushort)0x42, ReadPublishedTargetMask(checkpoint));
+        Assert.Equal((ushort)0x42, ReadPublishedTargetMask(restoredCheckpoint));
+        AssertPublishedRecipients(checkpoint, 1, 6, 1, 6);
+        AssertPublishedRecipients(restoredCheckpoint, 1, 6, 1, 6);
+
+        StepHosted(battle);
+        StepHosted(restored);
+        Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
+    }
+
     [Fact]
     public void RandomAllyGroupSelectorSamplesTheOriginalPartySlots()
     {
@@ -70,11 +223,22 @@ public sealed class NativeBattleAiTargetTests
     [InlineData(203)]
     [InlineData(205)]
     [InlineData(221)]
+    [InlineData(229)]
+    [InlineData(236)]
     public void ExtremaAreComputedWithinTheRequestedPhysicalGroup(byte criterion)
     {
         BattleSession battle = Create([38, 1, 200, 0, criterion]);
 
         Assert.Equal(0, ReadPreviousOriginalTarget(battle));
+    }
+
+    [Fact]
+    public void FilterGroupInPairSelectorRangeStillMatchesTheNativeModel()
+    {
+        BattleSession battle = Create([38, 1, 229, 3, 0], enemyModel: 213);
+
+        Assert.Equal(3, ReadPreviousOriginalTarget(battle));
+        AssertPublishedRecipients(battle.CaptureForContinuation(), 3);
     }
 
     [Theory]
@@ -194,17 +358,24 @@ public sealed class NativeBattleAiTargetTests
         return Assert.Single(snapshot.LogicalContinuation!.Operations.Operations.OfType<BattleSession.ExpandedHostedInvocation>());
     }
 
+    private static void AssertPublishedRecipients(BattleSnapshot snapshot, params byte[] slots)
+    {
+        NativeBattleActionPacketsState packets = snapshot.ReadFixturePresentation().NativeActionPackets!;
+        BattleActionHeaderReference header = Assert.IsType<BattleActionHeaderReference>(packets.ActiveHeader);
+        Assert.Equal(slots.Select(slot => packets.ModelAliases.DecodeLiteral(slot)), packets.ReadHeaderContacts(header).Select(contact => contact.Primary.Recipient));
+    }
+
     private static int ReadPreviousOriginalTarget(BattleSession battle)
     {
         BattlePreviousTarget? previous = battle.Combatants.Single(actor => actor.Id == "enemy").PreviousAiTarget;
         return Assert.IsType<NativeBattleTargetRequestAdapter.OriginalPreviousOperand>(previous).Operand;
     }
 
-    private static BattleSession Create(byte[] select, ushort partyStatus = 0, int partyHp = 100, bool fullRosters = false, string? lastAttacker = null)
+    private static BattleSession Create(byte[] select, ushort partyStatus = 0, int partyHp = 100, bool fullRosters = false, string? lastAttacker = null, int enemyModel = 1, byte hitCount = 1, Action<BattleSession>? configure = null)
     {
         byte[] initial = [.. select, 3, 1, 6, 0];
         NativeBattleAiDefinition ai = new([initial, [0], [0], [0], [0]], Enumerable.Repeat(new NativeBattleAiAbility(0, 0, 0), 48).ToArray(), 0, []);
-        BattleDefinition definition = CreateDefinition(ai, partyStatus, partyHp);
+        BattleDefinition definition = CreateDefinition(ai, partyStatus, partyHp, enemyModel, hitCount);
         if (fullRosters)
         {
             BattleCombatantDefinition ally = definition.Combatants[0];
@@ -225,15 +396,16 @@ public sealed class NativeBattleAiTargetTests
         }
         BattleSession battle = CreateHosted(definition, BattleAtbMode.Normal);
         battle.Combatants.Single(actor => actor.Id == "enemy").LastAttackerId = lastAttacker;
+        configure?.Invoke(battle);
         StepHosted(battle);
         return battle;
     }
 
-    private static BattleDefinition CreateDefinition(NativeBattleAiDefinition ai, ushort partyStatus = 0, int partyHp = 100)
+    private static BattleDefinition CreateDefinition(NativeBattleAiDefinition ai, ushort partyStatus = 0, int partyHp = 100, int enemyModel = 1, byte hitCount = 1)
     {
         BattleNativeAction action = new(2, 1, 1, 1)
         {
-            MagicId = 1, AttackType = 2, Power = 0, HitCount = 1, TargetFlags = 0, AttackFlags = 1, DamagePresentation = 0, Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [], SupplementalRecord = []
+            MagicId = 1, AttackType = 2, Power = 0, HitCount = hitCount, TargetFlags = 0, AttackFlags = 1, DamagePresentation = 0, Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [], SupplementalRecord = []
         };
         return new()
         {
@@ -243,7 +415,7 @@ public sealed class NativeBattleAiTargetTests
             [
                 Party() with { CurrentHp = partyHp, NativeStatus0 = partyStatus },
                 .. (partyHp == 0 ? new BattleCombatantDefinition[] { Party() with { Id = "living-party", ModelId = 2 } } : []),
-                Enemy(ai)
+                Enemy(ai) with { ModelId = enemyModel }
             ]
         };
     }

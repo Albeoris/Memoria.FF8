@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Albeoris.Games.FF8.KernelBin;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
@@ -201,6 +202,107 @@ public sealed class NativeGuardianForceAbilityIdentityMapTests
         Assert.True(returned.GuardianForces[0].HasLearnedAbility(57));
         Assert.False(returned.GuardianForces[0].HasLearnedAbility(22));
         Assert.Equal((byte)0, returned.GuardianForces[0].AbilityProgress[1]);
+    }
+
+    [Fact]
+    public void ForeignNewGameTranslatesEveryGuardianLearnedBankAndLearningTarget()
+    {
+        using GameAssets installed = new(TestResources.GameDirectory);
+        byte[] sourceKernel = File.ReadAllBytes(TestResources.FixturePath("gf-identity-source-kernel"));
+        byte[] sourceInitial = File.ReadAllBytes(TestResources.FixturePath("gf-identity-source-init"));
+        NativeGuardianForceAbilityIdentityMap map = ReadMap("gf-identity-map");
+        NativeCharacterVitals started = ReadSelectedNewGame(installed, sourceKernel, sourceInitial, map);
+        Dictionary<int, int> identities = map.Rules.ToDictionary(rule => rule.SourceId, rule => rule.CanonicalId);
+        identities.Add(0, 0);
+        identities.Add(byte.MaxValue, byte.MaxValue);
+        Assert.Empty(started.MenuDefinitions.CanonicalInitializationGuardianForces);
+        for (int id = 0; id < 16; id++)
+        {
+            ReadOnlySpan<byte> row = sourceInitial.AsSpan(68 * id, 68);
+            NativeGuardianForceLearnedBank expected = new(0, 0);
+            for (int source = 0; source < 128; source++)
+            {
+                if ((row[20 + source / 8] & (1 << (source % 8))) != 0)
+                {
+                    expected = expected.Add(identities[source]);
+                }
+            }
+            Assert.Equal(expected, started.GuardianForces[id].LearnedBank);
+            Assert.Equal((byte)identities[row[64]], started.GuardianForces[id].Learning);
+        }
+
+        const int eden = 15;
+        Assert.Equal(131, identities[23]);
+        Assert.Equal("cronos/empty-junction-23", started.MenuDefinitions.FindExtension(131)!.Id);
+        Assert.True(started.GuardianForces[eden].HasLearnedAbility(131));
+        Assert.Equal(23, identities[29]);
+        Assert.Equal((byte)4, started.MenuDefinitions.CommandForAbility(23));
+        Assert.False(started.GuardianForces[eden].HasLearnedAbility(23));
+        Assert.Equal((byte)167, started.GuardianForces[eden].Learning);
+        Assert.Equal("cronos/empty-stat-96", started.MenuDefinitions.FindExtension(185)!.Id);
+        Assert.True(started.GuardianForces[11].HasLearnedAbility(185));
+        Assert.False(started.GuardianForces[11].HasLearnedAbility(96));
+    }
+
+    [Fact]
+    public void ForeignGuardianSaveTransfersOldProfileProgressAndKeepsCurrentProfileProgress()
+    {
+        using GameAssets installed = new(TestResources.GameDirectory);
+        byte[] sourceKernel = File.ReadAllBytes(TestResources.FixturePath("gf-identity-source-kernel"));
+        byte[] sourceInitial = File.ReadAllBytes(TestResources.FixturePath("gf-identity-source-init"));
+        NativeCharacterVitals previous = ReadSelectedNewGame(installed, sourceKernel, sourceInitial, ReadMap("gf-identity-previous-map"));
+        NativeCharacterVitals selected = ReadSelectedNewGame(installed, sourceKernel, sourceInitial, ReadMap("gf-identity-map"));
+        const int doomtrain = 11;
+        const int eden = 15;
+        NativeCharacterVitals progressed = previous.AcquireGuardianForce(doomtrain).AcquireGuardianForce(eden);
+        NativeGuardianForceAbility learning = progressed.GuardianForceAbilities(eden).First(ability => !ability.Learned && ability.RequiredPoints > 1 && ability.Ability != progressed.GuardianForces[eden].Learning);
+        progressed = progressed.SelectGuardianForceLearning(eden, learning.Ability).AwardGuardianForceAbilityPoints(eden, 1);
+        GameplaySaveCharacters oldSave = GameplaySaveCharacters.Capture(progressed);
+        Assert.True(oldSave.GuardianForces[eden].LearnedBank.Has(23));
+        Assert.False(oldSave.GuardianForces[eden].LearnedBank.Has(131));
+        Assert.True(oldSave.GuardianForces[doomtrain].LearnedBank.Has(96));
+
+        NativeCharacterVitals transferred = oldSave.Restore(selected);
+        NativeGuardianForceVital carriedEden = transferred.GuardianForces[eden];
+        NativeGuardianForceVital carriedDoomtrain = transferred.GuardianForces[doomtrain];
+        Assert.True(carriedEden.HasLearnedAbility(23));
+        Assert.False(carriedEden.HasLearnedAbility(131));
+        Assert.Equal((byte)learning.Ability, carriedEden.Learning);
+        Assert.Equal(1, Assert.Single(carriedEden.Progression!.Abilities, ability => ability.Ability == learning.Ability).EarnedPoints);
+        Assert.True(carriedDoomtrain.HasLearnedAbility(96));
+        Assert.True(carriedDoomtrain.HasLearnedAbility(185));
+
+        GameplaySaveCharacters currentSave = GameplaySaveCharacters.Capture(transferred);
+        NativeCharacterVitals restored = currentSave.Restore(selected);
+        foreach (int id in new[] { doomtrain, eden })
+        {
+            GameplaySaveGuardianForce saved = currentSave.GuardianForces[id];
+            NativeGuardianForceVital gf = restored.GuardianForces[id];
+            Assert.Equal(saved.LearnedBank, gf.LearnedBank);
+            Assert.Equal(saved.Learning, gf.Learning);
+            Assert.Equal(saved.AbilityProgress.ToArray(), gf.AbilityProgress.ToArray());
+            Assert.Equal(saved.ForgottenAbilities, gf.ForgottenAbilities);
+        }
+    }
+
+    private static NativeGuardianForceAbilityIdentityMap ReadMap(string fixture)
+    {
+        return JsonSerializer.Deserialize<NativeGuardianForceAbilityIdentityMap>(File.ReadAllBytes(TestResources.FixturePath(fixture)), new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new InvalidDataException("The GF identity fixture must be a JSON object.");
+    }
+
+    private static NativeCharacterVitals ReadSelectedNewGame(GameAssets installed, byte[] sourceKernel, byte[] sourceInitial, NativeGuardianForceAbilityIdentityMap map)
+    {
+        ResourceKey init = new("main/init.out");
+        ResourceKey kernel = new("main/kernel.bin");
+        NormalizedGuardianForceAbilityResources normalized = map.Normalize(sourceKernel, sourceInitial, installed.ReadResource(kernel), installed.ReadResource(init));
+        using IResourceSource source = GameDataSourceFactory.Open(TestResources.GameDirectory);
+        ResourceService resources = new(source);
+        resources.Prepare(null, encodedResources: [new(init, "out", 1, "fixture", normalized.Initialization), new(kernel, "bin", 1, "fixture", normalized.Kernel), new(NativeGuardianForceAbilityResource.Key, "json", 1, "fixture", JsonSerializer.SerializeToUtf8Bytes(normalized.AbilityResource))]).Commit();
+        using GameAssets assets = new(TestResources.GameDirectory, resources: resources);
+        GameSession session = GameSession.CreateColdProcess();
+        session.StartNewGame();
+        session.InitializeNewGameCharacterVitals(assets.ReadNewGameCharacterVitals());
+        return session.State.CharacterVitals!;
     }
 
     private static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));

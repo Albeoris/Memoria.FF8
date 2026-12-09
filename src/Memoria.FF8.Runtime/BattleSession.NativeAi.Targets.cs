@@ -30,8 +30,26 @@ public sealed partial class BattleSession
             },
             >= 220 and <= 227 when actor.AiActorReferences.TryGetValue(selector - 220, out NativeBattleAiActorValue target) => SelectAiActors([GetActor(target.ActorId)]),
             >= 220 and <= 227 => SelectAiActorOperand(unchecked((int)actor.AiVariables[selector - 220]), actor),
+            >= 228 and <= 248 => SelectAiSlotPair(selector - 228),
             _ => ResolveExpandedModelTarget(actor, selector)
         };
+    }
+
+    private AiTargetSelection SelectAiSlotPair(int pairIndex)
+    {
+        // Pairs are ordered by the lower physical slot, then by the higher one.
+        int first = 0;
+        int pairsWithFirst = NativeBattleSlots.Count - 1;
+        while (pairIndex >= pairsWithFirst)
+        {
+            pairIndex -= pairsWithFirst;
+            first++;
+            pairsWithFirst--;
+        }
+
+        int second = first + 1 + pairIndex;
+        NativeBattleTargetRequestAdapter.DeferredOperands slots = new([NativeBattleSlots.Decode(first), NativeBattleSlots.Decode(second)], []);
+        return SelectOriginalAiTargets(new(slots));
     }
 
     private AiTargetSelection SelectAiActor(BattleCombatant actor)

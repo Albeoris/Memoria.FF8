@@ -264,7 +264,15 @@ internal static class NativeBattleTargetRequestAdapter
         DeferredOperands available = SelectOriginalSlots(occupants.Where(entry => entry.Value is { } actor && isAvailable(actor)).Select(entry => entry.Key));
         (DeferredOperands resolved, bool unavailable) = ResolveSelection(operands, available, allowReplacement);
         observe?.Invoke(EncodePositions(Positions(operands)), EncodePositions(Positions(available)), EncodePositions(Positions(resolved)));
-        return (ReadAuthoredTargets(resolved, slot => occupants[slot]), unavailable);
+
+        // A shifted pair can retain a bit for a vacant slot or beyond the physical bank.
+        // Only occupied physical slots in that mask can produce contacts.
+        bool physicalPair = operands.Slots is [var first, var second] && first != second && operands.ReservedPositions.IsEmpty &&
+            NativeBattleSlots.TryEncode(first).HasValue && NativeBattleSlots.TryEncode(second).HasValue;
+        ImmutableArray<BattleActorReference> targets = physicalPair
+            ? resolved.Slots.Select(slot => occupants[slot]).OfType<BattleActorReference>().ToImmutableArray()
+            : ReadAuthoredTargets(resolved, slot => occupants[slot]);
+        return (targets, unavailable);
     }
 
     internal static int ResolveObservedOriginalWord(ushort input, ushort available, bool disableAutomaticReplacement)
