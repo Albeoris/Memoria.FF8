@@ -22,11 +22,24 @@ internal sealed partial class Ff7Scene
     private bool StandaloneSenseScan => displayedEnemyScan is { } scan && !reviewingGuestScanTarget && !ReferenceEquals(mixedCombat?.GuestScan?.Target, scan);
     private Func<string, string, string>? localizeSystemText;
     private Func<string?>? systemTextLanguage;
+    private Func<string, string, string>? localizeGuestSystemText;
+    private Func<string?>? guestSystemTextLanguage;
 
     internal void ConfigureSystemTextLocalization(Func<string, string, string> localize, Func<string?>? language = null)
     {
         localizeSystemText = (key, original) => SystemTextCatalog.TranslateCatalogKey(localize, key, original, language?.Invoke());
         systemTextLanguage = language;
+    }
+
+    internal void ConfigureFf7SystemTextLocalization(Func<string, string, string> localizeOrigin, Func<string?> originLanguage)
+    {
+        localizeGuestSystemText = localizeOrigin;
+        guestSystemTextLanguage = originLanguage;
+        ConfigureSystemTextLocalization((key, original) =>
+        {
+            string? language = originLanguage();
+            return language is not null && language.Equals(installation.Language, StringComparison.OrdinalIgnoreCase) ? localizeOrigin(key, original) : original;
+        }, () => installation.Language);
     }
 
     private bool UpdateEnemyScan(Ff7BattleSession battle, double seconds, bool mouseClicked = false)

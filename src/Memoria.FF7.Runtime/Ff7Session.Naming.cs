@@ -29,7 +29,13 @@ public sealed partial class Ff7Session
         int physical = NamingResources.RecordId(identity);
         Ff7CharacterState original = Progress.Characters.Single(character => character.Id == physical);
         byte[] record = NamingResources.CreateTemplate(identity);
-        Ff7CharacterState initialized = ProjectNamingRecord(original, record, record[1], Ff7NativeSaveSlot.ReadText(record.AsSpan(16, 12)));
+        bool japanese = installation.Language == "ja";
+        string name = japanese ? original.Name : Ff7NativeSaveSlot.ReadText(record.AsSpan(16, 12));
+        if (japanese && !FieldText.TryEncodeName(name, japanese, record.AsSpan(16, 12)))
+        {
+            throw new InvalidDataException("A native FFVII character name does not fit its Japanese save record.");
+        }
+        Ff7CharacterState initialized = ProjectNamingRecord(original, record, record[1], name);
         Ff7Progress prepared = Progress with { Characters = Progress.Characters.Select(character => character.Id == physical ? initialized : character).ToArray() };
         prepared.Validate();
         Progress = prepared;
@@ -48,14 +54,9 @@ public sealed partial class Ff7Session
         string name = original.Name;
         if (nativeName is not null)
         {
-            if (nativeName.Length is < 1 or > 9 || nativeName.Any(character => character is < ' ' or > '~'))
+            if (nativeName.Length is < 1 or > 9 || !FieldText.TryEncodeName(nativeName, installation.Language == "ja", record.AsSpan(16, 12)))
             {
                 throw new ArgumentException("FFVII names require one through nine supported font characters.", nameof(nativeName));
-            }
-            record.AsSpan(16, 12).Fill(byte.MaxValue);
-            for (int index = 0; index < nativeName.Length; index++)
-            {
-                record[16 + index] = (byte)(nativeName[index] - 32);
             }
             name = nativeName;
         }

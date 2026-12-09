@@ -40,7 +40,7 @@ internal sealed partial class Ff7Game
         {
             scene.ShowNotice(exception.Message);
         }
-        playerSaves = new PlayerSaveStore(savePath, directory: launchOptions?.IsolatedPlayerSaveDirectory, originalDirectory: originalDirectory, discoverOriginalSaves: useOriginalSaveBanks, gameDirectory: installation.RootDirectory, game: SessionGame.Ff7);
+        playerSaves = new PlayerSaveStore(savePath, directory: launchOptions?.IsolatedPlayerSaveDirectory, originalDirectory: originalDirectory, discoverOriginalSaves: useOriginalSaveBanks, gameDirectory: installation.RootDirectory, game: SessionGame.Ff7, ff7ResourceLanguage: installation.Language);
         playerSaves.SetQuickSaveCount(scene.PresentationPreferences.QuickSaveCount);
         scene.ConfigureQuickSaveRetention(playerSaves.PreviewQuickSaveCount, (count, confirmedRemovalCount) =>
             playerSaves.CommitQuickSaveCount(count, confirmedRemovalCount, () => scene.PersistQuickSaveRetention(count)));

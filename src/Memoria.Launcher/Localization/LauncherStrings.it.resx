@@ -936,6 +936,9 @@ Se il ripristino dell’aggiornamento non è riuscito, conserva la cartella .mem
   <data name="Dialogs.UseFolder" xml:space="preserve">
     <value>Usa questa cartella</value>
   </data>
+  <data name="Ff7.AutomaticResourceLanguage" xml:space="preserve">
+    <value>Automatico ({0})</value>
+  </data>
   <data name="Ff7.Browse" xml:space="preserve">
     <value>Sfoglia…</value>
   </data>
@@ -965,6 +968,12 @@ Se il ripristino dell’aggiornamento non è riuscito, conserva la cartella .mem
   </data>
   <data name="Ff7.NoInstallation" xml:space="preserve">
     <value>Non è configurata un’installazione delle risorse di FINAL FANTASY VII.</value>
+  </data>
+  <data name="Ff7.NoResourceLanguages" xml:space="preserve">
+    <value>Questa installazione non contiene risorse complete di FINAL FANTASY VII in alcuna lingua.</value>
+  </data>
+  <data name="Ff7.ResourceLanguage" xml:space="preserve">
+    <value>Lingua delle risorse di FINAL FANTASY VII</value>
   </data>
   <data name="Ff7.SaveFailed" xml:space="preserve">
     <value>Impossibile salvare la configurazione di FINAL FANTASY VII: {0}</value>

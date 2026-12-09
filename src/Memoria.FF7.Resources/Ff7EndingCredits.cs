@@ -5,18 +5,17 @@ namespace Memoria.FF7.Resources;
 
 public sealed record Ff7EndingCreditRow(byte Style, int DrawArgument, int CenteredX, int VerticalAdvance, ReadOnlyMemory<byte> Glyphs);
 
-/// <summary>The installed English PC credit roll at its original 640-pixel layout scale.</summary>
+/// <summary>The installed PC credit roll at its original 640-pixel layout scale.</summary>
 public sealed class Ff7EndingCredits
 {
     public const int CanvasWidth = 640;
     public const int CanvasHeight = 480;
-    public const int LastScrollingRow = 528;
+    public const int ScrollWindowRows = 11;
     public const int ScrollUpdatesPerSecond = 39;
     public const int ScrollPixelsPerUpdate = 2;
     public const int RollOutUpdatesPerSecond = 10;
     public const byte CenterCursor = 0x30;
 
-    private const int RowCount = 539;
     private const int RowSize = 64;
     private const byte EndOfGlyphs = 0x7F;
     private readonly int[] glyphWidths;
@@ -28,24 +27,32 @@ public sealed class Ff7EndingCredits
         this.glyphWidths = glyphWidths;
         this.fonts = fonts;
         AfterCreditsTexture = afterCreditsTexture;
+        // The last scrolling window includes the reserved trailing rows.
+        LastScrollingRow = rows.Length - ScrollWindowRows;
         ScrollUpdateCount = rows.Take(LastScrollingRow + 1).Sum(row => (row.VerticalAdvance - 1) / ScrollPixelsPerUpdate + 1);
     }
 
     public IReadOnlyList<Ff7EndingCreditRow> Rows { get; }
     public PcTexture AfterCreditsTexture { get; }
+    public int LastScrollingRow { get; }
     public int ScrollUpdateCount { get; }
 
     public static Ff7EndingCredits Load(Ff7Installation installation)
     {
         ArgumentNullException.ThrowIfNull(installation);
-        if (installation.Language != "en")
+        string archiveName = installation.Language switch
         {
-            throw new NotSupportedException("The native credit roll requires the English PC resource profile.");
-        }
+            "en" => "cr_us.lgp",
+            "de" => "cr_gm.lgp",
+            "es" => "cr_sp.lgp",
+            "fr" => "cr_fr.lgp",
+            "ja" => "cr_as.lgp",
+            _ => throw new NotSupportedException($"The native credit roll does not support language '{installation.Language}'.")
+        };
 
         int[] glyphWidths = Ff7PcExecutableData.ReadEndingCreditGlyphWidths(installation);
-        using LgpArchive archive = LgpArchive.Open(Path.Combine(installation.DataDirectory, "cd", "cr_us.lgp"));
-        Ff7EndingCreditRow[] rows = ReadRows(ReadMember("people.bin", RowCount * RowSize), glyphWidths);
+        using LgpArchive archive = LgpArchive.Open(Path.Combine(installation.DataDirectory, "cd", archiveName));
+        Ff7EndingCreditRow[] rows = ReadRows(ReadMember("people.bin"), glyphWidths);
         string[] fontNames = ["font.tex", "font_ub.tex", "font_ua.tex", "font_s.tex"];
         PcTexture[] fonts = fontNames.Select(name => PcTexture.Read(ReadMember(name))).ToArray();
         PcTexture afterCreditsTexture = PcTexture.Read(ReadMember("after_1.tex"));
@@ -79,12 +86,13 @@ public sealed class Ff7EndingCredits
 
     private static Ff7EndingCreditRow[] ReadRows(ReadOnlySpan<byte> source, int[] glyphWidths)
     {
-        if (source.Length != RowCount * RowSize)
+        int rowCount = source.Length / RowSize;
+        if (rowCount < ScrollWindowRows || source.Length % RowSize != 0)
         {
-            throw new InvalidDataException("The native FFVII English credit roll requires 539 complete 64-byte rows.");
+            throw new InvalidDataException("The native FFVII credit roll requires a complete window of 64-byte rows.");
         }
 
-        Ff7EndingCreditRow[] rows = new Ff7EndingCreditRow[RowCount];
+        Ff7EndingCreditRow[] rows = new Ff7EndingCreditRow[rowCount];
         for (int index = 0; index < rows.Length; index++)
         {
             ReadOnlySpan<byte> row = source.Slice(index * RowSize, RowSize);

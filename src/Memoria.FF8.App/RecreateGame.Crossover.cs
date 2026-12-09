@@ -48,7 +48,7 @@ internal sealed partial class RecreateGame
         return null;
     }
 
-    internal static string? GetFf7InstallationIssue(string? directory)
+    internal static string? GetFf7InstallationIssue(string? directory, string? language = null)
     {
         if (string.IsNullOrWhiteSpace(directory))
         {
@@ -56,7 +56,7 @@ internal sealed partial class RecreateGame
         }
         try
         {
-            Ff7PcExecutableData.LoadForPlay(Ff7Installation.Discover(directory));
+            Ff7PcExecutableData.LoadForPlay(Ff7Installation.Discover(directory, language));
             return null;
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
@@ -110,7 +110,7 @@ internal sealed partial class RecreateGame
         {
             currentMappings = CrossoverSaveAdapter.WithoutExtendedRosterMappings(currentMappings);
         }
-        CrossoverMappingMenu menu = new(GraphicsDevice, Ff7Installation.Discover(options.Ff7GameDirectory!), options.GameDirectory, currentMappings, physicalInput.ReadKeyboard(), physicalInput.ReadMouse(), text, uiCanvas!, () => CreateUiTheme(), destination, suspended?.Records ?? live?.Records, extendedRosterEnabled,
+        CrossoverMappingMenu menu = new(GraphicsDevice, Ff7Installation.Discover(options.Ff7GameDirectory!, options.Ff7ResourceLanguage), options.GameDirectory, currentMappings, physicalInput.ReadKeyboard(), physicalInput.ReadMouse(), text, uiCanvas!, () => CreateUiTheme(), destination, suspended?.Records ?? live?.Records, extendedRosterEnabled,
             () => uiPreferences.TextScale / 100f * uiPreferences.UiFontSize / 24f, LocalizeAuthored);
         menu.Cancelled += CloseCrossoverSetup;
         menu.Confirmed += mappings =>
@@ -151,7 +151,7 @@ internal sealed partial class RecreateGame
 
     private void ConfigureFf7Presentation(Ff7Scene scene)
     {
-        scene.ConfigureSystemTextLocalization(LocalizeUiResource, EffectiveUiLanguage);
+        scene.ConfigureFf7SystemTextLocalization(LocalizeUiResource, EffectiveUiLanguage);
         scene.ConfigureQuickSaveRetention(count => ff7PlayerSaves.PreviewQuickSaveCount(count), CommitQuickSaveRetention);
         scene.PerformanceTraceRequested += StartPerformanceTrace;
         scene.ConfigureDialoguePresentation(() => uiPreferences, text, uiCanvas!, () => CreateUiTheme(), preferences =>
@@ -172,7 +172,7 @@ internal sealed partial class RecreateGame
     private Ff7Scene PrepareFf7Scene(CombinedSessionSave state, GameResourceHost? selectedResources = null)
     {
         GameResourceHost selected = selectedResources ?? ActiveResourceHost;
-        Ff7Installation installation = Ff7Installation.Discover(options.Ff7GameDirectory ?? throw new InvalidOperationException("Select a FINAL FANTASY VII installation before loading this world."));
+        Ff7Installation installation = Ff7Installation.Discover(options.Ff7GameDirectory ?? throw new InvalidOperationException("Select a FINAL FANTASY VII installation before loading this world."), options.Ff7ResourceLanguage);
         Ff7PcExecutableData native = Ff7PcExecutableData.Load(installation);
         string tools = movieClock.ToolsDirectory;
         Ff7Scene scene = new(GraphicsDevice, installation, tools, new Ff7ProjectionDepth(native.FieldNearPlane, native.FieldFarPlane), null, state, audioEnabled: options.AudioEnabled, audioOutput: audioOutput, isolatedSettingsDirectory: options.SettingsDirectory);
@@ -236,7 +236,7 @@ internal sealed partial class RecreateGame
         WorldSwitch transaction = new(current);
         transaction.ToFf7(new(true), payload, CrossoverSaveAdapter.Ff8Codec, () =>
         {
-            using Ff7Session firstVisit = Ff7Session.NewGame(Ff7Installation.Discover(options.Ff7GameDirectory!));
+            using Ff7Session firstVisit = Ff7Session.NewGame(Ff7Installation.Discover(options.Ff7GameDirectory!, options.Ff7ResourceLanguage));
             firstVisit.SetFullCombatEnabled(session.State.FullBattlePlaythrough != false);
             return firstVisit.Capture();
         }, _ =>

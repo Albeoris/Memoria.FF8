@@ -5,7 +5,7 @@ using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
 
-public sealed record NamePromptOptions(int MaximumLength = GameNames.MaximumLength, string? DefaultName = null, UiImageSource? Portrait = null, Func<string, bool>? AcceptsDraft = null);
+public sealed record NamePromptOptions(int MaximumLength = GameNames.MaximumLength, string? DefaultName = null, UiImageSource? Portrait = null, Func<string, bool>? AcceptsDraft = null, bool JapanesePages = false);
 
 internal sealed record DebugNameTarget(int Subject, string Name, string Category);
 
@@ -14,7 +14,14 @@ public sealed partial class MenuController
     private const int NameColumns = 14;
     private const int NameRows = 7;
     private const int NameCells = NameColumns * NameRows;
-    private static readonly (string Title, string Characters)[] NamePages = CreateNamePages();
+    private static readonly (string Title, string Characters)[] DefaultNamePages = CreateNamePages();
+    private static readonly (string Title, string Characters)[] JapaneseNamePages =
+    [
+        ("Hiragana", new string(Enumerable.Range(0x3041, 0x3093 - 0x3041 + 1).Select(value => (char)value).ToArray())),
+        ("Katakana", new string(Enumerable.Range(0x30A1, 0x30F4 - 0x30A1 + 1).Select(value => (char)value).ToArray()) + "・ー"),
+        DefaultNamePages[0]
+    ];
+    private (string Title, string Characters)[] NamePages => _nameOptions?.JapanesePages == true ? JapaneseNamePages : DefaultNamePages;
     private Func<IReadOnlyList<DebugNameTarget>>? _readNames;
     private Action<int, string>? _writeName;
     private Action<string>? _acceptName;
@@ -145,7 +152,9 @@ public sealed partial class MenuController
             string letter = index < characters.Length && characters[index] != '\0' ? characters[index].ToString() : "";
             entries.Add(new MenuEntry("letter-" + index, letter == " " ? "␣" : letter, SystemText("ui.nameinputentries.entry.help.append.this.character", "Append this character."), Action: new MenuAction("name-letter", Value: letter), Enabled: letter.Length > 0 && (_nameOptions?.AcceptsDraft?.Invoke(letter) ?? true)));
         }
-        entries.AddRange(new[] { ("Keyboard", "name-keyboard", ""), ("English", "name-page", "English"), ("Symbols", "name-page", "Symbols"), ("Cyrillic", "name-page", "Cyrillic"), ("Space", "name-letter", " "), ("Confirm", "name-save", ""), ("Delete", "name-delete", ""), ("Default", "name-default", ""), ("Clear", "name-clear", ""), ("Cancel", "menu-back", "") }.Select((entry, index) => new MenuEntry("name-command-" + index, NameCommandLabel(entry.Item1), NameCommandLabel(entry.Item1), Action: new MenuAction(entry.Item2, Value: entry.Item3), Enabled: (index != 9 || !IsNamePrompt) && (entry.Item2 != "name-page" || NamePages.Any(page => page.Title.StartsWith(entry.Item3, StringComparison.Ordinal) && CanSelectNamePage(page.Characters))))));
+        string secondPage = _nameOptions?.JapanesePages == true ? "Hiragana" : "Symbols";
+        string thirdPage = _nameOptions?.JapanesePages == true ? "Katakana" : "Cyrillic";
+        entries.AddRange(new[] { ("Keyboard", "name-keyboard", ""), ("English", "name-page", "English"), (secondPage, "name-page", secondPage), (thirdPage, "name-page", thirdPage), ("Space", "name-letter", " "), ("Confirm", "name-save", ""), ("Delete", "name-delete", ""), ("Default", "name-default", ""), ("Clear", "name-clear", ""), ("Cancel", "menu-back", "") }.Select((entry, index) => new MenuEntry("name-command-" + index, NameCommandLabel(entry.Item1), NameCommandLabel(entry.Item1), Action: new MenuAction(entry.Item2, Value: entry.Item3), Enabled: (index != 9 || !IsNamePrompt) && (entry.Item2 != "name-page" || NamePages.Any(page => page.Title.StartsWith(entry.Item3, StringComparison.Ordinal) && CanSelectNamePage(page.Characters))))));
         return entries;
     }
 

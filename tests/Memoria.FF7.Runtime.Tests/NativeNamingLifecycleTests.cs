@@ -31,6 +31,35 @@ internal static class NativeNamingLifecycleTests
         CheckLegacyMenus(installation, source, resources);
         CheckDirtyStatistics(installation, source, resources);
         CheckConfiguredContinuation(installation);
+        CheckJapaneseNaming(directory);
+    }
+
+    private static void CheckJapaneseNaming(string directory)
+    {
+        Ff7Installation installation;
+        try
+        {
+            installation = Ff7Installation.Discover(directory, "ja");
+        }
+        catch (InvalidDataException)
+        {
+            Console.WriteLine("SKIP Japanese native naming: the selected installation has no Japanese field profile.");
+            return;
+        }
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        Check(original.Progress.Characters[0].Name == "クラウド", "The selected Japanese session must show Cloud's localized default name.");
+        Ff7SessionSave source = original.Capture();
+        foreach (var (identity, expectedDefault, name) in new[] { (6, "ケット・シー", "あア"), (7, "ヴィンセント", "孫必") })
+        {
+            using Ff7Session session = Ff7Session.Restore(installation, source);
+            FieldHostRequest request = Request(identity);
+            Check(!session.Host.Execute(request).Completed, "The Japanese native naming request must wait for input.");
+            Check(session.Progress.Characters[identity].Name == expectedDefault, "The Japanese name prompt lost its localized default.");
+            session.CompleteNamingMenu(request.Id, name);
+            using Ff7Session restored = Ff7Session.Restore(installation, Cold(session.Capture()));
+            Ff7CharacterState renamed = restored.Progress.Characters[identity];
+            Check(renamed.Name == name && Ff7NativeSaveSlot.ReadText(renamed.NativeRecord.AsSpan(16, 12), japanese: true) == name, "The Japanese name must round-trip through its native record and cold restore.");
+        }
     }
 
     private static void CheckHostLifecycle()

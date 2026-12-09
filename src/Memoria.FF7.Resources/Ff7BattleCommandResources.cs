@@ -15,20 +15,16 @@ public sealed class Ff7BattleCommandResources
     public static Ff7BattleCommandResources Load(Ff7Installation installation)
     {
         ArgumentNullException.ThrowIfNull(installation);
-        if (!StringComparer.OrdinalIgnoreCase.Equals(installation.Language, "en"))
-        {
-            throw new NotSupportedException("The battle command text profile requires the original English string tables.");
-        }
         return installation.KernelText.BattleCommands;
     }
 
-    public static Ff7BattleCommandResources Read(ReadOnlySpan<byte> commandNameSection)
+    public static Ff7BattleCommandResources Read(ReadOnlySpan<byte> commandNameSection, bool japanese = false)
     {
         if (commandNameSection.Length < 64 || BinaryPrimitives.ReadUInt16LittleEndian(commandNameSection) != 64)
         {
             throw new InvalidDataException("The command name category requires a directory of 32 entries.");
         }
-        return new(KernelTextArchive.ReadPlainStrings(commandNameSection, 32));
+        return new(KernelTextArchive.ReadPlainStrings(commandNameSection, 32, japanese: japanese));
     }
 
     public string Name(byte command)

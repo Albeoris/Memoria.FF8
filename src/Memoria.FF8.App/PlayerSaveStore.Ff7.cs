@@ -7,6 +7,7 @@ namespace Memoria.FF8;
 internal sealed partial class PlayerSaveStore
 {
     private readonly string? gameDirectory;
+    private readonly string? ff7ResourceLanguage;
     private readonly string? legacyDirectory;
     internal SessionGame Game { get; }
     internal int MaximumSlot => Game == SessionGame.Ff7 ? MemoriaSlotCount + 150 : TotalSlotCount;
@@ -65,7 +66,7 @@ internal sealed partial class PlayerSaveStore
         return Path.Combine(folder, $"save{(slot - MemoriaSlotCount - 1) / 15:00}.ff7");
     }
 
-    private Ff7Installation Ff7Installation => Memoria.FF7.Resources.Ff7Installation.Discover(gameDirectory ?? throw new InvalidOperationException("Select the FINAL FANTASY VII installation first."));
+    private Ff7Installation Ff7Installation => Memoria.FF7.Resources.Ff7Installation.Discover(gameDirectory ?? throw new InvalidOperationException("Select the FINAL FANTASY VII installation first."), ff7ResourceLanguage);
 
     internal CombinedSessionSave LoadFf7(int slot)
     {
@@ -232,7 +233,8 @@ internal sealed partial class PlayerSaveStore
                 {
                     throw new InvalidDataException("The FFVII slot checksum is invalid.");
                 }
-                return new(slot, label, savedUtc?.ToLocalTime(), native.Location + " · " + native.Name + (native.Module == 1 ? "" : " · Native import for this game module is unsupported."), native.Module == 1) { CanCopy = true, ActiveGame = SessionGame.Ff7, SavedAtUtc = savedUtc, PlayTime = TimeSpan.FromSeconds(native.ElapsedSeconds) };
+                bool japanese = ff7ResourceLanguage == "ja";
+                return new(slot, label, savedUtc?.ToLocalTime(), native.ReadLocation(japanese) + " · " + native.ReadName(japanese) + (native.Module == 1 ? "" : " · Native import for this game module is unsupported."), native.Module == 1) { CanCopy = true, ActiveGame = SessionGame.Ff7, SavedAtUtc = savedUtc, PlayTime = TimeSpan.FromSeconds(native.ElapsedSeconds) };
             }
         }
         catch (Exception failure) when (IsUnavailable(failure))

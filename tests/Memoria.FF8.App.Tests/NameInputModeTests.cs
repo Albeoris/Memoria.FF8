@@ -1,3 +1,4 @@
+using Memoria.FF7.Formats;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework.Input;
@@ -70,6 +71,26 @@ public sealed class NameInputModeTests
         menus.BuildView();
         menus.Navigate(MenuInput.Confirm);
         Assert.Equal("A", menus.NameDraft);
+    }
+
+    [Fact]
+    public void Japanese_prompt_accepts_kana_using_controller_pages()
+    {
+        MenuController menus = new() { NamingControllerConnected = true };
+        string? saved = null;
+        menus.OpenNamePrompt(0, "", name => saved = name, new NamePromptOptions(9, AcceptsDraft: text => FieldText.TryEncodeName(text, japanese: true, stackalloc byte[12]), JapanesePages: true));
+        Assert.False(menus.IsTypingName);
+        Choose(menus.Entries.Single(entry => entry.Label == "あ").Id);
+        Choose(menus.Entries.Single(entry => entry.Label == "Katakana").Id);
+        Choose(menus.Entries.Single(entry => entry.Label == "ア").Id);
+        Choose(menus.Entries.Single(entry => entry.Label == "Confirm").Id);
+        Assert.Equal("あア", saved);
+
+        void Choose(string id)
+        {
+            menus.SelectEntry("name-input", id);
+            menus.Navigate(MenuInput.Confirm);
+        }
     }
 
     private static IEnumerable<UiElement> Descendants(UiElement element)

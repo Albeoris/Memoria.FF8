@@ -6,6 +6,16 @@ The Unicode bidirectional-text source under `vendor/Topten.RichTextKit.Bidi` is 
 
 The shared reverb source under `src/Memoria.FF8.Audio/ThirdParty/MeltySynth` is derived from [MeltySynth](https://github.com/sinshu/meltysynth), revision `4ba079c9ee1453b03be7e164d254f48426f0aac3`, under its retained MIT license. Its Freeverb algorithm derives from Jezar's public-domain implementation. The source records the narrow adaptation and includes its license and provenance in published audio payloads.
 
+The FFVII Japanese character-encoding mappings are adapted from [ff7tools](https://github.com/cebix/ff7tools/blob/master/ff7/ff7text.py).
+
+```text
+Copyright (C) Christian Bauer <www.cebix.net>
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+```
+
 The standalone `Memoria.PsfDecoder` audio codec uses the GPLv3 Highly Experimental emulator. It runs as a separate process and is built from the retained source under [vendor/HighlyExperimental](vendor/HighlyExperimental/README.txt). Each game host ships the codec's complete corresponding source, build instructions, GPL license and OpenPSF integration notice in `licenses/psf-decoder-source/`. BIOS images and music are externally supplied resources and are not distributed with the product.
 
 Runtime packages are restored from NuGet at the versions in `Directory.Packages.props`. Their package metadata retains the authors, source and license declarations:

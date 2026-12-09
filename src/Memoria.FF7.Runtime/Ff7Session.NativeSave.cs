@@ -13,7 +13,7 @@ public sealed partial class Ff7Session
         using Ff7Session session = new(installation);
         byte[] data = slot.Encode();
         session.nativeSaveData = data.ToArray();
-        session.Progress = Ff7NativeSaveCodec.ImportProgress(slot, Ff7InitialGameData.Load(installation).NativeData.ToArray());
+        session.Progress = Ff7NativeSaveCodec.ImportProgress(slot, Ff7InitialGameData.Load(installation).NativeData.ToArray(), installation.Language == "ja");
         FieldVariables variables = new(data.AsSpan(0xBA4, 1280).ToArray(), new byte[256]);
         session.LoadField(slot.MapId, variables);
         session.Machine.Initialize();

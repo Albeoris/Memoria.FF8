@@ -3,7 +3,7 @@ namespace Memoria.FF7.Runtime;
 /// <summary>Resolves logical party names without changing their physical progress records.</summary>
 public static class Ff7CharacterDisplayName
 {
-    public static string Resolve(IReadOnlyList<Ff7CharacterState> characters, int identity)
+    public static string Resolve(IReadOnlyList<Ff7CharacterState> characters, int identity, bool japanese = false)
     {
         int record = Ff7NativeCharacterIdentity.RecordId(identity);
         if (identity == 9)
@@ -19,6 +19,6 @@ public static class Ff7CharacterDisplayName
         {
             throw new InvalidDataException("FFVII character name requires its native character record.");
         }
-        return Ff7NativeSaveSlot.ReadText(character.NativeRecord.AsSpan(16, 12));
+        return Ff7NativeSaveSlot.ReadText(character.NativeRecord.AsSpan(16, 12), japanese);
     }
 }

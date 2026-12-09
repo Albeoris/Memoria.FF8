@@ -936,6 +936,9 @@ Memoria は現在のゲームを独立したセーブに保存し、再開しま
   <data name="Dialogs.UseFolder" xml:space="preserve">
     <value>このフォルダーを使用</value>
   </data>
+  <data name="Ff7.AutomaticResourceLanguage" xml:space="preserve">
+    <value>自動（{0}）</value>
+  </data>
   <data name="Ff7.Browse" xml:space="preserve">
     <value>参照…</value>
   </data>
@@ -965,6 +968,12 @@ Memoria は現在のゲームを独立したセーブに保存し、再開しま
   </data>
   <data name="Ff7.NoInstallation" xml:space="preserve">
     <value>FINAL FANTASY VII のリソースのインストール先が設定されていません。</value>
+  </data>
+  <data name="Ff7.NoResourceLanguages" xml:space="preserve">
+    <value>このインストールには、FINAL FANTASY VII の完全な言語リソースがありません。</value>
+  </data>
+  <data name="Ff7.ResourceLanguage" xml:space="preserve">
+    <value>FINAL FANTASY VII のリソース言語</value>
   </data>
   <data name="Ff7.SaveFailed" xml:space="preserve">
     <value>FINAL FANTASY VII の設定を保存できませんでした: {0}</value>

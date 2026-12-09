@@ -1,3 +1,4 @@
+using Memoria.FF7.Formats;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
@@ -41,7 +42,7 @@ internal sealed partial class Ff7Scene
         return accepted;
     }
 
-    private bool UpdateNamingMenu()
+    private bool UpdateNamingMenu(bool controllerConnected)
     {
         if (Session!.Host.Process.Menu is not { Mode: 6, Completed: false } menu)
         {
@@ -53,7 +54,11 @@ internal sealed partial class Ff7Scene
         {
             throw new InvalidOperationException("FFVII naming requires the shared host presentation context.");
         }
-        namingMenus ??= new MenuController();
+        if (namingMenus is null)
+        {
+            namingMenus = new MenuController();
+            ConnectMenuLanguage(namingMenus);
+        }
         namingMenus.Presentation = dialoguePreferences().MenuPresentation;
         if (namingRequest != menu.RequestId)
         {
@@ -62,7 +67,9 @@ internal sealed partial class Ff7Scene
             UiImageSource portrait = identity.PortraitGame == SessionGame.Ff8 ? MappedNamingPortrait(identity.PortraitCharacter) : NativeMenuPortrait(identity.PortraitCharacter);
             namingDraftEdited = false;
             bool presentationOwned = identity.PresentationOwned;
-            namingMenus.OpenNamePrompt(menu.Parameter, identity.Name, name => CompleteIdentityNaming(menu.RequestId, menu.Parameter, name, presentationOwned), new NamePromptOptions(presentationOwned ? GameNames.MaximumLength : 9, presentationOwned ? identity.DefaultName : identity.Name, portrait, value => presentationOwned ? GameNames.IsValidDraft(value) : value.All(character => character is >= ' ' and <= '~')));
+            bool japanese = installation.Language == "ja";
+            namingMenus.NamingControllerConnected = japanese && controllerConnected;
+            namingMenus.OpenNamePrompt(menu.Parameter, identity.Name, name => CompleteIdentityNaming(menu.RequestId, menu.Parameter, name, presentationOwned), new NamePromptOptions(presentationOwned ? GameNames.MaximumLength : 9, presentationOwned ? identity.DefaultName : identity.Name, portrait, value => presentationOwned ? GameNames.IsValidDraft(value) : FieldText.TryEncodeName(value, japanese, stackalloc byte[12]), JapanesePages: japanese));
             namingRequest = menu.RequestId;
         }
         if (semanticInput.MenuVertical != 0)

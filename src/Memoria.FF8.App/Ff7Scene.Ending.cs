@@ -128,7 +128,7 @@ internal sealed partial class Ff7Scene
             }
             endingCreditOffset = 0;
             endingCreditRow++;
-            if (endingCreditRow > Ff7EndingCredits.LastScrollingRow)
+            if (endingCreditRow > credits.LastScrollingRow)
             {
                 endingPhase = Ff7EndingPhase.CreditsRollOut;
                 return;
@@ -194,7 +194,7 @@ internal sealed partial class Ff7Scene
         (Vector2 origin, Vector2 scale) = EndingCreditViewport(bounds);
         device.ScissorRectangle = Rectangle.Intersect(bounds, new Rectangle((int)origin.X, (int)(origin.Y + 62 * scale.Y), (int)(640 * scale.X), (int)(356 * scale.Y)));
         int y = 62 - endingCreditOffset;
-        int end = Math.Min(credits.Rows.Count, endingCreditRow + 11);
+        int end = Math.Min(credits.Rows.Count, endingCreditRow + Ff7EndingCredits.ScrollWindowRows);
         for (int index = endingCreditRow; index < end && y < 418; index++)
         {
             Ff7EndingCreditRow row = credits.Rows[index];

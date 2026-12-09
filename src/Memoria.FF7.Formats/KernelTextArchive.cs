@@ -26,9 +26,9 @@ public static class KernelTextArchive
         return sections.AsReadOnly();
     }
 
-    public static IReadOnlyList<string> ReadPlainStrings(ReadOnlySpan<byte> source, int count, int maximumStringBytes = 65536)
+    public static IReadOnlyList<string> ReadPlainStrings(ReadOnlySpan<byte> source, int count, int maximumStringBytes = 65536, bool japanese = false)
     {
-        IReadOnlyList<ReadOnlyMemory<byte>> expandedStrings = ReadExpandedStrings(source, count, maximumStringBytes);
+        IReadOnlyList<ReadOnlyMemory<byte>> expandedStrings = ReadExpandedStrings(source, count, maximumStringBytes, japanese);
         List<string> strings = new(count);
         foreach (ReadOnlyMemory<byte> expandedString in expandedStrings)
         {
@@ -41,9 +41,9 @@ public static class KernelTextArchive
                 {
                     break;
                 }
-                if (code < 0xE0)
+                if (TryReadGlyph(expanded, ref position, japanese, out string glyph))
                 {
-                    text.Append(FieldText.DecodeEnglishGlyph(code));
+                    text.Append(glyph);
                 }
                 else if (code == 0xF8)
                 {
@@ -62,8 +62,30 @@ public static class KernelTextArchive
         return strings.AsReadOnly();
     }
 
+    public static bool TryReadGlyph(ReadOnlySpan<byte> source, ref int position, bool japanese, out string glyph)
+    {
+        byte code = source[position];
+        if (japanese && (code < 0xE7 || code is >= 0xFA and <= 0xFE))
+        {
+            int bank = code < 0xFA ? 0 : code - 0xF9;
+            if (bank != 0 && ++position >= source.Length)
+            {
+                throw new InvalidDataException("A kernel Japanese glyph is truncated.");
+            }
+            glyph = FieldText.DecodeJapaneseGlyph(bank, source[position]).ToString();
+            return true;
+        }
+        if (!japanese && code < 0xE0)
+        {
+            glyph = FieldText.DecodeEnglishGlyph(code);
+            return true;
+        }
+        glyph = "";
+        return false;
+    }
+
     /// <summary>Expands native dictionary references while preserving text controls and their operands.</summary>
-    public static IReadOnlyList<ReadOnlyMemory<byte>> ReadExpandedStrings(ReadOnlySpan<byte> source, int count, int maximumStringBytes = 65536)
+    public static IReadOnlyList<ReadOnlyMemory<byte>> ReadExpandedStrings(ReadOnlySpan<byte> source, int count, int maximumStringBytes = 65536, bool japanese = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         ArgumentOutOfRangeException.ThrowIfNegative(maximumStringBytes);
@@ -113,7 +135,7 @@ public static class KernelTextArchive
                         {
                             return true;
                         }
-                        int operands = code is >= 0xEA and <= 0xF1 ? 2 : code == 0xF8 ? 1 : 0;
+                        int operands = code is >= 0xEA and <= 0xF1 ? 2 : code == 0xF8 || japanese && code is >= 0xFA and <= 0xFE ? 1 : 0;
                         if (operands > end - position)
                         {
                             throw new InvalidDataException("A kernel text control token is truncated.");

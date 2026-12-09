@@ -76,8 +76,10 @@ public sealed class Ff7NativeSaveSlot
     public bool IsEmpty => data.All(value => value == 0) || BinaryPrimitives.ReadUInt16LittleEndian(data) == 0x4D1D;
     public bool ChecksumValid => BinaryPrimitives.ReadUInt16LittleEndian(data) == ComputeChecksum(data);
     public int Level => data[4];
-    public string Name => ReadText(data.AsSpan(8, 16));
-    public string Location => ReadText(data.AsSpan(0x28, 32));
+    public string Name => ReadName(japanese: false);
+    public string Location => ReadLocation(japanese: false);
+    public string ReadName(bool japanese) => ReadText(data.AsSpan(8, 16), japanese);
+    public string ReadLocation(bool japanese) => ReadText(data.AsSpan(0x28, 32), japanese);
     public uint Gil => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(0x20));
     public uint ElapsedSeconds => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(0x24));
     public ushort Module => BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(0xB94));
@@ -112,8 +114,8 @@ public sealed class Ff7NativeSaveSlot
         return (ushort)(checksum ^ 0xFFFF);
     }
 
-    internal static string ReadText(ReadOnlySpan<byte> source)
+    internal static string ReadText(ReadOnlySpan<byte> source, bool japanese = false)
     {
-        return string.Concat(FieldText.Read(source).Select(token => token.Text));
+        return string.Concat(FieldText.Read(source, japanese).Select(token => token.Text));
     }
 }

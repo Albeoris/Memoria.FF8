@@ -14,8 +14,8 @@
     {
       "id": "ff7",
       "role": "game",
-      "label": "Final Fantasy VII (current English Steam or GOG release)",
-      "help": "Choose the current Steam (app 3837340) or GOG installation root. The folder contains ff7/resources/ff7_1.02/ff7_en.",
+      "label": "Final Fantasy VII (current Steam or GOG release)",
+      "help": "Choose the current Steam (app 3837340) or GOG installation root. All five resource languages use the same verified game data module.",
       "formats": [{ "type": "folder" }],
       "check": { "file": "ff7/resources/ff7_1.02/ff7_en" }
     }
@@ -33,9 +33,30 @@
       "format": "json",
       "file": [{ "path": "{data}/config/ui-settings.json" }],
       "new": { "VSync": "true", "ShowFps": "false", "MusicVolume": "100", "SoundVolume": "100" }
+    },
+    {
+      "id": "launcher",
+      "format": "json",
+      "file": [{ "path": "{data}/config/launcher.json" }],
+      "new": { "Ff7ResourceLanguage": "null" }
     }
   ],
   "settings": [
+    {
+      "id": "ff7-resource-language",
+      "label": "FFVII resource language",
+      "help": "Choose the installed language for Final Fantasy VII.",
+      "in": "launcher",
+      "choices": [
+        { "label": "Automatic", "set": { "Ff7ResourceLanguage": "null" } },
+        { "label": "English", "set": { "Ff7ResourceLanguage": "\"en\"" } },
+        { "label": "Français", "set": { "Ff7ResourceLanguage": "\"fr\"" } },
+        { "label": "Deutsch", "set": { "Ff7ResourceLanguage": "\"de\"" } },
+        { "label": "Español", "set": { "Ff7ResourceLanguage": "\"es\"" } },
+        { "label": "日本語", "set": { "Ff7ResourceLanguage": "\"ja\"" } }
+      ],
+      "defaults": { "Ff7ResourceLanguage": "null" }
+    },
     {
       "id": "vsync",
       "label": "VSync",

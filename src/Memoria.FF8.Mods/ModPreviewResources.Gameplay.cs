@@ -357,7 +357,7 @@ public static partial class ModPreviewResources
         Dictionary<short, (int Formation, SceneBattleEnemy Enemy)> installed = [];
         if (!string.IsNullOrWhiteSpace(profile.Ff7GameDirectory))
         {
-            Ff7Installation installation = Ff7Installation.Discover(profile.Ff7GameDirectory);
+            Ff7Installation installation = Ff7Installation.Discover(profile.Ff7GameDirectory, profile.Ff7ResourceLanguage);
             var selected = document.Enemies.Select(enemy => enemy.EnemyId).ToHashSet();
             foreach (SceneFormation formation in SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path)))
             {

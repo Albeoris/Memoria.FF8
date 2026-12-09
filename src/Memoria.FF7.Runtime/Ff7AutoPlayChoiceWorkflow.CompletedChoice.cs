@@ -1,6 +1,5 @@
 using Memoria.AutoPlay;
 using Memoria.FF7.Events;
-using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Runtime;
 
@@ -105,7 +104,7 @@ public sealed partial class Ff7AutoPlayChoiceWorkflow
                     {
                         acknowledged = Ff7DialogueCursor.Select(dialogue, Choose(dialogue)!.Value);
                     }
-                    branch.Host.UpdateDialogue(Ff7DialogueCursor.Confirm(acknowledged, FieldText.Read(branch.Field.Scripts.Texts[dialogue.Text].Span)));
+                    branch.Host.UpdateDialogue(Ff7DialogueCursor.Confirm(acknowledged, branch.Field.Scripts.ReadText(dialogue.Text)));
                 }
                 branch.SetInput(0, 0);
             }

@@ -9,7 +9,7 @@ namespace Memoria.FF8;
 /// <summary>Read-only FFVII party/inventory projection for the existing shared menu.</summary>
 internal static class Ff7PlayerMenuProjection
 {
-    internal static string? FieldLocationName(Ff7FieldProcess process, IReadOnlyList<ReadOnlyMemory<byte>> texts)
+    internal static string? FieldLocationName(Ff7FieldProcess process, IReadOnlyList<ReadOnlyMemory<byte>> texts, bool japaneseText = false)
     {
         int index = process.MapName;
         if ((uint)index >= texts.Count || index == 0 && !process.MapNameAssigned)
@@ -18,7 +18,7 @@ internal static class Ff7PlayerMenuProjection
         }
         try
         {
-            IReadOnlyList<FieldTextToken> tokens = FieldText.Read(texts[index].Span);
+            IReadOnlyList<FieldTextToken> tokens = FieldText.Read(texts[index].Span, japaneseText);
             if (tokens.Any(token => token.Kind is not (FieldTextTokenKind.Glyph or FieldTextTokenKind.NewLine or FieldTextTokenKind.Color or FieldTextTokenKind.FixedSpacing)))
             {
                 return null;
@@ -32,7 +32,7 @@ internal static class Ff7PlayerMenuProjection
         }
     }
 
-    internal static MenuData Create(Ff7Progress progress, IReadOnlyList<int> party, Ff7CharacterPresentationIdentity identities, IReadOnlyDictionary<int, string> itemNames, IReadOnlyDictionary<int, string> itemDescriptions, string location, TimeSpan elapsed, bool canSave, Func<Ff7CharacterDisplayIdentity, UiImageSource> portrait, IReadOnlyList<Ff7GuestFieldVitalsView>? guests = null)
+    internal static MenuData Create(Ff7Progress progress, IReadOnlyList<int> party, Ff7CharacterPresentationIdentity identities, IReadOnlyDictionary<int, string> itemNames, IReadOnlyDictionary<int, string> itemDescriptions, string location, TimeSpan elapsed, bool canSave, Func<Ff7CharacterDisplayIdentity, UiImageSource> portrait, IReadOnlyList<Ff7GuestFieldVitalsView>? guests = null, bool japaneseText = false)
     {
         MenuData data = new() { Location = location, Currency = progress.Gil, PlayTime = elapsed, SaveAvailable = canSave, ShowSeeDRank = false };
         data.SupportedActions.UnionWith(["ff7-save", "ff7-load", "ff7-world", "ff7-close", "ff7-materia-character", "ff7-materia-slot", "ff7-materia-equip", "ff7-character-menu-select", "ff7-order-apply", "ff7-phs-apply"]);
@@ -45,7 +45,7 @@ internal static class Ff7PlayerMenuProjection
         {
             int recordId = Ff7NativeCharacterIdentity.RecordId(story);
             Ff7CharacterState character = progress.Characters.Single(character => character.Id == recordId);
-            string nativeName = Ff7CharacterDisplayName.Resolve(progress.Characters, story);
+            string nativeName = Ff7CharacterDisplayName.Resolve(progress.Characters, story, japaneseText);
             Ff7CharacterDisplayIdentity identity = identities.Resolve(story, nativeName);
             MenuCharacter display = new() { Id = "ff7-character/" + story, Name = identity.Name, InParty = partyOrder.Contains(story), Portrait = portrait(identity) };
             if (guests?.SingleOrDefault(guest => guest.StoryCharacter == story) is { } guest)

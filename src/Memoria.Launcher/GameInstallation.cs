@@ -113,7 +113,7 @@ internal static class GameInstallationSelection
         return File.Exists(Path.Combine(path, "main.zzz")) || File.Exists(Path.Combine(path, "other.zzz")) || File.Exists(Path.Combine(path, "FFVIII_EN.exe.dat")) ? GameDataEdition.Remastered : GameDataEdition.Classic;
     }
 
-    public static ProcessStartInfo CreateStartInfo(string packageDirectory, string gameDirectory, bool achievementsLocalOnly = false, string? mediaToolsDirectory = null, Memoria.FF8.Platform.GraphicsBackend? graphicsBackend = null, Memoria.FF8.Platform.HostPlatform? hostPlatform = null, string? configurationDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, bool redirectOutput = true, string? ff7GameDirectory = null, bool ff7Debug = false, bool openModManager = false)
+    public static ProcessStartInfo CreateStartInfo(string packageDirectory, string gameDirectory, bool achievementsLocalOnly = false, string? mediaToolsDirectory = null, Memoria.FF8.Platform.GraphicsBackend? graphicsBackend = null, Memoria.FF8.Platform.HostPlatform? hostPlatform = null, string? configurationDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, bool redirectOutput = true, string? ff7GameDirectory = null, bool ff7Debug = false, bool openModManager = false, string? ff7ResourceLanguage = null)
     {
         if (ff7Debug && string.IsNullOrWhiteSpace(ff7GameDirectory))
         {
@@ -138,6 +138,11 @@ internal static class GameInstallationSelection
         {
             result.ArgumentList.Add("--ff7-game-dir");
             result.ArgumentList.Add(Path.GetFullPath(ff7GameDirectory));
+            if (!string.IsNullOrWhiteSpace(ff7ResourceLanguage))
+            {
+                result.ArgumentList.Add("--ff7-resource-language");
+                result.ArgumentList.Add(ff7ResourceLanguage);
+            }
         }
         if (ff7Debug)
         {

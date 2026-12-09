@@ -37,6 +37,7 @@ public sealed record Ff7ResourceLocation(Ff7ResourceRole Role, string Path);
 
 public sealed class Ff7Installation
 {
+    private static readonly string[] OfficialLanguages = ["en", "fr", "de", "es", "ja"];
     private readonly Lazy<Ff7PcExecutableImage> pcExecutableImage;
     private readonly Lazy<Ff7KernelTextCatalog> kernelText;
     private readonly Lazy<Lazy<Ff7MenuPortrait>[]> menuPortraits;
@@ -49,7 +50,7 @@ public sealed class Ff7Installation
         Layout = layout;
         Resources = resources.AsReadOnly();
         pcExecutableImage = new(() => Ff7PcExecutableImage.Load(RootDirectory));
-        kernelText = new(() => new(GetRequired(Ff7ResourceRole.Kernel2).Path));
+        kernelText = new(() => new(GetRequired(Ff7ResourceRole.Kernel2).Path, Language));
         menuPortraits = new(() => Ff7MenuResources.PreparePortraits(this));
     }
 
@@ -73,11 +74,44 @@ public sealed class Ff7Installation
         return Resources.SingleOrDefault(resource => resource.Role == role) ?? throw new InvalidDataException($"FF7 resource role {role} is absent in profile {Layout}/{Language}.");
     }
 
-    public static Ff7Installation Discover(string root, string language = "en")
+    public static IReadOnlyList<string> AvailableLanguages(string root)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
-        ArgumentException.ThrowIfNullOrWhiteSpace(language);
-        (string field, string menu, string world) = language.ToLowerInvariant() switch
+        string fullRoot = ResolveRoot(root);
+        return OfficialLanguages.Select(language => DiscoverResources(fullRoot, language)).Where(installation => installation.Layout == Ff7InstallationLayout.SteamWorkingDirectory && installation.MissingGameplayResources().Length == 0).Select(installation => installation.Language).ToArray();
+    }
+
+    public static Ff7Installation Discover(string root, string? language = "en")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
+        string fullRoot = ResolveRoot(root);
+        Ff7Installation? result = null;
+        if (language is null)
+        {
+            foreach (string candidate in OfficialLanguages)
+            {
+                Ff7Installation installation = DiscoverResources(fullRoot, candidate);
+                if (installation.Layout == Ff7InstallationLayout.SteamWorkingDirectory && installation.MissingGameplayResources().Length == 0)
+                {
+                    result = installation;
+                    break;
+                }
+            }
+        }
+        result ??= DiscoverResources(fullRoot, language?.Trim().ToLowerInvariant() ?? "en");
+        result.GetRequired(Ff7ResourceRole.FieldArchive);
+        result.GetRequired(Ff7ResourceRole.CharacterArchive);
+        return result;
+    }
+
+    internal Ff7ResourceRole[] MissingGameplayResources()
+    {
+        return Enum.GetValues<Ff7ResourceRole>().Except(Resources.Select(resource => resource.Role)).ToArray();
+    }
+
+    private static Ff7Installation DiscoverResources(string fullRoot, string language)
+    {
+        (string field, string menu, string world) = language switch
         {
             "en" => ("flevel.lgp", "menu_us.lgp", "world_us.lgp"),
             "de" => ("gflevel.lgp", "menu_gm.lgp", "world_gm.lgp"),
@@ -86,7 +120,6 @@ public sealed class Ff7Installation
             "ja" => ("jfleve.lgp", "menu_ja.lgp", "world_ja.lgp"),
             _ => throw new NotSupportedException($"FF7 resource language '{language}' is unsupported.")
         };
-        string fullRoot = ResolveRoot(root);
         string nested = Path.Combine(fullRoot, "ff7", "workingdir", "data");
         Ff7InstallationLayout layout = Directory.Exists(nested) ? Ff7InstallationLayout.SteamWorkingDirectory : Ff7InstallationLayout.ClassicPc;
         string data = layout == Ff7InstallationLayout.SteamWorkingDirectory ? nested : Path.Combine(fullRoot, "data");
@@ -103,7 +136,7 @@ public sealed class Ff7Installation
         AddFile(Ff7ResourceRole.MenuArchive, "menu", menu);
         AddFile(Ff7ResourceRole.MovieCameraArchive, "cd", "moviecam.lgp");
         AddFile(Ff7ResourceRole.MidiArchive, "midi", "midi.lgp");
-        string localized = Path.Combine(data, $"lang-{language.ToLowerInvariant()}");
+        string localized = Path.Combine(data, $"lang-{language}");
         AddLocalized(Ff7ResourceRole.Kernel, "kernel", "kernel.bin");
         AddLocalized(Ff7ResourceRole.Kernel2, "kernel", "kernel2.bin");
         AddLocalized(Ff7ResourceRole.Window, "kernel", "window.bin");
@@ -115,10 +148,7 @@ public sealed class Ff7Installation
         AddFile(Ff7ResourceRole.SoundIndex, "sound", "audio.fmt");
         AddDirectory(Ff7ResourceRole.Movies, Path.Combine(data, "movies"));
         AddDirectory(Ff7ResourceRole.Music, Directory.Exists(Path.Combine(data, "music_ogg")) ? Path.Combine(data, "music_ogg") : Path.Combine(data, "music"));
-        Ff7Installation result = new(fullRoot, data, language.ToLowerInvariant(), layout, resources);
-        result.GetRequired(Ff7ResourceRole.FieldArchive);
-        result.GetRequired(Ff7ResourceRole.CharacterArchive);
-        return result;
+        return new(fullRoot, data, language, layout, resources);
 
         void AddFile(Ff7ResourceRole role, string directory, string name)
         {
@@ -136,7 +166,7 @@ public sealed class Ff7Installation
             {
                 resources.Add(new Ff7ResourceLocation(role, path));
             }
-            else
+            else if (layout == Ff7InstallationLayout.ClassicPc)
             {
                 AddFile(role, directory, name);
             }
@@ -163,7 +193,11 @@ public sealed class Ff7Installation
         {
             directory = parent;
         }
-        DirectoryInfo? engineDirectory = directory.Name.Equals("workingdir", StringComparison.OrdinalIgnoreCase) ? directory.Parent : directory;
+        if (directory.Name.Equals("ff7_1.02", StringComparison.OrdinalIgnoreCase) && directory.Parent is DirectoryInfo resources && resources.Name.Equals("resources", StringComparison.OrdinalIgnoreCase))
+        {
+            directory = resources;
+        }
+        DirectoryInfo? engineDirectory = directory.Name.Equals("workingdir", StringComparison.OrdinalIgnoreCase) || directory.Name.Equals("resources", StringComparison.OrdinalIgnoreCase) ? directory.Parent : directory;
         if (engineDirectory?.Name.Equals("ff7", StringComparison.OrdinalIgnoreCase) == true && engineDirectory.Parent is DirectoryInfo installation
             && Directory.Exists(Path.Combine(installation.FullName, "ff7", "workingdir", "data")))
         {

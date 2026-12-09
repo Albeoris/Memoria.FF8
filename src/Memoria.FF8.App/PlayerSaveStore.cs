@@ -53,10 +53,11 @@ internal sealed partial class PlayerSaveStore
     private readonly object cacheGate = new();
     private int quickSaveCount = DefaultQuickSaveCount;
 
-    public PlayerSaveStore(string researchCheckpoint, string? directory = null, Func<GameState, string?>? locationName = null, string? originalDirectory = null, Func<string, GameState>? loadOriginal = null, bool discoverOriginalSaves = true, Func<string, GameState>? loadMemoria = null, string? gameDirectory = null, SessionGame game = SessionGame.Ff8)
+    public PlayerSaveStore(string researchCheckpoint, string? directory = null, Func<GameState, string?>? locationName = null, string? originalDirectory = null, Func<string, GameState>? loadOriginal = null, bool discoverOriginalSaves = true, Func<string, GameState>? loadMemoria = null, string? gameDirectory = null, SessionGame game = SessionGame.Ff8, string? ff7ResourceLanguage = null)
     {
         Game = game;
         this.gameDirectory = gameDirectory;
+        this.ff7ResourceLanguage = ff7ResourceLanguage;
         legacyDirectory = game == SessionGame.Ff7 ? Path.GetFullPath(directory ?? DefaultDirectory) : null;
         string root = Path.GetFullPath(directory ?? DefaultDirectory);
         this.directory = game == SessionGame.Ff7 ? Path.Combine(root, "ff7") : root;

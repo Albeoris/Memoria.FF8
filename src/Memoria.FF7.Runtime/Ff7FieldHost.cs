@@ -427,7 +427,7 @@ public sealed partial class Ff7FieldHost : IFieldHost
         {
             throw new ArgumentOutOfRangeException(nameof(selected));
         }
-        UpdateDialogue(Ff7DialogueCursor.Confirm(dialogue with { Selected = selected }, FieldText.Read(field.Scripts.Texts[dialogue.Text].Span)));
+        UpdateDialogue(Ff7DialogueCursor.Confirm(dialogue with { Selected = selected }, field.Scripts.ReadText(dialogue.Text)));
     }
 
     public Ff7FieldProcess Capture()

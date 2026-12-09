@@ -6,6 +6,8 @@ public sealed class Ff7PcExecutableImageTests
     [InlineData("ff7")]
     [InlineData("ff7/workingdir")]
     [InlineData("ff7/workingdir/data")]
+    [InlineData("ff7/resources")]
+    [InlineData("ff7/resources/ff7_1.02")]
     public void InstalledSubdirectoryResolvesTheSameRuntimeProfile(string subdirectory)
     {
         string? installed = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -18,6 +20,27 @@ public sealed class Ff7PcExecutableImageTests
         Assert.Equal(expected.Resources, actual.Resources);
         Assert.Equal(Ff7InstallationLayout.SteamWorkingDirectory, actual.Layout);
         Assert.Equal(Ff7PcExecutableData.LoadForPlay(expected).InitialField, Ff7PcExecutableData.LoadForPlay(actual).InitialField);
+    }
+
+    [Theory]
+    [InlineData("en", "flevel.lgp", "menu_us.lgp", "world_us.lgp")]
+    [InlineData("fr", "fflevel.lgp", "menu_fr.lgp", "world_fr.lgp")]
+    [InlineData("de", "gflevel.lgp", "menu_gm.lgp", "world_gm.lgp")]
+    [InlineData("es", "sflevel.lgp", "menu_sp.lgp", "world_sp.lgp")]
+    [InlineData("ja", "jfleve.lgp", "menu_ja.lgp", "world_ja.lgp")]
+    public void InstalledResourceLanguageResolvesItsArchivesAndSharedNativeProfile(string language, string field, string menu, string world)
+    {
+        string? installed = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(installed), "Select original FFVII resources for the executable-image check.");
+        Assert.Contains(language, Ff7Installation.AvailableLanguages(installed!));
+        Ff7Installation actual = Ff7Installation.Discover(installed!, language);
+
+        Assert.Equal(language, actual.Language);
+        Assert.Equal(field, Path.GetFileName(actual.GetRequired(Ff7ResourceRole.FieldArchive).Path));
+        Assert.Equal(menu, Path.GetFileName(actual.GetRequired(Ff7ResourceRole.MenuArchive).Path));
+        Assert.Equal(world, Path.GetFileName(actual.GetRequired(Ff7ResourceRole.WorldArchive).Path));
+        Assert.Equal(Path.Combine(actual.DataDirectory, $"lang-{language}", "kernel", "kernel2.bin"), actual.GetRequired(Ff7ResourceRole.Kernel2).Path);
+        Assert.Equal(116, Ff7PcExecutableData.LoadForPlay(actual).InitialField);
     }
 
     [Fact]

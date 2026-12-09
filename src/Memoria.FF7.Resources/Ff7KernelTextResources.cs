@@ -15,16 +15,7 @@ public sealed class Ff7KernelTextResources
 
     public static Ff7KernelTextResources Load(Ff7Installation installation)
     {
-        RequireEnglish(installation);
-        return installation.KernelText.Items;
-    }
-
-    internal static void RequireEnglish(Ff7Installation installation)
-    {
         ArgumentNullException.ThrowIfNull(installation);
-        if (!StringComparer.OrdinalIgnoreCase.Equals(installation.Language, "en"))
-        {
-            throw new NotSupportedException("This kernel menu text profile requires the original English string tables.");
-        }
+        return installation.KernelText.Items;
     }
 }

@@ -34,36 +34,41 @@ public sealed class Ff7BattleSystemMessages
 
     public static Ff7BattleSystemMessages Load(Ff7Installation installation)
     {
-        Ff7KernelTextResources.RequireEnglish(installation);
+        ArgumentNullException.ThrowIfNull(installation);
         return installation.KernelText.BattleSystemMessages;
     }
 
     /// <summary>Reads the original 128-entry battle system text category and its single-argument economy templates.</summary>
-    public static Ff7BattleSystemMessages Read(ReadOnlySpan<byte> systemMessageSection, IReadOnlyDictionary<int, string> itemNames)
+    public static Ff7BattleSystemMessages Read(ReadOnlySpan<byte> systemMessageSection, IReadOnlyDictionary<int, string> itemNames, bool japanese = false)
     {
         ArgumentNullException.ThrowIfNull(itemNames);
         if (systemMessageSection.Length < 256 || BinaryPrimitives.ReadUInt16LittleEndian(systemMessageSection) != 256)
         {
             throw new InvalidDataException("The battle system text category requires its original 128-entry directory.");
         }
-        IReadOnlyList<ReadOnlyMemory<byte>> strings = KernelTextArchive.ReadExpandedStrings(systemMessageSection, 128);
+        IReadOnlyList<ReadOnlyMemory<byte>> strings = KernelTextArchive.ReadExpandedStrings(systemMessageSection, 128, japanese: japanese);
         Dictionary<int, Template> templates = new()
         {
-            [PlayerStealSucceeded] = ReadTemplate(strings[PlayerStealSucceeded].Span, 0xEB),
-            [PlayerStealFailed] = ReadTemplate(strings[PlayerStealFailed].Span, null),
-            [PlayerNothingToSteal] = ReadTemplate(strings[PlayerNothingToSteal].Span, null),
-            [EscapeSpellBlocked] = ReadTemplate(strings[EscapeSpellBlocked].Span, null),
-            [MorphSucceeded] = ReadTemplate(strings[MorphSucceeded].Span, 0xEB),
-            [MimeWrongLimit] = ReadTemplate(strings[MimeWrongLimit].Span, 0xED, secondToken: 0xEE),
-            [MimeNothing] = ReadTemplate(strings[MimeNothing].Span, 0xED),
-            [ManipulateFailed] = ReadTemplate(strings[ManipulateFailed].Span, null),
-            [ManipulateSucceeded] = ReadTemplate(strings[ManipulateSucceeded].Span, 0xED, enemyOccurrence: true)
+            [PlayerStealSucceeded] = Read(PlayerStealSucceeded, 0xEB),
+            [PlayerStealFailed] = Read(PlayerStealFailed, null),
+            [PlayerNothingToSteal] = Read(PlayerNothingToSteal, null),
+            [EscapeSpellBlocked] = Read(EscapeSpellBlocked, null),
+            [MorphSucceeded] = Read(MorphSucceeded, 0xEB),
+            [MimeWrongLimit] = Read(MimeWrongLimit, 0xED, secondToken: 0xEE),
+            [MimeNothing] = Read(MimeNothing, 0xED),
+            [ManipulateFailed] = Read(ManipulateFailed, null),
+            [ManipulateSucceeded] = Read(ManipulateSucceeded, 0xED, enemyOccurrence: true)
         };
         for (int index = ItemReceived; index <= GilStolen; index++)
         {
-            templates.Add(index, ReadTemplate(strings[index].Span, index < GilReceived ? (byte)0xEB : (byte)0xEC));
+            templates.Add(index, Read(index, index < GilReceived ? (byte)0xEB : (byte)0xEC));
         }
         return new(templates, itemNames);
+
+        Template Read(int index, byte? token, bool enemyOccurrence = false, byte? secondToken = null)
+        {
+            return ReadTemplate(strings[index].Span, token, japanese, enemyOccurrence, secondToken);
+        }
     }
 
     public string? ItemName(ushort id) => itemNames.GetValueOrDefault(id);
@@ -117,7 +122,7 @@ public sealed class Ff7BattleSystemMessages
         return string.Concat(template.Prefix, argument, template.Suffix);
     }
 
-    private static Template ReadTemplate(ReadOnlySpan<byte> source, byte? expectedToken, bool enemyOccurrence = false, byte? secondToken = null)
+    private static Template ReadTemplate(ReadOnlySpan<byte> source, byte? expectedToken, bool japanese, bool enemyOccurrence, byte? secondToken)
     {
         StringBuilder text = new();
         string? prefix = null;
@@ -137,9 +142,9 @@ public sealed class Ff7BattleSystemMessages
                 }
                 return middle is null ? new(prefix, text.ToString()) : new(prefix, middle, text.ToString());
             }
-            if (code < 0xE0)
+            if (KernelTextArchive.TryReadGlyph(source, ref position, japanese, out string glyph))
             {
-                text.Append(FieldText.DecodeEnglishGlyph(code));
+                text.Append(glyph);
             }
             else if (code == 0xF8)
             {

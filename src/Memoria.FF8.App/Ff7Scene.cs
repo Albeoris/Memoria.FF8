@@ -43,8 +43,6 @@ internal sealed partial class Ff7Scene : IDisposable
     private Ff7FieldRenderer? renderer;
     private long renderedGeneration = -1;
     private double tickRemainder;
-    private static readonly string[] TitleChoices = ["New Game", "Continue", "Config"];
-    private static readonly string[] TitleChoicesWithReturn = ["New Game", "Continue", "Config", "Return to FFVIII"];
     private int titleSelection;
     private bool debugMenu => debugRoom?.IsOpen == true;
     private readonly NoticeWindow noticeWindow = new();
@@ -337,7 +335,7 @@ internal sealed partial class Ff7Scene : IDisposable
             UpdateAudio();
             if (autoPlay?.Running != true || autoPlay.Paused)
             {
-                if (Session.World is null && UpdateNamingMenu())
+                if (Session.World is null && UpdateNamingMenu(pad.IsConnected))
                 {
                     return;
                 }
@@ -793,7 +791,9 @@ internal sealed partial class Ff7Scene : IDisposable
     private void DrawTitle(SpriteBatch batch, Rectangle windowBounds)
     {
         SystemTextRenderer text = dialogueText ?? throw new InvalidOperationException("FFVII title requires shared text presentation.");
-        string[] choices = CanResumeMixedOrigin ? TitleChoicesWithReturn : TitleChoices;
+        string[] choices = CanResumeMixedOrigin
+            ? [DebugText("title.new-game", "New Game"), DebugText("title.continue", "Continue"), DebugText("title.config", "Config"), DebugText("ff7.title.return-ff8", "Return to FFVIII")]
+            : [DebugText("title.new-game", "New Game"), DebugText("title.continue", "Continue"), DebugText("title.config", "Config")];
         float size = Math.Min(windowBounds.Height * 0.044f, windowBounds.Width * 0.06f);
         float rowHeight = windowBounds.Height * (CanResumeMixedOrigin ? 0.058f : 0.074f);
         // The FFVII wordmark underline ends at y = 568 in the artwork's 900-unit design height.

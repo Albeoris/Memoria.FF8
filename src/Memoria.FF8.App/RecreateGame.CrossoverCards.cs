@@ -17,7 +17,7 @@ internal sealed partial class RecreateGame
         {
             try
             {
-                crossoverCardInstallation = Ff7Installation.Discover(directory);
+                crossoverCardInstallation = Ff7Installation.Discover(directory, options.Ff7ResourceLanguage);
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or NotSupportedException)
             {

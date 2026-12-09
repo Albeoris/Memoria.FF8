@@ -47,6 +47,7 @@ public sealed record ModPreviewResourcesProfile(string GameDirectory, string? Mo
     public Func<FieldAssets, IReadOnlyList<FieldBackgroundPatch>, PixelImage>? RenderFieldPatch { get; init; }
     public Func<FieldAssets, FieldAssets, IReadOnlyList<FieldScenePatch>, Func<int, FieldAssets>, CancellationToken, ModPreviewComparison>? CompareFieldScene { get; init; }
     public string? Ff7GameDirectory { get; init; }
+    public string? Ff7ResourceLanguage { get; init; }
     public Func<FieldAssets, int, int?>? ResolveFieldActorModel { get; init; }
 }
 

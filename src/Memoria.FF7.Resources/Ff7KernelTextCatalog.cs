@@ -6,6 +6,7 @@ namespace Memoria.FF7.Resources;
 public sealed class Ff7KernelTextCatalog
 {
     private readonly IReadOnlyList<ReadOnlyMemory<byte>> sections;
+    private readonly bool japanese;
     private readonly Lazy<Ff7KernelTextResources> items;
     private readonly Lazy<Ff7BattleCommandResources> battleCommands;
     private readonly Lazy<Ff7BattleSystemMessages> battleSystemMessages;
@@ -14,12 +15,13 @@ public sealed class Ff7KernelTextCatalog
     private readonly Lazy<IReadOnlyList<string>> materiaNames;
     private readonly Lazy<IReadOnlyList<string>> materiaDescriptions;
 
-    internal Ff7KernelTextCatalog(string path)
+    internal Ff7KernelTextCatalog(string path, string language = "en")
     {
+        japanese = language == "ja";
         sections = KernelTextArchive.Read(File.ReadAllBytes(path));
         items = new(ReadItems);
-        battleCommands = new(() => Ff7BattleCommandResources.Read(sections[8].Span));
-        battleSystemMessages = new(() => Ff7BattleSystemMessages.Read(sections[16].Span, Items.ItemNames));
+        battleCommands = new(() => Ff7BattleCommandResources.Read(sections[8].Span, japanese));
+        battleSystemMessages = new(() => Ff7BattleSystemMessages.Read(sections[16].Span, Items.ItemNames, japanese));
         spellNames = new(() => ReadPlain(9, 128));
         limitAbilityNames = new(() => ReadPlain(9, 0xB8));
         materiaNames = new(() => ReadPlain(14, 96));
@@ -34,7 +36,7 @@ public sealed class Ff7KernelTextCatalog
     internal Ff7BattleCommandResources BattleCommands => battleCommands.Value;
     internal Ff7BattleSystemMessages BattleSystemMessages => battleSystemMessages.Value;
 
-    private IReadOnlyList<string> ReadPlain(int section, int count) => KernelTextArchive.ReadPlainStrings(sections[section].Span, count);
+    private IReadOnlyList<string> ReadPlain(int section, int count) => KernelTextArchive.ReadPlainStrings(sections[section].Span, count, japanese: japanese);
 
     private Ff7KernelTextResources ReadItems()
     {

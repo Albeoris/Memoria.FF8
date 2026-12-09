@@ -6,6 +6,25 @@ namespace Memoria.FF7.Resources.Tests;
 public sealed class KernelTextResourceTests
 {
     [Fact]
+    public void JapaneseGlyphBanksPreserveFieldControlAndDictionaryBoundaries()
+    {
+        byte[] field = [0xFA, 0, 0xFE, 0, 0xFE, 0xDD, 0xFF, 0, 0xEA, 0xFF];
+        Assert.Equal(9, FieldText.FindTerminatedLength(field, japanese: true));
+        IReadOnlyList<FieldTextToken> tokens = FieldText.Read(field, japanese: true);
+        Assert.Collection(tokens,
+            token => Assert.Equal(("必", 1, 0), (token.Text, token.GlyphBank, token.Offset)),
+            token => Assert.Equal(("孫", 5, 2), (token.Text, token.GlyphBank, token.Offset)),
+            token => Assert.Equal((FieldTextTokenKind.Wait, 255), (token.Kind, token.Argument)),
+            token => Assert.Equal(FieldTextTokenKind.CharacterName, token.Kind));
+        Assert.Equal(new[] { "必孫", "必孫" }, KernelTextArchive.ReadPlainStrings([4, 0, 9, 0, 0xFA, 0, 0xFE, 0, 0xFF, 0xF9, 4, 0xFF], 2, japanese: true));
+        Assert.Throws<InvalidDataException>(() => KernelTextArchive.ReadPlainStrings([2, 0, 0xFA], 1, japanese: true));
+        Span<byte> name = stackalloc byte[5];
+        Assert.True(FieldText.TryEncodeName("孫必", japanese: true, name));
+        Assert.Equal(new byte[] { 0xFE, 0, 0xFA, 0, 0xFF }, name.ToArray());
+        Assert.False(FieldText.TryEncodeName("孫必", japanese: true, name[..^1]));
+    }
+
+    [Fact]
     public void ArchiveUsesOneBoundedStreamAndExactlyEighteenLengthPrefixedSections()
     {
         byte[] decoded = new byte[18 * 5];
@@ -60,12 +79,12 @@ public sealed class KernelTextResourceTests
     }
 
     [Theory]
-    [InlineData("en")]
-    [InlineData("de")]
-    [InlineData("fr")]
-    [InlineData("es")]
-    [InlineData("ja")]
-    public void InstalledLocalizedSectionsMatchTheirPreviousPlainReaders(string language)
+    [InlineData("en", "Potion", "Attack")]
+    [InlineData("de", "Trank", "Angriff")]
+    [InlineData("fr", "Potion", "Attaque")]
+    [InlineData("es", "Poción", "Atacar")]
+    [InlineData("ja", "ポーション", "たたかう")]
+    public void InstalledLocalizedSectionsUseTheirSelectedEncoding(string language, string potion, string attack)
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Select original FFVII resources for the localized text check.");
@@ -84,29 +103,47 @@ public sealed class KernelTextResourceTests
         IReadOnlyList<ReadOnlyMemory<byte>> sections = KernelTextArchive.Read(File.ReadAllBytes(location!.Path));
         Ff7KernelTextCatalog catalog = installation.KernelText;
         Assert.Same(catalog, installation.KernelText);
+        bool japanese = language == "ja";
         Check(9, 128, () => catalog.SpellNames);
         Check(9, 0xB8, () => catalog.LimitAbilityNames);
         Check(14, 96, () => catalog.MateriaNames);
         Check(6, 96, () => catalog.MateriaDescriptions);
-        if (language == "en")
+        Ff7BattleCommandResources commands = Ff7BattleCommandResources.Load(installation);
+        Assert.Same(commands, Ff7BattleCommandResources.Load(installation));
+        Assert.Equal(attack, commands.Name(1));
+        Assert.Equal(potion, Ff7KernelTextResources.Load(installation).ItemNames[0]);
+        Assert.Contains(potion, Ff7BattleSystemMessages.Load(installation).FormatItemMessage(Ff7BattleSystemMessages.PlayerStealSucceeded, 0));
+        Assert.Equal(KernelTextArchive.ReadPlainStrings(sections[8].Span, 32, japanese: japanese), Enumerable.Range(0, 32).Select(command => commands.Name((byte)command)));
+        Ff7FontResources font = Ff7FontResources.Load(installation);
+        Assert.Equal(japanese, font.Japanese);
+        if (japanese)
         {
-            Ff7BattleCommandResources commands = Ff7BattleCommandResources.Load(installation);
-            Assert.Same(commands, Ff7BattleCommandResources.Load(installation));
-            Assert.Equal(KernelTextArchive.ReadPlainStrings(sections[8].Span, 32), Enumerable.Range(0, 32).Select(command => commands.Name((byte)command)));
-            Ff7ShopResources shop = Ff7ShopResources.Load(installation);
-            Assert.Equal(catalog.MateriaNames[0], shop.DescribeMateria(0).Name);
-            Assert.Equal(catalog.MateriaDescriptions[0], shop.DescribeMateria(0).Description);
+            Ff7FieldResources field = Ff7FieldResources.Load(installation, "md1stin");
+            IReadOnlyList<FieldTextToken> title = field.Scripts.ReadText(0);
+            Assert.Contains(title, token => token.GlyphBank != 0 && token.Text.Any(character => character is >= '\u4E00' and <= '\u9FFF'));
+            for (int bank = 0; bank < 6; bank++)
+            {
+                PcTexture atlas = font.ReadJapaneseAtlas(bank);
+                Ff7FontGlyph glyph = font.GetGlyph(16, bank: bank);
+                Assert.Equal((1024, 1024, 4), (atlas.Width, atlas.Height, atlas.BytesPerPixel));
+                Assert.Equal((0, 64, 64, 64), (glyph.SourceX, glyph.SourceY, glyph.Width, glyph.Height));
+            }
         }
         else
         {
-            Assert.Throws<NotSupportedException>(() => Ff7BattleCommandResources.Load(installation));
-            Assert.Throws<NotSupportedException>(() => Ff7BattleSystemMessages.Load(installation));
+            Assert.Equal(12, font.GetGlyph(0x21).Width);
+        }
+        if (language == "en")
+        {
+            Ff7ShopResources shop = Ff7ShopResources.Load(installation);
+            Assert.Equal(catalog.MateriaNames[0], shop.DescribeMateria(0).Name);
+            Assert.Equal(catalog.MateriaDescriptions[0], shop.DescribeMateria(0).Description);
         }
 
         void Check(int section, int count, Func<IReadOnlyList<string>> current)
         {
             IReadOnlyList<string>? previous = null;
-            Exception? error = Record.Exception(() => previous = KernelTextArchive.ReadPlainStrings(sections[section].Span, count));
+            Exception? error = Record.Exception(() => previous = KernelTextArchive.ReadPlainStrings(sections[section].Span, count, japanese: japanese));
             if (error is not null)
             {
                 Exception? currentError = Record.Exception(() => current());

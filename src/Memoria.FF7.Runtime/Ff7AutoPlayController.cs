@@ -1,6 +1,5 @@
 using Memoria.FF7.Events;
 ﻿using Memoria.AutoPlay;
-using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Runtime;
 
@@ -315,7 +314,7 @@ public sealed partial class Ff7AutoPlayController(Ff7Session session, Func<Ff7Au
                 {
                     continue;
                 }
-                world.UpdateDialogue(Ff7DialogueCursor.Confirm(selected, FieldText.Read(world.Texts[dialogue.Text].Span)));
+                world.UpdateDialogue(Ff7DialogueCursor.Confirm(selected, world.ReadText(dialogue.Text)));
             }
             return;
         }
@@ -335,7 +334,7 @@ public sealed partial class Ff7AutoPlayController(Ff7Session session, Func<Ff7Au
             {
                 continue;
             }
-            Ff7Dialogue confirmed = Ff7DialogueCursor.Confirm(selected, FieldText.Read(session.Field.Scripts.Texts[dialogue.Text].Span));
+            Ff7Dialogue confirmed = Ff7DialogueCursor.Confirm(selected, session.Field.Scripts.ReadText(dialogue.Text));
             session.Host.UpdateDialogue(confirmed);
         }
     }

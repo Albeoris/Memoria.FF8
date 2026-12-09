@@ -16,7 +16,9 @@ public sealed partial class Ff7WorldRuntime
 
     private static Ff7Window CreateNativeWindow() => new(0, 8, 149, 304, 73);
 
-    private static IReadOnlyList<ReadOnlyMemory<byte>> ReadTexts(byte[] data)
+    public IReadOnlyList<FieldTextToken> ReadText(int index) => FieldText.Read(Texts[index].Span, japaneseText);
+
+    private static IReadOnlyList<ReadOnlyMemory<byte>> ReadTexts(byte[] data, bool japaneseText)
     {
         if (data.Length < 2)
         {
@@ -35,11 +37,7 @@ public sealed partial class Ff7WorldRuntime
             {
                 throw new InvalidDataException("FFVII world text offset is outside its string data.");
             }
-            int length = Array.IndexOf(data, (byte)255, offset) - offset;
-            if (length < 0)
-            {
-                throw new InvalidDataException("FFVII world text is not terminated.");
-            }
+            int length = FieldText.FindTerminatedLength(data.AsSpan(offset), japaneseText);
             texts[i] = data.AsMemory(offset, length + 1);
         }
         return texts;
@@ -103,7 +101,7 @@ public sealed partial class Ff7WorldRuntime
         {
             return;
         }
-        dialogue = Ff7DialogueCursor.AdvanceTick(dialogue, FieldText.Read(Texts[dialogue.Text].Span), window, NativeMessageSpeed, HeldConfirm, expandToken: ExpandDialogueToken);
+        dialogue = Ff7DialogueCursor.AdvanceTick(dialogue, ReadText(dialogue.Text), window, NativeMessageSpeed, HeldConfirm, expandToken: ExpandDialogueToken);
         if (dialogue.Completed)
         {
             lastSelection = unchecked((short)dialogue.Selected);
@@ -123,7 +121,7 @@ public sealed partial class Ff7WorldRuntime
         {
             throw new InvalidDataException("FFVII world dialogue update changed its native request ownership.");
         }
-        Ff7DialogueCursor.Validate(updated, FieldText.Read(Texts[updated.Text].Span));
+        Ff7DialogueCursor.Validate(updated, ReadText(updated.Text));
         if (updated.Selected is < 0 or > 255 || (updated.Completed || updated.Presentation?.NativeState == 7) && updated.FirstChoice is int first && updated.LastChoice is int last && (updated.Selected < first || updated.Selected > last))
         {
             throw new InvalidDataException("FFVII world dialogue selection is outside its native question bounds.");
@@ -146,7 +144,7 @@ public sealed partial class Ff7WorldRuntime
         {
             updated = Ff7DialogueCursor.Select(updated, selected);
         }
-        UpdateDialogue(Ff7DialogueCursor.Confirm(updated, FieldText.Read(Texts[updated.Text].Span)));
+        UpdateDialogue(Ff7DialogueCursor.Confirm(updated, ReadText(updated.Text)));
     }
 
     private void RestoreDialogue(Ff7WorldProcess state)
@@ -164,7 +162,7 @@ public sealed partial class Ff7WorldRuntime
             {
                 throw new InvalidDataException("FFVII world dialogue snapshot has an invalid window, text or request owner.");
             }
-            Ff7DialogueCursor.Validate(saved, FieldText.Read(Texts[saved.Text].Span));
+            Ff7DialogueCursor.Validate(saved, ReadText(saved.Text));
         }
     }
 }

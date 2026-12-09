@@ -55,7 +55,7 @@ internal sealed partial class Ff7Scene
             {
                 int recordId = Ff7NativeCharacterIdentity.RecordId(identity);
                 Ff7CharacterState character = session.Progress.Characters.Single(character => character.Id == recordId);
-                return new { Id = identity, RecordId = recordId, Name = Ff7CharacterDisplayName.Resolve(session.Progress.Characters, identity), character.HitPoints, character.MagicPoints };
+                return new { Id = identity, RecordId = recordId, Name = Ff7CharacterDisplayName.Resolve(session.Progress.Characters, identity, session.Field.Scripts.JapaneseText), character.HitPoints, character.MagicPoints };
             }).ToArray()
         };
     }
@@ -67,8 +67,7 @@ internal sealed partial class Ff7Scene
 
     private static object ObserveDialogue(Ff7Session session, Ff7Dialogue dialogue)
     {
-        IReadOnlyList<ReadOnlyMemory<byte>> texts = session.World?.Texts ?? session.Field.Scripts.Texts;
-        IReadOnlyList<FieldTextToken> tokens = FieldText.Read(texts[dialogue.Text].Span);
+        IReadOnlyList<FieldTextToken> tokens = session.World?.ReadText(dialogue.Text) ?? session.Field.Scripts.ReadText(dialogue.Text);
         object[] readable = tokens.Take(2048).Select(token => (object)new { token.Kind, token.Offset, token.Code, token.Argument, token.Argument2, Text = DiagnosticTokenText(session, dialogue, token) }).ToArray();
         return new { State = dialogue, Tokens = readable, Truncated = tokens.Count > 2048 };
     }

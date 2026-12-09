@@ -1,0 +1,14 @@
+id	en	fr	de	it	es	ja	ru
+ff7.menu.items	Item	Objet	Gegenstand	Oggetto	Objeto	アイテム	Предметы
+ff7.menu.magic	Magic	Magie	Magie	Magia	Magia	まほう	Магия
+ff7.menu.materia	Materia	Matéria	Substanz	Materia	Materia	マテリア	Материя
+ff7.menu.equip	Equip	Équipement	Ausrüstung	Equipaggiamento	Equipo	そうび	Снаряжение
+ff7.menu.order	Order	Ordre	Anordnung	Ordine	Orden	たいけい	Порядок
+ff7.menu.limit	Limit	Limite	Limit	Limite	Límite	リミット	Лимит
+ff7.menu.mods	Mods	Mods	Mods	Mod	Mods	Mod	Моды
+ff7.menu.save	Save	Sauvegarder	Speichern	Salva	Guardar	セーブ	Сохранить
+ff7.menu.load	Load	Charger	Laden	Carica	Cargar	ロード	Загрузить
+ff7.menu.return	Return	Retour	Zurück	Indietro	Volver	戻る	Вернуться
+ff7.title.return-ff8	Return to FFVIII	Retour à FFVIII	Zurück zu FFVIII	Torna a FFVIII	Volver a FFVIII	FFVIIIに戻る	Вернуться в FFVIII
+debug.names.key.hiragana	Hiragana	Hiragana	Hiragana	Hiragana	Hiragana	ひらがな	Хирагана
+debug.names.key.katakana	Katakana	Katakana	Katakana	Katakana	Katakana	カタカナ	Катакана

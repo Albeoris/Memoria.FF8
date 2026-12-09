@@ -936,6 +936,9 @@ Si falló la recuperación de la actualización, conserva la carpeta .memoria-up
   <data name="Dialogs.UseFolder" xml:space="preserve">
     <value>Usar esta carpeta</value>
   </data>
+  <data name="Ff7.AutomaticResourceLanguage" xml:space="preserve">
+    <value>Automático ({0})</value>
+  </data>
   <data name="Ff7.Browse" xml:space="preserve">
     <value>Examinar…</value>
   </data>
@@ -965,6 +968,12 @@ Si falló la recuperación de la actualización, conserva la carpeta .memoria-up
   </data>
   <data name="Ff7.NoInstallation" xml:space="preserve">
     <value>No se ha configurado una instalación de recursos de FINAL FANTASY VII.</value>
+  </data>
+  <data name="Ff7.NoResourceLanguages" xml:space="preserve">
+    <value>No se han encontrado recursos completos de FINAL FANTASY VII para ningún idioma en esta instalación.</value>
+  </data>
+  <data name="Ff7.ResourceLanguage" xml:space="preserve">
+    <value>Idioma de los recursos de FINAL FANTASY VII</value>
   </data>
   <data name="Ff7.SaveFailed" xml:space="preserve">
     <value>No se pudo guardar la configuración de FINAL FANTASY VII: {0}</value>

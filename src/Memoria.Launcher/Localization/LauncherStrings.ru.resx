@@ -936,6 +936,9 @@ Memoria запишет текущую игру в отдельное сохра�
   <data name="Dialogs.UseFolder" xml:space="preserve">
     <value>Выбрать папку</value>
   </data>
+  <data name="Ff7.AutomaticResourceLanguage" xml:space="preserve">
+    <value>Автоматически ({0})</value>
+  </data>
   <data name="Ff7.Browse" xml:space="preserve">
     <value>Обзор…</value>
   </data>
@@ -965,6 +968,12 @@ Memoria запишет текущую игру в отдельное сохра�
   </data>
   <data name="Ff7.NoInstallation" xml:space="preserve">
     <value>Расположение ресурсов FINAL FANTASY VII не задано.</value>
+  </data>
+  <data name="Ff7.NoResourceLanguages" xml:space="preserve">
+    <value>В этой установке не найден полный комплект ресурсов FINAL FANTASY VII ни для одного языка.</value>
+  </data>
+  <data name="Ff7.ResourceLanguage" xml:space="preserve">
+    <value>Язык ресурсов FINAL FANTASY VII</value>
   </data>
   <data name="Ff7.SaveFailed" xml:space="preserve">
     <value>Не удалось сохранить настройки FINAL FANTASY VII: {0}</value>

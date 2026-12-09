@@ -128,6 +128,7 @@ internal sealed partial class RecreateGame
             ModPreviewResourcesProfile previewProfile = CatalogPreviewPresentation.CreateProfile(options.GameDirectory, options.ModelSourceDirectory, resourceHost.Resources.ResourceLanguage) with
             {
                 Ff7GameDirectory = options.Ff7GameDirectory,
+                Ff7ResourceLanguage = options.Ff7ResourceLanguage,
                 ResolveFieldActorModel = CatalogFieldActorModel,
                 CompareFieldScene = CatalogPreviewPresentation.CompareFieldScene
             };

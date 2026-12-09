@@ -6,7 +6,7 @@ namespace Memoria.FF7.Resources;
 /// <summary>One verified original PC image and its virtual-to-file section mapping.</summary>
 internal sealed class Ff7PcExecutableImage
 {
-    private const string SupportedInstallation = "Select the complete current English FINAL FANTASY VII installation from Steam (app 3837340) or GOG.";
+    private const string SupportedInstallation = "Select the complete current FINAL FANTASY VII installation from Steam (app 3837340) or GOG.";
     private readonly byte[] data;
     private readonly PEHeaders headers;
 
@@ -25,6 +25,7 @@ internal sealed class Ff7PcExecutableImage
 
     internal static Ff7PcExecutableImage Load(string root)
     {
+        // All resource languages share the verified table profile supplied as ff7_en.
         const string relativePath = "ff7/resources/ff7_1.02/ff7_en";
         FileStream stream;
         try

@@ -2,6 +2,29 @@ namespace Memoria.FF7.Resources.Tests;
 
 public sealed class Ff7EndingCreditsTests
 {
+    [Theory]
+    [InlineData("en", 539, 528, 16045)]
+    [InlineData("de", 543, 532, 16139)]
+    [InlineData("es", 542, 531, 16099)]
+    [InlineData("fr", 550, 539, 16243)]
+    [InlineData("ja", 476, 465, 14656)]
+    public void InstalledLocalizedCreditsUseTheirOwnRowsAndScrollDuration(string language, int rows, int lastScrollingRow, int scrollUpdates)
+    {
+        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(directory), "Select the original FFVII installation.");
+
+        Ff7EndingCredits credits = Ff7EndingCredits.Load(Ff7Installation.Discover(directory!, language));
+        Assert.Equal(rows, credits.Rows.Count);
+        Assert.Equal(lastScrollingRow, credits.LastScrollingRow);
+        Assert.Equal(scrollUpdates, credits.ScrollUpdateCount);
+        Assert.All(credits.Rows.Skip(lastScrollingRow - 2), row =>
+        {
+            Assert.Equal(60, row.VerticalAdvance);
+            Assert.Equal(new byte[] { 0x2F }, row.Glyphs.ToArray());
+        });
+        Assert.True(credits.AfterCreditsTexture.Pixels.Length > 0);
+    }
+
     [Fact]
     public void InstalledEnglishCreditsRetainNativeGlyphLayoutAndScrollDuration()
     {

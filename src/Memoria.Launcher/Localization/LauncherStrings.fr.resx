@@ -936,6 +936,9 @@ Si la récupération de la mise à jour a échoué, conservez le dossier .memori
   <data name="Dialogs.UseFolder" xml:space="preserve">
     <value>Utiliser ce dossier</value>
   </data>
+  <data name="Ff7.AutomaticResourceLanguage" xml:space="preserve">
+    <value>Automatique ({0})</value>
+  </data>
   <data name="Ff7.Browse" xml:space="preserve">
     <value>Parcourir…</value>
   </data>
@@ -965,6 +968,12 @@ Si la récupération de la mise à jour a échoué, conservez le dossier .memori
   </data>
   <data name="Ff7.NoInstallation" xml:space="preserve">
     <value>Aucune installation des ressources de FINAL FANTASY VII n’est configurée.</value>
+  </data>
+  <data name="Ff7.NoResourceLanguages" xml:space="preserve">
+    <value>Cette installation ne contient aucun ensemble complet de ressources linguistiques pour FINAL FANTASY VII.</value>
+  </data>
+  <data name="Ff7.ResourceLanguage" xml:space="preserve">
+    <value>Langue des ressources de FINAL FANTASY VII</value>
   </data>
   <data name="Ff7.SaveFailed" xml:space="preserve">
     <value>Impossible d’enregistrer la configuration de FINAL FANTASY VII : {0}</value>

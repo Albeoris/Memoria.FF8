@@ -24,7 +24,7 @@ public sealed partial class Ff7Session
         {
             throw new NotSupportedException("FFVII world numeric messages require their native parameter publication contract.");
         }
-        IReadOnlyList<FieldTextToken> tokens = FieldText.Read(Field.Scripts.Texts[dialogue.Text].Span);
+        IReadOnlyList<FieldTextToken> tokens = Field.Scripts.ReadText(dialogue.Text);
         int slot = Ff7DialogueCursor.NumericParameterIndex(tokens, token);
         if (dialogue.Numbers?.Get(slot) is string cached)
         {
@@ -68,7 +68,7 @@ public sealed partial class Ff7Session
         var identity = (FieldGeneration, dialogue.Text);
         if (!dialogueTokens.TryGetValue(identity, out IReadOnlyList<FieldTextToken>? tokens))
         {
-            tokens = FieldText.Read(Field.Scripts.Texts[dialogue.Text].Span);
+            tokens = Field.Scripts.ReadText(dialogue.Text);
             dialogueTokens.Add(identity, tokens);
         }
         byte speed = DialogueMessageSpeed?.Invoke(Progress.NativeMessageSpeed) ?? Progress.NativeMessageSpeed;

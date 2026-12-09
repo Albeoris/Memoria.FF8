@@ -7,7 +7,7 @@ public sealed partial class Ff7FieldHost
 {
     private Ff7Dialogue PollDialogue(Ff7Dialogue dialogue, Ff7Window window)
     {
-        return AdvanceDialogue?.Invoke(dialogue, window) ?? Ff7DialogueCursor.AdvanceTick(dialogue, FieldText.Read(field.Scripts.Texts[dialogue.Text].Span), window);
+        return AdvanceDialogue?.Invoke(dialogue, window) ?? Ff7DialogueCursor.AdvanceTick(dialogue, field.Scripts.ReadText(dialogue.Text), window);
     }
 
     private FieldHostReply PollSharedMessage(Ff7Dialogue requester, Ff7Dialogue physical)
@@ -44,7 +44,7 @@ public sealed partial class Ff7FieldHost
 
     private bool RequestWindowClose(Ff7Dialogue dialogue, Ff7Window window, out Ff7Dialogue active)
     {
-        active = dialogue.Presentation is not null ? dialogue : Ff7DialogueCursor.RestorePresentation(dialogue, FieldText.Read(field.Scripts.Texts[dialogue.Text].Span), window);
+        active = dialogue.Presentation is not null ? dialogue : Ff7DialogueCursor.RestorePresentation(dialogue, field.Scripts.ReadText(dialogue.Text), window);
         Ff7DialoguePresentation presentation = active.Presentation!;
         if (presentation.NativeState == 1)
         {
@@ -67,7 +67,7 @@ public sealed partial class Ff7FieldHost
         bool inferred = false;
         foreach (Ff7Dialogue dialogue in Process.Dialogues.Where(item => !item.Completed && item.Presentation is null).ToArray())
         {
-            IReadOnlyList<FieldTextToken> tokens = FieldText.Read(field.Scripts.Texts[dialogue.Text].Span);
+            IReadOnlyList<FieldTextToken> tokens = field.Scripts.ReadText(dialogue.Text);
             Ff7Window window = Process.Windows.Single(item => item.Id == dialogue.Window);
             UpdateDialogue(Ff7DialogueCursor.RestorePresentation(dialogue, tokens, window));
             inferred = true;
@@ -86,7 +86,7 @@ public sealed partial class Ff7FieldHost
         {
             throw new InvalidDataException("FFVII dialogue update changed its native request ownership.");
         }
-        IReadOnlyList<FieldTextToken> tokens = FieldText.Read(field.Scripts.Texts[updated.Text].Span);
+        IReadOnlyList<FieldTextToken> tokens = field.Scripts.ReadText(updated.Text);
         Ff7DialogueCursor.Validate(updated, tokens);
         if (updated.Selected is < 0 or > 255)
         {
@@ -98,7 +98,7 @@ public sealed partial class Ff7FieldHost
     public void UpdateDialogue(long requestId, int page, int selected, int tokenPosition, int waitTicks, bool awaitingInput)
     {
         Ff7Dialogue dialogue = Process.Dialogues.Single(item => item.RequestId == requestId);
-        IReadOnlyList<FieldTextToken> tokens = FieldText.Read(field.Scripts.Texts[dialogue.Text].Span);
+        IReadOnlyList<FieldTextToken> tokens = field.Scripts.ReadText(dialogue.Text);
         int pages = tokens.Count(token => token.Kind == FieldTextTokenKind.NewPage) + 1;
         if (dialogue.Completed || page < 0 || page >= pages || tokenPosition < 0 || tokenPosition > tokens.Count || waitTicks is < 0 or > 65535 || awaitingInput && waitTicks > 0 || dialogue.FirstChoice is int first && dialogue.LastChoice is int last && (selected < first || selected > last))
         {

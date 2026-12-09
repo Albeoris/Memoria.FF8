@@ -87,7 +87,7 @@ internal sealed partial class Ff7Scene
         guestPlayerMenu = new(ReadGuestMenuData, ApplyGuestMenuAction) { ShowMainScreenTitle = true };
         guestPlayerMenu.ConnectPreferences(() => PresentationPreferences, ApplyGuestMenuAction);
         guestPlayerMenu.ConnectClassicJunctionVisit(ReadGuestJunctionVitals, PublishGuestJunctionVitals);
-        ConnectMenuLanguage(guestPlayerMenu);
+        ConnectMenuLanguage(guestPlayerMenu, guest: true);
         guestPlayerMenu.ConnectReadOnlyTutorialControls(() => sharedInput.Profile, () => sharedInput.ControllerPresentation, () => sharedInput.LastInputDevice);
         RegisterGuestMainMenu(guestPlayerMenu);
         guestPlayerMenu.ScreenOpened += VisitGuestMenuScreen;

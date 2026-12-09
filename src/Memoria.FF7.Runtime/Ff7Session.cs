@@ -95,7 +95,12 @@ public sealed partial class Ff7Session : IDisposable
         try
         {
             KernelInitialData initial = Ff7InitialGameData.Load(installation);
-            string[] names = ["Cloud", "Barret", "Tifa", "Aeris", "Red XIII", "Yuffie", "Cait Sith", "Vincent", "Cid"];
+            string[] names = installation.Language switch
+            {
+                "ja" => ["クラウド", "バレット", "ティファ", "エアリス", "レッドXIII", "ユフィ", "ケット・シー", "ヴィンセント", "シド"],
+                "fr" => ["Clad", "Barret", "Tifa", "Aeris", "Rouge XIII", "Yuffie", "Cait Sith", "Vincent", "Cid"],
+                _ => ["Cloud", "Barret", "Tifa", "Aeris", "Red XIII", "Yuffie", "Cait Sith", "Vincent", "Cid"]
+            };
             session.Progress = new Ff7Progress
             {
                 InitialKernelData = initial.NativeData.ToArray(),
@@ -145,9 +150,13 @@ public sealed partial class Ff7Session : IDisposable
         {
             throw new NotSupportedException("FFVII saved scripted movement uses the obsolete preemption ownership contract; migrate this continuation before resuming.");
         }
-        if (save.ResourceProfile != installation.Layout.ToString() || save.Language != installation.Language)
+        if (save.ResourceProfile != installation.Layout.ToString())
         {
-            throw new InvalidDataException("The FFVII save requires a different resource profile or language.");
+            throw new InvalidDataException("The FFVII save requires a different resource profile.");
+        }
+        if (save.Language != installation.Language)
+        {
+            throw new InvalidDataException($"This FFVII save uses resource language '{save.Language}'. Select that FFVII resource language to continue the saved game.");
         }
         Ff7Session session = resourceSource is null ? new(installation) : new(resourceSource);
         try
@@ -431,7 +440,7 @@ public sealed partial class Ff7Session : IDisposable
             throw new InvalidDataException("FFVII field transition is outside the original maplist.");
         }
         bool sameField = resourceSource?.Field.Name == mapList[map];
-        Ff7FieldResources loadedField = sameField ? resourceSource!.Field : Ff7FieldResources.Load(fields, mapList[map]);
+        Ff7FieldResources loadedField = sameField ? resourceSource!.Field : Ff7FieldResources.Load(fields, mapList[map], installation.Language == "ja");
         if (!sameField)
         {
             loadedField = loadedField with { Models = loadedField.Models with { Models = loadedField.Models.Models.Select(model => model with { NativeRenderScale = executable.NativePresentation.ResolveModelScale(map, model.Scale) }).ToArray() } };

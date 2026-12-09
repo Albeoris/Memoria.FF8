@@ -107,8 +107,7 @@ internal sealed partial class Ff7Scene
         var identity = (DialogueGeneration, dialogue.Text);
         if (!dialogueTokens.TryGetValue(identity, out IReadOnlyList<FieldTextToken>? tokens))
         {
-            IReadOnlyList<ReadOnlyMemory<byte>> texts = Session!.World?.Texts ?? Session.Field.Scripts.Texts;
-            tokens = FieldText.Read(texts[dialogue.Text].Span);
+            tokens = Session!.World?.ReadText(dialogue.Text) ?? Session.Field.Scripts.ReadText(dialogue.Text);
             dialogueTokens.Add(identity, tokens);
         }
         Ff7DialogueCursor.Validate(dialogue, tokens);
@@ -179,9 +178,9 @@ internal sealed partial class Ff7Scene
             FieldTextToken token = projected.Token;
             if (projected.HasText)
             {
-                if (token.Kind == FieldTextTokenKind.Glyph && token.Code < 224)
+                if (token.Kind == FieldTextTokenKind.Glyph && (font.Japanese || token.Code < 224))
                 {
-                    position.X += font.DrawGlyph(batch, token.Code, position, scale, color, fixedSpacing, clip);
+                    position.X += font.DrawGlyph(batch, token.Code, position, scale, color, fixedSpacing, clip, token.GlyphBank);
                 }
                 else
                 {

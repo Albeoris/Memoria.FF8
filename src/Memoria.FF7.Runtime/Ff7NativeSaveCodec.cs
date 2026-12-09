@@ -48,7 +48,7 @@ public static class Ff7NativeSaveCodec
         return ExportField(progress, save.Vm.PersistentVariables, checked((ushort)map), checked((short)(actor.X4096 >> 12)), checked((short)(actor.Y4096 >> 12)), checked((ushort)actor.Triangle), unchecked((byte)actor.Direction), original?.Encode() ?? save.NativeSaveData);
     }
 
-    public static Ff7Progress ImportProgress(Ff7NativeSaveSlot slot, byte[] initialKernelData)
+    public static Ff7Progress ImportProgress(Ff7NativeSaveSlot slot, byte[] initialKernelData, bool japanese = false)
     {
         if (slot.IsEmpty || !slot.ChecksumValid)
         {
@@ -59,7 +59,7 @@ public static class Ff7NativeSaveCodec
         Ff7Progress progress = new()
         {
             InitialKernelData = initialKernelData.ToArray(),
-            Characters = native.Characters.Select((character, index) => new Ff7CharacterState(index, Ff7NativeSaveSlot.ReadText(character.EncodedName.Span), character.Level, character.Experience, character.CurrentHp, character.CurrentMp, character.Raw.ToArray())).ToArray(),
+            Characters = native.Characters.Select((character, index) => new Ff7CharacterState(index, Ff7NativeSaveSlot.ReadText(character.EncodedName.Span, japanese), character.Level, character.Experience, character.CurrentHp, character.CurrentMp, character.Raw.ToArray())).ToArray(),
             Party = native.Party.Select(value => (int)value).ToArray(),
             Inventory = native.Inventory.Select((item, index) => (item, index)).Where(value => value.item.Encoded != ushort.MaxValue).Select(value => new Ff7InventorySlot(value.item.ItemId, value.item.Quantity, value.index)).ToArray(),
             Materia = native.Materia.Select((materia, index) => (materia, index)).Where(value => value.materia.MateriaId != 255).Select(value => new Ff7MateriaState(value.materia.MateriaId, value.materia.AbilityPoints, value.index)).ToArray(),

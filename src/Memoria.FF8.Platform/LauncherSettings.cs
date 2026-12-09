@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Platform;
 
@@ -10,6 +11,8 @@ public sealed record LauncherSettings(string? LastGameDirectory = null, bool Ach
     public GameLanguageChoice? LanguageChoice { get; init; }
     public bool LanguageOfferDeclined { get; init; }
     public string? InterfaceLanguage { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Ff7ResourceLanguage { get; init; }
 
     public GameLanguageChoice? LanguageChoiceFor(string installationDirectory)
     {

@@ -936,6 +936,9 @@ If update recovery failed, keep the .memoria-update folder and its backups, clos
   <data name="Dialogs.UseFolder" xml:space="preserve">
     <value>Use this folder</value>
   </data>
+  <data name="Ff7.AutomaticResourceLanguage" xml:space="preserve">
+    <value>Automatic ({0})</value>
+  </data>
   <data name="Ff7.Browse" xml:space="preserve">
     <value>Browse...</value>
   </data>
@@ -965,6 +968,12 @@ If update recovery failed, keep the .memoria-update folder and its backups, clos
   </data>
   <data name="Ff7.NoInstallation" xml:space="preserve">
     <value>No FINAL FANTASY VII resource installation configured.</value>
+  </data>
+  <data name="Ff7.NoResourceLanguages" xml:space="preserve">
+    <value>No complete FINAL FANTASY VII resource language was found in this installation.</value>
+  </data>
+  <data name="Ff7.ResourceLanguage" xml:space="preserve">
+    <value>FINAL FANTASY VII resource language</value>
   </data>
   <data name="Ff7.SaveFailed" xml:space="preserve">
     <value>Could not save FINAL FANTASY VII configuration: {0}</value>

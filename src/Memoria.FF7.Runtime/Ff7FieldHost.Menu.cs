@@ -188,10 +188,6 @@ public sealed partial class Ff7Session
         {
             throw new InvalidOperationException("The requested FFVII naming menu does not own this continuation.");
         }
-        if (name.Length is < 1 or > 9 || name.Any(character => character is < ' ' or > '~'))
-        {
-            throw new ArgumentException("FFVII names require one through nine supported font characters.", nameof(name));
-        }
         Host.CompleteMenu(requestId, name);
     }
 }

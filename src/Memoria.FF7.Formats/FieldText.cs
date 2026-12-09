@@ -25,13 +25,16 @@ public enum FieldTextTokenKind
     FixedSpacing
 }
 
-public sealed record FieldTextToken(FieldTextTokenKind Kind, int Offset, byte Code, int Argument, int Argument2, string Text);
+public sealed record FieldTextToken(FieldTextTokenKind Kind, int Offset, byte Code, int Argument, int Argument2, string Text)
+{
+    public int GlyphBank { get; init; }
+}
 
 public static class FieldText
 {
     private static readonly Encoding Roman = CodePagesEncodingProvider.Instance.GetEncoding(10000) ?? throw new InvalidOperationException("Mac Roman encoding is unavailable.");
 
-    public static IReadOnlyList<FieldTextToken> Read(ReadOnlySpan<byte> source)
+    public static IReadOnlyList<FieldTextToken> Read(ReadOnlySpan<byte> source, bool japanese = false)
     {
         BinaryCursor cursor = new(source);
         List<FieldTextToken> tokens = new();
@@ -43,7 +46,14 @@ public static class FieldText
             {
                 break;
             }
-            if (code < 0xE0)
+            if (japanese && IsJapaneseGlyph(code, cursor.Remaining > 0 ? source[cursor.Position] : null))
+            {
+                int bank = code < 0xFA ? 0 : code - 0xF9;
+                byte glyph = bank == 0 ? code : cursor.U8();
+                tokens.Add(new FieldTextToken(FieldTextTokenKind.Glyph, offset, glyph, 0, 0, DecodeJapaneseGlyph(bank, glyph).ToString()) { GlyphBank = bank });
+                continue;
+            }
+            if (!japanese && code < 0xE0)
             {
                 tokens.Add(new FieldTextToken(FieldTextTokenKind.Glyph, offset, code, 0, 0, DecodeEnglishGlyph(code)));
                 continue;
@@ -65,7 +75,7 @@ public static class FieldText
                     0xE1 => FieldTextTokenKind.RightAlignedVariable,
                     0xE2 => FieldTextTokenKind.MemoryString,
                     0xE9 => FieldTextTokenKind.FixedSpacing,
-                    _ => throw new InvalidDataException($"Unsupported western FF7 text control FE {control:X2} at offset {offset}.")
+                    _ => throw new InvalidDataException($"Unsupported FF7 text control FE {control:X2} at offset {offset}.")
                 };
                 int argument = kind is FieldTextTokenKind.Wait or FieldTextTokenKind.MemoryString ? cursor.U16() : kind == FieldTextTokenKind.Color ? control - 0xD2 : 0;
                 int argument2 = kind == FieldTextTokenKind.MemoryString ? cursor.U16() : 0;
@@ -83,7 +93,7 @@ public static class FieldText
                     >= 0xEA and <= 0xF2 => FieldTextTokenKind.CharacterName,
                     >= 0xF3 and <= 0xF5 => FieldTextTokenKind.PartyName,
                     >= 0xF6 and <= 0xF9 => FieldTextTokenKind.ControllerButton,
-                    _ => throw new InvalidDataException($"Unsupported western FF7 text byte {code:X2} at offset {offset}.")
+                    _ => throw new InvalidDataException($"Unsupported FF7 text byte {code:X2} at offset {offset}.")
                 };
                 int argument = kind == FieldTextTokenKind.CharacterName ? code - 0xEA : kind == FieldTextTokenKind.PartyName ? code - 0xF3 : 0;
                 string text = code switch
@@ -105,7 +115,7 @@ public static class FieldText
         return tokens.AsReadOnly();
     }
 
-    public static int FindTerminatedLength(ReadOnlySpan<byte> source)
+    public static int FindTerminatedLength(ReadOnlySpan<byte> source, bool japanese = false)
     {
         BinaryCursor cursor = new(source);
         while (cursor.Remaining > 0)
@@ -115,7 +125,11 @@ public static class FieldText
             {
                 return cursor.Position - 1;
             }
-            if (code == 0xFE)
+            if (japanese && code is >= 0xFA and <= 0xFD)
+            {
+                cursor.Skip(1);
+            }
+            else if (code == 0xFE)
             {
                 byte control = cursor.U8();
                 if (control == 0xDD)
@@ -129,6 +143,48 @@ public static class FieldText
             }
         }
         throw new InvalidDataException("FF7 field text has no terminator.");
+    }
+
+    internal static bool IsJapaneseGlyph(byte code, byte? next) => code < 0xE7 || code is >= 0xFA and <= 0xFD || code == 0xFE && next is < 0xD2;
+
+    internal static char DecodeJapaneseGlyph(int bank, byte code) => Ff7JapaneseGlyphs.Decode(bank, code);
+
+    public static bool TryEncodeJapaneseGlyph(char character, out int bank, out byte code) => Ff7JapaneseGlyphs.TryEncode(character, out bank, out code);
+
+    public static bool TryEncodeName(string value, bool japanese, Span<byte> destination)
+    {
+        int position = 0;
+        foreach (char character in value)
+        {
+            int bank = 0;
+            byte code;
+            if (japanese)
+            {
+                if (!Ff7JapaneseGlyphs.TryEncode(character, out bank, out code))
+                {
+                    return false;
+                }
+            }
+            else if (character >= ' ' && character <= '~')
+            {
+                code = (byte)(character - ' ');
+            }
+            else
+            {
+                return false;
+            }
+            if (destination.Length - position <= (bank == 0 ? 1 : 2))
+            {
+                return false;
+            }
+            if (bank != 0)
+            {
+                destination[position++] = (byte)(bank + 0xF9);
+            }
+            destination[position++] = code;
+        }
+        destination[position..].Fill(byte.MaxValue);
+        return true;
     }
 
     public static string DecodeEnglishGlyph(byte code)

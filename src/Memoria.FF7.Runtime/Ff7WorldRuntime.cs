@@ -9,6 +9,7 @@ namespace Memoria.FF7.Runtime;
 public sealed partial class Ff7WorldRuntime : IWorldHost, IDisposable
 {
     private readonly byte[] persistent;
+    private readonly bool japaneseText;
     private readonly Dictionary<int, Ff7WorldEntity> entities = [];
     private readonly Dictionary<int, Ff7WorldLight> lights = [];
     private readonly int entrySelector;
@@ -66,6 +67,7 @@ public sealed partial class Ff7WorldRuntime : IWorldHost, IDisposable
             throw new ArgumentException("FFVII world entry requires valid persistent variables, party and entry selector.");
         }
         persistent = sharedPersistent;
+        japaneseText = installation.Language == "ja";
         BeginSceneReveal();
         RestorePreviousWorldFormation();
         this.entrySelector = entrySelector;
@@ -87,7 +89,7 @@ public sealed partial class Ff7WorldRuntime : IWorldHost, IDisposable
         {
             InitializePlayerInput(installation);
             cameraController = new(Ff7PcExecutableData.LoadWorldCameraProfiles(installation));
-            Texts = ReadTexts(Resources.ReadRequired("mes"));
+            Texts = ReadTexts(Resources.ReadRequired("mes"), japaneseText);
             audioSongs = Ff7PcExecutableData.LoadWorldAudioSongs(installation, ResolveAudioArea(worldId, entrySelector, persistent));
             Machine = new(new WorldProgram(Resources.ReadEvents()), persistent, this);
             Machine.StartSystem(0);

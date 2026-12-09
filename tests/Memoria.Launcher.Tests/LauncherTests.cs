@@ -30,23 +30,47 @@ public sealed class LauncherTests : IDisposable
         Assert.True(debug.RedirectStandardOutput && debug.RedirectStandardError);
         Assert.Throws<ArgumentException>(() => GameInstallationSelection.CreateStartInfo(directory, directory, ff7Debug: true));
     }
-    [Fact]
-    public void Ff7ConfigurationPersistsAndDoesNotReplaceFf8Launch()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ff7ConfigurationPersistsAndDoesNotReplaceFf8Launch(bool ff7Debug)
     {
         string secondary = Path.Combine(directory, "FF7 resources");
         string settingsPath = Path.Combine(directory, "ff7-launcher.json");
-        new LauncherSettings(directory, Ff7GameDirectory: secondary).Save(settingsPath);
+        new LauncherSettings(directory, ResourceLanguage: "de", Ff7GameDirectory: secondary) { Ff7ResourceLanguage = "fr" }.Save(settingsPath);
         LauncherSettings settings = LauncherSettings.Load(settingsPath);
         Assert.Equal(directory, settings.LastGameDirectory);
         Assert.Equal(secondary, settings.Ff7GameDirectory);
-        ProcessStartInfo start = GameInstallationSelection.CreateStartInfo(directory, settings.LastGameDirectory!, ff7GameDirectory: settings.Ff7GameDirectory);
+        Assert.Equal("de", settings.ResourceLanguage);
+        Assert.Equal("fr", settings.Ff7ResourceLanguage);
+        ProcessStartInfo start = GameInstallationSelection.CreateStartInfo(directory, settings.LastGameDirectory!, resourceLanguage: settings.ResourceLanguage, ff7GameDirectory: settings.Ff7GameDirectory, ff7Debug: ff7Debug, ff7ResourceLanguage: settings.Ff7ResourceLanguage);
         Assert.Equal(Path.GetFullPath(directory), start.ArgumentList[start.ArgumentList.IndexOf("--game-dir") + 1]);
         Assert.Equal(Path.GetFullPath(secondary), start.ArgumentList[start.ArgumentList.IndexOf("--ff7-game-dir") + 1]);
+        Assert.Equal("de", start.ArgumentList[start.ArgumentList.IndexOf("--resource-language") + 1]);
+        Assert.Equal("fr", start.ArgumentList[start.ArgumentList.IndexOf("--ff7-resource-language") + 1]);
+        Assert.Equal(ff7Debug, start.ArgumentList.Contains("--ff7-debug"));
         Assert.Contains("Memoria.FF8", Path.GetFileName(start.FileName));
         Assert.False(start.Environment.ContainsKey("MEMORIA_FF7_GAME_DIR"));
+    }
+
+    [Fact]
+    public void AutomaticFf7LanguageKeepsOlderSettingsAndIgnoresAChoiceWithoutAnInstallation()
+    {
+        string settingsPath = Path.Combine(directory, "ff7-launcher.json");
         File.WriteAllText(settingsPath, "{\"LastGameDirectory\":\"primary\"}");
-        Assert.Null(LauncherSettings.Load(settingsPath).Ff7GameDirectory);
-        Assert.DoesNotContain("--ff7-game-dir", GameInstallationSelection.CreateStartInfo(directory, directory).ArgumentList);
+        LauncherSettings settings = LauncherSettings.Load(settingsPath);
+        Assert.Null(settings.Ff7GameDirectory);
+        Assert.Null(settings.Ff7ResourceLanguage);
+        settings.Save(settingsPath);
+        Assert.DoesNotContain("Ff7ResourceLanguage", File.ReadAllText(settingsPath), StringComparison.Ordinal);
+
+        ProcessStartInfo standalone = GameInstallationSelection.CreateStartInfo(directory, directory, ff7ResourceLanguage: "fr");
+        Assert.DoesNotContain("--ff7-game-dir", standalone.ArgumentList);
+        Assert.DoesNotContain("--ff7-resource-language", standalone.ArgumentList);
+
+        ProcessStartInfo automatic = GameInstallationSelection.CreateStartInfo(directory, directory, ff7GameDirectory: directory);
+        Assert.Contains("--ff7-game-dir", automatic.ArgumentList);
+        Assert.DoesNotContain("--ff7-resource-language", automatic.ArgumentList);
     }
 
     [Fact]

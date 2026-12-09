@@ -7,7 +7,7 @@ public sealed record PcFieldEntity(string Name, IReadOnlyList<ushort> ScriptOffs
 
 public sealed class PcFieldScripts
 {
-    private PcFieldScripts(byte[] data, byte modelCount, short scale, ushort textOffset, string creator, string name, PcFieldEntity[] entities, uint[] akaoOffsets, IReadOnlyList<ReadOnlyMemory<byte>> texts)
+    private PcFieldScripts(byte[] data, byte modelCount, short scale, ushort textOffset, string creator, string name, PcFieldEntity[] entities, uint[] akaoOffsets, IReadOnlyList<ReadOnlyMemory<byte>> texts, bool japaneseText)
     {
         Data = data;
         ModelCount = modelCount;
@@ -18,6 +18,7 @@ public sealed class PcFieldScripts
         Entities = Array.AsReadOnly(entities);
         AkaoOffsets = Array.AsReadOnly(akaoOffsets);
         Texts = texts;
+        JapaneseText = japaneseText;
     }
     public ReadOnlyMemory<byte> Data { get; }
     public byte ModelCount { get; }
@@ -28,8 +29,11 @@ public sealed class PcFieldScripts
     public IReadOnlyList<PcFieldEntity> Entities { get; }
     public IReadOnlyList<uint> AkaoOffsets { get; }
     public IReadOnlyList<ReadOnlyMemory<byte>> Texts { get; }
+    public bool JapaneseText { get; }
 
-    public static PcFieldScripts Read(ReadOnlySpan<byte> source)
+    public IReadOnlyList<FieldTextToken> ReadText(int index) => FieldText.Read(Texts[index].Span, JapaneseText);
+
+    public static PcFieldScripts Read(ReadOnlySpan<byte> source, bool japaneseText = false)
     {
         BinaryCursor cursor = new(source);
         if (cursor.U16() != 0x0502)
@@ -83,7 +87,7 @@ public sealed class PcFieldScripts
         if (textless)
         {
             // A textless section can point to the section end or directly to its first audio allocation.
-            return new PcFieldScripts(data, models, scale, textOffset, creator, name, entities, akao, []);
+            return new PcFieldScripts(data, models, scale, textOffset, creator, name, entities, akao, [], japaneseText);
         }
         cursor.Seek(textOffset);
         ushort textCount = cursor.U16();
@@ -103,16 +107,16 @@ public sealed class PcFieldScripts
             }
             textStarts[i] = start;
         }
-        return new PcFieldScripts(data, models, scale, textOffset, creator, name, entities, akao, new TextDirectory(data, textStarts));
+        return new PcFieldScripts(data, models, scale, textOffset, creator, name, entities, akao, new TextDirectory(data, textStarts, japaneseText), japaneseText);
     }
 
     private sealed class TextDirectory : IReadOnlyList<ReadOnlyMemory<byte>>
     {
         private readonly Lazy<ReadOnlyMemory<byte>>[] texts;
 
-        internal TextDirectory(byte[] data, int[] starts)
+        internal TextDirectory(byte[] data, int[] starts, bool japaneseText)
         {
-            texts = starts.Select(start => new Lazy<ReadOnlyMemory<byte>>(() => data.AsMemory(start, FieldText.FindTerminatedLength(data.AsSpan(start))))).ToArray();
+            texts = starts.Select(start => new Lazy<ReadOnlyMemory<byte>>(() => data.AsMemory(start, FieldText.FindTerminatedLength(data.AsSpan(start), japaneseText)))).ToArray();
         }
 
         public int Count => texts.Length;

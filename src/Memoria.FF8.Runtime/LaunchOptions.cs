@@ -16,6 +16,7 @@ public sealed record LaunchOptions
     }
     /// <summary>Optional independent FF7 resource root. This does not select FF7 gameplay or the FF8 resource source.</summary>
     public string? Ff7GameDirectory { get; init; } = ConfiguredFf7GameDirectory;
+    public string? Ff7ResourceLanguage { get; init; }
     public bool Ff7Debug { get; init; }
     public bool Ff7StartNewGame { get; init; }
     public string? CrossoverStatePath { get; init; }
@@ -88,6 +89,7 @@ public sealed record LaunchOptions
         const string gameDirectoryPrefix = "--game-dir=";
         const string ff7DebugPrefix = "--ff7-debug=";
         var options = new LaunchOptions();
+        bool ff7ResourceLanguageSpecified = false;
         bool ff7DebugRequested = args.Any(argument => argument is "--ff7-debug" or "--ff7-new-game" || argument.StartsWith(ff7DebugPrefix, StringComparison.Ordinal));
         for (int index = 0; index < args.Length; index++)
         {
@@ -100,11 +102,17 @@ public sealed record LaunchOptions
                 }
                 return args[index];
             }
+            string? Ff7LanguageValue()
+            {
+                ff7ResourceLanguageSpecified = true;
+                return NormalizeFf7ResourceLanguage(Value());
+            }
             options = argument switch
             {
                 "--game-dir" => options with { GameDirectory = Path.GetFullPath(Value()) },
                 _ when argument.StartsWith(gameDirectoryPrefix, StringComparison.Ordinal) => options with { GameDirectory = Path.GetFullPath(argument[gameDirectoryPrefix.Length..]) },
                 "--ff7-game-dir" => options with { Ff7GameDirectory = Path.GetFullPath(Value()) },
+                "--ff7-resource-language" => options with { Ff7ResourceLanguage = Ff7LanguageValue() },
                 "--ff7-debug" => options with { Ff7Debug = true },
                 _ when argument.StartsWith(ff7DebugPrefix, StringComparison.Ordinal) => options with { Ff7Debug = true, Ff7GameDirectory = Path.GetFullPath(argument[ff7DebugPrefix.Length..]) },
                 "--ff7-new-game" => options with { Ff7Debug = true, Ff7StartNewGame = true },
@@ -223,6 +231,10 @@ public sealed record LaunchOptions
                 options = options with { Ff7GameDirectory = directory };
             }
         }
+        if (!ff7ResourceLanguageSpecified)
+        {
+            options = options with { Ff7ResourceLanguage = NormalizeFf7ResourceLanguage(launcherSettings.Ff7ResourceLanguage) };
+        }
         if (options.StatePath is not null)
         {
             GameState initial = loadConfiguredState is not null ? loadConfiguredState(options.StatePath, options) : loadState is not null ? loadState(options.StatePath, options.GameDirectory) : GameSession.Load(options.StatePath);
@@ -252,6 +264,18 @@ public sealed record LaunchOptions
     }
 
     private static bool IsWithin(string path, string root) => string.Equals(Path.TrimEndingDirectorySeparator(path), Path.TrimEndingDirectorySeparator(root), StringComparison.OrdinalIgnoreCase) || path.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    private static string? NormalizeFf7ResourceLanguage(string? value)
+    {
+        string? language = value?.Trim().ToLowerInvariant();
+        return language switch
+        {
+            null or "" or "auto" => null,
+            "jp" => "ja",
+            "en" or "fr" or "de" or "es" or "ja" => language,
+            _ => throw new ArgumentException("FFVII resource language must be auto, en, fr, de, es or ja.", nameof(value))
+        };
+    }
 
     private static BattleAtbMode ParseStrategicBattleMode(string value) => value.ToLowerInvariant() switch
     {

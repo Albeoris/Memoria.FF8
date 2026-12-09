@@ -8,6 +8,8 @@ World contracts include ordinary and colored chocobos, buggy and Tiny Bronco tra
 
 Choose the FFVII installation in the launcher's FINAL FANTASY VII tab. The launcher passes that folder to the game and clears inherited FFVII environment settings. Direct launches also use the saved FFVII folder, with `--ff7-game-dir` taking priority over `MEMORIA_FF7_GAME_DIR` and both overriding the saved selection. A custom `--settings-dir` looks for `launcher.json` in that directory. When world switching is unavailable, select the entry in Debug Room to read the reason in the right-hand panel. Add `--ff7-debug` to open the FFVII title, or use `--ff7-new-game` to start the original New Game route.
 
+Select **Resource language** in the FFVII tab or pass `--ff7-resource-language en`, `fr`, `de`, `es` or `ja`. It selects the localized FFVII archives independently of the FFVIII resource language. Automatic selection prefers English among complete installed languages. The shared execution tables are read from the verified `ff7_en` module packaged with current Steam and GOG installations. Resume exact FFVII saves with the language recorded by the save because the localized field and world scripts have different identities.
+
 For a source checkout, set both installation variables to your selected directories and run from the product directory:
 
 ```powershell
