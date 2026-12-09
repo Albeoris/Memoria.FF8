@@ -12,6 +12,7 @@ public static partial class NativeFieldRegistrationMachine
         using NativeFieldRegistrationMemory memory = new(retained.FileStaging ?? throw new InvalidDataException("Native field registration lost its shared memory."), state.MemoryLayout.MemoryStart, state.MemoryLayout.MemoryEnd);
         Context context = new(memory, retained.EffectMemory ?? throw new InvalidDataException("Native field registration lost its shared VRAM."), retained.FieldTextureAnimations);
         NativeCrtRandomState? random = crtRandom;
+        Span<byte> color = stackalloc byte[3];
         for (int index = 0; index < actors.Count; index++)
         {
             NativeFieldRetainedPresentation actor = actors[index];
@@ -52,6 +53,9 @@ public static partial class NativeFieldRegistrationMachine
             NativeFieldRegisteredResource registered = state.RequireModel(instance.ModelId);
             NativeFieldResourceCursor resource = ResolveResource(memory, registered);
             NativeFieldResourceOwner? bindings = ResolveInstanceBindings(memory, instance, registered);
+            color[0] = actor.Red;
+            color[1] = actor.Green;
+            color[2] = actor.Blue;
             for (uint buffer = 0; buffer < 2; buffer++)
             {
                 NativeFieldResourceCursor packet = ReadInstanceGraphicsPointer(memory, instance, bindings, 88 + buffer * 4);
@@ -61,16 +65,12 @@ public static partial class NativeFieldRegistrationMachine
                     uint count = memory.Read32(resource + 48 + type * 4);
                     for (uint primitive = 0; primitive < count; primitive++)
                     {
-                        memory.Write8(packet + 4, actor.Red);
-                        memory.Write8(packet + 5, actor.Green);
-                        memory.Write8(packet + 6, actor.Blue);
+                        memory.WritePrimitiveColor(packet + 4, color);
                         if (type < 2)
                         {
-                            for (uint color = 12; color <= 20; color += 8)
+                            for (uint offset = 12; offset <= 20; offset += 8)
                             {
-                                memory.Write8(packet + color, actor.Red);
-                                memory.Write8(packet + color + 1, actor.Green);
-                                memory.Write8(packet + color + 2, actor.Blue);
+                                memory.WritePrimitiveColor(packet + offset, color);
                             }
                         }
                         if (actor.PrimitiveTransparency)

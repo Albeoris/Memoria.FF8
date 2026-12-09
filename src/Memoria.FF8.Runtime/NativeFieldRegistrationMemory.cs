@@ -221,6 +221,24 @@ internal sealed class NativeFieldRegistrationMemory : IDisposable
     internal void Write32(NativeFieldResourceCursor cursor, uint value) => Select(cursor.Owner).Write32(cursor.Offset, value);
     internal void Fill(NativeFieldResourceCursor cursor, int length, byte value) => Select(cursor.Owner).Fill(cursor.Offset, length, value);
 
+    internal void WritePrimitiveColor(NativeFieldResourceCursor cursor, ReadOnlySpan<byte> color)
+    {
+        NativeFieldRegistrationMemory memory = Select(cursor.Owner);
+        if (cursor.Owner is not null)
+        {
+            // These three packet bytes hold color only. Preserve the existing
+            // instance allocation when it already holds the observed RGB.
+            Span<byte> previous = stackalloc byte[3];
+            Span<bool> known = stackalloc bool[3];
+            memory.Load(memory.Index(cursor.Offset, previous.Length), previous, known);
+            if (!known.Contains(false) && previous.SequenceEqual(color))
+            {
+                return;
+            }
+        }
+        memory.Write(cursor.Offset, color);
+    }
+
     internal void WritePointer(NativeFieldResourceCursor cursor, NativeFieldResourceCursor target)
     {
         if (!ReferenceEquals(cursor.Owner, target.Owner))
