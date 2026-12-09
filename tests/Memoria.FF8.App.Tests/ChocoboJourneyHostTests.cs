@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using Memoria.FF8.Runtime;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
@@ -168,71 +167,5 @@ public sealed class ChocoboJourneyHostTests
     {
         Rectangle viewport = new(7, 11, width, height);
         Assert.Equal(ChocoboJourneyLayout.Measure(viewport), ChocoboJourneyLayout.Measure(viewport, showRouteMap: true));
-    }
-
-    [Fact]
-    public void Fallback_lcd_composes_pixels_on_both_sides_of_the_battle()
-    {
-        byte[] world = new byte[512];
-        world[47] = 3;
-        ChocoboWorldPlayState play = new() { World = ImmutableArray.CreateRange(world), RandomSeed = 17 };
-        uint[] rows = new ChocoboJourneyLcd().Compose(play, null).ToArray();
-        Assert.Equal(32, rows.Length);
-        Assert.Contains(rows.Take(24), row => (row & 0xFFFF) != 0);
-        Assert.Contains(rows.Take(24), row => (row >> 16) != 0);
-    }
-
-    [Fact]
-    public void Battle_lcd_distinguishes_attack_impact_and_victory()
-    {
-        byte[] world = new byte[512];
-        world[47] = 3;
-        ChocoboWorldPlayState play = new() { World = ImmutableArray.CreateRange(world), RandomSeed = 17 };
-        ChocoboJourneyLcd lcd = new();
-        uint[] neutral = lcd.Compose(play, null).ToArray();
-        ChocoboWorldPlayState attack = play with { World = play.World.SetItem(52, 4), AnimationTicks = 5 };
-        ChocoboWorldPlayState damage = play with { World = play.World.SetItem(52, 5).SetItem(56, 4), AnimationTicks = 3 };
-        ChocoboWorldPlayState victory = play with { World = play.World.SetItem(52, 16), AnimationTicks = 9 };
-        Assert.False(neutral.AsSpan().SequenceEqual(lcd.Compose(attack, null)));
-        Assert.False(neutral.AsSpan().SequenceEqual(lcd.Compose(damage, null)));
-        Assert.False(neutral.AsSpan().SequenceEqual(lcd.Compose(victory, null)));
-        Assert.DoesNotContain(lcd.Compose(victory, null).ToArray().Skip(12).Take(12), row => (row & 0xFFFF) != 0);
-    }
-
-    [Fact]
-    public void Weapon_and_medal_lcds_mark_the_live_selection()
-    {
-        byte[] world = new byte[512];
-        world[47] = 2;
-        world[48] = 5;
-        world[52] = 3;
-        ChocoboWorldPlayState play = new() { World = ImmutableArray.CreateRange(world), RandomSeed = 17 };
-        ChocoboJourneyLcd lcd = new();
-        uint[] current = lcd.Compose(play, null).ToArray();
-        uint[] offer = lcd.Compose(play with { World = play.World.SetItem(60, 1) }, null).ToArray();
-        Assert.NotEqual(current[7], offer[7]);
-        Assert.NotEqual(current[22], offer[22]);
-
-        ImmutableArray<byte> medal = play.World.SetItem(47, 17).SetItem(52, 1).SetItem(53, 2).SetItem(55, 0).SetItem(56, 8);
-        uint[] first = lcd.Compose(play with { World = medal }, null).ToArray();
-        uint[] last = lcd.Compose(play with { World = medal.SetItem(52, 0x11) }, null).ToArray();
-        Assert.False(first.AsSpan().SequenceEqual(last));
-    }
-
-    [Fact]
-    public void Opponent_id_choice_lcd_marks_the_pending_and_selected_options()
-    {
-        byte[] world = new byte[512];
-        world[47] = 20;
-        world[53] = byte.MaxValue;
-        ChocoboWorldPlayState play = new() { World = ImmutableArray.CreateRange(world), RandomSeed = 17 };
-        ChocoboJourneyLcd lcd = new();
-        uint waiting = lcd.Compose(play, null)[5];
-        uint take = lcd.Compose(play with { World = play.World.SetItem(53, (byte)ChocoboWorldOpponentChoice.Accept) }, null)[5];
-        uint keep = lcd.Compose(play with { World = play.World.SetItem(53, (byte)ChocoboWorldOpponentChoice.Decline) }, null)[5];
-        Assert.NotEqual(0u, take);
-        Assert.NotEqual(0u, keep);
-        Assert.Equal(0u, take & keep);
-        Assert.Equal(waiting, take | keep);
     }
 }

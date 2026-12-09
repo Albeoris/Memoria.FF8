@@ -1,10 +1,11 @@
+using Memoria.FF8.Resources;
 using Microsoft.Xna.Framework;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class ChocoboJourneyColorizerTests
 {
-    private const int Side = ChocoboJourneyLcd.Side;
+    private const int Side = ChocoboWorldPresentationResource.FrameSize;
     private const int Period = ChocoboJourneyColorizer.CycleTicks;
     private static readonly ChocoboPaletteSettings Custom = new() { Custom = true };
 
@@ -30,10 +31,12 @@ public sealed class ChocoboJourneyColorizerTests
         ChocoboPixelRole[] roles = Enumerable.Repeat(ChocoboPixelRole.Sky, Side * Side).ToArray();
         roles[4 * Side + 2] = ChocoboPixelRole.Chocobo;
         uint[] rows = new uint[Side];
+        uint[] sprite = new uint[Side];
+        sprite[0] = 1u << 24;
         Color[] At(uint time)
         {
             Color[] pixels = new Color[Side * Side];
-            ChocoboJourneyColorizer.RenderScene(rows, roles, [], Custom, time, pixels);
+            ChocoboJourneyColorizer.RenderScene(rows, roles, sprite, Custom, time, pixels);
             return pixels;
         }
 
@@ -54,6 +57,21 @@ public sealed class ChocoboJourneyColorizerTests
         Assert.NotEqual(night[4 * Side + 2], night[5 * Side + 18]);
         Assert.Equal(noon, At(Period));
         Assert.Equal(night, At(Period + Period / 2));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_empty_sun_frame_leaves_the_sky_clear(bool dayNight)
+    {
+        ChocoboPixelRole[] roles = Enumerable.Repeat(ChocoboPixelRole.Sky, Side * Side).ToArray();
+        uint[] rows = new uint[Side];
+        Color[] pixels = new Color[Side * Side];
+        ChocoboJourneyColorizer.RenderScene(rows, roles, rows, Custom with { DayNight = dayNight }, 0, pixels);
+        for (int y = 0; y < Side; y++)
+        {
+            Assert.All(pixels.AsSpan(y * Side, Side).ToArray(), pixel => Assert.Equal(pixels[y * Side], pixel));
+        }
     }
 
     [Fact]

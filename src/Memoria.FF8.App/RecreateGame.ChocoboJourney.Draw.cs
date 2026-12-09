@@ -10,14 +10,13 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
-    private readonly ChocoboJourneyLcd chocoboJourneyLcd = new();
     private readonly Color[] chocoboJourneyPixels = new Color[32 * 32];
     private Texture2D? chocoboJourneyTexture;
     private Texture2D? chocoboJourneyMapTexture;
     private ChocoboWorldPresentationAssets? chocoboJourneyResources;
     private ChocoboJourneyNativeDisplay? chocoboNativeDisplay;
 
-    private ChocoboWorldPresentationAssets? ReadChocoboJourneyResources()
+    private ChocoboWorldPresentationAssets ReadChocoboJourneyResources()
     {
         GameResourceHost host = ActiveResourceHost;
         bool remastered = host.Resources.Source.Edition == GameDataEdition.Remastered;
@@ -29,24 +28,15 @@ internal sealed partial class RecreateGame
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            if (remastered)
+            if (GameAssets.ChocoboWorldRequirementText(options.GameDirectory) is { } requirement)
             {
-                if (GameAssets.ChocoboWorldRequirementText(options.GameDirectory) is { } requirement)
-                {
-                    throw requirement.InvalidOperation();
-                }
-                throw;
+                throw requirement.InvalidOperation();
             }
-            Console.Error.WriteLine(exception.Message);
-            selected = null;
+            throw;
         }
-        if (remastered && (selected?.DisplayData is null || ChocoboInstrumentBank(selected) is null))
+        if (selected?.DisplayData is null || remastered && ChocoboInstrumentBank(selected) is null)
         {
-            throw ChocoboText.Create("chocobo.journey.required-files").InvalidOperation();
-        }
-        if (selected?.DisplayData is null)
-        {
-            Console.WriteLine("Chocobo World: using Memoria's LCD graphics. To use the Classic graphics, select a supported Chocobo_EN.exe with MEMORIA_FF8_CHOCOBO_WORLD_EXE.");
+            throw ChocoboText.Create(remastered ? "chocobo.journey.required-files" : "chocobo.journey.required-companion").InvalidOperation();
         }
         return selected;
     }
@@ -68,17 +58,16 @@ internal sealed partial class RecreateGame
         ChocoboJourneyLayout layout = ChocoboJourneyLayout.Measure(GetChocoboJourneyDisplayBounds(bounds), showRouteMap: play.Phase != ChocoboWorldPhase.Status);
         if (!menuOpen && layout.Display.Width > 0)
         {
-            ReadOnlySpan<uint> scene = chocoboNativeDisplay is { } native ? native.Compose(play) : chocoboJourneyLcd.Compose(play, chocoboJourneyResources, showColorActors: palette.Custom);
-            ReadOnlySpan<ChocoboPixelRole> roles = chocoboNativeDisplay is null ? chocoboJourneyLcd.PixelRoles : chocoboNativeDisplay.PixelRoles;
-            ReadOnlySpan<uint> sun = chocoboNativeDisplay is null ? chocoboJourneyLcd.SunRows : chocoboNativeDisplay.SunRows;
+            ChocoboJourneyNativeDisplay display = chocoboNativeDisplay!;
+            ReadOnlySpan<uint> scene = display.Compose(play);
             uint tick = BinaryPrimitives.ReadUInt32LittleEndian(play.World.AsSpan(8, 4));
-            ChocoboJourneyColorizer.RenderScene(scene, roles, sun, palette, tick, chocoboJourneyPixels);
-            UploadChocoboJourneyLcd(ref chocoboJourneyTexture);
+            ChocoboJourneyColorizer.RenderScene(scene, display.PixelRoles, display.SunRows, palette, tick, chocoboJourneyPixels);
+            UploadChocoboJourneyTexture(ref chocoboJourneyTexture);
             if (!layout.RouteMap.IsEmpty)
             {
-                ReadOnlySpan<uint> map = chocoboNativeDisplay is { } mapDisplay ? mapDisplay.ComposeRouteMap(play) : chocoboJourneyLcd.ComposeRouteMap(play);
+                ReadOnlySpan<uint> map = display.ComposeRouteMap(play);
                 ChocoboJourneyColorizer.RenderPanel(map, palette, chocoboJourneyPixels);
-                UploadChocoboJourneyLcd(ref chocoboJourneyMapTexture);
+                UploadChocoboJourneyTexture(ref chocoboJourneyMapTexture);
             }
 
             batch.Begin(samplerState: SamplerState.PointClamp);
@@ -117,7 +106,7 @@ internal sealed partial class RecreateGame
         return true;
     }
 
-    private void UploadChocoboJourneyLcd(ref Texture2D? texture)
+    private void UploadChocoboJourneyTexture(ref Texture2D? texture)
     {
         texture ??= new Texture2D(GraphicsDevice, 32, 32);
         texture.SetData(chocoboJourneyPixels);

@@ -126,12 +126,12 @@ public sealed partial class GameAssets
 
     internal static ChocoboPresentationText? ChocoboWorldRequirementText(string gameDirectory, string? configuredExecutable)
     {
-        if (!File.Exists(Path.Combine(gameDirectory, "main.zzz")))
-        {
-            return null;
-        }
         string? executable = FindChocoboWorldExecutable(gameDirectory, configuredExecutable);
-        return FindChocoboWorldInstrumentBank(Path.GetDirectoryName(executable)) is null ? ChocoboText.Create("chocobo.journey.required-files") : null;
+        if (File.Exists(Path.Combine(gameDirectory, "main.zzz")))
+        {
+            return FindChocoboWorldInstrumentBank(Path.GetDirectoryName(executable)) is null ? ChocoboText.Create("chocobo.journey.required-files") : null;
+        }
+        return executable is null ? ChocoboText.Create("chocobo.journey.required-companion") : null;
     }
 
     internal static string? FindChocoboWorldInstrumentBank(string? companionDirectory)

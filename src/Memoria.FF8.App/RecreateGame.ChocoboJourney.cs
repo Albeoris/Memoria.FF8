@@ -33,7 +33,6 @@ internal sealed partial class RecreateGame
     private int? chocoboJourneyControllerGeneration;
     private int chocoboJourneySelection;
     private bool chocoboJourneyActive;
-    private bool? chocoboJourneyExecutableAvailable;
     private bool IsChocoboJourneyMenu => gameMenus?.ScreenId is "chocobo-journey-home" or "chocobo-claim" or "chocobo-claim-result";
 
     private ChocoboJourneyMenuStatus ReadChocoboJourneyMenu()
@@ -61,11 +60,7 @@ internal sealed partial class RecreateGame
         {
             reason = LocalizeAuthored("chocobo.journey.boundary", "Open the journey from the regular field or world map menu.");
         }
-        if (reason is null && resourceHost?.Resources.Source.Edition == GameDataEdition.Classic)
-        {
-            chocoboJourneyExecutableAvailable ??= GameAssets.FindChocoboWorldExecutable(options.GameDirectory) is not null;
-        }
-        return new(unlocked && memoria, resume, attach, reason, FallbackPresentation: chocoboJourneyExecutableAvailable == false);
+        return new(unlocked && memoria, resume, attach, reason);
     }
 
     private bool CanOpenChocoboJourney()
@@ -94,7 +89,8 @@ internal sealed partial class RecreateGame
         {
             throw new InvalidOperationException(reason);
         }
-        ChocoboWorldPresentationAssets? resources = ReadChocoboJourneyResources();
+        ChocoboWorldPresentationAssets resources = ReadChocoboJourneyResources();
+        ChocoboJourneyNativeDisplay display = new(resources);
         if (status.Attach && path is not null)
         {
             NativeChocoboWorldImport import = NativeChocoboWorldReader.ReadPcCompanion(ReadChocoboWorldFile(path));
@@ -134,7 +130,7 @@ internal sealed partial class RecreateGame
             throw ChocoboText.Create("chocobo.journey.attach.help").InvalidOperation();
         }
         chocoboJourneyResources = resources;
-        chocoboNativeDisplay = resources?.DisplayData is null ? null : new(resources);
+        chocoboNativeDisplay = display;
         chocoboJourneyInstalledAudio = resourceHost is { } host ? new(host.Resources, host.FindVorbisMusic) : null;
         if (options.AudioEnabled)
         {
@@ -355,7 +351,7 @@ internal sealed partial class RecreateGame
     private void TickChocoboJourney(ChocoboWorldButtons held)
     {
         ChocoboWorldPlayState? before = session.ChocoboWorldPlay;
-        session.TickChocoboWorld(held, chocoboNativeDisplay is { } native ? native.Advance : null);
+        session.TickChocoboWorld(held, chocoboNativeDisplay!.Advance);
         if (chocoboJourneyAudio is not null && before is not null && session.ChocoboWorldPlay is { } after)
         {
             chocoboJourneyAudio.UpdatePlaybackState(before, after, uiPreferences.SoundVolume);

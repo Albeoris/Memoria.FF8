@@ -1,11 +1,12 @@
 using System.Numerics;
+using Memoria.FF8.Resources;
 using Microsoft.Xna.Framework;
 
 namespace Memoria.FF8;
 
 internal static class ChocoboJourneyColorizer
 {
-    private const int Side = ChocoboJourneyLcd.Side;
+    private const int Side = ChocoboWorldPresentationResource.FrameSize;
     // At 25 companion steps per second. A power of two also wraps across the native 32-bit counter.
     internal const int CycleTicks = 2048;
     private static readonly Point[] Stars = [new(2, 4), new(9, 2), new(18, 5), new(27, 1), new(30, 11), new(5, 14), new(14, 11), new(23, 16), new(0, 20)];
@@ -143,7 +144,6 @@ internal static class ChocoboJourneyColorizer
         private readonly Color edge;
         private readonly Color glint;
         private readonly ReadOnlySpan<uint> source;
-        private readonly bool visible;
         private readonly Point? replacementOffset;
 
         internal SunDisk(Point center, Color light, ReadOnlySpan<uint> rows, bool cycling)
@@ -153,7 +153,6 @@ internal static class ChocoboJourneyColorizer
             edge = Color.Lerp(light, Rgb(0xAD683F), 0.28f);
             glint = Color.Lerp(light, Rgb(0xFFF3CB), 0.45f);
             source = rows.ContainsAnyExcept(0u) ? rows : [];
-            visible = cycling || rows.IsEmpty || !source.IsEmpty;
 
             // The installed sprite is the lower-left quarter of a sun centered at the top-right LCD corner.
             // A package can supply its own complete shape elsewhere. Preserve its pixels and registration.
@@ -177,7 +176,7 @@ internal static class ChocoboJourneyColorizer
 
         internal Color Sample(int x, int y, Color sky)
         {
-            if (!visible)
+            if (source.IsEmpty)
             {
                 return sky;
             }
@@ -194,9 +193,7 @@ internal static class ChocoboJourneyColorizer
                 return sky;
             }
             int squared = dx * dx + dy * dy;
-            bool mark = source.IsEmpty
-                ? squared is >= 16 and <= 21 || (dx == 0 && dy == 7) || (dx == 7 && dy == 0) || (dx == 5 && dy == 5)
-                : (source[dy] & (1u << (Side - 1 - dx))) != 0;
+            bool mark = (source[dy] & (1u << (Side - 1 - dx))) != 0;
             if (squared <= 16)
             {
                 return mark && squared < 12 && x <= center.X && y <= center.Y ? glint : light;

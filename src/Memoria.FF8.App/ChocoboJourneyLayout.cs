@@ -1,24 +1,26 @@
+using Memoria.FF8.Resources;
 using Microsoft.Xna.Framework;
 
 namespace Memoria.FF8;
 
 internal readonly record struct ChocoboJourneyLayout(Rectangle Display, Rectangle RouteMap, Rectangle Overlay, int Unit)
 {
+    private const int Side = ChocoboWorldPresentationResource.FrameSize;
     private const int RouteMapGap = 2;
 
     internal static ChocoboJourneyLayout Measure(Rectangle viewport, bool showRouteMap = false)
     {
-        int side = Math.Min(viewport.Width, viewport.Height) / ChocoboJourneyLcd.Side * ChocoboJourneyLcd.Side;
+        int side = Math.Min(viewport.Width, viewport.Height) / Side * Side;
         Rectangle display = new(viewport.Center.X - side / 2, viewport.Center.Y - side / 2, side, side);
         Rectangle routeMap = Rectangle.Empty;
         if (showRouteMap)
         {
-            const int minimumPairWidth = 2 * ChocoboJourneyLcd.Side;
+            const int minimumPairWidth = 2 * Side;
             int pairWidth = Math.Clamp(viewport.Width, minimumPairWidth, minimumPairWidth + RouteMapGap);
-            int scale = Math.Min(viewport.Width / pairWidth, viewport.Height / ChocoboJourneyLcd.Side);
+            int scale = Math.Min(viewport.Width / pairWidth, viewport.Height / Side);
             if (scale > 0)
             {
-                side = ChocoboJourneyLcd.Side * scale;
+                side = Side * scale;
                 display = new(viewport.Center.X - pairWidth * scale / 2, viewport.Center.Y - side / 2, side, side);
                 routeMap = new(display.Right + (pairWidth - minimumPairWidth) * scale, display.Top, side, side);
             }

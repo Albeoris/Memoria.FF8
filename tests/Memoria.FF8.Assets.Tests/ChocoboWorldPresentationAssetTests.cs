@@ -82,13 +82,13 @@ public sealed class ChocoboWorldPresentationAssetTests
     }
 
     [Fact]
-    public void Missing_companion_blocks_only_remastered_and_names_both_copy_paths()
+    public void Missing_companion_reports_the_required_files_for_each_edition()
     {
         DirectoryInfo temp = Directory.CreateTempSubdirectory("memoria-chocobo-");
         try
         {
             string game = temp.CreateSubdirectory("game").FullName;
-            Assert.Null(GameAssets.ChocoboWorldRequirementText(game, configuredExecutable: null));
+            Assert.Equal("chocobo.journey.required-companion", GameAssets.ChocoboWorldRequirementText(game, configuredExecutable: null)?.SemanticId);
             File.WriteAllBytes(Path.Combine(game, "main.zzz"), []);
             var message = GameAssets.ChocoboWorldRequirementText(game, configuredExecutable: null);
             Assert.NotNull(message);
@@ -121,6 +121,7 @@ public sealed class ChocoboWorldPresentationAssetTests
             string executable = Path.Combine(game, "Chocobo_EN.exe");
             File.Copy(Path.Combine(classic!, "Chocobo_EN.exe"), executable);
             RequiresFiles();
+            Assert.Null(GameAssets.ChocoboWorldRequirementText(temp.FullName, executable));
             string bank = Path.Combine("Data", "Music", "dmusic", "FF8.dls");
             Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(game, bank))!);
             File.Copy(Path.Combine(classic!, bank), Path.Combine(game, bank));

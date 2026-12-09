@@ -18,7 +18,7 @@ Open **F2 > Palette** during a journey. **Black & White** is the original displa
 
 Choose a swatch to adjust the background, sky, ground, Chocobo, interface, battle enemies, Moomba, Cactuar or sun. Left and Right change the selected RGB channel by one. The page controls change it by sixteen. You can also click the slider or its minus and plus buttons. **Apply** keeps the previewed color. **Cancel** discards that edit. An asterisk marks a preset with edited colors. Choosing a preset restores all nine of its colors. Press F2 again to return directly to the journey. Switching to Black & White keeps your custom palette for the next time you select Custom. Memoria stores these preferences locally, independently of the FFVIII save and companion file.
 
-An outdoor cycle takes about 82 seconds of active companion time. The sun rises from the left, reaches maximum daylight above Boko and sets on the right. The moving sun uses the installed corner sprite when available and a procedural disk in Memoria's standalone display. Five sky bands shade the horizon at dusk, and individual stars appear in the dark blue sky. Turning the cycle off fixes the lighting at daytime. Route and status information keep their chosen interface colors throughout.
+An outdoor cycle takes about 82 seconds of active companion time. The sun rises from the left, reaches maximum daylight above Boko and sets on the right. The moving sun uses the companion's corner sprite or its package replacement. Five sky bands shade the horizon at dusk, and individual stars appear in the dark blue sky. Turning the cycle off fixes the lighting at daytime. Route and status information keep their chosen interface colors throughout.
 
 ## Graphics and audio resources
 
@@ -33,7 +33,7 @@ To use the **Memoria** Chocobo World mode on Remastered, copy these two files fr
 
 The executable supplies the original LCD graphics, animation tables, MIDI events and WAVE cues. Memoria reads it as data. The DLS bank supplies the instruments for the MIDI events. No full Classic installation is needed. You can also keep both files together in a separate directory with the same layout and set `MEMORIA_FF8_CHOCOBO_WORLD_EXE` to the full executable path before starting Memoria. Memoria checks the selected game directory, this variable and then a neighboring Steam `FINAL FANTASY VIII` directory. Reopen the journey after adding files to a running instance.
 
-On the Classic edition only, a missing companion selects the built-in LCD with its own [actor masks and scrolling trail](../../src/Memoria.FF8.Resources/ChocoboWorldLcdArt.cs).
+Both editions use the companion's LCD graphics and animation tables. If the Classic installation is missing its supported English companion, restore `Chocobo_EN.exe` to the Classic game directory and retry.
 
 ### Audio presets and track selection
 
@@ -55,7 +55,7 @@ Both editions accept the following Junction package resources at the next journe
 
 | Address | Format |
 | --- | --- |
-| `direct/chocobo-world/frames/<id>.mono32` | 32 little-endian 32-bit rows, top to bottom. Bit 0 is the leftmost pixel. The built-in LCD uses actor slots 53, 55, 57, 61, 179, 188, 191, 197 and 198. The Classic animation tables select additional frame slots. |
+| `direct/chocobo-world/frames/<id>.mono32` | 32 little-endian 32-bit rows, top to bottom. Bit 0 is the leftmost pixel. The companion animation tables select the frame slots. |
 | `direct/chocobo-world/sounds/<id>.wav` | Mono or stereo PCM WAVE, 8 or 16 bits, 8–48 kHz, up to 1 MiB. |
 | `direct/chocobo-world/music/travel.ogg` and `direct/chocobo-world/music/battle.ogg` | Ogg Vorbis, up to 16 MiB per track, decoded through the configured FFmpeg. Vorbis loop comments set the loop range. Untagged tracks repeat from the beginning. |
 

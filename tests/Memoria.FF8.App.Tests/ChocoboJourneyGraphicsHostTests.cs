@@ -14,6 +14,8 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class ChocoboJourneyGraphicsHostTests
 {
+    private const int Side = ChocoboWorldPresentationResource.FrameSize;
+
     [Theory]
     [InlineData(GameDataEdition.Classic, true)]
     [InlineData(GameDataEdition.Remastered, true)]
@@ -113,7 +115,6 @@ public sealed class ChocoboJourneyGraphicsHostTests
             Tap(Keys.X);
             if (requirement is not null)
             {
-                Assert.Equal(GameDataEdition.Remastered, edition);
                 Assert.Equal(MenuController.ChocoboWorldRequirementScreen, menu.ScreenId);
                 Assert.Contains(requirement.Fallback, menu.CurrentScreen.Details(menu));
                 Assert.False(Read<bool>(game, "chocoboJourneyActive"));
@@ -122,14 +123,7 @@ public sealed class ChocoboJourneyGraphicsHostTests
                 return;
             }
             Assert.True(Read<bool>(game, "chocoboJourneyActive"));
-            if (GameAssets.FindChocoboWorldExecutable(gameDirectory) is not null)
-            {
-                Assert.IsType<ChocoboJourneyNativeDisplay>(OwnerField("chocoboNativeDisplay").GetValue(game));
-            }
-            else
-            {
-                Assert.Null(OwnerField("chocoboNativeDisplay").GetValue(game));
-            }
+            Assert.IsType<ChocoboJourneyNativeDisplay>(OwnerField("chocoboNativeDisplay").GetValue(game));
             Assert.NotNull(session.ChocoboWorldPlay);
             Assert.Empty(game.GraphicsDevice.GetRenderTargets());
             Assert.False(Read<VisualFrameRate>(game, "visualFrameRate").HasAwaitingPresentation);
@@ -166,7 +160,7 @@ public sealed class ChocoboJourneyGraphicsHostTests
                 Frame();
                 Color[] ReadLcd(string field)
                 {
-                    Color[] pixels = new Color[ChocoboJourneyLcd.Side * ChocoboJourneyLcd.Side];
+                    Color[] pixels = new Color[Side * Side];
                     Read<Texture2D>(game, field).GetData(pixels);
                     return pixels;
                 }
@@ -250,7 +244,7 @@ public sealed class ChocoboJourneyGraphicsHostTests
 
                 void ExpectTextureColor(string field, uint rgb)
                 {
-                    Color[] content = new Color[ChocoboJourneyLcd.Side * ChocoboJourneyLcd.Side];
+                    Color[] content = new Color[Side * Side];
                     Read<Texture2D>(game, field).GetData(content);
                     Assert.Contains(new Color((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb), content);
                 }
@@ -449,7 +443,7 @@ public sealed class ChocoboJourneyGraphicsHostTests
         using SKBitmap frame = SKBitmap.Decode(path);
         Rectangle viewport = new(0, 0, frame.Width, frame.Height);
         ChocoboJourneyLayout layout = ChocoboJourneyLayout.Measure(viewport, showRouteMap: map is not null);
-        int scale = layout.Display.Width / ChocoboJourneyLcd.Side;
+        int scale = layout.Display.Width / Side;
         if (map is not null)
         {
             Assert.Contains(Color.Black, map);
@@ -472,7 +466,7 @@ public sealed class ChocoboJourneyGraphicsHostTests
                 {
                     int lcdX = (x - display.X) / scale;
                     int lcdY = (y - display.Y) / scale;
-                    expected = (insideMap ? map! : lcd)[lcdY * ChocoboJourneyLcd.Side + lcdX] == Color.Black ? SKColors.Black : SKColors.White;
+                    expected = (insideMap ? map! : lcd)[lcdY * Side + lcdX] == Color.Black ? SKColors.Black : SKColors.White;
                 }
                 SKColor actual = frame.GetPixel(x, y);
                 if (actual != expected)

@@ -63,63 +63,6 @@ public sealed class ChocoboJourneyPixelRoleTests
         Assert.All(display.SunRows.ToArray(), row => Assert.Equal(0u, row));
     }
 
-    [Fact]
-    public void Fallback_travel_tags_the_actor_and_outdoors_without_changing_map_ownership()
-    {
-        ChocoboJourneyLcd display = new();
-        ChocoboWorldPlayState play = Play(1);
-
-        display.Compose(play, null);
-
-        Assert.Equal(ChocoboPixelRole.Sky, display.PixelRoles[0]);
-        Assert.Equal(ChocoboPixelRole.Ground, display.PixelRoles[31 * 32]);
-        Assert.Contains(ChocoboPixelRole.Chocobo, display.PixelRoles.ToArray());
-        Assert.All(display.SunRows.ToArray(), row => Assert.Equal(0u, row));
-
-        ChocoboPixelRole[] roles = display.PixelRoles.ToArray();
-        display.ComposeRouteMap(play);
-        Assert.Equal(roles, display.PixelRoles.ToArray());
-
-        display.Compose(Play(4), null);
-        Assert.Equal(ChocoboPixelRole.Background, display.PixelRoles[0]);
-        Assert.DoesNotContain(ChocoboPixelRole.Sky, display.PixelRoles.ToArray());
-    }
-
-    [Theory]
-    [InlineData(5)]
-    [InlineData(6)]
-    public void Fallback_adds_a_separate_event_actor_in_custom_color(byte kind)
-    {
-        ChocoboJourneyLcd display = new();
-        ChocoboWorldPlayState play = Play(2);
-        play = play with { World = play.World.SetItem(48, kind).SetItem(52, 1).SetItem(55, 1) };
-        ChocoboPixelRole actor = kind == 5 ? ChocoboPixelRole.Moomba : ChocoboPixelRole.Cactuar;
-
-        uint[] classic = display.Compose(play, null).ToArray();
-        ChocoboPixelRole[] classicRoles = display.PixelRoles.ToArray();
-        Assert.DoesNotContain(actor, classicRoles);
-
-        uint[] custom = display.Compose(play, null, showColorActors: true).ToArray();
-        Assert.False(classic.AsSpan().SequenceEqual(custom));
-        Assert.Contains(actor, display.PixelRoles.ToArray());
-        Assert.Contains(ChocoboPixelRole.Chocobo, display.PixelRoles.ToArray());
-        Assert.Contains(ChocoboPixelRole.Interface, display.PixelRoles.ToArray());
-        for (int pixel = 0; pixel < classicRoles.Length; pixel++)
-        {
-            ChocoboPixelRole role = classicRoles[pixel];
-            if (role is ChocoboPixelRole.Chocobo or ChocoboPixelRole.Interface)
-            {
-                Assert.Equal(role, display.PixelRoles[pixel]);
-            }
-            if (role == ChocoboPixelRole.Interface)
-            {
-                int row = pixel / ChocoboJourneyLcd.Side;
-                uint bit = 1u << (pixel % ChocoboJourneyLcd.Side);
-                Assert.Equal(classic[row] & bit, custom[row] & bit);
-            }
-        }
-    }
-
     [Theory]
     [InlineData(169, 7, 14)]
     [InlineData(173, 9, 8)]

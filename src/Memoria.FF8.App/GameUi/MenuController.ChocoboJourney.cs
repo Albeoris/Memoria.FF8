@@ -2,7 +2,7 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.GameUi;
 
-internal sealed record ChocoboJourneyMenuStatus(bool ShowMainEntry, bool Resume, bool Attach, string? UnavailableReason, bool FallbackPresentation = false);
+internal sealed record ChocoboJourneyMenuStatus(bool ShowMainEntry, bool Resume, bool Attach, string? UnavailableReason);
 internal sealed record ChocoboJourneyAttachmentReview(int SlotBokoId, int CompanionBokoId, Action Confirm);
 
 public sealed partial class MenuController
@@ -28,34 +28,14 @@ public sealed partial class MenuController
     {
         if (ChocoboJourneyStatus is { ShowMainEntry: true } status)
         {
-            yield return ChocoboJourneyEntry("chocobo-journey", SystemText("chocobo.journey.title", "Chocobo World"), status, showFallbackHelp: false);
+            yield return ChocoboJourneyEntry("chocobo-journey", SystemText("chocobo.journey.title", "Chocobo World"), status);
         }
     }
 
-    private MenuEntry ChocoboJourneyEntry(string id, string label, ChocoboJourneyMenuStatus status, bool showFallbackHelp = true)
+    private MenuEntry ChocoboJourneyEntry(string id, string label, ChocoboJourneyMenuStatus status)
     {
-        string help = ChocoboJourneyHelp(status, showFallbackHelp, attachment: false);
+        string help = status.UnavailableReason ?? SystemText("chocobo.journey.help", "Open Boko's journey.");
         return new(id, label, help, "chocobo-journey", Enabled: status.UnavailableReason is null) { DisabledReason = status.UnavailableReason };
-    }
-
-    private string ChocoboJourneyHelp(ChocoboJourneyMenuStatus status, bool showFallbackHelp, bool attachment)
-    {
-        if (status.UnavailableReason is { } reason)
-        {
-            return reason;
-        }
-        if (showFallbackHelp && status.FallbackPresentation)
-        {
-            return ChocoboJourneyFallbackHelp();
-        }
-        return attachment
-            ? SystemText("chocobo.journey.attach.help", "Boko is already away. Choose the companion save for this journey.")
-            : SystemText("chocobo.journey.help", "Open Boko's journey.");
-    }
-
-    private string ChocoboJourneyFallbackHelp()
-    {
-        return SystemText("chocobo.journey.fallback.help", "Simplified graphics without original music. Set MEMORIA_FF8_CHOCOBO_WORLD_EXE to the Classic Chocobo_EN.exe path and restart Memoria.");
     }
 
     private void RegisterChocoboJourneyScreen()
@@ -116,13 +96,13 @@ public sealed partial class MenuController
             return [];
         }
         bool enabled = status.UnavailableReason is null;
-        string help = ChocoboJourneyHelp(status, showFallbackHelp: true, attachment: status.Attach);
         if (status.Attach)
         {
+            string help = status.UnavailableReason ?? SystemText("chocobo.journey.attach.help", "Boko is already away. Choose the companion save for this journey.");
             return [new("chocobo-journey-attach", SystemText("chocobo.journey.attach", "Choose companion save…"), help, Action: new("chocobo-journey-attach"), Enabled: enabled) { DisabledReason = status.UnavailableReason }];
         }
         string label = status.Resume ? SystemText("chocobo.journey.resume", "Resume journey") : SystemText("chocobo.journey.depart", "Send Boko into the world");
-        return [new("chocobo-journey-enter", label, help, Action: new("chocobo-journey-enter"), Enabled: enabled) { DisabledReason = status.UnavailableReason }];
+        return [new("chocobo-journey-enter", label, status.UnavailableReason ?? SystemText("chocobo.journey.help", "Open Boko's journey."), Action: new("chocobo-journey-enter"), Enabled: enabled) { DisabledReason = status.UnavailableReason }];
     }
 
     private void EnterChocoboJourney(bool attach)
@@ -160,7 +140,7 @@ public sealed partial class MenuController
     private void ShowChocoboJourneyError(Exception exception)
     {
         ChocoboPresentationText reason = ChocoboPresentationText.FromException(exception);
-        if (reason.SemanticId == "chocobo.journey.required-files")
+        if (reason.SemanticId is "chocobo.journey.required-files" or "chocobo.journey.required-companion")
         {
             ShowChocoboWorldRequirement(reason);
             return;
