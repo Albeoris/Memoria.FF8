@@ -360,7 +360,7 @@ internal sealed partial class RecreateGame
         }
     }
 
-    private static string? ChocoboInstrumentBank(ChocoboWorldPresentationAssets? resources)
+    internal static string? ChocoboInstrumentBank(ChocoboWorldPresentationAssets? resources)
     {
         if (resources?.CompanionDirectory is not { } companion)
         {
@@ -372,8 +372,11 @@ internal sealed partial class RecreateGame
 
     private ChocoboJourneyAudio CreateChocoboJourneyAudio(ChocoboWorldPresentationAssets? resources)
     {
-        ChocoboJourneyInstalledAudio? installed = chocoboJourneyInstalledAudio;
-        ChocoboAudioSettings settings = ChocoboAudioPreferences;
+        return CreateChocoboJourneyAudio(resources, chocoboJourneyInstalledAudio, ChocoboAudioPreferences, audioOutput, movieClock.ToolsDirectory);
+    }
+
+    internal static ChocoboJourneyAudio CreateChocoboJourneyAudio(ChocoboWorldPresentationAssets? resources, ChocoboJourneyInstalledAudio? installed, ChocoboAudioSettings settings, PcmAudioOutput output, string toolsDirectory)
+    {
         string? bank = ChocoboInstrumentBank(resources);
         bool preferOriginal = settings.PreferOriginal(bank is not null);
         var selectedTracks = new Dictionary<ChocoboAudioCue, ResourceContent>();
@@ -387,8 +390,6 @@ internal sealed partial class RecreateGame
                 }
             }
         }
-        string toolsDirectory = movieClock.ToolsDirectory;
-
         ImmutableArray<byte> FindWave(int id)
         {
             ChocoboAudioCue? cue = id == ChocoboJourneyAudio.WinWave ? ChocoboAudioCue.Victory : ChocoboAudioSettings.Jingle(id);
@@ -416,7 +417,7 @@ internal sealed partial class RecreateGame
             return FindWave(id).IsDefaultOrEmpty ? installed?.FindTrack(ChocoboJourneyInstalledAudio.JingleTrack(cue)) : null;
         }
 
-        var audio = new ChocoboJourneyAudio(audioOutput, FindWave, track =>
+        var audio = new ChocoboJourneyAudio(output, FindWave, track =>
             !selectedTracks.ContainsKey(ChocoboAudioSettings.Music(track)) && resources?.TryGetMusicStream(track, out var midi) == true ? midi : default,
             !preferOriginal || bank is null ? null : token => File.ReadAllBytesAsync(bank, token))
         {
@@ -426,7 +427,7 @@ internal sealed partial class RecreateGame
             ReadFallbackEffect = installed is null ? null : installed.ReadEffect,
             FindJingle = FindJingle,
             DecodeJingle = installed is null ? null : (id, content, token) => installed.DecodeJingle(toolsDirectory, id, content, token),
-            DecodeSegment = installed is null ? null : (track, content, token) => installed.DecodeSegment(content, audioOutput.SampleRate, track == ChocoboWorldMusic.Victory ? 0 : uint.MaxValue, token),
+            DecodeSegment = installed is null ? null : (track, content, token) => installed.DecodeSegment(content, output.SampleRate, track == ChocoboWorldMusic.Victory ? 0 : uint.MaxValue, token),
             DecodeVorbis = (track, content, token) => ChocoboJourneyInstalledAudio.DecodeMusic(toolsDirectory, track, content, token)
         };
         audio.PreloadJingles();

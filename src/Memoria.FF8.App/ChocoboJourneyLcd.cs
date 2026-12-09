@@ -9,9 +9,11 @@ namespace Memoria.FF8;
 internal sealed class ChocoboJourneyLcd
 {
     internal const int Side = 32;
+    private const int GroundStart = 27;
     private readonly uint[] rows = new uint[Side];
     private readonly uint[] routeMapRows = new uint[Side];
     private readonly ChocoboPixelRole[] pixelRoles = new ChocoboPixelRole[Side * Side];
+    private bool colorActors;
 
     internal ReadOnlySpan<ChocoboPixelRole> PixelRoles => pixelRoles;
     internal ReadOnlySpan<uint> SunRows => [];
@@ -20,6 +22,7 @@ internal sealed class ChocoboJourneyLcd
     {
         Array.Clear(rows);
         Array.Clear(pixelRoles);
+        colorActors = showColorActors;
         switch (play.Phase)
         {
             case ChocoboWorldPhase.Travel:
@@ -40,7 +43,7 @@ internal sealed class ChocoboJourneyLcd
                 SetPixel(6, selected + 1);
                 break;
             case ChocoboWorldPhase.Event:
-                DrawEncounter(play, resources, showColorActors);
+                DrawEncounter(play, resources);
                 break;
             case ChocoboWorldPhase.OpponentChoice:
                 DrawOpponentChoice(play.OpponentChoice, resources);
@@ -78,7 +81,7 @@ internal sealed class ChocoboJourneyLcd
         int stride = BinaryPrimitives.ReadUInt16LittleEndian(play.World.AsSpan(positionOffset, sizeof(ushort))) >> 4;
         DrawOutdoorBackdrop(stride);
         var poses = ChocoboWorldLcdArt.WalkLift;
-        DrawBoko(resources, play.Facing, 16, 23 - poses[stride % poses.Length]);
+        DrawBoko(resources, play.Facing, 16, GroundStart - poses[stride % poses.Length]);
     }
 
     private void DrawBattle(ChocoboWorldPlayState play, ChocoboWorldPresentationAssets? resources)
@@ -159,7 +162,7 @@ internal sealed class ChocoboJourneyLcd
         }
     }
 
-    private void DrawEncounter(ChocoboWorldPlayState play, ChocoboWorldPresentationAssets? resources, bool showColorActors)
+    private void DrawEncounter(ChocoboWorldPlayState play, ChocoboWorldPresentationAssets? resources)
     {
         if (ChocoboJourneyCues.WaitingForEncounter(play))
         {
@@ -181,14 +184,14 @@ internal sealed class ChocoboJourneyLcd
                 DrawMog(8, 16 + offset);
                 break;
             case 5 or 8:
-                if (showColorActors)
+                if (colorActors)
                 {
                     Plot(ChocoboWorldLcdArt.Moomba, 3, 5 + offset, ChocoboPixelRole.Moomba);
                 }
                 DrawWeapon(5, 15 + offset);
                 break;
             case 6:
-                if (showColorActors)
+                if (colorActors)
                 {
                     Plot(ChocoboWorldLcdArt.Cactuar, 4, 7 + offset % 2, ChocoboPixelRole.Cactuar);
                 }
@@ -351,7 +354,7 @@ internal sealed class ChocoboJourneyLcd
             }
             ink[row] = placed;
         }
-        PlotRows(ink, y, role);
+        PlotRows(ink, y, role, outlineSolidMask: colorActors);
     }
 
     private void Plot(ChocoboWorldBitmap image, int centerX, int bottom, ChocoboPixelRole role)
@@ -397,7 +400,6 @@ internal sealed class ChocoboJourneyLcd
 
     private void DrawOutdoorBackdrop(int scroll = 0)
     {
-        const int GroundStart = 27;
         pixelRoles.AsSpan(0, GroundStart * Side).Fill(ChocoboPixelRole.Sky);
         pixelRoles.AsSpan(GroundStart * Side).Fill(ChocoboPixelRole.Ground);
         var trail = ChocoboWorldLcdArt.Trail;
@@ -407,11 +409,17 @@ internal sealed class ChocoboJourneyLcd
         }
     }
 
-    private void PlotRows(Span<uint> ink, int y, ChocoboPixelRole role)
+    private void PlotRows(Span<uint> ink, int y, ChocoboPixelRole role, bool outlineSolidMask = false)
     {
         for (int row = 0; row < ink.Length; row++)
         {
-            rows[y + row] |= ink[row];
+            uint stroke = ink[row];
+            if (outlineSolidMask && row > 0 && row < ink.Length - 1)
+            {
+                uint interior = (stroke << 1) & (stroke >> 1) & ink[row - 1] & ink[row + 1];
+                stroke &= ~interior;
+            }
+            rows[y + row] |= stroke;
         }
         ChocoboWorldPresentationAssets.FillSpriteSilhouette(ink);
         for (int row = 0; row < ink.Length; row++)

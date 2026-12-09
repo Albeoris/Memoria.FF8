@@ -96,16 +96,27 @@ public sealed class ChocoboJourneyPixelRoleTests
         ChocoboPixelRole actor = kind == 5 ? ChocoboPixelRole.Moomba : ChocoboPixelRole.Cactuar;
 
         uint[] classic = display.Compose(play, null).ToArray();
-        Assert.DoesNotContain(actor, display.PixelRoles.ToArray());
+        ChocoboPixelRole[] classicRoles = display.PixelRoles.ToArray();
+        Assert.DoesNotContain(actor, classicRoles);
 
         uint[] custom = display.Compose(play, null, showColorActors: true).ToArray();
         Assert.False(classic.AsSpan().SequenceEqual(custom));
         Assert.Contains(actor, display.PixelRoles.ToArray());
         Assert.Contains(ChocoboPixelRole.Chocobo, display.PixelRoles.ToArray());
         Assert.Contains(ChocoboPixelRole.Interface, display.PixelRoles.ToArray());
-        for (int y = 0; y < classic.Length; y++)
+        for (int pixel = 0; pixel < classicRoles.Length; pixel++)
         {
-            Assert.Equal(classic[y], classic[y] & custom[y]);
+            ChocoboPixelRole role = classicRoles[pixel];
+            if (role is ChocoboPixelRole.Chocobo or ChocoboPixelRole.Interface)
+            {
+                Assert.Equal(role, display.PixelRoles[pixel]);
+            }
+            if (role == ChocoboPixelRole.Interface)
+            {
+                int row = pixel / ChocoboJourneyLcd.Side;
+                uint bit = 1u << (pixel % ChocoboJourneyLcd.Side);
+                Assert.Equal(classic[row] & bit, custom[row] & bit);
+            }
         }
     }
 

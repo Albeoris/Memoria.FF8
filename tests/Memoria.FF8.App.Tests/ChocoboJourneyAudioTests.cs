@@ -75,17 +75,16 @@ public sealed class ChocoboJourneyAudioTests
     }
 
     [Theory]
-    [InlineData(ChocoboWorldMusic.Travel, 48d)]
-    [InlineData(ChocoboWorldMusic.Battle, 79.66589255625)]
-    public void Installed_music_renders_and_repeats_at_its_stream_timing(ChocoboWorldMusic track, double duration)
+    [InlineData(GameDataEdition.Classic, ChocoboWorldMusic.Travel, 48d)]
+    [InlineData(GameDataEdition.Classic, ChocoboWorldMusic.Battle, 79.66589255625)]
+    [InlineData(GameDataEdition.Remastered, ChocoboWorldMusic.Travel, 48d)]
+    [InlineData(GameDataEdition.Remastered, ChocoboWorldMusic.Battle, 79.66589255625)]
+    public void Installed_music_renders_and_repeats_at_its_stream_timing(GameDataEdition edition, ChocoboWorldMusic track, double duration)
     {
-        string directory = TestResources.GameDirectory;
-        var resources = NativeChocoboWorldPresentationReader.TryRead(Path.Combine(directory, "Chocobo_EN.exe"));
-        Assert.SkipUnless(resources is not null, "Select a recognized Classic game installation.");
+        (ChocoboWorldPresentationAssets resources, string installedBank) = LocalClassicPresentation(edition);
         Assert.True(resources.TryGetMusicStream(track, out var stream));
         MusicSegment segment = MusicSegment.ReadMidiStream(stream.AsSpan(), 480);
         Assert.Equal(duration, segment.SecondsAt(segment.Length), precision: 8);
-        string installedBank = Path.Combine(directory, "Data", "Music", "dmusic", "FF8.dls");
         const int sampleRate = 8000;
         SegmentSynthesizer synth = new(new DlsBank(File.ReadAllBytes(installedBank)), sampleRate);
         synth.Play(segment, ChocoboJourneyAudio.MusicBankGain);
@@ -106,16 +105,15 @@ public sealed class ChocoboJourneyAudioTests
         Assert.InRange(synth.PositionSeconds, 0.099, 0.101);
     }
 
-    [Fact]
-    public void Journey_music_is_independent_of_effects_and_silences_during_pause()
+    [Theory]
+    [InlineData(GameDataEdition.Classic)]
+    [InlineData(GameDataEdition.Remastered)]
+    public void Journey_music_is_independent_of_effects_and_silences_during_pause(GameDataEdition edition)
     {
-        string directory = TestResources.GameDirectory;
-        var resources = NativeChocoboWorldPresentationReader.TryRead(Path.Combine(directory, "Chocobo_EN.exe"));
-        Assert.SkipUnless(resources is not null, "Select a recognized Classic game installation.");
-        string bank = Path.Combine(directory, "Data", "Music", "dmusic", "FF8.dls");
+        (ChocoboWorldPresentationAssets resources, _) = LocalClassicPresentation(edition);
         PcmMixer mixer = new(8000);
         using PcmAudioOutput output = new(mixer);
-        using ChocoboJourneyAudio audio = new(output, _ => TestWave(), track => resources.TryGetMusicStream(track, out var stream) ? stream : default, token => File.ReadAllBytesAsync(bank, token));
+        using ChocoboJourneyAudio audio = RecreateGame.CreateChocoboJourneyAudio(resources, null, new(), output, "");
         ChocoboWorldPlayState travel = new() { World = ImmutableArray.CreateRange(new byte[512]).SetItem(47, 1), RandomSeed = 17 };
         audio.UpdatePlaybackState(null, travel, 100);
         short[] frames = new short[4096];
@@ -138,6 +136,20 @@ public sealed class ChocoboJourneyAudioTests
         audio.UpdatePlaybackState(travel, travel with { World = travel.World.SetItem(47, 8) }, 0);
         mixer.Render(frames);
         Assert.All(frames, sample => Assert.Equal(0, sample));
+    }
+
+    private static (ChocoboWorldPresentationAssets Resources, string Bank) LocalClassicPresentation(GameDataEdition edition)
+    {
+        string directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(PlayerLoadPresentationTests.InstalledDirectory(edition)));
+        Assert.SkipUnless(File.Exists(Path.Combine(directory, "Chocobo_EN.exe")), "Select an installation containing a local Classic companion.");
+        using GameAssets game = new(directory);
+        Assert.Equal(edition, game.Resources.Source.Edition);
+        ChocoboWorldPresentationAssets? resources = game.ReadChocoboWorldPresentationAssets();
+        Assert.NotNull(resources);
+        Assert.Equal(directory, resources.CompanionDirectory);
+        string? bank = RecreateGame.ChocoboInstrumentBank(resources);
+        Assert.SkipUnless(bank is not null, "Install the local Classic instrument bank.");
+        return (resources, bank);
     }
 
     [Fact]

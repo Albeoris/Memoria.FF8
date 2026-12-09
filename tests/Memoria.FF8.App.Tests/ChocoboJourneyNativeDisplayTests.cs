@@ -99,17 +99,28 @@ public sealed class ChocoboJourneyNativeDisplayTests
         Assert.Equal("0e1440e4fda1dcc3017c5e13375f3ea0dc240545b8c714f7198ee4831ca1868f", FrameSequence(play, ChocoboWorldButtons.None, 8));
     }
 
-    [Fact]
-    public void Remastered_uses_the_original_walking_frames_and_route_map()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Remastered_uses_the_original_walking_frames_and_route_map(bool local)
     {
-        string directory = PlayerLoadPresentationTests.InstalledDirectory(GameDataEdition.Remastered);
-        string classic = PlayerLoadPresentationTests.InstalledDirectory(GameDataEdition.Classic);
-        string sibling = Path.Combine(Directory.GetParent(Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)))!.FullName, "FINAL FANTASY VIII");
-        Assert.SkipUnless(Path.TrimEndingDirectorySeparator(Path.GetFullPath(classic)).Equals(sibling, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal), "Select adjacent Classic and Remastered installations.");
-        using GameAssets assets = new(Path.TrimEndingDirectorySeparator(directory) + Path.DirectorySeparatorChar);
+        string directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(PlayerLoadPresentationTests.InstalledDirectory(GameDataEdition.Remastered)));
+        string sibling = Path.Combine(Directory.GetParent(directory)!.FullName, "FINAL FANTASY VIII");
+        string source = local ? directory : sibling;
+        if (local)
+        {
+            Assert.SkipUnless(!File.Exists(Path.Combine(sibling, "Chocobo_EN.exe")), "Select an isolated Remastered installation.");
+        }
+        else
+        {
+            Assert.SkipUnless(!File.Exists(Path.Combine(directory, "Chocobo_EN.exe")), "Select Remastered without a local companion to test the adjacent Classic installation.");
+        }
+        Assert.SkipUnless(File.Exists(Path.Combine(source, "Chocobo_EN.exe")), "Select Remastered with a local or adjacent Classic companion, as requested by this case.");
+        using GameAssets assets = new(directory + Path.DirectorySeparatorChar);
         Assert.Equal(GameDataEdition.Remastered, assets.Resources.Source.Edition);
         ChocoboWorldPresentationAssets? resources = assets.ReadChocoboWorldPresentationAssets(configuredExecutable: null);
         Assert.NotNull(resources?.DisplayData);
+        Assert.Equal(source, resources.CompanionDirectory);
         ChocoboJourneyNativeDisplay CreateDisplay() => new(resources!, new FixedClock());
         byte[] image = World(1);
         image[15] = 2;

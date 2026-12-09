@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
+using Microsoft.Xna.Framework;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -13,10 +14,36 @@ public sealed class ChocoboJourneyLcdTests
         uint[] step = lcd.Compose(Travel(), null).ToArray();
         uint[] nextStep = lcd.Compose(Travel(16), null).ToArray();
 
-        Assert.Contains(step, row => row != 0);
-        Assert.Equal(step.Skip(1).Take(25), nextStep.Take(25));
+        Assert.NotEqual(0u, step[26]);
+        Assert.Equal(0u, nextStep[26]);
+        Assert.Equal(step.Skip(1).Take(26), nextStep.Take(26));
         Assert.Equal(ChocoboWorldLcdArt.Trail[0], step[27]);
         Assert.Equal(System.Numerics.BitOperations.RotateRight(ChocoboWorldLcdArt.Trail[0], 1), nextStep[27]);
+    }
+
+    [Fact]
+    public void Standalone_color_uses_the_chocobo_palette_inside_the_authored_silhouette()
+    {
+        ChocoboJourneyLcd lcd = new();
+        ChocoboWorldPlayState travel = Travel();
+        travel = travel with { World = travel.World.SetItem(15, 2) };
+        const int row = 22;
+        const int center = 16;
+        const int edge = 14;
+        const int side = ChocoboJourneyLcd.Side;
+        uint[] monochrome = lcd.Compose(travel, null).ToArray();
+        Assert.NotEqual(0u, monochrome[row] & (1u << center));
+
+        ChocoboPaletteSettings palette = new() { Custom = true, DayNight = false };
+        palette = palette.WithColor(ChocoboPixelRole.Chocobo, 0xFFC040);
+        Color[] pixels = new Color[side * side];
+        ReadOnlySpan<uint> color = lcd.Compose(travel, null, showColorActors: true);
+        ChocoboJourneyColorizer.RenderScene(color, lcd.PixelRoles, lcd.SunRows, palette, 0, pixels);
+
+        Assert.Equal(new Color(255, 192, 64), pixels[row * side + center]);
+        Assert.Equal(0u, color[row] & (1u << center));
+        Assert.NotEqual(0u, color[row] & (1u << edge));
+        Assert.Equal(monochrome, lcd.Compose(travel, null).ToArray());
     }
 
     [Fact]

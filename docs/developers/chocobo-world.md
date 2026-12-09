@@ -18,7 +18,7 @@ Open **F2 > Palette** during a journey. **Black & White** is the original displa
 
 Choose a swatch to adjust the background, sky, ground, Chocobo, interface, battle enemies, Moomba, Cactuar or sun. Left and Right change the selected RGB channel by one. The page controls change it by sixteen. You can also click the slider or its minus and plus buttons. **Apply** keeps the previewed color. **Cancel** discards that edit. An asterisk marks a preset with edited colors. Choosing a preset restores all nine of its colors. Press F2 again to return directly to the journey. Switching to Black & White keeps your custom palette for the next time you select Custom. Memoria stores these preferences locally, independently of the FFVIII save and companion file.
 
-An outdoor cycle takes about 82 seconds of active companion time. The sun rises from the left, reaches maximum daylight above Boko and sets on the right. The original corner sprite supplies the pixels for the moving disk and rays. Five sky bands shade the horizon at dusk, and individual stars appear in the dark blue sky. Turning the cycle off fixes the lighting at daytime. Route and status information keep their chosen interface colors throughout.
+An outdoor cycle takes about 82 seconds of active companion time. The sun rises from the left, reaches maximum daylight above Boko and sets on the right. The moving sun uses the installed corner sprite when available and a procedural disk in Memoria's standalone display. Five sky bands shade the horizon at dusk, and individual stars appear in the dark blue sky. Turning the cycle off fixes the lighting at daytime. Route and status information keep their chosen interface colors throughout.
 
 ## Graphics and audio resources
 
@@ -33,7 +33,7 @@ Copy these two files from your own supported English Steam Classic copy of FFVII
 
 The executable supplies the original LCD graphics, animation tables, MIDI events and WAVE cues. Memoria reads it as data. The DLS bank supplies the instruments for the MIDI events. No full Classic installation is needed. You can also keep both files together in a separate directory with the same layout and set `MEMORIA_FF8_CHOCOBO_WORLD_EXE` to the full executable path before starting Memoria. Memoria checks the selected game directory, this variable and then a neighboring Steam `FINAL FANTASY VIII` directory. Reopen the journey after adding files to a running instance.
 
-Without the companion, Memoria draws the LCD using the code-defined actor masks, poses and scrolling trail in [ChocoboWorldLcdArt](../../src/Memoria.FF8.Resources/ChocoboWorldLcdArt.cs).
+Without the companion, Memoria draws its own LCD using the code-defined actor masks, poses and scrolling trail in [ChocoboWorldLcdArt](../../src/Memoria.FF8.Resources/ChocoboWorldLcdArt.cs). The standalone actor shapes, animations and route panel differ from the Classic LCD. The Custom palette shades the interior and outline of the standalone actors separately. Remastered can play its installed soundtrack in this mode.
 
 ### Audio presets and track selection
 
