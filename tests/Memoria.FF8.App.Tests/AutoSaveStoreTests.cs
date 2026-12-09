@@ -51,6 +51,86 @@ public sealed class AutoSaveStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Background_location_saves_publish_serially_and_coalesce_waiting_captures()
+    {
+        PlayerSaveStore store = CreateStore();
+        using FieldLocationAutosave queue = new();
+        using ManualResetEventSlim finishValidation = new();
+        TaskCompletionSource stagingWritten = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TrackingLease superseded = new();
+        queue.Enqueue(publish => store.SaveCapturedLocation(2, path =>
+        {
+            Session(1).Save(path);
+            stagingWritten.SetResult();
+            finishValidation.Wait(TestContext.Current.CancellationToken);
+        }, publish));
+        try
+        {
+            await stagingWritten.Task.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+            Assert.Empty(store.ReadRecentEntries());
+            queue.Enqueue(publish => store.SaveCapturedLocation(2, path => Session(2).Save(path), publish), superseded);
+            queue.Enqueue(publish => store.SaveCapturedLocation(2, path => Session(3).Save(path), publish));
+            Assert.True(superseded.Disposed);
+        }
+        finally
+        {
+            finishValidation.Set();
+        }
+        queue.Dispose();
+
+        Assert.Equal(new[] { 3f, 1f }, ReadPosition(store, AutoSaveKind.Location));
+        Assert.Empty(Directory.GetFiles(directory, "*.tmp"));
+    }
+
+    [Fact]
+    public async Task Reset_discards_pending_and_rejects_an_older_validated_location_before_rotation()
+    {
+        PlayerSaveStore store = CreateStore();
+        Save(store, AutoSaveKind.Location, 3, 10);
+        using FieldLocationAutosave queue = new();
+        using ManualResetEventSlim finishValidation = new();
+        TaskCompletionSource stagingWritten = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TrackingLease abandoned = new();
+        queue.Enqueue(publish => store.SaveCapturedLocation(1, path =>
+        {
+            Session(11).Save(path);
+            stagingWritten.SetResult();
+            finishValidation.Wait(TestContext.Current.CancellationToken);
+        }, publish));
+        try
+        {
+            await stagingWritten.Task.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+            queue.Enqueue(publish => store.SaveCapturedLocation(1, path => Session(12).Save(path), publish), abandoned);
+            queue.Reset();
+            Assert.True(abandoned.Disposed);
+            queue.Enqueue(publish => store.SaveCapturedLocation(3, path => Session(13).Save(path), publish));
+        }
+        finally
+        {
+            finishValidation.Set();
+        }
+        queue.Dispose();
+
+        Assert.Equal(new[] { 13f, 10f }, ReadPosition(store, AutoSaveKind.Location));
+        Assert.Empty(Directory.GetFiles(directory, "*.tmp"));
+    }
+
+    [Fact]
+    public void Captured_location_validation_failure_keeps_the_existing_slot()
+    {
+        PlayerSaveStore store = CreateStore();
+        Save(store, AutoSaveKind.Location, 1, 10);
+        Assert.Throws<InvalidDataException>(() => store.SaveCapturedLocation(1, path =>
+        {
+            Session(11).Save(path);
+            throw new InvalidDataException("Rejected continuation.");
+        }, _ => throw new InvalidOperationException("Publication ran before validation succeeded.")));
+
+        Assert.Equal(new[] { 10f }, ReadPosition(store, AutoSaveKind.Location));
+        Assert.Empty(Directory.GetFiles(directory, "*.tmp"));
+    }
+
+    [Fact]
     public void Rotation_does_not_expose_or_delete_a_configured_checkpoint()
     {
         PlayerSaveStore store = CreateStore();
@@ -118,6 +198,16 @@ public sealed class AutoSaveStoreTests : IDisposable
             session.Save(path, compact: true, validate, savedAt);
             return session.State;
         });
+    }
+
+    private sealed class TrackingLease : IDisposable
+    {
+        public bool Disposed { get; private set; }
+
+        public void Dispose()
+        {
+            Disposed = true;
+        }
     }
 
     public void Dispose()

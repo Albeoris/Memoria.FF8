@@ -11,6 +11,68 @@ public sealed class FieldCacheLifetimeTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void PreparedFieldBindsLiveTexturesAndRejectsAnOlderCatalog(bool remastered)
+    {
+        string variable = remastered ? "MEMORIA_FF8_REMASTERED_DIR" : "MEMORIA_FF8_GAME_DIR";
+        string? directory = Environment.GetEnvironmentVariable(variable);
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(directory) && Directory.Exists(directory), $"Set {variable} to run the installed field preparation check.");
+        using IResourceSource source = GameDataSourceFactory.Open(directory!);
+        ResourceService resources = new(source);
+        using GameAssets assets = new(directory!, resources: resources);
+        GameAssets.PreparedField prepared;
+        using (IResourceSource detached = GameDataSourceFactory.Open(directory!))
+        using (GameAssets worker = new(directory!, resources: new ResourceService(detached)))
+        {
+            prepared = Assert.IsType<GameAssets.PreparedField>(worker.PrepareField(139, CancellationToken.None));
+        }
+
+        FieldAssets presentation = Assert.IsType<FieldAssets>(prepared.Presentation);
+        Assert.Equal(0, resources.ResidentTextureCount);
+        long ArchiveOpens() => source is ClassicGameDataSource classic ? classic.ArchiveCacheUsage.Opens : ((RemasteredGameDataSource)source).ArchiveCacheUsage.Opens;
+        long opensBefore = ArchiveOpens();
+        ResourceKey script = new($"field/{presentation.Name}/{presentation.Name}.jsm");
+        using (IDisposable lease = assets.PinField(139, prepared, out FieldAssets current))
+        {
+            Assert.Equal(opensBefore, ArchiveOpens());
+            BackgroundTile detachedTile = presentation.Background[0];
+            BackgroundTile liveTile = current.Background[0];
+            Assert.NotSame(detachedTile.Texture, liveTile.Texture);
+            Assert.Same(detachedTile.ResolvedImage, liveTile.ResolvedImage);
+            Assert.Same(presentation.Jsm, current.Jsm);
+            Assert.Same(presentation.Walkmesh, current.Walkmesh);
+            GameAssets.PreparedField captured = Assert.IsType<GameAssets.PreparedField>(assets.CaptureCachedField(139));
+            using (GameAssets validation = new(directory!, resources: new ResourceService(source)))
+            using (validation.PinField(139, captured, out FieldAssets validateField))
+            {
+                Assert.Same(liveTile.ResolvedImage, validateField.Background[0].ResolvedImage);
+                Assert.NotSame(liveTile.Texture, validateField.Background[0].Texture);
+                Assert.Equal(opensBefore, ArchiveOpens());
+            }
+            TextureKey key = liveTile.Texture!.TextureKey!.Value;
+            TextureBuildContext context = Assert.Single(resources.CaptureTextureContextsForPreparation(), item => item.Key == key);
+            using (Stream encoded = context.EncodedSource!.OpenRead())
+            {
+                Assert.NotEqual(-1, encoded.ReadByte());
+            }
+            ReplaceOneTile modifier = new(key);
+            resources.Prepare(modifier).Commit();
+            Assert.Same(modifier.Image, liveTile.ResolvedImage);
+            Assert.NotSame(modifier.Image, detachedTile.ResolvedImage);
+            Assert.Throws<ResourceReloadRequiredException>(() => resources.Prepare(modifier, encodedResources: [new(script, "jsm", 2, "replacement", [0])]));
+        }
+
+        ResourceService changedResources = new(source);
+        byte[] replacement = [.. presentation.Jsm, 0, 0, 0, 0];
+        changedResources.Prepare(null, encodedResources: [new(script, "jsm", 2, "replacement", replacement)]).Commit();
+        using GameAssets changedAssets = new(directory!, resources: changedResources);
+        using IDisposable changed = changedAssets.PinField(139, prepared, out FieldAssets currentCatalog);
+        Assert.Equal(replacement, currentCatalog.Jsm);
+        Assert.NotSame(presentation.Background[0].ResolvedImage, currentCatalog.Background[0].ResolvedImage);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void InstalledFieldOpensOnceColdAndRevisitsWithTheSamePixels(bool remastered)
     {
         string variable = remastered ? "MEMORIA_FF8_REMASTERED_DIR" : "MEMORIA_FF8_GAME_DIR";
@@ -94,5 +156,15 @@ public sealed class FieldCacheLifetimeTests
             hash.AppendData(MemoryMarshal.AsBytes(image.Pixels.AsSpan()));
         }
         return hash.GetHashAndReset();
+    }
+
+    private sealed class ReplaceOneTile(TextureKey key) : ITextureReplacementResolver
+    {
+        internal PixelImage Image { get; } = new(16, 16);
+
+        public TextureReplacement? Resolve(TextureBuildContext context)
+        {
+            return context.Key == key ? new(Image, "test replacement", context.LogicalWidth, context.LogicalHeight) : null;
+        }
     }
 }

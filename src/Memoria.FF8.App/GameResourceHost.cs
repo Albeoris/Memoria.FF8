@@ -28,7 +28,20 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
     private readonly string? compatibilityCatalogDirectory;
     private NativeTextureMods nativeTextureMods = NativeTextureMods.Empty;
     private DemasterTextureResolver? battleTextureResolver;
-    private sealed record ModelPublication(ModelMods Models, FieldSpringBoneMods Springs);
+    internal sealed record ModelPublication(ModelMods Models, FieldSpringBoneMods Springs) : IModelOverrideSource, ISceneLightingProfileSource
+    {
+        internal ModCatalogSnapshot? Catalog { get; init; }
+        public SceneLightingProfile SceneLightingProfile { get; init; } = SceneLightingProfile.Empty;
+
+        public FieldModel Apply(string modelId, FieldModel original) => Springs.Apply(modelId, original, Models.Apply(modelId, original));
+        public IReadOnlyList<ModelAnimation> ResolveNativeFieldClips(string modelId, FieldModel original) => Models.ResolveNativeFieldClips(modelId, original);
+        public BattleModel Apply(string modelId, BattleModel original) => Models.Apply(modelId, original);
+        public BattleModel ApplyBattleBank(string modelId, string bank, BattleModel original) => Models.ApplyBattleBank(modelId, bank, original);
+        public IReadOnlyList<string> BattleBanks(string modelId) => Models.BattleBanks(modelId);
+        public bool HasModelOverride(string modelId) => Models.HasModelOverride(modelId);
+        public BattleStage Apply(string modelId, BattleStage original) => Models.Apply(modelId, original);
+        public WorldStaticModel Apply(string modelId, WorldStaticModel original) => Models.Apply(modelId, original);
+    }
     private ModelPublication modelPublication = new(ModelMods.Empty, FieldSpringBoneMods.Empty);
 
     internal BattleEffectTexturePreparationSource? CaptureBattleEffectTexturePreparation()
@@ -123,11 +136,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
     public StartupPolicy StartupPolicy { get; private set; } = StartupPolicy.Default;
     public GameplayTuningPolicy GameplayPolicy { get; private set; } = GameplayTuningPolicy.Empty;
 
-    public FieldModel Apply(string modelId, FieldModel original)
-    {
-        ModelPublication publication = modelPublication;
-        return publication.Springs.Apply(modelId, original, publication.Models.Apply(modelId, original));
-    }
+    public FieldModel Apply(string modelId, FieldModel original) => modelPublication.Apply(modelId, original);
 
     public IReadOnlyList<ModelAnimation> ResolveNativeFieldClips(string modelId, FieldModel original) => ModelMods.ResolveNativeFieldClips(modelId, original);
     internal FieldModel ApplySpringPreview(string modelId, FieldModel original, FieldModel selected)

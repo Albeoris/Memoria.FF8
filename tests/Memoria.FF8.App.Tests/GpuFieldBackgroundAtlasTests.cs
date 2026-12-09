@@ -256,6 +256,7 @@ public sealed class GpuFieldBackgroundAtlasTests
         AssetHandle<TextureValue> tile = resources.GetTexture(tileContext);
         FieldAssets field = Field([Tile(0, 0, original) with { Texture = tile }]);
         FieldRenderer.BackgroundAtlasCache cache = new();
+        Assert.True(cache.Publish(Assert.IsType<FieldRenderer.BackgroundAtlasCache.PreparedAtlas>(FieldRenderer.BackgroundAtlasCache.Prepare(field))));
         using GpuTestDevice device = new();
         using GpuTriangleRenderer gpu = new(device.Device);
         Dictionary<int, int> states = [];
@@ -277,6 +278,60 @@ public sealed class GpuFieldBackgroundAtlasTests
         Assert.NotSame(page, Assert.Single(gpu.PresentedTextureImages));
         Assert.Equal(1, gpu.FrameTextureUploads);
         Assert.NotEqual(firstPixels, GpuTestDevice.Read(gpu.Target));
+    }
+
+    [Fact]
+    public void Prefetched_atlas_uploads_in_bounded_slices_and_draws_the_first_frame_without_uploads()
+    {
+        PixelImage large = Solid(1025, 1200, new(180, 90, 30, 255));
+        FieldAssets field = Field([Tile(0, 0, large)]);
+        FieldRenderer.BackgroundAtlasCache.PreparedAtlas prepared = Assert.IsType<FieldRenderer.BackgroundAtlasCache.PreparedAtlas>(FieldRenderer.BackgroundAtlasCache.Prepare(field));
+        FieldRenderer.BackgroundAtlasCache cache = new();
+        Assert.True(cache.Publish(prepared));
+        using GpuTestDevice device = new();
+        Dictionary<int, int> states = [];
+        using GpuTriangleRenderer ordinaryGpu = new(device.Device);
+        FieldRenderer ordinary = new(field, 320, 224, allocateSoftwareFramebuffer: false) { TriangleRenderer = ordinaryGpu };
+        ordinary.Render(states, [], TimeSpan.Zero);
+        Assert.True(ordinaryGpu.FrameTextureUploads > 0);
+        Color[] expected = GpuTestDevice.Read(ordinaryGpu.Target);
+        using GpuTriangleRenderer gpu = new(device.Device);
+        gpu.BeginFieldBackgroundPreload(prepared.Images);
+        long first = gpu.AdvanceFieldBackgroundPreload();
+        Assert.InRange(first, 1, GpuTriangleRenderer.FieldBackgroundUploadBudget);
+        Assert.False(gpu.ContainsTexture(large));
+        long second = gpu.AdvanceFieldBackgroundPreload();
+        Assert.InRange(second, 1, GpuTriangleRenderer.FieldBackgroundUploadBudget);
+        Assert.Equal((long)large.Width * large.Height * 4, first + second);
+        Assert.True(gpu.ContainsTexture(large));
+        Assert.Equal(0, gpu.AdvanceFieldBackgroundPreload());
+
+        FieldRenderer renderer = new(field, 320, 224, allocateSoftwareFramebuffer: false) { TriangleRenderer = gpu, SharedBackgroundAtlas = cache };
+        renderer.Render(states, [], TimeSpan.Zero);
+        Assert.Equal(0, gpu.FrameTextureUploads);
+        Assert.Equal(expected, GpuTestDevice.Read(gpu.Target));
+    }
+
+    [Fact]
+    public void Cancelled_field_preload_never_publishes_a_partial_texture_or_evicts_current_textures()
+    {
+        PixelImage large = Solid(1025, 1200, new(180, 90, 30, 255));
+        PixelImage current = Solid(16, 16, new(20, 100, 160, 255));
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device, 1, 8L * 1024 * 1024);
+        gpu.BeginFieldBackgroundPreload([large]);
+        Assert.True(gpu.AdvanceFieldBackgroundPreload() > 0);
+        gpu.CancelFieldBackgroundPreload();
+        Assert.False(gpu.ContainsTexture(large));
+        Assert.Equal(0, gpu.AdvanceFieldBackgroundPreload());
+
+        gpu.BeginFieldBackgroundPreload([current]);
+        Assert.True(gpu.AdvanceFieldBackgroundPreload() > 0);
+        Assert.True(gpu.ContainsTexture(current));
+        gpu.BeginFieldBackgroundPreload([large]);
+        Assert.Equal(0, gpu.AdvanceFieldBackgroundPreload());
+        Assert.True(gpu.ContainsTexture(current));
+        Assert.False(gpu.ContainsTexture(large));
     }
 
     [Fact]

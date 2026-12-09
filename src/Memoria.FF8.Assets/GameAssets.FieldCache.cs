@@ -39,7 +39,7 @@ public sealed partial class GameAssets
         catch (Exception exception) when (exception is InvalidDataException or FileNotFoundException or NotSupportedException)
         {
             using AssetTextureScope textures = new(resources, measure: true);
-            FieldAssets field = DecodeField(fieldId, textures, loadModels: false);
+            FieldAssets field = BindFieldTextures(DecodeFieldSource(fieldId, loadModels: false), textures);
             modelUnavailableReason = exception.Message;
             return field;
         }
@@ -48,7 +48,12 @@ public sealed partial class GameAssets
     /// <summary>Keeps live texture bindings available for as long as a scene or model consumer holds the returned lease.</summary>
     public IDisposable PinField(int fieldId, out FieldAssets field)
     {
-        CachedField entry = GetField(fieldId);
+        return PinField(fieldId, null, out field);
+    }
+
+    internal IDisposable PinField(int fieldId, PreparedField? prepared, out FieldAssets field)
+    {
+        CachedField entry = GetField(fieldId, prepared);
         entry.Pins++;
         try
         {
@@ -101,7 +106,7 @@ public sealed partial class GameAssets
 
     internal (int Count, long ColdBytes, int TextureKeys) FieldCacheUsage => (fields.Count, MeasureColdFieldBytes(), recentFields.Sum(entry => entry.Textures.KeyCount));
 
-    private CachedField GetField(int fieldId)
+    private CachedField GetField(int fieldId, PreparedField? prepared = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (fields.TryGetValue(fieldId, out LinkedListNode<CachedField>? node))
@@ -110,11 +115,21 @@ public sealed partial class GameAssets
             recentFields.AddLast(node);
             return node.Value;
         }
-        AssetTextureScope textures = new(resources, measure: true);
+        if (prepared is not null && (prepared.CatalogGeneration != resources.CatalogGeneration || prepared.Decoded.Field.Id != fieldId))
+        {
+            prepared = null;
+        }
+        AssetTextureScope textures = new(resources, measure: true, prepared: prepared?.Textures);
         try
         {
-            FieldAssets field = DecodeField(fieldId, textures);
-            CachedField entry = new(field, textures, EstimateFieldBytes(field));
+            if (prepared?.ConsumedResources is { } consumed)
+            {
+                resources.RecordConsumedResources(consumed);
+            }
+            DecodedField decoded = prepared?.Decoded ?? DecodeFieldSource(fieldId);
+            FieldAssets field = BindFieldTextures(decoded, textures);
+            textures.CompletePreparedRegistration();
+            CachedField entry = new(field, decoded, textures, EstimatePreparedFieldBytes(field), resources.CatalogGeneration);
             fields.Add(fieldId, recentFields.AddLast(entry));
             return entry;
         }
@@ -124,6 +139,8 @@ public sealed partial class GameAssets
             throw;
         }
     }
+
+    internal bool HasCachedField(int fieldId) => fields.ContainsKey(fieldId);
 
     private void ReleaseField(CachedField entry)
     {
@@ -247,7 +264,7 @@ public sealed partial class GameAssets
         return bytes;
     }
 
-    private sealed record CachedField(FieldAssets Field, AssetTextureScope Textures, long BaseBytes)
+    private sealed record CachedField(FieldAssets Field, DecodedField Decoded, AssetTextureScope Textures, long BaseBytes, long DecodedCatalogGeneration)
     {
         public int Pins { get; set; }
     }

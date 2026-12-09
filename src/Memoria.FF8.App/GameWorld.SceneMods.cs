@@ -30,7 +30,7 @@ internal sealed partial class GameWorld
         }
         RefreshMovementMod(current);
         GameResourceHost? host = modelOverrides as GameResourceHost;
-        ModCatalogSnapshot? layerCatalog = host?.Mods.Catalog;
+        ModCatalogSnapshot? layerCatalog = host?.Mods.Catalog ?? (modelOverrides as GameResourceHost.ModelPublication)?.Catalog;
         bool catalogChanged = !ReferenceEquals(layerCatalog, appliedPreparedLayerCatalog);
         if (catalogChanged)
         {
@@ -49,7 +49,7 @@ internal sealed partial class GameWorld
         FieldSceneImports imports = new(assets);
         try
         {
-            ApplySceneMods(current, layerCatalog, host, imports);
+            ApplySceneMods(current, layerCatalog, host is null ? null : host.Mods.ReportResourceRejection, imports);
         }
         finally
         {
@@ -60,7 +60,7 @@ internal sealed partial class GameWorld
         }
     }
 
-    private void ApplySceneMods(FieldSceneMods current, ModCatalogSnapshot? layerCatalog, GameResourceHost? host, FieldSceneImports imports)
+    private void ApplySceneMods(FieldSceneMods current, ModCatalogSnapshot? layerCatalog, Action<ModDiagnostic>? reportDiagnostic, FieldSceneImports imports)
     {
         FieldAssets field = Field!;
         ResetFieldPresentation();
@@ -125,7 +125,7 @@ internal sealed partial class GameWorld
         var renderedVisibility = new Dictionary<BackgroundTile, bool>();
         if (preparedLayerCatalogHasEntries)
         {
-            var layers = DemasterFieldLayers.Resolve(layerCatalog!, field, assets.Resources.Source.Language, host!.Mods.ReportResourceRejection);
+            var layers = DemasterFieldLayers.Resolve(layerCatalog!, field, assets.Resources.Source.Language, reportDiagnostic);
             if (layers.Count != 0)
             {
                 BackgroundTile[] tiles = field.Background.ToArray();

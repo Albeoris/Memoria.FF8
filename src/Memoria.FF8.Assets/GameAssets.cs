@@ -346,7 +346,7 @@ public sealed partial class GameAssets : IDisposable
         return NativeAppearanceInitialization.Read(Read("main", "init.out"));
     }
 
-    private FieldAssets DecodeField(int fieldId, AssetTextureScope textures, bool loadModels = true)
+    private DecodedField DecodeFieldSource(int fieldId, bool loadModels = true, CancellationToken cancellationToken = default)
     {
         string name = RequireFieldResourceName(fieldId);
         string archivePath = $"field/{name}";
@@ -354,15 +354,16 @@ public sealed partial class GameAssets : IDisposable
         byte[] mimBytes = Read(archivePath, name + ".mim");
         MapFile map = MapFile.Read(mapBytes);
         MimFile mim = MimFile.Read(mimBytes);
-        IReadOnlyList<TextureSourceAddress> backgroundAtlas = FieldBackgroundTileDecoder.AtlasAddresses(new ResourceKey($"field/{name}/{name}.mim"), map.Tiles);
-        BackgroundTile[] tiles = map.Tiles.Select(tile => new BackgroundTile(tile.X, tile.Y, unchecked((ushort)tile.Z), tile.Parameter, tile.State, tile.PackedLayer >> 1, tile.BlendMode, ((tile.PackedTexture >> 5) & 3) != 0, (tile.PackedTexture & 0x10) != 0, FieldBackgroundTileDecoder.Decode(mim, tile)) { PackedPalette = tile.PackedPalette }).ToArray();
+        BackgroundTile[] tiles = new BackgroundTile[map.Tiles.Count];
+        ResourceKey backgroundOwner = new($"field/{name}/{name}.mim");
+        IReadOnlyList<TextureSourceAddress> atlas = FieldBackgroundTileDecoder.AtlasAddresses(backgroundOwner, map.Tiles);
+        DecodedBackgroundTexture[] backgroundTextures = new DecodedBackgroundTexture[tiles.Length];
         for (int index = 0; index < tiles.Length; index++)
         {
-            BackgroundTile tile = tiles[index];
-            ResourceKey owner = new($"field/{name}/{name}.mim");
-            MapTile original = map.Tiles[index];
-            TextureSourceRegion region = FieldBackgroundTileDecoder.SourceRegion(original);
-            tiles[index] = tile with { IndexedSource = FieldBackgroundTileDecoder.IndexedSource(mim, original), Texture = textures.Register(new TextureKey(owner, $"tile/{index}", original.PaletteId), tile.Image, "classic-field-tile", region, nativeAlias: FieldBackgroundTileDecoder.Address(owner, original, mim), nativeSheet: backgroundAtlas[index]) };
+            cancellationToken.ThrowIfCancellationRequested();
+            MapTile tile = map.Tiles[index];
+            tiles[index] = new BackgroundTile(tile.X, tile.Y, unchecked((ushort)tile.Z), tile.Parameter, tile.State, tile.PackedLayer >> 1, tile.BlendMode, ((tile.PackedTexture >> 5) & 3) != 0, (tile.PackedTexture & 0x10) != 0, FieldBackgroundTileDecoder.Decode(mim, tile)) { PackedPalette = tile.PackedPalette, IndexedSource = FieldBackgroundTileDecoder.IndexedSource(mim, tile) };
+            backgroundTextures[index] = new(new TextureKey(backgroundOwner, $"tile/{index}", tile.PaletteId), FieldBackgroundTileDecoder.SourceRegion(tile), FieldBackgroundTileDecoder.Address(backgroundOwner, tile, mim), atlas[index]);
         }
         byte[] one = loadModels ? Read(archivePath, "chara.one") : [];
         List<NativeFieldOneModelEntry> nativeDirectory = [];
@@ -373,7 +374,8 @@ public sealed partial class GameAssets : IDisposable
             nativeMain.TryAdd(model, new($"field/main_chr/{model}.mch", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)), bytes.ToImmutableArray()));
             return bytes;
         }
-        IReadOnlyList<FieldModel> models = loadModels ? (resources.GetSource<IFieldModelSource>()?.ReadModels(new ResourceKey($"field/{name}/chara.one"), one, ReadRegistrationMain, nativeDirectory.Add) ?? FieldModelReader.Read(one, ReadRegistrationMain, nativeDirectory.Add)).Select((model, index) => RegisterFieldModelTextures(textures, name, index, model)).ToArray() : [];
+        IReadOnlyList<FieldModel> models = loadModels ? resources.GetSource<IFieldModelSource>()?.ReadModels(new ResourceKey($"field/{name}/chara.one"), one, ReadRegistrationMain, nativeDirectory.Add) ?? FieldModelReader.Read(one, ReadRegistrationMain, nativeDirectory.Add) : [];
+        cancellationToken.ThrowIfCancellationRequested();
         IReadOnlyList<FieldCamera> cameras = FieldCamera.ReadAll(Read(archivePath, name + ".ca"));
         byte[] information = Read(archivePath, name + ".inf");
         byte[] walkmesh = Read(archivePath, name + ".id");
@@ -409,7 +411,27 @@ public sealed partial class GameAssets : IDisposable
             //471010 admits MSK only through the original INF byte14, independently of the selected CA camera.
             result = result with { MovieMask = FieldMovieMask.Read(movieMask) };
         }
-        return result;
+        return new(result, backgroundTextures);
+    }
+
+    private FieldAssets BindFieldTextures(DecodedField decoded, AssetTextureScope textures, CancellationToken cancellationToken = default)
+    {
+        FieldAssets field = decoded.Field;
+        BackgroundTile[] background = new BackgroundTile[field.Background.Count];
+        for (int index = 0; index < background.Length; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            BackgroundTile tile = field.Background[index];
+            DecodedBackgroundTexture source = decoded.BackgroundTextures[index];
+            background[index] = tile with { Texture = textures.Register(source.Key, tile.Image, "classic-field-tile", source.Region, nativeAlias: source.Alias, nativeSheet: source.Atlas) };
+        }
+        FieldModel[] models = new FieldModel[field.Models.Count];
+        for (int index = 0; index < models.Length; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            models[index] = RegisterFieldModelTextures(textures, field.Name, index, field.Models[index]);
+        }
+        return field with { Background = background, Models = models };
     }
 
     private FieldAssets ApplyModelOverrides(FieldAssets original)

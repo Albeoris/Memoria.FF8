@@ -4,7 +4,7 @@ using System.Collections.Immutable;
 namespace Memoria.FF8.Resources;
 
 /// <summary>The sole encoded-resource and decoded-texture entry point. The host owns publication timing.</summary>
-public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSource
+public sealed partial class ResourceService : IResourceChangeFeed, IResourceLanguageSource
 {
     private sealed record Publication(long Generation, ImmutableDictionary<TextureKey, TextureValue> Values, ImmutableDictionary<ResourceKey, StaticTextResource> Texts, ImmutableDictionary<ResourceKey, EncodedResource> Encoded, ImmutableArray<string> ExclusiveScopes, LocalizationCatalog Localization, ImmutableDictionary<string, LocalizedTextAlias> TextAliases)
     {
@@ -353,7 +353,7 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
         return GetTextureCore(context, retain, true, true, out stableMiss);
     }
 
-    private AssetHandle<TextureValue>? GetTextureCore(TextureBuildContext context, bool retain, bool replacementOnly, bool checkStableMiss, out bool stableMiss)
+    private AssetHandle<TextureValue>? GetTextureCore(TextureBuildContext context, bool retain, bool replacementOnly, bool checkStableMiss, out bool stableMiss, PreparedTexture? prepared = null)
     {
         stableMiss = false;
         long expectedVersion = mutationVersion;
@@ -382,7 +382,15 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
         bool recovered = false;
         try
         {
-            value = replacementOnly ? ResolveReplacement(context, resolver) : Resolve(context, resolver);
+            if (prepared is not null && prepared.Matches(context))
+            {
+                BindInstalledOriginalReaders(context);
+                value = prepared.Value;
+            }
+            else
+            {
+                value = replacementOnly ? ResolveReplacement(context, resolver) : Resolve(context, resolver);
+            }
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
         {
@@ -810,8 +818,7 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
 
     private TextureValue? ResolveReplacement(TextureBuildContext context, ITextureReplacementResolver? replacementResolver, LocalizationCatalog? localization = null)
     {
-        context.ReadInstalledOriginal ??= () => ResolveOriginalForExport(context);
-        context.ReadInstalledOriginalBase ??= () => ResolveOriginalBase(context);
+        BindInstalledOriginalReaders(context);
         TextureReplacement? modReplacement = (localization ?? published.Localization).ResolveArtwork(context) ?? replacementResolver?.Resolve(context);
         TextureReplacement? replacement = modReplacement ?? (source as ITextureReplacementResolver)?.Resolve(context);
         if (replacement is null)
@@ -820,6 +827,12 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
         }
         TextureValue value = new(replacement.Image, replacement.LogicalWidth, replacement.LogicalHeight, replacement.Provenance, replacement.MipLevels, replacement.Variants) { IsReplacement = true, IsModReplacement = modReplacement is not null, Animation = replacement.Animation, NativeBattleSampling = replacement.NativeBattleSampling };
         return context.RequestedVariant is { } variant && value.Variants is { } variants && variants.TryGetValue(variant, out var image) ? value with { Image = image, MipLevels = null, Animation = null } : value;
+    }
+
+    private void BindInstalledOriginalReaders(TextureBuildContext context)
+    {
+        context.ReadInstalledOriginal ??= () => ResolveOriginalForExport(context);
+        context.ReadInstalledOriginalBase ??= () => ResolveOriginalBase(context);
     }
 
     private void ReportReplacementFailure(TextureKey key, Exception exception)

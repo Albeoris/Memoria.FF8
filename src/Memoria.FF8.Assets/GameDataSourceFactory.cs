@@ -5,6 +5,17 @@ namespace Memoria.FF8.Assets;
 /// <summary>Selects storage only at the application composition boundary.</summary>
 public static class GameDataSourceFactory
 {
+    internal static Func<IResourceSource> CaptureIndependentReader(IResourceSource source)
+    {
+        return source switch
+        {
+            ClassicGameDataSource classic => classic.CaptureIndependentReaderFactory(),
+            Remastered.RemasteredGameDataSource remastered => remastered.CaptureIndependentReaderFactory(),
+            SelectedModelResourceSource selected => selected.CaptureIndependentReaderFactory(),
+            _ => throw new NotSupportedException("The selected game data source cannot open an independent reader.")
+        };
+    }
+
     public static IResourceSource OpenTextureAuthoring(string gameDirectory, string? modelSourceDirectory = null, string? resourceLanguage = null)
     {
         IResourceSource Source(string directory, string? language)

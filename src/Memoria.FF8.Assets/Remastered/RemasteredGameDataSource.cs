@@ -196,7 +196,7 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IResourc
     {
         lock (archiveGate)
         {
-            return FindArchiveEntry(archivePath, basename, localize: false)?.RelativePath;
+            return FindArchiveEntry(archivePath, basename, localize: true)?.RelativePath;
         }
     }
 

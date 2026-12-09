@@ -14,9 +14,38 @@ public sealed class ModPackageReadGenerations : IDisposable
     private readonly object gate = new();
     private readonly Dictionary<string, FileStream> pins = new(ApplicationInstallation.ModPathComparer);
     private readonly HashSet<string> recovered = new(ApplicationInstallation.ModPathComparer);
+    private readonly bool reclaimOnDispose;
     private bool disposed;
 
+    public ModPackageReadGenerations() : this(reclaimOnDispose: true)
+    {
+    }
+
+    internal ModPackageReadGenerations(bool reclaimOnDispose)
+    {
+        this.reclaimOnDispose = reclaimOnDispose;
+    }
+
     public static string DirectoryFor(string modsRoot) => Path.Combine(ModPackageInstaller.StateDirectoryFor(modsRoot), "read-generations");
+
+    internal void RetainBacking(string backingPath)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            PinGeneration(Path.GetDirectoryName(Path.GetDirectoryName(backingPath)!)!);
+        }
+    }
+
+    private void PinGeneration(string generation)
+    {
+        if (!pins.ContainsKey(generation))
+        {
+            string pin = Path.Combine(generation, "pin.lock");
+            ModPackageInstaller.EnsureNoLinks(pin);
+            pins.Add(generation, new FileStream(pin, FileMode.Open, FileAccess.Read, FileShare.Read));
+        }
+    }
 
     /// <summary>Resolves package content under the root's startup lock. Keep settings and package identity at the canonical path.</summary>
     public string Resolve(string modsRoot, string canonicalPackagePath, string? packageId = null, List<ModDiagnostic>? diagnostics = null, bool allowCreate = true, bool revalidate = false)
@@ -87,12 +116,7 @@ public sealed class ModPackageReadGenerations : IDisposable
             {
                 ModPackageInstaller.WriteTextAtomic(SelectionPath(state, path), metadataRevision + revision);
             }
-            if (!pins.ContainsKey(generation))
-            {
-                string pin = Path.Combine(generation, "pin.lock");
-                ModPackageInstaller.EnsureNoLinks(pin);
-                pins.Add(generation, new FileStream(pin, FileMode.Open, FileAccess.Read, FileShare.Read));
-            }
+            PinGeneration(generation);
             return content;
         }
     }
@@ -395,7 +419,7 @@ public sealed class ModPackageReadGenerations : IDisposable
             {
                 handle.Dispose();
             }
-            foreach (string state in pins.Keys.Select(path => Path.GetDirectoryName(path)!).Distinct(ApplicationInstallation.ModPathComparer))
+            foreach (string state in reclaimOnDispose ? pins.Keys.Select(path => Path.GetDirectoryName(path)!).Distinct(ApplicationInstallation.ModPathComparer) : [])
             {
                 string startup = Path.Combine(Path.GetDirectoryName(state)!, "startup.lock");
                 try

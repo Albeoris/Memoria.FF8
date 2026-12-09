@@ -21,7 +21,7 @@ public sealed partial class EventEngine
         {
             ValidateGameplayNativeActorValues(actor);
         }
-        return result.Detach();
+        return result;
     }
 
     private GameplaySaveFieldActor CaptureGameplayActor(ActorState actor)

@@ -777,6 +777,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             ReadTutorialPreferences = ReadCurrentUiPreferences,
             ReadCrossoverCardArt = ReadCrossoverCardArtwork,
             AllocateSoftwareFieldFramebuffer = options.SoftwareRenderer,
+            PrepareGatewayBackgroundAtlas = !options.SoftwareRenderer,
             CaptureEditorPicking = fieldEditor is not null,
             EditorInitialScene = fieldEditor?.StartupScene,
             EditorInitialParty = fieldEditor is null ? null : FieldEditorStartup.FieldParty(options, fieldEditor.TestState),
@@ -1451,6 +1452,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             UpdateAchievements(force: true);
         }
+        fieldLocationAutosave.Reset();
         controllerFeedback?.Stop();
         ExitChocoboJourney();
         EndStartup();
@@ -1811,7 +1813,11 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 FieldCallbackClock = events?.Scene.FieldCallbackClock,
                 MovieMaskPlayback = events?.Scene.NativeMovieMask?.Playback,
                 FieldGpuPresented = PresentedFieldTexture is RenderTarget2D,
-                FieldGpuPresentationVersion = fieldGpu?.PresentationVersion
+                FieldGpuPresentationVersion = fieldGpu?.PresentationVersion,
+                FieldGpuFrameTextureUploads = fieldGpu?.FrameTextureUploads,
+                FieldGpuFrameTextureUploadBytes = fieldGpu?.FrameTextureUploadBytes,
+                PreparedGatewayFieldId = world?.PreparedGatewayField?.Id,
+                FieldBackgroundPreloadUploadBytes = fieldBackgroundPreloadUploadBytes
             },
             ExamTimer = session.State.ExamTimer is NativeExamTimerState timer ? new { timer.DisplayEnabled, timer.DisplayX, timer.DisplayY, Text = timer.FieldDisplayText(), RemainingMinimum = timer.Alternatives.Min(alternative => alternative.Remaining), RemainingMaximum = timer.Alternatives.Max(alternative => alternative.Remaining) } : null,
             session.State.FieldArrival,
@@ -1960,6 +1966,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             return;
         }
         UpdateLocationWindowTitle();
+        AdvanceFieldBackgroundPreload();
         // Catch-up updates advance the VM only. Rasterize once for the frame actually presented.
         // A device reset can discard the held frame while menus or an update save freeze gameplay.
         bool restoreFieldSurface = presentedFieldTexture is { IsDisposed: true };
@@ -2274,6 +2281,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             autoPlay?.Stop();
             CancelAutoPlayFieldFrame();
             autoPlay?.Dispose();
+            fieldLocationAutosave.Dispose();
             performanceTrace.Stop();
             tracePrompt.Dispose();
             traceReport?.Dispose();

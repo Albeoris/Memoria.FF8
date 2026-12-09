@@ -6,10 +6,12 @@ using System.Numerics;
 namespace Memoria.FF8.Assets;
 
 /// <summary>Connects decoded source assets to the common texture lifecycle, before native packing.</summary>
-internal sealed class AssetTextureScope(ResourceService? resources, bool measure = false) : IDisposable
+internal sealed class AssetTextureScope(ResourceService? resources, bool measure = false, IReadOnlyDictionary<TextureKey, ResourceService.PreparedTexture>? prepared = null) : IDisposable
 {
     private readonly HashSet<TextureKey> keys = [];
     private readonly Dictionary<TextureKey, (PixelImage Original, AssetHandle<TextureValue> Handle)>? measured = measure ? [] : null;
+    private IReadOnlyDictionary<TextureKey, ResourceService.PreparedTexture>? preparedTextures = prepared;
+    private Dictionary<ResourceKey, ResourceContent>? preparedSources;
     private long measuredGeneration = -1;
     private long measuredBytes;
 
@@ -52,8 +54,10 @@ internal sealed class AssetTextureScope(ResourceService? resources, bool measure
             return null;
         }
         bool retain = !keys.Contains(key);
-        ResourceContent encoded = resources.Get(key.Owner);
-        AssetHandle<TextureValue> handle = resources.GetTexture(new TextureBuildContext(key, sourceDescriptor ?? resources.Source, revision ?? encoded.Revision, layout, logicalWidth ?? image.Width, logicalHeight ?? image.Height, () => image, region, palettes, paletteCount, encoded) { NativeAlias = nativeAlias, NativePage = nativePage, NativeSheet = nativeSheet, RequestedVariant = requestedVariant, NativeVariants = nativeVariants, ProjectNativeVariant = projectNativeVariant, OriginalForAuthoring = originalForAuthoring }, retain);
+        ResourceService.PreparedTexture? preparedTexture = preparedTextures?.GetValueOrDefault(key);
+        ResourceContent encoded = ReadEncodedSource(key.Owner, preparedTexture?.Content);
+        TextureBuildContext context = new(key, sourceDescriptor ?? resources.Source, revision ?? encoded.Revision, layout, logicalWidth ?? image.Width, logicalHeight ?? image.Height, () => image, region, palettes, paletteCount, encoded) { NativeAlias = nativeAlias, NativePage = nativePage, NativeSheet = nativeSheet, RequestedVariant = requestedVariant, NativeVariants = nativeVariants, ProjectNativeVariant = projectNativeVariant, OriginalForAuthoring = originalForAuthoring };
+        AssetHandle<TextureValue> handle = resources.GetPreparedTexture(context, retain, preparedTexture);
         keys.Add(key);
         if (measured is not null)
         {
@@ -61,6 +65,22 @@ internal sealed class AssetTextureScope(ResourceService? resources, bool measure
             measuredGeneration = -1;
         }
         return handle;
+    }
+
+    private ResourceContent ReadEncodedSource(ResourceKey key, ResourceService.PreparedContent? prepared)
+    {
+        ResourceService owner = resources!;
+        if (prepared is null)
+        {
+            return owner.Get(key);
+        }
+        preparedSources ??= [];
+        if (!preparedSources.TryGetValue(key, out ResourceContent? content))
+        {
+            content = new(key, prepared.Format, prepared.Revision, prepared.Provenance, () => owner.Get(key).OpenRead());
+            preparedSources.Add(key, content);
+        }
+        return content;
     }
 
     public IReadOnlyList<PixelImage> RegisterList(ResourceKey owner, IReadOnlyList<PixelImage> images, string layout, string prefix = "texture", long? revision = null, int? logicalWidth = null, int? logicalHeight = null, TextureSourceAddress? nativeAlias = null)
@@ -92,6 +112,17 @@ internal sealed class AssetTextureScope(ResourceService? resources, bool measure
         measured?.Clear();
         measuredBytes = 0;
         measuredGeneration = -1;
+    }
+
+    public void CompletePreparedRegistration()
+    {
+        preparedTextures = null;
+        preparedSources = null;
+    }
+
+    internal IReadOnlyDictionary<TextureKey, ResourceService.PreparedTexture> CapturePreparedTextures()
+    {
+        return resources!.CapturePreparedTextures(keys);
     }
 }
 

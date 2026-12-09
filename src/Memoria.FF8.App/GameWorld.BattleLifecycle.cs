@@ -43,6 +43,7 @@ internal sealed partial class GameWorld
         {
             return;
         }
+        CancelGatewayPreparation();
         int formation = scripted?.Encounter ?? random!.Formation;
         SceneKind scene = scripted is null ? random!.Scene : SceneKind.Field;
         int field = scripted?.FieldId ?? random!.FieldId;

@@ -13,6 +13,32 @@ public sealed partial class RemasteredGameDataSource
     private sealed record ExternalFile(long Length, long Revision, string Origin, Func<Stream> OpenRead, string? PhysicalPath = null);
     private sealed record HeldLooseFile(RemasteredLooseDataFile Source, FileStream Lease, long Length, DateTime LastWrite)
     {
+        public RemasteredLooseDataFile Capture()
+        {
+            RemasteredLooseDataFile source = Source;
+            long length = Length;
+            DateTime lastWrite = LastWrite;
+            return source with { OpenVersion = Open };
+
+            FileStream Open()
+            {
+                FileStream stream = source.OpenVersion();
+                try
+                {
+                    if (stream.Length != length || File.GetLastWriteTimeUtc(stream.SafeFileHandle) != lastWrite)
+                    {
+                        throw new IOException($"Mounted data changed after startup: {source.Origin}.");
+                    }
+                    return stream;
+                }
+                catch
+                {
+                    stream.Dispose();
+                    throw;
+                }
+            }
+        }
+
         public void ValidateVersion()
         {
             if (!OperatingSystem.IsWindows() && (RandomAccess.GetLength(Lease.SafeFileHandle) != Length || File.GetLastWriteTimeUtc(Lease.SafeFileHandle) != LastWrite))
@@ -27,6 +53,11 @@ public sealed partial class RemasteredGameDataSource
     private bool looseDataPrepared;
 
     public void PrepareLooseData(IEnumerable<RemasteredLooseDataFile> files)
+    {
+        PrepareLooseData(files, validateTriplets: true);
+    }
+
+    private void PrepareLooseData(IEnumerable<RemasteredLooseDataFile> files, bool validateTriplets)
     {
         lock (archiveGate)
         {
@@ -60,9 +91,12 @@ public sealed partial class RemasteredGameDataSource
                     }
                 }
                 looseData = selected;
-                foreach (string stem in selected.Keys.Where(IsOuterTripletPath).Select(path => path[..^3]).Distinct(StringComparer.OrdinalIgnoreCase).Where(stem => Contains(stem + ".fl")))
+                if (validateTriplets)
                 {
-                    ValidateTriplet(stem);
+                    foreach (string stem in selected.Keys.Where(IsOuterTripletPath).Select(path => path[..^3]).Distinct(StringComparer.OrdinalIgnoreCase).Where(stem => Contains(stem + ".fl")))
+                    {
+                        ValidateTriplet(stem);
+                    }
                 }
                 looseDataPrepared = true;
             }
@@ -71,6 +105,40 @@ public sealed partial class RemasteredGameDataSource
                 DisposeLooseFiles(selected);
                 throw;
             }
+        }
+    }
+
+    internal Func<IResourceSource> CaptureIndependentReaderFactory()
+    {
+        lock (archiveGate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            RemasteredLooseDataFile[] files = looseData.Values.Select(file => file.Capture()).ToArray();
+            GameTableOverrides? overrides = TableOverrides;
+            RemasteredGuestImage? executable = guestImage;
+            bool wrapperVerified = runtimeCodeVerified;
+            string directory = gameDirectory;
+            string resourceLanguage = language == "jp" ? "ja" : language;
+            bool requireLocal = requireLocalizedArchives;
+            return () =>
+            {
+                RemasteredGameDataSource selected = new(directory, resourceLanguage, requireLocal);
+                try
+                {
+                    // Each opener checks the same file version that the original mount already validated.
+                    selected.PrepareLooseData(files, validateTriplets: false);
+                    selected.TableOverrides = overrides;
+                    selected.guestImage = executable;
+                    selected.runtimeCodeVerified = wrapperVerified;
+                    selected.SealLooseData();
+                    return selected;
+                }
+                catch
+                {
+                    selected.Dispose();
+                    throw;
+                }
+            };
         }
     }
 

@@ -228,6 +228,7 @@ public sealed partial class GpuTriangleRenderer
     private void ResetDeviceResources(object? sender, EventArgs args)
     {
         CancelBattleTexturePreload();
+        CancelFieldBackgroundPreload();
         ResetEncodedTextureUploads();
         ClearNativePageUploads();
         ReleaseRenderTargets();

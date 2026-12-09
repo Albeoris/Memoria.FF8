@@ -8,6 +8,8 @@ internal sealed partial class PlayerSaveStore
 {
     // Keep autosave IDs disjoint from both games' manual and quick-save slots.
     private const int FirstAutoSaveSlot = 1000;
+    private readonly object locationAutoSaveRotation = new();
+    private readonly object intervalAutoSaveRotation = new();
 
     internal static AutoSaveKind? GetAutoSaveKind(int slot)
     {
@@ -36,6 +38,38 @@ internal sealed partial class PlayerSaveStore
         RotateAutoSaves(kind, count, (path, savedAt) => writeGameplay(path, validateContinuation, savedAt));
     }
 
+    internal void SaveCapturedLocation(int count, Action<string> write, Func<Action, bool> tryPublish)
+    {
+        if (Game != SessionGame.Ff8)
+        {
+            throw new InvalidOperationException("The captured location belongs to FFVIII.");
+        }
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        string staging = Path.Combine(directory, "." + AutoSavePrefix(AutoSaveKind.Location) + Guid.NewGuid().ToString("N") + ".tmp");
+        ValidatePath(staging);
+        try
+        {
+            write(staging);
+            lock (locationAutoSaveRotation)
+            {
+                (string path, DateTime savedAt) = SelectAutoSaveSlot(AutoSaveKind.Location);
+                File.SetLastWriteTimeUtc(staging, savedAt);
+                if (tryPublish(() => File.Move(staging, path)))
+                {
+                    entries.TryRemove(path, out _);
+                    TrimAutoSaves(AutoSaveKind.Location, count);
+                }
+            }
+        }
+        finally
+        {
+            if (File.Exists(staging))
+            {
+                File.Delete(staging);
+            }
+        }
+    }
+
     internal void SaveAutoFf7(AutoSaveKind kind, int count, CombinedSessionSave saved)
     {
         ValidateFf7Save(saved);
@@ -55,6 +89,32 @@ internal sealed partial class PlayerSaveStore
     private void RotateAutoSaves(AutoSaveKind kind, int count, Action<string, DateTime> write)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        lock (kind == AutoSaveKind.Location ? locationAutoSaveRotation : intervalAutoSaveRotation)
+        {
+            (string path, DateTime savedAt) = SelectAutoSaveSlot(kind);
+            string staging = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            ValidatePath(staging);
+            try
+            {
+                write(staging, savedAt);
+                File.SetLastWriteTimeUtc(staging, savedAt);
+                File.Move(staging, path);
+                entries.TryRemove(path, out _);
+            }
+            finally
+            {
+                if (File.Exists(staging))
+                {
+                    File.Delete(staging);
+                }
+            }
+
+            TrimAutoSaves(kind, count);
+        }
+    }
+
+    private (string Path, DateTime SavedAt) SelectAutoSaveSlot(AutoSaveKind kind)
+    {
         List<AutoSaveFile> files = FindAutoSaves(kind);
         int firstSlot = kind == AutoSaveKind.Location ? FirstAutoSaveSlot : FirstAutoSaveSlot + 1;
         int slot = files.Count == 0 ? firstSlot : NextAutoSaveSlot(files[0].Slot);
@@ -73,24 +133,7 @@ internal sealed partial class PlayerSaveStore
                 savedAt = file.SavedAtUtc.AddMilliseconds(1);
             }
         }
-        string staging = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        ValidatePath(staging);
-        try
-        {
-            write(staging, savedAt);
-            File.SetLastWriteTimeUtc(staging, savedAt);
-            File.Move(staging, path);
-            entries.TryRemove(path, out _);
-        }
-        finally
-        {
-            if (File.Exists(staging))
-            {
-                File.Delete(staging);
-            }
-        }
-
-        TrimAutoSaves(kind, count);
+        return (path, savedAt);
     }
 
     private void TrimAutoSaves(AutoSaveKind kind, int count)

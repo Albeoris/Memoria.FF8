@@ -29,15 +29,17 @@ public sealed class GameplaySaveFieldPresentationTests
     public void Semantic_write_load_preserves_bar_operands_and_shake_phase_before_the_next_callback(bool hidden)
     {
         string directory = TestResources.GameDirectory;
-        string fieldName;
+        string programMember;
         using (GameAssets original = new(directory))
         {
-            fieldName = original.LoadField(165).Name;
+            string fieldName = original.LoadField(165).Name;
+            IGameArchiveMetadata archive = original.Resources.GetSource<IGameArchiveMetadata>()!;
+            programMember = Assert.IsType<string>(archive.FindMemberPath($"field/{fieldName}", fieldName + ".jsm"));
         }
         (Jsm.Opcode, int)[] initialize = [(Jsm.Opcode.LBL, 0), (Jsm.Opcode.SETMODEL, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.SETPC, 0), (Jsm.Opcode.RET, 8)];
         (Jsm.Opcode, int)[] ordinary = [(Jsm.Opcode.LBL, 1), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PSHN_L, 12), (Jsm.Opcode.PSHN_L, 20), (Jsm.Opcode.PSHN_L, 1), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PSHN_L, 100), (Jsm.Opcode.PSHN_L, 25), (Jsm.Opcode.DISPBAR, 0), (Jsm.Opcode.PSHN_L, 32), (Jsm.Opcode.PSHN_L, 12), (Jsm.Opcode.PSHN_L, 24), (Jsm.Opcode.PSHN_L, 10), (Jsm.Opcode.SHAKE, 0), (Jsm.Opcode.PSHN_L, 4), (Jsm.Opcode.WAIT, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PSHN_L, 75), (Jsm.Opcode.SETBAR, 0), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)];
         byte[] script = GameplaySaveFieldScriptsTests.Encode([1], [initialize, ordinary]);
-        using GameAssets assets = new(directory, overrides: new ScriptOverride(fieldName, script));
+        using GameAssets assets = new(directory, overrides: new ScriptOverride(programMember, script));
         GameSession session = new(GameplaySaveSessionLoader.Restore(GameplaySaveSessionLoaderTests.Document(assets, false), directory, sharedAssets: assets));
         using GameWorld source = new(session, directory, sharedAssets: assets);
         source.EnsureField();
@@ -85,11 +87,11 @@ public sealed class GameplaySaveFieldPresentationTests
         }
     }
 
-    private sealed class ScriptOverride(string fieldName, byte[] script) : IAssetOverrideSource
+    private sealed class ScriptOverride(string programMember, byte[] script) : IAssetOverrideSource
     {
         public bool TryRead(string logicalPath, out byte[] content)
         {
-            if (Path.GetFileName(logicalPath).Equals(fieldName + ".jsm", StringComparison.OrdinalIgnoreCase))
+            if (Path.GetFileName(logicalPath).Equals(Path.GetFileName(programMember), StringComparison.OrdinalIgnoreCase))
             {
                 content = script.ToArray();
                 return true;

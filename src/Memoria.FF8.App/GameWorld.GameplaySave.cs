@@ -105,7 +105,8 @@ internal sealed partial class GameWorld
         GameState state = PrepareSaveScene(session.State) with { EventState = null, WorldEventState = null, GameplaySceneFacts = Events.CaptureGameplaySaveFieldFacts() };
         GameplaySaveResumeDescriptor resume = new(1, GameplaySaveResumeKind.Field, state.FieldId, state.PreviousFieldId, continuation.GetLeaderPosition(), null);
         GameplaySaveComponentDocument document = CaptureGameplayDocument(state, resume);
-        document = document with { Progression = document.Progression!.WithFieldContinuation(continuation) };
+        GameplaySaveProgression progression = document.Progression! with { FieldContinuation = continuation };
+        document = document with { Progression = progression.NormalizeFieldContinuation() };
         document.Validate();
         return document;
     }

@@ -1204,6 +1204,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     public void Dispose()
     {
         CancelBattleTexturePreload();
+        CancelFieldBackgroundPreload();
         ClearNativePageUploads();
         DrainDiscardedPublicationTextures();
         Abort();

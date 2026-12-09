@@ -9,6 +9,7 @@ public sealed class EncodedResourceStore : IDisposable
     private readonly object gate = new();
     private readonly Dictionary<string, string> snapshots = new(StringComparer.Ordinal);
     private bool disposed;
+    private int readers;
 
     /// <summary>Copies one selected resource to an owned snapshot. The copy callback writes sequentially and must leave its destination open.</summary>
     public EncodedResource Store(ResourceKey key, string format, long revision, string provenance, Action<Stream> copy, ResourceKey? exclusiveScope = null)
@@ -59,8 +60,35 @@ public sealed class EncodedResourceStore : IDisposable
     {
         lock (gate)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
+            ObjectDisposedException.ThrowIf(disposed && readers == 0, this);
             return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        }
+    }
+
+    internal IDisposable Retain()
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            readers++;
+            return new Reader(this);
+        }
+    }
+
+    private sealed class Reader(EncodedResourceStore store) : IDisposable
+    {
+        private EncodedResourceStore? owner = store;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref owner, null) is { } retained)
+            {
+                lock (retained.gate)
+                {
+                    retained.readers--;
+                    retained.ReleaseSnapshots();
+                }
+            }
         }
     }
 
@@ -73,10 +101,15 @@ public sealed class EncodedResourceStore : IDisposable
                 return;
             }
             disposed = true;
-            if (Directory.Exists(directory))
-            {
-                Directory.Delete(directory, recursive: true);
-            }
+            ReleaseSnapshots();
+        }
+    }
+
+    private void ReleaseSnapshots()
+    {
+        if (disposed && readers == 0 && Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
         }
     }
 }

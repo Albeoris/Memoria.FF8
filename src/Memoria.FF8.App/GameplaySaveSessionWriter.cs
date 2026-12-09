@@ -8,11 +8,11 @@ namespace Memoria.FF8;
 /// <summary>Publishes an explicitly selected gameplay document only after normal-load validation succeeds.</summary>
 internal static class GameplaySaveSessionWriter
 {
-    internal static GameState Write(string path, GameplaySaveComponentDocument document, string gameDirectory, GameAssets? sharedAssets = null, ResourceService? resources = null, IModelOverrideSource? modelOverrides = null, Func<GameplayTuningPolicy>? readGameplayPolicy = null, Action<GameState>? validateContinuation = null, DateTime? savedAtUtc = null, Func<NativeCharacterVitals, NativeCharacterVitals>? prepareCharacterDefinitions = null, Func<FieldSceneMods>? readSceneMods = null)
+    internal static GameState Write(string path, GameplaySaveComponentDocument document, string gameDirectory, GameAssets? sharedAssets = null, ResourceService? resources = null, IModelOverrideSource? modelOverrides = null, Func<GameplayTuningPolicy>? readGameplayPolicy = null, Action<GameState>? validateContinuation = null, DateTime? savedAtUtc = null, Func<NativeCharacterVitals, NativeCharacterVitals>? prepareCharacterDefinitions = null, Func<FieldSceneMods>? readSceneMods = null, DateTimeOffset? capturedAt = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(document);
-        document = document with { SavedLocalAt = DateTimeOffset.Now };
+        document = document with { SavedLocalAt = capturedAt ?? DateTimeOffset.Now };
         document.Validate();
         string destination = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);

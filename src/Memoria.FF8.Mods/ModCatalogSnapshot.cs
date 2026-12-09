@@ -56,6 +56,28 @@ public sealed class ModCatalogSnapshot
         return published;
     }
 
+    /// <summary>Retains the exact package generations referenced by this publication.</summary>
+    public IDisposable RetainResourceBackings()
+    {
+        ModPackageReadGenerations backings = new(reclaimOnDispose: false);
+        try
+        {
+            foreach (ModPackage package in Packages)
+            {
+                if (package.BackingPath is { } backing)
+                {
+                    backings.RetainBacking(backing);
+                }
+            }
+            return backings;
+        }
+        catch
+        {
+            backings.Dispose();
+            throw;
+        }
+    }
+
     public IReadOnlyList<ModFile> FindAll(ModFormat format, string relativePath)
     {
         return index[format].TryGetValue(NormalizePath(relativePath), out IReadOnlyList<ModFile>? files) ? files : Array.Empty<ModFile>();

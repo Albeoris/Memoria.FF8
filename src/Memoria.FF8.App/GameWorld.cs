@@ -405,6 +405,7 @@ internal sealed partial class GameWorld : IDisposable
     {
         if (session.State.Scene == SceneKind.WorldMap)
         {
+            CancelGatewayPreparation();
             if (worldScene is not null)
             {
                 if (pendingWorldDepartureCapture)
@@ -462,6 +463,7 @@ internal sealed partial class GameWorld : IDisposable
         if (!returningFromWorld && Field?.Id == session.State.FieldId && HasCurrentFieldAllocation)
         {
             RefreshSceneMods();
+            UpdateGatewayPreparation();
             return false;
         }
         if (Field is null && session.State.DepartingFieldState is System.Text.Json.JsonElement departing)
@@ -494,9 +496,14 @@ internal sealed partial class GameWorld : IDisposable
                 preparedRestore = pending;
             }
         }
-        IDisposable lease = assets.PinField(fieldId, out FieldAssets next);
+        PreparedGateway? prepared = TakeGatewayPreparation(fieldId, arrival, snapshot is not null);
+        IDisposable lease = assets.PinField(fieldId, prepared?.Field, out FieldAssets next);
         try
         {
+            if (prepared?.Atlas is { } atlas)
+            {
+                backgroundAtlases.Publish(atlas with { Tiles = next.Background });
+            }
             LoadPinnedField(next, lease, arrival, snapshot, restoreDeparting, preparedRestore);
         }
         finally
@@ -857,6 +864,8 @@ internal sealed partial class GameWorld : IDisposable
         {
             Events.PreparingCheckpoint -= CaptureNativeTutorialPlayback;
             Events.OperationCompleted -= ObservePendingBattle;
+            gatewayPreparation?.Dispose();
+            gatewayPreparation = null;
             spuAudio?.Dispose();
             if (ownsMovieClock)
             {

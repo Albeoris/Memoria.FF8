@@ -64,6 +64,47 @@ public sealed class GameplaySaveSessionLoaderTests
     }
 
     [Fact]
+    public void Captured_location_autosave_survives_resource_host_disposal_and_loads_with_the_normal_loader()
+    {
+        string game = TestResources.GameDirectory;
+        string directory = Path.Combine(Path.GetTempPath(), "Memoria.FF8-location-" + Guid.NewGuid().ToString("N"));
+        string mods = Path.Combine(directory, "mods");
+        string saves = Path.Combine(directory, "saves");
+        Directory.CreateDirectory(mods);
+        try
+        {
+            GameplaySaveComponentDocument document;
+            PlayerSaveStore store = new(Path.Combine(directory, "checkpoint.json"), saves, discoverOriginalSaves: false);
+            using FieldLocationAutosave queue = new();
+            using ManualResetEventSlim allowValidation = new();
+            queue.Enqueue(_ => allowValidation.Wait(TestContext.Current.CancellationToken));
+            try
+            {
+                using GameResourceHost host = new(game, directory, watch: false, modLocations: new(mods, [mods], mods, mods));
+                using GameAssets assets = new(game, resources: host.Resources, modelOverrides: host);
+                document = Document(assets, false);
+                host.QueueFieldLocationAutosave(queue, store, 1, document);
+            }
+            finally
+            {
+                allowValidation.Set();
+            }
+            queue.Dispose();
+
+            PlayerSaveEntry entry = Assert.Single(store.ReadRecentEntries());
+            using GameResourceHost reopened = new(game, directory, watch: false, modLocations: new(mods, [mods], mods, mods));
+            GameState restored = GameplaySaveSessionLoader.Load(store.GetPath(entry.Slot), game, modelOverrides: reopened);
+            AssertProgress(document, restored);
+            Assert.Equal(document.Resume.FieldId, restored.FieldId);
+            Assert.Empty(Directory.GetFiles(saves, "*.tmp"));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Unbound_current_follower_pose_fails_without_changing_source_or_caller_resources()
     {
         string directory = TestResources.GameDirectory;

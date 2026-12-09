@@ -47,7 +47,9 @@ public sealed partial class EventEngine
         GameplaySaveFieldScene scene = CaptureGameplaySaveFieldScene();
         GameplaySaveFieldActors logicalActors = CaptureGameplaySaveFieldActors();
         GameplaySaveFieldContinuation result = new(1, scripts, scene, logicalActors) { ScriptMenu = CaptureGameplayScriptMenu(), PartyMovement = CaptureGameplayPartyMovement() };
-        return result.Detach();
+        // The capture methods copy mutable collections from the live VM.
+        result.Validate();
+        return result;
     }
 
     public void RestoreGameplaySaveFieldContinuation(GameplaySaveFieldContinuation continuation, GameplaySaveSceneFacts facts)

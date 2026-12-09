@@ -35,6 +35,26 @@ public sealed class SelectedModelResourceSource : IResourceSource, IResourceSour
         ((ITextureAuthoringResourceSource)models).ReleaseTextureAuthoringArchives();
     }
 
+    internal Func<IResourceSource> CaptureIndependentReaderFactory()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        Func<IResourceSource> readPrimary = GameDataSourceFactory.CaptureIndependentReader(primary);
+        Func<IResourceSource> readModels = GameDataSourceFactory.CaptureIndependentReader(models);
+        return () =>
+        {
+            IResourceSource selectedPrimary = readPrimary();
+            try
+            {
+                return new SelectedModelResourceSource(selectedPrimary, readModels());
+            }
+            catch
+            {
+                selectedPrimary.Dispose();
+                throw;
+            }
+        };
+    }
+
     public object? GetSource(Type capability, ResourceService? resources = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
