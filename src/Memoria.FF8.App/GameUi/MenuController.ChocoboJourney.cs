@@ -10,13 +10,15 @@ public sealed partial class MenuController
     internal const string ChocoboAttachmentReviewScreen = "chocobo-journey-attachment-review";
     private Func<ChocoboJourneyMenuStatus>? readChocoboJourney;
     private Func<string?, ChocoboJourneyAttachmentReview?>? enterChocoboJourney;
+    private Func<ChocoboPresentationText?>? readChocoboJourneyRequirement;
     private Func<ChocoboPresentationText>? commitChocoboJourneyHome;
     private ChocoboJourneyAttachmentReview? chocoboJourneyAttachmentReview;
 
-    internal void ConnectChocoboJourney(Func<ChocoboJourneyMenuStatus> read, Func<string?, ChocoboJourneyAttachmentReview?> enter, Func<ChocoboPresentationText> commitHome)
+    internal void ConnectChocoboJourney(Func<ChocoboJourneyMenuStatus> read, Func<string?, ChocoboJourneyAttachmentReview?> enter, Func<ChocoboPresentationText> commitHome, Func<ChocoboPresentationText?>? readRequirement = null)
     {
         readChocoboJourney = read;
         enterChocoboJourney = enter;
+        readChocoboJourneyRequirement = readRequirement;
         commitChocoboJourneyHome = commitHome;
     }
 
@@ -129,6 +131,11 @@ public sealed partial class MenuController
         {
             return;
         }
+        if (readChocoboJourneyRequirement?.Invoke() is { } requirement)
+        {
+            ShowChocoboWorldRequirement(requirement);
+            return;
+        }
         if (attach)
         {
             BrowseChocoboSaveAsync(path =>
@@ -146,8 +153,19 @@ public sealed partial class MenuController
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            SetSystemMessage(() => ChocoboPresentationText.FromException(exception).Format(SystemText));
+            ShowChocoboJourneyError(exception);
         }
+    }
+
+    private void ShowChocoboJourneyError(Exception exception)
+    {
+        ChocoboPresentationText reason = ChocoboPresentationText.FromException(exception);
+        if (reason.SemanticId == "chocobo.journey.required-files")
+        {
+            ShowChocoboWorldRequirement(reason);
+            return;
+        }
+        SetSystemMessage(() => reason.Format(SystemText));
     }
 
     private void ShowChocoboJourneyAttachmentReview(ChocoboJourneyAttachmentReview review)
@@ -177,7 +195,7 @@ public sealed partial class MenuController
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            SetSystemMessage(() => ChocoboPresentationText.FromException(exception).Format(SystemText));
+            ShowChocoboJourneyError(exception);
             Select(0, Entries.Count);
         }
     }

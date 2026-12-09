@@ -14,7 +14,7 @@ internal sealed partial class RecreateGame
     private void InitializeChocoboWorldIntegration()
     {
         gameMenus!.ConnectChocoboWorldAsync(DiscoverChocoboWorldSaves, BrowseChocoboWorldSave, path => PreviewChocoboWorldFile(path, false), CommitChocoboWorldFile, PreviewChocoboWorldClaim, CommitChocoboWorldClaim, () => PreviewChocoboWorldFile(chocoboTransferPath!, true), () => lastChocoboResultText);
-        gameMenus!.ConnectChocoboJourney(ReadChocoboJourneyMenu, EnterChocoboJourney, CommitChocoboJourneyHome);
+        gameMenus!.ConnectChocoboJourney(ReadChocoboJourneyMenu, EnterChocoboJourney, CommitChocoboJourneyHome, () => GameAssets.ChocoboWorldRequirementText(options.GameDirectory));
     }
 
     private IReadOnlyList<ChocoboImportSource> DiscoverChocoboWorldSaves()

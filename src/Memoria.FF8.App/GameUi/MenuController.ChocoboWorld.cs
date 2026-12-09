@@ -24,6 +24,50 @@ public sealed record ChocoboClaimReview(IReadOnlyList<ChocoboRewardRow> Items, b
 
 public sealed partial class MenuController
 {
+    internal const string ChocoboWorldRequirementScreen = "chocobo-world-requirement";
+
+    private bool RejectUnavailableChocoboWorldMode(MenuAction action)
+    {
+        if (IsDemo || IsFixtureContext || readChocoboJourneyRequirement is null)
+        {
+            return false;
+        }
+        bool selectsMemoria = action is { Kind: "config", SubjectId: "Chocobo World", Value: "Memoria" };
+        bool startsWithMemoria = action.Kind is "new-game-start" or "ng-begin" && ConfigValue("Chocobo World") == "Memoria";
+        if ((selectsMemoria || startsWithMemoria) && readChocoboJourneyRequirement() is { } requirement)
+        {
+            ShowChocoboWorldRequirement(requirement);
+            return true;
+        }
+        return false;
+    }
+
+    internal void ShowChocoboWorldRequirement(ChocoboPresentationText requirement)
+    {
+        Register(new MenuScreenDefinition
+        {
+            Id = ChocoboWorldRequirementScreen,
+            Title = "Chocobo World",
+            TitleText = menus => menus.SystemText("chocobo.journey.title", "Chocobo World"),
+            Help = "",
+            Details = menus => [requirement.Format(menus.SystemText)],
+            Entries = menus => [new("close", menus.SystemText("ui.registerchocoboworldscreens.entry.label.close", "Close"), "", Action: new("menu-back"))],
+            BuildContent = (menus, root) =>
+            {
+                UiGrid content = Grid([4, 1], [1], 12);
+                Place(content, menus.Label(requirement.Format(menus.SystemText), 24, UiTextFlow.Wrap), 0);
+                Place(content, menus.Commands(36, 24), 1);
+                UiPanel panel = menus.Panel(menus.SystemText("chocobo.journey.title", "Chocobo World"), content);
+                panel.Anchors = new UiAnchors(0.06f, 0.14f, 0.94f, 0.86f);
+                UiAnchorPanel anchor = new();
+                anchor.Children.Add(panel);
+                root.Children.Add(anchor);
+            }
+        });
+        Push(ChocoboWorldRequirementScreen);
+        SetActionSound(MenuSound.Error);
+    }
+
     private Func<IReadOnlyList<ChocoboImportSource>>? discoverChocoboSaves;
     private Func<Task<string?>>? browseChocoboSave;
     private Func<string, ChocoboImportReview>? previewChocoboImport;
@@ -251,7 +295,7 @@ public sealed partial class MenuController
         {
             if (IsCurrent())
             {
-                SetSystemMessage(() => ChocoboPresentationText.FromException(exception).Format(SystemText));
+                ShowChocoboJourneyError(exception);
                 _view = null;
             }
         }

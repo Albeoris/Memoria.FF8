@@ -1050,6 +1050,10 @@ public sealed partial class MenuController
     public void Execute(MenuAction action)
     {
         _view = null;
+        if (RejectUnavailableChocoboWorldMode(action))
+        {
+            return;
+        }
         if (ExecuteAppearanceAction(action) || ExecuteLanguageAction(action) || ExecuteNewGamePlus(action) || ExecuteGuardianForceReset(action) || ExecuteTitleMusicAction(action))
         {
             return;

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using Memoria.FF8.Resources;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets;
 
@@ -117,6 +118,31 @@ public sealed partial class ChocoboWorldPresentationAssets
 public sealed partial class GameAssets
 {
     private const string ChocoboWorldExecutableVariable = "MEMORIA_FF8_CHOCOBO_WORLD_EXE";
+
+    public static ChocoboPresentationText? ChocoboWorldRequirementText(string gameDirectory)
+    {
+        return ChocoboWorldRequirementText(gameDirectory, Environment.GetEnvironmentVariable(ChocoboWorldExecutableVariable));
+    }
+
+    internal static ChocoboPresentationText? ChocoboWorldRequirementText(string gameDirectory, string? configuredExecutable)
+    {
+        if (!File.Exists(Path.Combine(gameDirectory, "main.zzz")))
+        {
+            return null;
+        }
+        string? executable = FindChocoboWorldExecutable(gameDirectory, configuredExecutable);
+        return FindChocoboWorldInstrumentBank(Path.GetDirectoryName(executable)) is null ? ChocoboText.Create("chocobo.journey.required-files") : null;
+    }
+
+    internal static string? FindChocoboWorldInstrumentBank(string? companionDirectory)
+    {
+        if (companionDirectory is null)
+        {
+            return null;
+        }
+        string bank = Path.Combine(companionDirectory, "Data", "Music", "dmusic", "FF8.dls");
+        return File.Exists(bank) ? bank : null;
+    }
 
     /// <summary>Finds the recognized companion executable beside the game, at the configured path, or in a sibling Classic installation.</summary>
     public static string? FindChocoboWorldExecutable(string gameDirectory)

@@ -22,9 +22,9 @@ An outdoor cycle takes about 82 seconds of active companion time. The sun rises 
 
 ## Graphics and audio resources
 
-### Optional Classic resources on Remastered
+### Required files for playing on Remastered
 
-Copy these two files from your own supported English Steam Classic copy of FFVIII to the indicated paths.
+To use the **Memoria** Chocobo World mode on Remastered, copy these two files from your English Steam Classic copy of FFVIII to the indicated paths. Remastered checks for them when you select this mode and when you open a journey, including one in an existing save. After copying the files, retry the same action.
 
 | Classic file | Location under the Remastered game directory |
 | --- | --- |
@@ -33,7 +33,7 @@ Copy these two files from your own supported English Steam Classic copy of FFVII
 
 The executable supplies the original LCD graphics, animation tables, MIDI events and WAVE cues. Memoria reads it as data. The DLS bank supplies the instruments for the MIDI events. No full Classic installation is needed. You can also keep both files together in a separate directory with the same layout and set `MEMORIA_FF8_CHOCOBO_WORLD_EXE` to the full executable path before starting Memoria. Memoria checks the selected game directory, this variable and then a neighboring Steam `FINAL FANTASY VIII` directory. Reopen the journey after adding files to a running instance.
 
-Without the companion, Memoria draws its own LCD using the code-defined actor masks, poses and scrolling trail in [ChocoboWorldLcdArt](../../src/Memoria.FF8.Resources/ChocoboWorldLcdArt.cs). The standalone actor shapes, animations and route panel differ from the Classic LCD. The Custom palette shades the interior and outline of the standalone actors separately. Remastered can play its installed soundtrack in this mode.
+On the Classic edition only, a missing companion selects the built-in LCD with its own [actor masks and scrolling trail](../../src/Memoria.FF8.Resources/ChocoboWorldLcdArt.cs).
 
 ### Audio presets and track selection
 
@@ -61,7 +61,7 @@ Both editions accept the following Junction package resources at the next journe
 
 The effect slots are 110 for victory, 111 for a level up, 113 for recovery, 115 for battle entry, 117 for rest, 118 for an encounter jingle, 119 and 120 for the two Mog scene cues, and 121 for a find.
 
-On standalone Remastered, the battle entry cue uses the three installed samples from FFVIII's ordinary encounter transition. The rest cue is silent by default, as in the original inn recovery operation. An available companion or package WAVE supplies the corresponding effect.
+With the **Memoria** audio preset on Remastered, the battle entry cue uses the three installed samples from FFVIII's ordinary encounter transition. The rest cue is silent by default, as in the original inn recovery operation. The **Classic** preset uses the companion WAVE cues. Packages can replace individual effects.
 
 The original MIDI score uses the companion's tempo and the Classic DLS instrument bank with 2 dB of headroom. The **Music volume** and **Sound volume** preferences apply separately to all sources. A host overlay pauses the music, which resumes from the same position. Losing focus follows the **On focus loss** setting.
 

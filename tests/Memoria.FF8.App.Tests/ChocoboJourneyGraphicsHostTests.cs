@@ -67,6 +67,11 @@ public sealed class ChocoboJourneyGraphicsHostTests
                 PocketStation = pocket with { Raw = pocket.Raw.SetItem(0, (byte)(pocket.Flags | 1)) },
                 GameplayPreferences = initial.GameplayPreferences with { ChocoboWorldMode = ChocoboWorldMode.Memoria }
             });
+            ChocoboPresentationText? requirement = GameAssets.ChocoboWorldRequirementText(gameDirectory);
+            if (requirement is not null && world)
+            {
+                session.StartChocoboWorld();
+            }
             KeyboardState keys = default;
             MouseState mouse = default;
             bool focused = true;
@@ -103,7 +108,19 @@ public sealed class ChocoboJourneyGraphicsHostTests
             Tap(Keys.X);
             Assert.Equal("chocobo-journey", menu.ScreenId);
             Assert.True(Assert.Single(menu.Entries).Enabled);
+            ChocoboWorldPlayState? beforeEntry = session.ChocoboWorldPlay;
+            NativePocketStationState? beforePocket = session.State.PocketStation;
             Tap(Keys.X);
+            if (requirement is not null)
+            {
+                Assert.Equal(GameDataEdition.Remastered, edition);
+                Assert.Equal(MenuController.ChocoboWorldRequirementScreen, menu.ScreenId);
+                Assert.Contains(requirement.Fallback, menu.CurrentScreen.Details(menu));
+                Assert.False(Read<bool>(game, "chocoboJourneyActive"));
+                Assert.Equal(beforeEntry, session.ChocoboWorldPlay);
+                Assert.Equal(beforePocket, session.State.PocketStation);
+                return;
+            }
             Assert.True(Read<bool>(game, "chocoboJourneyActive"));
             if (GameAssets.FindChocoboWorldExecutable(gameDirectory) is not null)
             {

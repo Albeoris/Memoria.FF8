@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
@@ -16,22 +17,38 @@ internal sealed partial class RecreateGame
     private ChocoboWorldPresentationAssets? chocoboJourneyResources;
     private ChocoboJourneyNativeDisplay? chocoboNativeDisplay;
 
-    private void LoadChocoboJourneyResources()
+    private ChocoboWorldPresentationAssets? ReadChocoboJourneyResources()
     {
+        GameResourceHost host = ActiveResourceHost;
+        bool remastered = host.Resources.Source.Edition == GameDataEdition.Remastered;
+        ChocoboWorldPresentationAssets? selected;
         try
         {
-            using GameAssets assets = new(options.GameDirectory, resources: resourceHost?.Resources);
-            chocoboJourneyResources = assets.ReadChocoboWorldPresentationAssets();
-            chocoboNativeDisplay = chocoboJourneyResources?.DisplayData is null ? null : new(chocoboJourneyResources);
-            if (chocoboNativeDisplay is null)
-            {
-                Console.WriteLine("Chocobo World: using Memoria's LCD graphics. To use the Classic graphics, select a supported Chocobo_EN.exe with MEMORIA_FF8_CHOCOBO_WORLD_EXE.");
-            }
+            using GameAssets assets = new(options.GameDirectory, resources: host.Resources);
+            selected = assets.ReadChocoboWorldPresentationAssets();
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
+            if (remastered)
+            {
+                if (GameAssets.ChocoboWorldRequirementText(options.GameDirectory) is { } requirement)
+                {
+                    throw requirement.InvalidOperation();
+                }
+                throw;
+            }
             Console.Error.WriteLine(exception.Message);
+            selected = null;
         }
+        if (remastered && (selected?.DisplayData is null || ChocoboInstrumentBank(selected) is null))
+        {
+            throw ChocoboText.Create("chocobo.journey.required-files").InvalidOperation();
+        }
+        if (selected?.DisplayData is null)
+        {
+            Console.WriteLine("Chocobo World: using Memoria's LCD graphics. To use the Classic graphics, select a supported Chocobo_EN.exe with MEMORIA_FF8_CHOCOBO_WORLD_EXE.");
+        }
+        return selected;
     }
 
     private bool DrawChocoboJourney(GameTime gameTime)

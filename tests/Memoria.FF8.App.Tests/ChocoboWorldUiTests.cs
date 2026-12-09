@@ -9,6 +9,98 @@ namespace Memoria.FF8.App.Tests;
 public sealed class ChocoboWorldUiTests
 {
     [Theory]
+    [InlineData("new-game-options", true)]
+    [InlineData("config-chocobo", true)]
+    [InlineData("config-chocobo", false)]
+    public void Missing_Memoria_files_preserve_the_provider_until_a_successful_retry(string screen, bool title)
+    {
+        MenuData data = new();
+        data.SupportedActions.Add("config");
+        data.Settings["Chocobo World"] = "Angelo Search";
+        MenuController menus = new(() => data, action => data.Settings[action.SubjectId] = action.Value);
+        menus.IsSettingsTitle = () => title;
+        ChocoboPresentationText? requirement = ChocoboText.Create("chocobo.journey.required-files");
+        menus.ConnectChocoboJourney(() => new(false, false, false, null), _ => null, () => throw new InvalidOperationException(), () => requirement);
+        menus.Open(screen);
+        menus.SelectEntry(screen, "Chocobo World");
+        menus.Navigate(MenuInput.Right);
+        Assert.Equal(MenuController.ChocoboWorldRequirementScreen, menus.ScreenId);
+        Assert.Equal(requirement.Fallback, Assert.Single(menus.CurrentScreen.Details(menus)));
+        Assert.Equal("Angelo Search", data.Settings["Chocobo World"]);
+        menus.Navigate(MenuInput.Cancel);
+        Assert.Equal(screen, menus.ScreenId);
+
+        UiChoiceRow choice = Descendants(menus.BuildView().Root).OfType<UiChoiceRow>().Single(row => row.Id == "Chocobo World");
+        choice.Pointer(choice.ValueBounds.Right - 1, choice.ValueBounds.Y + choice.ValueBounds.Height / 2);
+        Assert.Equal(MenuController.ChocoboWorldRequirementScreen, menus.ScreenId);
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal(screen, menus.ScreenId);
+        requirement = null;
+        menus.Navigate(MenuInput.Right);
+        Assert.Equal(screen, menus.ScreenId);
+        Assert.Equal("Memoria", data.Settings["Chocobo World"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Starting_with_Memoria_rechecks_the_files_before_creating_the_game(bool newGamePlus)
+    {
+        MenuData data = new();
+        data.Settings["Chocobo World"] = "Memoria";
+        data.SupportedActions.Add("new-game-start");
+        int started = 0;
+        MenuController menus = new(() => data, _ => started++);
+        ChocoboPresentationText? requirement = ChocoboText.Create("chocobo.journey.required-files");
+        menus.ConnectChocoboJourney(() => new(false, false, false, null), _ => null, () => throw new InvalidOperationException(), () => requirement);
+        if (newGamePlus)
+        {
+            GameState source = CompletedSaveFixture.State();
+            menus.OpenNewGamePlus(new(source, source with { Ff8Completion = null }, new()), _ => started++, () => { });
+            menus.Execute(new("ng-review"));
+        }
+        else
+        {
+            menus.Open("new-game-options");
+        }
+        string screen = menus.ScreenId;
+        MenuAction start = menus.Entries.Single(entry => entry.Id == "begin").Action!;
+        menus.Execute(start);
+        Assert.Equal(0, started);
+        Assert.Equal(MenuController.ChocoboWorldRequirementScreen, menus.ScreenId);
+        menus.Back();
+        Assert.Equal(screen, menus.ScreenId);
+        requirement = null;
+        menus.Execute(start);
+        Assert.Equal(1, started);
+    }
+
+    [Theory]
+    [InlineData(MenuPresentation.Classic)]
+    [InlineData(MenuPresentation.Vector)]
+    public void File_instructions_fit_the_small_viewport_with_large_text(MenuPresentation presentation)
+    {
+        const int width = 420;
+        const int height = 480;
+        MenuController menus = CreateMenus(() => "");
+        menus.Presentation = presentation;
+        menus.Data.Settings["Text scale"] = "150%";
+        menus.Open("config-chocobo");
+        ChocoboPresentationText requirement = ChocoboText.Create("chocobo.journey.required-files");
+        menus.ShowChocoboWorldRequirement(requirement);
+        UiView view = menus.BuildView();
+        view.Resize(width, height);
+        using SkiaSharp.SKBitmap bitmap = new(width, height);
+        using BattlePreviewCanvas canvas = new(bitmap, gameDirectory: "");
+        UiTheme theme = menus.CreateTheme();
+        view.Draw(canvas, theme);
+        UiLabel instructions = Descendants(view.Root).OfType<UiLabel>().Single(label => label.Text == requirement.Fallback);
+        float scale = Math.Min(width / view.DesignWidth, height / view.DesignHeight);
+        UiSize measured = canvas.MeasureText(instructions.Text, instructions.FontSize * scale, instructions.Bounds.Width * scale, theme.FontFamily);
+        Assert.True(measured.Height <= instructions.Bounds.Height * scale + 0.01f);
+    }
+
+    [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
     public void Title_and_fixture_can_choose_a_provider_without_calling_live_transfer_owners(bool title, bool fixture)
@@ -71,6 +163,42 @@ public sealed class ChocoboWorldUiTests
         Assert.Equal("chocobo-journey-attach", Assert.Single(menus.Entries).Id);
         menus.Execute(new("chocobo-journey-enter"));
         Assert.Single(entered);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Required_files_are_checked_before_start_resume_or_attachment_and_can_be_retried(bool resume, bool attach)
+    {
+        MenuController menus = CreateMenus(() => "");
+        ChocoboPresentationText? requirement = ChocoboText.Create("chocobo.journey.required-files");
+        int pickerCount = 0;
+        menus.ConnectChocoboWorld(() => [], () =>
+        {
+            pickerCount++;
+            return "companion";
+        }, _ => new([], [], false), () => "", () => new([], false), () => "");
+        List<string?> entered = [];
+        menus.ConnectChocoboJourney(() => new(true, resume, attach, null), path =>
+        {
+            entered.Add(path);
+            return null;
+        }, () => ChocoboText.Create("chocobo.literal", ""), () => requirement);
+
+        menus.Open("chocobo-journey");
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal(MenuController.ChocoboWorldRequirementScreen, menus.ScreenId);
+        Assert.Contains(requirement.Fallback, menus.CurrentScreen.Details(menus));
+        Assert.Empty(entered);
+        Assert.Equal(0, pickerCount);
+        menus.Navigate(MenuInput.Cancel);
+        Assert.Equal("chocobo-journey", menus.ScreenId);
+
+        requirement = null;
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal(attach ? "companion" : null, Assert.Single(entered));
+        Assert.Equal(attach ? 1 : 0, pickerCount);
     }
 
     [Theory]

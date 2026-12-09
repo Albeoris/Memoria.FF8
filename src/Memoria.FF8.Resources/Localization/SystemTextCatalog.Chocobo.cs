@@ -96,6 +96,7 @@ public static partial class SystemTextCatalog
     {
         defaults["chocobo.journey.title"] = "Chocobo World";
         defaults["chocobo.journey.help"] = "Open Boko's journey.";
+        defaults["chocobo.journey.required-files"] = "Copy both files from English Steam FFVIII Classic to the same paths in FFVIII Remastered: Chocobo_EN.exe in the game folder and Data/Music/dmusic/FF8.dls. Then try again.";
         defaults["chocobo.journey.play"] = "Play";
         defaults["chocobo.journey.fallback.help"] = "Simplified graphics without original music. Set MEMORIA_FF8_CHOCOBO_WORLD_EXE to the Classic Chocobo_EN.exe path and restart Memoria.";
         defaults["chocobo.journey.attach"] = "Choose companion save…";

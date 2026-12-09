@@ -61,7 +61,7 @@ internal sealed partial class RecreateGame
         {
             reason = LocalizeAuthored("chocobo.journey.boundary", "Open the journey from the regular field or world map menu.");
         }
-        if (reason is null)
+        if (reason is null && resourceHost?.Resources.Source.Edition == GameDataEdition.Classic)
         {
             chocoboJourneyExecutableAvailable ??= GameAssets.FindChocoboWorldExecutable(options.GameDirectory) is not null;
         }
@@ -94,6 +94,7 @@ internal sealed partial class RecreateGame
         {
             throw new InvalidOperationException(reason);
         }
+        ChocoboWorldPresentationAssets? resources = ReadChocoboJourneyResources();
         if (status.Attach && path is not null)
         {
             NativeChocoboWorldImport import = NativeChocoboWorldReader.ReadPcCompanion(ReadChocoboWorldFile(path));
@@ -132,7 +133,8 @@ internal sealed partial class RecreateGame
         {
             throw ChocoboText.Create("chocobo.journey.attach.help").InvalidOperation();
         }
-        LoadChocoboJourneyResources();
+        chocoboJourneyResources = resources;
+        chocoboNativeDisplay = resources?.DisplayData is null ? null : new(resources);
         chocoboJourneyInstalledAudio = resourceHost is { } host ? new(host.Resources, host.FindVorbisMusic) : null;
         if (options.AudioEnabled)
         {
@@ -362,12 +364,7 @@ internal sealed partial class RecreateGame
 
     internal static string? ChocoboInstrumentBank(ChocoboWorldPresentationAssets? resources)
     {
-        if (resources?.CompanionDirectory is not { } companion)
-        {
-            return null;
-        }
-        string bank = Path.Combine(companion, "Data", "Music", "dmusic", "FF8.dls");
-        return File.Exists(bank) ? bank : null;
+        return GameAssets.FindChocoboWorldInstrumentBank(resources?.CompanionDirectory);
     }
 
     private ChocoboJourneyAudio CreateChocoboJourneyAudio(ChocoboWorldPresentationAssets? resources)

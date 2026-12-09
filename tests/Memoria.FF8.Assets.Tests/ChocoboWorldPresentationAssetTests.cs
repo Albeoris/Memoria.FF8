@@ -82,6 +82,61 @@ public sealed class ChocoboWorldPresentationAssetTests
     }
 
     [Fact]
+    public void Missing_companion_blocks_only_remastered_and_names_both_copy_paths()
+    {
+        DirectoryInfo temp = Directory.CreateTempSubdirectory("memoria-chocobo-");
+        try
+        {
+            string game = temp.CreateSubdirectory("game").FullName;
+            Assert.Null(GameAssets.ChocoboWorldRequirementText(game, configuredExecutable: null));
+            File.WriteAllBytes(Path.Combine(game, "main.zzz"), []);
+            var message = GameAssets.ChocoboWorldRequirementText(game, configuredExecutable: null);
+            Assert.NotNull(message);
+            Assert.Contains("Classic", message.Fallback);
+            Assert.Contains("Remastered", message.Fallback);
+            Assert.Contains("Chocobo_EN.exe", message.Fallback);
+            Assert.Contains("Data/Music/dmusic/FF8.dls", message.Fallback);
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Isolated_remastered_requires_both_companion_files_and_rechecks_after_copy()
+    {
+        string? classic = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(classic), "Select installed English Classic resources.");
+        DirectoryInfo temp = Directory.CreateTempSubdirectory("memoria-chocobo-");
+        try
+        {
+            string game = temp.CreateSubdirectory("Remastered").FullName;
+            File.WriteAllBytes(Path.Combine(game, "main.zzz"), []);
+            void RequiresFiles()
+            {
+                Assert.Equal("chocobo.journey.required-files", GameAssets.ChocoboWorldRequirementText(game, configuredExecutable: null)?.SemanticId);
+            }
+            RequiresFiles();
+            string executable = Path.Combine(game, "Chocobo_EN.exe");
+            File.Copy(Path.Combine(classic!, "Chocobo_EN.exe"), executable);
+            RequiresFiles();
+            string bank = Path.Combine("Data", "Music", "dmusic", "FF8.dls");
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(game, bank))!);
+            File.Copy(Path.Combine(classic!, bank), Path.Combine(game, bank));
+            Assert.Null(GameAssets.ChocoboWorldRequirementText(game, configuredExecutable: null));
+            File.Delete(executable);
+            RequiresFiles();
+            File.WriteAllText(executable, "unsupported executable");
+            RequiresFiles();
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void Remastered_resolves_the_installed_classic_sibling_or_configured_source()
     {
         string? remastered = Environment.GetEnvironmentVariable("MEMORIA_FF8_REMASTERED_GAME_DIR");
