@@ -55,7 +55,7 @@ public sealed class NativeBattleQuezacotlPacketArenaTests
         NativeBattleGfGeometryAttempt stored = Known(0, gt) with { Primitive = null };
         NativeBattleGfGeometryAttempt linked = Known(0, gt) with { WriteMask = Enumerable.Repeat(NativeBattleGfPacketByteState.Untouched, 40).ToImmutableArray() };
         NativeBattleGfGeometryBatch batch = new([stored, Known(40, e2), linked, Known(52, e2), Rejected(64, 40)], 64);
-        NativeBattleQuezacotlPacketWrite written = NativeBattleQuezacotlPacketArena.AppendCaptured6C5710(memory, effect, NativeBattleLogicalOrdering.Clear(), batch);
+        NativeBattleQuezacotlPacketWrite written = NativeBattleQuezacotlPacketArena.AppendOrderedWrites(memory, effect, NativeBattleLogicalOrdering.Clear(), batch);
         Assert.Equal(192, written.Effect.DrawArenaOffset);
         Assert.Equal(new[] { 168, 128, 180 }, written.Ordering.Proxies.Select(proxy => proxy.Packet.ByteOffset));
         Assert.Equal(new[] { 100, 110, 120, 0 }, written.Ordering.Proxies[1].VertexPayload4);

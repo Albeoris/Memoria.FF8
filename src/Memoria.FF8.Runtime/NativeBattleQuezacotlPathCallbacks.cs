@@ -113,7 +113,9 @@ public static class NativeBattleQuezacotlPathCallbacks
             NativeBattleQuezacotlPathBatch drawn;
             try
             {
-                drawn = NativeBattleQuezacotlPathPackets.Emit6C79A0(T32(0x18), count, (pointer, offset, length) => arena.Read(checked(RowOffset(pointer) + offset), length).ToImmutableArray(), ReadVertex, captured, projection, distance, incomingDepthFifo4, outlineDirection, NativeBattlePilotVisualLifetimes.Identity(116, pool.Slots[index]), (first, second) => NativeBattleQuezacotlVisualGeometry.RowIdentity(arena, NativeBattleQuezacotlPathProducer.ArenaAddress + (uint)layout.PathRows, (RowOffset(first) - layout.PathRows) / NativeBattleQuezacotlPathProducer.RowSize, (RowOffset(second) - layout.PathRows) / NativeBattleQuezacotlPathProducer.RowSize), projectionPolicy);
+                // World-space interpolation also needs the view. Native path packets use the captured matrix.
+                NativeBattlePilotVisualIdentity? visual = projection.View is not null ? NativeBattlePilotVisualLifetimes.Identity(116, pool.Slots[index]) : null;
+                drawn = NativeBattleQuezacotlPathPackets.Emit6C79A0(T32(0x18), count, (pointer, offset, length) => arena.Read(checked(RowOffset(pointer) + offset), length).ToImmutableArray(), ReadVertex, captured, projection, distance, incomingDepthFifo4, outlineDirection, visual, (first, second) => NativeBattleQuezacotlVisualGeometry.RowIdentity(arena, NativeBattleQuezacotlPathProducer.ArenaAddress + (uint)layout.PathRows, (RowOffset(first) - layout.PathRows) / NativeBattleQuezacotlPathProducer.RowSize, (RowOffset(second) - layout.PathRows) / NativeBattleQuezacotlPathProducer.RowSize), projectionPolicy);
             }
             catch (NotSupportedException error)
             {

@@ -39,6 +39,7 @@ public sealed class NativeBattleGuardianPresentationTests
 
         List<(ushort Phase, uint Sound, int? Sample)> cues = [];
         HashSet<ushort> restoredStreamPhases = [];
+        bool restoredGroundImpacts = false;
         int[]? animationGauges = null;
         bool sawGeometry = false;
         bool sawNativeFlash = false;
@@ -48,7 +49,9 @@ public sealed class NativeBattleGuardianPresentationTests
             ushort? phase = battle.StrategicAutoPlayQuezacotlPhase;
             int eventsBefore = battle.Events.Count;
             byte? rotation = battle.Presentation!.NativeGlobalSoundProcess!.Rotation;
-            BattleSession? restored = phase is 69 or 212 or 318 && !restoredStreamPhases.Contains(phase.Value) ? battle.ForkForContinuation() : null;
+            bool forkAtGroundImpact = phase == 240 && !restoredGroundImpacts;
+            bool forkAtStream = phase is 69 or 212 or 318 && !restoredStreamPhases.Contains(phase.Value);
+            BattleSession? restored = forkAtGroundImpact || forkAtStream ? battle.ForkForContinuation() : null;
             battle.Tick();
             if (battle.StrategicAutoPlayQuezacotlPhase is > 0 and <= 318)
             {
@@ -68,7 +71,17 @@ public sealed class NativeBattleGuardianPresentationTests
                 Assert.Equal(newSounds, ReadNewCues(restored, eventsBefore));
                 Assert.Equal(battle.StrategicAutoPlayQuezacotlPhase, restored.StrategicAutoPlayQuezacotlPhase);
                 Assert.Equal(battle.Presentation.Graphics.Callback, restored.Presentation!.Graphics.Callback);
-                restoredStreamPhases.Add(phase!.Value);
+                if (forkAtGroundImpact)
+                {
+                    var impacts = ReadGroundImpacts(battle);
+                    Assert.NotEmpty(impacts);
+                    Assert.Equal(impacts, ReadGroundImpacts(restored));
+                    restoredGroundImpacts = true;
+                }
+                else
+                {
+                    restoredStreamPhases.Add(phase!.Value);
+                }
             }
             foreach (NativeBattleModuleSound cue in newSounds)
             {
@@ -104,6 +117,7 @@ public sealed class NativeBattleGuardianPresentationTests
         Assert.True(sawNativeFlash);
         Assert.Equal([(0, 240066, 400), (65, 240069, 403), (69, 690118, null), (209, 240072, 406), (212, 690119, null), (277, 240039, null), (318, 690120, null)], cues);
         Assert.Equal(new ushort[] { 69, 212, 318 }, restoredStreamPhases.Order().ToArray());
+        Assert.True(restoredGroundImpacts);
         BattleEvent damage = Assert.Single(battle.Events, entry => entry.Kind == "Damage" && entry.Ability == BattleAbility.GuardianForce);
         Assert.Equal("party", damage.ActorId);
         Assert.Equal("enemy", damage.TargetId);
@@ -114,5 +128,11 @@ public sealed class NativeBattleGuardianPresentationTests
     {
         return battle.Events.Skip(eventsBefore).Select(entry => entry.NativeModuleSound).OfType<NativeBattleModuleSound>()
             .Where(cue => cue.Sound is 240066 or 240069 or 240072 or 240039 or (>= 690118 and <= 690122)).ToArray();
+    }
+
+    private static (ushort X, ushort Y, ushort Z, ushort Age)[] ReadGroundImpacts(BattleSession battle)
+    {
+        NativeBattleEffectTaskPool pool = battle.Presentation!.Graphics.OriginalEffect!.Pools.Single(candidate => candidate.DescriptorAddress == NativeBattleQuezacotlGroundImpact.Descriptor);
+        return pool.Slots.Where(task => (task.Flags & 1) != 0).Select(task => (task.ReadWord(12), task.ReadWord(14), task.ReadWord(16), task.ReadWord(18))).ToArray();
     }
 }

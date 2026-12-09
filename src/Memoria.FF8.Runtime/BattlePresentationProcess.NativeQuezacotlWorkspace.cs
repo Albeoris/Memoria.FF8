@@ -92,7 +92,7 @@ public sealed partial class BattlePresentationProcess
                     ? NativeBattleQuezacotlGeometry.Emit6C53A0(memory, effect, node, projection, colors, NativeBattleGfMatrices.SecondWindowContext6C3C47(projection.View ?? throw new NotSupportedException("Native6C3C99 requires its prior native view matrix."), effect.Quezacotl!.TargetZ1778), false, 0, observeDepth: depthTrace.Push)
                     : NativeBattleQuezacotlGeometry.Emit6C6060(memory, effect, node, projection, colors, thirdWindow ? new(0, 0, unchecked((short)effect.Quezacotl!.TargetZ1778)) : new(0, -5000, 0), observeDepth: depthTrace.Push);
                 NativeBattlePrimitiveFrame frame = graphics.PrimitiveFrame ?? throw new NotSupportedException("Native6C6060 requires its original logical OT frame.");
-                NativeBattleQuezacotlPacketWrite written = emitted.CapturedPackets ? NativeBattleQuezacotlPacketArena.AppendCaptured6C5710(emitted.Memory, effect, frame.Pending, emitted.Batch) : NativeBattleQuezacotlPacketArena.Append(emitted.Memory, effect, frame.Pending, emitted.Batch);
+                NativeBattleQuezacotlPacketWrite written = emitted.CapturedPackets ? NativeBattleQuezacotlPacketArena.AppendOrderedWrites(emitted.Memory, effect, frame.Pending, emitted.Batch) : NativeBattleQuezacotlPacketArena.Append(emitted.Memory, effect, frame.Pending, emitted.Batch);
                 memory = written.Memory;
                 effect = written.Effect;
                 graphics = graphics with { OriginalEffect = effect, PrimitiveFrame = frame with { Pending = written.Ordering } };
@@ -250,7 +250,7 @@ public sealed partial class BattlePresentationProcess
                 NativeBattleVector position = new(0, unchecked((short)baseY), unchecked((short)effect.Quezacotl!.TargetZ1770));
                 NativeBattleQuezacotlGeometryStep emitted = NativeBattleQuezacotlGeometry.Emit6C6060(memory, effect, node, projection, colors, position, true, unchecked((byte)(phase - 257)), -128, 0x1299718, depthTrace.Push);
                 NativeBattlePrimitiveFrame frame = graphics.PrimitiveFrame ?? throw new NotSupportedException("Native6C6060 requires its current ordering table.");
-                NativeBattleQuezacotlPacketWrite written = emitted.CapturedPackets ? NativeBattleQuezacotlPacketArena.AppendCaptured6C5710(emitted.Memory, effect, frame.Pending, emitted.Batch) : NativeBattleQuezacotlPacketArena.Append(emitted.Memory, effect, frame.Pending, emitted.Batch);
+                NativeBattleQuezacotlPacketWrite written = emitted.CapturedPackets ? NativeBattleQuezacotlPacketArena.AppendOrderedWrites(emitted.Memory, effect, frame.Pending, emitted.Batch) : NativeBattleQuezacotlPacketArena.Append(emitted.Memory, effect, frame.Pending, emitted.Batch);
                 memory = written.Memory;
                 effect = written.Effect;
                 graphics = graphics with { OriginalEffect = effect, PrimitiveFrame = frame with { Pending = written.Ordering } };
@@ -414,6 +414,20 @@ public sealed partial class BattlePresentationProcess
             NativeEffectMemory = memory;
             CommitArenaPublication();
             return (graphics, memory, effect, phase, depthTrace);
+        }
+        if (phase is >= 232 and <= 266)
+        {
+            if (phase == 232)
+            {
+                (memory, effect) = NativeBattleQuezacotlGroundImpact.Initialize(memory, effect);
+            }
+            NativeBattleQuezacotlParticleSpawn strike = NativeBattleQuezacotlParticleFlight.SpawnGroundStrike6C4DC2(memory, effect);
+            memory = strike.Memory;
+            effect = strike.Effect;
+        }
+        else if (phase == 276)
+        {
+            effect = NativeBattleQuezacotlGroundImpact.Detach(effect);
         }
         if (phase is 65 or 209 or 277)
         {

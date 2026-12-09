@@ -18,6 +18,8 @@ public sealed partial record NativeBattleQuezacotlResources(NativeBattleEffectIn
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public uint? Frame229FlashColor { get; init; }
     public ImmutableArray<uint>? FlashColors { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public NativeBattleModuleResource? GroundImpactSprite { get; init; }
 
     internal NativeBattleModuleSound CreateSoundCue(ushort phase)
     {

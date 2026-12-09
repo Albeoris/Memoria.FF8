@@ -55,13 +55,19 @@ public sealed partial class BattlePresentationProcess
             memory = NativeEffectMemory!;
             effect = graphics.OriginalEffect!;
         }
+        if (phase >= 232 && SecondaryHead(3) != 0)
+        {
+            graphics = AdvanceNativeQuezacotlGroundImpacts(graphics);
+            memory = NativeEffectMemory!;
+            effect = graphics.OriginalEffect!;
+        }
         if (phase >= 303 && SecondaryHead(4) != 0)
         {
             graphics = AdvanceNativeQuezacotlFragments(graphics with { OriginalEffect = effect }, depthTrace);
             memory = NativeEffectMemory!;
             effect = graphics.OriginalEffect!;
         }
-        effect = NativeBattleQuezacotlChild.FinishMain6C3760(memory, effect, phase >= 87, phase >= 88, phase >= 257, phase >= 303);
+        effect = NativeBattleQuezacotlChild.FinishMain6C3760(memory, effect, phase >= 87, phase >= 88, phase >= 257, phase >= 303, phase >= 232);
         NativeEffectMemory = memory;
         return graphics with { OriginalEffect = effect };
 

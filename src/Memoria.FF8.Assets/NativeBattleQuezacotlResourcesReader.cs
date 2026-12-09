@@ -73,6 +73,7 @@ public static class NativeBattleQuezacotlResourcesReader
             Frame277Sound = BinaryPrimitives.ReadUInt32LittleEndian(NativeBattleEffectStaticResourcesReader.Read(memory, 0x12AE4FC, 4).AsSpan()),
             Frame229FlashColor = BinaryPrimitives.ReadUInt32LittleEndian(NativeBattleEffectStaticResourcesReader.Read(memory, 0x12AE7EC, 4).AsSpan()),
             FlashColors = Enumerable.Range(0, 3).Select(index => BinaryPrimitives.ReadUInt32LittleEndian(NativeBattleEffectStaticResourcesReader.Read(memory, checked(0x12AE7E0u + 4u * (uint)index), 4).AsSpan())).ToImmutableArray(),
+            GroundImpactSprite = new(0, 0x12AE400, 0, 0, NativeBattleEffectStaticResourcesReader.ReadProjectedSprite(memory, 0x12AE400)),
             Ribbon = NativeBattleQuezacotlRibbonResourcesReader.Read(memory),
             Paths = NativeBattleQuezacotlPathResourcesReader.Read(memory)
         };

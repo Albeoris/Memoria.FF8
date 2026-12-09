@@ -37,7 +37,7 @@ public static class NativeBattleQuezacotlChild
         return new(memory, FinishMain6C3760(memory, effect), request, !poll.Busy);
     }
 
-    public static NativeBattleOriginalEffectState FinishMain6C3760(NativeBattleEffectMemory memory, NativeBattleOriginalEffectState effect, bool ribbonExecuted = false, bool particlesExecuted = false, bool pathsExecuted = false, bool fragmentsExecuted = false)
+    public static NativeBattleOriginalEffectState FinishMain6C3760(NativeBattleEffectMemory memory, NativeBattleOriginalEffectState effect, bool ribbonExecuted = false, bool particlesExecuted = false, bool pathsExecuted = false, bool fragmentsExecuted = false, bool impactsExecuted = false)
     {
         //6C3760 runs the remaining five508420 lists after its primary child. Their real cold head pointers are retained separately.
         ImmutableArray<uint> heads = memory.QuezacotlSecondaryHeads ?? throw new NotSupportedException("Native6C3760 requires the retained heads of its five secondary private task descriptors.");
@@ -45,7 +45,7 @@ public static class NativeBattleQuezacotlChild
         {
             throw new InvalidDataException("Native Quezacotl requires its five physical secondary descriptor head DWORDs.");
         }
-        if (heads[3] != 0 || heads[4] != 0 && !fragmentsExecuted || heads[0] != 0 && !ribbonExecuted || heads[1] != 0 && !particlesExecuted || heads[2] != 0 && !pathsExecuted)
+        if (heads[3] != 0 && !impactsExecuted || heads[4] != 0 && !fragmentsExecuted || heads[0] != 0 && !ribbonExecuted || heads[1] != 0 && !particlesExecuted || heads[2] != 0 && !pathsExecuted)
         {
             throw new NotSupportedException("Native6C3760 secondary Quezacotl task callback requires its actual retained pool owner.");
         }

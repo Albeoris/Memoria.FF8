@@ -48,4 +48,29 @@ public static class NativeBattleQuezacotlParticleFlight
 
         ushort Next() => NativeBattleQuezacotlPrivateRandom.Draw6C7CF0(ref random);
     }
+
+    internal static NativeBattleQuezacotlParticleSpawn SpawnGroundStrike6C4DC2(NativeBattleEffectMemory memory, NativeBattleOriginalEffectState effect)
+    {
+        NativeBattleQuezacotlAnchor anchor = NativeBattleQuezacotlRig86.ReadMeshAnchor6C6440(memory, effect, 0, 50);
+        NativeBattleQuezacotlState state = anchor.Effect.Quezacotl!;
+        ushort random = state.Random17A0;
+        NativeBattleVector target = new((short)((Next() & 2047) - 1023), 0, unchecked((short)(state.TargetZ1770 + (Next() & 1023) - 512)));
+        NativeBattleVector drift = new((short)((Next() & 255) - 128), (short)(-64 - (Next() & 127)), (short)(-64 - (Next() & 63)));
+        effect = anchor.Effect with { Quezacotl = state with { Random17A0 = random } };
+        return NativeBattleQuezacotlParticleProducer.Spawn6C7D10(anchor.Memory, effect, new(drift, anchor.Position, target, null, 0, 0, 256, 250, 1, 2));
+
+        ushort Next() => NativeBattleQuezacotlPrivateRandom.Draw6C7CF0(ref random);
+    }
+
+    internal static NativeBattleQuezacotlParticleSpawn SpawnGroundBranch6C7FA1(NativeBattleEffectMemory memory, NativeBattleOriginalEffectState effect, NativeBattleVector impact)
+    {
+        NativeBattleQuezacotlState state = effect.Quezacotl!;
+        ushort random = state.Random17A0;
+        NativeBattleVector target = new(unchecked((short)(impact.X + (Next() & 2047) - 1024)), unchecked((short)(impact.Y - (Next() & 1023) - 2048)), unchecked((short)(impact.Z + (Next() & 2047) - 1024)));
+        NativeBattleVector drift = new((short)((Next() & 127) - 64), (short)(-64 - (Next() & 63)), (short)((Next() & 127) - 64));
+        effect = effect with { Quezacotl = state with { Random17A0 = random } };
+        return NativeBattleQuezacotlParticleProducer.Spawn6C7D10(memory, effect, new(drift, impact, target, null, 0, 0, 256, 250, 0, 0));
+
+        ushort Next() => NativeBattleQuezacotlPrivateRandom.Draw6C7CF0(ref random);
+    }
 }

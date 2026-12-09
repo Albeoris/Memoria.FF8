@@ -15,6 +15,10 @@ public sealed partial class BattlePresentationProcess
             return (graphics, null);
         }
         NativeBattleEffectTaskMemory.BindArenaBankOwnership(memory, effect.Pools);
+        if (effect.Pools.SingleOrDefault(pool => pool.DescriptorAddress == NativeBattleQuezacotlGroundImpact.Descriptor) is { } impacts)
+        {
+            NativeBattleQuezacotlGroundImpact.Bind(memory, impacts);
+        }
         using NativeBattleEffectArenaTransaction transaction = new(memory.Arena ?? throw new NotSupportedException("Native secondary pool requires its retained arena."));
         using NativeBattleTaskCallerOperation caller = new(transaction, effect.Pools);
         using NativeBattleLogicalOrderingTransaction ordering = new((graphics.PrimitiveFrame ?? throw new NotSupportedException("Native secondary pool requires its retained ordering frame.")).Pending);

@@ -63,7 +63,19 @@ public static class NativeBattleQuezacotlParticleCallbacks
                     endpoint = TVec(0x20);
                     if (T16(0x3A) != 0 && R32(0x28E50) != 0)
                     {
-                        throw new NotSupportedException("Native6C7EA0 enabled impact completion requires its reached6C8430/secondary-spawn contract.");
+                        memory = NativeBattleQuezacotlGroundImpact.Spawn(memory with { Arena = arena }, effect, endpoint);
+                        if (T16(0x3A) == 1)
+                        {
+                            SyncPool();
+                            for (int branch = 0; branch < 3; branch++)
+                            {
+                                NativeBattleQuezacotlParticleSpawn child = NativeBattleQuezacotlParticleFlight.SpawnGroundBranch6C7FA1(memory with { Arena = arena }, effect, endpoint);
+                                memory = child.Memory;
+                                arena = memory.Arena!;
+                                effect = child.Effect;
+                                pool = effect.Pools.Single(existing => existing.DescriptorAddress == pool.DescriptorAddress);
+                            }
+                        }
                     }
                 }
                 else

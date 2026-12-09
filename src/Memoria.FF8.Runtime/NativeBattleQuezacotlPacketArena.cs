@@ -32,9 +32,9 @@ public static class NativeBattleQuezacotlPacketArena
         return new(written.Memory, effect with { DrawArenaOffset = written.Cursor }, written.Ordering);
     }
 
-    public static NativeBattleQuezacotlPacketWrite AppendCaptured6C5710(NativeBattleEffectMemory memory, NativeBattleOriginalEffectState effect, NativeBattleLogicalOrdering ordering, NativeBattleGfGeometryBatch batch)
+    public static NativeBattleQuezacotlPacketWrite AppendOrderedWrites(NativeBattleEffectMemory memory, NativeBattleOriginalEffectState effect, NativeBattleLogicalOrdering ordering, NativeBattleGfGeometryBatch batch)
     {
-        int start = effect.DrawArenaOffset ?? throw new NotSupportedException("Native6C5710 requires its executed6C3760 draw-buffer pointer.");
+        int start = effect.DrawArenaOffset ?? throw new NotSupportedException("Native Quezacotl packet writes require the active 6C3760 draw-buffer pointer.");
         NativeBattleEffectPacketWrite written = NativeBattleEffectPacketArena.Append(memory, start, ordering, batch);
         return new(written.Memory, effect with { DrawArenaOffset = written.Cursor }, written.Ordering);
     }

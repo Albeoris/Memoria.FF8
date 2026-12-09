@@ -58,6 +58,27 @@ public sealed class NativeBattleQuezacotlParticleCallbacksTests
         Assert.Contains("6C8430", Assert.Throws<NotSupportedException>(() => Advance(memory, effect)).Message);
     }
 
+    [Theory]
+    [InlineData(1, 3)]
+    [InlineData(2, 0)]
+    public void EnabledImpactPublishesItsEndpointAndOnlyModeOneSpawnsThreeBranches(short mode, int branches)
+    {
+        var (memory, effect) = Fixture(3840, mode, new(500, 300, 2500));
+        memory = memory with
+        {
+            Arena = memory.Arena!.Write(0x28E50, [1, 0, 0, 0]),
+            QuezacotlExecutableMemory = new(new byte[NativeBattleQuezacotlExecutableMemory.Length].ToImmutableArray())
+        };
+        (memory, effect) = NativeBattleQuezacotlGroundImpact.Initialize(memory, effect);
+        NativeBattleQuezacotlParticleStep completed = Advance(memory, effect);
+        NativeBattleEffectTaskPool impacts = completed.Effect.Pools.Single(pool => pool.DescriptorAddress == NativeBattleQuezacotlGroundImpact.Descriptor);
+        NativeBattleModulePoolTask impact = Assert.Single(impacts.Slots.Where(slot => (slot.Flags & 1) != 0));
+        Assert.Equal(NativeBattleQuezacotlGroundImpact.Callback, impact.Callback);
+        Assert.Equal(new ushort[] { 500, 300, 2500, 0 }, new[] { impact.ReadWord(12), impact.ReadWord(14), impact.ReadWord(16), impact.ReadWord(18) });
+        Assert.Equal(impacts.BankAddress, completed.Memory.QuezacotlSecondaryHeads!.Value[3]);
+        Assert.Equal(branches, completed.Pool.Slots.Skip(1).Count(slot => (slot.Flags & 1) != 0));
+    }
+
     [Fact]
     public void Flight88BuildsItsActualModeZeroArgumentsBeforeTheThreeNullVelocityDraws()
     {
@@ -104,7 +125,7 @@ public sealed class NativeBattleQuezacotlParticleCallbacksTests
         return NativeBattleQuezacotlParticleCallbacks.Advance6C7EA0(memory, effect, effect.Pools[0], 0, NativeBattleLogicalOrdering.Clear(), new(view, 216, 160, 108));
     }
 
-    private static (NativeBattleEffectMemory Memory, NativeBattleOriginalEffectState Effect) Fixture(short progress, short mode)
+    private static (NativeBattleEffectMemory Memory, NativeBattleOriginalEffectState Effect) Fixture(short progress, short mode, NativeBattleVector target = default)
     {
         NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess().BeginLoad(116);
         for (int index = 0; index < 256; index++)
@@ -115,7 +136,7 @@ public sealed class NativeBattleQuezacotlParticleCallbacksTests
         NativeBattleQuezacotlResources resources = new(null!, null!, null!, null!) { Ribbon = ribbon };
         NativeBattleEffectTaskPool pool = NativeBattleEffectTaskPool.Initialize(0x2521718, 0x211BD34, 60, 32);
         NativeBattleOriginalEffectState effect = new(116, 115, new(116, 0x6C3550, 0x6C3560) { NativeQuezacotlResources = resources }, null, null) { Pools = [pool], Quezacotl = new(1, 0, 3690), DrawArenaOffset = 0x50000 };
-        NativeBattleQuezacotlParticleSpawn spawned = NativeBattleQuezacotlParticleProducer.Spawn6C7D10(memory, effect, new(new(0, 0, 0), new(0, 0, 0), new(0, 0, 0), new(0, 0, 0), 0, progress, 256, 250, mode, 0));
+        NativeBattleQuezacotlParticleSpawn spawned = NativeBattleQuezacotlParticleProducer.Spawn6C7D10(memory, effect, new(new(0, 0, 0), new(0, 0, 0), target, new(0, 0, 0), 0, progress, 256, 250, mode, 0));
         return (spawned.Memory, spawned.Effect);
     }
 
