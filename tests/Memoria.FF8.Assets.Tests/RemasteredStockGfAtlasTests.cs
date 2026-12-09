@@ -147,6 +147,48 @@ public sealed class RemasteredStockGfAtlasTests : IDisposable
         Assert.Null(source.TryGetGfAtlasAddress(textures.TextureRegistrations!.Value, 0x19, 0, 0, 0, 128, 128));
     }
 
+    [Fact]
+    public void InstalledQuezacotlBodyUploadsUseTheirOwnRowsThroughTheNativeFileSelectors()
+    {
+        using RemasteredGameDataSource source = Installed(out string game);
+        NativeBattleEffectTextureState textures = NativeBattleEffectTextureState.FromColdProcess();
+        textures = Upload("mag115_h.03");
+        textures = Upload("mag115_h.04");
+        textures = Upload("mag115_h.09");
+
+        TextureSourceAtlasAddress upper = Address(0xBD, 32, 48, 0, 2);
+        TextureSourceAtlasAddress lower = Address(0xBD, 32, 160, 0, 2);
+        TextureSourceAtlasAddress single = Address(0xBC, 32, 48, 2, 1);
+        Assert.Null(source.TryGetGfAtlasAddress(textures.TextureRegistrations!.Value, 0xBC, 0, 32, 160, 16, 16));
+        VerifyRow(upper, 0);
+        VerifyRow(lower, 1);
+        VerifyRow(single, 2);
+
+        textures = Upload("mag115_h.21");
+        Assert.Null(source.TryGetGfAtlasAddress(textures.TextureRegistrations!.Value, 0xBD, 0, 32, 48, 16, 16));
+
+        NativeBattleEffectTextureState Upload(string name)
+        {
+            NativeBattleEffectHeapAllocation tim = new(name, Read(source, new($"battle/{name}")).ToImmutableArray());
+            return textures.EnqueueTim505E30(tim, identity: new(name, NativeBattleTextureDomain.Battle)).State.Drain505D20().State;
+        }
+
+        TextureSourceAtlasAddress Address(ushort page, int x, int y, int firstImage, int count)
+        {
+            TextureSourceAtlasAddress address = Assert.IsType<TextureSourceAtlasAddress>(source.TryGetGfAtlasAddress(textures.TextureRegistrations!.Value, page, 0, x, y, 16, 16));
+            Assert.Equal(("mag115", firstImage, count, 128), (address.Name, address.FirstImage, address.ImageCount, address.SplitRowWidth));
+            return address;
+        }
+
+        void VerifyRow(TextureSourceAtlasAddress address, int row)
+        {
+            TextureReplacement replacement = Assert.IsType<TextureReplacement>(source.Resolve(Context(source.Descriptor, address)));
+            PixelImage image = ReadStockRow(game, $"mag115_{row}.png");
+            Assert.Equal(image[address.X * 3, (address.Y % 128) * 3], replacement.Image[0, 0]);
+            Assert.Equal(image[(address.X + address.Width) * 3 - 1, (address.Y % 128 + address.Height) * 3 - 1], replacement.Image[replacement.Image.Width - 1, replacement.Image.Height - 1]);
+        }
+    }
+
     private static void VerifyInstalledMaterial(RemasteredGameDataSource source, string game, TextureSourceAtlasAddress address)
     {
         TextureReplacement replacement = Assert.IsType<TextureReplacement>(source.Resolve(Context(source.Descriptor, address)));

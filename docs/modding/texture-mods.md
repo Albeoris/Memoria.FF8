@@ -70,7 +70,7 @@ When settings are supplied as an archive sidecar, copy the JSON file to the extr
 | Demaster battle models | `native-battle-model-sheet`: original character, weapon and monster DAT owners with source-published TIM row identities | Body and monster rows use 128 × 128 canvases; weapon rows use 128 × 32. Only original TIM layouts that publish this contract are eligible. |
 | Demaster field models | `native-field-model-sheet`: original ONE/MCH owners with source-published material ordinals | 128 × 128 planes, including horizontal closed-eye planes and source-selected alternate materials. |
 | Demaster content textures | `demaster-content-upload`: exact source-published native upload bytes | `hashOutput/<16 hexadecimal digits>_HD.dds` or `.png`; complete primary 4/8-bit indexed battle windows, including retained pixels and the live palette. Other upload families require their own proved source contract. |
-| Demaster GF atlases | `native-battle-gf-atlas`: primary Remastered source publishes native page ownership, image selectors and atlas sampling | Even `magNNN_N.dds` or `.png` images replace the complete bound atlas. Odd image contributions are inactive in this format. Model-resource selection alone does not change the primary GF resource source. |
+| Demaster GF atlases | `native-battle-gf-atlas`: primary Remastered source publishes native page ownership, image selectors and atlas sampling | Even `magNNN_N.dds` or `.png` images replace the complete bound atlas. Quezacotl also supports its original split PNG rows. Model-resource selection alone does not change the primary GF resource source. |
 | Demaster provider extensions | Explicit `demaster-world-wmset`, `demaster-world-wmset0`, `demaster-direct` | Available address contracts; these names do not promise that the selected provider publishes them. |
 | Junction Field backgrounds | `classic-field-tile` with a native MAP-record atlas address | Whole `field/mapdata/<field>/<field>.dds` or `.png` atlas; uniform positive integer scale over 16px native slots, with first native source identity/palette ownership. |
 | Junction menu artwork | Portrait atlases under `data/eng/menu/hires/` and split `iconfl00` through `iconfl03` pages | Portraits preserve the 256 × 256 canvas; icon pages preserve 128 × 128 and select the exact native palette. A complete `menu/icon` atlas uses 256 × 256 when no split pages match. |
@@ -183,7 +183,9 @@ Lookup tries the canonical `_HD.dds` path before `_HD.png`. Named alternatives a
 
 ### Demaster GF atlases
 
-The source selects the original component and full atlas canvas. Replacements preserve that canvas's aspect ratio and use a positive integral scale. The current whole-texture format consumes even image ordinals, rather than combining them with the odd legacy component images. Language variants follow the source's native selectors.
+The source selects the original component and full atlas canvas. Whole-atlas replacements preserve that canvas's aspect ratio and use a positive integral scale. They use even image ordinals. Language variants follow the source's native selectors.
+
+A Quezacotl package containing both `mag115_0.png` and `mag115_1.png` supplies separate 128 × 128 logical rows, scaled by the same positive integer. Its `mag115_2.png`, when supplied, occupies the first row of the second atlas. A winning DDS or a package without the paired PNGs uses the whole-atlas format.
 
 Wide atlases can depend on the last matching texture-copy operation and the first vertex's sampling coordinates. These are supplied through resource metadata. Historical snapshots with unavailable copy order retain their original rendering; a replacement requiring that missing history reports a per-mod diagnostic. A real owner reload establishes new history. Original saves are not modified automatically.
 

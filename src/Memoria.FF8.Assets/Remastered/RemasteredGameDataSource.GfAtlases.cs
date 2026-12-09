@@ -48,6 +48,26 @@ public static class RemasteredBattleGfAtlasAddressing
             {
                 return null;
             }
+            if (identity == 115)
+            {
+                // Mode-zero registrations use the native file selector, independently of the TIM ordinal.
+                ReadOnlySpan<char> file = Path.GetFileName(origin.Owner.AsSpan());
+                int member;
+                if (physicalPage == 29 && (registration.X, registration.Y, registration.WidthWords, registration.Height) == (832, 256, 64, 256) && file.Equals("mag115_h.03", StringComparison.OrdinalIgnoreCase))
+                {
+                    member = 0;
+                }
+                else if (physicalPage == 28 && (registration.X, registration.Y, registration.WidthWords, registration.Height) == (768, 256, 64, 128) && (sample is { } first ? first.FirstV < 0.5f : y + height <= 128) && file.Equals("mag115_h.04", StringComparison.OrdinalIgnoreCase))
+                {
+                    member = 1;
+                }
+                else
+                {
+                    continue;
+                }
+                RemasteredBattleImageRecord? selected = table.FirstOrDefault(record => record.Identity == identity && record.Mode == 0 && record.Member == member);
+                return selected is null ? null : Address(selected, member, language, x, y, width, height);
+            }
             RemasteredBattleImageRecord? match = table.FirstOrDefault(record => record.Identity == identity && record.Mode != 0 && record.X == registration.X && record.Y == registration.Y && record.WidthWords == registration.WidthWords && record.Height == registration.Height);
             if (match is null && identity == 205 && registration.Y == 256 && registration.WidthWords == 64 && registration.Height == 128 && registration.X is 704 or 768 or 832)
             {
@@ -121,8 +141,14 @@ public static class RemasteredBattleGfAtlasAddressing
 
     private static TextureSourceAtlasAddress Address(RemasteredBattleImageRecord row, int component, string language, int x, int y, int width, int height)
     {
-        return new(row.Name, component * 2, row.Kind, RemasteredBattleGfAtlasBanks.CanvasWidth(row.Identity, component), 256, x, y, width, height) { Variant = row.Identity == 991 && language == "jp" ? "_jp" : "" };
+        return new(row.Name, component * 2, row.Kind, RemasteredBattleGfAtlasBanks.CanvasWidth(row.Identity, component), 256, x, y, width, height)
+        {
+            Variant = row.Identity == 991 && language == "jp" ? "_jp" : "",
+            SplitRowWidth = SplitReplacementRowWidth(row.Name)
+        };
     }
+
+    public static int SplitReplacementRowWidth(string name) => name.Equals("mag115", StringComparison.OrdinalIgnoreCase) ? 128 : 0;
 
     private static bool SupportsFallbackComponent(int identity, int component)
     {
@@ -168,7 +194,7 @@ public static class RemasteredBattleGfAtlasAddressing
             component = 29 - page;
             return page is >= 27 and <= 29;
         }
-        return identity is >= 85 and <= 94 or 115 or 139 or 277 or 290 or 900 or 901;
+        return identity is >= 85 and <= 94 or 139 or 277 or 290 or 900 or 901;
     }
 
     private static bool CoversPage(int x, int y, int widthWords, int height, int page)

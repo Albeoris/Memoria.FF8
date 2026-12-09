@@ -93,12 +93,13 @@ public sealed partial class DemasterTextureResolver : ITextureReplacementResolve
             supported |= modelTarget && HasLayout(models, ModelSheetLayout) && IsModelSheetTarget(models, stem);
             bool fieldModelTarget = IsFieldModelSheetFamily(stem);
             supported |= fieldModelTarget && HasLayout(models, FieldModelSheetLayout) && IsFieldModelSheetTarget(stem);
-            if (IsGfAtlasTarget(stem) && !IsGfAtlasImageTarget(stem))
+            bool splitGfAtlasRow = IsGfAtlasTarget(stem) && IsActiveSplitGfAtlasRow(source, catalog, file);
+            if (IsGfAtlasTarget(stem) && !IsGfAtlasImageTarget(stem) && !splitGfAtlasRow)
             {
                 diagnostics.Add(new ModDiagnostic("demaster-inactive-atlas-component", $"Texture '{path}' is an inactive component of the native whole-atlas format. Even image ordinals replace the complete atlas; odd contributions are not loaded.", file.PackageId, path));
                 continue;
             }
-            supported |= IsGfAtlasImageTarget(stem) && HasLayout(source, GfAtlasLayout);
+            supported |= splitGfAtlasRow || IsGfAtlasImageTarget(stem) && HasLayout(source, GfAtlasLayout);
             supported |= !battleTarget && !fieldTarget && !modelTarget && !fieldModelTarget && source.Edition == GameDataEdition.Remastered && HasLayout(source, "demaster-direct");
             if (supported)
             {

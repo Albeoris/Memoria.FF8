@@ -23,6 +23,35 @@ public sealed class DemasterGfAtlasTests
     }
 
     [Fact]
+    public void SplitRowsFromOnePackageUseTheSourcePublishedRowOffsetsAndShareAResidentAtlas()
+    {
+        TextureSourceAtlasAddress address = new("mag115", 0, 2, 256, 256, 4, 127, 2, 2) { SplitRowWidth = 128 };
+        ModFile upper = Image(0, 768, 768, MagickColors.Red, "mag115");
+        ModFile lower = Image(1, 768, 768, MagickColors.Blue, "mag115");
+        ModFile single = Image(2, 768, 768, MagickColors.Green, "mag115");
+        DemasterTextureResolver resolver = Resolver(upper, lower, single);
+        TextureReplacement split = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(address)));
+        Assert.Null(resolver.PrepareGfAtlas(Context(address), 1024));
+        DecodedModImage prepared = Assert.IsType<DecodedModImage>(resolver.PrepareGfAtlas(Context(address), 20 * 1024 * 1024));
+        Assert.Equal((12, 12), (split.Image.Width, split.Image.Height));
+        Assert.Equal((1536, 1536), (prepared.Image.Width, prepared.Image.Height));
+        Assert.Same(prepared.Image, split.NativeBattleSampling!.Image.Value);
+        Assert.Equal(new Rgba32(255, 0, 0), split.Image[0, 5]);
+        Assert.Equal(new Rgba32(0, 0, 255), split.Image[0, 6]);
+        Assert.Equal(default, prepared.Image[768, 768]);
+        Assert.Contains("mag115_1.png", split.Provenance, StringComparison.Ordinal);
+
+        TextureReplacement third = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(address with { FirstImage = 2, ImageCount = 1, Y = 4 })));
+        Assert.Equal(new Rgba32(0, 128, 0), third.Image[0, 0]);
+        Assert.Equal(default, third.NativeBattleSampling!.Image.Value[0, 768]);
+
+        ModFile otherPackage = Image(1, 768, 768, MagickColors.Blue, "mag115", "Other");
+        TextureReplacement whole = Assert.IsType<TextureReplacement>(Resolver(upper, otherPackage).Resolve(Context(address)));
+        Assert.Equal((6, 6), (whole.Image.Width, whole.Image.Height));
+        Assert.Equal(new Rgba32(255, 0, 0), whole.Image[0, 5]);
+    }
+
+    [Fact]
     public void SourceCropUsesWholePageCoordinates()
     {
         TextureBuildContext context = Context(new("mag777", 0, 1, 256, 256, 128, 0, 128, 256));
@@ -229,10 +258,10 @@ public sealed class DemasterGfAtlasTests
 
     private static DemasterTextureResolver Resolver(params ModFile[] files) => new(new(1, [], files));
 
-    private static ModFile Image(int index, int width, int height, IMagickColor<byte> color)
+    private static ModFile Image(int index, int width, int height, IMagickColor<byte> color, string stem = "mag777", string package = "Demaster/Fixture")
     {
         using MagickImage image = new(color, (uint)width, (uint)height);
         byte[] bytes = image.ToByteArray(MagickFormat.Png);
-        return new("Demaster/Fixture", ModFormat.Demaster, $"textures/battle.fs/hd_new/mag777_{index}.png", 1, () => bytes);
+        return new(package, ModFormat.Demaster, $"textures/battle.fs/hd_new/{stem}_{index}.png", 1, () => bytes);
     }
 }
