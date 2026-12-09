@@ -60,7 +60,7 @@ public sealed class SegmentSynthesizer(DlsBank bank, int sampleRate = 44100) : I
         Play(music, 0, music.PlayStart, 0);
     }
 
-    private void Play(MusicSegment music, int hundredthDecibels, int startPoint, uint repeatCount)
+    internal void Play(MusicSegment music, int hundredthDecibels, int startPoint, uint repeatCount)
     {
         if (startPoint < 0 || startPoint >= music.Length)
         {

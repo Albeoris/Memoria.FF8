@@ -24,6 +24,7 @@ public sealed partial class ChocoboWorldPresentationAssets
 {
     private readonly ImmutableDictionary<int, ChocoboWorldBitmap> frames;
     private readonly ImmutableDictionary<int, ImmutableArray<byte>> waves;
+    private ImmutableHashSet<int> WaveReplacements { get; init; } = [];
     private ImmutableDictionary<ResourceKey, ResourceContent> MusicReplacements { get; init; } = ImmutableDictionary<ResourceKey, ResourceContent>.Empty;
     internal ImmutableDictionary<ChocoboWorldMusic, ImmutableArray<byte>> MusicStreams { get; init; } = ImmutableDictionary<ChocoboWorldMusic, ImmutableArray<byte>>.Empty;
 
@@ -35,6 +36,12 @@ public sealed partial class ChocoboWorldPresentationAssets
 
     public bool TryGetFrame(int id, out ChocoboWorldBitmap frame) => frames.TryGetValue(id, out frame);
     public bool TryGetWave(int id, out ImmutableArray<byte> wave) => waves.TryGetValue(id, out wave);
+    public bool TryGetWaveReplacement(int id, out ImmutableArray<byte> wave)
+    {
+        wave = default;
+        return WaveReplacements.Contains(id) && waves.TryGetValue(id, out wave);
+    }
+
     public bool TryGetMusicStream(ChocoboWorldMusic track, out ImmutableArray<byte> stream) => MusicStreams.TryGetValue(track, out stream);
 
     public ResourceContent? FindMusicReplacement(ChocoboWorldMusic track)
@@ -53,6 +60,7 @@ public sealed partial class ChocoboWorldPresentationAssets
     {
         var frames = (original?.frames ?? ImmutableDictionary<int, ChocoboWorldBitmap>.Empty).ToBuilder();
         var waves = (original?.waves ?? ImmutableDictionary<int, ImmutableArray<byte>>.Empty).ToBuilder();
+        var waveReplacements = (original?.WaveReplacements ?? ImmutableHashSet<int>.Empty).ToBuilder();
         var musicReplacements = (original?.MusicReplacements ?? ImmutableDictionary<ResourceKey, ResourceContent>.Empty).ToBuilder();
         foreach (EncodedResource resource in selected)
         {
@@ -70,6 +78,7 @@ public sealed partial class ChocoboWorldPresentationAssets
             {
                 byte[] bytes = ReadResource(resource, ChocoboWorldPresentationResource.MaximumWaveBytes);
                 waves[waveId] = ImmutableArray.CreateRange(bytes);
+                waveReplacements.Add(waveId);
             }
             else if (ChocoboWorldPresentationResource.IsMusic(resource.Key))
             {
@@ -85,6 +94,7 @@ public sealed partial class ChocoboWorldPresentationAssets
         {
             MusicStreams = musicStreams,
             MusicReplacements = musicReplacements.ToImmutable(),
+            WaveReplacements = waveReplacements.ToImmutable(),
             DisplayData = original?.DisplayData,
             CompanionDirectory = original?.CompanionDirectory
         };

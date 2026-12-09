@@ -82,6 +82,10 @@ internal sealed partial class RecreateGame
         {
             DrawChocoboJourneyPalette(bounds);
         }
+        else if (chocoboJourneyOverlay == ChocoboJourneyOverlay.Audio)
+        {
+            DrawChocoboJourneyAudioMenu(bounds);
+        }
         else if (chocoboJourneyOverlay != ChocoboJourneyOverlay.None)
         {
             DrawChocoboJourneyOverlay(bounds, layout);
@@ -124,7 +128,7 @@ internal sealed partial class RecreateGame
         theme.Panel(canvas, new(panel.X, panel.Y, panel.Width, panel.Height), title, fontSize);
         string resume = LocalizeAuthored("chocobo.journey.continue", "Continue");
         string[] labels = debug
-            ? [FormatAuthored("chocobo.journey.auto", "Auto-battle · {0}", ChocoboJourneyOnOff(session.State.ChocoboWorldAutoBattle)), LocalizeAuthored("chocobo.journey.cheat.label", "Cheat · Claim exclusive items…"), ChocoboPaletteText("title", "Palette"), resume]
+            ? [FormatAuthored("chocobo.journey.auto", "Auto-battle · {0}", ChocoboJourneyOnOff(session.State.ChocoboWorldAutoBattle)), LocalizeAuthored("chocobo.journey.cheat.label", "Cheat · Claim exclusive items…"), ChocoboPaletteText("title", "Palette"), ChocoboAudioText("title", "Audio"), resume]
             : [resume, LocalizeAuthored("chocobo.journey.home", "Bring Boko home"), LocalizeAuthored("chocobo.journey.exit", "Return to FFVIII")];
         for (int index = 0; index < labels.Length; index++)
         {

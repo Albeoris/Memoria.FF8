@@ -77,3 +77,15 @@ chocobo.journey.event.find	Boko finds a class {0} item.	Boko trouve un objet de 
 chocobo.journey.event.opponent	An opponent approaches.	Un adversaire approche.	Ein Gegner nähert sich.	Un nemico si avvicina.	Se acerca un rival.	敵が近づいてきます。	Приближается противник.
 chocobo.journey.event.recover	Boko needs to recover after the encounter.	Boko doit récupérer après la rencontre.	Boko muss sich nach der Begegnung erholen.	Boko deve riprendersi dopo l'incontro.	Boko necesita recuperarse tras el encuentro.	遭遇のあと、ボコは回復が必要です。	После этой встречи Боко нужно восстановиться.
 chocobo.journey.event.milestone	Level {0} milestone	Étape du niveau {0}	Meilenstein auf Stufe {0}	Traguardo del livello {0}	Hito del nivel {0}	レベル{0}の節目	Рубеж {0} уровня
+chocobo.journey.audio.title	Audio	Audio	Audio	Audio	Audio	オーディオ	Звук
+chocobo.journey.audio.preset	Preset · {0}	Préréglage · {0}	Vorgabe · {0}	Preimpostazione · {0}	Preajuste · {0}	プリセット · {0}	Пресет · {0}
+chocobo.journey.audio.automatic	Automatic ({0})	Automatique ({0})	Automatisch ({0})	Automatico ({0})	Automático ({0})	自動 ({0})	Авто ({0})
+chocobo.journey.audio.custom	Custom	Personnalisé	Benutzerdefiniert	Personalizzato	Personalizado	カスタム	Свой
+chocobo.journey.audio.default	Default	Par défaut	Standard	Predefinito	Predeterminado	既定	По умолчанию
+chocobo.journey.audio.fallback	Classic · Memoria fallback	Classic · secours Memoria	Classic · Ersatz Memoria	Classic · alternativa Memoria	Classic · reserva Memoria	Classic · Memoria 代替	Classic · замена Memoria
+chocobo.journey.audio.travel	Travel	Voyage	Reise	Viaggio	Viaje	移動	Ходьба
+chocobo.journey.audio.battle	Battle	Combat	Kampf	Battaglia	Combate	バトル	Бой
+chocobo.journey.audio.victory	Victory	Victoire	Sieg	Vittoria	Victoria	勝利	Победа
+chocobo.journey.audio.scene	Encounter jingle (118)	Jingle de rencontre (118)	Begegnungsmelodie (118)	Motivo d’incontro (118)	Sintonía de encuentro (118)	遭遇ジングル (118)	Джингл встречи (118)
+chocobo.journey.audio.arrival	First Mog cue (119)	Premier son de Mog (119)	Erster Mog-Klang (119)	Primo suono di Mog (119)	Primer sonido de Mog (119)	モグの音 1 (119)	Первый звук Мога (119)
+chocobo.journey.audio.mog	Second Mog cue (120)	Second son de Mog (120)	Zweiter Mog-Klang (120)	Secondo suono di Mog (120)	Segundo sonido de Mog (120)	モグの音 2 (120)	Второй звук Мога (120)

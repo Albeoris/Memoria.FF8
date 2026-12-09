@@ -25,7 +25,7 @@ public sealed class SegmentMusicBank(byte[] bankBytes)
         return new SegmentMusicSource(Convert.ToHexString(hash.GetHashAndReset()), synthesizer, null);
     }
 
-    public async Task<SegmentMusicSource> PrepareAsync(string[] paths, int sampleRate, int volume, bool concert = false, int startPoint = 0, int previewMeasure = 0, MusicPlaybackPosition? saved = null, CancellationToken token = default)
+    public async Task<SegmentMusicSource> PrepareAsync(string[] paths, int sampleRate, int volume, bool concert = false, int startPoint = 0, int previewMeasure = 0, MusicPlaybackPosition? saved = null, CancellationToken token = default, uint? repeatOverride = null)
     {
         if (paths.Length == 0 || !concert && paths.Length != 1)
         {
@@ -37,6 +37,15 @@ public sealed class SegmentMusicBank(byte[] bankBytes)
         byte[] count = new byte[4];
         BinaryPrimitives.WriteInt32LittleEndian(count, paths.Length);
         hash.AppendData(count);
+        if (repeatOverride is uint repeat)
+        {
+            if (concert)
+            {
+                throw new ArgumentException("Repeat overrides require a single music segment.", nameof(repeatOverride));
+            }
+            BinaryPrimitives.WriteUInt32LittleEndian(count, repeat);
+            hash.AppendData(count);
+        }
         MusicSegment[] segments = new MusicSegment[paths.Length];
         for (int index = 0; index < paths.Length; index++)
         {
@@ -85,7 +94,7 @@ public sealed class SegmentMusicBank(byte[] bankBytes)
         }
         else
         {
-            synthesizer!.Play(segments[0], volume, startPoint);
+            synthesizer!.Play(segments[0], volume, startPoint, repeatOverride ?? segments[0].Repeats);
         }
         return new SegmentMusicSource(fingerprint, synthesizer, composition);
     }

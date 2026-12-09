@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
@@ -20,12 +21,14 @@ internal sealed partial class RecreateGame
         PaletteMode,
         PaletteEditor,
         PalettePresets,
-        PaletteColor
+        PaletteColor,
+        Audio
     }
 
     private readonly ChocoboJourneyClock chocoboJourneyClock = new();
     private ChocoboJourneyOverlay chocoboJourneyOverlay;
     private ChocoboJourneyAudio? chocoboJourneyAudio;
+    private ChocoboJourneyInstalledAudio? chocoboJourneyInstalledAudio;
     private ChocoboImportPreview? chocoboJourneyHome;
     private int? chocoboJourneyControllerGeneration;
     private int chocoboJourneySelection;
@@ -130,6 +133,7 @@ internal sealed partial class RecreateGame
             throw ChocoboText.Create("chocobo.journey.attach.help").InvalidOperation();
         }
         LoadChocoboJourneyResources();
+        chocoboJourneyInstalledAudio = resourceHost is { } host ? new(host.Resources, host.FindVorbisMusic) : null;
         if (options.AudioEnabled)
         {
             chocoboJourneyAudio = CreateChocoboJourneyAudio(chocoboJourneyResources);
@@ -158,6 +162,7 @@ internal sealed partial class RecreateGame
         chocoboNativeDisplay = null;
         chocoboJourneyAudio?.Dispose();
         chocoboJourneyAudio = null;
+        chocoboJourneyInstalledAudio = null;
         chocoboPaletteColorDraft = null;
         chocoboJourneyOverlay = ChocoboJourneyOverlay.None;
         drainUiButtons = true;
@@ -290,7 +295,7 @@ internal sealed partial class RecreateGame
 
             if (keyboard.DebugRoomRequested)
             {
-                bool closing = chocoboJourneyOverlay == ChocoboJourneyOverlay.Debug || IsChocoboJourneyPaletteOverlay;
+                bool closing = chocoboJourneyOverlay == ChocoboJourneyOverlay.Debug || IsChocoboJourneyPaletteOverlay || chocoboJourneyOverlay == ChocoboJourneyOverlay.Audio;
                 chocoboPaletteColorDraft = null;
                 SetChocoboJourneyOverlay(closing ? ChocoboJourneyOverlay.None : ChocoboJourneyOverlay.Debug);
                 return true;
@@ -298,6 +303,11 @@ internal sealed partial class RecreateGame
             if (IsChocoboJourneyPaletteOverlay)
             {
                 UpdateChocoboJourneyPalette(input, pointer, click);
+                return true;
+            }
+            if (chocoboJourneyOverlay == ChocoboJourneyOverlay.Audio)
+            {
+                UpdateChocoboJourneyAudioMenu(input, pointer, click);
                 return true;
             }
             if (input.Cancel || keyboard.GameMenuRequested || keyboard.PauseRequested)
@@ -350,28 +360,77 @@ internal sealed partial class RecreateGame
         }
     }
 
-    private ChocoboJourneyAudio CreateChocoboJourneyAudio(ChocoboWorldPresentationAssets? resources)
+    private static string? ChocoboInstrumentBank(ChocoboWorldPresentationAssets? resources)
     {
-        ChocoboJourneyInstalledAudio? installed = resourceHost is { Resources.Source.Edition: GameDataEdition.Remastered } host
-            ? new(host.Resources, host.FindVorbisMusic)
-            : null;
-        string toolsDirectory = movieClock.ToolsDirectory;
-        return new(audioOutput,
-            id => resources?.TryGetWave(id, out var wave) == true ? wave : default,
-            track => resources?.TryGetMusicStream(track, out var midi) == true ? midi : default,
-            resources?.CompanionDirectory is { } companion ? token => ReadChocoboJourneyInstrumentBank(companion, token) : null)
+        if (resources?.CompanionDirectory is not { } companion)
         {
-            FindMusicReplacement = resources is null ? null : resources.FindMusicReplacement,
-            FindFallbackMusic = installed is null ? null : installed.FindMusic,
-            ReadFallbackEffect = installed is null ? null : installed.ReadEffect,
-            DecodeVorbis = (track, content, token) => ChocoboJourneyInstalledAudio.DecodeMusic(toolsDirectory, track, content, token)
-        };
+            return null;
+        }
+        string bank = Path.Combine(companion, "Data", "Music", "dmusic", "FF8.dls");
+        return File.Exists(bank) ? bank : null;
     }
 
-    private static async Task<byte[]> ReadChocoboJourneyInstrumentBank(string gameDirectory, CancellationToken token)
+    private ChocoboJourneyAudio CreateChocoboJourneyAudio(ChocoboWorldPresentationAssets? resources)
     {
-        using GameFileResources files = new(gameDirectory);
-        return await File.ReadAllBytesAsync(files.ResolveDataFile("music/dmusic/FF8.dls"), token).ConfigureAwait(false);
+        ChocoboJourneyInstalledAudio? installed = chocoboJourneyInstalledAudio;
+        ChocoboAudioSettings settings = ChocoboAudioPreferences;
+        string? bank = ChocoboInstrumentBank(resources);
+        bool preferOriginal = settings.PreferOriginal(bank is not null);
+        var selectedTracks = new Dictionary<ChocoboAudioCue, ResourceContent>();
+        if (installed is not null)
+        {
+            foreach (ChocoboAudioCue cue in Enum.GetValues<ChocoboAudioCue>())
+            {
+                if (settings.Track(cue) is int track && installed.FindTrack(track) is { } content)
+                {
+                    selectedTracks.Add(cue, content);
+                }
+            }
+        }
+        string toolsDirectory = movieClock.ToolsDirectory;
+
+        ImmutableArray<byte> FindWave(int id)
+        {
+            ChocoboAudioCue? cue = id == ChocoboJourneyAudio.WinWave ? ChocoboAudioCue.Victory : ChocoboAudioSettings.Jingle(id);
+            if (cue is { } named && selectedTracks.ContainsKey(named))
+            {
+                return default;
+            }
+            if (resources?.TryGetWaveReplacement(id, out var replacement) == true)
+            {
+                return replacement;
+            }
+            return preferOriginal && resources?.TryGetWave(id, out var original) == true ? original : default;
+        }
+
+        ResourceContent? FindJingle(int id)
+        {
+            if (ChocoboAudioSettings.Jingle(id) is not { } cue)
+            {
+                return null;
+            }
+            if (selectedTracks.TryGetValue(cue, out ResourceContent? custom))
+            {
+                return custom;
+            }
+            return FindWave(id).IsDefaultOrEmpty ? installed?.FindTrack(ChocoboJourneyInstalledAudio.JingleTrack(cue)) : null;
+        }
+
+        var audio = new ChocoboJourneyAudio(audioOutput, FindWave, track =>
+            !selectedTracks.ContainsKey(ChocoboAudioSettings.Music(track)) && resources?.TryGetMusicStream(track, out var midi) == true ? midi : default,
+            !preferOriginal || bank is null ? null : token => File.ReadAllBytesAsync(bank, token))
+        {
+            FindMusicReplacement = track => !selectedTracks.ContainsKey(ChocoboAudioSettings.Music(track)) ? resources?.FindMusicReplacement(track) : null,
+            FindFallbackMusic = installed is null ? null : track =>
+                selectedTracks.GetValueOrDefault(ChocoboAudioSettings.Music(track)) ?? installed.FindMusic(track),
+            ReadFallbackEffect = installed is null ? null : installed.ReadEffect,
+            FindJingle = FindJingle,
+            DecodeJingle = installed is null ? null : (id, content, token) => installed.DecodeJingle(toolsDirectory, id, content, token),
+            DecodeSegment = installed is null ? null : (track, content, token) => installed.DecodeSegment(content, audioOutput.SampleRate, track == ChocoboWorldMusic.Victory ? 0 : uint.MaxValue, token),
+            DecodeVorbis = (track, content, token) => ChocoboJourneyInstalledAudio.DecodeMusic(toolsDirectory, track, content, token)
+        };
+        audio.PreloadJingles();
+        return audio;
     }
 
     private void UpdateChocoboJourneyMenu(InputFrame input, Point pointer, bool click)
@@ -415,6 +474,10 @@ internal sealed partial class RecreateGame
     private void SetChocoboJourneyOverlay(ChocoboJourneyOverlay overlay)
     {
         PauseChocoboJourneyInput();
+        if (chocoboJourneyOverlay == ChocoboJourneyOverlay.Audio && overlay != ChocoboJourneyOverlay.Audio)
+        {
+            ApplyChocoboJourneyAudioMenu();
+        }
         chocoboJourneyOverlay = overlay;
         chocoboJourneySelection = 0;
     }
@@ -423,7 +486,7 @@ internal sealed partial class RecreateGame
     {
         bool debug = chocoboJourneyOverlay == ChocoboJourneyOverlay.Debug;
         ChocoboJourneyLayout layout = ChocoboJourneyLayout.Measure(GraphicsDevice.Viewport.Bounds);
-        int count = debug ? 4 : 3;
+        int count = debug ? 5 : 3;
         int direction = input.MenuVertical;
         if (direction == 0 && (keyboard.UiTabRequested || keyboard.UiReverseTabRequested))
         {
@@ -464,6 +527,10 @@ internal sealed partial class RecreateGame
             else if (chocoboJourneySelection == ChocoboJourneyPaletteDebugRow)
             {
                 OpenChocoboJourneyPaletteMode();
+            }
+            else if (chocoboJourneySelection == ChocoboJourneyAudioDebugRow)
+            {
+                OpenChocoboJourneyAudioMenu();
             }
             else
             {

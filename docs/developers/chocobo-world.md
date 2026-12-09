@@ -22,13 +22,36 @@ An outdoor cycle takes about 82 seconds of active companion time. The sun rises 
 
 ## Graphics and audio resources
 
-Both editions use the same LCD renderer when the supported English Classic companion supplies its sprites, tile masks and animation tables. Memoria reads `Chocobo_EN.exe` from the selected game directory, then from `MEMORIA_FF8_CHOCOBO_WORLD_EXE`, then from the neighboring Steam `FINAL FANTASY VIII` directory. A trailing directory separator on the selected game path works with the neighboring-installation lookup. For Classic installed elsewhere, set the variable to the full executable path before starting Memoria. The executable stays in its Classic installation so the synthesizer can read `Data/Music/dmusic/FF8.dls` from the same directory.
+### Optional Classic resources on Remastered
 
-With a standalone installation, Memoria draws the LCD from the actor masks, pose sequences and scrolling trail defined in [`ChocoboWorldLcdArt`](../../src/Memoria.FF8.Resources/ChocoboWorldLcdArt.cs). The simpler artwork and animations differ from the Classic presentation. The renderer uses the same LCD pixel and palette contracts for both sources.
+Copy these two files from your own supported English Steam Classic copy of FFVIII to the indicated paths.
 
-On standalone Remastered, travel uses the installed `chocoworld.ogg` or `064s-choco.ogg`. The main game's music catalog supplies `005s-battle.ogg` during battle and `001s-win.ogg` once at the victory cue. The victory fanfare uses Music volume. A selected `110.wav` still takes precedence and uses Sound volume. Level up uses the main game's Level Up sound from the sound bank, and the remaining effects use installed cues.
+| Classic file | Location under the Remastered game directory |
+| --- | --- |
+| `Chocobo_EN.exe` | `Chocobo_EN.exe` |
+| `Data/Music/dmusic/FF8.dls` | `Data/Music/dmusic/FF8.dls` |
 
-Both editions accept the following Junction package resources at the next journey entry. The active package with highest precedence supplies each address. Companion assets supply remaining addresses, with installed Remastered audio available when the corresponding companion cue or score is unavailable.
+The executable supplies the original LCD graphics, animation tables, MIDI events and WAVE cues. Memoria reads it as data. The DLS bank supplies the instruments for the MIDI events. No full Classic installation is needed. You can also keep both files together in a separate directory with the same layout and set `MEMORIA_FF8_CHOCOBO_WORLD_EXE` to the full executable path before starting Memoria. Memoria checks the selected game directory, this variable and then a neighboring Steam `FINAL FANTASY VIII` directory. Reopen the journey after adding files to a running instance.
+
+Without the companion, Memoria draws the LCD using the code-defined actor masks, poses and scrolling trail in [ChocoboWorldLcdArt](../../src/Memoria.FF8.Resources/ChocoboWorldLcdArt.cs).
+
+### Audio presets and track selection
+
+Open **F2 > Audio** during a journey. **Automatic** selects **Classic** when the original score and instrument bank are available, or **Memoria** otherwise. **Classic** uses the original resources wherever available. **Memoria** uses the installed FFVIII soundtrack and sound bank. **Custom** lets you select an installed track separately for travel, battle, victory and each of the three jingles. Left and Right cycle the selected row. Page controls move through the soundtrack in steps of ten. **Default** restores automatic sourcing for that slot. The selection is stored in local preferences.
+
+| Cue | Memoria preset |
+| --- | --- |
+| Travel | `chocoworld` or `064s-choco` |
+| Battle | `005s-battle` |
+| Victory | `001s-win`, played once |
+| 118 | The Loser (`000s-lose`), 7.314 s |
+| 119 | The Man with the Machine Gun (`013s-battle2`), 1.988 s |
+| 120 | Only a Plank Between One and Perdition (`059s-pinch`), 3.990 s |
+| 121 | FFVIII's item-use sound |
+
+Installed tracks used for cues 118–120 play from the beginning for the original cue's sample duration, with a linear fade over the last second. These excerpts use **Music volume**. Original and package WAVE cues use **Sound volume**.
+
+Both editions accept the following Junction package resources at the next journey entry. The active package with highest precedence supplies each address. The Classic and Memoria presets honor active package replacements. A track explicitly selected under Custom takes precedence for its cue.
 
 | Address | Format |
 | --- | --- |

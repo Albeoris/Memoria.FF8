@@ -25,6 +25,15 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
     internal Func<ChocoboWorldMusic, ResourceContent?>? FindMusicReplacement { get; init; }
     internal Func<ChocoboWorldMusic, ResourceContent?>? FindFallbackMusic { get; init; }
     internal Func<ChocoboWorldMusic, ResourceContent, CancellationToken, Task<PreparedPcmMusic>>? DecodeVorbis { get; init; }
+    internal Func<ChocoboWorldMusic, ResourceContent, CancellationToken, Task<SegmentMusicSource>>? DecodeSegment { get; init; }
+    internal Func<int, ResourceContent?>? FindJingle { get; init; }
+    internal Func<int, ResourceContent, CancellationToken, Task<PcmAudio>>? DecodeJingle { get; init; }
+
+    private readonly Dictionary<int, PcmAudio> jingles = [];
+    private readonly HashSet<int> unavailableJingles = [];
+    private AudioDecodeQueue? jingleQueue;
+    private int? pendingJingle;
+    private PcmAudioOutput.Buffer? playingJingle;
 
     private readonly Dictionary<int, IReadOnlyList<PcmAudio>> effects = [];
     private readonly HashSet<ChocoboWorldMusic> unavailableTracks = [];
@@ -87,7 +96,7 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
         }
         if (percent == 0)
         {
-            Stop();
+            StopEffects();
             return;
         }
         int gain = FieldAudioPresentation.OutputGain(0, percent);
@@ -151,12 +160,81 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
         }
         if (wave is int id)
         {
-            Play(id, soundVolume);
+            if (FindJingle?.Invoke(id) is { } jingle)
+            {
+                Stop();
+                pendingJingle = id;
+                QueueJingle(id, jingle);
+            }
+            else
+            {
+                Play(id, soundVolume);
+            }
+        }
+    }
+
+    internal void PreloadJingles()
+    {
+        foreach (int id in new[] { SceneJingleWave, MogArrivalWave, MogSceneWave })
+        {
+            if (FindJingle?.Invoke(id) is { } jingle)
+            {
+                QueueJingle(id, jingle);
+            }
+        }
+    }
+
+    private void QueueJingle(int id, ResourceContent content)
+    {
+        if (DecodeJingle is not { } decode || jingles.ContainsKey(id) || unavailableJingles.Contains(id))
+        {
+            return;
+        }
+        jingleQueue ??= new AudioDecodeQueue(ReportFailure);
+        if (!jingleQueue.IsPending(id))
+        {
+            jingleQueue.Queue(id, token => decode(id, content, token), clip => jingles[id] = clip, exception =>
+            {
+                unavailableJingles.Add(id);
+                ReportFailure(exception);
+            });
+        }
+    }
+
+    private void UpdateJingle(int percent)
+    {
+        jingleQueue?.Pump();
+        int gain = FieldAudioPresentation.OutputGain(0, percent);
+        if (playingJingle is { } voice)
+        {
+            voice.Volume(gain);
+            voice.Resume();
+            if (!voice.IsPlaying)
+            {
+                voice.Dispose();
+                playingJingle = null;
+            }
+        }
+        if (pendingJingle is not int id)
+        {
+            return;
+        }
+        if (percent == 0 || unavailableJingles.Contains(id))
+        {
+            pendingJingle = null;
+        }
+        else if (jingles.TryGetValue(id, out PcmAudio? clip))
+        {
+            pendingJingle = null;
+            playingJingle = output.Create(clip.Bytes, clip.SampleRate, clip.Channels, output.Music);
+            playingJingle.Volume(gain);
+            playingJingle.Play(loop: false);
         }
     }
 
     internal void UpdateMusic(int percent)
     {
+        UpdateJingle(percent);
         if (desiredMusic is not { } track)
         {
             return;
@@ -238,7 +316,15 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
                 ReportFailure(exception);
             }
         }
-        return fallback is not null && DecodeVorbis is { } decodeFallback ? (null, await decodeFallback(track, fallback, token).ConfigureAwait(false)) : (null, null);
+        if (fallback is null)
+        {
+            return (null, null);
+        }
+        if (Path.GetExtension(fallback.Key.Path) == ".sgt" && DecodeSegment is { } decodeSegment)
+        {
+            return (await decodeSegment(track, fallback, token).ConfigureAwait(false), null);
+        }
+        return DecodeVorbis is { } decodeFallback ? (null, await decodeFallback(track, fallback, token).ConfigureAwait(false)) : (null, null);
     }
 
     private void MusicFailed(ChocoboWorldMusic track, Exception exception)
@@ -325,6 +411,14 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
 
     internal void Stop()
     {
+        pendingJingle = null;
+        playingJingle?.Dispose();
+        playingJingle = null;
+        StopEffects();
+    }
+
+    private void StopEffects()
+    {
         foreach (PcmAudioOutput.Buffer voice in playing)
         {
             voice.Dispose();
@@ -332,9 +426,16 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
         playing.Clear();
     }
 
+    internal void CopyPlaybackStateTo(ChocoboJourneyAudio destination)
+    {
+        destination.desiredMusic = desiredMusic;
+        destination.sceneJingleReady = sceneJingleReady;
+    }
+
     internal void Pause()
     {
-        Stop();
+        StopEffects();
+        playingJingle?.Pause();
         music?.Pause();
         streamedMusic?.Pause(true);
     }
@@ -344,6 +445,7 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
         Stop();
         RemoveMusic();
         musicQueue?.Dispose();
+        jingleQueue?.Dispose();
         musicQueue = null;
         effects.Clear();
     }

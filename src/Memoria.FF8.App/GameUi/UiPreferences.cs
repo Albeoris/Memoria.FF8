@@ -122,6 +122,7 @@ internal sealed partial record UiPreferences
     public bool RareCardMarkers { get; init; }
     public TripleTriadSettings TripleTriad { get; init; } = new();
     public ChocoboPaletteSettings ChocoboPalette { get; init; } = new();
+    public ChocoboAudioSettings ChocoboAudio { get; init; } = new();
     public bool CursorMemory { get; init; }
     public string ModelBrowserDefaultVariant { get; init; } = "original";
     public int FieldMessageSpeed { get; init; } = 3;

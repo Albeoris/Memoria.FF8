@@ -140,6 +140,111 @@ public sealed class ChocoboJourneyAudioTests
         Assert.All(frames, sample => Assert.Equal(0, sample));
     }
 
+    [Fact]
+    public void Missing_preferences_choose_the_available_preset_and_custom_tracks_round_trip()
+    {
+        UiPreferences old = System.Text.Json.JsonSerializer.Deserialize<UiPreferences>("{}")!;
+        Assert.Equal(ChocoboAudioPreset.Classic, old.ChocoboAudio.EffectivePreset(true));
+        Assert.Equal(ChocoboAudioPreset.Memoria, old.ChocoboAudio.EffectivePreset(false));
+        UiPreferences saved = old with { ChocoboAudio = (old.ChocoboAudio with { Preset = ChocoboAudioPreset.Custom }).WithTrack(ChocoboAudioCue.MogArrival, 13) };
+        string json = System.Text.Json.JsonSerializer.Serialize(saved);
+        UiPreferences restored = System.Text.Json.JsonSerializer.Deserialize<UiPreferences>(json)!;
+        Assert.Equal(13, restored.ChocoboAudio.Track(ChocoboAudioCue.MogArrival));
+        Assert.Null(restored.ChocoboAudio.Track(ChocoboAudioCue.Travel));
+    }
+
+    [Fact]
+    public void Jingle_fade_only_changes_the_last_second_and_reaches_silence()
+    {
+        const int stereoFrame = 4;
+        const int sampleRate = ChocoboJourneyInstalledAudio.SampleRate;
+        byte[] pcm = new byte[2 * sampleRate * stereoFrame];
+        for (int offset = 0; offset < pcm.Length; offset += sizeof(short))
+        {
+            BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(offset), 20000);
+        }
+        ChocoboJourneyInstalledAudio.FadeJingle(pcm);
+        Assert.Equal(20000, BinaryPrimitives.ReadInt16LittleEndian(pcm.AsSpan(sampleRate * stereoFrame - stereoFrame)));
+        Assert.Equal(20000, BinaryPrimitives.ReadInt16LittleEndian(pcm.AsSpan(sampleRate * stereoFrame)));
+        Assert.InRange((int)BinaryPrimitives.ReadInt16LittleEndian(pcm.AsSpan(3 * sampleRate * stereoFrame / 2)), 9998, 10002);
+        Assert.Equal(0, BinaryPrimitives.ReadInt16LittleEndian(pcm.AsSpan(pcm.Length - stereoFrame)));
+        Assert.Equal(0, BinaryPrimitives.ReadInt16LittleEndian(pcm.AsSpan(pcm.Length - sizeof(short))));
+    }
+
+    [Fact]
+    public void Musical_jingle_uses_music_volume_and_resumes_after_pause()
+    {
+        PcmMixer mixer = new();
+        using PcmAudioOutput output = new(mixer);
+        ResourceKey key = new("data/music/000s-lose.ogg");
+        ResourceContent song = new(key, "ogg", 0, "test", () => Stream.Null);
+        byte[] pcm = new byte[44100 * 4];
+        for (int offset = 0; offset < pcm.Length; offset += sizeof(short))
+        {
+            BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(offset), 12000);
+        }
+        using ChocoboJourneyAudio audio = new(output, _ => default)
+        {
+            FindJingle = id => id == ChocoboJourneyAudio.SceneJingleWave ? song : null,
+            DecodeJingle = (_, _, _) => Task.FromResult(new PcmAudio(pcm, 44100, 2))
+        };
+        var scene = new ChocoboWorldPlayState
+        {
+            World = ImmutableArray.CreateRange(new byte[512]).SetItem(47, 2).SetItem(48, 4).SetItem(52, 1).SetItem(55, 1),
+            RandomSeed = 17
+        };
+        audio.PreloadJingles();
+        audio.UpdatePlaybackState(scene, scene, soundVolume: 0);
+        short[] frames = new short[64];
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            audio.UpdateMusic(100);
+            mixer.Render(frames);
+            return frames.Any(sample => sample != 0);
+        }, TimeSpan.FromSeconds(5)));
+        audio.Pause();
+        mixer.Render(frames);
+        Assert.All(frames, sample => Assert.Equal(0, sample));
+        audio.UpdateMusic(100);
+        mixer.Render(frames);
+        Assert.Contains(frames, sample => sample != 0);
+        audio.UpdateMusic(0);
+        mixer.Render(frames);
+        Assert.All(frames, sample => Assert.Equal(0, sample));
+    }
+
+    [Theory]
+    [InlineData(GameDataEdition.Remastered)]
+    [InlineData(GameDataEdition.Classic)]
+    public async Task Installed_jingles_decode_to_the_original_sample_lengths(GameDataEdition edition)
+    {
+        string directory = PlayerLoadPresentationTests.InstalledDirectory(edition);
+        string tools = MediaToolsInstallation.ResolveDirectory();
+        if (edition == GameDataEdition.Remastered)
+        {
+            Assert.SkipUnless(File.Exists(MediaToolsInstallation.ResolveExecutable(tools, "ffmpeg")), "Set MEMORIA_FF8_MEDIA_TOOLS to the FFmpeg directory.");
+        }
+        using GameAssets game = new(directory);
+        var source = game.Resources.GetSource<RemasteredGameDataSource>();
+        var installed = new ChocoboJourneyInstalledAudio(game.Resources, path => source?.FindVorbisMusic(path));
+        foreach (var (cue, wave, frames, name) in new[]
+        {
+            (ChocoboAudioCue.SceneJingle, 118, 322556, "000s-lose"),
+            (ChocoboAudioCue.MogArrival, 119, 87656, "013s-battle2"),
+            (ChocoboAudioCue.MogScene, 120, 175960, "059s-pinch")
+        })
+        {
+            int track = ChocoboJourneyInstalledAudio.JingleTrack(cue);
+            Assert.Contains(installed.Tracks(), item => item.Id == track);
+            ResourceContent song = Assert.IsType<ResourceContent>(installed.FindTrack(track));
+            Assert.Equal(name, Path.GetFileNameWithoutExtension(song.Key.Path), ignoreCase: true);
+            PcmAudio jingle = await installed.DecodeJingle(tools, wave, song, TestContext.Current.CancellationToken);
+            Assert.Equal(frames * 4, jingle.Bytes.Length);
+            Assert.Contains(jingle.Bytes, sample => sample != 0);
+            Assert.Equal(new byte[4], jingle.Bytes[^4..]);
+        }
+    }
+
     [Theory]
     [InlineData(ChocoboWorldMusic.Travel, 1)]
     [InlineData(ChocoboWorldMusic.Battle, 3)]
@@ -152,7 +257,7 @@ public sealed class ChocoboJourneyAudioTests
         using GameAssets game = new(directory);
         RemasteredGameDataSource source = Assert.IsType<RemasteredGameDataSource>(game.Resources.GetSource<RemasteredGameDataSource>());
         ChocoboJourneyInstalledAudio installed = new(game.Resources, source.FindVorbisMusic);
-        foreach (int id in new[] { 111, 113, 118, 119, 120, 121 })
+        foreach (int id in new[] { 111, 113, 121 })
         {
             PcmAudio sound = Assert.Single(installed.ReadEffect(id));
             Assert.Contains(sound.Bytes, sample => sample != 0);
@@ -167,6 +272,8 @@ public sealed class ChocoboJourneyAudioTests
             Assert.Equal(expected.Bytes, entry[index].Bytes);
         }
         Assert.Empty(installed.ReadEffect(ChocoboJourneyAudio.RestWave));
+        int itemUsed = EventEngine.MapGlobalSoundSample(new NativeMusicCatalog(game.Resources).MenuSound((int)MenuSound.ItemUsed));
+        Assert.Equal(PcmAudioDecoder.ReadSample(game.Resources, itemUsed).Bytes, Assert.Single(installed.ReadEffect(ChocoboJourneyAudio.FindWave)).Bytes);
 
         ResourceContent song = Assert.IsType<ResourceContent>(installed.FindMusic(track));
         if (track == ChocoboWorldMusic.Victory)

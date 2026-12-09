@@ -315,6 +315,26 @@ public sealed class ChocoboJourneyGraphicsHostTests
                 CheckPaletteBackground(Path.Combine(root, "palette-play.png"));
                 ExpectTextureColor("chocoboJourneyTexture", editedSky);
                 ExpectTextureColor("chocoboJourneyMapTexture", editedBackground);
+
+                Tap(Keys.F2);
+                ChocoboWorldPlayState audioPause = session.ChocoboWorldPlay!;
+                Tap(Keys.Down);
+                Tap(Keys.Down);
+                Tap(Keys.Down);
+                Tap(Keys.X);
+                ExpectOverlay("Audio");
+                Tap(Keys.Left);
+                Assert.Equal(ChocoboAudioPreset.Custom, UiPreferences.Load(preferencesPath).ChocoboAudio.Preset);
+                Tap(Keys.Down);
+                Tap(Keys.Right);
+                Assert.NotNull(UiPreferences.Load(preferencesPath).ChocoboAudio.Track(ChocoboAudioCue.Travel));
+                Assert.Equal(audioPause, session.ChocoboWorldPlay);
+                Tap(Keys.C);
+                ExpectOverlay("Debug");
+                Tap(Keys.X);
+                ExpectOverlay("Audio");
+                Tap(Keys.F2);
+                ExpectOverlay("None");
             }
 
             void ShowCheat()
