@@ -985,7 +985,7 @@ If update recovery failed, keep the .memoria-update folder and its backups, clos
     <value>Start FFVII debug</value>
   </data>
   <data name="Ff7.SteamRequirements" xml:space="preserve">
-    <value>Use the current Steam release (app 3837340). Steam 2013 (app 39140) is unsupported.</value>
+    <value>Use the current Steam (app 3837340) or GOG release. Steam 2013 (app 39140) is unsupported.</value>
   </data>
   <data name="Ff7.Unavailable" xml:space="preserve">
     <value>Configured resources are unavailable: {0}</value>

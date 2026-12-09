@@ -16,12 +16,13 @@ internal static partial class Program
     {
         string directory = options.Ff7GameDirectory ?? throw new ArgumentException("Select an FFVII installation in the launcher or supply --ff7-game-dir or MEMORIA_FF7_GAME_DIR alongside the primary FFVIII installation.");
         Ff7Installation installation = Ff7Installation.Discover(directory);
+        options = options with { Ff7GameDirectory = installation.RootDirectory };
         if (RecompLauncherEnvironment.IsActive)
         {
             using IResourceSource donor = GameDataSourceFactory.Open(options.GameDirectory, null, options.ResourceLanguage);
             _ = GameDataResources.RequireNativeRuntimeProfile(new ResourceService(donor, options.ResourceLanguage));
         }
-        Ff7PcExecutableData native = Ff7PcExecutableData.Load(installation);
+        Ff7PcExecutableData native = Ff7PcExecutableData.LoadForPlay(installation);
         if (options.ValidateOnly)
         {
             Console.WriteLine($"Memoria - Final Fantasy VII | {installation.Layout}/{installation.Language} | initial field={native.InitialField}");

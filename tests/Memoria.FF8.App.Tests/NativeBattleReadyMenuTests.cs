@@ -10,7 +10,7 @@ namespace Memoria.FF8.App.Tests;
 public sealed class NativeBattleReadyMenuTests
 {
     [Fact]
-    public void Raw_select_input_hides_the_registered_menu_and_JSON_restore_releases_it_on_the_same_callback()
+    public void Raw_select_input_hides_the_menu_and_continuation_releases_it_on_the_same_callback()
     {
         using GameAssets game = new(TestResources.GameDirectory);
         using BattleAssets assets = new(game.GameDirectory);
@@ -31,8 +31,7 @@ public sealed class NativeBattleReadyMenuTests
         Assert.False(hud.SelectingTarget);
         Assert.Equal(actor, hud.SelectedActor!.Id);
 
-        string saved = JsonSerializer.Serialize(battle.Capture());
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(saved)!);
+        BattleSession restored = battle.ForkForContinuation();
         Assert.True(Hud(restored).CommandMenuHidden);
         battle.PublishNativeScanMappedButtons(0);
         restored.PublishNativeScanMappedButtons(0);
@@ -50,49 +49,37 @@ public sealed class NativeBattleReadyMenuTests
     }
 
     [Fact]
-    public void Native_Limit_selection_waits_for_UI_registration_and_survives_HUD_recreation()
+    public void Native_Limit_selection_uses_logical_readiness_and_survives_HUD_recreation()
     {
         using GameAssets game = new(TestResources.GameDirectory);
         using BattleAssets assets = new(game.GameDirectory);
         BattleSession battle = Create(game, assets, limits: true);
-        string before = JsonSerializer.Serialize(battle.Capture());
+        Assert.True(battle.CanChoosePlayerCommand("party-0"));
         Assert.False(battle.HasNativeLimitSelection("party-0"));
-        Assert.Throws<InvalidOperationException>(() => battle.SelectPlayerCommandActor("party-0"));
-        Assert.Throws<InvalidOperationException>(() => battle.QueueNativePlayerCommand("party-0", "enemy", 5, 0));
-        Assert.Equal(before, JsonSerializer.Serialize(battle.Capture()));
-
-        battle.Tick();
+        battle.SelectPlayerCommandActor("party-0");
 
         Assert.True(battle.HasNativeLimitSelection("party-0"));
         string selected = JsonSerializer.Serialize(battle.Capture());
         Hud(battle).BuildView();
         Assert.Equal(selected, JsonSerializer.Serialize(battle.Capture()));
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(selected)!);
+        BattleSession restored = battle.ForkForContinuation();
         Hud(restored).BuildView();
+        Assert.True(restored.HasNativeLimitSelection("party-0"));
         Assert.Equal(selected, JsonSerializer.Serialize(restored.Capture()));
     }
 
     [Fact]
-    public void Raw_hud_waits_for_ready_registration_and_switches_in_the_registered_order()
+    public void Raw_hud_switches_in_logical_party_order_even_when_presentation_order_differs()
     {
         using GameAssets game = new(TestResources.GameDirectory);
         using BattleAssets assets = new(game.GameDirectory);
         BattleSession battle = Create(game, assets);
-        BattleHudController hud = Hud(battle);
-        Assert.Null(hud.SelectedActor);
-        Assert.False(battle.CanChoosePlayerCommand("party-0"));
-        battle.Tick();
-        Assert.Equal("party-0", hud.SelectedActor!.Id);
         BattleSnapshot snapshot = battle.CaptureForContinuation();
-        NativeBattleGraphicsState graphics = snapshot.ReadFixturePresentation().NativeGraphics!;
-        NativeBattleUiServices ui = graphics.UiServices!;
-        (NativeBattleUiCommands commands, uint mask, _) = ui.Commands.Enqueue(0, 18).Enqueue(0, 17).Dispatch(ui.ReadyMask);
-        battle = BattleSession.Restore(snapshot.WithFixturePresentation(facts => facts with { NativeGraphics = graphics with { UiServices = ui with { Commands = commands, ReadyMask = mask } } }));
-        hud = Hud(battle);
-        Assert.Equal(new[] { "party-3", "party-4", "party-0" }, battle.ReadyPlayerCommandOrder.Select(actor => actor.Id));
-        Assert.Equal("party-3", hud.SelectedActor!.Id);
-        hud.SelectParty("party-0");
-        Assert.Equal((sbyte)0, battle.Presentation!.Graphics.UiServices!.Commands.SelectedActor);
+        battle = RestoreBattle(WithPresentationReadyActors(snapshot, 1, 2, 0));
+        BattleHudController hud = Hud(battle);
+        Assert.Equal((sbyte?)1, battle.Presentation!.Graphics.UiServices!.Commands.SelectedActor);
+        Assert.Equal(new[] { "party-0", "party-3", "party-4" }, battle.ReadyPlayerCommandOrder.Select(actor => actor.Id));
+        Assert.Equal("party-0", hud.SelectedActor!.Id);
         hud.CycleCommandActor();
         Assert.Equal("party-3", hud.SelectedActor!.Id);
         hud.Navigate(MenuInput.PageLeft);
@@ -100,64 +87,58 @@ public sealed class NativeBattleReadyMenuTests
         string saved = JsonSerializer.Serialize(battle.Capture());
         hud.BuildView();
         Assert.Equal(saved, JsonSerializer.Serialize(battle.Capture()));
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(saved)!);
+        BattleSession restored = battle.ForkForContinuation();
         Assert.Equal("party-0", Hud(restored).SelectedActor!.Id);
     }
 
     [Fact]
-    public void Logical_formula_status_does_not_invalidate_a_registered_menu_before_UI18_publication()
+    public void A_defeated_actor_is_unavailable_even_while_presentation_marks_it_ready()
     {
         using GameAssets game = new(TestResources.GameDirectory);
         using BattleAssets assets = new(game.GameDirectory);
         BattleSession battle = Create(game, assets);
-        battle.Tick();
-        BattleSnapshot saved = battle.Capture();
+        BattleSnapshot saved = battle.CaptureForContinuation();
         BattleCombatantSnapshot[] actors = saved.Combatants.ToArray();
         actors[0] = actors[0] with { CurrentHp = 0, Atb = 0, NativeAtb = actors[0].NativeAtb! with { Current = 0 }, NativeStatus = actors[0].NativeStatus! with { Saved = 1 } };
-        battle = BattleSession.Restore(saved with { Combatants = actors });
-        Assert.True(battle.CanChoosePlayerCommand("party-0"));
-        Assert.Equal("party-0", Hud(battle).SelectedActor!.Id);
-        BattleSnapshot snapshot = battle.CaptureForContinuation();
-        NativeBattleGraphicsState graphics = snapshot.ReadFixturePresentation().NativeGraphics!;
-        NativeBattleUiServices ui = graphics.UiServices!;
-        battle = BattleSession.Restore(snapshot.WithFixturePresentation(facts => facts with { NativeGraphics = graphics with { UiServices = ui with { Commands = ui.Commands.Enqueue(0, 18) } } }));
-        battle.Tick();
+        battle = RestoreBattle(WithPresentationReadyActors(saved with { Combatants = actors }, 0));
+        Assert.Equal(1u, battle.Presentation!.Graphics.UiServices!.ReadyMask);
         Assert.False(battle.CanChoosePlayerCommand("party-0"));
         Assert.Equal("party-3", Hud(battle).SelectedActor!.Id);
     }
 
     [Theory]
-    [InlineData((ushort)4, true)]
-    [InlineData((ushort)1, false)]
-    public void Contact_publication_uses_the_physical_queue_before_removing_ready_and_queued_commands(ushort savedStatus, bool retainsQueuedCommand)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_queued_actor_remains_busy_regardless_of_presentation_registration(bool presentationReady)
     {
         using GameAssets game = new(TestResources.GameDirectory);
         using BattleAssets assets = new(game.GameDirectory);
         BattleSession battle = Create(game, assets);
         battle.Tick();
         battle.QueueAttack("party-0", "enemy");
-        Assert.Equal(1, battle.QueuedActions.Count(command => command.ActorId == battle.Combatants[0].Id));
+        Assert.Single(battle.QueuedActions, command => command.ActorId == "party-0");
         BattleSnapshot snapshot = battle.CaptureForContinuation();
-        NativeBattleUiServices ui = snapshot.ReadFixturePresentation().NativeGraphics!.UiServices!;
-        (NativeBattleUiCommands commands, uint readyMask, _) = ui.Commands.Dispatch(ui.ReadyMask);
-        (commands, readyMask, _) = commands.Enqueue(0, 17).Dispatch(readyMask);
-        snapshot = snapshot.WithFixturePresentation(facts => facts with { NativeGraphics = snapshot.ReadFixturePresentation().NativeGraphics! with { UiServices = ui with { Commands = commands, ReadyMask = readyMask } } });
-        BattleCombatantSnapshot[] actors = snapshot.Combatants.ToArray();
-        actors[0] = actors[0] with { CurrentHp = savedStatus == 1 ? 0 : actors[0].CurrentHp, NativeStatus = actors[0].NativeStatus! with { Saved = savedStatus, Presentation = new(0, 0) } };
-        NativeBattleContactPacket packet = new(new(OriginalOwner(0), 0, 1, 4, savedStatus, 0, 0), null);
-        battle = BattleSession.Restore((snapshot with { Combatants = actors,NativeClock = snapshot.NativeClock! with { ActionPause = 1 }}).WithFixturePresentation(facts => facts with { NativeGraphics = snapshot.ReadFixturePresentation().NativeGraphics! with { PendingContacts = [packet] } }));
-        string before = JsonSerializer.Serialize(battle.Capture());
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(before)!);
-        battle.Tick();
-        restored.Tick();
-        Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
-        Assert.Equal(retainsQueuedCommand ? 1 : 0, battle.QueuedActions.Count(command => command.ActorId == battle.Combatants[0].Id));
-        Assert.Equal(retainsQueuedCommand, (battle.Presentation!.Graphics.UiServices!.ReadyMask & 1) != 0);
-        Assert.Equal((ushort)0, battle.NativePartyStatusMirrors.Saved[0]);
-        Assert.Equal(savedStatus, battle.Capture().Combatants[0].NativeStatus!.Presentation.Saved);
+        BattleSession restored = RestoreBattle(WithPresentationReadyActors(snapshot, presentationReady ? [0] : []));
+        Assert.Equal(presentationReady ? 1u : 0u, restored.Presentation!.Graphics.UiServices!.ReadyMask);
+        Assert.Single(restored.QueuedActions, command => command.ActorId == "party-0");
+        Assert.False(restored.CanChoosePlayerCommand("party-0"));
+        Assert.Equal("party-3", Hud(restored).SelectedActor!.Id);
     }
 
     private static BattleHudController Hud(BattleSession battle) => new(battle, battle.QueueAttack, () => { }, () => battle.AdvanceTurn());
+
+    private static BattleSnapshot WithPresentationReadyActors(BattleSnapshot snapshot, params byte[] actors)
+    {
+        NativeBattleGraphicsState graphics = snapshot.ReadFixturePresentation().NativeGraphics!;
+        NativeBattleUiServices ui = graphics.UiServices!;
+        NativeBattleUiCommands commands = NativeBattleUiCommands.Clear();
+        foreach (byte actor in actors)
+        {
+            commands = commands.Enqueue(actor, 17);
+        }
+        (commands, uint mask, _) = commands.Dispatch(0);
+        return snapshot.WithFixturePresentation(facts => facts with { NativeGraphics = graphics with { UiServices = ui with { Commands = commands, ReadyMask = mask } } });
+    }
 
     private static BattleSession Create(GameAssets game, BattleAssets assets, bool limits = false)
     {

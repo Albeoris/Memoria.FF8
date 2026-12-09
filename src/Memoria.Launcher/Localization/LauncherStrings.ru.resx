@@ -985,7 +985,7 @@ Memoria запишет текущую игру в отдельное сохра�
     <value>Запустить FFVII в режиме отладки</value>
   </data>
   <data name="Ff7.SteamRequirements" xml:space="preserve">
-    <value>Используйте актуальную версию Steam (приложение 3837340). Версия Steam 2013 года (приложение 39140) не поддерживается.</value>
+    <value>Используйте актуальную версию Steam (приложение 3837340) или версию GOG. Версия Steam 2013 года (приложение 39140) не поддерживается.</value>
   </data>
   <data name="Ff7.Unavailable" xml:space="preserve">
     <value>Настроенные ресурсы недоступны: {0}</value>

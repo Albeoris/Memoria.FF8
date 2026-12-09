@@ -6,6 +6,7 @@ namespace Memoria.FF7.Resources;
 /// <summary>One verified original PC image and its virtual-to-file section mapping.</summary>
 internal sealed class Ff7PcExecutableImage
 {
+    private const string SupportedInstallation = "Select the complete current English FINAL FANTASY VII installation from Steam (app 3837340) or GOG.";
     private readonly byte[] data;
     private readonly PEHeaders headers;
 
@@ -24,25 +25,34 @@ internal sealed class Ff7PcExecutableImage
 
     internal static Ff7PcExecutableImage Load(string root)
     {
-        string path = Path.Combine(root, "ff7", "resources", "ff7_1.02", "ff7_en");
-        if (!File.Exists(path))
+        const string relativePath = "ff7/resources/ff7_1.02/ff7_en";
+        FileStream stream;
+        try
         {
-            throw new InvalidDataException("The selected FF7 installation has no supported native execution-data profile.");
+            stream = File.OpenRead(Path.Combine(root, relativePath));
+        }
+        catch (IOException exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new InvalidDataException($"The selected FF7 installation has no supported native execution-data profile. Missing {relativePath}. {SupportedInstallation}", exception);
         }
 
-        using FileStream stream = File.OpenRead(path);
-        if (stream.Length > 64 * 1024 * 1024)
+        using (stream)
         {
-            throw new InvalidDataException("The installed FF7 native execution-data content hash is unsupported.");
+            if (stream.Length > 64 * 1024 * 1024)
+            {
+                throw UnsupportedImage(relativePath);
+            }
+            byte[] data = new byte[checked((int)stream.Length)];
+            stream.ReadExactly(data);
+            if (stream.ReadByte() != -1 || !Convert.ToHexString(SHA256.HashData(data)).Equals(Ff7PcExecutableData.SupportedSha256, StringComparison.Ordinal))
+            {
+                throw UnsupportedImage(relativePath);
+            }
+            return new(data);
         }
-        byte[] data = new byte[checked((int)stream.Length)];
-        stream.ReadExactly(data);
-        if (stream.ReadByte() != -1 || !Convert.ToHexString(SHA256.HashData(data)).Equals(Ff7PcExecutableData.SupportedSha256, StringComparison.Ordinal))
-        {
-            throw new InvalidDataException("The installed FF7 native execution-data content hash is unsupported.");
-        }
-        return new(data);
     }
+
+    private static InvalidDataException UnsupportedImage(string relativePath) => new($"The installed FF7 native execution-data content hash is unsupported for {relativePath}. {SupportedInstallation} Verify the installed game files if the folder is already correct.");
 
     internal byte[] ReadVirtual(uint address, int count)
     {

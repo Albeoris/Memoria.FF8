@@ -21,7 +21,9 @@ public sealed class Ff7SharedControlsTests
         Assert.Equal(60, scene.PresentationFrameLimit);
         preferences = preferences with { WorldFps = 30, FieldFps = 60 };
         Assert.Equal(30, scene.PresentationFrameLimit);
-        typeof(Ff7Scene).GetField("debugMenu", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(scene, true);
+        GameUi.MenuController debugRoom = new(() => new GameUi.MenuData());
+        debugRoom.Open("debug-room");
+        typeof(Ff7Scene).GetField("debugRoom", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(scene, debugRoom);
         Assert.Equal(120, scene.PresentationFrameLimit);
     }
 

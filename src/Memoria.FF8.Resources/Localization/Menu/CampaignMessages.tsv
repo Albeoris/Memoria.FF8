@@ -151,6 +151,7 @@ setting.msaa.option.2	MSAA 4x	MSAA 4x	MSAA 4x	MSAA 4x	MSAA 4x	MSAA 4x	MSAA 4x
 setting.msaa.option.3	MSAA 8x	MSAA 8x	MSAA 8x	MSAA 8x	MSAA 8x	MSAA 8x	MSAA 8x
 setting.native-atb	ATB	ATB	ATB	ATB	ATB nativo	ATB	ATB
 setting.native-atb.help	Original battle timing mode.	Mode de timing de combat original	Originaler Kampfzeitmodus	Modalità di timing battaglia originale	Modo de timing de batalla original	元のバトルTimingモード	Оригинальный режим тайминга боя
+setting.native-atb.option.0	Active	Actif	Aktiv	Attivo	Activo	アクティブ	Активный
 setting.native-atb.option.1	Wait	Attente	Warten	Attesa	Espera	ウェイト	Ожидание
 setting.native-battle-control	Battle control	Contrôle du combat	Kampfsteuerung	Controllo battaglia	Control de batalla	バトルコントロール	Контроль боя
 setting.native-battle-control.help	Original battle control prompts.	Contrôle de combat original	Original-Kampfsteuerungsprompts	Prompt di controllo battaglia originale	Pantallas de control de batalla originales	元のバトルコントロール表示	Оригинальные подсказки по контролю боя

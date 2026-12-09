@@ -60,7 +60,7 @@ internal sealed partial class PlayerSaveView : UiElement
         header.RowDefinitions.Add(UiGridLength.Star());
         header.ColumnDefinitions.Add(UiGridLength.Star(menu.IsCompletedMode ? 1.8f : 3.7f));
         header.ColumnDefinitions.Add(UiGridLength.Star(menu.IsCompletedMode ? 3.2f : 1.3f));
-        UiPanel info = new() { Caption = menu.SystemText("save.view.info", "INFO."), CaptionFontSize = UiTheme.DefaultCaptionFontSize * textScale, OverlayCaption = true, Padding = new UiThickness(8, 0) };
+        UiPanel info = new() { Caption = menu.SystemText("save.view.info", "INFO."), CaptionFontSize = UiTheme.DefaultCaptionFontSize * textScale, CaptionHeight = 13 * textScale, Padding = new UiThickness(8, 0) };
         pageLabel = new UiLabel { Text = menu.FormatSystemText("save.view.page", "Page {0} / {1}", menu.Page + 1, menu.PageCount) + navigationSuffix, FontSize = 16 * textScale, TextFlow = UiTextFlow.SingleLine, VerticalTextAlignment = UiAlignment.Center };
         info.Children.Add(pageLabel);
         header.Children.Add(info);

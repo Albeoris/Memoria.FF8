@@ -2,6 +2,47 @@ namespace Memoria.FF7.Resources.Tests;
 
 public sealed class Ff7PcExecutableImageTests
 {
+    [Theory]
+    [InlineData("ff7")]
+    [InlineData("ff7/workingdir")]
+    [InlineData("ff7/workingdir/data")]
+    public void InstalledSubdirectoryResolvesTheSameRuntimeProfile(string subdirectory)
+    {
+        string? installed = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(installed), "Select original FFVII resources for the executable-image check.");
+        Ff7Installation expected = Ff7Installation.Discover(installed!);
+        Ff7Installation actual = Ff7Installation.Discover(Path.Combine(expected.RootDirectory, subdirectory) + Path.DirectorySeparatorChar);
+
+        Assert.Equal(expected.RootDirectory, actual.RootDirectory);
+        Assert.Equal(expected.DataDirectory, actual.DataDirectory);
+        Assert.Equal(expected.Resources, actual.Resources);
+        Assert.Equal(Ff7InstallationLayout.SteamWorkingDirectory, actual.Layout);
+        Assert.Equal(Ff7PcExecutableData.LoadForPlay(expected).InitialField, Ff7PcExecutableData.LoadForPlay(actual).InitialField);
+    }
+
+    [Fact]
+    public void ArchivesAloneDoNotMakeAnInstallationPlayable()
+    {
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-ff7-profile-");
+        try
+        {
+            string field = Directory.CreateDirectory(Path.Combine(temporary.FullName, "data", "field")).FullName;
+            File.WriteAllBytes(Path.Combine(field, "flevel.lgp"), []);
+            File.WriteAllBytes(Path.Combine(field, "char.lgp"), []);
+            File.WriteAllBytes(Path.Combine(temporary.FullName, "ff7_en.exe"), []);
+
+            Ff7Installation installation = Ff7Installation.Discover(temporary.FullName);
+            Assert.Equal(Ff7InstallationLayout.ClassicPc, installation.Layout);
+            InvalidDataException failure = Assert.Throws<InvalidDataException>(() => Ff7PcExecutableData.Load(installation));
+            Assert.Contains("ff7/resources/ff7_1.02/ff7_en", failure.Message);
+            Assert.Contains("3837340", failure.Message);
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public async Task VerifiedImageIsSharedByConcurrentReadersAndSurvivesReplacingItsSource()
     {
@@ -17,7 +58,17 @@ public sealed class Ff7PcExecutableImageTests
             string field = Directory.CreateDirectory(Path.Combine(temporary.FullName, "data", "field")).FullName;
             File.WriteAllBytes(Path.Combine(field, "flevel.lgp"), []);
             File.WriteAllBytes(Path.Combine(field, "char.lgp"), []);
+
+            Ff7Installation classic = Ff7Installation.Discover(temporary.FullName);
+            Assert.Contains("ff7/workingdir/data", Assert.Throws<InvalidDataException>(() => Ff7PcExecutableData.LoadForPlay(classic)).Message);
+
+            string workingDirectory = Directory.CreateDirectory(Path.Combine(temporary.FullName, "ff7", "workingdir")).FullName;
+            Directory.Move(Path.Combine(temporary.FullName, "data"), Path.Combine(workingDirectory, "data"));
             Ff7Installation profile = Ff7Installation.Discover(temporary.FullName);
+            InvalidDataException incomplete = Assert.Throws<InvalidDataException>(() => Ff7PcExecutableData.LoadForPlay(profile));
+            Assert.Contains(nameof(Ff7ResourceRole.WorldMap0), incomplete.Message);
+            Assert.Contains(nameof(Ff7ResourceRole.SoundData), incomplete.Message);
+            Assert.Contains("Finish installing", incomplete.Message);
 
             static Ff7BattlePlacement Placement(Ff7Installation installation) => Ff7PcExecutableData.LoadBattlePlacement(installation).Party(0, 3, 0, 0, false);
 

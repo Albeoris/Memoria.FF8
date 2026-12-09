@@ -23,7 +23,7 @@ public sealed class NativeMagicMenuProjectionTests
     [Theory]
     [InlineData("magic-11-21", "character-2", "1")]
     [InlineData("magic-0-0", "character-2", "1")]
-    [InlineData("magic-0-57", "character-2", "1")]
+    [InlineData("magic-0-64", "character-2", "1")]
     [InlineData("magic-0-21", "character-11", "1")]
     [InlineData("magic-0-21", "character-2", "0")]
     [InlineData("magic-0-21", "character-2", "101")]

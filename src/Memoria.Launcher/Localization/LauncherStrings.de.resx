@@ -985,7 +985,7 @@ Wenn die Update-Wiederherstellung fehlgeschlagen ist, behalte den Ordner .memori
     <value>FFVII im Debug-Modus starten</value>
   </data>
   <data name="Ff7.SteamRequirements" xml:space="preserve">
-    <value>Nutze die aktuelle Steam-Version (App 3837340). Die Steam-Version von 2013 (App 39140) wird nicht unterstützt.</value>
+    <value>Nutze die aktuelle Steam-Version (App 3837340) oder die GOG-Version. Die Steam-Version von 2013 (App 39140) wird nicht unterstützt.</value>
   </data>
   <data name="Ff7.Unavailable" xml:space="preserve">
     <value>Die konfigurierten Ressourcen sind nicht verfügbar: {0}</value>

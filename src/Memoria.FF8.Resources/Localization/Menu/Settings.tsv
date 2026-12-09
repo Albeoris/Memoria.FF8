@@ -1,5 +1,9 @@
 id	en	fr	de	it	es	ja	ru
 setting.window-mode	Window mode	Mode d’affichage	Anzeigemodus	Modalità schermo	Modo de pantalla	画面モード	Режим окна
+setting.focus-loss	On focus loss	À la perte du focus	Bei Fokusverlust	Alla perdita del focus	Al perder el foco	フォーカスを失ったとき	При потере фокуса
+setting.focus-loss.help	Pause when switching away from the game, or keep the game and its audio running in the background.	Met le jeu en pause lorsque vous quittez sa fenêtre, ou laisse le jeu et le son actifs en arrière-plan.	Pausiert das Spiel beim Fensterwechsel oder lässt es mit Ton im Hintergrund weiterlaufen.	Mette in pausa il gioco quando passi a un’altra finestra oppure lascia attivi il gioco e l’audio in background.	Pausa el juego al cambiar de ventana o mantiene el juego y el sonido activos en segundo plano.	別のウィンドウに切り替えたときに一時停止するか、バックグラウンドでゲームと音声を続けるかを選びます。	При переключении на другое окно игра ставится на паузу или продолжает работать со звуком в фоновом режиме.
+setting.focus-loss.option.0	Pause	Mettre en pause	Pausieren	Metti in pausa	Pausar	一時停止	Пауза
+setting.focus-loss.option.1	Keep running	Continuer	Weiterlaufen	Continua	Continuar	動作を続ける	Продолжать
 setting.vsync	V-Sync	Synchronisation verticale	Vertikale Synchronisation	Sincronizzazione verticale	Sincronización vertical	垂直同期	Вертикальная синхронизация
 setting.msaa	Anti-aliasing	Anticrénelage	Kantenglättung	Antialiasing	Antialiasing	アンチエイリアス	Сглаживание
 setting.native-field-shadows	Field character shadows	Ombres des personnages sur le terrain	Figurenschatten in Gebieten	Ombre dei personaggi nelle aree	Sombras de personajes en escenarios	フィールドのキャラクターの影	Тени персонажей на локациях

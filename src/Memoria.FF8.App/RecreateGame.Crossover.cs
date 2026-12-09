@@ -56,7 +56,7 @@ internal sealed partial class RecreateGame
         }
         try
         {
-            Ff7PcExecutableData.Load(Ff7Installation.Discover(directory));
+            Ff7PcExecutableData.LoadForPlay(Ff7Installation.Discover(directory));
             return null;
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException or ArgumentException)

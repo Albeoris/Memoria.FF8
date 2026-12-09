@@ -96,6 +96,8 @@ internal sealed partial class LauncherWindow
         try
         {
             Ff7Installation installation = Ff7Installation.Discover(selectedFf7GameDirectory);
+            Ff7PcExecutableData.LoadForPlay(installation);
+            selectedFf7GameDirectory = installation.RootDirectory;
             ff7ResourcesAvailable = true;
             UpdateFf7Controls();
             ff7Status.Text = Ui.Get("Ff7.LayoutReady", installation.Layout);
@@ -136,8 +138,9 @@ internal sealed partial class LauncherWindow
             {
                 return;
             }
-            Ff7Installation.Discover(directory);
-            PopulateFf7Installations(directory, ff7Installations.Items.Cast<GameInstallation>().ToArray());
+            Ff7Installation installation = Ff7Installation.Discover(directory);
+            Ff7PcExecutableData.LoadForPlay(installation);
+            PopulateFf7Installations(installation.RootDirectory, ff7Installations.Items.Cast<GameInstallation>().ToArray());
             SaveFf7Selection();
         }
         catch (Exception exception)

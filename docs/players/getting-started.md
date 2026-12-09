@@ -69,7 +69,7 @@ RecompLauncher currently distributes its macOS launcher for Apple Silicon. Memor
 
 1. In RecompLauncher, open **Settings → Developers** and turn on **Developer tools**. This section is available to verified developers and users who already have a developer-mode local build.
 2. Select **Add a build** and choose the extracted folder containing `recomplauncher.json`. Keep the `.app` bundle intact on macOS. Local builds are updated manually.
-3. Open the **Final Fantasy VIII** or **Final Fantasy VII (experimental)** entry in your Library. In **Easy Setup**, choose the complete English Steam 2013 or English Remastered FFVIII installation. For FFVII, also choose the complete English FFVII PC installation. Memoria checks the selected game files when it starts.
+3. Open the **Final Fantasy VIII** or **Final Fantasy VII (experimental)** entry in your Library. In **Easy Setup**, choose the complete English Steam 2013 or English Remastered FFVIII installation. For FFVII, also choose the root of the current English **FINAL FANTASY VII** release from Steam (app `3837340`) or GOG. The folder contains `ff7/resources/ff7_1.02/ff7_en`. Memoria validates the module when it starts.
 4. Press **Play** to start the selected game. The game page also offers VSync, the FPS counter, and music and sound effects volume. If Memoria offers to download optional FFmpeg tools, it asks for permission first.
 
 If you choose **Skip Easy Setup**, **Play** opens Memoria's native launcher so you can select the game and its installation folders there. If you have configured a game directory through custom launch options or the environment, **Play** uses that directory.

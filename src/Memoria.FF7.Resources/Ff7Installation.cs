@@ -27,7 +27,10 @@ public enum Ff7ResourceRole
     BattleCamera1,
     BattleCamera2,
     BattleShadow,
-    MidiArchive
+    MidiArchive,
+    WorldMap0,
+    WorldMap2,
+    WorldMap3
 }
 
 public sealed record Ff7ResourceLocation(Ff7ResourceRole Role, string Path);
@@ -83,11 +86,7 @@ public sealed class Ff7Installation
             "ja" => ("jfleve.lgp", "menu_ja.lgp", "world_ja.lgp"),
             _ => throw new NotSupportedException($"FF7 resource language '{language}' is unsupported.")
         };
-        string fullRoot = Path.GetFullPath(root);
-        if (!Directory.Exists(fullRoot))
-        {
-            throw new DirectoryNotFoundException("The selected FF7 resource root does not exist.");
-        }
+        string fullRoot = ResolveRoot(root);
         string nested = Path.Combine(fullRoot, "ff7", "workingdir", "data");
         Ff7InstallationLayout layout = Directory.Exists(nested) ? Ff7InstallationLayout.SteamWorkingDirectory : Ff7InstallationLayout.ClassicPc;
         string data = layout == Ff7InstallationLayout.SteamWorkingDirectory ? nested : Path.Combine(fullRoot, "data");
@@ -98,6 +97,9 @@ public sealed class Ff7Installation
         AddFile(Ff7ResourceRole.MagicArchive, "battle", "magic.lgp");
         AddFile(Ff7ResourceRole.BattleShadow, "battle", "kage.dat");
         AddFile(Ff7ResourceRole.WorldArchive, "wm", world);
+        AddFile(Ff7ResourceRole.WorldMap0, "wm", "wm0.map");
+        AddFile(Ff7ResourceRole.WorldMap2, "wm", "wm2.map");
+        AddFile(Ff7ResourceRole.WorldMap3, "wm", "wm3.map");
         AddFile(Ff7ResourceRole.MenuArchive, "menu", menu);
         AddFile(Ff7ResourceRole.MovieCameraArchive, "cd", "moviecam.lgp");
         AddFile(Ff7ResourceRole.MidiArchive, "midi", "midi.lgp");
@@ -147,5 +149,26 @@ public sealed class Ff7Installation
                 resources.Add(new Ff7ResourceLocation(role, path));
             }
         }
+    }
+
+    private static string ResolveRoot(string selectedDirectory)
+    {
+        DirectoryInfo selected = new(Path.TrimEndingDirectorySeparator(Path.GetFullPath(selectedDirectory)));
+        if (!selected.Exists)
+        {
+            throw new DirectoryNotFoundException("The selected FF7 resource root does not exist.");
+        }
+        DirectoryInfo directory = selected;
+        if (directory.Name.Equals("data", StringComparison.OrdinalIgnoreCase) && directory.Parent is DirectoryInfo parent && parent.Name.Equals("workingdir", StringComparison.OrdinalIgnoreCase))
+        {
+            directory = parent;
+        }
+        DirectoryInfo? engineDirectory = directory.Name.Equals("workingdir", StringComparison.OrdinalIgnoreCase) ? directory.Parent : directory;
+        if (engineDirectory?.Name.Equals("ff7", StringComparison.OrdinalIgnoreCase) == true && engineDirectory.Parent is DirectoryInfo installation
+            && Directory.Exists(Path.Combine(installation.FullName, "ff7", "workingdir", "data")))
+        {
+            return installation.FullName;
+        }
+        return selected.FullName;
     }
 }

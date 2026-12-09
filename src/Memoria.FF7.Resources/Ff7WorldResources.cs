@@ -31,11 +31,14 @@ public sealed class Ff7WorldResources : IDisposable
     public static Ff7WorldResources Load(Ff7Installation installation, int world = 0)
     {
         ArgumentNullException.ThrowIfNull(installation);
-        if (world is not (0 or 2 or 3))
+        Ff7ResourceRole mapRole = world switch
         {
-            throw new NotSupportedException("FF7 world resources require an original supported world number.");
-        }
-        string mapPath = Path.Combine(installation.DataDirectory, "wm", $"wm{world}.map");
+            0 => Ff7ResourceRole.WorldMap0,
+            2 => Ff7ResourceRole.WorldMap2,
+            3 => Ff7ResourceRole.WorldMap3,
+            _ => throw new NotSupportedException("FF7 world resources require an original supported world number.")
+        };
+        string mapPath = installation.GetRequired(mapRole).Path;
         PcWorldMap map = PcWorldMap.Read(File.ReadAllBytes(mapPath));
         return new(world, map, LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.WorldArchive).Path));
     }

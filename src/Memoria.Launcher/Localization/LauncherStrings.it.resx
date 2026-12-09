@@ -985,7 +985,7 @@ Se il ripristino dell’aggiornamento non è riuscito, conserva la cartella .mem
     <value>Avvia FFVII in modalità debug</value>
   </data>
   <data name="Ff7.SteamRequirements" xml:space="preserve">
-    <value>Usa la versione Steam attuale (app 3837340). La versione Steam del 2013 (app 39140) non è supportata.</value>
+    <value>Usa la versione Steam attuale (app 3837340) o la versione GOG. La versione Steam del 2013 (app 39140) non è supportata.</value>
   </data>
   <data name="Ff7.Unavailable" xml:space="preserve">
     <value>Le risorse configurate non sono disponibili: {0}</value>

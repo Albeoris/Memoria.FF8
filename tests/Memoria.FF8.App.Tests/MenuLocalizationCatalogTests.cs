@@ -110,7 +110,15 @@ public sealed class MenuLocalizationCatalogTests
             Assert.False(string.IsNullOrWhiteSpace(help), $"{item.Identity} help in {language}");
             if (language is "ru" or "ja")
             {
-                Assert.False(label == englishLabel || label == definition.Id, $"{item.Identity} label in {language}: {label}");
+                if (item.Identity == "native-atb")
+                {
+                    Assert.Equal("ATB", label);
+                    Assert.Equal("ATB", SystemTextCatalog.Translate(null, key, "Missing ATB translation", language));
+                }
+                else
+                {
+                    Assert.False(label == englishLabel || label == definition.Id, $"{item.Identity} label in {language}: {label}");
+                }
                 Assert.False(help == englishHelp || help == definition.Description, $"{item.Identity} help in {language}: {help}");
             }
         }
@@ -121,6 +129,7 @@ public sealed class MenuLocalizationCatalogTests
     [InlineData("mods.library.downloads", "Downloads", "Загрузки", "ダウンロード")]
     [InlineData("settings.workspace.sections", "Sections", "Разделы", "カテゴリ")]
     [InlineData("debug.family.battle", "Battle", "Бой", "バトル")]
+    [InlineData("setting.native-atb.option.0", "Active", "Активный", "アクティブ")]
     public void PlayerAndDeveloperSurfacesReadTheCurrentResourceLanguage(string id, string original, string russian, string japanese)
     {
         string? activeLanguage = "ru";

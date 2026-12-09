@@ -985,7 +985,7 @@ Memoria は現在のゲームを独立したセーブに保存し、再開しま
     <value>FFVII をデバッグモードで開始</value>
   </data>
   <data name="Ff7.SteamRequirements" xml:space="preserve">
-    <value>現在の Steam 版（アプリ ID 3837340）を使用してください。2013 年の Steam 版（アプリ ID 39140）には対応していません。</value>
+    <value>現在の Steam 版（アプリ ID 3837340）または GOG 版を使用してください。2013 年の Steam 版（アプリ ID 39140）には対応していません。</value>
   </data>
   <data name="Ff7.Unavailable" xml:space="preserve">
     <value>設定されたリソースを利用できません: {0}</value>

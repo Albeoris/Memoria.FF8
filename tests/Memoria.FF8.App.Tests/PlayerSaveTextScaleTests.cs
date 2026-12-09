@@ -7,6 +7,27 @@ namespace Memoria.FF8.App.Tests;
 public sealed class PlayerSaveTextScaleTests
 {
     [Theory]
+    [InlineData(false, 1f)]
+    [InlineData(false, 1.5f)]
+    [InlineData(true, 1f)]
+    [InlineData(true, 1.5f)]
+    public void SaveBrowserReservesSpaceAbovePageTextForInfoCaption(bool classicSlots, float scale)
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "save-layout-" + Guid.NewGuid().ToString("N"));
+        PlayerSaveStore store = new(Path.Combine(directory, "checkpoint.json"), Path.Combine(directory, "saves"));
+        PlayerSaveMenu menu = new(store);
+        menu.Open(PlayerSaveMenuMode.Save, classicSlots ? SaveLoadMenuLayout.ClassicSlots : SaveLoadMenuLayout.Memoria);
+        UiView view = PlayerSaveView.Build(menu, "Transfer", "Bank / Page", textScale: scale);
+        view.Resize(1280, 720);
+
+        UiPanel info = Assert.Single(Descendants(view.Root).OfType<UiPanel>(), panel => panel.Caption == "INFO.");
+        UiLabel page = Assert.IsType<UiLabel>(Assert.Single(info.Children));
+        Assert.StartsWith("Page 1 /", page.Text, StringComparison.Ordinal);
+        Assert.True(page.Bounds.Y >= info.Bounds.Y + 13 * scale);
+        Assert.True(page.Bounds.Height >= page.FontSize);
+    }
+
+    [Theory]
     [InlineData(0.25f, 5)]
     [InlineData(1f, 5)]
     [InlineData(1.5f, 3)]

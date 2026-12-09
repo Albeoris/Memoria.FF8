@@ -249,7 +249,7 @@ public sealed class NativeGfMenuTests
     [InlineData(PlayerActionKind.SetJunctionAbility, 0, "39", null)]
     [InlineData(PlayerActionKind.SelectGuardianForceLearning, 16, "20", null)]
     [InlineData(PlayerActionKind.SetJunctionMagic, 0, "1", 19)]
-    [InlineData(PlayerActionKind.SetJunctionMagic, 0, "57", 0)]
+    [InlineData(PlayerActionKind.SetJunctionMagic, 0, "64", 0)]
     public void MalformedMenuInputsAreRejectedBeforeApplyingNativeChanges(PlayerActionKind kind, int row, string choice, int? slot)
     {
         PlayerAction action = new(kind, row, choice, Quantity: slot);

@@ -14,9 +14,10 @@
     {
       "id": "ff7",
       "role": "game",
-      "label": "Final Fantasy VII PC installation",
-      "help": "Choose the English PC installation root. It contains the game executable and either data or ff7/workingdir/data.",
-      "formats": [{ "type": "folder" }]
+      "label": "Final Fantasy VII (current English Steam or GOG release)",
+      "help": "Choose the current Steam (app 3837340) or GOG installation root. The folder contains ff7/resources/ff7_1.02/ff7_en.",
+      "formats": [{ "type": "folder" }],
+      "check": { "file": "ff7/resources/ff7_1.02/ff7_en" }
     }
   ],
   "start": {

@@ -76,6 +76,21 @@ public sealed partial class Ff7PcExecutableData
         return data;
     }
 
+    public static Ff7PcExecutableData LoadForPlay(Ff7Installation installation)
+    {
+        Ff7PcExecutableData native = Load(installation);
+        if (installation.Layout != Ff7InstallationLayout.SteamWorkingDirectory)
+        {
+            throw new InvalidDataException("FF7 gameplay requires the unified digital installation layout at ff7/workingdir/data. Select the complete current English FINAL FANTASY VII installation from Steam (app 3837340) or GOG.");
+        }
+        Ff7ResourceRole[] missing = Enum.GetValues<Ff7ResourceRole>().Except(installation.Resources.Select(resource => resource.Role)).ToArray();
+        if (missing.Length != 0)
+        {
+            throw new InvalidDataException($"The selected FF7 installation is incomplete. Missing resources: {string.Join(", ", missing)}. Finish installing the game or verify its files in Steam or GOG Galaxy.");
+        }
+        return native;
+    }
+
     public static Ff7PcExecutableData Load(Ff7Installation installation)
     {
         Ff7PcExecutableImage image = GetNativeImage(installation);

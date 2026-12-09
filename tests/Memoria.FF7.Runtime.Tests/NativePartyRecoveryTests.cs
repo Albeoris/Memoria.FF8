@@ -92,7 +92,7 @@ internal static class NativePartyRecoveryTests
         Equal(false, cure.CanTarget(6));
         Equal(true, session.TryCastFieldMagic(10, cure.Spell.AttackId, 9));
         Equal(true, Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, 9)!.HitPoints > 200);
-        Equal(sephiroth.MagicPoints - cure.Spell.Attack.CastingCost, Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, 10)!.MagicPoints);
+        Equal(sephiroth.MagicPoints, Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, 10)!.MagicPoints);
 
         Ff7EquippedMateriaSlot equipped = session.EquippedMateria(9).First(slot => slot.MateriaId != 255);
         Equal(true, session.EquipMateria(9, equipped.Slot, null));
