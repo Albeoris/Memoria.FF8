@@ -331,6 +331,7 @@ internal sealed partial class GameWorld
             SelphieCardSlots = session.State.GameplayPreferences.SelphieCardSlots,
             DrawOncePerSpell = session.State.GameplayPreferences.DrawOncePerSpell,
             StrategicPhoenixRecovery = restoredDefinition?.StrategicPhoenixRecovery ?? StrategicAutoPlayPartyEnabled,
+            BattleAssist = restoredDefinition?.BattleAssist ?? session.State.GameplayPreferences.BattleAssist,
             GuardianFormsEnabled = restoredDefinition?.GuardianFormsEnabled ?? session.State.GameplayPreferences.GuardianFormsEnabled,
             GuardianFormResources = restoredDefinition?.GuardianFormResources ?? (session.State.GameplayPreferences.GuardianFormsEnabled ? ReadGuardianFormResources() : []),
             NativeSavedOptions = (session.State.InputConfiguration ?? assets.ReadNewGameInputConfiguration()).Options,

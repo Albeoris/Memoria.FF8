@@ -845,6 +845,7 @@ internal sealed partial class RecreateGame
             Difficulty = gameplay.Difficulty,
             AtbMode = gameplay.AtbMode,
             GunbladeMode = gameplay.GunbladeMode,
+            BattleAssist = gameplay.BattleAssist,
             TripleTriad = gameplay.TripleTriad,
             GuardianFormsEnabled = gameplay.GuardianFormsEnabled
         };
@@ -896,7 +897,7 @@ internal sealed partial class RecreateGame
                 world.ApplyBattleInput(new BattleInput(BattleInputKind.ConfigureEncounters, RandomEncounters: preferences.RandomEncounters));
             }
         }
-        if (session.State.Scene != SceneKind.Title && (UiPreferences.TripleTriadSettingKeys.Contains(key) || key is "Weapon magazine required" or "Weapon upgrade order" or "Card Mod once" or "Draw once per spell" or "Limit once per turn" or "Invincibility once per battle" or "Selphie card Slots" or "Difficulty" or "Battle ATB mode" or "Gunblade trigger" or "GF Transformations" or "Battle roster size" or "Additional enemies"))
+        if (session.State.Scene != SceneKind.Title && (UiPreferences.TripleTriadSettingKeys.Contains(key) || key is "Weapon magazine required" or "Weapon upgrade order" or "Card Mod once" or "Draw once per spell" or "Limit once per turn" or "Invincibility once per battle" or "Selphie card Slots" or "Difficulty" or "Battle ATB mode" or "Gunblade trigger" or "Battle Assist" or "GF Transformations" or "Battle roster size" or "Additional enemies"))
         {
             world ??= CreateWorld();
             GameplayPreferences current = session.State.PendingGameplayPreferences ?? session.State.GameplayPreferences;
@@ -914,6 +915,7 @@ internal sealed partial class RecreateGame
                 Difficulty = preferences.Difficulty,
                 AtbMode = preferences.AtbMode,
                 GunbladeMode = preferences.GunbladeMode,
+                BattleAssist = preferences.BattleAssist,
                 TripleTriad = preferences.TripleTriad,
                 GuardianFormsEnabled = preferences.GuardianFormsEnabled
             });

@@ -248,6 +248,7 @@ public static class MenuSettings
         new("Infinite magic", MagicUiText.Get("InfiniteDescription"), ["Off", "On"]),
         new("GF Transformations", "Allow supported Guardian Forces to transform their user. Saved with the game; Title sets the new-game default. Changes are available between battles.", ["Off", "On"]),
         new("Gunblade trigger", "Automatic assists Squall/Seifer gunblade hits. Manual uses the Gunblade / Rotate right binding at contact (default G / RB).", ["Automatic", "Manual"]),
+        new("Battle Assist", "Choose assistance for the next FFVIII battle.", ["Off", "ImmortalPhoenix", "Remastered"]),
         new("Battle policy", "Apply immediately: instant victory wins encounters automatically; full combat enables playable battles.", ["Instant victory", "Full combat"]),
         new("Triple Triad width", "Board columns, from 2 to 5. Hardcore requires at least 4.", ["2", "3", "4", "5"]),
         new("Triple Triad height", "Board rows, from 2 to 5. Hardcore requires at least 4.", ["2", "3", "4", "5"]),

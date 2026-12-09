@@ -91,7 +91,7 @@ public sealed partial class BattleSession
 
     private byte IndependentSupportLevel(BattleNativeAction action)
     {
-        return definition.StrategicPhoenixRecovery && action is { Command: 245, ActionId: 1 } && !HasAcquiredGuardianForce ? (byte)1 : IndependentGuardianLevel();
+        return definition.GuaranteesPhoenixRecovery && action is { Command: 245, ActionId: 1 } && !HasAcquiredGuardianForce ? (byte)1 : IndependentGuardianLevel();
     }
 
     private void ValidateIndependentGuardianItem(BattleCombatant actor, BattleNativeAction item)

@@ -66,7 +66,7 @@ public sealed partial class BattleSession
 
     private bool TryQueueExpandedPhoenixRecovery()
     {
-        if (TryQueueStrategicPhoenixRecovery())
+        if (TryQueueGuaranteedPhoenixRecovery())
         {
             return true;
         }
@@ -82,9 +82,9 @@ public sealed partial class BattleSession
         return true;
     }
 
-    private bool TryQueueStrategicPhoenixRecovery()
+    private bool TryQueueGuaranteedPhoenixRecovery()
     {
-        if (!IsStrategicPartyWipe())
+        if (!IsRecoverablePhoenixWipe())
         {
             RecordStrategicPhoenixDecision("IneligibleParty", false);
             return false;
@@ -99,7 +99,7 @@ public sealed partial class BattleSession
             }
             else
             {
-                QueueStrategicPhoenixRevival();
+                QueuePhoenixRevivalWithoutOffensiveTarget();
                 RecordStrategicPhoenixDecision("QueuedRevivalOnly", false);
             }
         }
@@ -130,9 +130,9 @@ public sealed partial class BattleSession
         return contacts.Any(contact => contact.Contact.PresentedAmount > 0 && (contact.Contact.HitFlags & 5) == 1 && (contact.Contact.SavedStatuses4 & 1) == 0);
     }
 
-    private bool IsStrategicPartyWipe()
+    private bool IsRecoverablePhoenixWipe()
     {
-        if (!definition.StrategicPhoenixRecovery)
+        if (!definition.GuaranteesPhoenixRecovery)
         {
             return false;
         }
@@ -140,7 +140,7 @@ public sealed partial class BattleSession
         return party.Length != 0 && party.All(actor => actor.CurrentHp == 0 && (NativeSavedStatusBits(actor) & 5) == 1);
     }
 
-    private void QueueStrategicPhoenixRevival()
+    private void QueuePhoenixRevivalWithoutOffensiveTarget()
     {
         // Effect 140 requires an offensive recipient to place its animation. Its native
         // 484050 ally branch has its own KO set and does not require that damage header.
@@ -156,11 +156,11 @@ public sealed partial class BattleSession
         Log("Queued", actor.Id, actor.Id, revival.ActionId, $"{actor.Name}: Rebirth Flame queued.");
     }
 
-    private void AwardStrategicPhoenixGrowth()
+    private void AwardPhoenixRecoveryGrowth()
     {
         foreach (BattleCombatant actor in allies.Where(actor => actor.IsActive && actor.Slot.HasValue))
         {
-            BattleNativeCharacterGrowth growth = actor.NativeGrowth ?? throw new InvalidDataException("Strategic Phoenix recovery requires saved character growth for every party member.");
+            BattleNativeCharacterGrowth growth = actor.NativeGrowth ?? throw new InvalidDataException("Guaranteed Phoenix recovery requires saved character growth for every party member.");
             actor.NativeGrowth = growth.Add("phoenix-recovery", 1, [1, 1, 1, 1, 1, 1], definition.Tuning.LevelBasedStatBonuses);
         }
     }

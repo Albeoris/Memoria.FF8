@@ -1017,6 +1017,7 @@ public sealed partial class BattleSession
         {
             return;
         }
+        RefillAssistedParty();
         CleanupDefeatedEncounterAllocations();
         CleanupEncounterPoliciesAtTerminal();
         if (OwnsExpandedHostedInvocation && HasPendingEncounterRetirements)
@@ -1166,6 +1167,10 @@ public sealed partial class BattleSession
     private void ValidateDefinition(BattleDefinition source)
     {
         source.LevelRules.Validate();
+        if (!Enum.IsDefined(source.BattleAssist))
+        {
+            throw new InvalidDataException("Invalid Battle Assist mode.");
+        }
         int enemyCount = source.Combatants.Count(actor => !actor.IsPlayer);
         int addedCount = source.AddedEnemySources?.Count ?? 0;
         int enemySlotCount = source.EnemySlotCount;

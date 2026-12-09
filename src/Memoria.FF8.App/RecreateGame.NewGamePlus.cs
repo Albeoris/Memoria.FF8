@@ -84,7 +84,7 @@ internal sealed partial class RecreateGame
             throw new InvalidDataException("The selected file is no longer a Completed Game save. Choose another source.");
         }
         GameplayPreferences preferences = source.GameplayPreferences;
-        UiPreferences settings = uiPreferences with { BattlePolicy = source.FullBattlePlaythrough == false ? "ResearchInstantVictory" : "NewGameFullCombat", RandomEncounters = source.RandomEncounters?.Enabled ?? true, Difficulty = preferences.Difficulty, AtbMode = preferences.AtbMode, GunbladeMode = preferences.GunbladeMode, TripleTriad = preferences.TripleTriad, BattleAllyCount = preferences.BattleAllyCount, AdditionalEnemies = preferences.AdditionalEnemies };
+        UiPreferences settings = uiPreferences with { BattlePolicy = source.FullBattlePlaythrough == false ? "ResearchInstantVictory" : "NewGameFullCombat", RandomEncounters = source.RandomEncounters?.Enabled ?? true, Difficulty = preferences.Difficulty, AtbMode = preferences.AtbMode, GunbladeMode = preferences.GunbladeMode, BattleAssist = preferences.BattleAssist, TripleTriad = preferences.TripleTriad, BattleAllyCount = preferences.BattleAllyCount, AdditionalEnemies = preferences.AdditionalEnemies };
         foreach (NewGameOption option in GameplayPreferences.NewGameOptions)
         {
             typeof(UiPreferences).GetProperty(option.PropertyName)?.SetValue(settings, option.IsEnabled(preferences));
@@ -171,7 +171,7 @@ internal sealed partial class RecreateGame
 
     private GameplayPreferences ResolveNewGamePlusPreferences(UiPreferences settings)
     {
-        GameplayPreferences result = (newGamePlusPreferences ?? new()) with { Difficulty = settings.Difficulty, AtbMode = settings.AtbMode, GunbladeMode = settings.GunbladeMode, TripleTriad = settings.TripleTriad, BattleAllyCount = settings.BattleAllyCount, AdditionalEnemies = settings.AdditionalEnemies };
+        GameplayPreferences result = (newGamePlusPreferences ?? new()) with { Difficulty = settings.Difficulty, AtbMode = settings.AtbMode, GunbladeMode = settings.GunbladeMode, BattleAssist = settings.BattleAssist, TripleTriad = settings.TripleTriad, BattleAllyCount = settings.BattleAllyCount, AdditionalEnemies = settings.AdditionalEnemies };
         foreach (NewGameOption option in GameplayPreferences.NewGameOptions.Where(option => option.Label is not ("Shared magic stock" or "Infinite magic")))
         {
             typeof(GameplayPreferences).GetProperty(option.PropertyName)!.SetValue(result, typeof(UiPreferences).GetProperty(option.PropertyName)!.GetValue(settings));

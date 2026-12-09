@@ -9,6 +9,14 @@ public enum BattleAtbMode
     TurnBased
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<BattleAssistMode>))]
+public enum BattleAssistMode
+{
+    Off,
+    ImmortalPhoenix,
+    Remastered
+}
+
 public enum BattleGunbladeMode
 {
     Manual,
@@ -290,6 +298,9 @@ public sealed record BattleDefinition
     public bool RareItem { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StrategicPhoenixRecovery { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public BattleAssistMode BattleAssist { get; init; }
+    internal bool GuaranteesPhoenixRecovery => StrategicPhoenixRecovery || BattleAssist == BattleAssistMode.ImmortalPhoenix;
 }
 
 public enum BattleActionPhase

@@ -1,5 +1,6 @@
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Runtime;
 using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8.App.Tests;
@@ -14,7 +15,7 @@ public sealed class SettingsOwnershipTests
         Assert.Equal(new[] { "Controller", "Sound" }, SettingsPlacement.All.Where(placement => placement.Audience == SettingsAudience.Excluded).Select(placement => placement.LegacyKey).Order());
         Assert.Equal(new[] { "Battle control", "Battle message", "Camera movement", "Scan" }, SettingsPlacement.All.Where(placement => placement.Audience == SettingsAudience.Fixture).Select(placement => placement.LegacyKey).Order());
         Assert.Equal("NativeInputConfiguration.BattleWait", SettingsPlacement.All.Single(placement => placement.LegacyKey == "ATB").Target);
-        Assert.Equal(new[] { "Battle policy", "Random encounters" }, SettingsPlacement.All.Where(placement => placement.Audience == SettingsAudience.Developer).Select(placement => placement.LegacyKey).Order());
+        Assert.Equal(new[] { "Battle Assist", "Battle policy", "Random encounters" }, SettingsPlacement.All.Where(placement => placement.Audience == SettingsAudience.Developer).Select(placement => placement.LegacyKey).Order());
         Assert.All(SettingsPlacement.All.Where(placement => placement.Audience == SettingsAudience.Player), placement =>
         {
             Assert.StartsWith("config-", placement.Page);
@@ -61,7 +62,7 @@ public sealed class SettingsOwnershipTests
         Assert.Equal(SettingsPlacement.All.Count(placement => placement.Audience == SettingsAudience.Player), player.Count);
         menus.Open("debug-battle", true);
         List<string> developer = menus.Entries.Where(entry => SettingsPlacement.All.Any(placement => placement.LegacyKey == entry.Id)).Select(entry => SettingsPlacement.All.Single(placement => placement.LegacyKey == entry.Id)).Select(placement => placement.Target + "/" + placement.Scope).ToList();
-        Assert.Equal(2, developer.Count);
+        Assert.Equal(3, developer.Count);
         Assert.Empty(player.Intersect(developer));
         Assert.Contains(menus.Entries, entry => entry.Action?.SubjectId == "Random encounters");
         Assert.DoesNotContain(menus.Entries, entry => entry.Action?.SubjectId is "Limit once per turn" or "Difficulty" or "Battle ATB mode" or "Gunblade trigger");
@@ -74,6 +75,13 @@ public sealed class SettingsOwnershipTests
         menus.Navigate(MenuInput.Confirm);
         Assert.True(preferences.RandomEncounters);
         Assert.Equal("debug-battle", menus.ScreenId);
+        menus.SelectEntry("debug-battle", "Battle Assist");
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal(BattleAssistMode.ImmortalPhoenix, preferences.BattleAssist);
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal(BattleAssistMode.Remastered, preferences.BattleAssist);
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal(BattleAssistMode.Off, preferences.BattleAssist);
     }
 
     [Fact]

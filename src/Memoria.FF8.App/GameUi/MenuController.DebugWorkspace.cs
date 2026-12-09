@@ -1,3 +1,4 @@
+using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
@@ -150,6 +151,13 @@ public sealed partial class MenuController
                 SelectedIndex = HostSettingValue(entry.Id) == "Instant victory" ? 1 : 0,
                 SelectionChanged = selected => WriteEncounterSetting(entry.Id, selected == 1 ? "Instant victory" : "Full combat")
             },
+            "Battle Assist" => new UiChoiceRow
+            {
+                Text = SystemText("debug.battle.assist", "Battle Assist"),
+                Items = [BattleAssistLabel(BattleAssistMode.Off), BattleAssistLabel(BattleAssistMode.ImmortalPhoenix), BattleAssistLabel(BattleAssistMode.Remastered)],
+                SelectedIndex = (int)FontPreferences.BattleAssist,
+                SelectionChanged = selected => WriteEncounterSetting(entry.Id, ((BattleAssistMode)selected).ToString())
+            },
             "Random encounters" => new UiToggleSettingRow
             {
                 Text = SystemText("debug.battle.random-encounters", "Random encounters"),
@@ -175,6 +183,14 @@ public sealed partial class MenuController
             _view = null;
         }
     }
+
+    private string BattleAssistLabel(BattleAssistMode mode) => mode switch
+    {
+        BattleAssistMode.Off => SystemText("debug.addactor.value.off", "Off"),
+        BattleAssistMode.ImmortalPhoenix => SystemText("debug.battle.assist.phoenix", "Immortal Phoenix"),
+        BattleAssistMode.Remastered => SystemText("debug.battle.assist.remastered", "Remastered"),
+        _ => throw new ArgumentOutOfRangeException(nameof(mode))
+    };
 
     private void OpenDebugFamily(string familyId)
     {
@@ -206,7 +222,8 @@ public sealed partial class MenuController
         return entry.Id switch
         {
             "debug-names" or GuardianForceResetScreen or "gameplay-rules" or "weapons-limits" => SystemText("debug.scope.game", "Current game. Save normally to keep changes."),
-            "Battle policy" or "Random encounters" => IsSettingsTitle?.Invoke() == true
+            "Battle Assist" when IsSettingsTitle?.Invoke() != true => SystemText("debug.battle.assist.scope", "Applies from the next battle. Save normally to keep changes."),
+            "Battle policy" or "Random encounters" or "Battle Assist" => IsSettingsTitle?.Invoke() == true
                 ? SystemText("debug.scope.encounters.title", "Used for a new game.")
                 : SystemText("debug.scope.encounters.session", "Current game. Save normally to keep changes."),
             "battle-laboratory" => SystemText("debug.scope.scenario", "Isolated scenario. Start explicitly to launch the draft."),

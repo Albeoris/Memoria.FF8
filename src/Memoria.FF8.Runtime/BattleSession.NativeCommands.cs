@@ -229,8 +229,10 @@ public sealed partial class BattleSession
         int deadParty = allies.Count(member => member.IsActive && member.Slot is not null && (NativeSavedStatusBits(member) & 1) != 0);
         ushort savedStatuses = NativeSavedStatusBits(actor);
         uint battleStatuses = NativeBattleStatusBits(actor);
-        byte roll = disabled || (battleStatuses & 0x200) != 0 ? (byte)0 : (byte)NextRandomByte();
-        byte crisis = NativeBattleLimitRules.CrisisLevel(limit, actor.CurrentHp, actor.MaximumHp, savedStatuses, battleStatuses, deadParty, roll, disabled);
+        bool canRoll = !disabled && (battleStatuses & 0x200) == 0;
+        byte forced = canRoll && definition.BattleAssist == BattleAssistMode.Remastered ? (byte)4 : (byte)0;
+        byte roll = canRoll && forced == 0 ? (byte)NextRandomByte() : (byte)0;
+        byte crisis = NativeBattleLimitRules.CrisisLevel(limit, actor.CurrentHp, actor.MaximumHp, savedStatuses, battleStatuses, deadParty, roll, disabled, forced);
         if (crisis == 1 && definition.Tuning.CrisisLevelOneGuardianForce is int guardianForce && GuardianForceIsAssignedToActor(actor, guardianForce))
         {
             crisis = 2;

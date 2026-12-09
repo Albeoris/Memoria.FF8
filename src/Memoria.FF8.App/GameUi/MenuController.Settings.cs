@@ -54,7 +54,8 @@ public sealed partial class MenuController
                 (new("weapons-limits", LoadoutText("title", "Weapons & Limit Breaks"), BattleLoadoutEditorEntryHelp, Action: new("loadout-open"), Enabled: BattleLoadoutEditorAvailable), BattleLoadoutEditorAvailable),
                 (new("battle-laboratory", SystemText("ui.battlesettingsentries.entry.label.battle.laboratory", "Battle laboratory…"), SystemText("ui.battlesettingsentries.entry.help.edit.an.isolated.scenario.start.launches.it.explicitly", "Edit an isolated scenario; Start launches it explicitly."), Action: new("open-battle-debug"), Enabled: BattleDebugAvailable), BattleDebugAvailable),
                 (new("gameplay-rules", SystemText("debug.battle.game-rules", "Current game rules"), SystemText("debug.battle.game-rules.help", "Adjust Draw, rewards, magic, damage, Rare Item and Scan rules."), Action: new("gameplay-rule-open"), Enabled: GameplayTuningAvailable), GameplayTuningAvailable)),
-            .. (ConnectedDebugToolsOnly && _writePreferences is null ? [] : HostSettingsEntries("Battle policy", "Random encounters"))
+            .. (ConnectedDebugToolsOnly && _writePreferences is null ? [] : HostSettingsEntries("Battle policy", "Random encounters")),
+            .. (ConnectedDebugToolsOnly ? [] : HostSettingsEntries("Battle Assist"))
         ];
     }
 
@@ -118,6 +119,10 @@ public sealed partial class MenuController
             MenuSetting setting = MenuSettings.Definitions.Single(setting => setting.Id == key);
             string value = HostSettingValue(key);
             int next = (Array.IndexOf(setting.Values, value) + 1) % setting.Values.Length;
+            if (key == "Battle Assist")
+            {
+                return new MenuEntry(key, SystemText("debug.battle.assist", "Battle Assist"), SystemText("debug.battle.assist.help", "Immortal Phoenix revives the party after a full knockout and increases its stats. Remastered fills HP and ATB and enables Limit Breaks."), Action: new MenuAction("host-config", key, Value: setting.Values[next]), Enabled: _writePreferences is not null);
+            }
             return new MenuEntry(key, key == "Battle policy" ? FormatSystemText("ui.hostsettingsentries.entry.label.encounter.execution.template", "Encounter execution   {0}", (value == "Instant victory" ? SystemText("ui.hostsettingsentries.entry.label.automatic.victory", "Automatic victory") : value)) : $"{key}   {value}", setting.Description, Action: new MenuAction("host-config", key, Value: setting.Values[next]), Enabled: _writePreferences is not null);
         }).ToArray();
     }
@@ -199,6 +204,7 @@ public sealed partial class MenuController
             "Triple Triad modified Same/Plus" => preferences.TripleTriad.UseModifiedSamePlus ? "On" : "Off",
             "Rare card markers" => preferences.RareCardMarkers ? "On" : "Off",
             "Random encounters" => preferences.RandomEncounters ? "On" : "Off",
+            "Battle Assist" => preferences.BattleAssist.ToString(),
             _ => throw new NotSupportedException($"Unknown local setting '{key}'.")
         };
     }
@@ -244,7 +250,7 @@ public sealed partial class MenuController
             SetSystemMessage(() => SystemText("ui.executehostsettingsaction.message.local.settings.are.not.connected.to.this.menu", "Local settings are not connected to this menu host."));
             return true;
         }
-        if (action.SubjectId is not ("Battle policy" or "Random encounters"))
+        if (action.SubjectId is not ("Battle policy" or "Random encounters" or "Battle Assist"))
         {
             SetSystemMessage(() => SystemText("ui.executehostsettingsaction.message.this.preference.has.its.canonical.editor.in.config", "This preference has its canonical editor in Config."));
             return true;

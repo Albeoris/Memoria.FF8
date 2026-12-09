@@ -114,6 +114,7 @@ internal sealed partial record UiPreferences
     public bool WeaponUpgradeOrder { get; init; }
     public BattleAtbMode AtbMode { get; init; } = BattleAtbMode.TurnBased;
     public BattleGunbladeMode GunbladeMode { get; init; } = BattleGunbladeMode.Automatic;
+    public BattleAssistMode BattleAssist { get; init; }
     public string BattlePolicy { get; init; } = "NewGameFullCombat";
     [System.Text.Json.Serialization.JsonIgnore]
     public string BattlePolicyLabel => BattlePolicy == "NewGameFullCombat" ? "Full combat" : "Instant victory";
@@ -597,6 +598,19 @@ internal sealed partial record UiPreferences
                 _ => throw new ArgumentException("Gunblade trigger requires Manual or Automatic.")
             };
         }
+        if (key == "Battle Assist")
+        {
+            return this with
+            {
+                BattleAssist = value switch
+                {
+                    "Off" => BattleAssistMode.Off,
+                    "ImmortalPhoenix" => BattleAssistMode.ImmortalPhoenix,
+                    "Remastered" => BattleAssistMode.Remastered,
+                    _ => throw new ArgumentException("Battle Assist requires Off, Immortal Phoenix or Remastered.")
+                }
+            };
+        }
         if (key == "Battle policy")
         {
             return value switch
@@ -627,7 +641,7 @@ internal sealed partial record UiPreferences
 
     public UiPreferences WithInstallationSetting(string key, string value, bool activeGame, bool allowDifficultyChange = false)
     {
-        if (activeGame && (TripleTriadSettingKeys.Contains(key) || key is "Weapon magazine required" or "Weapon upgrade order" or "Card Mod once" or "Draw once per spell" or "Limit once per turn" or "Invincibility once per battle" or "Selphie card Slots" or "Difficulty" or "Battle ATB mode" or "Gunblade trigger" or "Battle policy" or "Random encounters" or "GF Transformations" or "Battle roster size" or "Additional enemies"))
+        if (activeGame && (TripleTriadSettingKeys.Contains(key) || key is "Weapon magazine required" or "Weapon upgrade order" or "Card Mod once" or "Draw once per spell" or "Limit once per turn" or "Invincibility once per battle" or "Selphie card Slots" or "Difficulty" or "Battle ATB mode" or "Gunblade trigger" or "Battle policy" or "Battle Assist" or "Random encounters" or "GF Transformations" or "Battle roster size" or "Additional enemies"))
         {
             return this;
         }
@@ -655,6 +669,10 @@ internal sealed partial record UiPreferences
         if (!Enum.IsDefined(AchievementNotifications))
         {
             throw new InvalidDataException("Invalid achievement notification mode.");
+        }
+        if (!Enum.IsDefined(BattleAssist))
+        {
+            throw new InvalidDataException("Invalid Battle Assist mode.");
         }
         if (!Enum.IsDefined(BattleScanHints))
         {

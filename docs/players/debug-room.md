@@ -16,6 +16,16 @@ Press **F2** to open Debug Room, or change its binding in [Controls](controls.md
 
 **Switch world** opens world switching where the game allows it. **Quit** returns to the title screen in FFVIII. The main page also offers frame timing capture and outcome commands on hosts that support them. Select a row to read its effect and where it applies. In the battle laboratory, the inspector shows the selected combatant’s starting HP and ATB from the scenario draft. Player preferences and save ownership are described in [saves and settings](saves.md).
 
+## Battle Assist
+
+In FFVIII, open **F2 → Battle → Battle Assist** and choose a mode for the next battle.
+
+- **Off** uses the normal battle rules.
+- **Immortal Phoenix** casts Rebirth Flame following each full party knockout. Each successful recovery grants the party members +1 permanent maximum HP and +1 to each of their six growth stats, within the game's limits. A resurrection seal or defeat through incapacitation can still end the battle.
+- **Remastered** refills living party members' HP and available ATB gauges in battle and enables their Limit Breaks at full HP. Lethal hits and command restrictions still apply.
+
+The Title setting is the default for new games. Save normally to retain the choice in the current playthrough.
+
 ## Recording low FPS
 
 Press **F2** to open Debug Room, then select **Start FPS trace** and reproduce the slowdown. Opening Debug Room pauses gameplay. If you open it from another menu, starting the recording returns you to that menu. The indicator shows the size already written to disk.

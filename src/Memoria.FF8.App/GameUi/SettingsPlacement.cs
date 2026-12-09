@@ -102,6 +102,7 @@ internal static class SettingsPlacement
             ["GF Transformations"] = "guardian-forms",
             ["Gunblade trigger"] = "gunblade",
             ["Battle policy"] = "encounter-execution",
+            ["Battle Assist"] = "battle-assist",
             ["Triple Triad width"] = "triple-triad-width",
             ["Triple Triad height"] = "triple-triad-height",
             ["Triple Triad blocked cells"] = "triple-triad-blocked-cells",
@@ -147,7 +148,7 @@ internal static class SettingsPlacement
             {
                 "Sound" or "Controller" => SettingsAudience.Excluded,
                 "Battle message" or "Scan" or "Camera movement" or "Battle control" => SettingsAudience.Fixture,
-                "Battle policy" or "Random encounters" => SettingsAudience.Developer,
+                "Battle policy" or "Battle Assist" or "Random encounters" => SettingsAudience.Developer,
                 _ => SettingsAudience.Player
             };
             string page = placement.Key ?? (setting.Id == "Vibration" ? "config-controller-settings" : audience == SettingsAudience.Developer ? "debug-battle" : "");
@@ -160,7 +161,7 @@ internal static class SettingsPlacement
                 _ when UiPreferences.TripleTriadSettingKeys.Contains(setting.Id) => "Game / Title default",
                 "Shared magic stock" or "Infinite magic" or "Chocobo World" => "Game / Title session",
                 "Experience gains" or "ATB" => "Game",
-                "Weapon magazine required" or "Weapon upgrade order" or "Card Mod once" or "Draw once per spell" or "Limit once per turn" or "Invincibility once per battle" or "Selphie card Slots" or "Difficulty" or "Battle ATB mode" or "Battle roster size" or "Additional enemies" or "GF Transformations" or "Gunblade trigger" or "Battle policy" or "Random encounters" => "Game / Title default",
+                "Weapon magazine required" or "Weapon upgrade order" or "Card Mod once" or "Draw once per spell" or "Limit once per turn" or "Invincibility once per battle" or "Selphie card Slots" or "Difficulty" or "Battle ATB mode" or "Battle roster size" or "Additional enemies" or "GF Transformations" or "Gunblade trigger" or "Battle policy" or "Battle Assist" or "Random encounters" => "Game / Title default",
                 _ => audience is SettingsAudience.Excluded or SettingsAudience.Fixture ? "Fixture" : "Global"
             };
             string target = setting.Id switch
@@ -212,6 +213,7 @@ internal static class SettingsPlacement
                 "GF Transformations" => "GameplayPreferences.GuardianFormsEnabled",
                 "Gunblade trigger" => "GameplayPreferences.GunbladeMode",
                 "Battle policy" => "BattlePolicy.FullBattlePlaythrough",
+                "Battle Assist" => "GameplayPreferences.BattleAssist",
                 "Triple Triad width" => "GameplayPreferences.TripleTriad.Width",
                 "Triple Triad height" => "GameplayPreferences.TripleTriad.Height",
                 "Triple Triad blocked cells" => "GameplayPreferences.TripleTriad.BlockedCellCount",

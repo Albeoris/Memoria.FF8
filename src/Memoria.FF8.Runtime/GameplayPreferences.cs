@@ -50,6 +50,8 @@ public sealed record GameplayPreferences : IJsonOnDeserializing, IJsonOnDeserial
     public BattleDifficulty Difficulty { get; init; } = BattleDifficulty.Normal;
     public BattleAtbMode AtbMode { get; init; } = BattleAtbMode.TurnBased;
     public BattleGunbladeMode GunbladeMode { get; init; } = BattleGunbladeMode.Automatic;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public BattleAssistMode BattleAssist { get; init; }
     public ChocoboWorldMode? ChocoboWorldMode { get; init; }
     public GameplayTuning Tuning { get; init; } = new();
     public TripleTriadSettings TripleTriad { get; init; } = new();
@@ -117,7 +119,7 @@ public sealed record GameplayPreferences : IJsonOnDeserializing, IJsonOnDeserial
             throw new InvalidDataException("Triple Triad settings are missing.");
         }
         TripleTriad.Validate(Difficulty);
-        if (!IsBattleAllyCountSupported(BattleAllyCount) || AdditionalEnemies is < 0 or > MaximumAdditionalEnemies || !Enum.IsDefined(Difficulty) || !Enum.IsDefined(AtbMode) || !Enum.IsDefined(GunbladeMode) || ChocoboWorldMode is { } mode && !Enum.IsDefined(mode))
+        if (!IsBattleAllyCountSupported(BattleAllyCount) || AdditionalEnemies is < 0 or > MaximumAdditionalEnemies || !Enum.IsDefined(Difficulty) || !Enum.IsDefined(AtbMode) || !Enum.IsDefined(GunbladeMode) || !Enum.IsDefined(BattleAssist) || ChocoboWorldMode is { } mode && !Enum.IsDefined(mode))
         {
             throw new InvalidDataException("Invalid saved gameplay preferences.");
         }
