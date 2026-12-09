@@ -45,13 +45,30 @@ public sealed class PhoenixSummonAudioBindingTests
         string directory = InstalledGame();
         PcmMixer actualMixer = new();
         using FieldAudioPresentation output = new(directory, string.Empty) { OutputFactory = () => new PcmAudioOutput(actualMixer) };
+        using GameAssets assets = new(directory);
+        NativeBattleQuezacotlResources quezacotl = assets.ReadNativeQuezacotlResources();
         NativeMusicCatalog catalog = new(directory);
         NativeGlobalSoundProcess process = NativeGlobalSoundProcess.FromBufferlessColdProcess();
-        foreach (uint number in new uint[] { 690118, 690121, 690119, 690122, 690120, 690121 })
+        (NativeBattleModuleSound Cue, int Sample)[] cues =
+        [
+            (quezacotl.CreateSoundCue(0), 400),
+            (Unmodified(240066), 436),
+            (Unmodified(240069), 439),
+            (quezacotl.CreateSoundCue(65), 403),
+            (quezacotl.CreateSoundCue(209), 406),
+            (Unmodified(240072), 442),
+            (quezacotl.CreateSoundCue(277), 409),
+            (Unmodified(690118), 2078),
+            (Unmodified(690121), 2081),
+            (Unmodified(690119), 2079),
+            (Unmodified(690122), 2082),
+            (Unmodified(690120), 2080)
+        ];
+        foreach ((NativeBattleModuleSound cue, int sample) in cues)
         {
-            int sample = EventEngine.MapGlobalSoundSample(number);
             PcmAudio pcm = PcmAudioDecoder.ReadSample(directory, sample);
-            (process, NativeBattleModuleSound receipt) = new NativeBattleModuleSound(number, 1, null) { RawPan = 128, Volume = 127 }.Commit46B2A0(process);
+            (process, NativeBattleModuleSound receipt) = cue.Commit46B2A0(process);
+            Assert.Equal(cue.Sound, process.OriginalEffectIds[receipt.ReadCommittedVoice()]);
             output.PlayBattleModuleSound(receipt);
             Assert.Null(output.Error);
             Assert.Equal(1, output.SoundVoiceCount);
@@ -68,6 +85,8 @@ public sealed class PhoenixSummonAudioBindingTests
             actualMixer.Render(actual);
             Assert.Equal(expected, actual);
         }
+
+        static NativeBattleModuleSound Unmodified(uint sound) => new(sound, 1, null) { RawPan = 128, Volume = 127 };
     }
 
     private static uint StreamNumber(NativeBattleEffectFileAsset file)

@@ -33,8 +33,8 @@ public sealed class InstalledQuezacotlAtlasTests : IDisposable
         BattleDefinition definition = NativeBattleTestDefinitions.CreateTargetGuardianDefinition(game, assets, 0, 116, out NativeBattleGraphicsDefinition graphics);
         BattleSession battle = NativeBattleTypedFixture.CreateBattle(definition, BattleAtbMode.TurnBased, graphics);
         BattleScenePresentation scene = new(assets, definition);
-        List<uint> sounds = [];
-        BattleAudioPresentation audio = BattleAudioTestOutput.Create(playModule: sound => sounds.Add(sound.Sound));
+        List<NativeBattleModuleSound> sounds = [];
+        BattleAudioPresentation audio = BattleAudioTestOutput.Create(playModule: sounds.Add);
         for (int callback = 0; callback < 400 && (!battle.NativeEntryReady || !battle.Combatants.Single(actor => actor.Id == "party").IsReady); callback++)
         {
             battle.Tick();
@@ -64,12 +64,13 @@ public sealed class InstalledQuezacotlAtlasTests : IDisposable
                     }
                 }
             }
-            if (sounds.Contains(690120) && battle.ActiveAction is null && battle.GuardianForceCasts.Count == 0)
+            if (sounds.Any(sound => sound.Sound == 690120) && battle.ActiveAction is null && battle.GuardianForceCasts.Count == 0)
             {
                 break;
             }
         }
-        Assert.Equal(new uint[] { 240066, 240069, 690118, 240072, 690119, 240039, 690120 }, sounds.Where(sound => sound is 240066 or 240069 or 240072 or 240039 || sound is >= 690118 and <= 690122));
+        Assert.Equal(new (uint, int?)[] { (240066, 400), (240069, 403), (690118, null), (240072, 406), (690119, null), (240039, null), (690120, null) },
+            sounds.Where(sound => sound.Sound is 240066 or 240069 or 240072 or 240039 or (>= 690118 and <= 690122)).Select(sound => (sound.Sound, sound.PlaybackSampleIndex)));
         PixelImage[] expected = files.Select((file, row) => TextureImageDecoder.Decode(File.ReadAllBytes(file), paths[row]).Image).ToArray();
         Assert.Equal(expected[0].Width * 2, bound[0].Width);
         Assert.Equal(expected[0].Height * 2, bound[0].Height);

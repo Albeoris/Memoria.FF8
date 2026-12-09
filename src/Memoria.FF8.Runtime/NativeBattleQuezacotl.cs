@@ -18,6 +18,25 @@ public sealed partial record NativeBattleQuezacotlResources(NativeBattleEffectIn
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public uint? Frame229FlashColor { get; init; }
     public ImmutableArray<uint>? FlashColors { get; init; }
+
+    internal NativeBattleModuleSound CreateSoundCue(ushort phase)
+    {
+        uint sound = (phase switch
+        {
+            0 => InitialSound,
+            65 => Frame65Sound,
+            209 => Frame209Sound,
+            277 => Frame277Sound,
+            _ => throw new ArgumentOutOfRangeException(nameof(phase))
+        }) ?? throw new NotSupportedException($"Native501330 requires the table entry for Quezacotl phase {phase}.");
+        // Remastered 4699A0 redirects these three samples for effect 116 after voice allocation.
+        int sample = NativeGlobalSoundProcess.MapSample(sound);
+        return new(sound, 1, null)
+        {
+            Pan = 128,
+            PlaybackSampleIndex = sample is 436 or 439 or 442 ? sample - 36 : null
+        };
+    }
 }
 public sealed record NativeBattleQuezacotlState(ushort Random17A0, int TargetZ1770, int TargetZ1778)
 {

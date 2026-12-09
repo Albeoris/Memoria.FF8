@@ -390,7 +390,7 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
             PlaySoundSample(sample, voice, sound.Volume, pan, sample.Resource!.LoopPolicy);
             return;
         }
-        PlayPresentationSound(sound.Sound, voice, pan, sound.Volume);
+        PlayPresentationSound(sound.Sound, voice, pan, sound.Volume, playbackSampleIndex: sound.PlaybackSampleIndex);
     }
 
     internal static uint ResolveNativeModuleSoundPan(NativeBattleModuleSound sound)
@@ -405,14 +405,14 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
         return sound.ReadCommittedVoice();
     }
 
-    private void PlayPresentationSound(uint effect, int voice, uint pan = 64, uint volume = 127, bool isAmbient = false)
+    private void PlayPresentationSound(uint effect, int voice, uint pan = 64, uint volume = 127, bool isAmbient = false, int? playbackSampleIndex = null)
     {
         //4699A0 rejects these unsigned operands; the original request remains recorded even when output is rejected.
         if (volume > 127 || pan > 127)
         {
             return;
         }
-        SoundSample sample = ReadSoundSample(EventEngine.MapGlobalSoundSample(effect));
+        SoundSample sample = ReadSoundSample(playbackSampleIndex ?? EventEngine.MapGlobalSoundSample(effect));
         GlobalSoundResource resource = sample.Resource ?? throw new NotSupportedException($"Presentation sound {effect} requires an unsupported audio format.");
         PlaySoundSample(sample, voice, volume, pan, resource.LoopPolicy, isAmbient: isAmbient);
     }

@@ -1266,8 +1266,7 @@ public sealed partial class BattlePresentationProcess
                 if (child.Entered)
                 {
                     graphics = SetNativeQuezacotlTargets6C5300(graphics, child.Effect, true);
-                    uint sound = child.Effect.Binding.NativeQuezacotlResources?.InitialSound ?? throw new NotSupportedException("Native501330 requires the actual12AE4F0 Quezacotl sound DWORD.");
-                    PublishNativeModuleSound(new(sound, 1, null) { Pan = 128 });
+                    PublishNativeQuezacotlSound(child.Effect, 0);
                     NativeCamera = (NativeCamera ?? throw new NotSupportedException("Native6C3940 requires its retained camera globals.")).WriteEffectGlobals(new(new(0, -3827, -1983), new(0, -5150, -723), 288, 0));
                 }
             }

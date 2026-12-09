@@ -8,6 +8,8 @@ public sealed record NativeBattleModuleSound(uint Sound, uint Flags, NativeBattl
     public byte? Pan { get; init; }
     public uint? RawPan { get; init; }
     public uint Volume { get; init; } = 127;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? PlaybackSampleIndex { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<byte> SelectedOgg { get; init; }
 

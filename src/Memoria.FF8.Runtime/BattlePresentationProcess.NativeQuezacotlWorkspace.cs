@@ -2,6 +2,12 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
+    private void PublishNativeQuezacotlSound(NativeBattleOriginalEffectState effect, ushort phase)
+    {
+        NativeBattleQuezacotlResources resources = effect.Binding.NativeQuezacotlResources ?? throw new InvalidDataException("Native6C3940 lost its Quezacotl resource binding.");
+        PublishNativeModuleSound(resources.CreateSoundCue(phase));
+    }
+
     private (NativeBattleGraphicsState Graphics, NativeBattleEffectMemory Memory, NativeBattleOriginalEffectState Effect, ushort Phase, NativeBattleGteDepthTrace DepthTrace) AdvanceNativeQuezacotlFirstWindowCore(NativeBattleGraphicsState graphics, NativeBattleLogicalOrderingTransaction ordering)
     {
         NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new NotSupportedException("Native6C3940 requires retained effect memory.");
@@ -409,10 +415,9 @@ public sealed partial class BattlePresentationProcess
             CommitArenaPublication();
             return (graphics, memory, effect, phase, depthTrace);
         }
-        if (phase == 65)
+        if (phase is 65 or 209 or 277)
         {
-            uint sound = effect.Binding.NativeQuezacotlResources?.Frame65Sound ?? throw new NotSupportedException("Native6C4EDB/501330 requires the actual12AE4F4 Quezacotl sound DWORD; explicitly migrate this snapshot's resource binding.");
-            PublishNativeModuleSound(new(sound, 1, null) { Pan = 128 });
+            PublishNativeQuezacotlSound(effect, phase);
         }
         else if (phase == 69)
         {
@@ -425,16 +430,6 @@ public sealed partial class BattlePresentationProcess
             int z = effect.Quezacotl!.TargetZ1778;
             NativeBattleCameraState camera = NativeCamera ?? throw new NotSupportedException("Native6C4F07 requires its actual retained camera globals.");
             NativeCamera = camera.WriteEffectGlobals(new(new(-1809, -356, unchecked((short)(z + 2276))), new(0, -652, unchecked((short)z)), camera.FocalLength, camera.Roll));
-        }
-        else if (phase == 209)
-        {
-            uint sound = effect.Binding.NativeQuezacotlResources?.Frame209Sound ?? throw new NotSupportedException("Native6C4F54/501330 requires its authenticated12AE4F8 sound DWORD; explicitly migrate the named standalone metadata.");
-            PublishNativeModuleSound(new(sound, 1, null) { Pan = 128 });
-        }
-        else if (phase == 277)
-        {
-            uint sound = effect.Binding.NativeQuezacotlResources?.Frame277Sound ?? throw new NotSupportedException("Native6C50C3/501330 requires its authenticated12AE4FC sound DWORD; explicitly migrate the named standalone metadata.");
-            PublishNativeModuleSound(new(sound, 1, null) { Pan = 128 });
         }
         if (phase == 126)
         {
