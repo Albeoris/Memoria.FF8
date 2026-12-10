@@ -42,6 +42,10 @@ public sealed class DlsBank
         ReadOnlySpan<byte> table = root.Required("ptbl").Data.Span;
         int tableSize = checked((int)U32(table, 0));
         int cueCount = checked((int)U32(table, 4));
+        if (tableSize < 8 || tableSize > table.Length || cueCount > (table.Length - tableSize) / sizeof(uint))
+        {
+            throw new InvalidDataException("DLS pool cues exceed the pool table.");
+        }
         DlsWave[] cues = new DlsWave[cueCount];
         for (int i = 0; i < cueCount; i++)
         {

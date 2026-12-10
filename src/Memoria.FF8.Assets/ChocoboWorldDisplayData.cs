@@ -8,8 +8,27 @@ namespace Memoria.FF8.Assets;
 public sealed class ChocoboWorldDisplayData
 {
     private readonly Dictionary<uint, ImmutableArray<byte>> banks = [];
-    private readonly Dictionary<(int Event, int Scene), int> sceneFlags = [];
-    public int EventFlags(int kind, int scene) => sceneFlags.GetValueOrDefault((kind, scene));
+    private readonly record struct EventScene(ushort MainClip, ushort OverlayClip, byte Flags);
+    private readonly ImmutableArray<EventScene>[] eventScripts = new ImmutableArray<EventScene>[14];
+    private ReadOnlySpan<EventScene> EventScript(int kind) => (uint)kind < eventScripts.Length ? eventScripts[kind].AsSpan() : [];
+
+    public int EventFlags(int kind, int scene)
+    {
+        ReadOnlySpan<EventScene> script = EventScript(kind);
+        return scene > 0 && scene <= script.Length ? script[scene - 1].Flags : 0;
+    }
+
+    internal (int Main, int Overlay) EventClips(int kind, int scene)
+    {
+        ReadOnlySpan<EventScene> script = EventScript(kind);
+        if (script.IsEmpty)
+        {
+            return (1, 0);
+        }
+        EventScene entry = script[Math.Clamp(scene, 1, script.Length) - 1];
+        return (entry.MainClip, entry.OverlayClip);
+    }
+
     public ImmutableArray<uint> Ground { get; }
     public ImmutableArray<byte> DamageOffsets { get; }
 
@@ -20,22 +39,25 @@ public sealed class ChocoboWorldDisplayData
             ReadOnlySpan<byte> table = NativeChocoboWorldAnimationState.ReadClips(pe, bank);
             banks.Add(bank, table.ToArray().ToImmutableArray());
         }
-        for (int kind = 0; kind < 14; kind++)
+        for (int kind = 0; kind < eventScripts.Length; kind++)
         {
             uint script = BinaryPrimitives.ReadUInt32LittleEndian(NativeChocoboWorldPresentationReader.ReadSectionData(pe, 0xF380 + kind * 8, 4).AsSpan());
             if (script == 0)
             {
                 continue;
             }
-            for (int scene = 1; ; scene++)
+            var scenes = ImmutableArray.CreateBuilder<EventScene>();
+            for (int scene = 0; ; scene++)
             {
-                var instruction = NativeChocoboWorldPresentationReader.ReadSectionData(pe, checked((int)script - 0x400000 + (scene - 1) * 8), 8).AsSpan();
-                if (BinaryPrimitives.ReadUInt16LittleEndian(instruction) == 255)
+                var instruction = NativeChocoboWorldPresentationReader.ReadSectionData(pe, checked((int)script - 0x400000 + scene * 8), 8).AsSpan();
+                ushort main = BinaryPrimitives.ReadUInt16LittleEndian(instruction);
+                if (main == 255)
                 {
                     break;
                 }
-                sceneFlags.Add((kind, scene), instruction[4]);
+                scenes.Add(new(main, BinaryPrimitives.ReadUInt16LittleEndian(instruction[2..]), instruction[4]));
             }
+            eventScripts[kind] = scenes.ToImmutable();
         }
         // The companion initializes the eight scrolling rows from immediate operands.
         var ground = ImmutableArray.CreateBuilder<uint>(8);

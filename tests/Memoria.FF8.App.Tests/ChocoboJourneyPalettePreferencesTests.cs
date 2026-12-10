@@ -14,11 +14,59 @@ public sealed class ChocoboJourneyPalettePreferencesTests
         try
         {
             File.WriteAllText(path, json);
-            ChocoboPaletteSettings settings = UiPreferences.Load(path).ChocoboPalette;
+            UiPreferences loaded = UiPreferences.Load(path);
+            Assert.Equal(ChocoboAudioPreset.Classic, loaded.ChocoboAudio.Preset);
+            ChocoboPaletteSettings settings = loaded.ChocoboPalette;
             Assert.False(settings.Custom);
             Assert.True(settings.DayNight);
             Assert.Equal(ChocoboPalettePreset.Realistic, settings.Preset);
             Assert.Equal(new ChocoboPaletteSettings(), settings);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData("\"Automatic\"", "Classic")]
+    [InlineData("\"Classic\"", "Classic")]
+    [InlineData("\"Memoria\"", "Memoria")]
+    [InlineData("\"Custom\"", "Custom")]
+    [InlineData("0", "Classic")]
+    [InlineData("1", "Classic")]
+    [InlineData("2", "Memoria")]
+    [InlineData("3", "Custom")]
+    [Trait("Category", "GameplayRegression")]
+    public void Legacy_audio_presets_preserve_custom_tracks_palette_and_host_volumes(string storedPreset, string expectedPreset)
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, $$"""
+                {
+                  "ChocoboAudio": { "Preset": {{storedPreset}}, "Tracks": { "Travel": 13, "MogArrival": 59 } },
+                  "ChocoboPalette": { "Custom": true, "Preset": "Seaside", "DayNight": false },
+                  "MusicVolume": 37,
+                  "SoundVolume": 62
+                }
+                """);
+            UiPreferences loaded = UiPreferences.Load(path);
+            Assert.Equal(37, loaded.MusicVolume);
+            Assert.Equal(62, loaded.SoundVolume);
+            Assert.Equal(new ChocoboPaletteSettings { Custom = true, DayNight = false }.WithPreset(ChocoboPalettePreset.Seaside), loaded.ChocoboPalette);
+
+            loaded.Save(path);
+            UiPreferences restored = UiPreferences.Load(path);
+            Assert.Equal(loaded.ChocoboPalette, restored.ChocoboPalette);
+            Assert.Equal(loaded.MusicVolume, restored.MusicVolume);
+            Assert.Equal(loaded.SoundVolume, restored.SoundVolume);
+            Assert.Equal(expectedPreset, restored.ChocoboAudio.Preset.ToString());
+            Assert.Equal(expectedPreset == "Custom" ? 13 : (int?)null, restored.ChocoboAudio.Track(ChocoboAudioCue.Travel));
+            ChocoboAudioSettings custom = restored.ChocoboAudio with { Preset = ChocoboAudioPreset.Custom };
+            Assert.Equal(13, custom.Track(ChocoboAudioCue.Travel));
+            Assert.Equal(59, custom.Track(ChocoboAudioCue.MogArrival));
+            Assert.Null(custom.Track(ChocoboAudioCue.Battle));
         }
         finally
         {

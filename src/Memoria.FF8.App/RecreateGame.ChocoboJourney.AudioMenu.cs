@@ -8,6 +8,7 @@ namespace Memoria.FF8;
 internal sealed partial class RecreateGame
 {
     private const int ChocoboJourneyAudioDebugRow = 3;
+    private static readonly ChocoboAudioPreset[] ChocoboAudioPresets = [ChocoboAudioPreset.Classic, ChocoboAudioPreset.Memoria, ChocoboAudioPreset.Custom];
     private static readonly (ChocoboAudioCue Cue, string Key, string Label)[] ChocoboAudioRows =
     [
         (ChocoboAudioCue.Travel, "travel", "Travel"),
@@ -18,19 +19,13 @@ internal sealed partial class RecreateGame
         (ChocoboAudioCue.MogScene, "mog", "Second Mog cue (120)")
     ];
 
-    private (int Id, string Label)[] chocoboAudioTracks = [];
+    private (int Id, string Label)[]? chocoboAudioTracks;
     private bool chocoboAudioMenuChanged;
+    private (int Id, string Label)[] ChocoboAudioTracks => chocoboAudioTracks ??= chocoboJourneyInstalledAudio?.Tracks() ?? [];
     private ChocoboAudioSettings ChocoboAudioPreferences => uiPreferences.ChocoboAudio ?? new();
-    private bool ChocoboClassicAudioAvailable => ChocoboInstrumentBank(chocoboJourneyResources) is not null;
     private int ChocoboAudioRowCount => ChocoboAudioPreferences.Preset == ChocoboAudioPreset.Custom ? ChocoboAudioRows.Length + 2 : 2;
 
     private string ChocoboAudioText(string key, string fallback) => LocalizeAuthored("chocobo.journey.audio." + key, fallback);
-
-    private void OpenChocoboJourneyAudioMenu()
-    {
-        chocoboAudioTracks = chocoboJourneyInstalledAudio?.Tracks() ?? [];
-        SetChocoboJourneyOverlay(ChocoboJourneyOverlay.Audio);
-    }
 
     private ChocoboJourneyPaletteLayout MeasureChocoboJourneyAudioMenu(Rectangle bounds)
     {
@@ -88,17 +83,18 @@ internal sealed partial class RecreateGame
         ChocoboAudioSettings settings = ChocoboAudioPreferences;
         if (chocoboJourneySelection == 0)
         {
-            ChocoboAudioPreset shown = Enum.IsDefined(settings.Preset) ? settings.Preset : ChocoboAudioPreset.Automatic;
-            int nextPreset = ((int)shown + Math.Sign(change) + 4) % 4;
-            settings = settings with { Preset = (ChocoboAudioPreset)nextPreset };
+            int current = Array.IndexOf(ChocoboAudioPresets, settings.Preset);
+            int next = (current + Math.Sign(change) + ChocoboAudioPresets.Length) % ChocoboAudioPresets.Length;
+            settings = settings with { Preset = ChocoboAudioPresets[next] };
         }
         else
         {
             ChocoboAudioCue cue = ChocoboAudioRows[chocoboJourneySelection - 1].Cue;
-            int current = Array.FindIndex(chocoboAudioTracks, entry => entry.Id == settings.Track(cue)) + 1;
-            int choices = chocoboAudioTracks.Length + 1;
+            var tracks = ChocoboAudioTracks;
+            int current = Array.FindIndex(tracks, entry => entry.Id == settings.Track(cue)) + 1;
+            int choices = tracks.Length + 1;
             int next = ((current + change) % choices + choices) % choices;
-            settings = settings.WithTrack(cue, next == 0 ? null : chocoboAudioTracks[next - 1].Id);
+            settings = settings.WithTrack(cue, next == 0 ? null : tracks[next - 1].Id);
         }
 
         UiPreferences preferences = uiPreferences with { ChocoboAudio = settings };
@@ -112,13 +108,12 @@ internal sealed partial class RecreateGame
         ChocoboAudioSettings settings = ChocoboAudioPreferences;
         if (row == 0)
         {
-            ChocoboAudioPreset effective = settings.EffectivePreset(ChocoboClassicAudioAvailable);
-            string preset = effective switch
+            string preset = settings.Preset switch
             {
-                ChocoboAudioPreset.Classic => "Classic",
+                ChocoboAudioPreset.Classic => ChocoboAudioText("classic", "Classic"),
                 ChocoboAudioPreset.Custom => ChocoboAudioText("custom", "Custom"),
-                _ when settings.Preset == ChocoboAudioPreset.Classic => ChocoboAudioText("fallback", "Classic · Memoria fallback"),
-                _ => "Memoria"
+                ChocoboAudioPreset.Memoria => "Memoria",
+                _ => throw new InvalidOperationException("Unknown Chocobo World audio preset.")
             };
             return FormatAuthored("chocobo.journey.audio.preset", "Preset · {0}", preset);
         }
@@ -127,7 +122,7 @@ internal sealed partial class RecreateGame
             return LocalizeAuthored("common.back", "Back");
         }
         var (cue, key, label) = ChocoboAudioRows[row - 1];
-        string? track = Array.Find(chocoboAudioTracks, entry => entry.Id == settings.Track(cue)).Label;
+        string? track = Array.Find(ChocoboAudioTracks, entry => entry.Id == settings.Track(cue)).Label;
         string source = track ?? ChocoboAudioText("default", "Default");
         return ChocoboAudioText(key, label) + " · " + source;
     }
@@ -164,6 +159,7 @@ internal sealed partial class RecreateGame
 
     private void ApplyChocoboJourneyAudioMenu()
     {
+        chocoboAudioTracks = null;
         if (!chocoboAudioMenuChanged)
         {
             return;
@@ -171,7 +167,7 @@ internal sealed partial class RecreateGame
         chocoboAudioMenuChanged = false;
         if (chocoboJourneyAudio is { } previous)
         {
-            chocoboJourneyAudio = CreateChocoboJourneyAudio(chocoboJourneyResources);
+            chocoboJourneyAudio = CreateChocoboJourneyAudio();
             previous.CopyPlaybackStateTo(chocoboJourneyAudio);
             previous.Dispose();
         }

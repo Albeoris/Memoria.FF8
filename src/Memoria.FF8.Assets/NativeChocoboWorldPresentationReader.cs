@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
+using Memoria.FF8.Audio;
 using Memoria.FF8.Resources;
 
 namespace Memoria.FF8.Assets;
@@ -20,6 +21,11 @@ public static class NativeChocoboWorldPresentationReader
 
     public static ChocoboWorldPresentationAssets? TryRead(string executablePath)
     {
+        return TryRead(executablePath, instrumentBankPath: null);
+    }
+
+    internal static ChocoboWorldPresentationAssets? TryRead(string executablePath, string? instrumentBankPath)
+    {
         byte[]? executable = TryReadRecognizedExecutable(executablePath);
         if (executable is null)
         {
@@ -34,13 +40,32 @@ public static class NativeChocoboWorldPresentationReader
         ReadOnlySpan<byte> layouts = ReadSectionData(pe, LayoutRva, TileRva - LayoutRva).AsSpan();
         ReadOnlySpan<byte> tiles = ReadSectionData(pe, TileRva, TileEndRva - TileRva).AsSpan();
         ImmutableArray<byte> glyphs = ReadSectionData(pe, GlyphRva, ChocoboWorldPresentationResource.HexGlyphCount * 8);
+        var musicStreams = ImmutableDictionary<ChocoboWorldMusic, ImmutableArray<byte>>.Empty
+            .Add(ChocoboWorldMusic.Travel, ReadMusicStream(pe, 0x29D54, 0x29D5C))
+            .Add(ChocoboWorldMusic.Battle, ReadMusicStream(pe, 0x1A15C, 0x1A160));
+        SegmentMusicBank? bank = null;
+        if (instrumentBankPath is not null)
+        {
+            try
+            {
+                bank = new SegmentMusicBank(File.ReadAllBytes(instrumentBankPath));
+                foreach (ImmutableArray<byte> stream in musicStreams.Values)
+                {
+                    bank.PrepareMidiStream(stream.AsSpan(), ChocoboWorldPresentationAssets.MusicTicksPerQuarter, 44100, 0);
+                }
+            }
+            catch (Exception exception) when (exception is InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or OverflowException)
+            {
+                return null;
+            }
+        }
         return new(ReadFrames(layouts, tiles).SetItems(ReadGlyphs(glyphs)), ReadWaves(pe, header.ResourceTableDirectory))
         {
             DisplayData = new(pe),
             CompanionDirectory = Path.GetDirectoryName(Path.GetFullPath(executablePath)),
-            MusicStreams = ImmutableDictionary<ChocoboWorldMusic, ImmutableArray<byte>>.Empty
-                .Add(ChocoboWorldMusic.Travel, ReadMusicStream(pe, 0x29D54, 0x29D5C))
-                .Add(ChocoboWorldMusic.Battle, ReadMusicStream(pe, 0x1A15C, 0x1A160))
+            InstrumentBankPath = instrumentBankPath,
+            InstrumentBank = bank,
+            MusicStreams = musicStreams
         };
     }
 

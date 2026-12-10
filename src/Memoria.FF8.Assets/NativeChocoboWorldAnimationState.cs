@@ -72,14 +72,24 @@ public static class NativeChocoboWorldAnimationState
         {
             return null;
         }
+        using PEReader pe = new(new MemoryStream(executable, writable: false));
+        return TryReadReadinessTicks(new ChocoboWorldDisplayData(pe), nativeWorld, selectedBank, channelIndex);
+    }
+
+    /// <summary>Reads an imported channel against the animation tables selected for this journey.</summary>
+    public static int? TryReadReadinessTicks(ChocoboWorldDisplayData displayData, ReadOnlySpan<byte> nativeWorld, int selectedBank, int channelIndex)
+    {
+        if (nativeWorld.Length != BankSize * 2 || (uint)selectedBank > 1 || (uint)channelIndex >= (BankSize - AnimationOffset) / ChannelSize)
+        {
+            return null;
+        }
         ReadOnlySpan<byte> channel = nativeWorld.Slice(selectedBank * BankSize + AnimationOffset + channelIndex * ChannelSize, ChannelSize);
         uint resourceAddress = BinaryPrimitives.ReadUInt32LittleEndian(channel);
         if (resourceAddress == 0)
         {
             return 0;
         }
-        using PEReader pe = new(new MemoryStream(executable, writable: false));
-        return ReadActiveChannelReadiness(channel, ReadClips(pe, resourceAddress));
+        return ReadActiveChannelReadiness(channel, displayData.Bank(resourceAddress));
     }
 
     internal static ReadOnlySpan<byte> ReadClips(PEReader pe, uint resourceAddress)

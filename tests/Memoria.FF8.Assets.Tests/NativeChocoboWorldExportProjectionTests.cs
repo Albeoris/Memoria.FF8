@@ -90,6 +90,10 @@ public sealed class NativeChocoboWorldExportProjectionTests
         Assert.Equal(6, NativeChocoboWorldAnimationState.TryReadReadinessTicks(executable!, waking, selectedBank: 0, channelIndex: 0));
         Assert.Equal(7, NativeChocoboWorldAnimationState.TryReadReadinessTicks(executable!, waking, selectedBank: 1, channelIndex: 0));
         Assert.Equal(0, NativeChocoboWorldAnimationState.TryReadReadinessTicks(executable!, waking, selectedBank: 0, channelIndex: 3));
+        var display = NativeChocoboWorldPresentationReader.TryRead(executable!)!.DisplayData!;
+        Assert.Equal(6, NativeChocoboWorldAnimationState.TryReadReadinessTicks(display, waking, selectedBank: 0, channelIndex: 0));
+        Assert.Equal(7, NativeChocoboWorldAnimationState.TryReadReadinessTicks(display, waking, selectedBank: 1, channelIndex: 0));
+        Assert.Equal(0, NativeChocoboWorldAnimationState.TryReadReadinessTicks(display, waking, selectedBank: 0, channelIndex: 3));
         byte[] sample = NativeChocoboWorldExportProjection.WithClassicAnimation(CreateImage(1, 0));
         sample[138]--;
         Assert.Equal(sample, NativeChocoboWorldExportProjection.WithClassicAnimation(sample, executable));

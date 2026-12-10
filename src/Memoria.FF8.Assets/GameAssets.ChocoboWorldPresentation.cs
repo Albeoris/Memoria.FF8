@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using Memoria.FF8.Audio;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
@@ -23,6 +24,10 @@ public enum ChocoboWorldMusic
 /// <summary>Read-only snapshots of selected presentation resources.</summary>
 public sealed partial class ChocoboWorldPresentationAssets
 {
+    public const int MusicTicksPerQuarter = 480;
+    public string? InstrumentBankPath { get; internal init; }
+    public SegmentMusicBank? InstrumentBank { get; internal init; }
+
     private readonly ImmutableDictionary<int, ChocoboWorldBitmap> frames;
     private readonly ImmutableDictionary<int, ImmutableArray<byte>> waves;
     private ImmutableHashSet<int> WaveReplacements { get; init; } = [];
@@ -57,12 +62,12 @@ public sealed partial class ChocoboWorldPresentationAssets
         return key is { } address ? MusicReplacements.GetValueOrDefault(address) : null;
     }
 
-    internal static ChocoboWorldPresentationAssets? Overlay(ChocoboWorldPresentationAssets? original, IEnumerable<EncodedResource> selected)
+    internal static ChocoboWorldPresentationAssets Overlay(ChocoboWorldPresentationAssets original, IEnumerable<EncodedResource> selected)
     {
-        var frames = (original?.frames ?? ImmutableDictionary<int, ChocoboWorldBitmap>.Empty).ToBuilder();
-        var waves = (original?.waves ?? ImmutableDictionary<int, ImmutableArray<byte>>.Empty).ToBuilder();
-        var waveReplacements = (original?.WaveReplacements ?? ImmutableHashSet<int>.Empty).ToBuilder();
-        var musicReplacements = (original?.MusicReplacements ?? ImmutableDictionary<ResourceKey, ResourceContent>.Empty).ToBuilder();
+        var frames = original.frames.ToBuilder();
+        var waves = original.waves.ToBuilder();
+        var waveReplacements = original.WaveReplacements.ToBuilder();
+        var musicReplacements = original.MusicReplacements.ToBuilder();
         foreach (EncodedResource resource in selected)
         {
             if (ChocoboWorldPresentationResource.TryFrameId(resource.Key, out int frameId))
@@ -86,18 +91,15 @@ public sealed partial class ChocoboWorldPresentationAssets
                 musicReplacements[resource.Key] = resource.Content;
             }
         }
-        var musicStreams = original?.MusicStreams ?? ImmutableDictionary<ChocoboWorldMusic, ImmutableArray<byte>>.Empty;
-        if (frames.Count == 0 && waves.Count == 0 && musicStreams.IsEmpty && musicReplacements.Count == 0)
-        {
-            return null;
-        }
         return new(frames.ToImmutable(), waves.ToImmutable())
         {
-            MusicStreams = musicStreams,
+            MusicStreams = original.MusicStreams,
             MusicReplacements = musicReplacements.ToImmutable(),
             WaveReplacements = waveReplacements.ToImmutable(),
-            DisplayData = original?.DisplayData,
-            CompanionDirectory = original?.CompanionDirectory
+            DisplayData = original.DisplayData,
+            CompanionDirectory = original.CompanionDirectory,
+            InstrumentBankPath = original.InstrumentBankPath,
+            InstrumentBank = original.InstrumentBank
         };
     }
 
@@ -126,22 +128,12 @@ public sealed partial class GameAssets
 
     internal static ChocoboPresentationText? ChocoboWorldRequirementText(string gameDirectory, string? configuredExecutable)
     {
-        string? executable = FindChocoboWorldExecutable(gameDirectory, configuredExecutable);
-        if (File.Exists(Path.Combine(gameDirectory, "main.zzz")))
-        {
-            return FindChocoboWorldInstrumentBank(Path.GetDirectoryName(executable)) is null ? ChocoboText.Create("chocobo.journey.required-files") : null;
-        }
-        return executable is null ? ChocoboText.Create("chocobo.journey.required-companion") : null;
-    }
-
-    internal static string? FindChocoboWorldInstrumentBank(string? companionDirectory)
-    {
-        if (companionDirectory is null)
+        if (ReadChocoboWorldCompanion(gameDirectory, configuredExecutable) is not null)
         {
             return null;
         }
-        string bank = Path.Combine(companionDirectory, "Data", "Music", "dmusic", "FF8.dls");
-        return File.Exists(bank) ? bank : null;
+        bool remastered = File.Exists(Path.Combine(gameDirectory, "main.zzz"));
+        return ChocoboText.Create(remastered ? "chocobo.journey.required-files" : "chocobo.journey.required-companion");
     }
 
     /// <summary>Finds the recognized companion executable beside the game, at the configured path, or in a sibling Classic installation.</summary>
@@ -156,7 +148,7 @@ public sealed partial class GameAssets
             NativeChocoboWorldPresentationReader.TryReadRecognizedExecutable(executable) is null ? null : executable);
     }
 
-    /// <summary>Resolves published presentation replacements and any recognized game installation resources.</summary>
+    /// <summary>Reads one complete companion installation and applies the selected presentation replacements.</summary>
     public ChocoboWorldPresentationAssets? ReadChocoboWorldPresentationAssets()
     {
         return ReadChocoboWorldPresentationAssets(Environment.GetEnvironmentVariable(ChocoboWorldExecutableVariable));
@@ -164,8 +156,21 @@ public sealed partial class GameAssets
 
     internal ChocoboWorldPresentationAssets? ReadChocoboWorldPresentationAssets(string? configuredExecutable)
     {
-        ChocoboWorldPresentationAssets? original = SelectCompanionExecutable(GameDirectory, configuredExecutable, NativeChocoboWorldPresentationReader.TryRead);
-        return ChocoboWorldPresentationAssets.Overlay(original, resources.CaptureEncodedResources());
+        ChocoboWorldPresentationAssets? original = ReadChocoboWorldCompanion(GameDirectory, configuredExecutable);
+        return original is null ? null : ChocoboWorldPresentationAssets.Overlay(original, resources.CaptureEncodedResources());
+    }
+
+    private static ChocoboWorldPresentationAssets? ReadChocoboWorldCompanion(string directory, string? configuredExecutable)
+    {
+        return SelectCompanionExecutable(directory, configuredExecutable, executable =>
+        {
+            if (Path.GetDirectoryName(executable) is not { } companionDirectory)
+            {
+                return null;
+            }
+            string bank = Path.Combine(companionDirectory, "Data", "Music", "dmusic", "FF8.dls");
+            return File.Exists(bank) ? NativeChocoboWorldPresentationReader.TryRead(executable, bank) : null;
+        });
     }
 
     private static T? SelectCompanionExecutable<T>(string directory, string? configuredExecutable, Func<string, T?> read) where T : class

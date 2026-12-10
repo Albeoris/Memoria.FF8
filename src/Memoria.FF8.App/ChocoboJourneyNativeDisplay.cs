@@ -68,7 +68,7 @@ internal sealed partial class ChocoboJourneyNativeDisplay(ChocoboWorldPresentati
 
     private void SetScene(ChocoboWorldPlayState play, Span<byte> target)
     {
-        NativeChocoboWorldExportProjection.InitializeChannels(play.World.AsSpan(), target);
+        NativeChocoboWorldExportProjection.InitializeChannels(play.World.AsSpan(), target, data);
         if (play.Phase == ChocoboWorldPhase.Status && play.StatusPage == 0)
         {
             Set(target.Slice(16, 16), StatusBank, (byte)(play.Facing + 1));

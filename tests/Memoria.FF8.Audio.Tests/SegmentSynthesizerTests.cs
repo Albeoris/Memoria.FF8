@@ -196,6 +196,10 @@ public sealed class SegmentSynthesizerTests
     {
         Assert.Throws<InvalidDataException>(() => RiffChunk.Read("RIFF\u007f\u007f\u007f\u007fDMSG"u8.ToArray(), "DMSG"));
         Assert.Throws<InvalidDataException>(() => AudioFixtures.Segment(loopEnd: 769));
+        byte[] bank = AudioFixtures.BankBytes();
+        int table = RiffChunk.Read(bank, "DLS ").Required("ptbl").Offset + 8;
+        bank.AsSpan(table, sizeof(uint)).Clear();
+        Assert.Throws<InvalidDataException>(() => new DlsBank(bank));
     }
 
     private static double Render(SegmentSynthesizer synth, int frames)

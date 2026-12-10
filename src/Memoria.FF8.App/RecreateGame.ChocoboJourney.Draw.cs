@@ -13,7 +13,6 @@ internal sealed partial class RecreateGame
     private readonly Color[] chocoboJourneyPixels = new Color[32 * 32];
     private Texture2D? chocoboJourneyTexture;
     private Texture2D? chocoboJourneyMapTexture;
-    private ChocoboWorldPresentationAssets? chocoboJourneyResources;
     private ChocoboJourneyNativeDisplay? chocoboNativeDisplay;
 
     private ChocoboWorldPresentationAssets ReadChocoboJourneyResources()
@@ -34,7 +33,7 @@ internal sealed partial class RecreateGame
             }
             throw;
         }
-        if (selected?.DisplayData is null || remastered && ChocoboInstrumentBank(selected) is null)
+        if (selected?.DisplayData is null || selected.InstrumentBank is null)
         {
             throw ChocoboText.Create(remastered ? "chocobo.journey.required-files" : "chocobo.journey.required-companion").InvalidOperation();
         }

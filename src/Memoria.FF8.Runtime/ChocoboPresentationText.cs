@@ -111,7 +111,7 @@ public static class ChocoboText
         ["chocobo.journey.attach.help"] = "Boko is already away. Choose the companion save for this journey.",
         ["chocobo.journey.boundary"] = "Open the journey from the regular field or world map menu.",
         ["chocobo.journey.required-files"] = "Copy both files from English Steam FFVIII Classic to the same paths in FFVIII Remastered: Chocobo_EN.exe in the game folder and Data/Music/dmusic/FF8.dls. Then try again.",
-        ["chocobo.journey.required-companion"] = "Restore Chocobo_EN.exe from the English Steam version of FFVIII Classic to the main FFVIII Classic game folder, then try again.",
+        ["chocobo.journey.required-companion"] = "Restore both files from English Steam FFVIII Classic in your Classic game folder, then try again. The required paths are Chocobo_EN.exe and Data/Music/dmusic/FF8.dls.",
         ["chocobo.journey.home.finds"] = "Finds \u00b7 A {0}   B {1}   C {2}   D {3}",
         ["chocobo.journey.home.status"] = "{0} \u00b7 Level {1}",
         ["chocobo.journey.locked"] = "Meet Boko in a Chocobo Forest to begin.",
