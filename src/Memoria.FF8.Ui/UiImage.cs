@@ -30,7 +30,9 @@ public enum UiImageKind
     Weapon,
     WeaponVariant,
     StatusSymbol,
-    Meteor
+    Meteor,
+    // Mod-supplied battle/portraits/c0mNNN.png; Id is the original monster model.
+    EnemyPortrait
 }
 
 /// <summary>Stable artwork identity, independent of translated or player-assigned display names.</summary>

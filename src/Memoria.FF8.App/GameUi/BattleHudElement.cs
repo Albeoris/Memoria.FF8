@@ -108,6 +108,7 @@ internal sealed partial class BattleHudElement : UiElement
         {
             battleMessageBounds = TopMessagePopup.Draw(canvas, theme, battleMessage, Bounds, controller.PopupFontSize, controller.PopupFontFamily, controller.BattlePresentationSeconds);
         }
+        DrawTurnOrder(canvas, theme, session);
         BattleCombatant? selectedActor = controller.SelectedActor;
         bool canAttack = !controller.CommandMenuHidden && selectedActor is not null && session.Outcome == BattleOutcome.Active;
         bool targetsVisible = !controller.CommandMenuHidden && session.Outcome == BattleOutcome.Active && controller.SelectingTarget;
@@ -317,7 +318,12 @@ internal sealed partial class BattleHudElement : UiElement
         {
             (atbBounds, hpBounds) = DrawExpandedVitals(canvas, theme, expandedRow, label, hp, maximumHp, nameColor, hpColor);
         }
-        DrawGauge(canvas, atbBounds, gauge, ready, shownAlive, cast is not null, gaugeStatus);
+        // The ATB gauges setting can hide the party gauge; a charging GF gauge stays visible because Boost timing reads it.
+        bool hideAtb = controller.AtbGaugeMode == BattleAtbGaugeMode.Off || controller.AtbGaugeMode == BattleAtbGaugeMode.HiddenInTurnBased && session.Mode == BattleAtbMode.TurnBased;
+        if (cast is not null || !hideAtb)
+        {
+            DrawGauge(canvas, atbBounds, gauge, ready, shownAlive, cast is not null, gaugeStatus);
+        }
         if (drewPartyHpGauges && theme is VectorUiTheme vector)
         {
             DrawHpGauge(canvas, vector, hpBounds, actor, cast, form, presented, hp);

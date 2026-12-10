@@ -116,6 +116,11 @@ public sealed partial class MenuController
             (_, "Off") => SystemText("setting.value.off", "Off"),
             ("Achievement progress", nameof(AchievementNotificationMode.Unlocks)) => "Unlocks only",
             ("Achievement progress", nameof(AchievementNotificationMode.Progress)) => "Full progress",
+            ("Turn order position", nameof(BattleTurnOrderPosition.TopLeft)) => "Top left",
+            ("Turn order position", nameof(BattleTurnOrderPosition.TopRight)) => "Top right",
+            ("Turn order position", nameof(BattleTurnOrderPosition.BottomLeft)) => "Bottom left",
+            ("Turn order position", nameof(BattleTurnOrderPosition.BottomRight)) => "Bottom right",
+            ("ATB gauges", nameof(BattleAtbGaugeMode.HiddenInTurnBased)) => "Hidden in Turn-Based",
             _ => original
         };
         return identity is null || index < 0 ? fallback : SystemText("setting." + identity + ".option." + index.ToString(System.Globalization.CultureInfo.InvariantCulture), fallback);

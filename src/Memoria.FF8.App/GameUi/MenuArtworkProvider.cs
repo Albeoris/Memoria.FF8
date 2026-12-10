@@ -9,7 +9,7 @@ using System.Collections.Immutable;
 namespace Memoria.FF8.GameUi;
 
 /// <summary>Loads original artwork on demand; menu panels remain procedural.</summary>
-internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService? resources = null, Func<int, ModFile?>? findItemUseImage = null, Func<int, (CrossoverCardDefinition Definition, PixelImage? Front)?>? readCrossoverCardArt = null)
+internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService? resources = null, Func<int, ModFile?>? findItemUseImage = null, Func<int, (CrossoverCardDefinition Definition, PixelImage? Front)?>? readCrossoverCardArt = null, Func<int, ModFile?>? findEnemyPortrait = null)
 {
     private NativeMenuArtwork? portraits;
     private CardArtwork? cards;
@@ -50,7 +50,7 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
 
     internal static bool IsCardImage(UiImageSource source) => source.Kind is UiImageKind.TripleTriadCapture or UiImageKind.TripleTriadOutcome or UiImageKind.Card or UiImageKind.CardElement or UiImageKind.CardFace or UiImageKind.CardFaceGrayscale or UiImageKind.CardBack or UiImageKind.TripleTriadBackground or UiImageKind.TripleTriadBoardBackground;
 
-    internal static bool IsResourceImage(UiImageSource source) => IsCardImage(source) || source.Kind is UiImageKind.CharacterPortrait or UiImageKind.CharacterPortraitGrayscale or UiImageKind.GuardianForcePortrait or UiImageKind.GuardianForcePortraitGrayscale or UiImageKind.AngeloPortrait or UiImageKind.ChocoboPortrait or UiImageKind.GrieverPortrait or UiImageKind.Icon or UiImageKind.NativeTutorialPage or UiImageKind.Magazine or UiImageKind.MagazineButton or UiImageKind.ControllerButton or UiImageKind.ItemUseImage;
+    internal static bool IsResourceImage(UiImageSource source) => IsCardImage(source) || source.Kind is UiImageKind.CharacterPortrait or UiImageKind.CharacterPortraitGrayscale or UiImageKind.GuardianForcePortrait or UiImageKind.GuardianForcePortraitGrayscale or UiImageKind.AngeloPortrait or UiImageKind.ChocoboPortrait or UiImageKind.GrieverPortrait or UiImageKind.Icon or UiImageKind.NativeTutorialPage or UiImageKind.Magazine or UiImageKind.MagazineButton or UiImageKind.ControllerButton or UiImageKind.ItemUseImage or UiImageKind.EnemyPortrait;
 
     internal PixelImage? FindPreparedBattleIcon(UiImageSource source)
     {
@@ -138,8 +138,28 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             UiImageKind.Weapon or UiImageKind.WeaponVariant => WeaponIconAtlas.ReadIcon(source),
             UiImageKind.MagazineButton => Portraits.GetOriginalButtonIcon(source.Id),
             UiImageKind.ItemUseImage => ModImageDecoder.Decode(findItemUseImage?.Invoke(source.Id) ?? throw new NotSupportedException($"Use image is unavailable for inventory item {source.Id}.")).Image,
+            UiImageKind.EnemyPortrait => ReadEnemyPortrait(source.Id),
             _ => throw new NotSupportedException($"Unsupported menu artwork kind {source.Kind}.")
         };
+    }
+
+    private PixelImage ReadEnemyPortrait(int modelId)
+    {
+        ModFile? file = findEnemyPortrait?.Invoke(modelId);
+        if (file is null)
+        {
+            return new PixelImage(1, 1);
+        }
+        try
+        {
+            return ModImageDecoder.Decode(file).Image;
+        }
+        catch (Exception error) when (error is ModTextureLoadException or IOException)
+        {
+            // A broken portrait must never stop a battle; the row keeps its name and an empty portrait slot.
+            Console.Error.WriteLine($"Enemy portrait {file.PackageId}/{file.RelativePath} could not be decoded: {error.Message}");
+            return new PixelImage(1, 1);
+        }
     }
 
     private static PixelImage ReadSilverCrest()

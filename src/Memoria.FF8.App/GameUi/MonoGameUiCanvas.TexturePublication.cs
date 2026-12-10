@@ -35,7 +35,7 @@ internal sealed partial class MonoGameUiCanvas
             return new TexturePublication(() => artworkGeneration = nextGeneration, () => { });
         }
         ResourceService inspection = prepared.CreateInspectionService();
-        MenuArtworkProvider provider = new(gameDirectory, inspection, findItemUseImage, readCrossoverCardArt);
+        MenuArtworkProvider provider = new(gameDirectory, inspection, findItemUseImage, readCrossoverCardArt, findEnemyPortrait);
         List<(UiImageSource Source, PixelImage Image, Texture2D Previous, Texture2D Texture)> candidates = [];
         Texture2D? stagedPointer = null;
         PixelImage? stagedPointerImage = null;
@@ -184,11 +184,12 @@ internal sealed partial class MonoGameUiCanvas
 
     private void RefreshItemImageVersion(UiImageSource source)
     {
-        if (source.Kind != UiImageKind.ItemUseImage)
+        // Mod-addressed images reload when their providing file changes.
+        if (source.Kind is not (UiImageKind.ItemUseImage or UiImageKind.EnemyPortrait))
         {
             return;
         }
-        var file = findItemUseImage?.Invoke(source.Id);
+        var file = source.Kind == UiImageKind.ItemUseImage ? findItemUseImage?.Invoke(source.Id) : findEnemyPortrait?.Invoke(source.Id);
         var current = (file?.PackageId ?? "", file?.RelativePath ?? "", file?.Revision ?? -1);
         if (itemImageVersions.TryGetValue(source, out var previous) && previous != current && images.Remove(source, out Texture2D? texture))
         {

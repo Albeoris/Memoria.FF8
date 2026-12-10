@@ -109,6 +109,9 @@ public static class MenuDemoData
             data.Settings[setting.Id] = setting.Values[0];
         }
         data.Settings["Scan hints"] = nameof(BattleScanHintMode.Targets);
+        data.Settings["Turn order"] = nameof(BattleTurnOrderMode.Portraits);
+        data.Settings["Turn order position"] = nameof(BattleTurnOrderPosition.TopLeft);
+        data.Settings["ATB gauges"] = nameof(BattleAtbGaugeMode.On);
         data.Settings["Achievement progress"] = nameof(AchievementNotificationMode.Unlocks);
         data.Settings["Triple Triad width"] = "3";
         data.Settings["Triple Triad height"] = "3";
@@ -208,8 +211,11 @@ public static class MenuSettings
         new("Show FPS", "Show presentation FPS and visual Changes/s. A static scene can present frames while Changes/s is zero.", ["Off", "On"]),
         new("Enemy spell names", "Show brief names of spells and abilities used by enemies. Off by default; shared by all saves.", ["Off", "On"]),
         new("Battle HP gauges", SystemTextCatalog.Defaults["setting.battle-hp-gauges.help"], ["Off", "On"]),
+        new("ATB gauges", SystemTextCatalog.Defaults["setting.atb-gauges.help"], ["On", "HiddenInTurnBased", "Off"]),
         new("Highlight HP changes", SystemTextCatalog.Defaults["setting.battle-hp-changes.help"], ["Off", "On"]),
         new("Scan hints", SystemTextCatalog.Defaults["setting.scan-hints.help"], ["Off", "Targets", "Full"]),
+        new("Turn order", SystemTextCatalog.Defaults["setting.turn-order.help"], ["Off", "Names", "Portraits"]),
+        new("Turn order position", SystemTextCatalog.Defaults["setting.turn-order-position.help"], ["TopLeft", "TopRight", "BottomLeft", "BottomRight"]),
         new("Achievement progress", "Choose which achievement notifications appear during play. Achievements are tracked in all modes.", Enum.GetNames<AchievementNotificationMode>()),
         new("Window mode", "Choose a resizable window or borderless full-screen display. Alt+Enter toggles the mode. Shared across saves and retained across launches.", ["Windowed", "Borderless"]),
         new("On focus loss", SystemTextCatalog.Defaults["setting.focus-loss.help"], ["Pause", "Keep running"]),

@@ -30,6 +30,20 @@ setting.enemy-spell-names	Show enemy ability names	Afficher le nom des attaques 
 setting.battle-hp-gauges	Battle HP gauges	Jauges de HP en combat	KP-Balken im Kampf	Barre HP in battaglia	Barras de VIT en combate	バトル中のHPゲージ	Шкалы HP в бою
 setting.battle-hp-changes	Highlight HP changes	Mettre en évidence les variations de HP	KP-Änderungen hervorheben	Evidenzia le variazioni di HP	Resaltar cambios de VIT	HPの増減を強調	Подсвечивать изменения HP
 setting.scan-hints	Scan hints	Aide après Scan	Tipps nach Analyse	Suggerimenti dopo Scan	Ayuda tras Libra	ライブラ後のヒント	Подсказки после Сканирования
+setting.turn-order	Turn order	Ordre des tours	Zugreihenfolge	Ordine dei turni	Orden de turnos	行動順	Порядок ходов
+setting.turn-order.option.0	Off	Désactivé	AUS	Spento	Apagado	オフ	Выключено
+setting.turn-order.option.1	Names	Noms	Namen	Nomi	Nombres	名前	Имена
+setting.turn-order.option.2	Portraits	Portraits	Porträts	Ritratti	Retratos	顔グラフィック	Портреты
+setting.turn-order-position	Turn order position	Position de l’ordre des tours	Position der Zugreihenfolge	Posizione dell’ordine dei turni	Posición del orden de turnos	行動順の位置	Положение порядка ходов
+setting.turn-order-position.option.0	Top left	En haut à gauche	Oben links	In alto a sinistra	Arriba a la izquierda	左上	Слева вверху
+setting.turn-order-position.option.1	Top right	En haut à droite	Oben rechts	In alto a destra	Arriba a la derecha	右上	Справа вверху
+setting.turn-order-position.option.2	Bottom left	En bas à gauche	Unten links	In basso a sinistra	Abajo a la izquierda	左下	Слева внизу
+setting.turn-order-position.option.3	Bottom right	En bas à droite	Unten rechts	In basso a destra	Abajo a la derecha	右下	Справа внизу
+setting.atb-gauges	ATB gauges	Jauges ATB	ATB-Balken	Barre ATB	Barras ATB	ATBゲージ	Шкалы ATB
+setting.atb-gauges.option.0	On	Oui	Ein	Sì	Sí	オン	Вкл.
+setting.atb-gauges.option.1	Hidden in Turn-Based	Masquées au tour par tour	Rundenbasiert ausgeblendet	Nascoste a turni	Ocultas por turnos	ターン制では非表示	Скрыты в пошаговом
+setting.atb-gauges.option.2	Off	Non	Aus	No	No	オフ	Выкл.
+battle.hud.turn-order	ORDER	ORDRE	REIHENFOLGE	ORDINE	ORDEN	行動順	ПОРЯДОК
 setting.text-font-source	Font source	Source des polices	Schriftquelle	Origine dei caratteri	Origen de las fuentes	フォントの種類	Источник шрифтов
 setting.text-layout	Text layout	Mise en page du texte	Textlayout	Impaginazione del testo	Distribución del texto	テキストのレイアウト	Компоновка текста
 setting.native-font-profile	Original font profile	Profil de police d’origine	Original-Schriftprofil	Profilo dei caratteri originali	Perfil de la fuente original	オリジナルフォント設定	Профиль оригинального шрифта

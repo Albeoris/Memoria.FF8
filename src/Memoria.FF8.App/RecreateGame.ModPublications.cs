@@ -200,7 +200,7 @@ internal sealed partial class RecreateGame
         MonoGameUiCanvas? previousCanvas = uiCanvas;
         MenuController? previousMenus = gameMenus;
         var previousTutorialCatalogs = nativeTutorialMenuCatalogs;
-        MonoGameUiCanvas nextCanvas = new(GraphicsDevice, batch, pixel, text, options.GameDirectory, selected.Resources, itemId => FindInventoryItemOverride(itemId)?.Use?.Image, ReadCrossoverCardArtwork);
+        MonoGameUiCanvas nextCanvas = new(GraphicsDevice, batch, pixel, text, options.GameDirectory, selected.Resources, itemId => FindInventoryItemOverride(itemId)?.Use?.Image, ReadCrossoverCardArtwork, FindEnemyPortrait);
         bool libraryTransferred = false;
         try
         {

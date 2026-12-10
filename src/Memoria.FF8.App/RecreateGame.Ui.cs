@@ -54,7 +54,7 @@ internal sealed partial class RecreateGame
     {
         newGameMagicPreferences = newGameMagicPreferences with { ChocoboWorldMode = DefaultChocoboWorldMode };
         session.Restore(ChocoboWorldSettings.Migrate(session.State, resourceHost!.Resources.Source.Edition));
-        uiCanvas = new MonoGameUiCanvas(GraphicsDevice, batch, pixel, text, options.GameDirectory, resourceHost?.Resources, itemId => FindInventoryItemOverride(itemId)?.Use?.Image, ReadCrossoverCardArtwork);
+        uiCanvas = new MonoGameUiCanvas(GraphicsDevice, batch, pixel, text, options.GameDirectory, resourceHost?.Resources, itemId => FindInventoryItemOverride(itemId)?.Use?.Image, ReadCrossoverCardArtwork, FindEnemyPortrait);
         if (!File.Exists(UiPreferencesPath))
         {
             uiPreferences.Save(UiPreferencesPath);
@@ -224,6 +224,12 @@ internal sealed partial class RecreateGame
         gameMenus?.PopulateHostSettingValues(data, ["Battle HP gauges", "Highlight HP changes"]);
         data.Settings["Scan hints"] = uiPreferences.BattleScanHints.ToString();
         data.SupportedActions.Add("config:Scan hints");
+        data.Settings["Turn order"] = uiPreferences.BattleTurnOrder.ToString();
+        data.SupportedActions.Add("config:Turn order");
+        data.Settings["Turn order position"] = uiPreferences.BattleTurnOrderPosition.ToString();
+        data.SupportedActions.Add("config:Turn order position");
+        data.Settings["ATB gauges"] = uiPreferences.BattleAtbGauges.ToString();
+        data.SupportedActions.Add("config:ATB gauges");
         data.Settings["Quick saves"] = uiPreferences.QuickSaveCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
         data.Settings["Achievement progress"] = uiPreferences.AchievementNotifications.ToString();
         data.SupportedActions.Add("config:Achievement progress");
@@ -1355,6 +1361,9 @@ internal sealed partial class RecreateGame
     }
 
     private ItemOverride? FindInventoryItemOverride(int itemId) => resourceHost?.ItemOverrides.Find(itemId);
+
+    // Read from the live catalog at draw time, so enabling or reordering a portrait pack applies without a restart.
+    private ModFile? FindEnemyPortrait(int modelId) => resourceHost?.Mods.Catalog is { } catalog ? EnemyPortraitMods.Find(catalog, modelId) : null;
 
     private void DrawGameUi(Rectangle bounds)
     {
