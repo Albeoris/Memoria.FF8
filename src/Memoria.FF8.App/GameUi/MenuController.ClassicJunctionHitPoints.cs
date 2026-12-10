@@ -32,7 +32,7 @@ public sealed partial class MenuController
     private bool PrepareClassicJunctionMutation(MenuAction action, out NativeCharacterVitals? before)
     {
         before = null;
-        if (!IsClassicJunctionScreen || action.Kind is not ("junction-gf" or "junction-gf-reassign" or "junction-magic" or "junction-magic-reassign" or "junction-off" or "junction-auto" or "junction-command" or "junction-ability"))
+        if (!IsClassicJunctionScreen || !IsJunctionMutation(action))
         {
             return true;
         }

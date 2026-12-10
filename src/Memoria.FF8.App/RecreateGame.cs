@@ -207,7 +207,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             {
                 SuspendRecordedBattle();
             }
-            if (updated && physicalInput.CanRead && !userPaused && !capturingControls && !fieldFaulted && !fieldRenderFaulted && gameMenus?.IsOpen != true && !saveMenu.IsOpen && pendingCapture is null && battleEntryTransition is null && !playerLoadTransition.Active && worldTransfer is null)
+            if (updated && physicalInput.CanRead && !userPaused && !capturingControls && !fieldFaulted && !fieldRenderFaulted && gameMenus?.IsOpen != true && playerMenuTransition is null && !saveMenu.IsOpen && pendingCapture is null && battleEntryTransition is null && !playerLoadTransition.Active && worldTransfer is null)
             {
                 NativeVibrationProcessState? vibration = InFf7 ? ff7Scene?.VibrationProcess : debugBattle is null ? session.State.VibrationProcess : debugBattle.NativeVibrationProcess;
                 controllerFeedback?.Update(vibration, keyboard.Profile.Controller);
@@ -404,6 +404,13 @@ internal sealed partial class RecreateGame : GamePresentationHost
             }
             SynchronizeFieldAudioPause();
             UpdateModLibraryNotifications();
+            if (UpdatePlayerMenuTransition(gameTime.ElapsedGameTime))
+            {
+                presentationTiming.DiscardPendingTime();
+                fieldAudio?.Update();
+                base.Update(gameTime);
+                return true;
+            }
             UpdateDisplayFrame(gameTime);
             SynchronizeFieldVoices();
             return true;
@@ -484,6 +491,14 @@ internal sealed partial class RecreateGame : GamePresentationHost
         keyboard.NativeButtonsOwnInput = !ErrorReportOwnsInput && DuelOwnsInput;
         EventEngine? scriptedField = ScriptedFieldInputOwner;
         InputFrame input = keyboard.Read(keys, pad, acceptsInput && !capturing, scriptedField?.Scene);
+        if (playerMenuTransition is not null)
+        {
+            keyboard.SuppressHeldUiInput();
+            fieldAudio?.Update();
+            base.Update(gameTime);
+            metrics.Update(updateStarted);
+            return;
+        }
         var currentMovieIdentity = (session.State.FieldId, session.State.MovieIndex, session.State.MovieSource);
         if (session.State.Scene != SceneKind.Movie || movieSkipIdentity != currentMovieIdentity || !acceptsInput)
         {
@@ -1458,6 +1473,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         EndStartup();
         ClearBattlePresentation();
         sceneInspector = null;
+        ResetPlayerMenuTransition();
         gameMenus?.Close();
         nativeNamePrompt = null;
         queuedEntityName = null;

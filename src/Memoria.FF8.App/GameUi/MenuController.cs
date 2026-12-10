@@ -55,6 +55,7 @@ public sealed partial class MenuController
     }
 
     public bool IsOpen { get; private set; }
+    internal int SessionVersion { get; private set; }
     internal bool IsDebugRoomOpen => IsOpen && (ScreenId == "debug-room" || _history.Contains("debug-room"));
     internal bool ShowMainScreenTitle { get; init; }
     public event Action? BattleDebugRequested;
@@ -63,6 +64,7 @@ public sealed partial class MenuController
     public event Action? ReturnToTitleRequested;
     public event Action<string>? ScreenOpened;
     public event Action<MenuSound>? SoundRequested;
+    internal Func<bool>? DeferRootClose { get; set; }
     public void SetActionSound(MenuSound sound)
     {
         actionSound = sound;
@@ -190,6 +192,7 @@ public sealed partial class MenuController
 
     public void Open(string screenId = "main", bool demo = false)
     {
+        SessionVersion++;
         CancelSliderRepeat();
         if (screenId == BattleLoadoutScreen)
         {
@@ -360,6 +363,7 @@ public sealed partial class MenuController
         }
         CancelControlsCapture();
         IsOpen = false;
+        SessionVersion++;
         CloseModPreview();
         catalogSearchEditing = false;
         _nameTarget = null;
@@ -649,6 +653,11 @@ public sealed partial class MenuController
 
     public void Back()
     {
+        BackCore(playSound: true);
+    }
+
+    private void BackCore(bool playSound)
+    {
         CancelSliderRepeat();
         if (CancelMainPartyReorder())
         {
@@ -734,7 +743,10 @@ public sealed partial class MenuController
             DeleteNameCharacter();
             return;
         }
-        SoundRequested?.Invoke(MenuSound.Cancel);
+        if (playSound)
+        {
+            SoundRequested?.Invoke(MenuSound.Cancel);
+        }
         if (IsSelectingCharacter)
         {
             _characterSelectionDestination = "";
@@ -771,7 +783,10 @@ public sealed partial class MenuController
         }
         else
         {
-            Close();
+            if (DeferRootClose?.Invoke() != true)
+            {
+                Close();
+            }
         }
     }
 
@@ -1327,9 +1342,7 @@ public sealed partial class MenuController
             {
                 return;
             }
-            actionRejected = false;
-            _liveAction(action);
-            if (actionRejected)
+            if (!ApplyLiveMenuAction(action))
             {
                 return;
             }
@@ -1337,7 +1350,6 @@ public sealed partial class MenuController
             {
                 classicJunctionVisit?.ObserveMutation(junctionBefore, junctionAfter);
             }
-            _liveData = null;
             if (editedClassicGuardianForce)
             {
                 classicJunctionGuardianEditedCharacter = action.TargetId;
