@@ -6,6 +6,32 @@ public sealed class NativeBattleContactEffectTests
 {
     private static readonly BattleEnemyActorModel Target = new(new("target"));
 
+    [Theory]
+    [InlineData(false, 0x1000000u, 16)]
+    [InlineData(true, 0x1000000u, 16)]
+    [InlineData(false, 0x800000u, 19)]
+    [InlineData(true, 0x1800000u, 16)]
+    public void ContactPreservesPresentationFlagsThroughHitReactionAndResumedStanding(bool secondary, uint retained, byte standing)
+    {
+        BattlePartyActorModel owner = new(new("runner"));
+        NativeBattleGraphicsModel model = new(3) { ModelId4 = 0, Flags8 = retained, ResourceFlags44 = 1, Sequence = standing, SequenceState = new() };
+        BattleActorModels models = new([new(owner, model)]);
+        NativeBattleContactHalf half = new(owner, 4, 0, 0, 0, 100, 0);
+
+        NativeBattleContactEffectPlan plan = NativeBattleContactEffects.Plan(half, models, Rules(), 0, secondary);
+
+        Assert.Equal(retained, plan.ImmediateStatusFlags);
+        Assert.True(plan.SelectSequence);
+        NativeBattleGraphicsModel reaction = NativeBattleGraphicsModels.SelectSequence(model with { Flags8 = plan.ImmediateStatusFlags }, plan.Sequence);
+        Assert.Equal((byte)4, reaction.Sequence);
+        var (waiting, immediate) = NativeBattleGraphicsModels.PlanPlayerStanding509C80(reaction);
+        Assert.Null(immediate);
+        Assert.Equal(standing, waiting.SequenceState!.Pending3);
+        var (resumed, next) = NativeBattleGraphicsModels.PlanPlayerStanding509C80(waiting with { ResourceFlags44 = 0x40, SequenceState = waiting.SequenceState with { Pending3 = 0 } });
+        Assert.Equal(standing, next);
+        Assert.Equal(retained, resumed.Flags8);
+    }
+
     [Fact]
     public void PetrifyDefersItsVisualFlagUntilTheHitSequenceCanFinish()
     {
@@ -59,7 +85,7 @@ public sealed class NativeBattleContactEffectTests
     public void SecondaryHalfUsesDirectProjectionWithoutPrimaryGuardDeferralOrRawCoreReplacement()
     {
         NativeBattleContactHalf half = new(Target, 5, 0x40, 0, 4, 1, 0x890000);
-        NativeBattleContactEffectPlan secondary = NativeBattleContactEffects.Plan(half, Models(Model() with { Flags0 = 0, ModelId4 = null, Flags8 = null, ResourceFlags44 = null }), Rules(), 0, secondary: true);
+        NativeBattleContactEffectPlan secondary = NativeBattleContactEffects.Plan(half, Models(Model() with { Flags0 = 0, ModelId4 = null, Flags8 = 0, ResourceFlags44 = null }), Rules(), 0, secondary: true);
         Assert.True(secondary.Loaded);
         Assert.True(secondary.Secondary);
         Assert.False(secondary.DeferPetrify);

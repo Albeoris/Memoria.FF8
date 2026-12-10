@@ -69,7 +69,7 @@ public sealed partial class BattleSession
 
     private bool IsExpandedQueuedReadyInput(BattleAttackCommand command, string actorId)
     {
-        if (command.ActorId != actorId || command.RosterOperation is not null || command.NativePlayerReaction is not null)
+        if (command.ActorId != actorId || command.ExpandedAiCallback is not null || command.RosterOperation is not null || command.NativePlayerReaction is not null)
         {
             return false;
         }

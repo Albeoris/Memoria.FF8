@@ -8,6 +8,42 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class BattleHudNativeLimitTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "GameplayRegression")]
+    public void DamageCallbackPreservesSelectedLimitAndItsTarget(bool targeting)
+    {
+        BattleSession battle = Create(twoPlayers: true);
+        BattleHudController hud = Hud(battle);
+        List<MenuSound> sounds = [];
+        hud.SoundRequested += sounds.Add;
+        hud.AdvancePresentation(TimeSpan.Zero);
+        hud.Navigate(MenuInput.Right);
+        if (targeting)
+        {
+            hud.Navigate(MenuInput.Confirm);
+        }
+        string? target = hud.SelectedTarget?.Id;
+        byte crisis = battle.GetNativeLimitLevel("squall");
+        BattleCombatant actor = battle.Combatants.Single(actor => actor.Id == "squall");
+        typeof(BattleSession).GetMethod("QueueExpandedAiCallback", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(battle, [actor, 2, null]);
+
+        hud.AdvancePresentation(TimeSpan.Zero);
+        hud.BuildView();
+
+        Assert.Equal("squall", hud.SelectedActor?.Id);
+        Assert.Equal(BattleAbility.LimitBreak, hud.SelectedCommand);
+        Assert.Equal(targeting, hud.SelectingTarget);
+        Assert.Equal(target, hud.SelectedTarget?.Id);
+        Assert.Equal(crisis, battle.GetNativeLimitLevel("squall"));
+        Assert.Single(sounds, sound => sound == MenuSound.BattleLimitCursor);
+        hud.CycleCommandActor();
+        Assert.Equal("quistis", hud.SelectedActor?.Id);
+        Assert.Equal(BattleAbility.Attack, hud.SelectedCommand);
+        Assert.False(hud.SelectingTarget);
+    }
+
     [Fact]
     public void One_incompatible_family_can_be_inspected_with_reason_without_readiness_or_resource_changes()
     {

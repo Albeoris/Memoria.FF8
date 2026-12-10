@@ -37,7 +37,7 @@ public sealed partial class BattleHudController
             BattleGuardianForceCast? cast = casts.FirstOrDefault(cast => cast.ActorId == actor.Id);
             BattleGuardianFormState? form = session.GetGuardianForm(actor.Id);
             BattlePresentedVital vital = session.ReadDisplayedVital(actor.Id, cast?.Command.ActionId);
-            previousVitals.Add(actor.Id, PartyVitalsSample.Read(actor, cast, form, vital));
+            previousVitals.Add(actor.Id, PartyVitalsSample.Read(actor, cast, form, vital, session.IsCommandReady(actor.Id)));
         }
         vitalsCallback = callback + 1;
         vitalsPhase = 0;
@@ -61,7 +61,7 @@ public sealed partial class BattleHudController
 
     internal (int HitPoints, float Gauge) ReadAnimatedVitals(BattleCombatant actor, BattleGuardianForceCast? cast, BattleGuardianFormState? form, BattlePresentedVital vital)
     {
-        PartyVitalsSample current = PartyVitalsSample.Read(actor, cast, form, vital);
+        PartyVitalsSample current = PartyVitalsSample.Read(actor, cast, form, vital, session.IsCommandReady(actor.Id));
         return vitalsPhase >= 1 || vitalsCallback != session.NativeHostCallbacks || !previousVitals.TryGetValue(actor.Id, out PartyVitalsSample previous)
             ? (current.Vital.HitPoints, current.Gauge)
             : current.InterpolateFrom(previous, vitalsPhase);
@@ -70,14 +70,14 @@ public sealed partial class BattleHudController
 
 internal readonly record struct PartyVitalsSample(BattleCombatant Actor, BattleAttackCommand? Cast, int? Form, BattlePresentedVital Vital, float Gauge, bool Ready)
 {
-    public static PartyVitalsSample Read(BattleCombatant actor, BattleGuardianForceCast? cast, BattleGuardianFormState? form, BattlePresentedVital vital)
+    public static PartyVitalsSample Read(BattleCombatant actor, BattleGuardianForceCast? cast, BattleGuardianFormState? form, BattlePresentedVital vital, bool ready)
     {
         float gauge = actor.NativeAtb is { } native ? native.Current / (float)native.Maximum : actor.Atb / (float)BattleSession.AtbMaximum;
         if (cast is not null)
         {
             gauge = cast.InitialTicks == 0 ? 0 : cast.RemainingTicks / (float)cast.InitialTicks;
         }
-        return new(actor, cast?.Command, form?.GuardianForceId, vital, gauge, actor.IsReady);
+        return new(actor, cast?.Command, form?.GuardianForceId, vital, gauge, ready);
     }
 
     public (int HitPoints, float Gauge) InterpolateFrom(PartyVitalsSample previous, float phase)

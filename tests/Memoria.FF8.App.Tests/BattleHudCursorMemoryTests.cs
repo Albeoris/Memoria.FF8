@@ -2,11 +2,328 @@ using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
+using System.Reflection;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class BattleHudCursorMemoryTests
 {
+    [Theory]
+    [InlineData(BattleAbility.Attack)]
+    [InlineData(BattleAbility.Magic)]
+    [InlineData(BattleAbility.Item)]
+    [InlineData(BattleAbility.Draw)]
+    [InlineData(BattleAbility.GuardianForce)]
+    [Trait("Category", "GameplayRegression")]
+    public void PlayerSubmissionDuringDamageCallbackKeepsInternalWorkAndConsumesOneTurn(BattleAbility ability)
+    {
+        BattleSession battle = Create();
+        BattleCombatant actor = battle.Combatants.Single(actor => actor.Id == "second");
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(BattleSession).GetMethod("QueueExpandedAiCallback", flags)!.Invoke(battle, [actor, 2, null]);
+        BattleAttackCommand callback = Assert.Single(battle.QueuedActions);
+        Assert.True(battle.CanChoosePlayerCommand(actor.Id));
+
+        battle.QueueAction(actor.Id, "enemy", ability, ability == BattleAbility.Attack ? 0 : 1);
+
+        Assert.Contains(callback, battle.QueuedActions);
+        Assert.False(battle.CanChoosePlayerCommand(actor.Id));
+        Assert.Throws<InvalidOperationException>(() => battle.QueueAction(actor.Id, "enemy", ability, ability == BattleAbility.Attack ? 0 : 1));
+        actor.Atb = BattleSession.AtbMaximum;
+        Assert.False(battle.CanChoosePlayerCommand(actor.Id));
+    }
+
+    [Theory]
+    [InlineData(1, 0u)]
+    [InlineData(4, 0u)]
+    [InlineData(0x20, 0u)]
+    [InlineData(0, 1u)]
+    [InlineData(0, 8u)]
+    [InlineData(0, 0x4000u)]
+    [InlineData(0, 0x10000u)]
+    [Trait("Category", "GameplayRegression")]
+    public void ActualLostEligibilityStillRelinquishesFocusDuringDamageCallback(ushort saved, uint status)
+    {
+        BattleSession battle = Create();
+        BattleHudController hud = Hud(battle, _ => { });
+        hud.SelectParty("second");
+        OpenCommand(hud, BattleAbility.Magic);
+        BattleCombatant actor = battle.Combatants.Single(actor => actor.Id == "second");
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(BattleSession).GetMethod("QueueExpandedAiCallback", flags)!.Invoke(battle, [actor, 2, null]);
+        actor.NativeStatus0 = saved;
+        actor.NativeStatus1 = status;
+
+        hud.AdvancePresentation(TimeSpan.Zero);
+
+        Assert.False(battle.CanChoosePlayerCommand(actor.Id));
+        Assert.Equal("first", hud.SelectedActor?.Id);
+        Assert.False(hud.SelectingAction);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "GameplayRegression")]
+    public void DamageCallbackDoesNotConsumeReadyCommandOwnership(bool targeting)
+    {
+        BattleSession battle = Create();
+        BattleHudController hud = Hud(battle, _ => { });
+        hud.SelectParty("second");
+        List<MenuSound> sounds = [];
+        hud.SoundRequested += sounds.Add;
+        hud.AdvancePresentation(TimeSpan.Zero);
+        OpenCommand(hud, BattleAbility.Magic);
+        hud.Navigate(MenuInput.Down);
+        if (targeting)
+        {
+            hud.Choose(1);
+        }
+        BattleCombatant actor = battle.Combatants.Single(actor => actor.Id == "second");
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(BattleSession).GetMethod("BeginNativeReactionBatch", flags)!.Invoke(battle, null);
+        typeof(BattleSession).GetMethod("QueueNativeReaction", flags)!.Invoke(battle, [actor, 2]);
+        typeof(BattleSession).GetMethod("FlushExpandedEnemyReactions", flags)!.Invoke(battle, null);
+        Assert.Equal((byte)2, Assert.Single(battle.QueuedActions).ExpandedAiCallback!.Stage);
+        Assert.Equal(BattleSession.AtbMaximum, actor.Atb);
+
+        hud.AdvancePresentation(TimeSpan.Zero);
+        hud.BuildView();
+
+        Assert.Equal("second", hud.SelectedActor?.Id);
+        Assert.True(hud.SelectingAction);
+        Assert.Equal(targeting, hud.SelectingTarget);
+        Assert.Equal(BattleAbility.Magic, hud.SelectedCommand);
+        Assert.Equal(2, hud.SelectedAction?.Id);
+        Assert.Single(sounds, sound => sound == MenuSound.BattleCommandCursor);
+    }
+
+    [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, true, true)]
+    public void InstalledEnemyHitKeepsPendingCommandThroughCallbackRetirement(bool submitDuringCallback, bool holdEscape, bool submitInFlight, bool counter)
+    {
+        string directory = TestResources.GameDirectory;
+        using GameAssets game = new(directory);
+        using GameWorld world = ExpandedBattleEffectMatrixTests.StartBattle(directory, ExpandedBattleEffectMatrixTests.PrepareField(directory), 513, requireMaximumParty: false, allies: 3, additionalEnemies: 0, prepareVitals: vitals =>
+        {
+            NativeCharacterVital[] records = vitals.Records.ToArray();
+            int command = vitals.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)2);
+            records[1] = records[1] with { Junction = records[1].Junction with { Commands = checked((uint)(20 + command)) } };
+            return (vitals with { Records = records }).ChangeMagicStock(1, 1, 10, MagicOperationReason.ScriptReward, out _).ChangeMagicStock(1, 2, 10, MagicOperationReason.ScriptReward, out _);
+        });
+        BattleSession battle = world.Battle!;
+        if (holdEscape || counter)
+        {
+            BattleDefinition definition = battle.ReadDefinition();
+            BattleCombatantDefinition[] actors = definition.Combatants.Select(actor => counter && actor.Id == "party-1"
+                ? actor with { NativePlayerStatRules = actor.NativePlayerStatRules! with { NativeStatusPassiveFlags = actor.NativePlayerStatRules!.NativeStatusPassiveFlags!.Value | 4 } }
+                : actor).ToArray();
+            battle = GameWorld.CreateLiveBattleSession(definition with { Combatants = actors, NativeFlags = (ushort)(definition.NativeFlags | (holdEscape ? 1 : 0)) }, new GameplayPreferences { AtbMode = BattleAtbMode.TurnBased }, game, world.BattleResources);
+        }
+        battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true);
+        for (int callback = 0; callback < 1600 && (!battle.NativeEntryReady || battle.ActiveAction is not null || battle.QueuedActions.Count != 0); callback++)
+        {
+            battle.Tick();
+        }
+        Assert.True(battle.NativeEntryReady);
+        BattleCombatant actor = battle.Combatants.Single(actor => actor.Id == "party-1");
+        BattleModelOwner owner = battle.ReadPresentationModelOwner(actor.Id);
+        if (holdEscape)
+        {
+            Assert.True(battle.EscapeDisabled);
+            battle.PublishNativeEscapeButtons(3);
+            for (int callback = 0; callback < 120 && battle.Presentation!.Graphics.ActorModels.Get(owner).Sequence != 16; callback++)
+            {
+                battle.Tick();
+            }
+            Assert.Equal((byte)16, battle.Presentation!.Graphics.ActorModels.Get(owner).Sequence);
+        }
+        foreach (BattleCombatant member in battle.Combatants.Where(actor => actor.IsPlayer))
+        {
+            member.Atb = BattleSession.AtbMaximum;
+        }
+        BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { }, execute: input => GameWorld.ExecuteBattleCommand(battle, input));
+        hud.SelectParty(actor.Id);
+        List<MenuSound> sounds = [];
+        hud.SoundRequested += sounds.Add;
+        hud.AdvancePresentation(TimeSpan.Zero);
+        OpenCommand(hud, BattleAbility.Magic);
+        hud.Choose(1);
+        Assert.True(hud.SelectingTarget);
+        string? target = hud.SelectedTarget?.Id;
+        BattleCombatant enemy = battle.Combatants.First(actor => !actor.IsPlayer && actor.IsActive);
+        NativeBattleAiDefinition ai = enemy.NativeAi!;
+        NativeBattleAiAbility ability = ai.Abilities[16 * ai.LevelBand];
+        BattleNativeAction native = battle.ReadDefinition().NativeActions.Single(action => action.Command == ability.Command && action.ActionId == ability.Id);
+        enemy.LastAttackerId = actor.Id;
+        enemy.Atb = BattleSession.AtbMaximum;
+        BattleDiagnosticEnemyAbility selection = new(enemy.ModelId, enemy.SceneSlot!.Value, ai.LevelBand, 0, ability.Command, ability.Id, ability.Sequence, 203);
+        int hp = actor.CurrentHp;
+        battle.SubmitDiagnosticEnemyAbility(enemy.Id, selection, native.MagicId);
+        bool observedCallback = false;
+        bool observedHitReaction = false;
+        bool observedCounterInvocation = false;
+        bool submitted = false;
+        PropertyInfo invocationProperty = typeof(BattleSession).GetProperty("CurrentExpandedHostedInvocation", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        for (int callback = 0; callback < 1600 && (!observedCallback || battle.ActiveAction is not null || battle.QueuedActions.Count != 0); callback++)
+        {
+            battle.Tick();
+            if (holdEscape)
+            {
+                NativeBattleGraphicsModel model = battle.Presentation!.Graphics.ActorModels.Get(owner);
+                Assert.Equal(0x1000000u, model.Flags8!.Value & 0x1000000);
+                observedHitReaction |= model.Sequence is >= 4 and <= 6;
+            }
+            hud.AdvancePresentation(TimeSpan.Zero);
+            hud.BuildView();
+            if (!observedCallback)
+            {
+                Assert.Equal(actor.Id, hud.SelectedActor?.Id);
+                Assert.True(hud.SelectingTarget);
+                Assert.Equal(2, hud.SelectedAction?.Id);
+                Assert.Equal(target, hud.SelectedTarget?.Id);
+            }
+            if (!observedCallback && battle.QueuedActions.Any(command => command.ActorId == actor.Id && command.ExpandedAiCallback?.Stage == 2))
+            {
+                observedCallback = true;
+                Assert.InRange(actor.CurrentHp, 1, hp - 1);
+                BattleSession restored = battle.ForkForContinuation();
+                Assert.True(restored.CanChoosePlayerCommand(actor.Id));
+            }
+            BattleSession.ExpandedHostedInvocation? invocation = (BattleSession.ExpandedHostedInvocation?)invocationProperty.GetValue(battle);
+            bool counterInFlight = invocation is { Command.NativePlayerReaction: BattleNativePlayerReaction.Counter } && invocation.Command.ActorId == actor.Id && battle.Presentation!.HasActiveAction;
+            observedCounterInvocation |= counterInFlight;
+            bool submissionBoundary = !submitInFlight || counterInFlight;
+            if (observedCallback && submitDuringCallback && !submitted && submissionBoundary)
+            {
+                hud.SelectTarget(enemy.Id, true);
+                submitted = true;
+                Assert.False(battle.CanChoosePlayerCommand(actor.Id));
+                if (submitInFlight)
+                {
+                    Assert.Equal(actor.Id, battle.ActiveAction?.ActorId);
+                    if (counter)
+                    {
+                        Assert.Same(invocation, invocationProperty.GetValue(battle));
+                        Assert.Equal(BattleNativePlayerReaction.Counter, invocation!.Command.NativePlayerReaction);
+                        Assert.True(battle.Presentation!.HasActiveAction);
+                    }
+                    else
+                    {
+                        Assert.Equal((byte)2, battle.ActiveAction?.ExpandedAiCallback?.Stage);
+                    }
+                }
+                else
+                {
+                    Assert.Contains(battle.QueuedActions, command => command.ActorId == actor.Id && command.ExpandedAiCallback?.Stage == 2);
+                }
+                Assert.Contains(battle.QueuedActions, command => command.ActorId == actor.Id && command.Ability == BattleAbility.Magic);
+                Assert.Throws<InvalidOperationException>(() => battle.QueueAction(actor.Id, enemy.Id, BattleAbility.Magic, 2));
+                _ = battle.ForkForContinuation();
+            }
+        }
+        Assert.True(observedCallback);
+        Assert.Null(battle.ActiveAction);
+        Assert.Empty(battle.QueuedActions);
+        if (counter)
+        {
+            Assert.True(observedCounterInvocation);
+            Assert.Contains(battle.Events, entry => entry.Kind == "ActionComplete" && entry.ActorId == actor.Id);
+        }
+        if (holdEscape)
+        {
+            Assert.True(observedHitReaction);
+            for (int callback = 0; callback < 240 && battle.Presentation!.Graphics.ActorModels.Get(owner).Sequence != 16; callback++)
+            {
+                battle.Tick();
+            }
+            Assert.True(battle.Escape.Held);
+            Assert.True(battle.Escape.PresentationHeld);
+            Assert.Equal((byte)16, battle.Presentation!.Graphics.ActorModels.Get(owner).Sequence);
+        }
+        if (!submitDuringCallback)
+        {
+            Assert.Equal(actor.Id, hud.SelectedActor?.Id);
+            Assert.True(hud.SelectingTarget);
+            Assert.Single(sounds, sound => sound == MenuSound.BattleCommandCursor);
+        }
+        else
+        {
+            Assert.True(submitted);
+            Assert.Contains(battle.Events, entry => entry.Kind == "ActionComplete" && entry.ActorId == actor.Id);
+            actor.Atb = BattleSession.AtbMaximum;
+            hud.SelectParty(actor.Id);
+            Assert.True(battle.CanChoosePlayerCommand(actor.Id));
+        }
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    [Trait("Category", "GameplayRegression")]
+    public void NonlethalPresentedContactKeepsPendingCommandAndCursor(int depth, bool hideDuringContact)
+    {
+        BattleSession battle = Create();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        foreach (BattleCombatant member in battle.Combatants.Where(actor => actor.IsPlayer))
+        {
+            member.NativePresentationStatus = new(member.NativeStatus0, member.NativeStatus1);
+        }
+        typeof(BattleSession).GetMethod("InitializeExpandedPartyPresentation", flags)!.Invoke(battle, null);
+        bool hidden = false;
+        BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { }, execute: _ => { }, readPresentationUi: () => new(hidden, true, false, false));
+        List<MenuSound> sounds = [];
+        hud.SoundRequested += sounds.Add;
+        hud.SelectParty("second");
+        hud.AdvancePresentation(TimeSpan.Zero);
+        Assert.Single(sounds, sound => sound == MenuSound.BattleCommandCursor);
+        if (depth == 0)
+        {
+            hud.Navigate(MenuInput.Down);
+        }
+        else
+        {
+            OpenCommand(hud, BattleAbility.Magic);
+            hud.Navigate(MenuInput.Down);
+            if (depth == 2)
+            {
+                hud.Choose(1);
+                hud.SelectTarget("first", false);
+            }
+        }
+        BattleAbility command = hud.SelectedCommand;
+        int? action = hud.SelectedAction?.Id;
+        string? target = hud.SelectedTarget?.Id;
+        int cursor = hud.ChoiceIndex;
+        BattleCombatant actor = battle.Combatants.Single(actor => actor.Id == "second");
+        NativeBattleContactHalf contact = new(battle.ReadPresentationModelOwner(actor.Id), 4, 0, 0, 0, 200, 0);
+        hidden = hideDuringContact;
+        typeof(BattleSession).GetMethod("PublishExpandedReadyContact", flags)!.Invoke(battle, [battle.ReadBattlePresentationRoster(), contact, "enemy"]);
+        hud.AdvancePresentation(TimeSpan.Zero);
+        hud.BuildView();
+        Assert.Equal(800, battle.ReadPresentedVital(actor.Id).HitPoints);
+        Assert.True(battle.CanChoosePlayerCommand(actor.Id));
+        hidden = false;
+        hud.AdvancePresentation(TimeSpan.Zero);
+        hud.BuildView();
+        Assert.Equal("second", hud.SelectedActor?.Id);
+        Assert.Equal(command, hud.SelectedCommand);
+        Assert.Equal(action, hud.SelectedAction?.Id);
+        Assert.Equal(target, hud.SelectedTarget?.Id);
+        Assert.Equal(cursor, hud.ChoiceIndex);
+        Assert.Equal(depth > 0, hud.SelectingAction);
+        Assert.Equal(depth == 2, hud.SelectingTarget);
+        Assert.Single(sounds, sound => sound == MenuSound.BattleCommandCursor);
+    }
+
     [Theory]
     [InlineData(BattleAbility.Magic, false)]
     [InlineData(BattleAbility.Magic, true)]

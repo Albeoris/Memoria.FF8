@@ -35,7 +35,7 @@ public sealed partial class BattleSession
         BattleCombatant actor = GetActor(actorId);
         RequireUnsealedPlayerCommand(actor, 6);
         BattleCombatant source = GetActor(sourceId);
-        if (Outcome != BattleOutcome.Active || !actor.IsReady || RequiresNativeCompelledCommand(actor) || !actor.Abilities.Contains(BattleAbility.Draw) || HasStatus(actor, BattleStatusKind.Silence) || !IsEligibleDrawOpponent(actor, source) || selection is < 1 or >= 80 || !source.NativeDrawSlots.Any(slot => slot.Id == selection) || cast && selection >= 64 || !cast && castTargetId is not null)
+        if (Outcome != BattleOutcome.Active || !IsReadyForCommand(actor) || RequiresNativeCompelledCommand(actor) || !actor.Abilities.Contains(BattleAbility.Draw) || HasStatus(actor, BattleStatusKind.Silence) || !IsEligibleDrawOpponent(actor, source) || selection is < 1 or >= 80 || !source.NativeDrawSlots.Any(slot => slot.Id == selection) || cast && selection >= 64 || !cast && castTargetId is not null)
         {
             throw new InvalidOperationException("Draw requires an available source entry, a ready caster and a valid Stock/Cast selection.");
         }
