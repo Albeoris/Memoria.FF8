@@ -11,11 +11,12 @@ public sealed class NativeBattleModelTextureProofs
     private readonly ConditionalWeakTable<object, Dictionary<Key, Result>> publications = new();
 
     private readonly record struct Key(int Page, int Clut, NativeBattlePrimitiveTextureWindow RetainedBounds, ImmutableArray<byte> RetainedWords, NativeBattlePrimitiveTextureWindow ModelBounds,
-        int WordWidth, ImmutableArray<byte> ModelWords, ImmutableArray<byte> ModelPalette);
+        int WordWidth, ImmutableArray<byte> ModelWords, ImmutableArray<byte> ModelPalette, bool RequiresCompleteMaterialWords);
 
     internal enum Result
     {
         PaletteMismatch,
+        MaterialMismatch,
         CheckRegion,
         AllWordsMatch
     }
@@ -23,13 +24,13 @@ public sealed class NativeBattleModelTextureProofs
     internal Result Check(NativeBattleEffectTextureState state, ushort page, ushort clut, NativeBattlePcTextureWindowPixels pixels, NativeBattleTextureReplacement replacement)
     {
         var key = new Key(page & 0x19F, clut & 0x7FFF, new(pixels.X, pixels.Y, pixels.Width, pixels.Height), pixels.Data,
-            new(replacement.U, replacement.V, replacement.Width, replacement.Height), replacement.WordWidth, replacement.PixelWords, replacement.PaletteWords);
+            new(replacement.U, replacement.V, replacement.Width, replacement.Height), replacement.WordWidth, replacement.PixelWords, replacement.PaletteWords, replacement.RequiresCompleteMaterialWords);
         Dictionary<Key, Result> proofs = publications.GetValue(state.VramPublicationIdentity, static _ => []);
         if (!proofs.TryGetValue(key, out Result result))
         {
             int depth = (page >> 7) & 3;
             result = !NativeBattleEffectTextureReader.MatchesModelPalette(state, depth, clut, replacement) ? Result.PaletteMismatch :
-                WholeRegionMatches(page, depth, pixels, replacement) ? Result.AllWordsMatch : Result.CheckRegion;
+                WholeRegionMatches(page, depth, pixels, replacement) ? Result.AllWordsMatch : replacement.RequiresCompleteMaterialWords ? Result.MaterialMismatch : Result.CheckRegion;
             if (proofs.Count < MaximumProofsPerPublication)
             {
                 proofs.Add(key, result);

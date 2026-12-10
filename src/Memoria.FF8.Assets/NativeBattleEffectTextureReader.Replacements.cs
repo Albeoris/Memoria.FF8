@@ -304,6 +304,7 @@ public static partial class NativeBattleEffectTextureReader
             switch (proofs.Check(state, page, clut, retainedPixels, replacement))
             {
                 case NativeBattleModelTextureProofs.Result.PaletteMismatch:
+                case NativeBattleModelTextureProofs.Result.MaterialMismatch:
                     return false;
                 case NativeBattleModelTextureProofs.Result.AllWordsMatch:
                     return true;
@@ -316,6 +317,18 @@ public static partial class NativeBattleEffectTextureReader
         int pixelsPerWord = 4 >> depth;
         int pageX = (page & 15) * 64;
         int pageY = (page & 16) * 16;
+        if (replacement.RequiresCompleteMaterialWords)
+        {
+            // A whole alternate material cannot be selected by an unchanged subset of its native texels.
+            left = replacement.U;
+            top = replacement.V;
+            right = left + replacement.Width;
+            bottom = top + replacement.Height;
+            if (retainedPixels is not null && (pageX + left / pixelsPerWord < retainedPixels.X || pageY + top < retainedPixels.Y || pageX + (right + pixelsPerWord - 1) / pixelsPerWord > retainedPixels.X + retainedPixels.Width || pageY + bottom > retainedPixels.Y + retainedPixels.Height))
+            {
+                return false;
+            }
+        }
         for (int row = top; row < bottom; row++)
         {
             for (int column = left / pixelsPerWord * pixelsPerWord; column < right; column += pixelsPerWord)
