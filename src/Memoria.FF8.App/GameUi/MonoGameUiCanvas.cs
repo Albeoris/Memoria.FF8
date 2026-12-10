@@ -221,24 +221,34 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
     {
         ArgumentNullException.ThrowIfNull(texture);
         UiImageSource source = new(UiImageKind.HostArtwork, id);
-        if (images.Remove(source, out Texture2D? previous))
-        {
-            previous.Dispose();
-        }
+        InvalidateHostImages(id);
+        borrowedImages.Remove(source);
         images.Add(source, texture);
     }
 
     internal void UnregisterHostImage(int id)
     {
-        if (images.Remove(new UiImageSource(UiImageKind.HostArtwork, id), out Texture2D? texture))
+        InvalidateHostImages(id);
+    }
+
+    private void InvalidateHostImages(int id)
+    {
+        foreach (UiImageSource key in images.Keys.Where(key => key.Kind == UiImageKind.HostArtwork && key.Id == id).ToArray())
         {
-            texture.Dispose();
+            images[key].Dispose();
+            images.Remove(key);
+            imageSources.Remove(key);
         }
+        artwork.UnregisterHostImage(id);
     }
 
     internal void SetBorrowedHostImage(int id, Texture2D? texture)
     {
         UiImageSource source = new(UiImageKind.HostArtwork, id);
+        if (!ReferenceEquals(borrowedImages.GetValueOrDefault(source), texture))
+        {
+            InvalidateHostImages(id);
+        }
         if (texture is null)
         {
             borrowedImages.Remove(source);
@@ -296,7 +306,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         }
         if (!images.TryGetValue(source, out Texture2D? texture))
         {
-            PixelImage image = prepared ?? artwork.Read(source, text.FontFamily);
+            PixelImage image = prepared ?? (source.Kind == UiImageKind.HostArtwork ? ReadHostImage(source) : artwork.Read(source, text.FontFamily));
             texture = new Texture2D(device, image.Width, image.Height);
             try
             {
@@ -312,6 +322,26 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
             }
         }
         return texture;
+    }
+
+    private PixelImage ReadHostImage(UiImageSource source)
+    {
+        if (artwork.FindHostImage(source.Id) is null)
+        {
+            UiImageSource original = source with { Treatment = UiImageTreatment.None, RgbModulation = 128 };
+            Texture2D texture = images.GetValueOrDefault(original) ?? borrowedImages.GetValueOrDefault(original) ?? throw new InvalidOperationException($"Host artwork {source.Id} is not registered.");
+            Color[] pixels = new Color[texture.Width * texture.Height];
+            texture.GetData(pixels);
+            PixelImage image = new(texture.Width, texture.Height);
+            for (int index = 0; index < pixels.Length; index++)
+            {
+                Color color = pixels[index];
+                byte Straight(byte value) => color.A == 0 ? (byte)0 : (byte)Math.Min(255, (value * 255 + color.A / 2) / color.A);
+                image.Pixels[index] = new(Straight(color.R), Straight(color.G), Straight(color.B), color.A);
+            }
+            artwork.RegisterHostImage(source.Id, image);
+        }
+        return artwork.Read(source, text.FontFamily);
     }
 
     internal float DialogueIconAdvance(int icon, float lineHeight)

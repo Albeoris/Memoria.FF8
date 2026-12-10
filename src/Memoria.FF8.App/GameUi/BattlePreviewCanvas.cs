@@ -99,10 +99,12 @@ internal sealed class BattlePreviewCanvas : IUiCanvas, IControllerButtonCanvas, 
     {
         UiImageSource source = new(UiImageKind.HostArtwork, id);
         SKBitmap bitmap = BitmapFromRgba(image.Pixels.SelectMany(pixel => new[] { pixel.R, pixel.G, pixel.B, pixel.A }).ToArray(), image.Width, image.Height);
-        if (images.Remove(source, out SKBitmap? previous))
+        foreach (UiImageSource key in images.Keys.Where(key => key.Kind == UiImageKind.HostArtwork && key.Id == id).ToArray())
         {
-            previous.Dispose();
+            images[key].Dispose();
+            images.Remove(key);
         }
+        artwork.RegisterHostImage(id, image);
         images.Add(source, bitmap);
     }
 

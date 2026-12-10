@@ -33,10 +33,18 @@ public enum UiImageKind
     Meteor
 }
 
+public enum UiImageTreatment
+{
+    None,
+    /// <summary>Removes opaque neutral paper at the artwork boundary and feathers its sides and lower edge without cropping or recoloring.</summary>
+    FeatheredPortrait
+}
+
 /// <summary>Stable artwork identity, independent of translated or player-assigned display names.</summary>
 public readonly record struct UiImageSource(UiImageKind Kind, int Id, int Palette = 0, int RankModifier = 0, byte Opacity = 255, bool FlipHorizontal = false)
 {
     public byte RgbModulation { get; init; } = 128;
+    public UiImageTreatment Treatment { get; init; }
 }
 
 /// <summary>Fits artwork inside the arranged grid or anchor bounds while preserving its native aspect ratio.</summary>
