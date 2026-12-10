@@ -21,7 +21,8 @@ public sealed partial class EventEngine
         int[] selected;
         if (mask == 0xFFFFFF)
         {
-            selected = services.GlobalSoundProcess is { } process ? Enumerable.Range(1, 28).Where(voice => process.OriginalEffectIds[voice] is >= 10000).ToArray() : [];
+            // Rebuilt field loops own current output identities; native battle requests retain their independent ID history.
+            selected = Enumerable.Range(1, 28).Where(voice => (Scene.GameplayLoopSounds?.GetValueOrDefault(voice)?.EffectId ?? services.GlobalSoundProcess?.OriginalEffectIds[voice]) is >= 10000).ToArray();
         }
         else if (mask != 0)
         {
