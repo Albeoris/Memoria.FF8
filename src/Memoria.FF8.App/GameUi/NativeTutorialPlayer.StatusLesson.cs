@@ -9,6 +9,33 @@ internal sealed partial class NativeTutorialPlayer
 
     private NativeLimitProgress? StatusLessonProgress => statusLesson?.LimitProgress;
 
+    private NativeTutorialMenuStep ResolveStatusLessonStep(NativeTutorialMenuStep step)
+    {
+        if (definition.Id != 5 || step.ScreenId != "status-renzokuken" || step.Press != NativeTutorialPress.Select || step.EntryId is not string target || Menu.ScreenId != step.ScreenId)
+        {
+            return step;
+        }
+        if (!target.StartsWith("finisher-", StringComparison.Ordinal) || !int.TryParse(target.AsSpan("finisher-".Length), NumberStyles.None, CultureInfo.InvariantCulture, out int requested))
+        {
+            throw new InvalidDataException("The Status lesson references an invalid native finisher.");
+        }
+        var eligible = Menu.Entries.Where(entry => entry.Enabled && entry.Id.StartsWith("finisher-", StringComparison.Ordinal)).Select(entry => (Entry: entry, Index: int.Parse(entry.Id.AsSpan("finisher-".Length), NumberStyles.None, CultureInfo.InvariantCulture))).OrderBy(candidate => Math.Abs(candidate.Index - requested)).ThenBy(candidate => candidate.Index).ToArray();
+        if (eligible.Length == 0)
+        {
+            throw new InvalidDataException("The Status lesson has no known finisher to inspect with its equipped gunblade.");
+        }
+        return step with { EntryId = eligible[0].Entry.Id };
+    }
+
+    private void FocusStatusLessonFinisher(NativeTutorialMenuStep step)
+    {
+        if (definition.Id == 5 && step.ScreenId == "status-limit" && step.EntryId == "status-renzokuken" && step.Press == NativeTutorialPress.Confirm && Menu.ScreenId == "status-renzokuken")
+        {
+            NativeTutorialMenuStep first = ResolveStatusLessonStep(new NativeTutorialMenuStep("status-renzokuken", "finisher-0"));
+            Menu.SelectEntry(first.ScreenId, first.EntryId!);
+        }
+    }
+
     private void InitializeStatusLesson()
     {
         if (definition.Id is >= 5 and <= 7)
@@ -100,30 +127,32 @@ internal sealed partial class NativeTutorialPlayer
 
     private string? StatusLessonMessage() => (definition.Id, textId) switch
     {
-        (5, 2) => Menu.SystemText("tutorial.status.current.stats", "Stats shows the character's attributes, weapon, commands and equipped abilities."),
+        (5, 0) => Menu.SystemText("tutorial.status.current.pages", "Status has Stats, Information and Limit Break pages."),
+        (5, 1) => Menu.SystemText("tutorial.status.current.categories", "Use Stats for attributes and junctions, and Information for equipment, commands and abilities."),
+        (5, 2) => Menu.SystemText("tutorial.status.current.attribute-table", "Stats lists each attribute, its value and its junction."),
         (5, 3) => Menu.SystemText("tutorial.status.current.back", "Go back to the Status menu to see the other categories."),
         (5, 4) => Menu.SystemText("tutorial.status.current.limit-break", "Limit Break lists the character's special techniques."),
         (5, 5) => Menu.FormatSystemText("tutorial.status.current.renzokuken", "Renzokuken is {0}'s Limit Break.", Menu.Character?.Name),
         (5, 6) => Menu.SystemText("tutorial.status.current.finishers", "The Renzokuken screen lists the finishing moves that can follow the attack."),
         (5, 7) => Menu.SystemText("tutorial.status.current.open-renzokuken", "Choose Renzokuken to inspect its finishing moves."),
-        (5, 8) => Menu.SystemText("tutorial.status.current.finisher-list", "The moves are listed across the top. The highlighted move has its details below."),
-        (5, 9) => Menu.SystemText("tutorial.status.current.finisher-move", "Move the cursor to read about another finisher."),
+        (5, 8) => Menu.SystemText("tutorial.status.current.finisher-help-above", "Highlight a finisher to read its description in the help panel above."),
+        (5, 9) => Menu.SystemText("tutorial.status.current.browse-known", "Use the cursor to browse the finishers your weapon unlocks."),
         (5, 10) => Menu.SystemText("tutorial.status.current.finisher-description", "The description explains what the selected finishing move does."),
-        (5, 11) => Menu.SystemText("tutorial.status.current.finisher-availability", "The details also show whether the move is available."),
-        (5, 12) => Menu.SystemText("tutorial.status.current.equipped-weapon", "Available finishers depend on the equipped gunblade."),
-        (5, 13) => Menu.SystemText("tutorial.status.current.unavailable-finisher", "An unavailable finisher can still be inspected here."),
-        (5, 14) => Menu.SystemText("tutorial.status.current.compare-finishers", "Move between the entries to compare their descriptions and availability."),
+        (5, 11) => Menu.SystemText("tutorial.status.current.weapon-unlocked-list", "Only finishers unlocked by the equipped gunblade appear here."),
+        (5, 12) => Menu.SystemText("tutorial.status.current.gunblade-unlocks", "A different gunblade may unlock additional finishers."),
+        (5, 13) => Menu.SystemText("tutorial.status.current.known-finishers", "Your Status menu shows the finishers your current gunblade unlocks."),
+        (5, 14) => Menu.SystemText("tutorial.status.current.compare-descriptions", "If several finishers are available, move between them to compare descriptions."),
         (5, 15) => Menu.SystemText("tutorial.status.current.return-from-renzokuken", "Go back to return to the Limit Break overview."),
         (6, 0) => Menu.FormatSystemText("tutorial.duel.current.status", "Open Limit Break in Status to see {0}'s Duel moves.", Menu.Character?.Name),
         (6, 1) => Menu.FormatSystemText("tutorial.duel.current.move-list", "Duel lists the moves {0} can perform during the Limit Break.", Menu.Character?.Name),
         (6, 2) => Menu.SystemText("tutorial.duel.current.open", "Choose Duel to inspect those moves."),
-        (6, 3) => Menu.SystemText("tutorial.duel.current.move-details", "Highlight a move to read its details."),
-        (6, 4) => Menu.FormatSystemText("tutorial.duel.current.learned", "The details show whether {0} has learned the selected move.", Menu.Character?.Name),
+        (6, 3) => Menu.SystemText("tutorial.duel.current.move-help-above", "Highlight a Duel move to read its description in the help panel above."),
+        (6, 4) => Menu.SystemText("tutorial.duel.current.learned-list", "Only learned Duel moves appear in this list."),
         (7, 2) => Menu.FormatSystemText("tutorial.angelo.current.limit-break", "Open {0} from {1}'s Limit Break screen.", StatusLessonAngeloName(), Menu.Character?.Name),
         (7, 3) => Menu.FormatSystemText("tutorial.angelo.current.trick-list", "{0}'s screen shows learned tricks and tricks that can be trained.", StatusLessonAngeloName()),
         (7, 4) => Menu.FormatSystemText("tutorial.angelo.current.open", "Choose {0} to see the list.", StatusLessonAngeloName()),
-        (7, 5) => Menu.SystemText("tutorial.angelo.current.progress", "Complete marks learned tricks. The percentage beside an unfinished trick shows its training progress."),
-        (7, 8) => Menu.FormatSystemText("tutorial.angelo.current.walking", "The training marker shows the current trick. Walking with {0} in the party advances its progress.", Menu.Character?.Name),
+        (7, 5) => Menu.SystemText("tutorial.angelo.current.progress-column", "The right column shows training progress, or completion for learned tricks."),
+        (7, 8) => Menu.FormatSystemText("tutorial.angelo.current.training-marker", "The marker on the left shows the trick being trained. Walking with {0} in the party advances its progress.", Menu.Character?.Name),
         (7, 10) => Menu.SystemText("tutorial.angelo.current.warning", "Selecting a learned trick opens a confirmation to stop the current training."),
         (7, 11) => Menu.SystemText("tutorial.angelo.current.resume-training", "Choose Yes to stop training, then select an unfinished trick to start training again."),
         _ => null

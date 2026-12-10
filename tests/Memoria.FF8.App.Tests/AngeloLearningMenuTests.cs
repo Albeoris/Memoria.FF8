@@ -4,6 +4,7 @@ using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.App.Tests;
 
+[Trait("Category", "GameplayRegression")]
 public sealed class AngeloLearningMenuTests
 {
     private static NativeLimitProgress Progress(byte flags) => new(new string('A', 64), 0, 0, flags, 2, [0, 0, 0, 100, 0, 0, 0, 0]);
@@ -23,19 +24,101 @@ public sealed class AngeloLearningMenuTests
         Assert.Equal("status-angelo", menu.ScreenId);
         Assert.Equal("character-4", menu.Character!.Id);
         Assert.Equal("limit-2", menu.SelectedEntry!.Id);
-        UiList list = Assert.IsType<UiList>(menu.BuildView().FocusedElement);
-        Assert.NotNull(list.ItemTextColor!(1));
-        Assert.Null(list.ItemTextColor(0));
-        Assert.Null(list.ItemTextColor(2));
+        AssertLearningColor(menu, highlighted: true);
         menu.Navigate(MenuInput.Down);
         Assert.Equal("limit-3", menu.SelectedEntry!.Id);
-        list = Assert.IsType<UiList>(menu.BuildView().FocusedElement);
-        Assert.NotNull(list.ItemTextColor!(1));
+        AssertLearningColor(menu, highlighted: true);
         menu.Navigate(MenuInput.Cancel);
         Assert.False(menu.IsOpen);
         menu.Open("status-angelo");
-        list = Assert.IsType<UiList>(menu.BuildView().FocusedElement);
-        Assert.All(Enumerable.Range(0, list.Items.Count), index => Assert.Null(list.ItemTextColor!(index)));
+        AssertLearningColor(menu, highlighted: false);
+    }
+
+    [Theory]
+    [InlineData(MenuPresentation.Classic, false)]
+    [InlineData(MenuPresentation.Vector, false)]
+    [InlineData(MenuPresentation.Classic, true)]
+    [InlineData(MenuPresentation.Vector, true)]
+    public void AssignedCombineSelectsItsActualOwnerAndKeepsTheRenderedHighlight(MenuPresentation presentation, bool mixed)
+    {
+        MenuController menu = CreateMenu(configure: data =>
+        {
+            MenuCharacter rinoa = data.Characters.Single(character => character.NativeId == 4);
+            MenuCharacter squall = data.Characters[0];
+            AssignCombine(squall, rinoa.LimitMoves, mixed);
+            data.Characters.Remove(rinoa);
+            MenuCharacter zell = new() { Id = "character-1", NativeId = 1, Name = "Zell", InParty = true };
+            AssignCombine(zell, rinoa.LimitMoves, mixed);
+            data.Characters.Add(zell);
+        });
+        menu.Presentation = presentation;
+        menu.Open("status");
+        menu.Execute(new MenuAction("select-character", "character-0"));
+
+        Assert.True(menu.PresentAngeloLearning(Progress(1), Progress(5)));
+
+        Assert.Equal("character-0", menu.Character?.Id);
+        Assert.Equal("limit-2", menu.SelectedEntry?.Id);
+        AssertLearningColor(menu, highlighted: true);
+        menu.Navigate(MenuInput.Down);
+        AssertLearningColor(menu, highlighted: true);
+        menu.Execute(new MenuAction("select-character", "character-1"));
+        AssertLearningColor(menu, highlighted: false);
+        menu.Close();
+        menu.Open("status-angelo");
+        menu.Execute(new MenuAction("select-character", "character-0"));
+        AssertLearningColor(menu, highlighted: false);
+    }
+
+    [Fact]
+    public void EligibleNativeRinoaIsPreferredOverAnAssignedCurrentOwner()
+    {
+        MenuController menu = CreateMenu(configure: data => AssignCombine(data.Characters[0], data.Characters[1].LimitMoves, mixed: false));
+        menu.Open("status");
+        menu.Execute(new MenuAction("select-character", "character-0"));
+
+        Assert.True(menu.PresentAngeloLearning(Progress(1), Progress(5)));
+
+        Assert.Equal("character-4", menu.Character?.Id);
+    }
+
+    [Theory]
+    [InlineData("absent")]
+    [InlineData("other-family")]
+    [InlineData("unlearned")]
+    [InlineData("missing-move")]
+    public void NoVisibleLearnedCombineOwnerLeavesTheCurrentMenuUnchanged(string missing)
+    {
+        MenuController menu = CreateMenu(configure: data =>
+        {
+            MenuCharacter rinoa = data.Characters[1];
+            if (missing == "absent")
+            {
+                data.Characters.Remove(rinoa);
+            }
+            else if (missing == "other-family")
+            {
+                rinoa.NativeLimitCommand = 15;
+            }
+            else if (missing == "missing-move")
+            {
+                rinoa.LimitMoves.RemoveAll(move => move.Id == "limit-2");
+            }
+            else
+            {
+                rinoa.LimitMoves.Single(move => move.Id == "limit-2").Learned = false;
+            }
+        });
+        menu.Open("status");
+        menu.Execute(new MenuAction("select-character", "character-0"));
+        string? selected = menu.SelectedEntry?.Id;
+
+        Assert.False(menu.PresentAngeloLearning(Progress(1), Progress(5)));
+
+        Assert.True(menu.IsOpen);
+        Assert.Equal("status", menu.ScreenId);
+        Assert.Equal("character-0", menu.Character?.Id);
+        Assert.Equal(selected, menu.SelectedEntry?.Id);
     }
 
     [Theory]
@@ -80,18 +163,71 @@ public sealed class AngeloLearningMenuTests
         Assert.False(menu.IsOpen);
     }
 
-    private static MenuController CreateMenu(Action<MenuAction>? action = null)
+    private static void AssertLearningColor(MenuController menu, bool highlighted)
+    {
+        UiView view = menu.BuildView();
+        view.Resize(960, 672);
+        Assert.Single(Descendants(view.Root).OfType<UiColumnPicker>(), picker => picker.Id == "angelo-abilities");
+        BattleUiTests.TestCanvas canvas = new();
+        UiTheme theme = menu.CreateTheme();
+        view.Draw(canvas, theme);
+        UiColor learned = Assert.Single(canvas.TextDraws, draw => draw.Text == "New").Color;
+        if (highlighted)
+        {
+            Assert.NotEqual(theme.Foreground, learned);
+            Assert.NotEqual(theme.Muted, learned);
+        }
+        else
+        {
+            Assert.Equal(theme.Foreground, learned);
+        }
+        Assert.Equal(theme.Foreground, Assert.Single(canvas.TextDraws, draw => draw.Text == "Old").Color);
+        Assert.Equal(theme.Foreground, Assert.Single(canvas.TextDraws, draw => draw.Text == "Next").Color);
+    }
+
+    private static IEnumerable<UiElement> Descendants(UiElement element)
+    {
+        yield return element;
+        foreach (UiElement child in element.Children)
+        {
+            foreach (UiElement descendant in Descendants(child))
+            {
+                yield return descendant;
+            }
+        }
+    }
+
+    private static void AssignCombine(MenuCharacter character, IEnumerable<MenuLimitMove> moves, bool mixed)
+    {
+        character.InParty = true;
+        if (mixed)
+        {
+            character.NativeLimitCommand = 5;
+            character.LimitSources.Add(new() { Id = character.Id, NativeLimitCommand = 5, LimitFamily = BattleLimitFamily.Renzokuken });
+            MenuCharacter source = new() { Id = character.Id, NativeLimitCommand = 19, LimitFamily = BattleLimitFamily.Combine };
+            source.LimitMoves.AddRange(moves);
+            character.LimitSources.Add(source);
+        }
+        else
+        {
+            character.NativeLimitCommand = 19;
+            character.LimitMoves.AddRange(moves);
+        }
+    }
+
+    private static MenuController CreateMenu(Action<MenuAction>? action = null, Action<MenuData>? configure = null)
     {
         MenuData data = new();
         data.SupportedActions.Add("angelo-learn");
-        data.Characters.Add(new MenuCharacter { Id = "character-0", Name = "Squall" });
-        MenuCharacter rinoa = new() { Id = "character-4", Name = "Rinoa", NativeLimitCommand = 19 };
+        data.Characters.Add(new MenuCharacter { Id = "character-0", NativeId = 0, Name = "Squall" });
+        MenuCharacter rinoa = new() { Id = "character-4", NativeId = 4, Name = "Rinoa", NativeLimitCommand = 19 };
         rinoa.LimitMoves.AddRange([
             new() { Id = "limit-0", Name = "Old", Learned = true },
             new() { Id = "limit-2", Name = "New", Learned = true },
             new() { Id = "limit-3", Name = "Next", Learned = false, TrainingAvailable = true }
         ]);
         data.Characters.Add(rinoa);
+        configure?.Invoke(data);
         return new MenuController(() => data, action);
     }
 }

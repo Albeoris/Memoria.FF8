@@ -11,6 +11,8 @@ public sealed class UiColumnPicker : UiElement
     private bool initialRevealed;
 
     public float RowHeight { get; set; } = 26;
+    public int MaximumRows { get; set; }
+    public bool StretchColumns { get; set; }
     public float NameQuantityGap { get; set; } = 8;
     public float ColumnGap { get; set; } = 16;
     public float HorizontalPadding { get; set; } = 8;
@@ -21,6 +23,7 @@ public sealed class UiColumnPicker : UiElement
     public int InitialIndex { get; set; }
     public int RowCount { get; private set; } = 1;
     public Action<int>? FirstColumnChanged { get; set; }
+    public Func<int, UiColor?>? ItemTextColor { get; set; }
 
     public void Add(UiButton button, UiLabel name, UiLabel quantity, UiImage? image = null)
     {
@@ -38,6 +41,10 @@ public sealed class UiColumnPicker : UiElement
     {
         Bounds = bounds;
         RowCount = Math.Max(1, (int)(bounds.Height / Math.Max(1, RowHeight)));
+        if (MaximumRows > 0)
+        {
+            RowCount = Math.Min(RowCount, MaximumRows);
+        }
         int columns = (items.Count + RowCount - 1) / RowCount;
         nameWidths = new float[columns];
         quantityWidths = new float[columns];
@@ -53,6 +60,25 @@ public sealed class UiColumnPicker : UiElement
             }
         }
         FirstVisibleColumn = Math.Clamp(FirstVisibleColumn, 0, Math.Max(0, columns - 1));
+        if (StretchColumns)
+        {
+            int previousFirst = FirstVisibleColumn;
+            int last = LastVisibleColumn();
+            while (FirstVisibleColumn > 0)
+            {
+                int previous = FirstVisibleColumn - 1;
+                float width = Enumerable.Range(previous, last - previous + 1).Sum(ColumnWidth) + (last - previous) * ColumnGap;
+                if (width > Bounds.Width)
+                {
+                    break;
+                }
+                FirstVisibleColumn = previous;
+            }
+            if (previousFirst != FirstVisibleColumn)
+            {
+                FirstColumnChanged?.Invoke(FirstVisibleColumn);
+            }
+        }
         if (!initialRevealed && items.Count > 0)
         {
             RevealColumn(Math.Clamp(InitialIndex, 0, items.Count - 1) / RowCount);
@@ -126,6 +152,9 @@ public sealed class UiColumnPicker : UiElement
     private void ArrangeItems()
     {
         int last = LastVisibleColumn();
+        int visibleColumns = Math.Max(0, last - FirstVisibleColumn + 1);
+        float measuredWidth = Enumerable.Range(FirstVisibleColumn, visibleColumns).Sum(ColumnWidth) + Math.Max(0, visibleColumns - 1) * ColumnGap;
+        float extraWidth = StretchColumns && visibleColumns > 0 ? Math.Max(0, Bounds.Width - measuredWidth) / visibleColumns : 0;
         float x = Bounds.X;
         for (int column = 0; column < nameWidths.Length; column++)
         {
@@ -138,16 +167,27 @@ public sealed class UiColumnPicker : UiElement
                 {
                     continue;
                 }
-                UiRect cell = new(x, Bounds.Y + row * RowHeight, ColumnWidth(column), RowHeight);
+                UiRect cell = new(x, Bounds.Y + row * RowHeight, ColumnWidth(column) + extraWidth, RowHeight);
                 item.Button.Arrange(cell);
                 item.Image?.Arrange(new UiRect(x + HorizontalPadding, cell.Y + (RowHeight - ImageSize) / 2, ImageSize, ImageSize));
                 float textX = x + HorizontalPadding + imageWidths[column];
-                item.Name.Arrange(new UiRect(textX, cell.Y, nameWidths[column], RowHeight));
-                item.Quantity.Arrange(new UiRect(textX + nameWidths[column] + NameQuantityGap, cell.Y, quantityWidths[column], RowHeight));
+                item.Name.Arrange(new UiRect(textX, cell.Y, nameWidths[column] + extraWidth, RowHeight));
+                item.Quantity.Arrange(new UiRect(textX + nameWidths[column] + extraWidth + NameQuantityGap, cell.Y, quantityWidths[column], RowHeight));
             }
             if (visible)
             {
-                x += ColumnWidth(column) + ColumnGap;
+                x += ColumnWidth(column) + extraWidth + ColumnGap;
+            }
+        }
+    }
+
+    protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
+    {
+        if (ItemTextColor is not null)
+        {
+            for (int index = 0; index < items.Count; index++)
+            {
+                items[index].Name.Color = ItemTextColor(index);
             }
         }
     }

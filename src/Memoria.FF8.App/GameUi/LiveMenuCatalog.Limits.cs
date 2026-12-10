@@ -6,27 +6,38 @@ public sealed partial class LiveMenuCatalog
 {
     public void ProjectLimit(MenuCharacter character, int weaponId, GameState state, IReadOnlyDictionary<int, string>? names = null)
     {
+        character.LimitSources.Clear();
+        character.LimitMoves.Clear();
+        character.LimitSettings.Clear();
+        character.LimitToggles.Clear();
+        character.LimitAvailability.Clear();
+        character.LimitDescriptions.Clear();
+        character.NativeLimitCommand = null;
+        character.LimitFamily = null;
         if (character.NativeId is int identity && state.BattleLoadouts?.Get(identity)?.LimitFamilies is { } families)
         {
-            character.LimitMoves.Clear();
-            character.LimitSettings.Clear();
-            character.LimitToggles.Clear();
-            character.LimitAvailability.Clear();
-            character.NativeLimitCommand = null;
             List<string> labels = [];
             foreach (BattleLimitFamily family in families)
             {
-                MenuCharacter source = new() { NativeId = BattleLimitFamilyRules.SourceCharacter(family) };
+                MenuCharacter source = new() { Id = character.Id, Name = character.Name, NativeId = BattleLimitFamilyRules.SourceCharacter(family) };
                 ProjectNativeLimit(source, weaponId, state, names, family);
+                character.LimitSources.Add(source);
                 labels.Add(source.LimitBreak);
                 foreach (MenuLimitMove move in source.LimitMoves)
                 {
-                    if (families.Length > 1)
+                    character.LimitMoves.Add(families.Length == 1 ? move : new MenuLimitMove
                     {
-                        move.Id = family + "/" + move.Id;
-                        move.Name = source.LimitBreak + " · " + move.Name;
-                    }
-                    character.LimitMoves.Add(move);
+                        Id = family + "/" + move.Id,
+                        Name = source.LimitBreak + " \u00b7 " + move.Name,
+                        Description = move.Description,
+                        Learned = move.Learned,
+                        TrainingAvailable = move.TrainingAvailable,
+                        TrainingProgress = move.TrainingProgress,
+                        LearningProgress = move.LearningProgress,
+                        IsLearning = move.IsLearning,
+                        InputSequence = move.InputSequence,
+                        Stock = move.Stock
+                    });
                 }
                 foreach ((string key, string value) in source.LimitSettings)
                 {
@@ -63,6 +74,16 @@ public sealed partial class LiveMenuCatalog
         }
         byte command = kernel.Characters[id].LimitId;
         character.NativeLimitCommand = command;
+        character.LimitFamily = family ?? command switch
+        {
+            5 => BattleLimitFamily.Renzokuken,
+            11 => BattleLimitFamily.Duel,
+            14 => BattleLimitFamily.Shot,
+            15 => BattleLimitFamily.BlueMagic,
+            16 => BattleLimitFamily.Slot,
+            19 => BattleLimitFamily.Combine,
+            _ => null
+        };
         character.LimitBreak = CommandName(command) ?? "Unavailable";
         if (family is BattleLimitFamily.Combine or BattleLimitFamily.AngelWing)
         {
@@ -72,6 +93,11 @@ public sealed partial class LiveMenuCatalog
             {
                 character.NativeLimitCommand = null;
             }
+        }
+        if (command == 19)
+        {
+            character.LimitDescriptions["Combine"] = FormatDescription(LocalizedKernel(nameof(kernel.RinoaLimits), "Description", 0, kernel.RinoaLimits[0].Description)) ?? "";
+            character.LimitDescriptions["Angel Wing"] = FormatDescription(LocalizedKernel(nameof(kernel.RinoaLimits), "Description", 1, kernel.RinoaLimits[1].Description)) ?? "";
         }
         NativeLimitProgress? progress = state.LimitProgress;
         if (command == 11)
@@ -113,7 +139,9 @@ public sealed partial class LiveMenuCatalog
         }
         else if (family == BattleLimitFamily.AngelWing)
         {
-            character.LimitSettings["Angel Wing"] = state.SavedBattleFlags is { } flags && (flags.EffectiveKnownMask & 0x20) != 0 && (flags.Value & 0x20) != 0 ? "Available" : "Unavailable";
+            bool available = state.SavedBattleFlags is { } flags && (flags.EffectiveKnownMask & 0x20) != 0 && (flags.Value & 0x20) != 0;
+            character.LimitSettings["Angel Wing"] = available ? "Available" : "Unavailable";
+            character.LimitAvailability["Angel Wing"] = available;
         }
         else if (command == 16)
         {

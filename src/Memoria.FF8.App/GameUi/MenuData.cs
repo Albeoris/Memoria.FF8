@@ -98,6 +98,8 @@ public sealed class MenuCharacter
     public string Weapon { get; set; } = "Unavailable";
     public string LimitBreak { get; set; } = "Unavailable";
     public int? NativeLimitCommand { get; set; }
+    public BattleLimitFamily? LimitFamily { get; set; }
+    public List<MenuCharacter> LimitSources { get; } = [];
     public float? AtbProgress { get; set; }
     public uint SavedStatuses { get; set; }
     public List<string> Conditions { get; } = [];
@@ -124,6 +126,7 @@ public sealed class MenuCharacter
     public Dictionary<string, string> LimitSettings { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, bool> LimitToggles { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, bool> LimitAvailability { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, string> LimitDescriptions { get; } = new(StringComparer.Ordinal);
     public List<string> SlotPreview { get; } = [];
 }
 

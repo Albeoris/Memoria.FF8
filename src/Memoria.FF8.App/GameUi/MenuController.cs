@@ -225,7 +225,7 @@ public sealed partial class MenuController
         DismissSettingsModal(returnToSettings: false);
         IsFixtureContext = demo && !screenId.StartsWith("debug-", StringComparison.Ordinal);
         ClearBattleLearningReview();
-        learnedAngeloAbilityId = null;
+        ClearAngeloLearningReview();
         exitGame = null;
         pendingJunctionExchange = null;
         pendingGuardianForceTransfer = null;
@@ -290,9 +290,15 @@ public sealed partial class MenuController
 
     public void InvalidateLiveData()
     {
-        string? selected = ScreenId is "magic-use" or "magic-stock" or "magic-exchange" or "junction-stock" ? SelectedEntry?.Id : null;
+        string? selected = ScreenId.StartsWith("status", StringComparison.Ordinal) || ScreenId is "magic-use" or "magic-stock" or "magic-exchange" or "junction-stock" ? SelectedEntry?.Id : null;
+        int previousIndex = SelectedIndex;
         _liveData = null;
         _view = null;
+        if (ScreenId.StartsWith("status", StringComparison.Ordinal))
+        {
+            RefreshStatusSelection(selected, previousIndex);
+            return;
+        }
         if (selected is not null)
         {
             int index = Entries.ToList().FindIndex(entry => entry.Id == selected);
@@ -352,7 +358,7 @@ public sealed partial class MenuController
         classicJunctionVisit = null;
         ResetClassicJunctionTransition();
         ClearBattleLearningReview();
-        learnedAngeloAbilityId = null;
+        ClearAngeloLearningReview();
         exitGame = null;
         if (ScreenId == "mode-review")
         {
@@ -938,6 +944,7 @@ public sealed partial class MenuController
         {
             _abilitySlot = Math.Clamp(_abilitySlot, 0, Math.Max(0, (Character?.AbilitySlots ?? 2) - 1));
         }
+        ReconcileStatusSubject();
         _view = null;
     }
 
@@ -1090,8 +1097,14 @@ public sealed partial class MenuController
         {
             return;
         }
+        if (action.Kind == "angelo-learn" && ScreenId == "status-angelo-warning" && !PendingAngeloIsValid())
+        {
+            ReconcileStatusSubject();
+            return;
+        }
         if (action.Kind == "angelo-confirm")
         {
+            pendingAngeloOwner = Character?.Id ?? "";
             PendingAngeloMove = action.SubjectId;
             Push("status-angelo-warning");
             SelectEntry("status-angelo-warning", "no");
@@ -1209,8 +1222,13 @@ public sealed partial class MenuController
                 Back();
                 return;
             case "select-character":
+                bool changedCharacter = _characterId != action.SubjectId;
                 _characterId = action.SubjectId;
                 _magicId = "";
+                if (changedCharacter)
+                {
+                    ReconcileStatusSubject();
+                }
                 return;
             case "select-gf":
                 _gfId = action.SubjectId;

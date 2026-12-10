@@ -184,9 +184,39 @@ public sealed class MenuTextScaleAuditTests
     public void LargeHelpPanelsReserveSpaceForTextBelowTheirCaptions(string screen)
     {
         UiView view = Create(screen, 48, 150).BuildView();
-        UiLabel[] labels = Descendants(view.Root).OfType<UiPanel>().Where(panel => panel.Caption == "HELP").SelectMany(panel => panel.Children.OfType<UiLabel>()).ToArray();
-        Assert.NotEmpty(labels);
-        Assert.All(labels, label => Assert.True(label.Bounds.Height >= label.FontSize * 0.5f, $"{screen}: HELP viewport {label.Bounds.Height} is too short for font {label.FontSize}."));
+        UiPanel[] panels = Descendants(view.Root).OfType<UiPanel>().Where(panel => panel.Caption == "HELP").ToArray();
+        Assert.NotEmpty(panels);
+        foreach (UiPanel panel in panels)
+        {
+            var labels = VisibleLabels(panel, panel.Bounds).ToArray();
+            Assert.NotEmpty(labels);
+            foreach ((UiLabel label, UiRect viewport) in labels)
+            {
+                float captionBottom = panel.Bounds.Y + panel.Padding.Top + (panel.OverlayCaption ? 0 : panel.CaptionHeight);
+                Assert.True(viewport.Y >= captionBottom - 0.01f, screen);
+                Assert.True(viewport.Height >= label.FontSize * 0.5f, $"{screen}: HELP viewport {viewport.Height} is too short for font {label.FontSize}.");
+            }
+        }
+
+        static IEnumerable<(UiLabel Label, UiRect Viewport)> VisibleLabels(UiElement element, UiRect clip)
+        {
+            UiRect visible = element.Bounds.Intersect(clip);
+            if (!element.Visible)
+            {
+                yield break;
+            }
+            if (element is UiLabel label)
+            {
+                yield return (label, visible);
+            }
+            foreach (UiElement child in element.Children)
+            {
+                foreach (var nested in VisibleLabels(child, visible))
+                {
+                    yield return nested;
+                }
+            }
+        }
     }
 
     [Fact]

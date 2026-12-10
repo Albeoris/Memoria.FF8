@@ -29,6 +29,12 @@ public sealed class InventoryNavigationLocalizationTests
         UiList rootStrip = Assert.IsType<UiList>(menu.BuildView().FocusedElement);
         Assert.Equal(new[] { "Использовать", "В запас", "Обмен", "Переставить" }, rootStrip.Items);
 
+        UiView rootView = menu.BuildView();
+        AssertStrip(rootView, "commands");
+        Click(rootView, rootStrip, 2);
+        Assert.Equal("magic", menu.ScreenId);
+        Assert.False(rootStrip.EnabledItems[2]);
+        menu.SelectEntry("magic", "magic-use");
         menu.Navigate(MenuInput.Confirm);
         Assert.Equal("magic-use", menu.ScreenId);
         UiView view = menu.BuildView();

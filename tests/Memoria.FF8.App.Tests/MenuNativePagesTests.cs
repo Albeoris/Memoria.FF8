@@ -157,9 +157,15 @@ public sealed class MenuNativePagesTests
         MenuController menus = new(() => data);
         menus.Open(screen);
         UiElement[] elements = Descendants(menus.BuildView().Root).ToArray();
-        Assert.Contains(elements.OfType<UiLabel>(), label => label.Text == "37");
-        Assert.Contains(elements.OfType<UiPanel>(), panel => panel.Id == "status-weapon");
-        Assert.Contains(elements.OfType<UiPanel>(), panel => panel.Caption == "ABILITY");
+        if (screen != "status-info")
+        {
+            Assert.Contains(elements.OfType<UiLabel>(), label => label.Text == "37");
+        }
+        if (screen != "status-stats")
+        {
+            Assert.Contains(elements.OfType<UiPanel>(), panel => panel.Id == "status-weapon");
+            Assert.Contains(elements.OfType<UiPanel>(), panel => panel.Caption == "ABILITY");
+        }
         Assert.DoesNotContain(elements.OfType<UiLabel>(), label => label.Text.Contains("Confirm:", StringComparison.Ordinal));
     }
 

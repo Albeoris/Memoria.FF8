@@ -83,6 +83,7 @@ public sealed class NativeTutorialOtherPresentationTests
         NativeTutorialPlayer player = new(catalog, menus, 5);
         Assert.Equal(new[] { "21", "22", "23" }, player.Menu.Character!.CommandIds);
         Assert.Equal(new[] { "Attack", "GF", "Draw", "Item" }, player.Menu.Character.Commands);
+        JsonElement lessonParty = JsonSerializer.SerializeToElement(player.Party);
 
         NativeTutorialSnapshot earlier = player.Capture().Deserialize<NativeTutorialSnapshot>()! with { Party = catalog.CreateIsolatedParty(5) };
         NativeTutorialPlayer restored = new(catalog, menus, 5, JsonSerializer.SerializeToElement(earlier));
@@ -99,13 +100,62 @@ public sealed class NativeTutorialOtherPresentationTests
         PlayThrough(player, 75);
         Assert.Equal("status-renzokuken", player.Menu.ScreenId);
         Assert.All(player.Menu.Entries, entry => Assert.Null(entry.Action));
+        NativeCharacterVitals nativeParty = catalog.CreateIsolatedParty(5);
+        byte nativeWeapon = nativeParty.GetBattleWeapon(0);
+        byte nativeFinishers = catalog.ReadStatusKernel().Weapons[nativeWeapon].RenzokukenFinishers;
+        MenuData ordinaryData = LiveMenuData.Build(new GameState { Scene = SceneKind.Field, CharacterVitals = nativeParty, LimitProgress = catalog.CreateIsolatedLimitProgress(5) }, catalog: menus);
+        MenuController ordinary = new(() => ordinaryData);
+        ordinary.Open("status-renzokuken");
+        string[] known = Enumerable.Range(0, catalog.ReadStatusKernel().SquallLimits.Count).Where(index => (nativeFinishers & (1 << index)) != 0).Select(index => $"finisher-{index}").ToArray();
+        Assert.Equal(known, ordinary.Entries.Where(entry => entry.Id.StartsWith("finisher-", StringComparison.Ordinal)).Select(entry => entry.Id));
+        Assert.Equal(known, player.Menu.Entries.Where(entry => entry.Id.StartsWith("finisher-", StringComparison.Ordinal)).Select(entry => entry.Id));
+        Assert.Equal("Auto", ordinary.SelectedEntry?.Id);
+        Assert.Equal(known[0], player.Menu.SelectedEntry?.Id);
+        Assert.Equal(known[0], player.Menu.BuildView().FocusedElement?.Id);
+        UiLabel finisherHelp = Assert.Single(Descendants(player.Menu.BuildView().Root).OfType<UiLabel>(), label => label.Id == "status-help");
+        Assert.Equal(player.Menu.SelectedEntry!.Help, finisherHelp.Text);
+        Assert.Equal(new[] { "Auto", "Indicator" }, player.Menu.Entries.Where(entry => !entry.Id.StartsWith("finisher-", StringComparison.Ordinal)).Select(entry => entry.Id));
+        Assert.All(player.Menu.Entries.Where(entry => entry.Id is "Auto" or "Indicator"), entry =>
+        {
+            Assert.Null(entry.Action);
+            Assert.Null(entry.Destination);
+        });
+        AssertNoHiddenFinisherNames();
+        Assert.Equal(nativeWeapon, player.Party.GetBattleWeapon(0));
+        string Nearest(int requested) => known.OrderBy(id => Math.Abs(int.Parse(id.AsSpan("finisher-".Length)) - requested)).ThenBy(id => id, StringComparer.Ordinal).First();
         PlayThrough(player, 91);
-        Assert.Equal("finisher-1", player.Menu.SelectedEntry?.Id);
+        Assert.Equal(Nearest(1), player.Menu.SelectedEntry?.Id);
         MenuController regular = new(() => player.Menu.Data);
         regular.Open("status-renzokuken");
-        regular.SelectEntry("status-renzokuken", "finisher-1");
+        regular.SelectEntry("status-renzokuken", Nearest(1));
         Assert.Equal(regular.Entries, player.Menu.Entries);
         Assert.Equal(regular.CurrentScreen.Details(regular), player.Menu.CurrentScreen.Details(player.Menu));
+        JsonElement boundary = player.Capture();
+        restored = new(catalog, menus, 5, boundary);
+        Assert.True(JsonElement.DeepEquals(boundary, restored.Capture()));
+        foreach ((int position, int requested) in new[] { (107, 2), (116, 3), (130, 2), (132, 1) })
+        {
+            PlayThrough(player, position);
+            PlayThrough(restored, position);
+            Assert.Equal(Nearest(requested), player.Menu.SelectedEntry?.Id);
+            Assert.Equal(known, player.Menu.Entries.Where(entry => entry.Id.StartsWith("finisher-", StringComparison.Ordinal)).Select(entry => entry.Id));
+            AssertNoHiddenFinisherNames();
+            Assert.Equal(nativeWeapon, player.Party.GetBattleWeapon(0));
+            Assert.True(JsonElement.DeepEquals(player.Capture(), restored.Capture()));
+        }
+        CompleteLesson(player);
+        CompleteLesson(restored);
+        Assert.True(JsonElement.DeepEquals(player.Capture(), restored.Capture()));
+        Assert.Equal(nativeWeapon, player.Party.GetBattleWeapon(0));
+        Assert.True(JsonElement.DeepEquals(lessonParty, JsonSerializer.SerializeToElement(player.Party)));
+
+        void AssertNoHiddenFinisherNames()
+        {
+            string[] hidden = player.Menu.Character!.LimitMoves.Where(move => move.Learned != true).Select(move => move.Name).ToArray();
+            BattleUiTests.TestCanvas canvas = new();
+            player.Menu.BuildView().Draw(canvas, player.Menu.CreateTheme());
+            Assert.DoesNotContain(canvas.Texts, text => hidden.Any(name => text.Contains(name, StringComparison.Ordinal)));
+        }
     }
 
     [Fact]
@@ -130,13 +180,12 @@ public sealed class NativeTutorialOtherPresentationTests
         PlayThrough(player, 46);
         Assert.Equal("status-angelo", player.Menu.ScreenId);
         Assert.Equal(new[] { "limit-0", "limit-1", "limit-4" }, player.Menu.Entries.Select(entry => entry.Id));
-        UiList commands = Assert.IsType<UiList>(player.Menu.BuildView().FocusedElement);
-        Assert.Equal("angelo-abilities", commands.Id);
-        Assert.Equal("0%", commands.SecondaryItems[1]);
+        AssertAngeloRow(player, "limit-1", learning: false);
         PlayThrough(player, 69);
-        commands = Assert.IsType<UiList>(player.Menu.BuildView().FocusedElement);
-        Assert.Equal("Angelo Recover", commands.Items[commands.SelectedIndex]);
-        Assert.NotNull(commands.LeadingImages[1]);
+        Assert.Equal("limit-1", player.Menu.SelectedEntry?.Id);
+        Assert.Equal("limit-1", player.Menu.BuildView().FocusedElement?.Id);
+        Assert.Equal("Angelo Recover", player.Menu.Character!.LimitMoves.Single(move => move.Id == "limit-1").Name);
+        AssertAngeloRow(player, "limit-1", learning: true);
 
         PlayThrough(player, 87);
         Assert.Equal("status-angelo-warning", player.Menu.ScreenId);
@@ -149,6 +198,9 @@ public sealed class NativeTutorialOtherPresentationTests
         Assert.DoesNotContain(restored.Menu.Character!.LimitMoves, move => move.IsLearning);
         PlayThrough(restored, 109);
         Assert.Equal("limit-1", Assert.Single(restored.Menu.Character!.LimitMoves, move => move.IsLearning).Id);
+        AssertAngeloRow(restored, "limit-1", learning: true);
+        CompleteLesson(restored);
+        Assert.True(restored.IsComplete);
     }
 
     [Fact]
@@ -273,6 +325,39 @@ public sealed class NativeTutorialOtherPresentationTests
         {
             settings.Delete(recursive: true);
         }
+    }
+
+    private static void AssertAngeloRow(NativeTutorialPlayer player, string id, bool learning)
+    {
+        UiView view = player.Menu.BuildView();
+        BattleUiTests.TestCanvas canvas = new();
+        view.Draw(canvas, player.Menu.CreateTheme());
+        MenuLimitMove move = player.Menu.Character!.LimitMoves.Single(move => move.Id == id);
+        Assert.Equal(learning, move.IsLearning);
+        UiButton row = Assert.Single(Descendants(view.Root).OfType<UiButton>(), button => button.Id == id);
+        var name = Assert.Single(canvas.TextDraws, draw => draw.Text == move.Name && draw.Bounds.Y == row.Bounds.Y);
+        var progress = Assert.Single(canvas.TextDraws, draw => draw.Text.StartsWith("0%", StringComparison.Ordinal) && draw.Bounds.Y == name.Bounds.Y);
+        Assert.True(name.Bounds.Right <= progress.Bounds.X);
+        Assert.True(progress.Bounds.Right <= row.Bounds.Right);
+        var markers = canvas.Images.Where(image => image.Source.Kind == UiImageKind.Icon && image.Source.Id == 207 && image.Bounds.Y >= row.Bounds.Y && image.Bounds.Bottom <= row.Bounds.Bottom).ToArray();
+        if (learning)
+        {
+            var marker = Assert.Single(markers);
+            Assert.True(marker.Bounds.Right <= name.Bounds.X);
+        }
+        else
+        {
+            Assert.Empty(markers);
+        }
+    }
+
+    private static void CompleteLesson(NativeTutorialPlayer player)
+    {
+        for (int tick = 0; tick < 30000 && !player.IsComplete; tick++)
+        {
+            player.Apply(new PlayerAction(player.WaitingForInput ? PlayerActionKind.Confirm : PlayerActionKind.Wait));
+        }
+        Assert.True(player.IsComplete);
     }
 
     private static GameAssets ReadInstalledAssets()

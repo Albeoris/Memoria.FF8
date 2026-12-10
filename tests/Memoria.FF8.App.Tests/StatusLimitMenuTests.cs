@@ -50,11 +50,12 @@ public sealed class StatusLimitMenuTests
         menus.Open("status-limit");
         Assert.Contains(menus.Entries, entry => entry.Destination == "status-renzokuken");
         UiElement[] elements = Descendants(menus.BuildView().Root).ToArray();
-        Assert.Contains(elements.OfType<UiList>().SelectMany(list => list.Items), text => text.Contains(squall.LimitMoves[0].Name, StringComparison.Ordinal));
+        Assert.Contains(elements.OfType<UiLabel>(), label => label.Text == squall.LimitBreak);
         menus.Open("status-renzokuken");
-        Assert.Equal(4, menus.Entries.Count);
-        Assert.Equal(squall.LimitMoves.Select(move => move.Name), menus.Entries.Select(entry => entry.Label));
-        Assert.Contains(Descendants(menus.BuildView().Root).OfType<UiList>().SelectMany(list => list.Items), line => line == $"Auto: {auto}");
+        Assert.Equal(squall.LimitMoves.Count(move => move.Learned == true) + 2, menus.Entries.Count);
+        Assert.Equal(squall.LimitMoves.Where(move => move.Learned == true).Select(move => move.Name), menus.Entries.Where(entry => entry.Id is not ("Auto" or "Indicator")).Select(entry => entry.Label));
+        Assert.Equal(auto == "On", squall.LimitToggles["Auto"]);
+        Assert.Equal(indicator == "On", squall.LimitToggles["Indicator"]);
         Assert.All(menus.Entries, entry => Assert.Null(entry.Action));
         Assert.Equal(original, JsonSerializer.Serialize(state));
     }
@@ -97,7 +98,7 @@ public sealed class StatusLimitMenuTests
                 opened.Navigate(MenuInput.Confirm);
             }
 
-            Assert.Equal(new[] { "Auto", "Indicator", "finisher-0", "finisher-1", "finisher-2", "finisher-3" }, menu.Entries.Select(entry => entry.Id));
+            Assert.Equal(new[] { "Auto", "Indicator" }.Concat(menu.Character!.LimitMoves.Where(move => move.Learned == true).Select(move => move.Id)), menu.Entries.Select(entry => entry.Id));
             bool?[] finishers = menu.Character!.LimitMoves.Select(move => move.Learned).ToArray();
             Assert.True(menu.Character.LimitToggles["Indicator"]);
             Confirm(menu, "Auto");
@@ -155,7 +156,14 @@ public sealed class StatusLimitMenuTests
             data.Characters.Add(character);
             MenuController menus = new(() => data);
             menus.Open("status-limit");
-            Assert.NotEmpty(menus.Entries);
+            if (learned)
+            {
+                Assert.NotEmpty(menus.Entries);
+            }
+            else
+            {
+                Assert.Empty(menus.Entries);
+            }
             foreach (string destination in menus.Entries.Select(entry => entry.Destination!).ToArray())
             {
                 menus.Open(destination);
@@ -169,6 +177,7 @@ public sealed class StatusLimitMenuTests
     {
         MenuData data = new();
         data.Characters.Add(new MenuCharacter { Id = "squall", NativeId = 0, NativeLimitCommand = 5, Name = "Squall", LimitBreak = "Localized limit", InParty = true });
+        data.Characters[0].LimitMoves.Add(new MenuLimitMove { Id = "known", Name = "Localized finisher", Learned = true });
         MenuController menus = new(() => data);
         menus.Open("status-limit");
         Assert.Contains(menus.Entries, entry => entry.Destination == "status-renzokuken");
@@ -201,7 +210,7 @@ public sealed class StatusLimitMenuTests
                 UiElement[] elements = Descendants(view.Root).ToArray();
                 string[] text = elements.OfType<UiLabel>().Select(label => label.Text).Concat(elements.OfType<UiList>().SelectMany(list => list.Items)).ToArray();
                 Assert.DoesNotContain(text, line => line.Contains("Limit: Unavailable", StringComparison.Ordinal));
-                Assert.Contains(text, line => line.Contains(menus.Character.LimitMoves[0].Name, StringComparison.Ordinal));
+                Assert.Contains(text, line => line.Contains(screen == "status-limit" ? menus.Character.LimitBreak : menus.Character.LimitMoves.First(move => move.Learned == true).Name, StringComparison.Ordinal));
                 using SkiaSharp.SKBitmap bitmap = new(1280, 896);
                 using BattlePreviewCanvas canvas = new(bitmap, directory);
                 view.Draw(canvas, menus.CreateTheme());
