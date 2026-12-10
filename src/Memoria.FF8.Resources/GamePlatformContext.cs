@@ -1,3 +1,4 @@
+using Memoria.FF8.Platform;
 namespace Memoria.FF8.Resources;
 
 public enum GameDistributionProvider
@@ -26,5 +27,6 @@ public sealed record GamePlatformContext(
     bool LocalOnly,
     string Diagnostic)
 {
+    public GameStorefrontProduct? StorefrontProduct { get; init; }
     public bool CanInitializeExternalBackend => !LocalOnly && Provider != GameDistributionProvider.Unknown && Transport != GameIntegrationTransport.None;
 }

@@ -27,10 +27,7 @@ public static class Ff7NativeSaveCodec
         ArgumentNullException.ThrowIfNull(save);
         ArgumentNullException.ThrowIfNull(installation);
         save.Validate();
-        if (save.ResourceProfile != installation.Layout.ToString() || save.Language != installation.Language)
-        {
-            throw new InvalidDataException("The FFVII save requires a different resource profile or language.");
-        }
+        installation.RequireSaveCompatibility(save.ResourceProfile, save.Language);
         if (save.World is not null || save.Battle is not null || save.TickContinuation is not null)
         {
             throw new NotSupportedException("Native FFVII export requires a completed field update outside world-map and battle continuations.");

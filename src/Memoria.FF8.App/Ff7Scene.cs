@@ -19,6 +19,20 @@ internal sealed record Ff7MovieSource(string Path, MovieInformation Information,
 {
     public int CameraRecordCount { get; init; }
     public Func<int, long, PcMovieCamera?>? SnapshotCameraFrame { get; init; }
+
+    public MovieInformation NativeInformation => new(Information.Width, Information.Height, LogicalFramesPerSecond, NativeFrameCount / LogicalFramesPerSecond, NativeFrameCount);
+
+    internal static int ReadNativeFrameCount(MovieInformation information)
+    {
+        if (information.FrameCount < 1 || information.FramesPerSecond is not (15 or 30))
+        {
+            throw new NotSupportedException("FFVII movie presentation requires an exact decoded frame count and a 15 or 30 fps original-resource timeline.");
+        }
+        // Scripts and cameras use 15 Hz even when the encoded video contains two
+        // images per logical frame. Include a final partial logical interval.
+        int imagesPerFrame = (int)(information.FramesPerSecond / 15);
+        return (information.FrameCount - 1) / imagesPerFrame + 1;
+    }
 }
 
 internal sealed partial class Ff7Scene : IDisposable

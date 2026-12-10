@@ -961,7 +961,7 @@ Si la récupération de la mise à jour a échoué, conservez le dossier .memori
     <value>Installation du jeu</value>
   </data>
   <data name="Ff7.LayoutReady" xml:space="preserve">
-    <value>Structure des ressources détectée : {0}. FFVII peut être lancé en mode expérimental.</value>
+    <value>Langue des ressources : {0}. Le mode expérimental de FFVII est prêt.</value>
   </data>
   <data name="Ff7.NewWorld" xml:space="preserve">
     <value>UN NOUVEAU MONDE À EXPLORER</value>
@@ -994,7 +994,7 @@ Si la récupération de la mise à jour a échoué, conservez le dossier .memori
     <value>Lancer FFVII en mode débogage</value>
   </data>
   <data name="Ff7.SteamRequirements" xml:space="preserve">
-    <value>Utilisez la version Steam actuelle (app 3837340) ou la version GOG. La version Steam de 2013 (app 39140) n’est pas prise en charge.</value>
+    <value>Utilisez la version actuelle Steam (app 3837340) ou GOG, ou Steam 2013 en anglais (app 39140).</value>
   </data>
   <data name="Ff7.Unavailable" xml:space="preserve">
     <value>Les ressources configurées sont indisponibles : {0}</value>

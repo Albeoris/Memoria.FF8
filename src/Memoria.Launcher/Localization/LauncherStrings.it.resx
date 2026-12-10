@@ -961,7 +961,7 @@ Se il ripristino dell’aggiornamento non è riuscito, conserva la cartella .mem
     <value>Installazione del gioco</value>
   </data>
   <data name="Ff7.LayoutReady" xml:space="preserve">
-    <value>Struttura delle risorse rilevata: {0}. FFVII può essere avviato in modalità sperimentale.</value>
+    <value>Lingua delle risorse: {0}. FFVII è pronto per l’avvio in modalità sperimentale.</value>
   </data>
   <data name="Ff7.NewWorld" xml:space="preserve">
     <value>UN NUOVO MONDO DA ESPLORARE</value>
@@ -994,7 +994,7 @@ Se il ripristino dell’aggiornamento non è riuscito, conserva la cartella .mem
     <value>Avvia FFVII in modalità debug</value>
   </data>
   <data name="Ff7.SteamRequirements" xml:space="preserve">
-    <value>Usa la versione Steam attuale (app 3837340) o la versione GOG. La versione Steam del 2013 (app 39140) non è supportata.</value>
+    <value>Usa la versione Steam attuale (app 3837340), la versione GOG oppure Steam 2013 in inglese (app 39140).</value>
   </data>
   <data name="Ff7.Unavailable" xml:space="preserve">
     <value>Le risorse configurate non sono disponibili: {0}</value>

@@ -39,17 +39,19 @@ public sealed class Ff7MenuPortraitTests
     }
 
     [Fact]
-    public void OptionalInstalledNineOriginalPortraitsUseTheNativeMenuRectangle()
+    public void OptionalInstalledFullRosterUsesTheNativeMenuRectangle()
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipWhen(string.IsNullOrWhiteSpace(directory), "Set MEMORIA_FF7_GAME_DIR for the bounded original portrait check.");
         Ff7Installation installation = Ff7Installation.Discover(directory!);
         Ff7Installation second = Ff7Installation.Discover(directory!);
         Ff7MenuResources menu = Ff7MenuResources.LoadPortraits(installation);
-        Assert.Equal(9, menu.Textures.Count);
-        for (int id = 0; id < 9; id++)
+        string[] names = ["cloud.tex", "barre.tex", "tifa.tex", "earith.tex", "red.tex", "yufi.tex", "ketc.tex", "bins.tex", "cido.tex", "pcloud.tex", "pcefi.tex"];
+        Assert.Equal(names.Order(), menu.Textures.Keys.Order());
+        for (int id = 0; id < names.Length; id++)
         {
             PcTexture original = menu.GetPortrait(id);
+            Assert.Same(menu.GetRequiredTexture(names[id]), original);
             Ff7MenuPortrait image = installation.GetMenuPortrait(id);
             Assert.Same(image, installation.GetMenuPortrait(id));
             Assert.NotSame(image, second.GetMenuPortrait(id));
@@ -87,6 +89,9 @@ public sealed class Ff7MenuPortraitTests
             Ff7Installation next = Ff7Installation.Discover(temp.FullName);
             Assert.Equal(0xFFAABBCCu, next.GetMenuPortrait(0).Pixels.Span[0]);
             Assert.Equal(0xFF778899u, next.GetMenuPortrait(2).Pixels.Span[0]);
+            Assert.Equal(0xFFAABBCCu, next.GetMenuPortrait(9).Pixels.Span[0]);
+            Assert.Equal(0xFF778899u, next.GetMenuPortrait(10).Pixels.Span[0]);
+            Assert.Equal(11, Ff7MenuResources.LoadPortraits(next).Textures.Count);
         }
         finally
         {
@@ -96,7 +101,7 @@ public sealed class Ff7MenuPortraitTests
 
     private static void WriteArchive(string path, uint cloud, uint tifa, bool malformed)
     {
-        (string Name, byte[] Data)[] entries = [("cloud.tex", Texture(cloud)), ("barre.tex", malformed ? [0] : Texture(cloud)), ("tifa.tex", Texture(tifa))];
+        (string Name, byte[] Data)[] entries = [("cloud.tex", Texture(cloud)), ("barre.tex", malformed ? [0] : Texture(cloud)), ("tifa.tex", Texture(tifa)), ("earith.tex", Texture(cloud)), ("red.tex", Texture(cloud)), ("yufi.tex", Texture(cloud)), ("ketc.tex", Texture(cloud)), ("bins.tex", Texture(cloud)), ("cido.tex", Texture(cloud)), ("pcloud.tex", Texture(cloud)), ("pcefi.tex", Texture(tifa))];
         using BinaryWriter output = new(File.Create(path));
         output.Write((ushort)0);
         output.Write("SQUARESOFT"u8);

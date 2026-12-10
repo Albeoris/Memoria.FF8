@@ -73,7 +73,7 @@ public sealed class Ff7ChocoboResources : IDisposable
         ArgumentNullException.ThrowIfNull(installation);
         string name = installation.Language switch
         {
-            "en" => "chocobo.lgp",
+            "en" or "ja" => "chocobo.lgp",
             "de" => "gchocobo.lgp",
             "fr" => "fchocobo.lgp",
             "es" => "schocobo.lgp",

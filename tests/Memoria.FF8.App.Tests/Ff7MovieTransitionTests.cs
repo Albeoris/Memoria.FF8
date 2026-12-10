@@ -49,11 +49,15 @@ public sealed class Ff7MovieTransitionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PendingCompletionResumesMovieWaitWithinTheNextFieldCallback(bool skipped)
+    [InlineData(false, 15)]
+    [InlineData(true, 15)]
+    [InlineData(false, 30)]
+    [InlineData(true, 30)]
+    public void PendingCompletionResumesMovieWaitWithinTheNextFieldCallback(bool skipped, int mediaFps)
     {
         Ff7Scene scene = CreateWaitingScene();
+        MovieInformation information = new(1, 1, mediaFps, 1d / 15, mediaFps / 15);
+        Set(scene, "movieSource", new Ff7MovieSource("movie-fixture.avi", information, Ff7MovieSource.ReadNativeFrameCount(information), 15));
         Ff7Session session = scene.Session!;
         long tick = session.Machine.Tick;
         long? request = session.Host.Process.GlobalRequestId;

@@ -1,3 +1,6 @@
+using System.Buffers.Binary;
+using Memoria.FF8.Audio;
+
 namespace Memoria.FF8;
 
 internal enum PcmMusicRepeat
@@ -31,6 +34,55 @@ internal sealed class PreparedPcmMusic
         ExternalMusicLoop loop = ExternalMusicLoop.Read(encoded, pcm, out bool authored);
         bool repeats = repeat == PcmMusicRepeat.WholeTrackIfUntagged || repeat == PcmMusicRepeat.OnlyTagged && authored;
         return new(pcm, loop, repeats);
+    }
+
+    public static PreparedPcmMusic FromWave(PcmAudio pcm, byte[] encoded, PcmMusicRepeat repeat)
+    {
+        RiffChunk wave = RiffChunk.Read(encoded, "WAVE");
+        ReadOnlySpan<byte> format = wave.Required("fmt ").Data.Span;
+        if (format.Length < 16)
+        {
+            throw new InvalidDataException("Waveform music format is truncated.");
+        }
+        int sourceRate = BinaryPrimitives.ReadInt32LittleEndian(format[4..]);
+        uint? loopStart = null;
+        uint loopEnd = 0;
+        RiffChunk[] samplers = wave.Children.Where(chunk => chunk.Id == "smpl").ToArray();
+        if (samplers.Length > 1)
+        {
+            throw new InvalidDataException("Waveform music sampler loop is ambiguous.");
+        }
+        if (samplers.Length == 1)
+        {
+            ReadOnlySpan<byte> sampler = samplers[0].Data.Span;
+            if (sampler.Length < 60 || BinaryPrimitives.ReadUInt32LittleEndian(sampler[28..]) != 1 || BinaryPrimitives.ReadUInt32LittleEndian(sampler[40..]) != 0 || BinaryPrimitives.ReadUInt32LittleEndian(sampler[56..]) != 0)
+            {
+                throw new InvalidDataException("Waveform music requires one forward infinite sampler loop.");
+            }
+            loopStart = BinaryPrimitives.ReadUInt32LittleEndian(sampler[44..]);
+            loopEnd = BinaryPrimitives.ReadUInt32LittleEndian(sampler[48..]);
+        }
+        if (sourceRate <= 0)
+        {
+            throw new InvalidDataException("Waveform music has no valid sample rate.");
+        }
+        int alignment = checked(pcm.Channels * sizeof(short));
+        int startByte = 0;
+        int endByte = pcm.Bytes.Length;
+        if (loopStart is uint start)
+        {
+            // Native waveform playback uses the stored sampler end directly as its exclusive PCM boundary.
+            long first = (long)Math.Round(start * (double)pcm.SampleRate / sourceRate);
+            long end = (long)Math.Round(loopEnd * (double)pcm.SampleRate / sourceRate);
+            if (first < 0 || first >= end || end > pcm.Bytes.Length / alignment)
+            {
+                throw new InvalidDataException("Waveform music sampler loop exceeds its decoded PCM.");
+            }
+            startByte = checked((int)first * alignment);
+            endByte = checked((int)end * alignment);
+        }
+        bool repeats = repeat == PcmMusicRepeat.WholeTrackIfUntagged || repeat == PcmMusicRepeat.OnlyTagged && loopStart.HasValue;
+        return new(pcm, new(startByte, endByte), repeats);
     }
 
     public PcmMusicPlayback Start(PcmAudioOutput output, double positionFrames, bool loopStarted, int gain, int volume, bool paused)

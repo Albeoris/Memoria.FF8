@@ -3,10 +3,10 @@ using System.Security.Cryptography;
 
 namespace Memoria.FF7.Resources;
 
-/// <summary>One verified original PC image and its virtual-to-file section mapping.</summary>
+/// <summary>A verified original PC image and its virtual-to-file section mapping.</summary>
 internal sealed class Ff7PcExecutableImage
 {
-    private const string SupportedInstallation = "Select the complete current FINAL FANTASY VII installation from Steam (app 3837340) or GOG.";
+    private const string SupportedInstallation = "Select the complete current FINAL FANTASY VII installation from Steam (app 3837340) or GOG, or the English Steam 2013 installation (app 39140).";
     private readonly byte[] data;
     private readonly PEHeaders headers;
 
@@ -23,10 +23,11 @@ internal sealed class Ff7PcExecutableImage
         }
     }
 
-    internal static Ff7PcExecutableImage Load(string root)
+    internal static Ff7PcExecutableImage Load(string root, Ff7InstallationProfile profile)
     {
-        // All resource languages share the verified table profile supplied as ff7_en.
-        const string relativePath = "ff7/resources/ff7_1.02/ff7_en";
+        // Each profile pins a complete image; table readers resolve its original virtual addresses.
+        string relativePath = profile == Ff7InstallationProfile.Steam2013English ? "ff7_en.exe" : "ff7/resources/ff7_1.02/ff7_en";
+        string expectedHash = profile == Ff7InstallationProfile.Steam2013English ? Ff7PcExecutableData.Steam2013EnglishSha256 : Ff7PcExecutableData.SupportedSha256;
         FileStream stream;
         try
         {
@@ -45,7 +46,7 @@ internal sealed class Ff7PcExecutableImage
             }
             byte[] data = new byte[checked((int)stream.Length)];
             stream.ReadExactly(data);
-            if (stream.ReadByte() != -1 || !Convert.ToHexString(SHA256.HashData(data)).Equals(Ff7PcExecutableData.SupportedSha256, StringComparison.Ordinal))
+            if (stream.ReadByte() != -1 || !Convert.ToHexString(SHA256.HashData(data)).Equals(expectedHash, StringComparison.Ordinal))
             {
                 throw UnsupportedImage(relativePath);
             }

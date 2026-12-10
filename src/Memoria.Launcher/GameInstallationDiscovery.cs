@@ -1,3 +1,4 @@
+using Memoria.FF8.Platform;
 using System.Security;
 using Albeoris.Games.SteamLibrary;
 using Memoria.FF8.Resources;
@@ -115,7 +116,7 @@ internal static class GameInstallationDiscovery
     private static void AddSteamInstallations(SteamLibraryAccessor steam, List<GameInstallation> result, Action<string> report, CancellationToken cancellationToken, bool ff7)
     {
         (uint AppId, string Release)[] releases = ff7
-            ? [(3837340u, "Steam (current)"), (39140u, "Steam (2013, unsupported - use at your own risk)")]
+            ? GameStorefrontProduct.Ff7Steam.Select(product => (product.SteamAppId, product.DisplayLabel)).ToArray()
             : [(39150u, "Steam (2013)"), (1026680u, "Steam Remastered (2019)")];
         foreach ((uint appId, string release) in releases)
         {

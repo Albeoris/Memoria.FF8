@@ -34,12 +34,13 @@ public sealed record PcFieldPalettes(short X, short Y, ushort ColorsPerPalette, 
     public static PcFieldPalettes Read(ReadOnlySpan<byte> source)
     {
         BinaryCursor cursor = new(source);
-        uint declared = cursor.U32();
+        cursor.Skip(4);
         short x = cursor.I16();
         short y = cursor.I16();
         ushort colors = cursor.U16();
         ushort count = cursor.U16();
-        if (declared != source.Length || colors == 0 || (long)colors * count * 2 != cursor.Remaining)
+        // The inner size is advisory; the enclosing field section bounds the dimensioned colors.
+        if (colors == 0 || (long)colors * count * 2 != cursor.Remaining)
         {
             throw new InvalidDataException("FF7 field palette dimensions or size are invalid.");
         }

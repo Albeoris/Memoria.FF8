@@ -7,6 +7,8 @@ public sealed partial class Ff7PcExecutableData
 {
     public const string SupportedSha256 = "26998200234F7A49A700BDC1AE5D0A43FD001CC909871A366CF82BDFFAA351C9";
 
+    internal const string Steam2013EnglishSha256 = "68CF1B8C1D732CC00A1DDB02CED161F7C94B06680D9E8641A11C7361417375C2";
+
     private readonly (string[] Videos, string[] Cameras) commonMovies;
     private readonly (string[] Videos, string[] Cameras)[] discMovies;
 
@@ -78,10 +80,14 @@ public sealed partial class Ff7PcExecutableData
 
     public static Ff7PcExecutableData LoadForPlay(Ff7Installation installation)
     {
-        Ff7PcExecutableData native = Load(installation);
-        if (installation.Layout != Ff7InstallationLayout.SteamWorkingDirectory)
+        if (!installation.SupportsResourceLanguage)
         {
-            throw new InvalidDataException("FF7 gameplay requires the unified digital installation layout at ff7/workingdir/data. Select the complete current FINAL FANTASY VII installation from Steam (app 3837340) or GOG.");
+            throw new NotSupportedException("The verified Steam 2013 FF7 profile supports English resources only.");
+        }
+        Ff7PcExecutableData native = Load(installation);
+        if (!installation.HasDigitalDiscMedia)
+        {
+            throw new InvalidDataException("FF7 gameplay requires a verified digital installation: the current Steam/GOG layout at ff7/workingdir/data, or English Steam 2013 with data and ff7_en.exe.");
         }
         Ff7ResourceRole[] missing = installation.MissingGameplayResources();
         if (missing.Length != 0)

@@ -36,6 +36,11 @@ internal static class NativeNamingLifecycleTests
 
     private static void CheckJapaneseNaming(string directory)
     {
+        if (!Ff7Installation.AvailableLanguages(directory).Contains("ja"))
+        {
+            Console.WriteLine("SKIP Japanese native naming: the selected resources do not include Japanese.");
+            return;
+        }
         Ff7Installation installation;
         try
         {

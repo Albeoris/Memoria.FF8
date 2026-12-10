@@ -1,4 +1,4 @@
-﻿using Memoria.FF7.Events;
+using Memoria.FF7.Events;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 
@@ -21,7 +21,7 @@ public sealed partial class Ff7Session : IDisposable
     private Ff7Session(Ff7Installation installation)
     {
         this.installation = installation;
-        executable = Ff7PcExecutableData.Load(installation);
+        executable = Ff7PcExecutableData.LoadForPlay(installation);
         materiaRecords = Ff7MateriaResources.ReadRecords(MenuKernel());
         materiaTypes = materiaRecords.Select(record => record.Span[13]).ToArray();
         fieldEncounterRandom = executable.NativeFieldRandomTable.ToArray();
@@ -150,14 +150,7 @@ public sealed partial class Ff7Session : IDisposable
         {
             throw new NotSupportedException("FFVII saved scripted movement uses the obsolete preemption ownership contract; migrate this continuation before resuming.");
         }
-        if (save.ResourceProfile != installation.Layout.ToString())
-        {
-            throw new InvalidDataException("The FFVII save requires a different resource profile.");
-        }
-        if (save.Language != installation.Language)
-        {
-            throw new InvalidDataException($"This FFVII save uses resource language '{save.Language}'. Select that FFVII resource language to continue the saved game.");
-        }
+        installation.RequireSaveCompatibility(save.ResourceProfile, save.Language);
         Ff7Session session = resourceSource is null ? new(installation) : new(resourceSource);
         try
         {
@@ -416,7 +409,7 @@ public sealed partial class Ff7Session : IDisposable
         {
             vm = vm with { PersistentVariables = World.Machine.CopyPersistent() };
         }
-        return new Ff7SessionSave { GatewayDeparture = GatewayDeparture, NativeSaveData = nativeSaveData?.ToArray(), ResourceProfile = installation.Layout.ToString(), Language = installation.Language, FieldName = Field.Name, FieldGeneration = FieldGeneration, Progress = Progress, Vm = vm, Process = Host.Capture(), TickContinuation = tickContinuation is null ? null : tickContinuation with { ScriptReturns = tickContinuation.ScriptReturns?.ToArray() }, World = World?.Process, WorldPartyMenuPending = World is null ? null : worldPartyMenuPending, EventCoverage = !includeObservations || EventCoverage is null ? null : new Memoria.AutoPlay.AutoPlayEventCoverageLedger(EventCoverage).Capture(), AutoPlay = includeObservations ? AutoPlayState : null, Battle = Battle?.Capture(), ChocoboRace = ChocoboRace?.Capture(), ChocoboCarry = chocoboCarry, Condor = Condor?.Capture(), Submarine = Submarine?.Capture(), BattleBigShotChargeRotation = Battle?.BigShotChargeRotation ?? battleBigShotChargeRotation, BattleBigShotCounterRotation = Battle?.BigShotCounterRotation ?? battleBigShotCounterRotation, BattleSearchScopeScaleCounter = Battle?.SearchScopeScaleCounter ?? battleSearchScopeScaleCounter, BattleSilkDirection = Battle?.SilkDirection ?? battleSilkDirection, BattleCameraPresentationCounter = Battle?.CameraPresentationCounter ?? battleCameraPresentationCounter, ScannedEnemies = scannedEnemies.Count == 0 ? null : scannedEnemies.Order().ToArray() };
+        return new Ff7SessionSave { GatewayDeparture = GatewayDeparture, NativeSaveData = nativeSaveData?.ToArray(), ResourceProfile = installation.ResourceCompatibilityIdentity, Language = installation.Language, FieldName = Field.Name, FieldGeneration = FieldGeneration, Progress = Progress, Vm = vm, Process = Host.Capture(), TickContinuation = tickContinuation is null ? null : tickContinuation with { ScriptReturns = tickContinuation.ScriptReturns?.ToArray() }, World = World?.Process, WorldPartyMenuPending = World is null ? null : worldPartyMenuPending, EventCoverage = !includeObservations || EventCoverage is null ? null : new Memoria.AutoPlay.AutoPlayEventCoverageLedger(EventCoverage).Capture(), AutoPlay = includeObservations ? AutoPlayState : null, Battle = Battle?.Capture(), ChocoboRace = ChocoboRace?.Capture(), ChocoboCarry = chocoboCarry, Condor = Condor?.Capture(), Submarine = Submarine?.Capture(), BattleBigShotChargeRotation = Battle?.BigShotChargeRotation ?? battleBigShotChargeRotation, BattleBigShotCounterRotation = Battle?.BigShotCounterRotation ?? battleBigShotCounterRotation, BattleSearchScopeScaleCounter = Battle?.SearchScopeScaleCounter ?? battleSearchScopeScaleCounter, BattleSilkDirection = Battle?.SilkDirection ?? battleSilkDirection, BattleCameraPresentationCounter = Battle?.CameraPresentationCounter ?? battleCameraPresentationCounter, ScannedEnemies = scannedEnemies.Count == 0 ? null : scannedEnemies.Order().ToArray() };
     }
 
     private bool fieldLoadIncomplete;

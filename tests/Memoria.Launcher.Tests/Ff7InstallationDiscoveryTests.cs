@@ -20,7 +20,7 @@ public sealed class Ff7InstallationDiscoveryTests : IDisposable
     }
 
     [Fact]
-    public void CurrentReleasePrecedesLegacyAndLegacyExplainsItsSupportStatus()
+    public void CurrentReleasePrecedesEnglishSteam2013()
     {
         string steam = Path.Combine(root, "Steam");
         string secondary = Path.Combine(root, "Secondary Library");
@@ -32,8 +32,9 @@ public sealed class Ff7InstallationDiscoveryTests : IDisposable
         IReadOnlyList<GameInstallation> found = GameInstallationDiscovery.FindSteamInstallations([steam], reports.Add, TestContext.Current.CancellationToken, ff7: true);
 
         Assert.Equal([current, legacy], found.Select(installation => installation.Directory));
-        Assert.Contains("unsupported", found[1].Release, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("own risk", found[1].Release, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("2013", found[1].Release, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("English", found[1].Release, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("unsupported", found[1].Release, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("unsupported", found[0].Release, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(reports);
     }

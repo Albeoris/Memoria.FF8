@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
+using Memoria.FF7.Resources;
 
 namespace Memoria.FF8;
 
@@ -8,6 +9,20 @@ internal sealed class Ff7MusicCache(int byteLimit = 96 * 1024 * 1024)
 {
     private readonly LinkedList<Entry> recent = [];
     private long retainedBytes;
+
+    internal Task<(PreparedPcmMusic Music, string Fingerprint)> PrepareAsync(string tools, Ff7Installation installation, string name, PcmMusicRepeat repeat, CancellationToken token)
+    {
+        string path = Ff7MusicResources.ResolvePath(installation, name);
+        if (!File.Exists(path))
+        {
+            throw new NotSupportedException("FFVII music playback requires the selected installation's original catalog track.");
+        }
+        if (Path.GetExtension(path).Equals(".wav", StringComparison.OrdinalIgnoreCase) && repeat == PcmMusicRepeat.None)
+        {
+            repeat = PcmMusicRepeat.OnlyTagged;
+        }
+        return ReadAsync(tools, path, repeat, token);
+    }
 
     internal async Task<(PreparedPcmMusic Music, string Fingerprint)> ReadAsync(string tools, string path, PcmMusicRepeat repeat, CancellationToken token)
     {
@@ -38,7 +53,9 @@ internal sealed class Ff7MusicCache(int byteLimit = 96 * 1024 * 1024)
         string digest = Convert.ToHexString(SHA256.HashData(encoded));
         token.ThrowIfCancellationRequested();
         byte[] decoded = await PcmAudioDecoder.DecodeAsync(tools, "pipe:0", encoded, 44100, 2, token, outputCapacity: EstimatePcmLength(encoded)).ConfigureAwait(false);
-        PreparedPcmMusic music = PreparedPcmMusic.FromVorbis(new(decoded, 44100, 2), encoded, PcmMusicRepeat.OnlyTagged);
+        PreparedPcmMusic music = encoded.AsSpan().StartsWith("RIFF"u8)
+            ? PreparedPcmMusic.FromWave(new(decoded, 44100, 2), encoded, PcmMusicRepeat.OnlyTagged)
+            : PreparedPcmMusic.FromVorbis(new(decoded, 44100, 2), encoded, PcmMusicRepeat.OnlyTagged);
         token.ThrowIfCancellationRequested();
         Entry entry = new(path, encoded.Length, digest, music);
         int size = music.Pcm.Bytes.Length;

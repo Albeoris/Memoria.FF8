@@ -19,6 +19,7 @@ public sealed class WorldPlatformSelectionTests : IDisposable
         GamePlatformContext context = GamePlatformContextResolver.ResolveFf7(installation);
         Assert.Equal(product, context.ProductId);
         Assert.Equal(GameDistributionProvider.Steam, context.Provider);
+        Assert.Equal(product, context.StorefrontProduct?.ProductId);
         Assert.True(context.CanInitializeExternalBackend);
         Assert.False(GamePlatformContextResolver.ResolveFf7(installation, localOnly: true).CanInitializeExternalBackend);
         Assert.Null(GamePlatformContextResolver.Resolve(installation).ProductId);
@@ -29,7 +30,9 @@ public sealed class WorldPlatformSelectionTests : IDisposable
     {
         string installation = CreateInstallation("3837340");
         WriteManifest("39140");
-        Assert.False(GamePlatformContextResolver.ResolveFf7(installation).CanInitializeExternalBackend);
+        GamePlatformContext context = GamePlatformContextResolver.ResolveFf7(installation);
+        Assert.False(context.CanInitializeExternalBackend);
+        Assert.Null(context.StorefrontProduct);
     }
 
     [Fact]

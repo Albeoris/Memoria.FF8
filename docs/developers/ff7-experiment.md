@@ -8,7 +8,9 @@ World contracts include ordinary and colored chocobos, buggy and Tiny Bronco tra
 
 Choose the FFVII installation in the launcher's FINAL FANTASY VII tab. The launcher passes that folder to the game and clears inherited FFVII environment settings. Direct launches also use the saved FFVII folder, with `--ff7-game-dir` taking priority over `MEMORIA_FF7_GAME_DIR` and both overriding the saved selection. A custom `--settings-dir` looks for `launcher.json` in that directory. When world switching is unavailable, select the entry in Debug Room to read the reason in the right-hand panel. Add `--ff7-debug` to open the FFVII title, or use `--ff7-new-game` to start the original New Game route.
 
-Select **Resource language** in the FFVII tab or pass `--ff7-resource-language en`, `fr`, `de`, `es` or `ja`. It selects the localized FFVII archives independently of the FFVIII resource language. Automatic selection prefers English among complete installed languages. The shared execution tables are read from the verified `ff7_en` module packaged with current Steam and GOG installations. Resume exact FFVII saves with the language recorded by the save because the localized field and world scripts have different identities.
+Select **Resource language** in the FFVII tab or pass `--ff7-resource-language en`, `fr`, `de`, `es` or `ja`. It selects the localized FFVII archives independently of the FFVIII resource language. Automatic selection prefers English among complete installed languages. Steam 2013 reads its English resources from `data/lang-en`. If your saved language is different, pass `--ff7-resource-language en` when launching that edition directly. Resume exact FFVII saves with the edition and language recorded by the save.
+
+Memoria verifies the SHA-256 of `ff7/resources/ff7_1.02/ff7_en` for current Steam/GOG and of the root `ff7_en.exe` for English Steam 2013. Both modules supply the same tables at the same virtual addresses. Both editions use the digital three-disc media handler. RecompLauncher has a separate entry for each edition because Easy Setup checks one file per input.
 
 For a source checkout, set both installation variables to your selected directories and run from the product directory:
 
@@ -113,3 +115,5 @@ dotnet run --project tests/Memoria.FF7.Runtime.Tests --artifacts-path artifacts/
 ```
 
 Set `MEMORIA_FF7_GAME_DIR` explicitly to include optional installed-resource checks; those checks skip when absent. These projects do not run battle-effect tests. Avoid repeating all-field catalog discovery unless investigating a catalog defect. The projects are registered in the main, Native and Portable solutions.
+
+To compare the two supported English resource sets, set `MEMORIA_FF7_GAME_DIR` and `MEMORIA_FF7_COMPARISON_GAME_DIR` to their installation folders. Run `dotnet run --project tests/Memoria.FF8.App.Tests -- --filter-class '*Ff7ReleaseResourceParityTests'` to compare the decoded starting state, native tables and a shared field.

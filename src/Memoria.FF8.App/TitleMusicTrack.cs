@@ -1,4 +1,5 @@
 using System.Globalization;
+using Memoria.FF7.Resources;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Resources;
@@ -20,6 +21,12 @@ internal sealed record TitleMusicTrack(string Key, string Label)
             .Where(track => files.FileExists(new ResourceKey(track.Filename).Path["data/".Length..]) || replacements.Resolve(track.Filename) is not null)
             .Select(track => new TitleMusicTrack(TrackPrefix + track.Id.ToString(CultureInfo.InvariantCulture), Path.GetFileNameWithoutExtension(track.Filename)))
             .ToArray();
+    }
+
+    internal static TitleMusicTrack[] ReadFf7(Ff7Installation installation, IReadOnlyList<string> names)
+    {
+        HashSet<string> available = new(Ff7MusicResources.AvailableTitleTracks(installation, names.Skip(1)), StringComparer.Ordinal);
+        return ReadFf7(names, available.Contains);
     }
 
     internal static TitleMusicTrack[] ReadFf7(IReadOnlyList<string> names, Func<string, bool> isAvailable)

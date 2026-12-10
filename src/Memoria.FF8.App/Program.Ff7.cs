@@ -25,7 +25,7 @@ internal static partial class Program
         Ff7PcExecutableData native = Ff7PcExecutableData.LoadForPlay(installation);
         if (options.ValidateOnly)
         {
-            Console.WriteLine($"Memoria - Final Fantasy VII | {installation.Layout}/{installation.Language} | initial field={native.InitialField}");
+            Console.WriteLine($"Memoria - Final Fantasy VII | {installation.Language} | initial field={native.InitialField}");
             return 0;
         }
         string mediaTools = MediaToolsInstallation.ResolveDirectoryAsync(options.MediaToolsDirectory, Console.Error.WriteLine).GetAwaiter().GetResult();

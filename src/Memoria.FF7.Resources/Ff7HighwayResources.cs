@@ -29,7 +29,7 @@ public sealed class Ff7HighwayResources : IDisposable
         ArgumentNullException.ThrowIfNull(installation);
         string archiveName = installation.Language switch
         {
-            "en" => "high-us.lgp",
+            "en" or "ja" => "high-us.lgp",
             "de" => "high-ge.lgp",
             "fr" => "high-fr.lgp",
             "es" => "high-sp.lgp",
