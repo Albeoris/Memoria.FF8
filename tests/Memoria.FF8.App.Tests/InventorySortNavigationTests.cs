@@ -9,6 +9,7 @@ public sealed class InventorySortNavigationTests
     [Theory]
     [InlineData("item-use", "commands")]
     [InlineData("item", "inventory-preview")]
+    [Trait("Category", "GameplayRegression")]
     public void SortDispatchesLiveActionAndRefreshesInventoryOnCurrentPage(string screen, string inventoryId)
     {
         MenuData original = CreateInventory("Zeta", "Alpha");
@@ -27,8 +28,10 @@ public sealed class InventorySortNavigationTests
 
         if (screen == "item-use")
         {
-            UiButton sort = Assert.Single(Descendants(view.Root).OfType<UiButton>(), button => button.Text == "Sort");
-            view.Pointer(sort.Bounds.X + sort.Bounds.Width / 2, sort.Bounds.Y + sort.Bounds.Height / 2, true);
+            UiList header = Assert.Single(Descendants(view.Root).OfType<UiList>(), list => list.Id == "inventory-navigation");
+            int index = header.Items.IndexOf("Sort");
+            float width = header.Bounds.Width / header.Items.Count;
+            view.Pointer(header.Bounds.X + width * (index + 0.5f), header.Bounds.Y + header.Bounds.Height / 2, true);
         }
         else
         {

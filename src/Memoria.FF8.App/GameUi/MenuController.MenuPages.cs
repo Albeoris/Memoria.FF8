@@ -60,18 +60,7 @@ public sealed partial class MenuController
             }
             UiPanel status = Panel(null, row);
             status.Id = "party-status-" + index;
-            if (IsSelectingCharacter && character is not null)
-            {
-                string characterId = character.Id;
-                UiButton choice = new() { Id = characterId, DrawBackground = false, HighlightSelection = false, Click = () => ChooseCharacter(characterId) };
-                status.Margin = new UiThickness(24, 0, 0, 0);
-                choice.Children.Add(status);
-                Place(partyArea, choice, index / activeColumns, index % activeColumns);
-            }
-            else
-            {
-                Place(partyArea, MainPartySlot(index, status), index / activeColumns, index % activeColumns);
-            }
+            Place(partyArea, MainPartyCard(index, character, status), index / activeColumns, index % activeColumns);
         }
         if (activeColumns == 1 || reserveRows > 0)
         {
@@ -83,18 +72,7 @@ public sealed partial class MenuController
                 Place(member, Portrait(character), 0, 0, 2);
                 Place(member, Label(character.Name, 26), 0, 1);
                 Place(member, Label(FormatSystemText("ui.buildmain.label.lv.hp", "Lv {0}   HP {1}", Number(character.Level), character.HpDisplay ?? Number(character.CurrentHp)), 20), 1, 1);
-                if (IsSelectingCharacter)
-                {
-                    string characterId = character.Id;
-                    UiButton choice = new() { Id = characterId, DrawBackground = false, HighlightSelection = false, Click = () => ChooseCharacter(characterId) };
-                    member.Margin = new UiThickness(24, 0, 0, 0);
-                    choice.Children.Add(member);
-                    Place(reserves, choice, index / 2, index % 2);
-                }
-                else
-                {
-                    Place(reserves, member, index / 2, index % 2);
-                }
+                Place(reserves, MainPartyCard(null, character, member), index / 2, index % 2);
             }
             Place(partyArea, Panel(null, reserves), activeRows, 0, 1, activeColumns);
         }
@@ -316,24 +294,21 @@ public sealed partial class MenuController
     private const float ItemListRowHeight = 37;
     private const float ItemListFontSize = 25;
 
-    private UiList ItemStockList(string id, IList<string> names, IList<UiImageSource?> icons) => new()
+    private UiList ItemStockList(string id, IList<string> names, IList<UiImageSource?> icons)
     {
-        Id = id,
-        Items = names,
-        Images = icons,
-        TextFlow = UiTextFlow.SingleLine,
-        TextInset = CommandTextInset,
-        FontSize = ItemListFontSize * TextScale,
-        RowHeight = ItemListRowHeight * TextScale,
-        ShowSelection = false
-    };
+        UiList list = MenuList(id, ItemListRowHeight, ItemListFontSize);
+        list.Items = names;
+        list.Images = icons;
+        list.ShowSelection = false;
+        return list;
+    }
 
     private UiElement BuildItemPage()
     {
         bool rootPage = ScreenId == "item";
         bool targetPage = ScreenId == "item-target";
         var page = Grid([1.2f, 5], [1], 4);
-        UiElement strip = rootPage ? NativeCommandStrip() : InventoryNavigation("item");
+        UiElement strip = InventoryNavigation("item");
         Place(page, NativeMenuHeader(SystemText("ui.builditempage.nativemenuheader.item", "Item"), strip), 0);
         var body = Grid([1], [1, 1], 4);
         Place(page, body, 1);
@@ -362,35 +337,42 @@ public sealed partial class MenuController
 
     private UiElement InventoryNavigation(string rootScreen)
     {
-        IReadOnlyList<MenuEntry> commands = _screens[rootScreen].Entries(this);
-        var strip = new UiGrid { Columns = commands.Count, Gap = 0 };
-        foreach (MenuEntry command in commands)
+        bool root = ScreenId == rootScreen;
+        IReadOnlyList<MenuEntry> entries = LocalizeSystemEntries(_screens[rootScreen].Entries(this));
+        UiList strip = MenuList(root ? "commands" : "inventory-navigation", 38, 24);
+        strip.Orientation = UiOrientation.Horizontal;
+        strip.Items = entries.Select(entry => entry.Label).ToList();
+        strip.EnabledItems = entries.Select(entry => entry.Enabled).ToList();
+        strip.HighlightSelection = false;
+        strip.ShowSelection = root;
+        strip.SelectedIndex = root ? SelectedIndex : _selections.GetValueOrDefault(rootScreen);
+        strip.SelectionChanged = root ? index => Select(index, entries.Count) : null;
+        strip.Confirmed = index =>
         {
-            var button = new UiButton
+            if (index < 0 || index >= entries.Count)
             {
-                Text = command.Label,
-                Enabled = command.Enabled,
-                FontSize = 24 * TextScale,
-                DrawBackground = false,
-                HighlightSelection = false,
-                Click = () =>
+                return;
+            }
+            if (root)
+            {
+                Activate(index);
+            }
+            else
+            {
+                _selections[rootScreen] = index;
+                MenuEntry entry = entries[index];
+                string previousScreen = ScreenId;
+                int previousHistoryCount = _history.Count;
+                Activate(entry);
+                if (entry.Enabled && entry.Destination is not null && (entry.Action is null || !actionRejected) && _history.Count > previousHistoryCount && _history.TryPeek(out string? pushedSource) && pushedSource == previousScreen)
                 {
-                    if (command.Action is { } action)
+                    while (_history.TryPeek(out string? source) && source.StartsWith(rootScreen + "-", StringComparison.Ordinal))
                     {
-                        Execute(action);
-                    }
-                    if (command.Destination is { } destination)
-                    {
-                        Push(destination);
+                        _history.Pop();
                     }
                 }
-            };
-            if (rootScreen == "item")
-            {
-                button.TextInset = CommandTextInset;
             }
-            strip.Children.Add(button);
-        }
+        };
         return strip;
     }
 

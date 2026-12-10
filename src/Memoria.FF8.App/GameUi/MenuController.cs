@@ -963,6 +963,11 @@ public sealed partial class MenuController
         {
             settingsEntryFocus[ScreenId] = entry.Id;
         }
+        Activate(entry);
+    }
+
+    private void Activate(MenuEntry entry)
+    {
         bool captureBinding = IsControlsBindingList && entry.Action?.Kind == "controls-select";
         if (!entry.Enabled)
         {

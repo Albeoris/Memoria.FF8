@@ -117,7 +117,7 @@ public sealed partial class MenuController
             {
                 card.Id = "party-status-" + index;
             }
-            Place(cards, MainPartySlot(index, card), index / activeColumns, index % activeColumns);
+            Place(cards, MainPartyCard(index, active[index], card), index / activeColumns, index % activeColumns);
         }
         if (showReserves)
         {
@@ -125,7 +125,7 @@ public sealed partial class MenuController
             var reserves = Grid(Enumerable.Repeat(1f, Math.Max(1, reserveRows)).ToArray(), Enumerable.Repeat(1f, reserveColumns).ToArray(), 8);
             for (int index = 0; index < reserve.Length; index++)
             {
-                Place(reserves, VectorPartyCard(reserve[index], true), index / reserveColumns, index % reserveColumns);
+                Place(reserves, MainPartyCard(null, reserve[index], VectorPartyCard(reserve[index], true)), index / reserveColumns, index % reserveColumns);
             }
             Place(party, reserves, 3);
         }
@@ -165,7 +165,7 @@ public sealed partial class MenuController
         Place(identity, VectorLabel(FormatSystemText("ui.vectorpartycard.caption.hp.template", "{0}{1}", SystemText("ui.vectorpartycard.caption.hp", "HP   "), Hp(member)), 16, color: HitPointColor(member)), 1);
         Place(identity, new UiProgressBar { Min = 0, Max = Math.Max(1, member.MaximumHp ?? 1), Value = member.CurrentHp ?? 0 }, 2);
         Place(content, identity, 0, 1);
-        return VectorSelectablePartyCard(member, VectorPanel(null, content, 4));
+        return VectorPanel(null, content, 4);
     }
 
     private UiElement VectorPartyCard(MenuCharacter member, bool compact, bool fourMembers = false)
@@ -207,19 +207,7 @@ public sealed partial class MenuController
             hp.Height = (fourMembers ? 34 : 42) + magicRow;
             Place(content, hp, 0, 2);
         }
-        return VectorSelectablePartyCard(member, VectorPanel(null, content, compact ? 3 : fourMembers ? 4 : 10));
-    }
-
-    private UiElement VectorSelectablePartyCard(MenuCharacter? member, UiPanel panel)
-    {
-        if (IsSelectingCharacter && member is not null)
-        {
-            string id = member.Id;
-            var choice = new UiButton { Id = id, DrawBackground = false, Click = () => ChooseCharacter(id) };
-            choice.Children.Add(panel);
-            return choice;
-        }
-        return panel;
+        return VectorPanel(null, content, compact ? 3 : fourMembers ? 4 : 10);
     }
 
     private UiElement BuildVectorJunction()

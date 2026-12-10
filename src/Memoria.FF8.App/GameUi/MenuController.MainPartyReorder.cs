@@ -27,14 +27,21 @@ public sealed partial class MenuController
         return [.. ids.Select(id => active.FirstOrDefault(character => character.Id == id)), .. active.Where(character => !ids.Contains(character.Id))];
     }
 
-    private UiElement MainPartySlot(int slot, UiElement card)
+    private UiElement MainPartyCard(int? slot, MenuCharacter? character, UiElement card)
     {
-        if (!CanReorderMainParty || slot >= NativePartyReorderInput.SlotCount)
+        card.Margin = new UiThickness(24, 0, 0, 0);
+        if (IsSelectingCharacter && character is not null)
+        {
+            string characterId = character.Id;
+            var selection = new UiButton { Id = characterId, DrawBackground = false, HighlightSelection = false, SuppressSelection = true, Click = () => ChooseCharacter(characterId) };
+            selection.Children.Add(card);
+            return selection;
+        }
+        if (!CanReorderMainParty || slot is null || slot >= NativePartyReorderInput.SlotCount)
         {
             return card;
         }
-        var choice = new UiButton { Id = MainPartySlotId(slot), DrawBackground = false, HighlightSelection = false, Click = () => ConfirmMainPartySlot(slot) };
-        card.Margin = new UiThickness(24, 0, 0, 0);
+        var choice = new UiButton { Id = MainPartySlotId(slot.Value), DrawBackground = false, HighlightSelection = false, SuppressSelection = true, Click = () => ConfirmMainPartySlot(slot.Value) };
         choice.Children.Add(card);
         if (mainPartySource == slot)
         {

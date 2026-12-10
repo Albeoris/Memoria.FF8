@@ -32,6 +32,7 @@ public sealed class MenuColumnTests
     [InlineData("item-rearrange", "100%", MenuPresentation.Classic)]
     [InlineData("item-use", "150%", MenuPresentation.Vector)]
     [InlineData("item-rearrange", "150%", MenuPresentation.Vector)]
+    [Trait("Category", "GameplayRegression")]
     public void ItemCommandsAndInventoryStayAlignedWhenEnteringASelection(string destination, string scale, MenuPresentation presentation)
     {
         MenuData data = new();
@@ -71,9 +72,111 @@ public sealed class MenuColumnTests
         selection = menus.BuildView();
         string otherDestination = destination == "item-use" ? "item-rearrange" : "item-use";
         string otherCommand = otherDestination == "item-rearrange" ? "Rearrange" : "Use";
-        UiButton button = Assert.Single(Descendants(selection.Root).OfType<UiButton>(), button => button.Text == otherCommand);
-        selection.Pointer(button.Bounds.X + button.Bounds.Width / 2, button.Bounds.Y + button.Bounds.Height / 2, true);
+        ClickInventoryHeader(selection, otherCommand);
         Assert.Equal(otherDestination, menus.ScreenId);
+    }
+
+    [Theory]
+    [InlineData(false, MenuPresentation.Classic, "100%")]
+    [InlineData(true, MenuPresentation.Classic, "150%")]
+    [InlineData(false, MenuPresentation.Vector, "150%")]
+    [InlineData(true, MenuPresentation.Vector, "100%")]
+    [Trait("Category", "GameplayRegression")]
+    public void MagicStockAndHeaderKeepTheirGeometryThroughKeyboardAndPointerNavigation(bool shared, MenuPresentation presentation, string scale)
+    {
+        MenuData data = MagicData(shared, false, 6, 1, true);
+        data.Settings["Text scale"] = scale;
+        MenuController menus = new(() => data) { Presentation = presentation };
+        menus.Open("magic");
+        RecordingCanvas preview = Draw();
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal("magic-use", menus.ScreenId);
+        AssertGeometry(preview, Draw());
+        menus.Navigate(MenuInput.Cancel);
+        Assert.Equal("magic", menus.ScreenId);
+        AssertGeometry(preview, Draw());
+        menus.Navigate(MenuInput.Right);
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal("magic-stock", menus.ScreenId);
+        AssertGeometry(preview, Draw());
+        UiView view = menus.BuildView();
+        ClickInventoryHeader(view, "Use");
+        Assert.Equal("magic-use", menus.ScreenId);
+        AssertGeometry(preview, Draw());
+        menus.Navigate(MenuInput.Cancel);
+        Assert.Equal("magic", menus.ScreenId);
+        data.SupportedActions.Add("magic-native-sort");
+        data.MagicSortChoices = [new MenuEntry("alphabetical", "Alphabetical", "Sort by name.")];
+        menus.Open("magic");
+        RecordingCanvas header = Draw();
+        menus.SelectEntry("magic", "sort");
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal("magic-native-sort", menus.ScreenId);
+        RecordingCanvas rearrangement = Draw();
+        foreach (string label in new[] { "Use", "Stock", "Exchange", "Rearrange" })
+        {
+            Assert.Equal(Assert.Single(header.Texts, draw => draw.Text == label).Bounds, Assert.Single(rearrangement.Texts, draw => draw.Text == label).Bounds);
+        }
+        menus.Navigate(MenuInput.Cancel);
+        Assert.Equal("magic", menus.ScreenId);
+        AssertGeometry(preview, Draw());
+
+        RecordingCanvas Draw()
+        {
+            RecordingCanvas canvas = new();
+            menus.BuildView().Draw(canvas, menus.CreateTheme());
+            return canvas;
+        }
+
+        void AssertGeometry(RecordingCanvas before, RecordingCanvas after)
+        {
+            foreach (string label in new[] { "Use", "Stock", "Exchange", "Rearrange", "Fire", "Very long spell name", "6", "100" })
+            {
+                TextDraw first = Assert.Single(before.Texts, draw => draw.Text == label);
+                TextDraw second = Assert.Single(after.Texts, draw => draw.Text == label);
+                Assert.Equal(first.Bounds, second.Bounds);
+            }
+            Assert.Equal(before.ImageBounds, after.ImageBounds);
+        }
+    }
+
+    [Theory]
+    [InlineData(MenuPresentation.Classic)]
+    [InlineData(MenuPresentation.Vector)]
+    public void MagicExchangeKeepsItsSourceStockGeometryWhileSelectingRecipientAndReturning(MenuPresentation presentation)
+    {
+        MenuData data = MagicData(false, false, 6, 1, false);
+        MenuController menus = new(() => data) { Presentation = presentation };
+        menus.Open("magic-exchange");
+        RecordingCanvas before = Draw();
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal("magic-exchange-target", menus.ScreenId);
+        AssertSourceGeometry(before, Draw());
+        menus.Navigate(MenuInput.Down);
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal("magic-exchange-quantity", menus.ScreenId);
+        AssertSourceGeometry(before, Draw());
+        menus.Navigate(MenuInput.Cancel);
+        Assert.Equal("magic-exchange-target", menus.ScreenId);
+        menus.Navigate(MenuInput.Cancel);
+        Assert.Equal("magic-exchange", menus.ScreenId);
+        AssertSourceGeometry(before, Draw());
+
+        RecordingCanvas Draw()
+        {
+            RecordingCanvas canvas = new();
+            menus.BuildView().Draw(canvas, menus.CreateTheme());
+            return canvas;
+        }
+
+        static void AssertSourceGeometry(RecordingCanvas first, RecordingCanvas second)
+        {
+            foreach (string label in new[] { "Use", "Stock", "Exchange", "Rearrange", "Fire", "Very long spell name", "6", "100" })
+            {
+                TextDraw source = Assert.Single(first.Texts, draw => draw.Text == label);
+                Assert.Contains(second.Texts, draw => draw.Text == label && draw.Bounds == source.Bounds);
+            }
+        }
     }
 
     [Theory]
@@ -107,6 +210,121 @@ public sealed class MenuColumnTests
             Assert.True(icon.Bounds.Y >= name.Bounds.Bottom);
             Assert.True(icon.Bounds.Right <= name.Bounds.Right);
         });
+    }
+
+    [Theory]
+    [InlineData(MenuPresentation.Classic)]
+    [InlineData(MenuPresentation.Vector)]
+    [Trait("Category", "GameplayRegression")]
+    public void InventoryHeaderPointerUsesNativeSortAndPreservesChildBackAndDisabledCommands(MenuPresentation presentation)
+    {
+        MenuData data = MagicData(shared: true, finite: false, stock: 6, uses: 1, bound: false);
+        data.SupportedActions.Add("magic-native-sort");
+        data.MagicSortChoices = [new("native-order", "Native order", "Choose the native order.", Action: new("magic-native-sort", Value: "native-order"))];
+        List<MenuAction> actions = [];
+        MenuController menu = new(() => data, actions.Add) { Presentation = presentation };
+        menu.Open("magic");
+        UiList root = Assert.Single(Descendants(menu.BuildView().Root).OfType<UiList>(), list => list.Id == "commands");
+        Assert.True(root.ShowSelection);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("magic-use", menu.ScreenId);
+        UiView view = menu.BuildView();
+        UiList header = Assert.Single(Descendants(view.Root).OfType<UiList>(), list => list.Id == "inventory-navigation");
+        Assert.False(header.ShowSelection);
+        Assert.Equal(root.Items, header.Items);
+        Assert.Equal("commands", view.FocusedElement?.Id);
+        ClickInventoryHeader(view, "Exchange");
+        Assert.Equal("magic-use", menu.ScreenId);
+        Assert.Empty(actions);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("magic-target", menu.ScreenId);
+        ClickInventoryHeader(menu.BuildView(), "Exchange");
+        Assert.Equal("magic-target", menu.ScreenId);
+        menu.Navigate(MenuInput.Cancel);
+        Assert.Equal("magic-use", menu.ScreenId);
+        view = menu.BuildView();
+        ClickInventoryHeader(view, "Rearrange");
+        Assert.Equal("magic-native-sort", menu.ScreenId);
+        Assert.Empty(actions);
+        Assert.Equal("native-order", menu.SelectedEntry?.Id);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("magic-native-sort", Assert.Single(actions).Kind);
+        menu.Navigate(MenuInput.Cancel);
+        Assert.Equal("magic", menu.ScreenId);
+        Assert.Equal("sort", menu.SelectedEntry?.Id);
+
+        data.Items.Add(new MenuItem { Id = "potion", Name = "Potion", Quantity = 6, NativeFieldUseSupported = true });
+        data.SupportedActions.Add("item-sort");
+        menu.Open("item");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("item-use", menu.ScreenId);
+        ClickInventoryHeader(menu.BuildView(), "Sort");
+        Assert.Equal("item-use", menu.ScreenId);
+        Assert.Equal("item-sort", actions[1].Kind);
+        menu.Navigate(MenuInput.Cancel);
+        Assert.Equal("item", menu.ScreenId);
+        Assert.Equal("sort", menu.SelectedEntry?.Id);
+    }
+
+    [Theory]
+    [InlineData(MenuPresentation.Classic)]
+    [InlineData(MenuPresentation.Vector)]
+    public void MagicAndMainCharacterFocusFramesCanBeRendered(MenuPresentation presentation)
+    {
+        MenuData data = new() { MainPartySlots = [0, 3, 255], Currency = 1200, SeeDRank = 1, Location = "Balamb Garden", PlayTime = TimeSpan.FromMinutes(42) };
+        data.Characters.Add(new MenuCharacter { Id = "character-0", NativeId = 0, Name = "Squall", Level = 8, InParty = true, CurrentHp = 486, MaximumHp = 537, Experience = 7100, NextLevelExperience = 900, Portrait = new UiImageSource(UiImageKind.CharacterPortrait, 0), NativeFieldItemTargetAllowed = true });
+        data.Characters.Add(new MenuCharacter { Id = "character-3", NativeId = 3, Name = "Quistis", Level = 9, InParty = true, CurrentHp = 552, MaximumHp = 610, Experience = 8400, NextLevelExperience = 600, Portrait = new UiImageSource(UiImageKind.CharacterPortrait, 3), NativeFieldItemTargetAllowed = true });
+        data.Magic.Add(new MenuMagic { Id = "squall-cure", CharacterId = "character-0", Name = "Cure", Quantity = 40, Description = "Restores HP." });
+        data.Magic.Add(new MenuMagic { Id = "squall-fire", CharacterId = "character-0", Name = "Fire", Quantity = 20, Description = "Fire damage." });
+        data.SupportedActions.Add("magic-use:squall-cure");
+        MenuController menu = new(() => data, action =>
+        {
+            Assert.Equal(MenuController.PartyReorderAction, action.Kind);
+            int source = int.Parse(action.SubjectId, System.Globalization.CultureInfo.InvariantCulture);
+            int target = int.Parse(action.TargetId, System.Globalization.CultureInfo.InvariantCulture);
+            (data.MainPartySlots[source], data.MainPartySlots[target]) = (data.MainPartySlots[target], data.MainPartySlots[source]);
+        }) { Presentation = presentation };
+        menu.Open("magic");
+        Capture("magic-root");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("magic-use", menu.ScreenId);
+        Capture("magic-stock-focus");
+        Assert.Equal("commands", menu.BuildView().FocusedElement?.Id);
+        menu.Open("main");
+        menu.SelectEntry("main", "magic");
+        RecordingCanvas beforeCharacterFocus = Capture("main-command-focus");
+        Assert.Contains(Descendants(menu.BuildView().Root), element => element.Id == "party-reorder-slot-0");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.True(menu.IsSelectingCharacter);
+        Assert.Equal("main", menu.ScreenId);
+        RecordingCanvas afterCharacterFocus = Capture("main-character-focus");
+        Assert.NotEqual("commands", menu.BuildView().FocusedElement?.Id);
+        UiRect beforeSquall = Assert.Single(beforeCharacterFocus.Texts, draw => draw.Text == "Squall").Bounds;
+        UiRect afterSquall = Assert.Single(afterCharacterFocus.Texts, draw => draw.Text == "Squall").Bounds;
+        Console.WriteLine($"{presentation} Squall name before character focus: {beforeSquall}; after: {afterSquall}");
+        Assert.Equal(beforeSquall, afterSquall);
+        Assert.Equal(beforeCharacterFocus.ImageBounds, afterCharacterFocus.ImageBounds);
+
+        RecordingCanvas Capture(string name)
+        {
+            UiView view = menu.BuildView();
+            RecordingCanvas recording = new();
+            view.Draw(recording, menu.CreateTheme());
+            Assert.Contains(recording.Images, image => image.Kind == UiImageKind.CharacterPortrait);
+            if (Environment.GetEnvironmentVariable("MEMORIA_FF8_MENU_COLUMN_OUTPUT") is not { Length: > 0 } output)
+            {
+                return recording;
+            }
+            Assert.True(Directory.Exists(TestResources.GameDirectory), "Select installed resources to render native menu artwork.");
+            Directory.CreateDirectory(output);
+            using SkiaSharp.SKBitmap bitmap = new(960, 672);
+            using (BattlePreviewCanvas canvas = new(bitmap, TestResources.GameDirectory))
+            {
+                view.Draw(canvas, menu.CreateTheme());
+            }
+            bitmap.SavePng(Path.Combine(output, $"menu-{presentation.ToString().ToLowerInvariant()}-{name}.png"));
+            return recording;
+        }
     }
 
     [Theory]
@@ -416,6 +634,15 @@ public sealed class MenuColumnTests
         Assert.Equal(firstValue.GlyphRight, secondValue.GlyphRight, 3);
         Assert.True(first.Bounds.Right <= firstValue.Bounds.X);
         Assert.True(second.Bounds.Right <= secondValue.Bounds.X);
+    }
+
+    private static void ClickInventoryHeader(UiView view, string text)
+    {
+        UiList strip = Assert.Single(Descendants(view.Root).OfType<UiList>(), list => list.Id == "inventory-navigation");
+        int index = strip.Items.IndexOf(text);
+        Assert.True(index >= 0);
+        float width = strip.Bounds.Width / strip.Items.Count;
+        view.Pointer(strip.Bounds.X + width * (index + 0.5f), strip.Bounds.Y + strip.Bounds.Height / 2, true);
     }
 
     private static IEnumerable<UiElement> Descendants(UiElement root)

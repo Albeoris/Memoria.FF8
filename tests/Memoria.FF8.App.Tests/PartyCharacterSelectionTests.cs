@@ -270,6 +270,119 @@ public sealed class PartyCharacterSelectionTests
         Assert.Equal("Selected character data is unavailable.", controller.Message);
     }
 
+    [Trait("Category", "GameplayRegression")]
+    [Theory]
+    [InlineData(MenuPresentation.Classic, false, "magic")]
+    [InlineData(MenuPresentation.Vector, false, "magic")]
+    [InlineData(MenuPresentation.Classic, true, "status")]
+    [InlineData(MenuPresentation.Vector, true, "status")]
+    [InlineData(MenuPresentation.Classic, true, "junction")]
+    [InlineData(MenuPresentation.Vector, true, "junction")]
+    public void PartyCardsKeepTheirArrangedGeometryThroughCharacterSelection(MenuPresentation presentation, bool reorder, string destination)
+    {
+        MenuData data = new() { MainPartySlots = reorder ? new byte[] { 0, 1, 2 } : null };
+        for (int index = 0; index < 7; index++)
+        {
+            data.Characters.Add(new MenuCharacter { Id = $"character-{index}", NativeId = (byte)index, Name = $"Member {index}", InParty = index < 5, CurrentHp = 100 + index, MaximumHp = 200 });
+        }
+        MenuController controller = new(() => data, _ => { }) { Presentation = presentation };
+        controller.Open();
+        SelectMainCommand(controller, destination);
+        UiRect[] before = CardContents(controller.BuildView());
+        controller.Navigate(MenuInput.Confirm);
+        Assert.True(controller.IsSelectingCharacter);
+        Assert.Equal(before, CardContents(controller.BuildView()));
+        controller.Navigate(MenuInput.Down);
+        Assert.Equal(before, CardContents(controller.BuildView()));
+        controller.Navigate(MenuInput.Cancel);
+        Assert.False(controller.IsSelectingCharacter);
+        Assert.Equal(before, CardContents(controller.BuildView()));
+        controller.Navigate(MenuInput.Confirm);
+        UiView picker = controller.BuildView();
+        UiElement reserve = Assert.Single(Descendants(picker.Root), element => element.Id == "character-6");
+        picker.Pointer(reserve.Bounds.X + reserve.Bounds.Width / 2, reserve.Bounds.Y + reserve.Bounds.Height / 2, true);
+        Assert.False(controller.IsSelectingCharacter);
+        Assert.Equal("character-6", controller.Character!.Id);
+        Assert.Equal(destination == "junction" ? "junction-dashboard" : destination, controller.ScreenId);
+        controller.Back();
+        Assert.Equal("main", controller.ScreenId);
+        Assert.Equal(before, CardContents(controller.BuildView()));
+
+        UiRect[] CardContents(UiView view)
+        {
+            BattleUiTests.TestCanvas canvas = new();
+            view.Draw(canvas, controller.CreateTheme());
+            UiRect[] names = canvas.TextDraws.Where(draw => draw.Text.StartsWith("Member ", StringComparison.Ordinal)).Select(draw => draw.Bounds).ToArray();
+            Assert.Equal(7, names.Length);
+            return [.. names, .. canvas.Images.Select(image => image.Bounds), .. Descendants(view.Root).OfType<UiPanel>().Where(panel => panel.Id?.StartsWith("party-status-", StringComparison.Ordinal) == true).Select(panel => panel.Bounds)];
+        }
+    }
+
+    [Theory]
+    [InlineData(MenuPresentation.Classic, false)]
+    [InlineData(MenuPresentation.Vector, false)]
+    [InlineData(MenuPresentation.Classic, true)]
+    [InlineData(MenuPresentation.Vector, true)]
+    [Trait("Category", "GameplayRegression")]
+    public void PartyFocusKeepsThePaintedWindowInsideItsPanelWhileRetainingGutterPointersAndClicks(MenuPresentation presentation, bool reorder)
+    {
+        MenuData data = new() { MainPartySlots = [0, 3, 255] };
+        data.Characters.Add(new MenuCharacter { Id = "character-0", NativeId = 0, Name = "Squall", Level = 8, InParty = true, CurrentHp = 486, MaximumHp = 537 });
+        data.Characters.Add(new MenuCharacter { Id = "character-3", NativeId = 3, Name = "Quistis", Level = 9, InParty = true, CurrentHp = 552, MaximumHp = 610 });
+        List<MenuAction> actions = [];
+        MenuController controller = new(() => data, actions.Add) { Presentation = presentation };
+        controller.Open();
+        SelectMainCommand(controller, "magic");
+        BattleUiTests.TestCanvas before = Draw();
+        UiElement panel = Assert.Single(Descendants(controller.BuildView().Root), element => element.Id == "party-status-0");
+        UiRect panelBounds = panel.Bounds;
+        UiRect gutter = new(panelBounds.X - 20, panelBounds.Y + 4, 16, panelBounds.Height - 8);
+        var beforePaint = GutterPaint(before);
+
+        controller.Navigate(reorder ? MenuInput.Left : MenuInput.Confirm);
+        UiView focusedView = controller.BuildView();
+        UiElement focused = Assert.IsType<UiButton>(focusedView.FocusedElement);
+        Assert.Equal(reorder ? "party-reorder-slot-0" : "character-0", focused.Id);
+        BattleUiTests.TestCanvas after = Draw();
+        Assert.Equal(panelBounds, Assert.Single(Descendants(focusedView.Root), element => element.Id == "party-status-0").Bounds);
+        Assert.Equal(beforePaint, GutterPaint(after));
+        Assert.Contains(after.Pointers, pointer => !pointer.Intersect(gutter).IsEmpty);
+        Assert.True(focused.Bounds.X < panelBounds.X);
+
+        if (reorder)
+        {
+            controller.Navigate(MenuInput.Confirm);
+            controller.Navigate(MenuInput.Down);
+            BattleUiTests.TestCanvas moving = Draw();
+            Assert.Equal(beforePaint, GutterPaint(moving));
+            Assert.Contains(moving.Pointers, pointer => !pointer.Intersect(gutter).IsEmpty);
+            Assert.True(moving.Pointers.Count >= 2);
+            focusedView = controller.BuildView();
+            focused = Assert.IsType<UiButton>(focusedView.FocusedElement);
+            focusedView.Pointer(focused.Bounds.X + 1, focused.Bounds.Y + focused.Bounds.Height / 2, true);
+            Assert.Equal(new MenuAction(MenuController.PartyReorderAction, "0", "1"), Assert.Single(actions));
+        }
+        else
+        {
+            focusedView.Pointer(focused.Bounds.X + 1, focused.Bounds.Y + focused.Bounds.Height / 2, true);
+            Assert.False(controller.IsSelectingCharacter);
+            Assert.Equal("magic", controller.ScreenId);
+            Assert.Equal("character-0", controller.Character?.Id);
+        }
+
+        BattleUiTests.TestCanvas Draw()
+        {
+            BattleUiTests.TestCanvas canvas = new();
+            controller.BuildView().Draw(canvas, controller.CreateTheme());
+            return canvas;
+        }
+
+        (UiRect Bounds, UiColor Color)[] GutterPaint(BattleUiTests.TestCanvas canvas)
+        {
+            return canvas.Fills.Select(fill => (Bounds: fill.Bounds.Intersect(gutter), fill.Color)).Where(fill => !fill.Bounds.IsEmpty).ToArray();
+        }
+    }
+
     private static void SelectMainCommand(MenuController controller, string id)
     {
         while (controller.SelectedEntry?.Id != id)

@@ -378,32 +378,34 @@ public sealed partial class MenuController
 
     private float CommandTextInset => IsOriginalMenuPage ? 35 * TextScale : 23;
 
+    private UiList MenuList(string id, float rowHeight, float fontSize) => new()
+    {
+        Id = id,
+        TextFlow = UiTextFlow.SingleLine,
+        Paginated = true,
+        PointerSize = IsOriginalMenuPage ? 20 * TextScale : 10,
+        TextInset = CommandTextInset,
+        RowHeight = rowHeight * TextScale,
+        FontSize = fontSize * TextScale
+    };
+
     private UiList Commands(float rowHeight, float fontSize)
     {
         IReadOnlyList<MenuEntry> entries = Entries;
         HashSet<string>? currentLanguages = ScreenId == "language" ? CurrentLanguageRows() : null;
-        UiList list = new()
-        {
-            TextFlow = UiTextFlow.SingleLine,
-            Id = "commands",
-            Paginated = true,
-            Focusable = Entries.Count > 0,
-            Enabled = !IsSelectingCharacter && !(MainPartyReorderFocused && mainPartySource is not null),
-            Items = entries.Select(entry => entry.Label).ToList(),
-            Images = entries.Select(EntryImage).ToList(),
-            TrailingImages = entries.Select(EntryMarker).ToList(),
-            EnabledItems = entries.Select(entry => entry.Enabled).ToList(),
-            TreeRow = ScreenId == "language" ? index => LanguageTreeRow(entries[index]) : null,
-            ItemTextColor = currentLanguages is null ? null : index => currentLanguages.Contains(entries[index].Id) ? AbilityActivationColor(true) : null,
-            HighlightSelection = !IsOriginalMenuPage,
-            PointerSize = IsOriginalMenuPage ? 20 * TextScale : 10,
-            TextInset = CommandTextInset,
-            SelectedIndex = SelectedIndex,
-            RowHeight = rowHeight * TextScale,
-            FontSize = fontSize * TextScale,
-            SelectionChanged = index => Select(index, Entries.Count),
-            Confirmed = Activate
-        };
+        UiList list = MenuList("commands", rowHeight, fontSize);
+        list.Focusable = Entries.Count > 0;
+        list.Enabled = !IsSelectingCharacter && !(MainPartyReorderFocused && mainPartySource is not null);
+        list.Items = entries.Select(entry => entry.Label).ToList();
+        list.Images = entries.Select(EntryImage).ToList();
+        list.TrailingImages = entries.Select(EntryMarker).ToList();
+        list.EnabledItems = entries.Select(entry => entry.Enabled).ToList();
+        list.TreeRow = ScreenId == "language" ? index => LanguageTreeRow(entries[index]) : null;
+        list.ItemTextColor = currentLanguages is null ? null : index => currentLanguages.Contains(entries[index].Id) ? AbilityActivationColor(true) : null;
+        list.HighlightSelection = !IsOriginalMenuPage;
+        list.SelectedIndex = SelectedIndex;
+        list.SelectionChanged = index => Select(index, Entries.Count);
+        list.Confirmed = Activate;
         ConfigureCommandColumns(list);
         return list;
     }
