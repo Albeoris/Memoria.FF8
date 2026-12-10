@@ -163,6 +163,8 @@ A running Memoria launcher invokes the extracted updater as `--apply-update-v2 D
 
 ## Focused tests
 
+After a Windows distribution build with `-BuildDirect3D12FromSource`, run `./tools/Test-GameplayRegressions.ps1` to build the App and Assets test projects against that distribution's existing Direct3D 12 graph and run only tests tagged `Category=GameplayRegression`. These cases must run without installed game files, optional fixtures or an audio/graphics device. Each project must select at least one test; an empty selection or any skipped test fails through `--minimum-expected-tests 1 --fail-skips on`. CI runs this gate once on Windows for each newly built payload. The gate uses the existing pinned SDK, NuGet feed and prepared native runtime; it does not run battle-effect tests. Pass `-ArtifactsDirectory` when the distribution used another artifact root, or `-SkipBuild` after building these test projects with the same graph settings. Set `MEMORIA_NUGET_CONFIG` to the prepared offline feed configuration to repeat CI's restore source locally.
+
 Most test projects use xUnit with Microsoft Testing Platform, selected in `global.json`. Use their native executable entry points for concise output, as `Build.ps1` does: shared configuration hides individual skipped-test blocks while keeping skip totals and failure details. Missing optional fixture settings are reported once at startup; a multi-project build reports their union once. `dotnet test` remains supported, but the .NET 10 orchestrator renders skipped results independently of the native configuration. `Memoria.FF8.Events.Tests` has its own console scenario runner. Select the project closest to the changed contract:
 
 ```powershell
