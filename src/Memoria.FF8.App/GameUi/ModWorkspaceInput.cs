@@ -75,7 +75,7 @@ internal static class ModWorkspaceInput
         }
         if (CanDispatch())
         {
-            menu.NavigateHorizontal(input.MenuHorizontal, keyboard.MenuHorizontalPressed, keyboard.MenuHorizontalHeld, keyboard.SampleTime, sliderInputFrame);
+            menu.NavigateHorizontal(input, keyboard, sliderInputFrame);
             SuppressInputOnOwnershipChange();
         }
         if (input.MenuPage != 0)

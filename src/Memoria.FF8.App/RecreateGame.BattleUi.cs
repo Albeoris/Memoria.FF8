@@ -160,7 +160,7 @@ internal sealed partial class RecreateGame
         {
             active.PublishNativeEscapeButtons(0);
             bool clicked = !options.IsDiagnosticGraphicalHost && physicalInput.CanRead && mouseHeld && !previousBattleMouse;
-            if (clicked || input.Cancel || keyboard.UiCancelRequested || input.MenuHorizontal > 0 || input.Confirm || keyboard.UiConfirmRequested)
+            if (clicked || input.Cancel || keyboard.UiCancelRequested || keyboard.MenuHorizontalPressed > 0 || input.Confirm || keyboard.UiConfirmRequested)
             {
                 battleHud!.Navigate(MenuInput.Cancel);
             }

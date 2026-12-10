@@ -1,4 +1,5 @@
 using Memoria.FF8.Ui;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.GameUi;
 
@@ -14,6 +15,19 @@ public sealed partial class MenuController
     private TimeSpan sliderPressedAt;
     private TimeSpan nextSliderRepeat;
     private long lastSliderInputFrame;
+
+    internal void NavigateHorizontal(InputFrame input, KeyboardInput keyboard, long frame = 0)
+    {
+        if (!IsOpen || IsCapturingControls || input.MenuHorizontal == 0 && keyboard.MenuHorizontalHeld == 0)
+        {
+            NavigateHorizontal(input.MenuHorizontal, keyboard.MenuHorizontalPressed, keyboard.MenuHorizontalHeld, keyboard.SampleTime, frame);
+            return;
+        }
+        UiElement? focused = BuildView().FocusedElement;
+        bool discreteAction = focused is UiChoiceRow or UiToggleSettingRow or UiActionSettingRow or UiToggle || IsConfigSettingsScreen || IsHostSettingsScreen;
+        int navigation = discreteAction && HorizontalSlider(out _) is null ? keyboard.MenuHorizontalAction : input.MenuHorizontal;
+        NavigateHorizontal(navigation, keyboard.MenuHorizontalPressed, keyboard.MenuHorizontalHeld, keyboard.SampleTime, frame);
+    }
 
     internal void NavigateHorizontal(int navigationDirection, int pressedDirection, int heldDirection, TimeSpan sampleTime, long frame = 0)
     {

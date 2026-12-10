@@ -697,6 +697,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
                     else
                     {
                         saveMenu.Open(PlayerSaveMenuMode.CompletedSource, uiPreferences.SaveLoadLayout);
+                        keyboard.SuppressHeldMenuNavigation();
                     }
                 }
                 else if (titleActions[titleSelection].Action == TitleAction.NewGame)
@@ -1327,6 +1328,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         saveMenu.SetStore(playerSaves);
         savesWindowUi = null;
         saveMenu.Open(mode, uiPreferences.SaveLoadLayout);
+        keyboard.SuppressHeldMenuNavigation();
     }
 
     private bool PlayerSaveFaulted => fieldFaulted || fieldRenderFaulted || events?.LastFault is not null;

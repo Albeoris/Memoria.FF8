@@ -470,7 +470,7 @@ internal sealed partial class Ff7Scene
                 }
                 if (CanDispatch())
                 {
-                    menu.NavigateHorizontal(semanticInput.MenuHorizontal, sharedInput.MenuHorizontalPressed, sharedInput.MenuHorizontalHeld, sharedInput.SampleTime, sliderInputFrame);
+                    menu.NavigateHorizontal(semanticInput, sharedInput, sliderInputFrame);
                     SuppressInputOnOwnershipChange();
                 }
                 if (semanticInput.MenuPage != 0)

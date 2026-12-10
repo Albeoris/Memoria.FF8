@@ -985,6 +985,10 @@ internal sealed partial class RecreateGame
         bool SettingsModalChanged() => gameMenus.SettingsModalVersion != settingsModalVersion;
         void CompleteMenuDispatch(string previousScreen)
         {
+            if (previousScreen != gameMenus.ScreenId)
+            {
+                keyboard.SuppressHeldMenuNavigation();
+            }
             if (SettingsModalChanged())
             {
                 keyboard.SuppressHeldUiInput();
@@ -1144,7 +1148,7 @@ internal sealed partial class RecreateGame
             if (!searchOwnershipChanged && !SettingsModalChanged())
             {
                 string previousScreen = gameMenus.ScreenId;
-                gameMenus.NavigateHorizontal(input.MenuHorizontal, keyboard.MenuHorizontalPressed, keyboard.MenuHorizontalHeld, keyboard.SampleTime, sliderInputFrame);
+                gameMenus.NavigateHorizontal(input, keyboard, sliderInputFrame);
                 CompleteMenuDispatch(previousScreen);
             }
             if (input.MenuPage != 0)

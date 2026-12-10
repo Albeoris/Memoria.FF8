@@ -20,7 +20,8 @@ internal sealed class KeyboardInput
     private int previousGeneration;
     private int menuHorizontal;
     private int menuVertical;
-    private TimeSpan nextMenuRepeat;
+    private readonly MenuAxisRepeat horizontalRepeat = new();
+    private readonly MenuAxisRepeat verticalRepeat = new();
     private ControllerPresentation connectedPresentation = ControllerPresentation.Generic;
     private KeyboardState previousKeyboard;
     private GamePadState previousPad;
@@ -86,6 +87,8 @@ internal sealed class KeyboardInput
     public int UiCharacterPage { get; private set; }
     internal int MenuHorizontalPressed { get; private set; }
     internal int MenuHorizontalHeld { get; private set; }
+    internal int MenuHorizontalAction { get; private set; }
+    internal int MenuVerticalPressed { get; private set; }
     internal TimeSpan SampleTime { get; private set; }
     public bool UiDetailRequested { get; private set; }
     public bool UiConfirmRequested { get; private set; }
@@ -178,6 +181,20 @@ internal sealed class KeyboardInput
         leftStickDisarmed = true;
         rightStickDisarmed = true;
         MenuHorizontalPressed = 0;
+        MenuHorizontalAction = 0;
+        MenuHorizontalHeld = 0;
+        MenuVerticalPressed = 0;
+        horizontalRepeat.Reset();
+        verticalRepeat.Reset();
+    }
+
+    internal void SuppressHeldMenuNavigation()
+    {
+        horizontalRepeat.Disarm();
+        verticalRepeat.Disarm();
+        MenuHorizontalPressed = 0;
+        MenuHorizontalAction = 0;
+        MenuVerticalPressed = 0;
         MenuHorizontalHeld = 0;
     }
 
@@ -284,19 +301,31 @@ internal sealed class KeyboardInput
         }
         float horizontal = Down(ControlAction.MoveRight) || Down(ControlAction.MoveLeft) ? (Down(ControlAction.MoveRight) ? 1 : 0) - (Down(ControlAction.MoveLeft) ? 1 : 0) : active ? movement.X : 0;
         float vertical = Down(ControlAction.MoveDown) || Down(ControlAction.MoveUp) ? (Down(ControlAction.MoveDown) ? 1 : 0) - (Down(ControlAction.MoveUp) ? 1 : 0) : active ? -movement.Y : 0;
-        int previousStickHorizontal = menuHorizontal;
-        (int stickHorizontal, int stickVertical) = ReadStickNavigation(movement, active, sampleTime);
-        bool rightPressed = Pressed(ControlAction.MoveRight) || RecoveryPressed(Keys.Right);
-        bool leftPressed = Pressed(ControlAction.MoveLeft) || RecoveryPressed(Keys.Left);
-        bool rightHeld = Down(ControlAction.MoveRight) || RecoveryDown(Keys.Right) || menuHorizontal > 0;
-        bool leftHeld = Down(ControlAction.MoveLeft) || RecoveryDown(Keys.Left) || menuHorizontal < 0;
-        MenuHorizontalHeld = NativeButtonsOwnInput ? 0 : (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0);
-        MenuHorizontalPressed = MenuHorizontalHeld switch
+        (int stickHorizontal, int stickVertical) = ReadStickNavigation(movement, active);
+        bool rightHeld = Down(ControlAction.MoveRight) || RecoveryDown(Keys.Right);
+        bool leftHeld = Down(ControlAction.MoveLeft) || RecoveryDown(Keys.Left);
+        bool downHeld = Down(ControlAction.MoveDown) || RecoveryDown(Keys.Down);
+        bool upHeld = Down(ControlAction.MoveUp) || RecoveryDown(Keys.Up);
+        int horizontalHeld = (rightHeld || stickHorizontal > 0 ? 1 : 0) - (leftHeld || stickHorizontal < 0 ? 1 : 0);
+        int verticalHeld = (downHeld || stickVertical > 0 ? 1 : 0) - (upHeld || stickVertical < 0 ? 1 : 0);
+        MenuHorizontalHeld = NativeButtonsOwnInput ? 0 : horizontalHeld;
+        int horizontalNavigation = horizontalRepeat.Update(MenuHorizontalHeld, sampleTime);
+        int verticalNavigation = verticalRepeat.Update(NativeButtonsOwnInput ? 0 : verticalHeld, sampleTime);
+        MenuHorizontalPressed = horizontalRepeat.Pressed;
+        MenuHorizontalAction = horizontalNavigation != 0 && (horizontalRepeat.Pressed != 0 || stickHorizontal == horizontalNavigation) ? horizontalNavigation : 0;
+        MenuVerticalPressed = verticalRepeat.Pressed;
+        if (NamingNavigationEnabled)
         {
-            > 0 when rightPressed || previousStickHorizontal != menuHorizontal && menuHorizontal > 0 => 1,
-            < 0 when leftPressed || previousStickHorizontal != menuHorizontal && menuHorizontal < 0 => -1,
-            _ => 0
-        };
+            // Naming keeps its physical digital edges; text editing owns its own repeat.
+            if (rightHeld || leftHeld)
+            {
+                horizontalNavigation = (Pressed(ControlAction.MoveRight) || RecoveryPressed(Keys.Right) ? 1 : 0) - (Pressed(ControlAction.MoveLeft) || RecoveryPressed(Keys.Left) ? 1 : 0);
+            }
+            if (downHeld || upHeld)
+            {
+                verticalNavigation = (Pressed(ControlAction.MoveDown) || RecoveryPressed(Keys.Down) ? 1 : 0) - (Pressed(ControlAction.MoveUp) || RecoveryPressed(Keys.Up) ? 1 : 0);
+            }
+        }
         SpeedToggleRequested = Pressed(ControlAction.SpeedToggle);
         DebugRoomRequested = Pressed(ControlAction.DebugRoom);
         BattleDebugRequested = Pressed(ControlAction.BattleDebug);
@@ -381,7 +410,7 @@ internal sealed class KeyboardInput
         }
         bool confirm = UiConfirmRequested || RecoveryPressed(Keys.Enter);
         bool cancel = UiCancelRequested || RecoveryPressed(Keys.Escape);
-        InputFrame input = new(horizontal, vertical, confirm, cancel, false, Pressed(ControlAction.QuickSave), (Pressed(ControlAction.MoveDown) || RecoveryPressed(Keys.Down) ? 1 : 0) - (Pressed(ControlAction.MoveUp) || RecoveryPressed(Keys.Up) ? 1 : 0) + stickVertical, Pressed(ControlAction.QuickLoad), Pressed(ControlAction.SaveMenu), Pressed(ControlAction.LoadMenu), (rightPressed ? 1 : 0) - (leftPressed ? 1 : 0) + stickHorizontal, (Pressed(ControlAction.UiPageDown) || RecoveryPressed(Keys.PageDown) ? 1 : 0) - (Pressed(ControlAction.UiPageUp) || RecoveryPressed(Keys.PageUp) ? 1 : 0), CameraHorizontal: active ? camera.X != 0 ? camera.X : (Down(ControlAction.RotateRight) ? 1 : 0) - (Down(ControlAction.RotateLeft) ? 1 : 0) : 0, SecondaryVertical: active ? -camera.Y : 0, SecondaryHorizontal: active ? camera.X : 0);
+        InputFrame input = new(horizontal, vertical, confirm, cancel, false, Pressed(ControlAction.QuickSave), verticalNavigation, Pressed(ControlAction.QuickLoad), Pressed(ControlAction.SaveMenu), Pressed(ControlAction.LoadMenu), horizontalNavigation, (Pressed(ControlAction.UiPageDown) || RecoveryPressed(Keys.PageDown) ? 1 : 0) - (Pressed(ControlAction.UiPageUp) || RecoveryPressed(Keys.PageUp) ? 1 : 0), CameraHorizontal: active ? camera.X != 0 ? camera.X : (Down(ControlAction.RotateRight) ? 1 : 0) - (Down(ControlAction.RotateLeft) ? 1 : 0) : 0, SecondaryVertical: active ? -camera.Y : 0, SecondaryHorizontal: active ? camera.X : 0);
         previous = effective;
         previousGeneration = ControllerGeneration;
         previousKeyboard = current;
@@ -403,7 +432,7 @@ internal sealed class KeyboardInput
 
     private static bool IsNamingNavigationAction(ControlAction action) => action is ControlAction.MoveUp or ControlAction.MoveDown or ControlAction.MoveLeft or ControlAction.MoveRight or ControlAction.Confirm or ControlAction.Cancel or ControlAction.RotateLeft or ControlAction.RotateRight or ControlAction.UiTab or ControlAction.UiPageUp or ControlAction.UiPageDown;
 
-    private (int Horizontal, int Vertical) ReadStickNavigation(Vector2 movement, bool active, TimeSpan sampleTime)
+    private (int Horizontal, int Vertical) ReadStickNavigation(Vector2 movement, bool active)
     {
         int horizontal = 0;
         int vertical = 0;
@@ -421,25 +450,68 @@ internal sealed class KeyboardInput
                 vertical = Math.Abs(movement.Y) >= threshold ? -Math.Sign(movement.Y) : 0;
             }
         }
-        bool changed = horizontal != menuHorizontal || vertical != menuVertical;
         menuHorizontal = horizontal;
         menuVertical = vertical;
-        if (horizontal == 0 && vertical == 0)
+        return (horizontal, vertical);
+    }
+
+    private sealed class MenuAxisRepeat
+    {
+        private int direction;
+        private TimeSpan nextRepeat;
+        private int disarmedDirection;
+
+        public int Pressed { get; private set; }
+
+        public int Update(int heldDirection, TimeSpan sampleTime)
         {
-            nextMenuRepeat = TimeSpan.Zero;
-            return (0, 0);
+            Pressed = 0;
+            if (heldDirection != disarmedDirection)
+            {
+                disarmedDirection = 0;
+            }
+            if (disarmedDirection != 0)
+            {
+                return 0;
+            }
+            if (heldDirection == 0)
+            {
+                Reset();
+                return 0;
+            }
+            if (heldDirection != direction)
+            {
+                direction = heldDirection;
+                Pressed = direction;
+                nextRepeat = sampleTime + TimeSpan.FromMilliseconds(350);
+                return direction;
+            }
+            if (sampleTime >= nextRepeat)
+            {
+                nextRepeat = sampleTime + TimeSpan.FromMilliseconds(100);
+                return direction;
+            }
+            return 0;
         }
-        if (changed)
+
+        public void Disarm()
         {
-            nextMenuRepeat = sampleTime + TimeSpan.FromMilliseconds(350);
-            return (horizontal, vertical);
+            if (direction != 0)
+            {
+                disarmedDirection = direction;
+            }
+            direction = 0;
+            nextRepeat = TimeSpan.Zero;
+            Pressed = 0;
         }
-        if (sampleTime >= nextMenuRepeat)
+
+        public void Reset()
         {
-            nextMenuRepeat = sampleTime + TimeSpan.FromMilliseconds(100);
-            return (horizontal, vertical);
+            disarmedDirection = 0;
+            direction = 0;
+            nextRepeat = TimeSpan.Zero;
+            Pressed = 0;
         }
-        return (0, 0);
     }
 
     internal static Vector2 ApplyRadialDeadZone(Vector2 value, float deadZone = 0.2f)

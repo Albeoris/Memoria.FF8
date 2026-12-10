@@ -64,7 +64,12 @@ internal sealed partial class RecreateGame
 
     private async void UpdatePlayerSaveMenuAsync(InputFrame input)
     {
+        bool wasOpen = saveMenu.IsOpen;
         await saveMenu.UpdateAsync(input, SavePlayerSlotAsync, LoadPlayerSlotAsync, TransferPlayerSaveAsync);
+        if (wasOpen && !saveMenu.IsOpen)
+        {
+            keyboard.SuppressHeldMenuNavigation();
+        }
     }
 
     private async Task SavePlayerSlotAsync(int slot)

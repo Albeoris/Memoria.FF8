@@ -502,7 +502,7 @@ internal sealed partial class RecreateGame
                 }
             }
         }
-        if (!input.Confirm && !(input.MenuHorizontal != 0 && debug && chocoboJourneySelection == 0))
+        if (!input.Confirm && !(keyboard.MenuHorizontalPressed != 0 && debug && chocoboJourneySelection == 0))
         {
             return;
         }
