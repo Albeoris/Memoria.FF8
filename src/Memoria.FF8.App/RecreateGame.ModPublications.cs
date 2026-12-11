@@ -11,6 +11,8 @@ internal sealed partial class RecreateGame
     private (string Key, SceneKind Scene, int Field, long Refresh)? failedResourceRebind;
     private IReadOnlyList<ModDiagnostic>? resourceRebindBlockers;
 
+    private long publishedModImageGeneration = -1;
+
     private void PumpModPublications()
     {
         if (resourceHost is not { } host)
@@ -32,6 +34,11 @@ internal sealed partial class RecreateGame
             host.RequestGameplayDifficulty(difficulty);
         }
         host.Pump(boundaryReason: boundary);
+        if (host.Mods.Catalog.Generation != publishedModImageGeneration)
+        {
+            publishedModImageGeneration = host.Mods.Catalog.Generation;
+            uiCanvas?.EvictStaleModImages();
+        }
         if (boundary is null)
         {
             UpdateResourceRebind(host, difficulty);

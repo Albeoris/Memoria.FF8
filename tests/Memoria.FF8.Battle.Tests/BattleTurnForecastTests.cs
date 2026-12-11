@@ -19,16 +19,45 @@ public sealed class BattleTurnForecastTests
     }
 
     [Fact]
-    public void ReadyParticipantsComeFirstAndTiesKeepCombatantOrder()
+    public void ReadyParticipantsComeFirstAndEnemiesWinSamePollTies()
     {
         ImmutableArray<BattleTurnForecastEntry> turns = BattleTurnForecaster.Forecast(
         [
             new("a", true, 2000, 4000, 100, false),
             new("b", false, 2000, 4000, 100, false),
+            new("c", true, 2000, 4000, 100, false),
             new("ready", true, 4000, 4000, 100, true)
-        ], 3);
-        Assert.Equal(["ready", "a", "b"], turns.Select(turn => turn.ActorId));
+        ], 4);
+        // The enemy's AI callback is queued on the poll it fills; party members then choose in combatant order.
+        Assert.Equal(["ready", "b", "a", "c"], turns.Select(turn => turn.ActorId));
         Assert.Equal(0, turns[0].PollsUntil);
+    }
+
+    [Fact]
+    public void CompletedSummonFollowsAnEnemyAndPrecedesAPartyMemberOnTheSamePoll()
+    {
+        ImmutableArray<BattleTurnForecastEntry> turns = BattleTurnForecaster.Forecast(
+        [
+            new("ally", true, 3000, 4000, 100, false),
+            new("squall", true, 0, 4000, 100, false, SummonPolls: 10, GuardianForceId: 5),
+            new("enemy", false, 3000, 4000, 100, false)
+        ], 3);
+        Assert.Equal(["enemy", "squall", "ally"], turns.Select(turn => turn.ActorId));
+        Assert.Equal([BattleTurnForecastKind.Turn, BattleTurnForecastKind.GuardianForce, BattleTurnForecastKind.Turn], turns.Select(turn => turn.Kind));
+        Assert.All(turns, turn => Assert.Equal(10, turn.PollsUntil));
+    }
+
+    [Theory]
+    [InlineData(1u)]
+    [InlineData(8u)]
+    public void ChargeStepHoldsForSleepAndStopAndCancelsWithoutTheSummoner(uint holdStatus)
+    {
+        Assert.Equal(2, NativeBattleGuardianForceRules.ChargeStep(true, true, 0, 0, 0, false));
+        Assert.Equal(0, NativeBattleGuardianForceRules.ChargeStep(true, true, 0, holdStatus, 0, false));
+        Assert.Equal(0, NativeBattleGuardianForceRules.ChargeStep(true, true, 0, 0, 0x400, false));
+        Assert.Equal(0, NativeBattleGuardianForceRules.ChargeStep(true, true, 0, 0, 0, true));
+        Assert.Null(NativeBattleGuardianForceRules.ChargeStep(false, true, 0, holdStatus, 0, false));
+        Assert.Null(NativeBattleGuardianForceRules.ChargeStep(true, false, 0, 0, 0, false));
     }
 
     [Fact]

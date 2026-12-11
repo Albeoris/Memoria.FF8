@@ -31,6 +31,13 @@ public static class EnemyPortraitMods
             name.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Packages that supply at least one portrait, so a portrait-only package counts as usable.</summary>
+    public static IEnumerable<string> PackageIds(ModCatalogSnapshot catalog)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        return catalog.Files.Where(file => file.Format == ModFormat.Memoria && IsInput(file.RelativePath)).Select(file => file.PackageId).Distinct(StringComparer.OrdinalIgnoreCase);
+    }
+
     public static ModFile? Find(ModCatalogSnapshot catalog, int modelId)
     {
         ArgumentNullException.ThrowIfNull(catalog);

@@ -49,6 +49,7 @@ internal sealed partial class BattleHudElement
             DrawModelResistanceHints(canvas, theme, panel with { Y = panel.Y - captionSize, Height = panel.Height + captionSize });
         }
         theme.Panel(canvas, panel, draw && controller.DrawCast ? null : caption, captionSize);
+        AddTurnOrderWindow(new(30, CommandPanelY, CommandWidth, CommandPanelHeight));
         if (draw && controller.DrawCast)
         {
             theme.Caption(canvas, panel, caption, captionSize, new UiColor(255, 255, 0));

@@ -22,6 +22,21 @@ internal sealed partial class BattleHudElement
     private static readonly UiColor TurnOrderTargetHighlight = new(255, 220, 100, 56);
     private static readonly UiColor TurnOrderTargetAccent = new(255, 220, 100);
 
+    private readonly List<UiRect> turnOrderWindows = [];
+    private bool turnOrderPending;
+
+    private void BeginTurnOrderFrame()
+    {
+        turnOrderPending = false;
+        turnOrderWindows.Clear();
+    }
+
+    /// <summary>Records a window drawn this frame, in layout coordinates, for the turn order panel to stay clear of.</summary>
+    private void AddTurnOrderWindow(UiRect layoutBounds)
+    {
+        turnOrderWindows.Add(layoutBounds);
+    }
+
     private void DrawTurnOrder(IUiCanvas canvas, UiTheme theme, BattleSession session)
     {
         if (controller.TurnOrderMode == BattleTurnOrderMode.Off || session.Mode != BattleAtbMode.TurnBased || session.Outcome != BattleOutcome.Active)
@@ -39,7 +54,12 @@ internal sealed partial class BattleHudElement
         float captionSize = 14 * Scale * controller.TextScale;
         float contentOffset = Math.Max(14, theme.CaptionContentHeight(captionSize) / Scale);
         float height = contentOffset + turns.Length * rowHeight + 8;
-        (float panelX, float panelTop) = BattleTurnOrderLayout.Origin(controller.TurnOrderPosition, height);
+        if (battleMessageBounds is { } message)
+        {
+            // The message popup is measured in screen space.
+            AddTurnOrderWindow(new((message.X - Layout.Left) / Scale, (message.Y - Layout.Top) / Scale, message.Width / Scale, message.Height / Scale));
+        }
+        (float panelX, float panelTop) = BattleTurnOrderLayout.Place(controller.TurnOrderPosition, height, turnOrderWindows);
         theme.Panel(canvas, Rect(panelX, panelTop, TurnOrderWidth, height), controller.SystemText("battle.hud.turn-order", "ORDER"), captionSize);
         float y = panelTop + contentOffset;
         IReadOnlyDictionary<string, char> letters = BattleEnemyLetters.Assign(session.Combatants.Where(candidate => !candidate.IsPlayer).Select(candidate => (candidate.Id, controller.CombatantDisplayName(candidate))));

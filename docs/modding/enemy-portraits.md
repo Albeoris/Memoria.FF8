@@ -36,6 +36,6 @@ To find a monster's number, use the **File** column of the Monster index in the 
 
 ## Priority and updates
 
-When several active packages supply the same model, the highest-priority package wins. Enabling, disabling or reordering a portrait package applies on the next frame; no restart is needed. A portrait package is presentation content, like a texture pack.
+When several active packages supply the same model, the highest-priority package wins. Enabling, disabling or reordering a portrait package needs no restart. Outside battle it applies on the next frame; a change made during a battle is held at the battle boundary and takes effect after the battle ends. A portrait package is presentation content, like a texture pack.
 
 A file that cannot be decoded is skipped: the battle continues with an empty portrait slot and the error console names the file. Only files named exactly `battle/portraits/c0mNNN.png` are read.

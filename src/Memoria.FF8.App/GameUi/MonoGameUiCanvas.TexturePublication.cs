@@ -182,6 +182,32 @@ internal sealed partial class MonoGameUiCanvas
         }
     }
 
+    /// <summary>
+    /// Called after a mod catalog is published. Evicts cached mod-addressed images (enemy portraits and item use images)
+    /// whose providing file changed or disappeared, so a disabled portrait pack releases its pixels and GPU textures even
+    /// when nothing requests that image again.
+    /// </summary>
+    internal void EvictStaleModImages()
+    {
+        foreach (UiImageSource source in itemImageVersions.Keys.ToArray())
+        {
+            var file = source.Kind == UiImageKind.ItemUseImage ? findItemUseImage?.Invoke(source.Id) : findEnemyPortrait?.Invoke(source.Id);
+            var current = (file?.PackageId ?? "", file?.RelativePath ?? "", file?.Revision ?? -1);
+            if (itemImageVersions[source] == current)
+            {
+                continue;
+            }
+            if (images.Remove(source, out Texture2D? texture))
+            {
+                // Retired, not disposed: the texture may still be bound from the last frame.
+                retiredUiPublicationTextures.Enqueue(texture);
+            }
+            imageSources.Remove(source);
+            itemImageVersions.Remove(source);
+        }
+        DrainUiPublicationTextures();
+    }
+
     private void RefreshItemImageVersion(UiImageSource source)
     {
         // Mod-addressed images reload when their providing file changes.

@@ -19,6 +19,23 @@ public sealed record BattleTurnForecastEntry(string ActorId, bool IsPlayer, Batt
 public sealed record BattleTurnForecastParticipant(string ActorId, bool IsPlayer, int Current, int Maximum, int Gain, bool Ready, long? SummonPolls = null, int? GuardianForceId = null, int HeldGain = 0);
 
 /// <summary>
+/// Order of events that land on the same native poll. The poll registers full enemy gauges, whose AI callbacks
+/// (4847B0) are queued before the script task pass that publishes a completed GF charge; a party member who becomes
+/// ready on that poll still has to choose a command, so it acts after both.
+/// </summary>
+public static class NativeBattleSamePollOrder
+{
+    public const int EnemyTurn = 0;
+    public const int GuardianForce = 1;
+    public const int PartyTurn = 2;
+
+    public static int Rank(bool isPlayer, BattleTurnForecastKind kind)
+    {
+        return kind == BattleTurnForecastKind.GuardianForce ? GuardianForce : isPlayer ? PartyTurn : EnemyTurn;
+    }
+}
+
+/// <summary>
 /// Pure FFX-style turn order forecast over the native ATB rules. In Turn-Based mode battle time is held while any
 /// participant is ready or an action is pending, so action duration does not shift the order. Status timers
 /// (Haste/Slow expiry), enemy scripts and reinforcements are not simulated: the result is the most likely order.
@@ -62,9 +79,8 @@ public static class BattleTurnForecaster
             int selected = -1;
             for (int index = 0; index < participants.Count; index++)
             {
-                // Ties resolve in combatant order, matching the native per-poll participant loop.
-                // A resolving summon comes before an ordinary turn that becomes ready on the same poll.
-                if (next[index] is long candidate && (selected < 0 || candidate < next[selected]!.Value || candidate == next[selected]!.Value && summonPending[index] && !summonPending[selected]))
+                // Same-poll events follow NativeBattleSamePollOrder; equal ranks keep combatant order.
+                if (next[index] is long candidate && (selected < 0 || candidate < next[selected]!.Value || candidate == next[selected]!.Value && Rank(index) < Rank(selected)))
                 {
                     selected = index;
                 }
@@ -88,6 +104,8 @@ public static class BattleTurnForecaster
             next[selected] = participant.Gain > 0 ? at + PollsToFill(participant.Maximum, participant.Gain) : null;
         }
         return result.ToImmutable();
+
+        int Rank(int index) => NativeBattleSamePollOrder.Rank(participants[index].IsPlayer, summonPending[index] ? BattleTurnForecastKind.GuardianForce : BattleTurnForecastKind.Turn);
     }
 
     public static long PollsToFill(int remaining, int gain)
@@ -129,7 +147,13 @@ public sealed partial class BattleSession
                 int? guardianForceId = null;
                 if (guardianForceCasts.TryGetValue(actor.Id, out BattleGuardianForceCast? cast) && (battleStatuses & 0x80000000) != 0)
                 {
-                    summonPolls = BattleTurnForecaster.PollsToFill(cast.RemainingTicks, NativeBattleGuardianForceRules.ChargeDecrement(battleStatuses));
+                    bool alive = guardianForces.GetValueOrDefault(cast.Command.ActionId) is { HitPoints: > 0 };
+                    // The same charge rule as DispatchGuardianForceCasts: a cancelled or held charge has no predictable turn.
+                    if (NativeBattleGuardianForceRules.ChargeStep(alive, actor.IsActive, NativeSavedStatusBits(actor), battleStatuses, actor.NativeCombatantFlags, actor.Suspended) is not int decrement || decrement == 0)
+                    {
+                        continue;
+                    }
+                    summonPolls = BattleTurnForecaster.PollsToFill(cast.RemainingTicks, decrement);
                     guardianForceId = cast.Command.ActionId;
                 }
                 participants.Add(new(actor.Id, actor.IsPlayer, gauge.Current, gauge.Maximum, gain, actor.IsReady, summonPolls, guardianForceId, heldGain));
