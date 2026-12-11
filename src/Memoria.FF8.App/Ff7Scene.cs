@@ -715,7 +715,7 @@ internal sealed partial class Ff7Scene : IDisposable
             Layer3ScrollY16 = state.BackgroundLayer3Scroll?.OffsetY16 ?? 0,
             BackgroundCameraShakePixels = cameraShake,
             WaterSplashes = presentation.WaterSplashes,
-            FieldHidden = state.FadeState?.HidesField == true,
+            FieldHidden = IsFieldHiddenForPresentation(state),
             FieldColorArgb = state.FadeState?.FieldColorArgb,
             QuadColorArgb = state.FadeState?.QuadColorArgb,
             QuadBlend = FadeQuadBlend(state.FadeState),

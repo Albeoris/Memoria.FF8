@@ -502,7 +502,7 @@ try {
         try {
             $env:MEMORIA_FF8_APP_PATH = Join-Path $data 'Memoria.FF8.exe'
             Invoke-DotNet @('run', '--project', 'tests/Memoria.Launcher.Tests', '-c', $Configuration)
-            Invoke-DotNet @('run', '--project', 'tests/Memoria.FF8.App.Tests', '-c', $Configuration, '--', '--filter-class', '*Remastered*', '--filter-class', '*FieldActorCaptureTests', '--filter-class', '*OpeningPresentationTests')
+            Invoke-DotNet @('run', '--project', 'tests/Memoria.FF8.App.Tests', '-c', $Configuration, '--', '--filter-class', '*Remastered*', '--filter-class', '*FieldActorCaptureTests', '--filter-class', '*OpeningPresentationTests', '--filter-class', '*Ff7FieldPresentationReadinessTests')
         }
         finally {
             $env:MEMORIA_FF8_APP_PATH = $previousAppPath

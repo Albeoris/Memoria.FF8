@@ -61,7 +61,7 @@ public sealed class Ff7FreshCampaignAppearanceTests
             Y4096 = checked((int)(position.Y * 4096)),
             Z4096 = checked((int)(position.Z * 4096))
         };
-        Ff7FieldProcess presented = host.Process with { Actors = [actor], CameraFollowPlayer = false, CameraTracking = null, Movie = null, FadeState = null };
+        Ff7FieldProcess presented = host.Process with { Tick = 1, Actors = [actor], CameraFollowPlayer = false, CameraTracking = null, Movie = null, FadeState = null };
         scene.Continue(saved with { Ff7 = host with { Process = presented } });
         device.Device.SetRenderTarget(target);
         scene.Draw(batch, new Rectangle(0, 0, target.Width, target.Height));
