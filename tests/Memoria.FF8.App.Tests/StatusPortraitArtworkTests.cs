@@ -119,14 +119,37 @@ public sealed class StatusPortraitArtworkTests
         controller.Open("status");
         UiElement portrait = controller.BuildStatusPortrait();
         UiImage image = Assert.IsType<UiImage>(Assert.Single(portrait.Children));
-        Assert.Equal(new UiImageSource(UiImageKind.CharacterPortrait, nativeId) { Treatment = UiImageTreatment.FeatheredPortrait }, image.Source);
+        Assert.Equal(new UiImageSource(UiImageKind.CharacterPortrait, nativeId, FlipHorizontal: nativeId == 3) { Treatment = UiImageTreatment.FeatheredPortrait, HorizontalAlignment = UiAlignment.End }, image.Source);
         Assert.Equal(new UiSize(200, 300), portrait.Measure(new(340, 300)));
         portrait.Arrange(new(0, 0, 340, 300));
         Assert.Equal(portrait.Bounds, image.Bounds);
         UiImageSource replacement = new(UiImageKind.HostArtwork, 9123, 2, 1, 200, true) { RgbModulation = 100 };
         character.Portrait = replacement;
         UiImage replaced = Assert.IsType<UiImage>(Assert.Single(controller.BuildStatusPortrait().Children));
-        Assert.Equal(replacement with { Treatment = UiImageTreatment.FeatheredPortrait }, replaced.Source);
+        Assert.Equal(replacement with { Treatment = UiImageTreatment.FeatheredPortrait, HorizontalAlignment = UiAlignment.End, FlipHorizontal = nativeId == 3 ? !replacement.FlipHorizontal : replacement.FlipHorizontal }, replaced.Source);
+    }
+
+    [Fact]
+    public void QuistisOrientationUsesStableNativeIdentityThenNativeArtworkFallbackOnEveryStatusRoute()
+    {
+        MenuData data = new();
+        MenuCharacter owner = new() { Id = "unrelated-id", Name = "Renamed", InParty = true, Portrait = new UiImageSource(UiImageKind.CharacterPortrait, 3) };
+        data.Characters.Add(owner);
+        MenuController controller = new(() => data);
+        foreach (string screen in new[] { "status", "status-info", "status-limit" })
+        {
+            controller.Open(screen);
+            UiImageSource image = Assert.IsType<UiImage>(Assert.Single(controller.BuildStatusPortrait().Children)).Source!.Value;
+            Assert.True(image.FlipHorizontal);
+            Assert.Equal(UiAlignment.End, image.HorizontalAlignment);
+        }
+        owner.Portrait = new(UiImageKind.CharacterPortraitGrayscale, 3, FlipHorizontal: true);
+        Assert.False(Assert.IsType<UiImage>(Assert.Single(controller.BuildStatusPortrait().Children)).Source!.Value.FlipHorizontal);
+        owner.NativeId = 0;
+        owner.Name = "Quistis";
+        owner.NativeLimitCommand = 15;
+        owner.Portrait = new(UiImageKind.CharacterPortrait, 3);
+        Assert.False(Assert.IsType<UiImage>(Assert.Single(controller.BuildStatusPortrait().Children)).Source!.Value.FlipHorizontal);
     }
 
     [Fact]

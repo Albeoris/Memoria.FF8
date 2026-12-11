@@ -137,7 +137,8 @@ internal sealed class BattlePreviewCanvas : IUiCanvas, IControllerButtonCanvas, 
         }
         opacity *= source.Opacity / 255f;
         bool flipHorizontal = source.FlipHorizontal;
-        source = source with { Opacity = 255, FlipHorizontal = false };
+        UiAlignment horizontalAlignment = source.HorizontalAlignment;
+        source = source with { Opacity = 255, FlipHorizontal = false, HorizontalAlignment = UiAlignment.Center };
         if (artworkGeneration != artwork.CatalogGeneration)
         {
             foreach (UiImageSource key in images.Keys.Where(MenuArtworkProvider.IsResourceImage).ToArray())
@@ -153,7 +154,7 @@ internal sealed class BattlePreviewCanvas : IUiCanvas, IControllerButtonCanvas, 
             bitmap = BitmapFromRgba(image.Pixels.SelectMany(color => new[] { color.R, color.G, color.B, color.A }).ToArray(), image.Width, image.Height);
             images.Add(source, bitmap);
         }
-        UiRect destination = stretch || source.Kind == UiImageKind.Magazine ? bounds : UiImage.Fit(bounds, bitmap.Width, bitmap.Height);
+        UiRect destination = stretch || source.Kind == UiImageKind.Magazine ? bounds : UiImage.Fit(bounds, bitmap.Width, bitmap.Height, horizontalAlignment);
         int previous = graphics.Save();
         try
         {

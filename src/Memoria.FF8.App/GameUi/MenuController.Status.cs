@@ -71,29 +71,12 @@ public sealed partial class MenuController
         }
         UiLabel description = Label(help, 21, UiTextFlow.Wrap);
         description.Id = "status-help";
-        UiScrollPanel helpScroll = new() { Id = "status-help-scroll", MeasureContent = true };
-        helpScroll.Children.Add(description);
-        UiElement helpContent = new StatusHelpContent(selectedTitle, helpScroll, summary ? null : BuildStatusIdentity(true), TextScale);
-        UiPanel helpPanel = Panel(SystemText("ui.nativecollectionpage.panel.help", "HELP"), helpContent);
-        helpPanel.DrawBackground = false;
-        helpPanel.CaptionHeight = Math.Max(helpPanel.CaptionHeight, CreateTheme().CaptionContentHeight(helpPanel.CaptionFontSize));
+        StatusHelpContent helpContent = new(selectedTitle, description, summary ? null : BuildStatusIdentity(true), TextScale);
         UiLabel titleLabel = Label(title, 27, UiTextFlow.Wrap);
         titleLabel.Id = "status-title";
-        titleLabel.HorizontalAlignment = UiAlignment.End;
-        UiScrollPanel titleScroll = new() { Id = "status-title-scroll", MeasureContent = true };
-        titleScroll.Children.Add(titleLabel);
-        UiLabel[] referenceTitles =
-        [
-            Label(SystemText("ui.buildnativestatus.nativecollectionpage.status", "Status"), 27),
-            Label(SystemText("ui.register.entry.help.stats", "Stats"), 27),
-            Label(SystemText("ui.register.entry.help.information", "Information"), 27),
-            Label(SystemText("ui.buildnativestatus.panel.limit.break", "Limit Break"), 27)
-        ];
         UiElement hero = summary ? new StatusHero(BuildStatusPortrait(), BuildStatusIdentity(false), TextScale) : BuildStatusPortrait();
         hero.Id = "status-hero";
-        UiPanel titlePanel = Panel(null, titleScroll);
-        titlePanel.DrawBackground = false;
-        StatusHeader header = new(helpPanel, titlePanel, titleLabel, referenceTitles, summary ? null : hero, TextScale) { ExpandPortrait = !summary && Entries.Count == 0 };
+        StatusHeader header = new(titleLabel, helpContent, summary ? null : hero, TextScale) { ExpandPortrait = !summary && Entries.Count == 0 };
         UiElement body = overview ? BuildStatusOverview() : stats ? BuildStatusStats() : information ? BuildStatusInformation() : BuildStatusTechniques();
         UiElement bodyContainer = new() { Id = "status-body" };
         bodyContainer.Children.Add(body);

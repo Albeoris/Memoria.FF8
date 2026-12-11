@@ -1,3 +1,4 @@
+using Albeoris.Games.FF8.Jsm.Core;
 using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
@@ -10,7 +11,14 @@ public sealed partial class MenuController
         portrait.Id = "status-portrait-art";
         if (portrait.Source is { } source)
         {
-            portrait.Source = source with { Treatment = UiImageTreatment.FeatheredPortrait };
+            int? nativeId = Character?.NativeId ?? (source.Kind is UiImageKind.CharacterPortrait or UiImageKind.CharacterPortraitGrayscale ? source.Id : null);
+            bool isQuistis = nativeId == (int)CharacterId.Quistis;
+            portrait.Source = source with
+            {
+                Treatment = UiImageTreatment.FeatheredPortrait,
+                HorizontalAlignment = UiAlignment.End,
+                FlipHorizontal = isQuistis ? !source.FlipHorizontal : source.FlipHorizontal
+            };
         }
         return new StatusPortrait(portrait) { Id = "status-portrait" };
     }

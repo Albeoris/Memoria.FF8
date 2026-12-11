@@ -138,7 +138,7 @@ public sealed class StatusLifecycleTests
     [InlineData("es")]
     [InlineData("ja")]
     [InlineData("ru")]
-    public void EnlargedStatusHeaderFitsLocalizedTitlesAndKeepsItsDividerAcrossSections(string language)
+    public void EnlargedStatusHeaderFitsLocalizedWindowNamesOnceAtTheLeftAcrossSections(string language)
     {
         foreach (MenuPresentation presentation in new[] { MenuPresentation.Classic, MenuPresentation.Vector })
         {
@@ -149,7 +149,7 @@ public sealed class StatusLifecycleTests
             data.Characters.Add(owner);
             MenuController menu = new(() => data) { Presentation = presentation };
             menu.ConnectLocalizationText((_, original) => original, () => language);
-            (float Left, float Right, float Top, float TitleRight)? anchors = null;
+            (float Left, float Top)? anchors = null;
             foreach (string screen in new[] { "status-stats", "status-info", "status-limit" })
             {
                 menu.Open(screen);
@@ -162,22 +162,28 @@ public sealed class StatusLifecycleTests
                 Assert.True(measured.Height <= title.Bounds.Height + 0.01f, title.Text);
                 UiElement shell = Assert.Single(Descendants(view.Root), element => element.Id == "status-composition");
                 UiElement header = Assert.Single(Descendants(shell), element => element.Id == "status-header");
-                UiElement help = Assert.Single(Descendants(header), element => element.Id == "status-help-scroll");
+                UiElement help = Assert.Single(Descendants(header), element => element.Id == "status-help");
                 UiElement body = Assert.Single(Descendants(shell), element => element.Id == "status-body");
-                UiPanel titlePanel = Assert.Single(Descendants(header).OfType<UiPanel>(), panel => Descendants(panel).Contains(title));
-                Assert.Equal(titlePanel.Bounds.Right - titlePanel.Padding.Right, title.Bounds.Right, 3);
+                Assert.Equal(header.Bounds.X, title.Bounds.X, 3);
+                Assert.Equal(header.Bounds.Y, title.Bounds.Y, 3);
+                UiElement headingArea = Assert.Single(Descendants(header), element => element.Id == "status-title-scroll");
+                Assert.Single(Descendants(headingArea).OfType<UiLabel>(), label => label.Text == title.Text);
+                Assert.Contains(title.Text, canvas.Texts);
+                Assert.DoesNotContain("HELP", canvas.Texts);
                 Assert.True(title.Bounds.Intersect(help.Bounds).IsEmpty, title.Text);
                 Assert.True(title.Bounds.Bottom <= header.Bounds.Bottom, title.Text);
                 Assert.True(header.Bounds.Bottom <= body.Bounds.Y, title.Text);
-                var divider = Assert.Single(canvas.Lines, line => Math.Abs(line.X1 - shell.Bounds.X) < 0.01f && Math.Abs(line.X2 - shell.Bounds.Right) < 0.01f && Math.Abs(line.Y1 - header.Bounds.Bottom) < 0.01f && Math.Abs(line.Y2 - header.Bounds.Bottom) < 0.01f);
+                UiElement hero = Assert.Single(Descendants(shell), element => element.Id == "status-hero");
+                UiElement footer = Assert.Single(Descendants(shell), element => element.Id == "status-footer");
+                Assert.Equal(footer.Bounds.Right, hero.Bounds.Right, 3);
+                Assert.DoesNotContain(Descendants(hero).OfType<UiLabel>(), label => label.Text == title.Text && label.Id is not ("status-name" or "status-vitals"));
+                Assert.True(hero.Bounds.Intersect(help.Bounds).IsEmpty);
                 if (anchors is { } previous)
                 {
-                    Assert.Equal(previous.Left, divider.X1, 3);
-                    Assert.Equal(previous.Right, divider.X2, 3);
-                    Assert.Equal(previous.Top, header.Bounds.Y, 3);
-                    Assert.Equal(previous.TitleRight, title.Bounds.Right, 3);
+                    Assert.Equal(previous.Left, title.Bounds.X, 3);
+                    Assert.Equal(previous.Top, title.Bounds.Y, 3);
                 }
-                anchors = (divider.X1, divider.X2, header.Bounds.Y, title.Bounds.Right);
+                anchors = (title.Bounds.X, title.Bounds.Y);
             }
         }
     }

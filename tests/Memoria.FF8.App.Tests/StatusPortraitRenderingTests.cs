@@ -15,6 +15,79 @@ namespace Memoria.FF8.App.Tests;
 public sealed class StatusPortraitRenderingTests
 {
     [Trait("Category", "GameplayRegression")]
+    [Theory]
+    [InlineData(3, false, true)]
+    [InlineData(3, true, false)]
+    [InlineData(0, false, false)]
+    [InlineData(0, true, true)]
+    [InlineData(null, false, false)]
+    public void StatusHostArtworkMirrorsOnlyNativeQuistisAndPaintsAtTheRightEdgeInBothCanvases(int? nativeId, bool authoredFlip, bool mirrored)
+    {
+        PixelImage artwork = new(40, 80);
+        for (int y = 0; y < artwork.Height; y++)
+        {
+            for (int x = 0; x < artwork.Width; x++)
+            {
+                artwork.Pixels[y * artwork.Width + x] = x < 20 ? new(220, 30, 40) : new(40, 60, 220);
+            }
+        }
+        artwork.Pixels[0] = new(0, 0, 0, 0);
+        MenuData data = new();
+        data.Characters.Add(new() { Id = "arbitrary-owner", Name = "Renamed guest", NativeId = nativeId, InParty = true, Portrait = new UiImageSource(UiImageKind.HostArtwork, 123, FlipHorizontal: authoredFlip) });
+        MenuController controller = new(() => data);
+        controller.Open("status");
+        UiElement portrait = controller.BuildStatusPortrait();
+        UiRect stage = new(20, 10, 160, 100);
+        portrait.Arrange(stage);
+        using SKBitmap bitmap = new(200, 120);
+        using BattlePreviewCanvas preview = new(bitmap, gameDirectory: string.Empty);
+        preview.RegisterHostImage(123, artwork);
+        portrait.Draw(preview, controller.CreateTheme());
+
+        using GpuTestDevice graphics = new();
+        using SpriteBatch batch = new(graphics.Device);
+        using Texture2D pixel = new(graphics.Device, 1, 1);
+        pixel.SetData([Color.White]);
+        using SystemTextRenderer text = new(graphics.Device);
+        using MonoGameUiCanvas canvas = new(graphics.Device, batch, pixel, text, string.Empty);
+        Texture2D texture = new(graphics.Device, 40, 80);
+        texture.SetData(artwork.Pixels.Select(color => Color.FromNonPremultiplied(color.R, color.G, color.B, color.A)).ToArray());
+        canvas.RegisterHostImage(123, texture);
+        using RenderTarget2D target = graphics.CreateTarget(200, 120);
+        graphics.Device.SetRenderTarget(target);
+        graphics.Device.Clear(Color.Black);
+        canvas.BeginFrame(TimeSpan.Zero);
+        batch.Begin(samplerState: SamplerState.PointClamp);
+        portrait.Draw(canvas, controller.CreateTheme());
+        batch.End();
+        Color[] painted = GpuTestDevice.Read(target);
+        Color left = mirrored ? new(40, 60, 220) : new(220, 30, 40);
+        Color right = mirrored ? new(220, 30, 40) : new(40, 60, 220);
+        Assert.Equal(left, painted[50 * 200 + 140]);
+        Assert.Equal(right, painted[50 * 200 + 170]);
+        Assert.Equal(new SKColor(left.R, left.G, left.B), bitmap.GetPixel(140, 50));
+        Assert.Equal(new SKColor(right.R, right.G, right.B), bitmap.GetPixel(170, 50));
+        Assert.Equal(Color.Black, painted[50 * 200 + 129]);
+        Assert.NotEqual(Color.Black, painted[50 * 200 + 179]);
+        Assert.Equal(Color.Black, painted[50 * 200 + 180]);
+        Assert.Equal(SKColors.Black, bitmap.GetPixel(129, 50));
+        Assert.NotEqual(SKColors.Black, bitmap.GetPixel(179, 50));
+        Assert.Equal(SKColors.Black, bitmap.GetPixel(180, 50));
+
+        long uploads = canvas.ImageUploadCount;
+        UiImageSource source = Assert.IsType<UiImage>(Assert.Single(portrait.Children)).Source!.Value;
+        graphics.Device.SetRenderTarget(target);
+        graphics.Device.Clear(Color.Black);
+        batch.Begin(samplerState: SamplerState.PointClamp);
+        canvas.Image(source with { HorizontalAlignment = UiAlignment.Center, FlipHorizontal = !source.FlipHorizontal }, stage);
+        batch.End();
+        Color[] centered = GpuTestDevice.Read(target);
+        Assert.Equal(uploads, canvas.ImageUploadCount);
+        Assert.NotEqual(Color.Black, centered[50 * 200 + 75]);
+        Assert.Equal(Color.Black, centered[50 * 200 + 129]);
+    }
+
+    [Trait("Category", "GameplayRegression")]
     [Fact]
     public void GpuHostPortraitUploadsOnceAndRefreshesWhenTheRegisteredSourceChanges()
     {
@@ -124,6 +197,24 @@ public sealed class StatusPortraitRenderingTests
             preview.Fill(new(0, 0, width, height), new(0, 0, 0));
             preview.Image(treated, new(0, 0, width, height));
             Assert.Equal(SKColors.Black, bitmap.GetPixel(0, height - 1));
+            if (id == 3)
+            {
+                MenuData data = new();
+                data.Characters.Add(new() { Id = "renamed-owner", Name = "Renamed", InParty = true, Portrait = normal });
+                MenuController controller = new(() => data);
+                controller.Open("status");
+                UiImageSource status = Assert.IsType<UiImage>(Assert.Single(controller.BuildStatusPortrait().Children)).Source!.Value;
+                Color[] normalPixels = Draw(treated);
+                long cachedUploads = canvas.ImageUploadCount;
+                Color[] mirroredPixels = Draw(status);
+                Assert.Equal(cachedUploads, canvas.ImageUploadCount);
+                Assert.NotEqual(normalPixels, mirroredPixels);
+                Assert.Equal(normalPixels.Select((_, index) => normalPixels[index / width * width + width - 1 - index % width]), mirroredPixels);
+                SKColor[] normalPreview = bitmap.Pixels;
+                preview.Fill(new(0, 0, width, height), new(0, 0, 0));
+                preview.Image(status, new(0, 0, width, height));
+                Assert.Equal(normalPreview.Select((_, index) => normalPreview[index / width * width + width - 1 - index % width]), bitmap.Pixels);
+            }
         }
         Color[] beforePublication = Draw(first);
         long uploads = canvas.ImageUploadCount;

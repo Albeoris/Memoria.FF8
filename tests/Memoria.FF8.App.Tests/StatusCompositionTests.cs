@@ -31,8 +31,11 @@ public sealed class StatusCompositionTests
         Assert.True(hero.Bounds.X > shell.Bounds.X);
         Assert.True(footer.Bounds.X > shell.Bounds.X);
         Assert.True(body.Bounds.Right < shell.Bounds.Right);
-        AssertTitleAtRightEdge(view);
-        Assert.True(header.Bounds.Bottom <= hero.Bounds.Y);
+        AssertWindowHeading(view, canvas);
+        Assert.Equal(header.Bounds.Y, hero.Bounds.Y, 3);
+        Assert.True(header.Bounds.Right <= hero.Bounds.X);
+        Assert.True(body.Bounds.Right <= hero.Bounds.X);
+        Assert.Equal(footer.Bounds.Right, hero.Bounds.Right, 3);
         Assert.True(header.Bounds.Bottom <= body.Bounds.Y);
         Assert.True(hero.Bounds.Intersect(body.Bounds).IsEmpty);
         AssertContained(shell.Bounds, hero.Bounds);
@@ -44,8 +47,9 @@ public sealed class StatusCompositionTests
         Assert.Equal(UiImageKind.CharacterPortrait, portrait.Source?.Kind);
         Assert.Equal(3, portrait.Source?.Id);
         Assert.False(portrait.Bounds.IsEmpty);
-        UiScrollPanel help = Assert.IsType<UiScrollPanel>(Find(view, "status-help-scroll"));
-        Assert.True(help.Bounds.Height >= 21 * scale / 100f * 0.5f);
+        UiLabel help = Assert.IsType<UiLabel>(Find(view, "status-help"));
+        UiElement context = Find(view, "status-context-scroll");
+        Assert.True(help.Bounds.Intersect(context.Bounds).Height >= help.MeasureLineHeight() - 0.01f);
     }
 
     [Trait("Category", "GameplayRegression")]
@@ -78,21 +82,27 @@ public sealed class StatusCompositionTests
         {
             UiView current = menu.BuildView();
             current.Resize(1600, 900);
-            current.Draw(new BattleUiTests.TestCanvas { WrapMeasuredText = true }, menu.CreateTheme());
+            BattleUiTests.TestCanvas canvas = new() { WrapMeasuredText = true };
+            current.Draw(canvas, menu.CreateTheme());
             Assert.Equal(title, Assert.IsType<UiLabel>(Find(current, "status-selected-title")).Text);
             Assert.Equal(description, Assert.IsType<UiLabel>(Find(current, "status-help")).Text);
             UiElement header = Find(current, "status-header");
             UiElement hero = Find(current, "status-hero");
             UiElement body = Find(current, "status-body");
-            UiElement help = Find(current, "status-help-scroll");
+            UiLabel help = Assert.IsType<UiLabel>(Find(current, "status-help"));
             Assert.True(header.Bounds.Bottom <= body.Bounds.Y);
             Assert.True(hero.Bounds.Intersect(help.Bounds).IsEmpty);
             Assert.False(hero.Bounds.IsEmpty);
             Assert.False(help.Bounds.IsEmpty);
-            Assert.InRange(Assert.IsType<UiScrollPanel>(help).MaximumOffset, 0, 0.01f);
             Assert.False(help.Focusable);
-            Assert.Single(Descendants(help).OfType<UiLabel>());
-            AssertTitleAtRightEdge(current);
+            Assert.True(help.Bounds.Intersect(Find(current, "status-context-scroll").Bounds).Height >= help.MeasureLineHeight() - 0.01f);
+            UiImage portrait = Assert.IsType<UiImage>(Find(current, "status-portrait-art"));
+            var drawnPortrait = Assert.Single(canvas.Images, image => image.Source == portrait.Source);
+            float drawingScale = Math.Min(current.ViewportWidth / current.DesignWidth, current.ViewportHeight / current.DesignHeight);
+            Assert.True(UiImage.Fit(drawnPortrait.Bounds, 256, 384).Height >= header.Bounds.Height * drawingScale * 0.95f);
+            AssertWindowHeading(current, canvas);
+            Assert.Equal(Find(current, "status-footer").Bounds.Right, hero.Bounds.Right, 3);
+            Assert.Equal(body.Bounds.Width, header.Bounds.Width, 3);
             if (scale <= 125)
             {
                 UiElement footer = Find(current, "status-footer");
@@ -137,6 +147,8 @@ public sealed class StatusCompositionTests
         Assert.Equal(0, body.Bounds.Height);
         Assert.True(header.Bounds.Height > shell.Bounds.Height * 0.65f);
         Assert.Equal(header.Bounds.Bottom, hero.Bounds.Bottom, 3);
+        Assert.Equal(footer.Bounds.Right, hero.Bounds.Right, 3);
+        AssertWindowHeading(view, canvas);
         Assert.True(header.Bounds.Bottom < footer.Bounds.Y);
         Assert.DoesNotContain(canvas.Lines, line => Math.Abs(line.X1 - shell.Bounds.X) < 0.01f && Math.Abs(line.X2 - shell.Bounds.Right) < 0.01f && Math.Abs(line.Y1 - header.Bounds.Bottom) < 0.01f && Math.Abs(line.Y2 - header.Bounds.Bottom) < 0.01f);
         string expected = known ? "Known Angel effect" : menu.SystemText("status.limit.no-known-techniques", "No known techniques.");
@@ -175,6 +187,79 @@ public sealed class StatusCompositionTests
         Assert.Contains("Known ability", canvas.Texts);
     }
 
+    [Trait("Category", "GameplayRegression")]
+    [Theory]
+    [InlineData(MenuPresentation.Classic, "status")]
+    [InlineData(MenuPresentation.Vector, "status")]
+    [InlineData(MenuPresentation.Classic, "status-stats")]
+    [InlineData(MenuPresentation.Vector, "status-info")]
+    [InlineData(MenuPresentation.Classic, "status-blue-magic")]
+    [InlineData(MenuPresentation.Vector, "status-blue-magic")]
+    public void MaximumTextSettingsKeepTheRightHeroAndReadableHeaderViewportsSeparate(MenuPresentation presentation, string screen)
+    {
+        MenuController menu = Create(presentation, 150);
+        UiPreferences preferences = new() { TextScale = 150, UiFontSize = 48 };
+        menu.ConnectPreferences(() => preferences, _ => { });
+        menu.Open(screen);
+        UiView view = menu.BuildView();
+        view.Resize(1280, 960);
+        BattleUiTests.TestCanvas canvas = new() { WrapMeasuredText = true };
+        view.Draw(canvas, menu.CreateTheme());
+        AssertWindowHeading(view, canvas);
+        UiElement hero = Find(view, "status-hero");
+        UiElement footer = Find(view, "status-footer");
+        UiElement body = Find(view, "status-body");
+        Assert.Equal(footer.Bounds.Right, hero.Bounds.Right, 3);
+        Assert.True(hero.Bounds.Bottom <= footer.Bounds.Y);
+        Assert.True(hero.Bounds.Intersect(body.Bounds).IsEmpty);
+        foreach (string id in new[] { "status-title", "status-help", "status-selected-title" })
+        {
+            UiLabel? label = Descendants(view.Root).OfType<UiLabel>().FirstOrDefault(element => element.Id == id);
+            if (label is null)
+            {
+                continue;
+            }
+            UiScrollPanel scroll = Assert.IsType<UiScrollPanel>(Find(view, id == "status-title" ? "status-title-scroll" : "status-context-scroll"));
+            float lineHeight = label.MeasureLineHeight();
+            Assert.True(scroll.Bounds.Height >= lineHeight - 0.01f, id);
+            if (id != "status-title")
+            {
+                UiScrollPanel context = Assert.IsType<UiScrollPanel>(Find(view, "status-context-scroll"));
+                context.EnsureVisible(label);
+                Assert.True(label.Bounds.Intersect(context.Bounds).Height >= lineHeight - 0.01f, id);
+            }
+        }
+    }
+
+    [Trait("Category", "GameplayRegression")]
+    [Theory]
+    [InlineData(MenuPresentation.Classic)]
+    [InlineData(MenuPresentation.Vector)]
+    public void LargeMultilineTechniqueHelpHasFullLinesAndScrollsWithoutShrinkingThePortrait(MenuPresentation presentation)
+    {
+        MenuController menu = Create(presentation, 150);
+        string description = string.Join("\n", Enumerable.Repeat("A long recorded technique description that wraps at the selected text size.", 12));
+        menu.Data.Characters[0].LimitMoves[0].Description = description;
+        menu.ConnectPreferences(() => new UiPreferences { TextScale = 150, UiFontSize = 48 }, _ => { });
+        menu.Open("status-blue-magic");
+        UiView view = menu.BuildView();
+        view.Resize(1280, 960);
+        view.Draw(new BattleUiTests.TestCanvas { WrapMeasuredText = true }, menu.CreateTheme());
+        UiLabel help = Assert.IsType<UiLabel>(Find(view, "status-help"));
+        UiScrollPanel context = Assert.IsType<UiScrollPanel>(Find(view, "status-context-scroll"));
+        Assert.Equal(description, help.Text);
+        Assert.True(context.MaximumOffset > 0);
+        context.EnsureVisible(help);
+        Assert.True(help.Bounds.Intersect(context.Bounds).Height >= help.MeasureLineHeight() - 0.01f);
+        Assert.True(view.Focus(context));
+        float offset = context.Offset;
+        Assert.True(view.Key(UiKey.PageDown));
+        Assert.True(context.Offset > offset);
+        UiElement header = Find(view, "status-header");
+        UiElement portrait = Find(view, "status-portrait-art");
+        Assert.Equal(header.Bounds.Height, portrait.Bounds.Height, 3);
+    }
+
     private static MenuController Create(MenuPresentation presentation, int scale)
     {
         MenuData data = new();
@@ -189,12 +274,21 @@ public sealed class StatusCompositionTests
         return new MenuController(() => data) { Presentation = presentation };
     }
 
-    private static void AssertTitleAtRightEdge(UiView view)
+    private static void AssertWindowHeading(UiView view, BattleUiTests.TestCanvas canvas)
     {
         UiLabel title = Assert.IsType<UiLabel>(Find(view, "status-title"));
-        UiPanel panel = Assert.Single(Descendants(Find(view, "status-header")).OfType<UiPanel>(), candidate => Descendants(candidate).Any(element => element.Id == "status-title"));
-        Assert.InRange(Math.Abs(title.Bounds.Right - (panel.Bounds.Right - panel.Padding.Right)), 0, 0.01f);
-        Assert.True(title.Bounds.X > panel.Bounds.X);
+        UiElement header = Find(view, "status-header");
+        Assert.Equal(header.Bounds.X, title.Bounds.X, 3);
+        Assert.Equal(header.Bounds.Y, title.Bounds.Y, 3);
+        UiElement headingArea = Find(view, "status-title-scroll");
+        Assert.Single(Descendants(headingArea).OfType<UiLabel>(), label => label.Text == title.Text);
+        Assert.Contains(title.Text, canvas.Texts);
+        Assert.DoesNotContain(Descendants(Find(view, "status-hero")).OfType<UiLabel>(), label => label.Text == title.Text && label.Id is not ("status-name" or "status-vitals"));
+        Assert.DoesNotContain("HELP", canvas.Texts);
+        Assert.DoesNotContain(Descendants(header).OfType<UiPanel>(), panel => panel.Caption is not null);
+        UiElement portrait = Find(view, "status-portrait-art");
+        UiElement identity = Find(view, "status-identity");
+        Assert.True(portrait.Bounds.Intersect(identity.Bounds).IsEmpty);
     }
 
     private static void AssertContained(UiRect outer, UiRect inner)

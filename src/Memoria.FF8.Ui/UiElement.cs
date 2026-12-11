@@ -218,6 +218,12 @@ public sealed class UiLabel : UiElement
         return ResolveDesiredSize(measured.Width, measured.Height, available);
     }
 
+    /// <summary>Measures one normal font line independently of this label's text and wrapping.</summary>
+    public float MeasureLineHeight()
+    {
+        return MeasurementCanvas is null ? FontSize * 1.5f : MeasureText(MeasurementCanvas, "Mg", FontSize, float.PositiveInfinity, false).Height;
+    }
+
     internal static UiSize MeasureText(IUiCanvas? canvas, string text, float fontSize, float width, bool wrap)
     {
         if (canvas != null)

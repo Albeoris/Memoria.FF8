@@ -183,7 +183,24 @@ public sealed class MenuTextScaleAuditTests
     [InlineData("tutorial")]
     public void LargeHelpPanelsReserveSpaceForTextBelowTheirCaptions(string screen)
     {
-        UiView view = Create(screen, 48, 150).BuildView();
+        MenuController controller = Create(screen, 48, 150);
+        UiView view = controller.BuildView();
+        if (screen == "status")
+        {
+            view.Draw(new AuditCanvas(), controller.CreateTheme());
+            var labels = VisibleLabels(view.Root, view.Root.Bounds).Where(value => value.Label.Id is "status-title" or "status-help").ToArray();
+            Assert.Equal(2, labels.Length);
+            foreach ((UiLabel label, UiRect viewport) in labels)
+            {
+                Assert.Equal(UiTextFlow.Wrap, label.TextFlow);
+                float lineHeight = label.MeasureLineHeight();
+                Assert.True(viewport.Height >= lineHeight - 0.01f, $"{screen}: {label.Id} viewport {viewport.Height} is too short for line {lineHeight}.");
+            }
+            UiScrollPanel title = Assert.Single(Descendants(view.Root).OfType<UiScrollPanel>(), element => element.Id == "status-title-scroll");
+            UiLabel help = Assert.Single(Descendants(view.Root).OfType<UiLabel>(), element => element.Id == "status-help");
+            Assert.True(title.Bounds.Bottom <= help.Bounds.Y);
+            return;
+        }
         UiPanel[] panels = Descendants(view.Root).OfType<UiPanel>().Where(panel => panel.Caption == "HELP").ToArray();
         Assert.NotEmpty(panels);
         foreach (UiPanel panel in panels)

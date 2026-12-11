@@ -64,6 +64,12 @@ public sealed class StatusProgressResourceTests
             bitmap.Save(Path.Combine(output, $"{presentation.ToString().ToLowerInvariant()}-{screen}-{(allLearned ? "all-learned" : "partial")}-{textScale}.png"));
         }
         UiLabel title = Assert.Single(Descendants(view.Root).OfType<UiLabel>(), label => label.Id == "status-title");
+        UiElement header = Assert.Single(Descendants(view.Root), element => element.Id == "status-header");
+        UiElement hero = Assert.Single(Descendants(view.Root), element => element.Id == "status-hero");
+        UiElement footer = Assert.Single(Descendants(view.Root), element => element.Id == "status-footer");
+        Assert.Equal(header.Bounds.X, title.Bounds.X, 3);
+        Assert.Equal(header.Bounds.Y, title.Bounds.Y, 3);
+        Assert.Equal(footer.Bounds.Right, hero.Bounds.Right, 3);
         UiSize titleSize = title.Measure(new UiSize(title.Bounds.Width, float.PositiveInfinity));
         Assert.True(title.Measure(new UiSize(float.PositiveInfinity, float.PositiveInfinity)).Width <= title.Bounds.Width + 0.01f, title.Text);
         Assert.True(titleSize.Height <= title.Bounds.Height + 0.01f, title.Text);
@@ -111,18 +117,19 @@ public sealed class StatusProgressResourceTests
             {
                 bitmap.Save(Path.Combine(longOutput, $"{presentation.ToString().ToLowerInvariant()}-status-blue-magic-long-description-{textScale}.png"));
             }
-            UiScrollPanel help = Assert.Single(Descendants(view.Root).OfType<UiScrollPanel>(), panel => panel.Id == "status-help-scroll");
-            UiLabel text = Assert.Single(Descendants(help).OfType<UiLabel>());
+            UiLabel text = Assert.Single(Descendants(view.Root).OfType<UiLabel>(), label => label.Id == "status-help");
             Assert.Equal(longest.Description, text.Text);
-            if (help.MaximumOffset > 0)
+            UiScrollPanel context = Assert.Single(Descendants(view.Root).OfType<UiScrollPanel>(), panel => panel.Id == "status-context-scroll");
+            context.EnsureVisible(text);
+            if (context.MaximumOffset > 0)
             {
-                Assert.True(view.Focus(help));
+                Assert.True(view.Focus(context));
                 Assert.True(view.Key(UiKey.PageDown));
-                Assert.True(help.Offset > 0);
+                Assert.True(context.Offset > 0);
             }
             else
             {
-                Assert.True(text.Measure(new UiSize(text.Bounds.Width, float.PositiveInfinity)).Height <= help.Bounds.Height + 0.01f);
+                Assert.True(text.Measure(new UiSize(text.Bounds.Width, float.PositiveInfinity)).Height <= text.Bounds.Intersect(context.Bounds).Height + 0.01f);
             }
             UiColumnPicker picker = Assert.Single(Descendants(view.Root).OfType<UiColumnPicker>());
             Assert.All(picker.Children, row => Assert.True(row.Visible && !row.Bounds.IsEmpty));

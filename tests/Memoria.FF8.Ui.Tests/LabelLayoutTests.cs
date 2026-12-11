@@ -56,14 +56,42 @@ public sealed class LabelLayoutTests
         Assert.Equal(UiTextFlow.SingleLine, canvas.Flow);
     }
 
+    [Fact]
+    public void LineMeasurementUsesTheAttachedCanvasAndConstantSizeText()
+    {
+        UiLabel label = new() { Text = "Ordinary label", FontSize = 24, TextFlow = UiTextFlow.Wrap };
+        UiView view = new(label) { DesignWidth = 200, DesignHeight = 100 };
+        view.Resize(200, 100);
+        MeasuringCanvas canvas = new();
+        view.Draw(canvas, new UiTheme());
+        canvas.Measured.Clear();
+        label.Text = string.Join("\n", Enumerable.Repeat(new string('x', 1000), 50));
+        label.Width = 1;
+        label.Height = 1;
+        Assert.Equal(24, label.MeasureLineHeight());
+        label.FontSize = 40;
+        Assert.Equal(40, label.MeasureLineHeight());
+        Assert.Equal(2, canvas.Measured.Count);
+        Assert.All(canvas.Measured, text => Assert.Equal("Mg", text));
+    }
+
+    [Fact]
+    public void LineMeasurementHasTheNormalFallbackBeforeACanvasIsAttached()
+    {
+        UiLabel label = new() { Text = "Long\nmultiline\nlabel", FontSize = 24, Width = 1, Height = 1 };
+        Assert.Equal(36, label.MeasureLineHeight());
+    }
+
     private sealed class MeasuringCanvas : IUiCanvas
     {
+        public List<string> Measured { get; } = [];
         public UiTextFlow Flow { get; private set; }
         public float FontSize { get; private set; }
         public UiRect TextBounds { get; private set; }
 
         public UiSize MeasureText(string text, float fontSize, float maximumWidth)
         {
+            Measured.Add(text);
             float width = text.Length * fontSize / 2;
             float lines = float.IsPositiveInfinity(maximumWidth) ? 1 : Math.Max(1, MathF.Ceiling(width / maximumWidth));
             return new UiSize(Math.Min(width, maximumWidth), lines * fontSize);

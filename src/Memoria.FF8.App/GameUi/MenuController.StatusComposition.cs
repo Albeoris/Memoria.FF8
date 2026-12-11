@@ -62,7 +62,7 @@ public sealed partial class MenuController
         {
             theme.Panel(canvas, Bounds);
             UiColor rule = theme.BorderLight with { A = (byte)Math.Min(128, (int)theme.BorderLight.A) };
-            if (!header.ExpandPortrait)
+            if (!header.ExpandPortrait && hero is null)
             {
                 canvas.Line(Bounds.X, header.Bounds.Bottom, Bounds.Right, header.Bounds.Bottom, rule, 1);
             }
@@ -79,39 +79,32 @@ public sealed partial class MenuController
             footer.Arrange(new UiRect(inner.X, inner.Bottom - footerHeight + 6 * scale, inner.Width, Math.Max(0, footerHeight - 6 * scale)));
             UpdateScrollFocus(footer);
             float availableHeight = Math.Max(0, inner.Height - footerHeight - gap);
-            float headerHeight = Math.Min(header.Measure(new UiSize(inner.Width, availableHeight)).Height, availableHeight * (hero is null ? 0.5f : 0.34f));
+            if (hero is not null)
+            {
+                float heroWidth = Math.Min(inner.Width * 0.42f, Math.Max(inner.Width * 0.3f, availableHeight * 2 / 3));
+                float contentWidth = Math.Max(0, inner.Width - heroWidth - gap);
+                float headerHeight = Math.Min(availableHeight, Math.Max(header.MinimumHeight, Math.Min(header.Measure(new UiSize(contentWidth, availableHeight)).Height, availableHeight * 0.4f)));
+                header.Arrange(new UiRect(inner.X, inner.Y, contentWidth, headerHeight));
+                hero.Arrange(new UiRect(inner.Right - heroWidth, inner.Y, heroWidth, availableHeight));
+                body.Arrange(new UiRect(inner.X, inner.Y + headerHeight + gap, contentWidth, Math.Max(0, availableHeight - headerHeight - gap)));
+                return;
+            }
+            float collectionHeaderHeight = Math.Min(header.Measure(new UiSize(inner.Width, availableHeight)).Height, availableHeight * 0.5f);
             if (header.ExpandPortrait)
             {
-                headerHeight = availableHeight;
+                collectionHeaderHeight = availableHeight;
             }
-            else if (hero is null && FindPicker(body) is { FitAllColumns: true })
+            else if (FindPicker(body) is { FitAllColumns: true })
             {
                 float minimumBody = body.Measure(new UiSize(inner.Width, availableHeight)).Height;
                 float roomForHeader = Math.Max(availableHeight * 0.34f, availableHeight - minimumBody - gap);
-                headerHeight = Math.Min(headerHeight, roomForHeader);
+                collectionHeaderHeight = Math.Min(collectionHeaderHeight, roomForHeader);
             }
-            header.Arrange(new UiRect(inner.X, inner.Y, inner.Width, headerHeight));
-            UiRect content = new(inner.X, inner.Y + headerHeight + gap, inner.Width, Math.Max(0, availableHeight - headerHeight - gap));
-            if (header.ExpandPortrait)
-            {
-                body.Arrange(new UiRect(inner.X, header.Bounds.Bottom, inner.Width, 0));
-                return;
-            }
-            if (hero is null)
-            {
-                body.Arrange(content);
-                return;
-            }
-            if (inner.Width < 680 * scale)
-            {
-                float identityHeight = Math.Min(content.Height * 0.34f, Math.Max(100 * scale, hero.Measure(new UiSize(content.Width, content.Height)).Height));
-                hero.Arrange(new UiRect(content.X, content.Y, content.Width, identityHeight));
-                body.Arrange(new UiRect(content.X, content.Y + identityHeight + gap, content.Width, Math.Max(0, content.Height - identityHeight - gap)));
-                return;
-            }
-            float heroWidth = (content.Width - gap) * 0.42f;
-            hero.Arrange(new UiRect(content.X, content.Y, heroWidth, content.Height));
-            body.Arrange(new UiRect(content.X + heroWidth + gap, content.Y, Math.Max(0, content.Width - heroWidth - gap), content.Height));
+            collectionHeaderHeight = Math.Min(availableHeight, Math.Max(header.MinimumHeight, collectionHeaderHeight));
+            header.Arrange(new UiRect(inner.X, inner.Y, inner.Width, collectionHeaderHeight));
+            body.Arrange(header.ExpandPortrait
+                ? new UiRect(inner.X, header.Bounds.Bottom, inner.Width, 0)
+                : new UiRect(inner.X, inner.Y + collectionHeaderHeight + gap, inner.Width, Math.Max(0, availableHeight - collectionHeaderHeight - gap)));
         }
     }
 
@@ -193,17 +186,6 @@ public sealed partial class MenuController
         {
             Bounds = bounds;
             float gap = 8 * scale;
-            bool horizontal = bounds.Width > bounds.Height * 1.65f;
-            if (horizontal)
-            {
-                float portraitWidth = Math.Min(bounds.Width * 0.32f, bounds.Height * 0.8f);
-                portrait.Arrange(new UiRect(bounds.X, bounds.Y, portraitWidth, bounds.Height));
-                UiRect textSlot = new(bounds.X + portraitWidth + gap, bounds.Y, Math.Max(0, bounds.Width - portraitWidth - gap), bounds.Height);
-                float textHeight = Math.Min(textSlot.Height, identity.Measure(new UiSize(textSlot.Width, textSlot.Height)).Height);
-                identity.Arrange(new UiRect(textSlot.X, textSlot.Y + (textSlot.Height - textHeight) / 2, textSlot.Width, textHeight));
-                UpdateScrollFocus(identity);
-                return;
-            }
             float identityHeight = Math.Min(bounds.Height * 0.45f, identity.Measure(new UiSize(bounds.Width, float.PositiveInfinity)).Height);
             portrait.Arrange(new UiRect(bounds.X, bounds.Y, bounds.Width, Math.Max(0, bounds.Height - identityHeight - gap)));
             identity.Arrange(new UiRect(bounds.X, bounds.Bottom - identityHeight, bounds.Width, identityHeight));
@@ -245,12 +227,11 @@ public sealed partial class MenuController
     private sealed class StatusHelpContent : UiElement
     {
         private readonly UiLabel? selectedTitle;
-        private readonly UiScrollPanel? selectedTitleScroll;
-        private readonly UiScrollPanel description;
+        private readonly UiLabel description;
         private readonly UiElement? identity;
         private readonly float scale;
 
-        public StatusHelpContent(UiLabel? selectedTitle, UiScrollPanel description, UiElement? identity, float scale)
+        public StatusHelpContent(UiLabel? selectedTitle, UiLabel description, UiElement? identity, float scale)
         {
             this.selectedTitle = selectedTitle;
             this.description = description;
@@ -258,9 +239,7 @@ public sealed partial class MenuController
             this.scale = scale;
             if (selectedTitle is not null)
             {
-                selectedTitleScroll = new UiScrollPanel { Id = "status-selected-title-scroll", MeasureContent = true };
-                selectedTitleScroll.Children.Add(selectedTitle);
-                Children.Add(selectedTitleScroll);
+                Children.Add(selectedTitle);
             }
             Children.Add(description);
             if (identity is not null)
@@ -269,85 +248,77 @@ public sealed partial class MenuController
             }
         }
 
+        public float MinimumHeight => Math.Max(selectedTitle?.MeasureLineHeight() ?? 0, description.MeasureLineHeight());
+
+        public override UiSize Measure(UiSize available)
+        {
+            UiSize space = new(available.Width, float.PositiveInfinity);
+            float titleHeight = selectedTitle?.Measure(space).Height ?? 0;
+            float descriptionHeight = description.Measure(space).Height;
+            float identityHeight = identity?.Measure(space).Height ?? 0;
+            float gaps = (selectedTitle is null ? 0 : 4 * scale) + (identity is null ? 0 : 8 * scale);
+            return ResolveDesiredSize(available.Width, titleHeight + descriptionHeight + identityHeight + gaps, available);
+        }
+
         public override void Arrange(UiRect bounds)
         {
             Bounds = bounds;
-            float gap = 4 * scale;
-            float titleHeight = selectedTitle is null ? 0 : Math.Min(bounds.Height * 0.3f, selectedTitle.Measure(new UiSize(bounds.Width, float.PositiveInfinity)).Height);
-            float identityHeight = identity is null ? 0 : Math.Min(bounds.Height * 0.32f, identity.Measure(new UiSize(bounds.Width, float.PositiveInfinity)).Height);
-            if (selectedTitleScroll is not null)
+            UiSize space = new(bounds.Width, float.PositiveInfinity);
+            float titleHeight = selectedTitle?.Measure(space).Height ?? 0;
+            float identityHeight = identity?.Measure(space).Height ?? 0;
+            if (selectedTitle is not null)
             {
-                selectedTitleScroll.Arrange(new UiRect(bounds.X, bounds.Y, bounds.Width, titleHeight));
-                selectedTitleScroll.Focusable = selectedTitleScroll.MaximumOffset > 0;
-                titleHeight += gap;
+                selectedTitle.Arrange(new UiRect(bounds.X, bounds.Y, bounds.Width, titleHeight));
+                titleHeight += 4 * scale;
             }
             if (identity is not null)
             {
                 identity.Arrange(new UiRect(bounds.X, bounds.Bottom - identityHeight, bounds.Width, identityHeight));
-                identityHeight += gap;
+                UpdateScrollFocus(identity);
+                identityHeight += 8 * scale;
             }
             description.Arrange(new UiRect(bounds.X, bounds.Y + titleHeight, bounds.Width, Math.Max(0, bounds.Height - titleHeight - identityHeight)));
-            description.Focusable = description.MaximumOffset > 0;
-            if (identity is not null)
-            {
-                UpdateScrollFocus(identity);
-            }
         }
     }
 
     private sealed class StatusHeader : UiElement
     {
-        private readonly UiPanel help;
-        private readonly UiPanel title;
-        private readonly UiLabel titleText;
-        private readonly UiLabel[] referenceTitles;
+        private readonly UiLabel title;
+        private readonly UiScrollPanel titleScroll;
+        private readonly StatusHelpContent content;
+        private readonly UiScrollPanel contextScroll;
         private readonly UiElement? hero;
         private readonly float scale;
 
-        public StatusHeader(UiPanel help, UiPanel title, UiLabel titleText, UiLabel[] referenceTitles, UiElement? hero, float scale)
+        public StatusHeader(UiLabel title, StatusHelpContent content, UiElement? hero, float scale)
         {
             Id = "status-header";
-            this.help = help;
             this.title = title;
-            this.titleText = titleText;
-            this.referenceTitles = referenceTitles;
+            this.content = content;
             this.hero = hero;
             this.scale = scale;
-            Children.Add(help);
-            Children.Add(title);
+            titleScroll = new UiScrollPanel { Id = "status-title-scroll", MeasureContent = true };
+            titleScroll.Children.Add(title);
+            Children.Add(titleScroll);
+            contextScroll = new UiScrollPanel { Id = "status-context-scroll", MeasureContent = true };
+            contextScroll.Children.Add(content);
+            Children.Add(contextScroll);
             if (hero is not null)
             {
                 Children.Add(hero);
             }
-            foreach (UiLabel reference in referenceTitles)
-            {
-                reference.Visible = false;
-                Children.Add(reference);
-            }
         }
 
         public bool ExpandPortrait { get; init; }
-
-        protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
-        {
-            theme.Caption(canvas, help.Bounds, help.Caption, help.CaptionFontSize);
-        }
+        public float MinimumHeight => title.MeasureLineHeight() + Gap + content.MinimumHeight;
 
         private float Gap => 8 * scale;
 
-        private float TitleWidth(float width)
-        {
-            float natural = referenceTitles.Append(titleText).Max(label => label.Measure(new UiSize(float.PositiveInfinity, float.PositiveInfinity)).Width);
-            float available = Math.Max(0, width - Gap);
-            return Math.Clamp(MathF.Ceiling(natural + title.Padding.Horizontal), available * (hero is null ? 0.28f : 0.18f), available * (hero is null ? 0.46f : 0.42f));
-        }
-
         public override UiSize Measure(UiSize available)
         {
-            float width = TitleWidth(available.Width);
-            float titleHeight = title.Measure(new UiSize(width, float.PositiveInfinity)).Height;
-            float minimumHelp = help.Padding.Vertical + help.CaptionHeight + 48 * scale;
-            float height = Math.Max(minimumHelp, Math.Max(92 * scale, titleHeight));
+            float leftWidth = hero is null ? available.Width : Math.Max(0, available.Width * 0.58f - Gap);
+            float titleHeight = title.Measure(new UiSize(leftWidth, float.PositiveInfinity)).Height;
+            float height = Math.Max(92 * scale, titleHeight + Gap + 32 * scale);
             if (hero is not null)
             {
                 height = Math.Max(height, 300 * scale);
@@ -358,20 +329,18 @@ public sealed partial class MenuController
         public override void Arrange(UiRect bounds)
         {
             Bounds = bounds;
-            float width = TitleWidth(bounds.Width);
-            if (hero is null)
+            float heroWidth = hero is null ? 0 : Math.Min(bounds.Width * (ExpandPortrait ? 0.42f : 0.36f), bounds.Height);
+            float leftWidth = Math.Max(0, bounds.Width - heroWidth - (hero is null ? 0 : Gap));
+            float availableTitle = Math.Max(0, bounds.Height - Gap - content.MinimumHeight);
+            float titleHeight = Math.Min(availableTitle, title.Measure(new UiSize(leftWidth, float.PositiveInfinity)).Height);
+            titleScroll.Arrange(new UiRect(bounds.X, bounds.Y, leftWidth, titleHeight));
+            titleScroll.Focusable = titleScroll.MaximumOffset > 0;
+            contextScroll.Arrange(new UiRect(bounds.X, bounds.Y + titleHeight + Gap, leftWidth, Math.Max(0, bounds.Height - titleHeight - Gap)));
+            contextScroll.Focusable = contextScroll.MaximumOffset > 0;
+            if (hero is not null)
             {
-                help.Arrange(new UiRect(bounds.X, bounds.Y, Math.Max(0, bounds.Width - width - Gap), bounds.Height));
-                title.Arrange(new UiRect(bounds.Right - width, bounds.Y, width, bounds.Height));
-                UpdateScrollFocus(title);
-                return;
+                hero.Arrange(new UiRect(bounds.Right - heroWidth, bounds.Y, heroWidth, bounds.Height));
             }
-            float portraitWidth = Math.Min(bounds.Width * (ExpandPortrait ? 0.42f : 0.28f), bounds.Height * 2 / 3);
-            float portraitX = bounds.Right - width - Gap - portraitWidth;
-            help.Arrange(new UiRect(bounds.X, bounds.Y, Math.Max(0, portraitX - Gap - bounds.X), bounds.Height));
-            title.Arrange(new UiRect(bounds.Right - width, bounds.Y, width, bounds.Height));
-            UpdateScrollFocus(title);
-            hero.Arrange(new UiRect(portraitX, bounds.Y, portraitWidth, bounds.Height));
         }
     }
 }
