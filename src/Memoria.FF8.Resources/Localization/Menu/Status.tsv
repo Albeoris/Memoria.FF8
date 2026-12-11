@@ -1,8 +1,10 @@
 id	en	fr	de	it	es	ja	ru
 status.identity.level-hp	Lv {0}   HP {1}	Nv {0}   HP {1}	Lv {0}   HP {1}	Lv {0}   HP {1}	Nv {0}   HP {1}	Lv {0}   HP {1}	Ур {0}   HP {1}
 status.limit.no-known-techniques	No known techniques.	Aucune technique connue.	Keine Techniken bekannt.	Nessuna tecnica conosciuta.	No hay técnicas conocidas.	習得済みの技はありません。	Нет известных приёмов.
+status.limit.learned-count	{0} learned	Techniques apprises : {0}	Erlernt: {0}	Tecniche apprese: {0}	Técnicas aprendidas: {0}	習得済み：{0}	Изучено: {0}
 status.help.browse	View recorded character information.	Consulter les informations du personnage.	Gespeicherte Charakterinformationen ansehen.	Visualizza le informazioni del personaggio.	Consulta la información del personaje.	キャラクターの情報を確認します。	Просмотреть сведения о персонаже.
 status.conditions.none	No conditions	Aucune altération	Keine Zustandsveränderungen	Nessuna alterazione	Ningún estado alterado	ステータス異常なし	Нет изменений статуса
+status.equipment.none	None equipped	Aucun équipement	Nichts ausgerüstet	Nessun equipaggiamento	Nada equipado	装備なし	Ничего не установлено
 status.stats.attribute	Attribute	Caractéristique	Attribut	Parametro	Atributo	能力値	Характеристика
 status.stats.value	Value	Valeur	Wert	Valore	Valor	値	Значение
 status.stats.junction	Junction	Association	Kopplung	Junction	Enlace	ジャンクション	Сопряжение
@@ -27,3 +29,5 @@ tutorial.duel.current.move-help-above	Highlight a Duel move to read its descript
 tutorial.duel.current.learned-list	Only learned Duel moves appear in this list.	Seules les techniques de Duel apprises figurent dans cette liste.	Diese Liste zeigt nur erlernte Duell-Techniken.	Questo elenco mostra solo le mosse di Duello apprese.	Esta lista solo muestra las técnicas de Duelo aprendidas.	この一覧には習得済みのデュエルの技だけが表示されます。	В этом списке показаны только изученные приёмы Дуэли.
 tutorial.angelo.current.progress-column	The right column shows training progress, or completion for learned tricks.	La colonne de droite indique la progression ou l’achèvement des techniques apprises.	Die rechte Spalte zeigt den Lernfortschritt oder den Abschluss bei erlernten Tricks.	La colonna a destra mostra i progressi o il completamento delle tecniche apprese.	La columna derecha muestra el progreso o la finalización de los trucos aprendidos.	右の列には習得の進み具合、または習得完了が表示されます。	В правом столбце показан ход обучения или отметка об изученном приёме.
 tutorial.angelo.current.training-marker	The marker on the left shows the trick being trained. Walking with {0} in the party advances its progress.	Le repère à gauche indique la technique en cours d’apprentissage. Marcher avec {0} dans l’équipe fait progresser son apprentissage.	Die Markierung links zeigt den Trick, der gerade gelernt wird. Gehen mit {0} in der Gruppe erhöht den Fortschritt.	Il simbolo a sinistra indica la tecnica in apprendimento. Camminare con {0} nel gruppo ne aumenta i progressi.	La marca de la izquierda indica el truco en aprendizaje. Caminar con {0} en el grupo aumenta su progreso.	左のマークは習得中の技を示します。{0}をパーティに入れて歩くと、習得が進みます。	Метка слева указывает изучаемый приём. Ходьба с {0} в группе продвигает обучение.
+status.controls.select	Select	Sélectionner	Auswählen	Seleziona	Seleccionar	選択	Выбрать
+status.controls.confirm	Confirm	Valider	Bestätigen	Conferma	Confirmar	決定	Подтвердить

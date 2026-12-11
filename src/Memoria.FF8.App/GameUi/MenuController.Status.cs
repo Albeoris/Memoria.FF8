@@ -49,14 +49,11 @@ public sealed partial class MenuController
 
     private UiElement BuildNativeStatus()
     {
-        bool root = ScreenId == "status";
+        bool overview = ScreenId == "status";
         bool stats = ScreenId == "status-stats";
         bool information = ScreenId == "status-info";
-        string title = root ? SystemText("ui.buildnativestatus.nativecollectionpage.status", "Status") : stats ? SystemText("ui.register.entry.help.stats", "Stats") : information ? SystemText("ui.register.entry.help.information", "Information") : MenuCatalog.StatusPageTitle(this);
-        var page = new UiGrid { Columns = 1, Gap = 8 };
-        page.RowDefinitions.Add(UiGridLength.Auto);
-        page.RowDefinitions.Add(UiGridLength.Pixel(56));
-        page.RowDefinitions.Add(UiGridLength.Star());
+        bool summary = overview || stats || information;
+        string title = overview ? SystemText("ui.buildnativestatus.nativecollectionpage.status", "Status") : stats ? SystemText("ui.register.entry.help.stats", "Stats") : information ? SystemText("ui.register.entry.help.information", "Information") : MenuCatalog.StatusPageTitle(this);
         string help = Message.Length > 0 ? Message : ScreenId == "status-angel-wing" ? string.Join("\n", MenuCatalog.AngelWingDetails(this)) : SelectedEntry?.Help ?? SystemText("status.help.browse", "View recorded character information.");
         if (Message.Length == 0 && SelectedEntry is null)
         {
@@ -66,13 +63,25 @@ public sealed partial class MenuController
         {
             help = CurrentScreen.Help + "\n" + help;
         }
+        UiLabel? selectedTitle = null;
+        if (!summary && ScreenId != "status-angelo-warning" && SelectedEntry is { } selected)
+        {
+            selectedTitle = Label(selected.Label, 29, UiTextFlow.Wrap);
+            selectedTitle.Id = "status-selected-title";
+        }
         UiLabel description = Label(help, 21, UiTextFlow.Wrap);
         description.Id = "status-help";
         UiScrollPanel helpScroll = new() { Id = "status-help-scroll", MeasureContent = true };
         helpScroll.Children.Add(description);
-        UiPanel helpPanel = Panel(SystemText("ui.nativecollectionpage.panel.help", "HELP"), helpScroll);
+        UiElement helpContent = new StatusHelpContent(selectedTitle, helpScroll, summary ? null : BuildStatusIdentity(true), TextScale);
+        UiPanel helpPanel = Panel(SystemText("ui.nativecollectionpage.panel.help", "HELP"), helpContent);
+        helpPanel.DrawBackground = false;
+        helpPanel.CaptionHeight = Math.Max(helpPanel.CaptionHeight, CreateTheme().CaptionContentHeight(helpPanel.CaptionFontSize));
         UiLabel titleLabel = Label(title, 27, UiTextFlow.Wrap);
         titleLabel.Id = "status-title";
+        titleLabel.HorizontalAlignment = UiAlignment.End;
+        UiScrollPanel titleScroll = new() { Id = "status-title-scroll", MeasureContent = true };
+        titleScroll.Children.Add(titleLabel);
         UiLabel[] referenceTitles =
         [
             Label(SystemText("ui.buildnativestatus.nativecollectionpage.status", "Status"), 27),
@@ -80,170 +89,61 @@ public sealed partial class MenuController
             Label(SystemText("ui.register.entry.help.information", "Information"), 27),
             Label(SystemText("ui.buildnativestatus.panel.limit.break", "Limit Break"), 27)
         ];
-        Place(page, new StatusHeader(helpPanel, Panel(null, titleLabel), titleLabel, referenceTitles, Math.Max(84, 72 * TextScale)), 0);
-        Place(page, BuildStatusIdentity(), 1);
-        if (root)
-        {
-            var body = Grid([1, 5], [1.1f, 1], 8);
-            Place(body, NativePageCommands(true, 34, 23), 0, 0, 1, 2);
-            Place(body, BuildStatusStats(), 1);
-            Place(body, BuildStatusInformation(), 1, 1);
-            Place(page, body, 2);
-        }
-        else if (stats)
-        {
-            Place(page, BuildStatusStats(), 2);
-        }
-        else if (information)
-        {
-            Place(page, BuildStatusInformation(), 2);
-        }
-        else
-        {
-            Place(page, BuildStatusTechniques(), 2);
-        }
-        return page;
+        UiElement hero = summary ? new StatusHero(BuildStatusPortrait(), BuildStatusIdentity(false), TextScale) : BuildStatusPortrait();
+        hero.Id = "status-hero";
+        UiPanel titlePanel = Panel(null, titleScroll);
+        titlePanel.DrawBackground = false;
+        StatusHeader header = new(helpPanel, titlePanel, titleLabel, referenceTitles, summary ? null : hero, TextScale) { ExpandPortrait = !summary && Entries.Count == 0 };
+        UiElement body = overview ? BuildStatusOverview() : stats ? BuildStatusStats() : information ? BuildStatusInformation() : BuildStatusTechniques();
+        UiElement bodyContainer = new() { Id = "status-body" };
+        bodyContainer.Children.Add(body);
+        return new StatusComposition(header, summary ? hero : null, bodyContainer, BuildStatusFooter(), TextScale) { Id = "status-composition" };
     }
 
-    private UiElement BuildStatusIdentity()
+    private UiElement BuildStatusFooter()
     {
+        string character = CharacterChoices.Count > 1 ? CurrentBindingText(ControlAction.RotateLeft) + " " + CurrentBindingText(ControlAction.RotateRight) + "  " + SystemText("guardian.category.character", "Character") : "";
+        List<string> actions = [];
+        if (Entries.Count > 1)
+        {
+            string directions = CurrentBindingText(ControlAction.MoveUp) + " " + CurrentBindingText(ControlAction.MoveDown);
+            if (ScreenId != "status")
+            {
+                directions += " " + CurrentBindingText(ControlAction.MoveLeft) + " " + CurrentBindingText(ControlAction.MoveRight);
+            }
+            actions.Add(directions + "  " + SystemText("status.controls.select", "Select"));
+        }
+        if (SelectedEntry is { Enabled: true } selected && (selected.Action is not null || selected.Destination is not null))
+        {
+            actions.Add(CurrentBindingText(ControlAction.Confirm) + "  " + SystemText("status.controls.confirm", "Confirm"));
+        }
+        actions.Add(CurrentBindingText(ControlAction.Cancel) + "  " + SystemText("common.back", "Back"));
+        UiScrollPanel footer = new() { Id = "status-footer", MeasureContent = true };
+        footer.Children.Add(new StatusFooter(Label(character, 16, UiTextFlow.Wrap), Label(string.Join("   ", actions), 16, UiTextFlow.Wrap), TextScale));
+        return footer;
+    }
+
+    private UiElement BuildStatusIdentity(bool compact)
+    {
+        UiStack identity = new() { Id = "status-identity-content", UseMeasuredSizes = true, Gap = 3 * TextScale };
+        UiLabel name = Label(Character?.Name ?? "--", compact ? 23 : 36, UiTextFlow.Wrap);
+        name.Id = "status-name";
+        identity.Children.Add(name);
+        UiLabel vitals = HitPointLabel(FormatSystemText("status.identity.level-hp", "Lv {0}   HP {1}", Number(Character?.Level), Character is null ? "--" : Hp(Character)), compact ? 18 : 24, Character);
+        vitals.Id = "status-vitals";
+        vitals.TextFlow = UiTextFlow.Wrap;
+        identity.Children.Add(vitals);
+        UiScrollPanel identityScroll = new() { Id = "status-identity", MeasureContent = true };
+        identityScroll.Children.Add(identity);
         bool angelo = ScreenId == "status-angelo" && MenuCatalog.VisibleLimitMoves(this, MenuCatalog.LimitCharacter(this, "Combine")).Any();
-        var identity = Grid([1], angelo ? [0.55f, 2, 1.4f, 0.6f] : [0.55f, 2, 1.4f], 10);
-        Place(identity, Portrait(Character), 0);
-        Place(identity, Label(Character?.Name ?? "--", 25), 0, 1);
-        Place(identity, Label(FormatSystemText("status.identity.level-hp", "Lv {0}   HP {1}", Number(Character?.Level), Character is null ? "--" : Hp(Character)), 22), 0, 2);
         if (angelo)
         {
-            Place(identity, Artwork(UiImageKind.AngeloPortrait, 0), 0, 3);
+            UiImage dog = Artwork(UiImageKind.AngeloPortrait, 0);
+            dog.Source = dog.Source is { } source ? source with { Treatment = UiImageTreatment.FeatheredPortrait } : null;
+            dog.Id = "status-angelo-portrait";
+            dog.Height = 48 * TextScale;
+            return new StatusCompanionIdentity(identityScroll, dog, TextScale);
         }
-        return identity;
+        return identityScroll;
     }
-
-    private UiElement BuildStatusStats()
-    {
-        string[] keys = ["HP", "Str", "Vit", "Mag", "Spr", "Spd", "Luck", "Eva", "Hit"];
-        var stats = Grid(Enumerable.Repeat(1f, keys.Length + 1).ToArray(), [1, 0.6f, 1.8f], 3);
-        Place(stats, Label(SystemText("status.stats.attribute", "Attribute"), 22), 0);
-        Place(stats, Label(SystemText("status.stats.value", "Value"), 22), 0, 1);
-        Place(stats, Label(SystemText("status.stats.junction", "Junction"), 22), 0, 2);
-        for (int index = 0; index < keys.Length; index++)
-        {
-            string key = keys[index];
-            Place(stats, Label(StatText(key), 24), index + 1);
-            Place(stats, Label(key == "HP" && Character?.MaximumHp is int hp ? hp.ToString() : Character?.Stats.TryGetValue(key, out int value) == true ? value.ToString() : "--", 24), index + 1, 1);
-            Place(stats, Label(Character?.Junctions.TryGetValue(key, out string? junction) == true ? junction : Character?.JunctionIds.GetValueOrDefault(key) == "0" ? SystemText("status.stats.no-junction", "None") : SystemText("status.stats.unknown", "Unknown"), 22), index + 1, 2);
-        }
-        return Panel(SystemText("ui.register.entry.help.stats", "Stats"), stats);
-    }
-
-    private UiElement BuildStatusInformation()
-    {
-        var rows = Grid([1, 1, 1, 1, 1.5f, 1.5f], [1], 5);
-        UiPanel weapon = Panel(null, Label(Character?.Weapon ?? "--", 25));
-        weapon.Id = "status-weapon";
-        Place(rows, weapon, 0);
-        Place(rows, Label(FormatSystemText("ui.buildnativestatus.details.current.exp", "Current EXP    {0}", Number(Character?.Experience)), 23), 1);
-        Place(rows, Label(FormatSystemText("ui.buildnativestatus.details.next.level", "Next LEVEL    {0}", Number(Character?.NextLevelExperience)), 23), 2);
-        Place(rows, Label(Character?.Conditions.Count > 0 ? string.Join(" / ", Character.Conditions) : SystemText("status.conditions.none", "No conditions"), 23, UiTextFlow.Wrap), 3);
-        Place(rows, Panel(SystemText("ui.buildnativestatus.panel.ability", "ABILITY"), Label(Character is null ? "--" : string.Join(" / ", Character.Abilities), 22, UiTextFlow.Wrap)), 4);
-        Place(rows, Panel(SystemText("ui.buildnativestatus.panel.command", "COMMAND"), Label(Character is null ? "--" : string.Join(" / ", Character.Commands.Take(4)), 22, UiTextFlow.Wrap)), 5);
-        return Panel(SystemText("ui.register.entry.help.information", "Information"), rows);
-    }
-
-    private UiElement BuildStatusTechniques()
-    {
-        IReadOnlyList<MenuEntry> entries = Entries;
-        MenuCharacter? angelo = ScreenId == "status-angelo" && !IsDemo ? MenuCatalog.LimitCharacter(this, "Combine") : null;
-        UiColumnPicker picker = new()
-        {
-            Id = angelo is null ? "status-techniques" : "angelo-abilities",
-            InitialIndex = SelectedIndex,
-            MaximumRows = entries.Count > 8 ? Math.Min(8, (entries.Count + 1) / 2) : Math.Max(1, entries.Count),
-            StretchColumns = true,
-            RowHeight = 36 * TextScale,
-            ColumnGap = 24 * TextScale,
-            HorizontalPadding = 35 * TextScale,
-            NameQuantityGap = 12 * TextScale,
-            ImageSize = 20 * TextScale,
-            ImageNameGap = 6 * TextScale,
-            ItemTextColor = angelo is null ? null : index => index < entries.Count ? AngeloLearnedAbilityColor(entries[index].Id) : null
-        };
-        for (int index = 0; index < entries.Count; index++)
-        {
-            int selected = index;
-            MenuEntry entry = entries[index];
-            UiButton row = new() { Id = entry.Id, DrawBackground = false, HighlightSelection = false, PointerSize = 20 * TextScale, Click = () => Activate(selected) };
-            void SelectMove()
-            {
-                if (SelectedIndex != selected)
-                {
-                    Message = "";
-                    Select(selected, entries.Count);
-                }
-            }
-            row.Hover = SelectMove;
-            row.FocusChanged = focused =>
-            {
-                if (focused)
-                {
-                    SelectMove();
-                }
-            };
-            MenuCharacter? source = angelo ?? MenuCatalog.LimitCharacter(this, MenuCatalog.LimitFamilyForScreen(ScreenId) ?? "");
-            MenuLimitMove? move = source?.LimitMoves.FirstOrDefault(move => move.Id == entry.Id);
-            string quantity = angelo is null ? move?.Stock?.ToString() ?? "" : move is null ? "" : move.Learned == true ? SystemText("guardian.learning.complete", "Complete!") : move.TrainingProgress is int progress ? $"{progress * 100 / 64}%{(move.IsLearning ? SystemText("guardian.learning.active", " · Learning") : "")}" : "?";
-            UiLabel name = Label(move?.Name ?? entry.Label, 24);
-            name.Muted = !entry.Enabled;
-            UiImage? icon = move?.IsLearning == true ? new UiImage { Source = new UiImageSource(UiImageKind.Icon, 207) } : null;
-            picker.Add(row, name, Label(quantity, 22), icon);
-        }
-        return picker;
-    }
-    private sealed class StatusHeader : UiElement
-    {
-        private readonly UiPanel help;
-        private readonly UiPanel title;
-        private readonly UiLabel titleText;
-        private readonly UiLabel[] referenceTitles;
-        private readonly float minimumHeight;
-        private const float Gap = 6;
-
-        public StatusHeader(UiPanel help, UiPanel title, UiLabel titleText, UiLabel[] referenceTitles, float minimumHeight)
-        {
-            this.help = help;
-            this.title = title;
-            this.titleText = titleText;
-            this.referenceTitles = referenceTitles;
-            this.minimumHeight = minimumHeight;
-            Children.Add(help);
-            Children.Add(title);
-            foreach (UiLabel reference in referenceTitles)
-            {
-                reference.Visible = false;
-                Children.Add(reference);
-            }
-        }
-
-        private float TitleWidth(float width)
-        {
-            float natural = referenceTitles.Append(titleText).Max(label => label.Measure(new UiSize(float.PositiveInfinity, float.PositiveInfinity)).Width);
-            return Math.Clamp(MathF.Ceiling(natural + title.Padding.Horizontal), Math.Max(0, width - Gap) / 4, Math.Max(0, width - Gap) * 2 / 3);
-        }
-
-        public override UiSize Measure(UiSize available)
-        {
-            float width = TitleWidth(available.Width);
-            UiSize measured = title.Measure(new UiSize(width, float.PositiveInfinity));
-            return ResolveDesiredSize(available.Width, Math.Max(minimumHeight, measured.Height), available);
-        }
-
-        public override void Arrange(UiRect bounds)
-        {
-            Bounds = bounds;
-            float width = TitleWidth(bounds.Width);
-            help.Arrange(new UiRect(bounds.X, bounds.Y, Math.Max(0, bounds.Width - width - Gap), bounds.Height));
-            title.Arrange(new UiRect(bounds.Right - width, bounds.Y, width, bounds.Height));
-        }
-    }
-
 }

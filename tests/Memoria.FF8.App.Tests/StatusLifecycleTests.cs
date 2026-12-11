@@ -144,9 +144,12 @@ public sealed class StatusLifecycleTests
         {
             MenuData data = new();
             data.Settings["Text scale"] = "150%";
+            MenuCharacter owner = new() { Id = "owner", Name = "Selected owner", InParty = true, NativeLimitCommand = 15, LimitBreak = "Blue Magic" };
+            owner.LimitMoves.Add(new MenuLimitMove { Id = "known", Name = "Known technique", Description = "Known effect", Learned = true });
+            data.Characters.Add(owner);
             MenuController menu = new(() => data) { Presentation = presentation };
             menu.ConnectLocalizationText((_, original) => original, () => language);
-            float? titleLeft = null;
+            (float Left, float Right, float Top, float TitleRight)? anchors = null;
             foreach (string screen in new[] { "status-stats", "status-info", "status-limit" })
             {
                 menu.Open(screen);
@@ -157,11 +160,24 @@ public sealed class StatusLifecycleTests
                 UiSize measured = title.Measure(new UiSize(float.PositiveInfinity, float.PositiveInfinity));
                 Assert.True(measured.Width <= title.Bounds.Width + 0.01f, title.Text);
                 Assert.True(measured.Height <= title.Bounds.Height + 0.01f, title.Text);
-                if (titleLeft is float previous)
+                UiElement shell = Assert.Single(Descendants(view.Root), element => element.Id == "status-composition");
+                UiElement header = Assert.Single(Descendants(shell), element => element.Id == "status-header");
+                UiElement help = Assert.Single(Descendants(header), element => element.Id == "status-help-scroll");
+                UiElement body = Assert.Single(Descendants(shell), element => element.Id == "status-body");
+                UiPanel titlePanel = Assert.Single(Descendants(header).OfType<UiPanel>(), panel => Descendants(panel).Contains(title));
+                Assert.Equal(titlePanel.Bounds.Right - titlePanel.Padding.Right, title.Bounds.Right, 3);
+                Assert.True(title.Bounds.Intersect(help.Bounds).IsEmpty, title.Text);
+                Assert.True(title.Bounds.Bottom <= header.Bounds.Bottom, title.Text);
+                Assert.True(header.Bounds.Bottom <= body.Bounds.Y, title.Text);
+                var divider = Assert.Single(canvas.Lines, line => Math.Abs(line.X1 - shell.Bounds.X) < 0.01f && Math.Abs(line.X2 - shell.Bounds.Right) < 0.01f && Math.Abs(line.Y1 - header.Bounds.Bottom) < 0.01f && Math.Abs(line.Y2 - header.Bounds.Bottom) < 0.01f);
+                if (anchors is { } previous)
                 {
-                    Assert.Equal(previous, title.Bounds.X, 3);
+                    Assert.Equal(previous.Left, divider.X1, 3);
+                    Assert.Equal(previous.Right, divider.X2, 3);
+                    Assert.Equal(previous.Top, header.Bounds.Y, 3);
+                    Assert.Equal(previous.TitleRight, title.Bounds.Right, 3);
                 }
-                titleLeft = title.Bounds.X;
+                anchors = (divider.X1, divider.X2, header.Bounds.Y, title.Bounds.Right);
             }
         }
     }

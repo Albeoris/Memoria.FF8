@@ -120,6 +120,11 @@ public sealed partial class MenuController
             return _view;
         }
         var focusables = FocusableDescendants(root).ToArray();
+        if (ScreenId is "status-stats" or "status-info")
+        {
+            _view.Focus(focusables.FirstOrDefault(element => element.Id == "status-content-scroll"));
+            return _view;
+        }
         string? selectedCharacterId = CharacterChoices.ElementAtOrDefault(CharacterSelectionIndex)?.Id;
         string commandListId = ScreenId == "shop-junk" && SelectedIndex < Data.Characters.Count ? "weapon-characters" : "commands";
         if (ScreenId == "mods-preview")

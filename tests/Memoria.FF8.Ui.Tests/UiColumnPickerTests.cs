@@ -2,6 +2,76 @@ namespace Memoria.FF8.Ui.Tests;
 
 public sealed class UiColumnPickerTests
 {
+    [Trait("Category", "GameplayRegression")]
+    [Theory]
+    [InlineData(true, 4)]
+    [InlineData(false, 4)]
+    public void FittingAllColumnsRetainsThePreferredRowsWhenThereIsRoom(bool fit, int expectedRows)
+    {
+        UiColumnPicker picker = CreateAdaptivePicker(fit);
+        picker.Arrange(new UiRect(0, 0, 1000, 320));
+        Assert.Equal(expectedRows, picker.RowCount);
+        Assert.All(picker.Children, row => Assert.True(row.Visible));
+    }
+
+    [Trait("Category", "GameplayRegression")]
+    [Theory]
+    [InlineData(true, 6, 16)]
+    [InlineData(false, 4, 12)]
+    public void AdditionalCompactRowsAreOptInAndKeepTypeAndNavigation(bool fit, int expectedRows, int visible)
+    {
+        UiColumnPicker picker = CreateAdaptivePicker(fit);
+        picker.Arrange(new UiRect(0, 0, 700, 240));
+        Assert.Equal(expectedRows, picker.RowCount);
+        Assert.Equal(visible, picker.Children.Count(row => row.Visible));
+        Assert.All(picker.Children.Where(row => row.Visible), row => Assert.True(row.Bounds.Height >= 40));
+        Assert.True(picker.TryNavigate(picker.Children[0], UiKey.Right, out UiElement? target));
+        Assert.Same(picker.Children[expectedRows], target);
+        Assert.All(picker.Children.SelectMany(row => row.Children).OfType<UiLabel>(), label => Assert.Equal(30, label.FontSize));
+    }
+
+    [Trait("Category", "GameplayRegression")]
+    [Fact]
+    public void UnavoidableOverflowKeepsReadableRowsAndCanRevealEveryMove()
+    {
+        UiColumnPicker picker = CreateAdaptivePicker(true);
+        picker.Arrange(new UiRect(0, 0, 250, 160));
+        Assert.Equal(4, picker.RowCount);
+        Assert.Contains(picker.Children, row => !row.Visible);
+        foreach (UiElement row in picker.Children)
+        {
+            picker.EnsureVisible(row);
+            Assert.True(row.Visible);
+            Assert.True(row.Bounds.Height >= 40);
+            Assert.True(row.Bounds.Right <= picker.Bounds.Right);
+        }
+    }
+
+    private static UiColumnPicker CreateAdaptivePicker(bool fit)
+    {
+        UiColumnPicker picker = new() { MaximumRows = 4, RowHeight = 60, MinimumRowHeight = 40, FitAllColumns = fit, HorizontalPadding = 8, ColumnGap = 8, NameQuantityGap = 0 };
+        for (int index = 0; index < 16; index++)
+        {
+            picker.Add(new UiButton(), new UiLabel { Text = $"Move {index}", Width = 180, FontSize = 30 }, new UiLabel { Width = 0, FontSize = 30 });
+        }
+        return picker;
+    }
+
+    [Trait("Category", "GameplayRegression")]
+    [Fact]
+    public void AdaptiveMeasurementAdvertisesFullContentHeightWithoutChangingArrangedFocusGeometry()
+    {
+        UiColumnPicker picker = CreateAdaptivePicker(true);
+        picker.Arrange(new UiRect(0, 0, 1000, 320));
+        UiRect original = picker.Children[5].Bounds;
+        Assert.Equal(240, picker.Measure(new UiSize(700, 320)).Height);
+        Assert.Equal(4, picker.RowCount);
+        Assert.Equal(original, picker.Children[5].Bounds);
+        picker.Arrange(new UiRect(0, 0, 700, 240));
+        Assert.Equal(6, picker.RowCount);
+        Assert.All(picker.Children, row => Assert.True(row.Visible));
+    }
+
     [Fact]
     public void IconColumnsMeasureWholeRowsAndKeepReadableGapsWithoutStretchingArtwork()
     {
@@ -128,6 +198,79 @@ public sealed class UiColumnPickerTests
         picker.ScrollColumns(-100);
         Assert.Equal(0, picker.FirstVisibleColumn);
         Assert.True(buttons[0].Visible);
+    }
+
+    [Trait("Category", "GameplayRegression")]
+    [Theory]
+    [InlineData(128)]
+    [InlineData(1024)]
+    public void LargeCatalogMeasuresEveryLabelOncePerPassAndKeepsTheFinalSelectionReachable(int count)
+    {
+        UiColumnPicker picker = new() { MaximumRows = 4, RowHeight = 60, MinimumRowHeight = 40, FitAllColumns = true };
+        for (int index = 0; index < count; index++)
+        {
+            string name = index == 0 ? new string('W', 200) : $"Move {index}";
+            picker.Add(new UiButton(), new UiLabel { Text = name, FontSize = 30 }, new UiLabel { Text = "7", FontSize = 30 });
+        }
+        CountingCanvas canvas = new();
+        UiView view = new(picker);
+        view.Resize(400, 240);
+        view.Draw(canvas, new UiTheme());
+        canvas.Measurements = 0;
+        picker.Measure(new UiSize(400, 240));
+        Assert.Equal(count * 2, canvas.Measurements);
+        canvas.Measurements = 0;
+        picker.Arrange(new UiRect(0, 0, 400, 240));
+        Assert.Equal(count * 2, canvas.Measurements);
+        picker.EnsureVisible(picker.Children[^1]);
+        Assert.True(picker.Children[^1].Visible);
+        Assert.True(picker.Children[^1].Bounds.Right <= picker.Bounds.Right);
+        Assert.Equal(4, picker.RowCount);
+        Assert.True(picker.TryNavigate(picker.Children[^2], UiKey.Down, out UiElement? next));
+        Assert.Same(picker.Children[^1], next);
+    }
+
+    private sealed class CountingCanvas : IUiCanvas
+    {
+        public int Measurements { get; set; }
+
+        public UiSize MeasureText(string text, float fontSize, float maximumWidth)
+        {
+            Measurements++;
+            return new UiSize(text.Length * fontSize / 2, fontSize);
+        }
+
+        public void Fill(UiRect bounds, UiColor color)
+        {
+        }
+
+        public void Text(string text, float fontSize, UiRect bounds, UiColor color)
+        {
+        }
+
+        public void Text(string text, float fontSize, UiRect bounds, UiColor color, UiAlignment verticalAlignment)
+        {
+        }
+
+        public void MenuPointer(UiRect bounds)
+        {
+        }
+
+        public void Image(UiImageSource source, UiRect bounds)
+        {
+        }
+
+        public void Line(float x1, float y1, float x2, float y2, UiColor color, float thickness)
+        {
+        }
+
+        public void PushClip(UiRect bounds)
+        {
+        }
+
+        public void PopClip()
+        {
+        }
     }
 
     private static (UiColumnPicker Picker, UiButton[] Buttons, UiView View) Create(int count = 6, int initial = 0)

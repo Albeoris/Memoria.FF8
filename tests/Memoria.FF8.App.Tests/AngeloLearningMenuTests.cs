@@ -167,11 +167,13 @@ public sealed class AngeloLearningMenuTests
     {
         UiView view = menu.BuildView();
         view.Resize(960, 672);
-        Assert.Single(Descendants(view.Root).OfType<UiColumnPicker>(), picker => picker.Id == "angelo-abilities");
+        UiColumnPicker picker = Assert.Single(Descendants(view.Root).OfType<UiColumnPicker>(), picker => picker.Id == "angelo-abilities");
         BattleUiTests.TestCanvas canvas = new();
         UiTheme theme = menu.CreateTheme();
         view.Draw(canvas, theme);
-        UiColor learned = Assert.Single(canvas.TextDraws, draw => draw.Text == "New").Color;
+        BattleUiTests.TestCanvas rows = new();
+        picker.Draw(rows, theme);
+        UiColor learned = RowColor("limit-2", "New");
         if (highlighted)
         {
             Assert.NotEqual(theme.Foreground, learned);
@@ -181,8 +183,16 @@ public sealed class AngeloLearningMenuTests
         {
             Assert.Equal(theme.Foreground, learned);
         }
-        Assert.Equal(theme.Foreground, Assert.Single(canvas.TextDraws, draw => draw.Text == "Old").Color);
-        Assert.Equal(theme.Foreground, Assert.Single(canvas.TextDraws, draw => draw.Text == "Next").Color);
+        Assert.Equal(theme.Foreground, RowColor("limit-0", "Old"));
+        Assert.Equal(theme.Foreground, RowColor("limit-3", "Next"));
+
+        UiColor RowColor(string id, string name)
+        {
+            UiButton row = Assert.Single(picker.Children.OfType<UiButton>(), button => button.Id == id);
+            UiLabel label = Assert.Single(row.Children.OfType<UiLabel>(), label => label.Text == name);
+            Assert.True(row.Visible);
+            return Assert.Single(rows.TextDraws, draw => draw.Text == name && draw.Bounds == label.Bounds).Color;
+        }
     }
 
     private static IEnumerable<UiElement> Descendants(UiElement element)

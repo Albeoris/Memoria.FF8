@@ -11,6 +11,10 @@ public sealed partial class MenuController
         {
             return;
         }
+        if (HandleStatusContentWheel(x, y, delta))
+        {
+            return;
+        }
         if (IsCatalogOverlayScreen)
         {
             HandleCatalogWorkspaceWheel(x, y, delta);

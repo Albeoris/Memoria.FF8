@@ -112,7 +112,7 @@ public sealed class StatusProgressVisibilityTests
             if (screen == "status-stats")
             {
                 Assert.All(stats, stat => Assert.Contains(stat, canvas.Texts));
-                Assert.All(character.Stats.Values, value => Assert.Contains(value.ToString(), canvas.Texts));
+                Assert.All(character.Stats, stat => Assert.Contains(stat.Value.ToString() + (stat.Key is "Eva" or "Hit" ? "%" : ""), canvas.Texts));
                 Assert.All(character.Junctions.Values, spell => Assert.Contains(spell, canvas.Texts));
                 Assert.DoesNotContain("Custom weapon", canvas.Texts);
             }
