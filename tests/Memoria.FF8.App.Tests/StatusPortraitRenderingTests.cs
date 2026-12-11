@@ -14,7 +14,6 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class StatusPortraitRenderingTests
 {
-    [Trait("Category", "GameplayRegression")]
     [Theory]
     [InlineData(3, false, true)]
     [InlineData(3, true, false)]
@@ -23,26 +22,12 @@ public sealed class StatusPortraitRenderingTests
     [InlineData(null, false, false)]
     public void StatusHostArtworkMirrorsOnlyNativeQuistisAndPaintsAtTheRightEdgeInBothCanvases(int? nativeId, bool authoredFlip, bool mirrored)
     {
-        PixelImage artwork = new(40, 80);
-        for (int y = 0; y < artwork.Height; y++)
-        {
-            for (int x = 0; x < artwork.Width; x++)
-            {
-                artwork.Pixels[y * artwork.Width + x] = x < 20 ? new(220, 30, 40) : new(40, 60, 220);
-            }
-        }
-        artwork.Pixels[0] = new(0, 0, 0, 0);
-        MenuData data = new();
-        data.Characters.Add(new() { Id = "arbitrary-owner", Name = "Renamed guest", NativeId = nativeId, InParty = true, Portrait = new UiImageSource(UiImageKind.HostArtwork, 123, FlipHorizontal: authoredFlip) });
-        MenuController controller = new(() => data);
-        controller.Open("status");
-        UiElement portrait = controller.BuildStatusPortrait();
-        UiRect stage = new(20, 10, 160, 100);
-        portrait.Arrange(stage);
-        using SKBitmap bitmap = new(200, 120);
-        using BattlePreviewCanvas preview = new(bitmap, gameDirectory: string.Empty);
-        preview.RegisterHostImage(123, artwork);
-        portrait.Draw(preview, controller.CreateTheme());
+        using StatusPortraitComparisonFixture fixture = new(nativeId, authoredFlip);
+        MenuController controller = fixture.Controller;
+        UiElement portrait = fixture.Portrait;
+        UiRect stage = fixture.Stage;
+        SKBitmap bitmap = fixture.Bitmap;
+        PixelImage artwork = fixture.Artwork;
 
         using GpuTestDevice graphics = new();
         using SpriteBatch batch = new(graphics.Device);
@@ -87,7 +72,6 @@ public sealed class StatusPortraitRenderingTests
         Assert.Equal(Color.Black, centered[50 * 200 + 129]);
     }
 
-    [Trait("Category", "GameplayRegression")]
     [Fact]
     public void GpuHostPortraitUploadsOnceAndRefreshesWhenTheRegisteredSourceChanges()
     {

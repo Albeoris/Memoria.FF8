@@ -415,6 +415,11 @@ internal sealed partial class Ff7Scene
 
     private void UpdateSharedMenuInput(MenuController menu, KeyboardState keys, GamePadState pad, ref bool pointerPressed)
     {
+        UpdateSharedMenuInput(menu, keys, pad, ref pointerPressed, device?.Viewport);
+    }
+
+    internal void UpdateSharedMenuInput(MenuController menu, KeyboardState keys, GamePadState pad, ref bool pointerPressed, Viewport? viewport)
+    {
         MouseState mouse = pointerState;
         bool pressed = mouse.LeftButton == ButtonState.Pressed;
         bool pressEdge = pressed && !pointerPressed;
@@ -444,9 +449,9 @@ internal sealed partial class Ff7Scene
                     SuppressInputOnOwnershipChange();
                 }
             }
-            if (device is not null)
+            if (viewport is { } menuViewport)
             {
-                menu.PrepareViewport(device.Viewport.Width, device.Viewport.Height);
+                menu.PrepareViewport(menuViewport.Width, menuViewport.Height);
             }
             string startingScreen = menu.ScreenId;
             if (!ModWorkspaceInput.TryDispatch(menu, sharedInput, menuInput, sliderInputFrame))
@@ -493,10 +498,10 @@ internal sealed partial class Ff7Scene
                     Navigate(MenuInput.Cancel);
                 }
             }
-            if (device is not null && menu.ScreenId == startingScreen && CanDispatch())
+            if (viewport is { } pointerViewport && menu.ScreenId == startingScreen && CanDispatch())
             {
                 UiView view = menu.BuildView();
-                view.Resize(device.Viewport.Width, device.Viewport.Height);
+                view.Resize(pointerViewport.Width, pointerViewport.Height);
                 view.Pointer(mouse.X, mouse.Y, pressEdge);
                 SuppressInputOnOwnershipChange();
                 if (CanDispatch())

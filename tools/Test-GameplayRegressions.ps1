@@ -39,12 +39,22 @@ try {
             }
         }
     }
-    foreach ($project in $projects) {
-        $executable = Join-Path $graph "bin/$project/release_win-x64/$project.exe"
-        & $executable --filter-trait 'Category=GameplayRegression' --minimum-expected-tests 1 --fail-skips on
-        if ($LASTEXITCODE -ne 0) {
-            throw "Gameplay regression selection failed: $project."
+    $previousVideoDriver = $env:SDL_VIDEODRIVER
+    $previousAudioDriver = $env:SDL_AUDIODRIVER
+    try {
+        $env:SDL_VIDEODRIVER = 'dummy'
+        $env:SDL_AUDIODRIVER = 'dummy'
+        foreach ($project in $projects) {
+            $executable = Join-Path $graph "bin/$project/release_win-x64/$project.exe"
+            & $executable --filter-trait 'Category=GameplayRegression' --minimum-expected-tests 1 --fail-skips on
+            if ($LASTEXITCODE -ne 0) {
+                throw "Gameplay regression selection failed: $project."
+            }
         }
+    }
+    finally {
+        $env:SDL_VIDEODRIVER = $previousVideoDriver
+        $env:SDL_AUDIODRIVER = $previousAudioDriver
     }
 }
 finally {

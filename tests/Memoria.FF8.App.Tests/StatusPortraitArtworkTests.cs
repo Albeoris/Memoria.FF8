@@ -8,6 +8,42 @@ namespace Memoria.FF8.App.Tests;
 [Trait("Category", "GameplayRegression")]
 public sealed class StatusPortraitArtworkTests
 {
+    [Theory]
+    [InlineData(3, false, true)]
+    [InlineData(3, true, false)]
+    [InlineData(0, false, false)]
+    [InlineData(0, true, true)]
+    [InlineData(null, false, false)]
+    public void StatusHostArtworkMirrorsOnlyNativeQuistisAndPaintsAtTheRightEdgeWithoutAGraphicsDevice(int? nativeId, bool authoredFlip, bool mirrored)
+    {
+        using StatusPortraitComparisonFixture fixture = new(nativeId, authoredFlip);
+        MenuController controller = fixture.Controller;
+        UiElement portrait = fixture.Portrait;
+        UiRect stage = fixture.Stage;
+        SKBitmap bitmap = fixture.Bitmap;
+        MenuArtworkProvider provider = fixture.Provider;
+        BattlePreviewCanvas canvas = fixture.Canvas;
+
+        SKColor left = mirrored ? new(40, 60, 220) : new(220, 30, 40);
+        SKColor right = mirrored ? new(220, 30, 40) : new(40, 60, 220);
+        Assert.Equal(left, bitmap.GetPixel(140, 50));
+        Assert.Equal(right, bitmap.GetPixel(170, 50));
+        Assert.Equal(SKColors.Black, bitmap.GetPixel(129, 50));
+        Assert.NotEqual(SKColors.Black, bitmap.GetPixel(179, 50));
+        Assert.Equal(SKColors.Black, bitmap.GetPixel(180, 50));
+
+        UiImageSource source = Assert.IsType<UiImage>(Assert.Single(portrait.Children)).Source!.Value;
+        PixelImage cached = provider.Read(source, "Arial");
+        UiImageSource centered = source with { HorizontalAlignment = UiAlignment.Center, FlipHorizontal = !source.FlipHorizontal };
+        Assert.Same(cached, provider.Read(centered, "Arial"));
+        canvas.Fill(new(0, 0, 200, 120), new(0, 0, 0));
+        canvas.Image(centered, stage);
+        Assert.Equal(right, bitmap.GetPixel(80, 50));
+        Assert.Equal(left, bitmap.GetPixel(110, 50));
+        Assert.NotEqual(SKColors.Black, bitmap.GetPixel(75, 50));
+        Assert.Equal(SKColors.Black, bitmap.GetPixel(129, 50));
+    }
+
     [Fact]
     public void EdgeConnectedPaperAndTinyPaleFringeClearWhileEnclosedHighlightsAndDarkDetailRemain()
     {
@@ -78,6 +114,14 @@ public sealed class StatusPortraitArtworkTests
         Assert.NotSame(first, cache.Read(original, 2));
         Assert.Equal(3, cache.ProcessingCount);
         Assert.Equal(3, bindings);
+        PixelImage current = cache.Read(original, 2);
+        Assert.Equal(3, cache.ProcessingCount);
+        cache.Invalidate(original);
+        PixelImage refreshed = cache.Read(original, 2);
+        Assert.NotSame(current, refreshed);
+        Assert.Same(refreshed, cache.Read(original, 2));
+        Assert.Equal(4, cache.ProcessingCount);
+        Assert.Equal(4, bindings);
     }
 
     [Fact]
@@ -168,7 +212,8 @@ public sealed class StatusPortraitArtworkTests
     public void PreviewCanvasDrawsTheOptInMatteAndReplacesItsCachedHostImage()
     {
         using SKBitmap bitmap = new(100, 100);
-        using BattlePreviewCanvas canvas = new(bitmap, gameDirectory: string.Empty);
+        MenuArtworkProvider provider = new(string.Empty);
+        using BattlePreviewCanvas canvas = new(bitmap, gameDirectory: string.Empty, artwork: provider);
         UiImageSource normal = new(UiImageKind.HostArtwork, 123);
         UiImageSource treated = normal with { Treatment = UiImageTreatment.FeatheredPortrait };
         canvas.RegisterHostImage(123, Portrait());
@@ -178,11 +223,24 @@ public sealed class StatusPortraitArtworkTests
         canvas.Image(treated, new(0, 0, 100, 100));
         Assert.Equal(new SKColor(10, 20, 30), bitmap.GetPixel(10, 10));
         Assert.Equal(new SKColor(80, 90, 100), bitmap.GetPixel(50, 40));
+        PixelImage cached = provider.Read(treated, "Arial");
+        SKColor[] first = bitmap.Pixels;
+        canvas.Fill(new(0, 0, 100, 100), new(10, 20, 30));
+        canvas.Image(treated, new(0, 0, 100, 100));
+        Assert.Equal(first, bitmap.Pixels);
+        Assert.Same(cached, provider.Read(treated, "Arial"));
         PixelImage replacement = Portrait();
         replacement.Pixels[40 * 100 + 50] = new(180, 90, 100);
         canvas.RegisterHostImage(123, replacement);
+        Assert.NotSame(cached, provider.Read(treated, "Arial"));
         canvas.Image(treated, new(0, 0, 100, 100));
         Assert.Equal(new SKColor(180, 90, 100), bitmap.GetPixel(50, 40));
+        PixelImage replacementDerivative = provider.Read(treated, "Arial");
+        replacement.Pixels[40 * 100 + 50] = new(160, 90, 100);
+        canvas.RegisterHostImage(123, replacement);
+        Assert.NotSame(replacementDerivative, provider.Read(treated, "Arial"));
+        canvas.Image(treated, new(0, 0, 100, 100));
+        Assert.Equal(new SKColor(160, 90, 100), bitmap.GetPixel(50, 40));
         PixelImage alphaReplacement = Portrait();
         alphaReplacement.Pixels[40 * 100 + 50] = new(180, 90, 100, 128);
         canvas.RegisterHostImage(123, alphaReplacement);
@@ -207,5 +265,48 @@ public sealed class StatusPortraitArtworkTests
             }
         }
         return image;
+    }
+}
+
+
+/// <summary>Identical authored input and CPU reference for the headless and graphical portrait comparisons. Owns its bitmap and preview canvas.</summary>
+internal sealed class StatusPortraitComparisonFixture : IDisposable
+{
+    internal StatusPortraitComparisonFixture(int? nativeId, bool authoredFlip)
+    {
+        Artwork = new(40, 80);
+        for (int y = 0; y < Artwork.Height; y++)
+        {
+            for (int x = 0; x < Artwork.Width; x++)
+            {
+                Artwork.Pixels[y * Artwork.Width + x] = x < 20 ? new(220, 30, 40) : new(40, 60, 220);
+            }
+        }
+        Artwork.Pixels[0] = new(0, 0, 0, 0);
+        MenuData data = new();
+        data.Characters.Add(new() { Id = "arbitrary-owner", Name = "Renamed guest", NativeId = nativeId, InParty = true, Portrait = new UiImageSource(UiImageKind.HostArtwork, 123, FlipHorizontal: authoredFlip) });
+        Controller = new(() => data);
+        Controller.Open("status");
+        Portrait = Controller.BuildStatusPortrait();
+        Portrait.Arrange(Stage);
+        Bitmap = new(200, 120);
+        Provider = new(string.Empty);
+        Canvas = new(Bitmap, gameDirectory: string.Empty, artwork: Provider);
+        Canvas.RegisterHostImage(123, Artwork);
+        Portrait.Draw(Canvas, Controller.CreateTheme());
+    }
+
+    internal PixelImage Artwork { get; }
+    internal MenuController Controller { get; }
+    internal UiElement Portrait { get; }
+    internal UiRect Stage { get; } = new(20, 10, 160, 100);
+    internal SKBitmap Bitmap { get; }
+    internal MenuArtworkProvider Provider { get; }
+    internal BattlePreviewCanvas Canvas { get; }
+
+    public void Dispose()
+    {
+        Canvas.Dispose();
+        Bitmap.Dispose();
     }
 }

@@ -9,7 +9,6 @@ using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8.App.Tests;
 
-[Collection("GPU rendering")]
 public sealed class MenuNavigationOwnershipTests
 {
     [Trait("Category", "GameplayRegression")]
@@ -32,8 +31,7 @@ public sealed class MenuNavigationOwnershipTests
     [InlineData(true, true, "modal")]
     public void BothHostsDrainHeldNavigationWhenTheActualMenuRecipientChanges(bool ff7, bool controller, string boundary)
     {
-        using GpuTestDevice graphics = new();
-        using HostRoute route = new(graphics, ff7, controller);
+        using HostRoute route = new(ff7, controller);
         MenuController menu = route.Menu;
         if (boundary is "chooser" or "screen")
         {
@@ -98,8 +96,7 @@ public sealed class MenuNavigationOwnershipTests
     [InlineData(true, true)]
     public void BothHostsKeepNormalRepeatsWithinTheSameRecipient(bool ff7, bool controller)
     {
-        using GpuTestDevice graphics = new();
-        using HostRoute route = new(graphics, ff7, controller);
+        using HostRoute route = new(ff7, controller);
         route.Menu.Open("item-use");
         route.Sample(0);
         route.Sample(10, direction: 1);
@@ -118,8 +115,7 @@ public sealed class MenuNavigationOwnershipTests
     [InlineData(true, true)]
     public void BothHostsDetectSameScreenReopeningBetweenInputUpdates(bool ff7, bool controller)
     {
-        using GpuTestDevice graphics = new();
-        using HostRoute route = new(graphics, ff7, controller);
+        using HostRoute route = new(ff7, controller);
         route.Menu.Open("item-use");
         route.Sample(0);
         route.Sample(10, direction: 1);
@@ -147,11 +143,9 @@ public sealed class MenuNavigationOwnershipTests
     {
         private const BindingFlags Members = BindingFlags.Instance | BindingFlags.NonPublic;
         private readonly string directory = Path.Combine(Path.GetTempPath(), "memoria-menu-owner-" + Guid.NewGuid().ToString("N"));
-        private readonly GpuTestDevice graphics;
         private readonly bool controller;
         private readonly KeyboardInput keyboard = new();
         private readonly object host;
-        private readonly MethodInfo dispatch;
         private readonly HostPhysicalInput physical;
         private KeyboardState keys;
         private GamePadState pad;
@@ -161,9 +155,8 @@ public sealed class MenuNavigationOwnershipTests
 
         internal MenuController Menu { get; }
 
-        internal HostRoute(GpuTestDevice graphics, bool ff7, bool controller)
+        internal HostRoute(bool ff7, bool controller)
         {
-            this.graphics = graphics;
             this.controller = controller;
             MenuData data = new();
             data.Characters.Add(new() { Id = "character-0", NativeId = 0, Name = "First", InParty = true, CurrentHp = 100, MaximumHp = 100 });
@@ -192,22 +185,16 @@ public sealed class MenuNavigationOwnershipTests
                 host = RuntimeHelpers.GetUninitializedObject(typeof(Ff7Scene));
                 Set("sharedInput", keyboard);
                 Set("acceptsInput", true);
-                Set("device", graphics.Device);
-                dispatch = typeof(Ff7Scene).GetMethod("UpdateSharedMenuInput", Members)!;
             }
             else
             {
                 host = RuntimeHelpers.GetUninitializedObject(typeof(RecreateGame));
-                FieldInfo serviceField = Assert.Single(typeof(Game).GetFields(Members), field => field.FieldType == typeof(IGraphicsDeviceService));
-                serviceField.SetValue(host, graphics.GraphicsService);
                 Set("keyboard", keyboard);
                 Set("physicalInput", physical);
                 Set("gameMenus", Menu);
                 Set("session", GameSession.CreateColdProcess());
                 Set("updateSave", new UpdateSaveHandoff(() => { }, _ => { }));
                 Set("saveMenu", new PlayerSaveMenu(new PlayerSaveStore(Path.Combine(directory, "state.json"), Path.Combine(directory, "saves"))));
-                dispatch = typeof(RecreateGame).GetMethod("UpdateGameUi", Members)!;
-                Assert.Same(graphics.Device, ((Game)host).GraphicsDevice);
             }
         }
 
@@ -219,20 +206,18 @@ public sealed class MenuNavigationOwnershipTests
             physical.BeginFrame();
             InputFrame input = keyboard.Read(keys, pad, true, TimeSpan.FromMilliseconds(milliseconds));
             UiView view = Menu.BuildView();
-            graphics.Device.Viewport = new(0, 0, (int)view.DesignWidth, (int)view.DesignHeight);
-            if (host is Ff7Scene)
+            Viewport viewport = new(0, 0, (int)view.DesignWidth, (int)view.DesignHeight);
+            if (host is Ff7Scene ff7)
             {
                 Set("semanticInput", input);
                 Set("pointerState", mouse);
                 Set("sliderInputFrame", ++frame);
-                object?[] arguments = [Menu, keys, pad, pointerPressed];
-                dispatch.Invoke(host, arguments);
-                pointerPressed = (bool)arguments[3]!;
+                ff7.UpdateSharedMenuInput(Menu, keys, pad, ref pointerPressed, viewport);
             }
             else
             {
                 Set("sliderInputFrame", ++frame);
-                dispatch.Invoke(host, [TimeSpan.Zero, input, true]);
+                ((RecreateGame)host).UpdateGameUi(TimeSpan.Zero, input, viewport, true);
             }
         }
 

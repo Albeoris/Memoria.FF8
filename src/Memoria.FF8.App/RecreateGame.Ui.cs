@@ -5,6 +5,7 @@ using Memoria.FF8.Mods;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8;
@@ -946,6 +947,11 @@ internal sealed partial class RecreateGame
 
     private bool UpdateGameUi(TimeSpan elapsed, InputFrame input, bool hostOnly = false)
     {
+        return UpdateGameUi(elapsed, input, GraphicsDevice.Viewport, hostOnly);
+    }
+
+    internal bool UpdateGameUi(TimeSpan elapsed, InputFrame input, Viewport viewport, bool hostOnly)
+    {
         if (!hostOnly && SynchronizeNativeSaveMenu())
         {
             return true;
@@ -1118,7 +1124,7 @@ internal sealed partial class RecreateGame
             return true;
         }
         bool wasTypingName = gameMenus.IsTypingName || gameMenus.IsGuardianSearchEditing || gameMenus.IsModSearchEditing;
-        gameMenus.PrepareViewport(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
+        gameMenus.PrepareViewport(viewport.Width, viewport.Height);
         string startingScreen = gameMenus.ScreenId;
         bool workspaceInput = navigationOwner.OwnsInput(gameMenus) && ModWorkspaceInput.TryDispatch(gameMenus, keyboard, input, sliderInputFrame);
         if (workspaceInput)
@@ -1189,9 +1195,9 @@ internal sealed partial class RecreateGame
             {
                 DispatchMenuInput(MenuInput.Tab);
             }
-            gameMenus.PrepareViewport(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
+            gameMenus.PrepareViewport(viewport.Width, viewport.Height);
             UiView view = gameMenus.BuildView();
-            view.Resize(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
+            view.Resize(viewport.Width, viewport.Height);
             if (navigationOwner.OwnsInput(gameMenus) && !workspaceInput && (keyboard.UiTabRequested || keyboard.UiReverseTabRequested) && !gameMenus.IsEditingName)
             {
                 if (gameMenus.UsesMenuTabNavigation)
