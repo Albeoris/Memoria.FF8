@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Numerics;
 using System.Security.Cryptography;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Audio;
 using Memoria.FF8.Media;
 using Memoria.FF8.Platform;
 using Memoria.FF8.Rendering;
@@ -13,6 +14,66 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class MovieFrameReuseTests
 {
+    [Fact]
+    public void AudiblePlaybackCatchesUpCallbacksAndDrawsAfterAHostStallWithoutClockDrift()
+    {
+        (string tools, string path) = OriginalOpening();
+        MovieInformation information = FfmpegMovieDecoder.Probe(tools, path);
+        using GpuTestDevice device = new();
+        PcmMixer mixer = new();
+        using PcmAudioOutput audio = new(mixer);
+        double start = 215 / information.FramesPerSecond;
+        using MoviePresentation movie = new(device.Device, audio, tools, path, start, information);
+        List<int> native = [];
+        List<int> media = [];
+        Stopwatch timeout = Stopwatch.StartNew();
+        while (!movie.HasFrame && timeout.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            movie.Update((playback, _) =>
+            {
+                native.Add(playback.FrameIndex);
+                return true;
+            }, media.Add);
+            Thread.Sleep(1);
+        }
+        Assert.True(movie.HasFrame);
+        MovieFrameRevision first = movie.FrameRevision;
+        Thread.Sleep(200);
+        movie.Update((_, _) => throw new InvalidOperationException("Wall time advanced a movie without any audible samples."));
+        Assert.Equal(start, movie.PositionSeconds, 9);
+        Assert.Equal(first, movie.FrameRevision);
+
+        // Audio continues while the host cannot update or draw. The next update
+        // must publish every native callback up to the audible output position.
+        for (int block = 0; block < 20; block++)
+        {
+            mixer.Render(new short[441 * 2]);
+            Thread.Sleep(1);
+        }
+        Assert.InRange(movie.PositionSeconds - start, 0.1, 0.2 + 1e-9);
+        timeout.Restart();
+        int target = MovieFrameTimeline.FrameAt(movie.PositionSeconds, information);
+        while (media[^1] < target && timeout.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            movie.Update((playback, _) =>
+            {
+                native.Add(playback.FrameIndex);
+                return true;
+            }, media.Add);
+            Thread.Sleep(1);
+        }
+        Assert.Equal(target, media[^1]);
+        Assert.Equal(Enumerable.Range(215, target - 215 + 1), native);
+        Assert.Equal(native, media);
+        using SpriteBatch batch = new(device.Device);
+        using RenderTarget2D targetSurface = device.CreateTarget(320, 224);
+        device.Device.SetRenderTarget(targetSurface);
+        batch.Begin();
+        movie.Draw(batch, new Rectangle(0, 0, 320, 224));
+        batch.End();
+        Assert.Contains(GpuTestDevice.Read(targetSurface), pixel => pixel.R != 0 || pixel.G != 0 || pixel.B != 0);
+    }
+
     [Fact]
     public void CompositorReusesVideoPixelsWhileActorsChangeAndRedrawsForNewFramesAndSources()
     {

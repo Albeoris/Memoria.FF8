@@ -2,11 +2,67 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Memoria.FF8.Audio;
+using Memoria.FF8.Media;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class MoviePcmPlaybackTests
 {
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void PresentationClockFollowsAudiblePcmAcrossStallsAndDecoderUnderruns()
+    {
+        Queue<byte[]> chunks = new([new byte[4410 * 4]]);
+        bool finished = false;
+        MoviePcmPlayback sound = new(() => chunks.TryDequeue(out byte[]? chunk) ? chunk : null, () => finished);
+        PcmMixer mixer = new();
+        using PcmAudioOutput output = new(mixer);
+        output.AddSource(sound, output.Movie);
+        MoviePresentation movie = (MoviePresentation)RuntimeHelpers.GetUninitializedObject(typeof(MoviePresentation));
+        SetField(movie, "decoder", RuntimeHelpers.GetUninitializedObject(typeof(FfmpegMovieDecoder)));
+        SetField(movie, "sound", sound);
+        SetField(movie, "audioOutput", output);
+        SetField(movie, "soundAttached", true);
+        SetField(movie, "clock", Stopwatch.StartNew());
+
+        mixer.Render(new short[4410 * 2]);
+        Assert.Equal(0.1, movie.PositionSeconds, 9);
+        Assert.Equal(0.09, sound.PositionSecondsBeforeQueuedFrames(441), 9);
+        // Model a host stall followed by a decoder underrun: neither wall time nor
+        // mixed silence represents any additional audible source samples.
+        Thread.Sleep(150);
+        mixer.Render(new short[8820 * 2]);
+        Assert.Equal(0.1, movie.PositionSeconds, 9);
+        chunks.Enqueue(new byte[4410 * 4]);
+        mixer.Render(new short[4410 * 2]);
+        Assert.Equal(0.2, movie.PositionSeconds, 9);
+        sound.Pause(true);
+        mixer.Render(new short[4410 * 2]);
+        Assert.Equal(0.2, movie.PositionSeconds, 9);
+        sound.Pause(false);
+        finished = true;
+        mixer.Render(new short[4410 * 2]);
+        Assert.Equal(0.3, movie.PositionSeconds, 9);
+        Assert.False(sound.HasPendingAudio(0));
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void OutputClockRunsVideoOnlyClipsAfterConfirmedAudioEof()
+    {
+        MoviePcmPlayback sound = new(() => null, () => true);
+        PcmMixer mixer = new();
+        mixer.Add(sound, new PcmMixBus());
+        mixer.Render(new short[4410 * 2]);
+        Assert.Equal(0.1, sound.PositionSecondsBeforeQueuedFrames(0), 9);
+        Assert.False(sound.HasPendingAudio(0));
+    }
+
+    private static void SetField(object owner, string name, object value)
+    {
+        owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(owner, value);
+    }
+
     [Fact]
     public void PausePreservesTheNextFrameAndCompletionWaitsForQueuedMovieAudio()
     {
