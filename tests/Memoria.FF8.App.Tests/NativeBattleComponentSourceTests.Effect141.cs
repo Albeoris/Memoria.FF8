@@ -4,10 +4,9 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed partial class NativeBattleComponentSourceTests
 {
-    internal static BattleSession PrepareOriginalEffect141Component(GameWorld world, EffectPreviewRequest request)
+    internal static (int Formation, int TargetModel) OriginalRenzokukenEncounter(ushort effect)
     {
-        ushort effect = request.EffectId ?? throw new InvalidDataException("The component requires its selected original timeline.");
-        (int formation, int targetModel) = effect switch
+        return effect switch
         {
             141 or 160 => (71, 36),
             159 => (9, 92),
@@ -24,16 +23,24 @@ public sealed partial class NativeBattleComponentSourceTests
             343 => (509, 122),
             _ => throw new InvalidDataException("The selected original Renzokuken component is unsupported.")
         };
-        DiagnosticCharacterPreparation squall = new(0, 0, [], [0]) { HitPoints = 1, Weapon = 0, MagicCommand = new(0, 20) };
+    }
+
+    internal static BattleSession PrepareOriginalEffect141Component(GameWorld world, EffectPreviewRequest request, (int Formation, int TargetModel)? encounter = null)
+    {
+        ushort effect = request.EffectId ?? throw new InvalidDataException("The component requires its selected original timeline.");
+        (int formation, int targetModel) = encounter ?? OriginalRenzokukenEncounter(effect);
+        bool towerPrelude = formation == 29 && targetModel == 91 && effect == 161;
+        bool finalePrelude = formation is 508 or 511 && targetModel is 122 or 124 or 126;
+        DiagnosticCharacterPreparation squall = new(0, 0, [], [0]) { HitPoints = finalePrelude ? null : (ushort)1, Weapon = 0, MagicCommand = new(0, 20) };
         BattleSession source = world.StartDiagnosticBattle(new(formation, request.Seed, 0x80, 0, 0)
         {
             BattleMusic = 5,
             PrimaryMusicChannel = -1,
             AtbMode = BattleAtbMode.Normal,
-            Fixture = new([new(0, true)], [squall], true) { CombatParty = [0, 255, 255] }
+            Fixture = new([new(0, true)], [squall], true) { CombatParty = towerPrelude ? [0, 1, 5] : finalePrelude ? [0, 1, 2] : [0, 255, 255] }
         });
         BattleCombatant actor = source.Combatants.Single(candidate => candidate.IsPlayer && candidate.NativeActorIndex == 0);
-        bool requiresNaturalPrelude = effect is 335 or 337;
+        bool requiresNaturalPrelude = effect is 335 or 337 || towerPrelude || finalePrelude;
         BattleCombatant? target = requiresNaturalPrelude ? null : source.Combatants.First(candidate => !candidate.IsPlayer && candidate.IsActive && candidate.ModelId == targetModel);
         if (actor.ModelId != 0 || target is not null && (target.NativeRenzokukenMagicIds.Length != 7 || !target.NativeRenzokukenMagicIds.Contains(effect)))
         {
@@ -49,7 +56,19 @@ public sealed partial class NativeBattleComponentSourceTests
         }
         if (requiresNaturalPrelude)
         {
-            AdvanceOriginalRenz335337Prelude(world, source, effect);
+            if (finalePrelude)
+            {
+                AdvanceOriginalFinaleRenzokukenPrelude(source, actor, targetModel);
+                actor.CurrentHp = 1;
+            }
+            else if (towerPrelude)
+            {
+                AdvanceOriginalElvoretPrelude(source, actor);
+            }
+            else
+            {
+                AdvanceOriginalRenz335337Prelude(world, source, effect);
+            }
             target = source.Combatants.First(candidate => !candidate.IsPlayer && candidate.IsActive && candidate.ModelId == targetModel);
             if (target.NativeRenzokukenMagicIds.Length != 7 || !target.NativeRenzokukenMagicIds.Contains(effect))
             {
@@ -111,5 +130,34 @@ public sealed partial class NativeBattleComponentSourceTests
             }
         }
         throw new InvalidDataException("The ordinary Limit input did not publish its unstarted requested component.");
+    }
+
+    private static void AdvanceOriginalElvoretPrelude(BattleSession battle, BattleCombatant attacker)
+    {
+        BattleCombatant biggs = battle.Combatants.Single(actor => !actor.IsPlayer && actor.ModelId == 74);
+        BattleCombatant wedge = battle.Combatants.Single(actor => !actor.IsPlayer && actor.ModelId == 73);
+        StrikeBiggs();
+        AdvanceUntil(() => !wedge.Suspended && battle.ActiveAction is null && battle.QueuedActions.Count == 0, "Wedge's arrival");
+        StrikeBiggs();
+        AdvanceUntil(() => !biggs.IsActive && !wedge.IsActive && battle.ActiveAction is null && battle.QueuedActions.Count == 0 && battle.ObserveDiagnosticDrainBlockers().Count == 0 && battle.CanChoosePlayerCommand(attacker.Id), "Elvoret's arrival");
+        BattleCombatant elvoret = Assert.Single(battle.Combatants, actor => !actor.IsPlayer && actor.ModelId == 91 && actor.IsActive);
+        Assert.True(elvoret.IsAlive);
+        Assert.False(elvoret.Suspended);
+
+        void StrikeBiggs()
+        {
+            biggs.CurrentHp = 1;
+            attacker.Atb = BattleSession.AtbMaximum;
+            battle.QueueAttack(attacker.Id, biggs.Id);
+        }
+
+        void AdvanceUntil(Func<bool> reached, string boundary)
+        {
+            for (int callback = 0; callback < 3600 && !reached(); callback++)
+            {
+                battle.Tick();
+            }
+            Assert.True(reached(), $"The original tower battle did not reach {boundary}.");
+        }
     }
 }
