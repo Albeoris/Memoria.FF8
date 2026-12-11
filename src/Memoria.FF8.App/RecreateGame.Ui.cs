@@ -980,15 +980,13 @@ internal sealed partial class RecreateGame
             return false;
         }
         bool searchOwnedInput = gameMenus.IsGuardianSearchEditing || gameMenus.IsModSearchEditing;
+        MenuNavigationOwner navigationOwner = MenuNavigationOwner.Begin(gameMenus, keyboard, ref input);
         bool searchOwnershipChanged = false;
         int settingsModalVersion = gameMenus.SettingsModalVersion;
         bool SettingsModalChanged() => gameMenus.SettingsModalVersion != settingsModalVersion;
         void CompleteMenuDispatch(string previousScreen)
         {
-            if (previousScreen != gameMenus.ScreenId)
-            {
-                keyboard.SuppressHeldMenuNavigation();
-            }
+            navigationOwner.SuppressHeldNavigationOnChange(gameMenus, keyboard);
             if (SettingsModalChanged())
             {
                 keyboard.SuppressHeldUiInput();
@@ -1006,7 +1004,7 @@ internal sealed partial class RecreateGame
         }
         void DispatchMenuInput(MenuInput command)
         {
-            if (searchOwnershipChanged || SettingsModalChanged() || playerMenuTransition is not null)
+            if (!navigationOwner.OwnsInput(gameMenus) || searchOwnershipChanged || SettingsModalChanged() || playerMenuTransition is not null)
             {
                 return;
             }
@@ -1094,6 +1092,7 @@ internal sealed partial class RecreateGame
         {
             drainUiButtons = true;
         }
+        navigationOwner.SuppressHeldNavigationOnChange(gameMenus, keyboard);
         SynchronizeUiMoviePause();
         if (!gameMenus.IsOpen)
         {
@@ -1121,7 +1120,7 @@ internal sealed partial class RecreateGame
         bool wasTypingName = gameMenus.IsTypingName || gameMenus.IsGuardianSearchEditing || gameMenus.IsModSearchEditing;
         gameMenus.PrepareViewport(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
         string startingScreen = gameMenus.ScreenId;
-        bool workspaceInput = ModWorkspaceInput.TryDispatch(gameMenus, keyboard, input, sliderInputFrame);
+        bool workspaceInput = navigationOwner.OwnsInput(gameMenus) && ModWorkspaceInput.TryDispatch(gameMenus, keyboard, input, sliderInputFrame);
         if (workspaceInput)
         {
             CompleteMenuDispatch(startingScreen);
@@ -1145,7 +1144,7 @@ internal sealed partial class RecreateGame
             {
                 DispatchMenuInput(MenuInput.Down);
             }
-            if (!searchOwnershipChanged && !SettingsModalChanged())
+            if (navigationOwner.OwnsInput(gameMenus) && !searchOwnershipChanged && !SettingsModalChanged())
             {
                 string previousScreen = gameMenus.ScreenId;
                 gameMenus.NavigateHorizontal(input, keyboard, sliderInputFrame);
@@ -1193,7 +1192,7 @@ internal sealed partial class RecreateGame
             gameMenus.PrepareViewport(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
             UiView view = gameMenus.BuildView();
             view.Resize(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
-            if (!workspaceInput && (keyboard.UiTabRequested || keyboard.UiReverseTabRequested) && !gameMenus.IsEditingName)
+            if (navigationOwner.OwnsInput(gameMenus) && !workspaceInput && (keyboard.UiTabRequested || keyboard.UiReverseTabRequested) && !gameMenus.IsEditingName)
             {
                 if (gameMenus.UsesMenuTabNavigation)
                 {
@@ -1204,9 +1203,10 @@ internal sealed partial class RecreateGame
                     view.Key(UiKey.Tab);
                 }
             }
-            if (!searchOwnershipChanged && !SettingsModalChanged())
+            if (navigationOwner.OwnsInput(gameMenus) && !searchOwnershipChanged && !SettingsModalChanged())
             {
                 view.Pointer(mouse.X, mouse.Y, mousePressEdge);
+                navigationOwner.SuppressHeldNavigationOnChange(gameMenus, keyboard);
                 if (chocoboJourneyActive || windowCloseDecision is not null)
                 {
                     return true;
@@ -1221,7 +1221,7 @@ internal sealed partial class RecreateGame
                     keyboard.SuppressHeldUiInput();
                 }
             }
-            if (!searchOwnershipChanged && !SettingsModalChanged() && physicalInput.CanRead && gameMenus.IsOpen)
+            if (navigationOwner.OwnsInput(gameMenus) && !searchOwnershipChanged && !SettingsModalChanged() && physicalInput.CanRead && gameMenus.IsOpen)
             {
                 gameMenus.HandleMenuWheel(mouse.X, mouse.Y, wheelDelta);
             }

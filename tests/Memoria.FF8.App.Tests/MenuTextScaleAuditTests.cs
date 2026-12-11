@@ -187,18 +187,19 @@ public sealed class MenuTextScaleAuditTests
         UiView view = controller.BuildView();
         if (screen == "status")
         {
-            view.Draw(new AuditCanvas(), controller.CreateTheme());
-            var labels = VisibleLabels(view.Root, view.Root.Bounds).Where(value => value.Label.Id is "status-title" or "status-help").ToArray();
-            Assert.Equal(2, labels.Length);
-            foreach ((UiLabel label, UiRect viewport) in labels)
-            {
-                Assert.Equal(UiTextFlow.Wrap, label.TextFlow);
-                float lineHeight = label.MeasureLineHeight();
-                Assert.True(viewport.Height >= lineHeight - 0.01f, $"{screen}: {label.Id} viewport {viewport.Height} is too short for line {lineHeight}.");
-            }
-            UiScrollPanel title = Assert.Single(Descendants(view.Root).OfType<UiScrollPanel>(), element => element.Id == "status-title-scroll");
+            AuditCanvas canvas = new();
+            view.Draw(canvas, controller.CreateTheme());
+            UiPanel title = Assert.Single(Descendants(view.Root).OfType<UiPanel>(), element => element.Id == "status-title");
             UiLabel help = Assert.Single(Descendants(view.Root).OfType<UiLabel>(), element => element.Id == "status-help");
-            Assert.True(title.Bounds.Bottom <= help.Bounds.Y);
+            Assert.Equal(UiTheme.DefaultCaptionFontSize * controller.TextScale, title.CaptionFontSize);
+            Assert.Equal(UiTextFlow.Wrap, help.TextFlow);
+            float captionBottom = title.Bounds.Y + title.Padding.Top + title.ContentCaptionHeight;
+            Assert.True(captionBottom <= help.Bounds.Y);
+            StatusHelpFitTests.MeasuringCanvas measured = new(canvas);
+            help.Draw(measured, controller.CreateTheme());
+            var drawn = Assert.Single(measured.Texts, draw => draw.Text == help.Text);
+            Assert.True(measured.MeasureText(drawn.Text, drawn.Size, drawn.Bounds.Width).Height <= drawn.Bounds.Height + 0.01f);
+            Assert.False(Assert.Single(Descendants(view.Root), element => element.Id == "status-context").Focusable);
             return;
         }
         UiPanel[] panels = Descendants(view.Root).OfType<UiPanel>().Where(panel => panel.Caption == "HELP").ToArray();

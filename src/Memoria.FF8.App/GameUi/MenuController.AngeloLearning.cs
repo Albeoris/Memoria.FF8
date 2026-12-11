@@ -51,7 +51,7 @@ public sealed partial class MenuController
     private static bool HasLearnedCombineMove(MenuCharacter character, string abilityId)
     {
         IEnumerable<MenuCharacter> sources = character.LimitSources.Count > 0 ? character.LimitSources : [character];
-        return sources.Any(source => source.NativeLimitCommand == 19 && source.LimitFamily != BattleLimitFamily.AngelWing && source.LimitMoves.Any(move => move.Id == abilityId && move.Learned == true));
+        return sources.Any(source => MenuLimitFamilies.Resolve(source) == BattleLimitFamily.Combine && source.LimitMoves.Any(move => move.Id == abilityId && move.Learned == true));
     }
 
     private void ClearAngeloLearningReview()

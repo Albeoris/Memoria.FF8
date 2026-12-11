@@ -40,6 +40,7 @@ public sealed partial class MenuController
         {
             return _view;
         }
+        MenuViewInputs viewInputs = new(this);
         settingsWorkspace = null;
         settingsActions = [];
         if (IsSettingsModalOpen)
@@ -57,7 +58,7 @@ public sealed partial class MenuController
         root.Children.Add(anchored);
         if (ScreenId != NativeTutorialNotice.Screen)
         {
-            anchored.Children.Add(classicJunction ? BuildClassicJunctionStage() : IsJunctionDashboard ? BuildJunctionDashboard() : IsBattleLoadoutEditor ? BuildBattleLoadoutView() : IsPlayerWorkspaceScreen ? BuildPlayerSettingsWorkspace() : IsDebugWorkspaceScreen ? BuildDebugWorkspacePage() : IsDebugDrilldownScreen ? BuildDebugDrilldownWorkspace() : IsResponsiveSpecializedSettingsScreen ? BuildResponsiveSpecializedSettingsScreen() : PresentationProvider.Compose(this));
+            anchored.Children.Add(classicJunction ? BuildClassicJunctionStage() : IsJunctionDashboard ? BuildJunctionDashboard() : IsBattleLoadoutEditor ? BuildBattleLoadoutView() : IsPlayerWorkspaceScreen ? BuildPlayerSettingsWorkspace() : IsDebugWorkspaceScreen ? BuildDebugWorkspacePage() : IsDebugDrilldownScreen ? BuildDebugDrilldownWorkspace() : IsResponsiveSpecializedSettingsScreen ? BuildResponsiveSpecializedSettingsScreen() : PresentationProvider is IMenuViewComposition composition ? composition.Compose(this, viewInputs) : PresentationProvider.Compose(this));
         }
         if (IsJunctionDashboard && BuildJunctionTransferModal() is { } junctionModal)
         {
@@ -150,11 +151,12 @@ public sealed partial class MenuController
             _view.Focus(focusables.FirstOrDefault(element => element.Id == MainPartySlotId(mainPartyFocus!.Value)));
             return _view;
         }
-        _view.Focus(IsSelectingCharacter ? focusables.FirstOrDefault(element => element.Id == selectedCharacterId) : focusables.OfType<UiList>().FirstOrDefault(list => list.Id == commandListId) ?? focusables.FirstOrDefault(element => element.Id == SelectedEntry?.Id) ?? focusables.FirstOrDefault());
+        string? selectedEntryId = viewInputs.SelectedEntry?.Id;
+        _view.Focus(IsSelectingCharacter ? focusables.FirstOrDefault(element => element.Id == selectedCharacterId) : focusables.OfType<UiList>().FirstOrDefault(list => list.Id == commandListId) ?? focusables.FirstOrDefault(element => element.Id == selectedEntryId) ?? focusables.FirstOrDefault());
         return _view;
     }
 
-    internal UiElement BuildClassicContent()
+    internal UiElement BuildClassicContent(MenuViewInputs? viewInputs = null)
     {
         var container = new UiElement();
         if (CurrentScreen.BuildContent is not null)
@@ -185,7 +187,7 @@ public sealed partial class MenuController
         }
         else if (ScreenId.StartsWith("status", StringComparison.Ordinal))
         {
-            container.Children.Add(BuildNativeStatus());
+            container.Children.Add(BuildNativeStatus(viewInputs ?? new MenuViewInputs(this)));
         }
         else if (ScreenId == "gf" || (ScreenId.StartsWith("gf-", StringComparison.Ordinal) && !ScreenId.StartsWith("gf-ability-", StringComparison.Ordinal) && ScreenId != "gf-mod-review"))
         {

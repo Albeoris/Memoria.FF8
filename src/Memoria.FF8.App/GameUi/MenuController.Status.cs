@@ -1,3 +1,4 @@
+using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
@@ -8,7 +9,7 @@ public sealed partial class MenuController
 
     private bool PendingAngeloIsValid()
     {
-        return Character?.Id == pendingAngeloOwner && (IsDemo || Data.SupportedActions.Contains("angelo-learn") && MenuCatalog.VisibleLimitMoves(this, MenuCatalog.LimitCharacter(this, "Combine")).Any(move => move.Id == PendingAngeloMove && move.Learned == true));
+        return Character?.Id == pendingAngeloOwner && (IsDemo || Data.SupportedActions.Contains("angelo-learn") && MenuCatalog.VisibleLimitMoves(this, MenuCatalog.LimitCharacter(this, BattleLimitFamily.Combine)).Any(move => move.Id == PendingAngeloMove && move.Learned == true));
     }
 
     private void RefreshStatusSelection(string? selected, int previousIndex)
@@ -47,15 +48,17 @@ public sealed partial class MenuController
         _selections[ScreenId] = Math.Clamp(SelectedIndex, 0, Math.Max(0, Entries.Count - 1));
     }
 
-    private UiElement BuildNativeStatus()
+    private UiElement BuildNativeStatus(MenuViewInputs inputs)
     {
+        IReadOnlyList<MenuEntry> entries = inputs.Entries;
+        MenuEntry? selectedEntry = inputs.SelectedEntry;
         bool overview = ScreenId == "status";
         bool stats = ScreenId == "status-stats";
         bool information = ScreenId == "status-info";
         bool summary = overview || stats || information;
         string title = overview ? SystemText("ui.buildnativestatus.nativecollectionpage.status", "Status") : stats ? SystemText("ui.register.entry.help.stats", "Stats") : information ? SystemText("ui.register.entry.help.information", "Information") : MenuCatalog.StatusPageTitle(this);
-        string help = Message.Length > 0 ? Message : ScreenId == "status-angel-wing" ? string.Join("\n", MenuCatalog.AngelWingDetails(this)) : SelectedEntry?.Help ?? SystemText("status.help.browse", "View recorded character information.");
-        if (Message.Length == 0 && SelectedEntry is null)
+        string help = Message.Length > 0 ? Message : ScreenId == "status-angel-wing" ? string.Join("\n", MenuCatalog.AngelWingDetails(this)) : selectedEntry?.Help ?? SystemText("status.help.browse", "View recorded character information.");
+        if (Message.Length == 0 && selectedEntry is null)
         {
             help = stats ? SystemText("ui.register.entry.help.view.stats.and.equipped.junctions", "View stats and equipped junctions.") : information ? SystemText("ui.register.entry.help.weapon.experience.and.conditions", "Weapon, experience and conditions.") : ScreenId == "status-angel-wing" ? help : SystemText("status.limit.no-known-techniques", "No known techniques.");
         }
@@ -64,30 +67,36 @@ public sealed partial class MenuController
             help = CurrentScreen.Help + "\n" + help;
         }
         UiLabel? selectedTitle = null;
-        if (!summary && ScreenId != "status-angelo-warning" && SelectedEntry is { } selected)
+        if (!summary && ScreenId != "status-angelo-warning" && selectedEntry is { } selected)
         {
             selectedTitle = Label(selected.Label, 29, UiTextFlow.Wrap);
             selectedTitle.Id = "status-selected-title";
+            selectedTitle.FitTextToBounds = true;
         }
-        UiLabel description = Label(help, 21, UiTextFlow.Wrap);
+        UiLabel description = Label(DescriptionTextLayout.Reflow(help), 19, UiTextFlow.Wrap);
+        description.FontSize = DescriptionTextLayout.PreferredSize(TextScale);
+        description.FitTextToBounds = true;
         description.Id = "status-help";
         StatusHelpContent helpContent = new(selectedTitle, description, summary ? null : BuildStatusIdentity(true), TextScale);
-        UiLabel titleLabel = Label(title, 27, UiTextFlow.Wrap);
-        titleLabel.Id = "status-title";
+        UiPanel caption = Panel(DescriptionTextLayout.Reflow(title), helpContent);
+        caption.Id = "status-title";
+        caption.DrawBackground = false;
+        caption.CaptionWithDivider = true;
+        float captionOverhang = Math.Max(0, -CreateTheme().CaptionTextBounds(default, caption.CaptionFontSize).Y);
         UiElement hero = summary ? new StatusHero(BuildStatusPortrait(), BuildStatusIdentity(false), TextScale) : BuildStatusPortrait();
         hero.Id = "status-hero";
-        StatusHeader header = new(titleLabel, helpContent, summary ? null : hero, TextScale) { ExpandPortrait = !summary && Entries.Count == 0 };
-        UiElement body = overview ? BuildStatusOverview() : stats ? BuildStatusStats() : information ? BuildStatusInformation() : BuildStatusTechniques();
+        StatusHeader header = new(caption, helpContent, summary ? null : hero, TextScale, captionOverhang) { ExpandPortrait = !summary && entries.Count == 0 };
+        UiElement body = overview ? BuildStatusOverview(entries) : stats ? BuildStatusStats() : information ? BuildStatusInformation() : BuildStatusTechniques(entries);
         UiElement bodyContainer = new() { Id = "status-body" };
         bodyContainer.Children.Add(body);
-        return new StatusComposition(header, summary ? hero : null, bodyContainer, BuildStatusFooter(), TextScale) { Id = "status-composition" };
+        return new StatusComposition(header, summary ? hero : null, bodyContainer, BuildStatusFooter(entries, selectedEntry), TextScale) { Id = "status-composition" };
     }
 
-    private UiElement BuildStatusFooter()
+    private UiElement BuildStatusFooter(IReadOnlyList<MenuEntry> entries, MenuEntry? selectedEntry)
     {
         string character = CharacterChoices.Count > 1 ? CurrentBindingText(ControlAction.RotateLeft) + " " + CurrentBindingText(ControlAction.RotateRight) + "  " + SystemText("guardian.category.character", "Character") : "";
         List<string> actions = [];
-        if (Entries.Count > 1)
+        if (entries.Count > 1)
         {
             string directions = CurrentBindingText(ControlAction.MoveUp) + " " + CurrentBindingText(ControlAction.MoveDown);
             if (ScreenId != "status")
@@ -96,7 +105,7 @@ public sealed partial class MenuController
             }
             actions.Add(directions + "  " + SystemText("status.controls.select", "Select"));
         }
-        if (SelectedEntry is { Enabled: true } selected && (selected.Action is not null || selected.Destination is not null))
+        if (selectedEntry is { Enabled: true } selected && (selected.Action is not null || selected.Destination is not null))
         {
             actions.Add(CurrentBindingText(ControlAction.Confirm) + "  " + SystemText("status.controls.confirm", "Confirm"));
         }
@@ -118,7 +127,7 @@ public sealed partial class MenuController
         identity.Children.Add(vitals);
         UiScrollPanel identityScroll = new() { Id = "status-identity", MeasureContent = true };
         identityScroll.Children.Add(identity);
-        bool angelo = ScreenId == "status-angelo" && MenuCatalog.VisibleLimitMoves(this, MenuCatalog.LimitCharacter(this, "Combine")).Any();
+        bool angelo = ScreenId == "status-angelo" && MenuCatalog.VisibleLimitMoves(this, MenuCatalog.LimitCharacter(this, BattleLimitFamily.Combine)).Any();
         if (angelo)
         {
             UiImage dog = Artwork(UiImageKind.AngeloPortrait, 0);

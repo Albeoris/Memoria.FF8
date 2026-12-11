@@ -46,6 +46,7 @@ public sealed partial class LiveMenuCatalog
                 if (families.Length == 1)
                 {
                     character.NativeLimitCommand = source.NativeLimitCommand;
+                    character.LimitFamily = source.LimitFamily;
                     foreach ((string key, bool value) in source.LimitToggles)
                     {
                         character.LimitToggles[key] = value;
@@ -74,16 +75,7 @@ public sealed partial class LiveMenuCatalog
         }
         byte command = kernel.Characters[id].LimitId;
         character.NativeLimitCommand = command;
-        character.LimitFamily = family ?? command switch
-        {
-            5 => BattleLimitFamily.Renzokuken,
-            11 => BattleLimitFamily.Duel,
-            14 => BattleLimitFamily.Shot,
-            15 => BattleLimitFamily.BlueMagic,
-            16 => BattleLimitFamily.Slot,
-            19 => BattleLimitFamily.Combine,
-            _ => null
-        };
+        character.LimitFamily = family ?? BattleLimitFamilyRules.FromNativeCommand(command);
         character.LimitBreak = CommandName(command) ?? "Unavailable";
         if (family is BattleLimitFamily.Combine or BattleLimitFamily.AngelWing)
         {
@@ -96,8 +88,22 @@ public sealed partial class LiveMenuCatalog
         }
         if (command == 19)
         {
+            character.LimitSettings["Angel Wing name"] = FormatDescription(LocalizedKernel(nameof(kernel.RinoaLimits), "Name", 1, kernel.RinoaLimits[1].Name)) ?? "";
             character.LimitDescriptions["Combine"] = FormatDescription(LocalizedKernel(nameof(kernel.RinoaLimits), "Description", 0, kernel.RinoaLimits[0].Description)) ?? "";
             character.LimitDescriptions["Angel Wing"] = FormatDescription(LocalizedKernel(nameof(kernel.RinoaLimits), "Description", 1, kernel.RinoaLimits[1].Description)) ?? "";
+        }
+        if (MenuLimitFamilies.IsInnate(character.LimitFamily))
+        {
+            int source = BattleLimitFamilyRules.SourceCharacter(character.LimitFamily!.Value);
+            int index = NativeBattleLimitRules.GuestActionId(source);
+            var move = kernel.NpcLimits[index];
+            MenuLimitMove technique = LimitMove(index, LocalizedKernel(nameof(kernel.NpcLimits), "Name", index, move.Name), LocalizedKernel(nameof(kernel.NpcLimits), "Description", index, move.Description), true);
+            character.LimitMoves.Add(technique);
+            if (character.LimitFamily is BattleLimitFamily.Desperado or BattleLimitFamily.BloodPain or BattleLimitFamily.MassiveAnchor)
+            {
+                character.LimitBreak = technique.Name;
+            }
+            return;
         }
         NativeLimitProgress? progress = state.LimitProgress;
         if (command == 11)

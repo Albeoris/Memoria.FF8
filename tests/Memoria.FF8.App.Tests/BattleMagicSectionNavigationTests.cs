@@ -5,6 +5,66 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class BattleMagicSectionNavigationTests
 {
+    [Trait("Category", "GameplayRegression")]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecoveryPreviewAndSubmissionShareManualCommandReadinessDuringAutomaticCallback(bool callbackBeforeMenu)
+    {
+        BattleActionDefinition[] actions = [Spell(1, BattleActionEffect.Damage, false), Spell(2, BattleActionEffect.Heal, true) with { Power = 40 }];
+        BattleHudController seed = Create(actions, injured: true);
+        BattleSession smart = seed.Session;
+        BattleSession manual = new(smart.ReadDefinition(), BattleAtbMode.TurnBased);
+        BattleHudController shortcut = Hud(smart);
+        BattleHudController ordinary = Hud(manual);
+        if (!callbackBeforeMenu)
+        {
+            shortcut.Choose(0);
+            ordinary.Choose(0);
+        }
+        QueueCallback(smart);
+        QueueCallback(manual);
+        Assert.False(smart.Combatants.Single(actor => actor.Id == "caster").IsReady);
+        Assert.True(smart.CanChoosePlayerCommand("caster"));
+        string before = System.Text.Json.JsonSerializer.Serialize(smart.Capture());
+        BattleMagicRecoveryChoice recovery = Assert.IsType<BattleMagicRecoveryChoice>(smart.PreviewMagicRecovery("caster"));
+        Assert.Equal(2, recovery.ActionId);
+        Assert.Equal("injured", recovery.TargetId);
+        Assert.Equal(before, System.Text.Json.JsonSerializer.Serialize(smart.Capture()));
+        if (callbackBeforeMenu)
+        {
+            shortcut.Choose(0);
+            ordinary.Choose(0);
+        }
+        shortcut.Navigate(MenuInput.Alternate);
+        Assert.Equal(2, shortcut.SelectedAction?.Id);
+        shortcut.Navigate(MenuInput.Alternate);
+        Assert.True(shortcut.SelectingTarget);
+        Assert.Equal("injured", shortcut.SelectedTarget?.Id);
+        shortcut.SelectTarget("injured", true);
+        ordinary.ChangeMagicSection(1);
+        ordinary.Choose(0);
+        ordinary.SelectTarget("injured", true);
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(manual.QueuedActions), System.Text.Json.JsonSerializer.Serialize(smart.QueuedActions));
+        Assert.Equal(2, smart.QueuedActions.Count);
+        Assert.NotNull(smart.QueuedActions[0].ExpandedAiCallback);
+        Assert.Equal(2, smart.QueuedActions[1].ActionId);
+        Assert.False(smart.CanChoosePlayerCommand("caster"));
+        Assert.Null(smart.PreviewMagicRecovery("caster"));
+        Assert.Equal(manual.GetAvailableMagicCasts("caster", 2), smart.GetAvailableMagicCasts("caster", 2));
+
+        static BattleHudController Hud(BattleSession battle)
+        {
+            return new(battle, battle.QueueAttack, () => { }, () => { }, execute: battle.QueueAction, readPresentationUi: BattleHudTestPresentation.Visible);
+        }
+
+        static void QueueCallback(BattleSession battle)
+        {
+            BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == "caster");
+            typeof(BattleSession).GetMethod("QueueExpandedAiCallback", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(battle, [caster, 2, null]);
+        }
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(5)]

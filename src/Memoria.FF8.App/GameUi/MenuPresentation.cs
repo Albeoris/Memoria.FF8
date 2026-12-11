@@ -57,20 +57,22 @@ public interface IMenuPresentation
     UiTheme CreateTheme(float textScale);
 }
 
-public sealed class ClassicMenuPresentation : IMenuPresentation
+public sealed class ClassicMenuPresentation : IMenuPresentation, IMenuViewComposition
 {
     public UiThickness Padding(MenuController controller) => controller.ClassicRootPadding;
     public float DesignHeight(MenuController controller) => controller.ScreenId == "magazine" ? 720 : 672;
     public UiElement Compose(MenuController controller) => controller.BuildClassicContent();
+    UiElement IMenuViewComposition.Compose(MenuController controller, MenuViewInputs inputs) => controller.BuildClassicContent(inputs);
     public UiTheme CreateTheme(float textScale) => new() { FontSize = 16 * textScale };
 }
 
-public sealed class VectorMenuPresentation : IMenuPresentation
+public sealed class VectorMenuPresentation : IMenuPresentation, IMenuViewComposition
 {
     public string PreferredFontFamily => "Georgia";
     public UiViewportMode ViewportMode => UiViewportMode.Expand;
     public UiThickness Padding(MenuController controller) => new(controller.ScreenId == "magazine" ? 0 : 26);
     public float DesignHeight(MenuController controller) => controller.UsesVectorComposition ? 540 : controller.ScreenId == "magazine" ? 720 : 672;
     public UiElement Compose(MenuController controller) => controller.BuildVectorContent();
+    UiElement IMenuViewComposition.Compose(MenuController controller, MenuViewInputs inputs) => controller.BuildVectorContent(inputs);
     public UiTheme CreateTheme(float textScale) => new VectorUiTheme { FontSize = 16 * textScale };
 }

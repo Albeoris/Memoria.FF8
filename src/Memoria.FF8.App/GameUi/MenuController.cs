@@ -1,3 +1,4 @@
+using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
@@ -151,7 +152,14 @@ public sealed partial class MenuController
     internal MenuScreenDefinition GetScreen(string id) => LocalizeSystemScreen(_screens[id]);
     public int SelectedIndex => IsJunctionDashboard ? Math.Max(0, Entries.ToList().FindIndex(entry => entry.Id == junctionFocus)) : IsBattleLoadoutEditor ? SelectedBattleLoadoutIndex() : _selections.GetValueOrDefault(ScreenId);
     public IReadOnlyList<MenuEntry> Entries => LocalizeSystemEntries(CurrentScreen.Entries(this));
-    public MenuEntry? SelectedEntry => Entries.Count == 0 ? null : Entries[Math.Clamp(SelectedIndex, 0, Entries.Count - 1)];
+    public MenuEntry? SelectedEntry
+    {
+        get
+        {
+            IReadOnlyList<MenuEntry> entries = Entries;
+            return entries.Count == 0 ? null : entries[Math.Clamp(SelectedIndex, 0, entries.Count - 1)];
+        }
+    }
     public MenuCharacter? Character => _characterId.Length > 0 ? Data.Characters.FirstOrDefault(c => c.Id == _characterId) ?? (IsJunctionDashboard && junctionVisited.Contains(_characterId) ? Data.JunctionPlanner?.Snapshot.Characters.FirstOrDefault(c => c.Id == _characterId) : null) : Data.Characters.FirstOrDefault(c => c.InParty) ?? Data.Characters.FirstOrDefault();
     public string ExchangeId => _exchangeId;
     public bool IsSelectingCharacter => _characterSelectionDestination.Length > 0;
@@ -252,8 +260,8 @@ public sealed partial class MenuController
             {
                 SortMagicByName(_demo);
             }
-            var family = MenuCatalog.LimitFamilyForScreen(screenId);
-            var fixtureCharacter = _demo.Characters.FirstOrDefault(c => c.LimitBreak == family);
+            BattleLimitFamily? family = MenuLimitFamilies.ForScreen(screenId);
+            var fixtureCharacter = _demo.Characters.FirstOrDefault(c => MenuLimitFamilies.Resolve(c) == (family == BattleLimitFamily.AngelWing ? BattleLimitFamily.Combine : family));
             if (fixtureCharacter != null)
             {
                 _characterId = fixtureCharacter.Id;
@@ -476,6 +484,21 @@ public sealed partial class MenuController
             return;
         }
         UiView view = BuildView();
+        if (view.FocusedElement is UiList { Orientation: UiOrientation.Horizontal } navigation &&
+            (navigation.Id == "inventory-navigation" || navigation.Id == "commands" && ScreenId is "item" or "magic") &&
+            input is MenuInput.Left or MenuInput.Right or MenuInput.Up or MenuInput.Down or MenuInput.Confirm)
+        {
+            bool rootNavigation = navigation.Id == "commands";
+            view.Key(input switch
+            {
+                MenuInput.Left => UiKey.Left,
+                MenuInput.Right => UiKey.Right,
+                MenuInput.Up => rootNavigation ? UiKey.Left : UiKey.Up,
+                MenuInput.Down => rootNavigation ? UiKey.Right : UiKey.Down,
+                _ => UiKey.Confirm
+            });
+            return;
+        }
         if (view.FocusedElement is not UiList && (input is MenuInput.Up or MenuInput.Down || input is MenuInput.Left or MenuInput.Right && !IsConfigSettingsScreen && !IsHostSettingsScreen && ScreenId != "quick-save-editor"))
         {
             view.Key(input switch
@@ -568,7 +591,7 @@ public sealed partial class MenuController
                 {
                     Activate(SelectedIndex);
                 }
-                else if (ScreenId.StartsWith("status", StringComparison.Ordinal))
+                else if (ScreenId.StartsWith("status", StringComparison.Ordinal) && ScreenId != "status-limit")
                 {
                     Push("status-limit");
                 }

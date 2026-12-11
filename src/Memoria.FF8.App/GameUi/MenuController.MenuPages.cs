@@ -341,10 +341,12 @@ public sealed partial class MenuController
         IReadOnlyList<MenuEntry> entries = LocalizeSystemEntries(_screens[rootScreen].Entries(this));
         UiList strip = MenuList(root ? "commands" : "inventory-navigation", 38, 24);
         strip.Orientation = UiOrientation.Horizontal;
+        strip.WrapNavigation = root;
         strip.Items = entries.Select(entry => entry.Label).ToList();
         strip.EnabledItems = entries.Select(entry => entry.Enabled).ToList();
         strip.HighlightSelection = false;
         strip.ShowSelection = root;
+        strip.FocusChanged = focused => strip.ShowSelection = root || focused;
         strip.SelectedIndex = root ? SelectedIndex : _selections.GetValueOrDefault(rootScreen);
         strip.SelectionChanged = root ? index => Select(index, entries.Count) : null;
         strip.Confirmed = index =>

@@ -149,13 +149,15 @@ public sealed class UiPanel : UiElement
 {
     public string? Caption { get; set; }
     public bool DrawBackground { get; set; } = true;
+    /// <summary>Draws the native caption and one divider even when the parent supplies the panel surface.</summary>
+    public bool CaptionWithDivider { get; set; }
     public UiThickness Padding { get; set; }
     public float CaptionHeight { get; set; } = 32;
     public float CaptionFontSize { get; set; } = UiTheme.DefaultCaptionFontSize;
     /// <summary>Draws the caption on the border without reserving space inside the panel.</summary>
     public bool OverlayCaption { get; set; }
     internal float ThemeCaptionHeight { get; set; }
-    private float ContentCaptionHeight => Math.Max(Math.Max(0, CaptionHeight), ThemeCaptionHeight);
+    public float ContentCaptionHeight => Math.Max(Math.Max(0, CaptionHeight), ThemeCaptionHeight);
     private float CaptionInset => OverlayCaption || string.IsNullOrEmpty(Caption) ? 0 : ContentCaptionHeight;
 
     public override UiSize Measure(UiSize available)
@@ -193,7 +195,11 @@ public sealed class UiPanel : UiElement
             return;
         }
 
-        if (DrawBackground)
+        if (CaptionWithDivider)
+        {
+            theme.CaptionWithDivider(canvas, Bounds, Caption, CaptionFontSize);
+        }
+        else if (DrawBackground)
         {
             theme.Caption(canvas, Bounds, Caption, CaptionFontSize);
         }
@@ -210,6 +216,8 @@ public sealed class UiLabel : UiElement
     public UiColor? Color { get; set; }
     public UiAlignment VerticalTextAlignment { get; set; } = UiAlignment.Start;
     public UiTextFlow TextFlow { get; set; } = UiTextFlow.Auto;
+    /// <summary>Uses the largest wrapped font that fits the allocated window, up to FontSize.</summary>
+    public bool FitTextToBounds { get; set; }
 
     public override UiSize Measure(UiSize available)
     {
@@ -251,17 +259,22 @@ public sealed class UiLabel : UiElement
     protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
     {
         UiColor color = Muted || !Enabled ? theme.Muted : Color ?? theme.Foreground;
+        float size = FitTextToBounds && TextFlow == UiTextFlow.Wrap ? UiTextFit.FontSize(canvas, Text, FontSize, Bounds) : FontSize;
+        if (FitTextToBounds && TextFlow == UiTextFlow.Wrap && size <= 0)
+        {
+            return;
+        }
         if (TextFlow != UiTextFlow.Auto)
         {
-            canvas.Text(Text, FontSize, Bounds, color, VerticalTextAlignment, TextFlow);
+            canvas.Text(Text, size, Bounds, color, VerticalTextAlignment, TextFlow);
         }
         else if (VerticalTextAlignment == UiAlignment.Start)
         {
-            canvas.Text(Text, FontSize, Bounds, color);
+            canvas.Text(Text, size, Bounds, color);
         }
         else
         {
-            canvas.Text(Text, FontSize, Bounds, color, VerticalTextAlignment);
+            canvas.Text(Text, size, Bounds, color, VerticalTextAlignment);
         }
     }
 }

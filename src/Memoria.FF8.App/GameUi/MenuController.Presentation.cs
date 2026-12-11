@@ -54,7 +54,7 @@ public sealed partial class MenuController
     private bool UsesAbilityJunctionComposition => ScreenId is "junction-command" or "junction-ability" or "junction-command-choice" or "junction-ability-choice";
     internal bool UsesVectorComposition => ScreenId == "main" || ScreenId.StartsWith("junction", StringComparison.Ordinal) && !UsesAbilityJunctionComposition;
 
-    internal UiElement BuildVectorContent()
+    internal UiElement BuildVectorContent(MenuViewInputs? viewInputs = null)
     {
         if (ScreenId == "main")
         {
@@ -66,13 +66,13 @@ public sealed partial class MenuController
         }
         if (UsesAbilityJunctionComposition)
         {
-            return BuildClassicContent();
+            return BuildClassicContent(viewInputs);
         }
         if (ScreenId.StartsWith("junction", StringComparison.Ordinal))
         {
             return BuildVectorJunction();
         }
-        return BuildClassicContent();
+        return BuildClassicContent(viewInputs);
     }
 
     private UiElement BuildVectorMagicTarget()

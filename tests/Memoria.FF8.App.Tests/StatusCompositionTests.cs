@@ -48,7 +48,7 @@ public sealed class StatusCompositionTests
         Assert.Equal(3, portrait.Source?.Id);
         Assert.False(portrait.Bounds.IsEmpty);
         UiLabel help = Assert.IsType<UiLabel>(Find(view, "status-help"));
-        UiElement context = Find(view, "status-context-scroll");
+        UiElement context = Find(view, "status-context");
         Assert.True(help.Bounds.Intersect(context.Bounds).Height >= help.MeasureLineHeight() - 0.01f);
     }
 
@@ -95,7 +95,7 @@ public sealed class StatusCompositionTests
             Assert.False(hero.Bounds.IsEmpty);
             Assert.False(help.Bounds.IsEmpty);
             Assert.False(help.Focusable);
-            Assert.True(help.Bounds.Intersect(Find(current, "status-context-scroll").Bounds).Height >= help.MeasureLineHeight() - 0.01f);
+            Assert.True(help.Bounds.Intersect(Find(current, "status-context").Bounds).Height >= help.MeasureLineHeight() - 0.01f);
             UiImage portrait = Assert.IsType<UiImage>(Find(current, "status-portrait-art"));
             var drawnPortrait = Assert.Single(canvas.Images, image => image.Source == portrait.Source);
             float drawingScale = Math.Min(current.ViewportWidth / current.DesignWidth, current.ViewportHeight / current.DesignHeight);
@@ -212,22 +212,20 @@ public sealed class StatusCompositionTests
         Assert.Equal(footer.Bounds.Right, hero.Bounds.Right, 3);
         Assert.True(hero.Bounds.Bottom <= footer.Bounds.Y);
         Assert.True(hero.Bounds.Intersect(body.Bounds).IsEmpty);
-        foreach (string id in new[] { "status-title", "status-help", "status-selected-title" })
+        foreach (string id in new[] { "status-help", "status-selected-title" })
         {
             UiLabel? label = Descendants(view.Root).OfType<UiLabel>().FirstOrDefault(element => element.Id == id);
             if (label is null)
             {
                 continue;
             }
-            UiScrollPanel scroll = Assert.IsType<UiScrollPanel>(Find(view, id == "status-title" ? "status-title-scroll" : "status-context-scroll"));
-            float lineHeight = label.MeasureLineHeight();
-            Assert.True(scroll.Bounds.Height >= lineHeight - 0.01f, id);
-            if (id != "status-title")
-            {
-                UiScrollPanel context = Assert.IsType<UiScrollPanel>(Find(view, "status-context-scroll"));
-                context.EnsureVisible(label);
-                Assert.True(label.Bounds.Intersect(context.Bounds).Height >= lineHeight - 0.01f, id);
-            }
+            UiElement context = Find(view, "status-context");
+            Assert.False(context.Focusable);
+            StatusHelpFitTests.MeasuringCanvas measured = new();
+            label.Draw(measured, menu.CreateTheme());
+            var drawn = Assert.Single(measured.Texts, draw => draw.Text == label.Text);
+            Assert.True(measured.MeasureText(drawn.Text, drawn.Size, drawn.Bounds.Width).Height <= drawn.Bounds.Height + 0.01f, id);
+            Assert.Equal(label.Bounds.Height, label.Bounds.Intersect(context.Bounds).Height, 3);
         }
     }
 
@@ -235,7 +233,7 @@ public sealed class StatusCompositionTests
     [Theory]
     [InlineData(MenuPresentation.Classic)]
     [InlineData(MenuPresentation.Vector)]
-    public void LargeMultilineTechniqueHelpHasFullLinesAndScrollsWithoutShrinkingThePortrait(MenuPresentation presentation)
+    public void LargeMultilineTechniqueHelpFitsItsWindowWithoutShrinkingThePortrait(MenuPresentation presentation)
     {
         MenuController menu = Create(presentation, 150);
         string description = string.Join("\n", Enumerable.Repeat("A long recorded technique description that wraps at the selected text size.", 12));
@@ -246,15 +244,15 @@ public sealed class StatusCompositionTests
         view.Resize(1280, 960);
         view.Draw(new BattleUiTests.TestCanvas { WrapMeasuredText = true }, menu.CreateTheme());
         UiLabel help = Assert.IsType<UiLabel>(Find(view, "status-help"));
-        UiScrollPanel context = Assert.IsType<UiScrollPanel>(Find(view, "status-context-scroll"));
-        Assert.Equal(description, help.Text);
-        Assert.True(context.MaximumOffset > 0);
-        context.EnsureVisible(help);
-        Assert.True(help.Bounds.Intersect(context.Bounds).Height >= help.MeasureLineHeight() - 0.01f);
-        Assert.True(view.Focus(context));
-        float offset = context.Offset;
-        Assert.True(view.Key(UiKey.PageDown));
-        Assert.True(context.Offset > offset);
+        UiElement context = Find(view, "status-context");
+        Assert.Equal(string.Join(' ', description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), help.Text);
+        Assert.False(context.Focusable);
+        Assert.False(view.Focus(context));
+        StatusHelpFitTests.MeasuringCanvas measured = new();
+        help.Draw(measured, menu.CreateTheme());
+        var drawn = Assert.Single(measured.Texts, draw => draw.Text == help.Text);
+        Assert.True(measured.MeasureText(drawn.Text, drawn.Size, drawn.Bounds.Width).Height <= drawn.Bounds.Height + 0.01f);
+        Assert.Equal(help.Bounds.Height, help.Bounds.Intersect(context.Bounds).Height, 3);
         UiElement header = Find(view, "status-header");
         UiElement portrait = Find(view, "status-portrait-art");
         Assert.Equal(header.Bounds.Height, portrait.Bounds.Height, 3);
@@ -276,16 +274,15 @@ public sealed class StatusCompositionTests
 
     private static void AssertWindowHeading(UiView view, BattleUiTests.TestCanvas canvas)
     {
-        UiLabel title = Assert.IsType<UiLabel>(Find(view, "status-title"));
+        UiPanel title = Assert.IsType<UiPanel>(Find(view, "status-title"));
         UiElement header = Find(view, "status-header");
         Assert.Equal(header.Bounds.X, title.Bounds.X, 3);
         Assert.Equal(header.Bounds.Y, title.Bounds.Y, 3);
-        UiElement headingArea = Find(view, "status-title-scroll");
-        Assert.Single(Descendants(headingArea).OfType<UiLabel>(), label => label.Text == title.Text);
-        Assert.Contains(title.Text, canvas.Texts);
-        Assert.DoesNotContain(Descendants(Find(view, "status-hero")).OfType<UiLabel>(), label => label.Text == title.Text && label.Id is not ("status-name" or "status-vitals"));
+        Assert.Single(Descendants(header).OfType<UiPanel>(), panel => panel.Caption == title.Caption);
+        Assert.Contains(title.Caption, canvas.Texts);
+        Assert.DoesNotContain(Descendants(Find(view, "status-hero")).OfType<UiLabel>(), label => label.Text == title.Caption && label.Id is not ("status-name" or "status-vitals"));
         Assert.DoesNotContain("HELP", canvas.Texts);
-        Assert.DoesNotContain(Descendants(header).OfType<UiPanel>(), panel => panel.Caption is not null);
+        Assert.False(title.DrawBackground);
         UiElement portrait = Find(view, "status-portrait-art");
         UiElement identity = Find(view, "status-identity");
         Assert.True(portrait.Bounds.Intersect(identity.Bounds).IsEmpty);

@@ -422,12 +422,15 @@ internal sealed partial class Ff7Scene
         if (!menu.UpdateControlsCapture(keys, pad, acceptsInput) && acceptsInput)
         {
             int settingsModalVersion = menu.SettingsModalVersion;
+            var menuInput = semanticInput;
+            MenuNavigationOwner navigationOwner = MenuNavigationOwner.Begin(menu, sharedInput, ref menuInput);
             bool searchOwnedInput = menu.IsGuardianSearchEditing || menu.IsModSearchEditing;
-            bool CanDispatch() => menu.IsOpen && settingsModalVersion == menu.SettingsModalVersion && searchOwnedInput == (menu.IsGuardianSearchEditing || menu.IsModSearchEditing);
+            bool CanDispatch() => menu.IsOpen && navigationOwner.OwnsInput(menu);
 
             void SuppressInputOnOwnershipChange()
             {
-                if (!CanDispatch())
+                navigationOwner.SuppressHeldNavigationOnChange(menu, sharedInput);
+                if (!menu.IsOpen || settingsModalVersion != menu.SettingsModalVersion || searchOwnedInput != (menu.IsGuardianSearchEditing || menu.IsModSearchEditing))
                 {
                     sharedInput.SuppressHeldUiInput();
                 }
@@ -446,7 +449,7 @@ internal sealed partial class Ff7Scene
                 menu.PrepareViewport(device.Viewport.Width, device.Viewport.Height);
             }
             string startingScreen = menu.ScreenId;
-            if (!ModWorkspaceInput.TryDispatch(menu, sharedInput, semanticInput, sliderInputFrame))
+            if (!ModWorkspaceInput.TryDispatch(menu, sharedInput, menuInput, sliderInputFrame))
             {
                 if (menu.UsesMenuPaneFocus && sharedInput.UiPaneFocus != 0)
                 {
@@ -464,28 +467,28 @@ internal sealed partial class Ff7Scene
                 {
                     Navigate(MenuInput.Alternate);
                 }
-                if (semanticInput.MenuVertical != 0)
+                if (menuInput.MenuVertical != 0)
                 {
-                    Navigate(semanticInput.MenuVertical < 0 ? MenuInput.Up : MenuInput.Down);
+                    Navigate(menuInput.MenuVertical < 0 ? MenuInput.Up : MenuInput.Down);
                 }
                 if (CanDispatch())
                 {
-                    menu.NavigateHorizontal(semanticInput, sharedInput, sliderInputFrame);
+                    menu.NavigateHorizontal(menuInput, sharedInput, sliderInputFrame);
                     SuppressInputOnOwnershipChange();
                 }
-                if (semanticInput.MenuPage != 0)
+                if (menuInput.MenuPage != 0)
                 {
-                    Navigate(semanticInput.MenuPage < 0 ? MenuInput.PageUp : MenuInput.PageDown);
+                    Navigate(menuInput.MenuPage < 0 ? MenuInput.PageUp : MenuInput.PageDown);
                 }
                 if ((ReferenceEquals(menu, guestPlayerMenu) || menu.IsModManager) && sharedInput.UiCharacterPage != 0)
                 {
                     Navigate(sharedInput.UiCharacterPage < 0 ? MenuInput.PageLeft : MenuInput.PageRight);
                 }
-                if (semanticInput.Confirm)
+                if (menuInput.Confirm)
                 {
                     Navigate(MenuInput.Confirm);
                 }
-                if (semanticInput.Cancel)
+                if (menuInput.Cancel)
                 {
                     Navigate(MenuInput.Cancel);
                 }

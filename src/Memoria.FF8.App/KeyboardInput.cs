@@ -1,4 +1,5 @@
 using Memoria.FF8.Events;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
@@ -90,6 +91,7 @@ internal sealed class KeyboardInput
     internal int MenuHorizontalAction { get; private set; }
     internal int MenuVerticalPressed { get; private set; }
     internal TimeSpan SampleTime { get; private set; }
+    internal MenuNavigationOwner? RetainedMenuOwner { get; set; }
     public bool UiDetailRequested { get; private set; }
     public bool UiConfirmRequested { get; private set; }
     public (UiEditCommand Command, bool Extend)? UiTextEditRequested { get; private set; }
@@ -196,6 +198,23 @@ internal sealed class KeyboardInput
         MenuHorizontalAction = 0;
         MenuVerticalPressed = 0;
         MenuHorizontalHeld = 0;
+    }
+
+    internal InputFrame SuppressInheritedMenuNavigation(InputFrame input)
+    {
+        bool freshHorizontal = MenuHorizontalPressed != 0;
+        bool freshVertical = MenuVerticalPressed != 0;
+        if (!freshHorizontal)
+        {
+            horizontalRepeat.Disarm();
+            MenuHorizontalAction = 0;
+            MenuHorizontalHeld = 0;
+        }
+        if (!freshVertical)
+        {
+            verticalRepeat.Disarm();
+        }
+        return input with { MenuHorizontal = freshHorizontal ? input.MenuHorizontal : 0, MenuVertical = freshVertical ? input.MenuVertical : 0 };
     }
 
     internal bool AllowsNameText(Keys key) => !disarmedKeys.Contains(key) && !IsArrowKey(key);

@@ -156,27 +156,27 @@ public sealed class StatusLifecycleTests
                 BattleUiTests.TestCanvas canvas = new();
                 UiView view = menu.BuildView();
                 view.Draw(canvas, menu.CreateTheme());
-                UiLabel title = Assert.Single(Descendants(view.Root).OfType<UiLabel>(), label => label.Id == "status-title");
-                UiSize measured = title.Measure(new UiSize(float.PositiveInfinity, float.PositiveInfinity));
-                Assert.True(measured.Width <= title.Bounds.Width + 0.01f, title.Text);
-                Assert.True(measured.Height <= title.Bounds.Height + 0.01f, title.Text);
+                UiPanel title = Assert.Single(Descendants(view.Root).OfType<UiPanel>(), panel => panel.Id == "status-title");
+                var drawn = canvas.TextDraws.Last(draw => draw.Text == title.Caption);
+                UiSize measured = canvas.MeasureText(title.Caption!, title.CaptionFontSize, float.PositiveInfinity);
+                Assert.True(measured.Width <= drawn.Bounds.Width + 0.01f, title.Caption);
+                Assert.True(measured.Height <= drawn.Bounds.Height + 0.01f, title.Caption);
                 UiElement shell = Assert.Single(Descendants(view.Root), element => element.Id == "status-composition");
                 UiElement header = Assert.Single(Descendants(shell), element => element.Id == "status-header");
                 UiElement help = Assert.Single(Descendants(header), element => element.Id == "status-help");
                 UiElement body = Assert.Single(Descendants(shell), element => element.Id == "status-body");
                 Assert.Equal(header.Bounds.X, title.Bounds.X, 3);
                 Assert.Equal(header.Bounds.Y, title.Bounds.Y, 3);
-                UiElement headingArea = Assert.Single(Descendants(header), element => element.Id == "status-title-scroll");
-                Assert.Single(Descendants(headingArea).OfType<UiLabel>(), label => label.Text == title.Text);
-                Assert.Contains(title.Text, canvas.Texts);
+                Assert.Single(Descendants(header).OfType<UiPanel>(), panel => panel.Caption == title.Caption);
+                Assert.Contains(title.Caption, canvas.Texts);
                 Assert.DoesNotContain("HELP", canvas.Texts);
-                Assert.True(title.Bounds.Intersect(help.Bounds).IsEmpty, title.Text);
-                Assert.True(title.Bounds.Bottom <= header.Bounds.Bottom, title.Text);
-                Assert.True(header.Bounds.Bottom <= body.Bounds.Y, title.Text);
+                Assert.True(drawn.Bounds.Intersect(help.Bounds).IsEmpty, title.Caption);
+                Assert.True(drawn.Bounds.Bottom <= header.Bounds.Bottom, title.Caption);
+                Assert.True(header.Bounds.Bottom <= body.Bounds.Y, title.Caption);
                 UiElement hero = Assert.Single(Descendants(shell), element => element.Id == "status-hero");
                 UiElement footer = Assert.Single(Descendants(shell), element => element.Id == "status-footer");
                 Assert.Equal(footer.Bounds.Right, hero.Bounds.Right, 3);
-                Assert.DoesNotContain(Descendants(hero).OfType<UiLabel>(), label => label.Text == title.Text && label.Id is not ("status-name" or "status-vitals"));
+                Assert.DoesNotContain(Descendants(hero).OfType<UiLabel>(), label => label.Text == title.Caption && label.Id is not ("status-name" or "status-vitals"));
                 Assert.True(hero.Bounds.Intersect(help.Bounds).IsEmpty);
                 if (anchors is { } previous)
                 {

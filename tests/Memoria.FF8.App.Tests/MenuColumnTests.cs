@@ -7,6 +7,77 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class MenuColumnTests
 {
+    [Trait("Category", "GameplayRegression")]
+    [Theory]
+    [InlineData("item", false, false, MenuPresentation.Classic)]
+    [InlineData("item", false, true, MenuPresentation.Vector)]
+    [InlineData("item", true, false, MenuPresentation.Vector)]
+    [InlineData("item", true, true, MenuPresentation.Classic)]
+    [InlineData("magic", false, false, MenuPresentation.Vector)]
+    [InlineData("magic", false, true, MenuPresentation.Classic)]
+    [InlineData("magic", true, false, MenuPresentation.Classic)]
+    [InlineData("magic", true, true, MenuPresentation.Vector)]
+    public void InventoryHeaderDirectionsAndConfirmUseTheFocusedList(string root, bool child, bool pad, MenuPresentation presentation)
+    {
+        MenuData data = MagicData(shared: false, finite: false, stock: 6, uses: 1, bound: false);
+        data.Items.Add(new() { Id = "potion", Name = "Potion", Quantity = 6, NativeFieldUseSupported = true });
+        data.Items.Add(new() { Id = "antidote", Name = "Antidote", Quantity = 6, NativeFieldUseSupported = true });
+        MenuController menu = new(() => data, _ => { }) { Presentation = presentation };
+        menu.Open(root);
+        if (child)
+        {
+            menu.Navigate(MenuInput.Confirm);
+            menu.Navigate(MenuInput.Down);
+            Assert.Equal(1, menu.SelectedIndex);
+            menu.Navigate(MenuInput.Tab);
+        }
+        UiView view = menu.BuildView();
+        UiList header = Assert.IsType<UiList>(view.FocusedElement);
+        Assert.Equal(child ? "inventory-navigation" : "commands", header.Id);
+        Assert.True(header.ShowSelection);
+        int stockSelection = menu.SelectedIndex;
+        if (child)
+        {
+            menu.Navigate(MenuInput.Down);
+            Assert.Equal(stockSelection, menu.SelectedIndex);
+            Assert.False(header.ShowSelection);
+            menu.Navigate(MenuInput.Tab);
+            Assert.Same(header, menu.BuildView().FocusedElement);
+        }
+        else
+        {
+            menu.Navigate(MenuInput.Up);
+            Assert.Equal(header.Items.Count - 1, menu.SelectedIndex);
+            menu.Navigate(MenuInput.Down);
+            Assert.Equal(0, menu.SelectedIndex);
+            header = Assert.IsType<UiList>(menu.BuildView().FocusedElement);
+        }
+        KeyboardInput keyboard = new();
+        Microsoft.Xna.Framework.Input.GamePadState neutralPad = pad ? new Microsoft.Xna.Framework.Input.GamePadState(Microsoft.Xna.Framework.Vector2.Zero, Microsoft.Xna.Framework.Vector2.Zero, 0, 0, Microsoft.Xna.Framework.Input.Buttons.None) : default;
+        keyboard.Read(default, neutralPad, true, TimeSpan.Zero);
+        Memoria.FF8.Runtime.InputFrame direction = keyboard.Read(pad ? default : new Microsoft.Xna.Framework.Input.KeyboardState(Microsoft.Xna.Framework.Input.Keys.Right),
+            pad ? new Microsoft.Xna.Framework.Input.GamePadState(Microsoft.Xna.Framework.Vector2.Zero, Microsoft.Xna.Framework.Vector2.Zero, 0, 0, Microsoft.Xna.Framework.Input.Buttons.DPadRight) : default, true, TimeSpan.FromMilliseconds(10));
+        menu.NavigateHorizontal(direction, keyboard, 1);
+        Assert.Equal(1, header.SelectedIndex);
+        if (child)
+        {
+            Assert.Equal(stockSelection, menu.SelectedIndex);
+            Assert.Same(header, menu.BuildView().FocusedElement);
+        }
+        else
+        {
+            Assert.Equal(1, menu.SelectedIndex);
+        }
+        keyboard.Read(default, neutralPad, true, TimeSpan.FromMilliseconds(20));
+        Memoria.FF8.Runtime.InputFrame confirm = keyboard.Read(pad ? default : new Microsoft.Xna.Framework.Input.KeyboardState(Microsoft.Xna.Framework.Input.Keys.X),
+            pad ? new Microsoft.Xna.Framework.Input.GamePadState(Microsoft.Xna.Framework.Vector2.Zero, Microsoft.Xna.Framework.Vector2.Zero, 0, 0, Microsoft.Xna.Framework.Input.Buttons.A) : default, true, TimeSpan.FromMilliseconds(30));
+        Assert.True(confirm.Confirm);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal(root == "item" ? "item-rearrange" : "magic-stock", menu.ScreenId);
+        Assert.Equal(new[] { 6, 6 }, data.Items.Select(item => item.Quantity));
+        Assert.Equal(new[] { 6, 100 }, data.Magic.Select(magic => magic.Quantity));
+    }
+
     public static IEnumerable<object[]> MagicCases()
     {
         foreach (bool shared in new[] { false, true })

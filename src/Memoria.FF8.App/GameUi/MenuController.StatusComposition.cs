@@ -72,7 +72,7 @@ public sealed partial class MenuController
         public override void Arrange(UiRect bounds)
         {
             Bounds = bounds;
-            float gutter = Math.Min(12 * scale, Math.Min(bounds.Width, bounds.Height) / 24);
+            float gutter = Math.Max(header.CaptionOverhang, Math.Min(12 * scale, Math.Min(bounds.Width, bounds.Height) / 24));
             UiRect inner = bounds.Inset(gutter);
             float gap = Math.Min(12 * scale, inner.Width / 24);
             float footerHeight = Math.Min(inner.Height * 0.22f, footer.Measure(new UiSize(inner.Width, inner.Height)).Height + 12 * scale);
@@ -264,18 +264,19 @@ public sealed partial class MenuController
         {
             Bounds = bounds;
             UiSize space = new(bounds.Width, float.PositiveInfinity);
-            float titleHeight = selectedTitle?.Measure(space).Height ?? 0;
-            float identityHeight = identity?.Measure(space).Height ?? 0;
+            float titleHeight = Math.Min(selectedTitle?.Measure(space).Height ?? 0, bounds.Height * 0.35f);
+            float identityHeight = Math.Min(identity?.Measure(space).Height ?? 0, bounds.Height * 0.35f);
+            float remaining = Math.Max(0, bounds.Height - titleHeight - identityHeight);
             if (selectedTitle is not null)
             {
                 selectedTitle.Arrange(new UiRect(bounds.X, bounds.Y, bounds.Width, titleHeight));
-                titleHeight += 4 * scale;
+                titleHeight += Math.Min(4 * scale, remaining * 0.15f);
             }
             if (identity is not null)
             {
                 identity.Arrange(new UiRect(bounds.X, bounds.Bottom - identityHeight, bounds.Width, identityHeight));
                 UpdateScrollFocus(identity);
-                identityHeight += 8 * scale;
+                identityHeight += Math.Min(8 * scale, remaining * 0.25f);
             }
             description.Arrange(new UiRect(bounds.X, bounds.Y + titleHeight, bounds.Width, Math.Max(0, bounds.Height - titleHeight - identityHeight)));
         }
@@ -283,26 +284,21 @@ public sealed partial class MenuController
 
     private sealed class StatusHeader : UiElement
     {
-        private readonly UiLabel title;
-        private readonly UiScrollPanel titleScroll;
+        private readonly UiPanel caption;
         private readonly StatusHelpContent content;
-        private readonly UiScrollPanel contextScroll;
         private readonly UiElement? hero;
         private readonly float scale;
 
-        public StatusHeader(UiLabel title, StatusHelpContent content, UiElement? hero, float scale)
+        public StatusHeader(UiPanel caption, StatusHelpContent content, UiElement? hero, float scale, float captionOverhang)
         {
             Id = "status-header";
-            this.title = title;
+            this.caption = caption;
             this.content = content;
             this.hero = hero;
             this.scale = scale;
-            titleScroll = new UiScrollPanel { Id = "status-title-scroll", MeasureContent = true };
-            titleScroll.Children.Add(title);
-            Children.Add(titleScroll);
-            contextScroll = new UiScrollPanel { Id = "status-context-scroll", MeasureContent = true };
-            contextScroll.Children.Add(content);
-            Children.Add(contextScroll);
+            CaptionOverhang = captionOverhang;
+            Children.Add(caption);
+            content.Id = "status-context";
             if (hero is not null)
             {
                 Children.Add(hero);
@@ -310,15 +306,14 @@ public sealed partial class MenuController
         }
 
         public bool ExpandPortrait { get; init; }
-        public float MinimumHeight => title.MeasureLineHeight() + Gap + content.MinimumHeight;
+        public float CaptionOverhang { get; }
+        public float MinimumHeight => caption.Padding.Vertical + caption.ContentCaptionHeight + content.MinimumHeight;
 
         private float Gap => 8 * scale;
 
         public override UiSize Measure(UiSize available)
         {
-            float leftWidth = hero is null ? available.Width : Math.Max(0, available.Width * 0.58f - Gap);
-            float titleHeight = title.Measure(new UiSize(leftWidth, float.PositiveInfinity)).Height;
-            float height = Math.Max(92 * scale, titleHeight + Gap + 32 * scale);
+            float height = Math.Max(92 * scale, caption.Padding.Vertical + caption.ContentCaptionHeight + 32 * scale);
             if (hero is not null)
             {
                 height = Math.Max(height, 300 * scale);
@@ -331,12 +326,7 @@ public sealed partial class MenuController
             Bounds = bounds;
             float heroWidth = hero is null ? 0 : Math.Min(bounds.Width * (ExpandPortrait ? 0.42f : 0.36f), bounds.Height);
             float leftWidth = Math.Max(0, bounds.Width - heroWidth - (hero is null ? 0 : Gap));
-            float availableTitle = Math.Max(0, bounds.Height - Gap - content.MinimumHeight);
-            float titleHeight = Math.Min(availableTitle, title.Measure(new UiSize(leftWidth, float.PositiveInfinity)).Height);
-            titleScroll.Arrange(new UiRect(bounds.X, bounds.Y, leftWidth, titleHeight));
-            titleScroll.Focusable = titleScroll.MaximumOffset > 0;
-            contextScroll.Arrange(new UiRect(bounds.X, bounds.Y + titleHeight + Gap, leftWidth, Math.Max(0, bounds.Height - titleHeight - Gap)));
-            contextScroll.Focusable = contextScroll.MaximumOffset > 0;
+            caption.Arrange(new UiRect(bounds.X, bounds.Y, leftWidth, bounds.Height));
             if (hero is not null)
             {
                 hero.Arrange(new UiRect(bounds.Right - heroWidth, bounds.Y, heroWidth, bounds.Height));

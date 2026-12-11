@@ -1,13 +1,13 @@
+using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
-    private UiElement BuildStatusOverview()
+    private UiElement BuildStatusOverview(IReadOnlyList<MenuEntry> entries)
     {
         UiStack choices = new() { UseMeasuredSizes = true, Gap = 14 * TextScale, VerticalAlignment = UiAlignment.Center };
-        IReadOnlyList<MenuEntry> entries = Entries;
         for (int index = 0; index < entries.Count; index++)
         {
             int selected = index;
@@ -298,12 +298,16 @@ public sealed partial class MenuController
         }
     }
 
-    private UiElement BuildStatusTechniques()
+    private UiElement BuildStatusTechniques(IReadOnlyList<MenuEntry> entries)
     {
-        IReadOnlyList<MenuEntry> entries = Entries;
-        MenuCharacter? angelo = ScreenId == "status-angelo" && !IsDemo ? MenuCatalog.LimitCharacter(this, "Combine") : null;
-        string? family = MenuCatalog.LimitFamilyForScreen(ScreenId);
-        MenuCharacter? source = angelo ?? MenuCatalog.LimitCharacter(this, family ?? "");
+        MenuCharacter? angelo = ScreenId == "status-angelo" && !IsDemo ? MenuCatalog.LimitCharacter(this, BattleLimitFamily.Combine) : null;
+        BattleLimitFamily? family = MenuCatalog.LimitFamilyForScreen(ScreenId);
+        MenuCharacter? source = angelo ?? MenuCatalog.LimitCharacter(this, family);
+        Dictionary<string, MenuLimitMove> moves = new(StringComparer.Ordinal);
+        foreach (MenuLimitMove move in source?.LimitMoves ?? [])
+        {
+            moves.TryAdd(move.Id, move);
+        }
         bool quantities = angelo is not null || source?.LimitMoves.Any(move => move.Stock.HasValue) == true;
         UiColumnPicker picker = new()
         {
@@ -326,14 +330,14 @@ public sealed partial class MenuController
             int selected = index;
             MenuEntry entry = entries[index];
             UiButton row = StatusEntryButton(entry, selected, entries.Count);
-            MenuLimitMove? move = source?.LimitMoves.FirstOrDefault(move => move.Id == entry.Id);
+            MenuLimitMove? move = moves.GetValueOrDefault(entry.Id);
             string quantity = StatusTechniqueQuantity(move, angelo is not null);
             UiLabel name = Label(move?.Name ?? entry.Label, 22);
             name.Muted = !entry.Enabled;
             UiImage? icon = move?.IsLearning == true ? new UiImage { Source = new UiImageSource(UiImageKind.Icon, 207) } : null;
             picker.Add(row, name, Label(quantity, 20), icon);
         }
-        if (entries.Count == 0 || source is null || family is not ("Blue Magic" or "Duel" or "Slot" or "Combine"))
+        if (entries.Count == 0 || source is null || family is not (BattleLimitFamily.BlueMagic or BattleLimitFamily.Duel or BattleLimitFamily.Slot or BattleLimitFamily.Combine))
         {
             return picker;
         }

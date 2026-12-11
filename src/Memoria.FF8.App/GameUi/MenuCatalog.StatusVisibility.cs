@@ -8,14 +8,19 @@ public static partial class MenuCatalog
 
     internal static IEnumerable<MenuLimitMove> VisibleLimitMoves(MenuController c, MenuCharacter? owner)
     {
-        return (owner?.LimitMoves ?? []).Where(move => c.IsDemo || move.Learned == true || LimitFamily(owner) == "Combine" && move.TrainingAvailable == true || LimitFamily(owner) == "Shot" && move.Stock > 0);
+        BattleLimitFamily? family = MenuLimitFamilies.Resolve(owner);
+        if (family is null)
+        {
+            return [];
+        }
+        return owner!.LimitMoves.Where(move => c.IsDemo || move.Learned == true || MenuLimitFamilies.IsInnate(family) && move.Learned != false || family == BattleLimitFamily.Combine && move.TrainingAvailable == true || family == BattleLimitFamily.Shot && move.Stock > 0);
     }
 
-    private static bool HasKnownLimit(MenuController c, MenuCharacter owner) => c.IsDemo || VisibleLimitMoves(c, owner).Any() || LimitFamily(owner) == "Renzokuken" && owner.LimitToggles.Count > 0 || owner.LimitAvailability.GetValueOrDefault("Angel Wing");
+    private static bool HasKnownLimit(MenuController c, MenuCharacter owner) => c.IsDemo || VisibleLimitMoves(c, owner).Any() || MenuLimitFamilies.Resolve(owner) == BattleLimitFamily.Renzokuken && owner.LimitToggles.Count > 0 || owner.LimitAvailability.GetValueOrDefault("Angel Wing");
 
     internal static string StatusLimitTitle(MenuController c)
     {
-        string[] names = LimitOwners(c).Where(owner => HasKnownLimit(c, owner)).Select(owner => LimitFamily(owner) == "Angel Wing" && !owner.LimitAvailability.GetValueOrDefault("Angel Wing") ? "" : owner.LimitBreak).Where(name => !string.IsNullOrEmpty(name)).ToArray();
+        string[] names = LimitOwners(c).Where(owner => HasKnownLimit(c, owner)).Select(owner => MenuLimitFamilies.Resolve(owner) == BattleLimitFamily.AngelWing && !owner.LimitAvailability.GetValueOrDefault("Angel Wing") ? "" : owner.LimitBreak).Where(name => !string.IsNullOrEmpty(name)).ToArray();
         return names.Length > 0 ? string.Join(" / ", names) : c.SystemText("ui.buildnativestatus.panel.limit.break", "Limit Break");
     }
 
@@ -27,11 +32,12 @@ public static partial class MenuCatalog
         {
             return c.SystemText("ui.buildnativestatus.panel.limit.break", "Limit Break");
         }
-        string? family = c.ScreenId == "status-angelo-warning" ? "Combine" : LimitFamilyForScreen(c.ScreenId);
+        BattleLimitFamily? family = c.ScreenId == "status-angelo-warning" ? BattleLimitFamily.Combine : LimitFamilyForScreen(c.ScreenId);
         MenuCharacter? owner = family is null ? null : LimitCharacter(c, family);
         if (c.ScreenId == "status-angel-wing")
         {
-            return LimitOwners(c).Any(source => source.LimitAvailability.GetValueOrDefault("Angel Wing")) ? c.SystemText("ui.register.details.angel.wing", "Angel Wing") : c.SystemText("ui.buildnativestatus.panel.limit.break", "Limit Break");
+            MenuCharacter? wing = LimitOwners(c).FirstOrDefault(source => source.LimitAvailability.GetValueOrDefault("Angel Wing"));
+            return wing is null ? c.SystemText("ui.buildnativestatus.panel.limit.break", "Limit Break") : AngelWingName(c, wing);
         }
         if (owner is not null && HasKnownLimit(c, owner))
         {
@@ -49,29 +55,24 @@ public static partial class MenuCatalog
             {
                 continue;
             }
-            string? family = LimitFamily(owner);
-            string? destination = family switch
+            BattleLimitFamily? identity = MenuLimitFamilies.Resolve(owner);
+            string? destination = identity.HasValue ? MenuLimitFamilies.Screen(identity.Value) : null;
+            if (destination is not null && (identity != BattleLimitFamily.Combine || VisibleLimitMoves(c, owner).Any() || c.IsDemo))
             {
-                "Renzokuken" => "status-renzokuken",
-                "Combine" => "status-angelo",
-                "Duel" => "status-duel",
-                "Slot" => "status-slot",
-                "Blue Magic" => "status-blue-magic",
-                "Shot" => "status-shot",
-                "Angel Wing" => "status-angel-wing",
-                _ => null
-            };
-            if (destination is not null && (family != "Combine" || VisibleLimitMoves(c, owner).Any() || c.IsDemo))
-            {
-                string label = family == "Combine" ? owner.LimitSettings.GetValueOrDefault("Angelo name", c.SystemText("ui.register.entry.help.angelo", "Angelo")) : owner.LimitBreak;
-                entries.Add(Link(c, destination, label, c.SystemText("ui.register.entry.help.limit.break.overview.s.opens.this.page", "Limit Break overview. S opens this page.")));
+                string label = identity == BattleLimitFamily.Combine ? owner.LimitSettings.GetValueOrDefault("Angelo name", c.SystemText("ui.register.entry.help.angelo", "Angelo")) : owner.LimitBreak;
+                entries.Add(Link(c, destination, label, c.SystemText("status.limit.overview.help", "View Limit Break information.")));
             }
-            if (family == "Combine" && (c.IsDemo || owner.LimitAvailability.GetValueOrDefault("Angel Wing")))
+            if (identity == BattleLimitFamily.Combine && (c.IsDemo || owner.LimitAvailability.GetValueOrDefault("Angel Wing")))
             {
-                entries.Add(Link(c, "status-angel-wing", c.SystemText("ui.register.entry.help.angel.wing", "Angel Wing"), owner.LimitDescriptions.GetValueOrDefault("Angel Wing", c.SystemText("ui.register.entry.help.angel.wing.details", "Angel Wing details."))));
+                entries.Add(Link(c, "status-angel-wing", AngelWingName(c, owner), owner.LimitDescriptions.GetValueOrDefault("Angel Wing", c.SystemText("ui.register.entry.help.angel.wing.details", "Angel Wing details."))));
             }
         }
         return entries.DistinctBy(entry => entry.Destination).ToArray();
+    }
+
+    private static string AngelWingName(MenuController c, MenuCharacter owner)
+    {
+        return MenuLimitFamilies.Resolve(owner) == BattleLimitFamily.AngelWing ? owner.LimitBreak : owner.LimitSettings.GetValueOrDefault("Angel Wing name", c.SystemText("ui.register.details.angel.wing", "Angel Wing"));
     }
 
     internal static IReadOnlyList<string> AngelWingDetails(MenuController c)
