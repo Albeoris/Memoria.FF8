@@ -31,7 +31,11 @@ public sealed partial class BattlePresentationProcess
         {
             throw new NotSupportedException("Native ball renderer requires its actual FRAME cursor pointer.");
         }
-        int scratch = Relative(ReadUInt(Relative(ReadUInt(ball + 0x64)) + 4));
+        uint descriptorAddress = ReadUInt(ball + 0x64);
+        int descriptor = Relative(descriptorAddress);
+        uint scratchAddress = ReadUInt(descriptor + 4);
+        int scratch = Relative(scratchAddress);
+        int scratchLength = NativeBattleWendigoBallScratch.OwnedLength(scratchAddress, descriptorAddress, graphics.OriginalEffect?.Pools ?? throw new NotSupportedException("Native ball rendering requires its current module pool owners."));
         NativeBattlePrimitiveFrame frame = graphics.PrimitiveFrame ?? throw new NotSupportedException("Native ball renderer requires its current ordering table.");
         if ((actor.Flags0 & 0x20) == 0)
         {
@@ -75,13 +79,8 @@ public sealed partial class BattlePresentationProcess
                     {
                         worldVertices[vertex] = NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(camera, point), projection);
                     }
-                    int offset = checked(scratch + vertex * 20);
-                    WriteVector(offset, point);
-                    // 45E3E0 writes XYZ only; the copied heap WORD at +6 has no initialized producer.
-                    module = module.MarkUnknown(offset + 6, 2);
                     NativeBattleModuleProjectedVertex screen = NativeBattleModuleProjection.Project45FE10(camera, point, projection);
-                    WriteUInt(offset + 8, screen.Screen);
-                    WriteUInt(offset + 12, screen.Depth);
+                    module = NativeBattleWendigoBallScratch.PublishVertex(module, scratch, scratchLength, vertex, point, screen);
                     projected.Add(screen);
                 }
                 NativeBattleModelTextureBinding texture = linkedGeometry || resource.LinkedGeometryUsesBodySkeleton == true && meshIndex == 1 ? actor.LinkedTextureSlots! : actor.BodyTextureSlots!;
@@ -112,15 +111,6 @@ public sealed partial class BattlePresentationProcess
         uint ReadUInt(int offset) => BinaryPrimitives.ReadUInt32LittleEndian(module.Read(offset, 4));
         NativeBattleVector Vector(int offset) => new(ReadShort(offset), ReadShort(offset + 2), ReadShort(offset + 4));
         NativeBattleActionMatrix ReadMatrix(int offset) => new(Enumerable.Range(0, 9).Select(lane => ReadShort(offset + lane * 2)).ToImmutableArray(), 0, 0, 0, 4096);
-
-        void WriteVector(int offset, NativeBattleVector vector)
-        {
-            byte[] data = new byte[6];
-            BinaryPrimitives.WriteInt16LittleEndian(data, vector.X);
-            BinaryPrimitives.WriteInt16LittleEndian(data.AsSpan(2), vector.Y);
-            BinaryPrimitives.WriteInt16LittleEndian(data.AsSpan(4), vector.Z);
-            module = module.Write(offset, data);
-        }
 
         void WriteUInt(int offset, uint value)
         {
