@@ -80,7 +80,7 @@ public sealed partial class FieldRenderer
             {
                 continue;
             }
-            PixelImage image = raster.Tile.ResolvedImage;
+            PixelImage image = ResolveBackgroundImage(raster.Tile);
             Vector2 pixel = (screen - raster.Origin) / raster.SamplingSize * new Vector2(image.Width, image.Height);
             int x = Math.Clamp((int)pixel.X, 0, image.Width - 1);
             int y = Math.Clamp((int)pixel.Y, 0, image.Height - 1);

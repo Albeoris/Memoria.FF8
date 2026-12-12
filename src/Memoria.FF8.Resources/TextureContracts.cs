@@ -13,6 +13,7 @@ public sealed record TextureSourceRegion(int X = 0, int Y = 0, int BitsPerPixel 
 public sealed record TextureSourceAddress(ResourceKey Owner, string Subresource, int Palette, int X, int Y, int Width, int Height, int CanvasWidth, int CanvasHeight)
 {
     public TextureStpPalette StpPalette { get; init; }
+    public int? FieldPaletteSlot { get; init; }
     public bool ModelRowZeroEyeMotion { get; init; }
 }
 
@@ -142,6 +143,26 @@ public sealed class TextureBuildContext
     public TextureSourceUpload? NativeUpload { get; init; }
     public TextureSourceAtlasAddress? NativeAtlas { get; init; }
     public string? RequestedVariant { get; init; }
+
+    public TextureBuildContext WithNativePaletteSlot(int slot, bool preserveResolvedForAuthoring = true)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(slot);
+        return new(Key, Source, Revision, Layout, LogicalWidth, LogicalHeight, () => Original, Region, PaletteImage, PaletteCount, EncodedSource)
+        {
+            Game = Game,
+            AuthoringSourceSha256 = AuthoringSourceSha256,
+            NativeAlias = NativeAlias is { } alias ? alias with { FieldPaletteSlot = slot } : null,
+            NativeSheet = NativeSheet,
+            NativePage = NativePage,
+            NativeUpload = NativeUpload,
+            NativeAtlas = NativeAtlas,
+            RequestedVariant = RequestedVariant,
+            NativeVariants = NativeVariants,
+            ProjectNativeVariant = ProjectNativeVariant,
+            OriginalForAuthoring = OriginalForAuthoring is { } originalValue ? () => originalValue().SelectNativePalette(slot) : null,
+            ResolvedForAuthoring = preserveResolvedForAuthoring && ResolvedForAuthoring is { } resolvedValue ? () => resolvedValue().SelectNativePalette(slot) : null
+        };
+    }
 }
 
 /// <summary>Image and logical canvas are published as a single value. Pixels are already colored.</summary>
@@ -161,6 +182,7 @@ public sealed record TextureReplacement(PixelImage Image, string Provenance, int
 {
     public TextureAnimation? Animation { get; init; }
     public TextureNativeBattleSampling? NativeBattleSampling { get; init; }
+    public TexturePaletteVariants<TextureReplacement>? NativePaletteVariants { get; init; }
 }
 
 public sealed record TextureValue(PixelImage Image, int LogicalWidth, int LogicalHeight, string Provenance, IReadOnlyList<PixelImage>? MipLevels = null, IReadOnlyDictionary<string, PixelImage>? Variants = null)
@@ -169,6 +191,9 @@ public sealed record TextureValue(PixelImage Image, int LogicalWidth, int Logica
     public bool IsModReplacement { get; init; }
     public TextureAnimation? Animation { get; init; }
     public TextureNativeBattleSampling? NativeBattleSampling { get; init; }
+    public TexturePaletteVariants<TextureValue>? NativePaletteVariants { get; init; }
+
+    public TextureValue SelectNativePalette(int slot) => NativePaletteVariants?.Select(slot) ?? this;
 }
 
 public interface ITextureReplacementResolver
@@ -221,13 +246,33 @@ public sealed class OrderedTextureResolver(params ITextureReplacementResolver[] 
 
     public TextureReplacement? Resolve(TextureBuildContext context)
     {
-        foreach (ITextureReplacementResolver resolver in resolvers)
+        return ResolveFrom(0);
+
+        TextureReplacement? ResolveFrom(int start)
         {
-            if (resolver.Resolve(context) is { } replacement)
+            for (int index = start; index < resolvers.Length; index++)
             {
-                return replacement;
+                if (resolvers[index].Resolve(context) is not { } replacement)
+                {
+                    continue;
+                }
+                if (replacement.NativePaletteVariants is not { } variants)
+                {
+                    return replacement;
+                }
+                int next = index + 1;
+                Lazy<TextureReplacement?> lower = new(() => ResolveFrom(next));
+                return replacement with { NativePaletteVariants = new(slot =>
+                {
+                    if (variants.Select(slot) is { } selected)
+                    {
+                        return selected;
+                    }
+                    TextureReplacement? fallback = lower.Value;
+                    return fallback?.NativePaletteVariants is { } lowerVariants ? lowerVariants.Select(slot) : fallback;
+                }) };
             }
+            return null;
         }
-        return null;
     }
 }

@@ -193,6 +193,12 @@ public sealed partial class FieldRenderer
             backgroundActorOffset = this.actorScrollOffset;
             backgroundHardwareLayout = TriangleRenderer is not null;
         }
+        if (CollectVisibleBackground())
+        {
+            RefreshBackgroundTextures(force: true);
+            PrepareBackgroundRasters(this.backgroundScrollOffsets, nativeWrapFrame, jitter, cameraIndex);
+            CollectVisibleBackground();
+        }
         PrepareInspectionBackdrop(camera);
         PrepareSceneView(camera, backgroundVisible);
         camera = InspectionCamera ?? camera;
@@ -212,30 +218,6 @@ public sealed partial class FieldRenderer
             DrawCustomScene(backdrop: true);
             FlushDeferredDraws();
             QueueLightingReceivers();
-            visibleBackground.Clear();
-            foreach (int head in backgroundDepthHeads)
-            {
-                for (int index = head; index >= 0; index = renderBackground[index].PreviousAtDepth)
-                {
-                    TileRaster raster = renderBackground[index];
-                    BackgroundTile tile = raster.Tile;
-                    int state = backgroundStates.GetValueOrDefault(tile.AnimationId, -1);
-                    bool selected = tile.Draw && (tile.AnimationId == 255 || tile.AnimationState == state);
-                    if (backgroundTileVisibility?.TryGetValue(tile, out bool tileVisible) == true)
-                    {
-                        selected = tileVisible;
-                    }
-                    if (backgroundVisibility?.TryGetValue(new(tile.Layer, tile.AnimationId, tile.AnimationState), out bool overrideVisible) == true)
-                    {
-                        selected = overrideVisible;
-                    }
-                    if (!ShouldDrawBackgroundTiles || !backgroundVisible || hiddenBackgroundModules?.Contains(tile.AnimationId) == true || !selected)
-                    {
-                        continue;
-                    }
-                    visibleBackground.Add(raster);
-                }
-            }
             PrepareSubtractivePalettes(visibleBackground);
             foreach (TileRaster raster in visibleBackground)
             {
@@ -285,6 +267,37 @@ public sealed partial class FieldRenderer
             revealedSparks.Clear();
         }
         return pixels;
+
+        bool CollectVisibleBackground()
+        {
+            bool paletteImagesChanged = false;
+            visibleBackground.Clear();
+            foreach (int head in backgroundDepthHeads)
+            {
+                for (int index = head; index >= 0; index = renderBackground[index].PreviousAtDepth)
+                {
+                    TileRaster raster = renderBackground[index];
+                    BackgroundTile tile = raster.Tile;
+                    int state = backgroundStates.GetValueOrDefault(tile.AnimationId, -1);
+                    bool selected = tile.Draw && (tile.AnimationId == 255 || tile.AnimationState == state);
+                    if (backgroundTileVisibility?.TryGetValue(tile, out bool tileVisible) == true)
+                    {
+                        selected = tileVisible;
+                    }
+                    if (backgroundVisibility?.TryGetValue(new(tile.Layer, tile.AnimationId, tile.AnimationState), out bool overrideVisible) == true)
+                    {
+                        selected = overrideVisible;
+                    }
+                    if (!ShouldDrawBackgroundTiles || !backgroundVisible || hiddenBackgroundModules?.Contains(tile.AnimationId) == true || !selected)
+                    {
+                        continue;
+                    }
+                    paletteImagesChanged |= SelectNativePaletteImage(tile);
+                    visibleBackground.Add(raster);
+                }
+            }
+            return paletteImagesChanged;
+        }
     }
 
     private static bool ValidRgb(Vector3 color, bool whole)
@@ -475,7 +488,7 @@ public sealed partial class FieldRenderer
         Vector2 origin = new(ProjectBackgroundX(tile.X, scrollOffset.X), offsetY + (tile.Y + drawingOrigin.Y + scrollOffset.Y) * verticalScale);
         Vector2 end = new(ProjectBackgroundX(tile.X + 16, scrollOffset.X), offsetY + (tile.Y + 16 + drawingOrigin.Y + scrollOffset.Y) * verticalScale);
         Vector2 samplingSize = new(16 * scale, 16 * verticalScale);
-        TileRaster raster = new(tile, [], []) { Origin = origin, End = end, SamplingSize = samplingSize, Clip = clip, Depth = depth };
+        TileRaster raster = new(tile, [], []) { Origin = origin, End = end, SamplingSize = samplingSize, Clip = clip, Depth = depth, SourceWidth = ResolveBackgroundImage(tile).Width, SourceHeight = ResolveBackgroundImage(tile).Height };
         return pixels.Length > 0 && (TriangleRenderer is null || prepareSoftware) ? PrepareSoftwareTileRaster(raster, scrollOffset, rasterLeft, rasterRight) : raster;
     }
 
@@ -528,7 +541,7 @@ public sealed partial class FieldRenderer
     private void DrawTile(TileRaster raster, bool translucentPass = false)
     {
         BackgroundTile tile = raster.Tile;
-        PixelImage image = tile.ResolvedImage;
+        PixelImage image = ResolveBackgroundImage(tile);
         bool subtractive = UsesSubtractivePalette(tile);
         if (subtractive && !translucentPass)
         {
@@ -621,8 +634,8 @@ public sealed partial class FieldRenderer
     private readonly record struct RasterRun(int Start, int End, int Source);
     private readonly record struct TileRaster(BackgroundTile Tile, RasterRun[] Columns, RasterRun[] Rows)
     {
-        public int SourceWidth { get; } = Tile.ResolvedImage.Width;
-        public int SourceHeight { get; } = Tile.ResolvedImage.Height;
+        public int SourceWidth { get; init; } = Tile.ResolvedImage.Width;
+        public int SourceHeight { get; init; } = Tile.ResolvedImage.Height;
         public float Depth { get; init; }
         public int PreviousAtDepth { get; init; }
         public Vector2 Origin { get; init; }

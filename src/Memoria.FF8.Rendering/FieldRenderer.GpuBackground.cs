@@ -15,7 +15,7 @@ public sealed partial class FieldRenderer
         {
             SharedBackgroundAtlas?.Restore(this);
         }
-        PixelImage image = subtractive ? SubtractiveImage(tile) : tile.ResolvedImage;
+        PixelImage image = subtractive ? SubtractiveImage(tile) : ResolveBackgroundImage(tile);
         if (backgroundAtlas.TryGetValue(image, out BackgroundAtlasRegion region))
         {
             return region;
@@ -53,7 +53,7 @@ public sealed partial class FieldRenderer
             }
             var regions = BackgroundTextureAtlas.Build(renderer.BackgroundAtlasImages());
             PixelImage[] images = regions.Values.Select(region => region.Image)
-                .Concat(field.Background.Where(tile => tile.PreparedColorLayer).Select(tile => tile.ResolvedImage))
+                .Concat(field.Background.Where(tile => tile.PreparedColorLayer).Select(tile => renderer.ResolveBackgroundImage(tile)))
                 .Distinct<PixelImage>(ReferenceEqualityComparer.Instance).ToArray();
             if (images.Sum(ImageBytes) > MaximumPreparedBytes)
             {

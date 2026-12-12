@@ -662,6 +662,7 @@ internal sealed partial class GameWorld : IDisposable
             Events.ValidateNativeBattleFieldRegistrationMemory(memory);
         }
         Field = next;
+        fieldPaletteSlots = new();
         IDisposable? previousLease = activeFieldLease;
         activeFieldLease = lease;
         previousLease?.Dispose();
@@ -687,9 +688,11 @@ internal sealed partial class GameWorld : IDisposable
     internal bool AllocateSoftwareFieldFramebuffer { get; init; } = true;
     internal PixelBounds? FieldContentBounds => renderer?.ContentBounds;
 
+    private NativeFieldPaletteSlots fieldPaletteSlots = new();
+
     private FieldRenderer CreateFieldRenderer(FieldAssets field, int width, int height)
     {
-        return new(field, width, height, AllocateSoftwareFieldFramebuffer) { SharedBackgroundAtlas = backgroundAtlases };
+        return new(field, width, height, AllocateSoftwareFieldFramebuffer) { SharedBackgroundAtlas = backgroundAtlases, NativePaletteSlots = fieldPaletteSlots };
     }
 
     public bool SetRenderSize(int width, int height)

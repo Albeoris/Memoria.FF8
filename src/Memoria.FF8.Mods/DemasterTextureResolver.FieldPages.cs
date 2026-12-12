@@ -9,7 +9,7 @@ public sealed partial class DemasterTextureResolver
 {
     private const string FieldPageLayout = "native-field-background-page";
     private const string FieldPagePrefix = "textures/field_bg/";
-    private static readonly Regex fieldPageTarget = new(@"\Atextures/field_bg/(?<prefix>[a-z0-9_]{2})/(?<map>[a-z0-9_]{2,})/\k<map>_(?<page>0|[1-9]|1[0-5])(?:_(?<palette>0|[1-9]|1[0-5]))?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex fieldPageTarget = new(@"\Atextures/field_bg/(?<prefix>[a-z0-9_]{2})/(?<map>[a-z0-9_]{2,})/\k<map>_(?<page>0|[1-9]|1[0-5])(?:_(?<palette>0|[1-9][0-9]{0,2}))?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private TextureReplacement? ResolveFieldPage(TextureBuildContext context)
     {
@@ -17,7 +17,23 @@ public sealed partial class DemasterTextureResolver
         {
             return null;
         }
-        foreach (string path in FieldBackgroundCandidates(map, nativePage, address.Palette))
+        if (address.FieldPaletteSlot == -1)
+        {
+            if (!fieldPageOwners.Contains((map, nativePage)))
+            {
+                return null;
+            }
+            return new(context.Original, context.Source.Id, 16, 16)
+            {
+                NativePaletteVariants = new(slot => ResolveFieldPage(context, map, nativePage, address, slot))
+            };
+        }
+        return ResolveFieldPage(context, map, nativePage, address, address.FieldPaletteSlot ?? address.Palette);
+    }
+
+    private TextureReplacement? ResolveFieldPage(TextureBuildContext context, string map, int nativePage, TextureSourceAddress address, int paletteSlot)
+    {
+        foreach (string path in FieldBackgroundCandidates(map, nativePage, paletteSlot))
         {
             ModFile? file = catalog.FindAll(ModFormat.Demaster, path).FirstOrDefault();
             if (file is null)
@@ -129,6 +145,6 @@ public sealed partial class DemasterTextureResolver
         }
         int page = int.Parse(match.Groups["page"].ValueSpan, CultureInfo.InvariantCulture);
         int? palette = match.Groups["palette"].Success ? int.Parse(match.Groups["palette"].ValueSpan, CultureInfo.InvariantCulture) : null;
-        return (map.ToLowerInvariant(), page + 16, palette);
+        return palette > 255 ? null : (map.ToLowerInvariant(), page + 16, palette);
     }
 }

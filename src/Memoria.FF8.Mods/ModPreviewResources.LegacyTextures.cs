@@ -21,7 +21,7 @@ public static partial class ModPreviewResources
         }
         if (DemasterTextureResolver.DescribeFieldPageTarget(stem) is { } field)
         {
-            return new($"field/{field.Map}/{field.Map}.mim", Palette: field.Palette, Field: field.Map, NativeMember: $"page/{field.NativePage}");
+            return new($"field/{field.Map}/{field.Map}.mim", Field: field.Map, NativeMember: $"page/{field.NativePage}", FieldPaletteSlot: field.Palette);
         }
         if (DemasterTextureResolver.DescribeWorldTerrainTarget(stem) is { } terrain)
         {

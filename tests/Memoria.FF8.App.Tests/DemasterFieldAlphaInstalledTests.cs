@@ -52,7 +52,7 @@ public sealed class DemasterFieldAlphaInstalledTests
         }
         resources.Prepare(new DemasterTextureResolver(new(1, [], pages.Values.ToArray()))).Commit();
         AssertAdditiveCoverage(field, layout, pages);
-        Assert.True(tile.Texture!.Value.IsReplacement);
+        Assert.True(Selected(tile).IsReplacement);
 
         PixelImage rawCrop = new(16 * scale, 16 * scale);
         for (int row = 0; row < rawCrop.Height; row++)
@@ -78,11 +78,11 @@ public sealed class DemasterFieldAlphaInstalledTests
                 continue;
             }
             BackgroundTile tile = field.Background[i];
-            Assert.True(tile.Blend && tile.Texture!.Value.IsReplacement);
+            Assert.True(tile.Blend && Selected(tile).IsReplacement);
             Assert.DoesNotContain(tile.Image.Pixels, color => color.A == 255);
             PixelImage image = images[record.TextureId];
             int scale = image.Width / 256;
-            PixelImage resolved = tile.ResolvedImage;
+            PixelImage resolved = Selected(tile).Image;
             Assert.Equal((16 * scale, 16 * scale), (resolved.Width, resolved.Height));
             for (int y = 0; y < resolved.Height; y++)
             {
@@ -94,6 +94,13 @@ public sealed class DemasterFieldAlphaInstalledTests
                 }
             }
         }
+    }
+
+    private static TextureValue Selected(BackgroundTile tile)
+    {
+        TextureValue source = tile.Texture!.Value;
+        // These fixtures provide only plain pages, so every native slot selects the same artwork.
+        return source.NativePaletteVariants?.Select(0) ?? source;
     }
 
     private static void AssertRendered(FieldAssets field, BackgroundTile tile, int sampleX, int sampleY, int scale, Rgba32 backdrop, Rgba32 expected, GpuTriangleRenderer gpu)

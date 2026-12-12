@@ -1,4 +1,4 @@
-using Albeoris.Games.FF8.FlArchives;
+﻿using Albeoris.Games.FF8.FlArchives;
 using Albeoris.Games.FF8.FlArchives.Abstractions;
 using Albeoris.Games.FF8.Imaging.Map;
 using Albeoris.Games.FF8.Imaging.Mim;
@@ -362,8 +362,8 @@ public sealed partial class GameAssets : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             MapTile tile = map.Tiles[index];
-            tiles[index] = new BackgroundTile(tile.X, tile.Y, unchecked((ushort)tile.Z), tile.Parameter, tile.State, tile.PackedLayer >> 1, tile.BlendMode, ((tile.PackedTexture >> 5) & 3) != 0, (tile.PackedTexture & 0x10) != 0, FieldBackgroundTileDecoder.Decode(mim, tile)) { PackedPalette = tile.PackedPalette, IndexedSource = FieldBackgroundTileDecoder.IndexedSource(mim, tile) };
-            backgroundTextures[index] = new(new TextureKey(backgroundOwner, $"tile/{index}", tile.PaletteId), FieldBackgroundTileDecoder.SourceRegion(tile), FieldBackgroundTileDecoder.Address(backgroundOwner, tile, mim), atlas[index]);
+            tiles[index] = new BackgroundTile(tile.X, tile.Y, unchecked((ushort)tile.Z), tile.Parameter, tile.State, tile.PackedLayer >> 1, tile.BlendMode, ((tile.PackedTexture >> 5) & 3) != 0, (tile.PackedTexture & 0x10) != 0, FieldBackgroundTileDecoder.Decode(mim, tile)) { PackedPalette = tile.PackedPalette, NativeTexturePage = (ushort)(tile.PackedTexture | tile.Unknown << 8), IndexedSource = FieldBackgroundTileDecoder.IndexedSource(mim, tile) };
+            backgroundTextures[index] = new(new TextureKey(backgroundOwner, $"tile/{index}", tile.PaletteId), FieldBackgroundTileDecoder.SourceRegion(tile), FieldBackgroundTileDecoder.Address(backgroundOwner, tile, mim) with { FieldPaletteSlot = -1 }, atlas[index]);
         }
         byte[] one = loadModels ? Read(archivePath, "chara.one") : [];
         List<NativeFieldOneModelEntry> nativeDirectory = [];

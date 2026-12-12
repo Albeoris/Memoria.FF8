@@ -12,7 +12,7 @@ public sealed partial class FieldRenderer
         {
             return;
         }
-        PixelImage image = raster.Tile.ResolvedImage;
+        PixelImage image = ResolveBackgroundImage(raster.Tile);
         for (int y = raster.Rows[0].Start; y < raster.Rows[^1].End; y++)
         {
             for (int x = raster.Columns[0].Start; x < raster.Columns[^1].End; x++)

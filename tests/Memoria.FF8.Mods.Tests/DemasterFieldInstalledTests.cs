@@ -68,9 +68,9 @@ public sealed class DemasterFieldInstalledTests
                 {
                     reason = "not-native-field-page-filename";
                 }
-                else if (page > 15 || palette > 15)
+                else if (page > 15 || palette > 255)
                 {
-                    reason = "outside-native-page-or-palette-domain";
+                    reason = "outside-native-page-or-palette-slot-domain";
                 }
                 else if (!names.Contains(name))
                 {
@@ -96,10 +96,10 @@ public sealed class DemasterFieldInstalledTests
                         reason = "source-map-resource-absent";
                     }
                 }
-                (MapTile tile, int index)[] contexts = reason is null ? currentMap!.Tiles.Select((tile, index) => (tile, index)).Where(item => item.tile.TextureId == page && (palette is null || item.tile.PaletteId == palette)).ToArray() : [];
+                (MapTile tile, int index)[] contexts = reason is null ? currentMap!.Tiles.Select((tile, index) => (tile, index)).Where(item => item.tile.TextureId == page && (palette is null || ModPreviewResources.CanAddressFieldPaletteSlot(item.tile, palette.Value))).ToArray() : [];
                 if (reason is null && contexts.Length == 0)
                 {
-                    reason = "no-source-map-page-palette-context";
+                    reason = "no-addressable-source-page-depth-slot-context";
                 }
                 if (reason is not null)
                 {
@@ -112,7 +112,7 @@ public sealed class DemasterFieldInstalledTests
                 ResourceKey owner = new($"field/{name}/{name}.mim");
                 TextureBuildContext context = new(new(owner, $"tile/{selectedIndex}", selectedTile.PaletteId), descriptor, 1, "classic-field-tile", 16, 16, () => throw new InvalidOperationException("Native page lookup must not decode original pixels."), new(BitsPerPixel: selectedTile.Uses8BitIndices ? 8 : 4))
                 {
-                    NativeAlias = FieldBackgroundTileDecoder.Address(owner, selectedTile)
+                    NativeAlias = FieldBackgroundTileDecoder.Address(owner, selectedTile) with { FieldPaletteSlot = palette }
                 };
                 DemasterTextureResolver resolver = new(new(1, [], [file]));
                 TextureReplacement replacement = Assert.IsType<TextureReplacement>(resolver.Resolve(context));
@@ -131,11 +131,11 @@ public sealed class DemasterFieldInstalledTests
                 }
                 selectedCount++;
                 contextCount += contexts.Length;
-                files.Add(new { path = relative, role = "selected", sourceField = name, page, palette, sourceContextCount = contexts.Length, tileIndex = selectedIndex, sourceU = selectedTile.SourceX, sourceV = selectedTile.SourceY, tileX = selectedTile.X, tileY = selectedTile.Y, sourcePalette = selectedTile.PaletteId });
+                files.Add(new { path = relative, role = "addressable-artwork", sourceField = name, page, nativePaletteSlot = palette, candidateSourceTileCount = contexts.Length, executionVisibilityVerified = false, tileIndex = selectedIndex, sourceU = selectedTile.SourceX, sourceV = selectedTile.SourceY, tileX = selectedTile.X, tileY = selectedTile.Y, sourcePalette = selectedTile.PaletteId, replacement.Provenance });
                 GC.KeepAlive(decoded);
             }
             Assert.True(files.Count > 0, "The configured package contains no images or MAP companions.");
-            evidence.Add(new { packageId, selectedCount, sourceContextCount = contextCount, unusedReasons = unused, files });
+            evidence.Add(new { packageId, addressableArtworkCount = selectedCount, candidateSourceTileCount = contextCount, executionVisibilityVerified = false, unusedReasons = unused, files });
         }
         WriteEvidence("field-installed-coverage.json", new { sourceEdition = source.Descriptor.Edition.ToString(), sourceLanguage = source.Descriptor.Language, decodedCount, packages = evidence });
         Assert.True(decodedCount > 0);

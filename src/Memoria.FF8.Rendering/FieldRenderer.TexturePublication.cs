@@ -9,10 +9,10 @@ public sealed partial class FieldRenderer
 {
     private PixelImage[] backgroundSources;
 
-    private bool RefreshBackgroundTextures()
+    private bool RefreshBackgroundTextures(bool force = false)
     {
         long generation = backgroundPublication?.Generation ?? 0;
-        if (generation == backgroundTextureGeneration)
+        if (!force && generation == backgroundTextureGeneration)
         {
             return false;
         }
@@ -22,7 +22,7 @@ public sealed partial class FieldRenderer
         {
             TileRaster raster = background[index];
             BackgroundTile tile = raster.Tile;
-            PixelImage image = tile.ResolvedImage;
+            PixelImage image = ResolveBackgroundImage(tile);
             if (!ReferenceEquals(backgroundSources[index], image))
             {
                 backgroundSources[index] = image;
@@ -54,11 +54,11 @@ public sealed partial class FieldRenderer
     /// <summary>Prepare background pages for the pending replacement images.</summary>
     public PreparedFieldTextures? PrepareTexturePublication(IReadOnlyDictionary<TextureKey, TextureValue> changed)
     {
-        if (!background.Any(raster => raster.Tile.Texture?.TextureKey is { } key && changed.TryGetValue(key, out TextureValue? replacement) && !ReferenceEquals(raster.Tile.ResolvedImage, replacement.Image)))
+        PixelImage[] sources = background.Select(raster => raster.Tile.Texture?.TextureKey is { } key && changed.TryGetValue(key, out TextureValue? replacement) ? SelectBackgroundImage(raster.Tile, replacement) : ResolveBackgroundImage(raster.Tile)).ToArray();
+        if (sources.AsSpan().SequenceEqual(backgroundSources))
         {
             return null;
         }
-        PixelImage[] sources = background.Select(raster => raster.Tile.Texture?.TextureKey is { } key && changed.TryGetValue(key, out TextureValue? replacement) ? replacement.Image : raster.Tile.ResolvedImage).ToArray();
         Dictionary<(PixelImage Image, FieldBackgroundIndexedSource? Source, ushort Clut), PixelImage> subtractive = [];
         List<PixelImage> all = [];
         for (int index = 0; index < background.Length; index++)

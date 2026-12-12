@@ -98,6 +98,10 @@ internal sealed partial class RecreateGame
             keys.UnionWith(field.Background.Select(tile => tile.Texture?.TextureKey).OfType<TextureKey>());
         }
         textureScene = sampled.Concat(resourceHost.Resources.CaptureTextureSources(keys)).GroupBy(snapshot => snapshot.Target).Select(group => group.First()).ToArray();
+        if (session.State.Scene == SceneKind.Field && ActiveBattle is null && world is not null)
+        {
+            textureScene = world.BindPresentedFieldTextureSources(textureScene);
+        }
         HashSet<TextureTarget> contributors = sampled.Select(snapshot => snapshot.Target).ToHashSet();
         textureSceneCompanions.Clear();
         textureSceneCompanions.UnionWith(textureScene.Where(snapshot => !contributors.Contains(snapshot.Target)).Select(snapshot => snapshot.Target));

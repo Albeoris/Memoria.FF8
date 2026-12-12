@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Albeoris.Games.FF8.Imaging;
+using Albeoris.Games.FF8.Imaging.Map;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Resources;
 
@@ -59,7 +60,7 @@ public static partial class ModPreviewResources
         else if (file.Format == ModFormat.Demaster && FindDemasterTextureTarget(file.RelativePath) is { } demaster)
         {
             legacyTarget = demaster;
-            replacement = new DemasterTextureResolver(package);
+            replacement = new DemasterTextureResolver(demaster is { Field: not null, NativeMember: not null } ? new(package.Generation, package.Packages, [file]) : package);
         }
         else
         {
@@ -115,14 +116,27 @@ public static partial class ModPreviewResources
 
         if (legacyTarget is not null && legacyTarget.Address(resources.ResourceLanguage) is { } address)
         {
+            MapFile? fieldMap = legacyTarget is { Field: { } map, NativeMember: not null, FieldPaletteSlot: not null } ? MapFile.Read(resources.Read(new($"field/{map}/{map}.map"))) : null;
             if (assets.LoadAddressableCatalogTextureUnit(address) is { } unit)
             {
                 foreach (TextureBuildContext context in unit)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if ((textureMember is null || context.Key.Subresource == textureMember) && legacyTarget.Matches(TextureTarget.FromContext(context), context.Layout)
-                        && (legacyTarget.NativeMember is null || context.NativeAlias?.Subresource == legacyTarget.NativeMember)
-                        && CompareContext(context, textureMember is null ? DescribeTextureContext(context) : DescribeTextureAtlasMember(textureMember), assets) is { } comparison)
+                    if (textureMember is not null && context.Key.Subresource != textureMember || !legacyTarget.Matches(TextureTarget.FromContext(context), context.Layout) || legacyTarget.NativeMember is not null && context.NativeAlias?.Subresource != legacyTarget.NativeMember)
+                    {
+                        continue;
+                    }
+                    if (fieldMap is not null)
+                    {
+                        if (!context.Key.Subresource.StartsWith("tile/", StringComparison.Ordinal) || !int.TryParse(context.Key.Subresource.AsSpan(5), out int tileIndex) || (uint)tileIndex >= fieldMap.Tiles.Count || !CanAddressFieldPaletteSlot(fieldMap.Tiles[tileIndex], legacyTarget.FieldPaletteSlot!.Value))
+                        {
+                            continue;
+                        }
+                    }
+                    int? slot = legacyTarget.Field is not null && legacyTarget.NativeMember is not null ? legacyTarget.FieldPaletteSlot ?? 0 : null;
+                    TextureBuildContext? selectedContext = SelectFieldPreviewSlot(context, slot);
+                    TextureBuildContext captionContext = legacyTarget is { Field: not null, NativeMember: not null, FieldPaletteSlot: null } ? context : selectedContext ?? context;
+                    if (selectedContext is not null && CompareContext(selectedContext, textureMember is null ? DescribeTextureContext(captionContext) : DescribeTextureAtlasMember(textureMember), assets) is { } comparison)
                     {
                         return comparison;
                     }
@@ -301,7 +315,7 @@ public static partial class ModPreviewResources
             {
                 return null;
             }
-            if (fieldAssets is not null && renderField is not null && context.Layout == "classic-field-tile" && CompareField(fieldAssets, context.Key.Owner.Path.Split('/')[1], renderField) is { } field)
+            if (fieldAssets is not null && renderField is not null && context.Layout == "classic-field-tile" && legacyTarget?.NativeMember is null && CompareField(fieldAssets, context.Key.Owner.Path.Split('/')[1], renderField) is { } field)
             {
                 return field;
             }
@@ -470,7 +484,31 @@ public static partial class ModPreviewResources
         };
     }
 
-    private static string DescribeTextureContext(TextureBuildContext context) => $"{Path.GetFileNameWithoutExtension(context.Key.Owner.Path)} / {context.Key.Subresource} / palette {context.Key.Palette}";
+    internal static TextureBuildContext? SelectFieldPreviewSlot(TextureBuildContext context, int? slot)
+    {
+        if (slot is null)
+        {
+            return context;
+        }
+        if (context.Layout != "classic-field-tile" || context.NativeAlias is null)
+        {
+            return null;
+        }
+        return context.WithNativePaletteSlot(slot.Value, preserveResolvedForAuthoring: false);
+    }
+
+    internal static bool CanAddressFieldPaletteSlot(MapTile tile, int slot)
+    {
+        int page = tile.PackedTexture | tile.Unknown << 8;
+        int depth = page >> 7 & 3;
+        if (depth == 2)
+        {
+            return slot == 0;
+        }
+        return depth <= 1 && slot >= 0 && slot < (depth == 0 ? 256 : 32) && ((slot & 1) == 0 || (page >> 5 & 3) == 2);
+    }
+
+    private static string DescribeTextureContext(TextureBuildContext context) => $"{Path.GetFileNameWithoutExtension(context.Key.Owner.Path)} / {context.Key.Subresource} / palette {context.Key.Palette}" + (context.NativeAlias?.FieldPaletteSlot is >= 0 and var slot ? $" / native palette slot {slot}" : "");
 
     private sealed record JunctionFieldMaterial(string Kind, string Name, int Slot);
 
@@ -484,7 +522,7 @@ public static partial class ModPreviewResources
         return match.Success && int.TryParse(match.Groups[3].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out int slot) ? new(match.Groups[1].Value, match.Groups[2].Value, slot) : null;
     }
 
-    private sealed record LegacyTextureTarget(string Owner, string? Member = null, int? Palette = null, string? Field = null, string? Model = null, string? Layout = null, int? ModelPalette = null, IReadOnlyList<string>? Members = null, string? NativeMember = null, TextureKey? Effect = null)
+    private sealed record LegacyTextureTarget(string Owner, string? Member = null, int? Palette = null, string? Field = null, string? Model = null, string? Layout = null, int? ModelPalette = null, IReadOnlyList<string>? Members = null, string? NativeMember = null, TextureKey? Effect = null, int? FieldPaletteSlot = null)
     {
         public TextureTarget? Address(string language)
         {

@@ -158,7 +158,7 @@ public sealed partial class ResourceService : IResourceChangeFeed, IResourceLang
         {
             return new(context.Original, context.LogicalWidth, context.LogicalHeight, context.Source.Id, Variants: context.NativeVariants?.Invoke());
         }
-        return new(replacement.Image, replacement.LogicalWidth, replacement.LogicalHeight, replacement.Provenance, replacement.MipLevels, replacement.Variants) { IsReplacement = true, Animation = replacement.Animation, NativeBattleSampling = replacement.NativeBattleSampling };
+        return BuildTextureValue(context, replacement, false, _ => new(context.Original, context.LogicalWidth, context.LogicalHeight, context.Source.Id));
     }
 
     public IReadOnlyList<EncodedResource> CaptureEncodedResources() => Volatile.Read(ref published).Encoded.Values.ToArray();
@@ -188,7 +188,7 @@ public sealed partial class ResourceService : IResourceChangeFeed, IResourceLang
             }
         }
         Publication current = Volatile.Read(ref published);
-        IEnumerable<TextureKey> used = current.Values.Where(pair => presented.Contains(pair.Value.Image) || pair.Value.MipLevels?.Any(presented.Contains) == true || pair.Value.Variants?.Values.Any(presented.Contains) == true || pair.Value.Animation?.Frames.Any(presented.Contains) == true).Select(pair => pair.Key);
+        IEnumerable<TextureKey> used = current.Values.Where(pair => presented.Contains(pair.Value.Image) || pair.Value.MipLevels?.Any(presented.Contains) == true || pair.Value.Variants?.Values.Any(presented.Contains) == true || pair.Value.Animation?.Frames.Any(presented.Contains) == true || pair.Value.NativePaletteVariants?.MaterializedValues.Any(value => presented.Contains(value.Image) || value.MipLevels?.Any(presented.Contains) == true) == true).Select(pair => pair.Key);
         List<TextureSourceSnapshot> captured = [.. CaptureTextureSources(used)];
         foreach (var image in presented)
         {
@@ -825,8 +825,42 @@ public sealed partial class ResourceService : IResourceChangeFeed, IResourceLang
         {
             return null;
         }
-        TextureValue value = new(replacement.Image, replacement.LogicalWidth, replacement.LogicalHeight, replacement.Provenance, replacement.MipLevels, replacement.Variants) { IsReplacement = true, IsModReplacement = modReplacement is not null, Animation = replacement.Animation, NativeBattleSampling = replacement.NativeBattleSampling };
+        TextureValue value = BuildTextureValue(context, replacement, modReplacement is not null, slot =>
+        {
+            TextureValue installed = ResolveOriginalBase(context);
+            return installed.NativePaletteVariants?.Select(slot) ?? installed;
+        });
         return context.RequestedVariant is { } variant && value.Variants is { } variants && variants.TryGetValue(variant, out var image) ? value with { Image = image, MipLevels = null, Animation = null } : value;
+    }
+
+    private TextureValue BuildTextureValue(TextureBuildContext context, TextureReplacement replacement, bool isModReplacement, Func<int, TextureValue> fallback)
+    {
+        if (replacement.NativePaletteVariants is { } variants)
+        {
+            return new(context.Original, context.LogicalWidth, context.LogicalHeight, context.Source.Id)
+            {
+                NativePaletteVariants = new(slot =>
+                {
+                    try
+                    {
+                        TextureReplacement? selected = variants.Select(slot);
+                        return selected is null ? fallback(slot) : BuildTextureValue(context, selected, isModReplacement, fallback);
+                    }
+                    catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
+                    {
+                        ReportReplacementFailure(context.Key, exception);
+                        return fallback(slot);
+                    }
+                })
+            };
+        }
+        return new(replacement.Image, replacement.LogicalWidth, replacement.LogicalHeight, replacement.Provenance, replacement.MipLevels, replacement.Variants)
+        {
+            IsReplacement = true,
+            IsModReplacement = isModReplacement,
+            Animation = replacement.Animation,
+            NativeBattleSampling = replacement.NativeBattleSampling
+        };
     }
 
     private void BindInstalledOriginalReaders(TextureBuildContext context)

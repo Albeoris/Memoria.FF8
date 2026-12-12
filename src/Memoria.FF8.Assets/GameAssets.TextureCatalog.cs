@@ -463,7 +463,7 @@ public sealed partial class GameAssets
         MimFile mim = MimFile.Read(ReadTextureSource(owner));
         MapFile map = MapFile.Read(ReadTextureSource(new($"field/{field}/{field}.map")));
         IReadOnlyList<TextureSourceAddress> atlas = FieldBackgroundTileDecoder.AtlasAddresses(owner, map.Tiles);
-        return map.Tiles.Select((tile, index) => new TextureBuildContext(new(owner, $"tile/{index}", tile.PaletteId), resources.Source, resources.Get(owner).Revision, "classic-field-tile", MimFile.TileSize, MimFile.TileSize, () => FieldBackgroundTileDecoder.Decode(mim, tile), FieldBackgroundTileDecoder.SourceRegion(tile), encodedSource: resources.Get(owner)) { NativeAlias = FieldBackgroundTileDecoder.Address(owner, tile, mim), NativeSheet = atlas[index] }).ToArray();
+        return map.Tiles.Select((tile, index) => new TextureBuildContext(new(owner, $"tile/{index}", tile.PaletteId), resources.Source, resources.Get(owner).Revision, "classic-field-tile", MimFile.TileSize, MimFile.TileSize, () => FieldBackgroundTileDecoder.Decode(mim, tile), FieldBackgroundTileDecoder.SourceRegion(tile), encodedSource: resources.Get(owner)) { NativeAlias = FieldBackgroundTileDecoder.Address(owner, tile, mim) with { FieldPaletteSlot = -1 }, NativeSheet = atlas[index] }).ToArray();
     }
 
     private IReadOnlyList<TextureBuildContext> ReadCatalogTex(ResourceKey owner)

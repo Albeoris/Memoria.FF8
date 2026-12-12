@@ -117,7 +117,7 @@ internal sealed partial class GameWorld
         var (width, height) = outputSize ?? (renderWidth, renderHeight);
         if (movieRenderer is null || movieRendererField != currentField || movieRenderer.OutputWidth != width || movieRenderer.OutputHeight != height)
         {
-            movieRenderer = new FieldRenderer(currentField, width, height, nativeMovieViewport: true);
+            movieRenderer = new FieldRenderer(currentField, width, height, nativeMovieViewport: true) { NativePaletteSlots = fieldPaletteSlots };
             movieRendererField = currentField;
         }
         //4767B0's movie branch returns before47B980 submits the field fade packets.

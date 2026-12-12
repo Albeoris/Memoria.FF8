@@ -63,7 +63,7 @@ public sealed partial class FieldRenderer
 
     private PixelImage SubtractiveImage(BackgroundTile tile)
     {
-        PixelImage source = tile.ResolvedImage;
+        PixelImage source = ResolveBackgroundImage(tile);
         var key = (source, tile.IndexedSource, SubtractiveClut(tile));
         if (!subtractiveImages.TryGetValue(key, out PixelImage? image))
         {
@@ -81,7 +81,7 @@ public sealed partial class FieldRenderer
     {
         foreach (TileRaster raster in background)
         {
-            yield return raster.Tile.ResolvedImage;
+            yield return ResolveBackgroundImage(raster.Tile);
             if (UsesSubtractivePalette(raster.Tile))
             {
                 yield return SubtractiveImage(raster.Tile);

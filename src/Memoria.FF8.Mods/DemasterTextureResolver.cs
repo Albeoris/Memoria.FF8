@@ -17,10 +17,12 @@ public sealed partial class DemasterTextureResolver : ITextureReplacementResolve
     private const string WorldSetPrefix = "textures/world/dat/wmset/wmset_";
     private readonly ModCatalogSnapshot catalog;
     private readonly bool hasExplicitTextureLayouts;
+    private readonly HashSet<(string Map, int Page)> fieldPageOwners;
 
     public DemasterTextureResolver(ModCatalogSnapshot catalog)
     {
         this.catalog = catalog;
+        fieldPageOwners = catalog.Files.Where(file => file.Format == ModFormat.Demaster).Select(file => DescribeFieldPageTarget(Path.ChangeExtension(file.RelativePath, null))).Where(target => target is not null).Select(target => (target!.Value.Map, target.Value.NativePage)).ToHashSet();
         hasExplicitTextureLayouts = catalog.Files.Any(file => file.Format == ModFormat.Demaster && file.TextureLayout is not null);
     }
 
@@ -216,7 +218,7 @@ public sealed partial class DemasterTextureResolver : ITextureReplacementResolve
         }
         if (context.Layout == "classic-field-tile")
         {
-            return TryFieldPageAddress(context, out string map, out int nativePage, out _) ? FieldBackgroundCandidates(map, nativePage, context.Key.Palette) : Array.Empty<string>();
+            return TryFieldPageAddress(context, out string map, out int nativePage, out TextureSourceAddress address) && address.FieldPaletteSlot != -1 ? FieldBackgroundCandidates(map, nativePage, address.FieldPaletteSlot ?? context.Key.Palette) : Array.Empty<string>();
         }
         if (context.Layout == BattlePageLayout)
         {
@@ -281,7 +283,7 @@ public sealed partial class DemasterTextureResolver : ITextureReplacementResolve
     public static IReadOnlyList<string> FieldBackgroundCandidates(string map, int nativePage, int palette)
     {
         ValidateName(map);
-        if (map.Length < 2 || nativePage is < 16 or > 31 || palette is < 0 or > 15)
+        if (map.Length < 2 || nativePage is < 16 or > 31 || palette is < 0 or > 255)
         {
             throw new ArgumentOutOfRangeException(nameof(nativePage));
         }

@@ -27,7 +27,7 @@ public sealed class DemasterFieldInstalledTests
         Assert.True(world.EnsureField());
         world.SetRenderSize(640, 480);
         Assert.NotNull(world.Field);
-        Assert.Contains(world.Field!.Background, tile => tile.Texture?.Value.IsReplacement == true);
+        Assert.Contains(world.Field!.Background, tile => tile.Texture?.Value.NativePaletteVariants is not null || tile.Texture?.Value.IsReplacement == true);
         string stateHash = StateHash(session, world);
         byte[] enabled = world.Render(TimeSpan.Zero).ToArray();
         world.Render(TimeSpan.Zero, triangleRenderer: gpu);
@@ -81,26 +81,21 @@ public sealed class DemasterFieldInstalledTests
                 continue;
             }
             FieldAssets field = assets.LoadField(fieldId);
-            BackgroundTile[] addonTiles = field.Background.Where(tile => tile.Texture?.Value.Provenance.StartsWith(addonId + "/", StringComparison.Ordinal) == true).ToArray();
+            Dictionary<int, int> states = field.Background.Where(tile => tile.AnimationId != 255).GroupBy(tile => tile.AnimationId).ToDictionary(group => group.Key, group => group.First().AnimationState);
+            FieldRenderer renderer = new(field, 640, 480);
+            byte[] addon = renderer.Render(states, [], TimeSpan.Zero).ToArray();
+            BackgroundTile[] addonTiles = field.Background.Where(tile => renderer.ReadPresentedBackgroundTexture(tile)?.Provenance.StartsWith(addonId + "/", StringComparison.Ordinal) == true).ToArray();
             if (addonTiles.Length == 0)
             {
                 continue;
             }
-            Dictionary<int, int> states = field.Background.Where(tile => tile.AnimationId != 255).GroupBy(tile => tile.AnimationId).ToDictionary(group => group.Key, group => group.First().AnimationState);
-            // Prefer the source MAP state addressed by the actual addon, when animated.
-            foreach (BackgroundTile tile in addonTiles.Where(tile => tile.Draw && tile.AnimationId != 255))
-            {
-                states[tile.AnimationId] = tile.AnimationState;
-            }
-            FieldRenderer renderer = new(field, 640, 480);
-            byte[] addon = renderer.Render(states, [], TimeSpan.Zero).ToArray();
             renderer.TriangleRenderer = gpu;
             renderer.Render(states, [], TimeSpan.Zero);
             Color[] addonGpu = GpuTestDevice.Read(gpu.Target);
             fixture.Enable(addonId, false);
-            Assert.Contains(addonTiles, tile => tile.Texture!.Value.Provenance.StartsWith(baseId + "/", StringComparison.Ordinal));
             renderer.TriangleRenderer = null;
             byte[] original = renderer.Render(states, [], TimeSpan.Zero).ToArray();
+            Assert.Contains(addonTiles, tile => renderer.ReadPresentedBackgroundTexture(tile)!.Provenance.StartsWith(baseId + "/", StringComparison.Ordinal));
             renderer.TriangleRenderer = gpu;
             renderer.Render(states, [], TimeSpan.Zero);
             Color[] originalGpu = GpuTestDevice.Read(gpu.Target);

@@ -12,7 +12,7 @@ using Color = Microsoft.Xna.Framework.Color;
 namespace Memoria.FF8.App.Tests;
 
 [Collection("GPU rendering")]
-public sealed class DemasterFieldRenderingTests
+public sealed partial class DemasterFieldRenderingTests
 {
     private const string Stem = "textures/field_bg/te/testmap/testmap_0";
     private static readonly ResourceKey Owner = new("field/testmap/testmap.mim");
@@ -170,18 +170,19 @@ public sealed class DemasterFieldRenderingTests
         };
     }
 
-    private static BackgroundTile[] Register(ResourceService resources, MapTile[] map, Func<MapTile, PixelImage> original)
+    private static BackgroundTile[] Register(ResourceService resources, MapTile[] map, Func<MapTile, PixelImage> original, bool nativePaletteSlots = false)
     {
         return map.Select((tile, index) =>
         {
             PixelImage image = original(tile);
             TextureBuildContext context = new(new(Owner, $"tile/{index}", tile.PaletteId), Source, 1, "classic-field-tile", 16, 16, () => image)
             {
-                NativeAlias = FieldBackgroundTileDecoder.Address(Owner, tile)
+                NativeAlias = FieldBackgroundTileDecoder.Address(Owner, tile) with { FieldPaletteSlot = nativePaletteSlots ? -1 : null }
             };
             return new BackgroundTile(tile.X, tile.Y, tile.Z, tile.Parameter, tile.State, tile.PackedLayer >> 1, tile.BlendMode, ((tile.PackedTexture >> 5) & 3) != 0, (tile.PackedTexture & 0x10) != 0, image)
             {
                 PackedPalette = tile.PackedPalette,
+                NativeTexturePage = nativePaletteSlots ? (ushort)(tile.PackedTexture | tile.Unknown << 8) : null,
                 Texture = resources.GetTexture(context)
             };
         }).ToArray();

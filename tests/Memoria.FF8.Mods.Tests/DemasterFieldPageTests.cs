@@ -171,8 +171,8 @@ public sealed class DemasterFieldPageTests
     [Fact]
     public void InspectionRequiresPublishedLayoutAndCanonicalPagePaletteAndMapIdentity()
     {
-        string[] valid = [Stem + ".dds", Stem + "_0.png", Stem + "_15.png", "textures/field_bg/te/testmap/testmap_15_15.dds"];
-        string[] invalid = [Stem + "_16.png", Stem + "_01.png", Stem + "_frame.png", "textures/field_bg/xx/testmap/testmap_0.png", "textures/field_bg/te/testmap/other_0.png", "textures/field_bg/te/testmap/testmap_16.png", "textures/field_bg/te/testmap/testmap_00.png"];
+        string[] valid = [Stem + ".dds", Stem + "_0.png", Stem + "_15.png", Stem + "_16.png", Stem + "_255.png", "textures/field_bg/te/testmap/testmap_15_15.dds"];
+        string[] invalid = [Stem + "_256.png", Stem + "_01.png", Stem + "_frame.png", "textures/field_bg/xx/testmap/testmap_0.png", "textures/field_bg/te/testmap/other_0.png", "textures/field_bg/te/testmap/testmap_16.png", "textures/field_bg/te/testmap/testmap_00.png"];
         ModCatalogSnapshot catalog = new(1, [], valid.Concat(invalid).Select(path => new ModFile("Demaster/Field", ModFormat.Demaster, path, 1, () => throw new InvalidOperationException("Inspection must stay lazy."))).ToArray());
         DemasterInspection inspection = DemasterTextureResolver.Inspect(Source, catalog);
         Assert.Single(inspection.UsablePackageIds);

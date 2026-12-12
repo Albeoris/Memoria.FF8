@@ -13,13 +13,19 @@ internal sealed class AssetTextureScope(ResourceService? resources, bool measure
     private IReadOnlyDictionary<TextureKey, ResourceService.PreparedTexture>? preparedTextures = prepared;
     private Dictionary<ResourceKey, ResourceContent>? preparedSources;
     private long measuredGeneration = -1;
+    private long measuredPaletteGeneration = -1;
     private long measuredBytes;
 
     public int KeyCount => keys.Count;
 
     public long EstimateBytes()
     {
-        if (measured is null || resources is null || measuredGeneration == resources.CatalogGeneration)
+        if (measured is null || resources is null)
+        {
+            return measuredBytes;
+        }
+        long paletteGeneration = measured.Values.Sum(pair => pair.Handle.Value.NativePaletteVariants?.Generation ?? 0);
+        if (measuredGeneration == resources.CatalogGeneration && measuredPaletteGeneration == paletteGeneration)
         {
             return measuredBytes;
         }
@@ -29,6 +35,14 @@ internal sealed class AssetTextureScope(ResourceService? resources, bool measure
             images.Add(original);
             TextureValue value = handle.Value;
             images.Add(value.Image);
+            foreach (TextureValue palette in value.NativePaletteVariants?.MaterializedValues ?? [])
+            {
+                images.Add(palette.Image);
+                if (palette.MipLevels is { } paletteMips)
+                {
+                    images.UnionWith(paletteMips);
+                }
+            }
             if (value.MipLevels is { } mips)
             {
                 images.UnionWith(mips);
@@ -44,6 +58,7 @@ internal sealed class AssetTextureScope(ResourceService? resources, bool measure
         }
         measuredBytes = measured.Count * 512L + images.Sum(image => 48L + 4L * image.Width * image.Height);
         measuredGeneration = resources.CatalogGeneration;
+        measuredPaletteGeneration = paletteGeneration;
         return measuredBytes;
     }
 
