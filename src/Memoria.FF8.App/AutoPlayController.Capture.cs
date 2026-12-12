@@ -887,6 +887,7 @@ internal sealed partial class AutoPlayController
 
     internal static void RetireClosedSearchSnapshots(AutoPlayRunState state)
     {
+        RetireClosedForwardInputChoiceCheckpoints(state);
         IEnumerable<AutoPlayInputSearch> searches = state.InputSearch is { } active ? state.InputSearchHistory.Append(active) : state.InputSearchHistory;
         foreach (AutoPlayInputSearch search in searches.Where(item => item.Closed))
         {

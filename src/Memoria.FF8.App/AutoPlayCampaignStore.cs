@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace Memoria.FF8;
 
-internal sealed class AutoPlayCampaignStore : IDisposable
+internal sealed partial class AutoPlayCampaignStore : IDisposable
 {
     private const string OwnerMarkerPrefix = ".autoplay-campaign-v1.";
     private const string WriterLock = ".autoplay-writer";

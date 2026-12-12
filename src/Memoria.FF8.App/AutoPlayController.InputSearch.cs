@@ -146,20 +146,7 @@ internal sealed partial class AutoPlayController
         {
             run.ScriptedChoiceInputs.TryAdd(key, input);
         }
-        planner.ObserveChoice(key, input?.Masks.Count ?? frame.Options.Count, frame.Options[0]);
-        AutoPlayChoiceCoverage choice = run.Coverage.Choices.Single(item => item.Key == key);
-        if (choice.BeforeCheckpoint is null)
-        {
-            if (run.ForwardOnlyDialogue && input is not null)
-            {
-                // An actual new input occurrence still owns its own recovery checkpoint.
-                choice.Finished = false;
-            }
-            planner.RegisterChoiceCheckpoint(key, checkpoint);
-            choice.InputCheckpointPrepared = frame.Prepared;
-            choice.BeforeSelections = frame.BeforeSelections?.ToList();
-            choice.BeforeContext = CaptureInputSearchContext();
-        }
+        RegisterInputSearchChoiceCheckpoint(run, planner, frame);
         if (parent is not null && parent.ActiveTrial is int active)
         {
             AutoPlayInputSearchTrial trial = parent.Trials[active];
@@ -169,6 +156,24 @@ internal sealed partial class AutoPlayController
         }
         search.ActiveFrameId = frame.Id;
         ExecuteInputSearchTrial(frame);
+    }
+
+    internal static void RegisterInputSearchChoiceCheckpoint(AutoPlayRunState state, AutoPlayPlanner planner, AutoPlayInputSearchFrame frame)
+    {
+        planner.ObserveChoice(frame.Key, frame.Input?.Masks.Count ?? frame.Options.Count, frame.Options[0]);
+        AutoPlayChoiceCoverage choice = state.Coverage.Choices.Single(item => item.Key == frame.Key);
+        if (choice.BeforeCheckpoint is null)
+        {
+            if (state.ForwardOnlyDialogue && frame.Input is not null)
+            {
+                // An actual new input occurrence still owns its own recovery checkpoint.
+                choice.Finished = false;
+            }
+            planner.RegisterChoiceCheckpoint(frame.Key, frame.Checkpoint);
+            choice.InputCheckpointPrepared = frame.Prepared;
+            choice.BeforeSelections = frame.BeforeSelections?.ToList();
+            choice.BeforeContext = CaptureInputSearchContext(state);
+        }
     }
 
     private async ValueTask BeginPlannedInputSearchReplay(AutoPlayChoiceCoverage choice, int selection, GameState checkpoint, ScriptedInputMetadata? input = null, bool allowControlled = false)
@@ -444,7 +449,9 @@ internal sealed partial class AutoPlayController
             ?? search.Frames.FirstOrDefault(frame => !frame.Exhausted);
     }
 
-    private AutoPlayInputSearchContext CaptureInputSearchContext()
+    private AutoPlayInputSearchContext CaptureInputSearchContext() => CaptureInputSearchContext(run);
+
+    private static AutoPlayInputSearchContext CaptureInputSearchContext(AutoPlayRunState run)
     {
         return new()
         {
@@ -635,10 +642,7 @@ internal sealed partial class AutoPlayController
             }
 
             var credited = frames[choice.Key]
-                .Where(frame => choice.Key == $"input:{frame.FieldId}:{input.Fingerprint}" && frame.Input!.Fingerprint == input.Fingerprint &&
-                    frame.Input.Masks.SequenceEqual(input.Masks) && frame.Input.Queries.SequenceEqual(input.Queries) &&
-                    MatchesInputReplayContext(frame.Context, context) &&
-                    (frame.BeforeSelections ?? []).SequenceEqual(choice.BeforeSelections ?? []))
+                .Where(frame => MatchesObservedInputChoiceFrame(frame, choice, input, context))
                 .SelectMany(frame => frame.Trials)
                 .Where(trial => trial.Sampled && trial.Outcome == AutoPlayInputTrialOutcome.ControlReturn && trial.Selection >= 0 &&
                     trial.Selection < input.Masks.Count && trial.Mask == input.Masks[trial.Selection] &&
@@ -652,6 +656,13 @@ internal sealed partial class AutoPlayController
                 choice.BeforeContext = null;
             }
         }
+    }
+
+    private static bool MatchesObservedInputChoiceFrame(AutoPlayInputSearchFrame frame, AutoPlayChoiceCoverage choice, ScriptedInputMetadata input, AutoPlayInputSearchContext context)
+    {
+        return choice.Key == $"input:{frame.FieldId}:{input.Fingerprint}" && frame.Input!.Fingerprint == input.Fingerprint &&
+            frame.Input.Masks.SequenceEqual(input.Masks) && frame.Input.Queries.SequenceEqual(input.Queries) && MatchesInputReplayContext(frame.Context, context) &&
+            (frame.BeforeSelections ?? []).SequenceEqual(choice.BeforeSelections ?? []);
     }
 
     private static bool MatchesInputReplayContext(AutoPlayInputSearchContext first, AutoPlayInputSearchContext second)

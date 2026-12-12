@@ -538,6 +538,7 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         ImportInputSearch(saved, directory, ImportCheckpoint, document.RootElement);
         RetireExhaustedForwardInputChoices(saved, saved.InputSearch is { } inputSearch ? saved.InputSearchHistory.Append(inputSearch) : saved.InputSearchHistory);
+        RetireClosedForwardInputChoiceCheckpoints(saved);
         foreach (AutoPlayChoiceCoverage choice in saved.Coverage.Choices)
         {
             foreach (string scope in choice.PolicyCheckpoints.Keys.ToArray())
@@ -2957,6 +2958,7 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         if (run.PrimaryContinuation is null)
         {
+            RetireClosedForwardInputChoiceCheckpoints(run);
             return true;
         }
         foreach (AutoPlayChoiceCoverage choice in run.Coverage.Choices.Where(item => !item.Finished && !item.PolicyExhausted && item.ReplayDeferredReason is null && item.ActiveOption is null && item.CompletedOptions.Count > 0 && !item.Key.StartsWith("input:", StringComparison.Ordinal)))
@@ -2973,6 +2975,7 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         run.PrimaryContinuation = null;
         run.PrimaryConditionsChanged = false;
+        RetireClosedForwardInputChoiceCheckpoints(run);
         return true;
     }
 
