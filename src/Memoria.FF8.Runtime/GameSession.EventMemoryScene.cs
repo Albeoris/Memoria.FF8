@@ -15,9 +15,9 @@ public sealed partial class GameSession
         eventMemorySceneOwners = provider;
     }
 
-    private void ValidateLiveEventMemoryOwners(GameState state, NativeEventMemory memory)
+    private void ValidateLiveEventMemoryOwners(GameState state, NativeEventMemory memory, bool cacheCapturedProjections = true)
     {
-        ValidateEventMemoryOwners(state, memory, eventMemorySceneOwners?.Invoke() ?? NativeEventSceneMemoryOwners.None, capturedEventSceneProjections);
+        ValidateEventMemoryOwners(state, memory, eventMemorySceneOwners?.Invoke() ?? NativeEventSceneMemoryOwners.None, cacheCapturedProjections ? capturedEventSceneProjections : null);
     }
 
     private static NativeEventSceneMemoryOwners SavedEventMemorySceneOwners(GameState state, IReadOnlyList<NativeEventMemoryRegion> rootRegions, CapturedEventSceneProjectionCache? cache)

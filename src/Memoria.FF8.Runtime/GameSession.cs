@@ -194,7 +194,9 @@ public sealed partial class GameSession : IEventServices
             GameState snapshot = snapshotPreparation?.Prepare(State) ?? State;
             snapshot = CaptureLiveFieldMemory(snapshot);
             snapshot = CaptureLiveBattle(snapshot);
-            ValidateLiveEventMemoryOwners(snapshot, snapshot.EventMemory);
+            // A prepared snapshot belongs to its caller until it is published into State.
+            bool currentSnapshots = Nullable.Equals(snapshot.WorldEventState, State.WorldEventState) && Nullable.Equals(snapshot.EventState, State.EventState) && Nullable.Equals(snapshot.DepartingFieldState, State.DepartingFieldState);
+            ValidateLiveEventMemoryOwners(snapshot, snapshot.EventMemory, cacheCapturedProjections: currentSnapshots);
             return snapshot;
         }
         finally

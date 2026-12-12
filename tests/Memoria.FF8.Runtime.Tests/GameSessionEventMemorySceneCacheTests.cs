@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Memoria.FF8.Runtime;
 
@@ -5,6 +7,8 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class GameSessionEventMemorySceneCacheTests
 {
+    private static readonly JsonSerializerOptions OwnerJson = new() { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(), new ImmutableBytesJsonConverter() } };
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
@@ -146,6 +150,108 @@ public sealed class GameSessionEventMemorySceneCacheTests
         Assert.Throws<ObjectDisposedException>(() => session.CommitWorldAction(before.World! with { Frame = 2 }, salary));
         Assert.Same(before, session.State);
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void TransientPreparedProjectionDoesNotOwnTheReleasedCallerSnapshot(int role)
+    {
+        GameSession session = GameSession.CreateColdProcess();
+        SetSnapshot(session, role, Snapshot(role, new { }, session.EventMemory));
+        using IDisposable preparation = session.BindSnapshotPreparation(state => ReplaceSnapshot(state, role, JsonSerializer.SerializeToElement(ReadSnapshot(state, role))));
+        WeakReference released = PrepareAndRelease(session, role);
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
+        Assert.False(released.IsAlive, "A session cache retained a prepared snapshot after its caller released it.");
+        session.SetExamTimer(session.ExamTimer!);
+        GC.KeepAlive(session);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void PreparedProjectionCanBePublishedReplacedAndDeserializedWhileAnOlderCallerRemainsValid(int role)
+    {
+        GameSession session = GameSession.CreateColdProcess();
+        SetSnapshot(session, role, Snapshot(role, new { }, session.EventMemory));
+        using IDisposable preparation = session.BindSnapshotPreparation(state => ReplaceSnapshot(state, role, JsonSerializer.SerializeToElement(ReadSnapshot(state, role))));
+        GameState prepared = session.PrepareSnapshot();
+        JsonElement inFlight = ReadSnapshot(prepared, role);
+        SetSnapshot(session, role, inFlight);
+        session.SetExamTimer(session.ExamTimer!);
+        Assert.True(inFlight.Equals(ReadSnapshot(session.State, role)));
+        SetSnapshot(session, role, Snapshot(role, new { }, session.EventMemory));
+        Assert.False(inFlight.Equals(ReadSnapshot(session.State, role)));
+        Assert.Equal(JsonValueKind.Object, inFlight.ValueKind);
+        // This fixture describes owner registrations, not a complete executable VM.
+        using MemoryStream saved = new();
+        JsonSerializer.Serialize(saved, session.State, OwnerJson);
+        saved.Position = 0;
+        GameState loaded = SnapshotDefaults.Deserialize(saved, OwnerJson);
+        session.Restore(loaded);
+        session.SetExamTimer(session.ExamTimer!);
+        Assert.True(JsonElement.DeepEquals(ReadSnapshot(prepared, role), ReadSnapshot(session.State, role)));
+        Assert.Equal(JsonValueKind.Object, inFlight.ValueKind);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void TransientPreparationStillRejectsInvalidOwnerAndDisposedCallerDocument(int role)
+    {
+        GameSession session = GameSession.CreateColdProcess();
+        session.SetEventMemory(NativeEventMemory.Empty.Write(201, 1, 0));
+        SetSnapshot(session, role, Snapshot(role, new { }, session.EventMemory));
+        GameState before = session.State;
+        using (session.BindSnapshotPreparation(state => ReplaceSnapshot(state, role, Snapshot(role, new { MusicProcess = new { } }, session.EventMemory))))
+        {
+            Assert.Throws<InvalidDataException>(() => session.PrepareSnapshot());
+            Assert.Same(before, session.State);
+        }
+        using JsonDocument document = JsonDocument.Parse(ReadSnapshot(before, role).GetRawText());
+        JsonElement borrowed = document.RootElement;
+        using IDisposable preparation = session.BindSnapshotPreparation(state => ReplaceSnapshot(state, role, borrowed));
+        document.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => session.PrepareSnapshot());
+        Assert.Same(before, session.State);
+        session.SetExamTimer(session.ExamTimer!);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference PrepareAndRelease(GameSession session, int role)
+    {
+        GameState current = session.State;
+        GameState prepared = session.PrepareSnapshot();
+        JsonElement snapshot = ReadSnapshot(prepared, role);
+        Assert.Same(current, session.State);
+        Assert.False(snapshot.Equals(ReadSnapshot(current, role)));
+        Assert.True(JsonElement.DeepEquals(snapshot, ReadSnapshot(current, role)));
+        object document = typeof(JsonElement).GetField("_parent", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(snapshot)!;
+        return new(document);
+    }
+
+    private static JsonElement ReadSnapshot(GameState state, int role) => (role switch
+    {
+        0 => state.WorldEventState,
+        1 => state.EventState,
+        2 => state.DepartingFieldState,
+        _ => throw new ArgumentOutOfRangeException(nameof(role))
+    })!.Value;
+
+    private static GameState ReplaceSnapshot(GameState state, int role, JsonElement snapshot) => role switch
+    {
+        0 => state with { WorldEventState = snapshot },
+        1 => state with { EventState = snapshot },
+        2 => state with { DepartingFieldState = snapshot },
+        _ => throw new ArgumentOutOfRangeException(nameof(role))
+    };
 
     private static JsonElement Snapshot(int role, object scene, NativeEventMemory memory)
     {
