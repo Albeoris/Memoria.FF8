@@ -122,6 +122,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         ConfigurePresentation(uiPreferences, options, () => uiPreferences, fieldEditor is null ? "Memoria - Final Fantasy VIII" : "Memoria - Field Preview", maximize, transfer?.Specification.Window, offscreen: fieldEditor is not null);
         Window.TextInput += OnTextInput;
         session.StateChanged += LogSessionState;
+        LogSessionState(session.State);
         achievementsSuspended = transfer is not null;
         InitializeAchievements();
     }
@@ -1445,9 +1446,11 @@ internal sealed partial class RecreateGame : GamePresentationHost
         return new(candidateSession, options.GameDirectory, candidateClock, selected?.Resources, sharedAssets: sharedAssets, readSceneMods: () => selected?.SceneMods ?? Memoria.FF8.Mods.FieldSceneMods.Empty, modelOverrides: selected, readGameplayPolicy: () => selected?.GameplayPolicy ?? GameplayTuningPolicy.Empty, applyEncounterMods: selected is null ? null : selected.ApplyEncounterMods);
     }
 
-    private static void LogSessionState(GameState state)
+    private readonly SessionSceneLog sceneLog = new(Console.WriteLine);
+
+    private void LogSessionState(GameState state)
     {
-        Console.WriteLine($"scene={state.Scene} field={state.FieldId}:{state.FieldName} movie={state.MovieIndex}");
+        sceneLog.Write(session, state);
     }
 
     private EventEngine.PreparedFieldRestore? incomingAutoPlayFieldRestore;
@@ -1496,6 +1499,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         completedTransfer = null;
         autoSave.Reset(ReadAutoSaveLocation(session.State));
         session.StateChanged += LogSessionState;
+        LogSessionState(session.State);
         if (achievements is not null)
         {
             session.CaptureAchievementOwner = achievements.CaptureOwner;
