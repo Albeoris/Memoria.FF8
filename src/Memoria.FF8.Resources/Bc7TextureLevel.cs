@@ -37,18 +37,23 @@ public sealed class Bc7TextureLevel
             if (keys[slot] != key)
             {
                 ReadOnlySpan<byte> original = source.blocks.Span.Slice(block * 16, 16);
-                if ((original[0] & 0x7F) == 0x40)
-                {
-                    DecodeMode6(original, colors.AsSpan(first, 16));
-                }
-                else
-                {
-                    decoder.DecodeBlock(original, CompressionFormat.Bc7, new Span2D<ColorRgba32>(colors, first, 4, 4, 0));
-                }
+                DecodeBlock(decoder, original, colors, first);
                 keys[slot] = key;
             }
             ColorRgba32 texel = colors[first + (y & 3) * 4 + (x & 3)];
             return new(texel.r, texel.g, texel.b, texel.a);
+        }
+    }
+
+    internal static void DecodeBlock(BcDecoder decoder, ReadOnlySpan<byte> original, ColorRgba32[] destination, int offset)
+    {
+        if ((original[0] & 0x7F) == 0x40)
+        {
+            DecodeMode6(original, destination.AsSpan(offset, 16));
+        }
+        else
+        {
+            decoder.DecodeBlock(original, CompressionFormat.Bc7, new Span2D<ColorRgba32>(destination, offset, 4, 4, 0));
         }
     }
 

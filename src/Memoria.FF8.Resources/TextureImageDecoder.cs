@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
@@ -297,6 +298,10 @@ public static class TextureImageDecoder
 
     internal static Rgba32[] DecodeBlocks(BcDecoder decoder, ReadOnlySpan<byte> blocks, int width, int height, CompressionFormat format)
     {
+        if (format == CompressionFormat.Bc7)
+        {
+            return DecodeBc7Blocks(decoder, blocks, width, height);
+        }
         ColorRgba32[] decoded = decoder.DecodeRaw(blocks.ToArray(), width, height, format);
         Rgba32[] pixels = new Rgba32[decoded.Length];
         for (int i = 0; i < pixels.Length; i++)
@@ -304,6 +309,80 @@ public static class TextureImageDecoder
             pixels[i] = new Rgba32(decoded[i].r, decoded[i].g, decoded[i].b, decoded[i].a);
         }
         return pixels;
+    }
+
+    private sealed class Bc7BlockScratch
+    {
+        internal readonly BcDecoder Decoder = new();
+        internal readonly ColorRgba32[] Colors = new ColorRgba32[16];
+    }
+
+    private static Rgba32[] DecodeBc7Blocks(BcDecoder decoder, ReadOnlySpan<byte> blocks, int width, int height)
+    {
+        ValidateDimensions(width, height);
+        int columns = (width + 3) / 4;
+        int rows = (height + 3) / 4;
+        int pitch = checked(columns * 16);
+        Require(blocks, 0, checked(rows * pitch));
+        Rgba32[] destination = new Rgba32[checked(width * height)];
+        if (!decoder.Options.IsParallel || rows == 1)
+        {
+            ColorRgba32[] colors = new ColorRgba32[16];
+            for (int row = 0; row < rows; row++)
+            {
+                for (int column = 0; column < columns; column++)
+                {
+                    Bc7TextureLevel.DecodeBlock(decoder, blocks.Slice(row * pitch + column * 16, 16), colors, 0);
+                    CopyBc7Block(colors, destination, width, height, column * 4, row * 4);
+                }
+            }
+            return destination;
+        }
+
+        // Only a bounded encoded row batch crosses worker boundaries. The final
+        // owned pixel plane is published after all disjoint block writes finish.
+        int batchRows = Math.Min(rows, Math.Max(1, 256 * 1024 / pitch));
+        byte[] encodedRows = ArrayPool<byte>.Shared.Rent(checked(batchRows * pitch));
+        ParallelOptions options = new() { MaxDegreeOfParallelism = decoder.Options.TaskCount > 0 ? decoder.Options.TaskCount : -1 };
+        try
+        {
+            for (int firstRow = 0; firstRow < rows; firstRow += batchRows)
+            {
+                int count = Math.Min(batchRows, rows - firstRow);
+                blocks.Slice(firstRow * pitch, count * pitch).CopyTo(encodedRows);
+                int firstPixelY = firstRow * 4;
+                Parallel.For(0, count, options, static () => new Bc7BlockScratch(), (row, _, scratch) =>
+                {
+                    for (int column = 0; column < columns; column++)
+                    {
+                        Bc7TextureLevel.DecodeBlock(scratch.Decoder, encodedRows.AsSpan(row * pitch + column * 16, 16), scratch.Colors, 0);
+                        CopyBc7Block(scratch.Colors, destination, width, height, column * 4, firstPixelY + row * 4);
+                    }
+                    return scratch;
+                }, static _ =>
+                {
+                });
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(encodedRows);
+        }
+        return destination;
+    }
+
+    private static void CopyBc7Block(ColorRgba32[] source, Rgba32[] destination, int width, int height, int x, int y)
+    {
+        int columns = Math.Min(4, width - x);
+        int rows = Math.Min(4, height - y);
+        for (int row = 0; row < rows; row++)
+        {
+            for (int column = 0; column < columns; column++)
+            {
+                ColorRgba32 color = source[row * 4 + column];
+                destination[(y + row) * width + x + column] = new Rgba32(color.r, color.g, color.b, color.a);
+            }
+        }
     }
 
     private static uint Read(ReadOnlySpan<byte> bytes, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(offset, 4));
