@@ -18,6 +18,8 @@ internal sealed class KeyboardInput
     private readonly HashSet<Buttons> disarmedButtons = [];
     private bool leftStickDisarmed;
     private bool rightStickDisarmed;
+    private bool uiLeftStickDisarmed;
+    private bool uiRightStickDisarmed;
     private int previousGeneration;
     private int menuHorizontal;
     private int menuVertical;
@@ -175,13 +177,15 @@ internal sealed class KeyboardInput
         disarmedKeys.UnionWith(previousKeyboard.GetPressedKeys());
     }
 
-    internal void SuppressHeldUiInput()
+    internal bool HasHeldUiButtons => (HeldControlButtons & 0xF0) != 0;
+
+    internal void SuppressHeldUiInput(bool suppressSticks = true)
     {
         disarmedKeys.UnionWith(previousKeyboard.GetPressedKeys());
         disarmedButtons.UnionWith(ControlsProfile.BindableButtons.Where(previousPad.IsButtonDown));
         JourneyControlHeld = false;
-        leftStickDisarmed = true;
-        rightStickDisarmed = true;
+        uiLeftStickDisarmed = suppressSticks;
+        uiRightStickDisarmed = suppressSticks;
         MenuHorizontalPressed = 0;
         MenuHorizontalAction = 0;
         MenuHorizontalHeld = 0;
@@ -296,11 +300,13 @@ internal sealed class KeyboardInput
         }
         leftStickDisarmed &= movement != Vector2.Zero;
         rightStickDisarmed &= camera != Vector2.Zero;
-        if (leftStickDisarmed)
+        uiLeftStickDisarmed &= movement != Vector2.Zero;
+        uiRightStickDisarmed &= camera != Vector2.Zero;
+        if (leftStickDisarmed || uiLeftStickDisarmed)
         {
             movement = Vector2.Zero;
         }
-        if (rightStickDisarmed)
+        if (rightStickDisarmed || uiRightStickDisarmed)
         {
             camera = Vector2.Zero;
         }

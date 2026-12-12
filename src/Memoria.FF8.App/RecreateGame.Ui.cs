@@ -1106,7 +1106,7 @@ internal sealed partial class RecreateGame
             {
                 return true;
             }
-            if (drainUiButtons && (keyboard.HeldFieldButtons & 0xF0) != 0)
+            if (drainUiButtons && keyboard.HasHeldUiButtons)
             {
                 if (!hostOnly && events?.PartyMenu is not null)
                 {

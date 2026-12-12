@@ -6,6 +6,7 @@ using Memoria.FF8.Audio;
 using Memoria.FF8.Media;
 using Memoria.FF8.Platform;
 using Memoria.FF8.Rendering;
+using Memoria.FF8.Resources;
 using Microsoft.Xna.Framework.Graphics;
 using Rectangle = Microsoft.Xna.Framework.Rectangle;
 
@@ -14,6 +15,53 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class MovieFrameReuseTests
 {
+    [Fact]
+    public void MountedMovieKeepsItsAudibleClockAndDrawsAfterAHostStall()
+    {
+        string tools = MediaToolsInstallation.ResolveDirectory(Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS"));
+        using InstalledBattleResourceFixture resources = new(TestResources.GameDirectory);
+        Assert.SkipUnless(resources.HasInstalledDemaster, "Select installed Demaster resources.");
+        string path = resources.Host.ResolveGameFile(MovieClock.GetMovieRelativePath(0, 30));
+        MovieInformation information = FfmpegMovieDecoder.ProbePresentation(tools, path);
+        double start = Math.Min(15, information.DurationSeconds / 4);
+        using GpuTestDevice device = new();
+        PcmMixer mixer = new();
+        using PcmAudioOutput audio = new(mixer);
+        using MoviePresentation movie = new(device.Device, audio, tools, path, start, information);
+        Stopwatch timeout = Stopwatch.StartNew();
+        while (!movie.HasFrame && timeout.Elapsed < TimeSpan.FromSeconds(15))
+        {
+            movie.Update();
+            Thread.Sleep(1);
+        }
+        Assert.True(movie.HasFrame);
+        MovieFrameRevision first = movie.FrameRevision;
+        Thread.Sleep(200);
+        movie.Update();
+        Assert.Equal(start, movie.PositionSeconds, 9);
+        Assert.Equal(first, movie.FrameRevision);
+        for (int block = 0; block < 20; block++)
+        {
+            mixer.Render(new short[441 * 2]);
+            Thread.Sleep(1);
+        }
+        Assert.InRange(movie.PositionSeconds - start, .1, .2 + 1e-9);
+        timeout.Restart();
+        while (movie.FrameRevision == first && timeout.Elapsed < TimeSpan.FromSeconds(15))
+        {
+            movie.Update();
+            Thread.Sleep(1);
+        }
+        Assert.NotEqual(first, movie.FrameRevision);
+        using SpriteBatch batch = new(device.Device);
+        using RenderTarget2D target = device.CreateTarget(320, 224);
+        device.Device.SetRenderTarget(target);
+        batch.Begin();
+        movie.Draw(batch, new Rectangle(0, 0, 320, 224));
+        batch.End();
+        Assert.Contains(GpuTestDevice.Read(target), pixel => pixel.A == 255);
+    }
+
     [Fact]
     public void AudiblePlaybackCatchesUpCallbacksAndDrawsAfterAHostStallWithoutClockDrift()
     {

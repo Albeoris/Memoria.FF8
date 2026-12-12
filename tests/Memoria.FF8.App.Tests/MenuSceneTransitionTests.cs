@@ -1,9 +1,86 @@
 using Memoria.FF8.GameUi;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class MenuSceneTransitionTests
 {
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void ContinuousStickAcrossOpeningMenuAndClosingOnlyRearmsUiSuppression()
+    {
+        KeyboardInput input = new();
+        GamePadState held = new(new Vector2(.8f, .3f), new Vector2(.7f, -.3f), 0, 0, Buttons.None);
+        var moving = input.Read(default, held, true);
+        input.SuppressHeldUiInput();
+        for (int tick = 0; tick < 40; tick++)
+        {
+            Assert.Equal(0, input.Read(default, held, true).Horizontal);
+        }
+        input.SuppressHeldUiInput(suppressSticks: false);
+        var resumed = input.Read(default, held, true);
+        Assert.Equal(moving.Horizontal, resumed.Horizontal);
+        Assert.Equal(moving.Vertical, resumed.Vertical);
+        Assert.Equal(moving.CameraHorizontal, resumed.CameraHorizontal);
+        Assert.Equal(moving.SecondaryVertical, resumed.SecondaryVertical);
+
+        input.SuppressHeldUiInput();
+        input.Read(default, held, false);
+        input.Read(default, held, true);
+        input.SuppressHeldUiInput(suppressSticks: false);
+        Assert.Equal(0, input.Read(default, held, true).Horizontal);
+        Assert.Equal(0, input.Read(default, held, true).CameraHorizontal);
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void ClosingFadePreservesFractionalSticksAndDrainsOnlyPhysicalUiButtons()
+    {
+        KeyboardInput input = new();
+        input.Read(default, new GamePadState(Vector2.Zero, Vector2.Zero, 0, 0, Buttons.None), true);
+        GamePadState held = new(new Vector2(.375f, .125f), new Vector2(.7f, -.3f), 0, 0, Buttons.B);
+        var before = input.Read(default, held, true);
+        Assert.True(before.Horizontal > 0);
+        Assert.True(before.CameraHorizontal > 0);
+        MenuSceneTransition transition = new(false);
+        while (!transition.Complete)
+        {
+            input.Read(default, held, true);
+            input.SuppressHeldUiInput(suppressSticks: transition.Opening);
+            transition.Advance(TimeSpan.FromSeconds(1d / 60), () => { });
+        }
+        var resumed = input.Read(default, held, true);
+        Assert.Equal(before.Horizontal, resumed.Horizontal);
+        Assert.Equal(before.Vertical, resumed.Vertical);
+        Assert.Equal(before.CameraHorizontal, resumed.CameraHorizontal);
+        Assert.Equal(before.SecondaryVertical, resumed.SecondaryVertical);
+        Assert.False(resumed.Cancel);
+        Assert.Equal(0x10, input.HeldFieldButtons & 0x10);
+        Assert.False(input.HasHeldUiButtons);
+        input.Read(default, new GamePadState(new Vector2(.375f, .125f), Vector2.Zero, 0, 0, Buttons.None), true);
+        input.Read(default, held, true);
+        Assert.True(input.HasHeldUiButtons);
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void ClosingFadeDoesNotRearmSticksDisarmedByFocusLossOrReconnect()
+    {
+        KeyboardInput input = new();
+        GamePadState held = new(new Vector2(.8f, .3f), new Vector2(.7f, -.3f), 0, 0, Buttons.None);
+        input.Read(default, held, false);
+        input.Read(default, held, true);
+        input.SuppressHeldUiInput(suppressSticks: false);
+        Assert.Equal(0, input.Read(default, held, true).Horizontal);
+        input.Read(default, new GamePadState(Vector2.Zero, Vector2.Zero, 0, 0, Buttons.None), true);
+        Assert.NotEqual(0, input.Read(default, held, true).Horizontal);
+        input.ControllerGeneration++;
+        input.Read(default, held, true);
+        input.SuppressHeldUiInput(suppressSticks: false);
+        Assert.Equal(0, input.Read(default, held, true).Horizontal);
+    }
+
     [Theory]
     [InlineData(true, 60)]
     [InlineData(false, 60)]

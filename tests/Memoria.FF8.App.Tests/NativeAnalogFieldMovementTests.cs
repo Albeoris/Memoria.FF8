@@ -11,56 +11,7 @@ public sealed class NativeAnalogFieldMovementTests
     [Fact]
     public void Native_field_movement_retains_full_circle_heading_and_mapped_walk_run()
     {
-        string gameDirectory = TestResources.GameDirectory;
-        Assert.SkipUnless(Directory.Exists(gameDirectory), "Installed field corpus is required.");
-        using GameAssets assets = new(gameDirectory);
-        NativeCharacterVitals initial = assets.ReadNewGameCharacterVitals();
-        (GameSession Session, EventEngine Engine, List<int> Speeds, List<int> Directions) Create(bool forcedWalk = false)
-        {
-            GameSession session = GameSession.CreateColdProcess();
-            session.StartNewGame();
-            session.InitializeNewGameCharacterVitals(initial.DeepCopy());
-            session.InitializeNewGameEconomy(assets.ReadNewGameEconomy());
-            session.InitializeNewGameSalaryTable(assets.ReadNativeSalaryTable());
-            session.InitializeNewGameInputConfiguration(assets.ReadNewGameInputConfiguration());
-            session.SetNativeEventOwners(session.WorldControls!.WithSalaryEnabled(true), seeD: session.SeeD!.WithSalaryUiEnabled(true));
-            List<int> speeds = [];
-            List<int> directions = [];
-            EventEngine engine = new(session)
-            {
-                AnimationFrameCount = (_, _) => 4,
-                ResolveWalkmesh = (x, y) => new(new(x, y, 0), 0),
-                ResolvePartyTraceTriangle = (_, _, _) => 0,
-                CanUseNativePlayerMovement = _ => true,
-                ResolveGlobalSoundResource = sample =>
-                {
-                    GlobalAudioSampleDescriptor descriptor = GlobalAudioFormat.Read(gameDirectory, sample);
-                    return new GlobalSoundResource(sample, GlobalSoundBackendStatus.Muted, new GlobalSoundLoopPolicy(descriptor.PlaybackFlags, descriptor.LoopStartPcmByte, descriptor.LoopEndPcmByte, descriptor.WaveFormat.SampleRate, 16, descriptor.WaveFormat.Channels, null));
-                }
-            };
-            engine.ResolveNativePlayerMovement = query =>
-            {
-                speeds.Add(query.Speed);
-                directions.Add(query.Direction);
-                int x = query.FixedX + 4096;
-                NativePlayerGroundProbe[] fans = [new(x, query.FixedY, 0), new(x, query.FixedY, 0), new(x, query.FixedY, 0)];
-                return new NativePlayerMovementResult(x, query.FixedY, query.FixedZ, 0, query.Direction, [new(x, query.FixedY, query.Direction)], [fans]);
-            };
-            byte[] content = SyntheticObjects([1], [[(Jsm.Opcode.LBL, 0), (Jsm.Opcode.SETMODEL, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.ADDPARTY, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.SETPC, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.SET3, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PUSHRADIUS, 0), (Jsm.Opcode.RET, 0)], [(Jsm.Opcode.LBL, 1), (Jsm.Opcode.REFRESHPARTY, 0), (Jsm.Opcode.PSHN_L, 1), (Jsm.Opcode.WAIT, 0), (Jsm.Opcode.FADENONE, 0), (forcedWalk ? Jsm.Opcode.RUNDISABLE : Jsm.Opcode.RUNENABLE, 0), (Jsm.Opcode.PSHN_L, 100), (Jsm.Opcode.WAIT, 0), (Jsm.Opcode.RET, 0)]]);
-            engine.LoadField(600, content, [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
-            engine.Step();
-            engine.Step();
-            void Set(string property, object value) => typeof(SceneEventState).GetProperty(property)!.SetValue(engine.Scene, value);
-            // Explicit component trace, not a patched research checkpoint.
-            PartyTraceSample sample = new(0, 0, 0, 0, 0);
-            Set(nameof(SceneEventState.PartyTrace), new PartyTraceState(0, 0, 0, Enumerable.Repeat<PartyTraceSample?>(sample, 64).ToArray(), Enumerable.Repeat<PartyTraceSample?>(sample, 64).ToArray()));
-            Set(nameof(SceneEventState.NativePartyTraceVersion), 1);
-            Set(nameof(SceneEventState.NativePlayerPosition), new FieldFixedPosition(0, 0, 0));
-            Set(nameof(SceneEventState.NativePlayerEarlyRetryState), (byte)0);
-            typeof(ActorState).GetProperty(nameof(ActorState.WalkmeshTriangle))!.SetValue(engine.Actors[0], 0);
-            return (session, engine, speeds, directions);
-        }
-        var analogue = Create();
+        var analogue = CreateComponent();
         // Original B80C18 direction lookup resolves these off-octant headings.
         (float X, float Y, int Direction)[] headings = [(0.75f, 0.25f, 77), (0.25f, 0.75f, 115), (-0.25f, 0.75f, 141), (-0.75f, 0.25f, 179), (-0.75f, -0.25f, 205), (-0.25f, -0.75f, 243), (0.25f, -0.75f, 13), (0.75f, -0.25f, 51)];
         foreach (var heading in headings)
@@ -76,7 +27,7 @@ public sealed class NativeAnalogFieldMovementTests
         Assert.True(analogue.Directions[^1] == headings[0].Direction && analogue.Speeds[^1] == 7929 && analogue.Engine.Scene.NativeSalaryMovementUnits == 5, "Releasing mapped slow-stick walk failed to restore native running at the same heading.");
         foreach (int percent in new[] { 50, 100, 150, 200, 300 })
         {
-            var scaled = Create();
+            var scaled = CreateComponent();
             scaled.Engine.PlayerMovementSpeedPercent = percent;
             long beforeFrame = scaled.Engine.Frame;
             PlayerActionResult result = scaled.Engine.Apply(new PlayerAction(PlayerActionKind.Move, Horizontal: 0.75f, Vertical: 0.25f, Frames: 2));
@@ -91,10 +42,61 @@ public sealed class NativeAnalogFieldMovementTests
             Assert.Equal(2696, scaled.Speeds[^1]);
             Assert.Equal(2696, scaled.Engine.Actors[0].MovementSpeed);
         }
-        var forcedWalk = Create(forcedWalk: true);
+        var forcedWalk = CreateComponent(forcedWalk: true);
         forcedWalk.Engine.Apply(new PlayerAction(PlayerActionKind.Move, Horizontal: 0.75f, Vertical: 0.25f));
         Assert.True(forcedWalk.Directions.Single() == headings[0].Direction && forcedWalk.Speeds.Single() == 2696 && forcedWalk.Engine.Scene.NativeSalaryMovementUnits == 3, "Current VM RUNDISABLE lost precedence over full-stick running.");
         Console.WriteLine("Native analogue field movement: eight off-octant headings, mapped slow-stick walk/run and current-VM forced walk passed.");
+    }
+
+    internal static (GameSession Session, EventEngine Engine, List<int> Speeds, List<int> Directions) CreateComponent(bool forcedWalk = false)
+    {
+        string gameDirectory = TestResources.GameDirectory;
+        Assert.SkipUnless(Directory.Exists(gameDirectory), "Installed field corpus is required.");
+        using GameAssets assets = new(gameDirectory);
+        NativeCharacterVitals initial = assets.ReadNewGameCharacterVitals();
+
+        GameSession session = GameSession.CreateColdProcess();
+        session.StartNewGame();
+        session.InitializeNewGameCharacterVitals(initial.DeepCopy());
+        session.InitializeNewGameEconomy(assets.ReadNewGameEconomy());
+        session.InitializeNewGameSalaryTable(assets.ReadNativeSalaryTable());
+        session.InitializeNewGameInputConfiguration(assets.ReadNewGameInputConfiguration());
+        session.SetNativeEventOwners(session.WorldControls!.WithSalaryEnabled(true), seeD: session.SeeD!.WithSalaryUiEnabled(true));
+        List<int> speeds = [];
+        List<int> directions = [];
+        EventEngine engine = new(session)
+        {
+            AnimationFrameCount = (_, _) => 4,
+            ResolveWalkmesh = (x, y) => new(new(x, y, 0), 0),
+            ResolvePartyTraceTriangle = (_, _, _) => 0,
+            CanUseNativePlayerMovement = _ => true,
+            ResolveGlobalSoundResource = sample =>
+            {
+                GlobalAudioSampleDescriptor descriptor = GlobalAudioFormat.Read(gameDirectory, sample);
+                return new GlobalSoundResource(sample, GlobalSoundBackendStatus.Muted, new GlobalSoundLoopPolicy(descriptor.PlaybackFlags, descriptor.LoopStartPcmByte, descriptor.LoopEndPcmByte, descriptor.WaveFormat.SampleRate, 16, descriptor.WaveFormat.Channels, null));
+            }
+        };
+        engine.ResolveNativePlayerMovement = query =>
+        {
+            speeds.Add(query.Speed);
+            directions.Add(query.Direction);
+            int x = query.FixedX + 4096;
+            NativePlayerGroundProbe[] fans = [new(x, query.FixedY, 0), new(x, query.FixedY, 0), new(x, query.FixedY, 0)];
+            return new NativePlayerMovementResult(x, query.FixedY, query.FixedZ, 0, query.Direction, [new(x, query.FixedY, query.Direction)], [fans]);
+        };
+        byte[] content = SyntheticObjects([1], [[(Jsm.Opcode.LBL, 0), (Jsm.Opcode.SETMODEL, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.ADDPARTY, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.SETPC, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.SET3, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PUSHRADIUS, 0), (Jsm.Opcode.RET, 0)], [(Jsm.Opcode.LBL, 1), (Jsm.Opcode.REFRESHPARTY, 0), (Jsm.Opcode.PSHN_L, 1), (Jsm.Opcode.WAIT, 0), (Jsm.Opcode.FADENONE, 0), (forcedWalk ? Jsm.Opcode.RUNDISABLE : Jsm.Opcode.RUNENABLE, 0), (Jsm.Opcode.PSHN_L, 100), (Jsm.Opcode.WAIT, 0), (Jsm.Opcode.RET, 0)]]);
+        engine.LoadField(600, content, [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
+        engine.Step();
+        engine.Step();
+        void Set(string property, object value) => typeof(SceneEventState).GetProperty(property)!.SetValue(engine.Scene, value);
+        // Explicit component trace, not a patched research checkpoint.
+        PartyTraceSample sample = new(0, 0, 0, 0, 0);
+        Set(nameof(SceneEventState.PartyTrace), new PartyTraceState(0, 0, 0, Enumerable.Repeat<PartyTraceSample?>(sample, 64).ToArray(), Enumerable.Repeat<PartyTraceSample?>(sample, 64).ToArray()));
+        Set(nameof(SceneEventState.NativePartyTraceVersion), 1);
+        Set(nameof(SceneEventState.NativePlayerPosition), new FieldFixedPosition(0, 0, 0));
+        Set(nameof(SceneEventState.NativePlayerEarlyRetryState), (byte)0);
+        typeof(ActorState).GetProperty(nameof(ActorState.WalkmeshTriangle))!.SetValue(engine.Actors[0], 0);
+        return (session, engine, speeds, directions);
     }
 
     private static byte[] SyntheticObjects(ushort[] groups, List<(Jsm.Opcode Opcode, int Parameter)[]> scripts)
