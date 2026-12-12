@@ -31,9 +31,9 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
     private Dictionary<RetainedModelPixels, int>? retainedModelPixels;
     private RetainedModelPixels lastModelPixels;
     private int lastModelPixelIndex = -1;
-    private Dictionary<RetainedModelMode, NativeBattlePrimitiveDrawMode>? retainedModelModes;
-    private RetainedModelMode lastModelMode;
-    private NativeBattlePrimitiveDrawMode? lastPublishedModelMode;
+    private Dictionary<RetainedTextureMode, NativeBattlePrimitiveDrawMode>? retainedTextureModes;
+    private RetainedTextureMode lastTextureMode;
+    private NativeBattlePrimitiveDrawMode? lastPublishedTextureMode;
     private ModelDrawInput lastModelDrawInput;
     private NativeBattlePrimitiveDrawMode? lastModelDrawResult;
     private Dictionary<ushort, NativeBattlePrimitiveDrawMode>? texturePageModes;
@@ -65,13 +65,13 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         }
     }
 
-    private readonly record struct RetainedModelMode(
-        int TextureIndex, ushort? Page, uint? WindowBits, NativeBattlePcTextureWindowSelection Selection,
-        NativeSoftwareNormalViewportDerived? Viewport, NativeSoftwareViewportInputs? ViewportInputs, NativeBattleSpriteFilterState? SpriteFilter)
+    private readonly record struct RetainedTextureMode(
+        NativeBattlePrimitiveDrawMode Source, int TextureIndex, NativeBattlePcTextureWindowSelection Selection,
+        NativeSoftwareNormalViewportDerived? Viewport, NativeSoftwareViewportInputs? ViewportInputs, NativeBattleSpriteFilterState? SpriteFilter, bool? SpriteTileCache)
     {
         public override int GetHashCode()
         {
-            return HashCode.Combine(TextureIndex, Page, WindowBits, Selection.Row, Selection.Slot);
+            return HashCode.Combine(Source, TextureIndex, Selection.Row, Selection.Slot, SpriteTileCache);
         }
     }
 
@@ -127,6 +127,9 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         lastModelDrawResult = null;
         texturePageModes?.Clear();
         currentTexturePageMode = null;
+        retainedTextureModes?.Clear();
+        lastTextureMode = default;
+        lastPublishedTextureMode = null;
         ResetRetainedModelPixels();
         state = state with { DispatchFlags1CA8880 = 0 };
     }
@@ -576,43 +579,45 @@ public sealed class NativeBattleSoftwarePrimitiveExecution : INativeBattleLogica
         ImmutableArray<ushort>? copyPalette = pixels.SceneCopies is not null ? RetainScenePalette(command, mode.TexturePage, textureSource) : mode.SceneCopyPalette;
         NativeSoftwareNormalViewportDerived? retainedViewport = normal ?? mode.NormalViewport;
         NativeSoftwareViewportInputs? retainedInputs = normal is null ? mode.ViewportInputs : inputs;
-        if (bank is not null && captureSample is null && copyPalette is null)
+        bool? spriteTileCache = sprite && mode.TexturePage is ushort texturePage && (texturePage >> 7 & 3) < 2 && cache.SpriteTileCacheControl1CCFD90 is uint spriteTileControl ? spriteTileControl != 0 : null;
+        bool retainMode = captureSample is null && copyPalette is null;
+        RetainedTextureMode modeKey = new(mode, index, selection, retainedViewport, retainedInputs, spriteFilter, spriteTileCache);
+        if (retainMode)
         {
             // The selected snapshot index identifies the published pixels and their provenance in this batch.
-            RetainedModelMode key = new(index, mode.TexturePage, mode.TextureWindowBits, selection, retainedViewport, retainedInputs, spriteFilter);
-            if (lastPublishedModelMode is not null && key == lastModelMode)
+            if (lastPublishedTextureMode is not null && modeKey == lastTextureMode)
             {
-                return lastPublishedModelMode;
+                return lastPublishedTextureMode;
             }
-            retainedModelModes ??= [];
-            if (!retainedModelModes.TryGetValue(key, out NativeBattlePrimitiveDrawMode? retained))
+            retainedTextureModes ??= [];
+            if (retainedTextureModes.TryGetValue(modeKey, out NativeBattlePrimitiveDrawMode? retained))
             {
-                retained = PublishMode();
-                if (retainedModelModes.Count < MaximumRetainedModelEntries)
-                {
-                    retainedModelModes.Add(key, retained);
-                }
+                lastTextureMode = modeKey;
+                lastPublishedTextureMode = retained;
+                return retained;
             }
-            lastModelMode = key;
-            lastPublishedModelMode = retained;
-            return retained;
         }
-        return PublishMode();
-
-        NativeBattlePrimitiveDrawMode PublishMode()
+        NativeBattlePrimitiveDrawMode published = mode with
         {
-            return mode with
+            TextureSelection = selection,
+            SamplerUsesSpriteTileCache = spriteTileCache,
+            TexturePixelSnapshot = index,
+            SpriteFilter = spriteFilter,
+            NormalViewport = retainedViewport,
+            ViewportInputs = retainedInputs,
+            SceneCaptureSample = captureSample,
+            SceneCopyPalette = copyPalette
+        };
+        if (retainMode)
+        {
+            if (retainedTextureModes!.Count < MaximumRetainedModelEntries)
             {
-                TextureSelection = selection,
-                SamplerUsesSpriteTileCache = sprite && mode.TexturePage is ushort texturePage && (texturePage >> 7 & 3) < 2 && cache.SpriteTileCacheControl1CCFD90 is uint spriteTileControl ? spriteTileControl != 0 : null,
-                TexturePixelSnapshot = index,
-                SpriteFilter = spriteFilter,
-                NormalViewport = retainedViewport,
-                ViewportInputs = retainedInputs,
-                SceneCaptureSample = captureSample,
-                SceneCopyPalette = copyPalette
-            };
+                retainedTextureModes.Add(modeKey, published);
+            }
+            lastTextureMode = modeKey;
+            lastPublishedTextureMode = published;
         }
+        return published;
     }
 
     private int FindRetainedModelPixels(RetainedModelPixels selected)
