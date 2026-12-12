@@ -6,6 +6,149 @@ namespace Memoria.FF8.App.Tests;
 public sealed class AutoPlayCheckpointStoreTests
 {
     [Fact]
+    public void IndexedReadsPreserveUnevenSlicesAndRewindWithoutAllocatingEveryDecodedBlock()
+    {
+        using TestDirectory files = new();
+        byte[][] blocks = Enumerable.Range(0, 12).Select(index => Enumerable.Repeat((byte)(index + 1), index == 11 ? 37 : 131072).ToArray()).ToArray();
+        string path = WriteBlocks(files, blocks);
+        byte[] expected = blocks.SelectMany(block => block).ToArray();
+        byte[] slice = new byte[17003];
+        AutoPlayCheckpointStore.ReadStream(path, stream =>
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            int position = 0;
+            while (true)
+            {
+                Assert.Equal(0, stream.Read(Span<byte>.Empty));
+                int count = stream.Read(slice);
+                if (count == 0)
+                {
+                    break;
+                }
+                Assert.True(expected.AsSpan(position, count).SequenceEqual(slice.AsSpan(0, count)));
+                position += count;
+            }
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(expected.Length, position);
+            Assert.True(allocated < expected.Length / 2, $"Sequential indexed read allocated {allocated} bytes for {expected.Length} payload bytes.");
+            stream.Position = 0;
+            using MemoryStream replay = new();
+            stream.CopyTo(replay, 8191);
+            Assert.Equal(expected, replay.ToArray());
+            Assert.Throws<NotSupportedException>(() => stream.Seek(1, SeekOrigin.Begin));
+            return 0;
+        });
+    }
+
+    [Theory]
+    [InlineData("checksum")]
+    [InlineData("extra")]
+    [InlineData("short")]
+    [InlineData("missing")]
+    public void IndexedReadDoesNotExposeOrSkipAnUnverifiedBlock(string failure)
+    {
+        using TestDirectory files = new();
+        byte[][] blocks = [Enumerable.Repeat((byte)17, 9001).ToArray(), Enumerable.Repeat((byte)29, 85001).ToArray(), new byte[] { 1, 2, 3 }];
+        string path = WriteBlocks(files, blocks);
+        string damaged = Path.Combine(files.Blocks, ReadHashes(path)[1] + ".br");
+        byte[] original = File.ReadAllBytes(damaged);
+        if (failure == "missing")
+        {
+            File.Delete(damaged);
+        }
+        else
+        {
+            byte[] replacement = failure switch
+            {
+                "extra" => blocks[1].Append((byte)3).ToArray(),
+                "short" => blocks[1][..^1],
+                _ => Enumerable.Repeat((byte)31, blocks[1].Length).ToArray()
+            };
+            WriteCompressed(damaged, replacement);
+        }
+        AutoPlayCheckpointStore.ReadStream(path, stream =>
+        {
+            byte[] first = new byte[blocks[0].Length];
+            stream.ReadExactly(first);
+            Assert.Equal(blocks[0], first);
+            byte[] next = Enumerable.Repeat((byte)211, 17003).ToArray();
+            Exception? error = Record.Exception(() => stream.Read(next));
+            Assert.True(error is IOException or InvalidDataException, error?.ToString());
+            Assert.All(next, value => Assert.Equal(211, value));
+            Assert.Equal(blocks[0].Length, stream.Position);
+            File.WriteAllBytes(damaged, original);
+            byte[] recovered = new byte[blocks[1].Length];
+            stream.ReadExactly(recovered);
+            Assert.Equal(blocks[1], recovered);
+            return 0;
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NormalStateStagingVerifiesBothNewAndRetainedBlocks(bool corruptRetained)
+    {
+        using TestDirectory retained = new();
+        using TestDirectory staging = new();
+        GameState first = GameSession.CreateColdProcess().State with { FieldId = 130, X = 17 };
+        string previous = retained.PathFor("previous.json");
+        AutoPlayCheckpointStore.WriteStagedState(first, previous, new CaptureWriteBudget(10000000), 10000000);
+        GameState next = first with { X = 29 };
+        if (corruptRetained)
+        {
+            using TestDirectory comparison = new();
+            string expected = comparison.PathFor("expected.json");
+            AutoPlayCheckpointStore.WriteStagedState(next, expected, new CaptureWriteBudget(10000000), 10000000);
+            string shared = ReadHashes(previous).Intersect(ReadHashes(expected)).First();
+            string block = Path.Combine(retained.Blocks, shared + ".br");
+            WriteCompressed(block, new byte[] { 1, 2, 3 });
+        }
+        string proposed = staging.PathFor("proposed.json");
+        Action stage = () => AutoPlayCheckpointStore.StageState(next, proposed, retained.Directory, new CaptureWriteBudget(10000000), 10000000);
+        if (corruptRetained)
+        {
+            Assert.Throws<EndOfStreamException>(stage);
+        }
+        else
+        {
+            stage();
+            Assert.NotEmpty(Directory.GetFiles(staging.Blocks));
+            Assert.True(Directory.GetFiles(staging.Blocks).Length < ReadHashes(proposed).Length);
+            AutoPlayCheckpointStore.PublishStagedBlocks(staging.Directory, retained.Directory, []);
+            File.Move(proposed, retained.PathFor("next.json"));
+            GameState restored = AutoPlayCheckpointStore.Load(retained.PathFor("next.json"));
+            Assert.Equal((130, 29f), (restored.FieldId, restored.X));
+            Assert.Equal(first.AppliedBattleResultIds, restored.AppliedBattleResultIds);
+        }
+    }
+
+    private static string WriteBlocks(TestDirectory files, byte[][] blocks)
+    {
+        Directory.CreateDirectory(files.Blocks);
+        var index = new
+        {
+            AutoPlayCheckpoint = 1,
+            Length = blocks.Sum(block => (long)block.Length),
+            Blocks = blocks.Select(block => new { Hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(block)), Length = block.Length }).ToArray()
+        };
+        for (int i = 0; i < blocks.Length; i++)
+        {
+            WriteCompressed(Path.Combine(files.Blocks, index.Blocks[i].Hash + ".br"), blocks[i]);
+        }
+        string path = files.PathFor("indexed.json");
+        File.WriteAllText(path, JsonSerializer.Serialize(index));
+        return path;
+    }
+
+    private static void WriteCompressed(string path, byte[] payload)
+    {
+        using FileStream file = File.Create(path);
+        using System.IO.Compression.BrotliStream compressed = new(file, System.IO.Compression.CompressionLevel.Fastest);
+        compressed.Write(payload);
+    }
+
+    [Fact]
     public void InPlaceConversionAndSaveTemporarySourcePreserveTheirPayloads()
     {
         using TestDirectory files = new();

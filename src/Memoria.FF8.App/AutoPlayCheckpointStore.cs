@@ -577,7 +577,7 @@ internal static class AutoPlayCheckpointStore
         ReadProjection<Dictionary<string, JsonElement>>(path);
     }
 
-    private static T ReadStream<T>(string path, Func<Stream, T> read, Action<double>? recordVerification = null)
+    internal static T ReadStream<T>(string path, Func<Stream, T> read, Action<double>? recordVerification = null)
     {
         using FileStream selected = File.OpenRead(path);
         return ReadStream(selected, path, read, recordVerification);
@@ -601,6 +601,7 @@ internal static class AutoPlayCheckpointStore
     // SnapshotStorage probes the compact header and rewinds for plain JSON backups.
     private sealed class IndexedPayload(string path, Index index, string? retainedDirectory = null, bool measureVerification = false) : Stream
     {
+        private readonly byte[] decoded = new byte[index.Blocks.Max(block => block.Length)];
         private int blockIndex;
         private ReadOnlyMemory<byte> block;
         private long position;
@@ -629,9 +630,11 @@ internal static class AutoPlayCheckpointStore
                 {
                     return 0;
                 }
-                Block next = index.Blocks[blockIndex++];
+                Block next = index.Blocks[blockIndex];
                 long started = measureVerification ? Stopwatch.GetTimestamp() : 0;
-                block = ReadIndexedBlock(path, next, retainedDirectory);
+                ReadIndexedBlock(path, next, retainedDirectory, decoded.AsSpan(0, next.Length));
+                block = decoded.AsMemory(0, next.Length);
+                blockIndex++;
                 if (measureVerification)
                 {
                     VerificationTicks += Stopwatch.GetTimestamp() - started;
@@ -717,17 +720,18 @@ internal static class AutoPlayCheckpointStore
         return index;
     }
 
-    private static byte[] ReadIndexedBlock(string path, Block block, string? retainedDirectory)
+    private static void ReadIndexedBlock(string path, Block block, string? retainedDirectory, Span<byte> decoded)
     {
         if (retainedDirectory is not null)
         {
             string staged = Path.Combine(Path.GetDirectoryName(path)!, BlockDirectoryName, block.Hash + ".br");
             if (!File.Exists(staged))
             {
-                return ReadBlock(BlockPath(Path.Combine(retainedDirectory, Path.GetFileName(path)), block), block);
+                ReadBlock(BlockPath(Path.Combine(retainedDirectory, Path.GetFileName(path)), block), block, decoded);
+                return;
             }
         }
-        return ReadBlock(BlockPath(path, block), block);
+        ReadBlock(BlockPath(path, block), block, decoded);
     }
 
     private static string BlockPath(string path, Block block)
@@ -769,14 +773,26 @@ internal static class AutoPlayCheckpointStore
 
     private static byte[] ReadBlock(Stream source, Block block)
     {
-        using BrotliStream compressed = new(source, CompressionMode.Decompress, leaveOpen: true);
         byte[] bytes = new byte[block.Length];
+        ReadBlock(source, block, bytes);
+        return bytes;
+    }
+
+    private static void ReadBlock(string path, Block block, Span<byte> bytes)
+    {
+        CheckManagedPath(path);
+        using FileStream source = File.OpenRead(path);
+        ReadBlock(source, block, bytes);
+    }
+
+    private static void ReadBlock(Stream source, Block block, Span<byte> bytes)
+    {
+        using BrotliStream compressed = new(source, CompressionMode.Decompress, leaveOpen: true);
         compressed.ReadExactly(bytes);
         if (compressed.ReadByte() != -1 || !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(block.Hash), SHA256.HashData(bytes)))
         {
             throw new InvalidDataException("Checkpoint block checksum or length does not match.");
         }
-        return bytes;
     }
 
     // A cold mark may hold a bounded number of verified immutable files until the writer
