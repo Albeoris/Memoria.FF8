@@ -39,7 +39,7 @@ internal sealed class FieldSpringSurface
         if (center is int centerBone)
         {
             Matrix4x4[] reference = model.ReadPresentationBoneTransforms(0, 0, null, 0, null);
-            positions = model.PosePresentationBones(reference, null);
+            positions = model.PosePresentationBones(reference, null, model.ReadPresentationGeometry(0, 0, null));
             interior = reference[centerBone].Translation;
         }
         int[] welded = new int[model.Vertices.Count];

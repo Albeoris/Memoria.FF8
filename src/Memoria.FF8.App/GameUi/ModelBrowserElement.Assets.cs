@@ -55,6 +55,10 @@ internal sealed partial class ModelBrowserWorkspace
         body.Children.Add(surface);
 
         UiStack controls = Stack();
+        if (controller.VisualEditor is { } editor)
+        {
+            AddVisualMapping(controls, editor);
+        }
         controls.Children.Add(Label(controller.SelectionSummary, 17));
         AddScope(controls);
         AddPlaybackControls(controls);

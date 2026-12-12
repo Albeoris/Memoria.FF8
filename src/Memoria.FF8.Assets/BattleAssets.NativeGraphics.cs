@@ -25,6 +25,7 @@ public sealed partial class BattleAssets
             BattleModel? linked = actor.WeaponId is int weapon ? ResolveWeaponModel(actor.ModelId, weapon, body) : null;
             //507BF0/507E20 replace the primary resource's sequence pointer while retaining its body animation pointer.
             NativeBattleGraphicsResource result = (owner.Sequences ?? throw new InvalidDataException("Native player sequence owner lacks its original resource.")).NativeResource with { AnimationFrames = body.Animations.Select(animation => checked((byte)animation.Frames.Count)).ToImmutableArray(), PoseSource = body.NativePoseSource, LinkedAnimationFrames = linked is null ? [] : linked.Animations.Select(animation => checked((byte)animation.Frames.Count)).ToImmutableArray(), LinkedPoseSource = linked?.NativePoseSource, HasActionCamera = body.NativeActionCameraBank is not null, ActionCameraBank = body.NativeActionCameraBank, TextureAnimations = body.NativeTextureAnimations, BodyTexturePack = body.NativeBodyTexturePack, LinkedTexturePack = owner.NativeWeaponTexturePack, LinkedGeometryUsesBodySkeleton = owner.NativeWeaponUsesBodySkeleton, Geometry = body.NativeRenderGeometry ?? NativeBattleGeometryMetadata.FromMeshes(body.NativeControlMeshes ?? body.Meshes), LinkedGeometry = owner.NativeWeaponUsesBodySkeleton == true ? owner.NativeRenderGeometry ?? NativeBattleGeometryMetadata.FromMeshes(owner.NativeControlMeshes ?? owner.Meshes) : linked is null ? [] : linked.NativeRenderGeometry ?? NativeBattleGeometryMetadata.FromMeshes(linked.NativeControlMeshes ?? linked.Meshes) };
+            result = result with { VisualBody = BattleVisualSurfaces.Actor(body), VisualWeapon = BattleVisualSurfaces.EquippedWeapon(body, owner.NativeWeaponUsesBodySkeleton == true ? owner : linked) };
             result = BindNativeAnimationBankOverrides(result, body, linked, actor.ModelId);
             result = BindLoadoutAnimationBanks(result, actor, LoadPlayer(actor.ModelId, actor.Costume));
             result = BindActorSurfaces(result, actor);
@@ -40,7 +41,7 @@ public sealed partial class BattleAssets
         if (model == 127)
         {
             NativeBattleGraphicsResource shared = ReadEnemyNativeGraphicsResource(126);
-            return shared with { Geometry = [], TextureAnimations = [], BodyTexturePack = null, ModelLoadSources = [dat], TextBank = ReadEnemyGraphicsTextBank(bytes) };
+            return shared with { Geometry = [], VisualBody = null, TextureAnimations = [], BodyTexturePack = null, ModelLoadSources = [dat], TextBank = ReadEnemyGraphicsTextBank(bytes) };
         }
         using BattleResourceLease<BattleModel> lease = AcquireEnemy(model);
         BattleModel decoded = lease.Value;
@@ -74,7 +75,7 @@ public sealed partial class BattleAssets
         int textureStart = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(44));
         int motionStart = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(16));
         NativeBattleGraphicsResource resource = new(bytes.AsSpan(start, end - start).ToArray().ToImmutableArray()) { TextBank = ReadEnemyGraphicsTextBank(bytes), AnimationFrames = frames.MoveToImmutable(), PoseSource = new(bytes.AsSpan(skeletonStart, 16 + bytes[skeletonStart] * 48).ToArray().ToImmutableArray(), bytes.AsSpan(animationStart, motionStart - animationStart).ToArray().ToImmutableArray()), HasActionCamera = cameraStart != cameraEnd, ActionCameraBank = cameraStart == cameraEnd ? null : new(bytes.AsSpan(cameraStart, cameraEnd - cameraStart).ToArray().ToImmutableArray()), BodyTexturePack = new($"c0m{model:000}.dat:body-textures", bytes.AsSpan(textureStart).ToArray().ToImmutableArray()), TextureAnimations = bytes.AsSpan(motionStart, start - motionStart).ToArray().ToImmutableArray(), ModelLoadSources = [dat], Geometry = decoded.NativeRenderGeometry ?? NativeBattleGeometryMetadata.FromMeshes(decoded.NativeControlMeshes ?? decoded.Meshes), LinkedGeometry = [], LinkedGeometryUsesBodySkeleton = false };
-        resource = resource with { PoseSource = decoded.NativePoseSource, AnimationFrames = decoded.Animations.Select(animation => checked((byte)animation.Frames.Count)).ToImmutableArray() };
+        resource = resource with { PoseSource = decoded.NativePoseSource, AnimationFrames = decoded.Animations.Select(animation => checked((byte)animation.Frames.Count)).ToImmutableArray(), VisualBody = BattleVisualSurfaces.Actor(decoded) };
         resource.Validate();
         if (model == 126)
         {

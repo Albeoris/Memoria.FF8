@@ -45,6 +45,8 @@ internal sealed class NativeBattleHostedModelPackets
         return cursors[ProcessBank(process)];
     }
 
+    internal NativeBattlePrimitiveReference NextPacket(NativeBattlePrimitiveProcess process) => Reference(ProcessBank(process), GetCursor(process));
+
     internal void ResetFrame()
     {
         Array.Clear(cursors);

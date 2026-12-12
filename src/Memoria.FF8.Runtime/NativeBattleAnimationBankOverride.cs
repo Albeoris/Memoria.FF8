@@ -6,6 +6,8 @@ namespace Memoria.FF8.Runtime;
 /// <summary>An explicit owner-scoped source bank replacement, resolved before native pose decoding.</summary>
 public sealed record NativeBattleAnimationBankOverride(string Bank, uint? SourceDirectory, bool Linked, string SourceFingerprint, ImmutableArray<byte> Animations)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public BattleVisualPose? VisualPose { get; init; }
     public ImmutableArray<byte> ActionBoneAliases { get; init; } = [];
     public ImmutableArray<NativeBattleActionMatrix> ActionBoneFrames { get; init; } = [];
     public NativeBattlePoseRetargetBinding? RetargetBinding { get; init; }
@@ -48,7 +50,8 @@ public sealed partial record NativeBattleGraphicsResource
     {
         NativeBattlePoseSource? body = Replace(PoseSource, false);
         NativeBattlePoseSource? weapon = Replace(LinkedPoseSource, true);
-        return this with { PoseSource = body, LinkedPoseSource = weapon, AnimationFrames = body is null ? AnimationFrames : NativeBattlePoseDecoder.ReadFrameCounts(body.Animations.AsSpan()), LinkedAnimationFrames = weapon is null ? LinkedAnimationFrames : NativeBattlePoseDecoder.ReadFrameCounts(weapon.Animations.AsSpan()) };
+        BattleVisualPose? Visual(bool linked) => AnimationBankOverrides.FirstOrDefault(item => item.Linked == linked && (bank is not null ? item.Bank == bank : directory.HasValue && item.SourceDirectory == directory))?.VisualPose;
+        return this with { PoseSource = body, LinkedPoseSource = weapon, AnimationFrames = body is null ? AnimationFrames : NativeBattlePoseDecoder.ReadFrameCounts(body.Animations.AsSpan()), LinkedAnimationFrames = weapon is null ? LinkedAnimationFrames : NativeBattlePoseDecoder.ReadFrameCounts(weapon.Animations.AsSpan()), VisualBody = Visual(false) ?? VisualBody, VisualWeapon = Visual(true) ?? VisualWeapon };
 
         NativeBattlePoseSource? Replace(NativeBattlePoseSource? source, bool linked)
         {

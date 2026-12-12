@@ -230,7 +230,7 @@ public sealed partial class GameAssets
         Lazy<EditableModel> editable = new(() =>
         {
             BattleModel decoded = BattleResourceReader.ReadLinkedAnimationBank(model, bank, weapon, bodyAnimationCount, linkedAnimationBoneCount);
-            return ModelExchange.FromBattle(modelOverrides?.ApplyBattleBank(owner.Id, bankId, decoded) ?? decoded);
+            return ModelExchange.FromBattleGameplay(modelOverrides?.ApplyBattleBank(owner.Id, bankId, decoded) ?? decoded);
         });
         for (int index = 0; index < frameCounts.Length; index++)
         {

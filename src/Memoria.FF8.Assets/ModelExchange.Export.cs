@@ -17,12 +17,30 @@ public static partial class ModelExchange
         return EncodeGlb(model, binary, null, CancellationToken.None)!;
     }
 
+    public static byte[] ExportVisualGlb(EditableModel visual, FieldSpringBoneAsset? springs)
+    {
+        ModelVisualMapping mapping = visual.ImportTarget?.VisualMapping ?? throw new InvalidDataException("A bound visual model is required for export.");
+        _ = mapping.Resolve(visual);
+        if (springs is null)
+        {
+            return ExportGlb(visual);
+        }
+        if (visual.Kind != "field")
+        {
+            throw new InvalidDataException("A bound field visual model is required to export its spring bones.");
+        }
+        (EditableModel model, VrmSpringBones bound, int? center) = springs.ForVisualExport(visual);
+        _ = mapping.Resolve(model);
+        using MemoryStream binary = new();
+        return EncodeGlb(model, binary, null, CancellationToken.None, bound, center)!;
+    }
+
     internal static void WriteGlb(EditableModel model, Stream binary, Stream output, CancellationToken cancellationToken)
     {
         EncodeGlb(model, binary, output, cancellationToken);
     }
 
-    private static byte[]? EncodeGlb(EditableModel model, Stream binary, Stream? output, CancellationToken cancellationToken)
+    private static byte[]? EncodeGlb(EditableModel model, Stream binary, Stream? output, CancellationToken cancellationToken, VrmSpringBones? springs = null, int? surfaceCenter = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Validate(model);
@@ -106,6 +124,14 @@ public static partial class ModelExchange
             EditableBone bone = model.Bones[index];
             JsonObject node = TransformNode(bone.Name, bone.Translation, bone.Rotation, bone.Scale);
             node["extras"] = new JsonObject { ["FF8_bone_index"] = bone.NativeIndex, ["memoria_rig"] = bone.RigId, ["memoria_joint"] = bone.StableId, ["memoria_is_joint"] = bone.IsJoint };
+            if (bone.SemanticId is not null)
+            {
+                node["extras"]!["memoria_semantic"] = bone.SemanticId;
+            }
+            if (bone.ExchangeCarrier)
+            {
+                node["extras"]!["memoria_exchange_carrier"] = true;
+            }
             int[] children = Enumerable.Range(0, model.Bones.Count).Where(child => model.Bones[child].Parent == index).ToArray();
             if (children.Length != 0)
             {
@@ -122,6 +148,7 @@ public static partial class ModelExchange
         bool linked = model.Kind == "assembly" && model.ExchangeManifest is not null;
         int[] allJoints = Enumerable.Range(0, model.Bones.Count).Where(index => model.Bones[index].IsJoint).ToArray();
         List<int> roots = Enumerable.Range(0, model.Bones.Count).Where(index => model.Bones[index].Parent < 0).ToList();
+        Dictionary<int, List<int>> morphNodes = [];
         foreach (EditableMesh mesh in model.Meshes)
         {
             JsonObject attributes = new()
@@ -155,6 +182,10 @@ public static partial class ModelExchange
             int materialIndex = materials.Count;
             materials.Add(material);
             JsonObject node = new() { ["name"] = mesh.Name, ["mesh"] = meshes.Count, ["extras"] = new JsonObject { ["memoria_native_part"] = mesh.NativePart, ["memoria_native_material"] = mesh.NativeMaterial, ["memoria_native_texture"] = mesh.NativeTexture, ["memoria_target"] = mesh.ObjectTarget, ["memoria_rig"] = mesh.RigId } };
+            if (model.ImportTarget?.VisualMapping is not null)
+            {
+                node["extras"]!["memoria_exchange_carrier"] = true;
+            }
             if (mesh.Skinned)
             {
                 int[] jointBones = linked && mesh.RigId is not null ? allJoints.Where(index => model.Bones[index].RigId == mesh.RigId).ToArray() : allJoints;
@@ -178,7 +209,39 @@ public static partial class ModelExchange
             {
                 node["matrix"] = JsonSerializer.SerializeToNode(MatrixValues(mesh.Node >= 0 ? Matrix4x4.Identity : mesh.Transform));
             }
-            meshes.Add(new JsonObject { ["name"] = mesh.Name, ["primitives"] = new JsonArray(new JsonObject { ["attributes"] = attributes, ["indices"] = IntegerAccessor(mesh.Indices.ToArray(), 1, false), ["material"] = materialIndex, ["mode"] = 4 }) });
+            JsonObject primitive = new() { ["attributes"] = attributes, ["indices"] = IntegerAccessor(mesh.Indices.ToArray(), 1, false), ["material"] = materialIndex, ["mode"] = 4 };
+            JsonObject drawable = new() { ["name"] = mesh.Name, ["primitives"] = new JsonArray(primitive) };
+            if (mesh.MorphTargets.Count != 0)
+            {
+                JsonArray targets = [];
+                foreach (EditableMorphTarget shape in mesh.MorphTargets)
+                {
+                    JsonObject target = new();
+                    if (shape.Positions is { } positions)
+                    {
+                        target["POSITION"] = Accessor(positions.SelectMany(delta => new[] { delta.X, delta.Y, delta.Z }).ToArray(), 3, true);
+                    }
+                    if (shape.Normals is { } normals)
+                    {
+                        target["NORMAL"] = Accessor(normals.SelectMany(delta => new[] { delta.X, delta.Y, delta.Z }).ToArray(), 3);
+                    }
+                    if (target.Count == 0)
+                    {
+                        target["POSITION"] = Accessor(new float[mesh.Vertices.Count * 3], 3, true);
+                    }
+                    targets.Add(target);
+                }
+                primitive["targets"] = targets;
+                drawable["weights"] = JsonSerializer.SerializeToNode(mesh.MorphWeights);
+                drawable["extras"] = new JsonObject { ["targetNames"] = JsonSerializer.SerializeToNode(mesh.MorphTargets.Select(shape => shape.Name)) };
+                if (!morphNodes.TryGetValue(mesh.MorphNode, out List<int>? owners))
+                {
+                    owners = [];
+                    morphNodes.Add(mesh.MorphNode, owners);
+                }
+                owners.Add(nodes.Count);
+            }
+            meshes.Add(drawable);
             if (!mesh.Skinned && mesh.Node >= 0)
             {
                 JsonObject parent = (JsonObject)nodes[mesh.Node]!;
@@ -211,7 +274,7 @@ public static partial class ModelExchange
             }
             skins.Add(skin);
         }
-        foreach (EditableAnimation animation in model.Animations.Where(animation => animation.Channels.Count != 0))
+        foreach (EditableAnimation animation in model.Animations.Where(animation => animation.Channels.Count != 0 || animation.MorphChannels.Count != 0))
         {
             cancellationToken.ThrowIfCancellationRequested();
             JsonArray samplers = [];
@@ -236,13 +299,27 @@ public static partial class ModelExchange
                 }
                 samplers.Add(new JsonObject { ["input"] = Accessor(channel.Times, 1, true), ["output"] = Accessor(values, size), ["interpolation"] = channel.Interpolation });
             }
-            animations.Add(new JsonObject { ["name"] = animation.Name, ["channels"] = channels, ["samplers"] = samplers });
+            JsonObject action = new() { ["name"] = animation.Name, ["channels"] = channels, ["samplers"] = samplers };
+            foreach (EditableMorphChannel morph in animation.MorphChannels)
+            {
+                int sampler = samplers.Count;
+                samplers.Add(new JsonObject { ["input"] = Accessor(morph.Times, 1, true), ["output"] = Accessor(morph.Values, 1), ["interpolation"] = morph.Interpolation });
+                foreach (int node in morphNodes[morph.Node])
+                {
+                    channels.Add(new JsonObject { ["sampler"] = sampler, ["target"] = new JsonObject { ["node"] = node, ["path"] = "weights" } });
+                }
+            }
+            if (animation.StableId is not null)
+            {
+                action["extras"] = new JsonObject { ["memoria_clip"] = animation.StableId };
+            }
+            animations.Add(action);
         }
         // A string custom property survives Blender's import/export custom-property option.
         string metadata = model.NativeMetadata.ValueKind == JsonValueKind.Undefined ? "{}" : model.NativeMetadata.GetRawText();
         int metadataNode = nodes.Count;
         string? importTarget = model.ImportTarget is null ? null : JsonSerializer.Serialize(model.ImportTarget);
-        nodes.Add(new JsonObject { ["name"] = model.Name, ["extras"] = new JsonObject { ["FF8_kind"] = model.Kind, ["FF8_native"] = metadata, ["FF8_schema"] = 1, ["memoria_basis"] = 2, ["memoria_fps"] = model.NativeFramesPerSecond, ["memoria_ff8"] = model.ExchangeManifest, ["memoria_import"] = importTarget } });
+        nodes.Add(new JsonObject { ["name"] = model.Name, ["extras"] = new JsonObject { ["FF8_kind"] = model.Kind, ["FF8_native"] = metadata, ["FF8_schema"] = 1, ["memoria_basis"] = 2, ["memoria_fps"] = model.NativeFramesPerSecond, ["memoria_ff8"] = model.ExchangeManifest, ["memoria_import"] = importTarget, ["memoria_exchange_carrier"] = true } });
         roots.Add(metadataNode);
         while (binary.Position % 4 != 0)
         {
@@ -276,6 +353,24 @@ public static partial class ModelExchange
         if (animations.Count != 0)
         {
             document["animations"] = animations;
+        }
+        if (springs is not null)
+        {
+            using MemoryStream data = new();
+            using (Utf8JsonWriter jsonWriter = new(data))
+            {
+                jsonWriter.WriteStartObject();
+                springs.Write(jsonWriter);
+                jsonWriter.WriteEndObject();
+            }
+            document["extensionsUsed"] = new JsonArray(VrmSpringBones.ExtensionName);
+            document["extensions"] = JsonNode.Parse(data.ToArray());
+            if (surfaceCenter is int center)
+            {
+                document["extras"] = new JsonObject { ["memoriaSpringSurfaceCenter"] = center };
+            }
+            using JsonDocument check = JsonSerializer.SerializeToDocument(new { extensions = document["extensions"] });
+            _ = VrmSpringBones.Read(check.RootElement, model.Bones.Select(bone => bone.Parent).ToArray());
         }
         if (output is not null)
         {

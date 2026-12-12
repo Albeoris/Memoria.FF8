@@ -69,6 +69,7 @@ public sealed partial class ModelBrowserController
 
     public void ResetAssets()
     {
+        VisualEditor = null;
         assets.Clear();
         assetIds.Clear();
         selectedAssets.Clear();
@@ -279,13 +280,17 @@ public sealed partial class ModelBrowserController
             PlaybackElapsed += ClipFrameSeconds;
         }
     }
-    internal void SetFieldPreview(int actionCount, bool hasSprings, Func<int, string>? describeAction = null, int slot = 0)
+    internal void SetFieldPreview(int actionCount, bool hasSprings, Func<int, string>? describeAction = null, int slot = 0, bool preservePhase = false)
     {
+        bool sameAction = FieldActionCount == actionCount && FieldActionSlot == slot;
         FieldActionCount = actionCount;
         FieldActionSlot = Math.Clamp(slot, 0, Math.Max(0, actionCount - 1));
         FieldPreviewHasSprings = hasSprings;
         describeFieldAction = describeAction;
-        Seek(0);
+        if (!sameAction || !preservePhase)
+        {
+            Seek(0);
+        }
     }
 
     public void StepFieldAction(int direction)

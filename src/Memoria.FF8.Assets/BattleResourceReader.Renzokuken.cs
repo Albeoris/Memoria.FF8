@@ -47,7 +47,7 @@ public sealed partial class BattleAssets
         {
             return decoded;
         }
-        EditableModel bank = ModelExchange.FromBattle(decoded);
+        EditableModel bank = ModelExchange.FromBattleGameplay(decoded);
         int[] sourceJoints = ModelExchange.NativeJointOrder(bank);
         int[] targetJoints = ModelExchange.NativeJointOrder(geometry);
         if (sourceJoints.Length != targetJoints.Length)

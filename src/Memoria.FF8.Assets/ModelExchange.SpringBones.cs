@@ -5,7 +5,7 @@ namespace Memoria.FF8.Assets;
 
 public static partial class ModelExchange
 {
-    public static FieldSpringBoneAsset? ReadFieldSpringBoneAsset(ReadOnlySpan<byte> content)
+    public static FieldSpringBoneAsset? ReadFieldSpringBoneAsset(ReadOnlySpan<byte> content, bool visualAuthoringBasis = false)
     {
         (byte[] json, _) = ReadGlbChunks(content, readBinary: false);
         try
@@ -24,7 +24,7 @@ public static partial class ModelExchange
             int[] parents = Enumerable.Repeat(-1, nodes.GetArrayLength()).ToArray();
             ModelImportTarget? destination = ReadImportTarget(root.GetProperty("asset"), null);
             string? manifest = ReadMetadataString(root.GetProperty("asset"), "memoria_ff8", null);
-            bool authoringBasis = false;
+            bool authoringBasis = visualAuthoringBasis;
             for (int index = 0; index < parents.Length; index++)
             {
                 JsonElement node = nodes[index];
@@ -45,6 +45,7 @@ public static partial class ModelExchange
                 }
             }
             EditableBone[] bones = new EditableBone[parents.Length];
+            Dictionary<int, string> semantics = ReadHumanoidSemantics(root, parents.Length);
             for (int index = 0; index < bones.Length; index++)
             {
                 JsonElement node = nodes[index];
@@ -52,7 +53,7 @@ public static partial class ModelExchange
                 string name = node.TryGetProperty("name", out JsonElement nameValue) ? nameValue.GetString() ?? "" : "";
                 bool hasExtras = node.TryGetProperty("extras", out JsonElement extras) && extras.ValueKind == JsonValueKind.Object;
                 int native = hasExtras && extras.TryGetProperty("FF8_bone_index", out JsonElement id) ? id.GetInt32() : -1;
-                bones[index] = new(name, parents[index], position, rotation, scale) { NativeIndex = native, RigId = hasExtras ? GlbReader.Property(node, "memoria_rig") : null, StableId = hasExtras ? GlbReader.Property(node, "memoria_joint") : null };
+                bones[index] = new(name, parents[index], position, rotation, scale) { NativeIndex = native, RigId = hasExtras ? GlbReader.Property(node, "memoria_rig") : null, StableId = hasExtras ? GlbReader.Property(node, "memoria_joint") : null, SemanticId = (hasExtras ? GlbReader.Property(node, "memoria_semantic") : null) ?? semantics.GetValueOrDefault(index), ExchangeCarrier = GlbReader.IsExchangeCarrier(node) };
             }
             VrmSpringBones springs = VrmSpringBones.Read(root, parents)!;
             if (manifest is not null)
@@ -114,7 +115,7 @@ public static partial class ModelExchange
                 {
                     node["children"] = JsonSerializer.SerializeToNode(children[index].ToArray());
                 }
-                if (bone.NativeIndex >= 0 || bone.StableId is not null || bone.RigId is not null || index == 0 && asset.MemoriaAuthoringBasis)
+                if (bone.NativeIndex >= 0 || bone.StableId is not null || bone.SemanticId is not null || bone.RigId is not null || bone.ExchangeCarrier || index == 0 && asset.MemoriaAuthoringBasis)
                 {
                     var extras = new System.Text.Json.Nodes.JsonObject();
                     if (bone.NativeIndex >= 0)
@@ -124,6 +125,14 @@ public static partial class ModelExchange
                     if (bone.StableId is not null)
                     {
                         extras["memoria_joint"] = bone.StableId;
+                    }
+                    if (bone.SemanticId is not null)
+                    {
+                        extras["memoria_semantic"] = bone.SemanticId;
+                    }
+                    if (bone.ExchangeCarrier)
+                    {
+                        extras["memoria_exchange_carrier"] = true;
                     }
                     if (bone.RigId is not null)
                     {
@@ -174,6 +183,64 @@ public sealed record FieldSpringBoneAsset(IReadOnlyList<EditableBone> Nodes, Vrm
 {
     public int? SurfaceCenter { get; init; }
 
+    private int[] MatchVisualNodes(EditableModel visual)
+    {
+        IReadOnlyList<string?> sourceKeys = ModelAssetExchange.CreateNodeKeys(Nodes);
+        var targetKeys = ModelAssetExchange.VisualNodeKeys(visual).Index().Where(pair => pair.Item is not null).ToDictionary(pair => pair.Item!, pair => pair.Index, StringComparer.Ordinal);
+        var eligible = visual.Bones.Index().Where(pair => !pair.Item.ExchangeCarrier).ToArray();
+        var names = eligible.ToLookup(pair => pair.Item.Name, pair => pair.Index, StringComparer.Ordinal);
+        var ids = eligible.ToLookup(pair => pair.Item.NativeIndex, pair => pair.Index);
+        return Nodes.Select((node, source) =>
+        {
+            if (sourceKeys[source] is string key && targetKeys.TryGetValue(key, out int index))
+            {
+                return index;
+            }
+            if (node.SemanticId is not null || node.StableId is not null || node.ExchangeCarrier)
+            {
+                return -1;
+            }
+            IEnumerable<int> matches = node.NativeIndex >= 0 ? ids[node.NativeIndex] : node.Name.Length != 0 ? names[node.Name] : [];
+            return matches.Count() == 1 ? matches.First() : -1;
+        }).ToArray();
+    }
+
+    internal (EditableModel Model, VrmSpringBones Springs, int? SurfaceCenter) ForVisualExport(EditableModel visual)
+    {
+        ModelExchange.Validate(new("Spring rig", "field", Nodes, [], [], [], default));
+        int[] map = MatchVisualNodes(visual);
+        List<EditableBone> nodes = [.. visual.Bones];
+        int Resolve(int source, bool allowHelper = false)
+        {
+            if ((uint)source >= Nodes.Count)
+            {
+                throw new InvalidDataException("A spring reference points outside its source rig.");
+            }
+            if (map[source] >= 0)
+            {
+                return map[source];
+            }
+            EditableBone node = Nodes[source];
+            if (!allowHelper || node.Parent < 0 || node.NativeIndex >= 0 || node.SemanticId is not null || node.StableId is not null)
+            {
+                throw new InvalidDataException($"Spring node '{node.Name}' cannot be identified on the selected visual model.");
+            }
+            int parent = Resolve(node.Parent, true);
+            map[source] = nodes.Count;
+            nodes.Add(node with { Parent = parent, IsJoint = false });
+            return map[source];
+        }
+        Vector3 ToAuthoring(Vector3 value) => MemoriaAuthoringBasis ? value : value * new Vector3(1, -1, -1);
+        VrmSpring[] chains = Springs.Springs.Select(spring => spring with
+        {
+            Center = spring.Center is int center ? Resolve(center) : null,
+            Joints = spring.Joints.Select((joint, index) => joint with { Node = Resolve(joint.Node, index == spring.Joints.Count - 1), GravityDir = ToAuthoring(joint.GravityDir) }).ToArray()
+        }).ToArray();
+        VrmSpringCollider[] colliders = Springs.Colliders.Select(collider => collider with { Node = Resolve(collider.Node, true), Offset = ToAuthoring(collider.Offset), Tail = collider.Tail is Vector3 end ? ToAuthoring(end) : null }).ToArray();
+        int? surfaceCenter = SurfaceCenter is int source ? Resolve(source) : null;
+        return (visual with { Bones = nodes }, Springs with { Springs = chains, Colliders = colliders }, surfaceCenter);
+    }
+
     public FieldModel Apply(FieldModel model)
     {
         IReadOnlyList<FieldSpringBoneJoint> joints = Bind(model, out int? surfaceCenter);
@@ -199,7 +266,8 @@ public sealed record FieldSpringBoneAsset(IReadOnlyList<EditableBone> Nodes, Vrm
         var names = targets.ToLookup(index => edited?[index].Name ?? $"bone_{index}", StringComparer.Ordinal);
         var native = targets.ToLookup(index => edited?[index].NativeIndex ?? index);
         var stable = targets.Where(index => edited?[index].StableId is not null).ToLookup(index => edited![index].StableId!, StringComparer.Ordinal);
-        int[] map = Nodes.Select(node =>
+        FieldVisualBinding? visual = model.VisualRig?.Binding;
+        int[] map = model.VisualRig is { } visualRig ? MatchVisualNodes(visualRig.Model) : Nodes.Select(node =>
         {
             IEnumerable<int> matches = node.NativeIndex >= 0 ? native[node.NativeIndex] : node.StableId is not null ? stable[node.StableId] : names[node.Name];
             return matches.Count() == 1 ? matches.First() : -1;
@@ -228,10 +296,21 @@ public sealed record FieldSpringBoneAsset(IReadOnlyList<EditableBone> Nodes, Vrm
                     throw new InvalidDataException($"Spring center for {Nodes[joint.Node].Name} is outside the field bone hierarchy.");
                 }
                 Vector3 tail = Relative(tailNode, joint.Node).Translation;
-                joints.Add(new(bone, ModelExchange.ToNative(tail), joint.Stiffness, joint.DragForce, ModelExchange.ToNative(joint.GravityDir * joint.GravityPower))
+                float scale = visual?.Scale ?? 1;
+                Vector3 gravity = joint.GravityDir;
+                if (visual is not null && MemoriaAuthoringBasis)
+                {
+                    gravity *= new Vector3(1, -1, -1);
+                }
+                gravity = ModelExchange.ToNative(gravity) * (joint.GravityPower * scale);
+                if (visual is not null)
+                {
+                    gravity = Vector3.Transform(gravity, Quaternion.Normalize(new(visual.AxisX, visual.AxisY, visual.AxisZ, visual.AxisW)));
+                }
+                joints.Add(new(bone, ModelExchange.ToNative(tail), joint.Stiffness * scale, joint.DragForce, gravity)
                 {
                     Center = center,
-                    HitRadius = joint.HitRadius,
+                    HitRadius = joint.HitRadius * scale,
                     Colliders = colliders
                 });
             }
@@ -264,7 +343,7 @@ public sealed record FieldSpringBoneAsset(IReadOnlyList<EditableBone> Nodes, Vrm
         FieldSpringBoneCollider BindCollider(VrmSpringCollider collider)
         {
             int anchor = collider.Node;
-            while (anchor >= 0 && map[anchor] < 0 && Nodes[anchor].NativeIndex < 0 && Nodes[anchor].StableId is null)
+            while (anchor >= 0 && map[anchor] < 0 && Nodes[anchor].NativeIndex < 0 && Nodes[anchor].StableId is null && (visual is null || Nodes[anchor].SemanticId is null))
             {
                 anchor = Nodes[anchor].Parent;
             }
@@ -286,7 +365,7 @@ public sealed record FieldSpringBoneAsset(IReadOnlyList<EditableBone> Nodes, Vrm
                 }
                 return ModelExchange.ToNative(Vector3.Transform(value, local));
             }
-            return new(bone, Point(collider.Offset), collider.Radius * scale.X, collider.Tail is Vector3 tip ? Point(tip) : null);
+            return new(bone, Point(collider.Offset), collider.Radius * scale.X * (visual?.Scale ?? 1), collider.Tail is Vector3 tip ? Point(tip) : null);
         }
     }
 

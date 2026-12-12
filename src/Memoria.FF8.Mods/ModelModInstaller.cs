@@ -9,10 +9,15 @@ public sealed record ModelModClipReplacement(string Bank, int Slot, EditableAnim
 public sealed record ModelModReplacement(string ModelId, EditableModel Model, bool ReplaceGeometry, IReadOnlyList<ModelModClipReplacement> Clips)
 {
     public string? FieldRestRotation { get; init; }
+    public ModelVisualMapping? VisualMapping { get; init; }
     public IReadOnlyList<int> PreserveNativeParts { get; init; } = [];
 
     public ModelImportTarget GeometryTarget(int? nativeCount = null)
     {
+        if (VisualMapping is not null)
+        {
+            return new(4, ModelId.ToLowerInvariant(), "geometry") { VisualMapping = VisualMapping };
+        }
         if (nativeCount is null && Model.NativeMetadata.ValueKind == System.Text.Json.JsonValueKind.Object && Model.NativeMetadata.TryGetProperty("Bones", out var bones) && bones.ValueKind == System.Text.Json.JsonValueKind.Array)
         {
             nativeCount = bones.GetArrayLength();
@@ -51,17 +56,25 @@ public static class ModelModInstaller
             {
                 throw new InvalidDataException("A field rest rotation policy belongs to a geometry replacement.");
             }
+            if (replacement.VisualMapping is { } mapping)
+            {
+                if (!replacement.ReplaceGeometry || replacement.FieldRestRotation is not null || replacement.PreserveNativeParts.Count != 0 || replacement.Model.Meshes.Count == 0)
+                {
+                    throw new InvalidDataException("A visual model binding requires complete geometry and its own rest pose.");
+                }
+                _ = mapping.Resolve(replacement.Model);
+            }
             if (replacement.ReplaceGeometry)
             {
-                if (replacement.Model.Kind == "stage")
+                if (replacement.Model.Kind == "stage" && replacement.VisualMapping is null)
                 {
                     throw new NotSupportedException("Battle stage replacement requires an unsupported native stage geometry binding. Stage export remains available.");
                 }
-                System.Text.Json.Nodes.JsonObject metadata = System.Text.Json.Nodes.JsonNode.Parse(replacement.Model.NativeMetadata.GetRawText()) as System.Text.Json.Nodes.JsonObject ?? new();
+                System.Text.Json.Nodes.JsonObject metadata = replacement.Model.NativeMetadata.ValueKind == System.Text.Json.JsonValueKind.Object ? System.Text.Json.Nodes.JsonNode.Parse(replacement.Model.NativeMetadata.GetRawText())!.AsObject() : new();
                 metadata["memoria_preserve_native_parts"] = System.Text.Json.JsonSerializer.SerializeToNode(replacement.PreserveNativeParts);
                 ModelImportTarget target = replacement.GeometryTarget();
                 target.Validate();
-                Add($"models/{id}.geometry.glb", replacement.Model with { Animations = [], NativeMetadata = System.Text.Json.JsonSerializer.SerializeToElement(metadata), ImportTarget = target });
+                Add($"models/{id}.geometry.glb", replacement.Model with { Animations = replacement.VisualMapping is null ? [] : replacement.Model.Animations, NativeMetadata = System.Text.Json.JsonSerializer.SerializeToElement(metadata), ImportTarget = target });
             }
             foreach (ModelModClipReplacement clip in replacement.Clips)
             {
@@ -100,7 +113,8 @@ public static class ModelModInstaller
             }
             model = model with { NativeMetadata = ModelExchange.RetainedNativeMetadata(model.NativeMetadata, model.Meshes.Count != 0), ExchangeManifest = null };
             byte[] bytes = ModelExchange.ExportGlb(model);
-            _ = ModelExchange.ImportGlb(bytes, allowBoneCountChange: true);
+            EditableModel packed = ModelExchange.ImportGlb(bytes, allowBoneCountChange: true).Model;
+            _ = packed.ImportTarget?.VisualMapping?.Resolve(packed);
             outputs.Add(new(path, bytes));
         }
     }
@@ -191,7 +205,7 @@ public static class ModelModInstaller
             foreach (string path in Directory.EnumerateFiles(destination, "*", options))
             {
                 string address = Path.GetRelativePath(destination, path).Replace(Path.DirectorySeparatorChar, '/');
-                if (files.ContainsKey(address) || address.StartsWith("scene3d/", StringComparison.OrdinalIgnoreCase) || !address.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) && !FieldSpringBoneMods.IsSpringDocumentPath(address))
+                if (files.ContainsKey(address) || address.StartsWith("scene3d/", StringComparison.OrdinalIgnoreCase) || address.StartsWith("visuals/", StringComparison.OrdinalIgnoreCase) || !address.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) && !FieldSpringBoneMods.IsSpringDocumentPath(address))
                 {
                     continue;
                 }
@@ -218,7 +232,9 @@ public static class ModelModInstaller
 
     private static string OutputPath(string root, string relative)
     {
-        if (!relative.StartsWith("models/", StringComparison.Ordinal) || !relative.EndsWith(".glb", StringComparison.Ordinal) || relative.Contains('\\') || relative.Split('/').Any(part => part is "" or "." or "..") || relative.Contains(':'))
+        bool global = relative.StartsWith("models/", StringComparison.Ordinal) && relative.EndsWith(".glb", StringComparison.Ordinal);
+        bool local = FieldActorVisualAsset.IsModelPath(relative) || relative.EndsWith(".springs.glb", StringComparison.OrdinalIgnoreCase) && FieldActorVisualAsset.IsModelPath(relative[..^".springs.glb".Length] + ".glb");
+        if (!(global || local) || relative.Contains('\\') || relative.Split('/').Any(part => part is "" or "." or "..") || relative.Contains(':'))
         {
             throw new InvalidDataException("The install plan contains an invalid replacement path.");
         }

@@ -8,7 +8,10 @@ public sealed record WorldStaticFace(int[] Vertices, Vector2[] TextureCoordinate
     public bool CullBackFace { get; init; }
     public Vector4[]? VertexColors { get; init; }
 }
-public sealed record WorldStaticModel(byte ShapeId, int ModelIndex, ushort TexturePage, IReadOnlyList<Vector3> NativeVertices, IReadOnlyList<WorldStaticFace> Faces, IReadOnlyList<PixelImage> Textures);
+public sealed record WorldStaticModel(byte ShapeId, int ModelIndex, ushort TexturePage, IReadOnlyList<Vector3> NativeVertices, IReadOnlyList<WorldStaticFace> Faces, IReadOnlyList<PixelImage> Textures)
+{
+    public bool UsesVisualMaterials { get; init; }
+}
 
 public sealed partial class WorldAssets
 {

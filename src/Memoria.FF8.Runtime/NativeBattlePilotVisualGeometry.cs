@@ -275,7 +275,7 @@ public sealed record NativeBattlePilotVisualGeometry(NativeBattlePilotVisualIden
         return r[0] * minor0 - r[1] * minor1 + r[2] * minor2 != 0;
     }
 
-    private static Matrix4x4 ViewMatrix(NativeBattleActionMatrix matrix)
+    public static Matrix4x4 ViewMatrix(NativeBattleActionMatrix matrix)
     {
         var r = matrix.Rotation;
         return new(r[0] / 4096f, r[3] / 4096f, r[6] / 4096f, 0, r[1] / 4096f, r[4] / 4096f, r[7] / 4096f, 0, r[2] / 4096f, r[5] / 4096f, r[8] / 4096f, 0, matrix.X, matrix.Y, matrix.Z, 1);

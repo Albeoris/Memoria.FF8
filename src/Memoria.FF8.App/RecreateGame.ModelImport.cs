@@ -14,11 +14,13 @@ internal sealed partial class RecreateGame
     private readonly Dictionary<(string Target, string Bank, bool RetainedMetadata), string> browserImportFingerprints = [];
     private readonly List<Func<string>> browserImportWarnings = [];
 
-    private async void OpenBrowserImport(ModelBrowserEntry entry, ModelBrowserVariant variant)
+    private string? browserVisualSource;
+
+    private async void OpenBrowserImport(ModelBrowserEntry entry, ModelBrowserVariant variant, string? source = null, bool independent = false)
     {
         try
         {
-            string? path = await ModelBrowserDialogs.ImportAsync(Window.Handle, globalSettings, LocalizeUiText);
+            string? path = source ?? await ModelBrowserDialogs.ImportAsync(Window.Handle, globalSettings, LocalizeUiText);
             if (path is null)
             {
                 return;
@@ -40,12 +42,46 @@ internal sealed partial class RecreateGame
             }
             ModelAssetImportInventory inventory = new([], [], []);
             string? modelError = null;
+            ModelVisualEditor? visualEditor = null;
+            browserImportOriginals.Clear();
             try
             {
                 if (springAsset?.HasModelContent != false)
                 {
-                    inventory = InspectBrowserModelImport(bytes);
-                    if (inventory.Objects.Count == 0)
+                    bool external = ModelVisualSource.IsUnidentifiedGeometry(bytes);
+                    var single = external ? null : ModelAssetExchange.InspectSingleVisualTarget(bytes);
+                    bool standalone = external || single is not null && (independent || single.HasUnmappedActions || single.HasMorphTargets || HasRememberedVisualMapping(single.ModelId, path));
+                    if (!standalone)
+                    {
+                        try
+                        {
+                            inventory = InspectBrowserModelImport(bytes);
+                            standalone = single is not null && inventory.Objects.Count == 1 && RequiresVisualBinding(inventory.Objects[0]);
+                        }
+                        catch (Exception exception) when (single is not null && IsModelBrowserError(exception))
+                        {
+                            standalone = true;
+                        }
+                    }
+                    if (standalone)
+                    {
+                        string target = single?.ModelId ?? entry.Id;
+                        EditableModel native = ReadImportOriginal(target, "embedded", gameplay: true);
+                        EditableModel visual = ModelAssetExchange.ImportVisual(bytes, native.Kind, out IReadOnlyList<string> visualWarnings);
+                        if (target.StartsWith("field/", StringComparison.Ordinal) && springAsset is not null)
+                        {
+                            springAsset = ModelExchange.ReadFieldSpringBoneAsset(bytes, visualAuthoringBasis: visual.ImportTarget is null);
+                        }
+                        ModelVisualMapping mapping = ReadVisualMapping(target, path, native, visual);
+                        visualEditor = new(target, native, visual, mapping);
+                        inventory = new([new(target, "visual", "", target, visual)], [], visualWarnings);
+                    }
+                    else if (inventory.Objects.Count == 1 && inventory.Objects[0].Model.ImportTarget?.VisualMapping is { } stored)
+                    {
+                        ModelAssetObject geometry = inventory.Objects[0];
+                        visualEditor = new(geometry.Target, ReadImportOriginal(geometry.Target, "embedded", gameplay: true), geometry.Model, stored);
+                    }
+                    else if (inventory.Objects.Count == 0)
                     {
                         ValidateSingleUnidentifiedModelMapping(bytes);
                         if (await ModelBrowserDialogs.ConfirmAsync(Window.Handle, FormatAuthored("model.import.map-identity", "The GLB has no preserved logical model identity. Explicitly map its single model and clip slots to {0}?", entry.Id), LocalizeAuthored("model.import.map-target", "Map GLB target"), LocalizeAuthored("model.import.use-target-question", "Use this target?"), LocalizeUiText))
@@ -90,6 +126,12 @@ internal sealed partial class RecreateGame
             fieldModelAuthorPreview = null;
             modelBrowser!.SetFieldPreview(0, false);
             modelBrowser.ResetAssets();
+            if (visualEditor is not null && ModelVisualSource.Read(globalSettings, visualEditor.Target, path)?.PackageAsset == true)
+            {
+                visualEditor.TogglePackageAsset();
+            }
+            modelBrowser.VisualEditor = visualEditor;
+            browserVisualSource = visualEditor is null ? null : path;
             modelBrowser.SetAssetTab(false);
             browserImportSpring = springAsset;
             browserImportSpringTarget = ResolveBrowserSpringTarget(springAsset, inventory, entry.Id);
@@ -107,7 +149,14 @@ internal sealed partial class RecreateGame
             }
             foreach (ModelAssetObject item in inventory.Objects.Where(item => item.GeometrySelected))
             {
-                AddImportRow("object:" + item.Target, item.Model.Name, item.AlternativeGroup ?? "Objects", false, item.Target, "embedded", item.Model, fingerprint: item.Fingerprint, readGroup: () => item.AlternativeGroup ?? LocalizeAuthored("model.group.objects", "Objects"));
+                if (visualEditor?.Target == item.Target)
+                {
+                    modelBrowser.AddAsset(new("object:" + item.Target, Path.GetFileName(path), item.Target, false) { RigId = item.Target, ReadDetail = () => visualEditor.Error ?? item.Target });
+                }
+                else
+                {
+                    AddImportRow("object:" + item.Target, item.Model.Name, item.AlternativeGroup ?? "Objects", false, item.Target, "embedded", item.Model, fingerprint: item.Fingerprint, readGroup: () => item.AlternativeGroup ?? LocalizeAuthored("model.group.objects", "Objects"));
+                }
             }
             if (springAsset is not null || springError is not null)
             {
@@ -165,7 +214,7 @@ internal sealed partial class RecreateGame
                 FieldModel LoadDraftGeometry()
                 {
                     ModelAssetObject geometry = browserImport!.Objects.Single(item => item.Target == target && item.GeometrySelected);
-                    ModelModReplacement draft = new(target, geometry.Model, true, []) { FieldRestRotation = browserImportRestRotation.GetValueOrDefault(target) };
+                    ModelModReplacement draft = new(target, geometry.Model, true, []) { FieldRestRotation = browserImportRestRotation.GetValueOrDefault(target), VisualMapping = modelBrowser!.VisualEditor?.Mapping };
                     return resourceHost.ModelMods.WithDraft(ModelModInstaller.Plan([draft])).Apply(target, original);
                 }
             }
@@ -410,9 +459,9 @@ internal sealed partial class RecreateGame
         return current;
     }
 
-    private EditableModel ReadImportOriginal(string target, string bank)
+    private EditableModel ReadImportOriginal(string target, string bank, bool gameplay = false)
     {
-        string key = target + "/" + bank;
+        string key = target + "/" + bank + (gameplay ? "/native" : "");
         if (browserImportOriginals.TryGetValue(key, out EditableModel? model))
         {
             return model;
@@ -448,7 +497,15 @@ internal sealed partial class RecreateGame
             }
             model = item.Load!();
         }
-        model = resourceHost!.ModelMods.Resolve(target, model, bank: bank);
+        EditableModel resolved = resourceHost!.ModelMods.Resolve(target, model, bank: bank);
+        if (gameplay && resolved.ImportTarget?.VisualMapping is not null)
+        {
+            model = resolved.NativeClipSource ?? model;
+        }
+        else if (!gameplay || resolved.Bones.Count == model.Bones.Count)
+        {
+            model = resolved;
+        }
         browserImportOriginals.Add(key, model);
         return model;
     }
@@ -513,7 +570,7 @@ internal sealed partial class RecreateGame
             {
                 original = ModelExchange.FromField(ReadBrowserImportFieldModel(item.Target));
             }
-            EditableModel model = geometry ? ModelMods.Preview(original, new(item.Target, item.Model, true, []) { FieldRestRotation = policy, PreserveNativeParts = PreservedImportParts(inventory.Objects, item) }) : original;
+            EditableModel model = geometry ? ModelMods.Preview(original, new(item.Target, item.Model, true, []) { FieldRestRotation = policy, PreserveNativeParts = PreservedImportParts(inventory.Objects, item), VisualMapping = modelBrowser.VisualEditor?.Mapping }) : original;
             objects.Add(item with { Model = model, GeometrySelected = model.Meshes.Count != 0 });
             foreach (ModelAssetClip clip in chosen)
             {
@@ -557,6 +614,14 @@ internal sealed partial class RecreateGame
             {
                 return;
             }
+            if (modelBrowser!.VisualEditor is { PackageAsset: true } asset)
+            {
+                if (browserVisualSource is null || !modelBrowser.SelectedAssets.Contains("object:" + asset.Target))
+                {
+                    throw new InvalidDataException("A package-local model requires its visual geometry.");
+                }
+                plan = PackageVisualPlan(plan, asset.Target, browserVisualSource);
+            }
             await InstallBrowserModelPlanAsync(plan);
         }
         catch (Exception exception) when (IsModelBrowserError(exception))
@@ -578,6 +643,15 @@ internal sealed partial class RecreateGame
             ModelAssetClip[] clips = selection.Clips.Where(clip => clip.ModelTarget == item.Target).ToArray();
             if (!item.GeometrySelected && clips.Length == 0)
             {
+                continue;
+            }
+            if (item.GeometrySelected && modelBrowser!.VisualEditor is { } editor && editor.Target == item.Target)
+            {
+                if (editor.Error is not null)
+                {
+                    throw new InvalidDataException(editor.Error);
+                }
+                replacements.Add(new(item.Target, item.Model, true, []) { VisualMapping = editor.Mapping });
                 continue;
             }
             ModelModClipReplacement[] selectedClips = clips.Select(clip =>
@@ -679,7 +753,12 @@ internal sealed partial class RecreateGame
         ModelModInstaller.Install(root, destination, plan);
         resourceHost.Mods.RequestRefresh();
         bool published = resourceHost.Pump(true);
-        modelBrowser!.CloseAssetPanel();
+        if (modelBrowser!.VisualEditor is { } editor && browserVisualSource is not null && modelBrowser.SelectedAssets.Contains("object:" + editor.Target))
+        {
+            ModelVisualSource.Save(globalSettings, editor.Target, browserVisualSource, editor.Mapping, editor.PackageAsset);
+            browserVisualSources[editor.Target] = browserVisualSource;
+        }
+        modelBrowser.CloseAssetPanel();
         RefreshModelBrowserEntries(refreshVariants: true);
         modelPreviewIdentity = null;
         modelBrowser.SetMessage(() => published ? LocalizeAuthored("model-browser.import.published", "Selected replacements installed. Reload the scene to apply them.") : LocalizeAuthored("model-browser.import.pending", "Files installed; inspect Mods diagnostics before use."));

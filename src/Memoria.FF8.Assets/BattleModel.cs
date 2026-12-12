@@ -28,6 +28,11 @@ public sealed record BattleModel(string Name, IReadOnlyList<BattleBone> Bones, I
 {
     public ResourceSourceDescriptor? TextureSourceDescriptor { get; init; }
     public EditableModel? EditableOverride { get; init; }
+    public FieldVisualRig? VisualRig { get; init; }
+    internal IReadOnlyList<BattleMesh>? VisualMeshes { get; init; }
+    internal IReadOnlyList<PixelImage>? VisualTextures { get; init; }
+    public IReadOnlyList<BattleMesh> PresentationMeshes => VisualMeshes ?? Meshes;
+    public IReadOnlyList<PixelImage> PresentationTextures => VisualTextures ?? Textures;
     public IReadOnlyList<BattleMesh>? NativeControlMeshes { get; init; }
     public System.Collections.Immutable.ImmutableArray<byte>? NativeGeometryBytes { get; init; }
     public System.Collections.Immutable.ImmutableArray<Memoria.FF8.Runtime.NativeBattleRawMesh>? NativeRenderGeometry { get; init; }
@@ -44,6 +49,28 @@ public sealed record BattleModel(string Name, IReadOnlyList<BattleBone> Bones, I
 
     public IReadOnlyList<Vector3[]> Pose(int animation, float frame, bool loop = true)
     {
+        if (VisualRig is not null)
+        {
+            IReadOnlyList<BattlePose> native = Animations[animation].Frames;
+            float time = loop ? Math.Max(0, frame) % native.Count : Math.Clamp(frame, 0, native.Count - 1);
+            int index = (int)MathF.Floor(time);
+            int nextIndex = loop ? (index + 1) % native.Count : Math.Min(index + 1, native.Count - 1);
+            FieldVisualPhase phase = new(index, nextIndex, time - index);
+            Matrix4x4[] globals = Transforms(native[index]);
+            if (phase.Fraction > 0)
+            {
+                Matrix4x4[] nextGlobals = Transforms(native[nextIndex]);
+                for (int bone = 0; bone < globals.Length; bone++)
+                {
+                    if (!Matrix4x4.Decompose(globals[bone], out Vector3 scale, out Quaternion rotation, out Vector3 translation) || !Matrix4x4.Decompose(nextGlobals[bone], out Vector3 nextScale, out Quaternion nextRotation, out Vector3 nextPosition))
+                    {
+                        throw new InvalidDataException("A battle animation contains a non-decomposable joint transform.");
+                    }
+                    globals[bone] = Matrix4x4.CreateScale(Vector3.Lerp(scale, nextScale, phase.Fraction)) * Matrix4x4.CreateFromQuaternion(Quaternion.Slerp(rotation, nextRotation, phase.Fraction)) * Matrix4x4.CreateTranslation(Vector3.Lerp(translation, nextPosition, phase.Fraction));
+                }
+            }
+            return PoseVisual(globals, animation, native.Count, phase);
+        }
         if (EditableOverride is { } edited)
         {
             float seconds = frame / ModelExchange.FramesPerSecond;
@@ -89,7 +116,7 @@ public sealed record BattleModel(string Name, IReadOnlyList<BattleBone> Bones, I
         return result;
     }
 
-    public IReadOnlyList<Vector3[]> PoseNative(Memoria.FF8.Runtime.NativeBattleDecodedPose native)
+    public IReadOnlyList<Vector3[]> PoseNative(Memoria.FF8.Runtime.NativeBattleDecodedPose native, int animation = 0, int frame = 0, int frameCount = 1)
     {
         if (native.Bones.Length != Bones.Count)
         {
@@ -97,6 +124,10 @@ public sealed record BattleModel(string Name, IReadOnlyList<BattleBone> Bones, I
         }
         BattlePose pose = new(new Vector3(native.Translation.X, native.Translation.Y, native.Translation.Z) / 100f, native.Bones.Select(bone => new Vector3(bone.Rotation.X, bone.Rotation.Y, bone.Rotation.Z) * (MathF.Tau / 4096)).ToArray(), native.Bones.Select(bone => new Vector3(bone.Scale.X, bone.Scale.Y, bone.Scale.Z) / 1024f).ToArray());
         Matrix4x4[] transforms = Transforms(pose);
+        if (VisualRig is not null)
+        {
+            return PoseVisual(transforms, animation, frameCount, new(frame, frame, 0));
+        }
         if (EditableOverride is { } edited)
         {
             int[] joints = ModelExchange.NativeJointOrder(edited);
@@ -116,11 +147,20 @@ public sealed record BattleModel(string Name, IReadOnlyList<BattleBone> Bones, I
         //TODO(TD-009): GPU-independent geometry still uses floating-point skinning; native effect anchors use the integer508C90 matrices.
         return Meshes.Select(mesh => mesh.Vertices.Select(vertex => Vector3.Transform(vertex.Position, transforms[vertex.Bone]) * Scale).ToArray()).ToArray();
     }
+
+    private IReadOnlyList<Vector3[]> PoseVisual(Matrix4x4[] native, int animation, int count, FieldVisualPhase phase)
+    {
+        FieldVisualRig rig = VisualRig!;
+        Matrix4x4[] visual = rig.Sample(native, animation, count, phase, native[0].Translation * Scale, Vector3.Zero);
+        EditableModel geometry = rig.ModelAtPhase(animation, count, phase);
+        return ModelExchange.NativeBattlePartPose(geometry, ModelExchange.PoseWithTransforms(geometry, visual.Select(ModelExchange.ConvertTransform).ToArray()));
+    }
 }
 
 public sealed record BattleStageCamera(Vector3 NativeEye, Vector3 NativeTarget, int FocalLength);
 public sealed record BattleStage(int Id, IReadOnlyList<BattleMesh> Meshes, IReadOnlyList<PixelImage> Textures)
 {
+    public EditableModel? VisualOverride { get; init; }
     public IReadOnlyDictionary<(ushort Page, ushort Clut), AssetHandle<TextureValue>> NativePages { get; init; } = new Dictionary<(ushort Page, ushort Clut), AssetHandle<TextureValue>>();
     public IReadOnlyList<TextureSourceRegion> TextureRegions { get; init; } = [];
     public IReadOnlyList<TextureSourceAddress> TextureSourceAddresses { get; init; } = [];

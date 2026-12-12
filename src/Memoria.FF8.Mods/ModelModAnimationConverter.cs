@@ -46,7 +46,7 @@ internal static class ModelModAnimationConverter
 
     public static BattleModel ToBattle(EditableModel edited, BattleModel model)
     {
-        EditableModel original = ModelExchange.FromBattle(model with { EditableOverride = null });
+        EditableModel original = ModelExchange.FromBattleGameplay(model with { EditableOverride = null });
         BattleAnimation[] animations = edited.Animations.Select((animation, index) =>
         {
             if (index < model.Animations.Count && Same(animation, original.Animations[index]))

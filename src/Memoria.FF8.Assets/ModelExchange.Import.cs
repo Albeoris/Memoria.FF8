@@ -16,18 +16,34 @@ public static partial class ModelExchange
         return DecodeGlb(json, binary, original, allowBoneCountChange);
     }
 
-    internal static ModelExchangeImportResult ImportGlbBuffer(ReadOnlyMemory<byte> content)
+    internal static ModelExchangeImportResult ImportGlbBuffer(ReadOnlyMemory<byte> content, string? visualKind = null)
     {
         (Range json, Range binary) = LocateGlbChunks(content.Span);
-        return DecodeGlb(content[json], content[binary], null, false);
+        return DecodeGlb(content[json], content[binary], null, false, visualKind);
     }
 
-    private static ModelExchangeImportResult DecodeGlb(ReadOnlyMemory<byte> json, ReadOnlyMemory<byte> binary, EditableModel? original, bool allowBoneCountChange)
+    internal static JsonDocument ReadGlbJson(ReadOnlyMemory<byte> bytes)
+    {
+        (Range json, _) = LocateGlbChunks(bytes.Span);
+        return JsonDocument.Parse(bytes[json], new JsonDocumentOptions { MaxDepth = 128 });
+    }
+
+    internal static string? ReadLinkedManifest(JsonElement root)
+    {
+        string? text = ReadMetadataString(root.GetProperty("asset"), "memoria_ff8", null);
+        foreach (JsonElement node in root.GetProperty("nodes").EnumerateArray())
+        {
+            text = ReadMetadataString(node, "memoria_ff8", text);
+        }
+        return text;
+    }
+
+    private static ModelExchangeImportResult DecodeGlb(ReadOnlyMemory<byte> json, ReadOnlyMemory<byte> binary, EditableModel? original, bool allowBoneCountChange, string? visualKind = null)
     {
         try
         {
             using JsonDocument document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 128 });
-            return new GlbReader(document.RootElement, binary).Read(original, allowBoneCountChange);
+            return new GlbReader(document.RootElement, binary).Read(original, allowBoneCountChange, visualKind);
         }
         catch (Exception exception) when (IsGlbStructureException(exception))
         {
@@ -102,7 +118,7 @@ public static partial class ModelExchange
         }
         ModelImportTarget target = JsonSerializer.Deserialize<ModelImportTarget>(text) ?? throw new InvalidDataException("Model import metadata must contain a destination object.");
         target.Validate();
-        if (previous is not null && target != previous)
+        if (previous is not null && target != previous && JsonSerializer.Serialize(target) != JsonSerializer.Serialize(previous))
         {
             throw new InvalidDataException("The GLB contains conflicting model import destinations.");
         }
@@ -130,6 +146,25 @@ public static partial class ModelExchange
     public static void Validate(EditableModel model)
     {
         model.ImportTarget?.Validate();
+        if (model.ImportTarget is { VisualMapping: { } mapping } target)
+        {
+            bool kindMatches = target.ModelId.Split('/')[0] switch
+            {
+                "field" => model.Kind == "field",
+                "battle" => model.Kind is "battle" or "stage",
+                "world" => model.Kind is "world" or "field",
+                _ => false
+            };
+            if (!kindMatches)
+            {
+                throw new InvalidDataException("A bound visual model must use the coordinate system of its destination.");
+            }
+            if ((model.Kind == "stage" || target.ModelId.StartsWith("world/static/", StringComparison.OrdinalIgnoreCase)) && (!mapping.Static || mapping.Joints.Count != 0 || mapping.Slots.Count != 0))
+            {
+                throw new InvalidDataException("A battle stage or static world model requires a rest pose without native joints or action slots.");
+            }
+        }
+        ValidateMorphs(model);
         if (!float.IsFinite(model.NativeFramesPerSecond) || model.NativeFramesPerSecond <= 0)
         {
             throw new InvalidDataException("Native clip sample rate must be finite and positive.");
@@ -281,15 +316,26 @@ public static partial class ModelExchange
         private readonly Dictionary<int, float[][]> _accessorCache = [];
         private readonly Dictionary<string, JsonElement[]> _indexedTables = new(StringComparer.Ordinal);
 
-        public ModelExchangeImportResult Read(EditableModel? original, bool allowBoneCountChange)
+        public ModelExchangeImportResult Read(EditableModel? original, bool allowBoneCountChange, string? visualKind)
         {
             if (root.GetProperty("asset").GetProperty("version").GetString() != "2.0")
             {
                 throw new InvalidDataException("Only glTF 2.0 is supported.");
             }
-            if (root.TryGetProperty("extensionsRequired", out JsonElement required) && required.EnumerateArray().Any(extension => extension.GetString() != VrmSpringBones.ExtensionName))
+            if (root.TryGetProperty("extensionsRequired", out JsonElement required) && required.EnumerateArray().Any(extension => extension.GetString() is not (VrmSpringBones.ExtensionName or "VRMC_vrm" or "VRM")))
             {
                 throw new InvalidDataException("Required glTF extensions are unsupported; export standard, uncompressed glTF 2.0.");
+            }
+            if (root.TryGetProperty("extensions", out JsonElement avatarExtensions))
+            {
+                if (avatarExtensions.TryGetProperty("VRM", out JsonElement legacyAvatar) && legacyAvatar.TryGetProperty("secondaryAnimation", out JsonElement physics) && physics.TryGetProperty("boneGroups", out JsonElement groups) && groups.GetArrayLength() != 0)
+                {
+                    _warnings.Add("VRM 0.x secondary animation requires conversion to VRM 1.0 spring bones.");
+                }
+                if (avatarExtensions.TryGetProperty("VRMC_vrm", out JsonElement avatar) && avatar.TryGetProperty("expressions", out _) || avatarExtensions.TryGetProperty("VRM", out legacyAvatar) && legacyAvatar.TryGetProperty("blendShapeMaster", out _))
+                {
+                    _warnings.Add("Shape keys and animated weights are imported. VRM expression presets and their material bindings are unavailable.");
+                }
             }
             JsonElement buffers = root.GetProperty("buffers");
             if (buffers.GetArrayLength() != 1 || buffers[0].TryGetProperty("uri", out _) || Int(buffers[0], "byteLength") > binary.Length || binary.Length - Int(buffers[0], "byteLength") > 3)
@@ -337,16 +383,17 @@ public static partial class ModelExchange
             }
             List<EditableBone> bones = [];
             string name = original?.Name ?? "Imported model";
-            string kind = original?.Kind ?? "model";
+            string kind = visualKind ?? original?.Kind ?? "model";
             JsonElement metadata = original?.NativeMetadata ?? default;
             float nativeFramesPerSecond = original?.NativeFramesPerSecond ?? FramesPerSecond;
-            int authoringBasis = 1;
+            int authoringBasis = visualKind is null ? 1 : 2;
+            Dictionary<int, string> semantics = ReadHumanoidSemantics(root, parents.Length);
             for (int index = 0; index < nodes.GetArrayLength(); index++)
             {
                 JsonElement node = nodes[index];
                 (Vector3 translation, Quaternion rotation, Vector3 scale) = ReadNodeTransform(node);
                 int nativeIndex = node.TryGetProperty("extras", out JsonElement boneExtras) && boneExtras.TryGetProperty("FF8_bone_index", out JsonElement nativeId) ? nativeId.GetInt32() : -1;
-                bones.Add(new EditableBone(String(node, "name", $"node_{index}"), parents[index], translation, rotation, scale, joints.Contains(index) || node.TryGetProperty("extras", out JsonElement jointExtras) && jointExtras.TryGetProperty("memoria_is_joint", out JsonElement isJoint) && isJoint.ValueKind == JsonValueKind.True) { NativeIndex = nativeIndex, RigId = Property(node, "memoria_rig"), StableId = Property(node, "memoria_joint") });
+                bones.Add(new EditableBone(String(node, "name", visualKind is null ? $"node_{index}" : ""), parents[index], translation, rotation, scale, joints.Contains(index) || node.TryGetProperty("extras", out JsonElement jointExtras) && jointExtras.TryGetProperty("memoria_is_joint", out JsonElement isJoint) && isJoint.ValueKind == JsonValueKind.True) { NativeIndex = nativeIndex, RigId = Property(node, "memoria_rig"), StableId = Property(node, "memoria_joint"), SemanticId = Property(node, "memoria_semantic") ?? semantics.GetValueOrDefault(index), ExchangeCarrier = IsExchangeCarrier(node) });
                 if (node.TryGetProperty("extras", out JsonElement extras) && extras.TryGetProperty("FF8_native", out JsonElement payload) && payload.ValueKind == JsonValueKind.String)
                 {
                     using JsonDocument native = JsonDocument.Parse(payload.GetString()!, new JsonDocumentOptions { MaxDepth = 128 });
@@ -363,6 +410,7 @@ public static partial class ModelExchange
             }
             // Validate hierarchy before computing world transforms.
             Validate(new EditableModel(name, kind, bones, [], [], [], metadata));
+            HashSet<int>? scene = visualKind is null ? null : SelectVisualScene(bones);
             Matrix4x4[] globals = Globals(bones);
             List<PixelImage> textures = ReadTextures();
             List<EditableMesh> meshes = [];
@@ -370,7 +418,7 @@ public static partial class ModelExchange
             for (int nodeIndex = 0; nodeIndex < nodes.GetArrayLength(); nodeIndex++)
             {
                 JsonElement node = nodes[nodeIndex];
-                if (!node.TryGetProperty("mesh", out JsonElement meshReference))
+                if (scene is not null && !scene.Contains(nodeIndex) || !node.TryGetProperty("mesh", out JsonElement meshReference))
                 {
                     continue;
                 }
@@ -404,9 +452,9 @@ public static partial class ModelExchange
                 }
                 foreach (JsonElement primitive in mesh.GetProperty("primitives").EnumerateArray())
                 {
-                    if (Int(primitive, "mode", 4) != 4 || primitive.TryGetProperty("targets", out _))
+                    if (Int(primitive, "mode", 4) != 4)
                     {
-                        throw new InvalidDataException("Export triangles without morph targets.");
+                        throw new InvalidDataException("Export triangle primitives.");
                     }
                     JsonElement attributes = primitive.GetProperty("attributes");
                     int texture = -1;
@@ -454,14 +502,17 @@ public static partial class ModelExchange
                                 }
                             }
                         }
-                        if (material.TryGetProperty("normalTexture", out _) || material.TryGetProperty("emissiveTexture", out _) || material.TryGetProperty("occlusionTexture", out _))
+                        if (material.TryGetProperty("normalTexture", out _) || material.TryGetProperty("emissiveTexture", out _) || material.TryGetProperty("occlusionTexture", out _) || material.TryGetProperty("extensions", out _) ||
+                            material.TryGetProperty("emissiveFactor", out JsonElement emissive) && emissive.EnumerateArray().Any(value => value.GetSingle() != 0) ||
+                            pbr.ValueKind == JsonValueKind.Object && (pbr.TryGetProperty("metallicRoughnessTexture", out _) || pbr.TryGetProperty("metallicFactor", out JsonElement metallic) && metallic.GetSingle() != 0 || pbr.TryGetProperty("roughnessFactor", out JsonElement roughness) && roughness.GetSingle() != 1))
                         {
                             _warnings.Add("Only base-color textures and vertex colors are used by the game renderer.");
                         }
                     }
                     EditableVertex[] vertices = ReadVertices(attributes, skinJoints, ref totalVertices, factor);
                     int[] indices = ReadTriangleIndices(primitive, vertices.Length);
-                    meshes.Add(new EditableMesh(String(mesh, "name", $"mesh_{meshes.Count}"), vertices, indices, texture, globals[nodeIndex]) { Node = skinJoints.Length == 0 ? nodeIndex : -1, Skinned = skinJoints.Length != 0, InverseBindMatrices = inverseBind, Transparent = transparent, AlphaCutoff = alphaCutoff, DoubleSided = doubleSided, NativeMaterial = nativeMaterial, NativeTexture = nativeTexture, NativePart = node.TryGetProperty("extras", out JsonElement meshExtras) && meshExtras.TryGetProperty("memoria_native_part", out JsonElement nativePart) ? nativePart.GetInt32() : -1, ObjectTarget = Property(node, "memoria_target"), RigId = Property(node, "memoria_rig") });
+                    EditableMesh geometry = new(String(mesh, "name", $"mesh_{meshes.Count}"), vertices, indices, texture, globals[nodeIndex]) { Node = skinJoints.Length == 0 ? nodeIndex : -1, Skinned = skinJoints.Length != 0, InverseBindMatrices = inverseBind, Transparent = transparent, AlphaCutoff = alphaCutoff, DoubleSided = doubleSided, NativeMaterial = nativeMaterial, NativeTexture = nativeTexture, NativePart = node.TryGetProperty("extras", out JsonElement meshExtras) && meshExtras.TryGetProperty("memoria_native_part", out JsonElement nativePart) ? nativePart.GetInt32() : -1, ObjectTarget = Property(node, "memoria_target"), RigId = Property(node, "memoria_rig") };
+                    meshes.Add(ReadMorphTargets(geometry, primitive, mesh, node, nodeIndex));
                 }
             }
             List<EditableAnimation> animations = [];
@@ -470,16 +521,32 @@ public static partial class ModelExchange
                 foreach (JsonElement animation in animationArray.EnumerateArray())
                 {
                     List<EditableAnimationChannel> channels = [];
+                    List<EditableMorphChannel> morphChannels = [];
                     foreach (JsonElement channel in animation.GetProperty("channels").EnumerateArray())
                     {
                         JsonElement sampler = animation.GetProperty("samplers")[Int(channel, "sampler")];
                         JsonElement target = channel.GetProperty("target");
+                        int targetNode = Int(target, "node");
+                        if ((uint)targetNode >= bones.Count)
+                        {
+                            throw new InvalidDataException("Animation targets an absent scene node.");
+                        }
+                        if (scene is not null && !scene.Contains(targetNode))
+                        {
+                            continue;
+                        }
                         string path = String(target, "path", "");
+                        float[] times = ReadAccessor(Int(sampler, "input"), "SCALAR", 5126).Values;
+                        if (path == "weights")
+                        {
+                            int count = meshes.FirstOrDefault(mesh => mesh.MorphNode == targetNode)?.MorphTargets.Count ?? 0;
+                            morphChannels.Add(new(targetNode, count, times, ReadAccessor(Int(sampler, "output"), "SCALAR", 5126).Values, String(sampler, "interpolation", "LINEAR")));
+                            continue;
+                        }
                         if (path is not ("translation" or "rotation" or "scale"))
                         {
                             throw new InvalidDataException("Only skeletal translation, rotation and scale animations are supported.");
                         }
-                        float[] times = ReadAccessor(Int(sampler, "input"), "SCALAR", 5126).Values;
                         DecodedAccessor output = ReadAccessor(Int(sampler, "output"), path == "rotation" ? "VEC4" : "VEC3", 5126);
                         Vector4[] values = new Vector4[output.Values.Length / output.Size];
                         for (int index = 0; index < values.Length; index++)
@@ -487,12 +554,21 @@ public static partial class ModelExchange
                             int offset = index * output.Size;
                             values[index] = new(output.Values[offset], output.Values[offset + 1], output.Values[offset + 2], output.Size == 4 ? output.Values[offset + 3] : 0);
                         }
-                        channels.Add(new EditableAnimationChannel(Int(target, "node"), path, times, values, String(sampler, "interpolation", "LINEAR")));
+                        channels.Add(new EditableAnimationChannel(targetNode, path, times, values, String(sampler, "interpolation", "LINEAR")));
                     }
-                    animations.Add(new EditableAnimation(String(animation, "name", $"animation_{animations.Count}"), channels));
+                    if (scene is null || channels.Count != 0 || morphChannels.Count != 0)
+                    {
+                        animations.Add(new EditableAnimation(String(animation, "name", visualKind is null ? $"animation_{animations.Count}" : ""), channels) { StableId = Property(animation, "memoria_clip"), MorphChannels = morphChannels });
+                    }
                 }
             }
-            if (animations.Count != 0 && animations.All(animation => AnimationIndex(animation.Name) >= 0))
+            string? manifest = ReadLinkedManifest(root);
+            ModelImportTarget? importTarget = ReadImportTarget(root.GetProperty("asset"), null);
+            foreach (JsonElement node in nodes.EnumerateArray())
+            {
+                importTarget = ReadImportTarget(node, importTarget);
+            }
+            if (visualKind is null && importTarget?.VisualMapping is null && (manifest is not null || importTarget is not null || original is not null || kind != "model") && animations.Count != 0 && animations.All(animation => AnimationIndex(animation.Name) >= 0))
             {
                 if (animations.Select(animation => AnimationIndex(animation.Name)).Distinct().Count() != animations.Count)
                 {
@@ -504,14 +580,8 @@ public static partial class ModelExchange
             {
                 _warnings.Add("Animation names no longer identify the original game animation slots. Preserve animation_<index> names to keep gameplay animation identifiers compatible.");
             }
-            string? manifest = ReadMetadataString(root.GetProperty("asset"), "memoria_ff8", null);
-            ModelImportTarget? importTarget = ReadImportTarget(root.GetProperty("asset"), null);
-            foreach (JsonElement node in nodes.EnumerateArray())
-            {
-                manifest = ReadMetadataString(node, "memoria_ff8", manifest);
-                importTarget = ReadImportTarget(node, importTarget);
-            }
-            EditableModel result = new(name, kind, bones, meshes, textures, animations, metadata) { ExchangeManifest = manifest, ImportTarget = importTarget, NativeFramesPerSecond = nativeFramesPerSecond };
+            // A standalone presentation exported from one linked object uses that object's basis for newly authored, unmarked nodes as well.
+            EditableModel result = new(name, visualKind is not null && manifest is not null ? visualKind : kind, bones, meshes, textures, animations, metadata) { ExchangeManifest = manifest, ImportTarget = importTarget, NativeFramesPerSecond = nativeFramesPerSecond };
             if (authoringBasis == 2)
             {
                 Dictionary<string, string> kinds = AuthoringKinds(result);
@@ -532,6 +602,21 @@ public static partial class ModelExchange
             if (meshes.Count == 0 && animations.Count == 0)
             {
                 throw new InvalidDataException("The GLB contains no triangle meshes or animation channels.");
+            }
+            if (scene is not null && scene.Count != bones.Count)
+            {
+                int[] map = Enumerable.Repeat(-1, bones.Count).ToArray();
+                int[] selected = scene.Order().ToArray();
+                for (int local = 0; local < selected.Length; local++)
+                {
+                    map[selected[local]] = local;
+                }
+                result = result with
+                {
+                    Bones = selected.Select(index => result.Bones[index] with { Parent = result.Bones[index].Parent < 0 ? -1 : map[result.Bones[index].Parent] }).ToArray(),
+                    Meshes = result.Meshes.Select(mesh => ModelAssetExchange.Remap(mesh, map, omitUnusedForeignBinds: true)).ToArray(),
+                    Animations = result.Animations.Select(animation => animation with { Channels = animation.Channels.Select(channel => channel with { Bone = map[channel.Bone] }).ToArray(), MorphChannels = animation.MorphChannels.Select(channel => channel with { Node = map[channel.Node] }).ToArray() }).ToArray()
+                };
             }
             Validate(result);
             int oldCount = original?.Bones.Count(bone => bone.IsJoint) ?? joints.Count;
@@ -554,6 +639,48 @@ public static partial class ModelExchange
             }
             return new ModelExchangeImportResult(result, _warnings.Distinct().ToArray(), mismatch && !allowBoneCountChange);
         }
+
+        private HashSet<int>? SelectVisualScene(IReadOnlyList<EditableBone> bones)
+        {
+            if (!root.TryGetProperty("scenes", out JsonElement scenes))
+            {
+                return null;
+            }
+            int scene = Int(root, "scene", 0);
+            if ((uint)scene >= scenes.GetArrayLength())
+            {
+                throw new InvalidDataException("The selected glTF scene does not exist.");
+            }
+            var children = Enumerable.Range(0, bones.Count).ToLookup(index => bones[index].Parent);
+            Stack<int> pending = new();
+            if (scenes[scene].TryGetProperty("nodes", out JsonElement roots))
+            {
+                foreach (JsonElement node in roots.EnumerateArray())
+                {
+                    int index = node.GetInt32();
+                    if ((uint)index >= bones.Count || bones[index].Parent >= 0)
+                    {
+                        throw new InvalidDataException("A glTF scene root must be an unparented node.");
+                    }
+                    pending.Push(index);
+                }
+            }
+            HashSet<int> visible = [];
+            while (pending.TryPop(out int node))
+            {
+                if (!visible.Add(node))
+                {
+                    continue;
+                }
+                foreach (int child in children[node])
+                {
+                    pending.Push(child);
+                }
+            }
+            return visible;
+        }
+
+        internal static bool IsExchangeCarrier(JsonElement node) => node.TryGetProperty("extras", out JsonElement extras) && extras.ValueKind == JsonValueKind.Object && extras.TryGetProperty("memoria_exchange_carrier", out JsonElement flag) && flag.ValueKind == JsonValueKind.True;
 
         internal static (Vector3 Translation, Quaternion Rotation, Vector3 Scale) ReadNodeTransform(JsonElement node)
         {

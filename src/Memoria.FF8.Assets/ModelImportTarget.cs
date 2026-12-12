@@ -9,9 +9,12 @@ public sealed record ModelImportTarget(int Version, string ModelId, string Mode,
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? FieldRestRotation { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ModelVisualMapping? VisualMapping { get; init; }
+
     public void Validate()
     {
-        if (Version is not (1 or 2 or 3))
+        if (Version is not (1 or 2 or 3 or 4))
         {
             throw new InvalidDataException($"Unsupported model import metadata version {Version}.");
         }
@@ -19,7 +22,15 @@ public sealed record ModelImportTarget(int Version, string ModelId, string Mode,
         {
             throw new InvalidDataException("Model import metadata contains an unsupported model address or clip bank.");
         }
-        if (Version >= 2 && (Mode != "geometry" || !ModelId.StartsWith("field/", StringComparison.Ordinal)) ||
+        if ((Version == 4) != (VisualMapping is not null) || Version == 4 && (Mode != "geometry" || FieldRestRotation is not null))
+        {
+            throw new InvalidDataException("A visual model binding requires a version 4 geometry destination.");
+        }
+        if (VisualMapping is { } visual && (visual.Joints is null || visual.Slots is null || visual.Slots.Any(slot => slot is null || !IsBank(slot.Bank) || !slot.Bank.Equals("embedded", StringComparison.OrdinalIgnoreCase) && !ModelId.StartsWith("battle/", StringComparison.OrdinalIgnoreCase))))
+        {
+            throw new InvalidDataException("A visual model binding requires joint and slot lists. External action banks belong to battle models.");
+        }
+        if (Version is 2 or 3 && (Mode != "geometry" || !ModelId.StartsWith("field/", StringComparison.Ordinal)) ||
             Version == 2 && FieldRestRotation is null ||
             FieldRestRotation is not null && (Version == 1 || FieldRestRotation is not (LocalRotationDelta or RequireReplacementClips)))
         {

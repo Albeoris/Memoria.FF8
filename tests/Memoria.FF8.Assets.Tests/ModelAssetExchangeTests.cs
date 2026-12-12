@@ -281,7 +281,7 @@ public sealed class ModelAssetExchangeTests
         Assert.Empty(result.Objects.Single(item => item.Target == "battle/weapon").Model.Meshes);
     }
 
-    private static byte[] EditGlb(byte[] source, Action<JsonObject> edit)
+    internal static byte[] EditGlb(byte[] source, Action<JsonObject> edit)
     {
         int jsonLength = BinaryPrimitives.ReadInt32LittleEndian(source.AsSpan(12));
         JsonObject document = JsonNode.Parse(source.AsSpan(20, jsonLength))!.AsObject();

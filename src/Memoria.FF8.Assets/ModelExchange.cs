@@ -13,12 +13,17 @@ public sealed record EditableModel(string Name, string Kind, IReadOnlyList<Edita
     private const float FramesPerSecondDefault = 30;
     public string? ExchangeManifest { get; init; }
     public ModelImportTarget? ImportTarget { get; init; }
+    // Resolved gameplay tracks are independent of a version 4 visual model's authored clips.
+    public EditableModel? NativeClipSource { get; init; }
+    internal IReadOnlyList<ModelVisualSlotMap> VisualSlotHints { get; init; } = [];
 }
 public sealed record EditableBone(string Name, int Parent, Vector3 Translation, Quaternion Rotation, Vector3 Scale, bool IsJoint = true)
 {
     public int NativeIndex { get; init; } = -1;
     public string? RigId { get; init; }
     public string? StableId { get; init; }
+    public string? SemanticId { get; init; }
+    internal bool ExchangeCarrier { get; init; }
 }
 public readonly record struct EditableVertex(Vector3 Position, Vector3 Normal, Vector2 Uv, Vector4 Joints, Vector4 Weights, Vector4 Color);
 public sealed record EditableMesh(string Name, IReadOnlyList<EditableVertex> Vertices, IReadOnlyList<int> Indices, int Texture, Matrix4x4 Transform)
@@ -34,10 +39,15 @@ public sealed record EditableMesh(string Name, IReadOnlyList<EditableVertex> Ver
     public bool Transparent { get; init; }
     public float? AlphaCutoff { get; init; }
     public bool DoubleSided { get; init; } = true;
+    public int MorphNode { get; init; } = -1;
+    public IReadOnlyList<EditableMorphTarget> MorphTargets { get; init; } = [];
+    public IReadOnlyList<float> MorphWeights { get; init; } = [];
 }
 public sealed record EditableAnimation(string Name, IReadOnlyList<EditableAnimationChannel> Channels)
 {
-    public float Duration => Channels.SelectMany(channel => channel.Times).DefaultIfEmpty(0).Max();
+    public string? StableId { get; init; }
+    public IReadOnlyList<EditableMorphChannel> MorphChannels { get; init; } = [];
+    public float Duration => Channels.Select(channel => channel.Times).Concat(MorphChannels.Select(channel => channel.Times)).Where(times => times.Length != 0).Select(times => times[^1]).DefaultIfEmpty(0).Max();
 }
 public sealed record EditableAnimationChannel(int Bone, string Path, float[] Times, Vector4[] Values, string Interpolation = "LINEAR");
 public sealed record ModelExchangeImportResult(EditableModel Model, IReadOnlyList<string> Warnings, bool RequiresBoneCountApproval);
@@ -81,6 +91,7 @@ public static partial class ModelExchange
             return edited;
         }
         EditableBone[] bones = model.Bones.Select((bone, index) => Bone(index, bone.Parent, bone.Parent < 0 ? Matrix4x4.CreateRotationY(MathF.PI / 2) : Matrix4x4.CreateTranslation(0, 0, model.Bones[bone.Parent].Length))).ToArray();
+        FieldHumanoidRigProfile.Identify(model, bones);
         Matrix4x4[] bind = Globals(bones);
         List<EditableMesh> meshes = [];
         foreach (IGrouping<(int Texture, bool Transparent), ModelFace> group in model.Faces.GroupBy(face => (face.Texture, face.SemiTransparent)))
@@ -113,7 +124,10 @@ public static partial class ModelExchange
         return new EditableModel(model.Name, "field", bones, meshes, model.Textures, animations, retainPayload ? Metadata(model) : FieldBindingMetadata(model)) { NativeFramesPerSecond = framesPerSecond };
     }
 
-    public static EditableModel FromBattle(BattleModel model)
+    public static EditableModel FromBattle(BattleModel model) => model.VisualRig?.Model ?? FromBattleGameplay(model);
+
+    /// <summary>Reads the native battle rig and its gameplay action bank for clip selection and compilation.</summary>
+    public static EditableModel FromBattleGameplay(BattleModel model)
     {
         if (model.EditableOverride is { } edited)
         {
@@ -136,6 +150,10 @@ public static partial class ModelExchange
 
     public static EditableModel FromStage(BattleStage model)
     {
+        if (model.VisualOverride is { } visual)
+        {
+            return visual;
+        }
         return new EditableModel($"stage_{model.Id}", "stage", [], BattleMeshes(model.Meshes, model.Textures, [], 1, false), model.Textures, [], Metadata(model));
     }
 
@@ -155,15 +173,16 @@ public static partial class ModelExchange
         return new EditableModel($"world_{model.ShapeId}_{model.ModelIndex}", "world", [], meshes, model.Textures, [], Metadata(model));
     }
 
-    public static FieldModel ToField(EditableModel edited, FieldModel original)
+    public static FieldModel ToField(EditableModel edited, FieldModel original) => ToField(edited, original, null);
+
+    internal static FieldModel ToField(EditableModel edited, FieldModel original, int[]? nativeOwners)
     {
         FieldModel native = original.NativeTextureSource ?? original;
         int embeddedTextureCount = edited.Textures.Count;
         edited = WithFallbackTexture(edited);
         List<ModelVertex> vertices = [];
         List<ModelFace> faces = [];
-        int[]? nativeOwners = null;
-        if (edited.ImportTarget?.Version == 3)
+        if (nativeOwners is null && edited.ImportTarget?.Version == 3)
         {
             nativeOwners = new int[edited.Bones.Count];
             for (int bone = 0; bone < nativeOwners.Length; bone++)
@@ -287,7 +306,7 @@ public static partial class ModelExchange
 
     public static IReadOnlyList<Vector3[]> Pose(EditableModel model, int animation, float seconds)
     {
-        return PoseWithTransforms(model, SampleTransforms(model, animation, seconds));
+        return PoseWithTransforms(WithMorphPose(model, animation, seconds), SampleTransforms(model, animation, seconds));
     }
 
     internal static Matrix4x4[] SampleTransforms(EditableModel model, int animation, float seconds)
@@ -314,7 +333,7 @@ public static partial class ModelExchange
     /// <summary>Preserves authored normals with the same animated transforms as Pose, including nonuniform scale and skin weights. Returns native Z-up directions.</summary>
     public static Vector3[] PoseNativeNormals(EditableModel model, int animation, float seconds)
     {
-        return PoseNativeNormals(model, SampleTransforms(model, animation, seconds));
+        return PoseNativeNormals(WithMorphPose(model, animation, seconds), SampleTransforms(model, animation, seconds));
     }
 
     internal static Vector3[] PoseNativeNormals(EditableModel model, Matrix4x4[] transforms)

@@ -69,6 +69,22 @@ internal sealed partial class GameResourceHost
                 FieldScriptCompilation result = FieldScriptCompiler.Compile(inputs.Program, inputs.Messages, inputs.Id, inputs.Name, inputs.Language, owners, contentLanguage,
                     models is null ? null : model => models.Resolve(model.FieldId, model.ModelId, model.IdleAnimation, model.WalkAnimation, model.RunAnimation));
                 string origin = owners[0].SourceProvenance;
+                foreach (var actor in result.Actors.Where(actor => actor.VisualAsset is not null))
+                {
+                    OwnedFieldScriptPatch owner = owners.First(item => FieldScriptVariableState.TryGetPackage(item.PackageId, out string package) && package == actor.Package && item.Patch.Actors.Any(definition => definition.Name == actor.Name));
+                    ModFile? Find(string path) => catalog.Files.SingleOrDefault(file => file.PackageId == owner.PackageId && file.Format == ModFormat.Memoria && file.RelativePath.Equals(path, StringComparison.OrdinalIgnoreCase));
+                    string path = actor.VisualAsset!;
+                    ModFile file = Find(path) ?? throw new InvalidDataException($"{owner.PackageId}: actor '{actor.Name}' cannot find {path}.");
+                    byte[] geometry = file.ReadBytes();
+                    byte[]? springs = Find(path[..path.LastIndexOf('.')] + ".springs.glb")?.ReadBytes();
+                    using IDisposable lease = baselineAssets.PinFieldModel(actor.ModelFieldId ?? inputs.Id, actor.ModelId!.Value, out FieldModel donor);
+                    _ = FieldActorVisualAsset.Bind(donor, geometry, springs);
+                    Add(FieldActorVisualAsset.Key(inputs.Name, actor.ObjectId), "glb", geometry);
+                    if (springs is not null)
+                    {
+                        Add(FieldActorVisualAsset.Key(inputs.Name, actor.ObjectId, true), "glb", springs);
+                    }
+                }
                 if (!ReferenceEquals(inputs.Program, result.Program))
                 {
                     Add(new ResourceKey($"field/{inputs.Name}/{inputs.Name}.jsm"), "jsm", result.Program);

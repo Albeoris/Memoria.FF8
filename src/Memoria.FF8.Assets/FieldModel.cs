@@ -22,11 +22,13 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
 {
     public ResourceSourceDescriptor? TextureSourceDescriptor { get; init; }
     public EditableModel? EditableOverride { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public FieldVisualRig? VisualRig { get; internal init; }
     internal Matrix4x4 EditablePoseBasis { get; init; } = Matrix4x4.Identity;
     public IReadOnlyList<FieldSpringBoneJoint> SpringBones { get; init; } = [];
     internal FieldSpringSurface? SpringSurface { get; init; }
     public bool HasEditedRestRotations => EditableOverride?.ImportTarget?.FieldRestRotation is not null;
-    private bool UsesNativePresentationTracks => HasEditedRestRotations || EditableOverride?.ImportTarget?.Version == 3;
+    private bool UsesNativePresentationTracks => VisualRig is not null || HasEditedRestRotations || EditableOverride?.ImportTarget?.Version == 3;
     /// <summary>The native main-character library entry that supplies this model's geometry.</summary>
     public string? MainCharacterSourceId { get; init; }
     internal FieldModel? NativeTextureSource { get; init; }
@@ -41,6 +43,8 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
     public NativeFieldEyeDefinition? NativeEyes { get; init; }
 
     public ModelControlBones ControlBones { get; init; } = new(-1, -1, -1, 0);
+
+    public bool IsAdditionalControlVertex(int vertex) => ControlBones.Additional >= 0 && Vertices[vertex].Bone == ControlBones.Additional;
 
     public (PixelImage Image, Vector2 Scale) ResolveFaceTexture(ModelFace face, IReadOnlyList<PixelImage>? registeredTextures = null)
     {
@@ -78,7 +82,7 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
     {
         if (UsesNativePresentationTracks)
         {
-            return PosePresentationBones(ReadPresentationBoneTransforms(animationId, frameNumber, firstControlRotation, rootTranslationZ, null), skinTranslations);
+            return PosePresentationBones(ReadPresentationBoneTransforms(animationId, frameNumber, firstControlRotation, rootTranslationZ, null), skinTranslations, ReadPresentationGeometry(animationId, frameNumber, null));
         }
         if (EditableOverride is { } edited)
         {
@@ -91,6 +95,8 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
 
     /// <summary>Native global bone transforms for a presentation adapter. This does not mutate animation state.</summary>
     public IReadOnlyList<Matrix4x4> ReadBoneTransforms(int animationId, float frameNumber) => Array.AsReadOnly(BuildTransforms(animationId, frameNumber, null, 0));
+
+    internal Matrix4x4[] ReadBindTransforms() => BuildTransforms(new AnimationFrame(Vector3.Zero, new Vector3[Bones.Count]), null, 0);
 
     /// <summary>Poses original rigid vertices with adapter-supplied global transforms while retaining native skin ownership.</summary>
     public Vector3[] PoseWithBoneTransforms(IReadOnlyList<Matrix4x4> transforms)
@@ -110,7 +116,7 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
         if (UsesNativePresentationTracks)
         {
             FieldAnimationBlend sample = new(previousFrameNumber, currentFrameNumber, blend, firstFrame, terminalFrame, loop);
-            return PosePresentationBones(ReadPresentationBoneTransforms(animationId, currentFrameNumber, firstControlRotation, rootTranslationZ, sample), skinTranslations);
+            return PosePresentationBones(ReadPresentationBoneTransforms(animationId, currentFrameNumber, firstControlRotation, rootTranslationZ, sample), skinTranslations, ReadPresentationGeometry(animationId, currentFrameNumber, sample));
         }
         if (EditableOverride is not null)
         {
@@ -146,6 +152,19 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
 
     public Matrix4x4[] ReadPresentationBoneTransforms(int animationId, float frameNumber, Vector3? firstControlRotation, float rootTranslationZ, FieldAnimationBlend? blend)
     {
+        if (VisualRig is { } visual)
+        {
+            if ((uint)animationId >= Animations.Count)
+            {
+                throw new InvalidDataException($"{Name}: unsupported animation {animationId}.");
+            }
+            int count = Animations[animationId].Frames.Count;
+            FieldVisualPhase phase = FieldVisualPhase.Select(count, MathF.Floor(frameNumber), blend);
+            Matrix4x4[] native = new Matrix4x4[Bones.Count];
+            WriteNativeBoneTransforms(animationId, frameNumber, firstControlRotation, rootTranslationZ, blend, native);
+            Vector3 offset = new(0, 0, rootTranslationZ);
+            return visual.Sample(native, animationId, count, phase, native.Length == 0 ? offset : native[0].Translation, offset);
+        }
         if (!UsesNativePresentationTracks && EditableOverride is { } edited)
         {
             float phase = blend is { } sample ? float.Lerp(sample.PreviousFrame, sample.CurrentFrame, sample.Fraction) : frameNumber;
@@ -182,30 +201,41 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
         }
     }
 
-    public Vector3[] PosePresentationBones(Matrix4x4[] transforms, IReadOnlyDictionary<int, Vector3>? skinTranslations)
+    public EditableModel? ReadPresentationGeometry(int animationId, float frameNumber, FieldAnimationBlend? blend)
     {
-        if (EditableOverride is { } edited)
+        if (VisualRig is not { HasMorphTargets: true } rig)
         {
+            return null;
+        }
+        int count = Animations[animationId].Frames.Count;
+        return rig.ModelAtPhase(animationId, count, FieldVisualPhase.Select(count, MathF.Floor(frameNumber), blend));
+    }
+
+    public Vector3[] PosePresentationBones(Matrix4x4[] transforms, IReadOnlyDictionary<int, Vector3>? skinTranslations, EditableModel? visualGeometry = null)
+    {
+        if (EditableOverride is { } geometry)
+        {
+            EditableModel edited = visualGeometry ?? ModelExchange.WithMorphPose(geometry, null, 0);
             return ModelExchange.PoseWithTransforms(edited, transforms.Select(ModelExchange.ConvertTransform).ToArray()).SelectMany(mesh => mesh).Select(ModelExchange.ToNative).ToArray();
         }
         return TransformVertices(transforms, skinTranslations);
     }
 
-    public Vector3[] PoseSpringPresentationBones(Matrix4x4[] transforms, IReadOnlyDictionary<int, Vector3>? skinTranslations)
+    public Vector3[] PoseSpringPresentationBones(Matrix4x4[] transforms, IReadOnlyDictionary<int, Vector3>? skinTranslations, EditableModel? visualGeometry = null)
     {
-        Vector3[] positions = PosePresentationBones(transforms, skinTranslations);
+        Vector3[] positions = PosePresentationBones(transforms, skinTranslations, visualGeometry);
         SpringSurface?.Constrain(positions);
         return positions;
     }
 
-    public Vector3[]? PosePresentationNormals(Matrix4x4[] transforms)
+    public Vector3[]? PosePresentationNormals(Matrix4x4[] transforms, EditableModel? visualGeometry = null)
     {
-        return EditableOverride is { } edited ? ModelExchange.PoseNativeNormals(edited, transforms.Select(ModelExchange.ConvertTransform).ToArray()) : null;
+        return EditableOverride is { } edited ? ModelExchange.PoseNativeNormals(visualGeometry ?? ModelExchange.WithMorphPose(edited, null, 0), transforms.Select(ModelExchange.ConvertTransform).ToArray()) : null;
     }
 
-    public Vector3[]? PoseSpringPresentationNormals(Matrix4x4[] transforms)
+    public Vector3[]? PoseSpringPresentationNormals(Matrix4x4[] transforms, EditableModel? visualGeometry = null)
     {
-        Vector3[]? normals = PosePresentationNormals(transforms);
+        Vector3[]? normals = PosePresentationNormals(transforms, visualGeometry);
         if (normals is not null)
         {
             SpringSurface?.UseDeformedNormals(normals);
@@ -226,28 +256,10 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
         {
             throw new InvalidDataException($"{Name}: unsupported animation {animationId}.");
         }
-        int end = terminalFrame ?? Animations[animationId].Frames.Count;
-        if (firstFrame < 0 || end <= firstFrame || end > Animations[animationId].Frames.Count)
-        {
-            throw new ArgumentOutOfRangeException(nameof(terminalFrame));
-        }
-        float phase = blend == 0 ? previousFrameNumber : blend == 1 ? currentFrameNumber : float.Lerp(previousFrameNumber, currentFrameNumber, blend);
-        if (loop)
-        {
-            int length = end - firstFrame;
-            phase = firstFrame + ((phase - firstFrame) % length + length) % length;
-        }
-        else
-        {
-            phase = Math.Clamp(phase, firstFrame, end - 1);
-        }
-        int previousIndex = (int)MathF.Floor(phase);
-        float fraction = phase - previousIndex;
-        int nextIndex = previousIndex + 1;
-        if (nextIndex >= end)
-        {
-            nextIndex = loop ? firstFrame : previousIndex;
-        }
+        FieldVisualPhase phase = FieldVisualPhase.Select(Animations[animationId].Frames.Count, currentFrameNumber, new(previousFrameNumber, currentFrameNumber, blend, firstFrame, terminalFrame, loop));
+        int previousIndex = phase.Frame;
+        int nextIndex = phase.NextFrame;
+        float fraction = phase.Fraction;
         if (fraction == 0 || previousIndex == nextIndex)
         {
             WriteTransforms(ReadFrame(animationId, previousIndex), firstControlRotation, rootTranslationZ, transforms, presentation: true);

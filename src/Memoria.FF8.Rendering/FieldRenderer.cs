@@ -660,7 +660,7 @@ public sealed partial class FieldRenderer
         }
         for (int i = 0; i < pose.Length; i++)
         {
-            if (actor.AdditionalControlDisabled && model.Vertices[i].Bone == model.ControlBones.Additional)
+            if (actor.AdditionalControlDisabled && model.IsAdditionalControlVertex(i))
             {
                 // Native model flag0x20 clears the declared additional group's projection and depth.
                 projected[i] = default;

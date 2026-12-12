@@ -210,7 +210,7 @@ public sealed partial class BattleRenderer
 
     private void DrawActor(BattleActorDraw actor)
     {
-        bool edited = actor.Model.EditableOverride is not null;
+        bool edited = actor.Model.EditableOverride is not null || actor.Model.VisualRig is not null;
         if (!edited && actor.NativeTextures is not null && actor.NativeTextureBinding is null)
         {
             throw new NotSupportedException("Native actor VRAM sampling requires its original507400 allocation binding.");
@@ -219,9 +219,9 @@ public sealed partial class BattleRenderer
         IReadOnlyList<NativeBattleTextureReplacement>? replacements = !edited && actor.NativeTextureBinding is { } binding ? NativeBattleTextureReplacements.Bind(actor.Model, binding, actor.Model.NativeWeaponTexturePack is not null) : null;
         Dictionary<(ushort Page, ushort Clut), PixelImage> replacementPages = [];
         Matrix4x4 transform = Matrix4x4.CreateRotationY(actor.Facing) * Matrix4x4.CreateTranslation(actor.Position + actor.AttackOffset - Vector3.UnitY * actor.GroundOffset);
-        for (int mesh = 0; mesh < actor.Model.Meshes.Count; mesh++)
+        for (int mesh = 0; mesh < actor.Model.PresentationMeshes.Count; mesh++)
         {
-            if ((actor.MeshMask & (1u << (mesh & 31))) == 0)
+            if (actor.Model.VisualRig is null ? (actor.MeshMask & (1u << (mesh & 31))) == 0 : actor.MeshMask == 0)
             {
                 continue;
             }
@@ -236,7 +236,7 @@ public sealed partial class BattleRenderer
                     }
                 }
             }
-            Draw(actor.Model.Meshes[mesh], vertices, actor.Model.Textures, actor.Opacity, edited ? null : actor.NativeTextureBinding, edited ? null : actor.NativeTextures, replacements, replacementPages);
+            Draw(actor.Model.PresentationMeshes[mesh], vertices, actor.Model.PresentationTextures, actor.Opacity, edited ? null : actor.NativeTextureBinding, edited ? null : actor.NativeTextures, replacements, replacementPages);
         }
     }
 

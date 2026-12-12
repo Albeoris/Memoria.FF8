@@ -335,7 +335,7 @@ public sealed class FieldSpringBoneSimulation
         return false;
     }
 
-    private static int[] OrderBones(int[] parents)
+    internal static int[] OrderBones(int[] parents)
     {
         int[] order = new int[parents.Length];
         List<int>?[] children = new List<int>?[parents.Length];
@@ -366,7 +366,7 @@ public sealed class FieldSpringBoneSimulation
         }
         if (next != parents.Length)
         {
-            throw new ArgumentException("Spring bone rig parents must form an acyclic hierarchy.", nameof(parents));
+            throw new ArgumentException("Rig parents must form an acyclic hierarchy.", nameof(parents));
         }
         return order;
     }

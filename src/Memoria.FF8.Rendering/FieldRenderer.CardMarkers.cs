@@ -31,7 +31,7 @@ public sealed partial class FieldRenderer
             ProjectedPoint head = new(root.X, float.PositiveInfinity, root.Depth);
             for (int index = 0; index < pose.Length; index++)
             {
-                if (actor.AdditionalControlDisabled && model.Vertices[index].Bone == model.ControlBones.Additional)
+                if (actor.AdditionalControlDisabled && model.IsAdditionalControlVertex(index))
                 {
                     continue;
                 }

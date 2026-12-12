@@ -177,7 +177,7 @@ public sealed partial class BattleRenderer
     }
 
     private readonly List<NativeRasterTriangle> nativeTriangles;
-    private readonly record struct NativeRasterTriangle(PrimitiveVertex A, PrimitiveVertex B, PrimitiveVertex C, PixelImage? Texture, int Blend, byte Pass, float Area, int Left, int Right, int Top, int Bottom, bool Line = false, float ActorOpacity = 1, SceneColorGrade Grade = default, TriangleSampler Sampler = TriangleSampler.PointWrap);
+    private readonly record struct NativeRasterTriangle(PrimitiveVertex A, PrimitiveVertex B, PrimitiveVertex C, PixelImage? Texture, int Blend, byte Pass, float Area, int Left, int Right, int Top, int Bottom, bool Line = false, float ActorOpacity = 1, SceneColorGrade Grade = default, TriangleSampler Sampler = TriangleSampler.PointWrap, bool AuthoredMaterial = false);
 
     /// <summary>Render the executed original battle OT into a viewport representing its320x216 draw environment.</summary>
     public byte[] RenderNativePrimitiveFrame(NativeBattlePrimitiveFrame frame, NativeBattleEffectTextureState? textures, BattleCamera? overlayCamera = null, NativeBattlePrimitiveCapabilities? capabilities = null, NativeBattlePcTextureWindowCache? textureWindowCache = null, IReadOnlyList<NativeBattleTextureReplacement>? replacements = null, NativeBattlePcUiFrame? uiFrame = null, Func<int, int, bool, PixelImage>? uiTexture = null, INativeBattleEffectTextureSource? effectTextureSource = null)
@@ -656,6 +656,17 @@ public sealed partial class BattleRenderer
                 }
                 if (viewportRenderer?.IsUnavailableMaterial(foreign.Material) == true)
                 {
+                    continue;
+                }
+                if (foreign.Material is BattleVisualMaterial visual)
+                {
+                    PrimitiveVertex Corner(PrimitiveVertex vertex, int index)
+                    {
+                        Vector4 tint = foreign.Colors[index];
+                        return vertex with { Uv = foreign.Uv[index], Color = vertex.Color * new Vector3(tint.X, tint.Y, tint.Z), Alpha = vertex.Alpha * tint.W };
+                    }
+                    QueueNativePrimitive(Corner(a, 0), Corner(b, 1), Corner(c, 2), visual.Texture, resolved.Pass == 2 ? 0 : -1, resolved.Pass, actorOpacity: actorOpacity, authoredMaterial: true);
+                    ObserveActorTriangle(command.PresentationActorId, a, b, c);
                     continue;
                 }
                 NativeBattleForeignRenderMaterial hostMaterial = foreign.Material as NativeBattleForeignRenderMaterial ?? ForeignMaterialResolver?.Invoke(foreign.Material)
@@ -1420,7 +1431,7 @@ public sealed partial class BattleRenderer
         }
     }
 
-    private void QueueNativePrimitive(PrimitiveVertex a, PrimitiveVertex b, PrimitiveVertex c, PixelImage? texture, int blend, byte pass, bool centroidTextureSampling = false, float actorOpacity = 1, SceneColorGrade grade = default, TriangleSampler sampler = TriangleSampler.PointWrap, byte? devicePaletteShift = null)
+    private void QueueNativePrimitive(PrimitiveVertex a, PrimitiveVertex b, PrimitiveVertex c, PixelImage? texture, int blend, byte pass, bool centroidTextureSampling = false, float actorOpacity = 1, SceneColorGrade grade = default, TriangleSampler sampler = TriangleSampler.PointWrap, byte? devicePaletteShift = null, bool authoredMaterial = false)
     {
         static float Edge(in PrimitiveVertex first, in PrimitiveVertex second, float x, float y) => (second.X - first.X) * (y - first.Y) - (second.Y - first.Y) * (x - first.X);
         float area = Edge(a, b, c.X, c.Y);
@@ -1438,6 +1449,10 @@ public sealed partial class BattleRenderer
         {
             static TriangleVertex Convert(in PrimitiveVertex vertex) => new(new Vector2(vertex.X, vertex.Y), vertex.Z, vertex.ReciprocalW, vertex.Uv, new Vector4(vertex.Color / 255f, vertex.Alpha / 255f));
             TriangleMaterial material = NativePrimitiveMaterial(texture, blend, pass, centroidTextureSampling, sampler);
+            if (authoredMaterial)
+            {
+                material = new(texture, pass == 2 ? TriangleBlend.Alpha : TriangleBlend.Replace, TriangleDepthComparison.LessEqual, pass == 1, 1f / 255, sampler);
+            }
             material = WithNativeActorOpacity(material, blend, actorOpacity) with { ColorGrade = grade, NativeAlternatePaletteShift = devicePaletteShift };
             renderer.Draw(Convert(a), Convert(b), Convert(c), material);
             return;
@@ -1446,7 +1461,7 @@ public sealed partial class BattleRenderer
         int right = Math.Clamp((int)MathF.Ceiling(Math.Max(a.X, Math.Max(b.X, c.X))), 0, Width - 1);
         int top = Math.Clamp((int)MathF.Floor(Math.Min(a.Y, Math.Min(b.Y, c.Y))), 0, Height - 1);
         int bottom = Math.Clamp((int)MathF.Ceiling(Math.Max(a.Y, Math.Max(b.Y, c.Y))), 0, Height - 1);
-        nativeTriangles.Add(new(a, b, c, texture, blend, pass, area, left, right, top, bottom, ActorOpacity: actorOpacity, Grade: grade, Sampler: sampler));
+        nativeTriangles.Add(new(a, b, c, texture, blend, pass, area, left, right, top, bottom, ActorOpacity: actorOpacity, Grade: grade, Sampler: sampler, AuthoredMaterial: authoredMaterial));
     }
 
     private static TriangleMaterial NativePrimitiveMaterial(PixelImage? texture, int blend, byte pass, bool centroidTextureSampling, TriangleSampler sampler = TriangleSampler.PointWrap)
@@ -1548,13 +1563,13 @@ public sealed partial class BattleRenderer
                     }
                     Vector2 uv = (a.Uv * (a.ReciprocalW * wa) + b.Uv * (b.ReciprocalW * wb) + c.Uv * (c.ReciprocalW * wc)) / rhw;
                     Vector4 texel = BattleTextureSampling.Sample(texture, uv, triangle.Sampler, blocks);
-                    if (texel.W < (pass == 1 ? 112f / 255 : pass == 2 && blend == 0 ? 122f / 255 : 1f / 255))
+                    if (texel.W < (triangle.AuthoredMaterial ? 1f / 255 : pass == 1 ? 112f / 255 : pass == 2 && blend == 0 ? 122f / 255 : 1f / 255))
                     {
                         continue;
                     }
                     color *= new Vector3(texel.X, texel.Y, texel.Z);
                     //D3DTBLEND_MODULATE selects texture alpha when the texture has an alpha channel.
-                    alpha = texel.W;
+                    alpha = triangle.AuthoredMaterial ? alpha * texel.W : texel.W;
                 }
                 if (triangle.Grade.Enabled)
                 {

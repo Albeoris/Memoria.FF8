@@ -7,6 +7,114 @@ namespace Memoria.FF8.Mods.Tests;
 public sealed class ModelModSelectiveTests
 {
     [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void VisualGeometryAndAuthoredClipsComposeWithIndependentGameplaySlots()
+    {
+        const string address = "battle/test.dat";
+        BattleModel battle = Battle();
+        EditableModel native = ModelExchange.FromBattle(battle);
+        EditableModel visual = native with { Bones = [native.Bones[0] with { Name = "Creature", NativeIndex = -1 }], Animations = [native.Animations[1] with { Name = "Curl" }] };
+        ModelVisualMapping mapping = new([new(0, "path:/Creature")], [new(0, null), new(1, "name:Curl"), new(1, "name:Curl", "secondary")]);
+        ModelModReplacement geometry = new(address, visual, true, []) { VisualMapping = mapping };
+        EditableModel preview = ModelMods.Preview(native, geometry);
+        Assert.Equal(4, preview.ImportTarget!.Version);
+        ModelModInstallPlan appearance = ModelModInstaller.Plan([geometry]);
+        ModelModInstallPlan clips = ModelModInstaller.Plan([new(address, native, false, [new("embedded", 1, ShiftRoot(native.Animations[1], 12))])]);
+        ModFile[] files = Files(clips, "motions").Concat(Files(appearance, "creature")).ToArray();
+        Assert.True(ModelMods.TryPrepare(new(1, [], files), out ModelMods mods, out var diagnostics), string.Join(Environment.NewLine, diagnostics.Select(issue => issue.Message)));
+        EditableModel resolved = mods.Resolve(address, native);
+        Assert.Equal("Curl", Assert.Single(resolved.Animations).Name);
+        Assert.Equal(12, resolved.NativeClipSource!.Animations[1].Channels.First(channel => channel.Path == "translation").Values[0].X);
+        Assert.Equal("secondary", Assert.Single(mods.BattleBanks(address)));
+        BattleModel result = mods.Apply(address, battle);
+        Assert.NotNull(result.VisualRig);
+        Assert.Equal("Curl", Assert.Single(ModelExchange.FromBattle(result).Animations).Name);
+        Assert.Same(battle.Bones, result.Bones);
+        Assert.Same(battle.Animations[0], result.Animations[0]);
+        Assert.NotEqual(battle.Animations[1].Frames[0].Translation, result.Animations[1].Frames[0].Translation);
+        Assert.NotNull(mods.ApplyBattleBank(address, "secondary", battle).VisualRig);
+        var superseding = ModelModInstaller.Plan([new(address, native, true, [])]);
+        Assert.True(ModelMods.TryPrepare(new(2, [], Files(superseding, "stock-style").Concat(files)), out ModelMods shadowed, out _));
+        Assert.Empty(shadowed.BattleBanks(address));
+        Assert.Same(battle, shadowed.ApplyBattleBank(address, "secondary", battle));
+    }
+
+    [Fact]
+    public void PackageLocalVisualAndSpringSiblingsInstallWithoutGlobalDestinations()
+    {
+        EditableModel native = ModelExchange.FromBattle(Battle());
+        var plan = ModelModInstaller.Plan([new ModelModReplacement("battle/test.dat", native, true, []) { VisualMapping = new([], [], true) }]);
+        byte[] content = Assert.Single(plan.Files).Content;
+        plan = new([.. plan.Files, new("visuals/guest.glb", content), new("visuals/guest.springs.glb", [1, 2, 3])]);
+        DirectoryInfo temp = Directory.CreateTempSubdirectory("model-visual-package-");
+        try
+        {
+            string package = Path.Combine(temp.FullName, "selected");
+            ModelModInstaller.Install(temp.FullName, package, plan);
+            Assert.Equal(content, File.ReadAllBytes(Path.Combine(package, "visuals/guest.glb")));
+            ModFile[] files = Files(plan, "package").ToArray();
+            Assert.True(ModelMods.TryPrepare(new(1, [], files), out ModelMods mods, out var diagnostics));
+            Assert.Empty(diagnostics);
+            Assert.Single(mods.Variants);
+            Assert.True(FieldSpringBoneMods.TryPrepare(new(1, [], files), out _, out var springIssues, mods.Variants));
+            Assert.Empty(springIssues);
+            Assert.Throws<InvalidDataException>(() => ModelModInstaller.Install(temp.FullName, package, new([new("visuals/../outside.glb", content)])));
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Theory]
+    [InlineData("GLB", true)]
+    [InlineData("VRM", false)]
+    public void OptionalAuthoredBlenderSceneKeepsShapeKeysAcrossPackaging(string format, bool animated)
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF8_VISUAL_BLENDER_" + format);
+        Assert.SkipUnless(File.Exists(path), "Configure a two-mesh Blender scene with the Smile shape key on Body and Badge.");
+        byte[] bytes = File.ReadAllBytes(path!);
+        EditableModel external = ModelAssetExchange.ImportVisual(bytes, "field");
+        Assert.Equal(2, external.Meshes.Count);
+        Assert.All(external.Meshes, mesh => Assert.Equal("Smile", Assert.Single(mesh.MorphTargets).Name));
+        Assert.All(external.Meshes, mesh => Assert.True(mesh.Skinned));
+        int joint = external.Bones.Index().Single(pair => pair.Item.Name == "External Spine").Index;
+        string key = ModelAssetExchange.VisualNodeKey(external, joint)!;
+        ModelVisualMapping mapping = new([new(0, key)], animated ? [new(0, "name:Raise smile")] : []);
+        FieldModel native = new("sample", [new(-1, 1)], [], [], [], [new([new(Vector3.Zero, [Vector3.Zero]), new(Vector3.Zero, [Vector3.Zero])])]);
+        ModelModReplacement replacement = new("field/sample/0", external, true, []) { VisualMapping = mapping };
+        EditableModel preview = ModelMods.Preview(ModelExchange.FromField(native), replacement);
+        Assert.Equal(2, preview.Meshes.Count);
+        ModelMods mods = Prepare(ModelModInstaller.Plan([replacement]), "performer");
+        EditableModel packed = mods.Resolve("field/sample/0", ModelExchange.FromField(native));
+        Assert.Equal(2, packed.Meshes.Count);
+        Assert.Equal(key, Assert.Single(packed.ImportTarget!.VisualMapping!.Joints).VisualKey);
+        FieldModel bound = mods.Apply("field/sample/0", native);
+        Assert.NotNull(bound.VisualRig);
+        if (ModelExchange.ReadFieldSpringBoneAsset(bytes, visualAuthoringBasis: true) is { } springs)
+        {
+            IReadOnlyList<FieldSpringBoneJoint> before = springs.Bind(bound);
+            Assert.NotEmpty(before);
+            byte[] combined = ModelExchange.ExportVisualGlb(packed, springs);
+            EditableModel visual = ModelAssetExchange.ImportVisual(combined, "field");
+            FieldSpringBoneAsset embedded = ModelExchange.ReadFieldSpringBoneAsset(combined)!;
+            FieldModel reimported = FieldVisualRig.Bind(native, visual, visual.ImportTarget!.VisualMapping!.Resolve(visual));
+            IReadOnlyList<FieldSpringBoneJoint> after = embedded.Bind(reimported);
+            Assert.Equal(before.Select(joint => joint.Bone), after.Select(joint => joint.Bone));
+            Assert.Equal(before.Select(joint => joint.LocalTail), after.Select(joint => joint.LocalTail));
+        }
+        if (animated)
+        {
+            var clip = Assert.Single(packed.Animations);
+            Assert.NotEmpty(clip.MorphChannels);
+            int face = packed.Meshes.Index().Single(pair => pair.Item.Name == "Body").Index;
+            Vector3[] start = ModelExchange.Pose(packed, 0, 0)[face];
+            Vector3[] end = ModelExchange.Pose(packed, 0, clip.Duration)[face];
+            Assert.Contains(start.Zip(end), pair => Vector3.Distance(pair.First, pair.Second) > 0.49f);
+        }
+    }
+
+    [Fact]
     public void OneClipUpdatesGameplayTracksAndLeavesOtherSlotsAndGeometry()
     {
         BattleModel original = Battle();

@@ -174,7 +174,8 @@ public sealed partial class FieldRenderer
                 continue;
             }
             Matrix4x4[]? springBoneTransforms = ActorSpringBoneTransforms(model, actor);
-            ReadOnlyMemory<Vector3> pose = ActorPose(model, actor, springBoneTransforms);
+            EditableModel? visualGeometry = model.ReadPresentationGeometry(actor.AnimationId, actor.AnimationFrame, actor.AnimationBlend);
+            ReadOnlyMemory<Vector3> pose = ActorPose(model, actor, springBoneTransforms, visualGeometry);
             Matrix4x4 modelToField = actor.ModelToField();
             if (!normalTopology.TryGetValue(model, out FieldModelNormals? topology))
             {
@@ -194,11 +195,11 @@ public sealed partial class FieldRenderer
             Vector3[]? imported = null;
             if (springBoneTransforms is not null)
             {
-                imported = model.PoseSpringPresentationNormals(springBoneTransforms);
+                imported = model.PoseSpringPresentationNormals(springBoneTransforms, visualGeometry);
             }
             else if (model.EditableOverride is not null)
             {
-                imported = model.PosePresentationNormals(model.ReadPresentationBoneTransforms(actor.AnimationId, actor.AnimationFrame, actor.FirstControlRotation, actor.RootTranslationZ, actor.AnimationBlend));
+                imported = model.PosePresentationNormals(model.ReadPresentationBoneTransforms(actor.AnimationId, actor.AnimationFrame, actor.FirstControlRotation, actor.RootTranslationZ, actor.AnimationBlend), visualGeometry);
             }
             MemoryMarshal.TryGetArray(pose, out ArraySegment<Vector3> positions);
             if (lightingFaceNormals.Length < model.Faces.Count)
@@ -365,7 +366,7 @@ public sealed partial class FieldRenderer
         Vector4 color = new(1, 1, 1, actor.GroundShadowLevel609!.Value / 255f);
         foreach (ModelFace face in model.Faces)
         {
-            if (face.SemiTransparent || actor.AdditionalControlDisabled && face.Vertices.Any(vertex => model.Vertices[vertex].Bone == model.ControlBones.Additional))
+            if (face.SemiTransparent || actor.AdditionalControlDisabled && face.Vertices.Any(model.IsAdditionalControlVertex))
             {
                 continue;
             }

@@ -7,6 +7,16 @@ namespace Memoria.FF8.Assets;
 
 public sealed partial class BattleAssets
 {
+    internal IReadOnlyList<BattleVisualTriangle>? ReadVisualStage(int id)
+    {
+        if (modelOverrides?.HasModelOverride($"battle/a0stg{id:000}.x") != true)
+        {
+            return null;
+        }
+        using BattleResourceLease<BattleStage> stage = AcquireStage(id);
+        return stage.Value.NativeSource?.VisualStage;
+    }
+
     private NativeBattleGraphicsResource BindNativeAnimationBankOverrides(NativeBattleGraphicsResource resource, BattleModel body, BattleModel? weapon, int character)
     {
         if (modelOverrides is null)
@@ -74,7 +84,7 @@ public sealed partial class BattleAssets
                 NativeBattlePoseSource changed = replacement.NativePoseSource ?? throw new NotSupportedException("An external override requires native animation tracks.");
                 int originalStart = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(linked ? 12 : 4));
                 int originalEnd = linked ? bytes.Length : BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(8));
-                replacements.Add(new(bank, sourceDirectory, linked, Convert.ToHexString(SHA256.HashData(bytes.AsSpan(originalStart, originalEnd - originalStart))), changed.Animations));
+                replacements.Add(new(bank, sourceDirectory, linked, Convert.ToHexString(SHA256.HashData(bytes.AsSpan(originalStart, originalEnd - originalStart))), changed.Animations) { VisualPose = BattleVisualSurfaces.Actor(replacement) });
             }
         }
     }

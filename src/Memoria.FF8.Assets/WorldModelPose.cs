@@ -7,15 +7,16 @@ public static class WorldModelPose
 {
     public static Vector3[] Pose(FieldModel model, int animationId, int frameIndex, float nativeHeading, float nativePitch = 0, float nativeRoll = 0)
     {
-        AnimationFrame frame = ReadFrame(model, animationId, frameIndex, nameof(frameIndex));
-        return Pose(model, frame, frame, 0, nativeHeading, nativePitch, nativeRoll);
+        return PoseInterpolated(model, animationId, frameIndex, frameIndex, 0, nativeHeading, nativePitch, nativeRoll);
     }
 
     /// <summary>Samples between two committed native animation frames without advancing animation state.</summary>
     public static Vector3[] PoseInterpolated(FieldModel model, int animationId, int previousFrameIndex, int currentFrameIndex, float blend, float nativeHeading, float nativePitch = 0, float nativeRoll = 0)
     {
-        var sample = ReadBlend(model, animationId, previousFrameIndex, currentFrameIndex, blend);
-        return Pose(model, sample.Previous, sample.Current, sample.Fraction, nativeHeading, nativePitch, nativeRoll);
+        Matrix4x4[] transforms = new Matrix4x4[model.Bones.Count];
+        Vector3[] positions = new Vector3[model.Vertices.Count];
+        WritePose(model, animationId, previousFrameIndex, currentFrameIndex, blend, nativeHeading, nativePitch, nativeRoll, transforms, positions);
+        return positions;
     }
 
     /// <summary>Samples the native world model into caller-owned pose buffers.</summary>
@@ -30,7 +31,31 @@ public static class WorldModelPose
         {
             throw new ArgumentException("The world pose buffer must have room for every vertex.", nameof(positions));
         }
-        WritePose(model, sample.Previous, sample.Current, sample.Fraction, nativeHeading, nativePitch, nativeRoll, transforms[..model.Bones.Count], positions[..model.Vertices.Count]);
+        transforms = transforms[..model.Bones.Count];
+        positions = positions[..model.Vertices.Count];
+        WriteTransforms(model, sample.Previous, sample.Current, sample.Fraction, transforms);
+        // Native body rotation follows skinning and precedes the render-axis conversion.
+        Matrix4x4 body = Matrix4x4.CreateRotationZ(nativeRoll) * Matrix4x4.CreateRotationY(nativeHeading - MathF.PI) * Matrix4x4.CreateRotationX(nativePitch);
+        if (model.VisualRig is { } visual)
+        {
+            FieldVisualPhase phase = new(previousFrameIndex, currentFrameIndex, blend);
+            int count = model.Animations[animationId].Frames.Count;
+            Matrix4x4[] sampled = visual.Sample(transforms.ToArray(), animationId, count, phase, transforms[0].Translation, Vector3.Zero);
+            model.PosePresentationBones(sampled, null, visual.ModelAtPhase(animationId, count, phase)).CopyTo(positions);
+        }
+        else
+        {
+            for (int index = 0; index < positions.Length; index++)
+            {
+                ModelVertex vertex = model.Vertices[index];
+                positions[index] = Vector3.Transform(vertex.Position, transforms[vertex.Bone]);
+            }
+        }
+        for (int index = 0; index < positions.Length; index++)
+        {
+            Vector3 native = Vector3.Transform(positions[index], body);
+            positions[index] = new Vector3(native.X, -native.Y, -native.Z);
+        }
     }
 
     private static (AnimationFrame Previous, AnimationFrame Current, float Fraction) ReadBlend(FieldModel model, int animationId, int previousFrameIndex, int currentFrameIndex, float blend)
@@ -66,20 +91,18 @@ public static class WorldModelPose
         return animation.Frames[frameIndex];
     }
 
-    private static Vector3[] Pose(FieldModel model, AnimationFrame previousFrame, AnimationFrame currentFrame, float blend, float nativeHeading, float nativePitch, float nativeRoll)
+    internal static Matrix4x4[] BindTransforms(FieldModel model)
     {
         Matrix4x4[] transforms = new Matrix4x4[model.Bones.Count];
-        Vector3[] positions = new Vector3[model.Vertices.Count];
-        WritePose(model, previousFrame, currentFrame, blend, nativeHeading, nativePitch, nativeRoll, transforms, positions);
-        return positions;
+        AnimationFrame rest = new(Vector3.Zero, new Vector3[model.Bones.Count]);
+        WriteTransforms(model, rest, rest, 0, transforms);
+        return transforms;
     }
 
-    private static void WritePose(FieldModel model, AnimationFrame previousFrame, AnimationFrame currentFrame, float blend, float nativeHeading, float nativePitch, float nativeRoll, Span<Matrix4x4> transforms, Span<Vector3> positions)
+    private static void WriteTransforms(FieldModel model, AnimationFrame previousFrame, AnimationFrame currentFrame, float blend, Span<Matrix4x4> transforms)
     {
         Vector3 translation = blend == 0 ? previousFrame.Translation : Vector3.Lerp(previousFrame.Translation, currentFrame.Translation, blend);
         Matrix4x4 virtualRoot = Matrix4x4.CreateRotationZ(MathF.PI / 2);
-        // Native body rotation precedes the animation hierarchy and the render-axis conversion.
-        Matrix4x4 body = Matrix4x4.CreateRotationZ(nativeRoll) * Matrix4x4.CreateRotationY(nativeHeading - MathF.PI) * Matrix4x4.CreateRotationX(nativePitch);
         for (int bone = 0; bone < transforms.Length; bone++)
         {
             Matrix4x4 local = LocalRotation(previousFrame.Rotations[bone]);
@@ -100,12 +123,6 @@ public static class WorldModelPose
                 local.Translation = new Vector3(0, 0, model.Bones[parent].Length);
                 transforms[bone] = local * transforms[parent];
             }
-        }
-        for (int index = 0; index < positions.Length; index++)
-        {
-            ModelVertex vertex = model.Vertices[index];
-            Vector3 native = Vector3.Transform(Vector3.Transform(vertex.Position, transforms[vertex.Bone]), body);
-            positions[index] = new Vector3(native.X, -native.Y, -native.Z);
         }
     }
 

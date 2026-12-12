@@ -1,4 +1,5 @@
 using EvilForest.FF8;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 
@@ -56,7 +57,12 @@ public static partial class FieldScriptCompiler
             {
                 throw Problem(owner, $"Actor '{actor.Name}' has no resolved native model.");
             }
-            FieldScriptActorBinding binding = new(package, actor.Name, actor.DisplayName, objectId, bindings.AsReadOnly()) { ModelFieldId = actor.Model?.FieldId, ModelId = actor.Model?.ModelId };
+            string? visualAsset = actor.Model?.VisualAsset;
+            if (visualAsset is not null && !FieldActorVisualAsset.IsModelPath(visualAsset))
+            {
+                throw Problem(owner, $"Actor '{actor.Name}' requires a package-relative GLB or VRM under visuals/.");
+            }
+            FieldScriptActorBinding binding = new(package, actor.Name, actor.DisplayName, objectId, bindings.AsReadOnly()) { ModelFieldId = actor.Model?.FieldId, ModelId = actor.Model?.ModelId, VisualSourceSlot = visualAsset is null ? null : model, VisualAsset = visualAsset };
             additions.Add(new(owner, package, actor, model, new(GroupKind.Actor, nextLabel, handlers.Length), handlers, binding));
             nextLabel += handlers.Length;
             nextPointer += handlers.Length;

@@ -41,6 +41,8 @@ internal sealed partial class RecreateGame
         gameMenus?.Close();
         modelBrowser = new([], CloseModelBrowser, ExportBrowserModel, ImportBrowserModel, uiPreferences.ModelBrowserDefaultVariant, SaveModelBrowserDefaultVariant,
             (modelId, packageId) => browserInstalledModelMods.Variants.Any(variant => variant.Bank == "embedded" && variant.ModelId.Equals(modelId, StringComparison.OrdinalIgnoreCase) && variant.PackageId.Equals(packageId, StringComparison.OrdinalIgnoreCase)));
+        modelBrowser.ReimportVisual = ReimportBrowserVisual;
+        modelBrowser.HasVisualSource = id => BrowserVisualSource(id) is not null;
         modelBrowser.LocalizeText = LocalizeUiResource;
         modelBrowser.InterfaceLanguage = EffectiveUiLanguage;
         modelBrowser.ScopeDescription = resourceHost.DescribeAuthoringScope(FormatAuthored);
@@ -303,7 +305,10 @@ internal sealed partial class RecreateGame
                 modelPreview = null;
                 modelPreview = ReadBrowserModel(entry, variant);
                 ResetBrowserAssets(entry, variant);
-                PrepareBrowserFieldPreview(entry, variant);
+                if (!PrepareCatalogVisualPreview(entry.Id, modelPreview))
+                {
+                    PrepareBrowserFieldPreview(entry, variant);
+                }
                 int jointCount = modelPreview.Bones.Count(bone => bone.IsJoint);
                 int meshCount = modelPreview.Meshes.Count;
                 int animationCount = modelPreview.Animations.Count;
@@ -325,7 +330,19 @@ internal sealed partial class RecreateGame
             }
             int width = Math.Max(1, (int)rectangle.Width);
             int height = Math.Max(1, (int)rectangle.Height);
-            if (fieldModelAuthorPreview is { } preview && (!modelBrowser.AssetsOpen || browserImport is not null))
+            if (modelBrowser.AssetsOpen && modelBrowser.VisualEditor is { PickingBones: true } picker)
+            {
+                ModelPreviewRenderer.Render(modelPreviewGpu, picker.PickModel, width, height, modelBrowser.Camera, 0, animation: -1, framing: picker.PickGeometry().Bounds);
+            }
+            else if (browserCatalogPose is { } catalogPose && (!modelBrowser.AssetsOpen || browserImport is not null))
+            {
+                int slot = modelBrowser.FieldActionSlot;
+                bool animated = catalogPose.FrameCounts.Length > slot && catalogPose.FrameCounts[slot] > 0;
+                modelBrowser.SetClipTiming(animated ? (catalogPose.FrameCounts[slot] - 1) / catalogPose.FrameRate : 0, 1f / catalogPose.FrameRate);
+                IReadOnlyList<System.Numerics.Vector3[]> sample = catalogPose.Sample(slot, modelBrowser.PlaybackSeconds * catalogPose.FrameRate, modelBrowser.Loop);
+                ModelPreviewRenderer.Render(modelPreviewGpu, catalogPose.Model, width, height, modelBrowser.Camera, 0, framing: browserCatalogBounds, sampledPose: sample);
+            }
+            else if (fieldModelAuthorPreview is { } preview && (!modelBrowser.AssetsOpen || browserImport is not null))
             {
                 if (modelBrowser.FieldActionCount == 0)
                 {
@@ -401,7 +418,7 @@ internal sealed partial class RecreateGame
             return;
         }
         fieldModelAuthorPreview = new(model);
-        modelBrowser!.SetFieldPreview(model.Animations.Count, model.SpringBones.Count != 0, action => FormatAuthored("model.preview.field-action", "{0} / embedded / {1} ? {2}", target, action, clipSource(action)), slot);
+        modelBrowser!.SetFieldPreview(model.Animations.Count, model.SpringBones.Count != 0, action => FormatAuthored("model.preview.field-action", "{0} / embedded / {1} ? {2}", target, action, clipSource(action)), slot, preservePhase: modelBrowser.AssetsOpen && modelBrowser.VisualEditor is not null);
     }
 
     private void DrawModelBrowserUi(Rectangle bounds)

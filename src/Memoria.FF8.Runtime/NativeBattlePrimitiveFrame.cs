@@ -51,6 +51,8 @@ public sealed partial record NativeBattleEffectMemory
 
 public sealed record NativeBattlePrimitiveFrame(NativeBattleLogicalOrdering Pending, NativeBattleResolvedCommandList LastCommands, ImmutableArray<int?> LastModuleBlendModes)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal NativeBattleResolvedCommandList? PresentedModelCommands { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ImmutableArray<long?>? SceneSources { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

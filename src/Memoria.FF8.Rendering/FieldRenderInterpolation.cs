@@ -91,11 +91,15 @@ public sealed partial class FieldRenderer
     private Matrix4x4[] nativePoseTransforms = [];
     private Vector3[] nativePosePositions = [];
 
-    private ReadOnlyMemory<Vector3> ActorPose(FieldModel model, ActorVisual actor, Matrix4x4[]? springBoneTransforms)
+    private ReadOnlyMemory<Vector3> ActorPose(FieldModel model, ActorVisual actor, Matrix4x4[]? springBoneTransforms, EditableModel? sampledGeometry = null)
     {
         if (springBoneTransforms is not null)
         {
-            return model.PoseSpringPresentationBones(springBoneTransforms, actor.SkinTranslations);
+            return model.PoseSpringPresentationBones(springBoneTransforms, actor.SkinTranslations, sampledGeometry ?? model.ReadPresentationGeometry(actor.AnimationId, actor.AnimationFrame, actor.AnimationBlend));
+        }
+        if (sampledGeometry is not null)
+        {
+            return model.PosePresentationBones(model.ReadPresentationBoneTransforms(actor.AnimationId, actor.AnimationFrame, actor.FirstControlRotation, actor.RootTranslationZ, actor.AnimationBlend), actor.SkinTranslations, sampledGeometry);
         }
         if (model.EditableOverride is not null)
         {

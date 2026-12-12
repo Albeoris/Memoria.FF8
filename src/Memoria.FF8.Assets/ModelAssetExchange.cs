@@ -17,7 +17,7 @@ public sealed record ModelAssetImportInventory(IReadOnlyList<ModelAssetObject> O
 }
 
 /// <summary>Selective, multi-rig GLB interchange. Addresses identify replacement slots independently of providers.</summary>
-public static class ModelAssetExchange
+public static partial class ModelAssetExchange
 {
     private sealed record Manifest(int Version, int ConversionVersion, string Edition, ObjectInfo[] Objects, ClipInfo[] Clips);
     private sealed record ObjectInfo(string Target, string SourceVariant, string Fingerprint, string RigId, string Kind, string Name, string? AlternativeGroup, string? ReplacedPart, int NativeJointCount, string SkeletonSignature, JsonElement NativeMetadata, float NativeFramesPerSecond = ModelExchange.FramesPerSecond);
@@ -136,6 +136,15 @@ public static class ModelAssetExchange
         if (combined.ImportTarget is { } target)
         {
             target.Validate();
+            if (target.VisualMapping is { } visualMapping)
+            {
+                if (combined.Meshes.Count == 0)
+                {
+                    throw new InvalidDataException("A bound visual model requires geometry.");
+                }
+                _ = visualMapping.Resolve(combined);
+                return new([new(target.ModelId, "imported", "", target.ModelId, combined)], [], imported.Warnings);
+            }
             bool geometry = target.Mode != "clip" && combined.Meshes.Count != 0;
             if (target.Mode == "clip" && (combined.Meshes.Count != 0 || combined.Animations.Count != 1) || target.Mode == "geometry" && combined.Animations.Count != 0)
             {
@@ -150,6 +159,10 @@ public static class ModelAssetExchange
             return new ModelAssetImportInventory([], [], imported.Warnings.Concat(["Missing memoria_ff8 manifest; explicit model and clip mapping is required."]).ToArray());
         }
         Manifest manifest = ReadManifest(combined.ExchangeManifest);
+        if (combined.Meshes.Any(mesh => mesh.MorphTargets.Count != 0) || combined.Animations.Any(clip => clip.MorphChannels.Count != 0))
+        {
+            throw new InvalidDataException("Morph targets in linked assemblies require individual visual model imports. Export the visual scene as a standalone GLB or VRM.");
+        }
         combined = WithFieldJointOwners(combined, manifest.Objects);
         List<ModelAssetObject> objects = [];
         List<ModelAssetClip> clips = [];
@@ -231,7 +244,7 @@ public static class ModelAssetExchange
         return new ModelAssetImportInventory(objects, clips, warnings.Distinct().ToArray()) { Edition = manifest.Edition };
     }
 
-    private static EditableMesh Remap(EditableMesh mesh, int[] map, bool omitUnusedForeignBinds = false)
+    internal static EditableMesh Remap(EditableMesh mesh, int[] map, bool omitUnusedForeignBinds = false)
     {
         int Joint(int index)
         {
@@ -240,7 +253,8 @@ public static class ModelAssetExchange
         return mesh with
         {
             Node = mesh.Node < 0 ? -1 : Joint(mesh.Node),
-            Vertices = mesh.Vertices.Select(vertex => vertex with { Joints = new Vector4(vertex.Weights.X == 0 ? 0 : Joint((int)vertex.Joints.X), vertex.Weights.Y == 0 ? 0 : Joint((int)vertex.Joints.Y), vertex.Weights.Z == 0 ? 0 : Joint((int)vertex.Joints.Z), vertex.Weights.W == 0 ? 0 : Joint((int)vertex.Joints.W)) }).ToArray(),
+            MorphNode = mesh.MorphNode < 0 ? -1 : Joint(mesh.MorphNode),
+            Vertices = mesh.Skinned ? mesh.Vertices.Select(vertex => vertex with { Joints = new Vector4(vertex.Weights.X == 0 ? 0 : Joint((int)vertex.Joints.X), vertex.Weights.Y == 0 ? 0 : Joint((int)vertex.Joints.Y), vertex.Weights.Z == 0 ? 0 : Joint((int)vertex.Joints.Z), vertex.Weights.W == 0 ? 0 : Joint((int)vertex.Joints.W)) }).ToArray() : mesh.Vertices,
             // Some VRM exporters put an additional, unweighted humanoid tree in the palette.
             InverseBindMatrices = mesh.InverseBindMatrices?.Where(pair => !omitUnusedForeignBinds || map[pair.Key] >= 0).ToDictionary(pair => Joint(pair.Key), pair => pair.Value)
         };

@@ -16,7 +16,7 @@ public static partial class NativeBattlePoseMatrices
         return NativeBattleBodyBoneMatrices.Compose5095B0(model, GeometryBasis502D40(model, camera, actualCameraEye));
     }
 
-    private static NativeBattleActionMatrix GeometryBasis502D40(NativeBattleGraphicsModel model, NativeBattleActionMatrix camera, NativeBattleVector? actualCameraEye)
+    internal static NativeBattleActionMatrix GeometryBasis502D40(NativeBattleGraphicsModel model, NativeBattleActionMatrix camera, NativeBattleVector? actualCameraEye)
     {
         camera.Validate();
         NativeBattleActionMatrix world = model.GeometryWorldMatrix ?? throw new NotSupportedException("Native502D40 requires its retained model matrix.");
@@ -76,12 +76,23 @@ public static partial class NativeBattlePoseMatrices
 
     private static ImmutableArray<NativeBattleActionMatrix> ComposeLinkedGeometry(NativeBattleGraphicsModel model, NativeBattlePoseSource source, NativeBattleActionMatrix basis)
     {
-        NativeBattleLinkedModelTransform local = model.ReadEffectiveLinkedTransform() ?? throw new NotSupportedException("Native linked geometry requires its actual local WORDs20..32.");
         NativeBattleSequenceState state = model.SequenceState ?? throw new NotSupportedException("Native linked geometry requires its independent pose owner.");
         NativeBattleDecodedPose pose = ReadLinkedDecodedPose(state, source);
+        Matrix combined = LinkedBasis(model, basis);
+        return BoneMatrices(source, pose).Select(bone => Compose(combined, bone)).Select(matrix => new NativeBattleActionMatrix(matrix.Rotation.ToImmutableArray(), matrix.X, matrix.Y, matrix.Z, 4096)).ToImmutableArray();
+    }
+
+    internal static NativeBattleActionMatrix LinkedVisualBasis(NativeBattleGraphicsModel model, NativeBattleActionMatrix basis)
+    {
+        Matrix result = LinkedBasis(model, basis);
+        return new(result.Rotation.ToImmutableArray(), result.X, result.Y, result.Z, 4096);
+    }
+
+    private static Matrix LinkedBasis(NativeBattleGraphicsModel model, NativeBattleActionMatrix basis)
+    {
+        NativeBattleLinkedModelTransform local = model.ReadEffectiveLinkedTransform() ?? throw new NotSupportedException("Native linked geometry requires its actual local WORDs20..32.");
         Matrix parent = new(basis.Rotation.ToArray(), basis.X, basis.Y, basis.Z);
         Matrix localMatrix = Rotation(local.Rotation) with { X = local.Position.X, Y = local.Position.Y, Z = local.Position.Z };
-        Matrix combined = Compose(parent, localMatrix);
-        return BoneMatrices(source, pose).Select(bone => Compose(combined, bone)).Select(matrix => new NativeBattleActionMatrix(matrix.Rotation.ToImmutableArray(), matrix.X, matrix.Y, matrix.Z, 4096)).ToImmutableArray();
+        return Compose(parent, localMatrix);
     }
 }

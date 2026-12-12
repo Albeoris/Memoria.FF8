@@ -170,6 +170,11 @@ public sealed partial class GameAssets
             int id = int.Parse(filename.AsSpan(5, 3), System.Globalization.CultureInfo.InvariantCulture);
             return ModelExchange.FromStage(BattleResourceReader.ReadStage(id, bytes));
         }
+        return ModelExchange.FromBattle(ReadCatalogBattleActor(entry, bytes));
+    }
+
+    private BattleModel ReadCatalogBattleActor(ModelCatalogEntry entry, byte[] bytes)
+    {
         if (entry.Category == "Battle weapon")
         {
             if (!TryPartyAddress(entry.ResourcePath, out int character, out bool linked) || !linked)
@@ -180,10 +185,9 @@ public sealed partial class GameAssets
             string bodyName = Path.GetFileName(bodyPath);
             byte[] bodyBytes = resources.Read(new ResourceKey("battle/" + bodyName));
             BattleModel body = resources.GetSource<IBattleModelSource>()?.ReadModel(new ResourceKey("battle/" + bodyName), bodyBytes) ?? BattleResourceReader.ReadModel(bodyName, bodyBytes);
-            BattleModel weapon = resources.GetSource<IBattleModelSource>()?.ReadWeapon(new ResourceKey(entry.ResourcePath), bytes, body) ?? BattleResourceReader.ReadWeapon(filename, bytes, body);
-            return ModelExchange.FromBattle(weapon);
+            return resources.GetSource<IBattleModelSource>()?.ReadWeapon(new ResourceKey(entry.ResourcePath), bytes, body) ?? BattleResourceReader.ReadWeapon(Path.GetFileName(entry.ResourcePath), bytes, body);
         }
-        return ModelExchange.FromBattle(resources.GetSource<IBattleModelSource>()?.ReadModel(new ResourceKey(entry.ResourcePath), bytes) ?? BattleResourceReader.ReadModel(filename, bytes));
+        return resources.GetSource<IBattleModelSource>()?.ReadModel(new ResourceKey(entry.ResourcePath), bytes) ?? BattleResourceReader.ReadModel(Path.GetFileName(entry.ResourcePath), bytes);
     }
 
     public EditableModel LoadCatalogModelForExchange(ModelCatalogEntry entry)

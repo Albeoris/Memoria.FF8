@@ -29,6 +29,10 @@ internal sealed partial class RecreateGame
             return;
         }
         string identity = browserAssetIdentity + "\0" + modelBrowser.ActiveObject + "\0" + modelBrowser.ActiveClip + "\0" + modelBrowser.ClipsTab + "\0" + (browserImport is null ? "export" : string.Join("|", modelBrowser.SelectedAssets.Order()));
+        if (modelBrowser.VisualEditor is { } editor)
+        {
+            identity += "\0" + editor.Revision;
+        }
         if (browserAssemblyIdentity == identity)
         {
             return;
@@ -37,6 +41,27 @@ internal sealed partial class RecreateGame
         if (browserImport is not null)
         {
             fieldModelAuthorPreview = null;
+            browserCatalogPose = null;
+            if (modelBrowser.VisualEditor is { } visual && (visual.Error is not null || visual.CompareOriginal || !visual.Target.StartsWith("field/", StringComparison.Ordinal)))
+            {
+                if (visual.CompareOriginal && visual.Target.StartsWith("field/", StringComparison.Ordinal))
+                {
+                    FieldModel stock = ReadBrowserImportFieldModel(visual.Target);
+                    SetBrowserFieldPreview(stock, visual.Target, _ => LocalizeAuthored("model.variant.original", "Original"), modelBrowser.FieldActionSlot);
+                }
+                else if (visual.Error is null && !visual.CompareOriginal && modelBrowser.SelectedAssets.Contains("object:" + visual.Target))
+                {
+                    EditableModel linkedVisual = visual.Visual with { ImportTarget = new ModelImportTarget(4, visual.Target, "geometry") { VisualMapping = visual.Mapping } };
+                    PrepareCatalogVisualPreview(visual.Target, linkedVisual);
+                }
+                else
+                {
+                    modelPreview = visual.CompareOriginal || !modelBrowser.SelectedAssets.Contains("object:" + visual.Target) ? visual.Native : visual.Visual;
+                    modelBrowser.SetFieldPreview(0, false);
+                    modelBrowser.SetClipTiming(modelPreview.Animations.FirstOrDefault()?.Duration ?? 0, 1f / modelPreview.NativeFramesPerSecond);
+                }
+                return;
+            }
             if (UpdateBrowserDraftFieldPreview())
             {
                 return;

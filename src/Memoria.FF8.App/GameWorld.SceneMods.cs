@@ -16,6 +16,7 @@ internal sealed partial class GameWorld
     private bool preparedLayerCatalogHasEntries;
     private FieldAssets? presentationField;
     private FieldSceneImports? sceneImports;
+    private IReadOnlyDictionary<int, (int Source, int Visual)> actorVisualModels = new Dictionary<int, (int, int)>();
     private readonly Dictionary<BackgroundTile, (bool Visible, string Package)> modBackgrounds = [];
     private readonly Dictionary<BackgroundTile, bool> modBackgroundVisibility = [];
     private readonly Dictionary<int, (FieldActorPatch Patch, int ModelId, string Package)> modActors = [];
@@ -37,7 +38,7 @@ internal sealed partial class GameWorld
             appliedPreparedLayerCatalog = layerCatalog;
             preparedLayerCatalogHasEntries = layerCatalog?.Files.Any(file => DemasterFieldLayers.IsPayload(file.Format, file.RelativePath)) == true;
         }
-        if (ReferenceEquals(current, appliedSceneMods) && ReferenceEquals(Field, appliedSceneField) && (!catalogChanged || !preparedLayerCatalogHasEntries && !hasPreparedLayers))
+        if (ReferenceEquals(current, appliedSceneMods) && ReferenceEquals(Field, appliedSceneField) && (!catalogChanged || !preparedLayerCatalogHasEntries && !hasPreparedLayers && actorVisualModels.Count == 0))
         {
             if (renderer is null || renderer.OutputWidth != renderWidth || renderer.OutputHeight != renderHeight)
             {
@@ -142,6 +143,19 @@ internal sealed partial class GameWorld
                 presentationTiles = Array.AsReadOnly(tiles);
             }
         }
+        Dictionary<int, (int Source, int Visual)> scriptVisuals = [];
+        foreach (var actor in field.ScriptActors.Where(actor => actor.VisualSourceSlot.HasValue))
+        {
+            int source = actor.VisualSourceSlot!.Value;
+            if ((uint)source >= field.Models.Count)
+            {
+                throw new InvalidDataException($"Actor '{actor.Name}' has no gameplay model {source}.");
+            }
+            byte[] geometry = assets.Resources.Read(FieldActorVisualAsset.Key(field.Name, actor.ObjectId));
+            byte[]? springs = assets.Resources.ReadOptionalEncoded(FieldActorVisualAsset.Key(field.Name, actor.ObjectId, true));
+            scriptVisuals.Add(actor.ObjectId, (source, models.Count));
+            models.Add(FieldActorVisualAsset.Bind(field.Models[source], geometry, springs));
+        }
         FieldAssets next = field with { Models = Array.AsReadOnly(models.ToArray()), Background = presentationTiles };
         FieldRenderer nextRenderer = CreateFieldRenderer(next, renderWidth, renderHeight);
         modBackgrounds.Clear();
@@ -160,6 +174,7 @@ internal sealed partial class GameWorld
         {
             modActors.Add(pair.Key, pair.Value);
         }
+        actorVisualModels = scriptVisuals;
         presentationField = next;
         renderer = nextRenderer;
         appliedSceneMods = current;
@@ -232,7 +247,9 @@ internal sealed partial class GameWorld
 
     private bool IsPatchedPresentation(ActorState actor) => modActors.TryGetValue(actor.ObjectId, out var mod) && IsActorPatchActive(mod.Patch, mod.Package);
 
-    private int PresentationModelId(ActorState actor) => IsPatchedPresentation(actor) ? modActors[actor.ObjectId].ModelId : actor.RenderModelId;
+    private int ScriptActorVisualModel(ActorState actor) => actorVisualModels.TryGetValue(actor.ObjectId, out var model) && actor.RenderModelId == model.Source ? model.Visual : actor.RenderModelId;
+
+    private int PresentationModelId(ActorState actor) => IsPatchedPresentation(actor) ? modActors[actor.ObjectId].ModelId : ScriptActorVisualModel(actor);
 
     private int PresentationAnimationId(ActorState actor) => IsPatchedPresentation(actor) ? modActors[actor.ObjectId].Patch.AnimationId : actor.AnimationId;
 

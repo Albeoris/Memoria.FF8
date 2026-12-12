@@ -14,6 +14,8 @@ public sealed partial class BattlePresentationProcess
     private NativeBattlePrimitiveDrawMode? nativePilotStageDrawMode;
     private NativeBattleBodyPacketCycles? nativeBodyPacketCycles;
     private NativeBattleStageModelPackets? nativeStageModelPackets;
+    private BattleVisualGeometry? visualGeometry;
+    private (int Id, IReadOnlyList<BattleVisualTriangle>? Triangles)? boundVisualStage;
 
     private void InitializeNativePrimitiveDepth47CE10()
     {
@@ -155,6 +157,13 @@ public sealed partial class BattlePresentationProcess
             nativeStageModelPackets = null;
         }
         ImmutableArray<NativeBattlePilotStageGroup>.Builder? stageGroups = null;
+        if (stage.ResourceStageId is int selectedStage && boundVisualStage?.Id != selectedStage)
+        {
+            IReadOnlyList<BattleVisualTriangle>? attached = selectedStage == resources.NativeStageSource?.ResourceStageId ? resources.NativeStageSource.VisualStage : null;
+            boundVisualStage = (selectedStage, attached ?? resources.ReadVisualStage?.Invoke(selectedStage));
+        }
+        IReadOnlyList<BattleVisualTriangle>? visual = stage.ResourceStageId.HasValue ? boundVisualStage?.Triangles : null;
+        bool drewVisual = false;
         ReadOnlySpan<int> bases = StageTableBases;
         ReadOnlySpan<byte> shifts = StageDepthShifts;
         for (int index = 0; index < 4; index++)
@@ -182,11 +191,17 @@ public sealed partial class BattlePresentationProcess
             {
                 nativeStageModelPackets?.ClearSample(index);
             }
-            if (sample.Pose is { } pose)
+            if (visual is null && sample.Pose is { } pose)
             {
                 (stageGroups ??= ImmutableArray.CreateBuilder<NativeBattlePilotStageGroup>()).Add(new(index, pose, group.ColorFlags, group.ColorDepth, bases[index], shifts[index], colors));
             }
-            graphics = AppendNativeModelRendererPackets(graphics, sample.Packets, !meshes.IsEmpty, stage.ResourceStageId is int textureStageId ? $"battle/a0stg{textureStageId:000}.x" : null);
+            graphics = AppendNativeModelRendererPackets(graphics, sample.Packets, !meshes.IsEmpty, stage.ResourceStageId is int textureStageId ? $"battle/a0stg{textureStageId:000}.x" : null, hideNative: visual is not null);
+            if (visual is not null && !drewVisual && (graphics.Flags & 4) != 0)
+            {
+                NativeBattlePilotVisualIdentity visualIdentity = new(0, NativeBattlePilotStageGroup.StageRenderer, 0, stage.ResourceStageId ?? 0, 0) { ResourceGeneration = NativeBattlePilotVisualLifetimes.EpochFor(visual) };
+                (visualGeometry ??= new()).Draw(visual, projection.View!, projection, group.ColorFlags, null, visualIdentity);
+                drewVisual = true;
+            }
         }
         nativePilotStageGroups = stageGroups?.ToImmutable() ?? [];
         return graphics;
@@ -209,12 +224,14 @@ public sealed partial class BattlePresentationProcess
         uint mask = model.SequenceState?.MeshMask124 ?? throw new NotSupportedException("Native502D40 requires its object mask DWORD124.");
         NativeBattleActionMatrix view = projection.View ?? throw new NotSupportedException("Native502D40 requires its actual previously published camera matrix.");
         NativeBattleVector? actualCameraEye = EncounterPresentationCamera?.Eye is { } eye ? new(eye.X, eye.Y, eye.Z) : null;
+        ImmutableArray<NativeBattleActionMatrix> localBones = model.CurrentBodyBoneMatrices!.Matrices;
         model = NativeBattlePoseMatrices.ComposeGeometryMatrices502D40(model, source, view, actualCameraEye);
         graphics = graphics with { ActorModels = graphics.ActorModels.Set(owner, model) };
         ImmutableArray<NativeBattleActionMatrix> matrices = NativeBattleBodyBoneMatrices.Require(model, source);
         ImmutableArray<NativeBattleRawMesh> linked = resource.LinkedGeometry ?? throw new NotSupportedException("Native502D40 requires its observed linked geometry presence.");
         bool shared = !linked.IsEmpty && (resource.LinkedGeometryUsesBodySkeleton ?? throw new NotSupportedException("Native linked geometry requires its original507BF0/507E20 resource shape."));
         bool bodyDraw = ResetAndEnterNativeModelRenderer5099D0(color);
+        System.Numerics.Matrix4x4? weaponSocket = null;
         if (bodyDraw)
         {
             int weaponObject = shared ? resource.SharedWeaponBodyObjectIndex ?? 1 : -1;
@@ -223,9 +240,34 @@ public sealed partial class BattlePresentationProcess
                 throw new NotSupportedException("Native507E20 shared-skeleton geometry requires its original single weapon object and body directory slot1.");
             }
             NativeBattleBodyPacketCycles.BodySource body = new(geometry, shared ? linked : [], shared || !resource.GeometryRelocated507550 ? binding : null, shared ? model.LinkedTextureSlots : null, weaponObject, color, mask, NativePilotModelIdentity(0x502D40, owner), material, actorId);
-            NativeBattleModelPrimitiveBatch bodyPrimitives = PrepareNativeBodyPackets(owner, model.SequenceState!, body, matrices, projection, graphics.Callback);
             bool selected = Enumerable.Range(0, geometry.Length).Any(index => (mask & (1u << (index & 31))) != 0);
-            graphics = AppendNativeModelRendererPackets(graphics, bodyPrimitives, selected, measureModelPlacement: true);
+            if (shared && (resource.VisualBody is not null || resource.VisualWeapon is not null))
+            {
+                for (int part = 0; part < geometry.Length; part++)
+                {
+                    if ((mask & (1u << (part & 31))) == 0)
+                    {
+                        continue;
+                    }
+                    bool weapon = part == weaponObject;
+                    NativeBattlePilotVisualIdentity? partIdentity = body.Pilot is { } pilot ? pilot with { Primitive = part } : null;
+                    NativeBattleModelPrimitiveBatch native = NativeBattleRawGeometryPackets.EmitModel5099D0([weapon ? linked[0] : geometry[part]], matrices, projection, color, 1, null, 17, 4, weapon ? model.LinkedTextureSlots : binding, publishProjectedScratch: PublishActorProjectionScratch, viewport: SceneGeometryViewport, pilotIdentity: partIdentity, actorId: actorId, material: material);
+                    graphics = AppendNativeModelRendererPackets(graphics, native, true, measureModelPlacement: true, hideNative: (weapon ? resource.VisualWeapon : resource.VisualBody) is not null);
+                }
+            }
+            else
+            {
+                NativeBattleModelPrimitiveBatch bodyPrimitives = PrepareNativeBodyPackets(owner, model.SequenceState!, body, matrices, projection, graphics.Callback);
+                graphics = AppendNativeModelRendererPackets(graphics, bodyPrimitives, selected, measureModelPlacement: true, hideNative: resource.VisualBody is not null);
+            }
+            if (selected && (mask & ~(shared ? 1u << weaponObject : 0u)) != 0)
+            {
+                weaponSocket = DrawVisual(resource.VisualBody, localBones, false, 0x502D40);
+            }
+            if (shared && (mask & (1u << weaponObject)) != 0)
+            {
+                DrawVisual(resource.VisualWeapon, localBones, false, 0x507E20);
+            }
         }
         if (bodyDraw && (mask & 1) != 0)
         {
@@ -233,7 +275,7 @@ public sealed partial class BattlePresentationProcess
             {
                 var handMaterial = PrepareActorSurfaceMaterial(owner, hands);
                 NativeBattleModelPrimitiveBatch handPrimitives = NativeBattleRawGeometryPackets.EmitModel5099D0(hands.Geometry, matrices, projection, color, uint.MaxValue, null, 17, 4, handMaterial.Binding, publishProjectedScratch: PublishActorProjectionScratch, viewport: SceneGeometryViewport, pilotIdentity: NativePilotModelIdentity(0x502D40, owner, hands.AuthoredMeshBase), actorId: actorId, material: handMaterial.Material);
-                graphics = AppendNativeModelRendererPackets(graphics, handPrimitives, true, measureModelPlacement: true);
+                graphics = AppendNativeModelRendererPackets(graphics, handPrimitives, true, measureModelPlacement: true, hideNative: resource.VisualBody is not null);
             }
         }
         if (!shared && !linked.IsEmpty && (model.Flags0 & 0x200) == 0)
@@ -242,10 +284,38 @@ public sealed partial class BattlePresentationProcess
             if (ResetAndEnterNativeModelRenderer5099D0(color))
             {
                 NativeBattleModelPrimitiveBatch linkedPrimitives = NativeBattleRawGeometryPackets.EmitModel5099D0(linked, linkedMatrices, projection, color, uint.MaxValue, null, 17, 4, model.LinkedTextureSlots ?? throw new NotSupportedException("Native linked geometry requires its executed507400 material relocation."), publishProjectedScratch: PublishActorProjectionScratch, viewport: SceneGeometryViewport, pilotIdentity: NativePilotModelIdentity(0x507BF0, owner), actorId: actorId, material: material);
-                graphics = AppendNativeModelRendererPackets(graphics, linkedPrimitives, true, measureModelPlacement: true);
+                graphics = AppendNativeModelRendererPackets(graphics, linkedPrimitives, true, measureModelPlacement: true, hideNative: resource.VisualWeapon is not null);
+                if (resource.VisualWeapon is not null)
+                {
+                    NativeBattlePoseSource linkedSource = resource.LinkedPoseSource!;
+                    NativeBattleDecodedPose linkedPose = NativeBattlePoseMatrices.ReadLinkedDecodedPose(model.SequenceState!, linkedSource);
+                    DrawVisual(resource.VisualWeapon, NativeBattlePoseMatrices.StageBoneMatrices(linkedSource, linkedPose), true, 0x507BF0);
+                }
             }
         }
         return graphics;
+
+        System.Numerics.Matrix4x4? DrawVisual(BattleVisualPose? pose, ImmutableArray<NativeBattleActionMatrix> bones, bool independent, uint bank)
+        {
+            if (pose is null || (graphics.Flags & 4) == 0)
+            {
+                return null;
+            }
+            NativeBattleSequenceState sequence = model.SequenceState!;
+            NativeBattlePoseProgress? progress = independent ? sequence.LinkedPose : null;
+            int slot = progress?.Pose ?? sequence.Pose ?? 0;
+            int frame = progress?.Frame ?? sequence.PoseFrame114 ?? 0;
+            int count = 1 + (progress?.Limit ?? sequence.PoseLimit115 ?? 0);
+            NativeBattleActionMatrix basis = NativeBattlePoseMatrices.GeometryBasis502D40(model, view, actualCameraEye);
+            if (independent && weaponSocket is null)
+            {
+                basis = NativeBattlePoseMatrices.LinkedVisualBasis(model, basis);
+            }
+            BattleVisualSample sample = pose(bones, slot, frame, count);
+            NativeBattlePilotVisualIdentity visualIdentity = NativeBattlePilotVisualIdentity.ForModel(0, bank, owner) with { ResourceGeneration = NativeBattlePilotVisualLifetimes.EpochFor(pose) };
+            (visualGeometry ??= new()).Draw(sample.Triangles, basis, projection, color, actorId, visualIdentity, bank == 0x502D40 ? null : weaponSocket ?? sample.NativeGrip);
+            return sample.WeaponSocket;
+        }
     }
 
     private NativeBattleModelPrimitiveBatch PrepareNativeBodyPackets(BattleModelOwner owner, NativeBattleSequenceState sequence, NativeBattleBodyPacketCycles.BodySource source, ImmutableArray<NativeBattleActionMatrix> matrices, NativeBattleCameraProjection projection, long callback)
@@ -376,13 +446,14 @@ public sealed partial class BattlePresentationProcess
         return draw;
     }
 
-    private NativeBattleGraphicsState AppendNativeModelRendererPackets(NativeBattleGraphicsState graphics, NativeBattleModelPrimitiveBatch primitives, bool renderedObject, string? textureSourceOwner = null, bool measureModelPlacement = false)
+    private NativeBattleGraphicsState AppendNativeModelRendererPackets(NativeBattleGraphicsState graphics, NativeBattleModelPrimitiveBatch primitives, bool renderedObject, string? textureSourceOwner = null, bool measureModelPlacement = false, bool hideNative = false)
     {
         if (hostedModelPackets is { } hosted)
         {
             NativeBattlePrimitiveFrame frame = graphics.PrimitiveFrame ?? throw new NotSupportedException("Hosted model packet publication requires its initialized ordering table.");
             NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new NotSupportedException("Hosted model packet publication requires its process owner.");
             NativeBattlePrimitiveProcess process = memory.PrimitiveProcess ?? throw new NotSupportedException("Hosted model packet publication requires its selected draw bank.");
+            NativeBattlePrimitiveReference? start = hideNative ? hosted.NextPacket(process) : null;
             NativeBattleLogicalOrdering ordering;
             using (measureModelPlacement ? NativeBattlePhaseTiming.MeasureDetail(NativeBattleTimedDetail.ModelPacketPlacement) : default)
             {
@@ -392,9 +463,18 @@ public sealed partial class BattlePresentationProcess
             {
                 NativeEffectMemory = memory with { PrimitiveProcess = process.Publish50FDF0(checked((uint)hosted.GetCursor(process)), null) };
             }
+            if (start is not null)
+            {
+                (visualGeometry ??= new()).Hide(start, hosted.GetCursor(process));
+            }
             return graphics with { PrimitiveFrame = frame with { Pending = ordering } };
         }
+        NativeBattlePrimitiveProcess? previous = hideNative ? NativeEffectMemory?.PrimitiveProcess : null;
         graphics = AppendNativePrimitiveBatch(graphics, primitives, textureSourceOwner: textureSourceOwner);
+        if (previous is not null)
+        {
+            (visualGeometry ??= new()).Hide(new(previous.PacketBank!, previous.PacketBuffer, previous.ByteCursor!.Value), NativeEffectMemory!.PrimitiveProcess!.ByteCursor!.Value);
+        }
         if (renderedObject)
         {
             NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new NotSupportedException("Native model packet publication requires its process owner.");
@@ -423,6 +503,7 @@ public sealed partial class BattlePresentationProcess
         NativeBattlePrimitiveColorState? color = process.Color;
         NativeBattleLogicalOrdering pending = frame.Pending.SelectTable(buffer);
         NativeBattleResolvedCommandList commands = [];
+        NativeBattleResolvedCommandList? presented = null;
         ImmutableArray<NativeBattlePcTextureWindowPixels>? textureSnapshots = null;
         bool drew = (graphics.Flags & 4) != 0;
         bool clearRoots = process.DisableTableReset != true;
@@ -445,6 +526,13 @@ public sealed partial class BattlePresentationProcess
             }
             var pass = NativeBattleLogicalPasses.ExecuteAdmitted(pending, tables, mode, 0, execution.Cache, execution, ReadNativePhysicalPrimitive);
             commands = pass.Commands;
+            if (visualGeometry is not null)
+            {
+                NativeBattlePrimitiveDrawMode visualMode = execution.State.ViewportInputs is { } visualViewport
+                    ? mode with { NormalViewport = NativeSoftwareNormalViewport.Calculate45B6F0(execution.State.Environment, visualViewport), ViewportInputs = visualViewport }
+                    : mode;
+                presented = visualGeometry.Present(commands, visualMode);
+            }
             textureSnapshots = execution.TextureSnapshots;
             process = process with { PublicationState03A = process.PublicationState03A is byte state ? state <= 16 ? (byte)0 : (byte)(state - 16) : null, TexturePage = pass.Final.TexturePage, TextureWindowBits = pass.Final.TextureWindowBits, TextureWindowCache = pass.Cache, Software = execution.State };
             memory = memory with { Textures = execution.Textures };
@@ -457,7 +545,8 @@ public sealed partial class BattlePresentationProcess
             pending = pending.ClearRoots45D550();
         }
         hostedModelPackets?.ResetFrame();
-        return graphics with { PrimitiveFrame = frame with { Pending = pending, LastCommands = commands, LastModuleBlendModes = blends, LastDescriptorPerspective = descriptor, LastDepthState = depth, LastColorState = color, LastTextureSnapshots = textureSnapshots } };
+        visualGeometry = null;
+        return graphics with { PrimitiveFrame = frame with { Pending = pending, LastCommands = commands, PresentedModelCommands = presented, LastModuleBlendModes = blends, LastDescriptorPerspective = descriptor, LastDepthState = depth, LastColorState = color, LastTextureSnapshots = textureSnapshots } };
     }
 
     internal static ImmutableArray<int?> ResolveNativeModuleBlends(NativeBattleResolvedCommandList commands, int count)

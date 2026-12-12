@@ -106,6 +106,7 @@ public sealed class BattlePresentationResources
     }
 
     public Func<ushort, NativeBattleShatterProgram?>? ReadEntityShatterProgram { get; init; }
+    public Func<int, IReadOnlyList<BattleVisualTriangle>?>? ReadVisualStage { get; init; }
     public VibrationProfileCatalog VibrationProfiles { get; init; } = VibrationProfileCatalog.BuiltIn;
 
     internal BattleSourceGrouping SourceGrouping { get; }

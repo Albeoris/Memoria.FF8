@@ -416,11 +416,12 @@ public sealed partial class WorldTerrainRenderer
             Vertex a = new(vertices[face.Vertices[0]], face.TextureCoordinates[0] / size, face.VertexColors?[0]);
             Vertex b = new(vertices[face.Vertices[1]], face.TextureCoordinates[1] / size, face.VertexColors?[1]);
             Vertex c = new(vertices[face.Vertices[2]], face.TextureCoordinates[2] / size, face.VertexColors?[2]);
-            Draw(a, b, c, texture, false);
+            bool transparent = model.VisualRig is not null && face.SemiTransparent;
+            Draw(a, b, c, texture, transparent);
             if (face.Quad)
             {
                 Vertex d = new(vertices[face.Vertices[3]], face.TextureCoordinates[3] / size, face.VertexColors?[3]);
-                Draw(c, b, d, texture, false);
+                Draw(c, b, d, texture, transparent);
             }
         }
     }
@@ -451,7 +452,7 @@ public sealed partial class WorldTerrainRenderer
             Vertex a = new(first, face.TextureCoordinates[0] / size, face.VertexColors?[0]);
             Vertex b = new(second, face.TextureCoordinates[1] / size, face.VertexColors?[1]);
             Vertex c = new(third, face.TextureCoordinates[2] / size, face.VertexColors?[2]);
-            TriangleBlend? blend = face.Transparent ? ((model.TexturePage >> 5) & 3) switch
+            TriangleBlend? blend = face.Transparent && !model.UsesVisualMaterials ? ((model.TexturePage >> 5) & 3) switch
             {
                 0 => TriangleBlend.HalfAdd,
                 1 => TriangleBlend.Add,

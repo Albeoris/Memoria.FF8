@@ -12,6 +12,7 @@ public sealed record ModelModVariant(string ModelId, string PackageId, string Re
     public bool GeometryOnly { get; init; }
     public string? FieldRestRotation { get; init; }
     public bool ExtendedFieldRig { get; init; }
+    public ModelVisualMapping? VisualMapping { get; init; }
     public bool UsesFieldRigPolicy => ExtendedFieldRig || FieldRestRotation is not null;
 }
 
@@ -30,7 +31,12 @@ public sealed class ModelMods : IModelOverrideSource
     public static ModelMods Empty { get; } = new([]);
     public IReadOnlyList<ModelModVariant> Variants { get; }
     public bool HasModelOverride(string modelId) => files.Any(item => item.Variant.ModelId.Equals(modelId, StringComparison.OrdinalIgnoreCase) && item.Variant.Bank == "embedded");
-    public IReadOnlyList<string> BattleBanks(string modelId) => files.Where(item => item.Variant.ModelId.Equals(modelId, StringComparison.OrdinalIgnoreCase)).Select(item => item.Variant.Bank).Where(bank => bank != "embedded").Distinct(StringComparer.Ordinal).ToArray();
+    public IReadOnlyList<string> BattleBanks(string modelId)
+    {
+        ModelModVariant[] variants = Variants.Where(item => item.ModelId.Equals(modelId, StringComparison.OrdinalIgnoreCase)).ToArray();
+        IEnumerable<string> visualBanks = variants.FirstOrDefault(item => item.ClipSlot is null)?.VisualMapping?.Slots.Select(slot => slot.Bank.ToLowerInvariant()) ?? [];
+        return variants.Select(item => item.Bank).Concat(visualBanks).Where(bank => bank != "embedded").Distinct(StringComparer.Ordinal).ToArray();
+    }
 
     public const string DraftPackageId = "<model import draft>";
 
@@ -54,7 +60,7 @@ public sealed class ModelMods : IModelOverrideSource
         List<(ModelModVariant Variant, ModFile File)> files = [];
         List<ModDiagnostic> notices = [];
         bool valid = true;
-        foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Memoria && file.RelativePath.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) && !file.RelativePath.StartsWith("scene3d/", StringComparison.OrdinalIgnoreCase) && !FieldSpringBoneMods.IsSpringDocumentPath(file.RelativePath)))
+        foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Memoria && file.RelativePath.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) && !file.RelativePath.StartsWith("scene3d/", StringComparison.OrdinalIgnoreCase) && !file.RelativePath.StartsWith("visuals/", StringComparison.OrdinalIgnoreCase) && !FieldSpringBoneMods.IsSpringDocumentPath(file.RelativePath)))
         {
             try
             {
@@ -89,7 +95,7 @@ public sealed class ModelMods : IModelOverrideSource
             if (model.ImportTarget is { } target)
             {
                 target.Validate();
-                variant = new(target.ModelId.ToLowerInvariant(), file.PackageId, file.RelativePath) { Bank = target.Bank.ToLowerInvariant(), ClipSlot = target.ClipSlot, GeometryOnly = target.Mode == "geometry", FieldRestRotation = target.FieldRestRotation, ExtendedFieldRig = target.Version == 3 };
+                variant = new(target.ModelId.ToLowerInvariant(), file.PackageId, file.RelativePath) { Bank = target.Bank.ToLowerInvariant(), ClipSlot = target.ClipSlot, GeometryOnly = target.Mode == "geometry", FieldRestRotation = target.FieldRestRotation, ExtendedFieldRig = target.Version == 3, VisualMapping = target.VisualMapping };
             }
             else
             {
@@ -100,9 +106,21 @@ public sealed class ModelMods : IModelOverrideSource
             {
                 throw new InvalidDataException("A selective clip file must contain exactly one animation and no geometry.");
             }
-            if (variant.GeometryOnly && model.Animations.Count != 0)
+            if (variant.VisualMapping is { } mapping)
+            {
+                if (model.Meshes.Count == 0)
+                {
+                    throw new InvalidDataException("A bound visual model requires geometry.");
+                }
+                _ = mapping.Resolve(model);
+            }
+            else if (variant.GeometryOnly && model.Animations.Count != 0)
             {
                 throw new InvalidDataException("A geometry replacement must not contain animations.");
+            }
+            if (variant.VisualMapping is null && (model.Meshes.Any(mesh => mesh.MorphTargets.Count != 0) || model.Animations.Any(clip => clip.MorphChannels.Count != 0)))
+            {
+                throw new InvalidDataException("Morph targets require a bound visual model with its authored actions.");
             }
             if (files.Any(item => item.File.PackageId.Equals(file.PackageId, StringComparison.OrdinalIgnoreCase) && item.Variant.ModelId == variant.ModelId && item.Variant.Bank == variant.Bank && item.Variant.ClipSlot == variant.ClipSlot))
             {
@@ -178,7 +196,7 @@ public sealed class ModelMods : IModelOverrideSource
 
     public EditableModel Resolve(string modelId, EditableModel original, string? packageId = null, string bank = "embedded")
     {
-        return ResolveComponents(original, files.Where(item => item.Variant.ModelId.Equals(modelId, StringComparison.OrdinalIgnoreCase) && item.Variant.Bank == bank && (packageId is null || item.Variant.PackageId.Equals(packageId, StringComparison.OrdinalIgnoreCase))));
+        return ResolveComponents(original, BankComponents(modelId, bank, packageId), bank);
     }
 
     public EditableModel Load(ModelModVariant variant, EditableModel original)
@@ -196,19 +214,42 @@ public sealed class ModelMods : IModelOverrideSource
     public IReadOnlyList<ModelAnimation> ResolveNativeFieldClips(string modelId, FieldModel original)
     {
         // The crossover adapters bind anatomical owners from original field geometry.
-        return HasGeometryOverride(modelId, "embedded") ? original.Animations : Apply(modelId, original).Animations;
+        var geometry = Variants.FirstOrDefault(item => item.ModelId.Equals(modelId, StringComparison.OrdinalIgnoreCase) && item.ClipSlot is null);
+        return geometry is { VisualMapping: null } ? original.Animations : Apply(modelId, original).Animations;
     }
 
     public BattleModel Apply(string modelId, BattleModel original) => ApplyBattleBank(modelId, "embedded", original);
-    public BattleModel ApplyBattleBank(string modelId, string bank, BattleModel original) => Apply(modelId, bank, original, ModelExchange.FromBattle, (model, source) => ModelModAnimationConverter.ToBattle(model, HasGeometryOverride(modelId, bank) ? ApplyBattleGeometry(model, source) : source with { EditableOverride = model }));
-    public BattleStage Apply(string modelId, BattleStage original) => Apply(modelId, "embedded", original, ModelExchange.FromStage, (model, source) => throw new NotSupportedException("Battle stage replacement requires an unsupported native stage geometry binding. Stage export remains available."));
-    public WorldStaticModel Apply(string modelId, WorldStaticModel original) => Apply(modelId, "embedded", original, ModelExchange.FromWorld, ModelExchange.ToWorld);
+    public BattleModel ApplyBattleBank(string modelId, string bank, BattleModel original)
+    {
+        return Apply(modelId, bank, original, ModelExchange.FromBattleGameplay, (model, source) =>
+        {
+            if (model.ImportTarget?.VisualMapping is not null)
+            {
+                BattleModel gameplay = model.NativeClipSource is { } native ? ModelModAnimationConverter.ToBattle(native, source) : source;
+                return ModelVisualTargets.Battle(gameplay, model, bank);
+            }
+            return ModelModAnimationConverter.ToBattle(model, HasGeometryOverride(modelId, bank) ? ApplyBattleGeometry(model, source) : source with { EditableOverride = model });
+        });
+    }
+    public BattleStage Apply(string modelId, BattleStage original) => Apply(modelId, "embedded", original, ModelExchange.FromStage, (model, source) => model.ImportTarget?.VisualMapping is not null ? ModelVisualTargets.Stage(source, model) : throw new NotSupportedException("Battle stage replacement requires a visual model binding."));
+    public WorldStaticModel Apply(string modelId, WorldStaticModel original) => Apply(modelId, "embedded", original, ModelExchange.FromWorld, (model, source) => model.ImportTarget?.VisualMapping is not null ? ModelVisualTargets.World(source, model) : ModelExchange.ToWorld(model, source));
 
     private bool HasGeometryOverride(string modelId, string bank) => files.Any(item => item.Variant.ModelId.Equals(modelId, StringComparison.OrdinalIgnoreCase) && item.Variant.Bank == bank && item.Variant.ClipSlot is null);
 
+    private IEnumerable<(ModelModVariant Variant, ModFile File)> BankComponents(string modelId, string bank, string? packageId = null)
+    {
+        var target = files.Where(item => item.Variant.ModelId.Equals(modelId, StringComparison.OrdinalIgnoreCase) && (packageId is null || item.Variant.PackageId.Equals(packageId, StringComparison.OrdinalIgnoreCase)));
+        if (bank == "embedded")
+        {
+            return target.Where(item => item.Variant.Bank == "embedded");
+        }
+        var geometry = target.FirstOrDefault(item => item.Variant.ClipSlot is null);
+        return target.Where(item => item.Variant.Bank == bank && item.Variant.ClipSlot is not null || geometry.Variant?.VisualMapping is not null && item == geometry);
+    }
+
     private T Apply<T>(string modelId, string bank, T original, Func<T, EditableModel> from, Func<EditableModel, T, T> to) where T : class
     {
-        var matches = files.Where(item => item.Variant.ModelId.Equals(modelId, StringComparison.OrdinalIgnoreCase) && item.Variant.Bank == bank && (bank == "embedded" || item.Variant.ClipSlot is not null)).ToArray();
+        var matches = BankComponents(modelId, bank).ToArray();
         if (matches.Length == 0)
         {
             return original;
@@ -219,14 +260,29 @@ public sealed class ModelMods : IModelOverrideSource
         {
             return (T)cached;
         }
-        EditableModel model = ResolveComponents(from(original), matches);
+        EditableModel model = ResolveComponents(from(original), matches, bank);
         T replacement = to(model, original);
         return (T)originalReplacements.GetOrAdd(key, replacement);
     }
 
-    private static EditableModel ResolveComponents(EditableModel original, IEnumerable<(ModelModVariant Variant, ModFile File)> matches)
+    private static EditableModel ResolveComponents(EditableModel original, IEnumerable<(ModelModVariant Variant, ModFile File)> matches, string bank = "embedded")
     {
         var components = matches.Reverse().ToArray();
+        var winningGeometry = components.LastOrDefault(item => item.Variant.ClipSlot is null);
+        if (winningGeometry.Variant?.VisualMapping is { } visualMapping)
+        {
+            EditableModel visual = ReadComponent(winningGeometry.File);
+            _ = visualMapping.Resolve(visual, original.Bones.Count, original.Animations.Count, bank);
+            int whole = Array.FindLastIndex(components, item => item.Variant.ClipSlot is null && !item.Variant.GeometryOnly);
+            var clips = components.Skip(Math.Max(0, whole)).Where(item => item.Variant.ClipSlot is not null && item.Variant.Bank == bank).GroupBy(item => item.Variant.ClipSlot).Select(group => group.Last()).ToArray();
+            EditableModel? nativeTracks = whole >= 0 ? AlignRetainedRig(original, ReadComponent(components[whole].File) with { Meshes = [] }) : null;
+            foreach (var clip in clips)
+            {
+                nativeTracks = Merge(nativeTracks ?? original, clip.Variant, ReadComponent(clip.File));
+            }
+            return visual with { NativeClipSource = nativeTracks };
+        }
+        components = components.Where(item => item.Variant.VisualMapping is null).ToArray();
         if (components.Any(item => item.Variant.UsesFieldRigPolicy))
         {
             return ResolveFieldRig(original, components);
@@ -365,7 +421,7 @@ public sealed class ModelMods : IModelOverrideSource
 
     private static BattleModel ApplyBattleGeometry(EditableModel edited, BattleModel original)
     {
-        byte[] bytes = NativeBattleModelGeometryWriter.Encode(edited, ModelExchange.FromBattle(original with { EditableOverride = null }));
+        byte[] bytes = NativeBattleModelGeometryWriter.Encode(edited, ModelExchange.FromBattleGameplay(original with { EditableOverride = null }));
         return ModelExchange.ToBattle(edited, original) with
         {
             NativeControlMeshes = original.NativeControlMeshes ?? original.Meshes,
@@ -429,6 +485,23 @@ public sealed class ModelMods : IModelOverrideSource
 
     public static EditableModel Preview(EditableModel original, ModelModReplacement replacement, EditableModel? fieldStock = null)
     {
+        if (replacement.VisualMapping is { } visualMapping)
+        {
+            if (!replacement.ReplaceGeometry || replacement.FieldRestRotation is not null || replacement.PreserveNativeParts.Count != 0 || replacement.Model.Meshes.Count == 0)
+            {
+                throw new InvalidDataException("A visual model binding requires complete geometry and its own rest pose.");
+            }
+            EditableModel stock = fieldStock ?? original.NativeClipSource ?? original;
+            _ = visualMapping.Resolve(replacement.Model, stock.Bones.Count, stock.Animations.Count);
+            ModelImportTarget target = replacement.GeometryTarget();
+            target.Validate();
+            EditableModel? nativeClips = null;
+            if (replacement.Clips.Count != 0)
+            {
+                nativeClips = Preview(stock, replacement with { Model = stock, ReplaceGeometry = false, VisualMapping = null });
+            }
+            return replacement.Model with { ImportTarget = target, NativeClipSource = nativeClips };
+        }
         if (original.Kind == "stage" && replacement.ReplaceGeometry)
         {
             throw new NotSupportedException("Battle stage replacement requires an unsupported native stage geometry binding. Stage export remains available.");
@@ -493,6 +566,15 @@ public sealed class ModelMods : IModelOverrideSource
 
     public static FieldModel ApplyResolvedFieldModel(FieldModel original, EditableModel model, bool replaceGeometry)
     {
+        if (model.ImportTarget?.VisualMapping is { } mapping)
+        {
+            FieldModel source = model.NativeClipSource is { } native ? ModelModAnimationConverter.ToField(native, original) : original;
+            if (model.ImportTarget.ModelId.StartsWith("world/", StringComparison.Ordinal))
+            {
+                return ModelVisualTargets.World(source, model);
+            }
+            return FieldVisualRig.Bind(source, model, mapping.Resolve(model, source.Bones.Count, source.Animations.Count));
+        }
         FieldModel geometry = replaceGeometry ? ModelExchange.ToField(model, original) : original with { EditableOverride = model };
         return ModelModAnimationConverter.ToField(model, geometry);
     }
@@ -529,6 +611,10 @@ public sealed class ModelMods : IModelOverrideSource
     {
         foreach (EditableAnimation animation in model.Animations)
         {
+            if (animation.MorphChannels.Count != 0)
+            {
+                throw new NotSupportedException("Animated morphs require an authored clip on a bound visual model.");
+            }
             double frames = Math.Round(animation.Duration * model.NativeFramesPerSecond) + 1;
             if (frames < 1 || frames > (model.Kind == "battle" ? 255 : 65535) || Math.Abs((frames - 1) / model.NativeFramesPerSecond - animation.Duration) > 0.001)
             {

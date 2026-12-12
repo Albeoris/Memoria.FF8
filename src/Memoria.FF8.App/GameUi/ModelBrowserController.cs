@@ -23,6 +23,18 @@ public sealed partial class ModelBrowserController
     internal float TextScale { get; set; } = 1;
     internal string ScopeDescription { get; set; } = "";
     internal bool PreviewExpanded { get; private set; }
+    internal ModelVisualEditor? VisualEditor { get; set; }
+    internal Action<ModelBrowserEntry, ModelBrowserVariant>? ReimportVisual { get; set; }
+    internal Func<string, bool>? HasVisualSource { get; set; }
+    internal bool CanReimportVisual => Selected is { } entry && HasVisualSource?.Invoke(entry.Id) == true;
+
+    internal void UpdateVisualSource()
+    {
+        if (Selected is { } entry && CurrentVariant is { } variant)
+        {
+            ReimportVisual?.Invoke(entry, variant);
+        }
+    }
 
     internal string SystemText(string id, string original) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(LocalizeText, id, original, InterfaceLanguage?.Invoke());
 

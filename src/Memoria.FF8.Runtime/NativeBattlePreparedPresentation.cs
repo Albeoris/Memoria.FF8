@@ -26,7 +26,7 @@ public sealed record NativeBattlePreparedPrimitiveFrame(NativeBattleResolvedComm
         return opacity;
     }
 
-    public static NativeBattlePreparedPrimitiveFrame From(NativeBattlePrimitiveFrame frame) => new(frame.LastCommands, frame.LastModuleBlendModes) { LastDescriptorPerspective = frame.LastDescriptorPerspective, LastDepthState = frame.LastDepthState, LastColorState = frame.LastColorState, LastTextureSnapshots = frame.LastTextureSnapshots, LastPcRenderTail = frame.LastPcRenderTail, SceneReplaySources = frame.SceneReplaySources };
+    public static NativeBattlePreparedPrimitiveFrame From(NativeBattlePrimitiveFrame frame) => new(frame.PresentedModelCommands ?? frame.LastCommands, frame.LastModuleBlendModes) { LastDescriptorPerspective = frame.LastDescriptorPerspective, LastDepthState = frame.LastDepthState, LastColorState = frame.LastColorState, LastTextureSnapshots = frame.LastTextureSnapshots, LastPcRenderTail = frame.LastPcRenderTail, SceneReplaySources = frame.SceneReplaySources };
 }
 
 public sealed record NativeBattlePreparedActor(string Id, string Name, bool IsPlayer, int ModelId, int Costume, int? WeaponId, int? SceneSlot, int? GuardianFormVisual, NativeBattleModelTextureBinding BodyTextures, NativeBattleModelTextureBinding? LinkedTextures);

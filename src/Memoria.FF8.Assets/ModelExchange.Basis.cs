@@ -82,6 +82,7 @@ public static partial class ModelExchange
                 return mesh with
                 {
                     Vertices = mesh.Vertices.Select(vertex => vertex with { Position = Vector3.Transform(vertex.Position, basis), Normal = Vector3.TransformNormal(vertex.Normal, basis) }).ToArray(),
+                    MorphTargets = mesh.MorphTargets.Select(target => target with { Positions = target.Positions?.Select(delta => Vector3.TransformNormal(delta, basis)).ToArray(), Normals = target.Normals?.Select(delta => Vector3.TransformNormal(delta, basis)).ToArray() }).ToArray(),
                     Transform = Transform(mesh.Transform, basis),
                     InverseBindMatrices = mesh.InverseBindMatrices?.ToDictionary(pair => pair.Key, pair => Transform(pair.Value, basis))
                 };

@@ -14,6 +14,7 @@ public sealed record FieldScriptActor
 public sealed record FieldScriptActorModel
 {
     public int? FieldId { get; init; }
+    public string? VisualAsset { get; init; }
     public required int ModelId { get; init; }
     public int IdleAnimation { get; init; }
     public int WalkAnimation { get; init; }

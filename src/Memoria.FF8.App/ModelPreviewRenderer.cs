@@ -67,7 +67,7 @@ internal static class ModelPreviewRenderer
 
     private static float FieldFrame(FieldModel model, int animation, float seconds)
     {
-        if (model.EditableOverride is { } edited)
+        if (model.VisualRig is null && model.EditableOverride is { } edited)
         {
             float duration = (uint)animation < edited.Animations.Count ? edited.Animations[animation].Duration : 0;
             float frames = duration * edited.NativeFramesPerSecond + 1;
@@ -89,7 +89,7 @@ internal static class ModelPreviewRenderer
         Render(renderer, model, width, height, camera, seconds, animation, loop, framing);
     }
 
-    public static void Render(ITriangleRenderer renderer, EditableModel model, int width, int height, ModelPreviewCamera camera, float seconds, int animation = 0, bool loop = true, ModelPreviewBounds? framing = null)
+    public static void Render(ITriangleRenderer renderer, EditableModel model, int width, int height, ModelPreviewCamera camera, float seconds, int animation = 0, bool loop = true, ModelPreviewBounds? framing = null, IReadOnlyList<Vector3[]>? sampledPose = null)
     {
         ModelPreviewBounds bounds = framing ?? Measure(model);
         Vector3 minimum = bounds.Minimum;
@@ -103,7 +103,7 @@ internal static class ModelPreviewRenderer
         float size = Math.Min(width, height) * 0.43f * camera.Zoom / radius;
         Matrix4x4 rotation = Matrix4x4.CreateFromQuaternion(camera.Orientation);
         float duration = (uint)animation < model.Animations.Count ? model.Animations[animation].Duration : 0;
-        IReadOnlyList<Vector3[]> pose = ModelExchange.ToAuthoringSpace(model, ModelExchange.Pose(model, animation, duration > 0 ? loop ? seconds % (duration + 1 / model.NativeFramesPerSecond) : Math.Clamp(seconds, 0, duration) : 0));
+        IReadOnlyList<Vector3[]> pose = sampledPose ?? ModelExchange.ToAuthoringSpace(model, ModelExchange.Pose(model, animation, duration > 0 ? loop ? seconds % (duration + 1 / model.NativeFramesPerSecond) : Math.Clamp(seconds, 0, duration) : 0));
         renderer.Begin(width, height, new Vector4(0.055f, 0.065f, 0.09f, 1));
         try
         {
@@ -136,7 +136,7 @@ internal static class ModelPreviewRenderer
         return Measure(rest.SelectMany(mesh => mesh));
     }
 
-    private static ModelPreviewBounds Measure(IEnumerable<Vector3> points)
+    internal static ModelPreviewBounds Measure(IEnumerable<Vector3> points)
     {
         Vector3 minimum = new(float.PositiveInfinity);
         Vector3 maximum = new(float.NegativeInfinity);

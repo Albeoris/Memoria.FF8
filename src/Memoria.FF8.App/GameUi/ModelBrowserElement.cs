@@ -288,6 +288,10 @@ internal sealed partial class ModelBrowserWorkspace(ModelBrowserController contr
         else
         {
             controls.Children.Add(Button("model-open-commands", Text("inspector.ui.modelbrowserelement.drawviewer.commands", "Commands"), controller.OpenCommands, enabled: controller.CurrentVariant is not null));
+            if (controller.CanReimportVisual)
+            {
+                controls.Children.Add(Button("model-visual-reimport", Text("model.visual.reimport", "Update from source file"), controller.UpdateVisualSource));
+            }
             controls.Children.Add(Variant());
             AddScope(controls);
             controls.Children.Add(Button("model-previous", Text("inspector.ui.modelbrowserelement.drawviewer.prev", "Prev"), () => controller.StepModel(-1)));
@@ -367,7 +371,7 @@ internal sealed partial class ModelBrowserWorkspace(ModelBrowserController contr
     {
         string entries = string.Join("\n", controller.Entries.Skip(controller.Page * ModelBrowserController.RowsPerPage).Take(ModelBrowserController.RowsPerPage).Select(entry => entry.Id + "\"" + entry.Name));
         string assets = controller.AssetsOpen ? string.Join("\n", controller.VisibleAssets.Skip(controller.AssetIndex / AssetPageSize * AssetPageSize).Take(AssetPageSize).Select(row => row.Id + ":" + controller.SelectedAssets.Contains(row.Id))) : "";
-        return string.Join("|", controller.Mode, controller.PreviewExpanded, controller.AssetsOpen, controller.SelectedIndex, controller.CommandIndex,
+        return string.Join("|", controller.Mode, controller.PreviewExpanded, controller.AssetsOpen, controller.VisualEditor?.Revision, controller.SelectedIndex, controller.CommandIndex,
             controller.CurrentVariant?.DisplayName, controller.Entries.Count, entries, controller.Search, controller.SearchFocused,
             controller.ClipsTab, controller.AssetSearch, controller.AssetIndex, controller.ActiveClip, controller.Playing, controller.Loop,
             controller.PlaybackSpeed, controller.ClipDuration, controller.FieldActionSlot, controller.FieldActionCount, controller.FieldActionDescription, controller.FieldPreviewHasSprings, controller.FieldPreviewSpringsEnabled, controller.PreviewFocused, controller.ImportSelection, controller.AssetsOpen ? controller.SelectionSummary : null,
@@ -446,6 +450,24 @@ internal sealed partial class ModelBrowserWorkspace(ModelBrowserController contr
             if (controller.PreviewImageAvailable)
             {
                 canvas.Image(new(UiImageKind.HostArtwork, PreviewImageId), Bounds);
+                if (controller.AssetsOpen && controller.VisualEditor is { PickingBones: true } picker)
+                {
+                    var points = picker.ProjectJoints(Bounds, controller.Camera);
+                    for (int i = 0; i < points.Count; i++)
+                    {
+                        var point = points[i];
+                        if (!Bounds.Contains(point.X, point.Y))
+                        {
+                            continue;
+                        }
+                        int parent = picker.PickModel.Bones[i].Parent;
+                        if (parent >= 0 && Bounds.Contains(points[parent].X, points[parent].Y))
+                        {
+                            canvas.Line(point.X, point.Y, points[parent].X, points[parent].Y, new UiColor(71, 220, 244), 1.5f);
+                        }
+                        canvas.Fill(new UiRect(point.X - 3, point.Y - 3, 6, 6), new UiColor(255, 215, 94));
+                    }
+                }
             }
         }
 
@@ -457,6 +479,10 @@ internal sealed partial class ModelBrowserWorkspace(ModelBrowserController contr
             }
             else if (controller.AssetsOpen)
             {
+                if (controller.VisualEditor is { PickingBones: true } editor && editor.PickJoint(new(x, y), Bounds, controller.Camera))
+                {
+                    return;
+                }
                 controller.SetPreviewFocused();
             }
         }
