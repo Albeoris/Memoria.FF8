@@ -24,6 +24,7 @@ public sealed class WorldTerrainStripeTests
         const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
         WorldTerrainRenderer renderer = new(null!, 11, 11);
         Type rendererType = typeof(WorldTerrainRenderer);
+        rendererType.GetMethod("EnsureSoftwareTarget", privateInstance)!.Invoke(renderer, null);
         Type vertexType = rendererType.GetNestedType("ScreenVertex", BindingFlags.NonPublic)!;
         Type triangleType = rendererType.GetNestedType("RasterTriangle", BindingFlags.NonPublic)!;
         IList triangles = (IList)rendererType.GetField("rasterTriangles", privateInstance)!.GetValue(renderer)!;

@@ -14,6 +14,28 @@ public sealed class GpuWorldRenderingTests
     private static readonly Vector3 Position = new(24576, 658, -29406);
     private static readonly Dictionary<int, int> Replacements = new() { [274] = 827, [275] = 828 };
 
+    [Fact]
+    public void FirstSoftwareRenderAfterHardwarePreservesBothRenderTargets()
+    {
+        using WorldAssets assets = new(TestResources.GameDirectory);
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        WorldTerrainRenderer renderer = new(assets, 160, 112) { TriangleRenderer = gpu };
+        WorldRenderFrame frame = new(Position, MathF.PI, 0, 0, WorldCamera.Foot(2048, 2048), assets.Skies[0]) { MapDisplayMode = 2 };
+        Assert.Empty(renderer.Render(frame, Replacements));
+        Color[] hardware = GpuTestDevice.Read(gpu.Target);
+        Assert.Empty((byte[])typeof(WorldTerrainRenderer).GetField("pixels", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(renderer)!);
+        renderer.TriangleRenderer = null;
+        byte[] software = renderer.Render(frame, Replacements).ToArray();
+        WorldTerrainRenderer reference = new(assets, 160, 112);
+        Assert.Equal(reference.Render(frame, Replacements), software);
+        renderer.TriangleRenderer = gpu;
+        Assert.Empty(renderer.Render(frame, Replacements));
+        Assert.Equal(hardware, GpuTestDevice.Read(gpu.Target));
+        renderer.TriangleRenderer = null;
+        Assert.Equal(software, renderer.Render(frame, Replacements));
+    }
+
     [Theory]
     [InlineData(160, 112, 192)]
     [InlineData(320, 180, 8)]
@@ -379,6 +401,7 @@ public sealed class GpuWorldRenderingTests
 
     private static byte[] SoftwarePixels(WorldTerrainRenderer renderer)
     {
+        typeof(WorldTerrainRenderer).GetMethod("EnsureSoftwareTarget", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, null);
         return (byte[])typeof(WorldTerrainRenderer).GetField("pixels", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(renderer)!;
     }
 

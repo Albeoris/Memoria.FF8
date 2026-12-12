@@ -98,6 +98,7 @@ public sealed class WorldMapPresentationTests
         Assert.Contains(capture.Materials, material => material.Texture is { Width: > 0, Height: > 0 });
         Assert.Same(assets.ReadNativeSectionTexture(38, 11, mode == 2 ? 1 : 0), capture.Materials[0].Texture);
         renderer.TriangleRenderer = null;
+        typeof(WorldTerrainRenderer).GetMethod("EnsureSoftwareTarget", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, null);
         draw.Invoke(renderer, [frame]);
         byte[] pixels = (byte[])typeof(WorldTerrainRenderer).GetField("pixels", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(renderer)!;
         Assert.Contains(pixels, value => value != 0);
@@ -115,6 +116,7 @@ public sealed class WorldMapPresentationTests
         WorldMapVertex c = a with { Position = new Vector2(0, 8) };
         WorldMapVertex d = a with { Position = new Vector2(8) };
         WorldMapLayer layer = new(11, 1, true, false, Array.Empty<WorldMapTriangle>());
+        typeof(WorldTerrainRenderer).GetMethod("EnsureSoftwareTarget", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, null);
         MethodInfo raster = typeof(WorldTerrainRenderer).GetMethod("RasterWorldMap", BindingFlags.Instance | BindingFlags.NonPublic)!;
         raster.Invoke(renderer, [a, b, c, texture, layer]);
         raster.Invoke(renderer, [c, b, d, texture, layer]);

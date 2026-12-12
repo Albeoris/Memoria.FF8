@@ -70,6 +70,7 @@ public sealed class WorldCloudPresentationTests
         draw.Invoke(renderer, [camera, Vector3.Zero, sky, (byte)12]);
         Assert.Equal(calls, capture.Materials.Count);
         renderer.TriangleRenderer = null;
+        typeof(WorldTerrainRenderer).GetMethod("EnsureSoftwareTarget", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, null);
         draw.Invoke(renderer, [camera, Vector3.Zero, sky, (byte)0]);
         byte[] pixels = (byte[])typeof(WorldTerrainRenderer).GetField("pixels", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(renderer)!;
         Assert.Contains(pixels, value => value != 0);
