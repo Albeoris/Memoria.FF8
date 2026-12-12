@@ -282,6 +282,7 @@ internal sealed partial class GameWorld
         if (session.State.Scene != SceneKind.Field || !Events.CanOpenFieldMenu || HasPendingBattle || (seals & NativeCommandSeal.Magic) != 0 ||
             session.State.CharacterVitals is not { MagicSystem: { SharedMagicStock: false, Reservations.Length: 0 } } vitals)
         {
+            statusCurePreparationInputs.Clear();
             return false;
         }
         int commandIndex = vitals.MenuDefinitions.CommandAbilityCommands.IndexOf(2);
@@ -291,6 +292,20 @@ internal sealed partial class GameWorld
         }
         int magicAbility = commandIndex + 20;
         byte[] active = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
+        if (StrategicAutoPlayPartyEnabled && statusCurePreparationInputs.NeedsCheck(vitals, session.State.Economy, session.State.WorldControls, seals, assets.Resources.CatalogGeneration, menuAvailable: true, EffectiveBattleAllyCount))
+        {
+            IReadOnlyList<BattleActionDefinition> actions = BattleResources.ActionDefinitions;
+            bool Protected(int row) => Enumerable.Range(15, 4).Any(slot => vitals.JunctionMagicSlotAvailable(row, slot) && vitals.Records[row].Junction.MagicJunctions[slot] != 0) &&
+                BattleResources.ReadPlayerNativeStatRules(vitals, row).ProjectStatusResistances(vitals.GetMagicInventory(row))[(int)NativeStatusId.Petrify] > 100;
+            bool InventoryCure(int row) => (seals & NativeCommandSeal.Item) == 0 && actions.Any(action => action.Available && action.Ability == BattleAbility.Item && action.Allies &&
+                action.NativeAction is { Command: 4, KernelSection: 7, AttackType: 4, Statuses0: ushort statuses, TargetFlags: byte flags } native && native.ActionId == action.Id && (statuses & (1 << (int)NativeStatusId.Petrify)) != 0 && (flags & 0x40) == 0 &&
+                session.State.Economy?.Items.Any(stock => stock.ItemId == action.Id && stock.Count > 0) == true);
+            PlayerAction? transfer = StrategicAutoPlayParty.PlanStatusDefenseCureTransfer(vitals, active, actions, row => vitals.IsMenuCharacterAvailable(row, session.State.WorldControls), Protected, InventoryCure);
+            if (transfer is not null && Apply(transfer).Accepted)
+            {
+                return true;
+            }
+        }
         int[] reserves = Enumerable.Range(0, vitals.Records.Length).Where(row => !active.Contains((byte)row) && vitals.IsMenuCharacterAvailable(row, session.State.WorldControls)).ToArray();
         if (reserves.Length == 0)
         {

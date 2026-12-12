@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
@@ -9,6 +10,155 @@ namespace Memoria.FF8.Tests;
 
 public sealed class StrategicAutoPlayPartyTests
 {
+    [Fact]
+    public void RepeatedStatusPreparationInputsHaveABoundedAllocationFreeHitPath()
+    {
+        NativeCharacterVitals party = StatusRecoveryParty();
+        StrategicStatusCurePreparationInputs inputs = new();
+        Assert.True(inputs.NeedsCheck(party, null, null, NativeCommandSeal.None, 1, true));
+        Assert.False(inputs.NeedsCheck(party, null, null, NativeCommandSeal.None, 1, true));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        bool changed = false;
+        for (int step = 0; step < 10000; step++)
+        {
+            changed |= inputs.NeedsCheck(party, null, null, NativeCommandSeal.None, 1, true);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.False(changed);
+        Assert.InRange(allocated, 0, 1024);
+        TestContext.Current.TestOutputHelper?.WriteLine($"10000 unchanged input checks: {allocated} allocated bytes.");
+    }
+
+    [Fact]
+    public void StatusPreparationRechecksEveryRelevantPublishedInputAndMenuBoundary()
+    {
+        NativeCharacterVitals party = StatusRecoveryParty();
+        StrategicStatusCurePreparationInputs inputs = new();
+        NativeEconomy economy = new() { Version = 1, Rule = NativeEconomy.InitializationRule, InitOutSha256 = new string('0', 64), Items = Enumerable.Range(0, NativeEconomy.ItemSlotCount).Select(_ => new NativeItemStock(0, 0)).ToArray(), Gil = 0, PastGil = 0, EventBankGil72 = 0, EventBankPastGil76 = 0 };
+        NativeWorldControlState controls = new() { SchemaVersion = 1, Origin = new(1, NativeWorldControlOriginKind.NativeNewGame, NativeWorldControlState.InitializationRule), EventFlags103 = 0, EventFlags104 = 0, Menu209 = 0, MusicKeep207 = 0 };
+        Assert.True(inputs.NeedsCheck(party, economy, controls, NativeCommandSeal.None, 1, true));
+        Assert.False(inputs.NeedsCheck(party, economy, controls, NativeCommandSeal.None, 1, true));
+        party = party.TransferMagicStock(1, 2, 27, 1, out _);
+        Assert.True(inputs.NeedsCheck(party, economy, controls, NativeCommandSeal.None, 1, true));
+        party.CombatParty[0] = 0;
+        party.CombatParty[1] = 1;
+        Assert.True(inputs.NeedsCheck(party, economy, controls, NativeCommandSeal.None, 1, true));
+        party.Records[2].MagicInventory[0] = new(27, 1);
+        Assert.True(inputs.NeedsCheck(party, economy, controls, NativeCommandSeal.None, 1, true));
+        party.Records[2] = party.Records[2] with { Junction = party.Records[2].Junction with { Commands = 0 } };
+        Assert.True(inputs.NeedsCheck(party, economy, controls, NativeCommandSeal.None, 1, true));
+        party = party with { AdditionalCombatParty = [4] };
+        Assert.True(inputs.NeedsCheck(party, economy, controls, NativeCommandSeal.None, 1, true));
+        party.AdditionalCombatParty[0] = 5;
+        Assert.True(inputs.NeedsCheck(party, economy, controls, NativeCommandSeal.None, 1, true));
+        economy.Items[0] = new(12, 2);
+        Assert.True(inputs.NeedsCheck(party, economy, controls, NativeCommandSeal.None, 1, true));
+        economy.Items[0] = new(0, 0);
+        Assert.True(inputs.NeedsCheck(party, economy, controls, NativeCommandSeal.None, 1, true));
+        controls = controls with { EventFlags104 = 1 };
+        Assert.True(inputs.NeedsCheck(party, economy, controls, NativeCommandSeal.None, 1, true));
+        Assert.True(inputs.NeedsCheck(party, economy, controls, NativeCommandSeal.Item, 1, true));
+        Assert.True(inputs.NeedsCheck(party, economy, controls, NativeCommandSeal.Item, 2, true));
+        Assert.True(inputs.NeedsCheck(party, economy, controls, NativeCommandSeal.Item, 2, true, 2));
+        Assert.False(inputs.NeedsCheck(party, economy, controls, NativeCommandSeal.Item, 2, false));
+        Assert.True(inputs.NeedsCheck(party, economy, controls, NativeCommandSeal.Item, 2, true));
+    }
+
+    [Fact]
+    public void ProtectedCasterPlansABalancedEarnedStatusCureWithoutMutatingTheParty()
+    {
+        NativeCharacterVitals party = StatusRecoveryParty();
+        PlayerAction? action = PlanStatusRecovery(party);
+        Assert.NotNull(action);
+        Assert.Equal(PlayerActionKind.TransferMagic, action.Kind);
+        Assert.Equal(14, action.Value);
+        Assert.Equal("1:27:2", action.Text);
+        Assert.Equal(28, party.GetMagicCount(1, 27));
+        Assert.Equal(0, party.GetMagicCount(2, 27));
+        NativeCharacterVitals transferred = party.TransferMagicStock(1, 2, 27, action.Value, out MagicStockMutation mutation);
+        Assert.Equal(14, mutation.Accepted);
+        Assert.Null(PlanStatusRecovery(transferred));
+    }
+
+    [Theory]
+    [InlineData("last-stock")]
+    [InlineData("junctioned-donor")]
+    [InlineData("unavailable-donor")]
+    [InlineData("silenced-caster")]
+    [InlineData("berserk-caster")]
+    [InlineData("full-inventory")]
+    [InlineData("owned-cure")]
+    [InlineData("equipped-item-cure")]
+    [InlineData("unsupported-cure")]
+    [InlineData("no-status-defense")]
+    [InlineData("missing-magic-command")]
+    [InlineData("unavailable-recipient")]
+    public void StatusCurePreparationPreservesNativeAvailabilityAndExistingRecovery(string boundary)
+    {
+        NativeCharacterVitals party = StatusRecoveryParty();
+        bool item = false;
+        if (boundary == "last-stock")
+        {
+            party.Records[1].MagicInventory[2] = new(27, 1);
+        }
+        else if (boundary == "junctioned-donor")
+        {
+            party.Records[1].Junction.MagicJunctions[1] = 27;
+        }
+        else if (boundary == "silenced-caster")
+        {
+            party.Records[2] = party.Records[2] with { Status = 16 };
+        }
+        else if (boundary == "berserk-caster")
+        {
+            party.Records[2] = party.Records[2] with { Status = 32 };
+        }
+        else if (boundary == "full-inventory")
+        {
+            party.Records[2] = party.Records[2] with { MagicInventory = Enumerable.Range(1, 32).Where(spell => spell != 27).Append(42).Select(spell => new NativeMagicStock((byte)spell, 1)).ToArray() };
+        }
+        else if (boundary == "owned-cure")
+        {
+            party.Records[2].MagicInventory[3] = new(27, 1);
+        }
+        else if (boundary == "equipped-item-cure")
+        {
+            party = party.SetJunctionAbility(2, 2, 23, command: true);
+            item = true;
+        }
+        else if (boundary == "missing-magic-command")
+        {
+            party = party.SetJunctionAbility(2, 0, 23, command: true);
+        }
+        BattleActionDefinition[] actions = [StatusCure() with { Available = boundary != "unsupported-cure" }];
+        Assert.Null(StrategicAutoPlayParty.PlanStatusDefenseCureTransfer(party, party.CombatParty, actions, row => (boundary != "unavailable-donor" || row != 1) && (boundary != "unavailable-recipient" || row != 2), row => row == 2 && boundary != "no-status-defense", _ => item));
+    }
+
+    private static PlayerAction? PlanStatusRecovery(NativeCharacterVitals party) => StrategicAutoPlayParty.PlanStatusDefenseCureTransfer(party, party.CombatParty, [StatusCure()], _ => true, row => row == 2, _ => false);
+
+    private static NativeCharacterVitals StatusRecoveryParty()
+    {
+        NativeCharacterVitals party = CreateParty() with { CombatParty = [1, 0, 2] };
+        party = party with { MenuDefinitions = party.MenuDefinitions with { CommandAbilityCommands = party.MenuDefinitions.CommandAbilityCommands.SetItem(2, 6).SetItem(3, 4) } };
+        party = party.ToggleGuardianForceJunction(1, 1).ToggleGuardianForceJunction(0, 2).ToggleGuardianForceJunction(2, 0);
+        foreach (byte row in party.CombatParty)
+        {
+            party = party.SetJunctionAbility(row, 0, 20, command: true).SetJunctionAbility(row, 1, 22, command: true).SetJunctionAbility(row, 2, row == 0 ? 23 : 21, command: true);
+        }
+        party.Records[1].MagicInventory[2] = new(27, 28);
+        party.Records[2].MagicInventory[2] = new(42, 84);
+        return party;
+    }
+
+    private static BattleActionDefinition StatusCure() => new(BattleAbility.Magic, 27, "Status cure", BattleActionEffect.Native, 0, true)
+    {
+        NativeAction = new(2, 27, 1, 27)
+        {
+            MagicId = 27, AttackType = 3, Power = 0, HitCount = 1, TargetFlags = 0x14, AttackFlags = 1, DamagePresentation = 0, Element = 0,
+            Statuses0 = 4, Statuses1 = 0, StatusAttack = 255, Hit = 255, ElementPercent = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [], SupplementalRecord = []
+        }
+    };
+
     [Fact]
     public void AttackJunctionCanFavorALearnedAndStockedStatusWithoutReplacingStrength()
     {
@@ -205,8 +355,10 @@ public sealed class StrategicAutoPlayPartyTests
         const int recordSize = 60;
         byte[] kernel = new byte[start + 57 * recordSize];
         BinaryPrimitives.WriteInt32LittleEndian(kernel, 56);
-        BinaryPrimitives.WriteInt32LittleEndian(kernel.AsSpan(8), start);
-        BinaryPrimitives.WriteInt32LittleEndian(kernel.AsSpan(12), kernel.Length);
+        for (int section = 0; section < 56; section++)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(kernel.AsSpan(4 + 4 * section), section <= 1 ? start : kernel.Length);
+        }
         kernel[start + recordSize + 0x18] = 2;
         kernel[start + recordSize * 2 + 0x18] = 4;
         kernel[start + recordSize + 0x20] = 1;
