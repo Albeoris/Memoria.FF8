@@ -21,6 +21,19 @@ public static class NativeBattleGuardianForceRules
         return (battleStatuses & 4) != 0 ? 1 : (battleStatuses & 2) != 0 ? 3 : 2;
     }
 
+    /// <summary>
+    /// One native charge poll, shared by the battle scheduler and the turn order forecast. Returns null when the charge
+    /// is cancelled, 0 while it is held (Sleep, Stop, a paused caster or a suspended actor), otherwise the tick decrement.
+    /// </summary>
+    public static int? ChargeStep(bool guardianForceAlive, bool actorActive, ushort savedStatuses, uint battleStatuses, uint combatantFlags, bool suspended)
+    {
+        if (!guardianForceAlive || (savedStatuses & 0x35) != 0 || (battleStatuses & 0x14000) != 0 || !actorActive)
+        {
+            return null;
+        }
+        return (combatantFlags & 0x400) != 0 || suspended || (battleStatuses & 9) != 0 ? 0 : ChargeDecrement(battleStatuses);
+    }
+
     public static ushort ReplaceTarget(ushort selected, ushort eligible)
     {
         return (ushort)((selected & eligible) != 0 ? selected & eligible : Memoria.Battle.NativeBattleTargetReplacement.FindShiftedMask(selected, eligible));
@@ -116,17 +129,17 @@ public sealed partial class BattleSession
         {
             BattleCombatant actor = byId[cast.ActorId];
             BattleGuardianForceVital gf = guardianForces[cast.Command.ActionId];
-            if (gf.HitPoints == 0 || (actor.NativeStatus0 & 0x35) != 0 || (actor.NativeStatus1 & 0x14000) != 0 || !actor.IsActive)
+            int? step = NativeBattleGuardianForceRules.ChargeStep(gf.HitPoints != 0, actor.IsActive, actor.NativeStatus0, actor.NativeStatus1, actor.NativeCombatantFlags, actor.Suspended);
+            if (step is not int decrement)
             {
                 actor.NativeStatus1 &= 0x7FFFFFFF;
                 actor.NativeCombatantFlags &= ~0x400u;
                 continue;
             }
-            if ((actor.NativeCombatantFlags & 0x400) != 0 || actor.Suspended || (actor.NativeStatus1 & 9) != 0)
+            if (decrement == 0)
             {
                 continue;
             }
-            int decrement = NativeBattleGuardianForceRules.ChargeDecrement(actor.NativeStatus1);
             ushort remaining = (ushort)Math.Max(0, cast.RemainingTicks - decrement);
             guardianForceCasts[actor.Id] = cast with { RemainingTicks = remaining };
         }

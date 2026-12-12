@@ -12,7 +12,7 @@ using Microsoft.Xna.Framework.Graphics;
 namespace Memoria.FF8.GameUi;
 
 /// <summary>Draws retained controls, system text and the original menu pointer.</summary>
-internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatch batch, Texture2D pixel, SystemTextRenderer text, string gameDirectory, ResourceService? resources = null, Func<int, ModFile?>? findItemUseImage = null, Func<int, (CrossoverCardDefinition Definition, PixelImage? Front)?>? readCrossoverCardArt = null) : IUiCanvas, IControllerButtonCanvas, IBattleMessageCanvas, IDisposable
+internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatch batch, Texture2D pixel, SystemTextRenderer text, string gameDirectory, ResourceService? resources = null, Func<int, ModFile?>? findItemUseImage = null, Func<int, (CrossoverCardDefinition Definition, PixelImage? Front)?>? readCrossoverCardArt = null, Func<int, ModFile?>? findEnemyPortrait = null) : IUiCanvas, IControllerButtonCanvas, IBattleMessageCanvas, IDisposable
 {
     private readonly HashSet<Albeoris.Games.FF8.Imaging.PixelImage> presentedTextureImages = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<UiImageSource, Albeoris.Games.FF8.Imaging.PixelImage> imageSources = [];
@@ -26,7 +26,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
     private float settingsModelSeconds;
     private Texture2D? menuPointer;
     private Texture2D? weaponIconAtlas;
-    private readonly MenuArtworkProvider artwork = new(gameDirectory, resources, findItemUseImage, readCrossoverCardArt);
+    private readonly MenuArtworkProvider artwork = new(gameDirectory, resources, findItemUseImage, readCrossoverCardArt, findEnemyPortrait);
     private readonly Dictionary<UiImageSource, Texture2D> images = [];
     private readonly Dictionary<UiImageSource, Texture2D> borrowedImages = [];
     private string? cardFontFamily;

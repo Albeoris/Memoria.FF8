@@ -34,7 +34,7 @@ internal static class TexturePackageCompatibility
                     continue;
                 }
             }
-            if (DemasterSceneLighting.IsNativeInput(path) || path.StartsWith("scene-lighting/lut/", StringComparison.OrdinalIgnoreCase) || ShellArtworkMods.IsInput(ModFormat.Memoria, path)
+            if (DemasterSceneLighting.IsNativeInput(path) || path.StartsWith("scene-lighting/lut/", StringComparison.OrdinalIgnoreCase) || ShellArtworkMods.IsInput(ModFormat.Memoria, path) || EnemyPortraitMods.IsInput(path)
                 || path.Equals(StartupArtworkSlides.DocumentPath, StringComparison.OrdinalIgnoreCase) || path.StartsWith("shell/slides/", StringComparison.OrdinalIgnoreCase) && path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
                 || DemasterFieldLayers.IsPayload(ModFormat.Memoria, path))
             {

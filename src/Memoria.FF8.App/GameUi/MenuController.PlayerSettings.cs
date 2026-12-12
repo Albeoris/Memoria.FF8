@@ -289,7 +289,7 @@ public sealed partial class MenuController
         "Show FPS" or "config-frame-limits" => "frame-rate",
         "Graphics backend" => "advanced",
         "Music volume" or "Effect volume" or "Voice volume" => "volume",
-        "Cursor" or "Achievement progress" or "Enemy spell names" or "Scan hints" => "notifications",
+        "Cursor" or "Achievement progress" or "Enemy spell names" or "Scan hints" or "Turn order" or "Turn order position" => "notifications",
         "config-text" => "advanced",
         "Battle roster size" or "Additional enemies" => "roster",
         "Difficulty" or "Battle ATB mode" or "Gunblade trigger" or "Limit once per turn" or "Selphie card Slots" or "Invincibility once per battle" or "Battle policy" or "Random encounters" => "battle-rules",
