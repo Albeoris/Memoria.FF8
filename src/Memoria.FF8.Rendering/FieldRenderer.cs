@@ -193,13 +193,13 @@ public sealed partial class FieldRenderer
             backgroundActorOffset = this.actorScrollOffset;
             backgroundHardwareLayout = TriangleRenderer is not null;
         }
+        PrepareInspectionBackdrop(camera);
         if (CollectVisibleBackground())
         {
             RefreshBackgroundTextures(force: true);
             PrepareBackgroundRasters(this.backgroundScrollOffsets, nativeWrapFrame, jitter, cameraIndex);
             CollectVisibleBackground();
         }
-        PrepareInspectionBackdrop(camera);
         PrepareSceneView(camera, backgroundVisible);
         camera = InspectionCamera ?? camera;
         PrepareCustomScene();
