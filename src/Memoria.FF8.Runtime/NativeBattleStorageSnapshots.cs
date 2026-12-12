@@ -558,13 +558,20 @@ internal abstract class NativeBattleStorageContext
 
     private static bool IsImmutableValue(Type type, HashSet<Type> visiting)
     {
-        if (IsLeaf(type))
+        bool immutableContainer = type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(ImmutableArray<>) || type.GetGenericTypeDefinition() == typeof(ImmutableDictionary<,>) || type.GetGenericTypeDefinition() == typeof(ImmutableList<>) || type.GetGenericTypeDefinition() == typeof(Nullable<>));
+        if (typeof(IEnumerable).IsAssignableFrom(type) && type != typeof(string) && !immutableContainer)
         {
-            return true;
+            return false;
         }
         if (ImmutableTypes.TryGetValue(type, out bool known))
         {
             return known;
+        }
+        if (IsLeaf(type))
+        {
+            bool immutable = !IsReferenceFreeValue(type) || type.IsPrimitive || type.IsEnum || GetFields(type).All(field => IsImmutableValue(field.FieldType, visiting));
+            ImmutableTypes.TryAdd(type, immutable);
+            return immutable;
         }
         // Storage owners must pass through their authority and alias mapping even when frozen.
         if (typeof(INativeBattleStorageNode).IsAssignableFrom(type) || type == typeof(NativeBattleEffectMemory) || type == typeof(NativeBattleOriginalEffectState) || !visiting.Add(type))
@@ -574,7 +581,7 @@ internal abstract class NativeBattleStorageContext
         try
         {
             bool immutable;
-            if (type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(ImmutableArray<>) || type.GetGenericTypeDefinition() == typeof(ImmutableDictionary<,>)))
+            if (immutableContainer)
             {
                 immutable = type.GenericTypeArguments.All(argument => IsImmutableValue(argument, visiting));
             }
@@ -605,7 +612,7 @@ internal abstract class NativeBattleStorageContext
 
     private static bool ContainsStorage(object? value, HashSet<object> visited)
     {
-        if (value is null || IsLeaf(value.GetType()) || !visited.Add(value))
+        if (value is null || IsLeaf(value.GetType()) && IsImmutableValue(value.GetType()) || !visited.Add(value))
         {
             return false;
         }
