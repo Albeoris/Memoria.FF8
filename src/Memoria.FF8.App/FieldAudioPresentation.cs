@@ -15,7 +15,6 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
     private readonly Dictionary<int, Voice> voices = [];
     private NativeMusicCatalog? catalog;
     private PcmAudioOutput? sound;
-    private PcmMusicPlayback? streamedMusic;
     private EventEngine? engine;
     private readonly int[] musicIds = [-1, -1];
     private readonly MusicKind[] musicKinds = [MusicKind.None, MusicKind.None];
@@ -96,10 +95,6 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
             if (music is not null)
             {
                 music.Volume(OutputGain(Catalog.MusicVolume(Math.Clamp((int)midiVolume, 0, 127)), musicPreference));
-            }
-            if (streamedMusic is not null)
-            {
-                streamedMusic.SetGain(OutputGain(Catalog.SoundVolume(Math.Clamp((int)streamVolume, 0, 127)), musicPreference));
             }
         });
     }
@@ -502,6 +497,10 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
         if (stream)
         {
             streamRamp = new Ramp(streamVolume, requestedVolume, duration);
+            if (focusPaused)
+            {
+                streamRamp.Pause();
+            }
         }
 
         void SetImmediate(int value)
@@ -518,7 +517,6 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
                 UpdateExternalGain(MusicKind.Stream, value);
                 streamVolume = value;
                 streamRamp = null;
-                streamedMusic?.SetGain(OutputGain(Catalog.SoundVolume(value), musicPreference));
             }
         }
     }
@@ -608,7 +606,6 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
             {
                 streamVolume = streamTransition.Value;
                 UpdateExternalGain(MusicKind.Stream, Math.Clamp((int)streamVolume, 0, 127));
-                streamedMusic?.SetGain(OutputGain(Catalog.SoundVolume(Math.Clamp((int)streamVolume, 0, 127)), musicPreference));
                 if (streamTransition.Finished)
                 {
                     streamRamp = null;
@@ -667,10 +664,6 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
             {
                 StopSegmentMusic();
             }
-            else if (kind == MusicKind.Stream)
-            {
-                streamedMusic?.Dispose();
-            }
         }
         finally
         {
@@ -683,7 +676,6 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
             }
             else if (kind == MusicKind.Stream)
             {
-                streamedMusic = null;
                 streamRamp = null;
             }
         }

@@ -1,5 +1,6 @@
 using Memoria.FF8.Audio;
 using Memoria.FF8.Resources;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
@@ -35,16 +36,25 @@ internal sealed partial class FieldAudioPresentation
         }
     }
 
-    private void QueueStreamMusic(string path, int slot, int track, int volume, bool repeatUntagged, ResourceContent? mounted = null)
+    internal void QueueStreamMusic(string path, int slot, int track, int volume, bool repeatUntagged, ResourceContent? mounted = null)
     {
-        musicKinds[slot] = MusicKind.Stream;
+        MusicKind kind = NativeMusicRouting.Mode46B530(track) == NativeMusicPlaybackMode.Midi ? MusicKind.Midi : MusicKind.Stream;
+        musicKinds[slot] = kind;
         musicIds[slot] = track;
-        streamVolume = volume;
-        streamRamp = null;
+        if (kind == MusicKind.Midi)
+        {
+            midiVolume = volume;
+            midiRamp = null;
+        }
+        else
+        {
+            streamVolume = volume;
+            streamRamp = null;
+        }
         nativeMidiPaused = false;
         try
         {
-            Decoder.Queue(MusicKind.Stream, async token =>
+            Decoder.Queue(kind, async token =>
             {
                 if (Path.GetExtension(path).Equals(".ogg", StringComparison.OrdinalIgnoreCase))
                 {
@@ -66,9 +76,10 @@ internal sealed partial class FieldAudioPresentation
                 return new PreparedPcmMusic(pcm, new(0, pcm.Bytes.Length), repeats: true);
             }, prepared =>
             {
-                int gain = OutputGain(Catalog.SoundVolume(Math.Clamp((int)streamVolume, 0, 127)), musicPreference);
-                streamedMusic?.Dispose();
-                streamedMusic = StartPcmMusic(prepared, slot, track, gain, 100);
+                int selectedVolume = Math.Clamp((int)(kind == MusicKind.Midi ? midiVolume : streamVolume), 0, 127);
+                int gain = ExternalGain(kind, selectedVolume, 100);
+                externalMusic[(int)kind]?.Dispose();
+                externalMusic[(int)kind] = StartPcmMusic(prepared, slot, track, gain, 100);
                 Console.WriteLine($"field-music=Playing track={track} slot={slot} file={Path.GetFileName(path)} loop={prepared.Loop.StartByte}:{prepared.Loop.EndByte} repeats={prepared.Repeats}");
             }, exception => MusicDecodeFailed(slot, exception));
         }

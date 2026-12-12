@@ -81,6 +81,7 @@ public sealed class BattleHudNumericLabelTests
         public UiSize MeasureText(string text, float fontSize, float maximumWidth) => canvas.MeasureText(text, fontSize, maximumWidth, family);
         public void Text(string text, float fontSize, UiRect bounds, UiColor color) => Text(text, fontSize, bounds, color, UiAlignment.Start);
         public void Text(string text, float fontSize, UiRect bounds, UiColor color, UiAlignment alignment) => Text(text, fontSize, bounds, color, alignment, UiTextFlow.Auto);
+        public void Text(string text, float fontSize, UiRect bounds, UiColor color, string? fontFamily, UiAlignment alignment, UiTextFlow flow) => Text(text, fontSize, bounds, color, alignment, flow);
         public void Text(string text, float fontSize, UiRect bounds, UiColor color, UiAlignment alignment, UiTextFlow flow)
         {
             if (text == "Zell")

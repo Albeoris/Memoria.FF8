@@ -52,10 +52,6 @@ internal sealed partial class FieldAudioPresentation
                 TryOutput(() => music?.Resume());
             }
         }
-        if (streamedMusic is not null)
-        {
-            TryOutput(() => streamedMusic.Pause(paused || nativeMidiPaused));
-        }
     }
 
     private static void SetBufferPaused(PcmAudioOutput.Buffer buffer, bool paused)

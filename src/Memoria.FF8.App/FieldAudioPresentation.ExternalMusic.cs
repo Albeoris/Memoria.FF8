@@ -75,11 +75,6 @@ internal sealed partial class FieldAudioPresentation
         ExternalMusicLoop loop = prepared.Loop;
         double positionFrames = offset / (prepared.Pcm.Channels * sizeof(short));
         int volume = Math.Clamp((int)(kind == MusicKind.Midi ? midiVolume : streamVolume), 0, 127);
-        if (kind == MusicKind.Stream)
-        {
-            streamedMusic?.Dispose();
-            streamedMusic = null;
-        }
         externalMusic[(int)kind]?.Dispose();
         externalMusic[(int)kind] = StartPcmMusic(prepared, slot, track, ExternalGain(kind, volume, selection.Volume), selection.Volume, positionFrames);
         musicKinds[slot] = kind;

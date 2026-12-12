@@ -67,8 +67,9 @@ public sealed class SoundSpeedTests
         {
             output.SetSoundSpeed(speed);
         }
-        GlobalSoundResource resource = GameWorld.CreateMutedGlobalSoundResource(GlobalAudioFormat.Read(directory!, 69))!;
-        output.Execute(new GlobalSoundRequest(10103, 1, 1, 1, 128, 64, 0, 100, resource));
+        GlobalSoundResource resource = GameWorld.CreateMutedGlobalSoundResource(GlobalAudioFormat.Read(directory!, 40))!;
+        Assert.False(resource.LoopPolicy.IsLooping());
+        output.Execute(new GlobalSoundRequest(40, 1, 1, 1, 128, 64, 0, 100, resource));
         Assert.Null(output.Error);
         var voices = (System.Collections.IDictionary)typeof(FieldAudioPresentation).GetField("voices", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(output)!;
         object voice = voices[1]!;
@@ -78,7 +79,7 @@ public sealed class SoundSpeedTests
             mixer.Render(new short[4410 * 2]);
             output.SetSoundSpeed(speed);
         }
-        PcmAudio pcm = PcmAudioDecoder.ReadSample(directory!, 69);
+        PcmAudio pcm = PcmAudioDecoder.ReadSample(directory!, 40);
         int remainingSourceFrames = (pcm.Bytes.Length - primary.PositionBytes) / (pcm.Channels * 2);
         int wallFrames = (int)Math.Ceiling(remainingSourceFrames * 44100d / pcm.SampleRate / speed);
         mixer.Render(new short[(wallFrames + 2) * 2]);
@@ -91,7 +92,7 @@ public sealed class SoundSpeedTests
     [InlineData(0.5)]
     [InlineData(2.5)]
     [InlineData(30)]
-    public void InstalledSecondaryLoopStartsOnAcceleratedSoundClock(double speed)
+    public void InstalledAmbientSecondaryLoopStartsOnWallClockAtEveryGameplaySpeed(double speed)
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
         Assert.SkipWhen(string.IsNullOrEmpty(directory), "Set MEMORIA_FF8_GAME_DIR to an installed game.");
@@ -107,10 +108,10 @@ public sealed class SoundSpeedTests
         PcmAudioOutput.Buffer primary = (PcmAudioOutput.Buffer)voice.GetType().GetProperty("Primary")!.GetValue(voice)!;
         PcmAudioOutput.Buffer loop = (PcmAudioOutput.Buffer)voice.GetType().GetProperty("Loop")!.GetValue(voice)!;
         int delay = resource.LoopPolicy.LoopTransitionDelayMilliseconds!.Value;
-        time.Advance(Math.Max(0, delay / speed - 1));
+        time.Advance(delay - 1);
         output.Update();
         Assert.False(loop.IsPlaying);
-        time.Advance(3);
+        time.Advance(1);
         output.Update();
         Assert.True(loop.IsPlaying);
         Assert.False(primary.IsPlaying);

@@ -6,15 +6,40 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
-public sealed class NativeMagicRefinementMenuTests
+public sealed class NativeMagicRefinementMenuTests(SharedInstalledBattleResourceFixture shared) : IClassFixture<SharedInstalledBattleResourceFixture>
 {
+    [Theory]
+    [InlineData((byte)33)]
+    [InlineData((byte)35)]
+    public void Mounted_recovery_refinement_fills_personal_stock_then_selects_another_recipient(byte ingredient)
+    {
+        string directory = TestResources.GameDirectory;
+        InstalledBattleResourceFixture fixture = shared.Value;
+        using GameAssets assets = new(directory, resources: fixture.Host.Resources);
+        ExerciseRecoveryRefinement(assets, ingredient, requireCuraga: ingredient == 35);
+    }
+
     [Fact]
-    public void Installed_tents_refine_to_100_curagas_then_immediately_to_another_recipient()
+    public void Stock_source_tents_refine_to_100_curagas_then_another_recipient()
     {
         using GameAssets assets = new(TestResources.GameDirectory);
+        ExerciseRecoveryRefinement(assets, 33, requireCuraga: true);
+    }
+
+    private static void ExerciseRecoveryRefinement(GameAssets assets, byte ingredient, bool requireCuraga)
+    {
         NativeRefinementDefinitions definitions = assets.ReadNativeRefinementDefinitions();
         LiveMenuCatalog names = LiveMenuCatalog.ReadInstalled(assets);
-        var selected = Enumerable.Range(97, 19).Select(id => (Id: id, Ability: definitions.Ability(id))).Where(entry => entry.Ability.Kind == 0).SelectMany(entry => Enumerable.Range(entry.Ability.First, entry.Ability.Last - entry.Ability.First + 1).Select(index => (AbilityId: entry.Id, Index: index, Recipe: definitions.RecipeOrNull(entry.Id, index)))).Single(entry => entry.Recipe is { } recipe && names.ItemName(recipe.Ingredient) == "Tent" && names.MagicName(recipe.Output) == "Curaga");
+        var recipes = Enumerable.Range(97, 19).Select(id => (Id: id, Ability: definitions.Ability(id))).Where(entry => entry.Ability.Kind == 0).SelectMany(entry => Enumerable.Range(entry.Ability.First, entry.Ability.Last - entry.Ability.First + 1).Select(index => (AbilityId: entry.Id, Index: index, Recipe: definitions.RecipeOrNull(entry.Id, index)))).ToArray();
+        var kernel = NativeMenuTables.Read(assets.Resources).Kernel;
+        string RawItemName(byte item) => item < NativeShopDefinitionReader.FirstFieldItemId ? kernel.BattleItems[item].Name : kernel.FieldItems[item - NativeShopDefinitionReader.FirstFieldItemId].Name;
+        TestContext.Current.TestOutputHelper!.WriteLine("Refinement source: " + assets.Resources.Get(new("menu/mngrp.bin")).Provenance);
+        foreach (var entry in recipes.Where(entry => entry.Recipe is { } value && (value.Ingredient is 33 or 35 || value.Output == 23)))
+        {
+            NativeRefinementRecipe value = entry.Recipe!;
+            TestContext.Current.TestOutputHelper!.WriteLine($"{entry.AbilityId}:{entry.Index}: {value.IngredientCount} {RawItemName(value.Ingredient)} ({value.Ingredient}) -> {value.OutputCount} {kernel.MagicSpells[value.Output].Name} ({value.Output})");
+        }
+        var selected = Assert.Single(recipes, entry => entry.Recipe is { } value && value.Ingredient == ingredient && (!requireCuraga || value.Output == 23));
         NativeRefinementRecipe recipe = selected.Recipe!;
         NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals().WithMemberFlags(1, true);
         vitals.GuardianForces[0] = vitals.GuardianForces[0] with { Flags = 1, LearnedBank = vitals.GuardianForces[0].LearnedBank.Add(selected.AbilityId) };
@@ -60,7 +85,7 @@ public sealed class NativeMagicRefinementMenuTests
             if (row == 0)
             {
                 Assert.Equal("ability-refine-target", menu.ScreenId);
-                Assert.False(menu.Entries.Single(entry => entry.Id == "character-0").Enabled);
+                Assert.False(Assert.Single(menu.Entries, entry => entry.Id == "character-0").Enabled);
             }
         }
         Assert.Equal("ability-recipes", menu.ScreenId);

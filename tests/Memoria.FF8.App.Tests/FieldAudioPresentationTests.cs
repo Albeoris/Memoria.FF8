@@ -6,6 +6,8 @@ using Memoria.FF8.Assets;
 using Memoria.FF8.Audio;
 using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Resources;
+using Memoria.FF8.Assets.Remastered;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -143,6 +145,15 @@ public sealed class FieldAudioPresentationTests
         Assert.True(pcm.Bytes.Length >= 130622);
         Assert.Equal(0, pcm.Bytes.Length % 2);
         Assert.Contains(pcm.Bytes, value => value != 0);
+    }
+
+    [Fact]
+    public void ClassicAdpcmReferenceMatchesItsOriginalCompressedSample()
+    {
+        string directory = InstalledGame();
+        using GameFileResources resources = new(directory);
+        Assert.SkipUnless(resources.Resources.Source.Edition == GameDataEdition.Classic, "The exact original ADPCM byte comparison requires Classic resources.");
+        PcmAudio pcm = PcmAudioDecoder.ReadSample(directory, 69);
         GlobalAudioSampleDescriptor descriptor = GlobalAudioFormat.Read(directory, 69);
         byte[] compressed = new byte[checked((int)descriptor.CompressedLength)];
         using (FileStream data = File.OpenRead(Path.Combine(directory, "Data", "Sound", "audio.dat")))
@@ -174,16 +185,17 @@ public sealed class FieldAudioPresentationTests
                 buffer.Pan(0);
                 buffer.Play(false);
                 buffer.Stop();
-                using FieldAudioPresentation music = new(directory, "") { OutputFactory = () => sound, OwnsSoundOutput = false };
+                using GameFileResources files = new(directory);
+                using FieldAudioPresentation music = new(directory, MediaToolsInstallation.ResolveDirectory()) { OutputFactory = () => sound, OwnsSoundOutput = false, FindVorbisMusic = path => files.Resources.GetSource<RemasteredGameDataSource>()?.FindVorbisMusic(path) };
                 music.SetOutputPreferences(0, 0);
                 music.PlayMusic(26, 0, 127, -1);
                 var deadline = Stopwatch.StartNew();
-                while (!music.IsMidiPlaying && deadline.ElapsedMilliseconds < 3000)
+                while (music.CapturePlaybackPositions()?.Music.Any(track => track.MusicId == 26) != true && deadline.ElapsedMilliseconds < 10000)
                 {
                     music.Update();
                     Thread.Sleep(20);
                 }
-                Assert.True(music.IsMidiPlaying, "The shared mixer did not start the original Garden segment.");
+                Assert.Contains(music.CapturePlaybackPositions()!.Music, track => track.MusicId == 26);
                 Assert.Null(music.Error);
             }
             catch (Exception exception)

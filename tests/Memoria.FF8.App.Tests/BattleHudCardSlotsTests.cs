@@ -36,7 +36,7 @@ public sealed class BattleHudCardSlotsTests
         }
         int debug = 0;
         int turns = 0;
-        BattleHudController hud = new(session, session.QueueAttack, () => debug++, () => turns++);
+        BattleHudController hud = new(session, session.QueueAttack, () => debug++, () => turns++, readPresentationUi: BattleHudTestPresentation.Visible);
         List<TripleTriadSound> sounds = [];
         hud.SlotsSoundRequested += sounds.Add;
         hud.Navigate(MenuInput.Right);
@@ -85,7 +85,9 @@ public sealed class BattleHudCardSlotsTests
         hud.Navigate(MenuInput.Confirm);
         hud.AdvanceSlotsPresentation(TimeSpan.FromMilliseconds(240), true, true);
         Assert.Null(session.PendingSlotsDeal);
-        Assert.Equal(accepted, Assert.Single(session.QueuedActions).NativeSlots);
+        BattleAttackCommand queued = Assert.Single(session.QueuedActions);
+        Assert.Equal(accepted, queued.NativeSlots! with { PreflightSelection = null });
+        Assert.Equal(queued.MagicCasts[0].FallbackAnchor.ActorId, Assert.Single(Assert.IsType<BattleTargetSelection.Explicit>(queued.NativeSlots.PreflightSelection).Actors).ActorId);
         Assert.True(hud.CardSlotsOwnsInput);
         hud.AdvanceSlotsPresentation(TimeSpan.Zero, false, false);
         Assert.False(hud.CardSlotsOwnsInput);

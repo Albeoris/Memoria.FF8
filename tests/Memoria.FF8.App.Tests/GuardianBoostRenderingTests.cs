@@ -7,7 +7,7 @@ using SkiaSharp;
 
 namespace Memoria.FF8.App.Tests;
 
-public sealed class GuardianBoostRenderingTests
+public sealed class GuardianBoostRenderingTests(SharedInstalledBattleResourceFixture shared) : IClassFixture<SharedInstalledBattleResourceFixture>
 {
     [Theory]
     [InlineData(false, false)]
@@ -16,8 +16,10 @@ public sealed class GuardianBoostRenderingTests
     [InlineData(true, true)]
     public void Installed_summon_renders_boost_for_mapped_hold_and_press_even_with_hidden_hud(bool controller, bool holdBeforeActivation)
     {
-        using GameAssets game = new(TestResources.GameDirectory);
-        using BattleAssets assets = new(game.GameDirectory);
+        string directory = TestResources.GameDirectory;
+        InstalledBattleResourceFixture fixture = shared.Value;
+        using GameAssets game = new(directory, resources: fixture.Host.Resources);
+        using BattleAssets assets = new(game.GameDirectory, game.Resources, fixture.Host);
         BattleDefinition definition = NativeBattleTestDefinitions.CreateTargetGuardianDefinition(game, assets, 0, 116, out NativeBattleGraphicsDefinition graphics);
         definition = definition with { ActionDefinitions = [definition.ActionDefinitions[0] with { NativeGuardianBoostAvailable = true }] };
         BattleSession live = NativeBattleTypedFixture.CreateBattle(definition, BattleAtbMode.TurnBased, graphics);

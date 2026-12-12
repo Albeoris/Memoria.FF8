@@ -52,8 +52,8 @@ internal readonly record struct BattleHudPartyList(UiRect Panel, int StartRow, i
         float statusHeight = Math.Max(12, canvas.MeasureText("Mg", 11 * textScale * layout.Scale, float.PositiveInfinity).Height / layout.Scale);
         float nameWidth = content.Max(member => Measure(member.Name));
         float hpWidth = showHpGauges
-            ? 2 * BattleHudLayout.MeasureHpDigitsWidth(canvas, fontSize * layout.Scale, content.Max(member => member.MaximumHp.Length)) / layout.Scale + 4
-            : content.Max(member => Measure(member.CurrentHp) + Measure(member.MaximumHp)) + 4;
+            ? 2 * BattleHudLayout.MeasureHpDigitsWidth(canvas, fontSize * layout.Scale, content.Max(member => member.MaximumHp.Length)) / layout.Scale * 1.05f + 4
+            : content.Max(member => Measure(member.CurrentHp) + Measure(member.MaximumHp)) * 1.05f + 4;
         float statusWidth = content.Max(member => member.StatusWidth) + 16;
         float gaugeWidth = columns == 2 ? 66 : 104;
         float minimumWidth = columns == 2 ? 260 : 380;
@@ -289,7 +289,7 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
         float estimate = preferredSize * Math.Min(1, Math.Min(fitting.Width / Math.Max(1, preferred.Width), fitting.Height / Math.Max(1, preferred.Height)));
         float size = UiTextFit.FontSize(canvas, text, estimate, fitting, wrap: false);
         float width = canvas.MeasureText(text, size, float.PositiveInfinity).Width;
-        float offset = alignment == UiAlignment.End ? Math.Max(0, bounds.Width - width) : alignment == UiAlignment.Center ? Math.Max(0, bounds.Width - width) / 2 : 0;
+        float offset = alignment == UiAlignment.End ? Math.Max(0, bounds.Width - width - 1) : alignment == UiAlignment.Center ? Math.Max(0, bounds.Width - width) / 2 : 0;
         canvas.Text(text, size, new UiRect(bounds.X + offset, bounds.Y, bounds.Width - offset, bounds.Height), color, UiAlignment.Start, UiTextFlow.SingleLine);
     }
 
