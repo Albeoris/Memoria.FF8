@@ -45,7 +45,7 @@ public sealed partial class BattlePresentationProcess
             {
                 NativeEffectMemory = current.Memory;
                 NativeFileStaging = current.Staging;
-                PublishNativeModuleSound(sound.Sound);
+                PublishNativeModuleSound(sound.Sound.Sound, sound.Sound.Flags, sound.Sound.Anchor ?? throw new InvalidDataException("Native Blind sound requires its target anchor."));
                 return current with { Memory = NativeEffectMemory!, Staging = NativeFileStaging! };
             }
             if (operation is NativeBattleBlindContact contact)

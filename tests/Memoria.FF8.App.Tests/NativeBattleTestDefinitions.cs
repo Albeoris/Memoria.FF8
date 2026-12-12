@@ -9,7 +9,8 @@ internal static class NativeBattleTestDefinitions
     internal static BattleDefinition CreateTargetGuardianDefinition(GameAssets game, BattleAssets assets, int guardian, ushort effectId, out NativeBattleGraphicsDefinition graphicsResources)
     {
         BattleEncounter formation = assets.LoadEncounter(94);
-        BattleStage stage = assets.LoadStage(formation.StageId);
+        using BattleResourceLease<BattleStage> stageLease = assets.AcquireStage(formation.StageId);
+        BattleStage stage = stageLease.Value;
         BattleActionDefinition action = assets.ActionDefinitions.Single(item => item.Ability == BattleAbility.GuardianForce && item.Id == guardian) with { Level = 10, Available = true, NativeGuardianBoostAvailable = false };
         Assert.Equal(effectId, action.NativeAction!.MagicId);
         Assert.Equal((byte)254, action.NativeAction.Command);

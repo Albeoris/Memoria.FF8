@@ -25,7 +25,7 @@ public sealed partial class BattlePresentationProcess
         NativeEffectMemory = step.Frame.Memory;
         foreach (NativeBattleModuleSound sound in step.Sounds)
         {
-            PublishNativeModuleSound(sound);
+            PublishNativeModuleSound(sound.Sound, sound.Flags, sound.Anchor ?? throw new InvalidDataException("Native status sound requires its target anchor."));
         }
         return graphics with { OriginalEffect = step.Frame.Effect };
 
