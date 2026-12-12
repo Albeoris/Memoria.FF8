@@ -21,7 +21,7 @@ internal sealed partial class FieldAudioPresentation
     private void QueueSegmentMusic(string[] paths, int slot, int track, int volume, bool concert = false, int startPoint = 0, int previewMeasure = 0)
     {
         ObjectDisposedException.ThrowIf(audioDisposed, this);
-        ResetMidiMusic();
+        ResetMidiMusic(slot);
         string bankPath = gameFiles.ResolveDataFile("music/dmusic/FF8.dls");
         int sampleRate = Sound.SampleRate;
         MusicPlaybackPosition? saved = ResumeSegmentPosition(slot, track);
@@ -75,10 +75,19 @@ internal sealed partial class FieldAudioPresentation
         }
     }
 
-    private void ResetMidiMusic()
+    private void ResetMidiMusic(int slot = 0) => ResetMusicBackend(MusicKind.Midi, slot);
+
+    private void ResetMusicBackend(MusicKind kind, int? owner)
     {
-        CancelMusicDecode(MusicKind.Midi);
-        StopSegmentMusic();
-        StopExternalMusic(MusicKind.Midi);
+        CancelMusicDecode(kind);
+        if (kind == MusicKind.Midi)
+        {
+            StopSegmentMusic();
+        }
+        StopExternalMusic(kind);
+        if (kind != MusicKind.None)
+        {
+            musicBackendOwners[kind] = owner;
+        }
     }
 }

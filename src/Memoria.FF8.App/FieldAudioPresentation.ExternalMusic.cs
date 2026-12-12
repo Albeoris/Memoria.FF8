@@ -26,20 +26,7 @@ internal sealed partial class FieldAudioPresentation
             return false;
         }
         MusicKind kind = Path.GetExtension(nativeFilename).Equals(".sgt", StringComparison.OrdinalIgnoreCase) ? MusicKind.Midi : MusicKind.Stream;
-        nativeMidiPaused = false;
-        musicKinds[slot] = kind;
-        musicIds[slot] = track;
-        if (kind == MusicKind.Midi)
-        {
-            ResetMidiMusic();
-            midiVolume = volume;
-            midiRamp = null;
-        }
-        else
-        {
-            streamVolume = volume;
-            streamRamp = null;
-        }
+        BeginMusicSelection(kind, slot, track, volume);
         try
         {
             if (Path.GetExtension(selection.File.RelativePath).Equals(".minipsf", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(selection.File.RelativePath).Equals(".psf", StringComparison.OrdinalIgnoreCase))
@@ -100,6 +87,10 @@ internal sealed partial class FieldAudioPresentation
     {
         if (kind != MusicKind.None)
         {
+            foreach (int slot in musicPositionCaptures.Keys.Where(slot => musicKinds[slot] == kind).ToArray())
+            {
+                musicPositionCaptures.Remove(slot);
+            }
             externalMusic[(int)kind]?.Dispose();
             externalMusic[(int)kind] = null;
         }

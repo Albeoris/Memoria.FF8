@@ -1,7 +1,9 @@
 using Memoria.FF8.Runtime;
+using System.Text.Json;
 
 namespace Memoria.FF8.App.Tests;
 
+[Trait("Category", "GameplayRegression")]
 public sealed class NativeMusicResumePresentationTests
 {
     [Fact]
@@ -77,6 +79,93 @@ public sealed class NativeMusicResumePresentationTests
         malformed = malformed with { Gain1 = 42, CurrentMusicId1 = 41 };
         Assert.Throws<InvalidDataException>(() => Dispatch(malformed, calls));
         Assert.Empty(calls);
+    }
+
+    [Theory]
+    [InlineData(NativeMusicPlaybackMode.Midi, 17, 41, 0)]
+    [InlineData(NativeMusicPlaybackMode.Midi, 17, 41, 1)]
+    [InlineData(NativeMusicPlaybackMode.Wave, 3, 6, 0)]
+    [InlineData(NativeMusicPlaybackMode.Wave, 3, 6, 1)]
+    public void Same_backend_resumes_only_the_uniquely_captured_matching_owner(NativeMusicPlaybackMode mode, int first, int second, int slot)
+    {
+        NativeMusicPlaybackState playback = new(63, 42, first, second) { Mode0 = mode, Mode1 = mode };
+        GameplaySaveAudioPosition position = new("pcm16-v1", new string('A', 64), "source-frames", 12, 44100, 2, 0, 1000);
+        GameplaySaveAudioPresentation positions = new(1, [new(slot, slot == 0 ? first : second, [position])], []);
+        List<string> calls = [];
+        FieldAudioPresentation.DispatchNativeMusicResume(playback, (selected, id, gain) => calls.Add($"{selected}:{id}:{gain}"), positions: positions);
+        Assert.Equal(new[] { slot == 0 ? $"0:{first}:63" : $"1:{second}:42" }, calls);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void Same_backend_rejects_empty_stale_duplicate_or_malformed_position_evidence(int invalid)
+    {
+        NativeMusicPlaybackState playback = new(63, 42, 17, 41) { Mode0 = NativeMusicPlaybackMode.Midi, Mode1 = NativeMusicPlaybackMode.Midi };
+        GameplaySaveAudioPosition position = new("pcm16-v1", new string('A', 64), "source-frames", 12, 44100, 2, 0, 1000);
+        GameplaySaveAudioTrack track = new(1, 41, [position]);
+        GameplaySaveAudioTrack[] tracks = invalid switch
+        {
+            0 => [],
+            1 => [track with { MusicId = 42 }],
+            2 => [track, track],
+            3 => [track with { Positions = [position with { Position = -1 }] }],
+            _ => [track, new(0, 17, [position])]
+        };
+        Assert.Throws<NotSupportedException>(() => FieldAudioPresentation.DispatchNativeMusicResume(playback, (_, _, _) => Assert.Fail("Ambiguous metadata cannot dispatch output."), positions: new(1, tracks, [])));
+    }
+
+    [Theory]
+    [InlineData(NativeMusicPlaybackMode.Midi, 41, 42)]
+    [InlineData(NativeMusicPlaybackMode.Wave, 6, 3)]
+    public void Serialized_stopped_hint_is_bound_to_matching_logical_selections_and_copies_independently(NativeMusicPlaybackMode mode, int original, int changed)
+    {
+        NativeMusicPlaybackState playback = new(127, 127, 0, original) { Mode0 = NativeMusicPlaybackMode.Stopped, Mode1 = mode };
+        GameplaySaveAudioPresentation saved = new(1, [], []) { MusicBackends = [new(mode, null, original, null)] };
+        saved = JsonSerializer.Deserialize<GameplaySaveAudioPresentation>(JsonSerializer.Serialize(saved))!;
+        GameplaySaveAudioPresentation copy = RecreateGame.CopySavedAudio(saved)!;
+        Assert.NotSame(saved.MusicBackends, copy.MusicBackends);
+        List<string> calls = [];
+        FieldAudioPresentation.DispatchNativeMusicResume(playback, (slot, id, gain) => calls.Add($"{slot}:{id}:{gain}"), positions: saved);
+        Assert.Empty(calls);
+        FieldAudioPresentation.DispatchNativeMusicResume(playback with { CurrentMusicId1 = changed }, (slot, id, gain) => calls.Add($"{slot}:{id}:{gain}"), positions: saved);
+        Assert.Equal(new[] { $"1:{changed}:127" }, calls);
+        copy.MusicBackends![0] = new(mode, null, changed, null);
+        Assert.Equal(original, Assert.Single(saved.MusicBackends!).Slot1MusicId);
+    }
+
+    [Fact]
+    public void Old_position_payloads_keep_unknown_stop_ownership_and_valid_live_positions_override_a_stale_stop_hint()
+    {
+        GameplaySaveAudioPresentation old = JsonSerializer.Deserialize<GameplaySaveAudioPresentation>("{\"Version\":1,\"Music\":[],\"Ambient\":[]}")!;
+        Assert.Null(old.MusicBackends);
+        Assert.DoesNotContain("MusicBackends", JsonSerializer.Serialize(old));
+        NativeMusicPlaybackState playback = new(127, 127, 0, 41) { Mode0 = NativeMusicPlaybackMode.Stopped, Mode1 = NativeMusicPlaybackMode.Midi };
+        GameplaySaveAudioPosition position = new("pcm16-v1", new string('A', 64), "source-frames", 12, 44100, 2, 0, 1000);
+        GameplaySaveAudioPresentation saved = old with { Music = [new(1, 41, [position])], MusicBackends = [new(NativeMusicPlaybackMode.Midi, null, 41, null)] };
+        List<int> calls = [];
+        FieldAudioPresentation.DispatchNativeMusicResume(playback, (_, id, _) => calls.Add(id), positions: saved);
+        Assert.Equal(new[] { 41 }, calls);
+    }
+
+    [Theory]
+    [InlineData(NativeMusicPlaybackMode.Midi, 17, 41, 0)]
+    [InlineData(NativeMusicPlaybackMode.Midi, 17, 41, 1)]
+    [InlineData(NativeMusicPlaybackMode.Wave, 3, 6, 0)]
+    [InlineData(NativeMusicPlaybackMode.Wave, 3, 6, 1)]
+    public void Matching_pending_owner_resumes_without_positions_and_stale_owner_cannot_resolve_ambiguity(NativeMusicPlaybackMode mode, int first, int second, int slot)
+    {
+        NativeMusicPlaybackState playback = new(63, 42, first, second) { Mode0 = mode, Mode1 = mode };
+        GameplaySaveAudioPresentation saved = new(1, [], []) { MusicBackends = [new(mode, first, second, slot)] };
+        saved = JsonSerializer.Deserialize<GameplaySaveAudioPresentation>(JsonSerializer.Serialize(saved))!;
+        List<int> calls = [];
+        FieldAudioPresentation.DispatchNativeMusicResume(playback, (selected, _, _) => calls.Add(selected), positions: saved);
+        Assert.Equal(new[] { slot }, calls);
+        GameplaySaveAudioPresentation stale = saved with { MusicBackends = [new(mode, first + 1, second, slot)] };
+        Assert.Throws<NotSupportedException>(() => FieldAudioPresentation.DispatchNativeMusicResume(playback, (_, _, _) => Assert.Fail("Stale selection ownership cannot choose a slot."), positions: stale));
     }
 
     private static List<string> Trace(NativeMusicPlaybackState? playback)

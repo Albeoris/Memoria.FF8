@@ -5,7 +5,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class FieldAudioPresentation
 {
-    internal static void DispatchNativeMusicResume(NativeMusicPlaybackState? playback, Action<int, int, int> play, Action<uint, int>? concert = null)
+    internal static void DispatchNativeMusicResume(NativeMusicPlaybackState? playback, Action<int, int, int> play, Action<uint, int>? concert = null, GameplaySaveAudioPresentation? positions = null)
     {
         if (playback is null)
         {
@@ -13,15 +13,28 @@ internal sealed partial class FieldAudioPresentation
         }
         NativeMusicPlaybackMode first = playback.ReadMode(0);
         NativeMusicPlaybackMode second = playback.ReadMode(1);
-        if (first != NativeMusicPlaybackMode.Stopped && first == second)
+        GameplaySaveMusicBackend[] owners = ReadMusicBackendSelections(playback, positions);
+        int? capturedOwner = null;
+        if (first != NativeMusicPlaybackMode.Stopped && first == second && !owners.Any(owner => owner.Mode == first))
         {
-            throw new NotSupportedException("Two selected slots share one native backend; its current device selection is not retained.");
+            GameplaySaveAudioTrack[] captured = positions is { Version: 1, Music: not null } ? positions.Music.Where(track => MatchesSavedMusicTrack(track, playback, first)).ToArray() : [];
+            if (captured.Length != 1)
+            {
+                throw new NotSupportedException("Two selected slots share one native backend; its current device selection is not retained.");
+            }
+            capturedOwner = captured[0].Slot;
         }
         List<(int Slot, int Id, int Gain)> selected = [];
         Prepare(0, first, playback.CurrentMusicId0, playback.Gain0);
         Prepare(1, second, playback.CurrentMusicId1, playback.Gain1);
         foreach (var selection in selected)
         {
+            NativeMusicPlaybackMode mode = selection.Slot == 0 ? first : second;
+            GameplaySaveMusicBackend? owner = owners.FirstOrDefault(owner => owner.Mode == mode);
+            if (owner is not null && owner.SelectedSlot != selection.Slot || capturedOwner.HasValue && selection.Slot != capturedOwner)
+            {
+                continue;
+            }
             if (selection.Slot == 0 && playback.ConcertMask is uint mask)
             {
                 concert!(mask, selection.Gain);
@@ -55,6 +68,55 @@ internal sealed partial class FieldAudioPresentation
             }
             selected.Add((slot, music, volume));
         }
+    }
+
+    private static GameplaySaveMusicBackend[] ReadMusicBackendSelections(NativeMusicPlaybackState? playback, GameplaySaveAudioPresentation? positions)
+    {
+        if (playback is null || positions is not { Version: 1, MusicBackends: not null })
+        {
+            return [];
+        }
+        return positions.MusicBackends.Where(owner => owner is not null).GroupBy(owner => owner.Mode).Where(group => group.Count() == 1).Select(group => group.Single()).Where(owner => MatchesSavedMusicBackend(owner, playback)
+            && !(positions.Music ?? []).Any(track => MatchesSavedMusicTrack(track, playback, owner.Mode) && track.Slot != owner.SelectedSlot)).ToArray();
+    }
+
+    private static bool MatchesSavedMusicBackend(GameplaySaveMusicBackend owner, NativeMusicPlaybackState playback)
+    {
+        if (owner.Mode is not (NativeMusicPlaybackMode.Midi or NativeMusicPlaybackMode.Wave))
+        {
+            return false;
+        }
+        if (owner.Slot0MusicId != (playback.ReadMode(0) == owner.Mode ? playback.CurrentMusicId0 : null)
+            || owner.Slot1MusicId != (playback.ReadMode(1) == owner.Mode ? playback.CurrentMusicId1 : null))
+        {
+            return false;
+        }
+        return owner.SelectedSlot is null || owner.SelectedSlot is int slot && slot is 0 or 1 && playback.ReadMode(slot) == owner.Mode;
+    }
+
+    private static bool MatchesSavedMusicTrack(GameplaySaveAudioTrack? track, NativeMusicPlaybackState playback, NativeMusicPlaybackMode mode)
+    {
+        return track is not null && track.Slot is 0 or 1 && playback.ReadMode(track.Slot) == mode
+            && track.MusicId == (track.Slot == 0 ? playback.CurrentMusicId0 : playback.CurrentMusicId1)
+            && track.Positions is { Length: > 0 } && track.Positions.All(position => ValidMusicOwnerPosition(position, mode));
+    }
+
+    private static bool ValidMusicOwnerPosition(GameplaySaveAudioPosition? position, NativeMusicPlaybackMode mode)
+    {
+        if (position is null || position.Fingerprint is not { Length: 64 } || !position.Fingerprint.All(char.IsAsciiHexDigit)
+            || position.Position < 0 || position.SampleRate <= 0 || position.Channels <= 0
+            || position.LoopStart < 0 || position.LoopEnd < position.LoopStart || position.StartPoint < 0
+            || !double.IsFinite(position.InitialSystemGain) || !double.IsFinite(position.FractionalFrame) || position.FractionalFrame is < 0 or >= 1)
+        {
+            return false;
+        }
+        return position.Backend switch
+        {
+            "sgt-dls-v1" => mode == NativeMusicPlaybackMode.Midi && position.Unit == "rendered-frames",
+            "pcm16-v1" => position.Unit == "source-frames" && position.LoopEnd > position.LoopStart && position.Position <= position.LoopEnd && position.StartPoint is 0 or 1,
+            "psf-pcm16-v1" => position.Unit == "source-frames",
+            _ => false
+        };
     }
 
     private void ExecuteMusicPlayback(NativeMusicPlaybackDecision? decision, int fieldId, int startPoint = 0, int finalDuration = 0, int? initialGain = null, uint? choiceMask = null, bool noIntro = false)

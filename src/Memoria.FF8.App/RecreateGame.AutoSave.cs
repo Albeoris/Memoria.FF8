@@ -63,13 +63,13 @@ internal sealed partial class RecreateGame
         playerSaves.SaveAuto(kind, uiPreferences.AutoSaveCount, session, crossover is null ? null : ValidatePlayerState, WritePlayerGameplaySave);
     }
 
-    private static GameplaySaveAudioPresentation? CopySavedAudio(GameplaySaveAudioPresentation? saved)
+    internal static GameplaySaveAudioPresentation? CopySavedAudio(GameplaySaveAudioPresentation? saved)
     {
         if (saved is null)
         {
             return null;
         }
         GameplaySaveAudioTrack[]? music = saved.Music?.Select(track => track is null ? null! : track with { Positions = track.Positions?.ToArray()! }).ToArray();
-        return saved with { Music = music!, Ambient = saved.Ambient?.ToArray()! };
+        return saved with { Music = music!, Ambient = saved.Ambient?.ToArray()!, MusicBackends = saved.MusicBackends?.ToArray() };
     }
 }

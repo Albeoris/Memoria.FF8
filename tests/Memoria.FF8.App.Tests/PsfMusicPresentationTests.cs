@@ -132,6 +132,56 @@ public sealed class PsfMusicPresentationTests
         Assert.Equal(-1, output.PrimaryMusicId);
     }
 
+    [Theory]
+    [InlineData(true, 0, 17, 41)]
+    [InlineData(true, 1, 17, 41)]
+    [InlineData(false, 0, 17, 41)]
+    [InlineData(false, 1, 17, 41)]
+    [InlineData(true, 0, 3, 6)]
+    [InlineData(true, 1, 3, 6)]
+    [InlineData(false, 0, 3, 6)]
+    [InlineData(false, 1, 3, 6)]
+    public async Task Psf_and_mounted_pcm_share_one_native_backend_owner_across_slots(bool firstPsf, int firstSlot, int first, int second)
+    {
+        NativeMusicCatalog native = new(TestResources.GameDirectory);
+        ModCatalogSnapshot catalog = Catalog([ExternalMusicResolver.TrackName(native.MusicFileResolved(firstPsf ? first : second))]);
+        PcmMixer mixer = new();
+        using FieldAudioPresentation audio = new(TestResources.GameDirectory, "", () => catalog)
+        {
+            OutputFactory = () => new(mixer),
+            PsfStreamOverride = (_, _) => Task.FromResult<Stream>(new TrackingStream(Pcm(1000))),
+            DecodeOverride = (_, _, _) => Task.FromResult(new PcmAudio(Pcm(1000), 44100, 2))
+        };
+        if (firstPsf)
+        {
+            audio.PlayMusic(first, firstSlot, 127, -1, identityResolved: true);
+        }
+        else
+        {
+            audio.QueueStreamMusic("first.wav", firstSlot, first, 127, false);
+        }
+        await PumpUntil(audio, () => audio.CapturePlaybackPositions()?.Music.Any(track => track.MusicId == first) == true);
+        if (firstPsf)
+        {
+            audio.QueueStreamMusic("second.wav", 1 - firstSlot, second, 127, false);
+        }
+        else
+        {
+            audio.PlayMusic(second, 1 - firstSlot, 127, -1, identityResolved: true);
+        }
+        await PumpUntil(audio, () => audio.CapturePlaybackPositions()?.Music.Any(track => track.MusicId == second) == true);
+        GameplaySaveAudioTrack actual = Assert.Single(audio.CapturePlaybackPositions()!.Music);
+        Assert.Equal(1 - firstSlot, actual.Slot);
+        Assert.Equal(second, actual.MusicId);
+        short[] frame = new short[200];
+        mixer.Render(frame);
+        Assert.Contains(frame, value => value != 0);
+        audio.Execute(new NativeMusicStop(1, 0, 0, 0, 0, 0, (uint)firstSlot, firstSlot, firstSlot, true, GlobalSoundBackendStatus.Muted));
+        mixer.Render(frame);
+        Assert.All(frame, value => Assert.Equal(0, value));
+        Assert.Empty(audio.CapturePlaybackPositions()!.Music);
+    }
+
     private static ModCatalogSnapshot Catalog(string[] names)
     {
         ModPackage package = new("example", "Example", ModFormat.Junction, true, true, ModEffectiveStatus.Active, "example")

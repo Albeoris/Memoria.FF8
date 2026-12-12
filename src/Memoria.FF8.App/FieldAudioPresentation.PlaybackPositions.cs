@@ -9,6 +9,7 @@ internal sealed partial class FieldAudioPresentation
 {
     private readonly Dictionary<int, Func<int, GameplaySaveAudioPosition[]?>> musicPositionCaptures = [];
     private GameplaySaveAudioPresentation? playbackResumePositions;
+    private readonly Dictionary<MusicKind, int?> musicBackendOwners = [];
 
     public void SetPlaybackResumePositions(GameplaySaveAudioPresentation? saved)
     {
@@ -37,7 +38,10 @@ internal sealed partial class FieldAudioPresentation
                         ambient.Add(new(pair.Key, pair.Value.EffectId, read(queued)));
                     }
                 }
-                return new(1, tracks.ToArray(), ambient.ToArray());
+                return new(1, tracks.ToArray(), ambient.ToArray())
+                {
+                    MusicBackends = CaptureMusicBackends()
+                };
             }
             return sound is null ? Capture(0) : sound.CapturePlaybackPosition(Capture);
         }
@@ -46,6 +50,12 @@ internal sealed partial class FieldAudioPresentation
             Console.WriteLine($"audio-position=NotCaptured reason={exception.Message}");
             return null;
         }
+    }
+
+    private GameplaySaveMusicBackend[]? CaptureMusicBackends()
+    {
+        GameplaySaveMusicBackend[] backends = musicBackendOwners.Where(pair => pair.Value is not int owner || musicKinds[owner] == pair.Key && musicIds[owner] >= 0).OrderBy(pair => pair.Key).Select(pair => new GameplaySaveMusicBackend(pair.Key == MusicKind.Midi ? NativeMusicPlaybackMode.Midi : NativeMusicPlaybackMode.Wave, musicKinds[0] == pair.Key ? musicIds[0] : null, musicKinds[1] == pair.Key ? musicIds[1] : null, pair.Value)).ToArray();
+        return backends.Length == 0 ? null : backends;
     }
 
     private GameplaySaveAudioPosition? ResumeMusicPosition(int slot, int track, int part, string backend, string fingerprint)

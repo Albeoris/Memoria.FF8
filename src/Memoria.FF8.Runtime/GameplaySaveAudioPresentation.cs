@@ -9,4 +9,9 @@ public sealed record GameplaySaveAudioPosition(string Backend, string Fingerprin
 }
 public sealed record GameplaySaveAudioTrack(int Slot, int MusicId, GameplaySaveAudioPosition[] Positions);
 public sealed record GameplaySaveAudioVoice(int Voice, uint EffectId, GameplaySaveAudioPosition Position);
-public sealed record GameplaySaveAudioPresentation(int Version, GameplaySaveAudioTrack[] Music, GameplaySaveAudioVoice[] Ambient);
+public sealed record GameplaySaveMusicBackend(NativeMusicPlaybackMode Mode, int? Slot0MusicId, int? Slot1MusicId, int? SelectedSlot);
+public sealed record GameplaySaveAudioPresentation(int Version, GameplaySaveAudioTrack[] Music, GameplaySaveAudioVoice[] Ambient)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GameplaySaveMusicBackend[]? MusicBackends { get; init; }
+}

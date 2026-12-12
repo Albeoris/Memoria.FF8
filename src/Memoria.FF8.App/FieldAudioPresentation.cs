@@ -124,15 +124,33 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
 
     public void ResumeMusic(NativeMusicPlaybackState? playback)
     {
-        TryOutput(() => DispatchNativeMusicResume(playback, (slot, id, gain) =>
+        TryOutput(() =>
         {
-            PlayMusic(id, slot, gain, -1, forceRestart: true, identityResolved: true);
-        }, (mask, gain) =>
-        {
-            StopMusicSlot(0);
-            midiVolume = gain;
-            PlayConcert(mask, gain);
-        }));
+            GameplaySaveMusicBackend[] owners = ReadMusicBackendSelections(playback, playbackResumePositions);
+            DispatchNativeMusicResume(playback, (slot, id, gain) =>
+            {
+                PlayMusic(id, slot, gain, -1, forceRestart: true, identityResolved: true);
+            }, (mask, gain) =>
+            {
+                StopMusicSlot(0);
+                midiVolume = gain;
+                PlayConcert(mask, gain);
+            }, playbackResumePositions);
+            for (int slot = 0; slot < musicIds.Length; slot++)
+            {
+                NativeMusicPlaybackMode mode = playback!.ReadMode(slot);
+                musicKinds[slot] = mode == NativeMusicPlaybackMode.Stopped ? MusicKind.None : mode == NativeMusicPlaybackMode.Midi ? MusicKind.Midi : MusicKind.Stream;
+                musicIds[slot] = mode == NativeMusicPlaybackMode.Stopped ? -1 : (slot == 0 ? playback.CurrentMusicId0 : playback.CurrentMusicId1)!.Value;
+            }
+            foreach (GameplaySaveMusicBackend owner in owners)
+            {
+                musicBackendOwners[owner.Mode == NativeMusicPlaybackMode.Midi ? MusicKind.Midi : MusicKind.Stream] = owner.SelectedSlot;
+            }
+            if (playbackResumePositions is { } saved)
+            {
+                playbackResumePositions = saved with { MusicBackends = null };
+            }
+        });
     }
 
     internal void Execute(object command)
@@ -655,15 +673,10 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
     {
         musicPositionCaptures.Remove(slot);
         MusicKind kind = musicKinds[slot];
-        CancelMusicDecode(kind);
         try
         {
-            StopExternalMusic(kind);
             // Native46C060 chooses the process-wide MIDI or WAV backend by this slot's type.
-            if (kind == MusicKind.Midi)
-            {
-                StopSegmentMusic();
-            }
+            ResetMusicBackend(kind, owner: null);
         }
         finally
         {

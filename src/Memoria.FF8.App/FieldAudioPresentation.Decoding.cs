@@ -39,19 +39,7 @@ internal sealed partial class FieldAudioPresentation
     internal void QueueStreamMusic(string path, int slot, int track, int volume, bool repeatUntagged, ResourceContent? mounted = null)
     {
         MusicKind kind = NativeMusicRouting.Mode46B530(track) == NativeMusicPlaybackMode.Midi ? MusicKind.Midi : MusicKind.Stream;
-        musicKinds[slot] = kind;
-        musicIds[slot] = track;
-        if (kind == MusicKind.Midi)
-        {
-            midiVolume = volume;
-            midiRamp = null;
-        }
-        else
-        {
-            streamVolume = volume;
-            streamRamp = null;
-        }
-        nativeMidiPaused = false;
+        BeginMusicSelection(kind, slot, track, volume);
         try
         {
             Decoder.Queue(kind, async token =>
@@ -91,8 +79,27 @@ internal sealed partial class FieldAudioPresentation
         }
     }
 
+    private void BeginMusicSelection(MusicKind kind, int slot, int track, int volume)
+    {
+        ResetMusicBackend(kind, slot);
+        musicKinds[slot] = kind;
+        musicIds[slot] = track;
+        if (kind == MusicKind.Midi)
+        {
+            midiVolume = volume;
+            midiRamp = null;
+        }
+        else
+        {
+            streamVolume = volume;
+            streamRamp = null;
+        }
+        nativeMidiPaused = false;
+    }
+
     private void MusicDecodeFailed(int slot, Exception exception)
     {
+        musicBackendOwners.Remove(musicKinds[slot]);
         if (musicKinds[slot] == MusicKind.Midi)
         {
             midiRamp = null;
