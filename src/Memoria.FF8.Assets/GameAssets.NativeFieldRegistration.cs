@@ -13,6 +13,7 @@ public sealed partial class GameAssets
 {
     private ImmutableArray<uint> nativeFieldPlacementWords;
     private long nativeRegisteredTextureRevision;
+    private readonly NativeFieldRegisteredTextureReader nativeRegisteredTextureReader = new();
 
     public FieldAssets BindNativeRegisteredTextures(FieldAssets field, NativeFieldRegistrationState registration, NativeBattleEffectTextureState textures, NativeFieldTextureAnimations? animations = null)
     {
@@ -206,36 +207,7 @@ public sealed partial class GameAssets
 
         PixelImage Decode(NativeFieldRegisteredTexture texture)
         {
-            if (texture.Mode > 2 || texture.WidthWords <= 0 || texture.Height <= 0)
-            {
-                throw new InvalidDataException("Native registered texture has an invalid pixel depth or rectangle.");
-            }
-            int shift = 2 - texture.Mode;
-            PixelImage image = new(texture.WidthWords << shift, texture.Height);
-            for (int y = 0; y < image.Height; y++)
-            {
-                for (int x = 0; x < image.Width; x++)
-                {
-                    ushort packed = Word(texture.X + (x >> shift), texture.Y + y);
-                    ushort color = texture.Mode switch
-                    {
-                        0 => Word(texture.PaletteX + ((packed >> ((x & 3) * 4)) & 15), texture.PaletteY),
-                        1 => Word(texture.PaletteX + ((packed >> ((x & 1) * 8)) & 255), texture.PaletteY),
-                        _ => packed
-                    };
-                    image[x, y] = Rgba32.FromPsxBgr555(color);
-                }
-            }
-            return image;
-        }
-
-        ushort Word(int x, int y)
-        {
-            if (x is < 0 or >= 1024 || y is < 0 or >= 512)
-            {
-                throw new InvalidDataException("Native registered texture sampling leaves shared VRAM.");
-            }
-            return textures.ReadVramWord(x, y);
+            return nativeRegisteredTextureReader.Read(texture, textures);
         }
     }
 
