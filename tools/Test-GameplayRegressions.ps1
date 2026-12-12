@@ -20,7 +20,7 @@ foreach ($file in @('mgruntime.dll', 'native-runtime.json')) {
         throw 'Build the Windows distribution with -BuildDirect3D12FromSource before running gameplay regressions.'
     }
 }
-$projects = @('Memoria.FF8.App.Tests', 'Memoria.FF8.Assets.Tests')
+$projects = @('Memoria.FF8.App.Tests', 'Memoria.FF8.Assets.Tests', 'Memoria.FF8.Runtime.Tests')
 $arguments = @('--artifacts-path', $graph, '-p:MemoriaBuildRuntimeIdentifier=win-x64', '-p:SelfContained=true', '-p:MemoriaTargetRuntime=win-x64', '-p:MemoriaGraphicsBackend=Direct3D12', '-p:TargetFramework=net10.0', '-p:DebugType=None', '-p:DebugSymbols=false', '-p:PublishTrimmed=false', '-p:ShouldUnsetParentConfigurationAndPlatform=false', '-p:MemoriaPrecompile=true', '-p:MemoriaNativeDirect3D12Prepared=true', ('-p:MemoriaNativeDirect3D12Directory=' + (Join-Path $artifacts 'native-dx12')))
 if ($env:MEMORIA_NUGET_CONFIG) {
     $arguments += '-p:RestoreConfigFile=' + [IO.Path]::GetFullPath($env:MEMORIA_NUGET_CONFIG)
