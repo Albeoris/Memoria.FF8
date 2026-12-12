@@ -573,7 +573,7 @@ internal sealed partial class GameWorld : IDisposable
         Events.CanUseNativeJoinMovement = actor => NativeJoinMovementAdapter.Supports(next, Events.Scene, actor);
         Events.ResolveNativeJoinMovement = query => NativeJoinMovementAdapter.Resolve(next, Events.Scene, query);
         Events.CanUseNativePlayerMovement = actor => NativePlayerMovementAdapter.Supports(next, Events.Scene, actor);
-        Events.ResolveNativePlayerMovement = query => NativePlayerMovementAdapter.Resolve(next, Events.Scene, query);
+        Events.SetNativePlayerMovementProviders(query => NativePlayerMovementAdapter.Resolve(next, Events.Scene, query), query => NativePlayerMovementAdapter.ResolveEndpoint(next, Events.Scene, query));
         Events.CanUseNativeScriptMove = actor => NativeScriptMovementAdapter.Supports(next, Events.Scene, actor);
         Events.CanRestoreNativeScriptMovementPlacement = (actor, position) => NativeScriptMovementAdapter.CanRestorePlacement(next, Events.Scene, actor, position);
         Events.ResolveNativeActorFacing = query => FieldNativeScriptDirectionProbe.ResolveFacing(query.FixedX, query.FixedY, query.TargetX, query.TargetY);

@@ -13,23 +13,40 @@ public static class NativePlayerMovementAdapter
 
     public static NativePlayerMovementResult? Resolve(FieldAssets field, SceneEventState scene, NativePlayerMovementQuery query)
     {
+        return ResolveCore(field, scene, query, true).Full;
+    }
+
+    public static NativePlayerMovementEndpoint? ResolveEndpoint(FieldAssets field, SceneEventState scene, NativePlayerMovementQuery query)
+    {
+        return ResolveCore(field, scene, query, false).Endpoint;
+    }
+
+    private static (NativePlayerMovementResult? Full, NativePlayerMovementEndpoint? Endpoint) ResolveCore(FieldAssets field, SceneEventState scene, NativePlayerMovementQuery query, bool includeDetails)
+    {
         if (field.Id < 72 || !SupportsBinding(scene, query.ObjectId) || query.Direction is < 0 or > byte.MaxValue || query.EarlyRetryState is null or > 1 || query.EarlyRetryState != scene.NativePlayerEarlyRetryState || query.Radius is < 0 or > ushort.MaxValue || !SupportsSpeed(scene, query))
         {
-            return null;
+            return default;
         }
         FieldNativeMovementRequest request = new(query.Triangle, query.FixedX, query.FixedY, query.FixedZ, (byte)query.Direction, query.Speed, (ushort)query.Radius, true, false, query.EarlyRetryState.Value, true);
-        bool HasCollision(FieldNativeGroundProbe probe)
+        Func<FieldNativeGroundProbe, bool>? fullCollision = includeDetails ? probe => query.HasActorCollision?.Invoke(new NativePlayerGroundProbe(probe.FixedX, probe.FixedY, probe.NativeHeight!.Value)) == true : null;
+        Func<FieldNativeGroundContact, bool>? endpointCollision = !includeDetails ? probe => query.HasActorCollision?.Invoke(new NativePlayerGroundProbe(probe.FixedX, probe.FixedY, probe.NativeHeight)) == true : null;
+        (FieldNativeMovementEndpoint Endpoint, FieldNativeMovementResult? Report) Evaluate(FieldNativeMovementRequest input)
         {
-            return query.HasActorCollision?.Invoke(new NativePlayerGroundProbe(probe.FixedX, probe.FixedY, probe.NativeHeight!.Value)) == true;
+            if (!includeDetails)
+            {
+                return (FieldNativeMovementProbe.ResolveEndpoint(field.Walkmesh, input, scene.LockedTriangles, endpointCollision), null);
+            }
+            FieldNativeMovementResult full = FieldNativeMovementProbe.Resolve(field.Walkmesh, input, scene.LockedTriangles, fullCollision);
+            return (new(full.Status, full.FixedX, full.FixedY, full.FixedZ, full.Triangle, full.Direction, full.EarlyRetryState, full.RetryCount, IsStraightInteriorStep(full, input), full.UnsupportedReason), full);
         }
-        FieldNativeMovementResult result = FieldNativeMovementProbe.Resolve(field.Walkmesh, request, scene.LockedTriangles, HasCollision);
+        var result = Evaluate(request);
         // Each extra stride starts at the original fixed-point endpoint.
         // Leave steering, triangle changes and blocked probes to their own callback.
-        for (int stride = 1; stride < query.StrideCount && IsStraightInteriorStep(result, request); stride++)
+        for (int stride = 1; stride < query.StrideCount && result.Endpoint.StraightInterior; stride++)
         {
-            FieldNativeMovementRequest next = request with { FixedX = result.FixedX, FixedY = result.FixedY, FixedZ = result.FixedZ, EarlyRetryState = 0 };
-            FieldNativeMovementResult candidate = FieldNativeMovementProbe.Resolve(field.Walkmesh, next, scene.LockedTriangles, HasCollision);
-            if (!IsStraightInteriorStep(candidate, next))
+            FieldNativeMovementRequest next = request with { FixedX = result.Endpoint.FixedX, FixedY = result.Endpoint.FixedY, FixedZ = result.Endpoint.FixedZ, EarlyRetryState = 0 };
+            var candidate = Evaluate(next);
+            if (!candidate.Endpoint.StraightInterior)
             {
                 break;
             }
@@ -38,23 +55,34 @@ public static class NativePlayerMovementAdapter
         // A triangle is convex. If the first ordinary step and the accelerated
         // endpoint have the same clear center and fans in this triangle, the
         // intermediate movement stays inside it without crossing an edge.
-        if (query.StrideCount == 1 && scene.MovieActors?.Active != true && query.FastSpeed > query.Speed && query.FastSpeed <= 7929 * PlayerMovementSpeed.AutoPlayTranslationMultiplier && IsStraightInteriorStep(result, request))
+        if (query.StrideCount == 1 && scene.MovieActors?.Active != true && query.FastSpeed > query.Speed && query.FastSpeed <= 7929 * PlayerMovementSpeed.AutoPlayTranslationMultiplier && result.Endpoint.StraightInterior)
         {
-            FieldNativeMovementResult fast = FieldNativeMovementProbe.Resolve(field.Walkmesh, request with { Speed = query.FastSpeed }, scene.LockedTriangles, HasCollision);
-            if (IsStraightInteriorStep(fast, request))
+            var fast = Evaluate(request with { Speed = query.FastSpeed });
+            if (fast.Endpoint.StraightInterior)
             {
                 result = fast;
             }
         }
-        bool blocked = result.Status == FieldNativeMovementStatus.Blocked;
+        FieldNativeMovementEndpoint endpoint = result.Endpoint;
+        bool blocked = endpoint.Status == FieldNativeMovementStatus.Blocked;
         int maximumAttempts = request.EarlyRetryState == 1 ? 2 : 16;
-        if (result.Status != FieldNativeMovementStatus.Accepted && !blocked || result.Proposals.Count < 1 || result.Proposals.Count > maximumAttempts || result.RetryCount != result.Proposals.Count + (result.RetryCount > maximumAttempts ? 1 : 0) || result.Proposals[0].Direction != query.Direction || result.Status == FieldNativeMovementStatus.Accepted && result.Direction != result.Proposals[^1].Direction || result.EarlyRetryState != 0 || result.Proposals.Any(proposal => proposal.FanProbes.Count != 3 || proposal.FanProbes.Any(probe => !probe.Supported || probe.NativeHeight is null)))
+        if (endpoint.Status != FieldNativeMovementStatus.Accepted && !blocked || endpoint.EarlyRetryState != 0 || endpoint.RetryCount < 1 || endpoint.RetryCount > maximumAttempts + 1 || !blocked && endpoint.RetryCount > maximumAttempts)
         {
-            return null;
+            return default;
         }
-        NativeJoinMovementProposal[] proposals = result.Proposals.Select(proposal => new NativeJoinMovementProposal(proposal.FixedX, proposal.FixedY, proposal.Direction)).ToArray();
-        IReadOnlyList<NativePlayerGroundProbe>[] probes = result.Proposals.Select(proposal => (IReadOnlyList<NativePlayerGroundProbe>)proposal.FanProbes.Select(probe => new NativePlayerGroundProbe(probe.FixedX, probe.FixedY, probe.NativeHeight!.Value, probe.ActorCollision)).ToArray()).ToArray();
-        return new NativePlayerMovementResult(result.FixedX, result.FixedY, result.FixedZ, result.Triangle, result.Direction, proposals, ProposalGroundProbes: probes, Accepted: !blocked);
+        NativePlayerMovementEndpoint projected = new(endpoint.FixedX, endpoint.FixedY, endpoint.FixedZ, endpoint.Triangle, endpoint.Direction, !blocked);
+        if (!includeDetails)
+        {
+            return (null, projected);
+        }
+        FieldNativeMovementResult detailed = result.Report!;
+        if (detailed.Proposals.Count < 1 || detailed.Proposals.Count > maximumAttempts || detailed.RetryCount != detailed.Proposals.Count + (detailed.RetryCount > maximumAttempts ? 1 : 0) || detailed.Proposals[0].Direction != query.Direction || detailed.Status == FieldNativeMovementStatus.Accepted && detailed.Direction != detailed.Proposals[^1].Direction || detailed.Proposals.Any(proposal => proposal.FanProbes.Count != 3 || proposal.FanProbes.Any(probe => !probe.Supported || probe.NativeHeight is null)))
+        {
+            return default;
+        }
+        NativeJoinMovementProposal[] proposals = detailed.Proposals.Select(proposal => new NativeJoinMovementProposal(proposal.FixedX, proposal.FixedY, proposal.Direction)).ToArray();
+        IReadOnlyList<NativePlayerGroundProbe>[] probes = detailed.Proposals.Select(proposal => (IReadOnlyList<NativePlayerGroundProbe>)proposal.FanProbes.Select(probe => new NativePlayerGroundProbe(probe.FixedX, probe.FixedY, probe.NativeHeight!.Value, probe.ActorCollision)).ToArray()).ToArray();
+        return (new(detailed.FixedX, detailed.FixedY, detailed.FixedZ, detailed.Triangle, detailed.Direction, proposals, ProposalGroundProbes: probes, Accepted: !blocked), projected);
     }
 
     private static bool IsStraightInteriorStep(FieldNativeMovementResult result, FieldNativeMovementRequest request)

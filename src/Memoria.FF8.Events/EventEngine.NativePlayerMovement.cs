@@ -5,11 +5,31 @@ namespace Memoria.FF8.Events;
 public sealed record NativePlayerMovementQuery(int ObjectId, int Triangle, int FixedX, int FixedY, int FixedZ, int Direction, short Speed, int Radius, byte? EarlyRetryState = null, Func<NativePlayerGroundProbe, bool>? HasActorCollision = null, int SpeedPercent = 100, int FastSpeed = 0, int StrideCount = 1);
 public sealed record NativePlayerGroundProbe(int FixedX, int FixedY, int NativeHeight, bool ActorCollision = false);
 public sealed record NativePlayerMovementResult(int FixedX, int FixedY, int FixedZ, int Triangle, int Direction, IReadOnlyList<NativeJoinMovementProposal> Proposals, IReadOnlyList<IReadOnlyList<NativePlayerGroundProbe>>? ProposalGroundProbes = null, bool Accepted = true);
+public readonly record struct NativePlayerMovementEndpoint(int FixedX, int FixedY, int FixedZ, int Triangle, int Direction, bool Accepted);
 public sealed record NativeReleasedPlayerPlacement(FieldFixedPosition Position, int Triangle);
 
 public sealed partial class EventEngine
 {
-    public Func<NativePlayerMovementQuery, NativePlayerMovementResult?>? ResolveNativePlayerMovement { get; set; }
+    private sealed record NativePlayerMovementProviders(Func<NativePlayerMovementQuery, NativePlayerMovementResult?>? Full, Func<NativePlayerMovementQuery, NativePlayerMovementEndpoint?>? Endpoint);
+    private NativePlayerMovementProviders nativePlayerMovementProviders = new(null, null);
+
+    public Func<NativePlayerMovementQuery, NativePlayerMovementResult?>? ResolveNativePlayerMovement
+    {
+        get => nativePlayerMovementProviders.Full;
+        set => nativePlayerMovementProviders = new(value, null);
+    }
+
+    /// <summary>Optional projection paired with the current full provider. Replacing the full provider invalidates this companion.</summary>
+    public Func<NativePlayerMovementQuery, NativePlayerMovementEndpoint?>? ResolveNativePlayerMovementEndpoint => nativePlayerMovementProviders.Endpoint;
+
+    /// <summary>Atomically installs one movement implementation and its matching endpoint projection.</summary>
+    public void SetNativePlayerMovementProviders(Func<NativePlayerMovementQuery, NativePlayerMovementResult?> full, Func<NativePlayerMovementQuery, NativePlayerMovementEndpoint?> endpoint)
+    {
+        ArgumentNullException.ThrowIfNull(full);
+        ArgumentNullException.ThrowIfNull(endpoint);
+        nativePlayerMovementProviders = new(full, endpoint);
+    }
+
     public Func<ActorState, bool>? CanUseNativePlayerMovement { get; set; }
 
     private bool IsNativePartyPlayerBody(ActorState actor)

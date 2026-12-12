@@ -19,6 +19,10 @@ public sealed record FieldNativeGroundProbe(int FixedX, int FixedY, int RadiusOf
     public bool Supported => UnsupportedReason is null;
 }
 
+public readonly record struct FieldNativeGroundContact(int FixedX, int FixedY, int NativeHeight);
+
+public readonly record struct FieldNativeMovementEndpoint(FieldNativeMovementStatus Status, int FixedX, int FixedY, int FixedZ, int Triangle, byte Direction, byte EarlyRetryState, int RetryCount, bool StraightInterior, string? UnsupportedReason);
+
 public sealed record FieldNativeMovementProposal(int Attempt, byte Direction, int FixedX, int FixedY, IReadOnlyList<FieldNativeGroundProbe> FanProbes);
 
 public sealed record FieldNativeMovementResult(FieldNativeMovementStatus Status, int FixedX, int FixedY, int FixedZ, int Triangle, byte Direction, byte EarlyRetryState, int RetryCount, FieldNativeSlopeFactors? Factors, IReadOnlyList<FieldNativeMovementProposal> Proposals, FieldNativeGroundProbe? CenterProbe, string? UnsupportedReason);
@@ -28,18 +32,40 @@ public static class FieldNativeMovementProbe
 {
     private readonly record struct Point(int X, int Y, int Z);
 
+    private readonly record struct GroundEvaluation(int FixedX, int FixedY, int RadiusOffsetX, int RadiusOffsetY, int Triangle, int? NativeHeight, int Steering, int TraversedCount, string? UnsupportedReason, bool ActorCollision, FieldNativeGroundProbe? Report)
+    {
+        internal bool Supported => UnsupportedReason is null;
+    }
+
+    private readonly record struct MovementEvaluation(FieldNativeMovementEndpoint Endpoint, FieldNativeMovementResult? Report);
+
     public static FieldNativeMovementResult Resolve(FieldWalkmesh mesh, FieldNativeMovementRequest request, IReadOnlySet<int>? lockedTriangles = null, Func<FieldNativeGroundProbe, bool>? hasActorCollision = null)
     {
+        return ResolveCore(mesh, request, lockedTriangles, true, hasActorCollision, null).Report!;
+    }
+
+    /// <summary>Evaluates the same ordered movement and contact queries without retaining diagnostic proposal or triangle histories.</summary>
+    public static FieldNativeMovementEndpoint ResolveEndpoint(FieldWalkmesh mesh, FieldNativeMovementRequest request, IReadOnlySet<int>? lockedTriangles = null, Func<FieldNativeGroundContact, bool>? hasActorCollision = null)
+    {
+        return ResolveCore(mesh, request, lockedTriangles, false, null, hasActorCollision).Endpoint;
+    }
+
+    private static MovementEvaluation ResolveCore(FieldWalkmesh mesh, FieldNativeMovementRequest request, IReadOnlySet<int>? lockedTriangles, bool includeDetails, Func<FieldNativeGroundProbe, bool>? hasActorCollision, Func<FieldNativeGroundContact, bool>? hasActorContact)
+    {
         ArgumentNullException.ThrowIfNull(mesh);
-        List<FieldNativeMovementProposal> proposals = [];
+        List<FieldNativeMovementProposal>? proposals = includeDetails ? [] : null;
         byte direction = request.Direction;
         byte earlyRetryState = request.EarlyRetryState;
         int retryCount = 0;
+        int proposalCount = 0;
         FieldNativeSlopeFactors? factors = null;
 
-        FieldNativeMovementResult Unsupported(string reason, FieldNativeGroundProbe? center = null)
+        MovementEvaluation Unsupported(string reason, GroundEvaluation? center = null)
         {
-            return new FieldNativeMovementResult(FieldNativeMovementStatus.Unsupported, request.FixedX, request.FixedY, request.FixedZ, center?.Triangle ?? request.Triangle, direction, earlyRetryState, retryCount, factors, proposals.AsReadOnly(), center, reason);
+            int triangle = center?.Triangle ?? request.Triangle;
+            FieldNativeMovementEndpoint endpoint = new(FieldNativeMovementStatus.Unsupported, request.FixedX, request.FixedY, request.FixedZ, triangle, direction, earlyRetryState, retryCount, false, reason);
+            FieldNativeMovementResult? report = includeDetails ? new(FieldNativeMovementStatus.Unsupported, request.FixedX, request.FixedY, request.FixedZ, triangle, direction, earlyRetryState, retryCount, factors, proposals!.AsReadOnly(), center?.Report, reason) : null;
+            return new(endpoint, report);
         }
 
         if (!request.ActorEnvelopesClear)
@@ -57,6 +83,11 @@ public static class FieldNativeMovementProbe
         factors = slopeFactors;
         bool ordinaryLeader = request.IsLeader && !request.ScriptControlled;
         int firstFanTriangle = request.Triangle;
+        int lastX = request.FixedX;
+        int lastY = request.FixedY;
+        GroundEvaluation plusFan = default;
+        GroundEvaluation minusFan = default;
+        GroundEvaluation straightFan = default;
         while (true)
         {
             retryCount++;
@@ -75,33 +106,50 @@ public static class FieldNativeMovementProbe
 
             int x = unchecked(request.FixedX + (slopeFactors.X * FieldNativeWalkmeshProbe.Sine(direction) / 4096) * request.Speed / 256);
             int y = unchecked(request.FixedY + (slopeFactors.Y * FieldNativeWalkmeshProbe.Sine(direction + 64) / -4096) * request.Speed / 256);
-            List<FieldNativeGroundProbe> fans = [];
-            foreach (int angleOffset in new[] { 32, -32, 0 })
+            List<FieldNativeGroundProbe>? fans = includeDetails ? [] : null;
+            for (int fanIndex = 0; fanIndex < 3; fanIndex++)
             {
+                int angleOffset = fanIndex == 0 ? 32 : fanIndex == 1 ? -32 : 0;
                 int offsetX = request.Radius * FieldNativeWalkmeshProbe.Sine(direction + angleOffset);
                 int offsetY = -request.Radius * FieldNativeWalkmeshProbe.Sine(direction + angleOffset + 64);
                 // 0x47A066 and 0x47A118 reset the local triangle only before the -32 and straight fans.
-                int fanTriangle = angleOffset == 32 ? firstFanTriangle : request.Triangle;
-                FieldNativeGroundProbe fan = Probe(mesh, fanTriangle, unchecked(x + offsetX), unchecked(y + offsetY), offsetX, offsetY, lockedTriangles);
-                if (fan.Supported && hasActorCollision is not null)
+                int fanTriangle = fanIndex == 0 ? firstFanTriangle : request.Triangle;
+                GroundEvaluation fan = ProbeCore(mesh, fanTriangle, unchecked(x + offsetX), unchecked(y + offsetY), offsetX, offsetY, lockedTriangles, includeDetails);
+                if (fan.Supported && (hasActorCollision is not null || hasActorContact is not null))
                 {
-                    fan = fan with { ActorCollision = hasActorCollision(fan) };
+                    bool actorCollision = hasActorCollision is not null ? hasActorCollision(fan.Report!) : hasActorContact!(new(fan.FixedX, fan.FixedY, fan.NativeHeight!.Value));
+                    fan = fan with { ActorCollision = actorCollision, Report = includeDetails ? fan.Report! with { ActorCollision = actorCollision } : null };
                 }
-                fans.Add(fan);
+                fans?.Add(fan.Report!);
                 if (!fan.Supported)
                 {
-                    proposals.Add(new FieldNativeMovementProposal(retryCount, direction, x, y, fans.AsReadOnly()));
+                    proposals?.Add(new(retryCount, direction, x, y, fans!.AsReadOnly()));
                     return Unsupported(fan.UnsupportedReason!);
                 }
+                if (fanIndex == 0)
+                {
+                    plusFan = fan;
+                }
+                else if (fanIndex == 1)
+                {
+                    minusFan = fan;
+                }
+                else
+                {
+                    straightFan = fan;
+                }
             }
-            firstFanTriangle = fans[2].Triangle;
-            proposals.Add(new FieldNativeMovementProposal(retryCount, direction, x, y, fans.AsReadOnly()));
-            int plus = fans[0].Steering;
-            int minus = fans[1].Steering;
-            int straight = fans[2].Steering;
-            bool plusCollision = fans[0].ActorCollision;
-            bool minusCollision = fans[1].ActorCollision;
-            bool straightCollision = fans[2].ActorCollision;
+            firstFanTriangle = straightFan.Triangle;
+            lastX = x;
+            lastY = y;
+            proposalCount++;
+            proposals?.Add(new(retryCount, direction, x, y, fans!.AsReadOnly()));
+            int plus = plusFan.Steering;
+            int minus = minusFan.Steering;
+            int straight = straightFan.Steering;
+            bool plusCollision = plusFan.ActorCollision;
+            bool minusCollision = minusFan.ActorCollision;
+            bool straightCollision = straightFan.ActorCollision;
             bool collision = plusCollision || minusCollision || straightCollision;
             if (ordinaryLeader && collision)
             {
@@ -140,10 +188,8 @@ public static class FieldNativeMovementProbe
             }
         }
 
-        FieldNativeMovementProposal last = proposals[^1];
-        FieldNativeGroundProbe lastStraight = last.FanProbes[2];
         // 0x47A2AC retains the last straight fan's offset vector for the final center steering test.
-        FieldNativeGroundProbe centerProbe = Probe(mesh, request.Triangle, last.FixedX, last.FixedY, lastStraight.RadiusOffsetX, lastStraight.RadiusOffsetY, lockedTriangles);
+        GroundEvaluation centerProbe = ProbeCore(mesh, request.Triangle, lastX, lastY, straightFan.RadiusOffsetX, straightFan.RadiusOffsetY, lockedTriangles, includeDetails);
         if (!centerProbe.Supported)
         {
             return Unsupported(centerProbe.UnsupportedReason!, centerProbe);
@@ -153,16 +199,30 @@ public static class FieldNativeMovementProbe
             // 0x47A2F6 clears the early byte after the field-line call even when geometry rejects the step.
             earlyRetryState = 0;
         }
-        bool accepted = centerProbe.Steering == 0 && last.FanProbes.All(probe => probe.Steering == 0 && !probe.ActorCollision);
-        return new FieldNativeMovementResult(accepted ? FieldNativeMovementStatus.Accepted : FieldNativeMovementStatus.Blocked, accepted ? last.FixedX : request.FixedX, accepted ? last.FixedY : request.FixedY, accepted ? unchecked(centerProbe.NativeHeight!.Value << 12) : request.FixedZ, centerProbe.Triangle, direction, earlyRetryState, retryCount, factors, proposals.AsReadOnly(), centerProbe, null);
+        bool accepted = centerProbe.Steering == 0 && plusFan.Steering == 0 && minusFan.Steering == 0 && straightFan.Steering == 0 && !plusFan.ActorCollision && !minusFan.ActorCollision && !straightFan.ActorCollision;
+        FieldNativeMovementStatus status = accepted ? FieldNativeMovementStatus.Accepted : FieldNativeMovementStatus.Blocked;
+        int fixedX = accepted ? lastX : request.FixedX;
+        int fixedY = accepted ? lastY : request.FixedY;
+        int fixedZ = accepted ? unchecked(centerProbe.NativeHeight!.Value << 12) : request.FixedZ;
+        bool straightInterior = accepted && proposalCount == 1 && centerProbe.Triangle == request.Triangle && centerProbe.TraversedCount == 1 && plusFan.Triangle == request.Triangle && plusFan.TraversedCount == 1 && minusFan.Triangle == request.Triangle && minusFan.TraversedCount == 1 && straightFan.Triangle == request.Triangle && straightFan.TraversedCount == 1;
+        FieldNativeMovementEndpoint result = new(status, fixedX, fixedY, fixedZ, centerProbe.Triangle, direction, earlyRetryState, retryCount, straightInterior, null);
+        FieldNativeMovementResult? full = includeDetails ? new(status, fixedX, fixedY, fixedZ, centerProbe.Triangle, direction, earlyRetryState, retryCount, factors, proposals!.AsReadOnly(), centerProbe.Report, null) : null;
+        return new(result, full);
     }
 
     /// <summary>Native ordered adjacency/IDLOCK query, retaining blocked steering and plane height instead of discarding them.</summary>
     public static FieldNativeGroundProbe Probe(FieldWalkmesh mesh, int triangleIndex, int fixedX, int fixedY, int radiusOffsetX, int radiusOffsetY, IReadOnlySet<int>? lockedTriangles = null)
     {
+        return ProbeCore(mesh, triangleIndex, fixedX, fixedY, radiusOffsetX, radiusOffsetY, lockedTriangles, true).Report!;
+    }
+
+    private static GroundEvaluation ProbeCore(FieldWalkmesh mesh, int triangleIndex, int fixedX, int fixedY, int radiusOffsetX, int radiusOffsetY, IReadOnlySet<int>? lockedTriangles, bool includeDetails)
+    {
         ArgumentNullException.ThrowIfNull(mesh);
-        List<int> traversed = [];
-        HashSet<int> visited = [];
+        List<int>? traversed = includeDetails ? [] : null;
+        Span<int> firstVisits = stackalloc int[16];
+        int traversedCount = 0;
+        HashSet<int>? otherVisited = null;
         int x = fixedX / 4096;
         int y = fixedY / 4096;
         int edgeX = unchecked((short)x);
@@ -173,11 +233,37 @@ public static class FieldNativeMovementProbe
             {
                 return UnsupportedProbe("Native adjacency points outside the bounded triangle table.");
             }
-            if (!visited.Add(triangleIndex))
+            bool repeated;
+            if (otherVisited is not null)
+            {
+                repeated = !otherVisited.Add(triangleIndex);
+            }
+            else
+            {
+                repeated = firstVisits[..Math.Min(traversedCount, firstVisits.Length)].Contains(triangleIndex);
+                if (!repeated)
+                {
+                    if (traversedCount < firstVisits.Length)
+                    {
+                        firstVisits[traversedCount] = triangleIndex;
+                    }
+                    else
+                    {
+                        otherVisited = [];
+                        foreach (int previous in firstVisits)
+                        {
+                            otherVisited.Add(previous);
+                        }
+                        otherVisited.Add(triangleIndex);
+                    }
+                }
+            }
+            if (repeated)
             {
                 return UnsupportedProbe("Native adjacency would cycle without reaching a containing or blocked triangle.");
             }
-            traversed.Add(triangleIndex);
+            traversedCount++;
+            traversed?.Add(triangleIndex);
             WalkmeshTriangle triangle = mesh.Triangles[triangleIndex];
             if (!TryPoint(triangle.A, out Point a) || !TryPoint(triangle.B, out Point b) || !TryPoint(triangle.C, out Point c))
             {
@@ -221,17 +307,23 @@ public static class FieldNativeMovementProbe
             return FinishProbe(dot < 0 ? -8 : 8);
         }
 
-        FieldNativeGroundProbe UnsupportedProbe(string reason)
+        GroundEvaluation Result(int? height, int steering, string? reason)
         {
-            return new FieldNativeGroundProbe(fixedX, fixedY, radiusOffsetX, radiusOffsetY, triangleIndex, null, 0, traversed.AsReadOnly(), reason);
+            FieldNativeGroundProbe? report = includeDetails ? new(fixedX, fixedY, radiusOffsetX, radiusOffsetY, triangleIndex, height, steering, traversed!.AsReadOnly(), reason) : null;
+            return new(fixedX, fixedY, radiusOffsetX, radiusOffsetY, triangleIndex, height, steering, traversedCount, reason, false, report);
         }
 
-        FieldNativeGroundProbe FinishProbe(int steering)
+        GroundEvaluation UnsupportedProbe(string reason)
+        {
+            return Result(null, 0, reason);
+        }
+
+        GroundEvaluation FinishProbe(int steering)
         {
             try
             {
                 int? height = FieldPartyTraceGeometry.ResolveTriangleHeight(mesh, triangleIndex, x, y);
-                return new FieldNativeGroundProbe(fixedX, fixedY, radiusOffsetX, radiusOffsetY, triangleIndex, height, steering, traversed.AsReadOnly(), height is null ? "Native plane triangle is unavailable." : null);
+                return Result(height, steering, height is null ? "Native plane triangle is unavailable." : null);
             }
             catch (OverflowException)
             {

@@ -272,6 +272,30 @@ public sealed partial class EventEngine
     /// <summary>Creates a probe for a single read-only route search. Discard it before publishing a movement callback.</summary>
     public Func<FieldFixedPosition, int, Vector2, NativePlayerMovementResult> CreateAutoPlayRouteProbe()
     {
+        var query = CreateAutoPlayRouteQuery();
+        return (position, triangle, worldDelta) => ResolveNativePlayerMovement!(query(position, triangle, worldDelta)) ?? throw new NotSupportedException("Autoplay walking encountered an unsupported native movement probe.");
+    }
+
+    /// <summary>Creates endpoint-only predictions for a single read-only route search. Diagnostic and push callers retain the full probe API.</summary>
+    public Func<FieldFixedPosition, int, Vector2, NativePlayerMovementEndpoint> CreateAutoPlayRouteEndpointProbe()
+    {
+        var query = CreateAutoPlayRouteQuery();
+        return (position, triangle, worldDelta) => ResolveAutoPlayMovementEndpoint(query(position, triangle, worldDelta));
+    }
+
+    private NativePlayerMovementEndpoint ResolveAutoPlayMovementEndpoint(NativePlayerMovementQuery query)
+    {
+        NativePlayerMovementProviders providers = nativePlayerMovementProviders;
+        if (providers.Endpoint is not null)
+        {
+            return providers.Endpoint(query) ?? throw new NotSupportedException("Autoplay walking encountered an unsupported native movement endpoint.");
+        }
+        NativePlayerMovementResult result = (providers.Full ?? throw new NotSupportedException("Autoplay walking requires its certified native player movement adapter."))(query) ?? throw new NotSupportedException("Autoplay walking encountered an unsupported native movement probe.");
+        return new(result.FixedX, result.FixedY, result.FixedZ, result.Triangle, result.Direction, result.Accepted);
+    }
+
+    private Func<FieldFixedPosition, int, Vector2, NativePlayerMovementQuery> CreateAutoPlayRouteQuery()
+    {
         ActorState? player = null;
         int? speed = null;
         Func<NativePlayerGroundProbe, bool>? capturedCollision = null;
@@ -279,7 +303,7 @@ public sealed partial class EventEngine
         return (position, triangle, worldDelta) =>
         {
             player ??= RequireAutoPlayMovementPlayer();
-            return ProbeAutoPlayMovement(position, triangle, worldDelta, player, speed ??= AutoPlayMovementProbeSpeed, collision);
+            return CreateAutoPlayMovementQuery(position, triangle, worldDelta, player, speed ??= AutoPlayMovementProbeSpeed, collision, true);
         };
     }
 
@@ -295,6 +319,12 @@ public sealed partial class EventEngine
 
     private NativePlayerMovementResult ProbeAutoPlayMovement(FieldFixedPosition position, int triangle, Vector2 worldDelta, ActorState player, int speed, Func<NativePlayerGroundProbe, bool> collision, bool allowFast = true)
     {
+        NativePlayerMovementQuery query = CreateAutoPlayMovementQuery(position, triangle, worldDelta, player, speed, collision, allowFast);
+        return ResolveNativePlayerMovement!(query) ?? throw new NotSupportedException("Autoplay walking encountered an unsupported native movement probe.");
+    }
+
+    private NativePlayerMovementQuery CreateAutoPlayMovementQuery(FieldFixedPosition position, int triangle, Vector2 worldDelta, ActorState player, int speed, Func<NativePlayerGroundProbe, bool> collision, bool allowFast)
+    {
         byte retry = Scene.NativePlayerEarlyRetryState is byte known && known <= 1 ? known : throw new NotSupportedException("Autoplay walking requires preserved native movement retry state.");
         Vector2 axes = AutoPlayMovementAxes(worldDelta);
         if (axes.LengthSquared() > 1)
@@ -303,8 +333,7 @@ public sealed partial class EventEngine
         }
         int direction = axes == Vector2.Zero ? (byte)player.Direction : (byte)(NativePartyDirection(0, 0, (int)(axes.X * 4096), (int)(axes.Y * 4096)) + InputAxisDirection + PlayerInputDirectionOffset);
         int fastSpeed = allowFast ? AutoPlayFastStepSpeed(player, position, speed, worldDelta.Length()) : 0;
-        NativePlayerMovementQuery query = new(player.ObjectId, triangle, position.X, position.Y, position.Z, direction, (short)speed, player.PushRadius, retry, collision, EffectivePlayerMovementSpeedPercent, fastSpeed);
-        return ResolveNativePlayerMovement!(query) ?? throw new NotSupportedException("Autoplay walking encountered an unsupported native movement probe.");
+        return new(player.ObjectId, triangle, position.X, position.Y, position.Z, direction, (short)speed, player.PushRadius, retry, collision, EffectivePlayerMovementSpeedPercent, fastSpeed);
     }
 
     public bool HasAutoPlayDoorCrossingTransition(int objectId)

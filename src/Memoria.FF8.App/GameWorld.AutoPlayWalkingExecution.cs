@@ -102,18 +102,19 @@ internal sealed partial class GameWorld
             }
         }
 
+        bool CrossesOtherTransition(FieldFixedPosition position, int fixedX, int fixedY, int fixedZ)
+        {
+            FieldFixedPosition proposed = new(fixedX, fixedY, fixedZ);
+            return avoidedLines is { Count: > 0 } && avoidedLines.Any(line => line != approachObjectId && Events.CrossesAutoPlayDoor(position, proposed, line)) ||
+                requiredGateway is int expected && Events.ProbeInfMovementGateway(position, proposed) is >= 0 and int crossing && crossing != expected;
+        }
         NativePlayerMovementResult AvoidOtherTransitions(FieldFixedPosition position, NativePlayerMovementResult result)
         {
-            if (result.Accepted)
-            {
-                FieldFixedPosition proposed = new(result.FixedX, result.FixedY, result.FixedZ);
-                if (avoidedLines is { Count: > 0 } && avoidedLines.Any(line => line != approachObjectId && Events.CrossesAutoPlayDoor(position, proposed, line)) ||
-                    requiredGateway is int expected && Events.ProbeInfMovementGateway(position, proposed) is >= 0 and int crossing && crossing != expected)
-                {
-                    return result with { Accepted = false };
-                }
-            }
-            return result;
+            return result.Accepted && CrossesOtherTransition(position, result.FixedX, result.FixedY, result.FixedZ) ? result with { Accepted = false } : result;
+        }
+        NativePlayerMovementEndpoint AvoidOtherEndpointTransitions(FieldFixedPosition position, NativePlayerMovementEndpoint result)
+        {
+            return result.Accepted && CrossesOtherTransition(position, result.FixedX, result.FixedY, result.FixedZ) ? result with { Accepted = false } : result;
         }
         NativePlayerMovementResult ProbeLiveStep(FieldFixedPosition position, int triangle, Vector2 delta)
         {
@@ -130,10 +131,10 @@ internal sealed partial class GameWorld
             {
                 return new(false, true);
             }
-            var nativeProbe = Events.CreateAutoPlayRouteProbe();
-            NativePlayerMovementResult ProbeRoute(FieldFixedPosition position, int triangle, Vector2 delta)
+            var nativeProbe = Events.CreateAutoPlayRouteEndpointProbe();
+            NativePlayerMovementEndpoint ProbeRoute(FieldFixedPosition position, int triangle, Vector2 delta)
             {
-                return AvoidOtherTransitions(position, nativeProbe(position, triangle, delta));
+                return AvoidOtherEndpointTransitions(position, nativeProbe(position, triangle, delta));
             }
             int currentTriangle = Events.PlayerActor!.WalkmeshTriangle;
             bool searchRoute = plannedTriangle != currentTriangle;
@@ -142,7 +143,7 @@ internal sealed partial class GameWorld
             {
                 return WalkAutoPlayRouteCooperatively(route, onProgress, approachObjectId, contact: null, contactTarget, avoidedLines is { Count: > 0 } || requiredGateway is not null ? ProbeLiveStep : null, allowFast: true, yieldFieldWork);
             }
-            if (searchRoute && TryFindAutoPlayWalkingRoute(target, out AutoPlayWalkingRoute route, idleDeadline, ProbeRoute))
+            if (searchRoute && TryFindAutoPlayWalkingEndpointRoute(target, out AutoPlayWalkingRoute route, idleDeadline, ProbeRoute))
             {
                 return await WalkRoute(route);
             }
@@ -159,11 +160,11 @@ internal sealed partial class GameWorld
             Vector2? advance;
             using (idleDeadline?.Suspend())
             {
-                advance = FindAutoPlayWalkingAdvance(position, currentTriangle, destination, ProbeRoute);
+                advance = FindAutoPlayWalkingEndpointAdvance(position, currentTriangle, destination, ProbeRoute);
             }
             if (advance is null)
             {
-                if (!searchRoute && TryFindAutoPlayWalkingRoute(target, out AutoPlayWalkingRoute refreshed, idleDeadline, ProbeRoute))
+                if (!searchRoute && TryFindAutoPlayWalkingEndpointRoute(target, out AutoPlayWalkingRoute refreshed, idleDeadline, ProbeRoute))
                 {
                     return await WalkRoute(refreshed);
                 }
@@ -238,10 +239,15 @@ internal sealed partial class GameWorld
 
     internal static Vector2? FindAutoPlayWalkingAdvance(FieldFixedPosition position, int triangle, Vector2 destination, Func<FieldFixedPosition, int, Vector2, NativePlayerMovementResult> probe)
     {
+        return FindAutoPlayWalkingEndpointAdvance(position, triangle, destination, (origin, currentTriangle, delta) => ProjectWalkingEndpoint(probe(origin, currentTriangle, delta)));
+    }
+
+    internal static Vector2? FindAutoPlayWalkingEndpointAdvance(FieldFixedPosition position, int triangle, Vector2 destination, Func<FieldFixedPosition, int, Vector2, NativePlayerMovementEndpoint> probe)
+    {
         Vector2 location = new(position.X / 4096f, position.Y / 4096f);
         Vector2 direct = destination - location;
         float originalDistance = Vector2.DistanceSquared(location, destination);
-        float Distance(NativePlayerMovementResult result) => result.Accepted ? Vector2.DistanceSquared(new(result.FixedX / 4096f, result.FixedY / 4096f), destination) : float.PositiveInfinity;
+        float Distance(NativePlayerMovementEndpoint result) => result.Accepted ? Vector2.DistanceSquared(new(result.FixedX / 4096f, result.FixedY / 4096f), destination) : float.PositiveInfinity;
         if (Distance(probe(position, triangle, direct)) < originalDistance)
         {
             return direct;

@@ -10,6 +10,11 @@ internal sealed partial class GameWorld
 {
     public bool TryFindAutoPlayWalkingRoute(AutoPlayTarget target, out AutoPlayWalkingRoute route, AutoPlayIdleDeadline? idleDeadline = null, Func<FieldFixedPosition, int, Vector2, NativePlayerMovementResult>? probe = null)
     {
+        return TryFindAutoPlayWalkingEndpointRoute(target, out route, idleDeadline, probe is null ? null : (position, triangle, delta) => ProjectWalkingEndpoint(probe(position, triangle, delta)));
+    }
+
+    private bool TryFindAutoPlayWalkingEndpointRoute(AutoPlayTarget target, out AutoPlayWalkingRoute route, AutoPlayIdleDeadline? idleDeadline = null, Func<FieldFixedPosition, int, Vector2, NativePlayerMovementEndpoint>? probe = null)
+    {
         route = new AutoPlayWalkingRoute([]);
         if (Field is null || !HasCurrentFieldAllocation || !Events.CanAcceptMovementInput || Events.PlayerActor is not ActorState player)
         {
@@ -19,10 +24,15 @@ internal sealed partial class GameWorld
         Vector3 destination = new(target.ApproachX ?? target.X, target.ApproachY ?? target.Y, target.ApproachZ ?? target.Z);
         int triangle = target.ApproachTriangle ?? target.Triangle;
         using IDisposable? suspended = idleDeadline?.Suspend();
-        return TryFindAutoPlayWalkingRoute(Field.Walkmesh, Events.Scene.LockedTriangles, start, player.WalkmeshTriangle, new WalkmeshPosition(destination, triangle), Events.AutoPlayMovementStepDistance, probe ?? Events.CreateAutoPlayRouteProbe(), out route);
+        return TryFindAutoPlayWalkingEndpointRoute(Field.Walkmesh, Events.Scene.LockedTriangles, start, player.WalkmeshTriangle, new WalkmeshPosition(destination, triangle), Events.AutoPlayMovementStepDistance, probe ?? Events.CreateAutoPlayRouteEndpointProbe(), out route);
     }
 
     internal static bool TryFindAutoPlayWalkingRoute(FieldWalkmesh mesh, IReadOnlySet<int> locked, FieldFixedPosition start, int startTriangle, WalkmeshPosition destination, float stepDistance, Func<FieldFixedPosition, int, Vector2, NativePlayerMovementResult> probe, out AutoPlayWalkingRoute route, int maximumProbes = 1_000_000)
+    {
+        return TryFindAutoPlayWalkingEndpointRoute(mesh, locked, start, startTriangle, destination, stepDistance, (position, triangle, delta) => ProjectWalkingEndpoint(probe(position, triangle, delta)), out route, maximumProbes);
+    }
+
+    internal static bool TryFindAutoPlayWalkingEndpointRoute(FieldWalkmesh mesh, IReadOnlySet<int> locked, FieldFixedPosition start, int startTriangle, WalkmeshPosition destination, float stepDistance, Func<FieldFixedPosition, int, Vector2, NativePlayerMovementEndpoint> probe, out AutoPlayWalkingRoute route, int maximumProbes = 1_000_000)
     {
         route = new AutoPlayWalkingRoute([]);
         if (!float.IsFinite(stepDistance) || stepDistance <= 0 || maximumProbes <= 0)
@@ -169,7 +179,7 @@ internal sealed partial class GameWorld
                 {
                     throw new NotSupportedException("Autoplay walking visibility search exceeded its bounded native probe budget.");
                 }
-                NativePlayerMovementResult movement = probe(end, endTriangle, target - location);
+                NativePlayerMovementEndpoint movement = probe(end, endTriangle, target - location);
                 if (!movement.Accepted)
                 {
                     return false;
@@ -192,6 +202,11 @@ internal sealed partial class GameWorld
         }
 
         static Vector3 Position(FieldFixedPosition value) => new(value.X / 4096f, value.Y / 4096f, value.Z / 4096f);
+    }
+
+    private static NativePlayerMovementEndpoint ProjectWalkingEndpoint(NativePlayerMovementResult movement)
+    {
+        return new(movement.FixedX, movement.FixedY, movement.FixedZ, movement.Triangle, movement.Direction, movement.Accepted);
     }
 
     internal static bool AutoPlayWalkingWaypointReached(FieldWalkmesh mesh, FieldFixedPosition position, int triangle, WalkmeshPosition waypoint, float tolerance)
