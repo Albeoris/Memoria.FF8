@@ -72,14 +72,16 @@ public sealed partial class EventEngine
         {
             return true;
         }
-        if (completed != 4 || programHash != "D973B02808E6F369463A51D044E949F8CE81B6C4A5A89F7E75D7C21E470730D0" || blueWait == 0 || redWait == 0)
+        if (programHash != "D973B02808E6F369463A51D044E949F8CE81B6C4A5A89F7E75D7C21E470730D0" || blueWait == 0 || redWait == 0)
         {
             return false;
         }
 
         // Both original guards must finish MOVE to Y=269 before they can check the exposure flag.
-        // The final code stops exposure at acceptance, measured within 209 callbacks from descent.
-        return Math.Min(blueWait + GuardApproachLowerBound(3), redWait + GuardApproachLowerBound(4)) >= 230;
+        // Keep the full visit reserve for the first four codes. The final code stops
+        // exposure at acceptance, measured within 209 callbacks from descent.
+        int required = completed == 4 ? 230 : 360;
+        return Math.Min(blueWait + GuardApproachLowerBound(3), redWait + GuardApproachLowerBound(4)) >= required;
 
         int ReadRetainedWait(int objectId, int scriptId, int operation, int maximum)
         {

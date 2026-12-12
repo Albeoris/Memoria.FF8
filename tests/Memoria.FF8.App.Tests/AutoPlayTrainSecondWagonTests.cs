@@ -90,6 +90,38 @@ public sealed class AutoPlayTrainSecondWagonTests(ITestOutputHelper output)
         Assert.Equal(safe, (bool)Invoke(engine, "HasAutoPlaySecondWagonPatrolWindow")!);
     }
 
+    [Theory]
+    [InlineData(100, 200, true, true, true)]
+    [InlineData(100, 100, true, true, false)]
+    [InlineData(0, 660, true, true, false)]
+    [InlineData(100, 200, false, true, false)]
+    [InlineData(100, 200, true, false, false)]
+    public void PhysicalApproachCreditRequiresBothRetainedWaitsKnownSpeedAndOriginalProgram(int blueRemaining, int redRemaining, bool knownSpeed, bool originalProgram, bool safe)
+    {
+        using GameAssets assets = new(TestResources.GameDirectory);
+        JsmProgram program = JsmProgram.Read(assets.LoadField(903).Jsm);
+        EventEngine engine = Create(program, 1);
+        Set(engine, "programHash", originalProgram ? "D973B02808E6F369463A51D044E949F8CE81B6C4A5A89F7E75D7C21E470730D0" : "unsupported");
+        System.Collections.IList actors = (System.Collections.IList)Get(engine, "actors");
+        for (int owner = 0; owner <= 4; owner++)
+        {
+            ActorState guard = new(owner, owner);
+            typeof(ActorState).GetProperty(nameof(ActorState.Active))!.SetValue(guard, true);
+            typeof(ActorState).GetProperty(nameof(ActorState.Y))!.SetValue(guard, owner == 3 ? 2407f : 1860f);
+            typeof(ActorState).GetProperty(nameof(ActorState.NativeMovementBaseSpeed))!.SetValue(guard, knownSpeed ? (short)(owner == 3 ? 1280 : 1792) : null);
+            actors.Add(guard);
+        }
+        System.Collections.IList fibers = (System.Collections.IList)Get(engine, "fibers");
+        foreach ((int owner, int script, int position, int remaining) in new[] { (3, 28, 471, blueRemaining), (4, 34, 588, redRemaining) })
+        {
+            object fiber = Fiber(program, owner, script, position);
+            object stack = fiber.GetType().GetProperty("Stack")!.GetValue(fiber)!;
+            stack.GetType().GetMethod("Push", [typeof(int)])!.Invoke(stack, [remaining]);
+            fibers.Add(fiber);
+        }
+        Assert.Equal(safe, (bool)Invoke(engine, "HasAutoPlaySecondWagonPatrolWindow")!);
+    }
+
     [Fact]
     public void OriginalStandaloneSecondWagonCompletesFiveCodesBeforeEitherPatrolDeadline()
     {
@@ -97,6 +129,7 @@ public sealed class AutoPlayTrainSecondWagonTests(ITestOutputHelper output)
         string source = TestResources.FixturePath("App.Tests.AutoPlayTrainSecondWagonTests.1");
         byte[] original = File.ReadAllBytes(source);
         GameSession session = new(AutoPlayCheckpointStore.Load(source));
+        string[] results = session.State.AppliedBattleResultIds.ToArray();
         using GameWorld world = new(session, directory, validateWorldPresentation: false);
         world.EnsureField();
         EventEngine engine = world.Events;
@@ -128,13 +161,24 @@ public sealed class AutoPlayTrainSecondWagonTests(ITestOutputHelper output)
             if (command is { FieldId: 903, ObjectId: 6, ScriptId: 46, Operation: 1073 })
             {
                 System.Collections.IEnumerable fibers = (System.Collections.IEnumerable)Get(engine, "fibers");
-                patrolDeadline = engine.Frame + fibers.Cast<object>().Where(fiber => !(bool)Get(fiber, "Complete") && (int)fiber.GetType().GetProperty("ObjectId")!.GetValue(fiber)! is 3 or 4 && (int)Get(fiber, "Position") is 471 or 588 && (WaitReason)Get(fiber, "WaitReason") == WaitReason.None).Select(fiber => (IEnumerable<int>)fiber.GetType().GetProperty("Stack")!.GetValue(fiber)!).Min(stack => stack.First());
+                patrolDeadline = engine.Frame + fibers.Cast<object>().Where(fiber => !(bool)Get(fiber, "Complete") && (int)fiber.GetType().GetProperty("ObjectId")!.GetValue(fiber)! is 3 or 4 && (int)Get(fiber, "Position") is 471 or 588 && (WaitReason)Get(fiber, "WaitReason") == WaitReason.None).Min(fiber =>
+                {
+                    int owner = (int)fiber.GetType().GetProperty("ObjectId")!.GetValue(fiber)!;
+                    ActorState guard = engine.Actors[owner];
+                    FieldFixedPosition position = (FieldFixedPosition)Invoke(engine, "ReadNativeScriptPosition", guard)!;
+                    Assert.True(guard.NativeMovementBaseSpeed is > 0);
+                    Assert.False(guard.NativeScriptMovement is { Active: true });
+                    int maximumStep = guard.NativeMovementBaseSpeed.Value * 16;
+                    long distance = Math.Abs((long)position.Y - (269 << 12));
+                    long approach = Math.Max(0, (distance - Math.Max(maximumStep, 2 << 12) - 4096) / maximumStep);
+                    return ((IEnumerable<int>)fiber.GetType().GetProperty("Stack")!.GetValue(fiber)!).First() + approach;
+                });
                 enteredAt = engine.Frame;
                 descents++;
                 output.WriteLine($"Descent {descents} at {engine.Frame}, earliest patrol deadline {patrolDeadline}, accepted codes {engine.EventMemory.Read(1038, 1).RequireExact()}, timer {session.ExamTimer}.");
             }
         };
-        for (int callback = 0; callback < 10000 && engine.EventMemory.Read(1038, 1).RequireExact() < 5; callback++)
+        for (int callback = 0; callback < 10000 && (engine.EventMemory.Read(1038, 1).RequireExact() < 5 || !engine.IsUserControlEnabled); callback++)
         {
             if (engine.CurrentDialogue is { CanConfirm: true } dialogue && engine.CanReceiveDialogueInput(dialogue))
             {
@@ -171,7 +215,11 @@ public sealed class AutoPlayTrainSecondWagonTests(ITestOutputHelper output)
         }
         Assert.Equal(5, engine.EventMemory.Read(1038, 1).RequireExact());
         Assert.Equal(5, descents);
-        Assert.Equal(4, clearedVisits);
+        Assert.Equal(5, clearedVisits);
+        Assert.True(engine.IsUserControlEnabled);
+        Assert.Equal(0, engine.EventMemory.Read(1040, 1).RequireExact());
+        Assert.Equal(results, session.State.AppliedBattleResultIds);
+        Assert.True(session.ExamTimer!.Alternatives.Min(alternative => alternative.Remaining) > 0);
         Assert.InRange(longestVisit, 1L, 358L);
         Assert.Equal(original, File.ReadAllBytes(source));
         Assert.InRange(lastCodeAcceptedAfter, 1L, 258L);
