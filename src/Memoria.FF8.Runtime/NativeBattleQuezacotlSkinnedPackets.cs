@@ -44,7 +44,7 @@ public static class NativeBattleQuezacotlSkinnedPackets
         int packetLayer = 0;
         int commonLength = quad ? 40 : 32;
         Window(context.WindowBefore3);
-        SkinWrites overlay = new(commonLength, commonOffset);
+        SkinWrites overlay = new(commonLength, commonOffset, retainOwnedStorage: true);
         overlay.Word(0, (uint)(commonLength / 4 - 1) << 24);
         overlay.Word(4, context.OverlayRgb | (quad ? 0x2E000000u : 0x26000000u));
         int[] us = Adjust(vertices.Select(vertex => (int)(vertex.U ?? throw new NotSupportedException("Native6C6A00 requires its generated IR1 texture BYTE."))).ToArray(), context.UOffset, context.UPeriod);
@@ -62,7 +62,7 @@ public static class NativeBattleQuezacotlSkinnedPackets
         int intersection = fades.Aggregate(0xFFFF, (value, factor) => value & unchecked((ushort)factor));
         if (intersection == 4096)
         {
-            SkinWrites body = new(commonLength, effect);
+            SkinWrites body = new(commonLength, effect, retainOwnedStorage: true);
             body.Word(0, (uint)(commonLength / 4 - 1) << 24);
             body.Word(4, context.ModelRgb | (quad ? 0x2C000000u : 0x24000000u));
             Body(body, false);
@@ -73,8 +73,8 @@ public static class NativeBattleQuezacotlSkinnedPackets
         {
             int texturedLength = quad ? 52 : 40;
             int flatLength = quad ? 36 : 28;
-            SkinWrites body = new(texturedLength, effect);
-            SkinWrites glow = new(flatLength, checked(effect + texturedLength));
+            SkinWrites body = new(texturedLength, effect, retainOwnedStorage: true);
+            SkinWrites glow = new(flatLength, checked(effect + texturedLength), retainOwnedStorage: true);
             body.Word(0, (uint)(texturedLength / 4 - 1) << 24);
             body.Word(4, quad ? 0x3E000000u : 0x36000000u);
             glow.Word(0, (uint)(flatLength / 4 - 1) << 24);
@@ -85,7 +85,7 @@ public static class NativeBattleQuezacotlSkinnedPackets
             }
             writes.Add(new(NativeBattleQuezacotlSkinBank.Effect, body.Attempt(null)));
             writes.Add(new(NativeBattleQuezacotlSkinBank.Effect, glow.Attempt(null)));
-            SkinWrites bodyColors = new(texturedLength, effect);
+            SkinWrites bodyColors = new(texturedLength, effect, retainOwnedStorage: true);
             int[] ir = [(byte)context.ModelRgb, (byte)(context.ModelRgb >> 8), (byte)(context.ModelRgb >> 16)];
             for (int corner = 0; corner < count; corner++)
             {
@@ -98,7 +98,7 @@ public static class NativeBattleQuezacotlSkinnedPackets
                 }
             }
             Link(NativeBattleQuezacotlSkinBank.Effect, bodyColors, payload, body.Words());
-            SkinWrites glowColors = new(flatLength, checked(effect + texturedLength));
+            SkinWrites glowColors = new(flatLength, checked(effect + texturedLength), retainOwnedStorage: true);
             for (int corner = 0; corner < count; corner++)
             {
                 int level = fades[corner] >> 5;
@@ -108,7 +108,7 @@ public static class NativeBattleQuezacotlSkinnedPackets
             }
             Link(NativeBattleQuezacotlSkinBank.Effect, glowColors, payload, glow.Words());
             effect = checked(effect + texturedLength + flatLength);
-            SkinWrites mode = new(8, effect);
+            SkinWrites mode = new(8, effect, retainOwnedStorage: true);
             mode.Word(0, 0x01000000);
             mode.Word(4, 0xE1000240);
             Link(NativeBattleQuezacotlSkinBank.Effect, mode, [0, 0, 0, 0]);
@@ -118,7 +118,7 @@ public static class NativeBattleQuezacotlSkinnedPackets
 
         void Window(ImmutableArray<uint> template)
         {
-            SkinWrites window = new(12, effect);
+            SkinWrites window = new(12, effect, retainOwnedStorage: true);
             for (int index = 0; index < 3; index++)
             {
                 window.Word(index * 4, template[index]);

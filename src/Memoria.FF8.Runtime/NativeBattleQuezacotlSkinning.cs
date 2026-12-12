@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
@@ -107,13 +109,13 @@ public static class NativeBattleQuezacotlSkinning
     public static NativeBattleQuezacotlSkinProjection Project6C74D0(NativeBattleVector local, NativeBattleActionMatrix bone, NativeBattleActionMatrix view, NativeBattleCameraProjection projection, NativeBattleQuezacotlSkinContext context, int scratchOffset = 0)
     {
         NativeBattleVector skinned = NativeBattleGfMatrices.Transform460840(bone, local);
-        SkinWrites initial = new(12, scratchOffset);
+        SkinWrites initial = new(12, scratchOffset, retainOwnedStorage: true);
         initial.Word16(0, unchecked((ushort)skinned.X));
         initial.Word16(2, unchecked((ushort)skinned.Y));
         initial.Word16(4, unchecked((ushort)skinned.Z));
         NativeBattleModuleProjectedVertex projected = NativeBattleModuleProjection.Project45FE10(view, skinned, projection);
         ushort quarter = (ushort)(projected.Depth >> 2);
-        SkinWrites result = new(12, scratchOffset);
+        SkinWrites result = new(12, scratchOffset, retainOwnedStorage: true);
         if (quarter == 0)
         {
             result.Byte(6, 0x10);
@@ -167,36 +169,47 @@ public static class NativeBattleQuezacotlSkinning
 
 internal sealed class SkinWrites(int length, int offset)
 {
-    private readonly byte[] _data = new byte[length];
-    private readonly NativeBattleGfPacketByteState[] _mask = new NativeBattleGfPacketByteState[length];
+    private byte[] _data = new byte[length];
+    private NativeBattleGfPacketByteState[] _mask = new NativeBattleGfPacketByteState[length];
+    private readonly bool retainOwnedStorage;
+    private bool published;
+
+    internal SkinWrites(int length, int offset, bool retainOwnedStorage) : this(length, offset)
+    {
+        this.retainOwnedStorage = retainOwnedStorage;
+    }
 
     public void Word(int position, uint value)
     {
+        EnsureWritable();
         BinaryPrimitives.WriteUInt32LittleEndian(_data.AsSpan(position), value);
         _mask.AsSpan(position, 4).Fill(NativeBattleGfPacketByteState.Known);
     }
 
     public void Word16(int position, ushort value)
     {
+        EnsureWritable();
         BinaryPrimitives.WriteUInt16LittleEndian(_data.AsSpan(position), value);
         _mask.AsSpan(position, 2).Fill(NativeBattleGfPacketByteState.Known);
     }
 
     public void Byte(int position, byte value)
     {
+        EnsureWritable();
         _data[position] = value;
         _mask[position] = NativeBattleGfPacketByteState.Known;
     }
 
     public void Unknown(int position, int count)
     {
+        EnsureWritable();
         _mask.AsSpan(position, count).Fill(NativeBattleGfPacketByteState.Unknown);
     }
 
     public ImmutableArray<uint> Words()
     {
-        ImmutableArray<uint>.Builder result = ImmutableArray.CreateBuilder<uint>(length / 4);
-        for (int index = 0; index < length; index += 4)
+        ImmutableArray<uint>.Builder result = ImmutableArray.CreateBuilder<uint>(_data.Length / 4);
+        for (int index = 0; index < _data.Length; index += 4)
         {
             result.Add(BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(index)));
         }
@@ -205,6 +218,29 @@ internal sealed class SkinWrites(int length, int offset)
 
     public NativeBattleGfGeometryAttempt Attempt(NativeBattleGeometryPrimitive? primitive)
     {
-        return new(offset, _data.ToImmutableArray(), _mask.ToImmutableArray(), primitive);
+        if (!retainOwnedStorage)
+        {
+            return new(offset, _data.ToImmutableArray(), _mask.ToImmutableArray(), primitive);
+        }
+        published = true;
+        return new(offset, ImmutableCollectionsMarshal.AsImmutableArray(_data), ImmutableCollectionsMarshal.AsImmutableArray(_mask), primitive);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void EnsureWritable()
+    {
+        if (published)
+        {
+            DetachPublishedStorage();
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void DetachPublishedStorage()
+    {
+        // Mixed-height layers publish their physical prefix before subsequent color stores.
+        _data = (byte[])_data.Clone();
+        _mask = (NativeBattleGfPacketByteState[])_mask.Clone();
+        published = false;
     }
 }
