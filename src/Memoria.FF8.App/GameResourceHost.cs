@@ -694,6 +694,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
             resolvers.Add(shell);
             usable.Add(shell.PackageId);
         }
+        usable.AddRange(EnemyPortraitMods.PackageIds(catalog));
         DemasterInspection demaster = DemasterTextureResolver.Inspect(source.Descriptor, catalog, (source as SelectedModelResourceSource)?.ModelSourceDescriptor);
         DemasterTextureResolver? selectedDemaster = null;
         if (catalog.Files.Any(file => file.Format == ModFormat.Demaster))

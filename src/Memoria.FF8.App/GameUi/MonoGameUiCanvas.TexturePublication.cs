@@ -35,7 +35,7 @@ internal sealed partial class MonoGameUiCanvas
             return new TexturePublication(() => artworkGeneration = nextGeneration, () => { });
         }
         ResourceService inspection = prepared.CreateInspectionService();
-        MenuArtworkProvider provider = new(gameDirectory, inspection, findItemUseImage, readCrossoverCardArt);
+        MenuArtworkProvider provider = new(gameDirectory, inspection, findItemUseImage, readCrossoverCardArt, findEnemyPortrait);
         List<(UiImageSource Source, PixelImage Image, Texture2D Previous, Texture2D Texture)> candidates = [];
         Texture2D? stagedPointer = null;
         PixelImage? stagedPointerImage = null;
@@ -182,13 +182,40 @@ internal sealed partial class MonoGameUiCanvas
         }
     }
 
+    /// <summary>
+    /// Called after a mod catalog is published. Evicts cached mod-addressed images (enemy portraits and item use images)
+    /// whose providing file changed or disappeared, so a disabled portrait pack releases its pixels and GPU textures even
+    /// when nothing requests that image again.
+    /// </summary>
+    internal void EvictStaleModImages()
+    {
+        foreach (UiImageSource source in itemImageVersions.Keys.ToArray())
+        {
+            var file = source.Kind == UiImageKind.ItemUseImage ? findItemUseImage?.Invoke(source.Id) : findEnemyPortrait?.Invoke(source.Id);
+            var current = (file?.PackageId ?? "", file?.RelativePath ?? "", file?.Revision ?? -1);
+            if (itemImageVersions[source] == current)
+            {
+                continue;
+            }
+            if (images.Remove(source, out Texture2D? texture))
+            {
+                // Retired, not disposed: the texture may still be bound from the last frame.
+                retiredUiPublicationTextures.Enqueue(texture);
+            }
+            imageSources.Remove(source);
+            itemImageVersions.Remove(source);
+        }
+        DrainUiPublicationTextures();
+    }
+
     private void RefreshItemImageVersion(UiImageSource source)
     {
-        if (source.Kind != UiImageKind.ItemUseImage)
+        // Mod-addressed images reload when their providing file changes.
+        if (source.Kind is not (UiImageKind.ItemUseImage or UiImageKind.EnemyPortrait))
         {
             return;
         }
-        var file = findItemUseImage?.Invoke(source.Id);
+        var file = source.Kind == UiImageKind.ItemUseImage ? findItemUseImage?.Invoke(source.Id) : findEnemyPortrait?.Invoke(source.Id);
         var current = (file?.PackageId ?? "", file?.RelativePath ?? "", file?.Revision ?? -1);
         if (itemImageVersions.TryGetValue(source, out var previous) && previous != current && images.Remove(source, out Texture2D? texture))
         {
