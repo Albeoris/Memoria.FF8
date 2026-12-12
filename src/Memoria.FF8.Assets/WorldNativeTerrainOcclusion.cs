@@ -253,8 +253,14 @@ public sealed partial class WorldAssets
                 blocks++;
                 for (int polygon = 0; polygon < layout.TriangleCount; polygon++)
                 {
-                    WorldTriangle triangle = decoded.Segment.Triangles[layout.FirstTriangle + polygon];
                     polygons++;
+                    //552380 applies its selected native callback to the zero-based
+                    //block polygon ordinal before projecting or testing the triangle.
+                    if (!direct && !NativeFastTerrainAdmitsPolygon(cell, polygon))
+                    {
+                        continue;
+                    }
+                    WorldTriangle triangle = decoded.Segment.Triangles[layout.FirstTriangle + polygon];
                     NativeTerrainScreenBounds? a = projection.ProjectTerrainOcclusion(NativeTerrainPosition(triangle.A), fast: !direct);
                     NativeTerrainScreenBounds? b = projection.ProjectTerrainOcclusion(NativeTerrainPosition(triangle.B), fast: !direct);
                     NativeTerrainScreenBounds? c = projection.ProjectTerrainOcclusion(NativeTerrainPosition(triangle.C), fast: !direct);
@@ -292,14 +298,11 @@ public sealed partial class WorldAssets
                     int farDepth = Math.Max(a.Value.MaximumDepth, Math.Max(b.Value.MaximumDepth, c.Value.MaximumDepth));
                     bool depthAdmitted = direct ? farDepth >> 2 < minimumThreshold : farDepth >> 3 < minimumThreshold >> 1;
                     bool clippingAdmitted = PolygonClippingAdmitted(points, direct);
-                    //552380 has original per-polygon exclusions for a finite
-                    //set of railway cells; no positive claim bypasses those.
-                    bool polygonFilterKnown = direct || !NativeFastTerrainHasPolygonFilter(cell);
-                    if (depthAdmitted && clippingAdmitted && frontFace == true && definitelyCrosses && polygonFilterKnown && rendersCell == true)
+                    if (depthAdmitted && clippingAdmitted && frontFace == true && definitelyCrosses && rendersCell == true)
                     {
                         return new(true, blocks, polygons, null);
                     }
-                    uncertain ??= $"Native terrain camera occlusion is ambiguous at map{map}/block{block}/polygon{triangle.NativePolygonIndex}: depth={depthAdmitted}, clip={clippingAdmitted}, front={frontFace}, crossing={definitelyCrosses}, polygonFilter={polygonFilterKnown}, cell={rendersCell}.";
+                    uncertain ??= $"Native terrain camera occlusion is ambiguous at map{map}/block{block}/polygon{triangle.NativePolygonIndex}: depth={depthAdmitted}, clip={clippingAdmitted}, front={frontFace}, crossing={definitelyCrosses}, cell={rendersCell}.";
                 }
             }
         }
@@ -451,9 +454,32 @@ public sealed partial class WorldAssets
         return maySet ? mayClear ? null : true : false;
     }
 
-    private static bool NativeFastTerrainHasPolygonFilter(int cell)
+    internal static bool NativeFastTerrainAdmitsPolygon(int cell, int polygon)
     {
-        return cell is >= 6108 and <= 6111 or >= 5724 and <= 5727 or >= 5852 and <= 5855 or >= 5980 and <= 5983 or 3660 or 3788 or 3916;
+        //552380 selects551FE0..552350 by native cell, then passes its
+        //zero-based block polygon ordinal. Direct5513A0 does not use this filter.
+        return cell switch
+        {
+            3660 => polygon < 17 || polygon == 18 || polygon == 24 || polygon is > 31 and < 39 or > 39 and < 45 or 46,
+            3788 => polygon < 16 || polygon == 18 || polygon == 24 || polygon is > 31 and < 39 or > 39 and < 45 or 46 or 47,
+            3916 => polygon < 8 || polygon is > 15 and < 25 or > 25 and < 50,
+            5980 => polygon < 40 || polygon is > 54 and < 66 or > 76,
+            5981 => polygon < 17 || polygon is > 33 and < 57,
+            5982 => polygon < 51 || polygon is > 63 and < 75 or > 85,
+            5983 => polygon < 30 || polygon is > 44 and < 60 or > 72,
+            5724 or 5725 => polygon < 18 || polygon is > 35 and < 58,
+            5726 => polygon < 18 || polygon == 36 || polygon is > 37 and < 60,
+            5727 => polygon < 18 || polygon is > 18 and < 24 or > 38 and < 60 or 68 or > 74,
+            5852 => polygon < 18 || polygon is > 18 and < 24 or 33 or > 38 and < 60 or > 72,
+            5853 => polygon < 35 || polygon is > 49 and < 85 or > 97,
+            5854 => polygon < 30 || polygon is > 44 and < 68 or > 80,
+            5855 => polygon < 39 || polygon is > 53 and < 83 or 84 or > 95 and < 99 or > 99,
+            6108 => polygon < 18 || polygon is > 35 and < 54,
+            6109 => polygon < 23 || polygon is > 37 and < 56 or > 68,
+            6110 => polygon < 21 || polygon is > 36 and < 51 or > 64,
+            6111 => polygon < 30 || polygon is > 45 and < 66 or > 78,
+            _ => true
+        };
     }
 
     private static string OcclusionReason(string reason, NativeWorldFootCameraState camera, short groundHeight, int entityType)
