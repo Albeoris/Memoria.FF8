@@ -23,12 +23,13 @@ public sealed class FieldModelSheetCache<TKey> where TKey : notnull
             }
 
             TextureReplacement replacement = prepare();
-            IEnumerable<PixelImage> images = replacement.MipLevels ?? [replacement.Image];
+            IEnumerable<PixelImage> images = new[] { replacement.Image }.Concat(replacement.MipLevels ?? []);
             if (replacement.Variants is { } variants)
             {
                 images = images.Concat(variants.Values);
             }
-            long bytes = images.Sum(image => image.Pixels.LongLength * 4);
+            // Charge possible output and borrowed atlases without forcing deferred material crops.
+            long bytes = TextureImageMemory.EstimateBytes(images);
             if (bytes > Budget)
             {
                 return replacement;

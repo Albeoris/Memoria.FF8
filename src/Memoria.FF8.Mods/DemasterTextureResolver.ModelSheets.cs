@@ -408,13 +408,14 @@ public sealed partial class DemasterTextureResolver
     private static PixelImage CropModelPlane(PixelImage? first, int x, int y, int width, int height, PixelImage? second = null, int secondY = 0)
     {
         // Native sampling can use the full atlas directly, leaving this isolated material image unused.
-        return PixelImage.FromDeferredPixels(width, height, () =>
+        PixelImage image = PixelImage.FromDeferredPixels(width, height, () =>
         {
             Rgba32[] pixels = new Rgba32[checked(width * height)];
             CopyLayer(first, 0, pixels);
             CopyLayer(second, secondY, pixels);
             return pixels;
         });
+        return TextureImageMemory.RegisterDeferredSources(image, first, second);
 
         void CopyLayer(PixelImage? layer, int layerY, Rgba32[] pixels)
         {
