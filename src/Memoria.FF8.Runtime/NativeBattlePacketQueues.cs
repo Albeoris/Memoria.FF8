@@ -30,17 +30,21 @@ internal static class NativeBattlePacketQueues
         return result.ToImmutable();
     }
 
-    internal static (ImmutableArray<NativeBattleDescriptorPacket> Packets, ImmutableArray<NativeBattleDescriptorNode> Nodes, int? Root, int Slot) Allocate(ImmutableArray<NativeBattleDescriptorPacket> packets, ImmutableArray<NativeBattleDescriptorNode> nodes, int? root, uint packetBase, byte priority)
+    internal static int FindFreePacketSlot(ImmutableArray<NativeBattleDescriptorPacket> packets)
     {
-        int slot = -1;
         for (int index = 0; index < packets.Length; index++)
         {
             if (packets[index].PriorityState == 0)
             {
-                slot = index;
-                break;
+                return index;
             }
         }
+        return -1;
+    }
+
+    internal static (ImmutableArray<NativeBattleDescriptorPacket> Packets, ImmutableArray<NativeBattleDescriptorNode> Nodes, int? Root, int Slot) Allocate(ImmutableArray<NativeBattleDescriptorPacket> packets, ImmutableArray<NativeBattleDescriptorNode> nodes, int? root, uint packetBase, byte priority)
+    {
+        int slot = FindFreePacketSlot(packets);
         if (slot < 0)
         {
             throw new InvalidOperationException("Native packet queue exhausted its physical packet bank.");

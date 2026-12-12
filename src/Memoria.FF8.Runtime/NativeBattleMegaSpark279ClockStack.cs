@@ -10,6 +10,8 @@ internal enum NativeBattleMegaSpark279ClockPath
     AtbDeferredScript
 }
 
+internal sealed record NativeBattleClockMenuInput(NativeBattleUiCommands Commands, int Participants);
+
 internal static class NativeBattleMegaSpark279ClockStack
 {
     internal static bool AtbContextHasNoHelper(int guardianCasts, bool escapeHeld, bool escapePresented)
@@ -62,6 +64,16 @@ internal static class NativeBattleMegaSpark279ClockStack
         {
             throw new InvalidDataException("Mega Spark clock observation requires its actual common-frame interval.");
         }
+        return ObserveCommonFrame(stack, callback, phase, outerPhase, path);
+    }
+
+    internal static NativeBattleStackBytes ObserveCommonFrame(NativeBattleStackBytes stack, uint callback, string phase, int? outerPhase, NativeBattleMegaSpark279ClockPath path, NativeBattleClockMenuInput? menu = null)
+    {
+        stack.Validate();
+        if (outerPhase == 4 && callback == 0x4842B0 && path == NativeBattleMegaSpark279ClockPath.AtbMenu && menu is not null && stack.FirstOffset == NativeBattlePreRootStackObserver.CommonWordOffset && stack.Bytes.Length == NativeBattlePreRootStackObserver.CommonIntervalLength)
+        {
+            return ObserveMenu(stack, callback, phase, menu);
+        }
         int? firstWrite = (callback, path) switch
         {
             (0x4842B0, NativeBattleMegaSpark279ClockPath.AtbWithoutHelper) => -0x40,
@@ -73,7 +85,30 @@ internal static class NativeBattleMegaSpark279ClockStack
         };
         return outerPhase == 4 && firstWrite is int first
             ? ObserveWriteRange(stack, first, 0, callback, phase)
-            : stack.Invalidate(-0xAC, 8, callback, phase);
+            : stack.Invalidate(stack.FirstOffset, stack.Bytes.Length, callback, phase);
+    }
+
+    private static NativeBattleStackBytes ObserveMenu(NativeBattleStackBytes stack, uint callback, string phase, NativeBattleClockMenuInput menu)
+    {
+        NativeBattleUiCommands commands = menu.Commands;
+        if (menu.Participants <= 0 || commands.Packets.IsDefault || commands.Packets.Length != 20 || commands.Nodes.IsDefault || commands.Nodes.Length != 20
+            || commands.Root is int root && ((uint)root >= commands.Nodes.Length || commands.Nodes[root] is not { Data: 1 }))
+        {
+            return stack.Invalidate(stack.FirstOffset, stack.Bytes.Length, callback, phase);
+        }
+        NativeBattleStackBytes result = stack.Invalidate(stack.FirstOffset + 4, 4, callback, phase);
+        try
+        {
+            if (commands.Root is null && NativeBattlePacketQueues.FindFreePacketSlot(commands.Packets) >= 0)
+            {
+                return result.StoreUInt32(stack.FirstOffset, 0x50CEBA, 0x50CEB5, phase);
+            }
+        }
+        catch (Exception exception) when (exception is InvalidDataException or InvalidOperationException or NotSupportedException)
+        {
+            return stack.Invalidate(stack.FirstOffset, stack.Bytes.Length, callback, phase);
+        }
+        return result;
     }
 
     internal static NativeBattleStackBytes ObserveWriteRange(NativeBattleStackBytes stack, int first, int end, uint callback, string phase)

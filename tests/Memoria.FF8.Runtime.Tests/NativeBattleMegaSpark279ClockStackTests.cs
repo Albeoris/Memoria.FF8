@@ -4,8 +4,74 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Runtime.Tests;
 
+[Trait("Category", "GameplayRegression")]
 public sealed class NativeBattleMegaSpark279ClockStackTests
 {
+    [Fact]
+    public void Empty_menu_pool_records_the_actual_return_once_for_multiple_participants_without_mutating_the_pool()
+    {
+        NativeBattleUiCommands commands = NativeBattleUiCommands.Clear();
+        NativeBattleStackBytes unknown = NativeBattlePreRootStackObserver.BeginHostFrame(1);
+        NativeBattleStackBytes observed = NativeBattleMegaSpark279ClockStack.ObserveCommonFrame(unknown, 0x4842B0, "ATB", 4, NativeBattleMegaSpark279ClockPath.AtbMenu, new(commands, 3));
+        Assert.Equal(0x50CEBAu, observed.ReadUInt32(-0x8C));
+        Assert.Throws<NotSupportedException>(() => observed.ReadUInt32(-0x88));
+        Assert.Single(observed.Observations, item => item.Instruction == 0x50CEB5);
+        Assert.Equal(0, NativeBattlePacketQueues.FindFreePacketSlot(commands.Packets));
+        Assert.Null(commands.Root);
+        Assert.Empty(commands.Queue);
+    }
+
+    [Fact]
+    public void Nonempty_menu_pool_preserves_the_incoming_word_and_invalidates_only_the_adjacent_lane()
+    {
+        NativeBattleUiCommands commands = NativeBattleUiCommands.Clear().Enqueue(0, 0x50);
+        NativeBattleStackBytes footer = NativeBattlePreRootStackObserver.ObserveUiWindowUpdate(NativeBattlePreRootStackObserver.BeginHostFrame(1), 0x4B0500, NativeBattleUiStackContext.NormalPreCore47CF60, "footer");
+        NativeBattleStackBytes observed = NativeBattleMegaSpark279ClockStack.ObserveCommonFrame(footer, 0x4842B0, "ATB", 4, NativeBattleMegaSpark279ClockPath.AtbMenu, new(commands, 2));
+        Assert.Equal(0x4B04E3u, observed.ReadUInt32(-0x8C));
+        Assert.Throws<NotSupportedException>(() => observed.ReadUInt32(-0x88));
+        Assert.DoesNotContain(observed.Observations, item => item.Instruction == 0x50CEB5);
+        Assert.Single(commands.Queue);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Refused_or_partially_invalid_menu_allocation_does_not_invent_a_return_word(bool mixed)
+    {
+        NativeBattleUiCommands commands = NativeBattleUiCommands.Clear();
+        NativeBattleClockMenuInput menu = mixed ? new(commands, 0) : new(commands with { Packets = commands.Packets.Select(packet => packet with { Bytes = packet.Bytes.SetItem(1, 0x80), UnknownByteMask = 0 }).ToImmutableArray() }, 1);
+        NativeBattleStackBytes observed = NativeBattleMegaSpark279ClockStack.ObserveCommonFrame(NativeBattlePreRootStackObserver.BeginHostFrame(1), 0x4842B0, "ATB", 4, NativeBattleMegaSpark279ClockPath.AtbMenu, menu);
+        Assert.Throws<NotSupportedException>(() => observed.IsNonzero(-0x8C));
+    }
+
+    [Theory]
+    [InlineData(0x4842B0u, 1)]
+    [InlineData(0x483470u, 2)]
+    [InlineData(0x482F80u, 3)]
+    [InlineData(0x4842B0u, 5)]
+    public void Clock_footprint_preserves_the_shallower_footer_only_on_proved_paths(uint callback, int path)
+    {
+        NativeBattleStackBytes footer = NativeBattlePreRootStackObserver.ObserveUiWindowUpdate(NativeBattlePreRootStackObserver.BeginHostFrame(1), 0x4B0500, NativeBattleUiStackContext.NormalPreCore47CF60, "native footer");
+        NativeBattleStackBytes observed = NativeBattleMegaSpark279ClockStack.ObserveCommonFrame(footer, callback, "selected clock", 4, (NativeBattleMegaSpark279ClockPath)path);
+        Assert.Same(footer, observed);
+        Assert.True(observed.IsNonzero(NativeBattlePreRootStackObserver.CommonWordOffset));
+        NativeBattleStackBytes unknown = NativeBattlePreRootStackObserver.BeginHostFrame(2);
+        Assert.Same(unknown, NativeBattleMegaSpark279ClockStack.ObserveCommonFrame(unknown, callback, "selected clock", 4, (NativeBattleMegaSpark279ClockPath)path));
+        Assert.Throws<NotSupportedException>(() => unknown.IsNonzero(NativeBattlePreRootStackObserver.CommonWordOffset));
+    }
+
+    [Theory]
+    [InlineData(0x4842B0u, 4, 4)]
+    [InlineData(0x4842B0u, 0, 4)]
+    [InlineData(0x4842B0u, 1, 3)]
+    [InlineData(0x484720u, 1, 4)]
+    public void Deep_menu_and_unknown_clock_paths_invalidate_the_shallow_footer(uint callback, int path, int outerPhase)
+    {
+        NativeBattleStackBytes footer = NativeBattlePreRootStackObserver.ObserveUiWindowUpdate(NativeBattlePreRootStackObserver.BeginHostFrame(1), 0x4B0500, NativeBattleUiStackContext.NormalPreCore47CF60, "native footer");
+        NativeBattleStackBytes observed = NativeBattleMegaSpark279ClockStack.ObserveCommonFrame(footer, callback, "selected clock", outerPhase, (NativeBattleMegaSpark279ClockPath)path);
+        Assert.Throws<NotSupportedException>(() => observed.IsNonzero(NativeBattlePreRootStackObserver.CommonWordOffset));
+    }
+
     [Theory]
     [InlineData(0x4842B0u, 1)]
     [InlineData(0x483470u, 2)]
@@ -112,7 +178,7 @@ public sealed class NativeBattleMegaSpark279ClockStackTests
     }
 
     [Fact]
-    public void Qualified_real_clock_keeps_other_stack_interval_invalidation_and_absent_support_makes_no_call()
+    public void Qualified_real_clock_keeps_each_interval_footprint_and_absent_support_makes_no_call()
     {
         BattleSession logical = new(new() { Combatants = [new() { Id = "ally", Name = "Ally", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }] }, BattleAtbMode.TurnBased);
         var (roster, aliases) = logical.ReadBattlePresentationPacketBindings();
@@ -128,11 +194,11 @@ public sealed class NativeBattleMegaSpark279ClockStackTests
         Assert.Same(other, Read("nativePreRootStack"));
         process.ObserveLogicalMegaSpark279ClockCall(0x4842B0, "proved ATB prefix", NativeBattleMegaSpark279ClockPath.AtbWithoutHelper);
         Assert.Same(known, Read("nativeMegaSpark279Stack"));
-        Assert.Throws<NotSupportedException>(() => Read("nativePreRootStack").ReadUInt32(-0x8C));
+        Assert.Equal(0x4B04E3u, Read("nativePreRootStack").ReadUInt32(-0x8C));
         NativeBattleHostedTestFixture.SetField(process, "nativePreRootStack", other);
         process.ObserveLogicalMegaSpark279ClockCall(0x4842B0, "proved script branch", NativeBattleMegaSpark279ClockPath.AtbDeferredScript);
         Assert.Same(known, Read("nativeMegaSpark279Stack"));
-        Assert.Throws<NotSupportedException>(() => Read("nativePreRootStack").ReadUInt32(-0x8C));
+        Assert.Equal(0x4B04E3u, Read("nativePreRootStack").ReadUInt32(-0x8C));
         NativeBattleHostedTestFixture.SetField(process, "nativePreRootStack", other);
         process.ObserveLogicalMegaSpark279ClockCall(0x4842B0, "proved Menu closure", NativeBattleMegaSpark279ClockPath.AtbMenu);
         Assert.Same(known, Read("nativeMegaSpark279Stack"));

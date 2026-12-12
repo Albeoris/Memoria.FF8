@@ -6,9 +6,9 @@ public sealed partial class BattlePresentationProcess
 {
     private NativeBattleStackBytes? nativeMegaSpark279Stack;
 
-    internal bool ObservesNativeMegaSpark279ClockStack => nativeMegaSpark279Stack is not null && NativeGraphics?.OriginalEffect?.Binding.MegaSpark279Resources is not null;
+    internal bool ObservesNativeClockStack => nativePreRootStack is not null || nativeMegaSpark279Stack is not null && NativeGraphics?.OriginalEffect?.Binding.MegaSpark279Resources is not null;
 
-    internal void ObserveLogicalMegaSpark279ClockCall(uint callback, string phase, NativeBattleMegaSpark279ClockPath path)
+    internal void ObserveLogicalMegaSpark279ClockCall(uint callback, string phase, NativeBattleMegaSpark279ClockPath path, NativeBattleClockMenuInput? menu = null)
     {
         if (nativeMegaSpark279Stack is { } stack)
         {
@@ -16,7 +16,7 @@ public sealed partial class BattlePresentationProcess
         }
         if (nativePreRootStack is { } other)
         {
-            nativePreRootStack = NativeBattlePreRootStackObserver.ObserveUnknownCall(other, callback, phase);
+            nativePreRootStack = NativeBattleMegaSpark279ClockStack.ObserveCommonFrame(other, callback, phase, NativeGraphics?.EntryLifecycle, path, menu);
         }
     }
 
