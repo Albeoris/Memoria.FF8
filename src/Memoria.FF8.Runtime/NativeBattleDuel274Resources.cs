@@ -43,7 +43,7 @@ public sealed record NativeBattleDuel274Resources(ImmutableArray<byte> StaticDat
 
     public void Validate()
     {
-        _ = Read(Address, checked((int)(EndAddress - Address)));
+        _ = ReadSpan(Address, checked((int)(EndAddress - Address)));
         if (Sprites.IsDefault || Sprites.Length != 6 || Sprites.Select(sprite => sprite.Address).Distinct().Count() != 6 || Meshes.IsDefault || Meshes.Length != 3 || Files.IsDefault || Files.Length != 2 || Files[0].FileId != 715 || Files[1].FileId != 716)
         {
             throw new InvalidDataException("Native Duel opening requires its six original projected sprite resources and three physical meshes.");
