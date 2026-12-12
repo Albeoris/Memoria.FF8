@@ -197,7 +197,8 @@ public static class CrossoverFf8BattleActorRenderer
                 Vector3 b = vertices[face.Vertices[1]];
                 Vector3 c = vertices[face.Vertices[2]];
                 NativeBattleFaceMaterialView? nativeMaterial = BindTextureMaterial(face, visual, bodyOwner, drawLinkedWeapon: false);
-                PixelImage texture = textures[face.Texture];
+                NativeBattleSamplerTexture sampling = ReadModelTextureSampling(textures, face.Texture);
+                PixelImage texture = sampling.Image;
                 if (nativeMaterial is { } bound)
                 {
                     texture = BattleActorTexturePages.GetPc(visual.Textures ?? throw new InvalidDataException("Mixed actor geometry requires its texture owner."), bound.TexturePage, bound.Clut);
@@ -205,7 +206,7 @@ public static class CrossoverFf8BattleActorRenderer
                 Vector2 textureSize = new(texture.Width, texture.Height);
                 Vector4 tint = new(face.Color.R / 128f, face.Color.G / 128f, face.Color.B / 128f, face.Color.A / 255f);
                 NativeBattleForeignRenderMaterial material = new(new(texture, TriangleBlend.Replace, TriangleDepthComparison.GreaterEqual, true, 1f / 255, TriangleSampler.PointClamp) { PreserveTargetAlpha = false, TextureSelectsAlpha = false }, true);
-                Vector2 Uv(int corner) => (nativeMaterial?.ReadUv(corner) ?? face.Uv[corner]) / textureSize;
+                Vector2 Uv(int corner) => nativeMaterial?.ReadUv(corner) is { } uv ? uv / textureSize : face.Uv[corner] * new Vector2(sampling.ScaleU, sampling.ScaleV) + new Vector2(sampling.OffsetU, sampling.OffsetV);
                 Vector4 Color(int corner) => tint * (face.VertexColors?[corner] ?? Vector4.One);
                 NativeBattleForeignSurface Surface(int first, int second, int third) => new(material, [Uv(first), Uv(second), Uv(third)], [Color(first), Color(second), Color(third)]);
                 if (face.Vertices.Length == 4)
@@ -222,8 +223,20 @@ public static class CrossoverFf8BattleActorRenderer
                     surfaces.Add(Surface(0, 1, 2));
                 }
             }
-        });
+        }, presentationMeshes: true);
         return pose with { GuestFaces = faces.ToImmutable(), GuestSurfaces = surfaces.ToImmutable() };
+    }
+
+    internal static NativeBattleSamplerTexture ReadModelTextureSampling(IReadOnlyList<PixelImage> textures, int index)
+    {
+        if (textures is ResourceTextureList resources)
+        {
+            var value = resources.GetTexture(index);
+            NativeBattleSamplerTexture sampling = NativeBattleSamplerTexture.FromTexture(value);
+            return sampling with { ScaleU = sampling.ScaleU / value.LogicalWidth, ScaleV = sampling.ScaleV / value.LogicalHeight };
+        }
+        PixelImage image = textures[index];
+        return new(image, default, 1f / image.Width, 1f / image.Height, 0, 0);
     }
 
     private static NativeBattleFaceMaterialView? BindTextureMaterial(BattleFace face, CrossoverFf8BattleActorVisual visual, bool bodyOwner, bool drawLinkedWeapon)
@@ -247,9 +260,9 @@ public static class CrossoverFf8BattleActorRenderer
     internal static void VisitGeometry(CrossoverFf8BattleActorVisual visual, Action<BattleMesh, IReadOnlyList<PixelImage>, ImmutableArray<NativeBattleActionMatrix>, bool> visit, bool presentationMeshes = false)
     {
         NativeBattleGraphicsModel model = visual.Model;
-        if (model is not { ModelId4: < 11 })
+        if (model.ModelId4 is null)
         {
-            throw new NotSupportedException("Mixed actor rendering requires a native FFVIII party geometry owner.");
+            throw new InvalidDataException("Actor geometry requires its native FFVIII model identity.");
         }
         NativeBattleActionMatrix world = model.GeometryWorldMatrix ?? throw new InvalidDataException("Mixed actor rendering requires the published native world matrix.");
         NativeBattlePoseSource bodySource = visual.Body.NativePoseSource ?? throw new InvalidDataException("Mixed actor rendering requires the original body skeleton.");

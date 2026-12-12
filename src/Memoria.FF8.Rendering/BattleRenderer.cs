@@ -7,6 +7,16 @@ namespace Memoria.FF8.Rendering;
 
 public readonly record struct BattleCamera(Vector3 Eye, Vector3 Target, float FieldOfView = 0.8f, float VerticalCenter = 0.5f)
 {
+    public Matrix4x4 ViewMatrix
+    {
+        get
+        {
+            Matrix4x4 roll = Matrix4x4.CreateRotationZ(-NativeRoll * (2 * MathF.PI / 4096));
+            return roll * Matrix4x4.CreateLookAt(Vector3.Transform(Eye, roll), Vector3.Transform(Target, roll), Vector3.UnitY);
+        }
+    }
+
+    public Matrix4x4 NativeViewMatrix => Matrix4x4.CreateScale(0.01f, -0.01f, -0.01f) * ViewMatrix;
     public short NativeRoll { get; init; }
     public float HorizontalCenter { get; init; } = 0.5f;
     // Original B8B7F0/B8B800 bootstrap tuple,500541/500560 focal512,500900 projection center(160,108).
@@ -158,8 +168,7 @@ public sealed partial class BattleRenderer
         }
         //5033E0 first rotates both native eye/target around Z, then composes the look-at matrix with that rotation.
         //The renderer's half-turn about X reverses the native Z rotation angle.
-        Matrix4x4 roll = Matrix4x4.CreateRotationZ(-camera.NativeRoll * (2 * MathF.PI / 4096));
-        view = roll * Matrix4x4.CreateLookAt(Vector3.Transform(camera.Eye, roll), Vector3.Transform(camera.Target, roll), Vector3.UnitY);
+        view = camera.ViewMatrix;
         focal = ProjectionBounds.Height / (2 * MathF.Tan(camera.FieldOfView / 2));
         centerX = ProjectionBounds.X + ProjectionBounds.Width * camera.HorizontalCenter;
         centerY = ProjectionBounds.Y + ProjectionBounds.Height * camera.VerticalCenter;

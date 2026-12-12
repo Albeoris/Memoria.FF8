@@ -7,6 +7,13 @@ namespace Memoria.FF8.Assets;
 /// <summary>A selected physical allocation and its transform from the emulated texture-window coordinates.</summary>
 public readonly record struct NativeBattleSamplerTexture(PixelImage Image, NativeBattleSamplerBinding Binding, float ScaleU, float ScaleV, float OffsetU, float OffsetV)
 {
+    public static NativeBattleSamplerTexture FromTexture(TextureValue texture)
+    {
+        return texture.NativeBattleSampling is { } sampling
+            ? Select(sampling, texture.LogicalWidth, texture.LogicalHeight, 0, 0, texture.LogicalWidth, texture.LogicalHeight)
+            : new(texture.Image, default, 1, 1, 0, 0);
+    }
+
     internal static NativeBattleSamplerTexture Select(TextureNativeBattleSampling sampling, int logicalWidth, int logicalHeight, int x, int y, int width, int height)
     {
         NativeBattleSamplerBinding binding = sampling.Allocation switch

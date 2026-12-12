@@ -39,7 +39,7 @@ internal static class TargetScanScreen
 
     public static TargetScanResistance Eject(int percent, Func<string, string, string>? localize)
     {
-        return new(SystemTextCatalog.Translate(localize, "battle.status.eject", "Eject"), new UiImageSource(UiImageKind.Icon, HolyIcon), percent);
+        return new(SystemTextCatalog.Translate(localize, "battle.status.eject", "Eject"), BattleStatusSymbolArtwork.Source(NativeStatusId.Eject), percent);
     }
 
     public static TargetScanResistance Element(int index, int percent, Func<string, string, string>? localize, string? nativeName = null)

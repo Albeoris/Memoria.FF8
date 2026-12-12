@@ -33,6 +33,9 @@ public sealed record NativeBattlePreparedActor(string Id, string Name, bool IsPl
 public sealed record NativeBattlePreparedScanActor(int ModelId, string Name, bool IsPlayer, bool HasNativeDisplayNameOverride)
 {
     public NativeBattleScanTargetData? TargetData { get; init; }
+    public string? ActorId { get; init; }
+    public NativeBattleGraphicsModel? Model { get; init; }
+    public bool UseDefaultPreviewFraming { get; init; } = true;
 }
 
 public sealed record NativeBattleScanTargetData(int DescriptionIndex, int Level, int? Hp, int? MaximumHp, int Strength, int Vitality, int Speed, int Magic, int Spirit, int Evasion, ImmutableArray<int> ElementDefenses, ImmutableArray<byte> StatusResistances);

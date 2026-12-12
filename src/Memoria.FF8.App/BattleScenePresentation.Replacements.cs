@@ -21,6 +21,29 @@ internal sealed partial class BattleScenePresentation
     private BattleEffectTexturePreparationSource? battleContentSource;
     private DemasterTextureResolver.BattleContentRetention? battleContentRetention;
     private NativeBattleEffectTextureSource? encounterEffectTextures;
+    private BattleResourceLease<BattleStage>? stageLease;
+    private int? leasedStageId;
+
+    private BattleStage ReadStage(int stageId)
+    {
+        if (leasedStageId != stageId)
+        {
+            BattleResourceLease<BattleStage> next = LiveAssets.AcquireStage(stageId);
+            try
+            {
+                _ = next.Value;
+            }
+            catch
+            {
+                next.Dispose();
+                throw;
+            }
+            stageLease?.Dispose();
+            stageLease = next;
+            leasedStageId = stageId;
+        }
+        return stageLease!.Value;
+    }
 
     internal void RetainBattleContent(BattleEffectTexturePreparationSource? source)
     {
@@ -33,7 +56,7 @@ internal sealed partial class BattleScenePresentation
         encounterEffectTextures = LiveAssets.CreateEncounterEffectTextureSource(retained);
     }
 
-    internal void ReleaseBattleContent()
+    internal void ReleaseBattleContent(bool retireArena = true)
     {
         modelTexturePublication?.Retire(renderer);
         modelTexturePublication = null;
@@ -42,6 +65,27 @@ internal sealed partial class BattleScenePresentation
         battleContentRetention = null;
         encounterEffectTextures = null;
         battleContentSource = null;
+        if (retireArena)
+        {
+            stageLease?.Dispose();
+            stageLease = null;
+            leasedStageId = null;
+            foreach (BattleResourceLease<BattleModel> model in enemyModelLeases.Values)
+            {
+                model.Dispose();
+            }
+            enemyModelLeases.Clear();
+            models.Clear();
+            weapons.Clear();
+            activeVisualModels.Clear();
+            replacementBindings.Clear();
+            stageReplacementBinding = null;
+            boundStage = null;
+            boundActors = default;
+            boundReplacements = [];
+            animatedStageSlots = [];
+            renderedModelReplacements = null;
+        }
     }
 
     internal Action? CaptureEdenOpeningPreparation(BattleSession battle, IReadOnlySet<int> guardianEffects, GameAssets game)
@@ -68,7 +112,7 @@ internal sealed partial class BattleScenePresentation
     {
         if (battleContentSource?.HasCurrentCatalog == false)
         {
-            ReleaseBattleContent();
+            ReleaseBattleContent(retireArena: false);
         }
         return recordingEffectTextures ?? encounterEffectTextures ?? LiveAssets.EffectTextureSource;
     }
@@ -78,9 +122,9 @@ internal sealed partial class BattleScenePresentation
         preparedEffectImages = prepared?.Source.IsCurrent == true ? prepared : null;
     }
 
-    internal IReadOnlyList<PixelImage> PrepareEntryTextures(int stageId, bool filtering, bool useGpu, out int stageImageCount)
+    internal IReadOnlyList<PixelImage> PrepareEntryTextures(int stageId, bool filtering, bool useGpu, out int stageImageCount, Action<PixelImage>? deferFallback = null)
     {
-        IReadOnlyList<NativeBattleTextureReplacement> stage = PrepareStageReplacements(LiveAssets.LoadStage(stageId));
+        IReadOnlyList<NativeBattleTextureReplacement> stage = PrepareStageReplacements(ReadStage(stageId));
         foreach (NativeBattleTextureReplacement replacement in stage)
         {
             bool wholePage = CanPreloadStagePage(replacement);
@@ -165,10 +209,14 @@ internal sealed partial class BattleScenePresentation
 
         void PrepareFallback(PixelImage image, bool wholePage)
         {
-            if (Bc7TextureLevel.Find(image) is not null && (!useGpu || !wholePage || StagePageBlockUploadBytes(image) is null))
+            bool canUploadEncoded = useGpu && wholePage && StagePageBlockUploadBytes(image) is not null;
+            if (!canUploadEncoded && Bc7TextureLevel.Find(image) is not null && deferFallback is not null)
             {
-                // Software, unsupported uploads, and pages that require composition need decoded pixels.
-                _ = image.Pixels;
+                deferFallback(image);
+            }
+            else
+            {
+                PrepareEntryTextureFallback(image, canUploadEncoded);
             }
         }
 
@@ -177,11 +225,22 @@ internal sealed partial class BattleScenePresentation
             long size = uploadBytes ?? (long)image.Width * image.Height * 4;
             if (result.Count < maximumImages && size <= maximumBytes - bytes && seen.Add(image))
             {
+                PrepareFallback(image, wholePage: true);
                 result.Add(image);
                 bytes += size;
                 return true;
             }
             return false;
+        }
+    }
+
+    internal static void PrepareEntryTextureFallback(PixelImage image, bool canUploadEncoded)
+    {
+        if (!canUploadEncoded && Bc7TextureLevel.Find(image) is not null)
+        {
+            // This runs on the entry preparation worker. Preserve the authored pixel
+            // and alpha conversion while keeping software BC7 decode off the draw thread.
+            _ = image.Pixels;
         }
     }
 
@@ -314,7 +373,7 @@ internal sealed partial class BattleScenePresentation
         }
         // The stage's model override source can change independently of the texture publication.
         BattleAssets battleAssets = LiveAssets;
-        BattleStage? stage = prepared.StageResourceId is int stageId ? battleAssets.LoadStage(stageId) : null;
+        BattleStage? stage = prepared.StageResourceId is int stageId ? ReadStage(stageId) : null;
         long generation = battleAssets.TextureGeneration;
         if (boundActors.IsDefault || !ReferenceEquals(boundStage, stage) || boundTextureGeneration != generation || (boundActors != prepared.Actors && !boundActors.AsSpan().SequenceEqual(prepared.Actors.AsSpan())))
         {

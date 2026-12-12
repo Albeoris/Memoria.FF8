@@ -35,7 +35,7 @@ public sealed class TargetScanScreenTests
         TargetScanData scan = Ff8TargetScan.Create(null, facts, actor.Name, "", "en", (key, original) => original);
 
         Assert.Equal(new[] { -100, 50, 0, 0, 0, 0, 100, 200 }, scan.Elements.Select(row => row.Percent));
-        Assert.Equal(new TargetScanResistance("Eject", new UiImageSource(UiImageKind.Icon, TargetScanScreen.HolyIcon), 100), scan.Statuses[^1]);
+        Assert.Equal(new TargetScanResistance("Eject", BattleStatusSymbolArtwork.Source(NativeStatusId.Eject), 100), scan.Statuses[^1]);
         Assert.Equal(-10, scan.Statuses.Single(row => row.Name == "Zombie").Percent);
 
         RecordingCanvas canvas = new();
@@ -52,7 +52,7 @@ public sealed class TargetScanScreenTests
         Assert.Equal(theme.Muted, ColorOf("Eject"));
         Assert.Equal(BattleResistanceTone.Warning.Color(theme), ColorOf("Holy"));
         Assert.Contains(new UiImageSource(UiImageKind.Icon, TargetScanScreen.HolyIcon), canvas.Images);
-        foreach (NativeStatusId symbol in new[] { NativeStatusId.Doom, NativeStatusId.Petrifying, NativeStatusId.Vit0 })
+        foreach (NativeStatusId symbol in new[] { NativeStatusId.Doom, NativeStatusId.Petrifying, NativeStatusId.Vit0, NativeStatusId.Eject })
         {
             Assert.Contains(new UiImageSource(UiImageKind.StatusSymbol, (int)symbol), canvas.Images);
         }
