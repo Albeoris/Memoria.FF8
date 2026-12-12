@@ -2328,7 +2328,9 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         AutoPlayPlanStep? cavern = StrategicCombatEnabled && AutoPlayTraversalPolicy.WantsFireCavernEntrance(ReadStoryWord(session.State), IsQuistisInOpeningParty())
             ? targets.Where(target => target.DestinationField == 136).Select(target => AvailableProgressionPassage(visit, target.Id)).FirstOrDefault(passage => passage is not null) : null;
-        AutoPlayPlanStep next = cavern ?? AvailableProgressionPassage(visit, AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 })) ?? planner.PlanNavigation(navigation, run.RefreshTargetVisit is null ? null : _ => false, run.RefreshTargetVisit, vertex => IsNavigationResourceCurrent(world, vertex), canTravel: TravelAdmission(navigation), preferredGoal: preferredGoal) ?? throw new NotSupportedException("Reachable world frontier exhausted before the ending.");
+        string? ReadWorldVisitFingerprint(AutoPlayVisitGuard guard) => world.ReadAutoPlayFieldProgramHash(guard.FieldId) == guard.ProgramHash ? world.Events.ReadPersistentSurveyFingerprint(guard.Reads) : null;
+        AutoPlayPlanStep? phaseDecline = PlanDeclinedChoice(world, visit, navigation, _ => false, TravelAdmission(navigation), ReadWorldVisitFingerprint, phaseChoice: true);
+        AutoPlayPlanStep next = phaseDecline ?? cavern ?? AvailableProgressionPassage(visit, AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 })) ?? planner.PlanNavigation(navigation, run.RefreshTargetVisit is null ? null : _ => false, run.RefreshTargetVisit, vertex => IsNavigationResourceCurrent(world, vertex), canTravel: TravelAdmission(navigation), preferredGoal: preferredGoal) ?? throw new NotSupportedException("Reachable world frontier exhausted before the ending.");
         UpdateExhaustedSurveyTarget(run, next.RefreshVisitKey);
         WorldAutoPlayTarget target = targets.Single(item => item.Id == next.Event.Id);
         string beforeCheckpoint = StageAttempt($"world-{run.Steps:D10}.json", CaptureState());

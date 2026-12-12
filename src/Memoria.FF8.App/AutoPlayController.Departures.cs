@@ -62,6 +62,10 @@ internal sealed partial class AutoPlayController
                 {
                     return travel;
                 }
+                if (PlanNativeRouteBridge(world, visit, navigation, vertex.Key, canApproach, canTravel, readFingerprint) is { } bridge)
+                {
+                    return bridge;
+                }
             }
         }
         return null;

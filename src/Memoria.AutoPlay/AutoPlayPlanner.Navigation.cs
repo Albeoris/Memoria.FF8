@@ -11,6 +11,9 @@ public sealed record AutoPlayRetiredNavigationRoute(AutoPlayNavigationRoute Rout
 
 public sealed partial class AutoPlayPlanner<TDeferral> where TDeferral : class, IAutoPlayParticipantPolicyDeferral
 {
+    /// <summary>Changes whenever this planner changes an observed navigation edge.</summary>
+    public long NavigationRevision { get; private set; }
+
     public void ObserveNavigation(string visitKey, string navigationKey, IReadOnlyList<AutoPlayEvent> events)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(navigationKey);
@@ -61,10 +64,12 @@ public sealed partial class AutoPlayPlanner<TDeferral> where TDeferral : class, 
                 State.NavigationRetirements.Add(new(previous, destinationKey));
             }
             State.NavigationRoutes.Remove(previous);
+            NavigationRevision++;
         }
         if (!State.NavigationRoutes.Any(known => known.SourceKey == sourceKey && known.DestinationKey == destinationKey && known.EventId == eventId && SameTravelRoute(known.Route, route)))
         {
             State.NavigationRoutes.Add(new(sourceKey, destinationKey, eventId, route with { Selections = route.Selections?.ToArray() }));
+            NavigationRevision++;
         }
         if (observedSource)
         {
@@ -90,6 +95,7 @@ public sealed partial class AutoPlayPlanner<TDeferral> where TDeferral : class, 
                 State.NavigationRetirements.Add(retirement);
             }
             State.NavigationRoutes.Remove(previous);
+            NavigationRevision++;
         }
         item.Routes.Remove(recorded);
     }
