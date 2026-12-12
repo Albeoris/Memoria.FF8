@@ -56,6 +56,8 @@ A geometry binding changes the displayed model. For a new interaction, script ac
 
 For both Classic and Remastered, distribute model-only packages with their GLB payloads under `models/`. The package may also contain `mod.ini`, `mod.json` and `README.md`. Packages that add field scripts and package-local actor visuals use the Classic gameplay mod contract.
 
+The binary file limit is 256 MiB. Use triangle primitives and up to four skin influences per vertex. Shape keys can supply position and normal deltas, and their weights can be animated. Materials can use an embedded base-color texture. The browser reports unsupported required extensions during import.
+
 ## Import as a mod
 
 **Import model (GLB / VRM)** accepts a self-contained binary GLB or VRM up to 256 MiB. The review shows geometry and springs on one tab and clips on the other. Each component has a separate checkbox, target and compatibility detail. Select a row to read why it is unavailable. The rig checks report the original FF8 joint IDs and the local transform or parent that failed. For example, you can select only Spring Bones when geometry is incompatible.
@@ -93,7 +95,7 @@ For an animation-only replacement of slot 3:
 {"Version":1,"ModelId":"field/bghoke_2/1","Mode":"clip","Bank":"embedded","ClipSlot":3}
 ```
 
-`ModelId` is the logical model address, excluding `models/` and the filename suffix. `Mode` is `geometry` (no animations), `clip` (exactly one animation and no meshes), or `model` (legacy complete model replacement). `Bank` defaults to `embedded`; another supported bank can be named for clips. Clip slots range from 0 to 65535 and must already exist in the target bank. Geometry and complete models use the embedded bank and no clip slot. Native rig, material and coordinate metadata remain necessary for the corresponding native conversions; a destination property does not bypass those checks.
+`ModelId` is the logical model address, excluding `models/` and the filename suffix. Versions 1–3 use `geometry` for mesh-only replacements. Version 4 `geometry` includes the visual model, its authored clips and the `VisualMapping` written by the browser. `clip` carries one animation for an existing gameplay slot. `model` selects the legacy whole-model replacement. `Bank` defaults to `embedded`. A slot is an index from 0 to 65535 within an existing bank. Geometry and whole-model replacements use the embedded bank and omit `ClipSlot`.
 
 When editing GLB JSON directly, store that JSON **as a string** in `asset.extras.memoria_import` or a node's `extras.memoria_import`. Exports write both copies for editor compatibility. If both survive, update both to the same destination or remove one; conflicting destinations are rejected. Preserve the rest of the GLB and its binary chunk. The linked `memoria_ff8` manifest follows the [linked GLB schema](../developers/model-linked-glb.md); use it for multiple objects or clips instead of attaching a single-model destination to an assembly.
 

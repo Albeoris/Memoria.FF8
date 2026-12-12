@@ -79,7 +79,7 @@ public sealed class BattleWorldVisualBindingTests(ITestOutputHelper output)
             string packages = Path.Combine(mods, "Memoria");
             string package = Path.Combine(packages, "Visual");
             Directory.CreateDirectory(packages);
-            using GameResourceHost host = new(directory, temp.FullName, watch: false, modsDirectory: mods);
+            using GameResourceHost host = new(directory, temp.FullName, watch: false, modLocations: new(mods, [mods], mods, mods));
             ModelModInstaller.Install(packages, package, plan);
             File.WriteAllText(Path.Combine(package, "mod.ini"), "enabled = 1");
             host.Mods.Refresh();
@@ -174,7 +174,7 @@ public sealed class BattleWorldVisualBindingTests(ITestOutputHelper output)
             string packages = Path.Combine(mods, "Memoria");
             string package = Path.Combine(packages, "Visual");
             Directory.CreateDirectory(packages);
-            using GameResourceHost host = new(directory, temp.FullName, watch: false, modsDirectory: mods);
+            using GameResourceHost host = new(directory, temp.FullName, watch: false, modLocations: new(mods, [mods], mods, mods));
             ModelModInstaller.Install(packages, package, plan);
             File.WriteAllText(Path.Combine(package, "mod.ini"), "enabled = 1");
             host.Mods.Refresh();
