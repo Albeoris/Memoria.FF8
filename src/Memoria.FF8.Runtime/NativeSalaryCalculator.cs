@@ -46,6 +46,8 @@ public sealed record NativeSalaryResult(NativeSeeDState SeeD, NativeEconomy? Eco
 /// <summary>Native529FF0/6519D0 salary sampling, including52B140/651C10 saved effects. Process presentation consumes the explicit callback effects.</summary>
 public static class NativeSalaryCalculator
 {
+    public const uint MovementPeriod = 0x6000;
+
     public static NativeSalaryResult Sample(NativeSeeDState current, NativeEconomy? economy, NativeCharacterVitals? vitals, uint units, uint eventFlags104, NativeSalaryTable? selectedTable = null, int maximumRankPoints = NativeMenuRules.OriginalSeeDRankPointCap)
     {
         current.Validate();
@@ -70,7 +72,7 @@ public static class NativeSalaryCalculator
         if ((eventFlags104 & 8) == 0)
         {
             uint counter = unchecked(current.SalaryMovementCounter + units);
-            if (counter >= 0x6000)
+            if (counter >= MovementPeriod)
             {
                 if (economy is null || (selectedTable ?? current.SalaryTable) is not NativeSalaryTable table || economy.InitOutSha256 != vitals.InitOutSha256)
                 {

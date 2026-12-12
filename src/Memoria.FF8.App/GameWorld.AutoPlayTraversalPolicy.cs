@@ -32,6 +32,10 @@ internal static class AutoPlayTraversalPolicy
 
     internal static AutoPlayReloadAppearance? RequiredReloadAppearance(string visit, string eventId) => (visit, eventId) is ("241:155", "241:line:12") ? new(0, 0) : null;
 
+    internal static string? RequiredPurchaseInteraction(string visit) => visit == "127:205" ? "127:line:16" : null;
+
+    internal static bool IsRequiredPurchaseInteraction(string visit, string eventId) => RequiredPurchaseInteraction(visit) == eventId;
+
     public static int ProgressionEntryOrder(AutoPlayVisit visit, AutoPlayEvent item)
     {
         return ProgressionEntryOrder(visit, item, 0, false, 0);
@@ -63,6 +67,10 @@ internal static class AutoPlayTraversalPolicy
         {
             return -1;
         }
+        if (IsRequiredPurchaseInteraction(visit.Key, item.Id))
+        {
+            return -2;
+        }
         return (visit.Key, item.Id) switch
         {
             // NG-120: Prefer the original wardrobe after the Fire Cavern exam.
@@ -82,7 +90,6 @@ internal static class AutoPlayTraversalPolicy
             ("163:175", "163:line:16" or "163:gateway:0") or ("165:175", "165:gateway:3") or ("168:175", "168:gateway:0") => -1,
             ("174:175", "174:line:24") or ("231:177", "231:line:11") => -1,
             // NG-125: Prefer the actual world entrance and the first station contact.
-            ("127:205", "127:line:16") => -2,
             ("world:205", "world-entry:106:1") or ("127:205", "127:gateway:1") or ("104:205", "104:line:17") => -1,
             // NG-019: Quistis advances this phase once the ordinary approach is available.
             ("679:324", "679:talk:3") => -1,

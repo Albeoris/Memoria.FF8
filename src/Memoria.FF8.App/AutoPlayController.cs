@@ -1271,6 +1271,10 @@ internal sealed partial class AutoPlayController : IDisposable
         run.SceneFrames = 0;
         run.ScriptedInputSteps = 0;
         FinishWalkInterruption(world);
+        if (TryContinueRequiredPurchaseSalary(world))
+        {
+            return;
+        }
         string visit = VisitKey();
         string currentNavigation = CurrentNavigationKey(world, visit);
         // Preserve the executed source observation before a same-component
@@ -1383,6 +1387,12 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         bool CanApproachAuthored(string eventId) => CanApproach(eventId) || ReadAuthoredRetry(eventId) is not null;
 
+        if (TryEarnRequiredPurchase(world, visit, targets, out AutoPlayPlanStep? purchaseStep))
+        {
+            return;
+        }
+        next = purchaseStep ?? next;
+
         string? sewerPassage = sewerRoute < 0 ? null : AutoPlayTraversalPolicy.DelingSewerPassage(visit, sewerRoute, CanApproachAuthored);
         string? prisonPassage = AutoPlayTraversalPolicy.PrisonReunionPassage(visit, CanApproachAuthored);
         string? openingPassage = null;
@@ -1398,7 +1408,7 @@ internal sealed partial class AutoPlayController : IDisposable
         string? forwardPassage = run.ForwardOnlyDialogue && visit is "736:223" or "717:223" or "893:255" or "892:255" ? AutoPlayTraversalPolicy.ForwardStoryPassage(visit, world.ReadAutoPlayFieldProgramHash(world.Events.FieldId), ReadForwardTrainPhase(world), CanApproachAuthored) : null;
         string? castlePassage = CastlePreparationPassage(world, visit, targets, CanApproachAuthored);
         string? departure = openingPassage ?? forwardPassage ?? castlePassage ?? AutoPlayTraversalPolicy.GardenExamPassage(visit, world.Events.PlayerActor?.Y) ?? AutoPlayTraversalPolicy.BalambStationPassage(visit) ?? AutoPlayTraversalPolicy.OrphanageDeparturePassage(visit) ?? AutoPlayTraversalPolicy.TimberBroadcastPassage(visit, timberPhase) ?? AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 }) ?? AutoPlayTraversalPolicy.CarawayTourPassage(visit) ?? AutoPlayTraversalPolicy.DelingRescuePassage(visit) ?? sewerPassage ?? prisonPassage;
-        AutoPlayPlanStep? progressionPassage = StrategicStarterDeskPassage(visit, world) ?? AvailableProgressionPassage(visit, departure);
+        AutoPlayPlanStep? progressionPassage = purchaseStep ?? StrategicStarterDeskPassage(visit, world) ?? AvailableProgressionPassage(visit, departure);
         AutoPlayAuthoredWalkRetry? authoredRetry = null;
         if (progressionPassage is null && departure is not null && next?.Event.Id != departure && ReadAuthoredRetry(departure) is { } retry)
         {
@@ -2637,7 +2647,7 @@ internal sealed partial class AutoPlayController : IDisposable
         if (run.ForwardOnlyDialogue && run.ActiveTravelRoute is null && session.State.Scene == SceneKind.Field)
         {
             GameWorld world = getWorld();
-            authoredSelection ??= SelectRequiredReloadChoice(world, dialogue, key) ?? SelectUnvisitedTransfer(world, dialogue, key, first, last) ?? world.ReadAutoPlayDepartureChoice(dialogue)?.Depart ?? world.ReadAutoPlayPhaseChoice(dialogue)?.Selection;
+            authoredSelection ??= SelectRequiredPurchaseChoice(world, dialogue) ?? SelectRequiredReloadChoice(world, dialogue, key) ?? SelectUnvisitedTransfer(world, dialogue, key, first, last) ?? world.ReadAutoPlayDepartureChoice(dialogue)?.Depart ?? world.ReadAutoPlayPhaseChoice(dialogue)?.Selection;
         }
         if (key == "555:1740:0:4:104:3:1:4")
         {
