@@ -8,7 +8,11 @@ public static class NativeBattleStickyWeb153ResourcesReader
 {
     public static NativeBattleStickyWeb153Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleStickyWeb153Resources Read(IGameNativeMemorySource memory)
+    {
         byte[] table = memory.Read(0xDBE284, 56 * 4);
         ImmutableArray<int> selectors = Enumerable.Range(0, 56).Select(index => BinaryPrimitives.ReadInt32LittleEndian(table.AsSpan(index * 4))).ToImmutableArray();
         if (selectors.Any(selector => selector is < 0 or > 5))
@@ -21,5 +25,5 @@ public static class NativeBattleStickyWeb153ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleStickyWeb153Resources? nativeStickyWeb153Resources;
-    public NativeBattleStickyWeb153Resources ReadNativeStickyWeb153Resources() => nativeStickyWeb153Resources ??= NativeBattleStickyWeb153ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleStickyWeb153Resources ReadNativeStickyWeb153Resources() => nativeStickyWeb153Resources ??= NativeBattleStickyWeb153ResourcesReader.Read(ReadNativeMemory());
 }
