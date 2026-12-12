@@ -38,8 +38,9 @@ internal sealed partial class GameWorld
         {
             return null;
         }
-        IReadOnlyList<EventScript> scripts = program.Objects[actor].Scripts;
-        string? kind = scripts.ElementAtOrDefault(2)?.Id == script ? "talk" : scripts.ElementAtOrDefault(3)?.Id == script ? "push" : null;
+        EventObject owner = program.Objects[actor];
+        IReadOnlyList<EventScript> scripts = owner.Scripts;
+        string? kind = ReadAutoPlayChoiceEventKind(owner, script);
         if (kind is null)
         {
             return null;
@@ -48,6 +49,15 @@ internal sealed partial class GameWorld
             ? AutoPlayPhaseChoice.Read(program, scripts.Single(candidate => candidate.Id == script), operation, message, first, last, ReadAutoPlayPhaseWord)?.Declines.Contains(selected) == true
             : kind == "talk" && AutoPlayDepartureChoice.Read(program, actor, script, operation, message, first, last)?.Decline == selected;
         return declined ? $"{guard.FieldId}:{kind}:{actor}" : null;
+    }
+
+    internal static string? ReadAutoPlayChoiceEventKind(EventObject owner, int script)
+    {
+        if (owner.IsDoor && owner.Scripts.Skip(3).Take(5).Any(candidate => candidate.Id == script))
+        {
+            return "line";
+        }
+        return owner.Scripts.ElementAtOrDefault(2)?.Id == script ? "talk" : owner.Scripts.ElementAtOrDefault(3)?.Id == script ? "push" : null;
     }
 
     internal AutoPlayTransferChoice? ReadAutoPlayTransferChoice(int field, string programHash, int actor, int script, int operation, int message, int first, int last)

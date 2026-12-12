@@ -23,6 +23,10 @@ internal sealed record AutoPlayPhaseChoice(int Selection, IReadOnlySet<int> Decl
         {
             return null;
         }
+        if (ReadDirectAdvance() is { } direct)
+        {
+            return direct;
+        }
 
         // Admit a persistent word advance only when the native script tests the same word
         // before offering the question, and guards its literal write with a local byte flag.
@@ -69,6 +73,116 @@ internal sealed record AutoPlayPhaseChoice(int Selection, IReadOnlySet<int> Decl
         }
 
         JsmOperation Op(int index) => program.Operations[index];
+
+        AutoPlayPhaseChoice? ReadDirectAdvance()
+        {
+            // Prove the current question's phase owner and both answer paths. Other
+            // phases in the same native script do not belong to this continuation.
+            if (last - first != 1 || ReachableWithout(prompt, prompt - (At(prompt, AASK) ? 8 : 6)))
+            {
+                return null;
+            }
+            HashSet<int> reachable = [];
+            Stack<int> pending = new([prompt + 1]);
+            int budget = 8192;
+            while (pending.TryPop(out int index))
+            {
+                if (--budget < 0 || !script.ContainsOperation(index))
+                {
+                    return null;
+                }
+                if (!reachable.Add(index))
+                {
+                    continue;
+                }
+                Jsm.Opcode opcode = Op(index).Opcode;
+                if (opcode is RET or HALT or GJMP or MAPJUMP or MAPJUMP3 or MAPJUMPO or WORLDMAPJUMP or DISCJUMP)
+                {
+                    continue;
+                }
+                if (opcode is JMP or JPF)
+                {
+                    pending.Push(JsmProgram.JumpTarget(index, Op(index).Parameter));
+                }
+                if (opcode != JMP)
+                {
+                    pending.Push(index + 1);
+                }
+            }
+            int[] writes = reachable.Where(index => At(index, POPM_W) && At(index - 1, PSHN_L) && Op(index).Parameter is >= 256 and < 1023).ToArray();
+            List<AutoPlayPhaseChoice> choices = [];
+            foreach (int write in writes)
+            {
+                int address = Op(write).Parameter;
+                int nextPhase = Op(write - 1).Parameter;
+                if (readWord(address) is not int currentPhase || nextPhase <= currentPhase || nextPhase > ushort.MaxValue ||
+                    reachable.Any(index => index != write && WritesPhaseWord(index, address)) ||
+                    script.ReachableOperations.Any(index => index < prompt && WritesPhaseWord(index, address)))
+                {
+                    continue;
+                }
+                int[] gates = script.ReachableOperations.Where(index => index < prompt && At(index, PSHM_W, address) && At(index + 1, PSHN_L, currentPhase) &&
+                    At(index + 2, CAL, 6) && At(index + 3, JPF) && JsmProgram.JumpTarget(index + 3, Op(index + 3).Parameter) > prompt &&
+                    !ReachableWithout(prompt, index) && !ReachableWithout(prompt, index + 4)).ToArray();
+                if (gates.Length != 1)
+                {
+                    continue;
+                }
+                Outcomes firstOutcome = Answer(0);
+                Outcomes lastOutcome = Answer(1);
+                if (firstOutcome == Outcomes.Advance && lastOutcome == Outcomes.Decline)
+                {
+                    choices.Add(new(first, new HashSet<int> { last }));
+                }
+                else if (firstOutcome == Outcomes.Decline && lastOutcome == Outcomes.Advance)
+                {
+                    choices.Add(new(last, new HashSet<int> { first }));
+                }
+
+                Outcomes Answer(int answer)
+                {
+                    int position = prompt + 1;
+                    int previous = -1;
+                    bool replyOnly = true;
+                    HashSet<int> seen = [];
+                    while (script.ContainsOperation(position) && seen.Add(position) && seen.Count <= 512)
+                    {
+                        if (position == write)
+                        {
+                            return previous == write - 1 ? Outcomes.Advance : Outcomes.Other;
+                        }
+                        if (At(position, PSHI_L, 0) && At(position + 1, PSHN_L) && At(position + 2, CAL, 6) && At(position + 3, JPF))
+                        {
+                            int jump = position + 3;
+                            previous = jump;
+                            position = answer == Op(position + 1).Parameter ? jump + 1 : JsmProgram.JumpTarget(jump, Op(jump).Parameter);
+                            continue;
+                        }
+                        if (At(position, JMP))
+                        {
+                            previous = position;
+                            position = JsmProgram.JumpTarget(position, Op(position).Parameter);
+                            continue;
+                        }
+                        if (At(position, RET) || At(position, HALT))
+                        {
+                            return replyOnly ? Outcomes.Decline : Outcomes.Other;
+                        }
+                        Jsm.Opcode opcode = Op(position).Opcode;
+                        if (opcode is ASK or AASK or JPF or POPM_B or POPM_W or POPM_L ||
+                            !IsReplyOperation(opcode) && opcode is not (FCOLSUB or INITSOUND or COLSYNC or EFFECTPLAY2))
+                        {
+                            return Outcomes.Other;
+                        }
+                        replyOnly &= IsReplyOperation(opcode);
+                        previous = position;
+                        position++;
+                    }
+                    return Outcomes.Other;
+                }
+            }
+            return choices is [var choice] ? choice : null;
+        }
 
         AutoPlayPhaseChoice? ReadRequestedAdvance()
         {
