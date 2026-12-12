@@ -35,7 +35,7 @@ public sealed class InstalledCardCommandTests(InstalledBattleResourceFixture fix
         BattleCombatant target = battle.Combatants.First(actor => !actor.IsPlayer && actor.NativeSpecial is { CommonCard: < 255 });
         target.CurrentHp = 1;
         NativeCardInventory cardsBefore = battle.Capture().NativeCards!;
-        int originalCards = Enumerable.Range(0, NativeCardInventory.CardCount).Sum(cardsBefore.AvailableCount);
+        int originalCards = Enumerable.Range(0, NativeCardInventory.CardCount).Sum(id => Math.Max(0, cardsBefore.AvailableCount(id)));
         BattleHudController hud = new(battle, battle.QueueAttack, () => Assert.Fail("Unexpected debug selection."), () => battle.AdvanceTurn(), execute: input => GameWorld.ExecuteBattleCommand(battle, input));
         hud.SelectParty(caster.Id);
         int commandIndex = hud.Commands.ToList().IndexOf(BattleAbility.NativeCommand);
@@ -65,7 +65,7 @@ public sealed class InstalledCardCommandTests(InstalledBattleResourceFixture fix
             {
                 restored = battle.ForkForContinuation();
             }
-            if (!rendered && battle.PreparedPresentation!.Primitives.LastCommands.Count > 0)
+            if (!rendered && battle.PreparedPresentation!.Primitives.LastCommands.Any(command => command.Command.PilotGeometry?.Identity.Effect == 182))
             {
                 scene.Render(battle, 640, 480, gpu);
                 Assert.Contains(GpuTestDevice.Read(gpu.Target), pixel => pixel.R != 0 || pixel.G != 0 || pixel.B != 0);
@@ -82,9 +82,11 @@ public sealed class InstalledCardCommandTests(InstalledBattleResourceFixture fix
         NativeCardInventory cardsAfter = battle.Capture().NativeCards!;
         Assert.Equal(cardsAfter.Cards, restored.Capture().NativeCards!.Cards);
         Assert.Equal(0, target.CurrentHp);
-        Assert.Equal(originalCards + 1, Enumerable.Range(0, NativeCardInventory.CardCount).Sum(cardsAfter.AvailableCount));
+        Assert.Equal(originalCards + 1, Enumerable.Range(0, NativeCardInventory.CardCount).Sum(id => Math.Max(0, cardsAfter.AvailableCount(id))));
+        int acquiredCard = Assert.Single(Enumerable.Range(0, NativeCardInventory.CardCount), id => cardsAfter.AvailableCount(id) > cardsBefore.AvailableCount(id));
+        Assert.Contains(acquiredCard, new[] { (int)target.NativeSpecial!.CommonCard, target.NativeSpecial.RareCard });
         Assert.Contains(battle.Events, entry => entry.Kind == "ActionComplete" && entry.ActorId == caster.Id);
         scene.Render(battle, 640, 480, gpu);
-        output.WriteLine($"Ordinary Card command completed effect 182 against model {target.ModelId}; native cards and continuation agree.");
+        output.WriteLine($"Ordinary Card command completed effect 182 against model {target.ModelId}; card {acquiredCard} gained once, target removed, native cards and continuation agree.");
     }
 }
