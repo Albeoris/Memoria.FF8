@@ -9,6 +9,7 @@ namespace Memoria.FF8.Runtime;
 internal static class NativeBattleStorageGraphViews
 {
     private static readonly ConcurrentDictionary<Type, FieldInfo[]> Fields = new();
+    private static readonly ConcurrentDictionary<Type, bool> ReferenceFreeTraversalLeaves = new();
     private static readonly PropertyInfo[] MemoryProperties = typeof(NativeBattleEffectMemory).GetProperties(BindingFlags.Instance | BindingFlags.Public).Where(property => property.GetMethod is not null && property.GetIndexParameters().Length == 0 && property.GetCustomAttribute<JsonIgnoreAttribute>() is not { Condition: JsonIgnoreCondition.Always }).ToArray();
 
     internal static IEnumerable<NativeBattleEffectArena> Enumerate(object graph)
@@ -46,6 +47,10 @@ internal static class NativeBattleStorageGraphViews
         {
             return;
         }
+        if (value is not IEnumerable && IsReferenceFree(type))
+        {
+            return;
+        }
         if (!type.IsValueType && !path.Add(value))
         {
             throw new InvalidOperationException("Serialized battle ownership graphs cannot contain cycles.");
@@ -58,8 +63,8 @@ internal static class NativeBattleStorageGraphViews
             }
             if (value is IEnumerable sequence)
             {
-                Type? element = type.IsArray ? type.GetElementType() : type.IsGenericType && type.GenericTypeArguments.Length == 1 ? type.GenericTypeArguments[0] : null;
-                if (element is not null && (element.IsPrimitive || element.IsEnum))
+                Type? element = type.IsArray ? type.GetElementType() : type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(ImmutableArray<>) || type.GetGenericTypeDefinition() == typeof(List<>)) ? type.GenericTypeArguments[0] : null;
+                if (element is not null && (element.IsPrimitive || element.IsEnum || IsReferenceFree(element)))
                 {
                     return;
                 }
@@ -99,6 +104,20 @@ internal static class NativeBattleStorageGraphViews
             }
         }
     }
+
+    private static bool IsReferenceFree(Type type) => NativeBattleStorageContext.IsReferenceFreeValue(type) && ReferenceFreeTraversalLeaves.GetOrAdd(type, static current =>
+    {
+        if (typeof(IEnumerable).IsAssignableFrom(current) || typeof(INativeBattleArenaStorageNode).IsAssignableFrom(current) || typeof(INativeBattleStorageNode).IsAssignableFrom(current))
+        {
+            return false;
+        }
+        if (current.IsPrimitive || current.IsEnum)
+        {
+            return true;
+        }
+        // A nullable or outer value can hide an enumerable that publishes externally owned arenas.
+        return current.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).All(field => field.FieldType.IsPointer || IsReferenceFree(field.FieldType));
+    });
 
     private static FieldInfo[] FindSerializedFields(Type type)
     {
