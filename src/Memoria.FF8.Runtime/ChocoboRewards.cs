@@ -31,7 +31,29 @@ public static class ChocoboRewardCatalog
         new("chocobos_tag", 165, "Chocobo's Tag", "Renames Boko.")
     ];
 
-    public static ChocoboRewardDefinition? FindItem(int itemId) => Entries.FirstOrDefault(entry => entry.ItemId == itemId);
+    public static ChocoboRewardDefinition? FindItem(int itemId)
+    {
+        foreach (ChocoboRewardDefinition entry in Entries)
+        {
+            if (entry.ItemId == itemId)
+            {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    internal static bool ContainsId(string id)
+    {
+        foreach (ChocoboRewardDefinition entry in Entries)
+        {
+            if (entry.Id == id)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 }
 
 public sealed record ChocoboImportReceipt(string SourceId, uint Revision, uint BackupRevision, int Cycle, ImmutableArray<byte> ConsumedClassCounters, string BatchId);
@@ -48,9 +70,16 @@ public sealed record ChocoboRewardLedger
 
     public void Validate()
     {
-        if (Version != 1 || AcquiredUniqueRewardIds is null || NativeImportSources is null || AcquiredUniqueRewardIds.Any(id => !ChocoboRewardCatalog.Entries.Any(entry => entry.Id == id)))
+        if (Version != 1 || AcquiredUniqueRewardIds is null || NativeImportSources is null)
         {
             throw ChocoboText.Create("chocobo.error.ledger-unsupported").InvalidData();
+        }
+        foreach (string id in AcquiredUniqueRewardIds)
+        {
+            if (!ChocoboRewardCatalog.ContainsId(id))
+            {
+                throw ChocoboText.Create("chocobo.error.ledger-unsupported").InvalidData();
+            }
         }
         foreach ((string key, ChocoboImportReceipt receipt) in NativeImportSources)
         {
