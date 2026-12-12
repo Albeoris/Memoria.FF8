@@ -795,6 +795,7 @@ internal static class AutoPlayCheckpointStore
         }
     }
 
+    // Each verification walk owns this state; an audit transfers it only after completion.
     // A cold mark may hold a bounded number of verified immutable files until the writer
     // rewalks current roots. Keep the read handle open so matching timestamps are never
     // sufficient to reuse proof of the underlying bytes.
@@ -802,6 +803,7 @@ internal static class AutoPlayCheckpointStore
     {
         private const int MaximumHeldFiles = 65_536;
         private readonly Dictionary<string, (FileStream Stream, int? BlockLength)> held = new(StringComparer.OrdinalIgnoreCase);
+        private byte[]? decoded;
         private bool disposed;
 
         internal void VerifyCompact(string path, bool hold)
@@ -811,7 +813,11 @@ internal static class AutoPlayCheckpointStore
 
         internal void VerifyBlock(string path, string hash, int length, bool hold)
         {
-            Verify(path, length, hold, stream => ReadBlock(stream, new(hash, length)));
+            if (length is < 1 or > BlockSize)
+            {
+                throw new InvalidDataException("Invalid checkpoint block length.");
+            }
+            Verify(path, length, hold, stream => ReadBlock(stream, new(hash, length), (decoded ??= new byte[BlockSize]).AsSpan(0, length)));
         }
 
         private void Verify(string path, int? blockLength, bool hold, Action<Stream> verify)
@@ -867,12 +873,15 @@ internal static class AutoPlayCheckpointStore
                 retained.Stream.Dispose();
             }
             held.Clear();
+            decoded = null;
             disposed = true;
         }
     }
 
     internal static HashSet<string> VerifyCollectionCheckpoints(string directory, IEnumerable<string> retainedCheckpoints, CollectionVerification? proof, bool holdVerifiedFiles, CancellationToken cancellationToken = default)
     {
+        using CollectionVerification? local = proof is null ? new() : null;
+        CollectionVerification verification = proof ?? local!;
         HashSet<string> retained = new(StringComparer.Ordinal);
         Dictionary<string, int> lengths = new(StringComparer.Ordinal);
         string blockDirectory = Path.Combine(directory, BlockDirectoryName);
@@ -905,14 +914,7 @@ internal static class AutoPlayCheckpointStore
                             verifiedBlockDirectory = true;
                         }
                         string blockPath = Path.Combine(blockDirectory, block.Hash + ".br");
-                        if (proof is null)
-                        {
-                            ReadBlock(blockPath, block);
-                        }
-                        else
-                        {
-                            proof.VerifyBlock(blockPath, block.Hash, block.Length, holdVerifiedFiles);
-                        }
+                        verification.VerifyBlock(blockPath, block.Hash, block.Length, proof is not null && holdVerifiedFiles);
                         lengths.Add(block.Hash, block.Length);
                     }
                     retained.Add(block.Hash + ".br");

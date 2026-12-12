@@ -5,6 +5,61 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class AutoPlayCheckpointStoreTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ColdCollectionVerificationDoesNotAllocateEveryDecodedBlock(bool suppliedProof)
+    {
+        using TestDirectory files = new();
+        byte[][] blocks = Enumerable.Range(0, 12).Select(index => Enumerable.Repeat((byte)(index + 1), index == 11 ? 37 : 131072).ToArray()).ToArray();
+        string path = WriteBlocks(files, blocks);
+        using AutoPlayCheckpointStore.CollectionVerification? proof = suppliedProof ? new() : null;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        HashSet<string> retained = AutoPlayCheckpointStore.VerifyCollectionCheckpoints(files.Directory, [Path.GetFileName(path)], proof, holdVerifiedFiles: false, TestContext.Current.CancellationToken);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(blocks.Length, retained.Count);
+        Assert.True(allocated < blocks.Sum(block => block.Length) / 2, $"Cold collection allocated {allocated} bytes for the decoded blocks.");
+    }
+
+    [Fact]
+    public void CollectionVerificationRejectsCorruptBlocksAndCanRetryWithoutCachingFailedProof()
+    {
+        using TestDirectory files = new();
+        byte[][] blocks = [Enumerable.Repeat((byte)17, 9001).ToArray(), Enumerable.Repeat((byte)29, 85001).ToArray()];
+        string path = WriteBlocks(files, blocks);
+        string damaged = Path.Combine(files.Blocks, ReadHashes(path)[1] + ".br");
+        byte[] original = File.ReadAllBytes(damaged);
+        WriteCompressed(damaged, Enumerable.Repeat((byte)31, blocks[1].Length).ToArray());
+        using AutoPlayCheckpointStore.CollectionVerification proof = new();
+        Assert.Throws<InvalidDataException>(() => AutoPlayCheckpointStore.VerifyCollectionCheckpoints(files.Directory, [Path.GetFileName(path)], proof, holdVerifiedFiles: false, TestContext.Current.CancellationToken));
+        File.WriteAllBytes(damaged, original);
+        Assert.Equal(blocks.Length, AutoPlayCheckpointStore.VerifyCollectionCheckpoints(files.Directory, [Path.GetFileName(path)], proof, holdVerifiedFiles: false, TestContext.Current.CancellationToken).Count);
+    }
+
+    [Fact]
+    public void CancelledCollectionKeepsItsCallerOwnedProofUntilDisposalAndRejectsLaterUse()
+    {
+        using TestDirectory files = new();
+        string path = WriteBlocks(files, [Enumerable.Repeat((byte)17, 9001).ToArray()]);
+        string block = Directory.GetFiles(files.Blocks).Single();
+        using CancellationTokenSource cancellation = new();
+        using AutoPlayCheckpointStore.CollectionVerification proof = new();
+        IEnumerable<string> Checkpoints()
+        {
+            yield return Path.GetFileName(path);
+            cancellation.Cancel();
+            yield return Path.GetFileName(path);
+        }
+        Assert.Throws<OperationCanceledException>(() => AutoPlayCheckpointStore.VerifyCollectionCheckpoints(files.Directory, Checkpoints(), proof, holdVerifiedFiles: true, cancellation.Token));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Throws<IOException>(() => File.Open(block, FileMode.Open, FileAccess.Write, FileShare.Read));
+        }
+        proof.Dispose();
+        using FileStream writable = File.Open(block, FileMode.Open, FileAccess.Write, FileShare.Read);
+        Assert.Throws<ObjectDisposedException>(() => proof.VerifyBlock(block, ReadHashes(path)[0], 9001, hold: true));
+    }
+
     [Fact]
     public void IndexedReadsPreserveUnevenSlicesAndRewindWithoutAllocatingEveryDecodedBlock()
     {
