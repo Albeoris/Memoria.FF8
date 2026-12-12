@@ -30,6 +30,61 @@ public sealed class NativeFieldRegistrationMemoryTests
     private const uint Address = 0x1900000;
 
     [Fact]
+    public void Read_queries_preserve_cross_page_knownness_and_observe_private_writes_without_publishing()
+    {
+        uint boundary = Address + NativeBattleFileStagingWorkingOwner.PageLength;
+        NativeBattleFileStaging source = NativeBattleFileStaging.Unknown().Rebase(Address).Write(boundary - 2, [1, 2, 3, 4]);
+        source.MarkUnknown(boundary, 1);
+        NativeBattleFileStaging detached = NativeBattleStorageSnapshots.Capture(source);
+        using (NativeFieldRegistrationMemory memory = new(source, Address, boundary + 2))
+        {
+            Assert.Equal((ushort)513, memory.Read16(boundary - 2));
+            Assert.Null(memory.ReadOptional16(boundary - 1));
+            Assert.Throws<NotSupportedException>(() => memory.Read16(boundary - 1));
+            memory.Write8(boundary, 9);
+            Assert.Equal((ushort)2306, memory.Read16(boundary - 1));
+            Assert.Null(ReadOptional(source, boundary));
+        }
+        Assert.Null(ReadOptional(source, boundary));
+        Assert.Equal(detached.ReadSnapshot(boundary - 2, 4).Data, source.ReadSnapshot(boundary - 2, 4).Data);
+        Assert.Equal(detached.ReadSnapshot(boundary - 2, 4).Known, source.ReadSnapshot(boundary - 2, 4).Known);
+
+        static byte? ReadOptional(NativeBattleFileStaging staging, uint address)
+        {
+            (byte[] bytes, bool[] known) = staging.ReadSnapshot(address, 1);
+            return known[0] ? bytes[0] : null;
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void Read_only_registration_queries_do_not_allocate_private_page_snapshots()
+    {
+        const int pageLength = NativeBattleFileStagingWorkingOwner.PageLength;
+        byte[] bytes = Enumerable.Range(0, pageLength * 16).Select(index => (byte)(index / pageLength + 1)).ToArray();
+        NativeBattleFileStaging source = NativeBattleFileStaging.Unknown().Rebase(Address).Write(Address, bytes);
+        using (NativeFieldRegistrationMemory warmup = new(source, Address, Address + (uint)bytes.Length))
+        {
+            Assert.Equal((byte)1, warmup.Read8(Address));
+        }
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int sum = 0;
+        using (NativeFieldRegistrationMemory memory = new(source, Address, Address + (uint)bytes.Length))
+        {
+            for (int page = 0; page < 16; page++)
+            {
+                sum += memory.Read8(Address + (uint)(page * pageLength));
+            }
+            Assert.Equal(0, memory.MaterializedPageCount);
+            memory.Finish();
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(136, sum);
+        Assert.True(allocated < 128 * 1024, $"Read-only registration allocated {allocated} bytes for sixteen byte queries.");
+        Assert.Equal(bytes, source.Read(Address, bytes.Length));
+    }
+
+    [Fact]
     public void Registration_extent_tracks_known_bytes_across_rebase_unknown_tail_and_overlay()
     {
         NativeBattleFileStaging source = NativeBattleFileStaging.Unknown().Rebase(Address);

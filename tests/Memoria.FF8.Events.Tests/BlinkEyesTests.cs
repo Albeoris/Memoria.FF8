@@ -21,7 +21,7 @@ internal static partial class Program
         NativeFieldRegistrationResources resources = field.NativeRegistration! with { ProgramHash = hash, Loader = field.NativeRegistration!.Loader! with { Program = new("protocol/jsm", hash, content.ToImmutableArray()) } };
         (GameSession Session, EventEngine Engine) Create()
         {
-            GameSession session = GameSession.CreateColdProcess();
+            GameSession session = GameSession.CreateColdProcess(assets.ReadColdProcessNativeBattleMemory());
             session.StartNewGame();
             session.InitializeNewGameCharacterVitals(assets.ReadNewGameCharacterVitals());
             session.InitializeNewGameEconomy(assets.ReadNewGameEconomy());
@@ -33,7 +33,7 @@ internal static partial class Program
                 ReadNativeEyes = model => field.Models[model].NativeEyes,
                 ReadNativeFieldRegistrationResources = () => resources
             };
-            engine.LoadField(689, content, [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
+            engine.LoadField(689, content, [], nativeRuntimeProfile: assets.NativeRuntimeProfile);
             return (session, engine);
         }
         var host = Create();

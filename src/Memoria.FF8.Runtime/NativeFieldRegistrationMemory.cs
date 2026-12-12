@@ -364,10 +364,9 @@ internal sealed class NativeFieldRegistrationMemory : IDisposable
         for (int offset = 0; offset < data.Length;)
         {
             int position = index + offset;
-            Page page = GetPage(position);
             int local = position % PageLength;
-            int count = Math.Min(data.Length - offset, page.Length - local);
-            page.Content.ReadWithKnownness(local, data.Slice(offset, count), observed[..count]);
+            int count = Math.Min(data.Length - offset, PageLength - local);
+            ReadPage(position, data.Slice(offset, count), observed[..count]);
             if (observed[..count].Contains(false))
             {
                 throw new NotSupportedException($"Native field registration requires unresolved physical bytes at0x{address:X}.");
@@ -649,11 +648,24 @@ internal sealed class NativeFieldRegistrationMemory : IDisposable
         for (int offset = 0; offset < data.Length;)
         {
             int position = index + offset;
-            Page page = GetPage(position);
             int local = position % PageLength;
-            int count = Math.Min(data.Length - offset, page.Length - local);
-            page.Content.ReadWithKnownness(local, data.Slice(offset, count), observed.Slice(offset, count));
+            int count = Math.Min(data.Length - offset, PageLength - local);
+            ReadPage(position, data.Slice(offset, count), observed.Slice(offset, count));
             offset += count;
+        }
+    }
+
+    private void ReadPage(int index, Span<byte> data, Span<bool> observed)
+    {
+        if (pages.TryGetValue(index / PageLength, out Page? page))
+        {
+            page.Content.ReadWithKnownness(index % PageLength, data, observed);
+        }
+        else
+        {
+            // Read-only queries do not need a private page or publication masks.
+            // The transaction's current source retains borrowed resources and knownness.
+            source.ReadWithKnownness(checked(origin + (uint)index), data, observed);
         }
     }
 
