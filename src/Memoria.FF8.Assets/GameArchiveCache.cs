@@ -86,11 +86,6 @@ internal sealed class GameArchiveCache(bool repairRelocatedFieldColors = false)
         {
             return read(selectMember(cached, parts[2]));
         }
-        if (parts.Length == 3 && repairRelocatedFieldColors && parts[2].Equals(parts[1] + ".pcb", StringComparison.OrdinalIgnoreCase))
-        {
-            IFlArchive? field = Get($"field/{parts[1]}", openRoot, authoring: false);
-            return field is null ? null : read(selectMember(field, parts[2]));
-        }
         if (Get("field", openRoot, authoring: false) is not { } outer)
         {
             return null;
@@ -99,11 +94,26 @@ internal sealed class GameArchiveCache(bool repairRelocatedFieldColors = false)
         {
             return read(selectMember(outer, parts[1]));
         }
-        using IFlArchive? nested = OpenFieldHeader(parts[1], basename => FindEntry(outer, basename), authoring);
-        return nested is null ? null : read(selectMember(nested, parts[2]));
+        FieldArchiveHeader? header = ReadFieldHeader(parts[1], basename => FindEntry(outer, basename), authoring);
+        if (header is null)
+        {
+            return null;
+        }
+        if (repairRelocatedFieldColors && RemasteredFieldArchiveMetrics.MayRequireRelocatedColors(parts[1], header.Listing, header.Metrics, header.Content.Size))
+        {
+            IFlArchive? field = Get($"field/{parts[1]}", openRoot, authoring);
+            return field is null ? null : read(selectMember(field, parts[2]));
+        }
+        using IFlArchive nested = header.Open();
+        return read(selectMember(nested, parts[2]));
     }
 
     internal static IFlArchive? OpenFieldHeader(string name, Func<string, IFlArchiveEntry?> find, bool authoring = false)
+    {
+        return ReadFieldHeader(name, find, authoring)?.Open();
+    }
+
+    private static FieldArchiveHeader? ReadFieldHeader(string name, Func<string, IFlArchiveEntry?> find, bool authoring)
     {
         if (find(name + ".fl") is not { } fl || find(name + ".fi") is not { } fi || find(name + ".fs") is not { } fs)
         {
@@ -112,7 +122,7 @@ internal sealed class GameArchiveCache(bool repairRelocatedFieldColors = false)
         byte[] listing = ReadEntry(fl, authoring);
         byte[] metrics = ReadEntry(fi, authoring);
         ValidateEntrySize(fs, authoring);
-        return NativeActorInfoArenaReader.OpenHeaderArchive(listing, metrics, fs.OpenForRead(), fs.Size);
+        return new(listing, metrics, fs);
     }
 
     private IFlArchive? GetRetainedNested(string path)
@@ -212,6 +222,11 @@ internal sealed class GameArchiveCache(bool repairRelocatedFieldColors = false)
     }
 
     private sealed record Nested(string Path, IFlArchive Archive, long Bytes);
+
+    private sealed record FieldArchiveHeader(byte[] Listing, byte[] Metrics, IFlArchiveEntry Content)
+    {
+        public IFlArchive Open() => NativeActorInfoArenaReader.OpenHeaderArchive(Listing, Metrics, Content.OpenForRead(), Content.Size);
+    }
 }
 
 internal interface IGameArchiveMetadata
