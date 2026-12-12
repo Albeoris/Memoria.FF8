@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Audio;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
@@ -9,14 +10,16 @@ namespace Memoria.FF8.App.Tests;
 public sealed class NativeMagicRefinementMenuTests(SharedInstalledBattleResourceFixture shared) : IClassFixture<SharedInstalledBattleResourceFixture>
 {
     [Theory]
-    [InlineData((byte)33)]
-    [InlineData((byte)35)]
-    public void Mounted_recovery_refinement_fills_personal_stock_then_selects_another_recipient(byte ingredient)
+    [InlineData((byte)33, false)]
+    [InlineData((byte)35, false)]
+    [InlineData((byte)33, true)]
+    [InlineData((byte)35, true)]
+    public void Mounted_recovery_refinement_uses_selected_stock_mode_and_plays_success(byte ingredient, bool sharedStock)
     {
         string directory = TestResources.GameDirectory;
         InstalledBattleResourceFixture fixture = shared.Value;
         using GameAssets assets = new(directory, resources: fixture.Host.Resources);
-        ExerciseRecoveryRefinement(assets, ingredient, requireCuraga: ingredient == 35);
+        ExerciseRecoveryRefinement(assets, ingredient, requireCuraga: ingredient == 35, sharedStock);
     }
 
     [Fact]
@@ -26,7 +29,7 @@ public sealed class NativeMagicRefinementMenuTests(SharedInstalledBattleResource
         ExerciseRecoveryRefinement(assets, 33, requireCuraga: true);
     }
 
-    private static void ExerciseRecoveryRefinement(GameAssets assets, byte ingredient, bool requireCuraga)
+    private static void ExerciseRecoveryRefinement(GameAssets assets, byte ingredient, bool requireCuraga, bool shared = false)
     {
         NativeRefinementDefinitions definitions = assets.ReadNativeRefinementDefinitions();
         LiveMenuCatalog names = LiveMenuCatalog.ReadInstalled(assets);
@@ -42,6 +45,7 @@ public sealed class NativeMagicRefinementMenuTests(SharedInstalledBattleResource
         var selected = Assert.Single(recipes, entry => entry.Recipe is { } value && value.Ingredient == ingredient && (!requireCuraga || value.Output == 23));
         NativeRefinementRecipe recipe = selected.Recipe!;
         NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals().WithMemberFlags(1, true);
+        vitals = vitals with { MagicSystem = vitals.MagicSystem with { SharedMagicStock = shared } };
         vitals.GuardianForces[0] = vitals.GuardianForces[0] with { Flags = 1, LearnedBank = vitals.GuardianForces[0].LearnedBank.Add(selected.AbilityId) };
         vitals.Records[0].MagicInventory[0] = new(recipe.Output, 0);
         vitals.Records[1].MagicInventory[0] = new(recipe.Output, 0);
@@ -54,7 +58,7 @@ public sealed class NativeMagicRefinementMenuTests(SharedInstalledBattleResource
                 economy.Items[slot] = new(0, 0);
             }
         }
-        economy.Items[0] = new(recipe.Ingredient, checked((byte)(2 * batches * recipe.IngredientCount)));
+        economy.Items[0] = new(recipe.Ingredient, checked((byte)((shared ? 1 : 2) * batches * recipe.IngredientCount)));
         MenuController menu = new(() =>
         {
             GameState state = new() { Scene = SceneKind.Field, CharacterVitals = vitals, Economy = economy };
@@ -69,20 +73,34 @@ public sealed class NativeMagicRefinementMenuTests(SharedInstalledBattleResource
             vitals = next.Vitals;
             economy = next.Economy;
         });
+        PcmMixer mixer = new();
+        using FieldAudioPresentation audio = new(assets.GameDirectory, "") { OutputFactory = () => new(mixer) };
+        List<MenuSound> sounds = [];
+        menu.SoundRequested += sounds.Add;
+        menu.SoundRequested += audio.PlayUiSound;
         menu.Open("ability");
         menu.SelectEntry(menu.ScreenId, $"native-refinement-{selected.AbilityId}");
         menu.Navigate(MenuInput.Confirm);
         menu.SelectEntry(menu.ScreenId, $"native-refine-{selected.AbilityId}-{selected.Index}");
         menu.Navigate(MenuInput.Confirm);
-        Assert.Equal("ability-refine-target", menu.ScreenId);
-        foreach (int row in new[] { 0, 1 })
+        Assert.Equal(shared ? "ability-refine" : "ability-refine-target", menu.ScreenId);
+        foreach (int row in shared ? new[] { 0 } : new[] { 0, 1 })
         {
-            menu.SelectEntry(menu.ScreenId, $"character-{row}");
-            menu.Navigate(MenuInput.Confirm);
+            if (!shared)
+            {
+                menu.SelectEntry(menu.ScreenId, $"character-{row}");
+                menu.Navigate(MenuInput.Confirm);
+            }
             menu.SelectEntry(menu.ScreenId, batches.ToString());
+            sounds.Clear();
             menu.Navigate(MenuInput.Confirm);
+            Assert.Equal(MenuSound.RefinementComplete, Assert.Single(sounds));
+            Assert.Null(audio.Error);
+            short[] pcm = new short[44100];
+            mixer.Render(pcm);
+            Assert.Contains(pcm, sample => sample != 0);
             Assert.Equal(100, vitals.GetMagicCount(row, recipe.Output));
-            if (row == 0)
+            if (row == 0 && !shared)
             {
                 Assert.Equal("ability-refine-target", menu.ScreenId);
                 Assert.False(Assert.Single(menu.Entries, entry => entry.Id == "character-0").Enabled);

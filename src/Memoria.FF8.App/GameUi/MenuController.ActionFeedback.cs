@@ -18,6 +18,10 @@ public sealed partial class MenuController
         {
             actionSound ??= MenuSound.Junction;
         }
+        if (action.Kind is "native-refine" or "card-mod")
+        {
+            actionSound ??= MenuSound.RefinementComplete;
+        }
         return true;
     }
 }

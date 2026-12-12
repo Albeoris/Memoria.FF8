@@ -16,5 +16,6 @@ public enum MenuSound
     SaveBlocksReady = GuardianForceAbilityLearned,
     Junction = 17,
     SaveLoadComplete = 19,
-    BattleLimitCursor = 21
+    BattleLimitCursor = 21,
+    RefinementComplete = 29
 }

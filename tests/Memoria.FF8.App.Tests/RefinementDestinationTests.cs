@@ -1,5 +1,6 @@
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Ui;
+using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -105,6 +106,107 @@ public sealed class RefinementDestinationTests
         menu.Navigate(MenuInput.Confirm);
         Assert.Equal("ability-recipes", menu.ScreenId);
         Assert.Equal("0", Assert.Single(applied).TargetId);
+    }
+
+    [Theory]
+    [InlineData(false, 0, false)]
+    [InlineData(false, 1, false)]
+    [InlineData(false, 2, false)]
+    [InlineData(true, 0, false)]
+    [InlineData(true, 1, false)]
+    [InlineData(true, 2, false)]
+    [InlineData(false, 0, true)]
+    [InlineData(false, 1, true)]
+    [InlineData(false, 2, true)]
+    [InlineData(true, 0, true)]
+    [InlineData(true, 1, true)]
+    [InlineData(true, 2, true)]
+    public void Refinement_commit_has_one_native_success_sound_and_rejection_has_only_error(bool shared, int route, bool rejected)
+    {
+        MenuData data = CreateData(shared);
+        MenuController menu = null!;
+        int applied = 0;
+        menu = new(() => data, _ =>
+        {
+            applied++;
+            if (rejected)
+            {
+                menu.PresentActionRejection("The ingredient is no longer available.");
+            }
+        });
+        List<MenuSound> sounds = [];
+        menu.SoundRequested += sounds.Add;
+        KeyboardInput keyboard = new();
+        keyboard.Profile = keyboard.Profile.WithBinding(ControlAction.Confirm, ControlDevice.Keyboard, new InputChord([Keys.K], []));
+        bool pad = route == 2;
+        keyboard.Read(default, pad ? new GamePadState(default, default, 0, 0, Array.Empty<Buttons>()) : default, true);
+        menu.Open("ability");
+        Activate();
+        Activate();
+        if (!shared)
+        {
+            Activate();
+        }
+        Assert.Equal("ability-refine", menu.ScreenId);
+        sounds.Clear();
+        Activate();
+        Assert.Equal(1, applied);
+        Assert.Equal(rejected ? MenuSound.Error : MenuSound.RefinementComplete, Assert.Single(sounds));
+        sounds.Clear();
+        menu.Navigate(MenuInput.Cancel);
+        Assert.Equal(MenuSound.Cancel, Assert.Single(sounds));
+        Assert.Equal(1, applied);
+
+        void Activate()
+        {
+            if (route == 0)
+            {
+                Confirm(menu, true);
+                return;
+            }
+            keyboard.Read(default, pad ? new GamePadState(default, default, 0, 0, Array.Empty<Buttons>()) : default, true);
+            keyboard.Read(pad ? default : new KeyboardState(Keys.K), pad ? new GamePadState(default, default, 0, 0, Buttons.A) : default, true);
+            Assert.True(keyboard.UiConfirmRequested);
+            menu.Navigate(MenuInput.Confirm);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public void Card_mod_alias_shares_success_feedback_and_preserves_explicit_host_error(int feedback, bool pointer)
+    {
+        MenuData data = CreateData(false);
+        data.Cards.Add(new MenuCard { Id = "card-0", Name = "Geezard", Quantity = 5, RefinementItemId = "item-0", RefinementQuantity = 1 });
+        data.SupportedActions.Add("card-mod");
+        MenuController menu = null!;
+        MenuAction? applied = null;
+        menu = new(() => data, action =>
+        {
+            applied = action;
+            if (feedback == 1)
+            {
+                menu.PresentActionRejection("The card stock changed.");
+            }
+            else if (feedback == 2)
+            {
+                menu.SetActionSound(MenuSound.Error);
+            }
+        });
+        List<MenuSound> sounds = [];
+        menu.SoundRequested += sounds.Add;
+        menu.Open("ability-card-mod");
+        Confirm(menu, pointer);
+        Assert.Equal("ability-card-result", menu.ScreenId);
+        sounds.Clear();
+        Confirm(menu, pointer);
+        Assert.Equal("card-mod", applied!.Kind);
+        Assert.Equal("card-0", applied.SubjectId);
+        Assert.Equal(feedback == 0 ? MenuSound.RefinementComplete : MenuSound.Error, Assert.Single(sounds));
     }
 
     private static void Confirm(MenuController menu, bool pointer)

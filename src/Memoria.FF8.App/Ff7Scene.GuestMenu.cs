@@ -244,7 +244,7 @@ internal sealed partial class Ff7Scene
         {
             if (!RefineCrossoverCard(document, state, key, batches))
             {
-                guestPlayerMenu!.SetActionSound(MenuSound.Error);
+                guestPlayerMenu!.PresentActionRejection("Card Mod requires enough cards and room for every resulting item.");
             }
             return;
         }

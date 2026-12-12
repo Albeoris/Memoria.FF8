@@ -618,7 +618,7 @@ internal sealed partial class RecreateGame
         {
             if (!RefineCrossoverCard(cardKey, cardBatches))
             {
-                ShowSaveNotice("Card Mod requires enough cards and room for every resulting item.");
+                gameMenus!.PresentActionRejection("Card Mod requires enough cards and room for every resulting item.");
             }
             fieldSeconds = 0;
             return;
@@ -631,7 +631,7 @@ internal sealed partial class RecreateGame
             }
             if (!action.SubjectId.StartsWith("card-", StringComparison.Ordinal) || !int.TryParse(action.SubjectId.AsSpan(5), out int cardId) || liveMenuCatalog.CardRefinement(cardId) is not { } recipe || !CanRefineCardAtSelectedGuardianLevel(cardId) || !session.RefineCard(recipe))
             {
-                ShowSaveNotice("Card Mod requires its learned GF ability, enough cards and room for the complete item result. With Card Mod once enabled, this card must not have been refined in this game.");
+                gameMenus!.PresentActionRejection("Card Mod requires its learned GF ability, enough cards and room for the complete item result. With Card Mod once enabled, this card must not have been refined in this game.");
                 return;
             }
             session.SetEventState(events!.Capture());
@@ -652,7 +652,7 @@ internal sealed partial class RecreateGame
             PlayerActionResult result = world!.Apply(NativeRefinementMenuProjection.PlayerAction(action));
             if (!result.Accepted)
             {
-                ShowSaveNotice(result.Detail ?? "The current interaction does not permit refinement.");
+                gameMenus!.PresentActionRejection(result.Detail ?? "The current interaction does not permit refinement.");
             }
             fieldSeconds = 0;
             return;
