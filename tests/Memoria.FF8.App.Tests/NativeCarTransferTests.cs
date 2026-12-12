@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Audio;
 using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
 
@@ -35,7 +36,15 @@ public sealed class NativeCarTransferTests
         using PreparedWorldEntry ticket = WorldEntryPreflight.Prepare(session.State, directory, packet);
         session.CommitPreparedWorldEntry(packet, ticket.InitialState, session.WorldControls!, ticket.ValidateAdoption, ticket.InitialSavedWorld);
         using WorldMapScene scene = ticket.Adopt(session);
+        PcmMixer mixer = new();
+        using FieldAudioPresentation audio = new(directory, "") { OutputFactory = () => new(mixer) };
+        scene.PublishVehicleSound = frame => audio.PresentWorldVehicleSounds(frame);
         Assert.True(scene.Apply(new(PlayerActionKind.Wait, Frames: 24)).Accepted);
+        Assert.Null(audio.Error);
+        Assert.Equal(entityType is 39 or 40 ? 2785 : 2208, Assert.Single(audio.CapturePresentationSounds(0)).SampleIndex);
+        short[] output = new short[8192];
+        mixer.Render(output);
+        Assert.Contains(output, sample => sample != 0);
         // Declared terrain component position with a permitted roadside foot placement.
         // The entry point itself is a driving spawn and need not permit disembark.
         using WorldAssets worldAssets = new(directory);
@@ -60,17 +69,24 @@ public sealed class NativeCarTransferTests
         Assert.True(scene.Apply(new(PlayerActionKind.WorldButtons, 0x40)).Accepted);
         Assert.Null(scene.State.NativeCarRuntime);
         NativeWorldParkedCar parked = Assert.IsType<NativeWorldParkedCar>(scene.State.NativeFootRuntime!.ParkedCar);
+        Assert.Equal(0, audio.SoundVoiceCount);
         Assert.Equal(new NativeWorldPathPosition(vehicle.X, vehicle.NativeHeight, -vehicle.Z), parked.Position);
         Assert.Equal(entityType, parked.Car.EntityType);
         Assert.NotEqual((vehicle.X, vehicle.Z), (scene.State.X, scene.State.Z));
         GameSession restored = new(JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State))!);
         using WorldMapScene replay = new(restored, directory);
+        using FieldAudioPresentation replayAudio = new(directory, "") { OutputFactory = () => new(new PcmMixer()) };
+        replay.PublishVehicleSound = frame => replayAudio.PresentWorldVehicleSounds(frame);
         foreach (PlayerAction action in new PlayerAction[] { new(PlayerActionKind.Wait, WorldButtons: 0x40), new(PlayerActionKind.Wait), new(PlayerActionKind.Wait, WorldButtons: 0x40) })
         {
             Assert.Equal(scene.Apply(action), replay.Apply(action));
             Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(session.State), JsonSerializer.SerializeToElement(restored.State)));
         }
         Assert.NotNull(scene.State.NativeCarRuntime);
+        Assert.Null(audio.Error);
+        Assert.Null(replayAudio.Error);
+        Assert.Equal(1, audio.SoundVoiceCount);
+        Assert.Equal(1, replayAudio.SoundVoiceCount);
         Assert.Null(scene.State.NativeFootRuntime);
         Assert.Equal((parked.Position.X, -parked.Position.Z), (scene.State.X, scene.State.Z));
         NativeWorldForestState retained = scene.State.NativeCarRuntime.Forest!;
