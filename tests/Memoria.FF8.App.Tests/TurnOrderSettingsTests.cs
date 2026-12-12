@@ -4,21 +4,22 @@ using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.App.Tests;
 
+[Trait("Category", "GameplayRegression")]
 public sealed class TurnOrderSettingsTests
 {
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Turn_order_defaults_to_portraits_and_every_menu_choice_persists(bool activeGame)
+    public void Turn_order_defaults_off_and_every_menu_choice_persists(bool activeGame)
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
         try
         {
-            Assert.Equal(BattleTurnOrderMode.Portraits, UiPreferences.Load(path).BattleTurnOrder);
-            // Preference files written before the setting existed keep the portrait list.
+            Assert.Equal(BattleTurnOrderMode.Off, UiPreferences.Load(path).BattleTurnOrder);
+            // Preference files written before the setting existed leave the list disabled.
             File.WriteAllText(path, """{"MusicVolume":75}""");
             UiPreferences preferences = UiPreferences.Load(path);
-            Assert.Equal(BattleTurnOrderMode.Portraits, preferences.BattleTurnOrder);
+            Assert.Equal(BattleTurnOrderMode.Off, preferences.BattleTurnOrder);
             MenuData data = new();
             MenuController menu = new(() => data, action =>
             {
@@ -37,9 +38,9 @@ public sealed class TurnOrderSettingsTests
             Assert.Equal("Translated " + setting.Description, entry.Help);
             UiChoiceRow row = Assert.Single(Descendants(menu.BuildView().Root).OfType<UiChoiceRow>(), item => item.Id == setting.Id);
             Assert.Equal(["Translated Off", "Translated Names", "Translated Portraits"], row.Items);
-            Assert.Equal(2, row.SelectedIndex);
+            Assert.Equal(0, row.SelectedIndex);
             // Each activation advances to the next choice and wraps around.
-            foreach (BattleTurnOrderMode expected in new[] { BattleTurnOrderMode.Off, BattleTurnOrderMode.Names, BattleTurnOrderMode.Portraits })
+            foreach (BattleTurnOrderMode expected in new[] { BattleTurnOrderMode.Names, BattleTurnOrderMode.Portraits, BattleTurnOrderMode.Off })
             {
                 menu.Execute(menu.Entries.Single(item => item.Id == setting.Id).Action!);
                 UiPreferences saved = UiPreferences.Load(path);
@@ -47,6 +48,7 @@ public sealed class TurnOrderSettingsTests
                 Assert.Equal(75, saved.MusicVolume);
             }
             Assert.Throws<ArgumentException>(() => preferences.WithSetting(setting.Id, "Unknown"));
+            Assert.Equal(BattleTurnOrderMode.Portraits, preferences.WithSetting("Turn order", "Portraits").WithInstallationSetting("Music volume", "50%", activeGame).BattleTurnOrder);
         }
         finally
         {

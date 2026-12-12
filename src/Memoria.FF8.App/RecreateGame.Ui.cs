@@ -1132,6 +1132,10 @@ internal sealed partial class RecreateGame
         bool wasTypingName = gameMenus.IsTypingName || gameMenus.IsGuardianSearchEditing || gameMenus.IsModSearchEditing;
         gameMenus.PrepareViewport(viewport.Width, viewport.Height);
         string startingScreen = gameMenus.ScreenId;
+        if (gameMenus.IsTurnOrderEditor)
+        {
+            gameMenus.UpdateTurnOrderEditorInput(keyboard.MenuHorizontalHeld, keyboard.MenuVerticalHeld, keyboard.SampleTime);
+        }
         bool workspaceInput = navigationOwner.OwnsInput(gameMenus) && ModWorkspaceInput.TryDispatch(gameMenus, keyboard, input, sliderInputFrame);
         if (workspaceInput)
         {
@@ -1159,7 +1163,14 @@ internal sealed partial class RecreateGame
             if (navigationOwner.OwnsInput(gameMenus) && !searchOwnershipChanged && !SettingsModalChanged())
             {
                 string previousScreen = gameMenus.ScreenId;
-                gameMenus.NavigateHorizontal(input, keyboard, sliderInputFrame);
+                if (gameMenus.IsTurnOrderEditor && input.MenuHorizontal != 0)
+                {
+                    gameMenus.Navigate(input.MenuHorizontal < 0 ? MenuInput.Left : MenuInput.Right);
+                }
+                else if (!gameMenus.IsTurnOrderEditor)
+                {
+                    gameMenus.NavigateHorizontal(input, keyboard, sliderInputFrame);
+                }
                 CompleteMenuDispatch(previousScreen);
             }
             if (input.MenuPage != 0)
@@ -1217,7 +1228,10 @@ internal sealed partial class RecreateGame
             }
             if (navigationOwner.OwnsInput(gameMenus) && !searchOwnershipChanged && !SettingsModalChanged())
             {
-                view.Pointer(mouse.X, mouse.Y, mousePressEdge);
+                if (!gameMenus.TurnOrderEditorPointer(mouse.X, mouse.Y, physicalInput.CanRead && mouse.LeftButton == ButtonState.Pressed))
+                {
+                    view.Pointer(mouse.X, mouse.Y, mousePressEdge);
+                }
                 navigationOwner.SuppressHeldNavigationOnChange(gameMenus, keyboard);
                 if (chocoboJourneyActive || windowCloseDecision is not null)
                 {

@@ -14,6 +14,103 @@ namespace Memoria.FF8.App.Tests;
 public sealed class InstalledUiTexturePublicationTests
 {
     [Fact]
+    public void Preloaded_compact_portrait_reuses_texture_for_contained_and_cropped_draws_and_borrowed_art()
+    {
+        byte[] png = LocalizationArtworkExporter.EncodePng(new(16, 24, Enumerable.Repeat(new Rgba32(12, 34, 56), 384).ToArray()));
+        ModFile portrait = new("Memoria/portraits", ModFormat.Memoria, EnemyPortraitMods.PathFor(1), 1, () => png);
+        using GpuTestDevice graphics = new();
+        using SpriteBatch batch = new(graphics.Device);
+        using Texture2D pixel = new(graphics.Device, 1, 1);
+        pixel.SetData([Color.White]);
+        using Texture2D borrowed = new(graphics.Device, 1, 1);
+        borrowed.SetData([Color.Red]);
+        using SystemTextRenderer text = new(graphics.Device);
+        using MonoGameUiCanvas canvas = new(graphics.Device, batch, pixel, text, string.Empty, findEnemyPortrait: _ => portrait);
+        UiImageSource contained = new(UiImageKind.EnemyPortrait, 1);
+        UiImageSource cropped = contained with { Fit = UiImageFit.CoverCentered };
+        canvas.PreloadImages([cropped]);
+        Assert.Equal(1, canvas.ImageUploadCount);
+        canvas.SetBorrowedHostImage(123, borrowed);
+        using RenderTarget2D target = new(graphics.Device, 96, 48);
+        graphics.Device.SetRenderTarget(target);
+        canvas.BeginFrame(TimeSpan.Zero);
+        batch.Begin();
+        canvas.Image(contained, new(0, 0, 28, 32));
+        canvas.Image(cropped, new(32, 0, 28, 32));
+        canvas.Image(new UiImageSource(UiImageKind.HostArtwork, 123) { Fit = UiImageFit.CoverCentered }, new(64, 0, 28, 32));
+        batch.End();
+        graphics.Device.SetRenderTarget(null);
+        Assert.Equal(1, canvas.ImageUploadCount);
+        Assert.Equal(16 * 24 * 4, canvas.ResidentImageBytes);
+        Assert.False(borrowed.IsDisposed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Retiring_enemy_provider_is_excluded_from_low_publication_budget_only_after_commit(bool removeProvider)
+    {
+        string game = TestResources.GameDirectory;
+        using IResourceSource source = GameDataSourceFactory.Open(game);
+        ResourceService resources = new(source);
+        byte[] portraitPng = LocalizationArtworkExporter.EncodePng(new(16, 16, Enumerable.Repeat(new Rgba32(12, 34, 56), 256).ToArray()));
+        ModFile portrait = new("Memoria/mixed", ModFormat.Memoria, EnemyPortraitMods.PathFor(1), 1, () => portraitPng);
+        ModCatalogSnapshot current = new(1, [], [portrait]);
+        using GpuTestDevice graphics = new();
+        using SpriteBatch batch = new(graphics.Device);
+        using Texture2D pixel = new(graphics.Device, 1, 1);
+        pixel.SetData([Color.White]);
+        using SystemTextRenderer text = new(graphics.Device);
+        using MonoGameUiCanvas canvas = new(graphics.Device, batch, pixel, text, game, resources, findEnemyPortrait: id => EnemyPortraitMods.Find(current, id));
+        using RenderTarget2D target = new(graphics.Device, 96, 96);
+
+        void Draw(bool enemy)
+        {
+            graphics.Device.SetRenderTarget(target);
+            canvas.BeginFrame(TimeSpan.Zero);
+            batch.Begin();
+            canvas.Image(new(UiImageKind.CharacterPortrait, 0), new(0, 0, 32, 48));
+            if (enemy)
+            {
+                canvas.Image(new(UiImageKind.EnemyPortrait, 1), new(40, 0, 16, 16));
+            }
+            batch.End();
+            graphics.Device.SetRenderTarget(null);
+        }
+
+        Draw(true);
+        PixelImage enemyImage = Assert.Single(canvas.PresentedTextureImages, image => image.Width == 16 && image.Height == 16);
+        TextureSourceSnapshot face = Assert.Single(resources.CaptureTextureSourcesForImages(canvas.PresentedTextureImages));
+        PixelImage replacement = new(face.Original.Width, face.Original.Height, Enumerable.Repeat(new Rgba32(100, 120, 140), face.Original.Width * face.Original.Height).ToArray());
+        byte[] replacementPng = LocalizationArtworkExporter.EncodePng(replacement);
+        ModFile nativeFile = new("Memoria/mixed", ModFormat.Memoria, face.Target.CanonicalPath(), 2, () => replacementPng);
+        ModCatalogSnapshot next = new(2, [], removeProvider ? [nativeFile] : [nativeFile, new("Memoria/replacement", ModFormat.Memoria, portrait.RelativePath, 2, () => portraitPng)]);
+        Assert.True(NativeTextureMods.TryPrepare(next, out NativeTextureMods native, out var diagnostics, cancellationToken: TestContext.Current.CancellationToken), string.Join("; ", diagnostics.Select(item => item.Message)));
+        ResourceService.PreparedResources candidate = resources.Prepare(native);
+        long budget = canvas.ResidentImageBytes - (long)enemyImage.Width * enemyImage.Height * 4;
+        Assert.InRange(budget, 1, 64 * 1024);
+        Assert.Throws<InvalidDataException>(() => canvas.PrepareTexturePublication(candidate, candidate.TextureValues, budget, current));
+        using (TexturePublication discarded = Assert.IsType<TexturePublication>(canvas.PrepareTexturePublication(candidate, candidate.TextureValues, budget, next)))
+        {
+            Assert.Contains(enemyImage, canvas.PresentedTextureImages);
+            Assert.True(canvas.ResidentImageBytes > budget);
+        }
+        Assert.True(canvas.ResidentImageBytes > budget);
+        long uploads = canvas.ImageUploadCount;
+        Draw(true);
+        Assert.Equal(uploads, canvas.ImageUploadCount);
+        Assert.Contains(enemyImage, canvas.PresentedTextureImages);
+        using TexturePublication publication = Assert.IsType<TexturePublication>(canvas.PrepareTexturePublication(candidate, candidate.TextureValues, budget, next));
+        candidate.Commit(beforePublish: publication.Commit);
+        current = next;
+        Assert.Equal(budget, canvas.ResidentImageBytes);
+        uploads = canvas.ImageUploadCount;
+        Draw(false);
+        Assert.Equal(uploads, canvas.ImageUploadCount);
+        Assert.DoesNotContain(enemyImage, canvas.PresentedTextureImages);
+    }
+
+    [Fact]
     public void CachedPortraitAndPointerPublishAtomicallyWhileUnrelatedCardsAndHostImagesRetainOwnership()
     {
         string game = TestResources.GameDirectory;

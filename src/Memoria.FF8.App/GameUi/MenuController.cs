@@ -44,6 +44,7 @@ public sealed partial class MenuController
         RegisterShopPurchaseScreen();
         RegisterFontPickerScreen();
         RegisterAppearanceEditor();
+        RegisterTurnOrderEditor();
         RegisterQuickSaveRetentionScreen();
         RegisterGameplayTuningScreens();
         RegisterBattleLoadoutScreens();
@@ -394,6 +395,10 @@ public sealed partial class MenuController
     public void Navigate(MenuInput input)
     {
         if (!IsOpen || IsCapturingControls)
+        {
+            return;
+        }
+        if (NavigateTurnOrderEditor(input))
         {
             return;
         }

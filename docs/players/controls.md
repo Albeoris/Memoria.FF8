@@ -168,15 +168,17 @@ In **Full**, a light-blue spell name means at least one eligible enemy has a kno
 
 ## Turn order
 
-**Settings → Interface & Language → Turn order** shows an FFX-style list of the next eight turns during Turn-Based battles. It has no effect in Classic ATB.
+**Settings → Interface & Language → Turn order** is off by default. Enable it to see up to eight upcoming turns during FFVIII Turn-Based battles.
 
 - **Off** hides the list.
-- **Names** lists who acts next. Party members are white, enemies red and charging GF summons gold.
-- **Portraits** (default) also shows party and GF portraits beside their names, and enemy portraits supplied by [portrait packages](../modding/enemy-portraits.md).
+- **Names** shows a list in the **Classic** preset. Party members are white, enemies red and GF summons gold.
+- **Portraits** adds party and GF portraits beside their names in **Classic**. Mods can also supply [enemy portraits](../modding/enemy-portraits.md).
 
 Enemies that share a name are told apart with letters, such as **Bite Bug A** and **Bite Bug B**.
 
-**Turn order position** places the list in the **Top left** (default), **Top right**, **Bottom left** or **Bottom right** corner of the battle layout. Bottom corners sit above the Command menu and party list and grow upward. On widescreen displays the corners are those of the game's 4:3 battle area. The choice is stored as `BattleTurnOrderPosition`.
+With the enabled **Turn order** row selected, press the button bound to **Card** or click the configuration button. The sample battle previews both presets. **Classic** keeps a name on every row. **Compact** shows a vertical strip of portraits with a name beside the first turn and letters to distinguish identical enemies.
+
+Drag the panel to the desired position, or focus **Move panel** and tap a direction for a small step. Hold the direction to accelerate. For a portrait strip in the upper-left corner, choose **Compact**, move the panel to the top-left edge of the sample battle, then select **Apply**. **Back** discards your edits. You can also choose one of the four corners directly with **Turn order position**. During battle the panel makes room for command windows, target selection and party vitals.
 
 While you choose a target, the list marks that combatant's upcoming turns with a gold tint and bar, so you can see how often the enemy or ally you are aiming at will act. Group targets mark every combatant in the group, and Double or Triple casts keep the targets already picked marked.
 

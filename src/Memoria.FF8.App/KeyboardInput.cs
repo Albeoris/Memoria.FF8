@@ -92,6 +92,7 @@ internal sealed class KeyboardInput
     internal int MenuHorizontalHeld { get; private set; }
     internal int MenuHorizontalAction { get; private set; }
     internal int MenuVerticalPressed { get; private set; }
+    internal int MenuVerticalHeld { get; private set; }
     internal TimeSpan SampleTime { get; private set; }
     internal MenuNavigationOwner? RetainedMenuOwner { get; set; }
     public bool UiDetailRequested { get; private set; }
@@ -205,6 +206,7 @@ internal sealed class KeyboardInput
         MenuHorizontalAction = 0;
         MenuHorizontalHeld = 0;
         MenuVerticalPressed = 0;
+        MenuVerticalHeld = 0;
         horizontalRepeat.Reset();
         verticalRepeat.Reset();
     }
@@ -216,6 +218,7 @@ internal sealed class KeyboardInput
         MenuHorizontalPressed = 0;
         MenuHorizontalAction = 0;
         MenuVerticalPressed = 0;
+        MenuVerticalHeld = 0;
         MenuHorizontalHeld = 0;
     }
 
@@ -349,6 +352,7 @@ internal sealed class KeyboardInput
         int horizontalHeld = (rightHeld || stickHorizontal > 0 ? 1 : 0) - (leftHeld || stickHorizontal < 0 ? 1 : 0);
         int verticalHeld = (downHeld || stickVertical > 0 ? 1 : 0) - (upHeld || stickVertical < 0 ? 1 : 0);
         MenuHorizontalHeld = NativeButtonsOwnInput ? 0 : horizontalHeld;
+        MenuVerticalHeld = NativeButtonsOwnInput ? 0 : verticalHeld;
         int horizontalNavigation = horizontalRepeat.Update(MenuHorizontalHeld, sampleTime);
         int verticalNavigation = verticalRepeat.Update(NativeButtonsOwnInput ? 0 : verticalHeld, sampleTime);
         MenuHorizontalPressed = horizontalRepeat.Pressed;

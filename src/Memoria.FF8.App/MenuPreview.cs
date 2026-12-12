@@ -383,12 +383,12 @@ internal static partial class MenuPreview
         }
         else
         {
-            UiPreferences preferences = new() { TextScale = textScale, UiFontSize = fontSize, MenuPresentation = presentation };
+            UiPreferences preferences = new() { TextScale = textScale, UiFontSize = fontSize, MenuPresentation = presentation, BattleTurnOrder = screen == "turn-order-editor" ? BattleTurnOrderMode.Portraits : BattleTurnOrderMode.Off };
             if (!NativeMenuRuleMods.TryPrepare(mods.Catalog, out NativeMenuRuleMods menuMods, out IReadOnlyList<ModDiagnostic> ruleDiagnostics))
             {
                 throw new InvalidDataException(string.Join(" ", ruleDiagnostics.Select(issue => issue.Message)));
             }
-            MenuData? liveData = null;
+            MenuData? liveData = screen == "turn-order-editor" ? MenuDemoData.Create() : null;
             GameState? previewState = null;
             if (statePath is not null)
             {
@@ -425,7 +425,11 @@ internal static partial class MenuPreview
             }
             else
             {
-                menus.Open(screen == "debug-gameplay-rules" ? "debug-room" : screen, liveData is null);
+                menus.Open(screen == "debug-gameplay-rules" ? "debug-room" : screen == "turn-order-editor" ? "config-interface" : screen, liveData is null);
+                if (screen == "turn-order-editor")
+                {
+                    menus.OpenTurnOrderEditor();
+                }
             }
             if (screen == "debug-gameplay-rules")
             {

@@ -286,6 +286,7 @@ internal sealed partial class BattleHudElement : UiElement
     {
         if (party.Count <= 4)
         {
+            AddTurnOrderWindow(new(500, 516, 448, 156));
             foreach ((BattleCombatant actor, BattleHudPartyRow row) in VisiblePartyRows(party))
             {
                 DrawPartyMember(canvas, theme, actor, row, compactParty, selectedActor, canAttack);
@@ -479,6 +480,7 @@ internal sealed partial class BattleHudElement : UiElement
         drawnPartyIds = ids;
         drawnPartyLayout = layout;
         drewExpandedParty = true;
+        AddTurnOrderWindow(partyList.Panel);
 
         foreach (int index in partyList.VisibleIndices())
         {

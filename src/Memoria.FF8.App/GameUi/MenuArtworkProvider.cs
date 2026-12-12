@@ -134,6 +134,7 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             UiImageKind.ControllerButton => Portraits.GetControllerButtonIcon(source.Id),
             UiImageKind.SilverCrest => silverCrest ??= ReadSilverCrest(),
             UiImageKind.Meteor => meteor ??= ReadMeteor(),
+            UiImageKind.TurnOrderPreview => ReadTurnOrderPreview(),
             UiImageKind.SystemTimerDigit => ReadTimerDigit(source.Id),
             UiImageKind.StatusSymbol => BattleStatusSymbolArtwork.Read((NativeStatusId)source.Id),
             UiImageKind.CharacterPortrait => Portraits.GetCharacterPortrait(source.Id),
@@ -195,6 +196,27 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             {
                 int index = (y * image.Width + x) * 4;
                 image[x, y] = new Rgba32(pixels[index], pixels[index + 1], pixels[index + 2], pixels[index + 3]);
+            }
+        }
+        return image;
+    }
+
+    private static readonly Lazy<PixelImage> TurnOrderPreviewImage = new(DecodeTurnOrderPreview);
+
+    internal static PixelImage ReadTurnOrderPreview() => TurnOrderPreviewImage.Value;
+
+    private static PixelImage DecodeTurnOrderPreview()
+    {
+        using Stream stream = typeof(MenuArtworkProvider).Assembly.GetManifestResourceStream("Memoria.Artwork.TurnOrderPreview.jpg") ?? throw new InvalidOperationException("The embedded turn order preview is missing.");
+        using SkiaSharp.SKBitmap bitmap = SkiaSharp.SKBitmap.Decode(stream) ?? throw new InvalidDataException("The embedded turn order preview is invalid.");
+        SkiaSharp.SKColor[] pixels = bitmap.Pixels;
+        PixelImage image = new(bitmap.Width, bitmap.Height);
+        for (int y = 0; y < bitmap.Height; y++)
+        {
+            for (int x = 0; x < bitmap.Width; x++)
+            {
+                SkiaSharp.SKColor color = pixels[y * bitmap.Width + x];
+                image[x, y] = new Rgba32(color.Red, color.Green, color.Blue, color.Alpha);
             }
         }
         return image;

@@ -93,6 +93,7 @@ internal sealed class BattleHudOpeningResources
 
         public void Image(UiImageSource source, UiRect bounds)
         {
+            source = source.GetTextureIdentity();
             if (!resources.Images.Contains(source))
             {
                 resources.Images.Add(source);

@@ -151,6 +151,10 @@ public sealed partial class MenuController
             }
             bool enabled = unavailableReason is null;
             string description = LocalizeSettingHelp(setting.Id, setting.Description);
+            if (setting.Id == "Turn order position" && FontPreferences.BattleTurnOrderX.HasValue)
+            {
+                description = TurnOrderText("custom-position-help", "Custom placement is active. Choose any corner to replace it, or use Configure turn order to move the panel.") + " " + description;
+            }
             if (setting.Id is "UI font" or "Dialogue font")
             {
                 description = FontDisplayValue(setting.Id) + ". " + description;
@@ -354,6 +358,18 @@ public sealed partial class MenuController
                 SelectedIndex = Math.Max(0, Array.IndexOf(setting.Values, current)),
                 SelectionChanged = selected => ApplySettingsValue(entry, setting.Values[selected])
             };
+            if (setting.Id == "Turn order position" && FontPreferences.BattleTurnOrderX.HasValue)
+            {
+                choice.Items = new[] { TurnOrderText("custom-position", "Custom placement") }.Concat(choice.Items).ToArray();
+                choice.SelectedIndex = 0;
+                choice.SelectionChanged = selected =>
+                {
+                    if (selected > 0)
+                    {
+                        ApplySettingsValue(entry, setting.Values[selected - 1]);
+                    }
+                };
+            }
             int hardcore = Array.IndexOf(setting.Values, "Hardcore");
             if (setting.Id == "Difficulty" && current == "Hardcore" && hardcore >= 0)
             {

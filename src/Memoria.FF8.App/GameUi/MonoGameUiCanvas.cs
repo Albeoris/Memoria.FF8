@@ -163,6 +163,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
 
     internal void PreloadBattleIcon(UiImageSource source)
     {
+        source = source.GetTextureIdentity();
         if (artwork.FindPreparedBattleIcon(source) is { } image && (long)image.Width * image.Height <= 256 * 1024)
         {
             _ = GetImage(source, image);
@@ -275,6 +276,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
 
     private Texture2D GetImage(UiImageSource source, PixelImage? prepared = null)
     {
+        source = source.GetTextureIdentity();
         if (source.Kind is UiImageKind.Weapon or UiImageKind.WeaponVariant)
         {
             if (weaponIconAtlas is null)
@@ -372,7 +374,8 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         opacity *= source.Opacity / 255f;
         bool flipHorizontal = source.FlipHorizontal;
         UiAlignment horizontalAlignment = source.HorizontalAlignment;
-        source = source with { Opacity = 255, FlipHorizontal = false, HorizontalAlignment = UiAlignment.Center };
+        UiImageFit fit = source.Fit;
+        source = source.GetTextureIdentity();
         if (bounds.IsEmpty)
         {
             return;
@@ -383,7 +386,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
             presentedTextureImages.Add(presented);
         }
         Rectangle artworkBounds = source.Kind is UiImageKind.Weapon or UiImageKind.WeaponVariant ? WeaponIconAtlas.Bounds(source) : texture.Bounds;
-        UiRect destination = stretch || source.Kind == UiImageKind.Magazine ? bounds : UiImage.Fit(bounds, artworkBounds.Width, artworkBounds.Height, horizontalAlignment);
+        UiRect destination = stretch || source.Kind == UiImageKind.Magazine ? bounds : fit == UiImageFit.CoverCentered ? UiImage.CoverCentered(bounds, artworkBounds.Width, artworkBounds.Height) : UiImage.Fit(bounds, artworkBounds.Width, artworkBounds.Height, horizontalAlignment);
         Rectangle clip = Rectangle.Intersect(RectangleFor(bounds), CurrentClip);
         Vector2 scale = new(destination.Width / artworkBounds.Width, destination.Height / artworkBounds.Height);
         int left = Math.Clamp((int)MathF.Ceiling((clip.Left - destination.X) / scale.X), 0, artworkBounds.Width);

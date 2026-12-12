@@ -3,6 +3,7 @@ using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.App.Tests;
 
+[Trait("Category", "GameplayRegression")]
 public sealed class BattleTurnOrderLayoutTests
 {
     [Theory]
@@ -10,67 +11,32 @@ public sealed class BattleTurnOrderLayoutTests
     [InlineData(BattleTurnOrderPosition.TopRight, 732, 12)]
     [InlineData(BattleTurnOrderPosition.BottomLeft, 12, 304)]
     [InlineData(BattleTurnOrderPosition.BottomRight, 732, 304)]
-    public void Each_corner_keeps_a_margin_and_bottom_corners_grow_upward(BattleTurnOrderPosition position, float x, float top)
+    public void Legacy_corners_remain_inside_the_viewport(BattleTurnOrderPosition position, float x, float y)
     {
-        (float actualX, float actualTop) = BattleTurnOrderLayout.Origin(position, 200);
-        Assert.Equal(x, actualX);
-        Assert.Equal(top, actualTop);
+        UiRect panel = BattleTurnOrderLayout.Place(new(0, 0, 960, 672), new(216, 200), position, null, null, [])!.Value;
+        Assert.Equal(new UiRect(x, y, 216, 200), panel);
     }
 
     [Theory]
-    [InlineData(BattleTurnOrderPosition.BottomLeft)]
-    [InlineData(BattleTurnOrderPosition.BottomRight)]
-    public void Bottom_corners_stay_above_the_command_menu_and_party_list(BattleTurnOrderPosition position)
+    [InlineData(0, 0, 0, 0)]
+    [InlineData(1, 1, 1504, 880)]
+    [InlineData(0.5, 0.5, 752, 440)]
+    public void Coordinates_use_the_complete_widescreen_viewport(double x, double y, float expectedX, float expectedY)
     {
-        foreach (float height in new[] { 60f, 200f, 300f })
-        {
-            (_, float top) = BattleTurnOrderLayout.Origin(position, height);
-            Assert.True(top + height <= 516, "The panel must end above the Command menu at y 516.");
-        }
-        // A panel taller than the space above them stops at the top margin instead of leaving the screen.
-        Assert.Equal(12, BattleTurnOrderLayout.Origin(position, 600).Top);
-    }
-
-    [Theory]
-    [InlineData(BattleTurnOrderPosition.TopLeft)]
-    [InlineData(BattleTurnOrderPosition.TopRight)]
-    public void Top_corners_move_below_a_wide_battle_message(BattleTurnOrderPosition position)
-    {
-        UiRect message = new(40, 12, 880, 60);
-        (float x, float top) = BattleTurnOrderLayout.Place(position, 200, [message]);
-        Assert.Equal(message.Bottom + BattleTurnOrderLayout.Gap, top);
-        Assert.Equal(BattleTurnOrderLayout.Origin(position, 200).X, x);
-        // A short message in the middle leaves the corners where they are.
-        Assert.Equal(BattleTurnOrderLayout.Origin(position, 200), BattleTurnOrderLayout.Place(position, 200, [new UiRect(300, 12, 360, 60)]));
+        UiRect panel = BattleTurnOrderLayout.Place(new(0, 0, 1720, 1080), new(216, 200), BattleTurnOrderPosition.TopLeft, x, y, [])!.Value;
+        Assert.Equal(new UiRect(expectedX, expectedY, 216, 200), panel);
     }
 
     [Fact]
-    public void Bottom_corners_move_above_the_target_window()
+    public void Placement_searches_both_axes_and_never_clamps_back_into_controls()
     {
-        // Target help panel at the left from y 453, target list at the right.
-        UiRect help = new(54, 453, 440, 51);
-        UiRect targets = new(560, 420, 374, 240);
-        (_, float left) = BattleTurnOrderLayout.Place(BattleTurnOrderPosition.BottomLeft, 200, [help, targets]);
-        Assert.Equal(help.Y - BattleTurnOrderLayout.Gap - 200, left);
-        (_, float right) = BattleTurnOrderLayout.Place(BattleTurnOrderPosition.BottomRight, 200, [help, targets]);
-        Assert.Equal(targets.Y - BattleTurnOrderLayout.Gap - 200, right);
-        // Without a target window the corners stay put.
-        Assert.Equal(BattleTurnOrderLayout.Origin(BattleTurnOrderPosition.BottomLeft, 200), BattleTurnOrderLayout.Place(BattleTurnOrderPosition.BottomLeft, 200, []));
+        UiRect screen = new(0, 0, 960, 672);
+        UiRect[] windows = [new(0, 0, 300, 400), new(0, 516, 960, 156)];
+        UiRect panel = BattleTurnOrderLayout.Place(screen, new(216, 240), BattleTurnOrderPosition.TopLeft, 0, 0, windows)!.Value;
+        Assert.True(panel.X >= 306);
+        Assert.All(windows, window => Assert.False(Intersects(window, panel)));
+        Assert.Null(BattleTurnOrderLayout.Place(screen, new(216, 240), BattleTurnOrderPosition.TopLeft, 0, 0, [screen]));
     }
 
-    [Fact]
-    public void A_panel_without_room_stops_at_the_layout_edge()
-    {
-        (_, float top) = BattleTurnOrderLayout.Place(BattleTurnOrderPosition.BottomLeft, 300, [new UiRect(0, 100, 960, 404)]);
-        Assert.Equal(BattleTurnOrderLayout.Margin, top);
-        (_, float pushed) = BattleTurnOrderLayout.Place(BattleTurnOrderPosition.TopLeft, 300, [new UiRect(0, 0, 960, 400)]);
-        Assert.Equal(BattleTurnOrderLayout.BottomEdge - 300, pushed);
-    }
-
-    [Fact]
-    public void Right_corners_end_inside_the_layout()
-    {
-        (float x, _) = BattleTurnOrderLayout.Origin(BattleTurnOrderPosition.TopRight, 100);
-        Assert.Equal(BattleTurnOrderLayout.LayoutWidth - BattleTurnOrderLayout.Margin, x + BattleTurnOrderLayout.Width);
-    }
+    internal static bool Intersects(UiRect a, UiRect b) => !a.IsEmpty && !b.IsEmpty && a.X < b.Right && a.Right > b.X && a.Y < b.Bottom && a.Bottom > b.Y;
 }

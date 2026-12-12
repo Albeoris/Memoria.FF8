@@ -53,12 +53,12 @@ public sealed partial class MenuController
         }
         bool modWorkspace = UsesModWorkspaceLayout;
         bool classicJunction = IsClassicJunctionScreen;
-        var root = new UiPanel { Id = "menu-root", DrawBackground = false, Padding = IsItemImageOpen || classicJunction ? 0 : modWorkspace ? 8 : IsJunctionDashboard || IsBattleLoadoutEditor ? 16 : PresentationProvider.Padding(this), CaptionHeight = 0 };
+        var root = new UiPanel { Id = "menu-root", DrawBackground = false, Padding = IsItemImageOpen || IsTurnOrderEditor || classicJunction ? 0 : modWorkspace ? 8 : IsJunctionDashboard || IsBattleLoadoutEditor ? 16 : PresentationProvider.Padding(this), CaptionHeight = 0 };
         var anchored = new UiAnchorPanel { Padding = classicJunction ? new UiThickness(60, 45) : default };
         root.Children.Add(anchored);
         if (ScreenId != NativeTutorialNotice.Screen)
         {
-            anchored.Children.Add(classicJunction ? BuildClassicJunctionStage() : IsJunctionDashboard ? BuildJunctionDashboard() : IsBattleLoadoutEditor ? BuildBattleLoadoutView() : IsPlayerWorkspaceScreen ? BuildPlayerSettingsWorkspace() : IsDebugWorkspaceScreen ? BuildDebugWorkspacePage() : IsDebugDrilldownScreen ? BuildDebugDrilldownWorkspace() : IsResponsiveSpecializedSettingsScreen ? BuildResponsiveSpecializedSettingsScreen() : PresentationProvider is IMenuViewComposition composition ? composition.Compose(this, viewInputs) : PresentationProvider.Compose(this));
+            anchored.Children.Add(IsTurnOrderEditor ? BuildTurnOrderEditor() : classicJunction ? BuildClassicJunctionStage() : IsJunctionDashboard ? BuildJunctionDashboard() : IsBattleLoadoutEditor ? BuildBattleLoadoutView() : IsPlayerWorkspaceScreen ? BuildPlayerSettingsWorkspace() : IsDebugWorkspaceScreen ? BuildDebugWorkspacePage() : IsDebugDrilldownScreen ? BuildDebugDrilldownWorkspace() : IsResponsiveSpecializedSettingsScreen ? BuildResponsiveSpecializedSettingsScreen() : PresentationProvider is IMenuViewComposition composition ? composition.Compose(this, viewInputs) : PresentationProvider.Compose(this));
         }
         if (IsJunctionDashboard && BuildJunctionTransferModal() is { } junctionModal)
         {
@@ -68,7 +68,7 @@ public sealed partial class MenuController
         {
             anchored.Children.Add(tutorialMessage);
         }
-        bool useModViewport = UsesSettingsWorkspace || modWorkspace;
+        bool useModViewport = UsesSettingsWorkspace || modWorkspace || IsTurnOrderEditor;
         UiViewportMode viewportMode = IsItemImageOpen || IsGuardianAbilityEditor || useModViewport ? UiViewportMode.Expand : classicJunction || IsBattleLoadoutEditor || ScreenId == "magazine" ? UiViewportMode.Fit : PresentationProvider.ViewportMode;
         _view = new UiView(root) { ViewportMode = viewportMode, DesignWidth = classicJunction ? ClassicJunctionDesignWidth : modWorkspace ? Math.Min(1280, junctionViewportWidth) : useModViewport || IsBattleLoadoutEditor ? 1280 : PresentationProvider.DesignWidth(this), DesignHeight = classicJunction ? ClassicJunctionDesignHeight : modWorkspace ? Math.Min(720, junctionViewportHeight) : useModViewport || IsBattleLoadoutEditor ? 720 : PresentationProvider.DesignHeight(this), Cancel = Back };
         _view.Resize(useModViewport ? junctionViewportWidth : _view.DesignWidth, useModViewport ? junctionViewportHeight : _view.DesignHeight);

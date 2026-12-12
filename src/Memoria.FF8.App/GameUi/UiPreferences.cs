@@ -33,7 +33,10 @@ internal sealed partial record UiPreferences
     public bool ShowBattleHpGauges { get; init; }
     public bool HighlightBattleHpChanges { get; init; }
     public BattleScanHintMode BattleScanHints { get; init; } = BattleScanHintMode.Targets;
-    public BattleTurnOrderMode BattleTurnOrder { get; init; } = BattleTurnOrderMode.Portraits;
+    public BattleTurnOrderMode BattleTurnOrder { get; init; } = BattleTurnOrderMode.Off;
+    public BattleTurnOrderPreset BattleTurnOrderPreset { get; init; } = BattleTurnOrderPreset.Classic;
+    public double? BattleTurnOrderX { get; init; }
+    public double? BattleTurnOrderY { get; init; }
     public BattleTurnOrderPosition BattleTurnOrderPosition { get; init; } = BattleTurnOrderPosition.TopLeft;
     public BattleAtbGaugeMode BattleAtbGauges { get; init; } = BattleAtbGaugeMode.On;
     public int FieldFps { get; init; } = 60;
@@ -288,6 +291,19 @@ internal sealed partial record UiPreferences
             };
             return this with { BattleTurnOrder = mode };
         }
+        if (key == "Turn order layout")
+        {
+            string[] parts = value.Split('|');
+            if (parts.Length != 3 || !Enum.TryParse(parts[0], out BattleTurnOrderPreset preset) || !Enum.IsDefined(preset))
+            {
+                throw new ArgumentException("Turn order layout requires a preset and normalized coordinates.");
+            }
+            double? x = parts[1] == "" ? null : double.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
+            double? y = parts[2] == "" ? null : double.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture);
+            UiPreferences result = this with { BattleTurnOrderPreset = preset, BattleTurnOrderX = x, BattleTurnOrderY = y };
+            result.Validate();
+            return result;
+        }
         if (key == "Turn order position")
         {
             BattleTurnOrderPosition position = value switch
@@ -298,7 +314,7 @@ internal sealed partial record UiPreferences
                 nameof(BattleTurnOrderPosition.BottomRight) => BattleTurnOrderPosition.BottomRight,
                 _ => throw new ArgumentException("Turn order position requires TopLeft, TopRight, BottomLeft or BottomRight.")
             };
-            return this with { BattleTurnOrderPosition = position };
+            return this with { BattleTurnOrderPosition = position, BattleTurnOrderX = null, BattleTurnOrderY = null };
         }
         if (key == "ATB gauges")
         {
@@ -719,6 +735,10 @@ internal sealed partial record UiPreferences
         {
             throw new InvalidDataException("Invalid turn order mode.");
         }
+        if (!Enum.IsDefined(BattleTurnOrderPreset) || BattleTurnOrderX.HasValue != BattleTurnOrderY.HasValue || BattleTurnOrderX is { } x && (!double.IsFinite(x) || x < 0 || x > 1) || BattleTurnOrderY is { } y && (!double.IsFinite(y) || y < 0 || y > 1))
+        {
+            throw new InvalidDataException("Invalid turn order layout.");
+        }
         if (!Enum.IsDefined(BattleTurnOrderPosition))
         {
             throw new InvalidDataException("Invalid turn order position.");
@@ -805,4 +825,10 @@ public enum GameTextLayoutMode
 {
     Adaptive,
     OriginalCompatible
+}
+
+public enum BattleTurnOrderPreset
+{
+    Classic,
+    Compact
 }

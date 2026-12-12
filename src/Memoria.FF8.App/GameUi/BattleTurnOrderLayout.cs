@@ -2,54 +2,65 @@ using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
 
-/// <summary>Places the turn order panel in a corner of the 960 x 720 battle layout.</summary>
+/// <summary>Places a turn order panel within the complete viewport and outside measured battle controls.</summary>
 internal static class BattleTurnOrderLayout
 {
-    public const float LayoutWidth = 960;
+    /// <summary>Finds the nearest unobstructed screen-space location. Returns null when no panel fits.</summary>
+    public static UiRect? Place(UiRect screen, UiSize size, BattleTurnOrderPosition position, double? normalizedX, double? normalizedY, IReadOnlyList<UiRect> windows, float scale = 1)
+    {
+        float width = size.Width;
+        float height = size.Height;
+        if (width > screen.Width || height > screen.Height)
+        {
+            return null;
+        }
+        bool right = position is BattleTurnOrderPosition.TopRight or BattleTurnOrderPosition.BottomRight;
+        bool bottom = position is BattleTurnOrderPosition.BottomLeft or BattleTurnOrderPosition.BottomRight;
+        float x = normalizedX is { } nx ? screen.X + (screen.Width - width) * (float)Math.Clamp(nx, 0, 1) : right ? screen.Right - width - Margin * scale : screen.X + Margin * scale;
+        float y = normalizedY is { } ny ? screen.Y + (screen.Height - height) * (float)Math.Clamp(ny, 0, 1) : bottom ? screen.Y + Math.Min(screen.Height - height - Margin * scale, BottomEdge * scale - height) : screen.Y + Margin * scale;
+        x = Math.Clamp(x, screen.X, screen.Right - width);
+        y = Math.Clamp(y, screen.Y, screen.Bottom - height);
+        UiRect requested = new(x, y, width, height);
+        bool Clear(UiRect candidate) => !windows.Any(window => !window.IsEmpty && window.X < candidate.Right && window.Right > candidate.X && window.Y < candidate.Bottom && window.Bottom > candidate.Y);
+        if (Clear(requested))
+        {
+            return requested;
+        }
+        List<float> xs = [x, screen.X, screen.Right - width];
+        List<float> ys = [y, screen.Y, screen.Bottom - height];
+        foreach (UiRect window in windows)
+        {
+            xs.Add(window.X - width - Gap * scale);
+            xs.Add(window.Right + Gap * scale);
+            ys.Add(window.Y - height - Gap * scale);
+            ys.Add(window.Bottom + Gap * scale);
+        }
+        UiRect? best = null;
+        float bestDistance = float.PositiveInfinity;
+        foreach (float candidateX in xs)
+        {
+            foreach (float candidateY in ys)
+            {
+                UiRect candidate = new(candidateX, candidateY, width, height);
+                if (candidate.X < screen.X || candidate.Y < screen.Y || candidate.Right > screen.Right || candidate.Bottom > screen.Bottom || !Clear(candidate))
+                {
+                    continue;
+                }
+                float distance = (candidateX - x) * (candidateX - x) + (candidateY - y) * (candidateY - y);
+                if (distance < bestDistance)
+                {
+                    best = candidate;
+                    bestDistance = distance;
+                }
+            }
+        }
+        return best;
+    }
+
     public const float Margin = 12;
-    public const float Width = 216;
     // Bottom corners stack above the Command menu (y 516) and the party list (y 528) and grow upward.
     public const float BottomEdge = 504;
     // Space kept between the panel and a window it moves away from.
     public const float Gap = 6;
 
-    public static (float X, float Top) Origin(BattleTurnOrderPosition position, float height) => position switch
-    {
-        BattleTurnOrderPosition.TopLeft => (Margin, Margin),
-        BattleTurnOrderPosition.TopRight => (LayoutWidth - Margin - Width, Margin),
-        BattleTurnOrderPosition.BottomLeft => (Margin, Math.Max(Margin, BottomEdge - height)),
-        BattleTurnOrderPosition.BottomRight => (LayoutWidth - Margin - Width, Math.Max(Margin, BottomEdge - height)),
-        _ => throw new ArgumentOutOfRangeException(nameof(position))
-    };
-
-    /// <summary>
-    /// Places the panel in its corner, then moves it away from the measured battle windows drawn this frame (layout
-    /// coordinates): top corners move below a window such as the battle message, bottom corners move above one such as
-    /// the target window. When no room is left the panel stops at the layout edge.
-    /// </summary>
-    public static (float X, float Top) Place(BattleTurnOrderPosition position, float height, IReadOnlyList<UiRect> windows)
-    {
-        ArgumentNullException.ThrowIfNull(windows);
-        (float x, float top) = Origin(position, height);
-        bool fromBottom = position is BattleTurnOrderPosition.BottomLeft or BattleTurnOrderPosition.BottomRight;
-        // Each move goes one way only, so a window can push the panel at most once.
-        for (int pass = 0; pass <= windows.Count; pass++)
-        {
-            bool moved = false;
-            foreach (UiRect window in windows)
-            {
-                if (window.IsEmpty || window.Right <= x || window.X >= x + Width || window.Bottom <= top || window.Y >= top + height)
-                {
-                    continue;
-                }
-                top = fromBottom ? window.Y - Gap - height : window.Bottom + Gap;
-                moved = true;
-            }
-            if (!moved)
-            {
-                break;
-            }
-        }
-        return (x, Math.Clamp(top, Margin, Math.Max(Margin, BottomEdge - height)));
-    }
 }

@@ -14,6 +14,12 @@ public sealed partial class MenuController
 
     private UiElement? BuildOptionPreview(string id, List<SettingsAction> actions)
     {
+        if (id == "Turn order" && ConfigValue(id) != nameof(BattleTurnOrderMode.Off) && !Ff7Settings)
+        {
+            var action = new SettingsAction(TurnOrderText("configure", "Configure turn order…"), OpenTurnOrderEditor);
+            actions.Add(action);
+            return SettingsCommand("turn-order-configure", action.Label, action.Invoke);
+        }
         if (id == "Texture filtering")
         {
             return BuildBattleTextureComparison(id);

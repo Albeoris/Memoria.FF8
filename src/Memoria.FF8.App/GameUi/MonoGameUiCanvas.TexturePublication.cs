@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Resources;
+using Memoria.FF8.Mods;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -13,8 +14,9 @@ internal sealed partial class MonoGameUiCanvas
     private readonly ConcurrentQueue<Texture2D> retiredUiPublicationTextures = new();
     private readonly Dictionary<UiImageSource, (string Package, string Path, long Revision)> itemImageVersions = [];
     internal long ImageUploadCount { get; private set; }
+    internal long ResidentImageBytes => images.Values.Sum(texture => (long)texture.Width * texture.Height * 4);
 
-    internal TexturePublication? PrepareTexturePublication(ResourceService.PreparedResources prepared, IReadOnlyDictionary<TextureKey, TextureValue> changed, long maximumBytes = 256L * 1024 * 1024)
+    internal TexturePublication? PrepareTexturePublication(ResourceService.PreparedResources prepared, IReadOnlyDictionary<TextureKey, TextureValue> changed, long maximumBytes = 256L * 1024 * 1024, ModCatalogSnapshot? catalog = null)
     {
         DrainUiPublicationTextures();
         if (resources is null)
@@ -22,15 +24,13 @@ internal sealed partial class MonoGameUiCanvas
             return null;
         }
         long nextGeneration = resources.CatalogGeneration + 1;
-        if (changed.Count == 0)
-        {
-            return new TexturePublication(() => artworkGeneration = nextGeneration, () => { });
-        }
+        var retiring = images.Where(pair => pair.Key.Kind == UiImageKind.EnemyPortrait && catalog is not null && itemImageVersions.TryGetValue(pair.Key, out var previous) && previous != ModImageVersion(EnemyPortraitMods.Find(catalog, pair.Key.Id))).ToArray();
+        HashSet<UiImageSource> retiringSources = retiring.Select(pair => pair.Key).ToHashSet();
         bool Affected(PixelImage image) => resources.CaptureTextureSourcesForImages([image]).Any(snapshot => changed.ContainsKey(snapshot.Context.Key));
-        var affected = imageSources.Where(pair => images.ContainsKey(pair.Key) && Affected(pair.Value)).ToArray();
+        var affected = imageSources.Where(pair => images.ContainsKey(pair.Key) && !retiringSources.Contains(pair.Key) && Affected(pair.Value)).ToArray();
         bool replacePaper = paper is not null && paperSourceHandle is not null && changed.ContainsKey(PaperSourceKey);
         bool replacePointer = menuPointer is not null && pointerSource is not null && Affected(pointerSource);
-        if (affected.Length == 0 && !replacePointer && !replacePaper)
+        if (affected.Length == 0 && !replacePointer && !replacePaper && retiring.Length == 0)
         {
             return new TexturePublication(() => artworkGeneration = nextGeneration, () => { });
         }
@@ -45,7 +45,7 @@ internal sealed partial class MonoGameUiCanvas
         TextureValue? stagedPaperValue = null;
         UiColor stagedPaperColor = default;
         HashSet<UiImageSource> replaced = affected.Select(pair => pair.Key).ToHashSet();
-        long prospectiveBytes = images.Where(pair => !replaced.Contains(pair.Key)).Sum(pair => (long)pair.Value.Width * pair.Value.Height * 4) + (!replacePointer && menuPointer is not null ? (long)menuPointer.Width * menuPointer.Height * 4 : 0) + (!replacePaper && paper is not null ? (long)paper.Width * paper.Height * 4 : 0);
+        long prospectiveBytes = images.Where(pair => !replaced.Contains(pair.Key) && !retiringSources.Contains(pair.Key)).Sum(pair => (long)pair.Value.Width * pair.Value.Height * 4) + (!replacePointer && menuPointer is not null ? (long)menuPointer.Width * menuPointer.Height * 4 : 0) + (!replacePaper && paper is not null ? (long)paper.Width * paper.Height * 4 : 0);
 
         void BindProvenance(PixelImage image)
         {
@@ -117,6 +117,13 @@ internal sealed partial class MonoGameUiCanvas
         }
         return new TexturePublication(() =>
         {
+            foreach (var retired in retiring)
+            {
+                if (!images.TryGetValue(retired.Key, out Texture2D? current) || !ReferenceEquals(current, retired.Value))
+                {
+                    throw new InvalidOperationException("The UI portrait cache changed during preparation; prepare the current generation again.");
+                }
+            }
             foreach (var candidate in candidates)
             {
                 if (!images.TryGetValue(candidate.Source, out Texture2D? current) || !ReferenceEquals(current, candidate.Previous))
@@ -131,6 +138,13 @@ internal sealed partial class MonoGameUiCanvas
             if (replacePaper && !ReferenceEquals(paper, previousPaper))
             {
                 throw new InvalidOperationException("The magazine paper changed during preparation; prepare the current generation again.");
+            }
+            foreach (var retired in retiring)
+            {
+                images.Remove(retired.Key);
+                imageSources.Remove(retired.Key);
+                itemImageVersions.Remove(retired.Key);
+                retiredUiPublicationTextures.Enqueue(retired.Value);
             }
             foreach (var candidate in candidates)
             {
@@ -170,6 +184,11 @@ internal sealed partial class MonoGameUiCanvas
         });
     }
 
+    private static (string Package, string Path, long Revision) ModImageVersion(ModFile? file)
+    {
+        return (file?.PackageId ?? "", file?.RelativePath ?? "", file?.Revision ?? -1);
+    }
+
     private void DrainUiPublicationTextures()
     {
         while (retiredUiPublicationTextures.TryDequeue(out Texture2D? texture))
@@ -192,7 +211,7 @@ internal sealed partial class MonoGameUiCanvas
         foreach (UiImageSource source in itemImageVersions.Keys.ToArray())
         {
             var file = source.Kind == UiImageKind.ItemUseImage ? findItemUseImage?.Invoke(source.Id) : findEnemyPortrait?.Invoke(source.Id);
-            var current = (file?.PackageId ?? "", file?.RelativePath ?? "", file?.Revision ?? -1);
+            var current = ModImageVersion(file);
             if (itemImageVersions[source] == current)
             {
                 continue;
@@ -216,7 +235,7 @@ internal sealed partial class MonoGameUiCanvas
             return;
         }
         var file = source.Kind == UiImageKind.ItemUseImage ? findItemUseImage?.Invoke(source.Id) : findEnemyPortrait?.Invoke(source.Id);
-        var current = (file?.PackageId ?? "", file?.RelativePath ?? "", file?.Revision ?? -1);
+        var current = ModImageVersion(file);
         if (itemImageVersions.TryGetValue(source, out var previous) && previous != current && images.Remove(source, out Texture2D? texture))
         {
             texture.Dispose();

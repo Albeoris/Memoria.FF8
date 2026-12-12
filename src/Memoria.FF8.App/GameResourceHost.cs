@@ -120,7 +120,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
             ? classic.CaptureIndependentReaderFactory()
             : null;
     }
-    public Func<ResourceService.PreparedResources, TexturePublication>? PrepareTexturePublication { get; set; }
+    public Func<ResourceService.PreparedResources, ModCatalogSnapshot, TexturePublication>? PrepareTexturePublication { get; set; }
     public ItemOverrideMods ItemOverrides { get; private set; } = ItemOverrideMods.Empty;
     public ModRuntime Mods { get; }
     public GuardianForceAbilityMods GuardianForceMods { get; private set; } = GuardianForceAbilityMods.Empty;
@@ -773,7 +773,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         }
         candidate.Finish = prepared =>
         {
-            TexturePublication? texturePublication = PrepareTexturePublication?.Invoke(prepared);
+            TexturePublication? texturePublication = PrepareTexturePublication?.Invoke(prepared, catalog);
             return new ModPreparationResult(true, usable, diagnostics, () =>
             {
                 System.Diagnostics.Stopwatch publicationClock = System.Diagnostics.Stopwatch.StartNew();

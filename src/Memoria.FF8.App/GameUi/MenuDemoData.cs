@@ -109,7 +109,7 @@ public static class MenuDemoData
             data.Settings[setting.Id] = setting.Values[0];
         }
         data.Settings["Scan hints"] = nameof(BattleScanHintMode.Targets);
-        data.Settings["Turn order"] = nameof(BattleTurnOrderMode.Portraits);
+        data.Settings["Turn order"] = nameof(BattleTurnOrderMode.Off);
         data.Settings["Turn order position"] = nameof(BattleTurnOrderPosition.TopLeft);
         data.Settings["ATB gauges"] = nameof(BattleAtbGaugeMode.On);
         data.Settings["Achievement progress"] = nameof(AchievementNotificationMode.Unlocks);

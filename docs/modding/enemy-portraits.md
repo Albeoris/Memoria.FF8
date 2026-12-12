@@ -1,6 +1,6 @@
 # Enemy portraits
 
-Enemies can show a portrait beside their name in the Turn-Based battle **Turn order** list when its setting is **Portraits**. FF8 has no enemy portraits of its own, so they come from a native Memoria package. Enemies without a portrait keep their name in the same column. Enemies that share a name are told apart with letters, such as **Bite Bug A** and **Bite Bug B**, whether or not they have a portrait.
+Native Memoria packages can supply enemy portraits for the FFVIII Turn-Based turn order. The **Classic** preset shows them beside enemy names in **Portraits** mode. **Compact** uses them in its portrait strip. Enemies that share a name receive letters, such as **Bite Bug A** and **Bite Bug B**. When no portrait is available, Compact shows an enemy symbol and a letter or initial.
 
 ## Package layout
 

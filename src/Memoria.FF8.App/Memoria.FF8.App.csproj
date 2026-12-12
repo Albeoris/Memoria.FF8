@@ -11,6 +11,7 @@
   <Import Project="../../AppRuntime.props" />
   <ItemGroup>
     <EmbeddedResource Include="../../Mods/Memoria/Seifer Coat Physics/models/field/main_chr/d032.springs.glb" LogicalName="Memoria.CrossWorld.Seifer Coat Physics.models/field/main_chr/d032.springs.glb" />
+    <EmbeddedResource Include="../../Artwork/Battle/turn-order-preview.jpg" LogicalName="Memoria.Artwork.TurnOrderPreview.jpg" />
     <EmbeddedResource Include="../../Artwork/Application/application.ico" LogicalName="Memoria.Application.ico" />
     <EmbeddedResource Include="../../Artwork/Application/meteor.ico" LogicalName="Memoria.Application.Meteor.ico" />
     <EmbeddedResource Include="../../Artwork/Application/meteor.png" LogicalName="Memoria.Application.Meteor.png" />

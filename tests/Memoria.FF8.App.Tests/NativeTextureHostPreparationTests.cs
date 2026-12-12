@@ -38,12 +38,13 @@ public sealed class NativeTextureHostPreparationTests
             }
             int publications = 0;
             TextureValue previous = handle.Value;
-            host.PrepareTexturePublication = prepared =>
+            host.PrepareTexturePublication = (prepared, catalog) =>
             {
                 if (!prepared.TextureValues.ContainsKey(key))
                 {
                     return null!;
                 }
+                Assert.Contains(catalog.Files, file => file.RelativePath == TextureTarget.FromKey(key).CanonicalPath());
                 Assert.Same(previous, handle.Value);
                 Assert.Contains(key, prepared.TextureValues.Keys);
                 return new TexturePublication(() => publications++, () =>

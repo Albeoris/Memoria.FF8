@@ -399,6 +399,9 @@ internal sealed partial class RecreateGame
         battleHud.ScanHintMode = uiPreferences.BattleScanHints;
         battleHud.TurnOrderMode = uiPreferences.BattleTurnOrder;
         battleHud.TurnOrderPosition = uiPreferences.BattleTurnOrderPosition;
+        battleHud.TurnOrderPreset = uiPreferences.BattleTurnOrderPreset;
+        battleHud.TurnOrderX = uiPreferences.BattleTurnOrderX;
+        battleHud.TurnOrderY = uiPreferences.BattleTurnOrderY;
         battleHud.AtbGaugeMode = uiPreferences.BattleAtbGauges;
         battleHud.EnemyPortraitAvailable ??= modelId => FindEnemyPortrait(modelId) is not null;
         battleHud.ShowEnemySpellNames = uiPreferences.ShowEnemySpellNames;

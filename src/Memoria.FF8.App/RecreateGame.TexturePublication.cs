@@ -1,11 +1,12 @@
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Resources;
+using Memoria.FF8.Mods;
 
 namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
-    private TexturePublication PrepareTexturePublication(ResourceService.PreparedResources candidate)
+    private TexturePublication PrepareTexturePublication(ResourceService.PreparedResources candidate, ModCatalogSnapshot catalog)
     {
         IReadOnlyDictionary<TextureKey, TextureValue> changed = candidate.TextureValues;
         List<TexturePublication> prepared = [];
@@ -13,7 +14,7 @@ internal sealed partial class RecreateGame
         var previous = resourceHost!.Resources.CaptureTextureValues(changed.Keys);
         try
         {
-            if (uiCanvas?.PrepareTexturePublication(candidate, changed) is { } interfaceTextures)
+            if (uiCanvas?.PrepareTexturePublication(candidate, changed, catalog: catalog) is { } interfaceTextures)
             {
                 prepared.Add(interfaceTextures);
             }
