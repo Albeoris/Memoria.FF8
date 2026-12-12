@@ -4,7 +4,13 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleEntryTransitionTests
 {
-    private static readonly Lazy<NativeBattleEntryTransitionResources> Resources = new(() => NativeBattleEntryTransitionResourcesReader.Read(GameDataResources.ReadNativeExecutable(TestResources.GameDirectory)));
+    private static readonly Lazy<NativeBattleEntryTransitionResources> Resources = new(ReadResources);
+
+    private static NativeBattleEntryTransitionResources ReadResources()
+    {
+        using GameAssets assets = new(TestResources.GameDirectory);
+        return assets.ReadNativeBattleEntryTransitionResources();
+    }
 
     [Fact]
     public void Original_selector_and_coefficients_come_from_the_authenticated_executable()

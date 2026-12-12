@@ -13,7 +13,8 @@ public sealed partial class BattleAssets : IDisposable
     private readonly IResourceSource? ownedSource;
     private readonly Dictionary<string, IFlArchiveEntry> entries;
     private readonly Dictionary<string, BattleModel> models = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<int, BattleStage> stages = [];
+    private readonly BattleResourceResidency<BattleStage> stages;
+    private readonly BattleResourceResidency<BattleModel> enemyModels;
     private readonly Dictionary<string, byte[]> resourceBytes = new(StringComparer.OrdinalIgnoreCase);
     private readonly object modelResourceGate = new();
     private bool modelResourcesDisposed;
@@ -39,6 +40,8 @@ public sealed partial class BattleAssets : IDisposable
         this.resources = resources;
         this.modelOverrides = modelOverrides;
         textureScope = new AssetTextureScope(resources);
+        stages = new(LoadStageResource, stage => modelOverrides?.Apply($"battle/a0stg{stage.Id:000}.x", stage) ?? stage);
+        enemyModels = new(LoadEnemyResource, model => modelOverrides?.Apply("battle/" + model.Name.ToLowerInvariant(), model) ?? model, retiredCapacity: 4);
         IFlArchive? openedArchive = null;
         try
         {
@@ -154,14 +157,61 @@ public sealed partial class BattleAssets : IDisposable
 
     public BattleStage LoadStage(int stageId)
     {
-        if (!stages.TryGetValue(stageId, out BattleStage? stage))
+        lock (modelResourceGate)
         {
-            stage = BattleResourceReader.ReadStage(stageId, Read($"a0stg{stageId:000}.x"));
-            ResourceKey owner = new($"battle/a0stg{stageId:000}.x");
-            stage = stage with { NativePages = RegisterStagePages(owner, stage), Textures = RegisterBattleTextures(owner, stage.Textures, stage.TextureSourceAddresses, stage.TextureRegions) };
-            stages.Add(stageId, stage);
+            ObjectDisposedException.ThrowIf(modelResourcesDisposed, this);
+            return stages.LoadUnscoped(stageId);
         }
-        return modelOverrides?.Apply($"battle/a0stg{stageId:000}.x", stage) ?? stage;
+    }
+
+    /// <summary>Acquires live arena materials; two retired arenas remain warm for nearby reentry.</summary>
+    public BattleResourceLease<BattleStage> AcquireStage(int stageId)
+    {
+        lock (modelResourceGate)
+        {
+            ObjectDisposedException.ThrowIf(modelResourcesDisposed, this);
+            return stages.Acquire(stageId, (read, release) => new BattleResourceLease<BattleStage>(() =>
+            {
+                lock (modelResourceGate)
+                {
+                    return read();
+                }
+            }, () =>
+            {
+                lock (modelResourceGate)
+                {
+                    release();
+                }
+            }));
+        }
+    }
+
+    private (BattleStage Stage, IDisposable Ownership) LoadStageResource(int stageId)
+    {
+        string name = $"a0stg{stageId:000}.x";
+        AssetTextureScope scope = new(resources);
+        try
+        {
+            BattleStage stage = BattleResourceReader.ReadStage(stageId, Read(name));
+            ResourceKey owner = new($"battle/{name}");
+            stage = stage with { NativePages = RegisterStagePages(owner, stage, scope), Textures = RegisterBattleTextures(owner, stage.Textures, stage.TextureSourceAddresses, stage.TextureRegions, registrationScope: scope) };
+            return (stage, new AssetOwnership(scope, () => resourceBytes.Remove(name)));
+        }
+        catch
+        {
+            scope.Dispose();
+            resourceBytes.Remove(name);
+            throw;
+        }
+    }
+
+    private sealed class AssetOwnership(AssetTextureScope scope, Action releaseBytes) : IDisposable
+    {
+        public void Dispose()
+        {
+            scope.Dispose();
+            releaseBytes();
+        }
     }
 
     public string ReadEnemyName(int modelId)
@@ -207,7 +257,63 @@ public sealed partial class BattleAssets : IDisposable
     public BattleEnemyNativeStats ReadEnemyNativeStats(int modelId) => BattleEnemyNativeStats.ReadMonster(Read($"c0m{modelId:000}.dat"));
     public BattleEnemyRewardDefinition ReadEnemyRewards(int modelId) => BattleEnemyRewards.Read(Read($"c0m{modelId:000}.dat"));
 
-    public BattleModel LoadEnemy(int modelId) => LoadModel($"c0m{modelId:000}.dat");
+    public BattleModel LoadEnemy(int modelId)
+    {
+        return WithPlayerModelResources(() => enemyModels.LoadUnscoped(modelId));
+    }
+
+    /// <summary>Acquires live enemy materials; four retired models remain warm for nearby reentry.</summary>
+    public BattleResourceLease<BattleModel> AcquireEnemy(int modelId)
+    {
+        return WithPlayerModelResources(() => enemyModels.Acquire(modelId, (read, release) => new BattleResourceLease<BattleModel>(() =>
+        {
+            lock (modelResourceGate)
+            {
+                return read();
+            }
+        }, () =>
+        {
+            lock (modelResourceGate)
+            {
+                release();
+            }
+        })));
+    }
+
+    private (BattleModel Model, IDisposable Ownership) LoadEnemyResource(int modelId)
+    {
+        string name = $"c0m{modelId:000}.dat";
+        AssetTextureScope scope = new(resources);
+        try
+        {
+            byte[] content = Read(name);
+            BattleModel model;
+            if (modelId == 127)
+            {
+                if (System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(content) != 2)
+                {
+                    throw new InvalidDataException("Native507F80 requires the original two-section companion resource.");
+                }
+                _ = NativeBattleDatDirectory.Section(content, 0);
+                _ = NativeBattleDatDirectory.Section(content, 1);
+                using BattleResourceLease<BattleModel> shared = AcquireEnemy(126);
+                //507F80 retains model142's skeleton, animations, sequences and camera.
+                model = shared.Value with { Name = name, Meshes = [], Textures = [], TextureRegions = [], TextureSourceAddresses = [], NativeControlMeshes = [], NativeRenderGeometry = [], NativeGeometryBytes = null, EditableOverride = null, NativeTextureAnimations = [], NativeBodyTexturePack = null, NativeWeaponTexturePack = null };
+            }
+            else
+            {
+                model = resources.GetSource<IBattleModelSource>()?.ReadModel(new ResourceKey("battle/" + name), content) ?? BattleResourceReader.ReadModel(name, content);
+            }
+            model = model with { Textures = RegisterBattleTextures(new ResourceKey("battle/" + name), model.Textures, model.TextureSourceAddresses, model.TextureRegions, model.TextureSourceDescriptor, model.TextureRegions.Count > 0 && HasBattleModelRowZeroEyeMotion(model.NativeTextureAnimations.GetValueOrDefault().AsSpan(), model.TextureRegions[0]), scope) };
+            return (model, new AssetOwnership(scope, () => resourceBytes.Remove(name)));
+        }
+        catch
+        {
+            scope.Dispose();
+            resourceBytes.Remove(name);
+            throw;
+        }
+    }
 
     public BattleModel LoadPlayer(int characterId, int costume = 0)
     {
@@ -310,6 +416,10 @@ public sealed partial class BattleAssets : IDisposable
 
     public BattleModel LoadModel(string name)
     {
+        if (name.Length == 10 && name.StartsWith("c0m", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".dat", StringComparison.OrdinalIgnoreCase) && int.TryParse(name.AsSpan(3, 3), out int enemy))
+        {
+            return LoadEnemy(enemy);
+        }
         return WithPlayerModelResources(() => ReadBattleModel(name));
     }
 
@@ -318,36 +428,20 @@ public sealed partial class BattleAssets : IDisposable
         if (!models.TryGetValue(name, out BattleModel? model))
         {
             byte[] content = Read(name);
-            if (name.Equals("c0m127.dat", StringComparison.OrdinalIgnoreCase))
-            {
-                if (System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(content) != 2)
-                {
-                    throw new InvalidDataException("Native507F80 requires the original two-section companion resource.");
-                }
-                _ = NativeBattleDatDirectory.Section(content, 0);
-                _ = NativeBattleDatDirectory.Section(content, 1);
-                //507F80 retains model142's skeleton, animations, sequences and camera;
-                //the companion owns its information/AI and the zero-object geometry sentinel.
-                BattleModel shared = LoadEnemy(126);
-                model = shared with { Name = name, Meshes = [], Textures = [], TextureRegions = [], TextureSourceAddresses = [], NativeControlMeshes = [], NativeRenderGeometry = [], NativeGeometryBytes = null, EditableOverride = null, NativeTextureAnimations = [], NativeBodyTexturePack = null, NativeWeaponTexturePack = null };
-            }
-            else
-            {
-                model = resources.GetSource<IBattleModelSource>()?.ReadModel(new ResourceKey("battle/" + name), content) ?? BattleResourceReader.ReadModel(name, content);
-            }
+            model = resources.GetSource<IBattleModelSource>()?.ReadModel(new ResourceKey("battle/" + name), content) ?? BattleResourceReader.ReadModel(name, content);
             model = model with { Textures = RegisterBattleTextures(new ResourceKey("battle/" + name), model.Textures, model.TextureSourceAddresses, model.TextureRegions, model.TextureSourceDescriptor, model.TextureRegions.Count > 0 && HasBattleModelRowZeroEyeMotion(model.NativeTextureAnimations.GetValueOrDefault().AsSpan(), model.TextureRegions[0])) };
             models.Add(name, model);
         }
         return modelOverrides?.Apply("battle/" + name.ToLowerInvariant(), model) ?? model;
     }
 
-    private IReadOnlyList<Albeoris.Games.FF8.Imaging.PixelImage> RegisterBattleTextures(ResourceKey owner, IReadOnlyList<Albeoris.Games.FF8.Imaging.PixelImage> images, IReadOnlyList<TextureSourceAddress> addresses, IReadOnlyList<TextureSourceRegion>? regions = null, ResourceSourceDescriptor? sourceDescriptor = null, bool modelRowZeroEyeMotion = false)
+    private IReadOnlyList<Albeoris.Games.FF8.Imaging.PixelImage> RegisterBattleTextures(ResourceKey owner, IReadOnlyList<Albeoris.Games.FF8.Imaging.PixelImage> images, IReadOnlyList<TextureSourceAddress> addresses, IReadOnlyList<TextureSourceRegion>? regions = null, ResourceSourceDescriptor? sourceDescriptor = null, bool modelRowZeroEyeMotion = false, AssetTextureScope? registrationScope = null)
     {
         AssetHandle<TextureValue>[] handles = images.Select((image, index) =>
         {
             TextureSourceRegion? region = regions is not null && index < regions.Count ? regions[index] : null;
             TextureSourceAddress? sheet = region is not null && region.CanvasWidth == image.Width && region.CanvasHeight == image.Height ? BattleModelSheetAddress(owner, region, images.Count, modelRowZeroEyeMotion) : null;
-            return textureScope.Register(new TextureKey(owner, $"texture/{index}"), image, "classic-battle", region, nativeAlias: index < addresses.Count ? addresses[index] : null, nativeSheet: sheet, sourceDescriptor: sourceDescriptor)!;
+            return (registrationScope ?? textureScope).Register(new TextureKey(owner, $"texture/{index}"), image, "classic-battle", region, nativeAlias: index < addresses.Count ? addresses[index] : null, nativeSheet: sheet, sourceDescriptor: sourceDescriptor)!;
         }).ToArray();
         return new ResourceTextureList(handles);
     }
@@ -390,6 +484,8 @@ public sealed partial class BattleAssets : IDisposable
                 return;
             }
             modelResourcesDisposed = true;
+            stages.Dispose();
+            enemyModels.Dispose();
             effectTextureSource?.Dispose();
             textureScope.Dispose();
             archive.Dispose();

@@ -26,6 +26,7 @@ public sealed class InstalledSirenTextureTests
         HashSet<string> addresses = [];
         HashSet<int> bodyRows = [];
         HashSet<int> comparedRows = [];
+        HashSet<string> originalSources = new(StringComparer.OrdinalIgnoreCase);
         bool sawIndexedStage = false;
         bool bodyHasLoaded = false;
         for (int callback = 0; callback < 1800; callback++)
@@ -35,6 +36,7 @@ public sealed class InstalledSirenTextureTests
             {
                 scene.Render(battle, 320, 224);
                 NativeBattleTextureRegistration[] registrations = battle.Presentation.Memory.Textures!.TextureRegistrations!.Value.ToArray();
+                originalSources.UnionWith(registrations.Select(registration => registration.Origin.Owner));
                 bool bodyLoaded = registrations.Any(registration => registration.Active && registration.Origin.Owner.Equals("mag094_b.1t4", StringComparison.OrdinalIgnoreCase));
                 bodyHasLoaded |= bodyLoaded;
                 TextureBuildContext[] contexts = game.Resources.CaptureTextureContextsForPreparation().ToArray();
@@ -63,9 +65,18 @@ public sealed class InstalledSirenTextureTests
                 break;
             }
         }
-        Assert.NotEmpty(addresses);
+        Assert.Contains("mag094_b.1t4", originalSources);
+        Assert.Contains("mag094_b.1t5", originalSources);
+        if (game.Resources.Source.Edition == GameDataEdition.Remastered)
+        {
+            Assert.NotEmpty(addresses);
+            Assert.Equal(new[] { 0, 2 }, bodyRows.Order());
+        }
+        else
+        {
+            Assert.Empty(addresses);
+        }
         Assert.True(sawIndexedStage);
-        Assert.Equal(new[] { 0, 2 }, bodyRows.Order());
         Assert.Null(battle.ActiveAction);
         Assert.Empty(battle.GuardianForceCasts);
         Assert.Equal(0u, battle.Presentation!.Graphics.OriginalEffect!.ReturnedDescriptor);
