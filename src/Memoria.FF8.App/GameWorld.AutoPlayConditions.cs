@@ -29,6 +29,16 @@ internal sealed partial class GameWorld
         return Events.ReadPredicateState(ReadAutoPlayConditionOperations(eventId, objectId));
     }
 
+    internal EventPredicateState? ProjectAutoPlayPersistentByteWrite(string eventId, int objectId, NativePersistentPredicateRead predicate, int value)
+    {
+        if (Field is null || !HasCurrentFieldAllocation)
+        {
+            return null;
+        }
+        EnsureAutoPlayConditionSource();
+        return Events.ProjectPersistentByteWrite(ReadAutoPlayConditionOperations(eventId, objectId), predicate, value);
+    }
+
     internal AutoPlayVisitGuard? CaptureAutoPlayVisitGuard(IReadOnlyList<AutoPlayTarget> targets)
     {
         ArgumentNullException.ThrowIfNull(targets);

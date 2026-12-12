@@ -62,6 +62,28 @@ public sealed partial class EventEngine
             }
             deferred.Add(index);
         }
+        return CapturePredicateState(values, deferred, includeParty);
+    }
+
+    /// <summary>Projects a proved persistent byte write into a predicate query without changing memory or executing the VM.</summary>
+    public EventPredicateState? ProjectPersistentByteWrite(IReadOnlyCollection<int> operationIndices, NativePersistentPredicateRead predicate, int value, bool includeParty = true)
+    {
+        if (predicate is not { Opcode: "PSHM_B", Width: 1, Address: >= 256 } || value is < 0 or > byte.MaxValue || ReadPersistentPredicateValue(predicate) is null)
+        {
+            return null;
+        }
+        EventPredicateState current = ReadPredicateState(operationIndices, includeParty);
+        bool Matches(EventPredicateValue item) => item.Opcode == predicate.Opcode && item.Address == predicate.Address && item.Width == predicate.Width;
+        if (!current.Values.Any(Matches) || current.Values.Any(item => !Matches(item) && item.Address <= predicate.Address && item.Address + item.Width > predicate.Address) ||
+            current.DeferredOperations.Any(index => program!.Operations[index].Parameter <= predicate.Address && program.Operations[index].Parameter + NativeMemoryWidth(program.Operations[index].Opcode) > predicate.Address))
+        {
+            return null;
+        }
+        return CapturePredicateState(current.Values.Select(item => Matches(item) ? item with { Value = value } : item).ToArray(), current.DeferredOperations, includeParty);
+    }
+
+    private EventPredicateState CapturePredicateState(IReadOnlyList<EventPredicateValue> values, IReadOnlyList<int> deferred, bool includeParty)
+    {
         StringBuilder identity = new();
         identity.Append(FieldId).Append(':').Append(programHash);
         if (includeParty)

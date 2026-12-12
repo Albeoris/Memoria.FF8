@@ -42,6 +42,8 @@ internal sealed class AutoPlayGoalHints
         return goals.Count == 0 ? null : new(goals);
     }
 
+    internal bool Contains(string visitKey, string eventId, string programHash, string conditionSignature) => goals.Contains(new(visitKey, eventId, programHash, conditionSignature));
+
     internal Func<AutoPlayNavigationVisit, AutoPlayEvent, bool> ForPlan(AutoPlayRunState state, int story, string currentNavigation, NativePartyBindingMemory? bindings, Func<AutoPlayEvent, EventPredicateState?> readReachableLocalCondition, Func<AutoPlayVisitGuard, string?> readFingerprint)
     {
         Dictionary<string, bool> currentGuards = new(StringComparer.Ordinal);

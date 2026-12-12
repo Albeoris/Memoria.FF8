@@ -1416,9 +1416,11 @@ internal sealed partial class AutoPlayController : IDisposable
             string? ReadVisitFingerprint(AutoPlayVisitGuard guard) => world.ReadAutoPlayFieldProgramHash(guard.FieldId) == guard.ProgramHash ? world.Events.ReadPersistentSurveyFingerprint(guard.Reads) : null;
             var storyGoalPreference = CreateStoryGoalPreference(world, visit, navigation, targets, skippedWalkVariant, ReadVisitFingerprint);
             var gatewayOrder = world.Events.PlayerActor is { } walker ? OrderOrdinaryGatewayFrontiers(targets, run.Coverage.Visits.Select(item => item.Visit.Key), ReadStoryWord(session.State), new(walker.X, walker.Y, walker.Z)) : null;
-            next = PlanDeclinedChoice(world, visit, navigation, CanApproach, canTravel, ReadVisitFingerprint, phaseChoice: true) ??
+            next = PlanRequiredReloadChoice(world, visit, navigation, targets, CanApproach, canTravel, discover: false) ??
+                PlanDeclinedChoice(world, visit, navigation, CanApproach, canTravel, ReadVisitFingerprint, phaseChoice: true) ??
                 PlanWithExhaustedSurvey(run, planner, navigation, candidate => NeedsVisitRefresh(world, candidate), vertex => IsNavigationResourceCurrent(world, vertex), ReadVisitFingerprint, canTravel, preferredGoal, storyGoalPreference, gatewayOrder) ??
-                PlanDeclinedChoice(world, visit, navigation, CanApproach, canTravel, ReadVisitFingerprint, phaseChoice: false);
+                PlanDeclinedChoice(world, visit, navigation, CanApproach, canTravel, ReadVisitFingerprint, phaseChoice: false) ??
+                PlanRequiredReloadChoice(world, visit, navigation, targets, CanApproach, canTravel, discover: true);
         }
         if (resumedWalk is null && session.State.WorldEntryMemory?.StoryWord == 894)
         {
@@ -2635,7 +2637,7 @@ internal sealed partial class AutoPlayController : IDisposable
         if (run.ForwardOnlyDialogue && run.ActiveTravelRoute is null && session.State.Scene == SceneKind.Field)
         {
             GameWorld world = getWorld();
-            authoredSelection ??= SelectUnvisitedTransfer(world, dialogue, key, first, last) ?? world.ReadAutoPlayDepartureChoice(dialogue)?.Depart ?? world.ReadAutoPlayPhaseChoice(dialogue)?.Selection;
+            authoredSelection ??= SelectRequiredReloadChoice(world, dialogue, key) ?? SelectUnvisitedTransfer(world, dialogue, key, first, last) ?? world.ReadAutoPlayDepartureChoice(dialogue)?.Depart ?? world.ReadAutoPlayPhaseChoice(dialogue)?.Selection;
         }
         if (key == "555:1740:0:4:104:3:1:4")
         {
