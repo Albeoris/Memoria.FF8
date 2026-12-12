@@ -428,13 +428,39 @@ public sealed partial class BattleSession
         // A living attacker has already shown what an ordinary hostile turn can cost.
         // With multiple enemies still acting, budget for another such contact before recovery.
         int hits = Math.Min(livingEnemies.Length, 2);
-        return hits > 0 && allies.Any(ally => ally.IsActive && ally.IsAlive && ally.CurrentHp < ally.MaximumHp &&
-            FindLatestStrategicHostileDamage(ally, livingEnemies) is { } damage && ally.CurrentHp <= (long)damage.Amount * hits);
+        if (hits == 0)
+        {
+            return false;
+        }
+        foreach (BattleCombatant ally in allies)
+        {
+            if (ally.IsActive && ally.IsAlive && ally.CurrentHp < ally.MaximumHp &&
+                FindLatestStrategicHostileDamage(ally, livingEnemies) is { } damage && ally.CurrentHp <= (long)damage.Amount * hits)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private BattleEvent? FindLatestStrategicHostileDamage(BattleCombatant ally, BattleCombatant[] livingEnemies)
     {
-        return events.FindLast(entry => entry.Kind == "Damage" && entry.Amount > 0 && entry.TargetId == ally.Id && livingEnemies.Any(enemy => enemy.Id == entry.ActorId));
+        for (int index = events.Count - 1; index >= 0; index--)
+        {
+            BattleEvent entry = events[index];
+            if (entry.Kind != "Damage" || entry.Amount <= 0 || entry.TargetId != ally.Id)
+            {
+                continue;
+            }
+            foreach (BattleCombatant enemy in livingEnemies)
+            {
+                if (enemy.Id == entry.ActorId)
+                {
+                    return entry;
+                }
+            }
+        }
+        return null;
     }
 
     private BattleInput? PlanStrategicProtect(BattleCombatant[] ready, BattleCombatant[] livingEnemies)
