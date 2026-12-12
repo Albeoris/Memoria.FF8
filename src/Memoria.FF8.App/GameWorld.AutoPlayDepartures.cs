@@ -48,7 +48,12 @@ internal sealed partial class GameWorld
         bool declined = phaseChoice
             ? AutoPlayPhaseChoice.Read(program, scripts.Single(candidate => candidate.Id == script), operation, message, first, last, ReadAutoPlayPhaseWord)?.Declines.Contains(selected) == true
             : kind == "talk" && AutoPlayDepartureChoice.Read(program, actor, script, operation, message, first, last)?.Decline == selected;
-        return declined ? $"{guard.FieldId}:{kind}:{actor}" : null;
+        string eventId = $"{guard.FieldId}:{kind}:{actor}";
+        if (!declined && phaseChoice && AutoPlayTraversalPolicy.RequiredReloadAppearance($"{guard.FieldId}:{ReadAutoPlayPhaseWord(256)}", eventId) is { } appearance)
+        {
+            declined = AutoPlayGuardedReloadChoice.Read(program, guard.FieldId, actor, script, operation, message, first, last, Events.ReadPersistentPredicateValue, appearance)?.Declines.Contains(selected) == true;
+        }
+        return declined ? eventId : null;
     }
 
     internal static string? ReadAutoPlayChoiceEventKind(EventObject owner, int script)

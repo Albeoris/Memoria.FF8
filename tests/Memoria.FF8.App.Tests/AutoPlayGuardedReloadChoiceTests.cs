@@ -64,7 +64,7 @@ public sealed class AutoPlayGuardedReloadChoiceTests
         using GameResourceHost resources = new(directory, isolated, watch: false, modLocations: new(isolated, [isolated], isolated, isolated));
         using GameAssets assets = new(directory, resources: resources.Resources, modelOverrides: resources);
         JsmProgram program = JsmProgram.Read(assets.ReadFieldProgram(241));
-        AutoPlayGuardedReloadChoice proof = Assert.IsType<AutoPlayGuardedReloadChoice>(AutoPlayGuardedReloadChoice.Read(program, 241, 12, 53, 373, 2, 1, 2, read => read == new NativePersistentPredicateRead("PSHM_B", 720, 1) ? 1 : null));
+        AutoPlayGuardedReloadChoice proof = Assert.IsType<AutoPlayGuardedReloadChoice>(AutoPlayGuardedReloadChoice.Read(program, 241, 12, 53, 373, 2, 1, 2, read => read.Address == 720 ? 1 : read.Address == 256 ? 145 : null));
         Assert.Equal(2, proof.Selection);
         Assert.Contains(1, proof.Declines);
         Assert.Equal(360, proof.GateOperation);
@@ -72,6 +72,75 @@ public sealed class AutoPlayGuardedReloadChoiceTests
         Assert.Equal(400, proof.ReloadOperation);
         Assert.Null(AutoPlayPhaseChoice.Read(program, program.Objects[12].Scripts.Single(script => script.Id == 53), 373, 2, 1, 2, address => address == 256 ? 145 : null));
         Assert.Null(AutoPlayGuardedReloadChoice.Read(program, 241, 12, 53, 373, 2, 1, 2, _ => 2));
+    }
+
+    [Theory]
+    [InlineData(145, 373, 2, 1, 2)]
+    [InlineData(155, 420, 3, 2, 0)]
+    [InlineData(155, 373, 2, 1, -1)]
+    [InlineData(145, 420, 3, 2, -1)]
+    public void OriginalReloadProofKeepsTheQuestionInItsActualNativePhase(int story, int prompt, int message, int current, int target)
+    {
+        string directory = TestResources.GameDirectory;
+        string isolated = TestResources.ArtifactDirectory;
+        using GameResourceHost resources = new(directory, isolated, watch: false, modLocations: new(isolated, [isolated], isolated, isolated));
+        using GameAssets assets = new(directory, resources: resources.Resources, modelOverrides: resources);
+        JsmProgram program = JsmProgram.Read(assets.ReadFieldProgram(241));
+        AutoPlayGuardedReloadChoice? proof = AutoPlayGuardedReloadChoice.Read(program, 241, 12, 53, prompt, message, 1, 2, read => read.Address == 256 ? story : read.Address == 720 ? current : null, prompt == 420 ? new(0, 0) : null);
+        if (target < 0)
+        {
+            Assert.Null(proof);
+        }
+        else
+        {
+            Assert.NotNull(proof);
+            Assert.Equal(target, proof.RequiredValue);
+            Assert.Equal(2, proof.Selection);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 0)]
+    public void RequiredAppearanceMustMatchTheRecordedNativeProducer(int character, byte dress)
+    {
+        string directory = TestResources.GameDirectory;
+        string isolated = TestResources.ArtifactDirectory;
+        using GameResourceHost resources = new(directory, isolated, watch: false, modLocations: new(isolated, [isolated], isolated, isolated));
+        using GameAssets assets = new(directory, resources: resources.Resources, modelOverrides: resources);
+        JsmProgram program = JsmProgram.Read(assets.ReadFieldProgram(241));
+        Assert.Null(AutoPlayGuardedReloadChoice.Read(program, 241, 12, 53, 420, 3, 1, 2, read => read.Address == 256 ? 155 : read.Address == 720 ? 2 : null, new(character, dress)));
+        Assert.Null(AutoPlayGuardedReloadChoice.Read(program, 241, 12, 53, 420, 3, 1, 2, read => read.Address == 256 ? 155 : read.Address == 720 ? 2 : null));
+    }
+
+    [Theory]
+    [InlineData(145, true)]
+    [InlineData(155, false)]
+    [InlineData(-1, false)]
+    public void ARestrictingNativePhaseGateMustMatchTheCurrentPersistentOwner(int story, bool expected)
+    {
+        (JsmProgram program, int prompt) = Program("phase-gated", 1, 1);
+        AutoPlayGuardedReloadChoice? proof = AutoPlayGuardedReloadChoice.Read(program, 241, 0, 0, prompt, 7, 1, 2, read => read.Address == 256 ? story < 0 ? null : story : 1);
+        Assert.Equal(expected, proof is not null);
+    }
+
+    [Theory]
+    [InlineData("appearance", true)]
+    [InlineData("appearance-wrong-owner", false)]
+    [InlineData("appearance-wrong-dress", false)]
+    [InlineData("appearance-missing", false)]
+    [InlineData("appearance-twice", false)]
+    [InlineData("appearance-before-write", false)]
+    [InlineData("appearance-decline", false)]
+    public void RequiredAppearanceProvesOnlyTheMatchingOwnedNativeProducer(string scenario, bool expected)
+    {
+        (JsmProgram program, int prompt) = Program(scenario, 1, 1);
+        AutoPlayGuardedReloadChoice? proof = AutoPlayGuardedReloadChoice.Read(program, 241, 0, 0, prompt, 7, 1, 2, _ => 1, new(0, 0));
+        Assert.Equal(expected, proof is not null);
+        if (expected)
+        {
+            Assert.Null(Read(program, prompt, 1));
+        }
     }
 
     private static AutoPlayGuardedReloadChoice? Read(JsmProgram program, int prompt, int first) => AutoPlayGuardedReloadChoice.Read(program, 241, 0, 0, prompt, 7, first, first + 1, _ => 1);
@@ -89,6 +158,13 @@ public sealed class AutoPlayGuardedReloadChoiceTests
             Add(opcode);
         }
         Add(LBL);
+        if (scenario == "phase-gated")
+        {
+            Add(PSHM_W, 256);
+            Add(PSHN_L, 145);
+            Add(CAL, 6);
+            Jump(JPF, "done");
+        }
         if (scenario == "overlap-before")
         {
             Add(PSHN_L, 1);
@@ -143,9 +219,27 @@ public sealed class AutoPlayGuardedReloadChoiceTests
             Add(PSHN_L, 999);
             Jump(JMP, "write");
         }
+        void Appearance()
+        {
+            Add(PSHN_L, scenario == "appearance-wrong-owner" ? 1 : 0);
+            Add(PSHN_L, scenario == "appearance-wrong-dress" ? 1 : 0);
+            Add(SETDRESS);
+        }
+        if (scenario == "appearance-before-write")
+        {
+            Appearance();
+        }
         Add(scenario == "nonliteral" ? PSHM_B : PSHN_L, 2);
         Mark("write");
         Add(scenario == "word-write" ? POPM_W : POPM_B, scenario == "wrong-byte" ? 721 : 720);
+        if (scenario.StartsWith("appearance", StringComparison.Ordinal) && scenario is not ("appearance-missing" or "appearance-before-write"))
+        {
+            Appearance();
+            if (scenario == "appearance-twice")
+            {
+                Appearance();
+            }
+        }
         if (scenario is "extra-write" or "reward" or "gil" or "request")
         {
             Add(PSHN_L, 1);
@@ -169,6 +263,10 @@ public sealed class AutoPlayGuardedReloadChoiceTests
         }
         Add(MAPJUMP3, 132);
         Mark("decline");
+        if (scenario == "appearance-decline")
+        {
+            Appearance();
+        }
         if (scenario == "decline-write")
         {
             Add(PSHN_L, 3);
@@ -198,7 +296,8 @@ public sealed class AutoPlayGuardedReloadChoiceTests
         for (int index = 0; index < operations.Count; index++)
         {
             var operation = operations[index];
-            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(offset + index * 4), (int)operation.Opcode << 24 | operation.Parameter & 0xFFFFFF);
+            int encoded = (int)operation.Opcode > 0x7F && operation.Parameter == 0 ? (int)operation.Opcode : (int)operation.Opcode << 24 | operation.Parameter & 0xFFFFFF;
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(offset + index * 4), encoded);
         }
         return (JsmProgram.Read(bytes), prompt);
     }

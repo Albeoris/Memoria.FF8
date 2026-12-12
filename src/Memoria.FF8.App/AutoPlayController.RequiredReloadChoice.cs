@@ -13,6 +13,24 @@ internal sealed partial class AutoPlayRunState
 
 internal sealed partial class GameWorld
 {
+    internal AutoPlayGuardedReloadChoice? ReadAutoPlayRequiredInteractionChoice(DialogueState dialogue)
+    {
+        if (Field is null || !HasCurrentFieldAllocation || Events.CurrentDialogue != dialogue || dialogue.FirstChoice is not int first || dialogue.LastChoice is not int last)
+        {
+            return null;
+        }
+        int field = Events.FieldId;
+        int? story = Events.ReadPersistentPredicateValue(new("PSHM_W", 256, 2));
+        string hash = ReadAutoPlayFieldProgramHash(field);
+        string? eventId = ReadAutoPlayChoiceEvent(field, hash, dialogue.ObjectId, dialogue.ScriptId);
+        if (eventId is null || AutoPlayTraversalPolicy.RequiredReloadAppearance($"{field}:{story}", eventId) is not { } appearance ||
+            Events.PlayerActor?.CharacterId != appearance.CharacterId)
+        {
+            return null;
+        }
+        return AutoPlayGuardedReloadChoice.Read(ReadAutoPlayDepartureProgram(field, hash), field, dialogue.ObjectId, dialogue.ScriptId, dialogue.Operation, dialogue.MessageId, first, last, Events.ReadPersistentPredicateValue, appearance);
+    }
+
     internal AutoPlayGuardedReloadChoice? ReadAutoPlayGuardedReloadChoice(int field, string hash, int actor, int script, int operation, int message, int first, int last)
     {
         return AutoPlayGuardedReloadChoice.Read(ReadAutoPlayDepartureProgram(field, hash), field, actor, script, operation, message, first, last, Events.ReadPersistentPredicateValue);
@@ -117,6 +135,10 @@ internal sealed partial class AutoPlayController
 
     private int? SelectRequiredReloadChoice(GameWorld world, DialogueState dialogue, string key)
     {
+        if (world.ReadAutoPlayRequiredInteractionChoice(dialogue) is { } authored)
+        {
+            return authored.Selection;
+        }
         if (run.RequiredReloadChoice is not { } intent || intent.ChoiceKey != key || !RequiredReloadIntentCurrent(world, intent) || !TryReadReloadChoiceKey(key, intent.Story, out int[] parts) ||
             session.State.FieldId != parts[0] || dialogue.ObjectId != parts[2] || dialogue.ScriptId != parts[3] || dialogue.Operation != parts[4] || dialogue.MessageId != parts[5] || dialogue.FirstChoice != parts[6] || dialogue.LastChoice != parts[7])
         {

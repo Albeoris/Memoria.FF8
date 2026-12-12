@@ -24,6 +24,14 @@ internal static class AutoPlayTraversalPolicy
         return remaining.HasFlag(NativeCommandSeal.Resurrection) ? 7 : System.Numerics.BitOperations.TrailingZeroCount((uint)remaining) + 1;
     }
 
+    // NG-010: This already required clothing interaction owns both entry ordering and its guarded native answer.
+    internal static bool IsRequiredReloadInteraction(string visit, string eventId)
+    {
+        return RequiredReloadAppearance(visit, eventId).HasValue;
+    }
+
+    internal static AutoPlayReloadAppearance? RequiredReloadAppearance(string visit, string eventId) => (visit, eventId) is ("241:155", "241:line:12") ? new(0, 0) : null;
+
     public static int ProgressionEntryOrder(AutoPlayVisit visit, AutoPlayEvent item)
     {
         return ProgressionEntryOrder(visit, item, 0, false, 0);
@@ -51,6 +59,10 @@ internal static class AutoPlayTraversalPolicy
         {
             return -1;
         }
+        if (IsRequiredReloadInteraction(visit.Key, item.Id))
+        {
+            return -1;
+        }
         return (visit.Key, item.Id) switch
         {
             // NG-120: Prefer the original wardrobe after the Fire Cavern exam.
@@ -63,7 +75,6 @@ internal static class AutoPlayTraversalPolicy
             ("137:142", "137:line:15") => 1,
             // NG-010: Complete the ordinary clothing interaction before the night entrances.
             ("163:155", "163:line:17" or "163:line:18") => 1,
-            ("241:155", "241:line:12") => -1,
             // NG-123: Follow the original eastern training route after changing clothes.
             ("163:155", "163:line:16" or "163:gateway:0") or ("165:155", "165:gateway:4") or ("170:155", "170:line:27") when inTrainingClothes => -1,
             ("226:155", "226:gateway:0") or ("214:155", "214:gateway:0") or ("215:155", "215:line:12") or ("218:155", "218:line:10") when inTrainingClothes => -1,
