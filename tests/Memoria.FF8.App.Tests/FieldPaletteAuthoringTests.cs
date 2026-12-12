@@ -177,6 +177,23 @@ public sealed class FieldPaletteAuthoringTests
         Assert.Equal((byte)60, resources.ResolveForExport(Context()).Image[0, 0].R);
     }
 
+    [Fact]
+    public void CanonicalFieldOverridePreflightUsesItsBindingWithoutDecodingAgain()
+    {
+        using InMemoryResourceSource source = new(Source);
+        ResourceService resources = new(source);
+        TextureBuildContext context = Context();
+        ModFile pixels = Page(Stem + ".png", 60);
+        ModFile file = new("Memoria/Fixture", ModFormat.Memoria, TextureTarget.FromContext(context).CanonicalPath(), 1, pixels.ReadBytes);
+        Assert.True(NativeTextureMods.TryPrepare(new(1, [], [file]), out NativeTextureMods native, out _, TestContext.Current.CancellationToken));
+        native.ReleasePreparationPixels();
+        int decodes = native.ImageDecodeCount;
+        resources.Prepare(new OrderedTextureResolver(native, new Resolver())).Commit();
+        resources.ValidateNativePaletteForExport(context);
+        Assert.Equal(decodes, native.ImageDecodeCount);
+        Assert.Equal((byte)60, resources.ResolveForExport(context).Image[0, 0].R);
+    }
+
     [Theory]
     [InlineData(0x50, 4, 1)]
     [InlineData(0xD0, 8, 31)]
