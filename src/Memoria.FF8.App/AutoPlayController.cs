@@ -118,7 +118,7 @@ internal sealed partial class AutoPlayController : IDisposable
     private readonly AutoPlayBattleCallbackDeadline battleCallbackDeadline;
     private readonly AutoPlayPerformanceProfile performance = new();
     private string? latestBundleManifest;
-    private AutoPlayRunState run = new();
+    private AutoPlayRunState run = new() { WorldTravelObservationVersion = CurrentWorldTravelObservationVersion };
     private AutoPlayPlanner planner = new();
     private string? runDirectory;
     private readonly HashSet<GameWorld> watchedWorlds = [];
@@ -303,7 +303,7 @@ internal sealed partial class AutoPlayController : IDisposable
         RequireDurableAutoPlayState(initial);
         stopAfterCurrentBattle = false;
         bool? policy = StrategicCombat ? true : requestedBattlePolicy ?? run.FullBattlePlaythroughOverride;
-        run = new() { FullBattlePlaythroughOverride = policy, StrategicCombat = StrategicCombat, ForwardOnlyDialogue = ForwardOnlyDialogue, StrategicScanSeeded = StrategicCombat && preserveStrategicStock };
+        run = new() { WorldTravelObservationVersion = CurrentWorldTravelObservationVersion, FullBattlePlaythroughOverride = policy, StrategicCombat = StrategicCombat, ForwardOnlyDialogue = ForwardOnlyDialogue, StrategicScanSeeded = StrategicCombat && preserveStrategicStock };
         ConfigureStrategicBattlePacing(run);
         if (policy is bool fullCombat)
         {
@@ -478,6 +478,7 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             throw new InvalidDataException("Unsupported automatic play manifest or seed.");
         }
+        RecoverWorldTravelObservations(saved);
         saved.StrategicCombat |= StrategicCombat;
         saved.ForwardOnlyDialogue |= ForwardOnlyDialogue;
         ConfigureStrategicBattlePacing(saved);
@@ -2329,10 +2330,17 @@ internal sealed partial class AutoPlayController : IDisposable
             return;
         }
         AutoPlayTravelGoal? preferredGoal = run.ActiveTravelGoal;
-        if (run.ActiveVisit is not null && run.ActiveEvent is not null)
+        AutoPlayPlanStep? interruptedTraversal = null;
+        if (IsInterruptedWorldTraversal(run))
+        {
+            interruptedTraversal = PlanInterruptedWorldTraversal(run, visit, signature, targets);
+            ClearNativeUnavailableInteraction();
+        }
+        else if (run.ActiveVisit is not null && run.ActiveEvent is not null)
         {
             RecordActiveControlReturn();
         }
+        run.WorldTravelPhase = null;
         run.ActiveVisit = null;
         run.ActiveNavigationKey = null;
         run.ActiveNavigationSource = null;
@@ -2356,7 +2364,7 @@ internal sealed partial class AutoPlayController : IDisposable
             ? targets.Where(target => target.DestinationField == 136).Select(target => AvailableProgressionPassage(visit, target.Id)).FirstOrDefault(passage => passage is not null) : null;
         string? ReadWorldVisitFingerprint(AutoPlayVisitGuard guard) => world.ReadAutoPlayFieldProgramHash(guard.FieldId) == guard.ProgramHash ? world.Events.ReadPersistentSurveyFingerprint(guard.Reads) : null;
         AutoPlayPlanStep? phaseDecline = PlanDeclinedChoice(world, visit, navigation, _ => false, TravelAdmission(navigation), ReadWorldVisitFingerprint, phaseChoice: true);
-        AutoPlayPlanStep next = phaseDecline ?? cavern ?? AvailableProgressionPassage(visit, AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 })) ?? planner.PlanNavigation(navigation, run.RefreshTargetVisit is null ? null : _ => false, run.RefreshTargetVisit, vertex => IsNavigationResourceCurrent(world, vertex), canTravel: TravelAdmission(navigation), preferredGoal: preferredGoal) ?? throw new NotSupportedException("Reachable world frontier exhausted before the ending.");
+        AutoPlayPlanStep next = interruptedTraversal ?? phaseDecline ?? cavern ?? AvailableProgressionPassage(visit, AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 })) ?? planner.PlanNavigation(navigation, run.RefreshTargetVisit is null ? null : _ => false, run.RefreshTargetVisit, vertex => IsNavigationResourceCurrent(world, vertex), canTravel: TravelAdmission(navigation), preferredGoal: preferredGoal) ?? throw new NotSupportedException("Reachable world frontier exhausted before the ending.");
         UpdateExhaustedSurveyTarget(run, next.RefreshVisitKey);
         WorldAutoPlayTarget target = targets.Single(item => item.Id == next.Event.Id);
         string beforeCheckpoint = StageAttempt($"world-{run.Steps:D10}.json", CaptureState());
@@ -2382,12 +2390,21 @@ internal sealed partial class AutoPlayController : IDisposable
         run.ObservedControlLoss = false;
         run.SettleFrames = 0;
         WorldAutoPlayTravelResult travel;
+        run.WorldTravelPhase = AutoPlayWorldTravelPhase.Traversing;
         using (performance.Measure("World.Travel"))
         {
             travel = world.ExecuteAutoPlayWorldTarget(target, ResetIdleDeadline);
         }
+        if (travel.MatchedTarget)
+        {
+            if (!HasExecutedWorldEntrance(travel, session.State))
+            {
+                throw new NotSupportedException("The world target has no executed native entrance or script-control witness.");
+            }
+            RecordWorldTraversalReturn(run, session.State.World?.Frame ?? travel.Action.Trigger.Frame);
+        }
         RecordRecentAction($"World walk {target.Id}: {travel.Action.Trigger.Kind} field={travel.Action.Trigger.FieldId}; callbacks={travel.Action.FramesAdvanced}; {travel.Action.Detail}");
-        if (!travel.MatchedTarget)
+        if (!travel.MatchedTarget && !IsWorldTraversalBattleInterruption(travel, session.State.RandomEncounters?.Pending, session.State.PendingBattleEncounter))
         {
             if (!travel.Action.Accepted || travel.Action.Trigger.Kind == PlayerTriggerKind.FieldTransition)
             {
@@ -2515,7 +2532,7 @@ internal sealed partial class AutoPlayController : IDisposable
         AutoPlayEventCoverage item = planner.State.Visits.Single(visit => visit.Visit.Key == activeVisit).Events.Single(item => item.Event.Id == eventId);
         if (activeVisit.StartsWith("world:", StringComparison.Ordinal) && !hasChoiceOutcome && selections is not { Count: > 0 } && item.Routes.Count == 0)
         {
-            planner.Block(activeVisit, eventId, "The native world event returned control without entering the requested field.");
+            planner.Block(activeVisit, eventId, WorldReturnedWithoutEntry);
             return;
         }
         planner.Completed(activeVisit, eventId, activeVisit == currentVisit ? null : currentVisit, observedStoryChanged: ObserveStoryChange(entryStory, activeVisit, story), selections: selections, entrySignature: entrySignature, entrySignatureAuthoritative: entrySignatureAuthoritative, entryAvailabilityFingerprint: entryAvailabilityFingerprint, availabilityFingerprintAuthoritative: availabilityFingerprintAuthoritative, targetId: targetId);
@@ -3195,6 +3212,7 @@ internal sealed partial class AutoPlayController : IDisposable
 
     private void ClearNativeUnavailableInteraction()
     {
+        run.WorldTravelPhase = null;
         run.ActiveVisit = null;
         run.ActiveNavigationKey = null;
         run.ActiveNavigationSource = null;
