@@ -478,6 +478,13 @@ internal sealed partial class RecreateGame
             {
                 using var authoring = createSession();
                 GameAssets assets = authoring.Assets;
+                string[] fields = (scope == 0 ? scene.Where(item => item.Context.Layout is "classic-field-tile" or "field-workspace").Select(item => item.Target.Owner) : entries.Where(item => item.Layout is "classic-field-tile" or "field-workspace").Select(item => item.Target.Owner)).Select(owner => owner.Split('/')[1]).Distinct(StringComparer.Ordinal).ToArray();
+                var capturedFields = scope == 0 ? capturedScene.ToDictionary(snapshot => snapshot.Target) : null;
+                foreach (string fieldName in fields)
+                {
+                    progress.Report(new("Validating layered workspace", 0, 0, fieldName));
+                    assets.ValidateFieldTextureWorkspaceExport(fieldName, resolved, capturedFields, token);
+                }
                 using TextureExportJournal journal = new(destination, scope switch { 0 => "current-scene", 1 => "all", _ => "selected" }, assets.Resources.Source.Edition + " / " + string.Join(", ", assets.Resources.Source.Layouts), assets.Resources.ResourceLanguage, resolved);
                 foreach (TextureCatalogDiagnostic diagnostic in scope == 0 ? textureSceneDiagnostics : textureDiagnostics)
                 {
@@ -485,7 +492,6 @@ internal sealed partial class RecreateGame
                 }
                 try
                 {
-                    string[] fields = (scope == 0 ? scene.Where(item => item.Context.Layout is "classic-field-tile" or "field-workspace").Select(item => item.Target.Owner) : entries.Where(item => item.Layout is "classic-field-tile" or "field-workspace").Select(item => item.Target.Owner)).Select(owner => owner.Split('/')[1]).Distinct(StringComparer.Ordinal).ToArray();
                     TextureExportResult result = scope == 0
                         ? TextureExchange.Export(assets, scene.Where(item => item.Context.Layout is not ("classic-field-tile" or "field-workspace")), destination, resolved, token, progress, journal)
                         : TextureExchange.Export(assets, entries.Where(item => item.Layout is not ("classic-field-tile" or "field-workspace")), destination, resolved, token, progress, journal);
@@ -494,7 +500,7 @@ internal sealed partial class RecreateGame
                         token.ThrowIfCancellationRequested();
                         progress.Report(new("Preparing layered workspace", result.Written, result.BytesWritten, fieldName));
                         string workspace = Path.Combine(destination, "fields", fieldName + ".ora");
-                        assets.ExportFieldTextureWorkspace(fieldName, workspace, token, resolved: resolved, capturedSources: scope == 0 ? capturedScene.ToDictionary(snapshot => snapshot.Target) : null);
+                        assets.ExportFieldTextureWorkspace(fieldName, workspace, token, resolved: resolved, capturedSources: capturedFields);
                         journal.AddWorkspace(workspace);
                         result = result with { BytesWritten = result.BytesWritten + new FileInfo(workspace).Length };
                     }

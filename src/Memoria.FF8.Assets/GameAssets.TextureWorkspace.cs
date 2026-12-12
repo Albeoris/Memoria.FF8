@@ -21,6 +21,56 @@ public sealed partial class GameAssets
 {
     private static readonly JsonSerializerOptions TextureWorkspaceJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, MaxDepth = 8 };
 
+    public void ValidateFieldTextureWorkspaceExport(string fieldName, bool resolved, IReadOnlyDictionary<TextureTarget, TextureSourceSnapshot>? capturedSources = null, CancellationToken cancellationToken = default)
+    {
+        ValidateTextureWorkspaceField(fieldName);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (resolved)
+        {
+            ValidateFieldPaletteBindings(ReadCatalogBackground(fieldName), capturedSources, cancellationToken);
+        }
+    }
+
+    private void ValidateFieldPaletteBindings(IReadOnlyList<TextureBuildContext> tiles, IReadOnlyDictionary<TextureTarget, TextureSourceSnapshot>? capturedSources, CancellationToken cancellationToken)
+    {
+        foreach (TextureBuildContext context in tiles)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (capturedSources is null)
+            {
+                resources.ValidateNativePaletteForExport(context);
+            }
+            else
+            {
+                TextureTarget target = TextureTarget.FromContext(context);
+                if (!capturedSources.TryGetValue(target, out TextureSourceSnapshot? snapshot) || snapshot.Context.Region != context.Region)
+                {
+                    throw new InvalidDataException($"Captured field tile {target.Subresource} is missing or differs from its source layout. Capture the current scene again.");
+                }
+                if (snapshot.Resolved.NativePaletteVariants is not null)
+                {
+                    snapshot.Context.RequireNativePaletteSlotForExport();
+                }
+            }
+        }
+    }
+
+    private PixelImage ReadTextureWorkspaceImage(TextureBuildContext context, bool resolved, IReadOnlyDictionary<TextureTarget, TextureSourceSnapshot>? capturedSources)
+    {
+        if (capturedSources is not null)
+        {
+            TextureTarget target = TextureTarget.FromContext(context);
+            if (!capturedSources.TryGetValue(target, out TextureSourceSnapshot? snapshot) || snapshot.Context.Region != context.Region)
+            {
+                throw new InvalidDataException($"Captured field tile {target.Subresource} is missing or differs from its source layout. Capture the current scene again.");
+            }
+            PixelImage captured = resolved ? snapshot.Resolved.RequireNativePaletteForExport(snapshot.Context).Image : snapshot.Original;
+            TextureTargetContract.FromContext(context).Validate(snapshot.Context, captured);
+            return captured;
+        }
+        return resolved ? resources.ResolveForExport(context).Image : resources.ResolveOriginalForExport(context).Image;
+    }
+
     public void ExportFieldTextureWorkspace(string fieldName, string destination, CancellationToken cancellationToken = default, bool resolved = false, IReadOnlyDictionary<TextureTarget, TextureSourceSnapshot>? capturedSources = null)
     {
         ValidateTextureWorkspaceField(fieldName);
@@ -31,29 +81,18 @@ public sealed partial class GameAssets
         {
             throw new IOException("Export preserves existing field artwork. Choose a fresh workspace filename or working folder.");
         }
+        IReadOnlyList<TextureBuildContext> tiles = ReadCatalogBackground(fieldName);
+        if (resolved)
+        {
+            ValidateFieldPaletteBindings(tiles, capturedSources, cancellationToken);
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            IReadOnlyList<TextureBuildContext> tiles = ReadCatalogBackground(fieldName);
             Dictionary<int, string> baselines = [];
             Dictionary<int, string> semanticBaselines = [];
-            MimMapRuntimeWorkspace.Export(MimMapFile.Read(mim, map), new(new(temporary, WorkspaceContainerFormat.OpenRaster)), index =>
-            {
-                if (capturedSources is not null)
-                {
-                    TextureTarget target = TextureTarget.FromContext(tiles[index]);
-                    if (!capturedSources.TryGetValue(target, out TextureSourceSnapshot? snapshot) || snapshot.Context.Region != tiles[index].Region)
-                    {
-                        throw new InvalidDataException($"Captured field tile {target.Subresource} is missing or differs from its source layout. Capture the current scene again.");
-                    }
-                    PixelImage captured = resolved ? snapshot.Resolved.Image : snapshot.Original;
-                    TextureTargetContract.FromContext(tiles[index]).Validate(snapshot.Context, captured);
-                    return captured;
-                }
-                PixelImage image = resolved ? resources.ResolveForExport(tiles[index]).Image : resources.ResolveOriginalForExport(tiles[index]).Image;
-                return image;
-            }, cancellationToken);
+            MimMapRuntimeWorkspace.Export(MimMapFile.Read(mim, map), new(new(temporary, WorkspaceContainerFormat.OpenRaster)), index => ReadTextureWorkspaceImage(tiles[index], resolved, capturedSources), cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             foreach (MimMapRuntimeTile tile in MimMapRuntimeWorkspace.Import(new(new(temporary, WorkspaceContainerFormat.OpenRaster)), MimMapFile.Read(mim, map), cancellationToken))
             {

@@ -136,7 +136,33 @@ public sealed partial class ResourceService : IResourceChangeFeed, IResourceLang
     }
 
     /// <summary>Resolve a catalog source without making it resident. Call on its owning resource thread.</summary>
-    public TextureValue ResolveForExport(TextureBuildContext context) => context.ResolvedForAuthoring?.Invoke() ?? Resolve(context, resolver);
+    public TextureValue ResolveForExport(TextureBuildContext context) => (context.ResolvedForAuthoring?.Invoke() ?? Resolve(context, resolver)).RequireNativePaletteForExport(context);
+
+    public void ValidateNativePaletteForExport(TextureBuildContext context)
+    {
+        if (context.NativeAlias?.FieldPaletteSlot is >= 0)
+        {
+            return;
+        }
+        if (context.ResolvedForAuthoring is { } captured)
+        {
+            if (captured().NativePaletteVariants is not null)
+            {
+                context.RequireNativePaletteSlotForExport();
+            }
+            return;
+        }
+        TextureReplacement? localized = published.Localization.ResolveArtwork(context);
+        TexturePaletteBinding binding = localized?.PaletteBinding ?? resolver?.DescribePaletteBinding(context) ?? TexturePaletteBinding.Missing;
+        if (binding == TexturePaletteBinding.Missing && source is ITextureReplacementResolver installed)
+        {
+            binding = installed.DescribePaletteBinding(context);
+        }
+        if (binding == TexturePaletteBinding.RequiresSlot)
+        {
+            context.RequireNativePaletteSlotForExport();
+        }
+    }
 
     /// <summary>The selected installed provider may supply HD images over native fallback bytes. User/localization mods do not participate.</summary>
     public TextureValue ResolveOriginalForExport(TextureBuildContext context)

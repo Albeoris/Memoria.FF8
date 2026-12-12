@@ -22,7 +22,18 @@ public sealed partial class FfnxTextureResolver
 
     private TextureReplacement? ResolveLooseFieldBackground(TextureBuildContext context)
     {
-        if (context.NativeAlias is not { } page || page.Owner != context.Key.Owner || !page.Subresource.StartsWith("page/", StringComparison.Ordinal) || !Number(page.Subresource[5..], out int nativePage) || nativePage < 16 || nativePage >= 29)
+        ModFile? file = FindLooseFieldBackgroundFile(context, out TextureSourceAddress page);
+        if (file is null)
+        {
+            return null;
+        }
+        return ReadLooseFieldBackground(context, page, file);
+    }
+
+    private ModFile? FindLooseFieldBackgroundFile(TextureBuildContext context, out TextureSourceAddress page)
+    {
+        page = context.NativeAlias!;
+        if (page is null || page.Owner != context.Key.Owner || !page.Subresource.StartsWith("page/", StringComparison.Ordinal) || !Number(page.Subresource[5..], out int nativePage) || nativePage < 16 || nativePage >= 29)
         {
             return null;
         }
@@ -33,11 +44,11 @@ public sealed partial class FfnxTextureResolver
         }
         string name = $"field/mapdata/{owner[1][..2]}/{owner[1]}/{owner[1]}";
         int index = nativePage - 16;
-        ModFile? file = new[] { index + 13, index }.SelectMany(candidate => new[] { ".dds", ".png" }.SelectMany(extension => catalog.FindAll(ModFormat.Junction, $"{name}_{candidate}{extension}"))).FirstOrDefault();
-        if (file is null)
-        {
-            return null;
-        }
+        return new[] { index + 13, index }.SelectMany(candidate => new[] { ".dds", ".png" }.SelectMany(extension => catalog.FindAll(ModFormat.Junction, $"{name}_{candidate}{extension}"))).FirstOrDefault();
+    }
+
+    private static TextureReplacement ReadLooseFieldBackground(TextureBuildContext context, TextureSourceAddress page, ModFile file)
+    {
         PixelImage sheet = ModImageDecoder.Decode(file).Image;
         if (page.CanvasWidth != 256 || page.CanvasHeight != 256 || page.Width != 16 || page.Height != 16 || context.LogicalWidth != 16 || context.LogicalHeight != 16 || page.X < 0 || page.Y < 0 || page.X % 16 != 0 || page.Y % 16 != 0 || (long)page.X + 16 > 256 || (long)page.Y + 16 > 256 || sheet.Width < 256 || sheet.Width % 256 != 0 || sheet.Height != sheet.Width)
         {

@@ -5,6 +5,16 @@ public sealed class NativeFieldPaletteSlots
 {
     private readonly Dictionary<(int Page, int Depth), List<ushort>> pages = [];
 
+    public static bool CanAddress(ushort texturePage, int slot)
+    {
+        int depth = texturePage >> 7 & 3;
+        if (depth == 2)
+        {
+            return slot == 0;
+        }
+        return depth <= 1 && slot >= 0 && slot < (depth == 0 ? 256 : 32) && ((slot & 1) == 0 || (texturePage >> 5 & 3) == 2);
+    }
+
     public int Select(ushort texturePage, ushort clut, bool alternatePalette)
     {
         int depth = texturePage >> 7 & 3;

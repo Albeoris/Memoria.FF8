@@ -23,12 +23,48 @@ public sealed partial class DemasterTextureResolver
             {
                 return null;
             }
+            if (!RequiresFieldPaletteSlot(context, map, nativePage, address))
+            {
+                return ResolveFieldPage(context, map, nativePage, address, 0);
+            }
             return new(context.Original, context.Source.Id, 16, 16)
             {
                 NativePaletteVariants = new(slot => ResolveFieldPage(context, map, nativePage, address, slot))
             };
         }
         return ResolveFieldPage(context, map, nativePage, address, address.FieldPaletteSlot ?? address.Palette);
+    }
+
+    public TexturePaletteBinding DescribePaletteBinding(TextureBuildContext context)
+    {
+        if (TryFieldPageAddress(context, out string map, out int page, out TextureSourceAddress address) && address.FieldPaletteSlot == -1)
+        {
+            if (!fieldPageOwners.Contains((map, page)))
+            {
+                return TexturePaletteBinding.Missing;
+            }
+            if (RequiresFieldPaletteSlot(context, map, page, address))
+            {
+                return TexturePaletteBinding.RequiresSlot;
+            }
+            return FieldBackgroundCandidates(map, page, 0).Any(path => catalog.FindAll(ModFormat.Demaster, path).Count != 0) ? TexturePaletteBinding.Resolved : TexturePaletteBinding.Missing;
+        }
+        return Resolve(context)?.PaletteBinding ?? TexturePaletteBinding.Missing;
+    }
+
+    private bool RequiresFieldPaletteSlot(TextureBuildContext context, string map, int page, TextureSourceAddress address)
+    {
+        bool directColor = address.FieldTexturePage is ushort nativePage ? (nativePage >> 7 & 3) == 2 : context.Region.BitsPerPixel == 16;
+        return !directColor && fieldPagePaletteSlots.TryGetValue((map, page), out int[]? slots) && slots.Any(slot => CanUseFieldPaletteSlot(context, address, slot));
+    }
+
+    private static bool CanUseFieldPaletteSlot(TextureBuildContext context, TextureSourceAddress address, int slot)
+    {
+        if (address.FieldTexturePage is ushort page)
+        {
+            return Memoria.FF8.Runtime.NativeFieldPaletteSlots.CanAddress(page, slot);
+        }
+        return slot >= 0 && slot < (context.Region.BitsPerPixel == 8 ? 32 : 256);
     }
 
     private TextureReplacement? ResolveFieldPage(TextureBuildContext context, string map, int nativePage, TextureSourceAddress address, int paletteSlot)

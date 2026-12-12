@@ -9,6 +9,18 @@ namespace Memoria.FF8.Mods;
 /// <summary>Adapts native resource identities to the FFNx external texture namespace.</summary>
 public sealed partial class FfnxTextureResolver(ModCatalogSnapshot catalog) : ITextureReplacementResolver
 {
+    public TexturePaletteBinding DescribePaletteBinding(TextureBuildContext context)
+    {
+        if (!context.Source.Layouts.Contains("classic-ffnx", StringComparer.Ordinal))
+        {
+            return TexturePaletteBinding.Missing;
+        }
+        if (context.Layout == "classic-field-tile")
+        {
+            return FindFieldBackgroundFile(context, out _) is not null || FindLooseFieldBackgroundFile(context, out _) is not null ? TexturePaletteBinding.Resolved : TexturePaletteBinding.Missing;
+        }
+        return Resolve(context)?.PaletteBinding ?? TexturePaletteBinding.Missing;
+    }
     public TextureReplacement? Resolve(TextureBuildContext context)
     {
         if (!context.Source.Layouts.Contains("classic-ffnx", StringComparer.Ordinal))

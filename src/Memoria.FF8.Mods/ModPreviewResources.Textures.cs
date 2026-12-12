@@ -499,13 +499,7 @@ public static partial class ModPreviewResources
 
     internal static bool CanAddressFieldPaletteSlot(MapTile tile, int slot)
     {
-        int page = tile.PackedTexture | tile.Unknown << 8;
-        int depth = page >> 7 & 3;
-        if (depth == 2)
-        {
-            return slot == 0;
-        }
-        return depth <= 1 && slot >= 0 && slot < (depth == 0 ? 256 : 32) && ((slot & 1) == 0 || (page >> 5 & 3) == 2);
+        return Memoria.FF8.Runtime.NativeFieldPaletteSlots.CanAddress((ushort)(tile.PackedTexture | tile.Unknown << 8), slot);
     }
 
     private static string DescribeTextureContext(TextureBuildContext context) => $"{Path.GetFileNameWithoutExtension(context.Key.Owner.Path)} / {context.Key.Subresource} / palette {context.Key.Palette}" + (context.NativeAlias?.FieldPaletteSlot is >= 0 and var slot ? $" / native palette slot {slot}" : "");

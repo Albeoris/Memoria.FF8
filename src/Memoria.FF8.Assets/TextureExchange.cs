@@ -19,21 +19,25 @@ public static class TextureExchange
 
     public static TextureExportResult Export(IEnumerable<TextureSourceSnapshot> textures, string destination, bool resolved = false, CancellationToken cancellationToken = default, IProgress<TextureExportProgress>? progress = null, TextureExportJournal? journal = null)
     {
-        return ExportSources(textures.Select(snapshot => (snapshot.Context, snapshot.InstalledOriginal, resolved ? snapshot.Resolved : null, SourceAliases(snapshot.Context), (string?)null)), destination, cancellationToken, progress, journal);
+        IEnumerable<TextureSourceSnapshot> captured = PrepareExportSelection(textures, resolved, cancellationToken);
+        ValidateCapturedPalettes(captured, resolved, cancellationToken);
+        return ExportSources(captured.Select(snapshot => (snapshot.Context, snapshot.InstalledOriginal, resolved ? snapshot.Resolved.RequireNativePaletteForExport(snapshot.Context) : null, SourceAliases(snapshot.Context), (string?)null)), destination, cancellationToken, progress, journal);
     }
 
     public static TextureExportResult Export(GameAssets assets, IEnumerable<TextureSourceSnapshot> textures, string destination, bool resolved = false, CancellationToken cancellationToken = default, IProgress<TextureExportProgress>? progress = null, TextureExportJournal? journal = null)
     {
+        IEnumerable<TextureSourceSnapshot> captured = PrepareExportSelection(textures, resolved, cancellationToken);
+        ValidateCapturedPalettes(captured, resolved, cancellationToken);
         IEnumerable<(TextureBuildContext, TextureValue?, TextureValue?, IReadOnlyList<string>, string?)> Read()
         {
-            foreach (TextureSourceSnapshot snapshot in textures)
+            foreach (TextureSourceSnapshot snapshot in captured)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 foreach (TextureBuildContext context in assets.LoadAuthoringTextures(snapshot))
                 {
-                    TextureValue original = ReferenceEquals(context, snapshot.Context) && snapshot.InstalledOriginal is { } captured ? captured : assets.Resources.ResolveOriginalForExport(context);
+                    TextureValue original = ReferenceEquals(context, snapshot.Context) && snapshot.InstalledOriginal is { } capturedOriginal ? capturedOriginal : assets.Resources.ResolveOriginalForExport(context);
                     string? role = context.RequestedVariant != snapshot.Context.RequestedVariant ? "source-declared variant companion" : null;
-                    yield return (context, original, resolved ? ReferenceEquals(context, snapshot.Context) ? snapshot.Resolved : assets.Resources.ResolveForExport(context) : null, SourceAliases(snapshot.Context), role);
+                    yield return (context, original, resolved ? ReferenceEquals(context, snapshot.Context) ? snapshot.Resolved.RequireNativePaletteForExport(context) : assets.Resources.ResolveForExport(context) : null, SourceAliases(snapshot.Context), role);
                 }
             }
         }
@@ -42,14 +46,22 @@ public static class TextureExchange
 
     public static TextureExportResult Export(GameAssets assets, IEnumerable<TextureCatalogEntry> textures, string destination, bool resolved = false, CancellationToken cancellationToken = default, IProgress<TextureExportProgress>? progress = null, TextureExportJournal? journal = null)
     {
-        IEnumerable<(TextureBuildContext, TextureValue?, TextureValue?, IReadOnlyList<string>, string?)> Read()
+        IEnumerable<TextureCatalogEntry> selected = PrepareExportSelection(textures, resolved, cancellationToken);
+        if (resolved)
+        {
+            foreach (var source in ReadContexts(selected.Where(entry => entry.Layout == "classic-field-tile"), "Validating"))
+            {
+                assets.Resources.ValidateNativePaletteForExport(source.Context);
+            }
+        }
+        IEnumerable<(TextureCatalogEntry Entry, TextureBuildContext Context)> ReadContexts(IEnumerable<TextureCatalogEntry> entries, string stage)
         {
             string? previousUnit = null;
             IReadOnlyList<TextureBuildContext> unit = [];
-            foreach (TextureCatalogEntry entry in textures)
+            foreach (TextureCatalogEntry entry in entries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                progress?.Report(new("Preparing", 0, 0, entry.Name));
+                progress?.Report(new(stage, 0, 0, entry.Name));
                 string locator = entry.Reader == "texl" ? $"{entry.SourceUnit}:{entry.Index}" : entry.SourceUnit;
                 if (locator != previousUnit)
                 {
@@ -57,10 +69,53 @@ public static class TextureExchange
                     previousUnit = locator;
                 }
                 TextureBuildContext context = unit.Single(context => TextureTarget.FromContext(context) == entry.Target);
-                yield return (context, assets.Resources.ResolveOriginalForExport(context), resolved ? assets.Resources.ResolveForExport(context) : null, entry.UsedBy, context.RequestedVariant is null ? null : "editable source variant");
+                yield return (entry, context);
+            }
+        }
+        IEnumerable<(TextureBuildContext, TextureValue?, TextureValue?, IReadOnlyList<string>, string?)> Read()
+        {
+            foreach (var source in ReadContexts(selected, "Preparing"))
+            {
+                TextureBuildContext context = source.Context;
+                yield return (context, assets.Resources.ResolveOriginalForExport(context), resolved ? assets.Resources.ResolveForExport(context) : null, source.Entry.UsedBy, context.RequestedVariant is null ? null : "editable source variant");
             }
         }
         return ExportSources(Read(), destination, cancellationToken, progress, journal);
+    }
+
+    private static void ValidateCapturedPalettes(IEnumerable<TextureSourceSnapshot> textures, bool resolved, CancellationToken cancellationToken)
+    {
+        if (!resolved)
+        {
+            return;
+        }
+        foreach (TextureSourceSnapshot snapshot in textures)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (snapshot.Resolved.NativePaletteVariants is not null)
+            {
+                snapshot.Context.RequireNativePaletteSlotForExport();
+            }
+        }
+    }
+
+    private static IEnumerable<T> PrepareExportSelection<T>(IEnumerable<T> textures, bool resolved, CancellationToken cancellationToken)
+    {
+        if (!resolved)
+        {
+            return textures;
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        return Read().ToArray();
+
+        IEnumerable<T> Read()
+        {
+            foreach (T texture in textures)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return texture;
+            }
+        }
     }
 
     private static IReadOnlyList<string> SourceAliases(TextureBuildContext context)

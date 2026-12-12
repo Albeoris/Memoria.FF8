@@ -71,7 +71,22 @@ public sealed partial class FfnxTextureResolver
 
     private TextureReplacement? ResolveFieldBackground(TextureBuildContext context)
     {
-        if (context.Layout != "classic-field-tile" || context.NativeSheet is not { } atlas || atlas.Subresource is not ("background-atlas" or "background-atlas-unsupported-source") || atlas.Owner != context.Key.Owner)
+        ModFile? file = FindFieldBackgroundFile(context, out TextureSourceAddress atlas);
+        if (file is null)
+        {
+            return null;
+        }
+        if (atlas.Subresource == "background-atlas-unsupported-source")
+        {
+            throw new ModTextureLoadException(file.PackageId, file.RelativePath, new NotSupportedException("Field background atlas replacement requires aligned 16-pixel source tiles within the native 4-bit, 8-bit or 16-bit page. This MAP uses unsupported source UV alignment, depth or page bounds."));
+        }
+        return ReadFieldBackground(context, atlas, file);
+    }
+
+    private ModFile? FindFieldBackgroundFile(TextureBuildContext context, out TextureSourceAddress atlas)
+    {
+        atlas = context.NativeSheet!;
+        if (context.Layout != "classic-field-tile" || atlas is null || atlas.Subresource is not ("background-atlas" or "background-atlas-unsupported-source") || atlas.Owner != context.Key.Owner)
         {
             return null;
         }
@@ -82,15 +97,11 @@ public sealed partial class FfnxTextureResolver
         }
         string name = $"field/mapdata/{owner[1]}/{owner[1]}";
         string[] roots = context.Source.Language is null or "en" ? ["mods/textures/eng/", "mods/textures/"] : ["mods/textures/"];
-        ModFile? file = new[] { ".dds", ".png" }.SelectMany(extension => roots.SelectMany(root => catalog.FindAll(ModFormat.Junction, root + name + extension))).FirstOrDefault();
-        if (file is null)
-        {
-            return null;
-        }
-        if (atlas.Subresource == "background-atlas-unsupported-source")
-        {
-            throw new ModTextureLoadException(file.PackageId, file.RelativePath, new NotSupportedException("Field background atlas replacement requires aligned 16-pixel source tiles within the native 4-bit, 8-bit or 16-bit page. This MAP uses unsupported source UV alignment, depth or page bounds."));
-        }
+        return new[] { ".dds", ".png" }.SelectMany(extension => roots.SelectMany(root => catalog.FindAll(ModFormat.Junction, root + name + extension))).FirstOrDefault();
+    }
+
+    private static TextureReplacement ReadFieldBackground(TextureBuildContext context, TextureSourceAddress atlas, ModFile file)
+    {
         PixelImage sheet = ModImageDecoder.Decode(file).Image;
         if (atlas.CanvasWidth <= 0 || atlas.CanvasWidth % 16 != 0 || atlas.CanvasHeight != 256 || atlas.Width != 16 || atlas.Height != 16 || context.LogicalWidth != 16 || context.LogicalHeight != 16 || atlas.X < 0 || atlas.Y < 0 || atlas.X % 16 != 0 || atlas.Y % 16 != 0 || (long)atlas.X + 16 > atlas.CanvasWidth || atlas.Y + 16 > 256 || sheet.Width < atlas.CanvasWidth || sheet.Height < atlas.CanvasHeight || sheet.Width % atlas.CanvasWidth != 0 || sheet.Height % atlas.CanvasHeight != 0 || sheet.Width / atlas.CanvasWidth != sheet.Height / atlas.CanvasHeight)
         {

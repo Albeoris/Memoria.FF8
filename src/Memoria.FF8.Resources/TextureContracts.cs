@@ -14,6 +14,7 @@ public sealed record TextureSourceAddress(ResourceKey Owner, string Subresource,
 {
     public TextureStpPalette StpPalette { get; init; }
     public int? FieldPaletteSlot { get; init; }
+    public ushort? FieldTexturePage { get; init; }
     public bool ModelRowZeroEyeMotion { get; init; }
 }
 
@@ -163,6 +164,15 @@ public sealed class TextureBuildContext
             ResolvedForAuthoring = preserveResolvedForAuthoring && ResolvedForAuthoring is { } resolvedValue ? () => resolvedValue().SelectNativePalette(slot) : null
         };
     }
+
+    public int RequireNativePaletteSlotForExport()
+    {
+        if (NativeAlias?.FieldPaletteSlot is not int slot || slot < 0)
+        {
+            throw new NotSupportedException($"Texture '{Key.Owner.Path}#{Key.Subresource}' (palette {Key.Palette}) has unresolved native palette artwork. Use Original for a complete field workspace. Exporting this tile's resolved artwork requires its executed capture or an explicitly selected native palette slot; a scene capture does not establish slots for hidden tiles.");
+        }
+        return slot;
+    }
 }
 
 /// <summary>Image and logical canvas are published as a single value. Pixels are already colored.</summary>
@@ -180,6 +190,7 @@ public sealed record TextureAnimation(IReadOnlyList<PixelImage> Frames, int Fram
 
 public sealed record TextureReplacement(PixelImage Image, string Provenance, int LogicalWidth, int LogicalHeight, IReadOnlyList<PixelImage>? MipLevels = null, IReadOnlyDictionary<string, PixelImage>? Variants = null)
 {
+    public TexturePaletteBinding PaletteBinding => NativePaletteVariants is null ? TexturePaletteBinding.Resolved : TexturePaletteBinding.RequiresSlot;
     public TextureAnimation? Animation { get; init; }
     public TextureNativeBattleSampling? NativeBattleSampling { get; init; }
     public TexturePaletteVariants<TextureReplacement>? NativePaletteVariants { get; init; }
@@ -194,14 +205,37 @@ public sealed record TextureValue(PixelImage Image, int LogicalWidth, int Logica
     public TexturePaletteVariants<TextureValue>? NativePaletteVariants { get; init; }
 
     public TextureValue SelectNativePalette(int slot) => NativePaletteVariants?.Select(slot) ?? this;
+
+    public TextureValue RequireNativePaletteForExport(TextureBuildContext context)
+    {
+        if (NativePaletteVariants is not { } alternatives)
+        {
+            return this;
+        }
+        int slot = context.RequireNativePaletteSlotForExport();
+        return alternatives.Select(slot) ?? this with { NativePaletteVariants = null };
+    }
 }
 
 public interface ITextureReplacementResolver
 {
     TextureReplacement? Resolve(TextureBuildContext context);
 
+    /// <summary>Reports binding requirements without preparing pixels when the adapter has filename/source metadata.</summary>
+    TexturePaletteBinding DescribePaletteBinding(TextureBuildContext context)
+    {
+        return Resolve(context)?.PaletteBinding ?? TexturePaletteBinding.Missing;
+    }
+
     /// <summary>Whether a clean miss for these inputs can be reused until the catalog changes.</summary>
     bool CanCacheMissing(TextureBuildContext context) => false;
+}
+
+public enum TexturePaletteBinding
+{
+    Missing,
+    Resolved,
+    RequiresSlot
 }
 
 /// <summary>A native preparation step applied to already resolved source textures.</summary>
@@ -232,6 +266,18 @@ public sealed class AssetHandle<T> where T : class
 
 public sealed class OrderedTextureResolver(params ITextureReplacementResolver[] resolvers) : ITextureReplacementResolver
 {
+    public TexturePaletteBinding DescribePaletteBinding(TextureBuildContext context)
+    {
+        foreach (ITextureReplacementResolver resolver in resolvers)
+        {
+            TexturePaletteBinding binding = resolver.DescribePaletteBinding(context);
+            if (binding != TexturePaletteBinding.Missing)
+            {
+                return binding;
+            }
+        }
+        return TexturePaletteBinding.Missing;
+    }
     public bool CanCacheMissing(TextureBuildContext context)
     {
         foreach (ITextureReplacementResolver resolver in resolvers)

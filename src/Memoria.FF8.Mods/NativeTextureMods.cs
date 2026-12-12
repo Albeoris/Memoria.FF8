@@ -256,6 +256,15 @@ public sealed class NativeTextureMods : ITextureReplacementResolver
 
     public bool CanCacheMissing(TextureBuildContext context) => true;
 
+    public TexturePaletteBinding DescribePaletteBinding(TextureBuildContext context)
+    {
+        if (context.Layout == "classic-field-tile" && string.IsNullOrEmpty(context.RequestedVariant))
+        {
+            return SelectBinding(context, "") is null ? TexturePaletteBinding.Missing : TexturePaletteBinding.Resolved;
+        }
+        return Resolve(context)?.PaletteBinding ?? TexturePaletteBinding.Missing;
+    }
+
     public TextureReplacement? Resolve(TextureBuildContext context)
     {
         string requested = context.RequestedVariant ?? "";

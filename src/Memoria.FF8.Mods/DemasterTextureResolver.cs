@@ -18,11 +18,14 @@ public sealed partial class DemasterTextureResolver : ITextureReplacementResolve
     private readonly ModCatalogSnapshot catalog;
     private readonly bool hasExplicitTextureLayouts;
     private readonly HashSet<(string Map, int Page)> fieldPageOwners;
+    private readonly Dictionary<(string Map, int Page), int[]> fieldPagePaletteSlots;
 
     public DemasterTextureResolver(ModCatalogSnapshot catalog)
     {
         this.catalog = catalog;
-        fieldPageOwners = catalog.Files.Where(file => file.Format == ModFormat.Demaster).Select(file => DescribeFieldPageTarget(Path.ChangeExtension(file.RelativePath, null))).Where(target => target is not null).Select(target => (target!.Value.Map, target.Value.NativePage)).ToHashSet();
+        var fieldPages = catalog.Files.Where(file => file.Format == ModFormat.Demaster && Path.GetExtension(file.RelativePath).ToLowerInvariant() is ".dds" or ".png").Select(file => DescribeFieldPageTarget(Path.ChangeExtension(file.RelativePath, null))).OfType<(string Map, int NativePage, int? Palette)>().ToArray();
+        fieldPageOwners = fieldPages.Select(target => (target.Map, target.NativePage)).ToHashSet();
+        fieldPagePaletteSlots = fieldPages.Where(target => target.Palette is not null).GroupBy(target => (target.Map, target.NativePage)).ToDictionary(group => group.Key, group => group.Select(target => target.Palette!.Value).Distinct().ToArray());
         hasExplicitTextureLayouts = catalog.Files.Any(file => file.Format == ModFormat.Demaster && file.TextureLayout is not null);
     }
 

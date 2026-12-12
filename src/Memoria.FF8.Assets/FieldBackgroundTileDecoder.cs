@@ -101,6 +101,7 @@ public static class FieldBackgroundTileDecoder
     {
         return new(owner, $"page/{16 + tile.TextureId}", tile.PaletteId, tile.SourceX, tile.SourceY, MimFile.TileSize, MimFile.TileSize, 256, 256)
         {
+            FieldTexturePage = (ushort)(tile.PackedTexture | tile.Unknown << 8),
             StpPalette = mim is null ? TextureStpPalette.None : ClassifyStpPalette(mim, tile)
         };
     }
