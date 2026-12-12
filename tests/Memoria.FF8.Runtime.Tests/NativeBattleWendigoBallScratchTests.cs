@@ -131,4 +131,3 @@ public sealed class NativeBattleWendigoBallScratchTests
         return module.Write(offset, bytes.AsSpan(0, 6)).MarkUnknown(offset + 6, 2).Write(offset + 8, bytes.AsSpan(8));
     }
 }
-
