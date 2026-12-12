@@ -40,7 +40,8 @@ public sealed class NativeBattlePotion50Tests
         List<NativeBattleModuleSound> sounds = [];
         for (int callback = 1; callback <= 19; callback++)
         {
-            NativeBattleCureFrame restored = NativeBattleTestSnapshots.RestoreJson<NativeBattleCureFrame>(NativeBattleTestSnapshots.Json(frame))!;
+            NativeBattleCureFrame restored = NativeBattleTestSnapshots.Independent(frame);
+            Assert.Equal(frame.Effect.Parameters, restored.Effect.Parameters);
             NativeBattleCureControllerStep step = Advance(frame, true);
             NativeBattleCureControllerStep independent = Advance(restored, false);
             Assert.Equal(NativeBattleTestSnapshots.Json(step), NativeBattleTestSnapshots.Json(independent));

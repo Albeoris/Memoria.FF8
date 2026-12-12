@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 
@@ -60,38 +61,81 @@ public sealed partial class BattlePresentationProcess
             placed = new(primitives, placements.MoveToImmutable(), moduleDraw, textureSourceOwner);
         }
         using NativeBattleLogicalOrdering.Builder ordering = new(frame.Pending);
-        ImmutableArray<NativeBattleCommonPacketStore>.Builder stores = ImmutableArray.CreateBuilder<NativeBattleCommonPacketStore>();
-        for (int index = 0; index < primitives.Count; index++)
+        NativeBattleCommonPacketTransaction? transaction = process.CommonTransaction;
+        ImmutableArray<NativeBattleCommonPacketStore>.Builder? stores = transaction is null ? ImmutableArray.CreateBuilder<NativeBattleCommonPacketStore>() : null;
+        process.ValidateCommonPacketMemory();
+        uint[]? rentedHeaders = null;
+        Span<uint> headers = transaction is null ? default : primitives.Count <= 128 ? stackalloc uint[primitives.Count] : (rentedHeaders = ArrayPool<uint>.Shared.Rent(primitives.Count)).AsSpan(0, primitives.Count);
+        int start = cursor;
+        try
         {
-            NativeBattleImmutableSlice<uint> words = primitives.ReadWords(index);
-            int next = checked(cursor + words.Length * sizeof(uint));
-            int capacity = process.CommonPacketWriteCapacity;
-            if (next > capacity)
+            // Validate and provision every ordering row before changing physical COMMON storage.
+            for (int index = 0; index < primitives.Count; index++)
             {
-                throw new NotSupportedException("Native primitive packet cursor reaches its original arena capacity.");
+                NativeBattleImmutableSlice<uint> words = primitives.ReadWords(index);
+                int next = checked(cursor + words.Length * sizeof(uint));
+                int capacity = process.CommonPacketWriteCapacity;
+                if (next > capacity)
+                {
+                    throw new NotSupportedException("Native primitive packet cursor reaches its original arena capacity.");
+                }
+                bool linked = ordering.ProxyCount < NativeBattlePrimitiveOrdering.ProxyCapacity;
+                if (!linked)
+                {
+                    ordering.InvalidatePacketRange(new(bank, process.PacketBuffer, cursor), words.Length * sizeof(uint));
+                }
+                NativeBattleCommonPacketArena.ValidatePrimitiveStore(process, cursor, words, primitives.ReadPhysicalWriteMask(index), linked);
+                if (stores is not null)
+                {
+                    NativeBattleCommonPacketArena.AppendPrimitiveStores(stores, cursor, words, primitives.ReadPhysicalWriteMask(index), linked);
+                }
+                if (placed is not null)
+                {
+                    ordering.PrependPlacedModel(placed, index);
+                }
+                else
+                {
+                    ordering.PrependModel(new(bank, process.PacketBuffer, cursor), primitives, index, primitives.ReadVertexPayload4(index).IsEmpty ? (ushort)1 : (ushort)0, moduleDraw, textureSourceOwner);
+                }
+                if (stores is not null)
+                {
+                    if (linked)
+                    {
+                        stores.Add(new(cursor, ImmutableCollectionsMarshal.AsImmutableArray(NativeBattleLogicalOrdering.LinkBytes(ordering.LastHeaderLink)), NativeBattleCommonPacketArena.KnownLinkMask));
+                    }
+                }
+                else
+                {
+                    headers[index] = linked ? ordering.LastHeaderLink & 0xFFFFFFu : NativeBattleCommonPacketArena.UnlinkedPhysicalHeader;
+                }
+                cursor = next;
             }
-            bool linked = ordering.ProxyCount < NativeBattlePrimitiveOrdering.ProxyCapacity;
-            if (!linked)
+            NativeBattleLogicalOrdering pending = ordering.ToImmutable();
+            if (stores is not null)
             {
-                ordering.InvalidatePacketRange(new(bank, process.PacketBuffer, cursor), words.Length * sizeof(uint));
-            }
-            NativeBattleCommonPacketArena.AppendPrimitiveStores(stores, cursor, words, primitives.ReadPhysicalWriteMask(index), linked);
-            if (placed is not null)
-            {
-                ordering.PrependPlacedModel(placed, index);
+                process = process.ApplyCommonWrites(stores.ToImmutable());
             }
             else
             {
-                ordering.PrependModel(new(bank, process.PacketBuffer, cursor), primitives, index, primitives.ReadVertexPayload4(index).IsEmpty ? (ushort)1 : (ushort)0, moduleDraw, textureSourceOwner);
+                int offset = start;
+                for (int index = 0; index < primitives.Count; index++)
+                {
+                    NativeBattleImmutableSlice<uint> words = primitives.ReadWords(index);
+                    uint? header = headers[index] == NativeBattleCommonPacketArena.UnlinkedPhysicalHeader ? null : headers[index];
+                    NativeBattleCommonPacketArena.StorePrimitiveInTransaction(transaction!, process, offset, words, primitives.ReadPhysicalWriteMask(index), header.HasValue, header);
+                    offset = checked(offset + words.Length * sizeof(uint));
+                }
             }
-            if (linked)
-            {
-                stores.Add(new(cursor, ImmutableCollectionsMarshal.AsImmutableArray(NativeBattleLogicalOrdering.LinkBytes(ordering.LastHeaderLink)), NativeBattleCommonPacketArena.KnownLinkMask));
-            }
-            cursor = next;
+            NativeEffectMemory = memory with { PrimitiveProcess = process with { ByteCursor = cursor } };
+            return graphics with { PrimitiveFrame = frame with { Pending = pending } };
         }
-        NativeEffectMemory = memory with { PrimitiveProcess = process.ApplyCommonWrites(stores.ToImmutable()) with { ByteCursor = cursor } };
-        return graphics with { PrimitiveFrame = frame with { Pending = ordering.ToImmutable() } };
+        finally
+        {
+            if (rentedHeaders is not null)
+            {
+                ArrayPool<uint>.Shared.Return(rentedHeaders);
+            }
+        }
     }
 
     private NativeBattleGraphicsState SubmitNativeStagePackets(NativeBattleGraphicsState graphics, NativeBattleStageState stage)

@@ -17,7 +17,66 @@ public static partial class NativeBattleCommonPacketArena
 
     public static NativeBattlePrimitiveProcess StorePrimitive(NativeBattlePrimitiveProcess process, int address, NativeBattleGeometryPrimitive primitive, bool linked)
     {
+        if (process.CommonTransaction is { } transaction)
+        {
+            process.ValidateCommonPacketMemory();
+            ValidatePrimitiveStore(process, address, primitive.Words, primitive.PhysicalWriteMask, linked && primitive.PhysicalWriteMask.HasValue);
+            StorePrimitiveInTransaction(transaction, process, address, primitive.Words, primitive.PhysicalWriteMask, linked);
+            return process;
+        }
         return process.ApplyCommonWrites(PrimitiveStores(address, primitive, linked));
+    }
+
+    internal static void ValidatePrimitiveStore(NativeBattlePrimitiveProcess process, int address, NativeBattleImmutableSlice<uint> words, ImmutableArray<NativeBattleGfPacketByteState>? physicalWriteMask, bool writesHeader)
+    {
+        int byteLength = checked(words.Length * sizeof(uint));
+        _ = process.CommonSlices(address, byteLength);
+        if (physicalWriteMask is { } mask)
+        {
+            if (mask.IsDefault || mask.Length != byteLength)
+            {
+                throw new InvalidDataException("Native common packet batch requires matching data and original byte masks.");
+            }
+            NativeBattleCommonPacketTransaction.ValidateMask(mask.AsSpan());
+        }
+        if (writesHeader)
+        {
+            _ = process.CommonSlices(address, KnownLinkMask.Length);
+        }
+    }
+
+    internal static void StorePrimitiveInTransaction(NativeBattleCommonPacketTransaction transaction, NativeBattlePrimitiveProcess process, int address, NativeBattleImmutableSlice<uint> words, ImmutableArray<NativeBattleGfPacketByteState>? physicalWriteMask, bool linked, uint? linkedHeader = null)
+    {
+        int byteLength = checked(words.Length * sizeof(uint));
+        if (physicalWriteMask is not { } mask)
+        {
+            // Logical-only producers establish knowledge, not invented physical packet bytes.
+            transaction.MarkUnknown(process, address, byteLength);
+            if (linkedHeader is uint header)
+            {
+                ReadOnlySpan<byte> link = [(byte)header, (byte)(header >> 8), (byte)(header >> 16)];
+                transaction.AppendPacket(process, address, link, KnownLinkMask.AsSpan(), null);
+            }
+            return;
+        }
+        byte[]? rented = null;
+        Span<byte> data = byteLength <= 256 ? stackalloc byte[byteLength] : (rented = ArrayPool<byte>.Shared.Rent(byteLength)).AsSpan(0, byteLength);
+        try
+        {
+            WritePrimitiveData(data, words, true);
+            transaction.AppendPacket(process, address, data, mask.AsSpan(), linkedHeader);
+            if (linked && !linkedHeader.HasValue)
+            {
+                transaction.MarkUnknown(process, address, KnownLinkMask.Length);
+            }
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
     }
 
     public static ImmutableArray<NativeBattleCommonPacketStore> PrimitiveStores(int address, NativeBattleGeometryPrimitive primitive, bool linked)
@@ -42,17 +101,27 @@ public static partial class NativeBattleCommonPacketArena
         if (physicalWriteMask is { } physicalMask)
         {
             mask = physicalMask;
-            for (int index = 0; index < words.Length; index++)
-            {
-                BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4 * index), words[index]);
-            }
         }
         else
         {
             // TODO(TD-009): Other logical emitters do not yet establish actual padding/rejected stores.
             mask = Enumerable.Repeat(NativeBattleGfPacketByteState.Unknown, data.Length).ToImmutableArray();
         }
+        WritePrimitiveData(data, words, physicalWriteMask.HasValue);
         return new(address, ImmutableCollectionsMarshal.AsImmutableArray(data), mask);
+    }
+
+    private static void WritePrimitiveData(Span<byte> data, NativeBattleImmutableSlice<uint> words, bool physical)
+    {
+        if (!physical)
+        {
+            data.Clear();
+            return;
+        }
+        for (int index = 0; index < words.Length; index++)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(data[(sizeof(uint) * index)..], words[index]);
+        }
     }
 
     public static NativeBattleCommonPacketWrite Append(NativeBattlePrimitiveProcess process, NativeBattleLogicalOrdering ordering, NativeBattleGfGeometryBatch batch, ushort flags20 = 0, int? moduleDraw = null)

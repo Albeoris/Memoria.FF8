@@ -13,11 +13,12 @@ public sealed class NativeBattleCureParticleTests
         var fixture = Fixture(0x8D6D80);
         List<NativeBattleCureOperation> operations = [];
         NativeBattleCureParticleStep step = Advance(fixture.Frame, fixture.Address, fixture.Inputs, operations);
+        NativeBattlePilotVisualIdentity identity = NativeBattlePilotVisualLifetimes.Identity(1, new NativeBattleEffectHierarchy(step.Frame.Effect.Pools).Read(fixture.Address), 10);
         Assert.Equal(fixture.Inputs.CrtRandom, step.CrtRandomAfter);
         Assert.Collection(operations,
             operation => Assert.Equal(new NativeBattleCureActorInitializeOperation(OriginalOwner(3)), operation),
             operation => Assert.Equal(new NativeBattleCureActorVisibilityOperation(OriginalOwner(3), true), operation),
-            operation => Assert.Equal(new NativeBattleCureActorDrawOperation(OriginalOwner(3), new(100, 191, 300), 191), operation),
+            operation => Assert.Equal(new NativeBattleCureActorDrawOperation(OriginalOwner(3), new(100, 191, 300), 191) { PilotIdentity = identity }, operation),
             operation => Assert.Equal(0x1641F78u, Assert.IsType<NativeBattleCureSpriteOperation>(operation).Draw.Resource!.Address),
             operation => Assert.Equal(0x1642504u, Assert.IsType<NativeBattleCureSpriteOperation>(operation).Draw.Resource!.Address));
         NativeBattleModulePoolTask task = new NativeBattleEffectHierarchy(step.Frame.Effect.Pools).Read(fixture.Address);
@@ -57,7 +58,8 @@ public sealed class NativeBattleCureParticleTests
             Assert.Equal((ushort)256, task.ReadWord(0x3C));
         });
         Assert.Equal((byte)7, new NativeBattleEffectHierarchy(step.Frame.Effect.Pools).Read(fixture.Address).ReadByte(0x28));
-        Assert.Equal(new NativeBattleCureActorDrawOperation(OriginalOwner(3), new(100, 143, 300), 143), Assert.IsType<NativeBattleCureActorDrawOperation>(operations[0]));
+        NativeBattlePilotVisualIdentity identity = NativeBattlePilotVisualLifetimes.Identity(1, new NativeBattleEffectHierarchy(step.Frame.Effect.Pools).Read(fixture.Address), 10);
+        Assert.Equal(new NativeBattleCureActorDrawOperation(OriginalOwner(3), new(100, 143, 300), 143) { PilotIdentity = identity }, Assert.IsType<NativeBattleCureActorDrawOperation>(operations[0]));
     }
 
     [Fact]
@@ -98,8 +100,8 @@ public sealed class NativeBattleCureParticleTests
         NativeBattleModuleDraw draw = Assert.IsType<NativeBattleCureSpriteOperation>(Assert.Single(operations)).Draw;
         Assert.Equal(resource, draw.Resource!.Address);
         Assert.Equal((ushort)0, draw.Phase);
-        string json = NativeBattleTestSnapshots.Json(step.Frame);
-        NativeBattleCureFrame independent = NativeBattleTestSnapshots.RestoreJson<NativeBattleCureFrame>(json)!;
+        NativeBattleCureFrame independent = NativeBattleTestSnapshots.Independent(step.Frame);
+        Assert.Equal(step.Frame.Effect.Parameters, independent.Effect.Parameters);
         frame = step.Frame;
         int count = 1;
         while (step.Result == 0 && count < 30)

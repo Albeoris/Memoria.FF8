@@ -83,15 +83,34 @@ public sealed partial class BattlePresentationProcess
                         NativeBattleModelTextureOwner? material = PrepareNativeActorMaterials(graphics, context.Target, resource);
                         batch = NativeBattleCureActorAssembly.Emit8D7110(target, resource, copiedCamera, projection, actor.Center, actor.VerticalOffset, contextF4, actor.PilotIdentity, material);
                     }
-                    foreach (NativeBattleCureAllocatedPrimitive allocation in batch.Primitives)
+                    NativeBattleEffectMemory beforeDraw = NativeEffectMemory ?? throw new InvalidDataException("Native Cure lost its process memory before actor submission.");
+                    using (NativeBattleCommonPacketTransaction? common = beforeDraw.PrimitiveProcess is { CommonTransaction: null } process ? new(process) : null)
                     {
-                        if (allocation.Bank == NativeBattleCurePacketBank.Process)
+                        if (common is not null)
                         {
-                            graphics = AppendNativePrimitivePackets(graphics, [allocation.Primitive]);
+                            NativeEffectMemory = beforeDraw with { PrimitiveProcess = common.View };
                         }
-                        else
+                        try
                         {
-                            current = AppendEffect(current with { Memory = NativeEffectMemory! }, new([new(allocation.Primitive, 0, 0)], allocation.Primitive.Words.Length * 4));
+                            // Overlay consumers remain interleaved with their immediately visible COMMON writes.
+                            foreach (NativeBattleCureAllocatedPrimitive allocation in batch.Primitives)
+                            {
+                                if (allocation.Bank == NativeBattleCurePacketBank.Process)
+                                {
+                                    graphics = AppendNativePrimitivePackets(graphics, [allocation.Primitive]);
+                                }
+                                else
+                                {
+                                    current = AppendEffect(current with { Memory = NativeEffectMemory! }, new([new(allocation.Primitive, 0, 0)], allocation.Primitive.Words.Length * 4));
+                                }
+                            }
+                        }
+                        finally
+                        {
+                            if (common is not null && NativeEffectMemory is { PrimitiveProcess: { } published } memory && ReferenceEquals(published.CommonTransaction, common))
+                            {
+                                NativeEffectMemory = memory with { PrimitiveProcess = common.Freeze(published) };
+                            }
                         }
                     }
                     break;

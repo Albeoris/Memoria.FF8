@@ -101,7 +101,7 @@ public sealed class NativeBattleCureControllerTests
     }
 
     [Fact]
-    public void Independent_JSON_controller_restores_keep_child_links_contact_timing_and_buffer_parity()
+    public void Independent_controller_continuations_keep_child_links_contact_timing_and_buffer_parity()
     {
         var fixture = Fixture();
         NativeBattleCureFrame frame = fixture.Frame;
@@ -110,10 +110,12 @@ public sealed class NativeBattleCureControllerTests
         {
             frame = NativeBattleCureController.Advance8D6B30(frame, fixture.Inputs, Resources(), KeepLeaf).Frame;
         }
-        string json = NativeBattleTestSnapshots.Json(frame);
-        NativeBattleCureFrame first = NativeBattleTestSnapshots.RestoreJson<NativeBattleCureFrame>(json)!;
-        NativeBattleCureFrame second = NativeBattleTestSnapshots.RestoreJson<NativeBattleCureFrame>(json)!;
-        Assert.Equal(json, NativeBattleTestSnapshots.Json(first));
+        // Active module frames use the private continuation owner, not the out-of-battle player save contract.
+        NativeBattleCureFrame first = NativeBattleTestSnapshots.Independent(frame);
+        NativeBattleCureFrame second = NativeBattleTestSnapshots.Independent(frame);
+        Assert.Equal(frame.Effect.Parameters, first.Effect.Parameters);
+        Assert.Equal(frame.Effect.Parameters, second.Effect.Parameters);
+        Assert.Equal(NativeBattleTestSnapshots.Json(frame), NativeBattleTestSnapshots.Json(first));
         for (int callback = 0; callback < 17; callback++)
         {
             NativeBattleCureControllerStep left = NativeBattleCureController.Advance8D6B30(first, fixture.Inputs, Resources(), KeepLeaf);
