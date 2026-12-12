@@ -11,7 +11,11 @@ public static class NativeBattleEffect320ResourcesReader
 {
     public static NativeBattleEffect320Resources Read(byte[] executable, NativeBattleEffectInitializerAsset mainTim)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), mainTim);
+    }
+
+    internal static NativeBattleEffect320Resources Read(IGameNativeMemorySource memory, NativeBattleEffectInitializerAsset mainTim)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != TextureName + "\0")
         {
             throw new InvalidDataException("Effect320 initializer texture name changed.");
@@ -42,7 +46,7 @@ public sealed partial class GameAssets
         if (nativeEffect320Resources is null)
         {
             using IFlArchive magic = OpenArchive("magic");
-            nativeEffect320Resources = NativeBattleEffect320ResourcesReader.Read(ReadNativeExecutable(), new(TextureName, Read(magic, TextureName).ToImmutableArray()));
+            nativeEffect320Resources = NativeBattleEffect320ResourcesReader.Read(ReadNativeMemory(), new(TextureName, Read(magic, TextureName).ToImmutableArray()));
         }
         return nativeEffect320Resources;
     }

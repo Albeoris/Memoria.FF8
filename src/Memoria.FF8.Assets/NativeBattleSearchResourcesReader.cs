@@ -7,7 +7,11 @@ public static class NativeBattleSearchResourcesReader
 {
     public static NativeBattleSearchResources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleSearchResources Read(IGameNativeMemorySource memory)
+    {
         NativeBattleGfAnimationSource program = new(0x16C0DB8, NativeBattleEffectStaticResourcesReader.Read(memory, 0x16C0DB8, 0x510));
         if (U32(program.Data.AsSpan(), 0) != 2 || U32(program.Data.AsSpan(), 4) != 0x1B8 || U32(program.Data.AsSpan(), 8) != 0x10 || U32(program.Data.AsSpan(), 12) != 0xE4)
         {
@@ -38,7 +42,7 @@ public static class NativeBattleSearchResourcesReader
         {
             throw new InvalidDataException("Native Search projected sprite exceeds its complete original resource extent.");
         }
-        return new(new("FF8_EN:153D324", NativeBattleEffectStaticResourcesReader.Read(memory, 0x153D324, 0x278)), NativeBattleSearchModelResourcesReader.Read(executable), sprite, NativeBattleEffectStaticResourcesReader.ReadMesh(memory, 0x153D2C4), program, target, Sound(0x153D1DC), Sound(0x153D1E0), Sound(0x153D1E4), Sound(0x16CB3F4), Sound(0x16CB3F8));
+        return new(new("FF8_EN:153D324", NativeBattleEffectStaticResourcesReader.Read(memory, 0x153D324, 0x278)), NativeBattleSearchModelResourcesReader.Read(memory), sprite, NativeBattleEffectStaticResourcesReader.ReadMesh(memory, 0x153D2C4), program, target, Sound(0x153D1DC), Sound(0x153D1E0), Sound(0x153D1E4), Sound(0x16CB3F4), Sound(0x16CB3F8));
 
         uint Sound(uint address) => BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(address, 4));
     }
@@ -49,5 +53,5 @@ public static class NativeBattleSearchResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleSearchResources? nativeSearchResources;
-    public NativeBattleSearchResources ReadNativeSearchResources() => nativeSearchResources ??= NativeBattleSearchResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleSearchResources ReadNativeSearchResources() => nativeSearchResources ??= NativeBattleSearchResourcesReader.Read(ReadNativeMemory());
 }

@@ -8,7 +8,11 @@ public static class NativeBattleSearchModelResourcesReader
 {
     public static NativeBattleSearchModelResources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleSearchModelResources Read(IGameNativeMemorySource memory)
+    {
         ImmutableArray<byte> bytes = NativeBattleEffectStaticResourcesReader.Read(memory, 0x153D59C, 0x5B38);
         int[] expected = [0x18, 0x688, 0x3344, 0x5B2C, 0x5B38];
         if (BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan()) != 4)
@@ -37,5 +41,5 @@ public static class NativeBattleSearchModelResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleSearchModelResources? nativeSearchModelResources;
-    public NativeBattleSearchModelResources ReadNativeSearchModelResources() => nativeSearchModelResources ??= NativeBattleSearchModelResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleSearchModelResources ReadNativeSearchModelResources() => nativeSearchModelResources ??= NativeBattleSearchModelResourcesReader.Read(ReadNativeMemory());
 }

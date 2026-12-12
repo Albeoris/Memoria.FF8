@@ -11,7 +11,11 @@ public static class NativeBattleEffect68ResourcesReader
 {
     public static NativeBattleEffect68Resources Read(byte[] executable, NativeBattleEffectInitializerAsset mainTim)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), mainTim);
+    }
+
+    internal static NativeBattleEffect68Resources Read(IGameNativeMemorySource memory, NativeBattleEffectInitializerAsset mainTim)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 15)) != "mag039-067.tim\0")
         {
             throw new InvalidDataException("Effect68 initializer texture name changed.");
@@ -53,7 +57,7 @@ public sealed partial class GameAssets
         if (nativeEffect68Resources is null)
         {
             using IFlArchive magic = OpenArchive("magic");
-            nativeEffect68Resources = NativeBattleEffect68ResourcesReader.Read(ReadNativeExecutable(), new("mag039-067.tim", Read(magic, "mag039-067.tim").ToImmutableArray()));
+            nativeEffect68Resources = NativeBattleEffect68ResourcesReader.Read(ReadNativeMemory(), new("mag039-067.tim", Read(magic, "mag039-067.tim").ToImmutableArray()));
         }
         return ReadSelectedScanCameraRows() is { } rows ? nativeEffect68Resources with { SelectedScanCameraRows = rows } : nativeEffect68Resources;
     }

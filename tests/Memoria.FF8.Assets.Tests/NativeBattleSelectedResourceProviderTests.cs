@@ -9,6 +9,125 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeBattleSelectedResourceProviderTests
 {
     [Theory]
+    [InlineData(68)]
+    [InlineData(92)]
+    [InlineData(94)]
+    [InlineData(166)]
+    [InlineData(174)]
+    [InlineData(213)]
+    [InlineData(285)]
+    [InlineData(318)]
+    [InlineData(320)]
+    [InlineData(321)]
+    [InlineData(324)]
+    [InlineData(222)]
+    [Trait("Category", "GameplayRegression")]
+    public void RemainingEffectResourcesReachSelectedMemoryWithoutAClassicContainer(int effect)
+    {
+        using Source source = new();
+        using GameAssets game = new(Path.GetTempPath(), resources: new ResourceService(source));
+        if (effect == 222)
+        {
+            Assert.Throws<NotSupportedException>(() => ReadRemaining(game, effect));
+        }
+        else
+        {
+            SelectedReadException error = Assert.Throws<SelectedReadException>(() => ReadRemaining(game, effect));
+            Assert.True(error.Count > 0);
+        }
+        Assert.Equal(0, source.ExecutableRequests);
+    }
+
+    [Theory]
+    [InlineData(68)]
+    [InlineData(92)]
+    [InlineData(94)]
+    [InlineData(166)]
+    [InlineData(174)]
+    [InlineData(213)]
+    [InlineData(285)]
+    [InlineData(318)]
+    [InlineData(320)]
+    [InlineData(321)]
+    [InlineData(324)]
+    [InlineData(222)]
+    public void RemainingSelectedResourcesMatchClassicValuesAndRetainCacheOwnership(int effect)
+    {
+        string? classicDirectory = Environment.GetEnvironmentVariable("MEMORIA_FF8_CLASSIC_GAME_DIR");
+        Assert.SkipUnless(classicDirectory is not null, "Select an authenticated Classic installation for cross-edition resource parity.");
+        using GameAssets classic = new(classicDirectory!);
+        using GameAssets selected = new(TestResources.GameDirectory);
+        object expected = ReadRemaining(classic, effect);
+        object actual = ReadRemaining(selected, effect);
+        Assert.Equal(expected.GetType(), actual.GetType());
+        Assert.Equal(JsonSerializer.Serialize(expected, expected.GetType()), JsonSerializer.Serialize(actual, actual.GetType()));
+        // Scan can publish a selected camera overlay as a value copy; its native source cache is retained separately.
+        if (effect != 68)
+        {
+            Assert.Same(actual, ReadRemaining(selected, effect));
+        }
+        if (effect != 222)
+        {
+            NativeBattleEffectBinding binding = selected.ReadNativeEffectCatalogForEffects([checked((ushort)effect)])[effect - 1];
+            string property = effect == 92 ? "SearchResources" : effect == 94 ? "Reverse94Resources" : $"Effect{effect}Resources";
+            object? bound = typeof(NativeBattleEffectBinding).GetProperty(property)!.GetValue(binding);
+            Assert.Equal(JsonSerializer.Serialize(actual, actual.GetType()), JsonSerializer.Serialize(bound, actual.GetType()));
+        }
+    }
+
+    [Fact]
+    public void CinematicDiscoveryIncludesSelectedWaterAndGuardianMaterials()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        System.Reflection.MethodInfo method = typeof(GameAssets).GetMethod("EnumerateEffectTextureCatalog", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        List<TextureCatalogDiagnostic> diagnostics = [];
+        IEnumerable<TextureCatalogEntry> discovery = (IEnumerable<TextureCatalogEntry>)method.Invoke(game, [CancellationToken.None, (Action<TextureCatalogDiagnostic>)diagnostics.Add])!;
+        TextureCatalogEntry[] cinematic = discovery.Where(entry => entry.Reader == "cinematic").ToArray();
+        Assert.Contains(cinematic, entry => entry.Section == 201);
+        Assert.Contains(cinematic, entry => entry.Section == 222);
+        Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.Message.Contains("runtime/native-executable", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(201)]
+    [InlineData(222)]
+    public void CinematicAuthoringReloadUsesSelectedResourcesThroughDecodedPixels(int effect)
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        TextureCatalogEntry locator = new(new("ff8", $"magic/mag{effect - 1:000}_b.00", "texture/0"), "selected cinematic", "effects", "native-effect-source", 1, 1) { Reader = "cinematic", Section = effect };
+        IReadOnlyList<TextureBuildContext> sources = game.LoadCatalogTextureUnit(locator);
+        Assert.NotEmpty(sources);
+        TextureBuildContext source = sources[0];
+        Assert.True(source.Original.Width > 0);
+        TextureCatalogEntry selected = locator with { Target = TextureTarget.FromContext(source) };
+        Assert.Equal(source.Original.Pixels, game.LoadCatalogTexture(selected).Original.Pixels);
+        TextureBuildContext crop = new(source.Key, source.Source, source.Revision, "native-effect-texture", source.LogicalWidth, source.LogicalHeight, () => source.Original)
+        {
+            NativeAlias = new(source.Key.Owner, source.Key.Subresource, source.Key.Palette, 0, 0, source.LogicalWidth, source.LogicalHeight, source.LogicalWidth, source.LogicalHeight)
+        };
+        TextureValue original = game.Resources.ResolveOriginalForExport(source);
+        TextureSourceSnapshot snapshot = new(crop, original, 0) { InstalledOriginal = original };
+        Assert.Contains(game.LoadAuthoringTextures(snapshot), context => context.Key == source.Key && context.Original.Pixels.SequenceEqual(source.Original.Pixels));
+    }
+
+    private static object ReadRemaining(GameAssets game, int effect) => effect switch
+    {
+        68 => game.ReadNativeEffect68Resources(),
+        92 => game.ReadNativeSearchResources(),
+        94 => game.ReadNativeReverse94Resources(),
+        166 => game.ReadNativeEffect166Resources(),
+        174 => game.ReadNativeEffect174Resources(),
+        213 => game.ReadNativeEffect213Resources(),
+        285 => game.ReadNativeEffect285Resources(),
+        318 => game.ReadNativeEffect318Resources(),
+        320 => game.ReadNativeEffect320Resources(),
+        321 => game.ReadNativeEffect321Resources(),
+        324 => game.ReadNativeEffect324Resources(),
+        222 => game.ReadNativeWaterMeshResourceMap(),
+        _ => throw new ArgumentOutOfRangeException(nameof(effect))
+    };
+
+    [Theory]
     [InlineData(44)]
     [InlineData(56)]
     [InlineData(128)]
@@ -165,6 +284,10 @@ public sealed class NativeBattleSelectedResourceProviderTests
             {
                 ExecutableRequests++;
                 throw new NotSupportedException("The selected source supplies guest memory, not a Classic container.");
+            }
+            if (key.Path.StartsWith("magic/", StringComparison.Ordinal))
+            {
+                return new(key, "effect", 1, "fixture", () => new MemoryStream([], false));
             }
             return key.Path == "field/mapdata/maplist" ? new(key, "maplist", 1, "fixture", () => new MemoryStream("sample\n"u8.ToArray(), false)) : null;
         }

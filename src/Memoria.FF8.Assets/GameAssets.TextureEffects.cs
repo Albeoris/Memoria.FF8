@@ -73,16 +73,16 @@ public sealed partial class GameAssets
                 }
             }
         }
-        byte[]? executable = null;
+        IGameNativeImageSource? memory = null;
         try
         {
-            executable = ReadNativeExecutable();
+            memory = ReadNativeCinematicImage();
         }
         catch (Exception exception) when (TextureCatalogError(exception))
         {
             diagnostic?.Invoke(new("magic", "Discovering cinematic texture profiles", exception.Message, TextureCatalogOutcome(exception)));
         }
-        if (executable is null)
+        if (memory is null)
         {
             yield break;
         }
@@ -96,7 +96,7 @@ public sealed partial class GameAssets
             IReadOnlyList<TextureBuildContext> contexts;
             try
             {
-                contexts = ReadCatalogCinematicTextures(effect, executable, diagnostic);
+                contexts = ReadCatalogCinematicTextures(effect, memory, diagnostic);
             }
             catch (Exception exception) when (TextureCatalogError(exception))
             {
@@ -254,20 +254,20 @@ public sealed partial class GameAssets
         return result;
     }
 
-    private IReadOnlyList<TextureBuildContext> ReadCatalogCinematicTextures(int effect, byte[]? executable = null, Action<TextureCatalogDiagnostic>? diagnostic = null)
+    private IReadOnlyList<TextureBuildContext> ReadCatalogCinematicTextures(int effect, IGameNativeImageSource? memory = null, Action<TextureCatalogDiagnostic>? diagnostic = null)
     {
         INativeBattleScriptedTextureProfile textureProfile;
         if (effect == 222)
         {
             ImmutableArray<NativeBattleEffectHeapAllocation> currentFiles = Enumerable.Range(0, 2).Select(index => new NativeBattleEffectHeapAllocation($"mag221_b.{index:00}", ReadTextureSource(new($"magic/mag221_b.{index:00}")).ToImmutableArray())).ToImmutableArray();
-            textureProfile = NativeBattleWater222ResourcesReader.Read(executable ?? ReadNativeExecutable(), currentFiles).Profile;
+            textureProfile = NativeBattleWater222ResourcesReader.Read(memory ?? ReadNativeCinematicImage(), currentFiles).Profile;
         }
         else
         {
             NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(effect);
             ResourceKey initialOwner = new("magic/" + profile.InitialFile);
             byte[] initial = ReadTextureSource(initialOwner);
-            textureProfile = NativeBattleCinematicResourcesReader.Read(executable ?? ReadNativeExecutable(), initial.ToImmutableArray(), profile);
+            textureProfile = NativeBattleCinematicResourcesReader.Read(memory ?? ReadNativeCinematicImage(), initial.ToImmutableArray(), profile);
         }
         Dictionary<int, byte[]> files = [];
         byte[] Source(int index)

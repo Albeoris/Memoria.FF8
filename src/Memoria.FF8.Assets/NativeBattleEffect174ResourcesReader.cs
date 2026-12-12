@@ -11,7 +11,11 @@ public static class NativeBattleEffect174ResourcesReader
 {
     public static NativeBattleEffect174Resources Read(byte[] executable, NativeBattleEffectInitializerAsset mainTim)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), mainTim);
+    }
+
+    internal static NativeBattleEffect174Resources Read(IGameNativeMemorySource memory, NativeBattleEffectInitializerAsset mainTim)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag173.tim\0")
         {
             throw new InvalidDataException("Effect174 initializer texture name changed.");
@@ -51,7 +55,7 @@ public sealed partial class GameAssets
         if (nativeEffect174Resources is null)
         {
             using IFlArchive magic = OpenArchive("magic");
-            nativeEffect174Resources = NativeBattleEffect174ResourcesReader.Read(ReadNativeExecutable(), new("mag173.tim", Read(magic, "mag173.tim").ToImmutableArray()));
+            nativeEffect174Resources = NativeBattleEffect174ResourcesReader.Read(ReadNativeMemory(), new("mag173.tim", Read(magic, "mag173.tim").ToImmutableArray()));
         }
         return nativeEffect174Resources;
     }
