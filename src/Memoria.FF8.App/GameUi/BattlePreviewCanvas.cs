@@ -208,11 +208,18 @@ internal sealed class BattlePreviewCanvas : IUiCanvas, IControllerButtonCanvas, 
         return SystemTextLayout.MeasureInkBounds(text, fontSize, maximumHeight, fontFamily);
     }
 
-    public void BattleMessage(DialogueDocument document, float size, UiRect bounds, double seconds, string? fontFamily = null)
+    private readonly BattleMessageLayoutCache battleMessageLayouts = new();
+
+    public BattleMessageLayout PrepareBattleMessage(DialogueDocument document, float size, float maximumWidth, string? fontFamily = null, bool fitToContent = false)
     {
-        using SystemTextMeasurer measure = new(size, fontFamily);
-        DialogueVisualLine[] lines = document.Pages.SelectMany(page => page.Lines).SelectMany(line => DialogueLayout.Wrap(line, bounds.Width, measure.Measure, false, measure.LineHeight)).ToArray();
-        float y = bounds.Y + Math.Max(0, (bounds.Height - lines.Length * measure.LineHeight) / 2);
+        return battleMessageLayouts.Prepare(document, size, maximumWidth, fontFamily, fitToContent: fitToContent);
+    }
+
+    public void BattleMessage(DialogueDocument document, float size, UiRect bounds, double seconds, string? fontFamily = null, BattleMessageLayout? prepared = null)
+    {
+        BattleMessageLayout layout = prepared ?? PrepareBattleMessage(document, size, bounds.Width, fontFamily);
+        DialogueVisualLine[] lines = layout.Lines;
+        float y = bounds.Y + Math.Max(0, (bounds.Height - lines.Length * layout.LineHeight) / 2);
         PushClip(bounds);
         try
         {
@@ -224,14 +231,14 @@ internal sealed class BattlePreviewCanvas : IUiCanvas, IControllerButtonCanvas, 
                     float x = Math.Max(0, (bounds.Width - line.Width) / 2) + placed.X;
                     if (placed.Run.IsButton)
                     {
-                        ButtonPrompt.DrawCanvas(this, placed.Run.Text, size, new UiRect(bounds.X + x, y, bounds.Width - x, measure.LineHeight), placed.Run.Blink ? DialogueBlink.Opacity(seconds) : 1, fontFamily);
+                        ButtonPrompt.DrawCanvas(this, placed.Run.Text, size, new UiRect(bounds.X + x, y, bounds.Width - x, layout.LineHeight), placed.Run.Blink ? DialogueBlink.Opacity(seconds) : 1, fontFamily);
                     }
                     else
                     {
-                        Text(placed.Run.Text, size, new UiRect(bounds.X + x, y, bounds.Width - x, measure.LineHeight), new UiColor(color.R, color.G, color.B, color.A), fontFamily);
+                        Text(placed.Run.Text, size, new UiRect(bounds.X + x, y, bounds.Width - x, layout.LineHeight), new UiColor(color.R, color.G, color.B, color.A), fontFamily);
                     }
                 }
-                y += measure.LineHeight;
+                y += layout.LineHeight;
             }
         }
         finally
@@ -393,6 +400,7 @@ internal sealed class BattlePreviewCanvas : IUiCanvas, IControllerButtonCanvas, 
 
     public void Dispose()
     {
+        battleMessageLayouts.Clear();
         menuPointer?.Dispose();
         foreach (SKBitmap button in controllerButtons.Values)
         {

@@ -5,15 +5,20 @@ namespace Memoria.FF8.GameUi;
 
 internal interface IBattleMessageCanvas
 {
-    void BattleMessage(DialogueDocument document, float size, UiRect bounds, double seconds, string? fontFamily = null);
+    BattleMessageLayout? PrepareBattleMessage(DialogueDocument document, float size, float maximumWidth, string? fontFamily = null, bool fitToContent = false);
+    void BattleMessage(DialogueDocument document, float size, UiRect bounds, double seconds, string? fontFamily = null, BattleMessageLayout? prepared = null);
 }
 
 internal sealed partial class MonoGameUiCanvas
 {
-    private sealed record BattleMessageLayout(DialogueVisualLine[] Lines, float LineHeight);
-    private readonly Dictionary<(DialogueDocument Document, float Size, float Width, string Family), BattleMessageLayout> battleMessageLayouts = [];
+    private readonly BattleMessageLayoutCache battleMessageLayouts = new();
 
-    public void BattleMessage(DialogueDocument document, float size, UiRect bounds, double seconds, string? fontFamily = null)
+    public BattleMessageLayout? PrepareBattleMessage(DialogueDocument document, float size, float maximumWidth, string? fontFamily = null, bool fitToContent = false)
+    {
+        return UseNativeFonts ? null : battleMessageLayouts.Prepare(document, size, maximumWidth, fontFamily ?? text.FontFamily, DialogueIconAdvance, fitToContent);
+    }
+
+    public void BattleMessage(DialogueDocument document, float size, UiRect bounds, double seconds, string? fontFamily = null, BattleMessageLayout? prepared = null)
     {
         if (document.Binding is { } binding && InspectText is not null)
         {
@@ -29,17 +34,7 @@ internal sealed partial class MonoGameUiCanvas
             return;
         }
         string family = fontFamily ?? text.FontFamily;
-        var key = (document, size, bounds.Width, family);
-        if (!battleMessageLayouts.TryGetValue(key, out BattleMessageLayout? layout))
-        {
-            using SystemTextMeasurer measure = new(size, family);
-            layout = new(document.Pages.SelectMany(page => page.Lines).SelectMany(line => DialogueLayout.Wrap(line, bounds.Width, measure.Measure, false, measure.LineHeight, icon => DialogueIconAdvance(icon, measure.LineHeight))).ToArray(), measure.LineHeight);
-            if (battleMessageLayouts.Count >= 32)
-            {
-                battleMessageLayouts.Clear();
-            }
-            battleMessageLayouts.Add(key, layout);
-        }
+        BattleMessageLayout layout = prepared ?? battleMessageLayouts.Prepare(document, size, bounds.Width, family, DialogueIconAdvance);
         Rectangle clip = Rectangle.Intersect(RectangleFor(bounds), CurrentClip);
         float y = bounds.Y + Math.Max(0, (bounds.Height - layout.Lines.Length * layout.LineHeight) / 2);
         foreach (DialogueVisualLine line in layout.Lines)

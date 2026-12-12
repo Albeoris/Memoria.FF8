@@ -14,16 +14,17 @@ internal static class TopMessagePopup
         float maximumWidth = fit.Width - 4 * padding;
         float size = fontSize * scale;
         float Measure(string value) => canvas.MeasureText(value, size, float.PositiveInfinity, fontFamily).Width;
-        float lineHeight = canvas.MeasureText("Mg", size, float.PositiveInfinity, fontFamily).Height;
-        DialogueVisualLine[] lines = document.Pages.SelectMany(page => page.Lines).SelectMany(line => DialogueLayout.Wrap(line, maximumWidth, Measure, false, lineHeight)).ToArray();
-        float width = Math.Min(maximumWidth, lines.Select(line => line.Width).DefaultIfEmpty(0).Max()) + 2 * padding;
-        UiRect panel = new(viewport.X + fit.X + (fit.Width - width) / 2, viewport.Y + fit.Y + padding, width, lineHeight * Math.Max(1, lines.Length) + 2 * padding);
+        BattleMessageLayout? prepared = (canvas as IBattleMessageCanvas)?.PrepareBattleMessage(document, size, maximumWidth, fontFamily, fitToContent: true);
+        float lineHeight = prepared?.LineHeight ?? canvas.MeasureText("Mg", size, float.PositiveInfinity, fontFamily).Height;
+        DialogueVisualLine[] lines = prepared?.Lines ?? document.Pages.SelectMany(page => page.Lines).SelectMany(line => DialogueLayout.Wrap(line, maximumWidth, Measure, false, lineHeight)).ToArray();
+        float width = (prepared?.PopupWidth ?? Math.Min(maximumWidth, lines.Select(line => line.Width).DefaultIfEmpty(0).Max())) + 2 * padding;
+        UiRect panel = new(viewport.X + fit.X + (fit.Width - width) / 2, viewport.Y + fit.Y + padding, width, lineHeight * Math.Max(1, prepared?.PopupLineCount ?? lines.Length) + 2 * padding);
         UiRect content = panel.Inset(padding);
         theme.Panel(UiView.TransformCanvas(canvas, scale, panel.X, panel.Y), new UiRect(0, 0, panel.Width / scale, panel.Height / scale));
 
         if (canvas is IBattleMessageCanvas rich)
         {
-            rich.BattleMessage(document, size, content, seconds, fontFamily);
+            rich.BattleMessage(document, size, content, seconds, fontFamily, prepared);
         }
         else
         {

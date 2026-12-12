@@ -72,7 +72,7 @@ internal sealed class BattleHudDrawBuffer : IUiCanvas, IBattleMessageCanvas, INa
                     BattleHudElement.DrawModelPointer(canvas, theme, operation.Bounds, operation.Size, visual.GetActorBounds(operation.Text!));
                     break;
                 case OperationKind.Message:
-                    canvas.BattleMessage(operation.Message!, operation.Size, operation.Bounds, operation.Seconds, operation.Family);
+                    canvas.BattleMessage(operation.Message!, operation.Size, operation.Bounds, operation.Seconds, operation.Family, operation.MessageLayout);
                     break;
             }
         }
@@ -98,7 +98,8 @@ internal sealed class BattleHudDrawBuffer : IUiCanvas, IBattleMessageCanvas, INa
     public void MenuPointer(UiRect bounds) => Add(new(OperationKind.Pointer, bounds));
     public void Image(UiImageSource image, UiRect bounds) => Add(new(OperationKind.Image, bounds, Image: image));
     public void ImageStretched(UiImageSource image, UiRect bounds) => Add(new(OperationKind.Stretched, bounds, Image: image));
-    public void BattleMessage(DialogueDocument document, float size, UiRect bounds, double seconds, string? fontFamily = null) => Add(new(OperationKind.Message, bounds, Size: size, Family: fontFamily, Message: document, Seconds: seconds));
+    public BattleMessageLayout? PrepareBattleMessage(DialogueDocument document, float size, float maximumWidth, string? fontFamily = null, bool fitToContent = false) => metrics!.PrepareBattleMessage(document, size, maximumWidth, fontFamily, fitToContent);
+    public void BattleMessage(DialogueDocument document, float size, UiRect bounds, double seconds, string? fontFamily = null, BattleMessageLayout? prepared = null) => Add(new(OperationKind.Message, bounds, Size: size, Family: fontFamily, Message: document, Seconds: seconds, MessageLayout: prepared));
     internal void AddTargetAnchor(string actorId, UiRect viewport, float scale) => Add(new(OperationKind.TargetAnchor, viewport, Size: scale, Text: actorId));
 
     public void PushClip(UiRect bounds)
@@ -126,5 +127,5 @@ internal sealed class BattleHudDrawBuffer : IUiCanvas, IBattleMessageCanvas, INa
     private enum OperationKind { Fill, Paper, Text, Aligned, Outline, Line, Pointer, Image, Stretched, Clip, Unclip, TargetAnchor, Message }
 
     private readonly record struct DrawOperation(OperationKind Kind, UiRect Bounds, UiColor Color = default, float Size = 0, string? Text = null, string? Family = null,
-        UiAlignment Alignment = default, UiTextFlow Flow = default, UiImageSource Image = default, UiColor Outline = default, float OutlineThickness = 0, DialogueDocument? Message = null, double Seconds = 0);
+        UiAlignment Alignment = default, UiTextFlow Flow = default, UiImageSource Image = default, UiColor Outline = default, float OutlineThickness = 0, DialogueDocument? Message = null, double Seconds = 0, BattleMessageLayout? MessageLayout = null);
 }

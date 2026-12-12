@@ -42,6 +42,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         textMeasurements.Clear();
         textInkBounds.Clear();
         buttonPromptLayouts.Clear();
+        battleMessageLayouts.Clear();
     }
 
     public void BeginFrame(TimeSpan time)
@@ -734,6 +735,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
 
     public void Dispose()
     {
+        battleMessageLayouts.Clear();
         settingsModels?.Dispose();
         settingsBattleTexture?.Dispose();
         DrainUiPublicationTextures();
