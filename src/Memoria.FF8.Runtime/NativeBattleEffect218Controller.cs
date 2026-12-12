@@ -51,7 +51,7 @@ public static partial class NativeBattleEffect218Controller
         return callback switch
         {
             RootCallback => AdvanceRoot6374D0(frame, address, resources, inputs),
-            MainCallback => AdvanceMain6328A0(frame, address, flags, inputs.Main),
+            MainCallback => AdvanceMain6328A0(frame, address, flags, inputs.Main, resources.StreamedIoOffset),
             0x632EB0 => AdvanceOpening632EB0(frame, address, flags, inputs.DeliverModule),
             0x633090 => AdvancePair633090(frame, address, flags, (current, selected) => DrawPair633090(current, selected, resources.Mesh(0xE21CC0), inputs.ReadProjection(current), inputs.Colors, inputs.ReadNormalDepth(current), inputs.Deliver)),
             0x633200 => AdvanceRay633200(frame, address, flags, resources, inputs.ReadCameraEye(frame), inputs.Main.ReadView(frame), inputs.ReadProjection(frame), inputs.ReadCameraRoll(frame), inputs.ReadNormalDepth(frame), inputs.Deliver),
@@ -60,7 +60,7 @@ public static partial class NativeBattleEffect218Controller
             0x633720 => AdvanceTargetWindow633720(frame, address, flags, resources.Mesh(0xE22570), inputs.Main.ReadView(frame), inputs.ReadProjection(frame), inputs.Colors, inputs.Deliver),
             0x6338B0 => AdvanceFlare6338B0(frame, address, flags, resources, inputs.Main.ReadView(frame), inputs.ReadProjection(frame), inputs.Colors, inputs.ReadActorBone502170, inputs.Deliver),
             0x633AC0 => AdvanceShadow633AC0(frame, address, flags, resources.Mesh(0xE254D8), inputs.ReadProjection(frame), inputs.Colors, inputs.Deliver),
-            0x633BF0 => AdvanceCleanup633BF0(frame, address, inputs.RestoreCommon508630),
+            0x633BF0 => AdvanceCleanup633BF0(frame, address, inputs.RestoreCommon508630, resources.StreamedIoOffset),
             0x633C30 => AdvanceScene633C30(frame, address, flags, resources, inputs.Colors),
             0x6340A0 => AdvanceShaft6340A0(frame, address, flags, resources, inputs.ReadProjection(frame), inputs.Colors, inputs.ReadOwnedBone502170, inputs.Deliver),
             0x634300 => AdvanceRadial634300(frame, address, flags, resources, inputs.ReadProjection(frame), inputs.ReadCameraRoll(frame), inputs.Deliver),

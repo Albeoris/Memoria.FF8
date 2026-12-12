@@ -4,13 +4,25 @@ namespace Memoria.FF8.Runtime;
 
 public sealed record NativeBattleEffect218Resources(NativeBattleEffectHeapAllocation InitialTexture, ImmutableArray<NativeBattleEffectFileAsset> Files, NativeBattleEffectOwnedModelResource StreamedModel, NativeBattleEffectOwnedModelResource EmbeddedModel, ImmutableDictionary<uint, NativeBattleStaticMeshResource> Meshes, ImmutableDictionary<uint, NativeBattleModuleResource> Sprites, ImmutableArray<uint> FragmentMeshes, ImmutableArray<byte> RayOrigins, ImmutableArray<byte> AlignmentVector, ImmutableArray<byte> UpVector, ImmutableArray<byte> FragmentOrigins, ImmutableArray<byte> CaptureClearQuad, NativeBattleEffectHeapAllocation Camera, NativeVibrationBank Vibration, uint InitialStream, ImmutableArray<uint> Sounds)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? SelectedStreamedIoOffset { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int StreamedIoOffset => SelectedStreamedIoOffset ?? (StreamedModel.Bytes.Length == 108400 ? NativeBattleEffect218Profile.RemasteredStreamedIoOffset : NativeBattleEffect218Profile.StreamedIoOffset);
+
     public void Validate()
     {
         if (InitialTexture.Data.IsDefault || InitialTexture.Data.Length != 166432 || Files.IsDefault || Files.Length != 5 || Meshes.Count != 35 || Sprites.Count != 3 || FragmentMeshes.IsDefault || FragmentMeshes.Length != 24 || RayOrigins.IsDefault || RayOrigins.Length != 64 || AlignmentVector.IsDefault || AlignmentVector.Length != 16 || UpVector.IsDefault || UpVector.Length != 16 || FragmentOrigins.IsDefault || FragmentOrigins.Length != 192 || Camera.Data.IsDefault || Camera.Data.Length != 354 || Sounds.IsDefault || Sounds.Length != 3)
         {
             throw new InvalidDataException("Effect218 requires its complete selected original resource families.");
         }
-        int[] lengths = [104480, 68356, 16960, 98880, 4];
+        bool remastered = StreamedIoOffset == NativeBattleEffect218Profile.RemasteredStreamedIoOffset;
+        if (StreamedIoOffset is not (NativeBattleEffect218Profile.StreamedIoOffset or NativeBattleEffect218Profile.RemasteredStreamedIoOffset))
+        {
+            throw new InvalidDataException("Effect218 selected an unsupported stream owner offset.");
+        }
+        int modelLength = remastered ? 108400 : 68356;
+        int[] lengths = [104480, modelLength, 16960, 98880, 4];
         for (int index = 0; index < Files.Length; index++)
         {
             if (Files[index].FileId != 705 + index || Files[index].Data.IsDefault || Files[index].Data.Length != lengths[index])
@@ -18,7 +30,11 @@ public sealed record NativeBattleEffect218Resources(NativeBattleEffectHeapAlloca
                 throw new InvalidDataException("Effect218 streamed resource has lost its selected file or original extent.");
             }
         }
-        RequireModel(StreamedModel, 0x20DFAB8, 0x10B04, 0xD18, 0xAE9C, 69);
+        if (modelLength > StreamedIoOffset || StreamedIoOffset + lengths.Max() > NativeBattleEffectArena.Length)
+        {
+            throw new InvalidDataException("Effect218 streamed files overlap its selected model or exceed the retained arena.");
+        }
+        RequireModel(StreamedModel, 0x20DFAB8, modelLength, 0xD18, remastered ? 0x14B08 : 0xAE9C, 69);
         RequireModel(EmbeddedModel, 0xF1DD54, 0xBCC, 0x88, 0x73C, 2);
         if (CaptureClearQuad.IsDefault || CaptureClearQuad.Length != 24)
         {

@@ -23,6 +23,7 @@ public static class NativeBattleEffect218Profile
     public const uint EmbeddedModelAddress = 0x24F2428;
     public const uint EmbeddedDescriptorAddress = 0x24F3338;
     public const int StreamedIoOffset = 0x11000;
+    public const int RemasteredStreamedIoOffset = 0x60000;
     public const int ParticleAOffset = 0x2D000;
     public const int ParticleBOffset = 0x2E800;
     public const int ProjectionOffset = 0x2F800;

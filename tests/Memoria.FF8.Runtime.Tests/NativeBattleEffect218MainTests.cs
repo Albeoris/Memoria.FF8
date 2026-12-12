@@ -7,6 +7,31 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattleEffect218MainTests
 {
+    [Theory]
+    [InlineData(StreamedIoOffset)]
+    [InlineData(RemasteredStreamedIoOffset)]
+    public void Selected_stream_owner_is_shared_by_every_file_and_upload_boundary(int offset)
+    {
+        foreach ((short age, short file) in new (short, short)[] { (2, 705), (101, 707), (116, 708) })
+        {
+            var (frame, address) = Fixture(age);
+            List<NativeBattleEffect218Operation> operations = [];
+            AdvanceMain6328A0(frame, address, 0, Inputs(operations.Add), offset);
+            Assert.Contains(new NativeBattleEffect218QueueFile508480(file, ArenaAddress + (uint)offset), operations);
+        }
+        foreach (short age in new short[] { 16, 115, 126 })
+        {
+            var (frame, address) = Fixture(age);
+            List<NativeBattleEffect218Operation> operations = [];
+            AdvanceMain6328A0(frame, address, 0, Inputs(operations.Add), offset);
+            Assert.Contains(new NativeBattleEffect218UploadTim505E30(ArenaAddress + (uint)offset), operations);
+            if (age == 16)
+            {
+                Assert.Contains(new NativeBattleEffect218QueueFile508480(706, ArenaAddress), operations);
+            }
+        }
+    }
+
     [Fact]
     public void Paused_main_composes_current_view_before_returning_without_polling_or_advancing_age()
     {
@@ -115,7 +140,7 @@ public sealed class NativeBattleEffect218MainTests
         (pool, int slot) = pool.Append(MainCallback);
         pool = pool.WriteSlot(slot, pool.Slots[slot].WriteWord(12, unchecked((ushort)age)));
         NativeBattleOriginalEffectState effect = new(218, 218, new(218, Entry, Initializer), new(OriginalOwner(0), 0, BattleModelTargets.Empty, new BattleActionHeaderReference(0), 0, 0), RootDescriptor) { Pools = [pool] };
-        NativeBattleEffect218State state = NativeBattleEffect218State.FromColdProcess().WriteDword(TargetGlobal, 3).WriteDword(ArenaGlobal, ArenaAddress).WriteView(CameraBasis, PackedArena(NativeBattlePackedMatrix32.FromMatrix(NativeBattleCuragaMatrices.Identity8DD770(), null)), 32).WriteWord(CurrentView + 18, 0x1234);
+        NativeBattleEffect218State state = NativeBattleEffect218State.FromColdProcess().WriteModelOperand(TargetGlobal, OriginalOwner(3), OriginalAliases).WriteDword(ArenaGlobal, ArenaAddress).WriteView(CameraBasis, PackedArena(NativeBattlePackedMatrix32.FromMatrix(NativeBattleCuragaMatrices.Identity8DD770(), null)), 32).WriteWord(CurrentView + 18, 0x1234);
         return (new(NativeBattleEffectMemory.FromColdProcess(), effect, new(1), state), checked(pool.BankAddress + (uint)(slot * pool.Stride)));
     }
 }

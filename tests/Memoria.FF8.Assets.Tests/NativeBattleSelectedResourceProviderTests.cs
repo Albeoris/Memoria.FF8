@@ -21,6 +21,7 @@ public sealed class NativeBattleSelectedResourceProviderTests
     [InlineData(321)]
     [InlineData(324)]
     [InlineData(222)]
+    [InlineData(218)]
     [Trait("Category", "GameplayRegression")]
     public void RemainingEffectResourcesReachSelectedMemoryWithoutAClassicContainer(int effect)
     {
@@ -124,6 +125,7 @@ public sealed class NativeBattleSelectedResourceProviderTests
         321 => game.ReadNativeEffect321Resources(),
         324 => game.ReadNativeEffect324Resources(),
         222 => game.ReadNativeWaterMeshResourceMap(),
+        218 => game.ReadNativeEffect218Resources(),
         _ => throw new ArgumentOutOfRangeException(nameof(effect))
     };
 

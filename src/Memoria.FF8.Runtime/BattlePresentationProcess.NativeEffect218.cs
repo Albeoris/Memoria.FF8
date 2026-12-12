@@ -181,14 +181,7 @@ public sealed partial class BattlePresentationProcess
                     return BeginGuardianCamera63E960(current, resources);
                 case NativeBattleEffect218QueueFile508480 queue:
                     NativeBattleEffectFileAsset file = resources.Files.Single(candidate => candidate.FileId == queue.FileId);
-                    if (queue.DestinationAddress == 0x209FAB8)
-                    {
-                        current = current with { Memory = current.Memory with { GuardianWorkBuffer = (current.Memory.GuardianWorkBuffer ?? throw new NotSupportedException("Effect218 requires its retained work-buffer destination.")).Write(0, file.Data.AsSpan()) } };
-                    }
-                    else
-                    {
-                        current = WriteBytes(current, queue.DestinationAddress, NativeBattleEffectArena.Clear().Write(0, file.Data.AsSpan()), file.Data.Length);
-                    }
+                    current = SupplyFile508480(current, resources, queue);
                     NativeEffectIoResult = -1;
                     QueueNativeFileIo482610(file.Data.Length, 0x508470);
                     return current;

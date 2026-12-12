@@ -7,12 +7,24 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleEffect218ResourcesReader
 {
-    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable) => NativeBattleEffectFileDirectoryReader.Read(executable, new short[] { 705, 706, 707, 708, 709 });
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable) => ReadFileNames(new NativeExecutableMemory(executable));
+
+    internal static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory) => NativeBattleEffectFileDirectoryReader.Read(memory, new short[] { 705, 706, 707, 708, 709 });
 
     public static NativeBattleEffect218Resources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
-        ImmutableArray<NativeBattleEffectFileAsset> expected = ReadFileNames(executable);
+        return Read(new NativeExecutableMemory(executable), files);
+    }
+
+    internal static NativeBattleEffect218Resources Read(IGameNativeMemorySource memory, ImmutableArray<NativeBattleEffectFileAsset> files)
+    {
+        ImmutableArray<NativeBattleEffectFileAsset> expected = ReadFileNames(memory);
+        int? selectedOffset = memory.SourceHash switch
+        {
+            NativeFieldRuntimeProfile.FF8EnExecutableHash => null,
+            NativeFieldRuntimeProfile.RemasteredEnImageHash => NativeBattleEffect218Profile.RemasteredStreamedIoOffset,
+            _ => throw new NotSupportedException("Effect218 requires an authenticated supported resource-owner profile.")
+        };
         if (files.IsDefault || files.Length != expected.Length)
         {
             throw new InvalidDataException("Effect218 requires its five original streamed files.");
@@ -48,6 +60,7 @@ public static class NativeBattleEffect218ResourcesReader
         NativeVibrationBank bank = new(memory.SourceHash, [0, 256], vibration);
         ImmutableArray<byte> clearQuad = Bytes(0xE25AD8, 24);
         NativeBattleEffect218Resources result = new(new("effect218-initial-texture", Bytes(0xF1E920, 166432)), files, Model(0x20DFAB8, files[1].Data), Model(0xF1DD54, Bytes(0xF1DD54, 0xBCC)), meshes.ToImmutable(), sprites.ToImmutable(), Enumerable.Range(0, 24).Select(index => BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0xE25850u + (uint)index * 4, 4))).ToImmutableArray(), Bytes(0xE257F0, 64), Bytes(0xE25830, 16), Bytes(0xE25840, 16), Bytes(0xE258B0, 192), clearQuad, new("effect218-camera", Bytes(0xE25970, 354)), bank, BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0xF1DD50, 4)), Enumerable.Range(0, 3).Select(index => BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0xE257D0u + (uint)index * 4, 4))).ToImmutableArray());
+        result = result with { SelectedStreamedIoOffset = selectedOffset };
         result.Validate();
         return result;
 
@@ -74,10 +87,10 @@ public sealed partial class GameAssets
     {
         if (nativeEffect218Resources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleEffect218ResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
-            nativeEffect218Resources = NativeBattleEffect218ResourcesReader.Read(executable, files);
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleEffect218ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            nativeEffect218Resources = NativeBattleEffect218ResourcesReader.Read(memory, files);
         }
         return nativeEffect218Resources;
     }

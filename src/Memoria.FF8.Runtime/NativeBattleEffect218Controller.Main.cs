@@ -4,7 +4,7 @@ namespace Memoria.FF8.Runtime;
 
 public static partial class NativeBattleEffect218Controller
 {
-    public static (NativeBattleEffect218Frame Frame, int Result) AdvanceMain6328A0(NativeBattleEffect218Frame frame, uint address, uint graphicsFlags, NativeBattleEffect218Inputs inputs)
+    public static (NativeBattleEffect218Frame Frame, int Result) AdvanceMain6328A0(NativeBattleEffect218Frame frame, uint address, uint graphicsFlags, NativeBattleEffect218Inputs inputs, int streamedIoOffset = StreamedIoOffset)
     {
         NativeBattleActionMatrix basis = NativeBattleArenaPose.ReadMatrix(frame.State.ReadView(CameraBasis, 32), 0);
         NativeBattleActionMatrix view = NativeBattleGfMatrices.Compose56C2F0(inputs.ReadView(frame).ReadMatrix(), basis);
@@ -33,7 +33,7 @@ public static partial class NativeBattleEffect218Controller
             }
         }
         BattleModelOwner target = frame.State.ReadModelOperand(TargetGlobal);
-        uint ioBuffer = checked(frame.State.ReadDword(ArenaGlobal) + StreamedIoOffset);
+        uint ioBuffer = checked(frame.State.ReadDword(ArenaGlobal) + (uint)streamedIoOffset);
         switch (age)
         {
             case 0:
@@ -154,7 +154,7 @@ public static partial class NativeBattleEffect218Controller
         return (frame, 2);
     }
 
-    public static NativeBattleEffect218Frame SpawnTarget6336D0(NativeBattleEffect218Frame frame, BattleModelOwner model, NativeBattleEffect218Inputs inputs)
+    public static NativeBattleEffect218Frame SpawnTarget6336D0(NativeBattleEffect218Frame frame, BattleModelOwner model, NativeBattleEffect218Inputs inputs, int streamedIoOffset = StreamedIoOffset)
     {
         (frame, uint address) = AppendRequired(frame, MainDescriptor, 0x633720);
         frame = Write(frame, address, Read(frame, address).WriteWord(12, 0));

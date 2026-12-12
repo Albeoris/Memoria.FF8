@@ -7,6 +7,21 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattleEffect218CleanupTests
 {
+    [Theory]
+    [InlineData(StreamedIoOffset)]
+    [InlineData(RemasteredStreamedIoOffset)]
+    public void Common_reload_uses_the_same_selected_stream_owner_as_the_effect(int offset)
+    {
+        var (frame, address) = Fixture(1, 0);
+        List<NativeBattleEffect218RestoreCommon508630> requests = [];
+        AdvanceCleanup633BF0(frame, address, (current, request) =>
+        {
+            requests.Add(request);
+            return current;
+        }, offset);
+        Assert.Equal(ArenaAddress + (uint)offset, Assert.Single(requests).SourceAddress);
+    }
+
     [Fact]
     public void Common_reload_starts_at_old_age_one_and_waits_for_the_real_completion_word()
     {
