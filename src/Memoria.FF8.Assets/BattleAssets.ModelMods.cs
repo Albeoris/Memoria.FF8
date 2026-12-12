@@ -86,7 +86,8 @@ public sealed partial class BattleAssets
             return source;
         }
         int count = BinaryPrimitives.ReadInt32LittleEndian(source.Bytes.AsSpan());
-        BattleModel model = source.Linked ? LoadWeapon(source.Name, LoadPlayer(source.ModelId)) : LoadModel(source.Name);
+        using BattleResourceLease<BattleModel>? enemy = !source.Linked && source.ModelId >= 16 ? AcquireEnemy(source.ModelId - 16) : null;
+        BattleModel model = enemy?.Value ?? (source.Linked ? LoadWeapon(source.Name, LoadPlayer(source.ModelId)) : LoadModel(source.Name));
         Dictionary<int, byte[]> sections = [];
         if (model.NativeGeometryBytes is { } geometry)
         {

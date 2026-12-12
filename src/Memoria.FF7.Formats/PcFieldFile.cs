@@ -62,21 +62,30 @@ public sealed class PcFieldFile
             throw new InvalidDataException("FF7 PC field requires a two-byte header and nine section offsets.");
         }
         PcFieldSection[] sections = new PcFieldSection[9];
-        long previousEnd = headerLength;
+        int[] offsets = new int[sections.Length];
         for (int i = 0; i < sections.Length; i++)
         {
             uint offset = BinaryPrimitives.ReadUInt32LittleEndian(source[(6 + i * 4)..]);
-            if (offset < previousEnd || (long)offset + 4 > source.Length)
+            if (offset < (i == 0 ? headerLength : (long)offsets[i - 1] + 4) || (long)offset + 4 > source.Length)
             {
-                throw new InvalidDataException($"FF7 PC field section {i + 1} offset is invalid or overlaps a prior section.");
+                throw new InvalidDataException($"FF7 PC field section {i + 1} offset is invalid or overlaps a prior section header.");
             }
-            uint length = BinaryPrimitives.ReadUInt32LittleEndian(source[(int)offset..]);
-            previousEnd = (long)offset + 4 + length;
-            if (previousEnd > source.Length)
+            offsets[i] = (int)offset;
+        }
+        for (int i = 0; i < sections.Length; i++)
+        {
+            int offset = offsets[i];
+            uint declaredLength = BinaryPrimitives.ReadUInt32LittleEndian(source[offset..]);
+            if ((long)offset + 4 + declaredLength > source.Length)
             {
                 throw new InvalidDataException($"FF7 PC field section {i + 1} extends outside the decoded member.");
             }
-            sections[i] = new PcFieldSection((PcFieldSectionKind)i, (int)offset, (int)offset + 4, (int)length);
+            // The directory owns section boundaries; original members can retain a
+            // stale length after script/text edits. Preserve shorter declared payloads
+            // so existing script identities and padding remain unchanged.
+            int physicalLength = (i + 1 < sections.Length ? offsets[i + 1] : source.Length) - offset - 4;
+            int length = Math.Min((int)declaredLength, physicalLength);
+            sections[i] = new PcFieldSection((PcFieldSectionKind)i, offset, offset + 4, length);
         }
         return sections;
     }

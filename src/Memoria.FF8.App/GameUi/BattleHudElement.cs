@@ -313,7 +313,7 @@ internal sealed partial class BattleHudElement : UiElement
         }
         BattleStatusPresentation statuses = display.Statuses;
         bool showTimer = form is { Phase: BattleGuardianFormPhase.Active };
-        bool ready = cast is null && actor.IsReady;
+        bool ready = cast is null && session.IsCommandReady(actor.Id);
         AtbVisualStatus gaugeStatus = (AtbVisualStatus)((statuses.Battle >> 1) & 7);
         UiRect atbBounds;
         UiRect hpBounds;

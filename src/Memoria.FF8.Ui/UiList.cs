@@ -49,6 +49,7 @@ public sealed class UiList : UiElement
     }
 
     public UiOrientation Orientation { get; set; } = UiOrientation.Vertical;
+    public bool WrapNavigation { get; set; }
     public bool Paginated { get; set; }
     public bool FitPageRows { get; set; }
     public int PageSize
@@ -422,11 +423,11 @@ public sealed class UiList : UiElement
                 break;
             case UiKey.Up when Orientation == UiOrientation.Vertical:
             case UiKey.Left when Orientation == UiOrientation.Horizontal:
-                SelectedIndex = previous - 1;
+                SelectedIndex = WrapNavigation ? (previous + Items.Count - 1) % Items.Count : previous - 1;
                 break;
             case UiKey.Down when Orientation == UiOrientation.Vertical:
             case UiKey.Right when Orientation == UiOrientation.Horizontal:
-                SelectedIndex = previous + 1;
+                SelectedIndex = WrapNavigation ? (previous + 1) % Items.Count : previous + 1;
                 break;
             case UiKey.PageUp:
                 SelectedIndex = previous - VisibleRows;

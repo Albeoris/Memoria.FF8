@@ -152,7 +152,8 @@ internal sealed partial class GameWorld
         }
         BattleEncounter encounter = effectPreviewRequest?.CreateArena() ?? BattleResources.LoadEncounter(encounterId);
         DiagnosticBattleRoster? diagnosticRoster = restoredDefinition is null ? diagnosticBattle?.Request.Roster : null;
-        BattleStage stage = BattleResources.LoadStage(encounter.StageId);
+        using BattleResourceLease<BattleStage> stageLease = BattleResources.AcquireStage(encounter.StageId);
+        BattleStage stage = stageLease.Value;
         HashSet<int> reserveSlots = [];
         if (effectPreviewRequest is null && (restoredDefinition is null || restoredDefinition.UsesOriginalEnemySlots))
         {
@@ -258,7 +259,7 @@ internal sealed partial class GameWorld
         {
             bool addedEnemy = addedEnemySources?.ContainsKey(enemy.Slot) == true;
             bool originalEnemy = useOriginalEnemySlots && !addedEnemy;
-            _ = BattleResources.LoadEnemy(enemy.ModelId);
+            using BattleResourceLease<BattleModel> enemyModel = BattleResources.AcquireEnemy(enemy.ModelId);
             byte roll = 0;
             byte? secondRoll = null;
             int randomBytes = enemy.Enabled ? BattleEnemyNativeStats.LevelRandomByteCount(checked((byte)enemy.Level)) : 0;

@@ -80,6 +80,7 @@ public sealed class ChocoboJourneyGraphicsHostTests
             HostPhysicalInput input = new(true, () => focused, () => keys, () => default, () => mouse);
             using RecreateGame game = new(options, session, inputSource: input);
             game.IsFixedTimeStep = true;
+            game.MaxElapsedTime = game.TargetElapsedTime;
             void Frame(params Keys[] pressed)
             {
                 keys = new KeyboardState(pressed);
@@ -104,6 +105,12 @@ public sealed class ChocoboJourneyGraphicsHostTests
             MenuController menu = Read<MenuController>(game, "gameMenus");
             var events = Read<GameWorld>(game, "world").Events;
             Tap(Keys.V);
+            MenuSceneTransition opening = Read<MenuSceneTransition>(game, "playerMenuTransition");
+            for (int frame = 0; frame < 60 && !opening.Complete; frame++)
+            {
+                Frame();
+            }
+            Assert.True(opening.Complete);
             Assert.Equal("main", menu.ScreenId);
             Assert.True(menu.IsOpen);
             menu.SelectEntry("main", "chocobo-journey");
@@ -334,15 +341,33 @@ public sealed class ChocoboJourneyGraphicsHostTests
                 Tap(Keys.Down);
                 Tap(Keys.X);
                 ExpectOverlay("Audio");
-                Tap(Keys.Left);
-                Assert.Equal(ChocoboAudioPreset.Custom, UiPreferences.Load(preferencesPath).ChocoboAudio.Preset);
+                ChocoboAudioSettings ReadAudio() => UiPreferences.Load(preferencesPath).ChocoboAudio;
+                Assert.Equal(ChocoboAudioPreset.Classic, ReadAudio().Preset);
+                Assert.Null(OwnerField("chocoboAudioTracks").GetValue(game));
+                Tap(Keys.Right);
+                Assert.Equal(ChocoboAudioPreset.Memoria, ReadAudio().Preset);
+                Assert.Null(OwnerField("chocoboAudioTracks").GetValue(game));
+                Tap(Keys.Right);
+                Assert.Equal(ChocoboAudioPreset.Custom, ReadAudio().Preset);
                 Tap(Keys.Down);
                 Tap(Keys.Right);
-                Assert.NotNull(UiPreferences.Load(preferencesPath).ChocoboAudio.Track(ChocoboAudioCue.Travel));
+                int? track = ReadAudio().Track(ChocoboAudioCue.Travel);
+                Assert.NotNull(track);
+                Assert.Null(ReadAudio().Track(ChocoboAudioCue.Battle));
+                Tap(Keys.Up);
+                Tap(Keys.Right);
+                Assert.Equal(ChocoboAudioPreset.Classic, ReadAudio().Preset);
+                Assert.Null(ReadAudio().Track(ChocoboAudioCue.Travel));
+                Tap(Keys.Left);
+                Assert.Equal(track, ReadAudio().Track(ChocoboAudioCue.Travel));
+                Tap(Keys.Down);
+                Tap(Keys.Left);
+                Assert.Null(ReadAudio().Track(ChocoboAudioCue.Travel));
                 Assert.Equal(audioPause, session.ChocoboWorldPlay);
                 Tap(Keys.C);
                 ExpectOverlay("Debug");
-                Tap(Keys.X);
+                Assert.Null(OwnerField("chocoboAudioTracks").GetValue(game));
+                Click(ChocoboJourneyLayout.Measure(bounds).OverlayRow(3, 5).Center);
                 ExpectOverlay("Audio");
                 Tap(Keys.F2);
                 ExpectOverlay("None");

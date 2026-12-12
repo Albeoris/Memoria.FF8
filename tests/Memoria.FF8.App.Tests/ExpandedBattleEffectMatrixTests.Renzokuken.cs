@@ -43,21 +43,9 @@ public sealed partial class ExpandedBattleEffectMatrixTests
     private static (string Status, string Detail) RunExpandedRenzokuken(string directory, GameState field, GameAssets game, BattleAssets assets, ushort? effect, BattleNativeAction? finisher = null)
     {
         bool originalAllocation = effect is 335 or 337 or 339 or 340 or 342 or 343;
-        (int formation, int targetModel) = effect switch
-        {
-            159 => (9, 92),
-            161 => (738, 131),
-            334 => (326, 67),
-            335 => (63, 77),
-            336 => (354, 90),
-            337 => (813, 117),
-            339 => (796, 112),
-            340 => (982, 126),
-            341 => (712, 84),
-            342 => (510, 124),
-            343 => (509, 122),
-            _ => (71, 36)
-        };
+        (int formation, int targetModel) = effect is 159 or 161 or >= 334 and <= 337 or >= 339 and <= 343
+            ? NativeBattleComponentSourceTests.OriginalRenzokukenEncounter(effect.Value)
+            : (71, 36);
         const int invocation = 5 << 16;
         const string casterId = "party-0";
         BattleNativeAction squall = Assert.Single(assets.NativeActions, action => action is { Command: 249, ActionId: 0, CharacterId: 0 });

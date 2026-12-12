@@ -175,8 +175,11 @@ public sealed class SliderHoldInputTests
         Assert.Equal(direction < 0 ? "70%" : "280%", menu.Data.Settings[key]);
     }
 
-    [Fact]
-    public void Digital_hold_keeps_discrete_settings_at_one_action_per_press()
+    [Theory]
+    [InlineData(ControlDevice.Keyboard)]
+    [InlineData(ControlDevice.Controller)]
+    [Trait("Category", "GameplayRegression")]
+    public void Digital_hold_keeps_discrete_settings_at_one_action_per_press(ControlDevice device)
     {
         const string key = "Battle ATB mode";
         MenuData data = new();
@@ -187,15 +190,17 @@ public sealed class SliderHoldInputTests
         menu.Open("new-game-options");
         KeyboardInput input = new();
 
-        SampleHorizontal(menu, input, 0, ControlDevice.Keyboard, false, 1);
+        SampleHorizontal(menu, input, 0, device, false, 0);
+        Assert.Empty(actions);
+        SampleHorizontal(menu, input, 10, device, false, 1);
         Assert.Equal("Turn Based", Assert.Single(actions).Value);
-        for (int time = 10; time <= 2000; time += 10)
+        for (int time = 20; time <= 2000; time += 10)
         {
-            SampleHorizontal(menu, input, time, ControlDevice.Keyboard, false, 1);
+            SampleHorizontal(menu, input, time, device, false, 1);
         }
         Assert.Single(actions);
-        SampleHorizontal(menu, input, 2010, ControlDevice.Keyboard, false, 0);
-        SampleHorizontal(menu, input, 2020, ControlDevice.Keyboard, false, 1);
+        SampleHorizontal(menu, input, 2010, device, false, 0);
+        SampleHorizontal(menu, input, 2020, device, false, 1);
         Assert.Equal(2, actions.Count);
     }
 
@@ -224,6 +229,34 @@ public sealed class SliderHoldInputTests
         Assert.Equal(3, actions.Count);
     }
 
+    [Theory]
+    [InlineData(ControlDevice.Keyboard)]
+    [InlineData(ControlDevice.Controller)]
+    [Trait("Category", "GameplayRegression")]
+    public void PhysicalMenuRouteKeepsChoiceActionsAtOneChangePerPress(ControlDevice device)
+    {
+        List<int> changes = [];
+        MenuController menu = new();
+        menu.Register(new MenuScreenDefinition
+        {
+            Id = "choice-action",
+            Title = "Choice",
+            Help = "Choose a value.",
+            Entries = _ => [new("choice", "Choice", "Choose a value.")],
+            BuildContent = (_, root) => root.Children.Add(new UiChoiceRow { Id = "choice", Items = ["First", "Second", "Third"], SelectionChanged = changes.Add })
+        });
+        menu.Open("choice-action");
+        KeyboardInput keyboard = new();
+        SampleHorizontal(menu, keyboard, 0, device, false, 0);
+        SampleHorizontal(menu, keyboard, 10, device, false, 1);
+        Assert.Equal(new[] { 1 }, changes);
+        SampleHorizontal(menu, keyboard, 360, device, false, 1);
+        SampleHorizontal(menu, keyboard, 460, device, false, 1);
+        Assert.Equal(new[] { 1 }, changes);
+        SampleHorizontal(menu, keyboard, 461, device, false, -1);
+        Assert.Equal(new[] { 1, 0 }, changes);
+    }
+
     private static int Volume(MenuController menu, string key) => int.Parse(menu.Data.Settings[key].TrimEnd('%'), CultureInfo.InvariantCulture);
 
     private static void SampleHorizontal(MenuController menu, KeyboardInput input, int milliseconds, ControlDevice device, bool useStick, int direction)
@@ -241,6 +274,6 @@ public sealed class SliderHoldInputTests
             pad = new GamePadState(stick, Vector2.Zero, 0, 0, buttons);
         }
         InputFrame frame = input.Read(keys, pad, true, TimeSpan.FromMilliseconds(milliseconds));
-        menu.NavigateHorizontal(frame.MenuHorizontal, input.MenuHorizontalPressed, input.MenuHorizontalHeld, input.SampleTime);
+        menu.NavigateHorizontal(frame, input);
     }
 }

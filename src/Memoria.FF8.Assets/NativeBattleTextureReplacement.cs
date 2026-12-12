@@ -12,6 +12,7 @@ public sealed record NativeBattleTextureReplacement(ushort Page, ushort Clut, in
 {
     public string? SourceOwner { get; init; }
     public string? ActorId { get; init; }
+    public bool RequiresCompleteMaterialWords { get; init; }
     public TextureNativeBattleSampling? NativeBattleSampling { get; init; }
     public Memoria.FF8.Resources.TextureAnimation? Animation { get; init; }
     public int ImageSourceX { get; init; }
@@ -77,12 +78,13 @@ public static class NativeBattleTextureReplacements
                 if (materials.Add((page, clut, u, v)))
                 {
                     TextureNativeBattleSampling? sampling = importedTexture < 0 ? value?.NativeBattleSampling : null;
-                    result.Add(new(page, clut, u, v, tim.Width, tim.Height, materialImage, tim.WordWidth, tim.Words, Palette(tim, original.Clut)) { NativeBattleSampling = sampling });
+                    result.Add(new(page, clut, u, v, tim.Width, tim.Height, materialImage, tim.WordWidth, tim.Words, Palette(tim, original.Clut)) { NativeBattleSampling = sampling, RequiresCompleteMaterialWords = eyeCopies.Count != 0 && ReferenceEquals(materialImage, image) });
                     if (ReferenceEquals(materialImage, image))
                     {
                         foreach (TextureCopyVariant eyeCopy in eyeCopies)
                         {
-                            result.Add(new(page, clut, u, v, tim.Width, tim.Height, eyeCopy.Image, tim.WordWidth, eyeCopy.Words, Palette(tim, original.Clut)) { NativeBattleSampling = sampling?.AlternateXOffset is int eyeOffset ? sampling with { X = sampling.X + eyeOffset } : null });
+                            TextureNativeBattleSampling? eyeSampling = ReferenceEquals(eyeCopy.Image, image) ? sampling : sampling?.AlternateXOffset is int eyeOffset ? sampling with { X = sampling.X + eyeOffset } : null;
+                            result.Add(new(page, clut, u, v, tim.Width, tim.Height, eyeCopy.Image, tim.WordWidth, eyeCopy.Words, Palette(tim, original.Clut)) { NativeBattleSampling = eyeSampling, RequiresCompleteMaterialWords = true });
                         }
                     }
                 }

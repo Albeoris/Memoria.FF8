@@ -78,38 +78,8 @@ internal static class OriginalSaveLocation
         }
         try
         {
-            string userDirectory;
-            string relativePath;
-            Func<string, bool> isProfile;
-            switch (GamePlatformContextResolver.ResolveFf7(gameDirectory).ProductId)
-            {
-                case "3837340":
-                    userDirectory = localApplicationDataDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                    relativePath = "FINAL FANTASY VII Steam Edition";
-                    isProfile = IsNumericProfile;
-                    break;
-                case "39140":
-                    userDirectory = documentsDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-                    relativePath = Path.Combine("Square Enix", "FINAL FANTASY VII Steam");
-                    isProfile = name => name.Length > 5 && name.StartsWith("user_", StringComparison.OrdinalIgnoreCase);
-                    break;
-                default:
-                    return [];
-            }
-            if (string.IsNullOrWhiteSpace(userDirectory))
-            {
-                return [];
-            }
-            string root = Path.Combine(userDirectory, relativePath);
-            if (!Directory.Exists(root))
-            {
-                return [];
-            }
-            return Directory.EnumerateDirectories(root)
-                .Where(path => isProfile(Path.GetFileName(path)) && Enumerable.Range(0, 10).Any(bank => File.Exists(Path.Combine(path, $"save{bank:00}.ff7"))))
-                .Select(Path.GetFullPath)
-                .Order(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
+            GamePlatformContext context = GamePlatformContextResolver.ResolveFf7(gameDirectory);
+            return context.StorefrontProduct?.OriginalSaves.FindCandidates(documentsDirectory, localApplicationDataDirectory) ?? [];
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

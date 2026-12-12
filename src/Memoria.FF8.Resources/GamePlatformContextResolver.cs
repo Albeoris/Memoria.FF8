@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Memoria.FF8.Platform;
 
 namespace Memoria.FF8.Resources;
 
@@ -32,7 +33,7 @@ public static class GamePlatformContextResolver
             DirectoryInfo? parent = Directory.GetParent(directory);
             if (parent?.Name.Equals("common", StringComparison.OrdinalIgnoreCase) == true && parent.Parent is DirectoryInfo steamApps)
             {
-                (string, GameDataEdition)[] products = ff7 ? [("3837340", GameDataEdition.Classic), ("39140", GameDataEdition.Classic)] : [("39150", GameDataEdition.Classic), ("1026680", GameDataEdition.Remastered)];
+                (string, GameDataEdition)[] products = ff7 ? GameStorefrontProduct.Ff7Steam.Select(descriptor => (descriptor.ProductId, GameDataEdition.Classic)).ToArray() : [("39150", GameDataEdition.Classic), ("1026680", GameDataEdition.Remastered)];
                 foreach ((string appId, GameDataEdition expectedEdition) in products)
                 {
                     string manifest = Path.Combine(steamApps.FullName, $"appmanifest_{appId}.acf");
@@ -85,7 +86,10 @@ public static class GamePlatformContextResolver
         {
             return Unknown("Installation metadata could not be validated; external achievements are disabled.");
         }
-        return new GamePlatformContext(directory, edition, provider, product, transport, evidence.ToArray(), localOnly, localOnly ? "External achievements disabled by local-only selection." : diagnostic);
+        return new GamePlatformContext(directory, edition, provider, product, transport, evidence.ToArray(), localOnly, localOnly ? "External achievements disabled by local-only selection." : diagnostic)
+        {
+            StorefrontProduct = ff7 && provider == GameDistributionProvider.Steam ? GameStorefrontProduct.Ff7Steam.SingleOrDefault(candidate => candidate.ProductId == product) : null
+        };
 
         GamePlatformContext Unknown(string reason)
         {

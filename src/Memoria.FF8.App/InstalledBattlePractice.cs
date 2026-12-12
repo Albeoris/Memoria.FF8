@@ -72,7 +72,8 @@ internal static class InstalledBattlePractice
         {
             throw new InvalidDataException("Each practice participant requires an installed model. Select an enemy from the installed catalog.");
         }
-        BattleStage stage = assets.LoadStage(source.StageId ?? throw new InvalidDataException("Practice requires an installed stage ID."));
+        using BattleResourceLease<BattleStage> stageLease = assets.AcquireStage(source.StageId ?? throw new InvalidDataException("Practice requires an installed stage ID."));
+        BattleStage stage = stageLease.Value;
         BattleEncounter? encounter = useEncounter
             ? assets.LoadEncounter(source.EncounterId ?? throw new InvalidDataException("Authored practice placement requires an installed encounter ID."))
             : null;

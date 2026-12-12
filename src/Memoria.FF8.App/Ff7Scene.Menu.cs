@@ -415,6 +415,11 @@ internal sealed partial class Ff7Scene
 
     private void UpdateSharedMenuInput(MenuController menu, KeyboardState keys, GamePadState pad, ref bool pointerPressed)
     {
+        UpdateSharedMenuInput(menu, keys, pad, ref pointerPressed, device?.Viewport);
+    }
+
+    internal void UpdateSharedMenuInput(MenuController menu, KeyboardState keys, GamePadState pad, ref bool pointerPressed, Viewport? viewport)
+    {
         MouseState mouse = pointerState;
         bool pressed = mouse.LeftButton == ButtonState.Pressed;
         bool pressEdge = pressed && !pointerPressed;
@@ -422,12 +427,15 @@ internal sealed partial class Ff7Scene
         if (!menu.UpdateControlsCapture(keys, pad, acceptsInput) && acceptsInput)
         {
             int settingsModalVersion = menu.SettingsModalVersion;
+            var menuInput = semanticInput;
+            MenuNavigationOwner navigationOwner = MenuNavigationOwner.Begin(menu, sharedInput, ref menuInput);
             bool searchOwnedInput = menu.IsGuardianSearchEditing || menu.IsModSearchEditing;
-            bool CanDispatch() => menu.IsOpen && settingsModalVersion == menu.SettingsModalVersion && searchOwnedInput == (menu.IsGuardianSearchEditing || menu.IsModSearchEditing);
+            bool CanDispatch() => menu.IsOpen && navigationOwner.OwnsInput(menu);
 
             void SuppressInputOnOwnershipChange()
             {
-                if (!CanDispatch())
+                navigationOwner.SuppressHeldNavigationOnChange(menu, sharedInput);
+                if (!menu.IsOpen || settingsModalVersion != menu.SettingsModalVersion || searchOwnedInput != (menu.IsGuardianSearchEditing || menu.IsModSearchEditing))
                 {
                     sharedInput.SuppressHeldUiInput();
                 }
@@ -441,12 +449,12 @@ internal sealed partial class Ff7Scene
                     SuppressInputOnOwnershipChange();
                 }
             }
-            if (device is not null)
+            if (viewport is { } menuViewport)
             {
-                menu.PrepareViewport(device.Viewport.Width, device.Viewport.Height);
+                menu.PrepareViewport(menuViewport.Width, menuViewport.Height);
             }
             string startingScreen = menu.ScreenId;
-            if (!ModWorkspaceInput.TryDispatch(menu, sharedInput, semanticInput, sliderInputFrame))
+            if (!ModWorkspaceInput.TryDispatch(menu, sharedInput, menuInput, sliderInputFrame))
             {
                 if (menu.UsesMenuPaneFocus && sharedInput.UiPaneFocus != 0)
                 {
@@ -464,36 +472,36 @@ internal sealed partial class Ff7Scene
                 {
                     Navigate(MenuInput.Alternate);
                 }
-                if (semanticInput.MenuVertical != 0)
+                if (menuInput.MenuVertical != 0)
                 {
-                    Navigate(semanticInput.MenuVertical < 0 ? MenuInput.Up : MenuInput.Down);
+                    Navigate(menuInput.MenuVertical < 0 ? MenuInput.Up : MenuInput.Down);
                 }
                 if (CanDispatch())
                 {
-                    menu.NavigateHorizontal(semanticInput.MenuHorizontal, sharedInput.MenuHorizontalPressed, sharedInput.MenuHorizontalHeld, sharedInput.SampleTime, sliderInputFrame);
+                    menu.NavigateHorizontal(menuInput, sharedInput, sliderInputFrame);
                     SuppressInputOnOwnershipChange();
                 }
-                if (semanticInput.MenuPage != 0)
+                if (menuInput.MenuPage != 0)
                 {
-                    Navigate(semanticInput.MenuPage < 0 ? MenuInput.PageUp : MenuInput.PageDown);
+                    Navigate(menuInput.MenuPage < 0 ? MenuInput.PageUp : MenuInput.PageDown);
                 }
                 if ((ReferenceEquals(menu, guestPlayerMenu) || menu.IsModManager) && sharedInput.UiCharacterPage != 0)
                 {
                     Navigate(sharedInput.UiCharacterPage < 0 ? MenuInput.PageLeft : MenuInput.PageRight);
                 }
-                if (semanticInput.Confirm)
+                if (menuInput.Confirm)
                 {
                     Navigate(MenuInput.Confirm);
                 }
-                if (semanticInput.Cancel)
+                if (menuInput.Cancel)
                 {
                     Navigate(MenuInput.Cancel);
                 }
             }
-            if (device is not null && menu.ScreenId == startingScreen && CanDispatch())
+            if (viewport is { } pointerViewport && menu.ScreenId == startingScreen && CanDispatch())
             {
                 UiView view = menu.BuildView();
-                view.Resize(device.Viewport.Width, device.Viewport.Height);
+                view.Resize(pointerViewport.Width, pointerViewport.Height);
                 view.Pointer(mouse.X, mouse.Y, pressEdge);
                 SuppressInputOnOwnershipChange();
                 if (CanDispatch())

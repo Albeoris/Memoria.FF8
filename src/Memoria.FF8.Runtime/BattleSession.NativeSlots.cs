@@ -17,7 +17,7 @@ public sealed partial class BattleSession
         RequireNoPendingSlotsDeal();
         BattleCombatant actor = GetActor(actorId);
         byte crisis = GetNativeLimitLevel(actorId);
-        if (Outcome != BattleOutcome.Active || !actor.IsPlayer || !actor.IsReady || actor.NativeLimit is not { Command: 16 } rules || crisis == 0)
+        if (Outcome != BattleOutcome.Active || !actor.IsPlayer || !IsReadyForCommand(actor) || actor.NativeLimit is not { Command: 16 } rules || crisis == 0)
         {
             throw new InvalidOperationException("Slots roll requires Selphie's ready owned Limit selection.");
         }

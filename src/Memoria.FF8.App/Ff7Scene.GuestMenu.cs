@@ -31,7 +31,7 @@ internal sealed partial class Ff7Scene
         return (stock.Definition, front);
     }
 
-    private static readonly string[] GuestMenuCommands = ["junction", "magic", "gf", "ability", "switch", "card", "tutorial"];
+    private static readonly string[] GuestMenuCommands = ["junction", "magic", "gf", "ability", "switch", "card", "status", "tutorial"];
     private const string SwitchPartyMenuAction = "switch-party-menu";
     private MenuController? guestPlayerMenu;
     private GameAssets? guestMenuAssets;

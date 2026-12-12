@@ -99,10 +99,12 @@ internal sealed class BattlePreviewCanvas : IUiCanvas, IControllerButtonCanvas, 
     {
         UiImageSource source = new(UiImageKind.HostArtwork, id);
         SKBitmap bitmap = BitmapFromRgba(image.Pixels.SelectMany(pixel => new[] { pixel.R, pixel.G, pixel.B, pixel.A }).ToArray(), image.Width, image.Height);
-        if (images.Remove(source, out SKBitmap? previous))
+        foreach (UiImageSource key in images.Keys.Where(key => key.Kind == UiImageKind.HostArtwork && key.Id == id).ToArray())
         {
-            previous.Dispose();
+            images[key].Dispose();
+            images.Remove(key);
         }
+        artwork.RegisterHostImage(id, image);
         images.Add(source, bitmap);
     }
 
@@ -135,7 +137,8 @@ internal sealed class BattlePreviewCanvas : IUiCanvas, IControllerButtonCanvas, 
         }
         opacity *= source.Opacity / 255f;
         bool flipHorizontal = source.FlipHorizontal;
-        source = source with { Opacity = 255, FlipHorizontal = false };
+        UiAlignment horizontalAlignment = source.HorizontalAlignment;
+        source = source with { Opacity = 255, FlipHorizontal = false, HorizontalAlignment = UiAlignment.Center };
         if (artworkGeneration != artwork.CatalogGeneration)
         {
             foreach (UiImageSource key in images.Keys.Where(MenuArtworkProvider.IsResourceImage).ToArray())
@@ -151,7 +154,7 @@ internal sealed class BattlePreviewCanvas : IUiCanvas, IControllerButtonCanvas, 
             bitmap = BitmapFromRgba(image.Pixels.SelectMany(color => new[] { color.R, color.G, color.B, color.A }).ToArray(), image.Width, image.Height);
             images.Add(source, bitmap);
         }
-        UiRect destination = stretch || source.Kind == UiImageKind.Magazine ? bounds : UiImage.Fit(bounds, bitmap.Width, bitmap.Height);
+        UiRect destination = stretch || source.Kind == UiImageKind.Magazine ? bounds : UiImage.Fit(bounds, bitmap.Width, bitmap.Height, horizontalAlignment);
         int previous = graphics.Save();
         try
         {

@@ -10,6 +10,36 @@ namespace Memoria.FF8.App.Tests;
 public sealed class BattleHudVitalsTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "GameplayRegression")]
+    public void FullGaugeKeepsItsReadyAppearanceDuringInternalDamageCallback(bool vector)
+    {
+        BattleSession session = new(new BattleDefinition
+        {
+            Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true, CurrentHp = 500, MaximumHp = 500, InitialAtb = BattleSession.AtbMaximum }, new() { Id = "enemy", Name = "Enemy" }]
+        }, BattleAtbMode.TurnBased);
+        BattleHudController hud = new(session, (_, _) => { }, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
+        UiTheme theme = vector ? new VectorUiTheme() : new UiTheme();
+        UiView view = hud.BuildView();
+        view.Resize(960, 672);
+        BattleUiTests.TestCanvas before = new();
+        view.Draw(before, theme);
+        Assert.Contains(before.Fills, fill => fill.Color == new UiColor(255, 255, 0));
+        BattleCombatant actor = session.Combatants.Single(actor => actor.IsPlayer);
+        typeof(BattleSession).GetMethod("QueueExpandedAiCallback", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, [actor, 2, null]);
+
+        hud.BuildView();
+        BattleUiTests.TestCanvas after = new();
+        view.Draw(after, theme);
+
+        Assert.False(actor.IsReady);
+        Assert.True(session.IsCommandReady(actor.Id));
+        Assert.Equal(before.Fills, after.Fills);
+        Assert.True(PartyVitalsSample.Read(actor, null, null, session.ReadDisplayedVital(actor.Id), session.IsCommandReady(actor.Id)).Ready);
+    }
+
+    [Theory]
     [InlineData(960, 672, 1f, 2)]
     [InlineData(1920, 1080, 1f, 2)]
     [InlineData(1920, 1080, 1.5f, 4)]

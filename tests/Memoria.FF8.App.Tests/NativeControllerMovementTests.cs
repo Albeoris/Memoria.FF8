@@ -173,7 +173,7 @@ public sealed class NativeControllerMovementTests
         Assert.Equal(world.Render(640, 448), restored.Render(640, 448));
     }
 
-    private static GameSession FootSession()
+    internal static GameSession FootSession()
     {
         GameSession session = WorldEntrySession();
         using WorldMapScene scene = new(session, GameDirectory());

@@ -41,7 +41,7 @@ public static class Ff7SnowboardResources
         ArgumentNullException.ThrowIfNull(installation);
         string name = installation.Language switch
         {
-            "en" => "snowboard-us.lgp",
+            "en" or "ja" => "snowboard-us.lgp",
             "de" => "snowboard-ge.lgp",
             "fr" => "snowboard-fr.lgp",
             "es" => "snowboard-sp.lgp",

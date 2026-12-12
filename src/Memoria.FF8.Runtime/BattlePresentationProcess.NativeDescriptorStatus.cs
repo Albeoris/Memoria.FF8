@@ -68,7 +68,7 @@ public sealed partial class BattlePresentationProcess
                 NativeBattleModelActorFacts facts = frame.Facts[owner];
                 ushort saved = facts.PresentationSavedStatus ?? throw new NotSupportedException("Native descriptor status requires the current WORD B92 mirror.");
                 uint battle = facts.PresentationBattleStatus ?? throw new NotSupportedException("Native descriptor status requires the current DWORD B1C mirror.");
-                flags = (previous & 0x1800000) | rules.Project(saved, battle);
+                flags = rules.RefreshPresentationStatus50A070(previous, saved, battle);
             }
             else
             {

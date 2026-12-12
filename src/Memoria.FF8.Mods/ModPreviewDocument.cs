@@ -396,7 +396,8 @@ public sealed class ModPreviewDocument : IDisposable
         using IResourceSource source = GameDataSourceFactory.OpenTextureAuthoring(profile.GameDirectory, profile.ModelSourceDirectory, profile.Language);
         ResourceService resources = new(source, profile.Language);
         using BattleAssets assets = new(profile.GameDirectory, resources);
-        BattleStage stage = assets.LoadStage(stageId);
+        using BattleResourceLease<BattleStage> stageLease = assets.AcquireStage(stageId);
+        BattleStage stage = stageLease.Value;
         cancellationToken.ThrowIfCancellationRequested();
         PixelImage before = render(stage);
         // Each arena material already requests its own palette. This frame needs only that image.

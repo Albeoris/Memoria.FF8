@@ -88,19 +88,10 @@ public sealed class KernelTextResourceTests
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Select original FFVII resources for the localized text check.");
-        Ff7Installation installation;
-        try
-        {
-            installation = Ff7Installation.Discover(root, language);
-        }
-        catch (InvalidDataException exception)
-        {
-            Assert.Skip($"The installed profile does not include {language}: {exception.Message}");
-            throw;
-        }
-        Ff7ResourceLocation? location = installation.Resources.SingleOrDefault(resource => resource.Role == Ff7ResourceRole.Kernel2);
-        Assert.SkipWhen(location is null, $"The original {language} profile does not include KERNEL2.");
-        IReadOnlyList<ReadOnlyMemory<byte>> sections = KernelTextArchive.Read(File.ReadAllBytes(location!.Path));
+        Assert.SkipWhen(Ff7Installation.Discover(root!).Profile == Ff7InstallationProfile.Steam2013English && language != "en", "Steam 2013 supports English resources only.");
+        Ff7Installation installation = Ff7Installation.Discover(root!, language);
+        Ff7ResourceLocation location = installation.GetRequired(Ff7ResourceRole.Kernel2);
+        IReadOnlyList<ReadOnlyMemory<byte>> sections = KernelTextArchive.Read(File.ReadAllBytes(location.Path));
         Ff7KernelTextCatalog catalog = installation.KernelText;
         Assert.Same(catalog, installation.KernelText);
         bool japanese = language == "ja";

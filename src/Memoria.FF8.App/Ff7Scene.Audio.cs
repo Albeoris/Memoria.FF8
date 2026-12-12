@@ -108,30 +108,23 @@ internal sealed partial class Ff7Scene
         Ff7FieldProcess state = Session!.Host.Process;
         PcmAudio pcm = prepared.Pcm;
         Ff7MusicVoicePosition? savedPosition = ResumeMusicPosition(track, fingerprint, prepared);
-        long resumeFrames = ResolveNativeMusicResumeFrames(savedPosition, timeline, state.MusicTicks, pcm.SampleRate, prepared.EndFrames, legacyMusicPosition);
-        if (!timeline.Loops && savedPosition is { LoopStarted: true })
+        long resumeFrames = ResolveNativeMusicResumeFrames(savedPosition, timeline, state.MusicTicks, pcm.SampleRate, prepared.EndFrames, legacyMusicPosition, prepared.Repeats);
+        if (!prepared.Repeats && savedPosition is { LoopStarted: true })
         {
             Console.Error.WriteLine("FFVII compatibility: a captured finite music loop resumes approximately from recorded native music time; recorded progress is preserved.");
         }
         musicPlayback = prepared.Start(audioOutput, resumeFrames, savedPosition?.LoopStarted ?? false, FieldMusicGain(state), 100, audioPaused);
         legacyMusicPosition = false;
-        musicRepeats = timeline.Loops;
+        musicRepeats = prepared.Repeats;
         musicSource = new(track, fingerprint, pcm.SampleRate, pcm.Channels, 0, prepared.LoopStartFrames, prepared.EndFrames, false);
     }
 
     private void BeginMusicDecode(string name, PcmMusicRepeat repeat, Action<PreparedPcmMusic, string> start)
     {
-        string path = MusicFilePath(name);
-        if (!File.Exists(path))
-        {
-            throw new NotSupportedException("FFVII music playback requires the selected installation's original OGG track.");
-        }
         musicDecoder ??= new AudioDecodeQueue(ExceptionDispatchInfo.Throw);
         Ff7MusicCache cache = musicCache ??= new();
-        musicDecoder.Queue(MusicDecodeOwner, token => cache.ReadAsync(mediaToolsDirectory, path, repeat, token), result => start(result.Music, result.Fingerprint));
+        musicDecoder.Queue(MusicDecodeOwner, token => cache.PrepareAsync(mediaToolsDirectory, installation, name, repeat, token), result => start(result.Music, result.Fingerprint));
     }
-
-    private string MusicFilePath(string name) => Path.Combine(installation.GetRequired(Ff7ResourceRole.Music).Path, name.ToLowerInvariant() + ".ogg");
 
     private void RefreshNativeGains()
     {

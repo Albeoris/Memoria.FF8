@@ -11,6 +11,10 @@ public sealed partial class MenuController
         {
             return;
         }
+        if (HandleStatusContentWheel(x, y, delta))
+        {
+            return;
+        }
         if (IsCatalogOverlayScreen)
         {
             HandleCatalogWorkspaceWheel(x, y, delta);
@@ -64,7 +68,7 @@ public sealed partial class MenuController
         _view = null;
     }
 
-    internal MenuNavigationState CaptureNavigation() => new(ScreenId, _history.Reverse().ToArray(), new(_selections, StringComparer.Ordinal), _characterId, _gfId, _magicId, _exchangeId, _junctionSlot, _commandSlot, _abilitySlot, _characterSelectionDestination, _characterSelectionIndex, IsJunctionDashboard ? CaptureJunctionDashboard() : null, ScreenId == "status-angelo-warning" ? PendingAngeloMove : null);
+    internal MenuNavigationState CaptureNavigation() => new(ScreenId, _history.Reverse().ToArray(), new(_selections, StringComparer.Ordinal), ScreenId == "status-angelo-warning" ? Character?.Id ?? _characterId : _characterId, _gfId, _magicId, _exchangeId, _junctionSlot, _commandSlot, _abilitySlot, _characterSelectionDestination, _characterSelectionIndex, IsJunctionDashboard ? CaptureJunctionDashboard() : null, ScreenId == "status-angelo-warning" ? PendingAngeloMove : null);
 
     internal void RestoreNavigation(MenuNavigationState saved)
     {
@@ -93,6 +97,7 @@ public sealed partial class MenuController
         _characterSelectionDestination = saved.CharacterSelectionDestination;
         _characterSelectionIndex = saved.CharacterSelectionIndex;
         PendingAngeloMove = saved.PendingAngeloMove ?? "";
+        pendingAngeloOwner = PendingAngeloMove.Length > 0 ? Character?.Id ?? "" : "";
         if (saved.JunctionDashboard is { } junction)
         {
             RestoreJunctionDashboard(junction);

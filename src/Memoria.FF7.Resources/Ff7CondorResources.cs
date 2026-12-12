@@ -32,7 +32,7 @@ public sealed class Ff7CondorResources
     public static Ff7CondorResources Load(Ff7Installation installation)
     {
         ArgumentNullException.ThrowIfNull(installation);
-        using LgpArchive archive = LgpArchive.Open(Path.Combine(installation.DataDirectory, "minigame", "condor.lgp"));
+        using LgpArchive archive = LgpArchive.Open(Path.Combine(installation.DataDirectory, "minigame", installation.Language == "ja" ? "condorj.lgp" : "condor.lgp"));
         return Read(ReadMember(archive, "data.bin"), ReadMember(archive, "id.bin"), ReadMember(archive, "vert.bin"));
     }
 

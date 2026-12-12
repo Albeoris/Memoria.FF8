@@ -13,6 +13,7 @@ public sealed class Ff7EndingCreditsTests
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipWhen(string.IsNullOrWhiteSpace(directory), "Select the original FFVII installation.");
 
+        Assert.SkipWhen(Ff7Installation.Discover(directory!).Profile == Ff7InstallationProfile.Steam2013English && language != "en", "Steam 2013 supports English resources only.");
         Ff7EndingCredits credits = Ff7EndingCredits.Load(Ff7Installation.Discover(directory!, language));
         Assert.Equal(rows, credits.Rows.Count);
         Assert.Equal(lastScrollingRow, credits.LastScrollingRow);

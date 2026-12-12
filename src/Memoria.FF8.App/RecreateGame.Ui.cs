@@ -5,6 +5,7 @@ using Memoria.FF8.Mods;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8;
@@ -161,6 +162,15 @@ internal sealed partial class RecreateGame
         gameMenus.ConnectBattleSettings(() => ActiveBattle?.Outcome == BattleOutcome.Active, victory => ApplyBattleCommand(new BattleInput(victory ? BattleInputKind.InstantVictory : BattleInputKind.InstantDefeat)));
         gameMenus.ConnectInstantOutcomes(() => ActiveBattle is not null || world?.ActiveTripleTriad is not null, () => CanCompleteInstantOutcome, CompleteInstantOutcome, () => ActiveBattle is null && world?.ActiveTripleTriad is not null);
         gameMenus.SoundRequested += sound => fieldAudio?.PlayUiSound(sound);
+        gameMenus.DeferRootClose = () =>
+        {
+            if (!IsPlayerGameplayMenu || gameMenus.ScreenId != "main")
+            {
+                return false;
+            }
+            BeginPlayerMenuTransition(false);
+            return true;
+        };
         gameMenus.ConnectControls(() => keyboard.Profile, profile =>
         {
             profile.Save(ControlsPreferencesPath);
@@ -943,6 +953,11 @@ internal sealed partial class RecreateGame
 
     private bool UpdateGameUi(TimeSpan elapsed, InputFrame input, bool hostOnly = false)
     {
+        return UpdateGameUi(elapsed, input, GraphicsDevice.Viewport, hostOnly);
+    }
+
+    internal bool UpdateGameUi(TimeSpan elapsed, InputFrame input, Viewport viewport, bool hostOnly)
+    {
         if (!hostOnly && SynchronizeNativeSaveMenu())
         {
             return true;
@@ -977,11 +992,13 @@ internal sealed partial class RecreateGame
             return false;
         }
         bool searchOwnedInput = gameMenus.IsGuardianSearchEditing || gameMenus.IsModSearchEditing;
+        MenuNavigationOwner navigationOwner = MenuNavigationOwner.Begin(gameMenus, keyboard, ref input);
         bool searchOwnershipChanged = false;
         int settingsModalVersion = gameMenus.SettingsModalVersion;
         bool SettingsModalChanged() => gameMenus.SettingsModalVersion != settingsModalVersion;
         void CompleteMenuDispatch(string previousScreen)
         {
+            navigationOwner.SuppressHeldNavigationOnChange(gameMenus, keyboard);
             if (SettingsModalChanged())
             {
                 keyboard.SuppressHeldUiInput();
@@ -999,7 +1016,7 @@ internal sealed partial class RecreateGame
         }
         void DispatchMenuInput(MenuInput command)
         {
-            if (searchOwnershipChanged || SettingsModalChanged())
+            if (!navigationOwner.OwnsInput(gameMenus) || searchOwnershipChanged || SettingsModalChanged() || playerMenuTransition is not null)
             {
                 return;
             }
@@ -1050,6 +1067,11 @@ internal sealed partial class RecreateGame
                 }
                 else
                 {
+                    if (IsPlayerGameplayMenu && !gameMenus.IsDebugRoomOpen && !gameMenus.IsDemo)
+                    {
+                        BeginPlayerMenuTransition(false);
+                        return true;
+                    }
                     gameMenus.Close();
                 }
             }
@@ -1059,10 +1081,22 @@ internal sealed partial class RecreateGame
             }
             else if (session.State.Scene == SceneKind.Title || session.State.Scene == SceneKind.WorldMap && session.State.World?.DrawPoint is null || session.State.Scene == SceneKind.Field && events?.CanOpenFieldMenu == true)
             {
-                gameMenus.Open("main", false);
+                bool gameplayMenu = !hostOnly && !IsNativeGridMenuActive && session.State.Scene is SceneKind.Field or SceneKind.WorldMap;
+                if (gameplayMenu)
+                {
+                    BeginPlayerMenuTransition(true);
+                }
+                else
+                {
+                    gameMenus.Open("main", false);
+                }
                 if (!hostOnly && session.State.Scene == SceneKind.Field && session.VibrationProcess is { } vibration)
                 {
                     session.SetVibrationProcess(vibration.StopForSceneTransition());
+                }
+                if (gameplayMenu)
+                {
+                    return true;
                 }
             }
         }
@@ -1070,6 +1104,7 @@ internal sealed partial class RecreateGame
         {
             drainUiButtons = true;
         }
+        navigationOwner.SuppressHeldNavigationOnChange(gameMenus, keyboard);
         SynchronizeUiMoviePause();
         if (!gameMenus.IsOpen)
         {
@@ -1077,7 +1112,7 @@ internal sealed partial class RecreateGame
             {
                 return true;
             }
-            if (drainUiButtons && (keyboard.HeldFieldButtons & 0xF0) != 0)
+            if (drainUiButtons && keyboard.HasHeldUiButtons)
             {
                 if (!hostOnly && events?.PartyMenu is not null)
                 {
@@ -1095,9 +1130,9 @@ internal sealed partial class RecreateGame
             return true;
         }
         bool wasTypingName = gameMenus.IsTypingName || gameMenus.IsGuardianSearchEditing || gameMenus.IsModSearchEditing;
-        gameMenus.PrepareViewport(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
+        gameMenus.PrepareViewport(viewport.Width, viewport.Height);
         string startingScreen = gameMenus.ScreenId;
-        bool workspaceInput = ModWorkspaceInput.TryDispatch(gameMenus, keyboard, input, sliderInputFrame);
+        bool workspaceInput = navigationOwner.OwnsInput(gameMenus) && ModWorkspaceInput.TryDispatch(gameMenus, keyboard, input, sliderInputFrame);
         if (workspaceInput)
         {
             CompleteMenuDispatch(startingScreen);
@@ -1121,10 +1156,10 @@ internal sealed partial class RecreateGame
             {
                 DispatchMenuInput(MenuInput.Down);
             }
-            if (!searchOwnershipChanged && !SettingsModalChanged())
+            if (navigationOwner.OwnsInput(gameMenus) && !searchOwnershipChanged && !SettingsModalChanged())
             {
                 string previousScreen = gameMenus.ScreenId;
-                gameMenus.NavigateHorizontal(input.MenuHorizontal, keyboard.MenuHorizontalPressed, keyboard.MenuHorizontalHeld, keyboard.SampleTime, sliderInputFrame);
+                gameMenus.NavigateHorizontal(input, keyboard, sliderInputFrame);
                 CompleteMenuDispatch(previousScreen);
             }
             if (input.MenuPage != 0)
@@ -1156,16 +1191,20 @@ internal sealed partial class RecreateGame
                 DispatchMenuInput(MenuInput.Cancel);
             }
         }
+        if (playerMenuTransition is not null)
+        {
+            return true;
+        }
         if (gameMenus.IsOpen)
         {
             if (keyboard.UiTabRequested && gameMenus.IsEditingName)
             {
                 DispatchMenuInput(MenuInput.Tab);
             }
-            gameMenus.PrepareViewport(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
+            gameMenus.PrepareViewport(viewport.Width, viewport.Height);
             UiView view = gameMenus.BuildView();
-            view.Resize(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
-            if (!workspaceInput && (keyboard.UiTabRequested || keyboard.UiReverseTabRequested) && !gameMenus.IsEditingName)
+            view.Resize(viewport.Width, viewport.Height);
+            if (navigationOwner.OwnsInput(gameMenus) && !workspaceInput && (keyboard.UiTabRequested || keyboard.UiReverseTabRequested) && !gameMenus.IsEditingName)
             {
                 if (gameMenus.UsesMenuTabNavigation)
                 {
@@ -1176,9 +1215,10 @@ internal sealed partial class RecreateGame
                     view.Key(UiKey.Tab);
                 }
             }
-            if (!searchOwnershipChanged && !SettingsModalChanged())
+            if (navigationOwner.OwnsInput(gameMenus) && !searchOwnershipChanged && !SettingsModalChanged())
             {
                 view.Pointer(mouse.X, mouse.Y, mousePressEdge);
+                navigationOwner.SuppressHeldNavigationOnChange(gameMenus, keyboard);
                 if (chocoboJourneyActive || windowCloseDecision is not null)
                 {
                     return true;
@@ -1193,7 +1233,7 @@ internal sealed partial class RecreateGame
                     keyboard.SuppressHeldUiInput();
                 }
             }
-            if (!searchOwnershipChanged && !SettingsModalChanged() && physicalInput.CanRead && gameMenus.IsOpen)
+            if (navigationOwner.OwnsInput(gameMenus) && !searchOwnershipChanged && !SettingsModalChanged() && physicalInput.CanRead && gameMenus.IsOpen)
             {
                 gameMenus.HandleMenuWheel(mouse.X, mouse.Y, wheelDelta);
             }
@@ -1287,7 +1327,7 @@ internal sealed partial class RecreateGame
 
     private void SynchronizeUiMoviePause()
     {
-        bool pause = fieldEditor?.Paused == true || TraceModalOpen || worldTransfer is not null || focusPaused || userPaused || updateSave.Paused || gameMenus?.IsOpen == true || drainUiButtons || battleDebug is not null || debugBattle is not null || sceneInspector is not null || modelBrowser is not null || textureBrowser is not null || lightingEditor is not null || localizationWorkbench.CapturesSimulation || authoringCandidates is not null;
+        bool pause = fieldEditor?.Paused == true || TraceModalOpen || worldTransfer is not null || focusPaused || userPaused || updateSave.Paused || playerMenuTransition is not null || gameMenus?.IsOpen == true || drainUiButtons || battleDebug is not null || debugBattle is not null || sceneInspector is not null || modelBrowser is not null || textureBrowser is not null || lightingEditor is not null || localizationWorkbench.CapturesSimulation || authoringCandidates is not null;
         fieldAudio?.SetVoicePresentationPaused(pause);
         if (pause && !uiMovieSuspended)
         {
@@ -1374,11 +1414,13 @@ internal sealed partial class RecreateGame
             {
                 batch.Draw(pixel, bounds, Color.Black);
             }
+            gameMenus.PrepareViewport(bounds.Width, bounds.Height);
             UiView view = gameMenus.BuildView();
             uiCanvas.UseNativeFonts = NativeGameFonts && !gameMenus.IsLanguageScreen;
             view.Resize(bounds.Width, bounds.Height);
             view.Draw(uiCanvas, gameMenus.CreateTheme());
         }
+        DrawPlayerMenuTransition(bounds);
     }
 
     private object DispatchUiControl(ControlRequest request)

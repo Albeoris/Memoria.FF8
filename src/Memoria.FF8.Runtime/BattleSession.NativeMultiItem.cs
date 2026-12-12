@@ -24,7 +24,7 @@ public sealed partial class BattleSession
         BattleCombatant actor = GetActor(actorId);
         RequireUnsealedPlayerCommand(actor, selection.Command);
         if (!HasNativeMultiItemCommand(actorId, selection.Command) || Outcome != BattleOutcome.Active || HasPendingExpandedTerminal ||
-            ExpandedTimedLimitOwnsInput || !actor.IsReady || RequiresNativeCompelledCommand(actor) || HasStatus(actor, BattleStatusKind.Sleep))
+            ExpandedTimedLimitOwnsInput || !IsReadyForCommand(actor) || RequiresNativeCompelledCommand(actor) || HasStatus(actor, BattleStatusKind.Sleep))
         {
             throw new InvalidOperationException("The selected multi-item command needs its junctioned command and a ready actor.");
         }

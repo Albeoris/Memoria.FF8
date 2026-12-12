@@ -10,7 +10,7 @@ internal sealed partial class Ff7Scene
     private IReadOnlyList<TitleMusicTrack> ReadTitleMusicTracks()
     {
         audioNative ??= Ff7PcExecutableData.Load(installation);
-        return titleMusicTracks ??= TitleMusicTrack.ReadFf7(audioNative.MusicNames, name => File.Exists(MusicFilePath(name)));
+        return titleMusicTracks ??= TitleMusicTrack.ReadFf7(installation, audioNative.MusicNames);
     }
 
     private void UpdateTitleAudio()

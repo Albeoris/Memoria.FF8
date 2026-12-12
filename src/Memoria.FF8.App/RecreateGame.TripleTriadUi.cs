@@ -12,8 +12,6 @@ internal sealed partial class RecreateGame
     private TripleTriadController? presentedTripleTriad;
     private TripleTriadAudioPresentation? tripleTriadAudio;
     private TripleTriadMatch? preparedTripleTriadMatch;
-    private readonly UiNavigationRepeat tripleTriadVertical = new();
-    private readonly UiNavigationRepeat tripleTriadHorizontal = new();
 
     private bool UpdateTripleTriadUi(TimeSpan elapsed, InputFrame input)
     {
@@ -24,6 +22,7 @@ internal sealed partial class RecreateGame
                 tripleTriadAudio?.Dispose();
                 tripleTriadAudio = null;
                 presentedTripleTriad = null;
+                keyboard.SuppressHeldMenuNavigation();
                 if (world?.Field is not null)
                 {
                     fieldAudio?.ResumeMusic(session.State.GlobalSoundProcess?.MusicPlayback);
@@ -46,6 +45,8 @@ internal sealed partial class RecreateGame
             uiCanvas!.PrepareTripleTriad(controller);
             preparedTripleTriadMatch = controller.Match;
             tripleTriadDelay = 0;
+            keyboard.SuppressHeldMenuNavigation();
+            input = input with { MenuVertical = 0, MenuHorizontal = 0 };
         }
         if (UpdateGameUi(elapsed, input, hostOnly: true))
         {
@@ -65,8 +66,8 @@ internal sealed partial class RecreateGame
         UiView view = controller.BuildView();
         TripleTriadPromptState? beforePrompt = session.State.TripleTriadPlay?.Prompt;
         view.Resize(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
-        int vertical = tripleTriadVertical.Update(Math.Abs(input.Vertical) >= 0.5f ? Math.Sign(input.Vertical) : 0, input.MenuVertical, elapsed);
-        int horizontal = tripleTriadHorizontal.Update(Math.Abs(input.Horizontal) >= 0.5f ? Math.Sign(input.Horizontal) : 0, input.MenuHorizontal, elapsed);
+        int vertical = input.MenuVertical;
+        int horizontal = input.MenuHorizontal;
         if (vertical < 0)
         {
             view.Key(UiKey.Up);
@@ -91,6 +92,10 @@ internal sealed partial class RecreateGame
         if (input.Cancel || keyboard.UiCancelRequested)
         {
             view.Key(UiKey.Cancel);
+        }
+        if (input.Confirm || input.Cancel)
+        {
+            keyboard.SuppressHeldMenuNavigation();
         }
         MouseState mouse = physicalInput.ReadMouse();
         view.Pointer(mouse.X, mouse.Y, physicalInput.CanRead && mouse.LeftButton == ButtonState.Pressed);

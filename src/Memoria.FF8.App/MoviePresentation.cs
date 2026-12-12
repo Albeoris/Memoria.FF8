@@ -38,7 +38,7 @@ internal sealed class MoviePresentation : IDisposable
         decoder = new FfmpegMovieDecoder(toolsDirectory, path, startSeconds, information, selectedFile);
         try
         {
-            sound = new MoviePcmPlayback(() => decoder.TryGetAudio(out byte[]? buffer) ? buffer : null);
+            sound = new MoviePcmPlayback(() => decoder.TryGetAudio(out byte[]? buffer) ? buffer : null, () => decoder.AudioFinished);
             this.nativeInformation = nativeInformation ?? (decoder.Information.FrameCount > 0 ? decoder.Information : null);
             if (this.nativeInformation is not null)
             {
@@ -60,7 +60,8 @@ internal sealed class MoviePresentation : IDisposable
     public int Height => decoder.Information.Height;
     public ReadOnlySpan<byte> DecodedPixels => decodedFrame is { } frame ? frame.Pixels : [];
     internal MovieFrameRevision FrameRevision => new(frameOwner, revision);
-    public double PositionSeconds => decoder.StartSeconds + clock.Elapsed.TotalSeconds;
+    private double ElapsedSeconds => soundAttached ? audioOutput.CapturePlaybackPosition(sound.PositionSecondsBeforeQueuedFrames) : clock.Elapsed.TotalSeconds;
+    public double PositionSeconds => decoder.StartSeconds + ElapsedSeconds;
     public bool Finished
     {
         get
@@ -123,7 +124,8 @@ internal sealed class MoviePresentation : IDisposable
         {
             audioOutput.ThrowIfFailed();
         }
-        while (!disposed && callbackActive && decoder.TryTakeNextFrame(clock.Elapsed.TotalSeconds, out DecodedMovieFrame? frame))
+        double elapsed = ElapsedSeconds;
+        while (!disposed && callbackActive && decoder.TryTakeNextFrame(elapsed, out DecodedMovieFrame? frame))
         {
             this.decodedFrame?.Dispose();
             this.decodedFrame = frame;

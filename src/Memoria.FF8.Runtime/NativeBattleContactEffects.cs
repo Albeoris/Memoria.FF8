@@ -25,7 +25,8 @@ public static class NativeBattleContactEffects
         }
         //506B50 replaces raw core Defend/Charged before50A070/509BA0 maps battle bits to graphics bits.
         uint raw = secondary ? half.BattleStatuses8 : half.BattleStatuses8 ^ (0x880000u & (half.BattleStatuses8 ^ rawActorBattleStatuses));
-        uint immediate = rules.Project(saved, raw);
+        uint retained = model.Flags8 ?? throw new NotSupportedException("Native50A070 requires the recipient's retained graphics status DWORD8.");
+        uint immediate = rules.RefreshPresentationStatus50A070(retained, saved, raw);
         bool ejection = !secondary && (half.Flags2 & 0x40) != 0;
         bool selectSequence = secondary || !ejection && (half.BattleStatuses8 & 0x10000) == 0;
         return new(true, stageTargetRefresh, defer, immediate, ejection, selectSequence, half.Sequence, half.ContactFlags, half.PresentedAmount) { Secondary = secondary };

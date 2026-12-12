@@ -8,6 +8,13 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff7Scene
 {
+    internal static bool IsFieldHiddenForPresentation(Ff7FieldProcess state)
+    {
+        // The native renderer first sees a field after its script and fade callbacks.
+        // Initialization alone has not published the field's presentation yet.
+        return state.Tick == 0 || state.FadeState?.HidesField == true;
+    }
+
     private readonly CommittedPresentationHistory<(Ff7FieldHost Owner, long Tick), Ff7FieldPresentationFrame> fieldHistory = new(
         (first, second) => ReferenceEquals(first.Owner, second.Owner) && first.Tick == second.Tick,
         (first, second) => ReferenceEquals(first.Owner, second.Owner) && second.Tick == first.Tick + 1,

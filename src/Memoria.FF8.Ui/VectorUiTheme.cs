@@ -50,10 +50,17 @@ public sealed class VectorUiTheme : UiTheme
         }
 
         float size = captionFontSize > 0 ? captionFontSize : DefaultCaptionFontSize;
-        canvas.Text(caption, size, new UiRect(bounds.X + 12, bounds.Y + 5, Math.Max(0, bounds.Width - 24), size * 1.5f), color ?? Muted, UiAlignment.Center, UiTextFlow.SingleLine);
+        canvas.Text(caption, size, CaptionTextBounds(bounds, size), color ?? Muted, UiAlignment.Center, UiTextFlow.SingleLine);
         float dividerY = Math.Min(bounds.Bottom - 1, bounds.Y + size * 1.5f + 9);
         canvas.Line(bounds.X + 12, dividerY, Math.Max(bounds.X + 12, bounds.Right - 12), dividerY, new UiColor(158, 180, 206, 65), 1);
     }
+
+    public override UiRect CaptionTextBounds(UiRect bounds, float size)
+    {
+        return new UiRect(bounds.X + 12, bounds.Y + 5, Math.Max(0, bounds.Width - 24), size * 1.5f);
+    }
+
+    protected override bool CaptionIncludesDivider => true;
 
     public override void Pointer(IUiCanvas canvas, float x, float y, float size = 10)
     {

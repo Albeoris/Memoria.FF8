@@ -5,7 +5,7 @@ namespace Memoria.FF8.Assets;
 
 public sealed partial class BattleAssets
 {
-    private IReadOnlyDictionary<(ushort Page, ushort Clut), AssetHandle<TextureValue>> RegisterStagePages(ResourceKey owner, BattleStage stage)
+    private IReadOnlyDictionary<(ushort Page, ushort Clut), AssetHandle<TextureValue>> RegisterStagePages(ResourceKey owner, BattleStage stage, AssetTextureScope scope)
     {
         Dictionary<(ushort Page, ushort Clut), AssetHandle<TextureValue>> pages = [];
         foreach (BattleFace face in stage.Meshes.SelectMany(mesh => mesh.Faces))
@@ -36,7 +36,7 @@ public sealed partial class BattleAssets
                 original.Pixels.AsSpan((sourceY + row) * original.Width + sourceX + left, right - left).CopyTo(image.Pixels.AsSpan(row * 256 + left));
             }
             TextureKey key = new(owner, $"page/{page & 31}", clut);
-            pages.Add((page, clut), textureScope.Register(key, image, "native-battle-stage-page", new((page & 15) * 64, (page & 16) * 16, region.BitsPerPixel, 256, 256, (clut & 63) * 16, clut >> 6))!);
+            pages.Add((page, clut), scope.Register(key, image, "native-battle-stage-page", new((page & 15) * 64, (page & 16) * 16, region.BitsPerPixel, 256, 256, (clut & 63) * 16, clut >> 6))!);
         }
         return pages;
     }

@@ -48,16 +48,18 @@ public static class RemasteredBattleGfAtlasAddressing
             {
                 return null;
             }
-            if (identity == 115)
+            if (identity is 94 or 115)
             {
                 // Mode-zero registrations use the native file selector, independently of the TIM ordinal.
                 ReadOnlySpan<char> file = Path.GetFileName(origin.Owner.AsSpan());
+                string firstFile = identity == 94 ? "mag094_b.1t4" : "mag115_h.03";
+                string secondFile = identity == 94 ? "mag094_b.1t5" : "mag115_h.04";
                 int member;
-                if (physicalPage == 29 && (registration.X, registration.Y, registration.WidthWords, registration.Height) == (832, 256, 64, 256) && file.Equals("mag115_h.03", StringComparison.OrdinalIgnoreCase))
+                if (physicalPage == 29 && (registration.X, registration.Y, registration.WidthWords, registration.Height) == (832, 256, 64, 256) && file.Equals(firstFile, StringComparison.OrdinalIgnoreCase))
                 {
                     member = 0;
                 }
-                else if (physicalPage == 28 && (registration.X, registration.Y, registration.WidthWords, registration.Height) == (768, 256, 64, 128) && (sample is { } first ? first.FirstV < 0.5f : y + height <= 128) && file.Equals("mag115_h.04", StringComparison.OrdinalIgnoreCase))
+                else if (physicalPage == 28 && (registration.X, registration.Y, registration.WidthWords, registration.Height) == (768, 256, 64, 128) && (sample is { } first ? first.FirstV < 0.5f : y + height <= 128) && file.Equals(secondFile, StringComparison.OrdinalIgnoreCase))
                 {
                     member = 1;
                 }
@@ -148,7 +150,7 @@ public static class RemasteredBattleGfAtlasAddressing
         };
     }
 
-    public static int SplitReplacementRowWidth(string name) => name.Equals("mag115", StringComparison.OrdinalIgnoreCase) ? 128 : 0;
+    public static int SplitReplacementRowWidth(string name) => name.Equals("mag094", StringComparison.OrdinalIgnoreCase) || name.Equals("mag115", StringComparison.OrdinalIgnoreCase) ? 128 : 0;
 
     private static bool SupportsFallbackComponent(int identity, int component)
     {

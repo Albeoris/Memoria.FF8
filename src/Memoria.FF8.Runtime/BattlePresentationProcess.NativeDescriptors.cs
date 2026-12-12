@@ -184,6 +184,7 @@ public sealed partial class BattlePresentationProcess
                     break;
                 case NativeBattleDescriptorTaskKind.Texture506DE0:
                     graphics = RegisterNativeStage506DE0(graphics);
+                    graphics = graphics with { Auxiliary = graphics.Auxiliary.AppendOpeningFade501CE0(15) };
                     completed = true;
                     phase = 1;
                     break;

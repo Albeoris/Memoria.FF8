@@ -51,6 +51,7 @@ internal sealed class GpuTestDevice : IDisposable
     }
 
     public GraphicsDevice Device => game.GraphicsDevice;
+    public IGraphicsDeviceService GraphicsService => (IGraphicsDeviceService)game.Services.GetService(typeof(IGraphicsDeviceService))!;
 
     public RenderTarget2D CreateTarget(int width, int height)
     {

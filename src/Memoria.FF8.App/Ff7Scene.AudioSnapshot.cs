@@ -110,9 +110,9 @@ internal sealed partial class Ff7Scene
         soundChannels.Pause(audioPaused);
     }
 
-    internal static long ResolveNativeMusicResumeFrames(Ff7MusicVoicePosition? saved, Ff7NativeMusicTimeline timeline, long musicTicks, int sampleRate, int frameCount, bool legacyPosition)
+    internal static long ResolveNativeMusicResumeFrames(Ff7MusicVoicePosition? saved, Ff7NativeMusicTimeline timeline, long musicTicks, int sampleRate, int frameCount, bool legacyPosition, bool? presentationRepeats = null)
     {
-        if (saved is { LoopStarted: true } && !timeline.Loops)
+        if (saved is { LoopStarted: true } && !(presentationRepeats ?? timeline.Loops))
         {
             return timeline.IsPlaying(musicTicks) ? Math.Min(frameCount, checked((long)((Int128)musicTicks * sampleRate / 30))) : frameCount;
         }

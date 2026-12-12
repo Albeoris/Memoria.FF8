@@ -239,11 +239,40 @@ public class UiTheme
         }
 
         float size = captionFontSize > 0 ? captionFontSize : DefaultCaptionFontSize;
-        const float inset = 8;
-        float height = size * 1.5f;
-        UiRect textBounds = new(bounds.X + inset, bounds.Y - height / 2, Math.Max(0, bounds.Width - inset * 2), height);
+        UiRect textBounds = CaptionTextBounds(bounds, size);
         UiColor text = color ?? Foreground;
         canvas.OutlinedText(caption, size, textBounds, text, Luminance(text) > .179f ? new UiColor(0, 0, 0) : new UiColor(255, 255, 255), 1);
+    }
+
+    public virtual UiRect CaptionTextBounds(UiRect bounds, float size)
+    {
+        const float inset = 8;
+        float height = size * 1.5f;
+        return new UiRect(bounds.X + inset, bounds.Y - height / 2, Math.Max(0, bounds.Width - inset * 2), height);
+    }
+
+    protected virtual bool CaptionIncludesDivider => false;
+
+    /// <summary>Uses the native caption, fitting only an oversized title, with one themed divider.</summary>
+    public void CaptionWithDivider(IUiCanvas canvas, UiRect bounds, string? caption, float captionFontSize = 0)
+    {
+        if (bounds.IsEmpty || string.IsNullOrEmpty(caption))
+        {
+            return;
+        }
+        float preferred = captionFontSize > 0 ? captionFontSize : DefaultCaptionFontSize;
+        float size = UiTextFit.FontSize(canvas, caption, preferred, CaptionTextBounds(bounds, preferred), wrap: false);
+        if (size <= 0)
+        {
+            return;
+        }
+        Caption(canvas, bounds, caption, size);
+        if (!CaptionIncludesDivider)
+        {
+            UiRect text = CaptionTextBounds(bounds, size);
+            float y = Math.Min(bounds.Bottom - 1, text.Bottom + 1);
+            canvas.Line(text.X, y, text.Right, y, BorderLight, 1);
+        }
     }
 
     public virtual void Pointer(IUiCanvas canvas, float x, float y, float size = 10)

@@ -961,7 +961,7 @@ Memoria は現在のゲームを独立したセーブに保存し、再開しま
     <value>ゲームのインストール</value>
   </data>
   <data name="Ff7.LayoutReady" xml:space="preserve">
-    <value>リソース構成を検出しました（{0}）。実験版の FFVII を起動できます。</value>
+    <value>リソース言語：{0}。実験版 FFVII を起動できます。</value>
   </data>
   <data name="Ff7.NewWorld" xml:space="preserve">
     <value>新たな世界を探索</value>
@@ -994,7 +994,7 @@ Memoria は現在のゲームを独立したセーブに保存し、再開しま
     <value>FFVII をデバッグモードで開始</value>
   </data>
   <data name="Ff7.SteamRequirements" xml:space="preserve">
-    <value>現在の Steam 版（アプリ ID 3837340）または GOG 版を使用してください。2013 年の Steam 版（アプリ ID 39140）には対応していません。</value>
+    <value>現行の Steam 版（アプリ 3837340）または GOG 版、もしくは英語の Steam 2013 版（アプリ 39140）を使用してください。</value>
   </data>
   <data name="Ff7.Unavailable" xml:space="preserve">
     <value>設定されたリソースを利用できません: {0}</value>

@@ -115,13 +115,10 @@ internal sealed partial class Ff7Scene
         {
             movieMetadata ??= new(mediaToolsDirectory);
             MovieInformation information = movieMetadata.Read(session.NativeMovieDisc, id, selected);
-            if (information.FramesPerSecond != 15)
-            {
-                throw new NotSupportedException("FFVII movie presentation requires the admitted 15 fps original-resource timeline.");
-            }
+            int nativeFrameCount = Ff7MovieSource.ReadNativeFrameCount(information);
             IReadOnlyList<PcMovieCamera>? cameras = resource.Cameras;
             Ff7MovieCameraTrack cameraTrack = new(cameras ?? []);
-            Ff7MovieSource source = new(resource.Path, information, information.FrameCount, 15, frame => cameraTrack.CameraAt(frame), (frame, words) => cameraTrack.Publish(frame, words)) { CameraRecordCount = cameras?.Count ?? 0, SnapshotCameraFrame = (frame, words) => cameraTrack.SnapshotAt(frame, words) };
+            Ff7MovieSource source = new(resource.Path, information, nativeFrameCount, 15, frame => cameraTrack.CameraAt(frame), (frame, words) => cameraTrack.Publish(frame, words)) { CameraRecordCount = cameras?.Count ?? 0, SnapshotCameraFrame = (frame, words) => cameraTrack.SnapshotAt(frame, words) };
             selectedFile = selected;
             return source;
         }
@@ -185,8 +182,7 @@ internal sealed partial class Ff7Scene
             movieSourceIdentity = MovieIdentity(state);
             PublishMovieCameraFrame(Session!.Host, source, state.Frame);
             double startSeconds = state.Frame / source.LogicalFramesPerSecond;
-            MovieInformation native = new(source.Information.Width, source.Information.Height, source.LogicalFramesPerSecond, source.NativeFrameCount / source.LogicalFramesPerSecond, source.NativeFrameCount);
-            movie = new MoviePresentation(device, audioOutput, mediaToolsDirectory, source.Path, startSeconds, source.Information, audioEnabled: audioEnabled, nativeInformation: native, selectedFile: selectedFile);
+            movie = new MoviePresentation(device, audioOutput, mediaToolsDirectory, source.Path, startSeconds, source.Information, audioEnabled: audioEnabled, nativeInformation: source.NativeInformation, selectedFile: selectedFile);
         }
         if (movieCompletionPending)
         {

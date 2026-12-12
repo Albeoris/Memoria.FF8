@@ -18,6 +18,14 @@
       "help": "Choose the current Steam (app 3837340) or GOG installation root. All five resource languages use the same verified game data module.",
       "formats": [{ "type": "folder" }],
       "check": { "file": "ff7/resources/ff7_1.02/ff7_en" }
+    },
+    {
+      "id": "ff7-steam-2013",
+      "role": "game",
+      "label": "Final Fantasy VII (English Steam 2013)",
+      "help": "Choose the English Steam 2013 installation root (app 39140). Memoria verifies ff7_en.exe and the complete English resources before play.",
+      "formats": [{ "type": "folder" }],
+      "check": { "file": "ff7_en.exe" }
     }
   ],
   "start": {
@@ -26,7 +34,8 @@
   },
   "games": [
     { "id": "ff8", "name": "Final Fantasy VIII", "args": ["--game-dir={input:game}"] },
-    { "id": "ff7", "name": "Final Fantasy VII (experimental)", "args": ["--ff7-debug={input:ff7}"], "inputs": ["ff7"] }
+    { "id": "ff7", "name": "Final Fantasy VII (experimental)", "args": ["--ff7-debug={input:ff7}"], "inputs": ["ff7"] },
+    { "id": "ff72013", "name": "Final Fantasy VII (English Steam 2013, experimental)", "args": ["--ff7-debug={input:ff7-steam-2013}", "--ff7-resource-language=en"], "inputs": ["ff7-steam-2013"] }
   ],
   "config": [
     {

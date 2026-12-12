@@ -39,7 +39,7 @@ internal static class TargetScanScreen
 
     public static TargetScanResistance Eject(int percent, Func<string, string, string>? localize)
     {
-        return new(SystemTextCatalog.Translate(localize, "battle.status.eject", "Eject"), new UiImageSource(UiImageKind.Icon, HolyIcon), percent);
+        return new(SystemTextCatalog.Translate(localize, "battle.status.eject", "Eject"), BattleStatusSymbolArtwork.Source(NativeStatusId.Eject), percent);
     }
 
     public static TargetScanResistance Element(int index, int percent, Func<string, string, string>? localize, string? nativeName = null)
@@ -81,30 +81,8 @@ internal static class TargetScanScreen
         canvas.Line(model.Right, model.Y, model.Right, model.Bottom, rule, Math.Max(1, scale));
         theme.Panel(canvas, layout.Rect(8, 459, 437, 205));
         UiRect description = layout.Rect(22, 470, 409, 92);
-        string descriptionText = string.Join(' ', data.Description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        if (LocalizationTextTrace.Find(data.Description) is { } descriptionBinding)
-        {
-            descriptionText = LocalizationTextTrace.Attach(descriptionText, descriptionBinding);
-        }
-        float descriptionSize = Math.Min(24, 19 * textScale) * scale;
-        if (canvas.MeasureText(descriptionText, descriptionSize, description.Width).Height > description.Height)
-        {
-            float lower = 0;
-            float upper = descriptionSize;
-            for (int attempt = 0; attempt < 8; attempt++)
-            {
-                float candidate = (lower + upper) / 2;
-                if (canvas.MeasureText(descriptionText, candidate, description.Width).Height <= description.Height)
-                {
-                    lower = candidate;
-                }
-                else
-                {
-                    upper = candidate;
-                }
-            }
-            descriptionSize = lower;
-        }
+        string descriptionText = DescriptionTextLayout.Reflow(data.Description);
+        float descriptionSize = UiTextFit.FontSize(canvas, descriptionText, DescriptionTextLayout.PreferredSize(textScale) * scale, description);
         canvas.Text(descriptionText, descriptionSize, description, theme.Foreground, UiAlignment.Start, UiTextFlow.Wrap);
         Label(Text("junction.dashboard.stats", "Stats"), 22, 22, 561, 409, 27);
         Horizontal(22, 431, 589);

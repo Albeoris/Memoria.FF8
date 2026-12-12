@@ -100,8 +100,8 @@ public readonly record struct NativeWorldAnimatedModelDraw(FieldModel Model, Vec
 public sealed partial class WorldTerrainRenderer
 {
     private readonly WorldAssets assets;
-    private readonly byte[] pixels;
-    private readonly float[] depth;
+    private byte[] pixels = [];
+    private float[] depth = [];
     private Matrix4x4 view;
     private float focal;
     private float far;
@@ -133,8 +133,18 @@ public sealed partial class WorldTerrainRenderer
         this.assets = assets;
         Width = width;
         Height = height;
-        pixels = new byte[checked(width * height * 4)];
-        depth = new float[width * height];
+    }
+
+    private void EnsureSoftwareTarget()
+    {
+        if (pixels.Length != 0)
+        {
+            return;
+        }
+        byte[] nextPixels = new byte[checked(Width * Height * 4)];
+        float[] nextDepth = new float[Width * Height];
+        pixels = nextPixels;
+        depth = nextDepth;
     }
 
     public int Width { get; }
@@ -165,6 +175,7 @@ public sealed partial class WorldTerrainRenderer
         }
         if (TriangleRenderer is null)
         {
+            EnsureSoftwareTarget();
             Array.Fill(depth, float.NegativeInfinity);
         }
         else

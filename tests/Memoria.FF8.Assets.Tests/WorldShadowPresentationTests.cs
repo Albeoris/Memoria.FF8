@@ -103,6 +103,7 @@ public sealed class WorldShadowPresentationTests
         using WorldAssets assets = new(TestResources.GameDirectory);
         WorldTerrainRenderer renderer = new(assets, 4, 4);
         Type type = typeof(WorldTerrainRenderer);
+        type.GetMethod("EnsureSoftwareTarget", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, null);
         byte[] pixels = (byte[])type.GetField("pixels", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(renderer)!;
         Array.Fill(pixels, (byte)100);
         float[] depth = (float[])type.GetField("depth", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(renderer)!;
@@ -130,6 +131,7 @@ public sealed class WorldShadowPresentationTests
         const float seam = 16384;
         WorldTerrainRenderer renderer = new(null!, 320, 224);
         Type type = typeof(WorldTerrainRenderer);
+        type.GetMethod("EnsureSoftwareTarget", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, null);
         type.GetField("view", privateInstance)!.SetValue(renderer, Matrix4x4.CreateLookAt(new Vector3(seam, 10, 20), new Vector3(seam, 0, 0), Vector3.UnitY));
         type.GetField("focal", privateInstance)!.SetValue(renderer, 100f);
         type.GetField("far", privateInstance)!.SetValue(renderer, 1000f);

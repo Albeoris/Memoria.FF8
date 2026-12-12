@@ -66,9 +66,9 @@ public sealed class NativeBattleExpandedReadyInvalidationTests
     }
 
     [Fact]
-    public void KoAndReviveFollowPacketOrderAndEjectionNormalizesCanonicalFlags()
+    public void KoAndReviveFollowPacketOrderAndEjectionRetiresTheAllocatedPartyOwner()
     {
-        BattleSession session = Fixture();
+        BattleSession session = Fixture(MagicSystemFixture.Create(), ejection: true);
         BattleCombatant actor = Actor(session, Eleventh);
         BattleModelRoster roster = session.ReadBattlePresentationRoster();
         actor.CurrentHp = 321;
@@ -91,13 +91,24 @@ public sealed class NativeBattleExpandedReadyInvalidationTests
         actor.NativeStatus1 = 0x10002;
         actor.NativePresentationStatus = new(0x22, 0x10002);
         actor.NativeCombatantFlags = 0xFF;
+        var (presentationRoster, aliases) = session.ReadBattlePresentationPacketBindings();
+        NativeBattleGraphicsState graphics = NativeBattleHostedTestFixture.Graphics(presentationRoster, aliases, _ => new(0)) with { UiServices = NativeBattleUiServices.Initialize() };
+        NativeBattleHostedTestFixture.BindProcess(session, graphics);
+        BattleRosterSlot? outgoingSlot = actor.Slot;
         Publish(session, roster, Half(EleventhModel, saved: 0x22, battle: 0x10002));
-        Assert.Equal(0x3, actor.NativeStatus0);
+        Assert.Equal(0x2, actor.NativeStatus0);
         Assert.Equal(2u, actor.NativeStatus1);
         Assert.Equal(0u, actor.NativeCombatantFlags);
         Assert.Equal(new NativeBattleStatusMirror(0x22, 0x10002), Mirrors(session)[Eleventh]);
-        Assert.Equal(new NativeBattleStatusMirror(3, 2), actor.NativePresentationStatus);
+        Assert.Equal(new NativeBattleStatusMirror(2, 2), actor.NativePresentationStatus);
         Assert.Equal(321, actor.CurrentHp);
+        Assert.False(actor.IsActive);
+        Assert.Null(actor.Slot);
+        BattlePartyOccupancyChange change = Assert.Single(session.PartyOccupancyChanges);
+        Assert.Equal(outgoingSlot, change.Slot);
+        Assert.Equal((byte)1, change.OutgoingRow);
+        Assert.Null(change.IncomingRow);
+        Assert.Equal((ushort)2, change.OutgoingStatus);
         Assert.Equal(random, session.NativeGlobalRandomChange);
     }
 
@@ -141,11 +152,11 @@ public sealed class NativeBattleExpandedReadyInvalidationTests
         BattleAttackCommand item = new(Fourth, Fourth, Target(Fourth), BattleAbility.Item, 1) { ReservedNativeItemSlot = itemSlot };
         BattleAttackCommand callback = new("ally-0", "ally-0", Target("ally-0")) { ExpandedAiCallback = NativeBattleFixtureObservations.CreateCallback("ally-0", 0, 7) };
         BattleAttackCommand reaction = new(Fourth, "enemy", Target("enemy")) { NativePlayerReaction = BattleNativePlayerReaction.Counter };
-        BattleAttackCommand header = new(Fourth, "enemy", Target("enemy"));
+        BattleAttackCommand uncommittedAttack = new(Fourth, "enemy", Target("enemy"));
         BattleAttackCommand other = new(Eleventh, "enemy", Target("enemy"));
         BattleAttackCommand charged = new(Fourth, "enemy", Target("enemy"), BattleAbility.GuardianForce) { NativeQueuedCommand = 254 };
         BattleAttackCommand renzokuken = new(Fourth, "enemy", Target("enemy"), BattleAbility.LimitBreak, 5 << 16) { NativeQueuedCommand = 5, NativeRenzokuken = new(1) };
-        foreach (BattleAttackCommand command in new[] { callback, item, reaction, magic, other, header, charged, renzokuken })
+        foreach (BattleAttackCommand command in new[] { callback, item, reaction, magic, other, uncommittedAttack, charged, renzokuken })
         {
             queue.Enqueue(command);
         }
@@ -154,19 +165,19 @@ public sealed class NativeBattleExpandedReadyInvalidationTests
         typeof(BattleSession).GetField("expandedHostedActionToken", PrivateInstance)!.SetValue(session, 3L);
 
         Publish(session, roster, Half(FourthModel, saved: 1), caster: Fourth);
-        Assert.Equal(new[] { callback, reaction, other, header }, queue.ToArray());
+        Assert.Equal(new[] { callback, reaction, other }, queue.ToArray());
         Assert.Equal(new BattleStock(1, 2), Assert.Single(session.Items));
         Assert.Empty(session.MagicVitals!.MagicSystem.Reservations);
         Assert.Equal(new BattleStock(1, 3), Assert.Single(Actor(session, Fourth).MagicStocks));
         Assert.Same(active, session.ActiveAction);
         Assert.Equal(3L, Field<long?>(session, "expandedHostedActionToken"));
         Publish(session, roster, Half(FourthModel, saved: 1), caster: Fourth);
-        Assert.Equal(new[] { callback, reaction, other, header }, queue.ToArray());
+        Assert.Equal(new[] { callback, reaction, other }, queue.ToArray());
         Assert.Equal(new BattleStock(1, 2), Assert.Single(session.Items));
         Assert.Empty(session.MagicVitals!.MagicSystem.Reservations);
 
         Publish(session, roster, Half(session.ReadPresentationModelOwner(callback.ActorId), saved: 1));
-        Assert.Equal(new[] { callback, reaction, other, header }, queue.ToArray());
+        Assert.Equal(new[] { callback, reaction, other }, queue.ToArray());
     }
 
     [Fact]
@@ -208,12 +219,12 @@ public sealed class NativeBattleExpandedReadyInvalidationTests
         Assert.Equal(BattleNativeDuelPhase.AwaitingEffect, duels[Eleventh].Phase);
     }
 
-    private static BattleSession Fixture(NativeCharacterVitals? vitals = null)
+    private static BattleSession Fixture(NativeCharacterVitals? vitals = null, bool ejection = false)
     {
         BattleCombatantDefinition[] party = Enumerable.Range(0, 11).Select(index => new BattleCombatantDefinition
         {
-            Id = $"ally-{index}", Name = "Ally", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, CurrentHp = 500, MaximumHp = 1000,
-            MagicRecordId = vitals is not null && index == 3 ? 0 : null
+            Id = $"ally-{index}", Name = "Ally", IsPlayer = true, ModelId = ejection && index == 10 ? 1 : 0, InitialAtb = BattleSession.AtbMaximum, CurrentHp = 500, MaximumHp = 1000,
+            MagicRecordId = vitals is not null && index == 3 ? 0 : ejection && index == 10 ? 1 : null
         }).ToArray();
         BattleSession session = new(new BattleDefinition
         {

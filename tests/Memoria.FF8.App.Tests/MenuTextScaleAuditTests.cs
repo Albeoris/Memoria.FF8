@@ -183,10 +183,58 @@ public sealed class MenuTextScaleAuditTests
     [InlineData("tutorial")]
     public void LargeHelpPanelsReserveSpaceForTextBelowTheirCaptions(string screen)
     {
-        UiView view = Create(screen, 48, 150).BuildView();
-        UiLabel[] labels = Descendants(view.Root).OfType<UiPanel>().Where(panel => panel.Caption == "HELP").SelectMany(panel => panel.Children.OfType<UiLabel>()).ToArray();
-        Assert.NotEmpty(labels);
-        Assert.All(labels, label => Assert.True(label.Bounds.Height >= label.FontSize * 0.5f, $"{screen}: HELP viewport {label.Bounds.Height} is too short for font {label.FontSize}."));
+        MenuController controller = Create(screen, 48, 150);
+        UiView view = controller.BuildView();
+        if (screen == "status")
+        {
+            AuditCanvas canvas = new();
+            view.Draw(canvas, controller.CreateTheme());
+            UiPanel title = Assert.Single(Descendants(view.Root).OfType<UiPanel>(), element => element.Id == "status-title");
+            UiLabel help = Assert.Single(Descendants(view.Root).OfType<UiLabel>(), element => element.Id == "status-help");
+            Assert.Equal(UiTheme.DefaultCaptionFontSize * controller.TextScale, title.CaptionFontSize);
+            Assert.Equal(UiTextFlow.Wrap, help.TextFlow);
+            float captionBottom = title.Bounds.Y + title.Padding.Top + title.ContentCaptionHeight;
+            Assert.True(captionBottom <= help.Bounds.Y);
+            StatusHelpFitTests.MeasuringCanvas measured = new(canvas);
+            help.Draw(measured, controller.CreateTheme());
+            var drawn = Assert.Single(measured.Texts, draw => draw.Text == help.Text);
+            Assert.True(measured.MeasureText(drawn.Text, drawn.Size, drawn.Bounds.Width).Height <= drawn.Bounds.Height + 0.01f);
+            Assert.False(Assert.Single(Descendants(view.Root), element => element.Id == "status-context").Focusable);
+            return;
+        }
+        UiPanel[] panels = Descendants(view.Root).OfType<UiPanel>().Where(panel => panel.Caption == "HELP").ToArray();
+        Assert.NotEmpty(panels);
+        foreach (UiPanel panel in panels)
+        {
+            var labels = VisibleLabels(panel, panel.Bounds).ToArray();
+            Assert.NotEmpty(labels);
+            foreach ((UiLabel label, UiRect viewport) in labels)
+            {
+                float captionBottom = panel.Bounds.Y + panel.Padding.Top + (panel.OverlayCaption ? 0 : panel.CaptionHeight);
+                Assert.True(viewport.Y >= captionBottom - 0.01f, screen);
+                Assert.True(viewport.Height >= label.FontSize * 0.5f, $"{screen}: HELP viewport {viewport.Height} is too short for font {label.FontSize}.");
+            }
+        }
+
+        static IEnumerable<(UiLabel Label, UiRect Viewport)> VisibleLabels(UiElement element, UiRect clip)
+        {
+            UiRect visible = element.Bounds.Intersect(clip);
+            if (!element.Visible)
+            {
+                yield break;
+            }
+            if (element is UiLabel label)
+            {
+                yield return (label, visible);
+            }
+            foreach (UiElement child in element.Children)
+            {
+                foreach (var nested in VisibleLabels(child, visible))
+                {
+                    yield return nested;
+                }
+            }
+        }
     }
 
     [Fact]

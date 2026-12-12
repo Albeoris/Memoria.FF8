@@ -159,7 +159,7 @@ internal sealed partial class LauncherWindow
                 Ff7PcExecutableData.LoadForPlay(installation);
                 selectedFf7GameDirectory = installation.RootDirectory;
                 effectiveFf7ResourceLanguage = installation.Language;
-                ff7Status.Text = Ui.Get("Ff7.LayoutReady", installation.Layout);
+                ff7Status.Text = Ui.Get("Ff7.LayoutReady", installation.Language);
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {

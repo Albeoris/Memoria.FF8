@@ -7,6 +7,42 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleSoftwarePrimitiveExecutionTests
 {
     [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void RepeatedGlobalTextureRetentionReusesEquivalentModesWithoutLosingChangedState()
+    {
+        NativeBattleSoftwarePrimitiveExecution execution = Capture();
+        execution.Cache = execution.Cache!.Preprocess462F90(0x11B, 0).Prepare464BD0().Cache;
+        NativeBattlePcTextureWindowResolve selected = execution.Cache.Resolve465CE0(0x11B, 0, 0);
+        execution.Cache = selected.Cache;
+        NativeBattleLogicalCommand command = new(new("test", 0, 0), 1, 0x24, [0x24000000, 0x00020002, 0, 0x00020008, 0x011B0000, 0x00080002, 0], 1, [], null);
+        NativeBattlePrimitiveDrawMode mode = new(0x11B) { TextureWindowBits = 0 };
+        NativeBattleLogicalResolvedCommand first = execution.RetainTexturePixels(command, mode, 1, selected.Selection);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        bool sameModes = true;
+        for (int index = 0; index < 1000; index++)
+        {
+            NativeBattleLogicalResolvedCommand repeated = execution.RetainTexturePixels(command, mode, 1, selected.Selection);
+            sameModes &= ReferenceEquals(first.DrawMode, repeated.DrawMode);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Console.WriteLine($"Repeated global texture mode retention: {allocated} bytes for 1000 packets.");
+        Assert.True(allocated < 40000, $"Repeated global texture mode retention allocated {allocated} bytes.");
+        Assert.True(sameModes);
+        Assert.Equal<ushort?>(0x11B, first.DrawMode.TexturePage);
+        Assert.Equal(selected.Selection, first.DrawMode.TextureSelection);
+        Assert.Equal(0, first.DrawMode.TexturePixelSnapshot);
+        Assert.Single(execution.TextureSnapshots);
+
+        NativeBattlePrimitiveDrawMode different = mode with { TextureWindowBits = 1 };
+        NativeBattleLogicalResolvedCommand changed = execution.RetainTexturePixels(command, different, 1, selected.Selection);
+        Assert.NotSame(first.DrawMode, changed.DrawMode);
+        Assert.Equal(1u, changed.DrawMode.TextureWindowBits);
+        Assert.Same(first.DrawMode, execution.RetainTexturePixels(command, mode, 1, selected.Selection).DrawMode);
+        execution.BeginOrdering();
+        Assert.NotSame(first.DrawMode, execution.RetainTexturePixels(command, mode, 1, selected.Selection).DrawMode);
+    }
+
+    [Fact]
     public void RepeatedNormalTexturePreparationRetainsUnchangedOwnersAndPublishesChangedPointers()
     {
         NativeBattleSoftwarePrimitiveExecution source = Capture();

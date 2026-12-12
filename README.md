@@ -35,6 +35,8 @@
 > [!IMPORTANT]
 > This project ships **no game files**. You need your own legally acquired copy of a supported edition of *FINAL FANTASY VIII*. Experimental *FINAL FANTASY VII* gameplay also requires your own copy of *FINAL FANTASY VII*. Memoria is an independent fan project and is not affiliated with or endorsed by the games' rights holders.
 
+Experimental FFVII supports the English Steam 2013 release and the current Steam/GOG release. The current release supports English, French, German, Spanish and Japanese.
+
 ## Legal Notice and Rights-Holder Information
 
 This is an unofficial, non-commercial, independently developed game engine for FINAL FANTASY VII and FINAL FANTASY VIII. It is a fan-led software project, provided free of charge to support interoperability, preservation, and continued use of legally acquired copies of the games. It is not affiliated with, sponsored by, endorsed by, or approved by Square Enix or any other rights holder.
@@ -75,7 +77,7 @@ Watch the [gameplay video](https://youtu.be/QnqDSBLkN58).
 
 Download the archive for your system and follow its setup guide. On Linux, Steam Deck and macOS, the same terminal command installs or updates to the current stable build. See [GitHub Releases](https://github.com/Albeoris/Memoria.FF8/releases) and [installation and first launch](docs/players/getting-started.md#choose-your-platform).
 
-Starting with Memoria 1.0.0, RecompLauncher can start the engine from separate FFVIII and experimental FFVII entries. Choose your English Steam 2013 or English Remastered FFVIII installation in Easy Setup. The FFVII entry also needs your English FFVII PC installation. See the [RecompLauncher setup guide](docs/players/getting-started.md#recomplauncher) for local build setup.
+In RecompLauncher, choose your English Steam 2013 or English Remastered FFVIII installation in Easy Setup. For FFVII, open the entry for your edition and select its installation folder as well. See the [RecompLauncher setup guide](docs/players/getting-started.md#recomplauncher) for local build setup.
 
 FFmpeg setup shows download progress and keeps waiting if the connection pauses. After 60 seconds without response headers or download data, it reports that the transfer may be stalled. Use **Cancel setup** to stop; closing the launcher cancels setup and waits for temporary files to be removed.
 

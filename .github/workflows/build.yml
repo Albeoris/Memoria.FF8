@@ -267,6 +267,11 @@ jobs:
         with:
           path: artifacts/native-packages
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
+      - name: Validate fixture-free gameplay regressions
+        if: runner.os == 'Windows' && steps.distribution.outputs.reuse != 'true'
+        timeout-minutes: 10
+        shell: pwsh
+        run: ./tools/Test-GameplayRegressions.ps1
       - name: Validate Windows graphics payloads
         if: runner.os == 'Windows' && steps.distribution.outputs.reuse != 'true'
         timeout-minutes: 2

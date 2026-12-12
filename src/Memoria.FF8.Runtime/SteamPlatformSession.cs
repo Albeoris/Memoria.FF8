@@ -12,7 +12,7 @@ public sealed class SteamPlatformSession : IDisposable
 
     public SteamPlatformSession(string nativePath, string productId)
     {
-        product = RequireProduct(productId);
+        product = Memoria.FF8.Platform.GameStorefrontProduct.RequireSteam(productId).SteamAppId;
         try
         {
             if (!OperatingSystem.IsWindows())
@@ -31,7 +31,7 @@ public sealed class SteamPlatformSession : IDisposable
 
     internal SteamPlatformSession(ISteamAchievementApi api, string productId)
     {
-        product = RequireProduct(productId);
+        product = Memoria.FF8.Platform.GameStorefrontProduct.RequireSteam(productId).SteamAppId;
         this.api = api;
         try
         {
@@ -42,16 +42,6 @@ public sealed class SteamPlatformSession : IDisposable
             Dispose();
             throw;
         }
-    }
-
-    private static uint RequireProduct(string productId)
-    {
-        return productId switch
-        {
-            "3837340" => 3837340,
-            "39140" => 39140,
-            _ => throw new ArgumentException("No verified Steam platform identity exists for this product.", nameof(productId))
-        };
     }
 
     private void Initialize(string productId)

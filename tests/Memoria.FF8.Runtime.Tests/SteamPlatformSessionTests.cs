@@ -43,6 +43,19 @@ public sealed class SteamPlatformSessionTests
         Assert.Equal(1, api.DisposeCount);
     }
 
+    [Theory]
+    [InlineData("123")]
+    [InlineData("039140")]
+    [InlineData("39150")]
+    [InlineData("")]
+    public void UnsupportedProductsFailBeforeNativeInitialization(string product)
+    {
+        FakeApi api = new(39140);
+        Assert.Throws<ArgumentException>(() => new SteamPlatformSession(api, product));
+        Assert.Null(api.SelectedProduct);
+        Assert.Equal(0, api.PumpCount);
+    }
+
     private sealed class FakeApi(uint product) : ISteamAchievementApi
     {
         public uint AppId => product;

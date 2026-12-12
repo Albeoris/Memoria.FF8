@@ -1,3 +1,4 @@
+using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
@@ -55,6 +56,7 @@ public sealed partial class MenuController
     }
 
     public bool IsOpen { get; private set; }
+    internal int SessionVersion { get; private set; }
     internal bool IsDebugRoomOpen => IsOpen && (ScreenId == "debug-room" || _history.Contains("debug-room"));
     internal bool ShowMainScreenTitle { get; init; }
     public event Action? BattleDebugRequested;
@@ -63,6 +65,7 @@ public sealed partial class MenuController
     public event Action? ReturnToTitleRequested;
     public event Action<string>? ScreenOpened;
     public event Action<MenuSound>? SoundRequested;
+    internal Func<bool>? DeferRootClose { get; set; }
     public void SetActionSound(MenuSound sound)
     {
         actionSound = sound;
@@ -149,7 +152,14 @@ public sealed partial class MenuController
     internal MenuScreenDefinition GetScreen(string id) => LocalizeSystemScreen(_screens[id]);
     public int SelectedIndex => IsJunctionDashboard ? Math.Max(0, Entries.ToList().FindIndex(entry => entry.Id == junctionFocus)) : IsBattleLoadoutEditor ? SelectedBattleLoadoutIndex() : _selections.GetValueOrDefault(ScreenId);
     public IReadOnlyList<MenuEntry> Entries => LocalizeSystemEntries(CurrentScreen.Entries(this));
-    public MenuEntry? SelectedEntry => Entries.Count == 0 ? null : Entries[Math.Clamp(SelectedIndex, 0, Entries.Count - 1)];
+    public MenuEntry? SelectedEntry
+    {
+        get
+        {
+            IReadOnlyList<MenuEntry> entries = Entries;
+            return entries.Count == 0 ? null : entries[Math.Clamp(SelectedIndex, 0, entries.Count - 1)];
+        }
+    }
     public MenuCharacter? Character => _characterId.Length > 0 ? Data.Characters.FirstOrDefault(c => c.Id == _characterId) ?? (IsJunctionDashboard && junctionVisited.Contains(_characterId) ? Data.JunctionPlanner?.Snapshot.Characters.FirstOrDefault(c => c.Id == _characterId) : null) : Data.Characters.FirstOrDefault(c => c.InParty) ?? Data.Characters.FirstOrDefault();
     public string ExchangeId => _exchangeId;
     public bool IsSelectingCharacter => _characterSelectionDestination.Length > 0;
@@ -190,6 +200,7 @@ public sealed partial class MenuController
 
     public void Open(string screenId = "main", bool demo = false)
     {
+        SessionVersion++;
         CancelSliderRepeat();
         if (screenId == BattleLoadoutScreen)
         {
@@ -222,7 +233,7 @@ public sealed partial class MenuController
         DismissSettingsModal(returnToSettings: false);
         IsFixtureContext = demo && !screenId.StartsWith("debug-", StringComparison.Ordinal);
         ClearBattleLearningReview();
-        learnedAngeloAbilityId = null;
+        ClearAngeloLearningReview();
         exitGame = null;
         pendingJunctionExchange = null;
         pendingGuardianForceTransfer = null;
@@ -249,8 +260,8 @@ public sealed partial class MenuController
             {
                 SortMagicByName(_demo);
             }
-            var family = MenuCatalog.LimitFamilyForScreen(screenId);
-            var fixtureCharacter = _demo.Characters.FirstOrDefault(c => c.LimitBreak == family);
+            BattleLimitFamily? family = MenuLimitFamilies.ForScreen(screenId);
+            var fixtureCharacter = _demo.Characters.FirstOrDefault(c => MenuLimitFamilies.Resolve(c) == (family == BattleLimitFamily.AngelWing ? BattleLimitFamily.Combine : family));
             if (fixtureCharacter != null)
             {
                 _characterId = fixtureCharacter.Id;
@@ -287,9 +298,15 @@ public sealed partial class MenuController
 
     public void InvalidateLiveData()
     {
-        string? selected = ScreenId is "magic-use" or "magic-stock" or "magic-exchange" or "junction-stock" ? SelectedEntry?.Id : null;
+        string? selected = ScreenId.StartsWith("status", StringComparison.Ordinal) || ScreenId is "magic-use" or "magic-stock" or "magic-exchange" or "junction-stock" ? SelectedEntry?.Id : null;
+        int previousIndex = SelectedIndex;
         _liveData = null;
         _view = null;
+        if (ScreenId.StartsWith("status", StringComparison.Ordinal))
+        {
+            RefreshStatusSelection(selected, previousIndex);
+            return;
+        }
         if (selected is not null)
         {
             int index = Entries.ToList().FindIndex(entry => entry.Id == selected);
@@ -349,7 +366,7 @@ public sealed partial class MenuController
         classicJunctionVisit = null;
         ResetClassicJunctionTransition();
         ClearBattleLearningReview();
-        learnedAngeloAbilityId = null;
+        ClearAngeloLearningReview();
         exitGame = null;
         if (ScreenId == "mode-review")
         {
@@ -360,6 +377,7 @@ public sealed partial class MenuController
         }
         CancelControlsCapture();
         IsOpen = false;
+        SessionVersion++;
         CloseModPreview();
         catalogSearchEditing = false;
         _nameTarget = null;
@@ -451,7 +469,7 @@ public sealed partial class MenuController
         {
             return;
         }
-        if (NavigateNativeSwitch(input) || NavigateFf7CharacterSheet(input))
+        if (NavigateNativeSwitch(input) || NavigateFf7CharacterSheet(input) || NavigateStatusContent(input))
         {
             return;
         }
@@ -466,6 +484,21 @@ public sealed partial class MenuController
             return;
         }
         UiView view = BuildView();
+        if (view.FocusedElement is UiList { Orientation: UiOrientation.Horizontal } navigation &&
+            (navigation.Id == "inventory-navigation" || navigation.Id == "commands" && ScreenId is "item" or "magic") &&
+            input is MenuInput.Left or MenuInput.Right or MenuInput.Up or MenuInput.Down or MenuInput.Confirm)
+        {
+            bool rootNavigation = navigation.Id == "commands";
+            view.Key(input switch
+            {
+                MenuInput.Left => UiKey.Left,
+                MenuInput.Right => UiKey.Right,
+                MenuInput.Up => rootNavigation ? UiKey.Left : UiKey.Up,
+                MenuInput.Down => rootNavigation ? UiKey.Right : UiKey.Down,
+                _ => UiKey.Confirm
+            });
+            return;
+        }
         if (view.FocusedElement is not UiList && (input is MenuInput.Up or MenuInput.Down || input is MenuInput.Left or MenuInput.Right && !IsConfigSettingsScreen && !IsHostSettingsScreen && ScreenId != "quick-save-editor"))
         {
             view.Key(input switch
@@ -558,7 +591,7 @@ public sealed partial class MenuController
                 {
                     Activate(SelectedIndex);
                 }
-                else if (ScreenId.StartsWith("status", StringComparison.Ordinal))
+                else if (ScreenId.StartsWith("status", StringComparison.Ordinal) && ScreenId != "status-limit")
                 {
                     Push("status-limit");
                 }
@@ -649,6 +682,11 @@ public sealed partial class MenuController
 
     public void Back()
     {
+        BackCore(playSound: true);
+    }
+
+    private void BackCore(bool playSound)
+    {
         CancelSliderRepeat();
         if (CancelMainPartyReorder())
         {
@@ -734,7 +772,10 @@ public sealed partial class MenuController
             DeleteNameCharacter();
             return;
         }
-        SoundRequested?.Invoke(MenuSound.Cancel);
+        if (playSound)
+        {
+            SoundRequested?.Invoke(MenuSound.Cancel);
+        }
         if (IsSelectingCharacter)
         {
             _characterSelectionDestination = "";
@@ -771,7 +812,10 @@ public sealed partial class MenuController
         }
         else
         {
-            Close();
+            if (DeferRootClose?.Invoke() != true)
+            {
+                Close();
+            }
         }
     }
 
@@ -923,6 +967,7 @@ public sealed partial class MenuController
         {
             _abilitySlot = Math.Clamp(_abilitySlot, 0, Math.Max(0, (Character?.AbilitySlots ?? 2) - 1));
         }
+        ReconcileStatusSubject();
         _view = null;
     }
 
@@ -948,6 +993,11 @@ public sealed partial class MenuController
         {
             settingsEntryFocus[ScreenId] = entry.Id;
         }
+        Activate(entry);
+    }
+
+    private void Activate(MenuEntry entry)
+    {
         bool captureBinding = IsControlsBindingList && entry.Action?.Kind == "controls-select";
         if (!entry.Enabled)
         {
@@ -1070,8 +1120,14 @@ public sealed partial class MenuController
         {
             return;
         }
+        if (action.Kind == "angelo-learn" && ScreenId == "status-angelo-warning" && !PendingAngeloIsValid())
+        {
+            ReconcileStatusSubject();
+            return;
+        }
         if (action.Kind == "angelo-confirm")
         {
+            pendingAngeloOwner = Character?.Id ?? "";
             PendingAngeloMove = action.SubjectId;
             Push("status-angelo-warning");
             SelectEntry("status-angelo-warning", "no");
@@ -1189,8 +1245,13 @@ public sealed partial class MenuController
                 Back();
                 return;
             case "select-character":
+                bool changedCharacter = _characterId != action.SubjectId;
                 _characterId = action.SubjectId;
                 _magicId = "";
+                if (changedCharacter)
+                {
+                    ReconcileStatusSubject();
+                }
                 return;
             case "select-gf":
                 _gfId = action.SubjectId;
@@ -1327,9 +1388,7 @@ public sealed partial class MenuController
             {
                 return;
             }
-            actionRejected = false;
-            _liveAction(action);
-            if (actionRejected)
+            if (!ApplyLiveMenuAction(action))
             {
                 return;
             }
@@ -1337,7 +1396,6 @@ public sealed partial class MenuController
             {
                 classicJunctionVisit?.ObserveMutation(junctionBefore, junctionAfter);
             }
-            _liveData = null;
             if (editedClassicGuardianForce)
             {
                 classicJunctionGuardianEditedCharacter = action.TargetId;

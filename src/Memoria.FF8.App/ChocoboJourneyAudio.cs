@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Audio;
 using Memoria.FF8.Resources;
@@ -6,9 +5,8 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
-internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, ImmutableArray<byte>> readWave, Func<ChocoboWorldMusic, ImmutableArray<byte>>? readMusic = null, Func<CancellationToken, Task<byte[]>>? readInstrumentBank = null) : IDisposable
+internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, ChocoboWorldPresentationAssets resources, string toolsDirectory, ChocoboJourneyInstalledAudio? installed = null, ChocoboAudioSettings? settings = null) : IDisposable
 {
-    private const int MusicTicksPerQuarter = 480;
     // Keep the installed bank's battle mix below full-scale PCM at 100% music volume.
     internal const int MusicBankGain = -200;
     internal const int BattleStartWave = 115;
@@ -21,14 +19,10 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
     internal const int FindWave = 121;
     internal const int LevelUpWave = 111;
 
-    internal Func<int, IReadOnlyList<PcmAudio>>? ReadFallbackEffect { get; init; }
-    internal Func<ChocoboWorldMusic, ResourceContent?>? FindMusicReplacement { get; init; }
-    internal Func<ChocoboWorldMusic, ResourceContent?>? FindFallbackMusic { get; init; }
-    internal Func<ChocoboWorldMusic, ResourceContent, CancellationToken, Task<PreparedPcmMusic>>? DecodeVorbis { get; init; }
-    internal Func<ChocoboWorldMusic, ResourceContent, CancellationToken, Task<SegmentMusicSource>>? DecodeSegment { get; init; }
-    internal Func<int, ResourceContent?>? FindJingle { get; init; }
-    internal Func<int, ResourceContent, CancellationToken, Task<PcmAudio>>? DecodeJingle { get; init; }
-
+    private readonly Dictionary<ChocoboAudioCue, ResourceContent> customTracks = ResolveCustomTracks(installed, settings);
+    private bool UseMemoriaPreset => settings?.Preset == ChocoboAudioPreset.Memoria && installed is not null;
+    private int soundVolume;
+    private bool jinglesPreloaded;
     private readonly Dictionary<int, PcmAudio> jingles = [];
     private readonly HashSet<int> unavailableJingles = [];
     private AudioDecodeQueue? jingleQueue;
@@ -40,11 +34,55 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
     private readonly List<PcmAudioOutput.Buffer> playing = [];
     private ChocoboWorldMusic? desiredMusic;
     private AudioDecodeQueue? musicQueue;
-    private SegmentMusicBank? musicBank;
     private SegmentMusicSource? music;
     private PcmMusicPlayback? streamedMusic;
     private int musicGain;
     private bool sceneJingleReady = true;
+
+    private static Dictionary<ChocoboAudioCue, ResourceContent> ResolveCustomTracks(ChocoboJourneyInstalledAudio? installed, ChocoboAudioSettings? settings)
+    {
+        Dictionary<ChocoboAudioCue, ResourceContent> tracks = [];
+        if (installed is not null && settings?.Preset == ChocoboAudioPreset.Custom)
+        {
+            foreach (ChocoboAudioCue cue in Enum.GetValues<ChocoboAudioCue>())
+            {
+                if (settings.Track(cue) is not int track)
+                {
+                    continue;
+                }
+                try
+                {
+                    if (installed.FindTrack(track) is { } content)
+                    {
+                        tracks.Add(cue, content);
+                    }
+                }
+                catch (Exception exception) when (IsAudioError(exception))
+                {
+                    ReportFailure(exception);
+                }
+            }
+        }
+        return tracks;
+    }
+
+    private ResourceContent? FindWaveTrack(int id)
+    {
+        ChocoboAudioCue? cue = id == WinWave ? ChocoboAudioCue.Victory : ChocoboAudioSettings.Jingle(id);
+        if (cue is not { } slot)
+        {
+            return null;
+        }
+        if (customTracks.TryGetValue(slot, out var selected))
+        {
+            return selected;
+        }
+        if (!UseMemoriaPreset || resources.TryGetWaveReplacement(id, out _))
+        {
+            return null;
+        }
+        return slot == ChocoboAudioCue.Victory ? installed!.FindMusic(ChocoboWorldMusic.Victory) : installed!.FindTrack(ChocoboJourneyInstalledAudio.JingleTrack(slot));
+    }
 
     internal static int? Cue(ChocoboWorldPlayState? before, ChocoboWorldPlayState after, bool sceneJingleReady = true)
     {
@@ -90,6 +128,7 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
 
     internal void Update(int percent)
     {
+        soundVolume = percent;
         if (playing.Count == 0)
         {
             return;
@@ -117,6 +156,7 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
 
     internal void UpdatePlaybackState(ChocoboWorldPlayState? before, ChocoboWorldPlayState after, int soundVolume)
     {
+        this.soundVolume = soundVolume;
         int? wave = Cue(before, after, sceneJingleReady);
         ChocoboWorldMusic? desired = desiredMusic;
         if (wave is SceneJingleWave or MogArrivalWave)
@@ -125,7 +165,7 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
         }
         if (wave == WinWave)
         {
-            bool useInstalledFanfare = FindFallbackMusic is not null && readWave(WinWave).IsDefaultOrEmpty;
+            bool useInstalledFanfare = !unavailableTracks.Contains(ChocoboWorldMusic.Victory) && FindWaveTrack(WinWave) is not null;
             desired = useInstalledFanfare ? ChocoboWorldMusic.Victory : null;
             if (useInstalledFanfare)
             {
@@ -141,7 +181,7 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
                 1 => ChocoboWorldMusic.Travel,
                 3 => ChocoboWorldMusic.Battle,
                 >= 8 and <= 16 => null,
-                _ => desiredMusic
+                _ => desired
             };
         }
         if (desired != desiredMusic)
@@ -160,7 +200,7 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
         }
         if (wave is int id)
         {
-            if (FindJingle?.Invoke(id) is { } jingle)
+            if (id != WinWave && !unavailableJingles.Contains(id) && FindWaveTrack(id) is { } jingle)
             {
                 Stop();
                 pendingJingle = id;
@@ -173,11 +213,11 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
         }
     }
 
-    internal void PreloadJingles()
+    private void PreloadJingles()
     {
         foreach (int id in new[] { SceneJingleWave, MogArrivalWave, MogSceneWave })
         {
-            if (FindJingle?.Invoke(id) is { } jingle)
+            if (FindWaveTrack(id) is { } jingle)
             {
                 QueueJingle(id, jingle);
             }
@@ -186,14 +226,14 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
 
     private void QueueJingle(int id, ResourceContent content)
     {
-        if (DecodeJingle is not { } decode || jingles.ContainsKey(id) || unavailableJingles.Contains(id))
+        if (installed is null || jingles.ContainsKey(id) || unavailableJingles.Contains(id))
         {
             return;
         }
         jingleQueue ??= new AudioDecodeQueue(ReportFailure);
         if (!jingleQueue.IsPending(id))
         {
-            jingleQueue.Queue(id, token => decode(id, content, token), clip => jingles[id] = clip, exception =>
+            jingleQueue.Queue(id, token => installed.DecodeJingle(toolsDirectory, id, content, token), clip => jingles[id] = clip, exception =>
             {
                 unavailableJingles.Add(id);
                 ReportFailure(exception);
@@ -219,7 +259,12 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
         {
             return;
         }
-        if (percent == 0 || unavailableJingles.Contains(id))
+        if (unavailableJingles.Contains(id))
+        {
+            pendingJingle = null;
+            Play(id, soundVolume);
+        }
+        else if (percent == 0)
         {
             pendingJingle = null;
         }
@@ -234,6 +279,11 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
 
     internal void UpdateMusic(int percent)
     {
+        if (!jinglesPreloaded)
+        {
+            PreloadJingles();
+            jinglesPreloaded = true;
+        }
         UpdateJingle(percent);
         if (desiredMusic is not { } track)
         {
@@ -241,6 +291,10 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
         }
         musicGain = FieldAudioPresentation.OutputGain(MusicBankGain, percent);
         musicQueue?.Pump();
+        if (desiredMusic != track)
+        {
+            return;
+        }
         if (music is { } active)
         {
             if (active.Error is { } error)
@@ -262,16 +316,8 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
         {
             return;
         }
-        ResourceContent? replacement = FindMusicReplacement?.Invoke(track);
-        ResourceContent? fallback = FindFallbackMusic?.Invoke(track);
-        ImmutableArray<byte> midi = readMusic?.Invoke(track) ?? default;
-        if (replacement is null && fallback is null && (midi.IsDefaultOrEmpty || readInstrumentBank is null))
-        {
-            unavailableTracks.Add(track);
-            return;
-        }
         musicQueue ??= new AudioDecodeQueue(ReportFailure);
-        musicQueue.Queue(this, token => PrepareMusic(track, replacement, midi, fallback, token), prepared =>
+        musicQueue.Queue(this, token => PrepareMusic(track, token), prepared =>
         {
             if (prepared.Midi is { } original)
             {
@@ -285,52 +331,70 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
             }
             else
             {
-                unavailableTracks.Add(track);
+                desiredMusic = null;
+                Play(WinWave, soundVolume);
             }
         }, failed: exception => MusicFailed(track, exception));
     }
 
-    private async Task<(SegmentMusicSource? Midi, PreparedPcmMusic? Stream)> PrepareMusic(ChocoboWorldMusic track, ResourceContent? replacement, ImmutableArray<byte> midi, ResourceContent? fallback, CancellationToken token)
+    private async Task<(SegmentMusicSource? Midi, PreparedPcmMusic? Stream)> PrepareMusic(ChocoboWorldMusic track, CancellationToken token)
     {
-        if (replacement is not null && DecodeVorbis is { } decode)
+        if (customTracks.GetValueOrDefault(ChocoboAudioSettings.Music(track)) is { } selected)
         {
             try
             {
-                return (null, await decode(track, replacement, token).ConfigureAwait(false));
+                return await DecodeTrack(track, selected, token).ConfigureAwait(false);
             }
             catch (Exception exception) when (IsAudioError(exception))
             {
                 ReportFailure(exception);
             }
         }
-        if (!midi.IsDefaultOrEmpty && readInstrumentBank is not null)
+        if (resources.FindMusicReplacement(track) is { } replacement)
         {
             try
             {
-                musicBank ??= new SegmentMusicBank(await readInstrumentBank(token).ConfigureAwait(false));
-                token.ThrowIfCancellationRequested();
-                return (musicBank.PrepareMidiStream(midi.AsSpan(), MusicTicksPerQuarter, output.SampleRate, 0), null);
+                return (null, await ChocoboJourneyInstalledAudio.DecodeMusic(toolsDirectory, track, replacement, token).ConfigureAwait(false));
             }
             catch (Exception exception) when (IsAudioError(exception))
             {
                 ReportFailure(exception);
             }
         }
-        if (fallback is null)
+        if (UseMemoriaPreset && installed!.FindMusic(track) is { } memoria)
+        {
+            return await DecodeTrack(track, memoria, token).ConfigureAwait(false);
+        }
+        if (track == ChocoboWorldMusic.Victory)
         {
             return (null, null);
         }
-        if (Path.GetExtension(fallback.Key.Path) == ".sgt" && DecodeSegment is { } decodeSegment)
+        if (!resources.TryGetMusicStream(track, out var events) || resources.InstrumentBank is not { } bank)
         {
-            return (await decodeSegment(track, fallback, token).ConfigureAwait(false), null);
+            throw new InvalidDataException($"Missing Chocobo World music stream or instrument bank for {track}.");
         }
-        return DecodeVorbis is { } decodeFallback ? (null, await decodeFallback(track, fallback, token).ConfigureAwait(false)) : (null, null);
+        token.ThrowIfCancellationRequested();
+        return (bank.PrepareMidiStream(events.AsSpan(), ChocoboWorldPresentationAssets.MusicTicksPerQuarter, output.SampleRate, 0), null);
+    }
+
+    private async Task<(SegmentMusicSource? Midi, PreparedPcmMusic? Stream)> DecodeTrack(ChocoboWorldMusic track, ResourceContent content, CancellationToken token)
+    {
+        if (Path.GetExtension(content.Key.Path).Equals(".sgt", StringComparison.OrdinalIgnoreCase))
+        {
+            return (await installed!.DecodeSegment(content, output.SampleRate, track == ChocoboWorldMusic.Victory ? 0 : uint.MaxValue, token).ConfigureAwait(false), null);
+        }
+        return (null, await ChocoboJourneyInstalledAudio.DecodeMusic(toolsDirectory, track, content, token).ConfigureAwait(false));
     }
 
     private void MusicFailed(ChocoboWorldMusic track, Exception exception)
     {
         RemoveMusic();
         unavailableTracks.Add(track);
+        if (track == ChocoboWorldMusic.Victory)
+        {
+            desiredMusic = null;
+            Play(WinWave, soundVolume);
+        }
         ReportFailure(exception);
     }
 
@@ -381,28 +445,16 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
 
     private IReadOnlyList<PcmAudio> ReadEffect(int id)
     {
-        try
+        if (UseMemoriaPreset && !resources.TryGetWaveReplacement(id, out _))
         {
-            ImmutableArray<byte> content = readWave(id);
-            if (!content.IsDefaultOrEmpty)
-            {
-                DecodedWave wave = WaveFileDecoder.Read(content.ToArray());
-                return [new(wave.Pcm, wave.SampleRate, wave.Channels)];
-            }
+            return installed!.ReadEffect(id);
         }
-        catch (Exception exception) when (IsAudioError(exception))
+        if (!resources.TryGetWave(id, out var content))
         {
-            ReportFailure(exception);
+            throw new InvalidDataException($"Missing Chocobo World WAVE {id}.");
         }
-        try
-        {
-            return ReadFallbackEffect?.Invoke(id) ?? [];
-        }
-        catch (Exception exception) when (IsAudioError(exception))
-        {
-            ReportFailure(exception);
-            return [];
-        }
+        DecodedWave wave = WaveFileDecoder.Read(content.ToArray());
+        return [new(wave.Pcm, wave.SampleRate, wave.Channels)];
     }
 
     private static bool IsAudioError(Exception exception) => exception is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException or DllNotFoundException or System.ComponentModel.Win32Exception;
@@ -428,7 +480,7 @@ internal sealed class ChocoboJourneyAudio(PcmAudioOutput output, Func<int, Immut
 
     internal void CopyPlaybackStateTo(ChocoboJourneyAudio destination)
     {
-        destination.desiredMusic = desiredMusic;
+        destination.desiredMusic = desiredMusic == ChocoboWorldMusic.Victory && destination.FindWaveTrack(WinWave) is null ? null : desiredMusic;
         destination.sceneJingleReady = sceneJingleReady;
     }
 

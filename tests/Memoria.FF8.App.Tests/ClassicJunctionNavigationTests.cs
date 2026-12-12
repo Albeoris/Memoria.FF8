@@ -93,6 +93,7 @@ public sealed class ClassicJunctionNavigationTests
     }
 
     [Fact]
+    [Trait("Category", "GameplayRegression")]
     public void GuardianForceInspectionAndTransferReturnToTheSameGuardianForce()
     {
         Fixture fixture = new();
@@ -122,8 +123,11 @@ public sealed class ClassicJunctionNavigationTests
         Assert.Empty(fixture.Actions);
         menu.Navigate(MenuInput.Confirm);
         menu.Navigate(MenuInput.Down);
+        List<MenuSound> sounds = [];
+        menu.SoundRequested += sounds.Add;
         menu.Navigate(MenuInput.Confirm);
         Assert.Equal("gf-4", menu.SelectedEntry?.Id);
+        Assert.Equal(MenuSound.Junction, Assert.Single(sounds));
         Assert.Equal(new MenuAction("junction-gf-reassign", "gf-4", "character-0", "character-1"), Assert.Single(fixture.Actions));
     }
 

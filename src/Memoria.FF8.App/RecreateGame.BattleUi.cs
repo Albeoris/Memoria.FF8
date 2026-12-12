@@ -19,6 +19,9 @@ internal sealed partial class RecreateGame
     private BattleHudController? battleHud;
     private readonly TargetScanDismissal targetScanDismissal = new();
     private readonly Ff8TargetScan.Projection targetScanProjection = new();
+    private GpuTriangleRenderer? targetScanRenderer;
+    private NativeBattlePreparedScanActor? renderedTargetScanActor;
+    private Ff7TargetScanModel? targetScanModel;
     private object? authoringScanOwner;
     private long authoringScanLifetime;
     private readonly Dictionary<int, (uint Source, string Key, int Model)> authoringScanWindows = [];
@@ -121,6 +124,11 @@ internal sealed partial class RecreateGame
         }
         using DiagnosticHostPhaseTiming.Scope sceneUpdate = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.SceneUpdate);
         EnsureBattleHud(active);
+        if (!PollDirectBattleTexturePreparation(active))
+        {
+            battlePresentationUpdated = true;
+            return true;
+        }
         if (effectPreview is not null)
         {
             if (effectPreviewSubmitted)
@@ -160,7 +168,7 @@ internal sealed partial class RecreateGame
         {
             active.PublishNativeEscapeButtons(0);
             bool clicked = !options.IsDiagnosticGraphicalHost && physicalInput.CanRead && mouseHeld && !previousBattleMouse;
-            if (clicked || input.Cancel || keyboard.UiCancelRequested || input.MenuHorizontal > 0 || input.Confirm || keyboard.UiConfirmRequested)
+            if (clicked || input.Cancel || keyboard.UiCancelRequested || keyboard.MenuHorizontalPressed > 0 || input.Confirm || keyboard.UiConfirmRequested)
             {
                 battleHud!.Navigate(MenuInput.Cancel);
             }
@@ -353,6 +361,10 @@ internal sealed partial class RecreateGame
             BeginDiagnosticBattleSoundPreparation(active);
             battleHudBindingSource = null;
             battleScene = preparedScene ?? new BattleScenePresentation(world is { } currentWorld && ReferenceEquals(currentWorld.Battle, active) ? currentWorld.BattleResources : PresentationBattleResources, active.ReadDefinition());
+            if (preparedScene is null && recordedBattle is null)
+            {
+                BeginDirectBattleTexturePreparation(active, battleScene, world is { } textureWorld && ReferenceEquals(textureWorld.Battle, active) ? textureWorld.BattleResources : PresentationBattleResources);
+            }
             if (preparedScene is null && battleGpu is not null && InstalledBattlePresentation.HasEligibleGuardianTextureActions(active))
             {
                 battleScene.RetainBattleContent(resourceHost?.CaptureBattleEffectTexturePreparation());
@@ -729,6 +741,11 @@ internal sealed partial class RecreateGame
         BattleRenderTraceTiming? trace = performanceTrace.IsRecording ? performanceTrace.BattleRender : null;
         BattleSession active = ActiveBattle!;
         EnsureBattleHud(active);
+        if (!PollDirectBattleTexturePreparation(active))
+        {
+            InvalidateTexturePresentation();
+            return;
+        }
         if (active.Outcome is BattleOutcome.Victory or BattleOutcome.Escaped)
         {
             InvalidateTexturePresentation();
@@ -833,6 +850,7 @@ internal sealed partial class RecreateGame
                 trace.Frame.TextureUploadBytes += pixels.Length;
             }
         }
+        PrepareTargetScanModel(active);
         metrics.Render(renderMilliseconds, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
@@ -864,6 +882,11 @@ internal sealed partial class RecreateGame
     private void DrawBattle(Rectangle bounds)
     {
         BattleSession active = ActiveBattle!;
+        if (directBattleTexturePreparation is not null)
+        {
+            batch.Draw(pixel, bounds, Color.Black);
+            return;
+        }
         UiRect viewport = new(bounds.X, bounds.Y, bounds.Width, bounds.Height);
         if (active.Outcome is BattleOutcome.Victory or BattleOutcome.Escaped)
         {
@@ -906,12 +929,50 @@ internal sealed partial class RecreateGame
 
         void DrawTargetScan(NativeBattleScanTextResources? scanResources, NativeBattlePreparedScanActor actor, NativeBattleScanTargetData target, bool maskVitals = false)
         {
+            uiCanvas!.Fill(viewport, new UiColor(0, 0, 0));
             var resources = (resourceHost ?? throw new InvalidOperationException("Scan text requires its resource source.")).Resources;
             LocalizationBattlePresentation localization = new(resources, id => liveMenuCatalog?.CharacterName(id));
             var (name, description) = localization.TargetScanText(scanResources, actor, target.DescriptionIndex, battleHud!.TextNames());
             TargetScanData data = targetScanProjection.Read(scanResources, target, name, description, resources, EffectiveUiLanguage(), maskVitals);
             float textScale = uiPreferences.TextScale / 100f * uiPreferences.UiFontSize / 24f;
-            TargetScanScreen.Draw(uiCanvas!, uiTheme, new(viewport), textScale, data, LocalizeUiText);
+            TargetScanScreen.Draw(uiCanvas!, uiTheme, new(viewport), textScale, data, LocalizeUiText, modelBounds =>
+            {
+                if (targetScanRenderer is not null && renderedTargetScanActor?.ActorId == actor.ActorId && ReferenceEquals(renderedTargetScanActor?.Model, actor.Model))
+                {
+                    batch.Draw(targetScanRenderer.Target, new Rectangle((int)modelBounds.X, (int)modelBounds.Y, (int)modelBounds.Width, (int)modelBounds.Height), Color.White);
+                }
+            });
+        }
+    }
+
+    private void PrepareTargetScanModel(BattleSession active)
+    {
+        NativeBattlePreparedScanActor? actor = Ff8TargetScan.VisibleActor(battleScene!.PresentedNativeFrame?.Scan);
+        if (actor is null && battleHud?.KnownScanTarget is { } known && !DuelOwnsInput && !SlotsModalBlocksGameplay)
+        {
+            actor = active.ReadKnownEnemyScan(known);
+        }
+        if (actor?.Model is null)
+        {
+            renderedTargetScanActor = null;
+            targetScanModel = null;
+            targetScanRenderer?.Dispose();
+            targetScanRenderer = null;
+            return;
+        }
+        if (renderedTargetScanActor?.ActorId != actor.ActorId || !ReferenceEquals(renderedTargetScanActor?.Model, actor.Model))
+        {
+            var geometry = battleScene.CaptureScanGeometry(actor);
+            if (targetScanModel is null || renderedTargetScanActor?.ActorId != actor.ActorId)
+            {
+                targetScanModel = new(geometry);
+            }
+            else
+            {
+                targetScanModel.UpdateGeometry(geometry, actor.UseDefaultPreviewFraming);
+            }
+            targetScanModel.Render(targetScanRenderer ??= new(GraphicsDevice), 0, 0);
+            renderedTargetScanActor = actor;
         }
     }
 
@@ -1000,6 +1061,11 @@ internal sealed partial class RecreateGame
 
     private void DisposeBattleTextures()
     {
+        CancelDirectBattleTexturePreparation();
+        targetScanRenderer?.Dispose();
+        targetScanRenderer = null;
+        targetScanModel = null;
+        renderedTargetScanActor = null;
         battleTexture?.Dispose();
         battleTexture = null;
         battleScene?.ClearNativeRawTextureCache();

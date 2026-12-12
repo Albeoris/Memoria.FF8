@@ -22,36 +22,34 @@ An outdoor cycle takes about 82 seconds of active companion time. The sun rises 
 
 ## Graphics and audio resources
 
-### Required files for playing on Remastered
+### Required files on Classic and Remastered
 
-To use the **Memoria** Chocobo World mode on Remastered, copy these two files from your English Steam Classic copy of FFVIII to the indicated paths. Remastered checks for them when you select this mode and when you open a journey, including one in an existing save. After copying the files, retry the same action.
+Both editions use the English Steam Classic companion and its instrument bank. Classic normally includes these files. For Remastered, copy the pair from Classic into the Remastered game folder, keeping the following layout.
 
-| Classic file | Location under the Remastered game directory |
+| Path under the game folder | Resources |
 | --- | --- |
-| `Chocobo_EN.exe` | `Chocobo_EN.exe` |
-| `Data/Music/dmusic/FF8.dls` | `Data/Music/dmusic/FF8.dls` |
+| `Chocobo_EN.exe` | LCD sprites, glyphs, animation tables, travel and battle MIDI streams, and WAVE sound effects |
+| `Data/Music/dmusic/FF8.dls` | Instruments used to play both MIDI streams |
 
-The executable supplies the original LCD graphics, animation tables, MIDI events and WAVE cues. Memoria reads it as data. The DLS bank supplies the instruments for the MIDI events. No full Classic installation is needed. You can also keep both files together in a separate directory with the same layout and set `MEMORIA_FF8_CHOCOBO_WORLD_EXE` to the full executable path before starting Memoria. Memoria checks the selected game directory, this variable and then a neighboring Steam `FINAL FANTASY VIII` directory. Reopen the journey after adding files to a running instance.
+Memoria reads the executable as data. It looks for a complete pair in the selected game folder, then beside the executable named by `MEMORIA_FF8_CHOCOBO_WORLD_EXE`, then in a neighboring Steam `FINAL FANTASY VIII` folder. Each candidate uses its own `Data/Music/dmusic/FF8.dls`. If none of these locations contains a usable pair, restore the files and retry the same action. Selecting the **Memoria** mode and opening or resuming a journey both check the files.
 
-Both editions use the companion's LCD graphics and animation tables. If the Classic installation is missing its supported English companion, restore `Chocobo_EN.exe` to the Classic game directory and retry.
+### Audio presets
 
-### Audio presets and track selection
+Open **F2 > Audio** during a journey to choose a preset. The setting is local to Memoria and applies to Classic and Remastered installations.
 
-Open **F2 > Audio** during a journey. **Automatic** selects **Classic** when the original score and instrument bank are available, or **Memoria** otherwise. **Classic** uses the original resources wherever available. **Memoria** uses the installed FFVIII soundtrack and sound bank. **Custom** lets you select an installed track separately for travel, battle, victory and each of the three jingles. Left and Right cycle the selected row. Page controls move through the soundtrack in steps of ten. **Default** restores automatic sourcing for that slot. The selection is stored in local preferences.
-
-| Cue | Memoria preset |
+| Preset | What you hear |
 | --- | --- |
-| Travel | `chocoworld` or `064s-choco` |
-| Battle | `005s-battle` |
-| Victory | `001s-win`, played once |
-| 118 | The Loser (`000s-lose`), 7.314 s |
-| 119 | The Man with the Machine Gun (`013s-battle2`), 1.988 s |
-| 120 | Only a Plank Between One and Perdition (`059s-pinch`), 3.990 s |
-| 121 | FFVIII's item-use sound |
+| **Classic** (default) | Travel and battle loop the MIDI streams from `Chocobo_EN.exe`, played with the companion's `FF8.dls`. Victory, encounter jingles and other gameplay effects use the executable's WAVE resources. |
+| **Memoria** | Uses the installed FFVIII soundtrack and effects. Travel plays `chocoworld` or `064s-choco`, battle plays `005s-battle`, and victory plays `001s-win` once. |
+| **Custom** | Starts with Classic audio. Set a track separately for travel, battle, victory or each of the three jingles. **Default** restores the original sound for that slot or the active mod's replacement. |
 
-Installed tracks used for cues 118–120 play from the beginning for the original cue's sample duration, with a linear fade over the last second. These excerpts use **Music volume**. Original and package WAVE cues use **Sound volume**.
+Left and Right change the selected row. Page controls move through the soundtrack ten tracks at a time. Older preferences set to **Automatic** use **Classic**. Saved **Memoria** selections and **Custom** track choices carry over.
 
-Both editions accept the following Junction package resources at the next journey entry. The active package with highest precedence supplies each address. The Classic and Memoria presets honor active package replacements. A track explicitly selected under Custom takes precedence for its cue.
+In the Memoria preset, the three encounter jingles play excerpts of The Loser (118), The Man with the Machine Gun (119), and Only a Plank Between One and Perdition (120). A soundtrack excerpt selected for a jingle plays for the length of the companion cue and fades during its last second. **Music volume** controls tracks and soundtrack excerpts. **Sound volume** controls WAVE cues and installed sound effects. A host overlay pauses the music and resumes it at the same position. Losing focus follows the **On focus loss** setting.
+
+### Mod package replacements
+
+A Junction package can explicitly replace individual Chocobo World resources at the following addresses. Each journey entry uses the active package with the highest precedence for each address. An explicitly selected Custom track takes priority for its own slot.
 
 | Address | Format |
 | --- | --- |
@@ -60,10 +58,6 @@ Both editions accept the following Junction package resources at the next journe
 | `direct/chocobo-world/music/travel.ogg` and `direct/chocobo-world/music/battle.ogg` | Ogg Vorbis, up to 16 MiB per track, decoded through the configured FFmpeg. Vorbis loop comments set the loop range. Untagged tracks repeat from the beginning. |
 
 The effect slots are 110 for victory, 111 for a level up, 113 for recovery, 115 for battle entry, 117 for rest, 118 for an encounter jingle, 119 and 120 for the two Mog scene cues, and 121 for a find.
-
-With the **Memoria** audio preset on Remastered, the battle entry cue uses the three installed samples from FFVIII's ordinary encounter transition. The rest cue is silent by default, as in the original inn recovery operation. The **Classic** preset uses the companion WAVE cues. Packages can replace individual effects.
-
-The original MIDI score uses the companion's tempo and the Classic DLS instrument bank with 2 dB of headroom. The **Music volume** and **Sound volume** preferences apply separately to all sources. A host overlay pauses the music, which resumes from the same position. Losing focus follows the **On focus loss** setting.
 
 ## Reward ownership
 
@@ -117,7 +111,8 @@ An already acquired exclusive result is suppressed without rerolling or refundin
 
 Run `NativeChocoboWorldReaderTests`, `ChocoboWorldTransferTests`, and `ChocoboRewardTests` using the repository's focused-test instructions. Run `ChocoboJourneyAudioTests` in App.Tests for sound routing, looping and mixer checks. Configure optional resources as follows.
 
-- `MEMORIA_FF8_GAME_DIR`: installed licensed game resources for transfer-table validation on either asset edition. A recognized Classic installation also enables the audio checks that use native source data.
+- `MEMORIA_FF8_GAME_DIR`: installed licensed game resources for transfer-table validation on either asset edition. Select an English Steam Classic installation with the companion and its instrument bank for the installed audio checks.
+- `MEMORIA_FF8_REMASTERED_DIR`: installed Remastered game folder with a local copy of the same companion and instrument bank for the audio comparisons in App.Tests.
 - `MEMORIA_FF8_CHOCOBO_WORLD_SAVE`: native save selected for decoding validation.
 
 Tests cover decimal fields, LZSS bounds, bank selection/fallback, unknown-byte preservation, all four unique rewards' native table frequencies and RNG parity cycles, duplicate imports, counter deltas, explicit association review, capacity rollback, progression merges and shared unique rewards. These tests do not require unrelated battle-effect tests.

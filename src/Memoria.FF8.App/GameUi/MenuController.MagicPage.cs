@@ -10,7 +10,7 @@ public sealed partial class MenuController
         bool exchange = ScreenId.StartsWith("magic-exchange", StringComparison.Ordinal);
         bool sort = ScreenId == "magic-native-sort";
         var page = Grid([1.2f, 5], [1], 4);
-        Place(page, NativeMenuHeader(SystemText("ui.buildmagicpage.nativemenuheader.magic", "Magic"), root ? NativeCommandStrip() : InventoryNavigation("magic")), 0);
+        Place(page, NativeMenuHeader(SystemText("ui.buildmagicpage.nativemenuheader.magic", "Magic"), InventoryNavigation("magic")), 0);
         var body = Grid(exchange ? [1, 1] : [1], [1.05f, 1], exchange ? 24 : 4);
         Place(page, body, 1);
         Place(body, MagicCharacterSummary(Character, exchange), 0);
@@ -67,7 +67,8 @@ public sealed partial class MenuController
     private UiElement MagicStockPreview(MenuCharacter? character)
     {
         MenuMagic[] spells = Data.Magic.Where(value => value.CharacterId == character?.Id).ToArray();
-        var list = new UiList { TextFlow = UiTextFlow.SingleLine, Id = "magic-preview-" + character?.Id, RowHeight = 38 * TextScale, FontSize = 25 * TextScale, ShowSelection = false, Focusable = true };
+        UiList list = MenuList("magic-preview-" + character?.Id, 38, 25);
+        list.ShowSelection = false;
         ConfigureMagicColumns(list, spells);
         return InventoryQuantities(list, spells.Select(value => value.Name).ToList(), spells.Select(value => value.StockPresentation).ToList());
     }

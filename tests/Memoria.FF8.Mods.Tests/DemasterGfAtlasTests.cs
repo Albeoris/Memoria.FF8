@@ -5,11 +5,30 @@ using BCnEncoder.Encoder;
 using BCnEncoder.Shared;
 using ImageMagick;
 using Memoria.FF8.Resources;
+using Memoria.FF8.Assets.Remastered;
 
 namespace Memoria.FF8.Mods.Tests;
 
 public sealed class DemasterGfAtlasTests
 {
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void SirenSplitRowsPreserveBodyHalvesWingPaddingAndPrewarmedSampling()
+    {
+        TextureSourceAtlasAddress address = new("mag094", 0, 2, 256, 256, 4, 127, 2, 2) { SplitRowWidth = RemasteredBattleGfAtlasAddressing.SplitReplacementRowWidth("mag094") };
+        DemasterTextureResolver resolver = Resolver(Image(0, 768, 768, MagickColors.Red, "mag094"), Image(1, 768, 768, MagickColors.Blue, "mag094"), Image(2, 768, 768, MagickColors.Green, "mag094"));
+        TextureReplacement body = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(address)));
+        DecodedModImage prepared = Assert.IsType<DecodedModImage>(resolver.PrepareGfAtlas(Context(address), 20 * 1024 * 1024));
+        Assert.Equal((1536, 1536), (prepared.Image.Width, prepared.Image.Height));
+        Assert.Same(prepared.Image, body.NativeBattleSampling!.Image.Value);
+        Assert.Equal(new Rgba32(255, 0, 0), body.Image[0, 5]);
+        Assert.Equal(new Rgba32(0, 0, 255), body.Image[0, 6]);
+        Assert.Equal(default, prepared.Image[768, 768]);
+        TextureReplacement wing = Assert.IsType<TextureReplacement>(resolver.Resolve(Context(address with { FirstImage = 2, ImageCount = 1, Y = 4 })));
+        Assert.Equal(new Rgba32(0, 128, 0), wing.Image[0, 0]);
+        Assert.Equal(default, wing.NativeBattleSampling!.Image.Value[0, 768]);
+    }
+
     [Fact]
     public void WholeTextureFormatDoesNotApplyInactiveOddComponentImages()
     {

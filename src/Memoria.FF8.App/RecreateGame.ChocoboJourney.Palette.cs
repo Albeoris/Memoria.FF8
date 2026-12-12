@@ -135,7 +135,7 @@ internal sealed partial class RecreateGame
             UpdateChocoboJourneyRgb(input, pointer, click, layout);
             return;
         }
-        if (chocoboJourneyOverlay == ChocoboJourneyOverlay.PaletteEditor && chocoboJourneySelection == 0 && input.MenuHorizontal != 0)
+        if (chocoboJourneyOverlay == ChocoboJourneyOverlay.PaletteEditor && chocoboJourneySelection == 0 && keyboard.MenuHorizontalPressed != 0)
         {
             confirm = true;
         }

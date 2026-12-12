@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Memoria.FF8.Assets;
@@ -33,6 +34,41 @@ public sealed class ChocoboJourneyNativeDisplayTests
         image[3] = 6;
         image[47] = phase;
         return image;
+    }
+
+    [Fact]
+    public void Journey_initializes_an_event_from_the_selected_scene_and_clip_tables()
+    {
+        string directory = PlayerLoadPresentationTests.InstalledDirectory(GameDataEdition.Classic);
+        byte[]? executable = NativeChocoboWorldPresentationReader.TryReadRecognizedExecutable(Path.Combine(directory, "Chocobo_EN.exe"));
+        Assert.SkipUnless(executable is not null, "Select a recognized Classic companion.");
+        using PEReader headers = new(new MemoryStream(executable!));
+        Span<byte> DataAt(int rva)
+        {
+            SectionHeader section = headers.PEHeaders.SectionHeaders.Single(item => rva >= item.VirtualAddress && rva < item.VirtualAddress + item.SizeOfRawData);
+            return executable.AsSpan(section.PointerToRawData + rva - section.VirtualAddress);
+        }
+
+        int eventScript = BinaryPrimitives.ReadInt32LittleEndian(DataAt(0xF380)) - (int)headers.PEHeaders.PEHeader!.ImageBase;
+        Span<byte> instruction = DataAt(eventScript);
+        BinaryPrimitives.WriteUInt16LittleEndian(instruction, 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(instruction[2..], 2);
+        Span<byte> eventBank = DataAt(0x16CC4);
+        int clip = 2 * BinaryPrimitives.ReadUInt16LittleEndian(eventBank[4..]);
+        BinaryPrimitives.WriteUInt16LittleEndian(eventBank[(clip + 2)..], 0x6050);
+        using PEReader modified = new(new MemoryStream(executable!));
+        ChocoboWorldPresentationAssets selected = new(ImmutableDictionary<int, ChocoboWorldBitmap>.Empty, ImmutableDictionary<int, ImmutableArray<byte>>.Empty) { DisplayData = new(modified) };
+        ChocoboJourneyNativeDisplay display = new(selected);
+        ChocoboWorldPlayState travel = new() { World = World(1).ToImmutableArray(), RandomSeed = 1 };
+        byte[] scene = World(2);
+        scene[52] = 1;
+        scene[55] = 1;
+        var after = display.Advance(travel, travel with { World = scene.ToImmutableArray() });
+        ReadOnlySpan<byte> channels = after.Channels.AsSpan();
+        Assert.Equal(1, channels[11]);
+        Assert.Equal(2, channels[16 + 11]);
+        Assert.Equal(0x50, BinaryPrimitives.ReadUInt16LittleEndian(channels[4..]));
+        Assert.Equal(6, channels[10]);
     }
 
     [Theory]

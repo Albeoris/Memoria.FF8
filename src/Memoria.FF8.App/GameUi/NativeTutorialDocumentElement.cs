@@ -132,4 +132,26 @@ internal sealed class NativeTutorialDocumentElement(string text, float fontSize,
             }
         }
     }
+
+    public override void Draw(IUiCanvas canvas, UiTheme theme)
+    {
+        if (!Visible || Bounds.IsEmpty)
+        {
+            return;
+        }
+        canvas.PushClip(Bounds);
+        try
+        {
+            // Link buttons supply selection surfaces; the document owns their text.
+            foreach (UiElement child in Children)
+            {
+                child.Draw(canvas, theme);
+            }
+            DrawSelf(canvas, theme);
+        }
+        finally
+        {
+            canvas.PopClip();
+        }
+    }
 }

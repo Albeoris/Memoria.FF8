@@ -961,7 +961,7 @@ Memoria запишет текущую игру в отдельное сохра�
     <value>Установка игры</value>
   </data>
   <data name="Ff7.LayoutReady" xml:space="preserve">
-    <value>Обнаружена структура ресурсов: {0}. Можно запускать экспериментальный режим FFVII.</value>
+    <value>Язык ресурсов: {0}. Можно запустить экспериментальную FFVII.</value>
   </data>
   <data name="Ff7.NewWorld" xml:space="preserve">
     <value>НОВЫЙ МИР ДЛЯ ИССЛЕДОВАНИЯ</value>
@@ -994,7 +994,7 @@ Memoria запишет текущую игру в отдельное сохра�
     <value>Запустить FFVII в режиме отладки</value>
   </data>
   <data name="Ff7.SteamRequirements" xml:space="preserve">
-    <value>Используйте актуальную версию Steam (приложение 3837340) или версию GOG. Версия Steam 2013 года (приложение 39140) не поддерживается.</value>
+    <value>Используйте текущую версию Steam (приложение 3837340) или GOG либо английскую Steam 2013 (приложение 39140).</value>
   </data>
   <data name="Ff7.Unavailable" xml:space="preserve">
     <value>Настроенные ресурсы недоступны: {0}</value>

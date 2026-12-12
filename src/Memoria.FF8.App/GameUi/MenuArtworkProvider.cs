@@ -24,6 +24,8 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
     private PixelImage? meteor;
     private readonly Dictionary<int, PixelImage> timerDigits = [];
     private readonly Dictionary<(int Id, int Owner, int Modifier, bool Grayscale), PixelImage> cardFaces = [];
+    private readonly Dictionary<int, PixelImage> hostImages = [];
+    private readonly PortraitArtworkTreatmentCache portraitTreatment = new((image, original) => resources?.RegisterTextureImageDependencies(image, [original]) ?? image);
 
     private long artworkGeneration = -1;
 
@@ -78,6 +80,12 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
     {
         Refresh();
         PixelImage original = ReadCurrent(source, fontFamily ?? SystemFontCatalog.DefaultFamily);
+        original = source.Treatment switch
+        {
+            UiImageTreatment.None => original,
+            UiImageTreatment.FeatheredPortrait => portraitTreatment.Read(original, CatalogGeneration),
+            _ => throw new NotSupportedException($"Unsupported menu artwork treatment {source.Treatment}.")
+        };
         if (source.RgbModulation == 128)
         {
             return original;
@@ -89,6 +97,19 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             modulated.Pixels[index] = new((byte)Math.Min(255, color.R * source.RgbModulation >> 7), (byte)Math.Min(255, color.G * source.RgbModulation >> 7), (byte)Math.Min(255, color.B * source.RgbModulation >> 7), color.A);
         }
         return resources?.RegisterTextureImageDependencies(modulated, [original]) ?? modulated;
+    }
+
+    internal PixelImage? FindHostImage(int id) => hostImages.GetValueOrDefault(id);
+
+    internal void RegisterHostImage(int id, PixelImage image)
+    {
+        portraitTreatment.Invalidate(image);
+        hostImages[id] = image;
+    }
+
+    internal void UnregisterHostImage(int id)
+    {
+        hostImages.Remove(id);
     }
 
     private void Refresh()
@@ -117,6 +138,7 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             UiImageKind.StatusSymbol => BattleStatusSymbolArtwork.Read((NativeStatusId)source.Id),
             UiImageKind.CharacterPortrait => Portraits.GetCharacterPortrait(source.Id),
             UiImageKind.CharacterPortraitGrayscale => TrackGrayscale(Portraits.GetCharacterPortrait(source.Id)),
+            UiImageKind.HostArtwork => hostImages.GetValueOrDefault(source.Id) ?? throw new InvalidOperationException($"Host artwork {source.Id} is not registered."),
             UiImageKind.GuardianForcePortrait => Portraits.GetGuardianForcePortrait(source.Id),
             UiImageKind.GuardianForcePortraitGrayscale => TrackGrayscale(Portraits.GetGuardianForcePortrait(source.Id)),
             UiImageKind.AngeloPortrait => Portraits.AngeloPortrait,

@@ -17,6 +17,7 @@ internal sealed partial class BattleScenePresentation
     private BattleRenderer.NativeModelTexturePublication? modelTexturePublication;
     private readonly Dictionary<string, BattleCombatantDefinition> definitions;
     private readonly Dictionary<string, BattleModel> models = [];
+    private readonly Dictionary<string, BattleResourceLease<BattleModel>> enemyModelLeases = [];
     private readonly Dictionary<string, int?> activeVisualModels = [];
     private readonly Dictionary<string, BattleModel?> weapons = [];
     private BattleCamera? renderedCamera;
@@ -62,9 +63,17 @@ internal sealed partial class BattleScenePresentation
         }
         this.assets = assets;
         definitions = definition.Combatants.ToDictionary(actor => actor.Id);
-        foreach (BattleCombatantDefinition actor in definition.Combatants.Where(actor => actor.InitialActive))
+        try
         {
-            EnsureActorResources(actor.Id);
+            foreach (BattleCombatantDefinition actor in definition.Combatants.Where(actor => actor.InitialActive))
+            {
+                EnsureActorResources(actor.Id);
+            }
+        }
+        catch
+        {
+            ReleaseBattleContent();
+            throw;
         }
     }
 
@@ -88,26 +97,55 @@ internal sealed partial class BattleScenePresentation
 
     internal BattleCamera Camera => renderedCamera ?? throw new InvalidOperationException("The original camera has not published its first pose.");
 
+    internal Ff7BattleActorGeometry CaptureScanGeometry(NativeBattlePreparedScanActor actor)
+    {
+        string id = actor.ActorId ?? throw new InvalidOperationException("Scan geometry requires its selected actor identity.");
+        NativeBattleGraphicsModel model = actor.Model ?? throw new InvalidOperationException("Scan geometry requires its selected actor pose.");
+        NativeBattlePreparedActor? prepared = PresentedNativeFrame?.Actors.FirstOrDefault(candidate => candidate.Id == id);
+        EnsureActorResources(id, prepared?.GuardianFormVisual);
+        // The fitted viewer retains the native camera's direction and roll. Its fixed camera uses negative X/Y axes and looks down negative Z.
+        Matrix4x4 view = Camera.NativeViewMatrix * Matrix4x4.CreateScale(-1, -1, 1);
+        CrossoverFf8BattleActorVisual visual = new(models[id], weapons[id], model, view);
+        return CrossoverFf8BattleActorRenderer.CaptureActorGeometry(visual);
+    }
+
     private void EnsureActorResources(string actorId, int? visualModelId = null)
     {
         if (models.ContainsKey(actorId) && activeVisualModels.GetValueOrDefault(actorId) == visualModelId)
         {
             return;
         }
-        models.Remove(actorId);
-        weapons.Remove(actorId);
-        activeVisualModels[actorId] = visualModelId;
         BattleCombatantDefinition actor = definitions[actorId];
         bool playerResource = actor.IsPlayer && visualModelId is null;
         BattleAssets battleAssets = LiveAssets;
-        BattleModel model = visualModelId is int formModel ? battleAssets.LoadEnemy(formModel) : playerResource ? battleAssets.LoadPlayerForWeapon(actor.ModelId, actor.Costume, actor.WeaponId) : battleAssets.LoadEnemy(actor.ModelId);
-        if (!actor.IsPlayer && actor.WeaponId is not null)
+        BattleResourceLease<BattleModel>? next = null;
+        try
         {
-            throw new NotSupportedException("Enemy weapon replacement requires its own battle model attachment contract.");
+            if (!playerResource)
+            {
+                next = battleAssets.AcquireEnemy(visualModelId ?? actor.ModelId);
+            }
+            BattleModel model = next?.Value ?? battleAssets.LoadPlayerForWeapon(actor.ModelId, actor.Costume, actor.WeaponId);
+            if (!actor.IsPlayer && actor.WeaponId is not null)
+            {
+                throw new NotSupportedException("Enemy weapon replacement requires its own battle model attachment contract.");
+            }
+            BattleModel? weapon = playerResource && actor.WeaponId is int weaponId ? battleAssets.ResolveWeaponModel(actor.ModelId, weaponId, model) : null;
+            enemyModelLeases.Remove(actorId, out BattleResourceLease<BattleModel>? previous);
+            previous?.Dispose();
+            if (next is not null)
+            {
+                enemyModelLeases.Add(actorId, next);
+            }
+            models[actor.Id] = model;
+            weapons[actor.Id] = weapon;
+            activeVisualModels[actorId] = visualModelId;
         }
-        BattleModel? weapon = playerResource && actor.WeaponId is int weaponId ? battleAssets.ResolveWeaponModel(actor.ModelId, weaponId, model) : null;
-        models.Add(actor.Id, model);
-        weapons.Add(actor.Id, weapon);
+        catch
+        {
+            next?.Dispose();
+            throw;
+        }
     }
 
     public byte[] Render(BattleSession session, int width, int height, ITriangleRenderer? triangleRenderer = null)

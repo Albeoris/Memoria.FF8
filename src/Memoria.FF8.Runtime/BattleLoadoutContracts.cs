@@ -40,6 +40,26 @@ public sealed record BattleWeaponProfile(int WeaponId, int ResourceOwner, int Ti
 
 public static class BattleLimitFamilyRules
 {
+    /// <summary>Original command identities; the two Rinoa modes are disambiguated by an explicit family assignment.</summary>
+    public static BattleLimitFamily? FromNativeCommand(int command)
+    {
+        return command switch
+        {
+            5 => BattleLimitFamily.Renzokuken,
+            11 => BattleLimitFamily.Duel,
+            14 => BattleLimitFamily.Shot,
+            15 => BattleLimitFamily.BlueMagic,
+            16 => BattleLimitFamily.Slot,
+            17 => BattleLimitFamily.FireCross,
+            18 => BattleLimitFamily.IceStrike,
+            19 => BattleLimitFamily.Combine,
+            20 => BattleLimitFamily.Desperado,
+            21 => BattleLimitFamily.BloodPain,
+            22 => BattleLimitFamily.MassiveAnchor,
+            _ => null
+        };
+    }
+
     public static bool HasAssignment(BattleLoadoutOverrides? loadouts, int characterId, BattleLimitFamily family)
     {
         if (characterId is < 0 or > 10)

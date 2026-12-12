@@ -10,7 +10,7 @@ public sealed partial class BattleSession
     public BattleMagicRecoveryChoice? PreviewMagicRecovery(string actorId)
     {
         BattleCombatant actor = GetActor(actorId);
-        if (Outcome != BattleOutcome.Active || !actor.IsPlayer || !actor.IsReady || !actor.Abilities.Contains(BattleAbility.Magic) || !CanNativeBattleActorAct(actor) || RequiresNativeCompelledCommand(actor) || (NativeSavedStatusBits(actor) & 0x10) != 0 || HasStatus(actor, BattleStatusKind.Silence))
+        if (!CanChoosePlayerCommand(actorId) || !actor.Abilities.Contains(BattleAbility.Magic) || (NativeSavedStatusBits(actor) & 0x10) != 0 || HasStatus(actor, BattleStatusKind.Silence))
         {
             return null;
         }

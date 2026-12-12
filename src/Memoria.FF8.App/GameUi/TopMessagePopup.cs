@@ -30,9 +30,23 @@ internal static class TopMessagePopup
             float y = content.Y;
             foreach (DialogueVisualLine line in lines)
             {
-                string text = string.Concat(line.Runs.Select(run => run.Run.Text));
                 float x = content.X + Math.Max(0, (content.Width - line.Width) / 2);
-                canvas.Text(text, size, new UiRect(x, y, content.Right - x, lineHeight), theme.Foreground, fontFamily, UiAlignment.Center, UiTextFlow.SingleLine);
+                foreach (DialoguePlacedRun placed in line.Runs)
+                {
+                    DialogueRun run = placed.Run;
+                    UiRect bounds = new(x + placed.X, y, Math.Max(1, DialogueLayout.MeasureRun(run, Measure, lineHeight)), lineHeight);
+                    Microsoft.Xna.Framework.Color source = run.Color;
+                    byte alpha = (byte)(source.A * (run.Blink ? DialogueBlink.Opacity(seconds) : 1));
+                    if (run.Icon is int icon)
+                    {
+                        canvas.Image(new UiImageSource(UiImageKind.Icon, icon), bounds);
+                    }
+                    else
+                    {
+                        string value = run.IsButton ? ButtonPromptText.Mark(run.Text) : run.Text;
+                        canvas.Text(value, size, bounds, new UiColor(source.R, source.G, source.B, alpha), fontFamily, UiAlignment.Center, UiTextFlow.SingleLine);
+                    }
+                }
                 y += lineHeight;
             }
         }

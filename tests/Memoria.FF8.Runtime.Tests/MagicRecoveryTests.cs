@@ -7,6 +7,26 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class MagicRecoveryTests
 {
+    [Theory]
+    [InlineData(0x10, 0u)]
+    [InlineData(0x20, 0u)]
+    [InlineData(0, 0x4000u)]
+    [InlineData(0, 0x2000000u)]
+    public void AutomaticCallbackReadinessDoesNotBypassSilenceOrCompelledControl(ushort savedStatus, uint battleStatus)
+    {
+        BattleSession seed = Create([Spell(1, BattleActionEffect.Heal, 20)], [Ally("ally", 100)]);
+        BattleDefinition definition = seed.ReadDefinition();
+        BattleSession battle = new(definition with
+        {
+            Combatants = [definition.Combatants[0] with { NativeStatus0 = savedStatus, NativeStatus1 = battleStatus }, .. definition.Combatants.Skip(1)]
+        }, BattleAtbMode.TurnBased);
+        BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == "caster");
+        typeof(BattleSession).GetMethod("QueueExpandedAiCallback", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(battle, [caster, 2, null]);
+        string before = JsonSerializer.Serialize(battle.Capture());
+        Assert.Null(battle.PreviewMagicRecovery("caster"));
+        Assert.Equal(before, JsonSerializer.Serialize(battle.Capture()));
+    }
+
     [Fact]
     public void RevivalPrecedesStatusAndHealingAndPrefersFullLife()
     {

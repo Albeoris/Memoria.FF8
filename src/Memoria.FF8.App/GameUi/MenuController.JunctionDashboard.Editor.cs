@@ -495,10 +495,10 @@ public sealed partial class MenuController
         }
         try
         {
-            _liveAction(plan.Action);
-            _liveData = null;
+            actionSound = null;
+            bool applied = ApplyLiveMenuAction(plan.Action, plan.AfterSourceFingerprint);
             MenuJunctionPlanner? refreshed = Data.JunctionPlanner;
-            if (refreshed?.SourceFingerprint != plan.AfterSourceFingerprint)
+            if (!applied)
             {
                 junctionPlan = null;
                 junctionReview = false;
@@ -507,7 +507,7 @@ public sealed partial class MenuController
                 SoundRequested?.Invoke(MenuSound.Error);
                 return;
             }
-            junctionUndo = refreshed.Reverse(plan);
+            junctionUndo = refreshed!.Reverse(plan);
             junctionAttackUndo = null;
             junctionUndoLabel = operationLabel;
             foreach (string id in plan.Changes.Select(change => change.CharacterId).Distinct())
@@ -532,7 +532,7 @@ public sealed partial class MenuController
             return;
         }
         _view = null;
-        SoundRequested?.Invoke(MenuSound.Junction);
+        SoundRequested?.Invoke(actionSound ?? MenuSound.Confirm);
     }
 
     private void UndoJunction()

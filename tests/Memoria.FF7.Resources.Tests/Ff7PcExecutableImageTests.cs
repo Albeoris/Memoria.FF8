@@ -13,6 +13,7 @@ public sealed class Ff7PcExecutableImageTests
         string? installed = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipWhen(string.IsNullOrWhiteSpace(installed), "Select original FFVII resources for the executable-image check.");
         Ff7Installation expected = Ff7Installation.Discover(installed!);
+        Assert.SkipUnless(expected.Profile == Ff7InstallationProfile.CurrentDigital, "This subdirectory contract applies to the current digital layout.");
         Ff7Installation actual = Ff7Installation.Discover(Path.Combine(expected.RootDirectory, subdirectory) + Path.DirectorySeparatorChar);
 
         Assert.Equal(expected.RootDirectory, actual.RootDirectory);
@@ -32,6 +33,7 @@ public sealed class Ff7PcExecutableImageTests
     {
         string? installed = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipWhen(string.IsNullOrWhiteSpace(installed), "Select original FFVII resources for the executable-image check.");
+        Assert.SkipWhen(Ff7Installation.Discover(installed!).Profile == Ff7InstallationProfile.Steam2013English && language != "en", "Steam 2013 supports English only.");
         Assert.Contains(language, Ff7Installation.AvailableLanguages(installed!));
         Ff7Installation actual = Ff7Installation.Discover(installed!, language);
 
@@ -57,8 +59,139 @@ public sealed class Ff7PcExecutableImageTests
             Ff7Installation installation = Ff7Installation.Discover(temporary.FullName);
             Assert.Equal(Ff7InstallationLayout.ClassicPc, installation.Layout);
             InvalidDataException failure = Assert.Throws<InvalidDataException>(() => Ff7PcExecutableData.Load(installation));
-            Assert.Contains("ff7/resources/ff7_1.02/ff7_en", failure.Message);
+            Assert.Contains("ff7_en.exe", failure.Message);
             Assert.Contains("3837340", failure.Message);
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Steam2013ProfileIsExplicitAndRejectsUnverifiedImagesAndOtherLanguages()
+    {
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-ff7-steam-profile-");
+        try
+        {
+            string field = Directory.CreateDirectory(Path.Combine(temporary.FullName, "data", "field")).FullName;
+            File.WriteAllBytes(Path.Combine(field, "flevel.lgp"), []);
+            File.WriteAllBytes(Path.Combine(field, "char.lgp"), []);
+            File.WriteAllBytes(Path.Combine(field, "gflevel.lgp"), []);
+            File.WriteAllBytes(Path.Combine(temporary.FullName, "ff7_en.exe"), [0x4D, 0x5A]);
+            string kernel = Directory.CreateDirectory(Path.Combine(temporary.FullName, "data", "lang-en", "kernel")).FullName;
+            File.WriteAllBytes(Path.Combine(kernel, "KERNEL.BIN"), []);
+            File.WriteAllBytes(Path.Combine(kernel, "WINDOW.BIN"), []);
+            string world = Directory.CreateDirectory(Path.Combine(temporary.FullName, "data", "wm")).FullName;
+            File.WriteAllBytes(Path.Combine(world, "WM0.MAP"), []);
+            File.WriteAllBytes(Path.Combine(world, "WM2.MAP"), []);
+            File.WriteAllBytes(Path.Combine(world, "WM3.MAP"), []);
+
+
+            Ff7Installation installation = Ff7Installation.Discover(temporary.FullName);
+            Assert.Equal(Ff7InstallationProfile.Steam2013English, installation.Profile);
+            Assert.Equal(Ff7InstallationLayout.ClassicPc, installation.Layout);
+            Assert.True(installation.HasDigitalDiscMedia);
+            Assert.Equal("KERNEL.BIN", Path.GetFileName(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
+            Assert.Equal("WINDOW.BIN", Path.GetFileName(installation.GetRequired(Ff7ResourceRole.Window).Path));
+            Assert.Equal("WM0.MAP", Path.GetFileName(installation.GetRequired(Ff7ResourceRole.WorldMap0).Path));
+            Assert.Equal("WM2.MAP", Path.GetFileName(installation.GetRequired(Ff7ResourceRole.WorldMap2).Path));
+            Assert.Equal("WM3.MAP", Path.GetFileName(installation.GetRequired(Ff7ResourceRole.WorldMap3).Path));
+            Assert.Empty(Ff7Installation.AvailableLanguages(temporary.FullName));
+            Assert.Throws<NotSupportedException>(() => Ff7Installation.Discover(temporary.FullName, "de"));
+            Assert.Contains("content hash is unsupported", Assert.Throws<InvalidDataException>(() => Ff7PcExecutableData.LoadForPlay(installation)).Message);
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DigitalMusicRequiresTheCompleteOggDirectory(bool current)
+    {
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-ff7-digital-music-");
+        try
+        {
+            string data = current ? Path.Combine(temporary.FullName, "ff7", "workingdir", "data") : Path.Combine(temporary.FullName, "data");
+            string field = Directory.CreateDirectory(Path.Combine(data, "field")).FullName;
+            File.WriteAllBytes(Path.Combine(field, "flevel.lgp"), []);
+            File.WriteAllBytes(Path.Combine(field, "char.lgp"), []);
+            if (!current)
+            {
+                File.WriteAllBytes(Path.Combine(temporary.FullName, "ff7_en.exe"), []);
+            }
+            Directory.CreateDirectory(Path.Combine(data, "music"));
+            Assert.Throws<InvalidDataException>(() => Ff7Installation.Discover(temporary.FullName).GetRequired(Ff7ResourceRole.Music));
+            string music = Directory.CreateDirectory(Path.Combine(data, "music_ogg")).FullName;
+            Assert.Equal(music, Ff7Installation.Discover(temporary.FullName).GetRequired(Ff7ResourceRole.Music).Path);
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void InstalledSteam2013UsesVerifiedEnglishTablesAndRejectsOtherLanguages()
+    {
+        string? installed = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(installed), "Select original FFVII resources for the executable-image check.");
+        Ff7Installation installation = Ff7Installation.Discover(installed!, null);
+        Assert.SkipUnless(installation.Profile == Ff7InstallationProfile.Steam2013English, "This check requires English Steam 2013.");
+
+        Assert.Equal(["en"], Ff7Installation.AvailableLanguages(installed!));
+        Assert.Equal("en", installation.Language);
+        Assert.Equal(Ff7InstallationLayout.ClassicPc, installation.Layout);
+        Assert.Equal(Path.Combine(installation.DataDirectory, "lang-en", "kernel", "kernel2.bin"), installation.GetRequired(Ff7ResourceRole.Kernel2).Path);
+        Ff7PcExecutableData native = Ff7PcExecutableData.LoadForPlay(installation);
+        Assert.Equal(116, native.InitialField);
+        Assert.Equal(512, native.NativeSinCos.Count);
+        Assert.NotEmpty(native.MovieFiles);
+        foreach (string language in new[] { "fr", "de", "es", "ja" })
+        {
+            Assert.Throws<NotSupportedException>(() => Ff7Installation.Discover(installed!, language));
+        }
+    }
+
+    [Fact]
+    public void InstalledSteam2013ImageCannotAdmitWrongLayoutsOrIncompleteLocaleResources()
+    {
+        string? installed = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(installed), "Select original FFVII resources for the executable-image check.");
+        Ff7Installation installation = Ff7Installation.Discover(installed!);
+        Assert.SkipUnless(installation.Profile == Ff7InstallationProfile.Steam2013English, "This check requires English Steam 2013.");
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-ff7-steam-image-");
+        try
+        {
+            string imagePath = Path.Combine(temporary.FullName, "ff7_en.exe");
+            File.Copy(Path.Combine(installation.RootDirectory, "ff7_en.exe"), imagePath);
+            string field = Directory.CreateDirectory(Path.Combine(temporary.FullName, "data", "field")).FullName;
+            File.WriteAllBytes(Path.Combine(field, "flevel.lgp"), []);
+            File.WriteAllBytes(Path.Combine(field, "char.lgp"), []);
+            string kernel = Directory.CreateDirectory(Path.Combine(temporary.FullName, "data", "kernel")).FullName;
+            File.WriteAllBytes(Path.Combine(kernel, "kernel.bin"), []);
+            File.WriteAllBytes(Path.Combine(kernel, "kernel2.bin"), []);
+            Ff7Installation incomplete = Ff7Installation.Discover(temporary.FullName);
+            Assert.Throws<InvalidDataException>(() => incomplete.GetRequired(Ff7ResourceRole.Kernel2));
+            Assert.Contains(nameof(Ff7ResourceRole.Kernel2), Assert.Throws<InvalidDataException>(() => Ff7PcExecutableData.LoadForPlay(incomplete)).Message);
+
+            string workingDirectory = Directory.CreateDirectory(Path.Combine(temporary.FullName, "ff7", "workingdir")).FullName;
+            Directory.Move(Path.Combine(temporary.FullName, "data"), Path.Combine(workingDirectory, "data"));
+            string module = Path.Combine(temporary.FullName, "ff7", "resources", "ff7_1.02", "ff7_en");
+            Directory.CreateDirectory(Path.GetDirectoryName(module)!);
+            File.Copy(imagePath, module);
+            Ff7Installation wrongProfile = Ff7Installation.Discover(temporary.FullName);
+            Assert.Equal(Ff7InstallationProfile.CurrentDigital, wrongProfile.Profile);
+            Assert.Contains("content hash is unsupported", Assert.Throws<InvalidDataException>(() => Ff7PcExecutableData.Load(wrongProfile)).Message);
+
+            Directory.Move(Path.Combine(workingDirectory, "data"), Path.Combine(temporary.FullName, "data"));
+            byte[] altered = File.ReadAllBytes(imagePath);
+            altered[^1] ^= 1;
+            File.WriteAllBytes(imagePath, altered);
+            Assert.Contains("content hash is unsupported", Assert.Throws<InvalidDataException>(() => Ff7PcExecutableData.Load(Ff7Installation.Discover(temporary.FullName))).Message);
         }
         finally
         {
@@ -71,6 +204,7 @@ public sealed class Ff7PcExecutableImageTests
     {
         string? installed = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipWhen(string.IsNullOrWhiteSpace(installed), "Select original FFVII resources for the executable-image check.");
+        Assert.SkipUnless(Ff7Installation.Discover(installed!).Profile == Ff7InstallationProfile.CurrentDigital, "This image-cache fixture uses the current digital module.");
         DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-ff7-image-");
         try
         {

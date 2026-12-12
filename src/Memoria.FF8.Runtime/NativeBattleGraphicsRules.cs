@@ -68,6 +68,11 @@ public sealed record NativeBattleGraphicsRules(string ExecutableSha256, Immutabl
         }
     }
 
+    public uint RefreshPresentationStatus50A070(uint previous, ushort saved, uint battle)
+    {
+        return (previous & 0x1800000) | Project(saved, battle);
+    }
+
     public uint Project(ushort saved, uint battle)
     {
         Validate();

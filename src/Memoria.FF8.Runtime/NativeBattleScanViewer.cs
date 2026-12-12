@@ -18,6 +18,12 @@ public static class NativeBattleScanViewer
     public const int DigitalRotationStep = 8 * ManualRotationStep;
     public const int RotationRevolution = 4096;
     public const int ManualRotationTimeout = 75;
+    public const int InitialScale = 4096;
+
+    public static bool UsesDefaultPreviewTransform(NativeBattleModulePoolTask task)
+    {
+        return task.ReadDword(0x30) == InitialScale && task.ReadDword(0x34) == InitialScale && task.ReadDword(0x38) == InitialScale && task.ReadWord(0x40) == 0 && task.ReadWord(0x42) == 0 && task.ReadWord(0x44) == 0;
+    }
     public static NativeBattleScanViewerStep Advance84F860(NativeBattleScanViewerFrame frame, uint address, NativeBattleScanViewerInputs inputs)
     {
         Validate(frame);
@@ -131,7 +137,7 @@ public static class NativeBattleScanViewer
         NativeBattleScanByteOwner camera = Copy(presentation.Camera269A168, 0x20, model, 0x0C, 8);
         camera = Copy(camera, 0x28, model, 0x1C, 8);
         model = model.WriteDword(0x30, checked(address + 0x30));
-        task = task.WriteDword(0x30, 4096).WriteDword(0x34, 4096).WriteDword(0x38, 4096);
+        task = task.WriteDword(0x30, InitialScale).WriteDword(0x34, InitialScale).WriteDword(0x38, InitialScale);
         hierarchy = hierarchy.Write(address, task);
         frame = frame with { Models = WriteModel(frame, selected, model), Scan = frame.Scan with { Effect = frame.Scan.Effect with { Pools = hierarchy.Pools }, Memory = frame.Scan.Memory with { Scan = frame.Scan.Memory.Scan! with { Presentation = presentation with { Camera269A168 = camera } } } } };
         NativeBattleVector bone = inputs.ReadBone502170(frame, selected, 0xF1, 0);

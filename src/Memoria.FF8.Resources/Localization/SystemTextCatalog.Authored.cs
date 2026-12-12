@@ -1546,6 +1546,15 @@ public static partial class SystemTextCatalog
         defaults["ui.buildnativestatus.details.next.level"] = "Next LEVEL    {0}";
         defaults["ui.buildnativestatus.nativecollectionpage.status"] = "Status";
         defaults["ui.buildnativestatus.panel.ability"] = "ABILITY";
+        defaults["status.identity.level-hp"] = "Lv {0}   HP {1}";
+        defaults["status.limit.no-known-techniques"] = "No known techniques.";
+        defaults["status.help.browse"] = "View recorded character information.";
+        defaults["status.conditions.none"] = "No conditions";
+        defaults["status.stats.attribute"] = "Attribute";
+        defaults["status.stats.value"] = "Value";
+        defaults["status.stats.junction"] = "Junction";
+        defaults["status.stats.unknown"] = "Unknown";
+        defaults["status.stats.no-junction"] = "None";
         defaults["ui.buildnativestatus.panel.command"] = "COMMAND";
         defaults["ui.buildnativestatus.panel.limit.break"] = "Limit Break";
         defaults["ui.buildnativeswitch.details.hp.template"] = "HP  {0}";

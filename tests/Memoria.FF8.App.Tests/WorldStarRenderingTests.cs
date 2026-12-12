@@ -16,6 +16,7 @@ public sealed class WorldStarRenderingTests
         using GpuTestDevice device = new();
         using GpuTriangleRenderer gpu = new(device.Device);
         WorldTerrainRenderer renderer = new(assets, 320, 224);
+        typeof(WorldTerrainRenderer).GetMethod("EnsureSoftwareTarget", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, null);
         FieldInfo counter = typeof(WorldTerrainRenderer).GetField("nativeMainLoopCounter", BindingFlags.Instance | BindingFlags.NonPublic)!;
         byte[] software = (byte[])typeof(WorldTerrainRenderer).GetField("pixels", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(renderer)!;
         MethodInfo draw = typeof(WorldTerrainRenderer).GetMethod("DrawWorldStars", BindingFlags.Instance | BindingFlags.NonPublic)!;

@@ -27,9 +27,10 @@ public sealed partial class MenuController
             }
             _liveData = null;
             bool valid = Character?.Id == transfer.TargetId && GuardianForceOwner(transfer.SubjectId)?.Id == transfer.Value && Data.GuardianForces.Any(force => force.Id == transfer.SubjectId);
-            Back();
+            BackCore(playSound: false);
             if (!valid)
             {
+                SetActionSound(MenuSound.Error);
                 SetSystemMessage(() => SystemText("ui.executeguardianforcetransfer.message.gf.ownership.changed.select.the.guardian.force.again", "GF ownership changed. Select the Guardian Force again."));
                 return true;
             }

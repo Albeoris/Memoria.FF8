@@ -4,6 +4,35 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeRenzokukenVariantResourcesTests
 {
+    [Theory]
+    [InlineData("MEMORIA_FF8_GAME_DIR")]
+    [InlineData("MEMORIA_FF8_REMASTERED_DIR")]
+    public void Effect159_binds_its_selected_native_memory_and_paired_actor_and_target_resources(string installationVariable)
+    {
+        string? directory = Environment.GetEnvironmentVariable(installationVariable);
+        Assert.SkipUnless(Directory.Exists(directory), $"Set {installationVariable} to run the optional installed Renzokuken resource check.");
+        using GameAssets game = new(directory!);
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([159])[158];
+        NativeBattleRenzokuken159Resources resources = Assert.IsType<NativeBattleRenzokuken159Resources>(binding.Renzokuken159Resources);
+        Assert.Same(game.ReadNativeRenzokuken159Resources(), resources);
+        Assert.Same(game.ReadNativeRenzokukenResources().Single(resource => resource.MagicId == 159), resources.ActorResource);
+        Assert.Equal(0xEA5D5Cu, Assert.Single(resources.ActorResource.TargetResources).ResourceAddress);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(0xEA3468, 0x5B0), resources.Animation.Data.ToArray());
+        Assert.Equal(7, resources.Meshes.Length);
+        Assert.All(resources.Meshes, mesh => Assert.Equal(memory.Read(mesh.Address, mesh.Bytes.Length), mesh.Bytes.ToArray()));
+        Assert.Equal(3, resources.ParticleSprites.Length);
+        Assert.All(resources.ParticleSprites, sprite => Assert.Equal(NativeBattleEffectStaticResourcesReader.ReadProjectedSprite(memory, sprite.Address), sprite.Bytes));
+        foreach (BattleNativeRenzokukenResource actor in game.ReadNativeRenzokukenResources().Where(resource => !resource.TargetResources.IsDefaultOrEmpty))
+        {
+            NativeBattleEffectBinding pairedBinding = game.ReadNativeEffectCatalogForEffects([actor.MagicId])[actor.MagicId - 1];
+            BattleNativeRenzokukenResource selectedActor = actor.MagicId == 159
+                ? Assert.IsType<NativeBattleRenzokuken159Resources>(pairedBinding.Renzokuken159Resources).ActorResource
+                : Assert.IsType<NativeBattleRenzokuken160Resources>(pairedBinding.RenzokukenSpecialResources).ActorResource;
+            Assert.Same(actor, selectedActor);
+        }
+    }
+
     [Fact]
     public void Effect339_binds_its_selected_ACT_geometry_and_both_target_resources()
     {

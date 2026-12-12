@@ -3,7 +3,7 @@ using Memoria.FF8.Runtime;
 namespace Memoria.FF8.GameUi;
 
 /// <summary>Menu information architecture. Native effects remain owned by the live provider.</summary>
-public static class MenuCatalog
+public static partial class MenuCatalog
 {
     private static IEnumerable<MenuEntry> MainCommands(MenuController controller)
     {
@@ -86,27 +86,23 @@ public static class MenuCatalog
         Add("magic-exchange-target", "Magic · Transfer Target", "Choose the recipient, then transfer quantity.", true, c => c.Data.Characters.Select(ch => new MenuEntry(ch.Id, c.FormatSystemText("ui.register.entry.label.hp", "{0}   HP {1}", ch.Name, MenuController.Hp(ch)), ch.Id == c.Character?.Id ? c.SystemText("ui.register.entry.help.choose.another.character", "Choose another character.") : c.SystemText("ui.register.entry.help.choose.the.recipient.s.transfer.quantity.next", "Choose the recipient's transfer quantity next."), "magic-exchange-quantity", new MenuAction("select-exchange", ch.Id), ch.Id != c.Character?.Id)).ToArray(), MagicDetails, MenuLayout.Character);
         Add("magic-exchange-quantity", "Magic · Transfer Quantity", "Choose quantity; stock is conserved and capped at 100.", true, c => new[] { "1", "10", "100", "All" }.Select(amount => Action(c, amount, amount == "All" ? c.SystemText("ui.register.entry.help.all.available", "All available") : c.FormatSystemText("ui.register.entry.help.transfer.template", "Transfer {0}", amount), c.SystemText("ui.register.entry.help.transfer.up.to.the.available.source.stock.and", "Transfer up to the available source stock and recipient capacity."), "magic-transfer", value: amount)).ToArray(), c => [c.FormatSystemText("ui.register.details.spell", "Spell: {0}", c.Magic?.Name ?? c.SystemText("ui.register.value.unavailable", "Unavailable")), c.FormatSystemText("ui.register.details.source.stock", "Source stock: {0}", c.Magic?.Quantity.ToString() ?? "?"), c.SystemText("ui.register.details.quantity.choices.1.10.100.all", "Quantity choices: 1 / 10 / 100 / All"), c.SystemText("ui.register.details.a.character.can.hold.32.different.spells.up", "A character can hold 32 different spells, up to 100 of each."), .. Boundary(c)], MenuLayout.Character);
 
-        Add("status", "Status", "Character status pages and Limit Breaks.", true, c => [Link(c, "status-stats", c.SystemText("ui.register.entry.help.stats", "Stats"), c.SystemText("ui.register.entry.help.view.stats.and.equipped.junctions", "View stats and equipped junctions.")), Link(c, "status-info", c.SystemText("ui.register.entry.help.information", "Information"), c.SystemText("ui.register.entry.help.weapon.experience.and.conditions", "Weapon, experience and conditions.")), Link(c, "status-limit", c.SystemText("ui.register.entry.help.limit.break", "Limit Break"), c.SystemText("ui.register.entry.help.limit.break.overview.s.opens.this.page", "Limit Break overview. S opens this page."))], Stats, MenuLayout.Character, true);
+        Add("status", "Status", "Character status pages and Limit Breaks.", true, c => [Link(c, "status-stats", c.SystemText("ui.register.entry.help.stats", "Stats"), c.SystemText("ui.register.entry.help.view.stats.and.equipped.junctions", "View stats and equipped junctions.")), Link(c, "status-info", c.SystemText("ui.register.entry.help.information", "Information"), c.SystemText("ui.register.entry.help.weapon.experience.and.conditions", "Weapon, experience and conditions.")), Link(c, "status-limit", c.SystemText("ui.register.entry.help.limit.break", "Limit Break"), c.SystemText("status.limit.overview.help", "View Limit Break information."))], Stats, MenuLayout.Character, true);
         Add("status-stats", "Status · Stats", "Browse current projected character stats.", true, c => [], Stats, MenuLayout.Character);
         Add("status-info", "Status · Information", "Character experience and equipment.", true, c => [], CharacterDetails, MenuLayout.Character);
-        Add("status-limit", "Status · Limit Break", "Browse character Limit Break information.", true, c => LimitFamily(c.Character) switch
-        {
-            "Renzokuken" => [Link(c, "status-renzokuken", c.SystemText("ui.register.entry.help.renzokuken", "Renzokuken"), c.SystemText("ui.register.entry.help.gunblade.trigger.and.finishing.move.options", "Gunblade trigger and finishing move options."))],
-            "Combine" => [Link(c, "status-angelo", c.Character?.LimitSettings.GetValueOrDefault("Angelo name", "Angelo") ?? c.SystemText("ui.register.entry.help.angelo", "Angelo"), c.SystemText("ui.register.entry.help.choose.an.ability.to.learn.and.view.training", "Choose an ability to learn and view training progress.")), Link(c, "status-angel-wing", c.SystemText("ui.register.entry.help.angel.wing", "Angel Wing"), c.SystemText("ui.register.entry.help.angel.wing.details", "Angel Wing details."))],
-            "Duel" => [Link(c, "status-duel", c.SystemText("ui.register.entry.help.duel", "Duel"), c.SystemText("ui.register.entry.help.duel.input.sequence.reference", "Duel input sequence reference."))],
-            "Slot" => [Link(c, "status-slot", c.SystemText("ui.register.entry.help.slot", "Slot"), c.SystemText("ui.register.entry.help.slot.limit.overview", "Slot limit overview."))],
-            "Blue Magic" => [Link(c, "status-blue-magic", c.SystemText("ui.register.entry.help.blue.magic", "Blue Magic"), c.SystemText("ui.register.entry.help.learned.blue.magic.overview", "Learned Blue Magic overview."))],
-            "Shot" => [Link(c, "status-shot", c.SystemText("ui.register.entry.help.shot", "Shot"), c.SystemText("ui.register.entry.help.ammo.and.shooting.overview", "Ammo and shooting overview."))],
-            _ => []
-        }, LimitOverview, MenuLayout.Character);
-        Add("status-renzokuken", "Limit · Renzokuken", "Auto / Indicator setup and finishing moves.", true, RenzokukenEntries, c => LimitDetails(c, "Renzokuken"), MenuLayout.Character);
-        Add("status-angelo", "Limit · Angelo", "Choose an ability for Angelo to learn.", true, AngeloEntries, c => LimitDetails(c, "Combine"), MenuLayout.Character);
+        Add("status-limit", "Status · Limit Break", "Browse character Limit Break information.", true, LimitOverviewEntries, LimitOverview, MenuLayout.Character);
+        Add("status-renzokuken", "Limit · Renzokuken", "Auto / Indicator setup and finishing moves.", true, RenzokukenEntries, c => LimitDetails(c, BattleLimitFamily.Renzokuken), MenuLayout.Character);
+        Add("status-angelo", "Limit · Angelo", "Choose an ability for Angelo to learn.", true, AngeloEntries, c => LimitDetails(c, BattleLimitFamily.Combine), MenuLayout.Character);
         Add("status-angelo-warning", "Limit · Angelo", "This ability is already learned. Stop the current training?", false, c => [Action(c, "yes", c.SystemText("ui.register.entry.help.yes", "Yes"), c.SystemText("ui.register.entry.help.stop.the.current.training.by.selecting.the.learned", "Stop the current training by selecting the learned ability."), "angelo-learn", c.PendingAngeloMove, c.Character?.Id ?? ""), Action(c, "no", c.SystemText("ui.register.entry.help.no", "No"), c.SystemText("ui.register.entry.help.keep.the.current.training", "Keep the current training."), "angelo-cancel")], c => [c.SystemText("ui.register.details.this.ability.is.already.learned.stop.the.current", "This ability is already learned. Stop the current training?")]);
-        Add("status-angel-wing", "Limit · Angel Wing", "Inspect Angel Wing's separate state.", true, c => c.IsDemo ? [Action(c, "wing", c.SystemText("ui.register.entry.help.angel.wing.preview", "Angel Wing preview"), c.SystemText("ui.register.entry.help.toggle.the.explicit.fixture.mode.no.battle.state", "Toggle the explicit fixture mode; no battle state changes."), "limit-setting", "Angel Wing", LimitCharacter(c, "Combine")?.Id ?? "", LimitCharacter(c, "Combine")?.LimitSettings.GetValueOrDefault("Angel Wing") == "On" ? "Off" : "On")] : [], c => !c.IsDemo ? [c.SystemText("ui.register.details.angel.wing", "Angel Wing"), c.FormatSystemText("ui.register.details.availability", "Availability: {0}", c.LimitAvailabilityText(LimitCharacter(c, "Combine"), "Angel Wing"))] : [c.FormatSystemText("ui.register.details.fixture.mode", "Fixture mode: {0}", c.LimitToggleText(LimitCharacter(c, "Combine"), "Angel Wing")), c.SystemText("ui.register.details.native.story.availability.and.battle.behavior.unsupported", "Native story availability and battle behavior unsupported."), .. Boundary(c)], MenuLayout.Character);
-        Add("status-duel", "Limit · Duel", "Inspect learned Duel moves.", true, c => LimitEntries(c, "Duel"), c => LimitDetails(c, "Duel"), MenuLayout.Character);
-        Add("status-slot", "Limit · Slot", "Inspect Slot magic.", true, c => !c.IsDemo ? LimitEntries(c, "Slot") : [Action(c, "select", c.SystemText("ui.register.entry.help.select", "Select"), c.SystemText("ui.register.entry.help.select.only.the.fixture.preview.no.spell.is", "Select only the fixture preview; no spell is cast."), "slot-select"), Action(c, "do-over", c.SystemText("ui.register.entry.help.do.over", "Do Over"), c.SystemText("ui.register.entry.help.advance.the.deterministic.fixture.preview", "Advance the deterministic fixture preview."), "slot-do-over", target: LimitCharacter(c, "Slot")?.Id ?? "")], c => c.IsDemo ? SlotDetails(c) : LimitDetails(c, "Slot"), MenuLayout.Character);
-        Add("status-blue-magic", "Limit · Blue Magic", "Inspect the explicit learned-skill list.", true, c => LimitEntries(c, "Blue Magic"), c => LimitDetails(c, "Blue Magic"), MenuLayout.Character);
-        Add("status-shot", "Limit · Shot", "Inspect ammo stocks and shot controls.", true, c => LimitEntries(c, "Shot"), c => LimitDetails(c, "Shot"), MenuLayout.Character);
+        Add("status-angel-wing", "Limit · Angel Wing", "Inspect Angel Wing's separate state.", true, c => c.IsDemo ? [Action(c, "wing", c.SystemText("ui.register.entry.help.angel.wing.preview", "Angel Wing preview"), c.SystemText("ui.register.entry.help.toggle.the.explicit.fixture.mode.no.battle.state", "Toggle the explicit fixture mode; no battle state changes."), "limit-setting", "Angel Wing", LimitCharacter(c, BattleLimitFamily.Combine)?.Id ?? "", LimitCharacter(c, BattleLimitFamily.Combine)?.LimitSettings.GetValueOrDefault("Angel Wing") == "On" ? "Off" : "On")] : [], c => !c.IsDemo ? AngelWingDetails(c) : [c.FormatSystemText("ui.register.details.fixture.mode", "Fixture mode: {0}", c.LimitToggleText(LimitCharacter(c, BattleLimitFamily.Combine), "Angel Wing")), c.SystemText("ui.register.details.native.story.availability.and.battle.behavior.unsupported", "Native story availability and battle behavior unsupported."), .. Boundary(c)], MenuLayout.Character);
+        Add("status-duel", "Limit · Duel", "Inspect learned Duel moves.", true, c => LimitEntries(c, BattleLimitFamily.Duel), c => LimitDetails(c, BattleLimitFamily.Duel), MenuLayout.Character);
+        Add("status-slot", "Limit · Slot", "Inspect Slot magic.", true, c => !c.IsDemo ? LimitEntries(c, BattleLimitFamily.Slot) : [Action(c, "select", c.SystemText("ui.register.entry.help.select", "Select"), c.SystemText("ui.register.entry.help.select.only.the.fixture.preview.no.spell.is", "Select only the fixture preview; no spell is cast."), "slot-select"), Action(c, "do-over", c.SystemText("ui.register.entry.help.do.over", "Do Over"), c.SystemText("ui.register.entry.help.advance.the.deterministic.fixture.preview", "Advance the deterministic fixture preview."), "slot-do-over", target: LimitCharacter(c, BattleLimitFamily.Slot)?.Id ?? "")], c => c.IsDemo ? SlotDetails(c) : LimitDetails(c, BattleLimitFamily.Slot), MenuLayout.Character);
+        Add("status-blue-magic", "Limit · Blue Magic", "Inspect the explicit learned-skill list.", true, c => LimitEntries(c, BattleLimitFamily.BlueMagic), c => LimitDetails(c, BattleLimitFamily.BlueMagic), MenuLayout.Character);
+        Add("status-shot", "Limit · Shot", "Inspect ammo stocks and shot controls.", true, c => LimitEntries(c, BattleLimitFamily.Shot), c => LimitDetails(c, BattleLimitFamily.Shot), MenuLayout.Character);
+        foreach (BattleLimitFamily family in MenuLimitFamilies.All.Where(family => MenuLimitFamilies.IsInnate(family)))
+        {
+            string key = MenuLimitFamilies.Key(family);
+            Add(MenuLimitFamilies.Screen(family), "Limit · " + key, "", true, c => LimitEntries(c, family), c => LimitDetails(c, family), MenuLayout.Character);
+        }
 
         Add("gf", "GF", "Choose a Guardian Force.", true, c => c.Data.GuardianForces.Select(g => new MenuEntry(g.Id, g.Name, c.FormatSystemText("ui.register.entry.help.choose.an.ability.for.to.learn", "Choose an ability for {0} to learn.", g.Name), "gf-learn", new MenuAction("select-gf", g.Id))).ToArray(), SelectedGfDetails, MenuLayout.GuardianForceGrid, true, 8);
         Add("gf-learn", "GF · Learn", "Choose an ability to learn or toggle a learned GF passive. AP progress is retained.", true, c => (c.GuardianForce?.LearningChoices ?? []).Select(a => new MenuEntry(a.Id, a.Name, a.IsPassive && a.Learned ? c.FormatSystemText("ui.register.entry.help.passive.preference.template", "{0} Passive preference: {1}{2}", a.Description, (a.PassiveEnabled ? c.SystemText("ui.register.entry.help.on", "On") : c.SystemText("ui.register.entry.help.off", "Off")), (a.PassiveAvailable ? c.SystemText("ui.register.entry.help.gf.available", ". GF available.") : c.SystemText("ui.register.entry.help.unavailable.while.gf.is.ko", ". Unavailable while GF is KO."))) : a.Description, Action: new MenuAction(a.IsPassive && a.Learned ? "gf-passive-toggle" : "gf-learn", a.Id, Value: c.IsDemo ? a.Name : ""), Enabled: !a.Learned || a.IsPassive && !c.IsBattleLearningReview)).ToArray(), GfDetails);
@@ -429,7 +425,7 @@ public static class MenuCatalog
     private static IReadOnlyList<string> CharacterDetails(MenuController c)
     {
         var ch = c.Character;
-        return ch == null ? [c.SystemText("ui.characterdetails.details.character.data.unavailable", "Character data unavailable."), .. Boundary(c)] : [ch.Name, c.FormatSystemText("ui.characterdetails.details.level", "Level {0}", MenuController.Number(ch.Level)), c.FormatSystemText("ui.characterdetails.details.hp", "HP {0}", MenuController.Hp(ch)), c.FormatSystemText("ui.characterdetails.details.exp", "EXP {0}", MenuController.Number(ch.Experience)), c.FormatSystemText("ui.characterdetails.details.next.level", "Next level {0}", MenuController.Number(ch.NextLevelExperience)), c.FormatSystemText("ui.characterdetails.details.weapon", "Weapon: {0}", ch.Weapon), c.FormatSystemText("ui.characterdetails.details.limit.break", "Limit Break: {0}", ch.LimitBreak), c.FormatSystemText("ui.characterdetails.details.commands.template", "Commands: {0}", (ch.Commands.Count == 0 ? c.SystemText("ui.characterdetails.details.unavailable", "Unavailable") : string.Join(" / ", ch.Commands))), c.FormatSystemText("ui.characterdetails.details.conditions.template", "Conditions: {0}", (ch.Conditions.Count == 0 ? c.SystemText("ui.characterdetails.details.unavailable.none.projected", "Unavailable / none projected") : string.Join(" / ", ch.Conditions)))];
+        return ch == null ? [c.SystemText("ui.characterdetails.details.character.data.unavailable", "Character data unavailable."), .. Boundary(c)] : [ch.Name, c.FormatSystemText("ui.characterdetails.details.level", "Level {0}", MenuController.Number(ch.Level)), c.FormatSystemText("ui.characterdetails.details.hp", "HP {0}", MenuController.Hp(ch)), c.FormatSystemText("ui.characterdetails.details.exp", "EXP {0}", MenuController.Number(ch.Experience)), c.FormatSystemText("ui.characterdetails.details.next.level", "Next level {0}", MenuController.Number(ch.NextLevelExperience)), c.FormatSystemText("ui.characterdetails.details.weapon", "Weapon: {0}", ch.Weapon), c.FormatSystemText("ui.characterdetails.details.limit.break", "Limit Break: {0}", StatusLimitTitle(c)), c.FormatSystemText("ui.characterdetails.details.commands.template", "Commands: {0}", (ch.Commands.Count == 0 ? c.SystemText("ui.characterdetails.details.unavailable", "Unavailable") : string.Join(" / ", ch.Commands))), c.FormatSystemText("ui.characterdetails.details.conditions.template", "Conditions: {0}", (ch.Conditions.Count == 0 ? c.SystemText("ui.characterdetails.details.unavailable.none.projected", "Unavailable / none projected") : string.Join(" / ", ch.Conditions)))];
     }
     private static IReadOnlyList<string> Stats(MenuController c)
     {
@@ -503,35 +499,25 @@ public static class MenuCatalog
     }
     private static IReadOnlyList<MenuEntry> RenzokukenEntries(MenuController c)
     {
-        var owner = LimitCharacter(c, "Renzokuken");
+        var owner = LimitCharacter(c, BattleLimitFamily.Renzokuken);
         List<MenuEntry> entries = [];
-        if (c.IsDemo || c.Data.SupportedActions.Contains("limit-setting") && owner?.LimitToggles.ContainsKey("Auto") == true)
+        if (c.IsDemo || owner is not null)
         {
             foreach (string setting in new[] { "Auto", "Indicator" })
             {
                 bool enabled = owner?.LimitToggles.GetValueOrDefault(setting) == true;
-                bool editable = c.IsDemo || setting == "Auto" || owner?.LimitToggles.GetValueOrDefault("Auto") != true;
+                bool canEdit = c.IsDemo || c.Data.SupportedActions.Contains("limit-setting") && owner?.LimitToggles.ContainsKey(setting) == true;
+                bool editable = canEdit && (c.IsDemo || setting == "Auto" || owner?.LimitToggles.GetValueOrDefault("Auto") != true);
                 string help = c.IsDemo ? c.SystemText("ui.renzokukenentries.entry.help.toggle.the.isolated.fixture.option", "Toggle the isolated fixture option.") : setting == "Auto"
                     ? c.SystemText("limit.setting.auto.help", "Automatically time Renzokuken inputs. This also hides the indicator.")
                     : c.SystemText("limit.setting.indicator.help", "Show the Renzokuken timing gauge during manual input.");
-                MenuAction action = new("limit-setting", setting, owner?.Id ?? "", enabled ? "Off" : "On");
-                entries.Add(new MenuEntry(setting, c.FormatSystemText("limit.setting.summary", "{0}   {1}", c.LimitSettingLabel(setting), c.LimitToggleText(owner, setting)), help, Action: action, Enabled: editable));
+                MenuAction? action = canEdit ? new("limit-setting", setting, owner?.Id ?? "", enabled ? "Off" : "On") : null;
+                entries.Add(new MenuEntry(setting, c.FormatSystemText("limit.setting.summary", "{0}   {1}", c.LimitSettingLabel(setting), c.LimitToggleText(owner, setting)), help, Action: action, Enabled: !canEdit || editable));
             }
         }
-        entries.AddRange(c.IsDemo ? LimitEntries(c, "Renzokuken") : (owner?.LimitMoves ?? []).Select(move => new MenuEntry(move.Id, move.Name, move.Description)));
+        entries.AddRange(c.IsDemo ? LimitEntries(c, BattleLimitFamily.Renzokuken) : VisibleLimitMoves(c, owner).Select(move => new MenuEntry(move.Id, move.Name, move.Description)));
         return entries;
     }
-
-    private static string? LimitFamily(MenuCharacter? character) => character?.NativeLimitCommand switch
-    {
-        5 => "Renzokuken",
-        11 => "Duel",
-        14 => "Shot",
-        15 => "Blue Magic",
-        16 => "Slot",
-        19 => "Combine",
-        _ => character?.LimitBreak
-    };
 
     private static IReadOnlyList<string> LimitOverview(MenuController c)
     {
@@ -540,48 +526,65 @@ public static class MenuCatalog
         {
             return [c.FormatSystemText("ui.limitoverview.details.limit", "Limit: {0}", owner?.LimitBreak ?? c.SystemText("ui.limitoverview.value.unavailable", "Unavailable")), c.SystemText("ui.limitoverview.details.learned.moves.limit.conditions.require.native.data", "Learned moves / limit conditions require native data."), .. Boundary(c)];
         }
-        return [c.FormatSystemText("ui.limitoverview.details.limit", "Limit: {0}", owner?.LimitBreak ?? c.SystemText("ui.limitoverview.value.unavailable", "Unavailable")), .. owner?.LimitSettings.Select(setting => $"{setting.Key}: {setting.Value}") ?? [], .. owner?.LimitMoves.Select(move => $"{move.Name}   {(move.Learned == true ? owner.NativeLimitCommand is 5 or 14 ? "Available" : "Learned" : move.Learned == false ? "--" : "Unavailable")}") ?? []];
+        return [c.FormatSystemText("ui.limitoverview.details.limit", "Limit: {0}", StatusLimitTitle(c)), .. LimitOwners(c).SelectMany(owner => VisibleLimitMoves(c, owner).Select(move => move.Name))];
     }
 
-    private static MenuCharacter? LimitCharacter(MenuController c, string family) => LimitFamily(c.Character) == family ? c.Character : c.IsDemo ? c.Data.Characters.FirstOrDefault(ch => ch.LimitBreak == family) : c.Character;
-    private static IReadOnlyList<MenuEntry> LimitEntries(MenuController c, string family, bool learn = false)
+    internal static MenuCharacter? LimitCharacter(MenuController c, BattleLimitFamily? family)
+    {
+        if (family is null)
+        {
+            return null;
+        }
+        MenuCharacter? owner = LimitOwners(c).FirstOrDefault(source => MenuLimitFamilies.Resolve(source) == family);
+        if (owner is null && family == BattleLimitFamily.AngelWing)
+        {
+            owner = LimitOwners(c).FirstOrDefault(source => MenuLimitFamilies.Resolve(source) == BattleLimitFamily.Combine && (c.IsDemo || source.LimitAvailability.GetValueOrDefault("Angel Wing")));
+        }
+        return owner ?? (c.IsDemo ? c.Data.Characters.FirstOrDefault(source => MenuLimitFamilies.Resolve(source) == (family == BattleLimitFamily.AngelWing ? BattleLimitFamily.Combine : family)) : null);
+    }
+
+    private static IReadOnlyList<MenuEntry> LimitEntries(MenuController c, BattleLimitFamily family, bool learn = false)
     {
         var owner = LimitCharacter(c, family);
-        return (owner?.LimitMoves ?? []).Select(move => new MenuEntry(move.Id, $"{move.Name}   {(move.Stock.HasValue ? "×" + move.Stock : move.LearningProgress.HasValue ? move.LearningProgress + "%" : move.Learned == true ? "Learned" : move.Learned == false ? "--" : "?")}", move.Description, Action: learn ? new MenuAction("limit-setting", "Learning", owner?.Id ?? "", move.Name) : null)).ToArray();
+        return VisibleLimitMoves(c, owner).Select(move => new MenuEntry(move.Id, !c.IsDemo ? move.Stock.HasValue ? $"{move.Name}   ×{move.Stock}" : move.Name : $"{move.Name}   {(move.Stock.HasValue ? "×" + move.Stock : move.LearningProgress.HasValue ? move.LearningProgress + "%" : move.Learned == true ? "Learned" : move.Learned == false ? "--" : "?")}", move.Description, Action: learn ? new MenuAction("limit-setting", "Learning", owner?.Id ?? "", move.Name) : null)).ToArray();
     }
     private static IReadOnlyList<MenuEntry> AngeloEntries(MenuController c)
     {
         if (c.IsDemo)
         {
-            return LimitEntries(c, "Combine", learn: true);
+            return LimitEntries(c, BattleLimitFamily.Combine, learn: true);
         }
-        MenuCharacter? owner = LimitCharacter(c, "Combine");
-        if (LimitFamily(owner) != "Combine")
+        MenuCharacter? owner = LimitCharacter(c, BattleLimitFamily.Combine);
+        if (MenuLimitFamilies.Resolve(owner) != BattleLimitFamily.Combine)
         {
             return [];
         }
-        return (owner?.LimitMoves ?? []).Where(move => move.Learned == true || move.TrainingAvailable != false).Select(move => new MenuEntry(move.Id, move.Name, move.Description, Action: c.Data.SupportedActions.Contains("angelo-learn") && (move.TrainingAvailable == true || move.Learned == true) ? new MenuAction(move.Learned == true ? "angelo-confirm" : "angelo-learn", move.Id, owner?.Id ?? "") : null, Enabled: move.TrainingAvailable == true || move.Learned == true)).ToArray();
+        return VisibleLimitMoves(c, owner).Select(move => new MenuEntry(move.Id, move.Name, move.Description, Action: c.Data.SupportedActions.Contains("angelo-learn") && (move.TrainingAvailable == true || move.Learned == true) ? new MenuAction(move.Learned == true ? "angelo-confirm" : "angelo-learn", move.Id, owner?.Id ?? "") : null, Enabled: move.TrainingAvailable == true || move.Learned == true)).ToArray();
     }
-    private static IReadOnlyList<string> LimitDetails(MenuController c, string family)
+    private static IReadOnlyList<string> LimitDetails(MenuController c, BattleLimitFamily family)
     {
         var owner = LimitCharacter(c, family);
-        var move = owner?.LimitMoves.FirstOrDefault(m => m.Id == c.SelectedEntry?.Id) ?? owner?.LimitMoves.FirstOrDefault();
+        var move = VisibleLimitMoves(c, owner).FirstOrDefault(m => m.Id == c.SelectedEntry?.Id);
         if (!c.IsDemo)
         {
-            if (family == "Renzokuken" && c.SelectedEntry is { Action.Kind: "limit-setting" } option)
+            if (family == BattleLimitFamily.Renzokuken && c.SelectedEntry is { Action.Kind: "limit-setting" } option)
             {
                 return [option.Help];
             }
+            if (family == BattleLimitFamily.Renzokuken && c.SelectedEntry?.Id is "Auto" or "Indicator")
+            {
+                return new[] { "Auto", "Indicator" }.Select(setting => c.FormatSystemText("limit.setting.detail", "{0}: {1}", c.LimitSettingLabel(setting), c.LimitToggleText(owner, setting))).ToArray();
+            }
             if (move is null)
             {
-                return LimitOverview(c);
+                return [c.SystemText("status.limit.no-known-techniques", "No known techniques.")];
             }
             List<string> details = [move.Name, move.Description, $"{(owner?.NativeLimitCommand is 5 or 14 ? "Available" : "Learned")}: {(move.Learned.HasValue ? move.Learned.Value ? "Yes" : "No" : "Unavailable")}"];
             if (move.Stock is int stock)
             {
                 details.Add(c.FormatSystemText("ui.limitdetails.details.ammo.stock", "Ammo stock: {0}", stock));
             }
-            if (family == "Renzokuken" && !c.Data.SupportedActions.Contains("limit-setting"))
+            if (family == BattleLimitFamily.Renzokuken && !c.Data.SupportedActions.Contains("limit-setting"))
             {
                 foreach (string setting in new[] { "Auto", "Indicator" })
                 {
@@ -594,7 +597,7 @@ public static class MenuCatalog
     }
     private static IReadOnlyList<string> SlotDetails(MenuController c)
     {
-        var owner = LimitCharacter(c, "Slot");
+        var owner = LimitCharacter(c, BattleLimitFamily.Slot);
         var index = int.TryParse(owner?.LimitSettings.GetValueOrDefault("Preview index"), out var preview) ? preview : 0;
         var spell = owner is { SlotPreview.Count: > 0 } ? owner.SlotPreview[index % owner.SlotPreview.Count] : "Unavailable";
         return [owner?.Name ?? c.SystemText("ui.slotdetails.details.unavailable", "Unavailable"), c.FormatSystemText("ui.slotdetails.details.spell.preview.template", "Spell preview: {0}", spell), c.SystemText("ui.slotdetails.details.select.accepts.the.fixture.preview", "Select accepts the fixture preview."), c.SystemText("ui.slotdetails.details.do.over.cycles.explicit.fixture.choices", "Do Over cycles explicit fixture choices."), c.SystemText("ui.slotdetails.details.native.random.draws.and.battle.casting.unsupported", "Native random draws and battle casting unsupported."), .. Boundary(c)];
@@ -606,20 +609,11 @@ public static class MenuCatalog
             return null;
         }
         var family = LimitFamilyForScreen(screenId);
-        var character = c.Data.Characters.FirstOrDefault(ch => ch.LimitBreak == family);
+        var character = LimitCharacter(c, family);
         return character == null ? null : new MenuAction("select-character", character.Id);
     }
-    internal static string? LimitFamilyForScreen(string screenId)
+    internal static BattleLimitFamily? LimitFamilyForScreen(string screenId)
     {
-        return screenId switch
-        {
-            "status-renzokuken" => "Renzokuken",
-            "status-angelo" or "status-angel-wing" => "Combine",
-            "status-duel" => "Duel",
-            "status-slot" => "Slot",
-            "status-blue-magic" => "Blue Magic",
-            "status-shot" => "Shot",
-            _ => null
-        };
+        return MenuLimitFamilies.ForScreen(screenId);
     }
 }

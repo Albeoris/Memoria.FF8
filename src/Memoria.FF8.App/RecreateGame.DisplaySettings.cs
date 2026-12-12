@@ -12,7 +12,7 @@ internal sealed partial class RecreateGame
     private bool CanAdvanceBattleRenderPhase => fieldEditor?.Paused != true && !focusPaused && !discardFocusElapsed && !updateSave.Paused && !userPaused && !dialogContext.IsBusy && !dialogInputBlocked && pendingCapture is null && battleEntryTransition is null && !capturingControls && !fieldFaulted && !KnownScanReviewOwnsInput && autoPlay?.Paused != true;
 
     private bool HostMenuOpen => saveMenu.IsOpen || crossoverSetup is not null;
-    private bool UsesFf8MenuFrameLimit => HostMenuOpen || startup.Active || session.State.Scene == SceneKind.Title || gameMenus?.IsOpen == true || battleDebug is not null || world?.ActiveTripleTriad is not null;
+    private bool UsesFf8MenuFrameLimit => HostMenuOpen || playerMenuTransition is not null || startup.Active || session.State.Scene == SceneKind.Title || gameMenus?.IsOpen == true || battleDebug is not null || world?.ActiveTripleTriad is not null;
 
     private void ApplyDisplaySettings()
     {
@@ -60,7 +60,7 @@ internal sealed partial class RecreateGame
         {
             updated = true;
             UpdateGameFrame(new GameTime(presentationTiming.SimulationTotal, step, gameTime.IsRunningSlowly));
-            return pendingBattleNative is null && battleEntryTransition is null && pendingCapture is null && !playerLoadTransition.Active && !chocoboJourneyActive;
+            return pendingBattleNative is null && battleEntryTransition is null && pendingCapture is null && playerMenuTransition is null && !playerLoadTransition.Active && !chocoboJourneyActive;
         });
         if (pendingBattleNative is null && ((updated && !battlePresentationUpdated) || !CanAdvanceBattleRenderPhase))
         {

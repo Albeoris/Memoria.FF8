@@ -961,7 +961,7 @@ Si falló la recuperación de la actualización, conserva la carpeta .memoria-up
     <value>Instalación del juego</value>
   </data>
   <data name="Ff7.LayoutReady" xml:space="preserve">
-    <value>Estructura de recursos detectada: {0}. Ya puedes iniciar FFVII en modo experimental.</value>
+    <value>Idioma de los recursos: {0}. FFVII está listo para iniciarse en modo experimental.</value>
   </data>
   <data name="Ff7.NewWorld" xml:space="preserve">
     <value>UN NUEVO MUNDO POR EXPLORAR</value>
@@ -994,7 +994,7 @@ Si falló la recuperación de la actualización, conserva la carpeta .memoria-up
     <value>Iniciar FFVII en modo de depuración</value>
   </data>
   <data name="Ff7.SteamRequirements" xml:space="preserve">
-    <value>Usa la versión actual de Steam (aplicación 3837340) o la de GOG. La versión de Steam de 2013 (aplicación 39140) no es compatible.</value>
+    <value>Usa la versión actual de Steam (aplicación 3837340) o GOG, o Steam 2013 en inglés (aplicación 39140).</value>
   </data>
   <data name="Ff7.Unavailable" xml:space="preserve">
     <value>Los recursos configurados no están disponibles: {0}</value>

@@ -66,7 +66,7 @@ public sealed partial class BattleSession
 
     private bool CanSelectGuardianFormInnateAction(BattleCombatant actor, BattleGuardianFormState form, BattleGuardianFormActionBinding binding, BattleActionDefinition action)
     {
-        if (!action.Available || binding.OncePerInvocation && form.UsedActions.Contains(binding.Action) || binding.RequiresGrounded && HasNativeFloat(NativeBattleStatusBits(actor)) || binding.RequiresFullAtb && !actor.IsReady)
+        if (!action.Available || binding.OncePerInvocation && form.UsedActions.Contains(binding.Action) || binding.RequiresGrounded && HasNativeFloat(NativeBattleStatusBits(actor)) || binding.RequiresFullAtb && !IsReadyForCommand(actor))
         {
             return false;
         }

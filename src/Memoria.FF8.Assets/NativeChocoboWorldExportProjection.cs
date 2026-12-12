@@ -43,6 +43,11 @@ public static partial class NativeChocoboWorldExportProjection
 
     public static void InitializeChannels(ReadOnlySpan<byte> image, Span<byte> animation)
     {
+        InitializeChannels(image, animation, display: null);
+    }
+
+    internal static void InitializeChannels(ReadOnlySpan<byte> image, Span<byte> animation, ChocoboWorldDisplayData? display)
+    {
         if (image.Length != 512 || animation.Length != 128)
         {
             throw new ArgumentException("Expected a complete companion image and eight animation channels.");
@@ -57,46 +62,46 @@ public static partial class NativeChocoboWorldExportProjection
         {
             case 1:
                 int facing = image[15] + 1;
-                Set(animation, TravelBank, Travel, 0, facing, facing);
-                Set(animation, TravelBank, Travel, 1, 15, 15);
-                Set(animation, TravelBank, Travel, 2, 16, 16);
+                Set(animation, display, TravelBank, 0, facing, facing);
+                Set(animation, display, TravelBank, 1, 15, 15);
+                Set(animation, display, TravelBank, 2, 16, 16);
                 break;
             case 2:
-                (int main, int overlay) = EventClips(image[48], step, image[55]);
-                Set(animation, EventBank, Events, 0, main, step == 0 ? 1 : 0);
-                Set(animation, EventBank, Events, 1, overlay, 0);
+                (int main, int overlay) = EventClips(display, image[48], step, image[55]);
+                Set(animation, display, EventBank, 0, main, step == 0 ? 1 : 0);
+                Set(animation, display, EventBank, 1, overlay, 0);
                 break;
             case 3:
-                SetBattle(animation, step, image[54], image[509]);
+                SetBattle(animation, display, step, image[54], image[509]);
                 break;
             case 4:
             case 5:
             case 6:
-                SetStatus(animation, image[54], image[0], image[7]);
+                SetStatus(animation, display, image[54], image[0], image[7]);
                 break;
             case 7:
-                Set(animation, TravelBank, Travel, 0, 3, 3);
-                Set(animation, TravelBank, Travel, 1, 15, 15);
+                Set(animation, display, TravelBank, 0, 3, 3);
+                Set(animation, display, TravelBank, 1, 15, 15);
                 break;
             case >= 8 and <= 16:
                 int rest = step == 1 ? 14 : phase - 3;
                 int background = phase is 8 or 12 ? 17 : 18;
-                Set(animation, TravelBank, Travel, 0, rest, rest);
+                Set(animation, display, TravelBank, 0, rest, rest);
                 if (step == 1)
                 {
-                    Set(animation, TravelBank, Travel, 1, 15, 15);
+                    Set(animation, display, TravelBank, 1, 15, 15);
                 }
-                Set(animation, TravelBank, Travel, 2, background, background);
+                Set(animation, display, TravelBank, 2, background, background);
                 break;
             case 17:
-                Set(animation, MedalBank, Medal, 0, 1, 1);
+                Set(animation, display, MedalBank, 0, 1, 1);
                 break;
             case 20:
-                Set(animation, StatusBank, Status, 0, 30, 30);
+                Set(animation, display, StatusBank, 0, 30, 30);
                 break;
             case 21:
-                Set(animation, BattleBank, Battle, 0, 53, 0);
-                Set(animation, BattleBank, Battle, 1, 54, 0);
+                Set(animation, display, BattleBank, 0, 53, 0);
+                Set(animation, display, BattleBank, 1, 54, 0);
                 break;
             default:
                 throw new NotSupportedException($"The Classic companion has no supported presentation for phase {phase}.");
@@ -119,7 +124,7 @@ public static partial class NativeChocoboWorldExportProjection
         }
     }
 
-    private static void SetBattle(Span<byte> animation, int step, int savedEnemyClip, int flags)
+    private static void SetBattle(Span<byte> animation, ChocoboWorldDisplayData? display, int step, int savedEnemyClip, int flags)
     {
         int enemyClass = (flags & 4) != 0 ? 4 : (flags & 8) != 0 ? 5 : flags & 3;
         int idleEnemy = savedEnemyClip is 8 or 14 or 20 or 26 or 32 or 38 ? savedEnemyClip : 8 + enemyClass * 6;
@@ -144,13 +149,13 @@ public static partial class NativeChocoboWorldExportProjection
             _ => (idleEnemy, idleEnemy)
         };
         int badge = step is >= 15 and <= 18 ? 50 : step is >= 9 and <= 14 ? 51 : 0;
-        Set(animation, BattleBank, Battle, 0, boko, nextBoko);
-        Set(animation, BattleBank, Battle, 1, enemy, nextEnemy);
-        Set(animation, BattleBank, Battle, 2, badge, badge);
-        Set(animation, BattleBank, Battle, 3, 1, 1);
+        Set(animation, display, BattleBank, 0, boko, nextBoko);
+        Set(animation, display, BattleBank, 1, enemy, nextEnemy);
+        Set(animation, display, BattleBank, 2, badge, badge);
+        Set(animation, display, BattleBank, 3, 1, 1);
     }
 
-    private static void SetStatus(Span<byte> animation, int page, int flags, int moveRange)
+    private static void SetStatus(Span<byte> animation, ChocoboWorldDisplayData? display, int page, int flags, int moveRange)
     {
         (int main, int overlay) = page switch
         {
@@ -163,11 +168,11 @@ public static partial class NativeChocoboWorldExportProjection
             6 => (11 + moveRange, 0),
             _ => throw new InvalidDataException("The saved Chocobo World status page is outside the Classic range.")
         };
-        Set(animation, StatusBank, Status, 0, main, main);
-        Set(animation, StatusBank, Status, 1, overlay, overlay);
+        Set(animation, display, StatusBank, 0, main, main);
+        Set(animation, display, StatusBank, 1, overlay, overlay);
     }
 
-    private static (int Main, int Overlay) EventClips(int kind, int step, int scene)
+    private static (int Main, int Overlay) EventClips(ChocoboWorldDisplayData? display, int kind, int step, int scene)
     {
         if (step == 0 || step == 7)
         {
@@ -176,6 +181,10 @@ public static partial class NativeChocoboWorldExportProjection
         if (kind == 5 && step is 2 or 3 or 5)
         {
             return (14, 0);
+        }
+        if (display is not null)
+        {
+            return display.EventClips(kind, scene);
         }
         ReadOnlySpan<byte> script = kind switch
         {
@@ -201,23 +210,40 @@ public static partial class NativeChocoboWorldExportProjection
         return (script[index], script[index + 1]);
     }
 
-    private static void Set(Span<byte> animation, uint resource, ReadOnlySpan<InitialClip> clips, int channel, int clip, int next)
+    private static void Set(Span<byte> animation, ChocoboWorldDisplayData? display, uint resource, int channel, int clip, int next)
     {
         if (clip == 0)
         {
             return;
         }
+        Span<byte> record = animation.Slice(channel * ChannelSize, ChannelSize);
+        BinaryPrimitives.WriteUInt32LittleEndian(record, resource);
+        record[8] = (byte)next;
+        if (display is not null)
+        {
+            if (!NativeChocoboWorldAnimationState.StartChannel(record, display.Bank(resource), clip))
+            {
+                throw new InvalidDataException($"Invalid companion animation clip {clip}.");
+            }
+            return;
+        }
+        ReadOnlySpan<InitialClip> clips = resource switch
+        {
+            MedalBank => Medal,
+            BattleBank => Battle,
+            EventBank => Events,
+            StatusBank => Status,
+            TravelBank => Travel,
+            _ => throw new InvalidDataException($"Unknown Classic companion animation bank {resource:X8}.")
+        };
         foreach (InitialClip initial in clips)
         {
             if (initial.Clip != clip)
             {
                 continue;
             }
-            Span<byte> record = animation.Slice(channel * ChannelSize, ChannelSize);
-            BinaryPrimitives.WriteUInt32LittleEndian(record, resource);
             BinaryPrimitives.WriteUInt16LittleEndian(record[4..], initial.FrameId);
             BinaryPrimitives.WriteUInt16LittleEndian(record[6..], initial.NextWord);
-            record[8] = (byte)next;
             record[9] = initial.Frames;
             record[10] = initial.Hold;
             record[11] = initial.Clip;

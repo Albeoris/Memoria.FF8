@@ -17,13 +17,14 @@ internal static class ModWorkspaceInput
 
         string screen = menu.ScreenId;
         bool editing = menu.IsModSearchEditing;
-        int modalVersion = menu.SettingsModalVersion;
-        bool CanDispatch() => menu.IsOpen && menu.ScreenId == screen && menu.IsModSearchEditing == editing && menu.SettingsModalVersion == modalVersion;
+        MenuNavigationOwner navigationOwner = MenuNavigationOwner.Capture(menu);
+        bool CanDispatch() => menu.IsOpen && navigationOwner.OwnsInput(menu);
 
         void SuppressInputOnOwnershipChange()
         {
             if (!CanDispatch())
             {
+                navigationOwner.SuppressHeldNavigationOnChange(menu, keyboard);
                 keyboard.SuppressHeldUiInput();
             }
         }
@@ -75,7 +76,7 @@ internal static class ModWorkspaceInput
         }
         if (CanDispatch())
         {
-            menu.NavigateHorizontal(input.MenuHorizontal, keyboard.MenuHorizontalPressed, keyboard.MenuHorizontalHeld, keyboard.SampleTime, sliderInputFrame);
+            menu.NavigateHorizontal(input, keyboard, sliderInputFrame);
             SuppressInputOnOwnershipChange();
         }
         if (input.MenuPage != 0)

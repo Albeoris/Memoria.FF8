@@ -13,15 +13,28 @@ namespace Memoria.FF8.App.Tests;
 public sealed class JunctionDashboardInteractionTests
 {
     [Theory]
-    [InlineData(GameDataEdition.Classic)]
-    [InlineData(GameDataEdition.Remastered)]
-    public void CommittedGuardianJunctionPlaysTheInstalledEffect(GameDataEdition edition)
+    [MemberData(nameof(InstalledJunctionLayouts))]
+    public void CommittedGuardianJunctionPlaysTheInstalledEffect(GameDataEdition edition, int layoutValue)
     {
+        JunctionMenuLayout layout = (JunctionMenuLayout)layoutValue;
+        Assert.True(layout is JunctionMenuLayout.Classic or JunctionMenuLayout.Dashboard, $"Add a public-input driver for Junction layout {layout}.");
         string? directory = edition == GameDataEdition.Classic ? TestResources.GameDirectory : Environment.GetEnvironmentVariable("MEMORIA_FF8_REMASTERED_DIR");
         Assert.SkipUnless(Directory.Exists(directory), "Set MEMORIA_FF8_REMASTERED_DIR to the installed Remastered resources.");
         using Fixture fixture = new(gameDirectory: directory);
         fixture.Vitals = fixture.Vitals.AcquireGuardianForce(1);
         fixture.Refresh();
+        fixture.Menu.Presentation = MenuPresentation.Classic;
+        fixture.Menu.ConnectPreferences(() => new UiPreferences { CustomJunctionLayout = layout });
+        fixture.Menu.Open();
+        fixture.Menu.SelectEntry("main", "junction");
+        fixture.Menu.Navigate(MenuInput.Confirm);
+        fixture.Menu.ChooseCharacter("character-0");
+        if (layout == JunctionMenuLayout.Classic)
+        {
+            fixture.Menu.Navigate(MenuInput.Confirm);
+            fixture.Menu.Navigate(MenuInput.Confirm);
+            Assert.Equal("junction-gf", fixture.Menu.ScreenId);
+        }
 
         Assert.Equal(edition, fixture.Edition);
         Assert.Equal(32u, new NativeMusicCatalog(directory!).MenuSound((int)MenuSound.Junction));
@@ -29,10 +42,11 @@ public sealed class JunctionDashboardInteractionTests
         PcmMixer mixer = new();
         using FieldAudioPresentation audio = new(directory!, "") { OutputFactory = () => new(mixer) };
         List<MenuSound> cues = [];
+        string screen = layout == JunctionMenuLayout.Classic ? "junction-gf" : "junction-dashboard";
+        fixture.Menu.SelectEntry(screen, layout == JunctionMenuLayout.Classic ? "gf-1" : "gf-portrait-gf-1");
         fixture.Menu.SoundRequested += cues.Add;
         fixture.Menu.SoundRequested += audio.PlayUiSound;
-
-        fixture.Preview("gf-portrait-gf-1");
+        fixture.Menu.BuildView();
         Assert.Empty(cues);
         Assert.Equal(0, audio.SoundVoiceCount);
 
@@ -49,7 +63,8 @@ public sealed class JunctionDashboardInteractionTests
         cues.Clear();
         UiView view = fixture.Menu.BuildView();
         view.Resize(1280, 720);
-        UiRect guardian = Descendants(view.Root).Single(element => element.Id == "gf-portrait-gf-1").Bounds;
+        string control = layout == JunctionMenuLayout.Classic ? "classic-junction-choice-1" : "gf-portrait-gf-1";
+        UiRect guardian = Descendants(view.Root).Single(element => element.Id == control).Bounds;
         float x = guardian.X + guardian.Width / 2;
         float y = guardian.Y + guardian.Height / 2;
         view.Pointer(x, y, true);
@@ -58,6 +73,8 @@ public sealed class JunctionDashboardInteractionTests
         Assert.Equal(MenuSound.Junction, Assert.Single(cues));
         Assert.DoesNotContain("gf-1", fixture.Menu.Character!.GuardianForceIds);
     }
+
+    public static IEnumerable<object[]> InstalledJunctionLayouts() => Enum.GetValues<GameDataEdition>().SelectMany(edition => Enum.GetValues<JunctionMenuLayout>().Select(layout => new object[] { edition, (int)layout }));
 
     [Fact]
     public void UnappliedJunctionPlaysTheErrorCue()

@@ -166,7 +166,7 @@ internal sealed partial class NativeTutorialPlayer : INativeTutorialPresentation
             switch (opcode)
             {
                 case 1:
-                    NativeTutorialMenuStep step = steps[pc];
+                    NativeTutorialMenuStep step = ResolveStatusLessonStep(steps[pc]);
                     if (!inputPrepared || Menu.ScreenId != step.ScreenId || step.EntryId is string target && Menu.SelectedEntry?.Id != target)
                     {
                         PrepareMenuInput(step);
@@ -305,6 +305,7 @@ internal sealed partial class NativeTutorialPlayer : INativeTutorialPresentation
                 Menu.Navigate(MenuInput.Cancel);
                 break;
         }
+        FocusStatusLessonFinisher(step);
         UpdateMessage();
     }
 
