@@ -538,6 +538,8 @@ public static partial class SystemTextCatalog
         defaults["model.import.existing-replacements"] = "{0} selected replacement files already exist. Unselected files and package settings will be retained.";
         defaults["model.import.frame-sampling"] = "{0} / {1} / {2}: edited interpolation or keys between native frames will be sampled on the native frame grid; between-frame curves are not preserved by the native clip format.";
         defaults["model.import.geometry-suffix"] = " / geometry";
+        defaults["model.import.extended-field-joints"] = "{0} · {1} native joints matched, {2} additional joints";
+        defaults["model.import.spring-geometry"] = "{0} · These springs require the imported geometry.";
         defaults["model.import.joint-count-changed"] = "{0}: native joint count changed from {1} to {2}.";
         defaults["model.import.map-identity"] = "The GLB has no preserved logical model identity. Explicitly map its single model and clip slots to {0}?";
         defaults["model.import.map-target"] = "Map GLB target";

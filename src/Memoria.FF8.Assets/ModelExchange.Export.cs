@@ -119,8 +119,8 @@ public static partial class ModelExchange
             textures.Add(new JsonObject { ["source"] = index, ["sampler"] = 0 });
         }
         Matrix4x4[] global = Globals(model.Bones);
-        int[] jointBones = Enumerable.Range(0, model.Bones.Count).Where(index => model.Bones[index].IsJoint).ToArray();
-        Dictionary<int, int> jointSlots = jointBones.Select((bone, slot) => (bone, slot)).ToDictionary(value => value.bone, value => value.slot);
+        bool linked = model.Kind == "assembly" && model.ExchangeManifest is not null;
+        int[] allJoints = Enumerable.Range(0, model.Bones.Count).Where(index => model.Bones[index].IsJoint).ToArray();
         List<int> roots = Enumerable.Range(0, model.Bones.Count).Where(index => model.Bones[index].Parent < 0).ToList();
         foreach (EditableMesh mesh in model.Meshes)
         {
@@ -157,8 +157,8 @@ public static partial class ModelExchange
             JsonObject node = new() { ["name"] = mesh.Name, ["mesh"] = meshes.Count, ["extras"] = new JsonObject { ["memoria_native_part"] = mesh.NativePart, ["memoria_native_material"] = mesh.NativeMaterial, ["memoria_native_texture"] = mesh.NativeTexture, ["memoria_target"] = mesh.ObjectTarget, ["memoria_rig"] = mesh.RigId } };
             if (mesh.Skinned)
             {
-                jointBones = Enumerable.Range(0, model.Bones.Count).Where(index => model.Bones[index].IsJoint && (mesh.RigId is null || model.Bones[index].RigId == mesh.RigId)).ToArray();
-                jointSlots = jointBones.Select((bone, slot) => (bone, slot)).ToDictionary(value => value.bone, value => value.slot);
+                int[] jointBones = linked && mesh.RigId is not null ? allJoints.Where(index => model.Bones[index].RigId == mesh.RigId).ToArray() : allJoints;
+                Dictionary<int, int> jointSlots = jointBones.Select((bone, slot) => (bone, slot)).ToDictionary(value => value.bone, value => value.slot);
                 attributes["JOINTS_0"] = IntegerAccessor(mesh.Vertices.SelectMany(vertex => Enumerable.Range(0, 4).Select(slot => vertex.Weights[slot] == 0 ? 0 : jointSlots[(int)vertex.Joints[slot]])).ToArray(), 4, true);
                 attributes["WEIGHTS_0"] = Accessor(mesh.Vertices.SelectMany(vertex => new[] { vertex.Weights.X, vertex.Weights.Y, vertex.Weights.Z, vertex.Weights.W }).ToArray(), 4);
                 float[] matrices = jointBones.SelectMany(bone =>
@@ -168,7 +168,7 @@ public static partial class ModelExchange
                 }).ToArray();
                 node["skin"] = skins.Count;
                 JsonObject skin = new() { ["joints"] = JsonSerializer.SerializeToNode(jointBones), ["inverseBindMatrices"] = Accessor(matrices, 16) };
-                if (mesh.RigId is not null)
+                if (linked && mesh.RigId is not null)
                 {
                     skin["skeleton"] = Enumerable.Range(0, model.Bones.Count).First(index => model.Bones[index].RigId == mesh.RigId && model.Bones[index].Parent < 0);
                 }
@@ -197,15 +197,19 @@ public static partial class ModelExchange
         }
         // Unused skins deliberately identify clip-only joint hierarchies to Blender.
         // The installed importer creates armatures from skins even without mesh users.
-        foreach (string rig in model.Bones.Where(bone => bone.IsJoint && bone.RigId is not null).Select(bone => bone.RigId!).Distinct(StringComparer.Ordinal))
+        foreach (var group in allJoints.GroupBy(index => linked ? model.Bones[index].RigId : null))
         {
-            if (model.Meshes.Any(mesh => mesh.Skinned && mesh.RigId == rig))
+            if (model.Meshes.Any(mesh => mesh.Skinned && (!linked || mesh.RigId == group.Key)))
             {
                 continue;
             }
-            int[] rigJoints = Enumerable.Range(0, model.Bones.Count).Where(index => model.Bones[index].IsJoint && model.Bones[index].RigId == rig).ToArray();
-            int rigRoot = Enumerable.Range(0, model.Bones.Count).First(index => model.Bones[index].RigId == rig && model.Bones[index].Parent < 0);
-            skins.Add(new JsonObject { ["name"] = rig, ["skeleton"] = rigRoot, ["joints"] = JsonSerializer.SerializeToNode(rigJoints) });
+            JsonObject skin = new() { ["joints"] = JsonSerializer.SerializeToNode(group.ToArray()) };
+            if (group.Key is string rig)
+            {
+                skin["name"] = rig;
+                skin["skeleton"] = Enumerable.Range(0, model.Bones.Count).First(index => model.Bones[index].RigId == rig && model.Bones[index].Parent < 0);
+            }
+            skins.Add(skin);
         }
         foreach (EditableAnimation animation in model.Animations.Where(animation => animation.Channels.Count != 0))
         {

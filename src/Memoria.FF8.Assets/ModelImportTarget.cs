@@ -11,7 +11,7 @@ public sealed record ModelImportTarget(int Version, string ModelId, string Mode,
 
     public void Validate()
     {
-        if (Version is not (1 or 2))
+        if (Version is not (1 or 2 or 3))
         {
             throw new InvalidDataException($"Unsupported model import metadata version {Version}.");
         }
@@ -19,10 +19,11 @@ public sealed record ModelImportTarget(int Version, string ModelId, string Mode,
         {
             throw new InvalidDataException("Model import metadata contains an unsupported model address or clip bank.");
         }
-        if (Version == 2 && (Mode != "geometry" || !ModelId.StartsWith("field/", StringComparison.Ordinal) || FieldRestRotation is not (LocalRotationDelta or RequireReplacementClips)) ||
-            Version == 1 && FieldRestRotation is not null)
+        if (Version >= 2 && (Mode != "geometry" || !ModelId.StartsWith("field/", StringComparison.Ordinal)) ||
+            Version == 2 && FieldRestRotation is null ||
+            FieldRestRotation is not null && (Version == 1 || FieldRestRotation is not (LocalRotationDelta or RequireReplacementClips)))
         {
-            throw new InvalidDataException("Edited field rest rotations require version 2 geometry metadata with an explicit stock clip policy.");
+            throw new InvalidDataException("Extended rigs and edited rest policies require a field geometry destination. Version 2 requires a stock clip policy.");
         }
         if (Mode == "clip")
         {

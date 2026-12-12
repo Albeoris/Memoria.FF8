@@ -91,6 +91,24 @@ internal static class ModelModAnimationConverter
 
     public static FieldModel ToField(EditableModel edited, FieldModel model)
     {
+        bool extended = edited.ImportTarget?.Version == 3;
+        if (extended)
+        {
+            for (int bone = 0; bone < model.Bones.Count; bone++)
+            {
+                if (bone >= edited.Bones.Count || !edited.Bones[bone].IsJoint || edited.Bones[bone].NativeIndex != bone)
+                {
+                    throw new InvalidDataException($"The resolved field rig is missing native joint {bone} at its mapped index.");
+                }
+            }
+            foreach (EditableAnimation animation in edited.Animations)
+            {
+                if (animation.Channels.Any(channel => (uint)channel.Bone >= model.Bones.Count))
+                {
+                    throw new NotSupportedException($"Field clip '{animation.Name}' keys a joint outside the native animation table. Extra visual joints use their rest transforms and springs.");
+                }
+            }
+        }
         EditableModel original = ModelExchange.FromField(model with { EditableOverride = null }, edited.NativeFramesPerSecond);
         ModelAnimation[] animations = edited.Animations.Select((animation, index) =>
         {
@@ -106,7 +124,7 @@ internal static class ModelModAnimationConverter
                 Vector3 translation = Vector3.Zero;
                 for (int bone = 0; bone < model.Bones.Count; bone++)
                 {
-                    Matrix4x4 native = ToGltf * locals[Joint(edited, bone)] * ToNative;
+                    Matrix4x4 native = ToGltf * locals[extended ? bone : Joint(edited, bone)] * ToNative;
                     Vector3 position = native.Translation;
                     native.Translation = Vector3.Zero;
                     if (model.Bones[bone].Parent < 0)

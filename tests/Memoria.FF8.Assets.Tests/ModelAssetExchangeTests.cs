@@ -156,19 +156,136 @@ public sealed class ModelAssetExchangeTests
     }
 
     [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void LinkedFieldImportKeepsWeightedAuthoredBranchesAndIndependentSpringIdentity()
+    {
+        ModelAssetSelection selection = Selection();
+        ModelAssetObject owner = selection.Objects[0];
+        EditableBone pivot = new("Skirt pivot", 0, Vector3.UnitX, Quaternion.Identity, Vector3.One, false);
+        EditableBone flap = new("Skirt flap", 1, Vector3.UnitY, Quaternion.Identity, Vector3.One) { StableId = "cloth.left" };
+        EditableMesh mesh = owner.Model.Meshes[0];
+        mesh = mesh with { Vertices = mesh.Vertices.Select(vertex => vertex with { Joints = new(2, 0, 0, 0), Weights = new(0.75f, 0.25f, 0, 0) }).ToArray() };
+        owner = owner with { Model = owner.Model with { Kind = "field", Bones = [owner.Model.Bones[0], pivot, flap], Meshes = [mesh] } };
+        byte[] source = ModelAssetExchange.ExportGlb(new([owner, selection.Objects[1]], []));
+        byte[] authored = EditGlb(source, document =>
+        {
+            JsonArray nodes = document["nodes"]!.AsArray();
+            int pivotIndex = nodes.IndexOf(nodes.Single(node => node?["name"]?.GetValue<string>() == pivot.Name));
+            int flapIndex = nodes.IndexOf(nodes.Single(node => node?["name"]?.GetValue<string>() == flap.Name));
+            int nativeIndex = nodes.IndexOf(nodes.Single(node => node?["extras"]?["memoria_rig"]?.GetValue<string>() == owner.RigId && node?["extras"]?["FF8_bone_index"]?.GetValue<int>() == 0));
+            nodes[nativeIndex]!.AsObject().Remove("extras");
+            nodes[pivotIndex]!.AsObject().Remove("extras");
+            nodes[flapIndex]!["extras"] = new JsonObject { ["memoria_joint"] = flap.StableId };
+            nodes[flapIndex]!["children"] = new JsonArray(nodes.Count);
+            nodes.Add(JsonNode.Parse("""{"name":"hem tip","translation":[0,0.25,0]}"""));
+            document["extensions"] = JsonSerializer.SerializeToNode(new { VRMC_springBone = new { specVersion = "1.0", springs = new[] { new { center = nativeIndex, joints = new[] { new { node = pivotIndex }, new { node = flapIndex }, new { node = nodes.Count - 1 } } } } } });
+        });
+        ModelAssetImportInventory imported = ModelAssetExchange.InspectGlb(authored);
+        Assert.Empty(imported.Warnings);
+        Assert.Single(imported.Objects[1].Model.Bones, bone => bone.IsJoint);
+        ModelAssetImportInventory again = ModelAssetExchange.InspectGlb(ModelAssetExchange.ExportGlb(new(imported.Objects, [])));
+        Assert.Empty(again.Warnings);
+        foreach (ModelAssetImportInventory inventory in new[] { imported, again })
+        {
+            EditableModel rig = inventory.Objects[0].Model;
+            EditableBone retained = Assert.Single(rig.Bones, bone => bone.NativeIndex == 0);
+            EditableBone parent = Assert.Single(rig.Bones, bone => bone.Name == pivot.Name);
+            EditableBone child = Assert.Single(rig.Bones, bone => bone.Name == flap.Name);
+            Assert.True(parent.IsJoint);
+            Assert.Null(parent.StableId);
+            Assert.Equal(retained, rig.Bones[parent.Parent]);
+            Assert.Equal(parent, rig.Bones[child.Parent]);
+            Assert.Equal(pivot.Translation, parent.Translation);
+            Assert.Equal(flap.Translation, child.Translation);
+            Assert.Equal(-1, child.NativeIndex);
+            Assert.Equal(flap.StableId, child.StableId);
+            Assert.Equal(owner.RigId, parent.RigId);
+            Assert.Equal(owner.RigId, child.RigId);
+            Assert.All(rig.Meshes[0].Vertices, vertex =>
+            {
+                Assert.Equal(child, rig.Bones[(int)vertex.Joints.X]);
+                Assert.Equal(retained, rig.Bones[(int)vertex.Joints.Y]);
+                Assert.Equal(new Vector4(0.75f, 0.25f, 0, 0), vertex.Weights);
+            });
+        }
+
+        FieldSpringBoneAsset spring = ModelExchange.ReadFieldSpringBoneAsset(authored)!;
+        FieldSpringBoneAsset sidecar = ModelExchange.ReadFieldSpringBoneAsset(ModelExchange.ExportFieldSpringBoneAsset(spring))!;
+        EditableBone center = sidecar.Nodes[sidecar.Springs.Springs[0].Center!.Value];
+        Assert.Equal(0, center.NativeIndex);
+        Assert.Equal(owner.RigId, center.RigId);
+        EditableModel renamed = again.Objects[0].Model;
+        renamed = renamed with { Bones = renamed.Bones.Select(bone => bone.StableId == flap.StableId ? bone with { Name = "Renamed flap" } : bone).ToArray() };
+        FieldModel field = new("field", [], [], [], [], []) { EditableOverride = renamed };
+        Assert.Equal(new[] { pivot.Name, "Renamed flap" }, sidecar.Bind(field).Select(joint => renamed.Bones[joint.Bone].Name));
+        EditableModel conflicting = renamed with { Bones = renamed.Bones.Select(bone => bone.StableId == flap.StableId ? bone with { Name = flap.Name, StableId = "other" } : bone).ToArray() };
+        Assert.Throws<InvalidDataException>(() => sidecar.Bind(field with { EditableOverride = conflicting }));
+
+        byte[] foreign = EditGlb(authored, document =>
+        {
+            JsonArray nodes = document["nodes"]!.AsArray();
+            int branch = nodes.IndexOf(nodes.Single(node => node?["name"]?.GetValue<string>() == pivot.Name));
+            JsonNode native = nodes.Single(node => node?["children"] is JsonArray children && children.Any(child => child!.GetValue<int>() == branch))!;
+            native.AsObject().Remove("children");
+            JsonNode other = nodes.Single(node => node?["extras"]?["memoria_rig"]?.GetValue<string>() == selection.Objects[1].RigId && node["extras"]?["FF8_bone_index"]?.GetValue<int>() == 0)!;
+            other["children"] = new JsonArray(branch);
+        });
+        Assert.Throws<InvalidDataException>(() => ModelAssetExchange.InspectGlb(foreign));
+    }
+
+    [Fact]
+    public void NamedNonJointSpringHelpersRemainBindableAndAnUnmatchedColliderIdIsRejected()
+    {
+        EditableBone[] bones = [new("root", -1, Vector3.Zero, Quaternion.Identity, Vector3.One), new("pivot", 0, Vector3.UnitX, Quaternion.Identity, Vector3.One, false), new("tail", 1, Vector3.UnitY, Quaternion.Identity, Vector3.One)];
+        EditableModel edited = new("field", "field", bones, [], [], [], default);
+        FieldModel field = new("field", [], [], [], [], []) { EditableOverride = edited };
+        VrmSpringJoint first = new(0, 0, 1, 0, -Vector3.UnitY, 0.5f);
+        VrmSpringBones springs = new([new(1, Vector3.Zero, 0)], [new("body", [0])], [new("chain", [first, first with { Node = 2 }], [0])]);
+        FieldSpringBoneAsset asset = new(bones, springs, null, false, false);
+        Assert.Equal(1, Assert.Single(Assert.Single(asset.Bind(field)).Colliders).Bone);
+        FieldSpringBoneAsset changed = asset with { Nodes = [bones[0], bones[1] with { StableId = "different.pivot" }, bones[2]] };
+        Assert.Throws<InvalidDataException>(() => changed.Bind(field));
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void SingleFieldSkinIncludesTheNativeAndExtraJointsWithMixedSourceRigTags()
+    {
+        EditableModel model = Selection().Objects[0].Model;
+        EditableBone extra = new("flap", 0, Vector3.One, Quaternion.Identity, Vector3.One) { RigId = "source/rig" };
+        EditableMesh mesh = model.Meshes[0] with { Vertices = model.Meshes[0].Vertices.Select(vertex => vertex with { Joints = Vector4.UnitX }).ToArray() };
+        model = model with { Kind = "field", Bones = [model.Bones[0], extra], Meshes = [mesh] };
+        EditableModel roundTrip = ModelExchange.ImportGlb(ModelExchange.ExportGlb(model)).Model;
+        Assert.Equal(2, roundTrip.Bones.Count(bone => bone.IsJoint));
+        Assert.All(roundTrip.Meshes[0].Vertices, vertex => Assert.Equal(extra.Name, roundTrip.Bones[(int)vertex.Joints.X].Name));
+    }
+
+    [Fact]
     public void StaleManifestDoesNotRestoreDeletedGeometryOrClips()
     {
         byte[] source = ModelAssetExchange.ExportGlb(Selection());
+        byte[] edited = EditGlb(source, document =>
+        {
+            document.Remove("animations");
+            foreach (JsonNode? node in document["nodes"]!.AsArray())
+            {
+                if (node?["extras"]?["memoria_target"]?.GetValue<string>() == "battle/weapon")
+                {
+                    node.AsObject().Remove("mesh");
+                }
+            }
+        });
+        ModelAssetImportInventory result = ModelAssetExchange.InspectGlb(edited);
+        Assert.Empty(result.Clips);
+        Assert.Single(result.Objects, item => item.GeometrySelected);
+        Assert.Empty(result.Objects.Single(item => item.Target == "battle/weapon").Model.Meshes);
+    }
+
+    private static byte[] EditGlb(byte[] source, Action<JsonObject> edit)
+    {
         int jsonLength = BinaryPrimitives.ReadInt32LittleEndian(source.AsSpan(12));
         JsonObject document = JsonNode.Parse(source.AsSpan(20, jsonLength))!.AsObject();
-        document.Remove("animations");
-        foreach (JsonNode? node in document["nodes"]!.AsArray())
-        {
-            if (node?["extras"]?["memoria_target"]?.GetValue<string>() == "battle/weapon")
-            {
-                node.AsObject().Remove("mesh");
-            }
-        }
+        edit(document);
         byte[] json = Encoding.UTF8.GetBytes(document.ToJsonString());
         int padded = (json.Length + 3) & ~3;
         byte[] edited = new byte[20 + padded + source.Length - 20 - jsonLength];
@@ -178,10 +295,7 @@ public sealed class ModelAssetExchangeTests
         edited.AsSpan(20, padded).Fill(32);
         json.CopyTo(edited.AsSpan(20));
         source.AsSpan(20 + jsonLength).CopyTo(edited.AsSpan(20 + padded));
-        ModelAssetImportInventory result = ModelAssetExchange.InspectGlb(edited);
-        Assert.Empty(result.Clips);
-        Assert.Single(result.Objects, item => item.GeometrySelected);
-        Assert.Empty(result.Objects.Single(item => item.Target == "battle/weapon").Model.Meshes);
+        return edited;
     }
 
     [Fact]

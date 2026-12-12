@@ -162,11 +162,24 @@ public static partial class ModelExchange
         edited = WithFallbackTexture(edited);
         List<ModelVertex> vertices = [];
         List<ModelFace> faces = [];
+        int[]? nativeOwners = null;
+        if (edited.ImportTarget?.Version == 3)
+        {
+            nativeOwners = new int[edited.Bones.Count];
+            for (int bone = 0; bone < nativeOwners.Length; bone++)
+            {
+                nativeOwners[bone] = bone < original.Bones.Count ? bone : nativeOwners[edited.Bones[bone].Parent];
+            }
+        }
         foreach (EditableMesh mesh in edited.Meshes)
         {
             int nativeTexture = mesh.Texture < embeddedTextureCount ? mesh.NativeTexture : -1;
             int offset = vertices.Count;
-            vertices.AddRange(mesh.Vertices.Select(vertex => new ModelVertex(Vector3.Transform(vertex.Position, GltfToNative), 0)));
+            foreach (EditableVertex vertex in mesh.Vertices)
+            {
+                int owner = nativeOwners is null ? 0 : NativeVertexOwner(mesh, vertex, nativeOwners);
+                vertices.Add(new ModelVertex(Vector3.Transform(vertex.Position, GltfToNative), owner));
+            }
             for (int index = 0; index < mesh.Indices.Count; index += 3)
             {
                 // Convert glTF's counterclockwise fronts to the native field renderer's clockwise faces.
@@ -175,6 +188,46 @@ public static partial class ModelExchange
             }
         }
         return original with { Vertices = vertices, Faces = faces, Textures = edited.Textures, EditableOverride = edited, NativeTextureSource = native };
+    }
+
+    private static int NativeVertexOwner(EditableMesh mesh, EditableVertex vertex, int[] nativeOwners)
+    {
+        if (!mesh.Skinned)
+        {
+            return mesh.Node >= 0 ? nativeOwners[mesh.Node] : 0;
+        }
+        // Native draw controls require one group. Sum each native ancestor's influences and break ties by native index.
+        Span<int> owners = stackalloc int[4];
+        Span<float> weights = stackalloc float[4];
+        int count = 0;
+        for (int slot = 0; slot < 4; slot++)
+        {
+            float weight = vertex.Weights[slot];
+            if (weight == 0)
+            {
+                continue;
+            }
+            int owner = nativeOwners[(int)vertex.Joints[slot]];
+            int group = owners[..count].IndexOf(owner);
+            if (group >= 0)
+            {
+                weights[group] += weight;
+            }
+            else
+            {
+                owners[count] = owner;
+                weights[count++] = weight;
+            }
+        }
+        int best = 0;
+        for (int group = 1; group < count; group++)
+        {
+            if (weights[group] > weights[best] || weights[group] == weights[best] && owners[group] < owners[best])
+            {
+                best = group;
+            }
+        }
+        return count == 0 ? 0 : owners[best];
     }
 
     public static BattleModel ToBattle(EditableModel edited, BattleModel original)

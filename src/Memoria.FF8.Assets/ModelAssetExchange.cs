@@ -38,15 +38,25 @@ public static class ModelAssetExchange
             ModelExchange.Validate(item.Model);
             if (!rigs.TryGetValue(item.RigId, out int[]? map))
             {
-                int rigRoot = bones.Count;
-                bones.Add(new EditableBone(Token(item.RigId) + "_rig", -1, Vector3.Zero, Quaternion.Identity, Vector3.One, false) { RigId = item.RigId });
+                string rigName = Token(item.RigId) + "_rig";
+                int existingRoot = item.Model.Bones.ToList().FindIndex(bone => !bone.IsJoint && bone.Parent < 0 && bone.RigId == item.RigId && bone.Name == rigName);
+                int rigRoot = bones.Count + Math.Max(0, existingRoot);
+                if (existingRoot < 0)
+                {
+                    bones.Add(new EditableBone(rigName, -1, Vector3.Zero, Quaternion.Identity, Vector3.One, false) { RigId = item.RigId });
+                }
                 int offset = bones.Count;
                 map = Enumerable.Range(0, item.Model.Bones.Count).Select(index => offset + index).ToArray();
                 rigs.Add(item.RigId, map);
                 for (int index = 0; index < map.Length; index++)
                 {
                     EditableBone bone = item.Model.Bones[index];
-                    bones.Add(bone with { Parent = bone.Parent < 0 ? rigRoot : map[bone.Parent], RigId = item.RigId, StableId = $"{item.RigId}/joint/{(bone.NativeIndex < 0 ? index : bone.NativeIndex)}", Name = $"{Token(item.RigId)}_bone_{(bone.NativeIndex < 0 ? index : bone.NativeIndex)}" });
+                    int parent = bone.Parent >= 0 ? map[bone.Parent] : index == existingRoot ? -1 : rigRoot;
+                    if (bone.NativeIndex >= 0)
+                    {
+                        bone = bone with { StableId = $"{item.RigId}/joint/{bone.NativeIndex}", Name = $"{Token(item.RigId)}_bone_{bone.NativeIndex}" };
+                    }
+                    bones.Add(bone with { Parent = parent, RigId = item.RigId });
                 }
             }
             else if (map.Length != item.Model.Bones.Count || SkeletonSignature(item.Model.Bones) != SkeletonSignature(selection.Objects.First(other => other.RigId == item.RigId).Model.Bones))
@@ -73,7 +83,7 @@ public static class ModelAssetExchange
             Unique(group.Select(clip => clip.RigId), "rig component within a synchronized clip group");
         }
         EditableAnimation[] animations = selection.Clips.GroupBy(clip => clip.GroupId, StringComparer.Ordinal).Select(group => new EditableAnimation(Token(group.Key), group.SelectMany(clip => clip.Animation.Channels.Select(channel => channel with { Bone = rigs[clip.RigId][channel.Bone] })).ToArray())).ToArray();
-        Manifest manifest = new(1, 1, selection.Edition, selection.Objects.Select(item => new ObjectInfo(item.Target, item.SourceVariant, item.Fingerprint, item.RigId, item.Model.Kind, item.Model.Name, item.AlternativeGroup, item.ReplacedPart, item.Model.Bones.Count(bone => bone.IsJoint), SkeletonSignature(item.Model.Bones), ModelExchange.RetainedNativeMetadata(item.Model.NativeMetadata, item.GeometrySelected), item.Model.NativeFramesPerSecond)).ToArray(), selection.Clips.Select(clip => new ClipInfo(clip.Target, clip.ModelTarget, clip.RigId, clip.GroupId, clip.SourceVariant, clip.Fingerprint, clip.NativeFrameCount, clip.SecondsPerFrame, Token(clip.GroupId))).ToArray());
+        Manifest manifest = new(1, 1, selection.Edition, selection.Objects.Select(item => new ObjectInfo(item.Target, item.SourceVariant, item.Fingerprint, item.RigId, item.Model.Kind, item.Model.Name, item.AlternativeGroup, item.ReplacedPart, item.Model.Bones.Count(bone => bone.IsJoint && (item.Model.Kind != "field" || bone.NativeIndex >= 0)), SkeletonSignature(item.Model.Bones, item.Model.Kind == "field"), ModelExchange.RetainedNativeMetadata(item.Model.NativeMetadata, item.GeometrySelected), item.Model.NativeFramesPerSecond)).ToArray(), selection.Clips.Select(clip => new ClipInfo(clip.Target, clip.ModelTarget, clip.RigId, clip.GroupId, clip.SourceVariant, clip.Fingerprint, clip.NativeFrameCount, clip.SecondsPerFrame, Token(clip.GroupId))).ToArray());
         EditableModel combined = new("Memoria linked assets", "assembly", bones, meshes, textures, animations, JsonSerializer.SerializeToElement(new { })) { ExchangeManifest = JsonSerializer.Serialize(manifest) };
         return combined;
     }
@@ -139,25 +149,8 @@ public static class ModelAssetExchange
         {
             return new ModelAssetImportInventory([], [], imported.Warnings.Concat(["Missing memoria_ff8 manifest; explicit model and clip mapping is required."]).ToArray());
         }
-        Manifest manifest;
-        try
-        {
-            manifest = JsonSerializer.Deserialize<Manifest>(combined.ExchangeManifest) ?? throw new InvalidDataException("Missing exchange manifest.");
-        }
-        catch (JsonException exception)
-        {
-            throw new InvalidDataException("Invalid exchange manifest.", exception);
-        }
-        if (manifest.Version != 1 || manifest.ConversionVersion != 1 || manifest.Objects is null || manifest.Clips is null || manifest.Objects.Length > 4096 || manifest.Clips.Length > 16384)
-        {
-            throw new InvalidDataException("Unsupported exchange manifest version or size.");
-        }
-        if (manifest.Objects.Any(item => item is null || string.IsNullOrWhiteSpace(item.RigId) || !float.IsFinite(item.NativeFramesPerSecond) || item.NativeFramesPerSecond <= 0) || manifest.Clips.Any(item => item is null || item.NativeFrameCount < 1 || !float.IsFinite(item.SecondsPerFrame) || item.SecondsPerFrame <= 0 || string.IsNullOrWhiteSpace(item.AnimationToken) || string.IsNullOrWhiteSpace(item.GroupId) || !manifest.Objects.Any(owner => owner.Target == item.ModelTarget && owner.RigId == item.RigId)))
-        {
-            throw new InvalidDataException("The manifest has an invalid rig owner or native timing contract.");
-        }
-        Unique(manifest.Objects.Select(item => item.Target), "model target");
-        Unique(manifest.Clips.Select(item => item.Target), "clip target");
+        Manifest manifest = ReadManifest(combined.ExchangeManifest);
+        combined = WithFieldJointOwners(combined, manifest.Objects);
         List<ModelAssetObject> objects = [];
         List<ModelAssetClip> clips = [];
         List<string> warnings = imported.Warnings.ToList();
@@ -167,7 +160,9 @@ public static class ModelAssetExchange
         }
         foreach (ObjectInfo info in manifest.Objects)
         {
-            int[] indices = Enumerable.Range(0, combined.Bones.Count).Where(index => combined.Bones[index].RigId == info.RigId || combined.Bones[index].RigId is null && combined.Bones[index].Name.StartsWith(Token(info.RigId) + "_bone_", StringComparison.Ordinal)).ToArray();
+            bool field = info.Kind == "field";
+            string prefix = Token(info.RigId) + "_bone_";
+            int[] indices = Enumerable.Range(0, combined.Bones.Count).Where(index => combined.Bones[index].RigId == info.RigId || !field && combined.Bones[index].RigId is null && combined.Bones[index].Name.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
             Dictionary<int, int> local = indices.Select((global, index) => (global, index)).ToDictionary(item => item.global, item => item.index);
             EditableMesh[] geometry = combined.Meshes.Where(mesh => mesh.ObjectTarget == info.Target || mesh.ObjectTarget is null && mesh.Name.StartsWith(Token(info.Target) + "_", StringComparison.Ordinal)).ToArray();
             if (indices.Length == 0 && geometry.Length == 0)
@@ -177,16 +172,18 @@ public static class ModelAssetExchange
             }
             EditableBone[] rig = indices.Select(index => combined.Bones[index] with { Parent = local.GetValueOrDefault(combined.Bones[index].Parent, -1) }).ToArray();
             int[] map = Enumerable.Range(0, combined.Bones.Count).Select(index => local.GetValueOrDefault(index, -1)).ToArray();
-            int nativeCount = rig.Count(bone => bone.IsJoint);
+            int nativeCount = rig.Count(bone => bone.IsJoint && (!field || bone.NativeIndex >= 0));
+            bool extendedField = field && rig.Any(bone => bone.IsJoint && bone.NativeIndex < 0);
             if (nativeCount != info.NativeJointCount)
             {
                 warnings.Add($"{info.Target}: native joint count changed from {info.NativeJointCount} to {nativeCount}; explicit approval required.");
             }
-            else if (SkeletonSignature(rig) != info.SkeletonSignature)
+            // Extended field geometry validates the native parent and local rest transforms against the selected game rig on import.
+            else if (!extendedField && SkeletonSignature(rig, field) != info.SkeletonSignature)
             {
                 warnings.Add($"{info.Target}: native joint hierarchy or rest transforms changed; retained clips and attachments require validation.");
             }
-            EditableModel model = new(info.Name, info.Kind, rig, geometry.Select(mesh => Remap(mesh, map)).ToArray(), combined.Textures, [], info.NativeMetadata) { NativeFramesPerSecond = info.NativeFramesPerSecond };
+            EditableModel model = new(info.Name, info.Kind, rig, geometry.Select(mesh => Remap(mesh, map, omitUnusedForeignBinds: field)).ToArray(), combined.Textures, [], info.NativeMetadata) { NativeFramesPerSecond = info.NativeFramesPerSecond };
             objects.Add(new ModelAssetObject(info.Target, info.SourceVariant, info.Fingerprint, info.RigId, model, geometry.Length != 0, info.AlternativeGroup, info.ReplacedPart));
             foreach (ClipInfo clip in manifest.Clips.Where(clip => clip.ModelTarget == info.Target))
             {
@@ -234,7 +231,7 @@ public static class ModelAssetExchange
         return new ModelAssetImportInventory(objects, clips, warnings.Distinct().ToArray()) { Edition = manifest.Edition };
     }
 
-    private static EditableMesh Remap(EditableMesh mesh, int[] map)
+    private static EditableMesh Remap(EditableMesh mesh, int[] map, bool omitUnusedForeignBinds = false)
     {
         int Joint(int index)
         {
@@ -244,7 +241,8 @@ public static class ModelAssetExchange
         {
             Node = mesh.Node < 0 ? -1 : Joint(mesh.Node),
             Vertices = mesh.Vertices.Select(vertex => vertex with { Joints = new Vector4(vertex.Weights.X == 0 ? 0 : Joint((int)vertex.Joints.X), vertex.Weights.Y == 0 ? 0 : Joint((int)vertex.Joints.Y), vertex.Weights.Z == 0 ? 0 : Joint((int)vertex.Joints.Z), vertex.Weights.W == 0 ? 0 : Joint((int)vertex.Joints.W)) }).ToArray(),
-            InverseBindMatrices = mesh.InverseBindMatrices?.ToDictionary(pair => Joint(pair.Key), pair => pair.Value)
+            // Some VRM exporters put an additional, unweighted humanoid tree in the palette.
+            InverseBindMatrices = mesh.InverseBindMatrices?.Where(pair => !omitUnusedForeignBinds || map[pair.Key] >= 0).ToDictionary(pair => Joint(pair.Key), pair => pair.Value)
         };
     }
 
@@ -260,9 +258,100 @@ public static class ModelAssetExchange
         }
     }
 
-    private static string SkeletonSignature(IReadOnlyList<EditableBone> bones)
+    private static Manifest ReadManifest(string json)
     {
-        string shape = JsonSerializer.Serialize(bones.Where(bone => bone.IsJoint).Select(bone => new { bone.NativeIndex, Parent = bone.Parent < 0 ? -1 : bones[bone.Parent].NativeIndex, T = new[] { bone.Translation.X, bone.Translation.Y, bone.Translation.Z }, R = new[] { bone.Rotation.X, bone.Rotation.Y, bone.Rotation.Z, bone.Rotation.W }, S = new[] { bone.Scale.X, bone.Scale.Y, bone.Scale.Z } }));
+        Manifest manifest;
+        try
+        {
+            manifest = JsonSerializer.Deserialize<Manifest>(json) ?? throw new InvalidDataException("Missing exchange manifest.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException("Invalid exchange manifest.", exception);
+        }
+        if (manifest.Version != 1 || manifest.ConversionVersion != 1 || manifest.Objects is null || manifest.Clips is null || manifest.Objects.Length > 4096 || manifest.Clips.Length > 16384)
+        {
+            throw new InvalidDataException("Unsupported exchange manifest version or size.");
+        }
+        if (manifest.Objects.Any(item => item is null || string.IsNullOrWhiteSpace(item.RigId) || item.NativeJointCount is < 0 or > 4096 || !float.IsFinite(item.NativeFramesPerSecond) || item.NativeFramesPerSecond <= 0) || manifest.Clips.Any(item => item is null || item.NativeFrameCount < 1 || !float.IsFinite(item.SecondsPerFrame) || item.SecondsPerFrame <= 0 || string.IsNullOrWhiteSpace(item.AnimationToken) || string.IsNullOrWhiteSpace(item.GroupId) || !manifest.Objects.Any(owner => owner.Target == item.ModelTarget && owner.RigId == item.RigId)))
+        {
+            throw new InvalidDataException("The manifest has an invalid rig owner or native timing contract.");
+        }
+        Unique(manifest.Objects.Select(item => item.Target), "model target");
+        Unique(manifest.Clips.Select(item => item.Target), "clip target");
+        return manifest;
+    }
+
+    internal static void RestoreFieldNativeIds(EditableBone[] bones, string manifest)
+    {
+        RestoreFieldNativeIds(bones, ReadManifest(manifest).Objects);
+    }
+
+    private static void RestoreFieldNativeIds(EditableBone[] bones, ObjectInfo[] objects)
+    {
+        var fieldRigs = objects.Where(info => info.Kind == "field").DistinctBy(info => info.RigId).ToDictionary(info => Token(info.RigId), StringComparer.Ordinal);
+        // Blender can retain the qualified native bone name while dropping custom properties.
+        for (int index = 0; index < bones.Length; index++)
+        {
+            EditableBone bone = bones[index];
+            int suffix = bone.Name.LastIndexOf("_bone_", StringComparison.Ordinal);
+            if (!bone.IsJoint || suffix < 0 || !fieldRigs.TryGetValue(bone.Name[..suffix], out ObjectInfo? info) || bone.RigId is not null && bone.RigId != info.RigId)
+            {
+                continue;
+            }
+            if (int.TryParse(bone.Name.AsSpan(suffix + 6), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int native) && native < info.NativeJointCount && (bone.StableId is null || bone.StableId == $"{info.RigId}/joint/{native}"))
+            {
+                bones[index] = bone with { RigId = info.RigId, NativeIndex = bone.NativeIndex < 0 ? native : bone.NativeIndex };
+            }
+        }
+    }
+
+    private static EditableModel WithFieldJointOwners(EditableModel model, ObjectInfo[] objects)
+    {
+        HashSet<string> owners = objects.Where(info => info.Kind == "field").Select(info => info.RigId).ToHashSet(StringComparer.Ordinal);
+        if (owners.Count == 0)
+        {
+            return model;
+        }
+        EditableBone[] bones = model.Bones.ToArray();
+        RestoreFieldNativeIds(bones, objects);
+        for (int index = 0; index < bones.Length; index++)
+        {
+            EditableBone joint = bones[index];
+            if (!joint.IsJoint || joint.NativeIndex >= 0)
+            {
+                continue;
+            }
+            int anchor = joint.Parent;
+            while (anchor >= 0 && (!bones[anchor].IsJoint || bones[anchor].NativeIndex < 0))
+            {
+                anchor = bones[anchor].Parent;
+            }
+            if (anchor < 0 || bones[anchor].RigId is not string owner || !owners.Contains(owner))
+            {
+                if (joint.RigId is not null && owners.Contains(joint.RigId))
+                {
+                    throw new InvalidDataException($"Field joint '{joint.Name}' must descend from a retained joint of its rig.");
+                }
+                continue;
+            }
+            // A skin need only list deforming joints. Keep the transforms of any intervening authored parents.
+            for (int node = index; node != anchor; node = bones[node].Parent)
+            {
+                EditableBone branch = bones[node];
+                if (branch.RigId is not null && branch.RigId != owner)
+                {
+                    throw new InvalidDataException($"Field joint '{branch.Name}' belongs to a different rig than its parent.");
+                }
+                bones[node] = branch with { RigId = owner, IsJoint = true };
+            }
+        }
+        return model with { Bones = bones };
+    }
+
+    private static string SkeletonSignature(IReadOnlyList<EditableBone> bones, bool nativeOnly = false)
+    {
+        string shape = JsonSerializer.Serialize(bones.Where(bone => bone.IsJoint && (!nativeOnly || bone.NativeIndex >= 0)).Select(bone => new { bone.NativeIndex, Parent = bone.Parent < 0 ? -1 : bones[bone.Parent].NativeIndex, T = new[] { bone.Translation.X, bone.Translation.Y, bone.Translation.Z }, R = new[] { bone.Rotation.X, bone.Rotation.Y, bone.Rotation.Z, bone.Rotation.W }, S = new[] { bone.Scale.X, bone.Scale.Y, bone.Scale.Z } }));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(shape)));
     }
 

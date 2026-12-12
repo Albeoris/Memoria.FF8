@@ -52,9 +52,13 @@ public static partial class ModelExchange
                 string name = node.TryGetProperty("name", out JsonElement nameValue) ? nameValue.GetString() ?? "" : "";
                 bool hasExtras = node.TryGetProperty("extras", out JsonElement extras) && extras.ValueKind == JsonValueKind.Object;
                 int native = hasExtras && extras.TryGetProperty("FF8_bone_index", out JsonElement id) ? id.GetInt32() : -1;
-                bones[index] = new(name, parents[index], position, rotation, scale) { NativeIndex = native, RigId = hasExtras ? GlbReader.Property(node, "memoria_rig") : null };
+                bones[index] = new(name, parents[index], position, rotation, scale) { NativeIndex = native, RigId = hasExtras ? GlbReader.Property(node, "memoria_rig") : null, StableId = hasExtras ? GlbReader.Property(node, "memoria_joint") : null };
             }
             VrmSpringBones springs = VrmSpringBones.Read(root, parents)!;
+            if (manifest is not null)
+            {
+                ModelAssetExchange.RestoreFieldNativeIds(bones, manifest);
+            }
             EditableModel rig = new("Spring rig", "field", bones, [], [], [], default) { ExchangeManifest = manifest };
             Validate(rig);
             if (authoringBasis)
@@ -110,12 +114,20 @@ public static partial class ModelExchange
                 {
                     node["children"] = JsonSerializer.SerializeToNode(children[index].ToArray());
                 }
-                if (bone.NativeIndex >= 0 || index == 0 && asset.MemoriaAuthoringBasis)
+                if (bone.NativeIndex >= 0 || bone.StableId is not null || bone.RigId is not null || index == 0 && asset.MemoriaAuthoringBasis)
                 {
                     var extras = new System.Text.Json.Nodes.JsonObject();
                     if (bone.NativeIndex >= 0)
                     {
                         extras["FF8_bone_index"] = bone.NativeIndex;
+                    }
+                    if (bone.StableId is not null)
+                    {
+                        extras["memoria_joint"] = bone.StableId;
+                    }
+                    if (bone.RigId is not null)
+                    {
+                        extras["memoria_rig"] = bone.RigId;
                     }
                     if (index == 0 && asset.MemoriaAuthoringBasis)
                     {
@@ -183,13 +195,14 @@ public sealed record FieldSpringBoneAsset(IReadOnlyList<EditableBone> Nodes, Vrm
     {
         IReadOnlyList<EditableBone>? edited = model.EditableOverride?.Bones;
         int[] parents = model.GetSpringBoneParents();
-        Dictionary<string, int[]> names = Enumerable.Range(0, parents.Length).GroupBy(index => edited?[index].Name ?? $"bone_{index}", StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
-        Dictionary<int, int[]> native = Enumerable.Range(0, parents.Length).GroupBy(index => edited?[index].NativeIndex ?? index).ToDictionary(group => group.Key, group => group.ToArray());
+        IEnumerable<int> targets = Enumerable.Range(0, parents.Length);
+        var names = targets.ToLookup(index => edited?[index].Name ?? $"bone_{index}", StringComparer.Ordinal);
+        var native = targets.ToLookup(index => edited?[index].NativeIndex ?? index);
+        var stable = targets.Where(index => edited?[index].StableId is not null).ToLookup(index => edited![index].StableId!, StringComparer.Ordinal);
         int[] map = Nodes.Select(node =>
         {
-            int[]? matches = node.NativeIndex >= 0 ? native.GetValueOrDefault(node.NativeIndex) : null;
-            matches ??= names.GetValueOrDefault(node.Name);
-            return matches is { Length: 1 } ? matches[0] : -1;
+            IEnumerable<int> matches = node.NativeIndex >= 0 ? native[node.NativeIndex] : node.StableId is not null ? stable[node.StableId] : names[node.Name];
+            return matches.Count() == 1 ? matches.First() : -1;
         }).ToArray();
         List<FieldSpringBoneJoint> joints = [];
         HashSet<int> used = [];
@@ -232,7 +245,7 @@ public sealed record FieldSpringBoneAsset(IReadOnlyList<EditableBone> Nodes, Vrm
             int target = map[node];
             if (target < 0)
             {
-                throw new InvalidDataException($"Spring bone node '{Nodes[node].Name}' does not identify a field bone. Preserve its exported name or native index.");
+                throw new InvalidDataException($"Spring bone node '{Nodes[node].Name}' does not identify a unique field bone. Preserve its native index, memoria_joint ID or unique exported name.");
             }
             for (int ancestor = Nodes[node].Parent; ancestor >= 0; ancestor = Nodes[ancestor].Parent)
             {
@@ -251,7 +264,7 @@ public sealed record FieldSpringBoneAsset(IReadOnlyList<EditableBone> Nodes, Vrm
         FieldSpringBoneCollider BindCollider(VrmSpringCollider collider)
         {
             int anchor = collider.Node;
-            while (anchor >= 0 && map[anchor] < 0)
+            while (anchor >= 0 && map[anchor] < 0 && Nodes[anchor].NativeIndex < 0 && Nodes[anchor].StableId is null)
             {
                 anchor = Nodes[anchor].Parent;
             }

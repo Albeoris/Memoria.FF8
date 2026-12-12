@@ -89,7 +89,7 @@ When an FFVIII guest appears in the FFVII field, an embedded clip replacement ap
 
 ## Edit field rest rotations
 
-Export the exact field occurrence and its native actions. Keep every joint's exported `FF8_bone_index` or unambiguous original name, its native parent, and its local rest translation and scale. The translation and scale distance tolerances are each `0.001`; equivalent quaternion signs are accepted and the rotation comparison uses `1 - abs(dot(q1, q2)) <= 0.00001`. Use a complete mesh and skin export with the intended inverse bind matrices. Apply transforms on intermediary exporter helpers before import. Adding joints, removing joints, changing hierarchy, and changing native attachments fall outside this contract.
+Export the exact field occurrence and its native actions. Keep every joint's exported `FF8_bone_index` or unambiguous original name, its native parent, and its local rest translation and scale. The translation and scale distance tolerances are each `0.001`; equivalent quaternion signs are accepted and the rotation comparison uses `1 - abs(dot(q1, q2)) <= 0.00001`. Use a complete mesh and skin export with the intended inverse bind matrices. Apply transforms on intermediary exporter helpers before import. For new branches, use the field geometry workflow below.
 
 Geometry with changed rest rotations starts unchecked. Selecting it explicitly in the review keeps those rotations and enables **joint-local stock motion** for slots with no replacement. Give a replacement clip its exact native slot identity when authoring another motion. A supplied clip wins its slot and its absolute local keys play on the edited rig. Missing channels use the edited local rest values. Global package priority still resolves each slot independently.
 
@@ -103,6 +103,32 @@ Set `FieldRestRotation` to `replacement-clips` when you intend to supply every e
 
 Native field exports write absolute local rotation samples. For System.Numerics row-vector matrices, the engine evaluates `Rsample * inverse(RstockRest) * ReditedRest`. The joint-local delta therefore precedes the edited rest orientation in a point transform. With Hamilton quaternion multiplication the order is `QeditedRest * inverse(QstockRest) * Qsample`. A neutral stock pose maps to the edited rest pose. An identity edit retains the stock motion. Root translations remain in the native track.
 
+## Add weighted bones to a field model
+
+For a two-sided garment, the [Blender helper](#create-both-cardigan-panels-in-blender) performs steps 2 and 3 from two painted masks and one attachment joint.
+
+1. In Model Browser export the geometry for the field entry you want to replace. The game supplies its existing actions. You can leave clips unchecked throughout a geometry and physics edit.
+2. In Blender, add uniquely named bones under an exported joint. For Rinoa's cardigan, attach one bone per side to the coat or waist joint. Paint each panel onto its own bone, blending with the original weights near the seam. Keep at most four influences per vertex. Keep the original joint IDs and parents. When duplicating a native bone, clear the copied `FF8_bone_index` and `memoria_joint` on the new bone. A new bone with a unique name needs neither property.
+3. Give each driven bone a terminal child pointing toward the hem. Configure a separate VRM 1.0 spring chain for each side, with the terminal child last. At zero gravity the spring follows the currently animated parent and the authored local direction. In field coordinates a downward force uses glTF world direction `[0, -1, 0]`.
+4. Export the mesh and armature together with custom properties, skin weights and the spring extension. Open **Import from Blender (as mod)**. The review matches the native bones and identifies the additional joints automatically. Select **Geometry** and **Spring Bones**. In the field preview, play a native action and toggle springs to compare both panels. Install the package and reload the field.
+
+The browser writes version 3 geometry metadata automatically. A hand-authored destination can use `{"Version":3,"ModelId":"field/bghoke_2/1","Mode":"geometry"}`. The existing rest-rotation policies are optional for this version. Geometry owns the additional joint hierarchy and skin. Each new joint inherits its local rest transform under the animated parent and can be driven by a spring. Native clip slots and independent clip packages continue to control the original joints. Per-clip animation of the extra joints requires a future format.
+
+A separate spring file can refer to an additional joint by its unique name, or by matching `memoria_joint` IDs on the two assets. Use the exact field entry for a profile that needs that geometry. A shared `main_chr` profile also has to bind to the installed character. Installation checks the selected geometry and reports the missing joint if another package supplies an incompatible rig.
+
+### Create both cardigan panels in Blender
+
+The [garment panel helper](../../tools/blender/garment_panels.py) creates both bones, their terminal children, skin weights and two VRM springs. Enable the VRM Add-on for Blender. On the imported mesh, paint two disjoint vertex groups named `Cardigan.L` and `Cardigan.R`. Include each panel from its attachment seam to its hem. Make the mesh active in Object Mode, add the product's `tools/blender` folder to the Blender console path and run:
+
+```python
+import sys
+sys.path.insert(0, r"<product>/tools/blender")
+import garment_panels
+garment_panels.add_panels(18, "Cardigan.L", "Cardigan.R")
+```
+
+Joint 18 is the native coat joint on Rinoa's d024 rig. For another garment, supply its attachment joint. The helper uses the painted masks and distance from that joint to preserve the seam and transfer progressively more weight toward the hem. Existing bone weights retain their relative proportions. A vertex needing a fifth influence is reported before the helper edits the mesh. The resulting bones, weights and spring settings remain editable in Blender. Export as VRM 1.0 using the add-on's non-humanoid rig option for a field armature.
+
 ## Spring bones for field models
 
 A Memoria package can apply spring motion to a field rig using the [VRMC_springBone 1.0 glTF extension](https://github.com/vrm-c/vrm-specification/tree/master/specification/VRMC_springBone-1.0). The engine uses the configured joint chain, stiffness, drag, gravity, optional center and sphere or capsule colliders. Each actor has its own spring state. The field updates that state on committed callbacks and interpolates it at higher presentation rates.
@@ -113,7 +139,7 @@ To import springs, select the exact destination field model, then choose **Impor
 
 A linked export can retain several field addresses for the same rig. The review uses the single surviving geometry destination when the spring nodes belong to that rig and any surviving clips target the same entry. For a linked file with several possible destinations, export the spring rig separately or specify its exact field destination.
 
-In a package, `models/field/<field>/<entry>.springs.glb` applies the extension to one entry. Use `models/field/main_chr/<dNNN>.springs.glb` for all entries using that installed character model source. A binary VRM file can use the same paths with the `.springs.vrm` suffix. Both selectors use package priority, with an exact entry taking precedence within the same package. Preserve bone names or the exported `FF8_bone_index` properties so the importer can bind the chain to the selected rig. In VRM 1.0 the final node is the endpoint of the last simulated segment. Place it below the last simulated joint in the scene hierarchy. For a coat, weight its vertices to the affected native joints and use the mesh preview to check that the cloth follows them. The animation of a spring joint only deforms vertices influenced by that joint or by affected descendants. Attach a sphere or capsule collider to a matched native bone or a uniformly scaled helper below it, and tune the size and position with the intended actions playing.
+In a package, `models/field/<field>/<entry>.springs.glb` applies the extension to one entry. Use `models/field/main_chr/<dNNN>.springs.glb` for all entries using that installed character model source. A binary VRM file can use the same paths with the `.springs.vrm` suffix. Both selectors use package priority, with an exact entry taking precedence within the same package. Preserve bone names or the exported `FF8_bone_index` properties so the importer can bind the chain to the selected rig. In VRM 1.0 the final node is the endpoint of the last simulated segment. Place it below the last simulated joint in the scene hierarchy. For a coat, weight its vertices to the driven joints on the active geometry and use the mesh preview to check that the cloth follows them. The animation of a spring joint only deforms vertices influenced by that joint or by affected descendants. Attach a sphere or capsule collider to a matched native bone or a uniformly scaled helper below it, and tune the size and position with the intended actions playing.
 
 **Rinoa Hair Physics** is an opt-in example for Classic and Remastered. To edit one of its spring-only GLBs, export the matching field model to Blender, import it and select its armature in Object Mode. In Blender's Python Console, add the product's `tools/blender` directory to the Python path and load the profile with the [spring-bone helper](../../tools/blender/spring_bones.py). The [VRM Add-on for Blender](https://extensions.blender.org/add-ons/vrm/) must be enabled.
 

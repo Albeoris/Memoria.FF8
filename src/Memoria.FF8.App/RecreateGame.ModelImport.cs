@@ -144,6 +144,7 @@ internal sealed partial class RecreateGame
 
     private void AddSpringImportRow(string? target, FieldSpringBoneAsset? asset, string? error)
     {
+        string? requiredGeometry = null;
         if (error is null)
         {
             try
@@ -153,9 +154,19 @@ internal sealed partial class RecreateGame
                     throw new NotSupportedException("Select an exact field model entry for Spring Bones.");
                 }
                 FieldModel original = ReadBrowserImportFieldModel(target);
-                if (asset!.Bind(resourceHost!.ModelMods.Apply(target, original)).Count == 0)
+                FieldModel installed = resourceHost!.ModelMods.Apply(target, original);
+                string geometryId = "object:" + target;
+                bool hasGeometry = modelBrowser!.Assets.Any(row => row.Id == geometryId && row.Supported);
+                if (SpringImportNeedsGeometry(asset!, installed, hasGeometry ? LoadDraftGeometry : null))
                 {
-                    throw new NotSupportedException("Add a spring chain with at least one simulated joint and a descendant endpoint.");
+                    requiredGeometry = geometryId;
+                }
+
+                FieldModel LoadDraftGeometry()
+                {
+                    ModelAssetObject geometry = browserImport!.Objects.Single(item => item.Target == target && item.GeometrySelected);
+                    ModelModReplacement draft = new(target, geometry.Model, true, []) { FieldRestRotation = browserImportRestRotation.GetValueOrDefault(target) };
+                    return resourceHost.ModelMods.WithDraft(ModelModInstaller.Plan([draft])).Apply(target, original);
                 }
             }
             catch (Exception exception) when (IsModelBrowserError(exception))
@@ -163,16 +174,39 @@ internal sealed partial class RecreateGame
                 error = exception.Message;
             }
         }
-        modelBrowser!.AddAsset(new(BrowserSpringComponent, "Spring Bones", "Spring Bones", false, error is null, error ?? "", error is null)
+        modelBrowser!.AddAsset(new(BrowserSpringComponent, "Spring Bones", "Spring Bones", false, error is null, error ?? "", error is null && (requiredGeometry is null || modelBrowser.SelectedAssets.Contains(requiredGeometry)))
         {
             RigId = target,
             IsSpring = true,
+            RequiredGeometry = requiredGeometry,
             ReadName = () => LocalizeAuthored("model.import.spring-bones", "Spring Bones"),
             ReadGroup = () => LocalizeAuthored("model.import.spring-bones", "Spring Bones"),
-            ReadDetail = () => error is null
-                ? FormatAuthored("model.import.spring-scope", "{0} ? This field entry only", target)
-                : FormatAuthored("model.import.unsupported", "Unsupported: {0} ? {1}", target, error)
+            ReadDetail = () => error is not null
+                ? FormatAuthored("model.import.unsupported", "Unsupported: {0} ? {1}", target, error)
+                : requiredGeometry is null
+                    ? FormatAuthored("model.import.spring-scope", "{0} ? This field entry only", target)
+                    : FormatAuthored("model.import.spring-geometry", "{0} · These springs require the imported geometry.", target)
         });
+    }
+
+    internal static bool SpringImportNeedsGeometry(FieldSpringBoneAsset asset, FieldModel installed, Func<FieldModel>? loadGeometry)
+    {
+        IReadOnlyList<FieldSpringBoneJoint> joints;
+        bool requiresGeometry = false;
+        try
+        {
+            joints = asset.Bind(installed);
+        }
+        catch (Exception exception) when (IsModelBrowserError(exception) && loadGeometry is not null)
+        {
+            joints = asset.Bind(loadGeometry());
+            requiresGeometry = true;
+        }
+        if (joints.Count == 0)
+        {
+            throw new NotSupportedException("Add a spring chain with at least one simulated joint and a descendant endpoint.");
+        }
+        return requiresGeometry;
     }
 
     private void AddUnavailableImportRow(string id, bool clip, string key, string name, string? error)
@@ -282,11 +316,15 @@ internal sealed partial class RecreateGame
             EditableModel original = !clip && stock is not null ? stock : ReadImportOriginal(target, bank);
             int before = original.Bones.Count(bone => bone.IsJoint);
             int after = imported.Bones.Count(bone => bone.IsJoint);
-            if (before != after)
+            EditableModel reviewed = ModelMods.Preview(original, new(target, imported, !clip, clip && animation is not null ? [new(bank, slot, animation)] : []), stock);
+            if (!clip && reviewed.ImportTarget?.Version == 3)
+            {
+                readStatus = () => FormatAuthored("model.import.extended-field-joints", "{0} · {1} native joints matched, {2} additional joints", target, before, after - before);
+            }
+            else if (before != after)
             {
                 browserImportWarnings.Add(() => FormatAuthored("model.import.joint-count-changed", "{0}: native joint count changed from {1} to {2}.", target, before, after));
             }
-            _ = ModelMods.Preview(original, new(target, imported, !clip, clip && animation is not null ? [new(bank, slot, animation)] : []), stock);
             if (fingerprint.Length != 0 && !ReadImportSourceFingerprint(target, bank, original, fingerprint).Equals(fingerprint, StringComparison.OrdinalIgnoreCase))
             {
                 browserImportWarnings.Add(() => FormatAuthored("model.import.source-revision", "{0} / {1}: source revision differs from the exported provider; retained target content is resolved from the current mod stack.", target, bank));
@@ -323,6 +361,7 @@ internal sealed partial class RecreateGame
             ReadName = explicitGeometry ? () => FormatAuthored("model.import.edited-geometry", "{0} ? Edited rest rotations", name) : null,
             ReadGroup = readGroup,
             RequiresExplicitSelection = explicitGeometry || dependentClip,
+            RequiredGeometry = dependentClip ? "object:" + target : null,
             ReadDetail = () => FormatAuthored("model.import.target-scope", "{0} ? Scope: all consumers of this exact target", readStatus())
         });
     }
@@ -337,6 +376,10 @@ internal sealed partial class RecreateGame
         {
             EditableModel stock = ModelExchange.FromField(ReadBrowserImportFieldModel(target));
             ModelModClipReplacement[] clips = clip && animation is not null ? [new(bank, slot, animation) { AuthoredBones = imported.Bones }] : [];
+            if (clip && !browserImportRestRotation.ContainsKey(target))
+            {
+                return ModelMods.Preview(stock, new(target, geometry.Model, true, clips)).ImportTarget?.Version == 3;
+            }
             _ = ModelMods.Preview(stock, new(target, geometry.Model, true, clips) { FieldRestRotation = ModelImportTarget.LocalRotationDelta });
             if (!clip)
             {
@@ -466,7 +509,7 @@ internal sealed partial class RecreateGame
             }
             EditableModel original = ReadImportOriginal(item.Target, "embedded");
             string? policy = geometry ? browserImportRestRotation.GetValueOrDefault(item.Target) : null;
-            if (policy is not null)
+            if (geometry && item.Target.StartsWith("field/", StringComparison.Ordinal))
             {
                 original = ModelExchange.FromField(ReadBrowserImportFieldModel(item.Target));
             }
@@ -478,7 +521,7 @@ internal sealed partial class RecreateGame
                 EditableModel current = ReadImportOriginal(item.Target, bank);
                 bool selected = modelBrowser.SelectedAssets.Contains(clip.Target);
                 EditableModel aligned = selected
-                    ? policy is not null
+                    ? policy is not null || geometry && model.ImportTarget?.Version == 3
                         ? ModelMods.Preview(original, new(item.Target, item.Model, true, [new(bank, slot, clip.Animation)]) { FieldRestRotation = policy })
                         : ModelMods.Preview(current, new(item.Target, item.Model, false, [new(bank, slot, clip.Animation)]))
                     : current;
@@ -553,7 +596,7 @@ internal sealed partial class RecreateGame
             EditableModel originalGeometry = stock ?? ReadImportOriginal(item.Target, "embedded");
             EditableModel normalized;
             List<ModelModClipReplacement> normalizedClips = [];
-            if (policy is not null)
+            if (policy is not null || item.GeometrySelected && incoming.GeometryTarget(originalGeometry.Bones.Count(bone => bone.IsJoint)).Version == 3)
             {
                 normalized = ModelMods.Preview(originalGeometry, incoming);
                 normalizedClips.AddRange(selectedClips.Select(clip => clip with { Animation = normalized.Animations[clip.Slot], AuthoredBones = originalGeometry.Bones }));

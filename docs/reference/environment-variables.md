@@ -68,6 +68,7 @@ Tests that need installed resources or external fixtures require explicit config
 | `MEMORIA_FF8_REMASTERED_GAME_DIR` | Corresponding Remastered resources for model-profile and native field texture-plane tests. |
 | `MEMORIA_FF8_MODEL_PROFILE_TEXTURE_PACKAGES` | Optional package catalog for corresponding-edition battle model material previews. Falls back to `MEMORIA_FF8_FIELD_MODEL_TEXTURE_PACKAGES`. |
 | `MEMORIA_FF8_FIELD_MODEL_STATE` | Concrete standalone field save for model texture acceptance. See [Build and test](../developers/building-and-testing.md) for the related evidence output and checks. |
+| `MEMORIA_FF8_FIELD_RIG_STATE` | Standalone field save with a visible Rinoa using `d024`, for testing skinned accessory joints in gameplay and the Model Browser. The fixture catalog also accepts `field-rig-presentation`. |
 | `MEMORIA_FF8_JUNCTION_CINEMA_ARCHIVE` | Optional Junction archive override for the resource-host test; otherwise that test checks `Mods/Junction/cinema-rf.iroj` in the configured game directory. |
 
 A minimal external fixture catalog has this form:

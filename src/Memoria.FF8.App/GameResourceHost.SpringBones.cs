@@ -8,7 +8,7 @@ internal sealed partial class GameResourceHost
 {
     private IReadOnlyList<ModDiagnostic> ValidateSpringBoneResources(FieldSpringBoneMods springMods, ModelMods modelMods, IReadOnlyList<EncodedResource> encodedResources)
     {
-        ModelModVariant[] editedRigs = modelMods.Variants.Where(variant => variant.FieldRestRotation is not null).DistinctBy(variant => variant.ModelId, StringComparer.OrdinalIgnoreCase).ToArray();
+        ModelModVariant[] editedRigs = modelMods.Variants.Where(variant => variant.UsesFieldRigPolicy).DistinctBy(variant => variant.ModelId, StringComparer.OrdinalIgnoreCase).ToArray();
         if (springMods.Definitions.Count == 0 && editedRigs.Length == 0)
         {
             return [];

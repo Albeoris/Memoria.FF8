@@ -10,6 +10,16 @@ public sealed record ModelModReplacement(string ModelId, EditableModel Model, bo
 {
     public string? FieldRestRotation { get; init; }
     public IReadOnlyList<int> PreserveNativeParts { get; init; } = [];
+
+    public ModelImportTarget GeometryTarget(int? nativeCount = null)
+    {
+        if (nativeCount is null && Model.NativeMetadata.ValueKind == System.Text.Json.JsonValueKind.Object && Model.NativeMetadata.TryGetProperty("Bones", out var bones) && bones.ValueKind == System.Text.Json.JsonValueKind.Array)
+        {
+            nativeCount = bones.GetArrayLength();
+        }
+        bool extended = ModelId.StartsWith("field/", StringComparison.OrdinalIgnoreCase) && (Model.ImportTarget?.Version == 3 || Model.Bones.Count(bone => bone.IsJoint) > nativeCount);
+        return new ModelImportTarget(extended ? 3 : FieldRestRotation is null ? 1 : 2, ModelId.ToLowerInvariant(), "geometry") { FieldRestRotation = FieldRestRotation };
+    }
 }
 public sealed record ModelModSpringReplacement(string ModelId, FieldSpringBoneAsset Asset);
 public sealed record ModelModOutput(string RelativePath, byte[] Content);
@@ -49,7 +59,7 @@ public static class ModelModInstaller
                 }
                 System.Text.Json.Nodes.JsonObject metadata = System.Text.Json.Nodes.JsonNode.Parse(replacement.Model.NativeMetadata.GetRawText()) as System.Text.Json.Nodes.JsonObject ?? new();
                 metadata["memoria_preserve_native_parts"] = System.Text.Json.JsonSerializer.SerializeToNode(replacement.PreserveNativeParts);
-                ModelImportTarget target = new(replacement.FieldRestRotation is null ? 1 : 2, id, "geometry") { FieldRestRotation = replacement.FieldRestRotation };
+                ModelImportTarget target = replacement.GeometryTarget();
                 target.Validate();
                 Add($"models/{id}.geometry.glb", replacement.Model with { Animations = [], NativeMetadata = System.Text.Json.JsonSerializer.SerializeToElement(metadata), ImportTarget = target });
             }

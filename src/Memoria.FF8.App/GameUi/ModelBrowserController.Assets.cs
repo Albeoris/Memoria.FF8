@@ -7,6 +7,7 @@ public sealed record ModelBrowserAssetRow(string Id, string Name, string Group, 
     public string? RigId { get; init; }
     public bool RequiresExplicitSelection { get; init; }
     public bool IsSpring { get; init; }
+    public string? RequiredGeometry { get; init; }
     public Func<string>? ReadName { get; init; }
     public Func<string>? ReadGroup { get; init; }
     public Func<string>? ReadDetail { get; init; }
@@ -88,7 +89,7 @@ public sealed partial class ModelBrowserController
         assets.Add(row);
         if (row.Supported && row.DefaultSelected && !row.RequiresExplicitSelection && !manuallySelectedAssets)
         {
-            selectedAssets.Add(row.Id);
+            SetAssetSelected(row, true);
         }
         if (row.IsClip && row.Supported && row.DefaultSelected)
         {
@@ -159,10 +160,30 @@ public sealed partial class ModelBrowserController
             return;
         }
         manuallySelectedAssets = true;
-        if (!selectedAssets.Remove(id))
+        SetAssetSelected(row, !selectedAssets.Contains(id));
+    }
+
+    private void SetAssetSelected(ModelBrowserAssetRow row, bool selected)
+    {
+        if (!selected)
         {
+            selectedAssets.Remove(row.Id);
+            foreach (ModelBrowserAssetRow dependent in assets.Where(candidate => candidate.RequiredGeometry == row.Id))
+            {
+                selectedAssets.Remove(dependent.Id);
+            }
+            return;
+        }
+        if (row.RequiredGeometry is { } id && !selectedAssets.Contains(id))
+        {
+            ModelBrowserAssetRow? geometry = assets.Find(candidate => candidate.Id == id);
+            if (geometry is not { Supported: true, RequiresExplicitSelection: false })
+            {
+                return;
+            }
             selectedAssets.Add(id);
         }
+        selectedAssets.Add(row.Id);
     }
 
     public int GroupSelection(string group)
@@ -178,14 +199,7 @@ public sealed partial class ModelBrowserController
         manuallySelectedAssets = true;
         foreach (ModelBrowserAssetRow row in assets.Where(row => row.Group == group && row.Supported && !row.RequiresExplicitSelection && row.IsClip == ClipsTab))
         {
-            if (select)
-            {
-                selectedAssets.Add(row.Id);
-            }
-            else
-            {
-                selectedAssets.Remove(row.Id);
-            }
+            SetAssetSelected(row, select);
         }
     }
 
@@ -201,7 +215,7 @@ public sealed partial class ModelBrowserController
         {
             if (row.Supported && !row.RequiresExplicitSelection)
             {
-                selectedAssets.Add(row.Id);
+                SetAssetSelected(row, true);
             }
         }
     }

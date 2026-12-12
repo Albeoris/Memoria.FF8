@@ -15,6 +15,111 @@ public sealed class FieldModelImportTests
     private const string Target = "field/sample/0";
 
     [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void ReorderedFieldBranchesKeepStockSlotsAndAnIndependentClipProvider()
+    {
+        FieldModel native = Native();
+        EditableModel stock = ModelExchange.FromField(native);
+        EditableBone[] bones = [new("Cloth", 2, Vector3.UnitZ, Quaternion.Identity, Vector3.One), stock.Bones[2] with { Parent = 2 }, stock.Bones[1] with { Parent = 3 }, stock.Bones[0]];
+        EditableMesh mesh = stock.Meshes[0] with
+        {
+            Vertices = stock.Meshes[0].Vertices.Select(vertex => vertex with { Joints = new(0, 2, 0, 0), Weights = new(0.75f, 0.25f, 0, 0) }).ToArray(),
+            InverseBindMatrices = new Dictionary<int, Matrix4x4> { [0] = Matrix4x4.CreateTranslation(1, 2, 3), [2] = Matrix4x4.Identity }
+        };
+        EditableModel authored = stock with { Bones = bones, Meshes = [mesh], Animations = [] };
+        ModelModReplacement geometry = new(Target, authored, true, []);
+        EditableModel preview = ModelMods.Preview(stock, geometry);
+        Assert.Equal(3, preview.ImportTarget!.Version);
+        Assert.Equal([0, 1, 2, -1], preview.Bones.Select(bone => bone.NativeIndex));
+        Assert.Equal(1, preview.Bones[3].Parent);
+        Assert.All(preview.Meshes[0].Vertices, vertex => Assert.Equal(new Vector4(3, 1, 0, 0), vertex.Joints));
+        Near(Matrix4x4.CreateTranslation(1, 2, 3), preview.Meshes[0].InverseBindMatrices![3]);
+
+        EditableAnimation clip = new("stand", [new(0, "translation", [0], [new(19, 0, 0, 0)])]);
+        ModelModInstallPlan motion = ModelModInstaller.Plan([new(Target, stock, false, [new("embedded", 1, clip)])]);
+        ModelModInstallPlan skin = ModelModInstaller.Plan([geometry]);
+        EditableBone[] springNodes = [.. bones, new("Hem tip", 0, Vector3.UnitZ, Quaternion.Identity, Vector3.One, false)];
+        VrmSpring chain = new(null, [new(0, 0, 1, 0, Vector3.Zero, 0.5f), new(4, 0, 1, 0, Vector3.Zero, 0.5f)], []);
+        FieldSpringBoneAsset springs = new(springNodes, new([], [], [chain]), null, false, false);
+        Assert.Throws<InvalidDataException>(() => RecreateGame.SpringImportNeedsGeometry(springs, native, null));
+        IEnumerable<ModFile> Files(ModelModInstallPlan plan, string provider) => plan.Files.Select(file => new ModFile(provider, ModFormat.Memoria, file.RelativePath, 0, () => file.Content));
+        foreach (bool geometryFirst in new[] { true, false })
+        {
+            IEnumerable<ModFile> components = geometryFirst ? Files(skin, "skin").Concat(Files(motion, "clip")) : Files(motion, "clip").Concat(Files(skin, "skin"));
+            Assert.True(ModelMods.TryPrepare(new(0, [], components), out ModelMods mods, out _));
+            FieldModel resolved = mods.Apply(Target, native);
+            Assert.True(RecreateGame.SpringImportNeedsGeometry(springs, native, () => resolved));
+            Assert.False(RecreateGame.SpringImportNeedsGeometry(springs, resolved, null));
+            Assert.Same(native.Bones, resolved.Bones);
+            Assert.Same(native.Animations[0], resolved.Animations[0]);
+            Near(new(19, 0, 0), resolved.Animations[1].Frames[0].Translation);
+            Near(preview.Meshes[0].InverseBindMatrices![3], resolved.EditableOverride!.Meshes[0].InverseBindMatrices![3]);
+            Assert.Equal(4, resolved.ReadPresentationBoneTransforms(1, 0, null, 0, null).Length);
+        }
+    }
+
+    [Theory]
+    [Trait("Category", "GameplayRegression")]
+    [InlineData("orphan")]
+    [InlineData("native parent")]
+    [InlineData("claimed ID")]
+    [InlineData("duplicate name")]
+    [InlineData("animated")]
+    public void AdditionalFieldJointsRequireAnAnchoredUnambiguousBranch(string problem)
+    {
+        EditableModel stock = ModelExchange.FromField(Native());
+        List<EditableBone> bones = [.. stock.Bones, new("Panel", 1, Vector3.UnitZ, Quaternion.Identity, Vector3.One)];
+        List<ModelModClipReplacement> clips = [];
+        switch (problem)
+        {
+            case "orphan":
+                bones[3] = bones[3] with { Parent = -1 };
+                break;
+            case "native parent":
+                bones[2] = bones[2] with { Parent = 3 };
+                break;
+            case "claimed ID":
+                bones[3] = bones[3] with { NativeIndex = 99 };
+                break;
+            case "duplicate name":
+                bones.Add(bones[3]);
+                break;
+            case "animated":
+                clips.Add(new("embedded", 0, new("action", [new(3, "translation", [0], [new(3, 0, 0, 0)])])));
+                break;
+        }
+        ModelModReplacement replacement = new(Target, stock with { Bones = bones }, true, clips);
+        Assert.Throws<NotSupportedException>(() => ModelMods.Preview(stock, replacement));
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void AdditionalBonesComposeWithExplicitEditedRestAndBakedRestKeys()
+    {
+        FieldModel native = Native();
+        EditableModel stock = ModelExchange.FromField(native);
+        EditableBone[] rotated = stock.Bones.ToArray();
+        rotated[1] = rotated[1] with { Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.4f) };
+        EditableModel oldRig = stock with { Bones = rotated };
+        EditableModel extended = oldRig with { Bones = [.. rotated, new("Cloth", 1, Vector3.UnitZ, Quaternion.Identity, Vector3.One)] };
+        ModelModReplacement editedRest = new(Target, oldRig, true, []) { FieldRestRotation = ModelImportTarget.LocalRotationDelta };
+        Assert.Throws<NotSupportedException>(() => ModelMods.Preview(stock, new(Target, extended, true, [])));
+        EditableAnimation clip = stock.Animations[1];
+        EditableAnimation withBakedRest = clip with { Channels = [.. clip.Channels, new(3, "rotation", [0, clip.Duration], [Pack(Quaternion.Identity), Pack(Quaternion.Identity)])] };
+        ModelModReplacement replacement = editedRest with { Model = extended, Clips = [new("embedded", 1, withBakedRest)] };
+        FieldModel baseline = ModelMods.Empty.WithDraft(ModelModInstaller.Plan([editedRest])).Apply(Target, native);
+        FieldModel result = ModelMods.Empty.WithDraft(ModelModInstaller.Plan([replacement])).Apply(Target, native);
+        Matrix4x4[] expected = baseline.ReadPresentationBoneTransforms(0, 1, null, 0, null);
+        Matrix4x4[] actual = result.ReadPresentationBoneTransforms(0, 1, null, 0, null);
+        for (int i = 0; i < expected.Length; i++)
+        {
+            Near(expected[i], actual[i]);
+        }
+        Assert.Equal(clip.Duration, result.EditableOverride!.Animations[1].Duration);
+        Assert.All(result.EditableOverride.Animations[1].Channels, channel => Assert.InRange(channel.Bone, 0, native.Bones.Count - 1));
+    }
+
+    [Fact]
     public void ClipCacheReusesTheLiveOwnerAndReleasesAbandonedOwners()
     {
         FieldModel live = Native();
