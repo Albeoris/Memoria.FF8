@@ -33,6 +33,9 @@ internal sealed partial record UiPreferences
     public bool ShowBattleHpGauges { get; init; }
     public bool HighlightBattleHpChanges { get; init; }
     public BattleScanHintMode BattleScanHints { get; init; } = BattleScanHintMode.Targets;
+    public BattleTurnOrderMode BattleTurnOrder { get; init; } = BattleTurnOrderMode.Portraits;
+    public BattleTurnOrderPosition BattleTurnOrderPosition { get; init; } = BattleTurnOrderPosition.TopLeft;
+    public BattleAtbGaugeMode BattleAtbGauges { get; init; } = BattleAtbGaugeMode.On;
     public int FieldFps { get; init; } = 60;
     public int WorldFps { get; init; } = 60;
     public int BattleFps { get; init; } = 60;
@@ -273,6 +276,40 @@ internal sealed partial record UiPreferences
                 _ => throw new ArgumentException("Scan hints requires Off, Targets or Full.")
             };
             return this with { BattleScanHints = mode };
+        }
+        if (key == "Turn order")
+        {
+            BattleTurnOrderMode mode = value switch
+            {
+                "Off" => BattleTurnOrderMode.Off,
+                "Names" => BattleTurnOrderMode.Names,
+                "Portraits" => BattleTurnOrderMode.Portraits,
+                _ => throw new ArgumentException("Turn order requires Off, Names or Portraits.")
+            };
+            return this with { BattleTurnOrder = mode };
+        }
+        if (key == "Turn order position")
+        {
+            BattleTurnOrderPosition position = value switch
+            {
+                nameof(BattleTurnOrderPosition.TopLeft) => BattleTurnOrderPosition.TopLeft,
+                nameof(BattleTurnOrderPosition.TopRight) => BattleTurnOrderPosition.TopRight,
+                nameof(BattleTurnOrderPosition.BottomLeft) => BattleTurnOrderPosition.BottomLeft,
+                nameof(BattleTurnOrderPosition.BottomRight) => BattleTurnOrderPosition.BottomRight,
+                _ => throw new ArgumentException("Turn order position requires TopLeft, TopRight, BottomLeft or BottomRight.")
+            };
+            return this with { BattleTurnOrderPosition = position };
+        }
+        if (key == "ATB gauges")
+        {
+            BattleAtbGaugeMode mode = value switch
+            {
+                nameof(BattleAtbGaugeMode.On) => BattleAtbGaugeMode.On,
+                nameof(BattleAtbGaugeMode.HiddenInTurnBased) => BattleAtbGaugeMode.HiddenInTurnBased,
+                nameof(BattleAtbGaugeMode.Off) => BattleAtbGaugeMode.Off,
+                _ => throw new ArgumentException("ATB gauges requires On, HiddenInTurnBased or Off.")
+            };
+            return this with { BattleAtbGauges = mode };
         }
         if (key == "Enemy spell names")
         {
@@ -678,6 +715,18 @@ internal sealed partial record UiPreferences
         {
             throw new InvalidDataException("Invalid Scan hint mode.");
         }
+        if (!Enum.IsDefined(BattleTurnOrder))
+        {
+            throw new InvalidDataException("Invalid turn order mode.");
+        }
+        if (!Enum.IsDefined(BattleTurnOrderPosition))
+        {
+            throw new InvalidDataException("Invalid turn order position.");
+        }
+        if (!Enum.IsDefined(BattleAtbGauges))
+        {
+            throw new InvalidDataException("Invalid ATB gauge mode.");
+        }
         if (WorldMovementSpeedPercent is < 50 or > 300 || FieldMovementSpeedPercent is < 50 or > 300 || BattleSpeedPercent is < 50 or > 300 || FastForwardMultiplier is < 2 or > 10)
         {
             throw new InvalidDataException("Speed preferences are outside their supported ranges.");
@@ -719,6 +768,31 @@ public enum BattleScanHintMode
     Off,
     Targets,
     Full
+}
+
+/// <summary>Turn-Based battle turn order list: hidden, names only, or names with party/GF portraits.</summary>
+public enum BattleTurnOrderMode
+{
+    Off,
+    Names,
+    Portraits
+}
+
+/// <summary>Party ATB gauges: always shown, hidden only in Turn-Based battles, or always hidden. A charging GF gauge stays visible.</summary>
+public enum BattleAtbGaugeMode
+{
+    On,
+    HiddenInTurnBased,
+    Off
+}
+
+/// <summary>Corner of the battle layout that holds the turn order list.</summary>
+public enum BattleTurnOrderPosition
+{
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight
 }
 
 public enum GameTextFontMode

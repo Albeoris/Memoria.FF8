@@ -166,6 +166,24 @@ At target selection, a physical attack shows its active elemental and status att
 
 In **Full**, a light-blue spell name means at least one eligible enemy has a known weakness or status susceptibility. A coral name warns that every eligible enemy is known and resists all the spell's relevant effects. An unknown enemy leaves that verdict open. For example, Fire stays white against an immune enemy and an unidentified enemy. Spell charges keep their usual color, and a coral spell can still be cast.
 
+## Turn order
+
+**Settings → Interface & Language → Turn order** shows an FFX-style list of the next eight turns during Turn-Based battles. It has no effect in Classic ATB.
+
+- **Off** hides the list.
+- **Names** lists who acts next. Party members are white, enemies red and charging GF summons gold.
+- **Portraits** (default) also shows party and GF portraits beside their names, and enemy portraits supplied by [portrait packages](../modding/enemy-portraits.md).
+
+Enemies that share a name are told apart with letters, such as **Bite Bug A** and **Bite Bug B**.
+
+**Turn order position** places the list in the **Top left** (default), **Top right**, **Bottom left** or **Bottom right** corner of the battle layout. Bottom corners sit above the Command menu and party list and grow upward. On widescreen displays the corners are those of the game's 4:3 battle area. The choice is stored as `BattleTurnOrderPosition`.
+
+While you choose a target, the list marks that combatant's upcoming turns with a gold tint and bar, so you can see how often the enemy or ally you are aiming at will act. Group targets mark every combatant in the group, and Double or Triple casts keep the targets already picked marked.
+
+**ATB gauges** shows the party ATB gauges (**On**, default), hides them only in Turn-Based battles (**Hidden in Turn-Based**), or always hides them (**Off**). A charging GF gauge stays visible so Boost timing still works. The choice is stored as `BattleAtbGauges`.
+
+The list is a forecast from the current ATB gauges and refreshes every frame. Haste, Slow and Stop take effect immediately; status timers running out, enemy scripts and reinforcements can still change it. The choice is shared across saves and retained across launches, and is stored as `BattleTurnOrder` in `ui-settings.json`.
+
 ## Achievement notifications
 
 Open **Settings → Interface & Language → Achievement notifications** and choose **Off**, **Unlocks only** (default), or **Full progress**. The choice applies immediately across saves and launches. Achievements are tracked in all three modes.

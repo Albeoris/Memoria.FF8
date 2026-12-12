@@ -397,6 +397,10 @@ internal sealed partial class RecreateGame
         battleHud.PopupFontFamily = uiPreferences.DialogueFontFamily;
         battleHud.CursorMemory = uiPreferences.CursorMemory;
         battleHud.ScanHintMode = uiPreferences.BattleScanHints;
+        battleHud.TurnOrderMode = uiPreferences.BattleTurnOrder;
+        battleHud.TurnOrderPosition = uiPreferences.BattleTurnOrderPosition;
+        battleHud.AtbGaugeMode = uiPreferences.BattleAtbGauges;
+        battleHud.EnemyPortraitAvailable ??= modelId => FindEnemyPortrait(modelId) is not null;
         battleHud.ShowEnemySpellNames = uiPreferences.ShowEnemySpellNames;
         battleHud.ConfigureHpGauges(uiPreferences.MenuPresentation == MenuPresentation.Vector && uiPreferences.ShowBattleHpGauges, uiPreferences.HighlightBattleHpChanges);
         var bindings = (keyboard.Profile, keyboard.LastInputDevice, keyboard.ControllerPresentation);
