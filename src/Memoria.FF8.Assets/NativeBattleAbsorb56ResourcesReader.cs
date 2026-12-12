@@ -9,7 +9,11 @@ public static class NativeBattleAbsorb56ResourcesReader
 {
     public static NativeBattleDrain39Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleDrain39Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x15A38C4, 15)) != "mag038-055.tim\0")
         {
             throw new InvalidDataException("Absorb requires its original shared texture filename.");
@@ -30,6 +34,6 @@ public sealed partial class GameAssets
 
     public NativeBattleDrain39Resources ReadNativeAbsorb56Resources()
     {
-        return nativeAbsorb56Resources ??= NativeBattleAbsorb56ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+        return nativeAbsorb56Resources ??= NativeBattleAbsorb56ResourcesReader.Read(ReadNativeMemory());
     }
 }

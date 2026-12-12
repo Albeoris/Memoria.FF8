@@ -10,7 +10,11 @@ public static class NativeBattleGastricJuice128ResourcesReader
 {
     public static NativeBattleGastricJuice128Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleGastricJuice128Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag127.tim\0")
         {
             throw new InvalidDataException("Gastric Juice requires its original initializer texture name.");
@@ -57,5 +61,5 @@ public static class NativeBattleGastricJuice128ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleGastricJuice128Resources? nativeGastricJuice128Resources;
-    public NativeBattleGastricJuice128Resources ReadNativeGastricJuice128Resources() => nativeGastricJuice128Resources ??= NativeBattleGastricJuice128ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleGastricJuice128Resources ReadNativeGastricJuice128Resources() => nativeGastricJuice128Resources ??= NativeBattleGastricJuice128ResourcesReader.Read(ReadNativeMemory());
 }

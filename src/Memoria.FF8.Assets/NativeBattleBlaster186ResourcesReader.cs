@@ -10,7 +10,11 @@ public static class NativeBattleBlaster186ResourcesReader
 {
     public static NativeBattleBlaster186Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleBlaster186Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag185.tim\0")
         {
             throw new InvalidDataException("Blaster requires its original initializer texture name.");
@@ -32,5 +36,5 @@ public static class NativeBattleBlaster186ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleBlaster186Resources? nativeBlaster186Resources;
-    public NativeBattleBlaster186Resources ReadNativeBlaster186Resources() => nativeBlaster186Resources ??= NativeBattleBlaster186ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleBlaster186Resources ReadNativeBlaster186Resources() => nativeBlaster186Resources ??= NativeBattleBlaster186ResourcesReader.Read(ReadNativeMemory());
 }

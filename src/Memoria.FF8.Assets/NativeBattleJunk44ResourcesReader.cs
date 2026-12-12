@@ -11,14 +11,20 @@ public static class NativeBattleJunk44ResourcesReader
 {
     public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable) => NativeBattleEffectFileDirectoryReader.Read(executable, new short[] { 360, 361 });
 
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory) => NativeBattleEffectFileDirectoryReader.Read(memory, new short[] { 360, 361 });
+
     public static NativeBattleJunk44Resources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), files);
+    }
+
+    public static NativeBattleJunk44Resources Read(IGameNativeMemorySource memory, ImmutableArray<NativeBattleEffectFileAsset> files)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag043.tim\0")
         {
             throw new InvalidDataException("Junk requires its original initializer texture identity.");
         }
-        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(executable);
+        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(memory);
         if (files.IsDefault || files.Length != 2 || files.Where((file, index) => file is null || file.FileId != names[index].FileId || !string.Equals(file.Name, names[index].Name, StringComparison.OrdinalIgnoreCase)).Any())
         {
             throw new InvalidDataException("Junk completion files disagree with the original executable directory.");
@@ -68,10 +74,10 @@ public sealed partial class GameAssets
     {
         if (nativeJunk44Resources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleJunk44ResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
-            nativeJunk44Resources = NativeBattleJunk44ResourcesReader.Read(executable, files);
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleJunk44ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            nativeJunk44Resources = NativeBattleJunk44ResourcesReader.Read(memory, files);
         }
         return nativeJunk44Resources;
     }

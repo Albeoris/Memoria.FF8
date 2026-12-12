@@ -10,7 +10,11 @@ public static class NativeBattleSaliva138ResourcesReader
 {
     public static NativeBattleSaliva138Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleSaliva138Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag137.tim\0")
         {
             throw new InvalidDataException("Saliva requires its original initializer texture name.");
@@ -61,5 +65,5 @@ public static class NativeBattleSaliva138ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleSaliva138Resources? nativeSaliva138Resources;
-    public NativeBattleSaliva138Resources ReadNativeSaliva138Resources() => nativeSaliva138Resources ??= NativeBattleSaliva138ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleSaliva138Resources ReadNativeSaliva138Resources() => nativeSaliva138Resources ??= NativeBattleSaliva138ResourcesReader.Read(ReadNativeMemory());
 }

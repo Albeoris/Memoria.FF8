@@ -9,7 +9,11 @@ public static class NativeBattleOilBlast137ResourcesReader
 {
     public static NativeBattleOilBlast137Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleOilBlast137Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(NativeBattleOilBlast137Profile.TextureNameAddress, 11)) != "mag136.tim\0")
         {
             throw new InvalidDataException("Oil Blast requires its original initializer texture name.");
@@ -24,5 +28,5 @@ public static class NativeBattleOilBlast137ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleOilBlast137Resources? nativeOilBlast137Resources;
-    public NativeBattleOilBlast137Resources ReadNativeOilBlast137Resources() => nativeOilBlast137Resources ??= NativeBattleOilBlast137ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleOilBlast137Resources ReadNativeOilBlast137Resources() => nativeOilBlast137Resources ??= NativeBattleOilBlast137ResourcesReader.Read(ReadNativeMemory());
 }

@@ -10,7 +10,11 @@ public static class NativeBattleAdditional181ResourcesReader
 {
     public static NativeBattleAdditional181Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleAdditional181Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag180.tim\0")
         {
             throw new InvalidDataException("Additional181 requires its original initializer texture name.");
@@ -26,5 +30,5 @@ public static class NativeBattleAdditional181ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleAdditional181Resources? nativeAdditional181Resources;
-    public NativeBattleAdditional181Resources ReadNativeAdditional181Resources() => nativeAdditional181Resources ??= NativeBattleAdditional181ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleAdditional181Resources ReadNativeAdditional181Resources() => nativeAdditional181Resources ??= NativeBattleAdditional181ResourcesReader.Read(ReadNativeMemory());
 }

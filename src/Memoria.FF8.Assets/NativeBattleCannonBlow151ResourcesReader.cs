@@ -30,5 +30,5 @@ public static class NativeBattleCannonBlow151ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleCannonBlow151Resources? nativeCannonBlow151Resources;
-    public NativeBattleCannonBlow151Resources ReadNativeCannonBlow151Resources() => nativeCannonBlow151Resources ??= NativeBattleCannonBlow151ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleCannonBlow151Resources ReadNativeCannonBlow151Resources() => nativeCannonBlow151Resources ??= NativeBattleCannonBlow151ResourcesReader.Read(ReadNativeMemory());
 }

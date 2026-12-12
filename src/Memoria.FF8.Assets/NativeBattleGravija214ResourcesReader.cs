@@ -10,7 +10,11 @@ public static class NativeBattleGravija214ResourcesReader
 {
     public static NativeBattleGravija214Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleGravija214Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 15)) != "mag213-310.tim\0")
         {
             throw new InvalidDataException("Gravija requires its original initializer texture identity.");
@@ -26,5 +30,5 @@ public static class NativeBattleGravija214ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleGravija214Resources? nativeGravija214Resources;
-    public NativeBattleGravija214Resources ReadNativeGravija214Resources() => nativeGravija214Resources ??= NativeBattleGravija214ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleGravija214Resources ReadNativeGravija214Resources() => nativeGravija214Resources ??= NativeBattleGravija214ResourcesReader.Read(ReadNativeMemory());
 }
