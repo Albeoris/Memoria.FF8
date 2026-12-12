@@ -4,7 +4,10 @@ using System.Collections.Immutable;
 namespace Memoria.FF8.Runtime;
 
 internal sealed record NativeBattleEffectMeshWindow(ushort U, ushort V, NativeBattleTextureWindow Before, NativeBattleTextureWindow After, bool ForceBracket = false, byte? VWrapDimension = null);
-internal sealed record NativeBattleEffectMeshPacketContext(uint Flags, uint? FarColor, int? Fade, ushort? TexturePage, ushort? Clut, uint PackedUvOffset, bool MaterialOverrides, int? DepthBias, int TableBaseBucket, byte DepthShift, NativeBattleEffectMeshWindow? Window = null, int ScreenMaximumX = 2560, int ScreenMaximumY = 1728, int MinimumDepth = 0);
+internal sealed record NativeBattleEffectMeshPacketContext(uint Flags, uint? FarColor, int? Fade, ushort? TexturePage, ushort? Clut, uint PackedUvOffset, bool MaterialOverrides, int? DepthBias, int TableBaseBucket, byte DepthShift, NativeBattleEffectMeshWindow? Window = null, int ScreenMaximumX = 2560, int ScreenMaximumY = 1728, int MinimumDepth = 0)
+{
+    public bool NativeAxisOffscreenRejection { get; init; }
+}
 
 [Flags]
 internal enum NativeBattleEffectMeshClip
@@ -276,7 +279,7 @@ internal static class NativeBattleEffectMeshPackets
     {
         BattleSceneVisibleArea area = BattleSceneVisibleArea.Current != BattleSceneVisibleArea.Native || context.ScreenMaximumX == 2560 && context.ScreenMaximumY == 1728 ? BattleSceneVisibleArea.Current : new(0, 0, context.ScreenMaximumX, context.ScreenMaximumY);
         IEnumerable<BattleSceneScreenPoint> points = vertices.Select(vertex => new BattleSceneScreenPoint(unchecked((short)vertex.Screen), unchecked((short)(vertex.Screen >> 16))));
-        return BattleSceneVisibleArea.Current == BattleSceneVisibleArea.Native ? area.RejectNative(points) : area.Reject(points);
+        return context.NativeAxisOffscreenRejection || BattleSceneVisibleArea.Current == BattleSceneVisibleArea.Native ? area.RejectNative(points) : area.Reject(points);
     }
 
     private static int Average(NativeBattleModuleProjectedVertex[] vertices) => (int)(unchecked((uint)vertices.Sum(vertex => (int)vertex.Depth) * (vertices.Length == 4 ? 0x100u : 0x155u)) >> 12);

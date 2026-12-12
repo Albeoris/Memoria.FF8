@@ -40,7 +40,7 @@ public sealed partial class BattlePresentationProcess
             if (operation is NativeBattleAuraSound sound)
             {
                 NativeEffectMemory = current.Memory;
-                PublishNativeModuleSound(sound.Sound);
+                PublishNativeModuleSound(sound.Sound.Sound, sound.Sound.Flags, sound.Sound.Anchor ?? throw new InvalidDataException("Native Aura sound requires its target anchor."));
                 return current with { Memory = NativeEffectMemory! };
             }
             if (operation is NativeBattleAuraContact contact)

@@ -7,6 +7,27 @@ public sealed class NativeBattleTheEnd85OffscreenTests
     private static readonly BattleSceneVisibleArea Wide = new(-1013.3333333333334, 0, 3573.3333333333335, 1728);
 
     [Theory]
+    [InlineData(2, 20, 0x24)]
+    [InlineData(3, 24, 0x2C)]
+    [InlineData(4, 20, 0x30)]
+    [InlineData(5, 24, 0x38)]
+    [InlineData(6, 28, 0x34)]
+    [InlineData(7, 36, 0x3C)]
+    public void Textured_and_gouraud_sky_caps_keep_native_axis_admission_in_widescreen(int group, int length, byte command)
+    {
+        using IDisposable visible = BattleSceneVisibleArea.Begin(Wide);
+        NativeBattleModuleProjectedVertex[] vertices = [Point(1280, 4206, 32953), Point(1280, -8192, 8211), Point(2677, -8192, 8766), Point(-117, -8192, 8766)];
+        byte[] face = new byte[length];
+        BinaryPrimitives.WriteUInt32LittleEndian(face, (uint)command << 24 | 0x808080);
+        NativeBattleGfGeometryBatch rejected = NativeBattleTheEnd85GeometryPackets.EmitPolygon(group, face, corner => vertices[corner], Context(0x70));
+        Assert.Null(Assert.Single(rejected.Attempts).Primitive);
+        Assert.Equal(0, rejected.AllocationBytes);
+        NativeBattleModuleProjectedVertex[] edge = [Point(-800, 400), Point(-400, 400), Point(-800, 800), Point(-400, 800)];
+        NativeBattleGfGeometryBatch admitted = NativeBattleTheEnd85GeometryPackets.EmitPolygon(group, face, corner => edge[corner], Context(0x30));
+        Assert.Contains(admitted.Attempts, attempt => attempt.Primitive is not null);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Sky_cap_opposite_vertical_sides_reject_before_depth_cue_allocation_or_link(bool quad)

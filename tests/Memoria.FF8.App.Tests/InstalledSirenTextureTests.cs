@@ -14,6 +14,17 @@ public sealed class InstalledSirenTextureTests
         string directory = TestResources.GameDirectory;
         using InstalledBattleResourceFixture fixture = new(directory);
         using GameAssets game = new(directory, resources: fixture.Host.Resources);
+        bool suppliedTextures = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEMORIA_FF8_SIREN_TEXTURE_SOURCE_DIRECTORY"));
+        if (suppliedTextures)
+        {
+            Assert.Equal(GameDataEdition.Remastered, game.Resources.Source.Edition);
+        }
+        string? expectedModel = Environment.GetEnvironmentVariable("MEMORIA_FF8_SIREN_MODEL_SOURCE");
+        if (!string.IsNullOrWhiteSpace(expectedModel))
+        {
+            NativeBattleEffectFileAsset model = game.ReadNativeSiren95Resources().Files.Single(file => file.Name.Equals("mag094_b.2e0", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal(File.ReadAllBytes(expectedModel), model.Data.ToArray());
+        }
         using BattleAssets assets = new(directory, game.Resources, fixture.Host);
         BattleDefinition definition = NativeBattleTestDefinitions.CreateTargetGuardianDefinition(game, assets, 3, 95, out NativeBattleGraphicsDefinition graphics);
         BattleSession battle = NativeBattleTypedFixture.CreateBattle(definition, BattleAtbMode.TurnBased, graphics);
@@ -67,10 +78,15 @@ public sealed class InstalledSirenTextureTests
         }
         Assert.Contains("mag094_b.1t4", originalSources);
         Assert.Contains("mag094_b.1t5", originalSources);
+        if (suppliedTextures)
+        {
+            Assert.Equal(new[] { 0, 2 }, comparedRows.Order());
+        }
         if (game.Resources.Source.Edition == GameDataEdition.Remastered)
         {
             Assert.NotEmpty(addresses);
             Assert.Equal(new[] { 0, 2 }, bodyRows.Order());
+            Assert.Equal(new[] { 0, 2 }, comparedRows.Order());
         }
         else
         {
@@ -86,20 +102,33 @@ public sealed class InstalledSirenTextureTests
     private static void CompareSelectedRows(GameResourceHost host, TextureSourceAtlasAddress address, TextureValue texture)
     {
         string prefix = $"textures/battle.fs/hd_new/{address.Name}_";
+        string? expectedDirectory = Environment.GetEnvironmentVariable("MEMORIA_FF8_SIREN_TEXTURE_SOURCE_DIRECTORY");
         ModFile? selected = host.Mods.Catalog.FindAll(ModFormat.Demaster, $"{prefix}{address.FirstImage}.png").FirstOrDefault();
-        if (!texture.IsModReplacement || selected is null || !texture.Provenance.StartsWith($"{selected.PackageId}/{selected.RelativePath}@", StringComparison.Ordinal))
+        if (!string.IsNullOrWhiteSpace(expectedDirectory))
         {
+            Assert.NotNull(selected);
+        }
+        if (selected is null)
+        {
+            Assert.False(texture.IsModReplacement);
             return;
         }
+        Assert.True(texture.IsModReplacement, $"The rendered Siren material must consume selected replacement {selected.PackageId}/{selected.RelativePath}.");
+        Assert.StartsWith($"{selected.PackageId}/{selected.RelativePath}@", texture.Provenance, StringComparison.Ordinal);
         ModFile? paired = host.Mods.Catalog.FindAll(ModFormat.Demaster, prefix + "1.png").FirstOrDefault(file => file.PackageId == selected.PackageId);
         if (paired is null)
         {
+            Assert.True(string.IsNullOrWhiteSpace(expectedDirectory), "The supplied split Siren replacement must include its paired lower body image.");
             return;
         }
         PixelImage composed = texture.NativeBattleSampling!.Image.Value;
         for (int row = 0; row < address.ImageCount; row++)
         {
             ModFile file = row == 0 ? selected : paired;
+            if (!string.IsNullOrWhiteSpace(expectedDirectory))
+            {
+                Assert.Equal(File.ReadAllBytes(Path.Combine(expectedDirectory, Path.GetFileName(file.RelativePath))), file.ReadBytes());
+            }
             PixelImage source = TextureImageDecoder.Decode(file.ReadBytes(), file.RelativePath).Image;
             Assert.Equal((source.Width * 2, source.Height * 2), (composed.Width, composed.Height));
             for (int y = 0; y < source.Height; y++)

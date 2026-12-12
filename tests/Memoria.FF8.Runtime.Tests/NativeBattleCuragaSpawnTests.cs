@@ -123,7 +123,7 @@ public sealed class NativeBattleCuragaSpawnTests
         Assert.Equal(new byte[] { 8, 0, 2, 5, 255 }, result.Frame.Memory.Arena!.Read(Node + 0x1D1, 5));
     }
 
-    internal static (NativeBattleCuragaFrame Frame, uint Task) Fixture()
+    internal static (NativeBattleCuragaFrame Frame, uint Task) Fixture(bool captureContext = false)
     {
         var fixture = NativeBattleCuragaNodeEngineTests.Fixture([(0, 0, false)]);
         NativeBattleCuragaFrame frame = NativeBattleCuragaEmitterTests.Source(fixture.Frame, source =>
@@ -137,6 +137,16 @@ public sealed class NativeBattleCuragaSpawnTests
             source[0x36] = 1;
         });
         frame = frame with { State = frame.State with { CopiedCamera = NativeBattleCuragaMatrices.Identity8DD770() with { Z = 20000 } } };
+        if (captureContext)
+        {
+            frame = Task(frame, fixture.Task, task =>
+            {
+                NativeBattleEffectNodeVector zero = new(0, 0, 0, 0);
+                NativeBattleEffectNodeRecipient recipient = new(NativeBattleTypedFixture.OriginalOwner(3), new(0), zero, zero, zero, zero, zero);
+                task.WriteExecutionReference(NativeBattleEffectNodeContext.ReferenceOffset, 4, new BattleExecutionReference.NodeContext(NativeBattleTypedFixture.OriginalOwner(0), [recipient]), NativeBattleTypedFixture.OriginalAliases.EncodeOperand(NativeBattleTypedFixture.OriginalOwner(3), 4));
+                return task;
+            });
+        }
         frame = NativeBattleCuragaNodes.AllocateEmitter881700(frame, fixture.Task, 0, 0, 0).Frame;
         frame = NativeBattleCuragaNodeKinematics.InitializeEmitter882990(frame, fixture.Task, Emitter, _ => throw new InvalidOperationException());
         frame = Task(frame, fixture.Task, task => task.WriteDword(0x34 + 0x22C, NativeBattleCuragaExecutableState.Address + 0x84));

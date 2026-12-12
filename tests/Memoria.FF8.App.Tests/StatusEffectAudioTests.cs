@@ -16,10 +16,16 @@ public sealed class StatusEffectAudioTests(InstalledBattleResourceFixture fixtur
     [InlineData((ushort)145, true)]
     public void InstalledStatusEffectAudioReachesOutput(ushort effect, bool ordinaryCast)
     {
+        VerifyStatusEffectAudio(effect, ordinaryCast);
+    }
+
+    private void VerifyStatusEffectAudio(ushort effect, bool ordinaryCast, BattleActionDefinition? selectedAction = null)
+    {
         string directory = TestResources.GameDirectory;
         using GameAssets game = new(directory, resources: fixture.Host.Resources);
         uint expectedSound = effect switch
         {
+            111 => game.ReadNativeAuraResources().Sound,
             121 => game.ReadNativeBlindResources().Sound,
             122 => game.ReadNativeStatusMagicResources(effect).Sound,
             145 => game.ReadNativeSleep145Resources().Sound,
@@ -33,22 +39,40 @@ public sealed class StatusEffectAudioTests(InstalledBattleResourceFixture fixtur
         if (ordinaryCast)
         {
             BattleDefinition original = NativeBattleTestDefinitions.CreateTargetGuardianDefinition(game, assets, 3, 95, out NativeBattleGraphicsDefinition graphics);
-            BattleActionDefinition magic = assets.ActionDefinitions.Single(action => action.Ability == BattleAbility.Magic && action.NativeAction?.MagicId == effect);
-            BattleCombatantDefinition player = original.Combatants[0] with { Abilities = [BattleAbility.Magic], EquipmentIds = [], NativeMagicInventory = Enumerable.Range(0, 32).Select(slot => slot == 0 ? new NativeMagicStock((byte)magic.Id, 10) : new NativeMagicStock(0, 0)).ToArray() };
-            BattleDefinition definition = original with { Combatants = [player, original.Combatants[1]], ActionDefinitions = [magic], GuardianForces = [], NativeEffectCatalog = game.ReadNativeEffectCatalogForEffects([effect]) };
+            BattleActionDefinition magic = selectedAction ?? assets.ActionDefinitions.Single(action => action.Ability == BattleAbility.Magic && action.NativeAction?.MagicId == effect);
+            BattleCombatantDefinition player = original.Combatants[0] with { Abilities = [magic.Ability], EquipmentIds = [], NativeMagicInventory = Enumerable.Range(0, 32).Select(slot => slot == 0 && magic.Ability == BattleAbility.Magic ? new NativeMagicStock((byte)magic.Id, 10) : new NativeMagicStock(0, 0)).ToArray() };
+            BattleDefinition definition = original with { Combatants = [player, original.Combatants[1]], ActionDefinitions = [magic], Items = magic.Ability == BattleAbility.Item ? [new(magic.Id, 10)] : [], GuardianForces = [], NativeEffectCatalog = game.ReadNativeEffectCatalogForEffects([effect]) };
             battle = NativeBattleTypedFixture.CreateBattle(definition, BattleAtbMode.TurnBased, graphics);
             for (int callback = 0; callback < 400 && (!battle.NativeEntryReady || !battle.Combatants.Single(actor => actor.Id == "party").IsReady); callback++)
             {
                 battle.Tick();
             }
             Assert.True(battle.NativeEntryReady);
-            battle.QueueAction("party", "enemy", BattleAbility.Magic, magic.Id);
+            battle.QueueAction("party", "enemy", magic.Ability, magic.Id);
         }
         else
         {
             battle = NativeBattleComponentSourceTests.PrepareComponentSource(world, NativeBattleComponentSourceTests.CreateComponentRequest(effect));
         }
         AssertStatusSound(battle, expectedSound, directory);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InstalledAuraAudioReachesOutput(bool ordinaryCast)
+    {
+        if (!ordinaryCast)
+        {
+            VerifyStatusEffectAudio(111, false);
+            return;
+        }
+        using BattleAssets assets = new(TestResources.GameDirectory, fixture.Host.Resources, fixture.Host);
+        BattleActionDefinition? aura = assets.ActionDefinitions.SingleOrDefault(action => action.Ability == BattleAbility.Magic && action.NativeAction is { AttackType: 2 } native && (native.Statuses1 & 0x100) != 0)
+            ?? assets.ActionDefinitions.SingleOrDefault(action => action.Ability == BattleAbility.Item && action.NativeAction is { AttackType: 2, MagicId: 111 } native && (native.Statuses1 & 0x100) != 0);
+        Assert.SkipUnless(aura is not null, "The selected native spell and item tables do not define a player Aura action.");
+        TestContext.Current.TestOutputHelper!.WriteLine($"Selected Aura {aura!.Ability} action {aura.Id} ({aura.Name}) uses graphics {aura.NativeAction!.MagicId}.");
+        VerifyStatusEffectAudio(aura.NativeAction.MagicId, true, aura);
     }
 
     private static void AssertStatusSound(BattleSession battle, uint expectedSound, string directory)

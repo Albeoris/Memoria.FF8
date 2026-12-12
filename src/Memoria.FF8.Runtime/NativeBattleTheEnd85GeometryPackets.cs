@@ -21,6 +21,20 @@ public static class NativeBattleTheEnd85GeometryPackets
         return NativeBattleRestorationMeshPackets.EmitF4_88E590(face, readCorner, context, colors, byteOffset, FlatClipping);
     }
 
+    internal static NativeBattleGfGeometryBatch EmitPolygon(int group, ReadOnlySpan<byte> face, Func<int, NativeBattleModuleProjectedVertex> readCorner, NativeBattleEsunaMeshContext context, NativeBattleSummonColors? colors = null, int byteOffset = 0)
+    {
+        NativeBattleEffectMeshPacketContext operands = new(context.Flags, context.FarColor, context.Fade, null, null, 0, false, context.DepthBias, context.TableBaseBucket, context.DepthShift, new(context.UOffset, context.VOffset, context.WindowBefore, context.WindowAfter)) { NativeAxisOffscreenRejection = true };
+        return group switch
+        {
+            0 => EmitF3_785BC0(face, readCorner, context, colors, byteOffset),
+            1 => EmitF4_785DE0(face, readCorner, context, colors, byteOffset),
+            2 or 3 => NativeBattleEffectMeshPackets.EmitTextured(face, readCorner, group == 3, false, operands, colors, byteOffset),
+            4 or 5 => NativeBattleEffectMeshPackets.EmitGouraud(face, readCorner, group == 5, operands, colors, byteOffset),
+            6 or 7 => NativeBattleEffectMeshPackets.EmitTextured(face, readCorner, group == 7, true, operands, colors, byteOffset),
+            _ => throw new ArgumentOutOfRangeException(nameof(group))
+        };
+    }
+
     public static NativeBattleTheEnd85MeshStep Emit785A90(NativeBattleFileStaging staging, uint context, NativeBattleActionMatrix matrix, NativeBattleCameraProjection projection, NativeBattleSummonColors colors, Func<uint, int, byte[]> read, NativeBattlePilotVisualIdentity? pilotIdentity = null)
     {
         return Emit(staging, context, matrix, projection, colors, read, false, pilotIdentity);
@@ -86,17 +100,7 @@ public static class NativeBattleTheEnd85GeometryPackets
                 {
                     Store(48, unchecked((uint)NativeBattleModulePackets.Nclip(Corner(0).Screen, Corner(1).Screen, Corner(2).Screen)));
                 }
-                NativeBattleGfGeometryBatch emitted = group switch
-                {
-                    0 => EmitF3_785BC0(face, Corner, operands, colors, allocation),
-                    1 => EmitF4_785DE0(face, Corner, operands, colors, allocation),
-                    2 => NativeBattleRestorationMeshPackets.EmitFt3_88E820(face, Corner, operands, colors, allocation),
-                    3 => NativeBattleRestorationMeshPackets.EmitFt4_88ECA0(face, Corner, operands, colors, allocation),
-                    4 => NativeBattleRestorationMeshPackets.EmitG3_88F220(face, Corner, operands, colors, allocation),
-                    5 => NativeBattleRestorationMeshPackets.EmitG4_88F470(face, Corner, operands, colors, allocation),
-                    6 => NativeBattleRestorationMeshPackets.EmitGt3_88F750(face, Corner, operands, colors, allocation),
-                    _ => NativeBattleRestorationMeshPackets.EmitGt4_88FC50(face, Corner, operands, colors, allocation)
-                };
+                NativeBattleGfGeometryBatch emitted = EmitPolygon(group, face, Corner, operands, colors, allocation);
                 if (emitted.Attempts.Any(attempt => attempt.Primitive is not null))
                 {
                     uint average = unchecked((uint)projected.Sum(point => (int)point!.Value.Depth) * ((group & 1) == 0 ? 0x155u : 0x100u)) >> 12;

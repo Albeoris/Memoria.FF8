@@ -25,8 +25,20 @@ public sealed class InstalledBattleResourceFixture : IDisposable
             {
                 File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
             }
-            ModLocations = new(mods, [mods], mods, mods);
+            string? additionalMods = Environment.GetEnvironmentVariable("MEMORIA_FF8_BATTLE_TEST_MODS_DIRECTORY");
+            ModLocations = new(mods, string.IsNullOrWhiteSpace(additionalMods) ? [mods] : [mods, additionalMods], mods, mods);
             Host = new(directory, applicationBaseDirectory: applicationBaseDirectory ?? output, watch: false, modLocations: ModLocations);
+            string? expectedPackage = Environment.GetEnvironmentVariable("MEMORIA_FF8_BATTLE_TEST_PACKAGE_ID");
+            if (!string.IsNullOrWhiteSpace(expectedPackage))
+            {
+                Assert.Contains(Host.Mods.Catalog.Packages, package => package.Id == expectedPackage && package.Status == ModEffectiveStatus.Active);
+                string? expectedSource = Environment.GetEnvironmentVariable("MEMORIA_FF8_BATTLE_TEST_PACKAGE_SOURCE");
+                if (!string.IsNullOrWhiteSpace(expectedSource))
+                {
+                    ModFile sampled = Host.Mods.Catalog.Files.First(file => file.PackageId == expectedPackage && Path.GetExtension(file.RelativePath) is ".dds" or ".png");
+                    Assert.Equal(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Path.Combine(expectedSource, sampled.RelativePath))), System.Security.Cryptography.SHA256.HashData(sampled.ReadBytes()));
+                }
+            }
             if (HasInstalledDemaster)
             {
                 Assert.Contains(Host.Mods.Catalog.Packages, package => package.Id == ModRuntime.InstalledDemasterPackageId && package.Status == ModEffectiveStatus.Active);

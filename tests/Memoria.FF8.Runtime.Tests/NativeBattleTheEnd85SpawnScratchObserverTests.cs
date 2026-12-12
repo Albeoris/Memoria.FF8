@@ -93,7 +93,7 @@ public sealed class NativeBattleTheEnd85SpawnScratchObserverTests
 
     private static NativeBattleEffectArena Spawn(NativeBattleEffectArena initial, Action<byte[]> edit, int instances, ushort frame)
     {
-        var fixture = NativeBattleCuragaSpawnTests.Fixture();
+        var fixture = NativeBattleCuragaSpawnTests.Fixture(captureContext: true);
         NativeBattleCuragaFrame current = NativeBattleCuragaEmitterTests.Source(fixture.Frame, edit);
         current = NativeBattleCuragaSpawnTests.Channel(current, 0xCC, 5);
         current = NativeBattleCuragaSpawnTests.Channel(current, 0xD0, -7);
