@@ -32,7 +32,7 @@ public sealed class NativeMagicRefinementMenuTests(SharedInstalledBattleResource
         LiveMenuCatalog names = LiveMenuCatalog.ReadInstalled(assets);
         var recipes = Enumerable.Range(97, 19).Select(id => (Id: id, Ability: definitions.Ability(id))).Where(entry => entry.Ability.Kind == 0).SelectMany(entry => Enumerable.Range(entry.Ability.First, entry.Ability.Last - entry.Ability.First + 1).Select(index => (AbilityId: entry.Id, Index: index, Recipe: definitions.RecipeOrNull(entry.Id, index)))).ToArray();
         var kernel = NativeMenuTables.Read(assets.Resources).Kernel;
-        string RawItemName(byte item) => item < NativeShopDefinitionReader.FirstFieldItemId ? kernel.BattleItems[item].Name : kernel.FieldItems[item - NativeShopDefinitionReader.FirstFieldItemId].Name;
+        string? RawItemName(byte item) => item < NativeShopDefinitionReader.FirstFieldItemId ? kernel.BattleItems[item].Name : kernel.FieldItems[item - NativeShopDefinitionReader.FirstFieldItemId].Name;
         TestContext.Current.TestOutputHelper!.WriteLine("Refinement source: " + assets.Resources.Get(new("menu/mngrp.bin")).Provenance);
         foreach (var entry in recipes.Where(entry => entry.Recipe is { } value && (value.Ingredient is 33 or 35 || value.Output == 23)))
         {
