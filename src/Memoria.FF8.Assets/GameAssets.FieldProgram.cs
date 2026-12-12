@@ -5,10 +5,12 @@ namespace Memoria.FF8.Assets;
 
 public sealed partial class GameAssets
 {
-    private readonly Dictionary<int, string> fieldProgramHashes = [];
-    private readonly Dictionary<int, string> fieldWalkmeshHashes = [];
+    private sealed record FieldResourceHash(long Revision, string Format, string Provenance, string Hash);
+    private readonly Dictionary<int, FieldResourceHash> fieldProgramHashes = [];
+    private readonly Dictionary<int, FieldResourceHash> fieldWalkmeshHashes = [];
     private readonly Dictionary<int, FieldInformation> fieldInformation = [];
     private long fieldResourceHashGeneration = -1;
+    private long fieldInformationGeneration = -1;
 
     public byte[] ReadFieldProgram(int fieldId)
     {
@@ -38,40 +40,40 @@ public sealed partial class GameAssets
         return information;
     }
 
-    private string ReadFieldResourceHash(int fieldId, string extension, Dictionary<int, string> hashes)
+    private string ReadFieldResourceHash(int fieldId, string extension, Dictionary<int, FieldResourceHash> hashes)
     {
         RefreshFieldResourceCache();
-        if (overrides is null && hashes.TryGetValue(fieldId, out string? cached))
-        {
-            return cached;
-        }
         string name = RequireFieldResourceName(fieldId);
-        string hash;
-        if (overrides is null)
+        if (overrides is not null)
         {
-            using Stream stream = resources.Get(new ResourceKey("field/" + name + "/" + name + extension)).OpenRead();
-            hash = Convert.ToHexString(SHA256.HashData(stream));
+            // This seam has no version contract; each request must observe its current bytes.
+            return Convert.ToHexString(SHA256.HashData(Read($"field/{name}", name + extension)));
         }
-        else
+        ResourceContent selected = resources.Get(new ResourceKey("field/" + name + "/" + name + extension));
+        if (hashes.TryGetValue(fieldId, out FieldResourceHash? cached) && cached.Revision == selected.Revision && cached.Format == selected.Format && cached.Provenance == selected.Provenance)
         {
-            hash = Convert.ToHexString(SHA256.HashData(Read($"field/{name}", name + extension)));
+            return cached.Hash;
         }
-        if (overrides is null)
-        {
-            hashes[fieldId] = hash;
-        }
+        using Stream stream = selected.OpenRead();
+        string hash = Convert.ToHexString(SHA256.HashData(stream));
+        hashes[fieldId] = new(selected.Revision, selected.Format, selected.Provenance, hash);
         return hash;
     }
 
     private void RefreshFieldResourceCache()
     {
-        long generation = resources.Generation;
-        if (fieldResourceHashGeneration != generation)
+        long catalogGeneration = resources.CatalogGeneration;
+        if (fieldResourceHashGeneration != catalogGeneration)
         {
             fieldProgramHashes.Clear();
             fieldWalkmeshHashes.Clear();
+            fieldResourceHashGeneration = catalogGeneration;
+        }
+        long generation = resources.Generation;
+        if (fieldInformationGeneration != generation)
+        {
             fieldInformation.Clear();
-            fieldResourceHashGeneration = generation;
+            fieldInformationGeneration = generation;
         }
     }
 

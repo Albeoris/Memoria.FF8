@@ -145,7 +145,7 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IResourc
         }
         string origin = IsTextureAuthoringSource ? $"{Descriptor.Id}:{key}" : ArchiveOrigin(parts[0], key);
         long version = mountVersion;
-        return new ResourceContent(key, extension.TrimStart('.'), 1, origin, () => OpenEntrySnapshot(archivePath, basename, version));
+        return new ResourceContent(key, extension.TrimStart('.'), version + 1, origin, () => OpenEntrySnapshot(archivePath, basename, version));
     }
 
     private IFlArchive? OpenMountedArchive(string family)
