@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
@@ -405,10 +406,11 @@ public static class NativeBattleGfGeometryPackets
             {
                 words.Add(BinaryPrimitives.ReadUInt32LittleEndian(_bytes.AsSpan(index * 4)));
             }
-            return words.ToImmutable();
+            return words.MoveToImmutable();
         }
 
         // TAG links are still the explicit native initial zeros. Only the caller's successful45C870 insertion rewrites them.
-        public NativeBattleGfGeometryAttempt Finish(NativeBattleGeometryPrimitive? primitive) => new(byteOffsetRelative, _bytes.ToImmutableArray(), _mask.ToImmutableArray(), primitive);
+        // Every Finish is a terminal return from its single owning attempt, so both private planes transfer without a later writer.
+        public NativeBattleGfGeometryAttempt Finish(NativeBattleGeometryPrimitive? primitive) => new(byteOffsetRelative, ImmutableCollectionsMarshal.AsImmutableArray(_bytes), ImmutableCollectionsMarshal.AsImmutableArray(_mask), primitive);
     }
 }
