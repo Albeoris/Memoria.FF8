@@ -1505,7 +1505,7 @@ internal sealed partial class AutoPlayController : IDisposable
             bool skippedInterruptedVariant = false;
             void PauseTalkWalk(AutoPlayWalkAttempt attempt, AutoPlayWalkResult walk)
             {
-                if (world.NextTrigger.Kind == PlayerTriggerKind.Battle)
+                if (BattleOwnsFieldInput(world))
                 {
                     interruptedWalk = new(next, attempt.Source, attempt.Position, 0, ResumeWithoutMovement: true);
                     return;
@@ -1694,6 +1694,10 @@ internal sealed partial class AutoPlayController : IDisposable
                 bool interruptedApproach = walk.Interrupted && !contacted;
                 if (variant.RequiresConfirm && !interruptedApproach)
                 {
+                    if (BattleOwnsFieldInput(world))
+                    {
+                        return;
+                    }
                     int? talkOwner = world.Events.SelectInteractionTarget();
                     PlayerActionResult confirmation = Apply(new(PlayerActionKind.Confirm));
                     contacted = confirmation.Accepted && world.Events.HasPendingAutoPlayInteraction(variant.ObjectId);
@@ -1732,7 +1736,7 @@ internal sealed partial class AutoPlayController : IDisposable
                             RememberAuthoredWalkRetry(run, awaitingGatewayRetry);
                         }
                     }
-                    if (world.NextTrigger.Kind != PlayerTriggerKind.Battle)
+                    if (!BattleOwnsFieldInput(world))
                     {
                         Apply(new(PlayerActionKind.Wait));
                     }
@@ -1769,9 +1773,14 @@ internal sealed partial class AutoPlayController : IDisposable
                 run.ActiveObjectId = -1;
             }
             await YieldFieldWork(yieldFieldWork);
-            Apply(new(PlayerActionKind.Wait));
+            if (!BattleOwnsFieldInput(world))
+            {
+                Apply(new(PlayerActionKind.Wait));
+            }
         }
     }
+
+    private bool BattleOwnsFieldInput(GameWorld world) => session.HasActiveBattle || world.Events.HasPendingBattle;
 
     private async ValueTask YieldFieldWork(Func<ValueTask>? yieldFieldWork)
     {
@@ -1847,6 +1856,10 @@ internal sealed partial class AutoPlayController : IDisposable
             return;
         }
         if (TryWalkNativePositionGate(world))
+        {
+            return;
+        }
+        if (BattleOwnsFieldInput(world))
         {
             return;
         }
