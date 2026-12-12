@@ -78,5 +78,5 @@ public sealed partial class BattleHudController
             return (SelectedAction is { } action ? ChoiceLabel(action) : CommandLabel(SelectedCommand)) + (SelectedCommand == BattleAbility.Magic && magicCastCount > 1 ? $" ×{magicCastCount}" : "");
         }
     }
-    public string PhysicalOverrideCaption => HasGuardianFormCommands ? "" : SelectedCommand == BattleAbility.Attack ? FormatSystemText("magic.PhysicalOverride", MagicUiText.Get("PhysicalOverride"), PhysicalOverrideBindingHint) : "";
+    public string PhysicalOverrideCaption => MagicUiText.ShowsPhysicalOverride(TargetActionPreview) ? FormatSystemText("magic.PhysicalOverride", MagicUiText.Get("PhysicalOverride"), PhysicalOverrideBindingHint) : "";
 }

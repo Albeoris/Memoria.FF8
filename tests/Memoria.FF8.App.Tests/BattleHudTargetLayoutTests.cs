@@ -113,9 +113,8 @@ public sealed class BattleHudTargetLayoutTests
     [Fact]
     public void LargeTargetPopupDrawsOverNativePartyWithMeasuredHelpText()
     {
-        BattleHudController hud = Create(14);
+        BattleHudController hud = CreateGroup(14, 1);
         hud.TextScale = 3;
-        hud.PhysicalOverrideBindingHint = "Left";
         UiView view = hud.BuildView();
         view.Resize(800, 600);
         BattleHudLayout viewport = new(new(0, 0, 800, 600));
@@ -123,7 +122,7 @@ public sealed class BattleHudTargetLayoutTests
         var rows = TargetRows(canvas);
         Assert.NotEmpty(rows);
         Assert.InRange(canvas.Texts.IndexOf("Ally 1"), 0, canvas.Texts.IndexOf(rows[0].Text) - 1);
-        var help = Assert.Single(canvas.TextDraws, draw => draw.Text == hud.PhysicalOverrideCaption);
+        var help = Assert.Single(canvas.TextDraws, draw => draw.Text == hud.TargetGroupDescription);
         UiSize expected = canvas.MeasureText(help.Text, 15 * hud.TextScale * viewport.Scale, float.PositiveInfinity);
         Assert.InRange(help.Bounds.Width, Math.Min(expected.Width, (viewport.ViewportRight - 108) * viewport.Scale) - 0.01f, 800);
         Assert.True(help.Bounds.Bottom < rows.Min(row => row.Bounds.Y));

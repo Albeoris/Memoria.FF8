@@ -1,4 +1,5 @@
 using System.Globalization;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.GameUi;
 
@@ -54,6 +55,8 @@ internal static class MagicUiText
         "Smart Attack" => Get("SmartLabel"),
         _ => id
     };
+
+    public static bool ShowsPhysicalOverride(BattleSmartAttackPreview? preview) => preview is { Ability: BattleAbility.Magic or BattleAbility.Draw };
 
     public static string Format(string key, params object[] values) => string.Format(CultureInfo.InvariantCulture, Get(key), values);
 }

@@ -83,7 +83,7 @@ Smart candidates are supported single-target damage spells, including Bio and Me
 
 The target panel keeps a selected-action caption while choosing an enemy. Keyboard, controller and mouse movement update it. Hovering selects a target without confirming or consuming battle randomness.
 
-Hold the mapped **Camera left** control while choosing an Attack target to force the physical command; release it to recompute Smart magic. The HUD shows the current binding. The full two-button escape chord takes precedence over the override where retreat handling is supported. This option does not add a new retreat system.
+Hold the mapped **Camera left** control while choosing an Attack target to force the physical command; release it to recompute Smart magic. The HUD shows the current binding only when the preview for that target is a spell from stock or Draw/Cast. The full two-button escape chord takes precedence over the override where retreat handling is supported. This option does not add a new retreat system.
 
 Confirmation latches the displayed choice and reserves its resource for stocked spells. Two actors cannot reserve the same final use. Before execution, the engine rechecks the actor, confirmed target, ownership, status, reserved resource and any Draw source. An invalid automatic spell releases its reservation and falls back to a legal physical action or cancels; it does not silently upgrade to a different spell. Ordinary physical attacks retain gunblade timing, while automatic spells create no gunblade trigger window.
 

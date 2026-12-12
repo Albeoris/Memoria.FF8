@@ -429,13 +429,14 @@ internal sealed partial class Ff7Scene
         float titleY = panel.Y - Math.Max(18, UiTheme.DefaultCaptionFontSize * textScale * 0.75f + 8) - titleHeight - 14;
         bool canConfirmCasts = CanConfirmGuestMagicSelection(action);
         bool checkingSelection = deferredBattleConfirmation is not null;
-        float hintHeight = (displayedGuestSmartPreview is null && !multicast ? 0 : titleHeight) + (canConfirmCasts ? titleHeight : 0);
+        bool showPhysicalOverride = displayedGuestSmartPreview?.TargetIndex == rows[selected].Slot && MagicUiText.ShowsPhysicalOverride(displayedGuestSmartPreview);
+        float hintHeight = (showPhysicalOverride || multicast ? titleHeight : 0) + (canConfirmCasts ? titleHeight : 0);
         float checkingHeight = checkingSelection ? titleHeight : 0;
         titleY -= hintHeight + checkingHeight;
         theme.Panel(canvas, layout.Rect(54, titleY, 440, titleHeight + hintHeight + checkingHeight + 14));
         canvas.Text(title, titleSize, layout.Rect(68, titleY + 7, 412, titleHeight), theme.Foreground);
         float hintY = titleY + 7 + titleHeight;
-        if (displayedGuestSmartPreview is not null)
+        if (showPhysicalOverride)
         {
             string hint = MagicUiText.Format("PhysicalOverride", sharedInput.BindingPrompt(ControlAction.CameraLeft));
             canvas.Text(hint, titleSize, layout.Rect(68, hintY, 412, titleHeight), theme.Foreground);

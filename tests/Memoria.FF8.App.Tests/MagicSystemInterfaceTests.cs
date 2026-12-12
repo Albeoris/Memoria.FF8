@@ -158,45 +158,7 @@ public sealed class MagicSystemInterfaceTests
     [InlineData(true)]
     public void OpeningNativeCommandMenuPreservesSmartMagicPreviewAndConfirmation(bool preparePreview)
     {
-        NativeStatCurve curve = new(1, 0, 1, 10, 10);
-        NativeStatModifier modifier = new(0, 0, 0);
-        NativeCharacterVitals vitals = new()
-        {
-            Version = 1,
-            Rule = NativeCharacterVitals.InitializationRule,
-            InitOutSha256 = new string('0', 64),
-            KernelSha256 = new string('0', 64),
-            Records = Enumerable.Range(0, 8).Select(id => new NativeCharacterVital((byte)id, new NativeHpWord(10, 10), 0, new NativeCharacterJunction((ushort)(1 << id), 0, 0, new byte[20]), 0, 0, 0, new byte[6], Enumerable.Repeat(new NativeMagicStock(0, 0), 32).ToArray(), 1, 0)).ToArray(),
-            CombatParty = [3, 255, 255],
-            DreamEnabled = false,
-            GuardianForces = Enumerable.Range(0, 16).Select(_ => new NativeGuardianForceVital(0, 1, 10, new NativeGuardianForceLearnedBank(0x3FFFF, 0), 10, new byte[21].ToImmutableArray(), 0, 0)).ToArray(),
-            Definitions = new NativeStatDefinitions(Enumerable.Repeat(curve, 11).ToImmutableArray(), Enumerable.Repeat((byte)1, 57).ToImmutableArray(), Enumerable.Repeat(modifier, 19).ToImmutableArray(), Enumerable.Repeat(curve, 16).ToImmutableArray(), Enumerable.Repeat(modifier, 9).ToImmutableArray()),
-            MenuDefinitions = new NativeGuardianForceMenuDefinitions(Enumerable.Range(0, 16).Select(_ => Enumerable.Repeat(new NativeGuardianForceLearningRule(0, 255, 0), 21).ToImmutableArray()).ToImmutableArray(), new byte[116].ToImmutableArray(), new byte[19].ToImmutableArray(), new byte[5].ToImmutableArray()),
-            DreamWeapons = new byte[3],
-            JunctionPartyBackup = new byte[6]
-        };
-        vitals = vitals.ChangeMagicStock(3, 4, 1, MagicOperationReason.ScriptReward, out _);
-        vitals = MagicModeCoordinator.Preview(vitals, new GameplayPreferences { SmartAttack = true }).Vitals;
-        vitals.MagicSystem.AttackModes[3] = MagicAttackMode.SmartMagic;
-        BattleNativeAction blizzard = new(2, 4, 1, 4)
-        {
-            Name = "Blizzard", MagicId = 4, AttackType = 2, Power = 20, HitCount = 1, TargetFlags = 0x50, AttackFlags = 1, DamagePresentation = 0, Element = 2, ElementPercent = null, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, RawRecord = [], SupplementalRecord = []
-        };
-        BattleNativeAction attack = blizzard with { Command = 1, ActionId = 0, MagicId = 0, Name = "Attack", AttackType = 1, Power = 1, Hit = 255, Critical = 0, Element = 0 };
-        BattleSession battle = new(new BattleDefinition
-        {
-            MagicVitals = vitals,
-            NativeLimitsDisabled = false,
-            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
-            NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
-            NativeActions = [blizzard],
-            ActionDefinitions = [new(BattleAbility.Magic, 4, "Blizzard", BattleActionEffect.Native, 0, false) { NativeAction = blizzard }],
-            Combatants =
-            [
-                new() { Id = "quistis", Name = "Quistis", IsPlayer = true, ModelId = 3, MagicRecordId = 3, InitialAtb = BattleSession.AtbMaximum, Attack = 1, Magic = 100, Abilities = [BattleAbility.Attack, BattleAbility.Magic], NativeLimit = new(3, 15, 0, 255, new byte[32].ToImmutableArray()), NativeAttack = attack, NativeGrowth = new(0, new byte[6].ToImmutableArray()), NativeCommandSlots = [1, 2, 0, 0] },
-                new() { Id = "enemy", Name = "Enemy", ModelId = 2, MaximumHp = 100, CurrentHp = 100, ElementDefenses = [800, 800, 800, 800, 800, 800, 800, 800] }
-            ]
-        }, BattleAtbMode.TurnBased);
+        BattleSession battle = CreateSmartAttackBattle(MagicAttackMode.SmartMagic, BattleAbility.Magic);
         if (preparePreview)
         {
             string before = System.Text.Json.JsonSerializer.Serialize(battle.Capture());
@@ -241,6 +203,94 @@ public sealed class MagicSystemInterfaceTests
         Assert.False(input.ForcePhysical);
         Assert.Equal(preview, input.SmartAttackPreview);
         Assert.Contains("Localized Blizzard", hud.Message);
+    }
+
+    [Theory]
+    [InlineData(MagicAttackMode.PhysicalOnly, BattleAbility.Magic, BattleAbility.Attack)]
+    [InlineData(MagicAttackMode.SmartMagic, BattleAbility.Attack, BattleAbility.Attack)]
+    [InlineData(MagicAttackMode.SmartMagic, BattleAbility.Magic, BattleAbility.Magic)]
+    [InlineData(MagicAttackMode.SmartMagic, BattleAbility.Draw, BattleAbility.Draw)]
+    public void TargetHudShowsPhysicalOverrideOnlyForAnAutomaticSpell(MagicAttackMode mode, BattleAbility available, BattleAbility expected)
+    {
+        BattleSession battle = CreateSmartAttackBattle(mode, available);
+        BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible)
+        {
+            PhysicalOverrideBindingHint = "L1"
+        };
+        hud.Attack();
+        Assert.Equal(expected, hud.TargetActionPreview?.Ability);
+        UiView view = hud.BuildView();
+        AssertHint(expected is BattleAbility.Magic or BattleAbility.Draw);
+
+        hud.SetNativeCommandButtons(0x01);
+        Assert.Equal(BattleAbility.Attack, hud.TargetActionPreview?.Ability);
+        AssertHint(false);
+
+        hud.SetNativeCommandButtons(0);
+        AssertHint(expected is BattleAbility.Magic or BattleAbility.Draw);
+
+        hud.Navigate(MenuInput.Right);
+        Assert.Equal("quistis", hud.SelectedTarget?.Id);
+        AssertHint(false);
+
+        hud.Navigate(MenuInput.Left);
+        Assert.Equal("enemy", hud.SelectedTarget?.Id);
+        AssertHint(expected is BattleAbility.Magic or BattleAbility.Draw);
+
+        void AssertHint(bool visible)
+        {
+            BattleUiTests.TestCanvas canvas = new();
+            view.Draw(canvas, new UiTheme());
+            Assert.Equal(visible, canvas.Texts.Contains("Hold L1: Physical Attack"));
+        }
+    }
+
+    private static BattleSession CreateSmartAttackBattle(MagicAttackMode mode, BattleAbility available)
+    {
+        NativeStatCurve curve = new(1, 0, 1, 10, 10);
+        NativeStatModifier modifier = new(0, 0, 0);
+        NativeCharacterVitals vitals = new()
+        {
+            Version = 1,
+            Rule = NativeCharacterVitals.InitializationRule,
+            InitOutSha256 = new string('0', 64),
+            KernelSha256 = new string('0', 64),
+            Records = Enumerable.Range(0, 8).Select(id => new NativeCharacterVital((byte)id, new NativeHpWord(10, 10), 0, new NativeCharacterJunction((ushort)(1 << id), 0, 0, new byte[20]), 0, 0, 0, new byte[6], Enumerable.Repeat(new NativeMagicStock(0, 0), 32).ToArray(), 1, 0)).ToArray(),
+            CombatParty = [3, 255, 255],
+            DreamEnabled = false,
+            GuardianForces = Enumerable.Range(0, 16).Select(_ => new NativeGuardianForceVital(0, 1, 10, new NativeGuardianForceLearnedBank(0x3FFFF, 0), 10, new byte[21].ToImmutableArray(), 0, 0)).ToArray(),
+            Definitions = new NativeStatDefinitions(Enumerable.Repeat(curve, 11).ToImmutableArray(), Enumerable.Repeat((byte)1, 57).ToImmutableArray(), Enumerable.Repeat(modifier, 19).ToImmutableArray(), Enumerable.Repeat(curve, 16).ToImmutableArray(), Enumerable.Repeat(modifier, 9).ToImmutableArray()),
+            MenuDefinitions = new NativeGuardianForceMenuDefinitions(Enumerable.Range(0, 16).Select(_ => Enumerable.Repeat(new NativeGuardianForceLearningRule(0, 255, 0), 21).ToImmutableArray()).ToImmutableArray(), new byte[116].ToImmutableArray(), new byte[19].ToImmutableArray(), new byte[5].ToImmutableArray()),
+            DreamWeapons = new byte[3],
+            JunctionPartyBackup = new byte[6]
+        };
+        if (available == BattleAbility.Magic)
+        {
+            vitals = vitals.ChangeMagicStock(3, 4, 1, MagicOperationReason.ScriptReward, out _);
+        }
+        vitals = MagicModeCoordinator.Preview(vitals, new GameplayPreferences { SmartAttack = true }).Vitals;
+        vitals.MagicSystem.AttackModes[3] = mode;
+        NativeKnownMagic knownMagic = new(NativeInputConfiguration.OriginalInitHash, [0u, 0u]);
+        BattleNativeAction blizzard = new(2, 4, 1, 4)
+        {
+            Name = "Blizzard", MagicId = 4, AttackType = 2, Power = 20, HitCount = 1, TargetFlags = 0x50, AttackFlags = 1, DamagePresentation = 0, Element = 2, ElementPercent = null, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, RawRecord = [], SupplementalRecord = []
+        };
+        BattleNativeAction attack = blizzard with { Command = 1, ActionId = 0, MagicId = 0, Name = "Attack", AttackType = 1, Power = 1, Hit = 255, Critical = 0, Element = 0 };
+        return new BattleSession(new BattleDefinition
+        {
+            MagicVitals = vitals,
+            NativeKnownMagic = knownMagic.Add(4),
+            NativeLimitsDisabled = false,
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
+            NativeActions = [blizzard],
+            ActionDefinitions = [new(BattleAbility.Magic, 4, "Blizzard", BattleActionEffect.Native, 0, false) { NativeAction = blizzard }],
+            Combatants =
+            [
+                new() { Id = "quistis", Name = "Quistis", IsPlayer = true, ModelId = 3, MagicRecordId = 3, InitialAtb = BattleSession.AtbMaximum, Attack = 1, Magic = 100, Abilities = [BattleAbility.Attack, BattleAbility.Magic, BattleAbility.Draw], NativeLimit = new(3, 15, 0, 255, new byte[32].ToImmutableArray()), NativeAttack = attack, NativeGrowth = new(0, new byte[6].ToImmutableArray()), NativeCommandSlots = [1, 2, 6, 0] },
+                new() { Id = "enemy", Name = "Enemy", ModelId = 2, MaximumHp = 100, CurrentHp = 100, ElementDefenses = [800, 800, 800, 800, 800, 800, 800, 800], NativeDrawSlots = available == BattleAbility.Draw ? [new(4, 0), new(0, 0), new(0, 0), new(0, 0)] : null }
+            ]
+        }, BattleAtbMode.TurnBased);
     }
 
     [Fact]
