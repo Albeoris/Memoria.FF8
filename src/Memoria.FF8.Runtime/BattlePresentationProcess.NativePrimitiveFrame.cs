@@ -260,9 +260,10 @@ public sealed partial class BattlePresentationProcess
                 NativeBattleModelPrimitiveBatch bodyPrimitives = PrepareNativeBodyPackets(owner, model.SequenceState!, body, matrices, projection, graphics.Callback);
                 graphics = AppendNativeModelRendererPackets(graphics, bodyPrimitives, selected, measureModelPlacement: true, hideNative: resource.VisualBody is not null);
             }
-            if (selected && (mask & ~(shared ? 1u << weaponObject : 0u)) != 0)
+            if (resource.VisualBody is not null)
             {
-                weaponSocket = DrawVisual(resource.VisualBody, localBones, false, 0x502D40);
+                bool showBody = shared ? Enumerable.Range(0, geometry.Length).Any(index => index != weaponObject && (mask & (1u << (index & 31))) != 0) : selected;
+                weaponSocket = DrawVisual(resource.VisualBody, localBones, false, 0x502D40, showBody);
             }
             if (shared && (mask & (1u << weaponObject)) != 0)
             {
@@ -295,7 +296,7 @@ public sealed partial class BattlePresentationProcess
         }
         return graphics;
 
-        System.Numerics.Matrix4x4? DrawVisual(BattleVisualPose? pose, ImmutableArray<NativeBattleActionMatrix> bones, bool independent, uint bank)
+        System.Numerics.Matrix4x4? DrawVisual(BattleVisualPose? pose, ImmutableArray<NativeBattleActionMatrix> bones, bool independent, uint bank, bool visible = true)
         {
             if (pose is null || (graphics.Flags & 4) == 0)
             {
@@ -304,14 +305,23 @@ public sealed partial class BattlePresentationProcess
             NativeBattleSequenceState sequence = model.SequenceState!;
             NativeBattlePoseProgress? progress = independent ? sequence.LinkedPose : null;
             int slot = progress?.Pose ?? sequence.Pose ?? 0;
+            if (!(bank == 0x502D40 ? resource.UsesBodyVisualSlots : resource.UsesWeaponVisualSlots))
+            {
+                // This external bank has no authored slot bindings. The visual keeps native joint motion or its static pose.
+                slot = -1;
+            }
             int frame = progress?.Frame ?? sequence.PoseFrame114 ?? 0;
             int count = 1 + (progress?.Limit ?? sequence.PoseLimit115 ?? 0);
+            BattleVisualSample sample = pose(bones, slot, frame, count);
+            if (!visible)
+            {
+                return sample.WeaponSocket;
+            }
             NativeBattleActionMatrix basis = NativeBattlePoseMatrices.GeometryBasis502D40(model, view, actualCameraEye);
             if (independent && weaponSocket is null)
             {
                 basis = NativeBattlePoseMatrices.LinkedVisualBasis(model, basis);
             }
-            BattleVisualSample sample = pose(bones, slot, frame, count);
             NativeBattlePilotVisualIdentity visualIdentity = NativeBattlePilotVisualIdentity.ForModel(0, bank, owner) with { ResourceGeneration = NativeBattlePilotVisualLifetimes.EpochFor(pose) };
             (visualGeometry ??= new()).Draw(sample.Triangles, basis, projection, color, actorId, visualIdentity, bank == 0x502D40 ? null : weaponSocket ?? sample.NativeGrip);
             return sample.WeaponSocket;

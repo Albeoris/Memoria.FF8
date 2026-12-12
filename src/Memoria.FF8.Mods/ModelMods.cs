@@ -13,6 +13,7 @@ public sealed record ModelModVariant(string ModelId, string PackageId, string Re
     public string? FieldRestRotation { get; init; }
     public bool ExtendedFieldRig { get; init; }
     public ModelVisualMapping? VisualMapping { get; init; }
+    internal EditableModel? PreparedVisual { get; init; }
     public bool UsesFieldRigPolicy => ExtendedFieldRig || FieldRestRotation is not null;
 }
 
@@ -30,6 +31,25 @@ public sealed class ModelMods : IModelOverrideSource
 
     public static ModelMods Empty { get; } = new([]);
     public IReadOnlyList<ModelModVariant> Variants { get; }
+
+    internal static bool IsModelPresentationOnly(IEnumerable<string> paths)
+    {
+        bool hasModel = false;
+        foreach (string path in paths)
+        {
+            if (path.StartsWith("models/", StringComparison.OrdinalIgnoreCase) && path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
+            {
+                hasModel = true;
+                continue;
+            }
+            if (!path.Equals("mod.ini", StringComparison.OrdinalIgnoreCase) && !path.Equals(NativeModDescriptor.FileName, StringComparison.OrdinalIgnoreCase) && !path.Equals("README.md", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+        return hasModel;
+    }
+
     public bool HasModelOverride(string modelId) => files.Any(item => item.Variant.ModelId.Equals(modelId, StringComparison.OrdinalIgnoreCase) && item.Variant.Bank == "embedded");
     public IReadOnlyList<string> BattleBanks(string modelId)
     {
@@ -37,6 +57,8 @@ public sealed class ModelMods : IModelOverrideSource
         IEnumerable<string> visualBanks = variants.FirstOrDefault(item => item.ClipSlot is null)?.VisualMapping?.Slots.Select(slot => slot.Bank.ToLowerInvariant()) ?? [];
         return variants.Select(item => item.Bank).Concat(visualBanks).Where(bank => bank != "embedded").Distinct(StringComparer.Ordinal).ToArray();
     }
+
+    public ModelMods ForPackage(string packageId) => new(files.Where(file => file.Variant.PackageId.Equals(packageId, StringComparison.OrdinalIgnoreCase)).ToArray());
 
     public const string DraftPackageId = "<model import draft>";
 
@@ -113,6 +135,11 @@ public sealed class ModelMods : IModelOverrideSource
                     throw new InvalidDataException("A bound visual model requires geometry.");
                 }
                 _ = mapping.Resolve(model);
+                if (!files.Any(item => item.Variant.ModelId == variant.ModelId && item.Variant.ClipSlot is null))
+                {
+                    // Field actors and battle banks share the decoded geometry of the winning presentation.
+                    variant = variant with { PreparedVisual = model };
+                }
             }
             else if (variant.GeometryOnly && model.Animations.Count != 0)
             {
@@ -260,7 +287,9 @@ public sealed class ModelMods : IModelOverrideSource
         {
             return (T)cached;
         }
-        EditableModel model = ResolveComponents(from(original), matches, bank);
+        var winning = matches.FirstOrDefault(item => item.Variant.ClipSlot is null);
+        bool visualOnly = winning.Variant?.VisualMapping is not null && matches.All(item => item.Variant.GeometryOnly);
+        EditableModel model = visualOnly ? winning.Variant!.PreparedVisual ?? ReadComponent(winning.File) : ResolveComponents(from(original), matches, bank);
         T replacement = to(model, original);
         return (T)originalReplacements.GetOrAdd(key, replacement);
     }
@@ -271,7 +300,7 @@ public sealed class ModelMods : IModelOverrideSource
         var winningGeometry = components.LastOrDefault(item => item.Variant.ClipSlot is null);
         if (winningGeometry.Variant?.VisualMapping is { } visualMapping)
         {
-            EditableModel visual = ReadComponent(winningGeometry.File);
+            EditableModel visual = winningGeometry.Variant.PreparedVisual ?? ReadComponent(winningGeometry.File);
             _ = visualMapping.Resolve(visual, original.Bones.Count, original.Animations.Count, bank);
             int whole = Array.FindLastIndex(components, item => item.Variant.ClipSlot is null && !item.Variant.GeometryOnly);
             var clips = components.Skip(Math.Max(0, whole)).Where(item => item.Variant.ClipSlot is not null && item.Variant.Bank == bank).GroupBy(item => item.Variant.ClipSlot).Select(group => group.Last()).ToArray();

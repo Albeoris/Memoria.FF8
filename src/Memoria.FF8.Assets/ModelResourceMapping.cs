@@ -94,7 +94,7 @@ public static class ModelResourceMapping
             Require(mesh.Vertices.All(vertex => (uint)vertex.Bone < primary.Bones.Count), "Donor battle vertex references an absent bone.");
             Require(mesh.Faces.All(face => (uint)face.Texture < donor.Textures.Count && face.Vertices.All(index => (uint)index < mesh.Vertices.Count)), "Donor battle face references an absent material or vertex.");
         }
-        return primary with { Meshes = donor.Meshes, NativeControlMeshes = donor.NativeControlMeshes ?? donor.Meshes, NativeGeometryBytes = donor.NativeGeometryBytes, NativeRenderGeometry = donor.NativeRenderGeometry, NativeBodyTexturePack = donor.NativeBodyTexturePack, NativeWeaponTexturePack = donor.NativeWeaponTexturePack, Textures = donor.Textures, TextureRegions = donor.TextureRegions, TextureSourceAddresses = donor.TextureSourceAddresses, TextureSourceDescriptor = descriptor };
+        return primary with { Meshes = donor.Meshes, NativeControlMeshes = donor.NativeControlMeshes ?? donor.Meshes, NativeGeometryBytes = donor.NativeGeometryBytes, NativeRenderGeometry = donor.NativeRenderGeometry, NativeBodyTexturePack = donor.NativeBodyTexturePack, NativeWeaponTexturePack = donor.NativeWeaponTexturePack, Textures = donor.Textures, TextureRegions = donor.TextureRegions, TextureSourceAddresses = donor.TextureSourceAddresses, TextureSourceDescriptor = descriptor, VisualRig = donor.VisualRig, VisualMeshes = donor.VisualMeshes, VisualTextures = donor.VisualTextures };
     }
 
     private static void FieldParts(FieldModel primary, FieldModel donor)

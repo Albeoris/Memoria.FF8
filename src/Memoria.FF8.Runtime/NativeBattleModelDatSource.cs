@@ -11,7 +11,16 @@ public sealed record NativeBattleModelDatSource(byte ModelId, bool Linked, byte 
         return NativeBattleDatDirectory.Section(Bytes.AsSpan(), index);
     }
 
-    internal int PartyEntryAnimationSection => Linked ? 7 : ModelId == 7 ? 9 : 6;
+    internal int PartyEntryAnimationSection => EntrySection(ModelId, Linked);
+
+    private static int EntrySection(byte modelId, bool linked) => linked ? 7 : modelId == 7 ? 9 : 6;
+
+    public static ReadOnlySpan<byte> ReadPartyEntryAnimations(ReadOnlySpan<byte> dat, byte modelId, bool linked)
+    {
+        int section = EntrySection(modelId, linked);
+        int start = NativeBattleDatDirectory.Section(dat, section);
+        return dat[start..NativeBattleDatDirectory.Section(dat, section + 1)];
+    }
 
     internal ImmutableArray<byte> ReadPartyEntryAnimations()
     {

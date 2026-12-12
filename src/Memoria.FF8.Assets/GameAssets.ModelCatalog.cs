@@ -139,6 +139,23 @@ public sealed partial class GameAssets
         }
     }
 
+    public ModelCatalogEntry ModelTargetEntry(string target)
+    {
+        if (!ModelImportTarget.IsModelId(target))
+        {
+            throw new InvalidDataException($"Unsupported model target '{target}'.");
+        }
+        string[] parts = target.Split('/');
+        return parts[0] switch
+        {
+            "field" => new(target, target, "Field", $"field/{parts[1]}/chara.one", target, ModelIndex: int.Parse(parts[2])),
+            "world" when parts.Length == 2 => new(target, target, "World character", "world/chara.one", target, ModelIndex: int.Parse(parts[1])),
+            "world" => new(target, target, "World static", NativeResourceNames.WorldSettings(resources.ResourceLanguage).Path, target, ModelIndex: int.Parse(parts[2])),
+            "battle" => new(target, target, parts[1].StartsWith("a0stg", StringComparison.Ordinal) ? "Battle stage" : parts[1].Length > 2 && parts[1][0] == 'd' && parts[1][2] == 'w' ? "Battle weapon" : "Battle model", target, target),
+            _ => throw new NotSupportedException("Unknown model domain.")
+        };
+    }
+
     /// <summary>Loads one original model independently of field and battle initialization.</summary>
     public EditableModel LoadCatalogModel(ModelCatalogEntry entry)
     {
@@ -157,12 +174,7 @@ public sealed partial class GameAssets
         }
         if (entry.Category == "World static")
         {
-            int[] sections = WorldAssetReader.ReadSections(bytes);
-            int index = entry.ModelIndex - 64;
-            int start = sections[15] + WorldAssetReader.InnerPointers(bytes, sections[15])[index];
-            int textureStart = sections[41] + WorldAssetReader.InnerPointers(bytes, sections[41])[index];
-            var texture = WorldAssetReader.ReadTim(bytes, textureStart);
-            return ModelExchange.FromWorld(WorldStaticModelReader.Read(checked((byte)entry.ModelIndex), bytes.AsSpan(start, sections[16] - start), texture.Image));
+            return ModelExchange.FromWorld(ReadCatalogStaticWorld(entry, bytes));
         }
         string filename = Path.GetFileName(entry.ResourcePath);
         if (entry.Category == "Battle stage")
@@ -171,6 +183,16 @@ public sealed partial class GameAssets
             return ModelExchange.FromStage(BattleResourceReader.ReadStage(id, bytes));
         }
         return ModelExchange.FromBattle(ReadCatalogBattleActor(entry, bytes));
+    }
+
+    private static WorldStaticModel ReadCatalogStaticWorld(ModelCatalogEntry entry, byte[] bytes)
+    {
+        int[] sections = WorldAssetReader.ReadSections(bytes);
+        int index = entry.ModelIndex - 64;
+        int start = sections[15] + WorldAssetReader.InnerPointers(bytes, sections[15])[index];
+        int textureStart = sections[41] + WorldAssetReader.InnerPointers(bytes, sections[41])[index];
+        var texture = WorldAssetReader.ReadTim(bytes, textureStart);
+        return WorldStaticModelReader.Read(checked((byte)entry.ModelIndex), bytes.AsSpan(start, sections[16] - start), texture.Image);
     }
 
     private BattleModel ReadCatalogBattleActor(ModelCatalogEntry entry, byte[] bytes)

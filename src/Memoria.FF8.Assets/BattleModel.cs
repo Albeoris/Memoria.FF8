@@ -28,10 +28,13 @@ public sealed record BattleModel(string Name, IReadOnlyList<BattleBone> Bones, I
 {
     public ResourceSourceDescriptor? TextureSourceDescriptor { get; init; }
     public EditableModel? EditableOverride { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
     public FieldVisualRig? VisualRig { get; init; }
     internal IReadOnlyList<BattleMesh>? VisualMeshes { get; init; }
     internal IReadOnlyList<PixelImage>? VisualTextures { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<BattleMesh> PresentationMeshes => VisualMeshes ?? Meshes;
+    [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<PixelImage> PresentationTextures => VisualTextures ?? Textures;
     public IReadOnlyList<BattleMesh>? NativeControlMeshes { get; init; }
     public System.Collections.Immutable.ImmutableArray<byte>? NativeGeometryBytes { get; init; }
@@ -56,19 +59,7 @@ public sealed record BattleModel(string Name, IReadOnlyList<BattleBone> Bones, I
             int index = (int)MathF.Floor(time);
             int nextIndex = loop ? (index + 1) % native.Count : Math.Min(index + 1, native.Count - 1);
             FieldVisualPhase phase = new(index, nextIndex, time - index);
-            Matrix4x4[] globals = Transforms(native[index]);
-            if (phase.Fraction > 0)
-            {
-                Matrix4x4[] nextGlobals = Transforms(native[nextIndex]);
-                for (int bone = 0; bone < globals.Length; bone++)
-                {
-                    if (!Matrix4x4.Decompose(globals[bone], out Vector3 scale, out Quaternion rotation, out Vector3 translation) || !Matrix4x4.Decompose(nextGlobals[bone], out Vector3 nextScale, out Quaternion nextRotation, out Vector3 nextPosition))
-                    {
-                        throw new InvalidDataException("A battle animation contains a non-decomposable joint transform.");
-                    }
-                    globals[bone] = Matrix4x4.CreateScale(Vector3.Lerp(scale, nextScale, phase.Fraction)) * Matrix4x4.CreateFromQuaternion(Quaternion.Slerp(rotation, nextRotation, phase.Fraction)) * Matrix4x4.CreateTranslation(Vector3.Lerp(translation, nextPosition, phase.Fraction));
-                }
-            }
+            Matrix4x4[] globals = Transforms(native[index], native[nextIndex], phase.Fraction);
             return PoseVisual(globals, animation, native.Count, phase);
         }
         if (EditableOverride is { } edited)
@@ -94,17 +85,24 @@ public sealed record BattleModel(string Name, IReadOnlyList<BattleBone> Bones, I
         return Meshes.Select(mesh => mesh.Vertices.Select(vertex => Vector3.Lerp(Vector3.Transform(vertex.Position, transforms[vertex.Bone]), Vector3.Transform(vertex.Position, nextTransforms[vertex.Bone]), blend) * Scale).ToArray()).ToArray();
     }
 
-    private Matrix4x4[] Transforms(BattlePose pose)
+    private Matrix4x4[] Transforms(BattlePose pose, BattlePose? next = null, float fraction = 0)
     {
         Matrix4x4[] result = new Matrix4x4[Bones.Count];
         for (int bone = 0; bone < result.Length; bone++)
         {
-            Vector3 angles = pose.Rotations[bone];
-            Matrix4x4 local = Matrix4x4.CreateScale(pose.Scales[bone]) * Matrix4x4.CreateRotationZ(angles.Z) * Matrix4x4.CreateRotationX(-angles.X) * Matrix4x4.CreateRotationY(-angles.Y);
+            Matrix4x4 rotation = Rotation(pose.Rotations[bone]);
+            if (next is not null && fraction > 0)
+            {
+                Quaternion first = Quaternion.CreateFromRotationMatrix(rotation);
+                Quaternion second = Quaternion.CreateFromRotationMatrix(Rotation(next.Rotations[bone]));
+                rotation = Matrix4x4.CreateFromQuaternion(Quaternion.Slerp(first, second, fraction));
+            }
+            Matrix4x4 local = next is null ? Matrix4x4.CreateScale(pose.Scales[bone]) * rotation : rotation;
             int parent = Bones[bone].Parent;
             if (parent < 0)
             {
-                local.Translation = new Vector3(-pose.Translation.X, -pose.Translation.Y, pose.Translation.Z);
+                Vector3 root = next is null ? pose.Translation : Vector3.Lerp(pose.Translation, next.Translation, fraction);
+                local.Translation = new Vector3(-root.X, -root.Y, root.Z);
                 result[bone] = local;
             }
             else
@@ -114,6 +112,8 @@ public sealed record BattleModel(string Name, IReadOnlyList<BattleBone> Bones, I
             }
         }
         return result;
+
+        static Matrix4x4 Rotation(Vector3 angles) => Matrix4x4.CreateRotationZ(angles.Z) * Matrix4x4.CreateRotationX(-angles.X) * Matrix4x4.CreateRotationY(-angles.Y);
     }
 
     public IReadOnlyList<Vector3[]> PoseNative(Memoria.FF8.Runtime.NativeBattleDecodedPose native, int animation = 0, int frame = 0, int frameCount = 1)
@@ -160,7 +160,9 @@ public sealed record BattleModel(string Name, IReadOnlyList<BattleBone> Bones, I
 public sealed record BattleStageCamera(Vector3 NativeEye, Vector3 NativeTarget, int FocalLength);
 public sealed record BattleStage(int Id, IReadOnlyList<BattleMesh> Meshes, IReadOnlyList<PixelImage> Textures)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
     public EditableModel? VisualOverride { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<(ushort Page, ushort Clut), AssetHandle<TextureValue>> NativePages { get; init; } = new Dictionary<(ushort Page, ushort Clut), AssetHandle<TextureValue>>();
     public IReadOnlyList<TextureSourceRegion> TextureRegions { get; init; } = [];
     public IReadOnlyList<TextureSourceAddress> TextureSourceAddresses { get; init; } = [];

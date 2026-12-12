@@ -151,8 +151,8 @@ internal sealed partial class GameWorld
             {
                 throw new InvalidDataException($"Actor '{actor.Name}' has no gameplay model {source}.");
             }
-            byte[] geometry = assets.Resources.Read(FieldActorVisualAsset.Key(field.Name, actor.ObjectId));
-            byte[]? springs = assets.Resources.ReadOptionalEncoded(FieldActorVisualAsset.Key(field.Name, actor.ObjectId, true));
+            byte[] geometry = assets.Resources.ReadPublishedEncoded(FieldActorVisualAsset.Key(field.Name, actor.ObjectId)) ?? throw new InvalidDataException($"Actor '{actor.Name}' is missing its published visual model.");
+            byte[]? springs = assets.Resources.ReadPublishedEncoded(FieldActorVisualAsset.Key(field.Name, actor.ObjectId, true));
             scriptVisuals.Add(actor.ObjectId, (source, models.Count));
             models.Add(FieldActorVisualAsset.Bind(field.Models[source], geometry, springs));
         }

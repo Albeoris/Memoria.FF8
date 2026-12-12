@@ -43,14 +43,14 @@ internal sealed partial class RecreateGame
             ModelAssetImportInventory inventory = new([], [], []);
             string? modelError = null;
             ModelVisualEditor? visualEditor = null;
+            SingleVisualTarget? single = null;
             browserImportOriginals.Clear();
             try
             {
                 if (springAsset?.HasModelContent != false)
                 {
-                    bool external = ModelVisualSource.IsUnidentifiedGeometry(bytes);
-                    var single = external ? null : ModelAssetExchange.InspectSingleVisualTarget(bytes);
-                    bool standalone = external || single is not null && (independent || single.HasUnmappedActions || single.HasMorphTargets || HasRememberedVisualMapping(single.ModelId, path));
+                    single = ModelAssetExchange.InspectSingleVisualTarget(bytes);
+                    bool standalone = single is not null && (single.ModelId is null || independent || single.HasVisualBinding || single.HasUnmappedActions || single.HasMorphTargets || HasRememberedVisualMapping(single.ModelId, path));
                     if (!standalone)
                     {
                         try
@@ -74,6 +74,10 @@ internal sealed partial class RecreateGame
                         }
                         ModelVisualMapping mapping = ReadVisualMapping(target, path, native, visual);
                         visualEditor = new(target, native, visual, mapping);
+                        if (independent && !visualEditor.Expanded)
+                        {
+                            visualEditor.ToggleExpanded();
+                        }
                         inventory = new([new(target, "visual", "", target, visual)], [], visualWarnings);
                     }
                     else if (inventory.Objects.Count == 1 && inventory.Objects[0].Model.ImportTarget?.VisualMapping is { } stored)
@@ -130,7 +134,15 @@ internal sealed partial class RecreateGame
             {
                 visualEditor.TogglePackageAsset();
             }
+            if (visualEditor is not null)
+            {
+                ConfigureVisualTarget(visualEditor);
+            }
             modelBrowser.VisualEditor = visualEditor;
+            if (visualEditor is null && single is not null)
+            {
+                modelBrowser.EditImportedVisual = () => OpenBrowserImport(entry, variant, path, independent: true);
+            }
             browserVisualSource = visualEditor is null ? null : path;
             modelBrowser.SetAssetTab(false);
             browserImportSpring = springAsset;
@@ -143,7 +155,7 @@ internal sealed partial class RecreateGame
             {
                 AddUnavailableImportRow("missing-geometry", false, "model.import.geometry", "Geometry", modelError);
             }
-            if (inventory.Clips.Count == 0)
+            if (inventory.Clips.Count == 0 && visualEditor is null)
             {
                 AddUnavailableImportRow("missing-clips", true, "model.import.clips", "Clips", modelError);
             }
@@ -214,7 +226,9 @@ internal sealed partial class RecreateGame
                 FieldModel LoadDraftGeometry()
                 {
                     ModelAssetObject geometry = browserImport!.Objects.Single(item => item.Target == target && item.GeometrySelected);
-                    ModelModReplacement draft = new(target, geometry.Model, true, []) { FieldRestRotation = browserImportRestRotation.GetValueOrDefault(target), VisualMapping = modelBrowser!.VisualEditor?.Mapping };
+                    // Spring joint identities depend on the imported hierarchy and can be checked before the author maps actions.
+                    ModelVisualMapping? springRig = modelBrowser!.VisualEditor is null ? null : new([], [], true);
+                    ModelModReplacement draft = new(target, geometry.Model, true, []) { FieldRestRotation = browserImportRestRotation.GetValueOrDefault(target), VisualMapping = springRig };
                     return resourceHost.ModelMods.WithDraft(ModelModInstaller.Plan([draft])).Apply(target, original);
                 }
             }
@@ -510,18 +524,7 @@ internal sealed partial class RecreateGame
         return model;
     }
 
-    private ModelCatalogEntry CatalogEntryForTarget(string target)
-    {
-        string[] parts = target.Split('/');
-        return parts[0] switch
-        {
-            "field" => new(target, target, "Field", $"field/{parts[1]}/chara.one", target, ModelIndex: int.Parse(parts[2])),
-            "world" when parts.Length == 2 => new(target, target, "World character", "world/chara.one", target, ModelIndex: int.Parse(parts[1])),
-            "world" => new(target, target, "World static", NativeResourceNames.WorldSettings(resourceHost?.Resources.ResourceLanguage ?? options.ResourceLanguage ?? "en").Path, target, ModelIndex: int.Parse(parts[2])),
-            "battle" => new(target, target, parts[1].StartsWith("a0stg", StringComparison.Ordinal) ? "Battle stage" : parts[1].Length > 2 && parts[1][0] == 'd' && parts[1][2] == 'w' ? "Battle weapon" : "Battle model", target, target),
-            _ => throw new NotSupportedException("Unknown model domain.")
-        };
-    }
+    private ModelCatalogEntry CatalogEntryForTarget(string target) => modelBrowserAssets!.ModelTargetEntry(target);
 
     private static void ParseClipAddress(string address, out string target, out string bank, out int slot)
     {
@@ -606,6 +609,10 @@ internal sealed partial class RecreateGame
             }
             ModelModInstallPlan plan = ModelModInstaller.Plan(replacements, springs);
             ModelMods candidate = resourceHost!.ModelMods.WithDraft(plan);
+            foreach (ModelModReplacement visual in replacements.Where(item => item.VisualMapping is not null && !item.ModelId.StartsWith("field/", StringComparison.Ordinal)))
+            {
+                modelBrowserAssets!.ValidateVisualTarget(modelBrowserAssets.ModelTargetEntry(visual.ModelId), candidate, visual.VisualMapping!);
+            }
             foreach (string target in replacements.Select(item => item.ModelId).Concat(springs.Select(item => item.ModelId)).Distinct(StringComparer.Ordinal).Where(target => target.StartsWith("field/", StringComparison.Ordinal)))
             {
                 _ = ResolveBrowserDraftField(target, candidate, springs);

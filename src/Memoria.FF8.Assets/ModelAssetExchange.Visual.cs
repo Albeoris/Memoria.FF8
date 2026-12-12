@@ -4,7 +4,10 @@ using System.Text.Json;
 
 namespace Memoria.FF8.Assets;
 
-public sealed record SingleVisualTarget(string ModelId, bool HasUnmappedActions, bool HasMorphTargets);
+public sealed record SingleVisualTarget(string? ModelId, bool HasUnmappedActions, bool HasMorphTargets)
+{
+    public bool HasVisualBinding { get; init; }
+}
 
 public static partial class ModelAssetExchange
 {
@@ -15,9 +18,16 @@ public static partial class ModelAssetExchange
     {
         using JsonDocument document = ModelExchange.ReadGlbJson(bytes);
         JsonElement root = document.RootElement;
-        if (!root.TryGetProperty("nodes", out _) || !root.TryGetProperty("meshes", out JsonElement meshes) || meshes.GetArrayLength() == 0 || ModelExchange.ReadLinkedManifest(root) is not string metadata)
+        if (!root.TryGetProperty("nodes", out _) || !root.TryGetProperty("meshes", out JsonElement meshes) || meshes.GetArrayLength() == 0)
         {
             return null;
+        }
+        bool morphs = meshes.EnumerateArray().Any(mesh => mesh.GetProperty("primitives").EnumerateArray().Any(primitive => primitive.TryGetProperty("targets", out _)));
+        if (ModelExchange.ReadLinkedManifest(root) is not string metadata)
+        {
+            ModelImportTarget? destination = ModelExchange.ReadModelDestination(root);
+            bool authored = destination?.Mode == "geometry" && root.TryGetProperty("animations", out JsonElement animations) && animations.GetArrayLength() > 0;
+            return destination?.Mode == "clip" ? null : new(destination?.ModelId, authored, morphs) { HasVisualBinding = destination?.VisualMapping is not null };
         }
         Manifest manifest = ReadManifest(metadata);
         if (manifest.Objects.Length != 1)
@@ -25,7 +35,6 @@ public static partial class ModelAssetExchange
             return null;
         }
         bool free = root.TryGetProperty("animations", out JsonElement actions) && actions.EnumerateArray().Any(action => !action.TryGetProperty("name", out JsonElement name) || !manifest.Clips.Any(clip => name.GetString()?.Contains(clip.AnimationToken, StringComparison.Ordinal) == true));
-        bool morphs = meshes.EnumerateArray().Any(mesh => mesh.GetProperty("primitives").EnumerateArray().Any(primitive => primitive.TryGetProperty("targets", out _)));
         return new(manifest.Objects[0].Target, free, morphs);
     }
 

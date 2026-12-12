@@ -37,7 +37,7 @@ inspector.ui.modelbrowserelement.drawcatalog.search.models.and.supported	Search 
 inspector.ui.modelbrowserelement.drawcatalog.view.selected.model	View selected model	Voir le modèle	Modell ansehen	Visualizza modello	Ver modelo	モデルを表示	Посмотреть модель
 inspector.ui.modelbrowserelement.drawself.close	Close	Fermer	Schließen	Chiudi	Cerrar	閉じる	Закрыть
 inspector.ui.modelbrowserelement.drawself.export.to.blender	Export to Blender	Exporter vers Blender	In Blender exportieren	Esporta in Blender	Exportar a Blender	Blenderへエクスポート	Экспорт в Blender
-inspector.ui.modelbrowserelement.drawself.import.from.blender.as.mod	Import from Blender (as mod)	Importer depuis Blender (en tant que mod)	Spielstand aus Blender (als Mod)	Importa da Blender (come mod)	Importar de Blender (como mod)	Blender から MOD として取り込む	Импорт из Blender (как мод)
+inspector.ui.modelbrowserelement.drawself.import.from.blender.as.mod	Import model (GLB / VRM)	Importer un modèle (GLB / VRM)	Modell importieren (GLB / VRM)	Importa modello (GLB / VRM)	Importar modelo (GLB / VRM)	モデルをインポート (GLB / VRM)	Импорт модели (GLB / VRM)
 inspector.ui.modelbrowserelement.drawself.model.browser	MODEL BROWSER	CONSULTATEUR DE MODELE	MODELL-BROWSER	VISUALIZZATORE MODELLO	VISOR DE MODELOS	モデルブラウザ	ПОДБОР МОДЕЛЕЙ
 inspector.ui.modelbrowserelement.drawself.model.commands	MODEL COMMANDS	COMMANDES DE MODELE	MODELL-BEFEHLE	COMANDI MODELLO	COMANDOS DE MODELO	モデルコマンド	КОМандЫ МОДЕЛЕЙ
 inspector.ui.modelbrowserelement.drawself.variant	Variant:\u0020	Variant:\u0020	Variante:\u0020	Variante:\u0020	Variante:\u0020	バリエーション:\u0020	Вариант:\u0020
@@ -283,7 +283,7 @@ model.dialog.destination.title	Choose a mod package folder (or create one)	Chois
 model.dialog.export.title	Export to Blender	Exporter vers Blender	In Blender exportieren	Esporta in Blender	Exportar a Blender	Blenderへエクスポート	Экспорт в Blender
 model.dialog.filter.glb	glTF binary model (*.glb)	Modèle binaires glTF (*.glb)	glTF-binärer Modelldatei (*.glb)	Modello binario glTF (*.glb)	Modelo binario glTF (*.glb)	glTF バイナリーモデル（*.glb）	Бинарная модель glTF (*.glb)
 model.dialog.import.question	Import this model anyway?	Importer ce modèle quand même ?	Das Modell trotzdem importieren?	Importarlo comunque?	¿Importar este modelo de todos modos?	このモデルをインポートしますか？	Импортировать модель всё равно?
-model.dialog.import.title	Import from Blender (as mod)	Importer depuis Blender (en tant que mod)	Spielstand aus Blender (als Mod)	Importa da Blender (come mod)	Importar de Blender (como mod)	ブレンドからインポート（モドとして）	Импорт из Blender (как мод)
+model.dialog.import.title	Import model (GLB / VRM)	Importer un modèle (GLB / VRM)	Modell importieren (GLB / VRM)	Importa modello (GLB / VRM)	Importar modelo (GLB / VRM)	モデルをインポート (GLB / VRM)	Импорт модели (GLB / VRM)
 model.dialog.import.warning-title	Model import warning	Avertissement d'importation de modèle	Modellimportwarnung	Avvertenza importazione modello	Advertencia de importación de modelo	モデルインポート警告	Предупреждение при импорте модели
 model.dialog.scroll-review	Up / Down: scroll review	Flèche haut / bas : balayage du historique	Pfeiltasten: Scrollen durch Durchblicken	Frecce su / giù: scorri salvataggio	Arriba / Abajo: revisión de desplazamiento	上/下: スクロール確認	Вверх / Вниз: прокрутка для просмотра
 model.discovery.complete	Complete for supported sources	Complété pour les sources prises en charge	Fertig für unterstützte Quellen	Completo per le fonti supportate	Completado para fuentes compatibles	対応ソースで完了	Готово для поддерживаемых источников
@@ -327,6 +327,24 @@ model.selection.summary	{0} objects · {1} groups · {2} components · {3} rigs 
 model.variant.disabled	{0} (disabled)	{0} (désactivé)	„{0}“ (deaktiviert)	({0}) (disabilitato)	«{0}» (guardado)	{0} (無効)	({0}) (отключено)
 model.variant.is.default	{0} is the default	« {0} » est la variante par défaut	„{0}“ ist der Standard	{0} è predefinito	{0} es el predeterminado	{0} はデフォルトです	«{0}» — стандартный
 model.variant.original	Original	Original	Original	Originale	Original	元の	Оригинал
+model.visual.actions	Actions	Actions	Aktionen	Azioni	Acciones	アクション	Действия
+model.visual.banks	Animation bank	Banque d’animations	Animationsbank	Banco animazioni	Banco de animaciones	アニメーションバンク	Банк анимаций
+model.visual.binding	Model binding	Liaison du modèle	Modellzuordnung	Associazione del modello	Vinculación del modelo	モデルの割り当て	Привязка модели
+model.visual.idle	Idle	Repos	Stand	Riposo	Reposo	待機	Покой
+model.visual.joints	Joints	Articulations	Gelenke	Articolazioni	Articulaciones	関節	Суставы
+model.visual.original	Show original	Afficher l’original	Original anzeigen	Mostra originale	Mostrar original	元のモデルを表示	Показать оригинал
+model.visual.package-asset	Save for individual field actors	Enregistrer pour des acteurs individuels	Speichern für einzelne Feldakteure	Salva per singoli attori del campo	Guardar para actores individuales	個別のフィールドアクター用に保存	Сохранить для отдельных актёров поля
+model.visual.placement	Alignment	Alignement	Ausrichtung	Allineamento	Alineación	位置合わせ	Выравнивание
+model.visual.reimport	Update from source file	Actualiser depuis le fichier source	Aus Quelldatei aktualisieren	Aggiorna dal file sorgente	Actualizar desde el archivo de origen	元ファイルから更新	Обновить из исходного файла
+model.visual.rest	Rest pose	Pose de repos	Ruhepose	Posa di riposo	Pose de reposo	レストポーズ	Исходная поза
+model.visual.run	Run	Course	Laufen	Corsa	Carrera	走行	Бег
+model.visual.scale	Scale {0:G4}	Échelle {0:G4}	Skalierung {0:G4}	Scala {0:G4}	Escala {0:G4}	スケール {0:G4}	Масштаб {0:G4}
+model.visual.transfer	Use native motion	Utiliser le mouvement d’origine	Originalbewegung verwenden	Usa il movimento originale	Usar el movimiento original	元のモーションを使用	Использовать движение FFVIII
+model.visual.unbind	Clear joint binding	Effacer la liaison de l’articulation	Gelenkzuordnung entfernen	Rimuovi associazione del giunto	Quitar vínculo de la articulación	関節の割り当てを解除	Снять привязку сустава
+model.visual.unbound-rest	Rest pose for unmapped actions	Pose de repos pour les actions sans liaison	Ruhepose für nicht zugeordnete Aktionen	Posa di riposo per le azioni non associate	Pose de reposo para acciones sin asignar	未割り当てのアクションはレストポーズ	Исходная поза для неназначенных действий
+model.visual.walk	Walk	Marche	Gehen	Camminata	Marcha	歩行	Ходьба
+model.visual.weapon	Weapon attachment	Fixation de l’arme	Waffenbefestigung	Attacco dell’arma	Anclaje del arma	武器の取り付け位置	Крепление оружия
+model.visual.source-missing	Source file moved. Select it to update the model.	Fichier source déplacé. Sélectionnez-le pour actualiser le modèle.	Quelldatei verschoben. Wählen Sie sie aus, um das Modell zu aktualisieren.	File sorgente spostato. Selezionalo per aggiornare il modello.	El archivo de origen se ha movido. Selecciónalo para actualizar el modelo.	元ファイルの移動先を選択してモデルを更新してください。	Исходный файл перемещён. Выберите его для обновления модели.
 model.variant.resolved	Resolved	Mods appliqués	Mit Mods	Con le mod	Con mods	Mod 適用後	С учётом модов
 model.variant.save.failed	Could not save the default variant. {0}	Impossible de sauvegarder la variante par défaut. {0}	Das Speichern der Standardvariante konnte nicht erfolgen. {0}	Impossibile salvare la variante predefinita. {0}	No se pudo guardar la variante predeterminada. {0}	デフォルト変体の保存に失敗しました。{0}	Не удалось сохранить вариант по умолчанию. {0}
 model.variant.set.default	Set {0} as default	Définir {0} comme valeur par défaut	Setze {0} als Standard	Imposta {0} come predefinito	Establecer {0} como partida guardada	{0} をデフォルトに設定	Установить {0} как стандартный

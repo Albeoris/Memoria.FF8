@@ -29,6 +29,7 @@ public sealed class FieldSpringBoneMod
     public string? MainCharacter { get; }
     public string ModelId { get; }
     internal int PackageOrder { get; }
+    public FieldSpringBoneAsset Asset => asset;
 
     public void ValidateRig(FieldModel model)
     {

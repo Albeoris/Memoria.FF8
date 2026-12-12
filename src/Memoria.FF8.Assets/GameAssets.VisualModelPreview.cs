@@ -7,13 +7,17 @@ public sealed record CatalogVisualPose(EditableModel Model, int[] FrameCounts, f
 
 public sealed partial class GameAssets
 {
-    public CatalogVisualPose PrepareCatalogVisualPose(ModelCatalogEntry entry, EditableModel visual)
+    public CatalogVisualPose PrepareCatalogVisualPose(ModelCatalogEntry entry, EditableModel visual, string bank = "embedded", IModelOverrideSource? providers = null)
     {
         if (entry.Category == "World character")
         {
             byte[] worldBytes = resources.Read(new ResourceKey(entry.ResourcePath));
             FieldModel native = WorldAssetReader.ReadWorldCharacter(worldBytes, entry.ModelIndex);
-            FieldModel world = ModelVisualTargets.World(native, visual);
+            FieldModel world = providers?.Apply(entry.Id, native) ?? ModelVisualTargets.World(native, visual);
+            if (world.Animations.Count == 0)
+            {
+                return RestPreview(visual);
+            }
             return new(visual, world.Animations.Select(clip => clip.Frames.Count).ToArray(), ModelExchange.WorldFramesPerSecond, (slot, time, loop) =>
             {
                 int count = world.Animations[slot].Frames.Count;
@@ -39,14 +43,15 @@ public sealed partial class GameAssets
         }
         if (entry.Category == "Battle stage" || entry.Category == "World static")
         {
-            FieldVisualBinding mapping = visual.ImportTarget!.VisualMapping!.Resolve(visual, 0, 0);
-            FieldVisualRig rig = FieldVisualRig.Compile(visual, mapping, [], 0);
-            Matrix4x4[] transforms = rig.Sample([], 0, 1, new(0, 0, 0), Vector3.Zero, Vector3.Zero);
-            IReadOnlyList<Vector3[]> pose = ModelExchange.ToAuthoringSpace(rig.Model, ModelExchange.PoseWithTransforms(rig.Model, transforms.Select(ModelExchange.ConvertTransform).ToArray()));
-            return new(rig.Model, [], 30, (_, _, _) => pose);
+            return RestPreview(visual);
         }
 
-        BattleModel battle = ModelVisualTargets.Battle(ReadCatalogBattleActor(entry, resources.Read(new ResourceKey(entry.ResourcePath))), visual, "embedded");
+        BattleModel nativeBattle = LoadCatalogBattleModel(entry, bank);
+        BattleModel battle = providers?.ApplyBattleBank(entry.Id, bank, nativeBattle) ?? ModelVisualTargets.Battle(nativeBattle, visual, bank);
+        if (battle.Animations.Count == 0)
+        {
+            return RestPreview(visual);
+        }
         IReadOnlyList<int[]> groups = ModelExchange.BattleMeshPartGroups(visual);
         return new(visual, battle.Animations.Select(clip => clip.Frames.Count).ToArray(), ModelExchange.FramesPerSecond, (slot, frame, loop) =>
         {
@@ -68,6 +73,16 @@ public sealed partial class GameAssets
             }
             return parts;
         });
+    }
+
+    private static CatalogVisualPose RestPreview(EditableModel visual)
+    {
+        ModelVisualMapping placement = visual.ImportTarget!.VisualMapping! with { Joints = [], Slots = [], Static = true };
+        FieldVisualRig rig = FieldVisualRig.Compile(visual, placement.Resolve(visual, 0, 0), [], 0);
+        Matrix4x4[] transforms = rig.Sample([], 0, 1, new(0, 0, 0), Vector3.Zero, Vector3.Zero);
+        EditableModel geometry = rig.ModelAtPhase(0, 1, new(0, 0, 0));
+        IReadOnlyList<Vector3[]> pose = ModelExchange.ToAuthoringSpace(geometry, ModelExchange.PoseWithTransforms(geometry, transforms.Select(ModelExchange.ConvertTransform).ToArray()));
+        return new(geometry, [], ModelExchange.FramesPerSecond, (_, _, _) => pose);
     }
 
     private static Vector3 VisiblePosition(Vector3 native, string kind) => ModelExchange.ToAuthoringSpace(new Vector3(native.X, native.Z, -native.Y), kind);

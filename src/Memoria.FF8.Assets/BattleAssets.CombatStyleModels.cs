@@ -148,7 +148,15 @@ public sealed partial class BattleAssets
         }
         NativeBattleModelDatSource rewritten = ReplaceNativeDatSections(original, selectedSections);
         BattleModel rebound = BattleResourceReader.ReadWeapon(weapon.Name, rewritten.Bytes.ToArray(), recipient);
-        return rebound with { Textures = weapon.Textures, TextureRegions = weapon.TextureRegions, TextureSourceAddresses = weapon.TextureSourceAddresses, TextureSourceDescriptor = weapon.TextureSourceDescriptor, Sequences = weapon.Sequences, NativeRenderGeometry = NativeBattleGeometryMetadata.FromMeshes(rebound.Meshes), NativeGeometryBytes = bytes.ToImmutableArray() };
+        rebound = rebound with { Textures = weapon.Textures, TextureRegions = weapon.TextureRegions, TextureSourceAddresses = weapon.TextureSourceAddresses, TextureSourceDescriptor = weapon.TextureSourceDescriptor, Sequences = weapon.Sequences, NativeRenderGeometry = NativeBattleGeometryMetadata.FromMeshes(rebound.Meshes), NativeGeometryBytes = bytes.ToImmutableArray() };
+        if (weapon.VisualRig?.Model is { ImportTarget.VisualMapping: { } mapping } visual)
+        {
+            ModelVisualJointMap[] remapped = mapping.Joints.Select(joint => joints.TryGetValue(joint.NativeBone, out NativeBattleSemanticBonePair? pair)
+                ? joint with { NativeBone = pair.Recipient }
+                : throw new InvalidDataException($"The equipped visual joint {joint.NativeBone} has no semantic attachment on the recipient.")).ToArray();
+            return ModelVisualTargets.Battle(rebound, visual with { ImportTarget = visual.ImportTarget with { VisualMapping = mapping with { Joints = remapped } } }, "embedded");
+        }
+        return rebound;
     }
 
     private static ImmutableArray<byte> ReplaceEquipmentBodyObject(ReadOnlySpan<byte> original, int maximumVertices)

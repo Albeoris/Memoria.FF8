@@ -14,6 +14,10 @@ public sealed partial record NativeBattleGraphicsResource
     public BattleVisualPose? VisualBody { get; init; }
     [JsonIgnore]
     public BattleVisualPose? VisualWeapon { get; init; }
+    [JsonIgnore]
+    internal bool UsesBodyVisualSlots { get; init; } = true;
+    [JsonIgnore]
+    internal bool UsesWeaponVisualSlots { get; init; } = true;
 }
 
 public sealed partial record NativeBattleStageSource

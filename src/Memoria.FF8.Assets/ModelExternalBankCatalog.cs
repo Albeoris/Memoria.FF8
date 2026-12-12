@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets;
@@ -56,6 +57,61 @@ public static class ModelExternalBankCatalog
         HashSet<ushort> effects = actions.Where(action => action.CharacterId == character && (character < 6 || action.ActionId == NativeBattleLimitRules.GuestActionId(character))).Select(action => action.MagicId).ToHashSet();
         HashSet<string> squall = character == 0 ? ModelAssetDiscoveryBindings.SquallExternalBanks.Select(bank => bank.Bank).ToHashSet(StringComparer.Ordinal) : [];
         return Array.AsReadOnly(Sources.Where(source => squall.Contains(source.Descriptor.Bank) || effects.Contains(source.Descriptor.MagicId)).Select(source => new ModelBoundExternalBank(character, source.Descriptor, source.SectionCount, source.OwnerRole) { UnsupportedReason = source.UnsupportedReason, ActorRole = source.ActorRole, BodyAnimationCount = source.BodyAnimationCount, LinkedAnimationBoneCount = source.LinkedAnimationBoneCount }).ToArray());
+    }
+
+    internal static (byte[] Bytes, ModelBoundExternalBank? Binding) ReadSource(IGameNativeMemorySource memory, int character, IEnumerable<BattleNativeAction> actions, string bank, bool linked, Func<string, byte[]> read)
+    {
+        ModelBoundExternalBank? binding = ForCharacter(character, actions).SingleOrDefault(item => item.Descriptor.Bank == bank);
+        byte[] bytes;
+        if (binding is not null)
+        {
+            if (binding.UnsupportedReason is string unsupported)
+            {
+                throw new NotSupportedException(unsupported);
+            }
+            if (linked && binding.SectionCount != 3)
+            {
+                throw new NotSupportedException("This external bank has no independent linked weapon animation section.");
+            }
+            bytes = ModelAssetDiscoveryBindings.ReadExternalBank(memory, binding.Descriptor.Address, binding.SectionCount);
+        }
+        else if (bank.StartsWith("victory-", StringComparison.Ordinal) && int.TryParse(bank.AsSpan("victory-".Length), out int section))
+        {
+            if (!VictorySections(memory, character).Contains(section))
+            {
+                throw new NotSupportedException("The selected victory bank is not bound to this character.");
+            }
+            byte[] file = read(ModelAssetDiscoveryBindings.ResolveBattleFile(memory, 766));
+            int count = BinaryPrimitives.ReadInt32LittleEndian(file);
+            if (count is < 1 or > 128 || section < 0 || section >= count || file.Length < 8 + count * 4)
+            {
+                throw new InvalidDataException("Victory section directory is out of bounds.");
+            }
+            int start = BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(4 + section * 4));
+            int end = section + 1 < count ? BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(8 + section * 4)) : file.Length;
+            if (start < 8 + count * 4 || end < start || end > file.Length)
+            {
+                throw new InvalidDataException("Victory section extent is out of bounds.");
+            }
+            bytes = file[start..end];
+        }
+        else
+        {
+            throw new NotSupportedException($"The bank '{bank}' has no implemented gameplay binding.");
+        }
+        return (bytes, binding);
+    }
+
+    internal static IEnumerable<int> VictorySections(IGameNativeMemorySource memory, int character)
+    {
+        byte[] mapping = memory.Read(0xB8B7E0, 12);
+        for (int index = 0; index < 6; index++)
+        {
+            if (mapping[index * 2] == character)
+            {
+                yield return mapping[index * 2 + 1];
+            }
+        }
     }
 
     private static ModelExternalBankSource Source(string family, ushort effect, uint address, int sections = 3) => new(new($"{family}-{effect}", effect, address), sections, sections == 2 ? "actor body with retained rig; no independent linked animation section" : "actor body and independent linked weapon");

@@ -8,6 +8,27 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class FieldCacheLifetimeTests
 {
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void RebuildableVisualMayChangeOrDisappearWhileAnAcquiredProgramStaysPinned()
+    {
+        using InMemoryResourceSource source = new(new("fixture", GameDataEdition.Classic, []));
+        ResourceService service = new(source);
+        ResourceKey visual = new("field/entry/actor.glb");
+        ResourceKey program = new("field/entry/entry.jsm");
+        EncodedResource jsm = new(program, "jsm", 1, "package", [1]);
+        service.Prepare(null, encodedResources: [jsm, new(visual, "glb", 1, "package", [2])]).Commit();
+        Assert.Equal(new byte[] { 1 }, service.Read(program));
+        Assert.Equal(new byte[] { 2 }, service.ReadPublishedEncoded(visual));
+
+        service.Prepare(null, encodedResources: [jsm, new(visual, "glb", 2, "package", [3])]).Commit();
+        Assert.Equal(new byte[] { 3 }, service.ReadPublishedEncoded(visual));
+        service.Prepare(null, encodedResources: [jsm]).Commit();
+        Assert.Null(service.ReadPublishedEncoded(visual));
+        ResourceReloadRequiredException error = Assert.Throws<ResourceReloadRequiredException>(() => service.Prepare(null, encodedResources: [new(program, "jsm", 3, "package", [4])]));
+        Assert.Equal(new[] { program }, error.Resources);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -73,7 +94,7 @@ public sealed class FieldCacheLifetimeTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void InstalledFieldOpensOnceColdAndRevisitsWithTheSamePixels(bool remastered)
+    public void InstalledFieldUsesTheEditionArchiveCacheAndRevisitsWithTheSamePixels(bool remastered)
     {
         string variable = remastered ? "MEMORIA_FF8_REMASTERED_DIR" : "MEMORIA_FF8_GAME_DIR";
         string? directory = Environment.GetEnvironmentVariable(variable);
@@ -97,18 +118,26 @@ public sealed class FieldCacheLifetimeTests
         Assert.Equal(before.Opens, ReadArchives().Opens);
         FieldAssets first = assets.LoadField(139);
         var after = ReadArchives();
-        Assert.Equal(1, after.Opens - before.Opens);
-        using (Stream fs = resources.Get(new ResourceKey($"field/{first.Name}.fs")).OpenRead())
+        if (remastered)
         {
+            // This stock field's selected members can be streamed directly from the parent archive.
+            Assert.Equal(before, after);
+        }
+        else
+        {
+            Assert.Equal(1, after.Opens - before.Opens);
+            using Stream fs = resources.Get(new ResourceKey($"field/{first.Name}.fs")).OpenRead();
             Assert.Equal(fs.Length, after.ContentBytesRead - before.ContentBytesRead);
         }
+        Assert.Same(first, assets.LoadField(first.Id));
+        Assert.Equal(after, ReadArchives());
 
         TextureKey firstKey = first.Background[0].Texture!.TextureKey!.Value;
         TextureKey activeKey = classroom.Background[0].Texture!.TextureKey!.Value;
         byte[] pixels = BackgroundHash(first);
         byte[] activePixels = BackgroundHash(classroom);
 
-        // Visiting enough distinct fields exceeds both archive capacity and decoded field capacity.
+        // Visit more fields until the decoded texture is evicted while the classroom remains pinned.
         for (int fieldId = 106; fieldId <= 231 && resources.CaptureTextureContextsForPreparation().Any(context => context.Key == firstKey); fieldId++)
         {
             if (fieldId == first.Id || string.IsNullOrWhiteSpace(mapList[fieldId]) || assets.FindCatalogFieldId(mapList[fieldId]) != fieldId)
@@ -123,7 +152,11 @@ public sealed class FieldCacheLifetimeTests
         Assert.InRange(assets.FieldCacheUsage.ColdBytes, 1L, 64L * 1024 * 1024);
         Assert.Equal(assets.FieldCacheUsage.TextureKeys, resources.ResidentTextureCount);
         var retainedArchives = ReadArchives();
-        Assert.InRange(retainedArchives.Count, 1, 4);
+        Assert.InRange(retainedArchives.Count, remastered ? 0 : 1, 4);
+        if (retainedArchives.Count == 0)
+        {
+            Assert.Equal(0, retainedArchives.Bytes);
+        }
         if (retainedArchives.Count > 1)
         {
             Assert.InRange(retainedArchives.Bytes, 1L, 64L * 1024 * 1024);

@@ -41,6 +41,18 @@ internal sealed partial class ModelBrowserWorkspace
         tabs.Children.Add(Button("model-visual-actions", Text("model.visual.actions", "Actions"), () => editor.SelectTab(true), value: editor.EditingActions ? "›" : ""));
         tabs.Children.Add(Button("model-visual-joints", Text("model.visual.joints", "Joints"), () => editor.SelectTab(false), value: editor.EditingActions ? "" : "›", column: 1));
         controls.Children.Add(tabs);
+        if (editor.DiscoverBanks is not null)
+        {
+            controls.Children.Add(Button("model-visual-banks", Text("model.visual.banks", "Animation bank"), editor.OpenBanks, value: editor.Bank));
+            if (editor.Banks is { } banks)
+            {
+                foreach (string bank in banks)
+                {
+                    controls.Children.Add(Button("model-visual-bank-" + bank, bank, () => editor.ChooseBank(bank)));
+                }
+                return;
+            }
+        }
         if (editor.Native.Kind == "battle")
         {
             ModelVisualSocketMap? socket = editor.Mapping.Sockets.FirstOrDefault(item => item.Socket == "weapon");
@@ -64,7 +76,7 @@ internal sealed partial class ModelBrowserWorkspace
             controls.Children.Add(Button("model-visual-back", Text("common.back", "Back"), () => editor.Select(null)));
             if (editor.EditingActions)
             {
-                controls.Children.Add(Label(editor.Native.Animations[selected].Name, 17));
+                controls.Children.Add(Label(editor.ActionLabel(selected), 17));
                 controls.Children.Add(Button("model-visual-native", Text("model.visual.transfer", "Use native motion"), () => editor.SetSlot(selected, true, null)));
                 controls.Children.Add(Button("model-visual-still", Text("model.visual.rest", "Rest pose"), () => editor.SetSlot(selected, false, null)));
             }
@@ -113,12 +125,13 @@ internal sealed partial class ModelBrowserWorkspace
         }
         if (editor.EditingActions)
         {
-            foreach ((int slot, EditableAnimation animation) in editor.Native.Animations.Index())
+            for (int i = 0; i < editor.ActionSource.Animations.Count; i++)
             {
-                ModelVisualSlotMap? map = editor.Mapping.Slots.FirstOrDefault(item => item.NativeSlot == slot && item.Bank == "embedded");
+                int slot = i;
+                ModelVisualSlotMap? map = editor.Mapping.Slots.FirstOrDefault(item => item.NativeSlot == slot && item.Bank == editor.Bank);
                 string value = map?.ClipKey is string clip ? editor.Clips.FirstOrDefault(item => item.Key == clip)?.Name ?? clip
                     : map is not null || editor.Mapping.Static ? Text("model.visual.rest", "Rest pose") : Text("model.visual.transfer", "Use native motion");
-                controls.Children.Add(Button("model-visual-slot-" + slot, animation.Name, () =>
+                controls.Children.Add(Button("model-visual-slot-" + slot, editor.ActionLabel(slot), () =>
                 {
                     if (controller.FieldActionCount > slot && controller.FieldActionSlot != slot)
                     {

@@ -109,6 +109,16 @@ public static partial class ModelExchange
         return (json.Value, binary ?? (0..0));
     }
 
+    internal static ModelImportTarget? ReadModelDestination(JsonElement root)
+    {
+        ModelImportTarget? target = ReadImportTarget(root.GetProperty("asset"), null);
+        foreach (JsonElement node in root.GetProperty("nodes").EnumerateArray())
+        {
+            target = ReadImportTarget(node, target);
+        }
+        return target;
+    }
+
     private static ModelImportTarget? ReadImportTarget(JsonElement owner, ModelImportTarget? previous)
     {
         string? text = ReadMetadataString(owner, "memoria_import", null);
@@ -563,11 +573,7 @@ public static partial class ModelExchange
                 }
             }
             string? manifest = ReadLinkedManifest(root);
-            ModelImportTarget? importTarget = ReadImportTarget(root.GetProperty("asset"), null);
-            foreach (JsonElement node in nodes.EnumerateArray())
-            {
-                importTarget = ReadImportTarget(node, importTarget);
-            }
+            ModelImportTarget? importTarget = ReadModelDestination(root);
             if (visualKind is null && importTarget?.VisualMapping is null && (manifest is not null || importTarget is not null || original is not null || kind != "model") && animations.Count != 0 && animations.All(animation => AnimationIndex(animation.Name) >= 0))
             {
                 if (animations.Select(animation => AnimationIndex(animation.Name)).Distinct().Count() != animations.Count)

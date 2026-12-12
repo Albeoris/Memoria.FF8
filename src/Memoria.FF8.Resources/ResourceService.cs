@@ -252,6 +252,13 @@ public sealed partial class ResourceService : IResourceChangeFeed, IResourceLang
         return content is null ? null : ReadBytes(content);
     }
 
+    /// <summary>Reads the current encoded bytes for a consumer that rebuilds its presentation on each catalog publication.</summary>
+    public byte[]? ReadPublishedEncoded(ResourceKey key)
+    {
+        ResourceContent? content = Volatile.Read(ref published).Encoded.GetValueOrDefault(key)?.Content;
+        return content is null ? null : ReadBytes(content);
+    }
+
     public StaticTextResource? FindText(ResourceKey key) => Volatile.Read(ref published).Texts.GetValueOrDefault(key);
 
     public string? ReadText(ResourceKey key, int index, string? original = null) => FindText(key)?.At(index) ?? original;

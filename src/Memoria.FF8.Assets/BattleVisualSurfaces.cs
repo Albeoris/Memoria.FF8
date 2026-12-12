@@ -6,7 +6,7 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets;
 
-public sealed record BattleVisualMaterial(PixelImage Texture) : INativeBattleForeignMaterial;
+public sealed record BattleVisualMaterial(PixelImage Texture, float? AlphaCutoff = null) : INativeBattleForeignMaterial;
 
 internal sealed class BattleVisualSurfaces
 {
@@ -20,7 +20,7 @@ internal sealed class BattleVisualSurfaces
         for (int part = 0; part < model.Meshes.Count; part++)
         {
             EditableMesh mesh = model.Meshes[part];
-            BattleVisualMaterial material = new(mesh.Texture < 0 ? White : model.Textures[mesh.Texture]);
+            BattleVisualMaterial material = new(mesh.Texture < 0 ? White : model.Textures[mesh.Texture], ModelExchange.GetAlphaCutoff(mesh));
             for (int i = 0; i < mesh.Indices.Count; i += 3)
             {
                 int a = mesh.Indices[i];

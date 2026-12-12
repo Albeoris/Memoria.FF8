@@ -8,7 +8,7 @@ internal sealed partial class GameResourceHost
 {
     private IReadOnlyList<ModDiagnostic> ValidateSpringBoneResources(FieldSpringBoneMods springMods, ModelMods modelMods, IReadOnlyList<EncodedResource> encodedResources)
     {
-        ModelModVariant[] editedRigs = modelMods.Variants.Where(variant => variant.UsesFieldRigPolicy).DistinctBy(variant => variant.ModelId, StringComparer.OrdinalIgnoreCase).ToArray();
+        ModelModVariant[] editedRigs = modelMods.Variants.Where(variant => variant.ClipSlot is null).DistinctBy(variant => variant.ModelId, StringComparer.OrdinalIgnoreCase).Where(variant => variant.UsesFieldRigPolicy || variant.VisualMapping is not null).ToArray();
         if (springMods.Definitions.Count == 0 && editedRigs.Length == 0)
         {
             return [];
@@ -21,13 +21,19 @@ internal sealed partial class GameResourceHost
         {
             try
             {
-                string[] target = variant.ModelId.Split('/');
-                ModelCatalogEntry entry = assets.GetFieldModelSource(target[1], int.Parse(target[2], System.Globalization.CultureInfo.InvariantCulture));
-                _ = modelMods.Apply(variant.ModelId, assets.LoadCatalogFieldModel(entry));
+                ModelCatalogEntry entry = assets.ModelTargetEntry(variant.ModelId);
+                if (variant.VisualMapping is { } mapping)
+                {
+                    assets.ValidateVisualTarget(entry, modelMods, mapping);
+                }
+                else
+                {
+                    _ = modelMods.Apply(variant.ModelId, assets.LoadCatalogFieldModel(entry));
+                }
             }
             catch (Exception exception) when (IsSpringTargetError(exception))
             {
-                diagnostics.Add(new("Memoria.InvalidEditedFieldRig", $"{variant.ModelId}: {exception.Message}", variant.PackageId, variant.RelativePath));
+                diagnostics.Add(new(variant.VisualMapping is null ? "Memoria.InvalidEditedFieldRig" : "Memoria.InvalidVisualBinding", $"{variant.ModelId}: {exception.Message}", variant.PackageId, variant.RelativePath));
             }
         }
         foreach (FieldSpringBoneMod definition in springMods.Definitions)
@@ -89,5 +95,5 @@ internal sealed partial class GameResourceHost
         return diagnostics;
     }
 
-    private static bool IsSpringTargetError(Exception exception) => exception is InvalidDataException or IOException or ArgumentException or NotSupportedException or OverflowException or UnauthorizedAccessException;
+    private static bool IsSpringTargetError(Exception exception) => exception is InvalidDataException or IOException or ArgumentException or NotSupportedException or OverflowException or UnauthorizedAccessException or FormatException or IndexOutOfRangeException or KeyNotFoundException or InvalidOperationException;
 }

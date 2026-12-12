@@ -37,24 +37,39 @@ public sealed partial record NativeBattleGraphicsResource
         {
             weapon = (weapon ?? throw new InvalidDataException("A paired party animation bank requires its selected weapon skeleton.")) with { Animations = linked };
         }
-        return this with
+        NativeBattleGraphicsResource selected = this with
         {
             PoseSource = pose,
             AnimationFrames = NativeBattlePoseDecoder.ReadFrameCounts(pose.Animations.AsSpan()),
             LinkedPoseSource = weapon,
-            LinkedAnimationFrames = weapon is null ? [] : NativeBattlePoseDecoder.ReadFrameCounts(weapon.Animations.AsSpan())
+            LinkedAnimationFrames = weapon is null ? [] : NativeBattlePoseDecoder.ReadFrameCounts(weapon.Animations.AsSpan()),
+            UsesBodyVisualSlots = UsesBodyVisualSlots && (VisualBody is null || body.AsSpan().SequenceEqual(PoseSource!.Animations.AsSpan())),
+            UsesWeaponVisualSlots = UsesWeaponVisualSlots && (VisualWeapon is null || (LinkedGeometryUsesBodySkeleton == true ? body.AsSpan().SequenceEqual(PoseSource!.Animations.AsSpan()) : linked.IsDefaultOrEmpty || linked.AsSpan().SequenceEqual(LinkedPoseSource!.Animations.AsSpan())))
         };
+        // Both the staged loader and the direct resource reader call this method with the actual party-entry DAT slab.
+        return selected.ApplyAnimationBankOverrides("entry");
     }
 
     public NativeBattleGraphicsResource ApplyAnimationBankOverrides(string? bank, uint? directory = null)
     {
-        NativeBattlePoseSource? body = Replace(PoseSource, false);
-        NativeBattlePoseSource? weapon = Replace(LinkedPoseSource, true);
-        BattleVisualPose? Visual(bool linked) => AnimationBankOverrides.FirstOrDefault(item => item.Linked == linked && (bank is not null ? item.Bank == bank : directory.HasValue && item.SourceDirectory == directory))?.VisualPose;
-        return this with { PoseSource = body, LinkedPoseSource = weapon, AnimationFrames = body is null ? AnimationFrames : NativeBattlePoseDecoder.ReadFrameCounts(body.Animations.AsSpan()), LinkedAnimationFrames = weapon is null ? LinkedAnimationFrames : NativeBattlePoseDecoder.ReadFrameCounts(weapon.Animations.AsSpan()), VisualBody = Visual(false) ?? VisualBody, VisualWeapon = Visual(true) ?? VisualWeapon };
-
-        NativeBattlePoseSource? Replace(NativeBattlePoseSource? source, bool linked)
+        NativeBattlePoseSource? body = Replace(PoseSource, false, out BattleVisualPose? visualBody);
+        NativeBattlePoseSource? weapon = Replace(LinkedPoseSource, true, out BattleVisualPose? visualWeapon);
+        bool embedded = bank is null && directory is null || bank is "embedded" or "entry";
+        return this with
         {
+            PoseSource = body,
+            LinkedPoseSource = weapon,
+            AnimationFrames = body is null ? AnimationFrames : NativeBattlePoseDecoder.ReadFrameCounts(body.Animations.AsSpan()),
+            LinkedAnimationFrames = weapon is null ? LinkedAnimationFrames : NativeBattlePoseDecoder.ReadFrameCounts(weapon.Animations.AsSpan()),
+            VisualBody = visualBody ?? VisualBody,
+            VisualWeapon = visualWeapon ?? VisualWeapon,
+            UsesBodyVisualSlots = VisualBody is null || visualBody is not null || embedded && UsesBodyVisualSlots,
+            UsesWeaponVisualSlots = VisualWeapon is null || visualWeapon is not null || embedded && UsesWeaponVisualSlots
+        };
+
+        NativeBattlePoseSource? Replace(NativeBattlePoseSource? source, bool linked, out BattleVisualPose? visual)
+        {
+            visual = null;
             NativeBattleAnimationBankOverride[] matches = AnimationBankOverrides.Where(item => item.Linked == linked && (bank is not null ? item.Bank == bank : directory is not null && item.SourceDirectory == directory)).ToArray();
             if (matches.Length == 0 || source is null)
             {
@@ -65,6 +80,7 @@ public sealed partial record NativeBattleGraphicsResource
                 throw new InvalidDataException("The active model has duplicate overrides for an explicitly bound animation bank.");
             }
             NativeBattleAnimationBankOverride replacement = matches[0];
+            visual = replacement.VisualPose;
             string fingerprint = Convert.ToHexString(SHA256.HashData(source.Animations.AsSpan()));
             if (fingerprint != replacement.SourceFingerprint)
             {

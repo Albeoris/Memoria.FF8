@@ -305,7 +305,8 @@ internal sealed partial class RecreateGame
                 modelPreview = null;
                 modelPreview = ReadBrowserModel(entry, variant);
                 ResetBrowserAssets(entry, variant);
-                if (!PrepareCatalogVisualPreview(entry.Id, modelPreview))
+                ModelMods? providers = modelPreview.ImportTarget?.VisualMapping is null ? null : variant.Id == "resolved" ? resourceHost!.ModelMods : browserInstalledModelMods.ForPackage(variant.Id);
+                if (!PrepareCatalogVisualPreview(entry.Id, modelPreview, providers: providers))
                 {
                     PrepareBrowserFieldPreview(entry, variant);
                 }
@@ -357,7 +358,12 @@ internal sealed partial class RecreateGame
             }
             else if (modelPreview is { } editable)
             {
-                ModelPreviewRenderer.Render(modelPreviewGpu, editable, width, height, modelBrowser.Camera, modelBrowser.AssetsOpen ? modelBrowser.PlaybackSeconds : (float)time.TotalSeconds, modelBrowser.AssetsOpen && editable.Animations.Count == 0 ? -1 : 0, !modelBrowser.AssetsOpen);
+                int animation = editable.Animations.Count == 0 ? -1 : Math.Clamp(modelBrowser.FieldActionSlot, 0, editable.Animations.Count - 1);
+                if (modelBrowser.AssetsOpen && animation >= 0)
+                {
+                    modelBrowser.SetClipTiming(editable.Animations[animation].Duration, 1f / editable.NativeFramesPerSecond);
+                }
+                ModelPreviewRenderer.Render(modelPreviewGpu, editable, width, height, modelBrowser.Camera, modelBrowser.AssetsOpen ? modelBrowser.PlaybackSeconds : (float)time.TotalSeconds, animation, !modelBrowser.AssetsOpen || modelBrowser.Loop);
             }
             else
             {
@@ -439,6 +445,11 @@ internal sealed partial class RecreateGame
 
     private void ExportBrowserModel(ModelBrowserEntry entry, ModelBrowserVariant variant)
     {
+        if (modelPreview?.ImportTarget?.VisualMapping is not null && modelPreviewIdentity == entry.Id + "\0" + variant.Id)
+        {
+            ExportBoundModel(entry, variant, modelPreview);
+            return;
+        }
         if (browserImport is not null || browserAssetIdentity != entry.Id + "\0" + variant.Id)
         {
             ResetBrowserAssets(entry, variant);

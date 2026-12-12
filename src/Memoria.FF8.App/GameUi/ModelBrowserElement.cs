@@ -269,7 +269,7 @@ internal sealed partial class ModelBrowserWorkspace(ModelBrowserController contr
             (string Label, string Help)[] commands =
             [
                 (Text("inspector.ui.modelbrowserelement.drawself.export.to.blender", "Export to Blender"), Text("debug.models.export-help", "Choose objects and clips to export to a GLB file.")),
-                (Text("inspector.ui.modelbrowserelement.drawself.import.from.blender.as.mod", "Import from Blender (as mod)"), Text("debug.models.import-help", "Review GLB replacements and their target package before installing.")),
+                (Text("inspector.ui.modelbrowserelement.drawself.import.from.blender.as.mod", "Import model (GLB / VRM)"), Text("debug.models.import-help", "Review GLB replacements and their target package before installing.")),
                 (controller.DefaultVariantCommandText, Text("debug.models.default-help", "Save the preferred variant for future model previews."))
             ];
             AddScope(controls);

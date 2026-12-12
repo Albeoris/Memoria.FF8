@@ -150,6 +150,17 @@ public sealed partial class GameAssets
                 yield return clip with { RigOwnerId = bodyEntry.Id };
             }
         }
+        foreach (ModelAssetDiscoveryItem clip in DiscoverPartyEntryClips(bodyEntry, bodyModel, character, false, bodyEntry.Id))
+        {
+            yield return clip;
+        }
+        foreach ((ModelCatalogEntry entry, BattleModel model) in weapons.Where(item => item.Model.NativeWeaponUsesBodySkeleton != true))
+        {
+            foreach (ModelAssetDiscoveryItem clip in DiscoverPartyEntryClips(entry, model, character, true, bodyEntry.Id))
+            {
+                yield return clip;
+            }
+        }
         foreach (ModelBoundExternalBank binding in ModelExternalBankCatalog.ForCharacter(character, nativeActions))
         {
             ModelExternalBankDescriptor descriptor = binding.Descriptor;
@@ -196,6 +207,45 @@ public sealed partial class GameAssets
     {
         byte[] bytes = resources.Read(new ResourceKey(path));
         return resources.GetSource<IBattleModelSource>()?.ReadModel(new ResourceKey(path), bytes) ?? BattleResourceReader.ReadModel(Path.GetFileName(path), bytes);
+    }
+
+    private IEnumerable<ModelAssetDiscoveryItem> DiscoverPartyEntryClips(ModelCatalogEntry entry, BattleModel model, int character, bool weapon, string bodyId)
+    {
+        byte[] tracks = [];
+        byte[] counts = [];
+        string? error = null;
+        try
+        {
+            byte[] dat = resources.Read(new ResourceKey(entry.ResourcePath));
+            tracks = NativeBattleModelDatSource.ReadPartyEntryAnimations(dat, checked((byte)character), weapon).ToArray();
+            if (tracks.Length != 0)
+            {
+                counts = NativeBattlePoseDecoder.ReadFrameCounts(tracks).ToArray();
+            }
+        }
+        catch (Exception exception) when (CatalogError(exception))
+        {
+            error = exception.Message;
+        }
+        if (error is not null)
+        {
+            yield return DiscoveryDiagnostic(entry, "entry", error);
+            yield break;
+        }
+        Lazy<EditableModel> editable = new(() =>
+        {
+            BattleModel native = BattleResourceReader.ReadPartyEntryModel(model, tracks);
+            return ModelExchange.FromBattleGameplay(modelOverrides?.ApplyBattleBank(entry.Id, "entry", native) ?? native);
+        });
+        for (int slot = 0; slot < counts.Length; slot++)
+        {
+            yield return new(ModelAssetDiscoveryBindings.ClipTarget(entry.Id, "entry", slot), $"entry / Clip {slot:000}", ModelAssetDiscoveryKind.Clip, entry.Id, entry.ResourcePath, "entry", slot, "party entry animation bank", () => editable.Value)
+            {
+                NativeFrameCount = counts[slot],
+                GroupId = ModelAssetDiscoveryBindings.ClipTarget(bodyId, "entry", slot),
+                RigOwnerId = entry.Id
+            };
+        }
     }
 
     private IEnumerable<ModelAssetDiscoveryItem> DiscoverExternalClips(ModelCatalogEntry owner, BattleModel model, byte[] bank, string bankId, bool weapon, string bodyId, int? bodyAnimationCount = null, int? linkedAnimationBoneCount = null)
@@ -249,15 +299,7 @@ public sealed partial class GameAssets
         string? error = null;
         try
         {
-            byte[] mappings = memory.Read(0xB8B7E0, 12);
-            for (int index = 0; index < 6; index++)
-            {
-                if (mappings[index * 2] == character)
-                {
-                    section = mappings[index * 2 + 1];
-                    break;
-                }
-            }
+            section = ModelExternalBankCatalog.VictorySections(memory, character).FirstOrDefault(-1);
             if (section >= 0)
             {
                 string path = ModelAssetDiscoveryBindings.ResolveBattleFile(memory, 766);

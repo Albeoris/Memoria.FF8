@@ -14,6 +14,7 @@ internal sealed class ModelVisualEditor
     internal ModelVisualMapping Mapping { get; private set; }
     internal string? Error { get; private set; }
     internal int Revision { get; private set; }
+    internal int PreviewRevision { get; private set; }
     internal bool Expanded { get; private set; }
     internal bool PackageAsset { get; private set; }
     internal bool CompareOriginal { get; private set; }
@@ -26,6 +27,7 @@ internal sealed class ModelVisualEditor
     internal void ToggleComparison()
     {
         CompareOriginal = !CompareOriginal;
+        PreviewRevision++;
         Revision++;
     }
     internal bool EditingActions { get; private set; } = true;
@@ -37,11 +39,59 @@ internal sealed class ModelVisualEditor
     internal IReadOnlyList<ModelVisualOption> Nodes { get; }
     internal IReadOnlyList<ModelVisualOption> Clips { get; }
     internal IReadOnlyList<int> NativeJoints { get; }
+    internal Func<IReadOnlyList<string>>? DiscoverBanks { get; set; }
+    internal Func<string, EditableModel>? ReadBank { get; set; }
+    internal IReadOnlyList<string>? Banks { get; private set; }
+    internal string Bank { get; private set; } = "embedded";
+    internal EditableModel ActionSource { get; private set; }
+    internal IReadOnlyDictionary<int, string> ActionNames { get; set; } = new Dictionary<int, string>();
+    internal string ActionLabel(int slot) => Bank == "embedded" && ActionNames.TryGetValue(slot, out string? name) ? $"{name} · {ActionSource.Animations[slot].Name}" : ActionSource.Animations[slot].Name;
+
+    internal void OpenBanks()
+    {
+        try
+        {
+            Banks = DiscoverBanks?.Invoke();
+        }
+        catch (Exception exception) when (exception is IOException or NotSupportedException or InvalidDataException)
+        {
+            Error = exception.Message;
+        }
+        Revision++;
+    }
+
+    internal void ChooseBank(string bank)
+    {
+        if (bank != Bank)
+        {
+            try
+            {
+                ActionSource = bank == "embedded" ? Native : ReadBank!(bank);
+                Bank = bank;
+                Selected = null;
+                EditingActions = true;
+                EditingSocket = false;
+                Validate();
+                PreviewRevision++;
+            }
+            catch (Exception exception) when (exception is IOException or NotSupportedException or InvalidDataException)
+            {
+                Error = exception.Message;
+            }
+        }
+        else
+        {
+            Validate();
+        }
+        Banks = null;
+        Revision++;
+    }
 
     internal ModelVisualEditor(string target, EditableModel native, EditableModel visual, ModelVisualMapping mapping)
     {
         Target = target;
         Native = native;
+        ActionSource = native;
         Visual = visual;
         Mapping = mapping;
         NativeJoints = ModelExchange.NativeJointOrder(native);
@@ -55,7 +105,11 @@ internal sealed class ModelVisualEditor
     {
         try
         {
-            _ = Mapping.Resolve(Visual, NativeJoints.Count, Native.Animations.Count);
+            _ = Mapping.Resolve(Visual, NativeJoints.Count, ActionSource.Animations.Count, Bank);
+            if (Bank != "embedded")
+            {
+                _ = Mapping.Resolve(Visual, NativeJoints.Count, Native.Animations.Count);
+            }
             Error = null;
         }
         catch (Exception exception) when (exception is InvalidDataException or NotSupportedException or ArgumentException or InvalidOperationException)
@@ -67,6 +121,7 @@ internal sealed class ModelVisualEditor
     private void Update(ModelVisualMapping mapping)
     {
         Mapping = mapping;
+        PreviewRevision++;
         Validate();
         Revision++;
     }
@@ -105,7 +160,7 @@ internal sealed class ModelVisualEditor
         List<ModelVisualSocketMap> sockets = Mapping.Sockets.Where(socket => socket.Socket != "weapon").ToList();
         if (node is not null)
         {
-            sockets.Add(new("weapon", node));
+            sockets.Add(Mapping.Sockets.FirstOrDefault(socket => socket.Socket == "weapon" && socket.VisualKey == node) ?? new("weapon", node));
         }
         Update(Mapping with { Sockets = sockets });
         EditingSocket = false;
@@ -200,10 +255,10 @@ internal sealed class ModelVisualEditor
 
     internal void SetSlot(int nativeSlot, bool useNative, string? clip)
     {
-        List<ModelVisualSlotMap> slots = Mapping.Slots.Where(map => map.Bank != "embedded" || map.NativeSlot != nativeSlot).ToList();
+        List<ModelVisualSlotMap> slots = Mapping.Slots.Where(map => map.Bank != Bank || map.NativeSlot != nativeSlot).ToList();
         if (!useNative)
         {
-            slots.Add(new(nativeSlot, clip));
+            slots.Add(new(nativeSlot, clip, Bank));
         }
         Update(Mapping with { Slots = slots.OrderBy(map => map.Bank, StringComparer.Ordinal).ThenBy(map => map.NativeSlot).ToArray() });
         Selected = null;

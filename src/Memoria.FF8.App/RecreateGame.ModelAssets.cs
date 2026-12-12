@@ -31,7 +31,7 @@ internal sealed partial class RecreateGame
         string identity = browserAssetIdentity + "\0" + modelBrowser.ActiveObject + "\0" + modelBrowser.ActiveClip + "\0" + modelBrowser.ClipsTab + "\0" + (browserImport is null ? "export" : string.Join("|", modelBrowser.SelectedAssets.Order()));
         if (modelBrowser.VisualEditor is { } editor)
         {
-            identity += "\0" + editor.Revision;
+            identity += "\0" + editor.PreviewRevision + "\0" + editor.Error;
         }
         if (browserAssemblyIdentity == identity)
         {
@@ -52,13 +52,15 @@ internal sealed partial class RecreateGame
                 else if (visual.Error is null && !visual.CompareOriginal && modelBrowser.SelectedAssets.Contains("object:" + visual.Target))
                 {
                     EditableModel linkedVisual = visual.Visual with { ImportTarget = new ModelImportTarget(4, visual.Target, "geometry") { VisualMapping = visual.Mapping } };
-                    PrepareCatalogVisualPreview(visual.Target, linkedVisual);
+                    ModelModReplacement draft = new(visual.Target, visual.Visual, true, []) { VisualMapping = visual.Mapping };
+                    ModelMods providers = resourceHost!.ModelMods.WithDraft(ModelModInstaller.Plan([draft]));
+                    PrepareCatalogVisualPreview(visual.Target, linkedVisual, visual.Bank, providers);
                 }
                 else
                 {
-                    modelPreview = visual.CompareOriginal || !modelBrowser.SelectedAssets.Contains("object:" + visual.Target) ? visual.Native : visual.Visual;
-                    modelBrowser.SetFieldPreview(0, false);
-                    modelBrowser.SetClipTiming(modelPreview.Animations.FirstOrDefault()?.Duration ?? 0, 1f / modelPreview.NativeFramesPerSecond);
+                    bool original = visual.CompareOriginal || !modelBrowser.SelectedAssets.Contains("object:" + visual.Target);
+                    modelPreview = original ? visual.ActionSource : visual.Visual;
+                    modelBrowser.SetFieldPreview(modelPreview.Animations.Count, false, slot => modelPreview.Animations[slot].Name, modelBrowser.FieldActionSlot, preservePhase: true);
                 }
                 return;
             }

@@ -29,7 +29,7 @@ Start with [installation and first launch](players/getting-started.md), then use
 | [Texture authoring](modding/texture-authoring.md) | F2 catalog, PNG/ORA export, native texture import and repeated editing. |
 | [Enemy portraits](modding/enemy-portraits.md) | Portrait PNGs for enemies in the Turn-Based turn order. |
 | [Menu appearance presets](modding/menu-appearance.md) | Custom menu colors, window textures, border thickness, row spacing and navigation position. |
-| [Model browser and Blender](modding/model-mods.md) | F2 catalog, GLB exchange, skeleton warnings and model replacements. |
+| [Model browser and model import](modding/model-mods.md) | Import GLB and VRM models, map joints and actions, preview changes and install a package. |
 | [File replacements](modding/file-replacements.md) | Junction packages and the movie AVI/CAM replacement boundary. |
 | [Status mods and Memoria settings](modding/behaviors.md) | Native status definitions, editable percentages and mod priority. |
 - [Native gameplay and startup rules](modding/gameplay-rules.md)

@@ -211,6 +211,17 @@ public sealed partial class GameAssets
 
 internal static partial class BattleResourceReader
 {
+    internal static BattleModel ReadPartyEntryModel(BattleModel owner, ReadOnlySpan<byte> slab)
+    {
+        if (slab.IsEmpty)
+        {
+            throw new InvalidDataException("The selected model has no party-entry animation bank.");
+        }
+        byte[] bytes = slab.ToArray();
+        using BinaryReader reader = Reader(bytes);
+        return owner with { Animations = Animations(reader, 0, owner.Bones.Count), NativePoseSource = owner.NativePoseSource is { } source ? source with { Animations = bytes.ToImmutableArray() } : null };
+    }
+
     internal static BattleModel ReadLinkedAnimationBank(BattleModel owner, byte[] bank, bool weapon, int? bodyAnimationCount = null, int? linkedAnimationBoneCount = null)
     {
         int[] offsets = Directory(bank);

@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -9,36 +8,6 @@ namespace Memoria.FF8;
 
 internal sealed record ModelVisualSource(string Target, string Source, ModelVisualMapping Mapping, bool PackageAsset = false)
 {
-    internal static bool IsUnidentifiedGeometry(ReadOnlyMemory<byte> bytes)
-    {
-        if (bytes.Length < 20)
-        {
-            return false;
-        }
-        int size = BinaryPrimitives.ReadInt32LittleEndian(bytes.Span[12..]);
-        if (size < 0 || size > bytes.Length - 20)
-        {
-            throw new InvalidDataException("Invalid GLB JSON chunk size.");
-        }
-        using JsonDocument document = JsonDocument.Parse(bytes.Slice(20, size), new JsonDocumentOptions { MaxDepth = 128 });
-        JsonElement root = document.RootElement;
-        if (!root.TryGetProperty("asset", out JsonElement asset) || HasDestination(asset) || !root.TryGetProperty("nodes", out JsonElement nodes))
-        {
-            return false;
-        }
-        bool hasMesh = false;
-        foreach (JsonElement node in nodes.EnumerateArray())
-        {
-            if (HasDestination(node))
-            {
-                return false;
-            }
-            hasMesh |= node.TryGetProperty("mesh", out _);
-        }
-        return hasMesh;
-
-        static bool HasDestination(JsonElement element) => element.TryGetProperty("extras", out JsonElement extras) && extras.ValueKind == JsonValueKind.Object && (extras.TryGetProperty("memoria_import", out _) || extras.TryGetProperty("memoria_ff8", out _));
-    }
 
     private static string FilePath(GlobalSettingsPaths settings, string target)
     {

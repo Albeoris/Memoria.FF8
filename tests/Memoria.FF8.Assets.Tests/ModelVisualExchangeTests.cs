@@ -32,6 +32,23 @@ public sealed class ModelVisualExchangeTests
 
     [Fact]
     [Trait("Category", "GameplayRegression")]
+    public void IdentifyUnlinkedAndPackageGeometryWhenReimportingAnEditedModel()
+    {
+        EditableModel visual = Visual();
+        SingleVisualTarget unidentified = Assert.IsType<SingleVisualTarget>(ModelAssetExchange.InspectSingleVisualTarget(ModelExchange.ExportGlb(visual)));
+        Assert.Null(unidentified.ModelId);
+
+        const string target = "field/test/0";
+        ModelImportTarget destination = new(4, target, "geometry") { VisualMapping = new([], [], true) };
+        byte[] packaged = ModelExchange.ExportGlb(visual with { ImportTarget = destination });
+        SingleVisualTarget bound = Assert.IsType<SingleVisualTarget>(ModelAssetExchange.InspectSingleVisualTarget(packaged));
+        Assert.Equal(target, bound.ModelId);
+        Assert.True(bound.HasVisualBinding);
+        Assert.NotEmpty(ModelAssetExchange.ImportVisual(packaged, "field").Meshes);
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
     public void VisualSpringSidecarResolvesDuplicateNamesByPathAndUsesCalibratedWorldForces()
     {
         EditableModel model = Visual();

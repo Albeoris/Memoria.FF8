@@ -23,7 +23,7 @@ public sealed class AsyncDialogLocalizationTests
             Assert.Null(await ModelBrowserDialogs.ImportAsync(0, settings, Translate));
             Assert.Null(await ModelBrowserDialogs.ExportAsync(0, "model", settings, Translate, TestContext.Current.CancellationToken));
             Assert.Null(await ModelBrowserDialogs.DestinationAsync(0, directory, Translate));
-            Assert.Equal("訳 Import from Blender (as mod)", desktop.Requests[0].Title);
+            Assert.Equal("訳 Import model (GLB / VRM)", desktop.Requests[0].Title);
             Assert.Equal("訳 Export to Blender", desktop.Requests[1].Title);
             Assert.Equal("訳 Choose a mod package folder (or create one)", desktop.Requests[2].Title);
             Assert.Collection(desktop.Requests[0].Filters!,

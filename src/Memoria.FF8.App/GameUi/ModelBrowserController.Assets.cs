@@ -70,6 +70,7 @@ public sealed partial class ModelBrowserController
     public void ResetAssets()
     {
         VisualEditor = null;
+        EditImportedVisual = null;
         assets.Clear();
         assetIds.Clear();
         selectedAssets.Clear();
@@ -80,6 +81,8 @@ public sealed partial class ModelBrowserController
         PlaybackSeconds = 0;
         readDiscoveryStatus = null;
     }
+
+    internal Action? EditImportedVisual { get; set; }
 
     public void AddAsset(ModelBrowserAssetRow row)
     {
@@ -147,6 +150,15 @@ public sealed partial class ModelBrowserController
 
     public void SetAssetTab(bool clips)
     {
+        if (clips && VisualEditor is { } editor)
+        {
+            if (!editor.Expanded)
+            {
+                editor.ToggleExpanded();
+            }
+            editor.SelectTab(true);
+            clips = false;
+        }
         ClipsTab = clips;
         AssetIndex = 0;
         SearchFocused = false;

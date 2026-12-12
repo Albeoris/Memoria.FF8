@@ -25,6 +25,18 @@ The [corridor script](<../../Mods/Memoria/Training Center Rescue/field-scripts/b
 
 ### New script actors and handlers
 
+A new actor can have its own imported appearance. Select **Save for individual field actors** during [model import](model-mods.md#import-your-own-model). In the actor's script definition, add the package-relative file to the same `model` object that selects its gameplay model. For example, an actor using model slot 3 from its current field can use this model member:
+
+```json
+"model": {
+  "modelId": 3,
+  "visualAsset": "visuals/visitor.glb",
+  "idleAnimation": 0
+}
+```
+
+The optional `fieldId` selects a gameplay model from another field. The model slot provides script animation timing and game controls. Only actors referencing the visual asset acquire that appearance. A companion `visuals/visitor.springs.glb` supplies its spring settings. Package refresh picks up presentation edits to the same asset. The actor name, placement and handlers belong to the script contribution.
+
 The optional `actors` list in a field script contributes independent field objects. Each actor has a stable `name` within its package, an optional `displayName`, a `model` and a `placement`. Choose `modelId` from the installed field, or supply `fieldId` in the model object to borrow a model from another field. The model's `idleAnimation`, `walkAnimation` and `runAnimation` select its installed clips and default to zero. Set `placement` to the installed walkmesh `triangle` and its integer `x`, `y`, `z` coordinates. Optional `direction` uses native headings from 0 through 255. The package stores these references and the compiler reads the resources from the installation.
 
 An optional `visibility` applies during field initialization. Use inclusive `storyMinimum` or `storyMaximum` bounds, `partyMember` for a native character ID, or `variable` for a declared package global with optional `equalsValue` (default 1). The actor is visible when all supplied conditions pass. An authored script can later use ordinary `HIDE`, `SHOW`, `TALKOFF` and `TALKON` actions to respond to events.

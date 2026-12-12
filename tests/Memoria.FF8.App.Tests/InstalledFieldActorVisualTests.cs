@@ -22,17 +22,17 @@ public sealed class InstalledFieldActorVisualTests(ITestOutputHelper output)
         FieldAssets field = original.LoadField(fieldId);
         FieldAssets donor = original.LoadField(donorField);
         int donorId = Enumerable.Range(0, donor.Models.Count).First(index => donor.Models[index].Animations is [var idle, ..] && idle.Frames.Count > 0);
-        var points = Enumerable.Range(27, 105).Select(distance => (X: 1234 - distance, Triangle: FieldPartyTraceGeometry.Resolve(field.Walkmesh, 1234 - distance, 76, -242)))
-            .Where(point => point.Triangle is int tri && FieldPartyTraceGeometry.ContainsPoint(field.Walkmesh, tri, point.X, 76, -242)).ToArray();
         FieldScriptActorModel actorModel = new() { FieldId = donorField, ModelId = donorId };
         FieldScriptActor Actor(string name, bool local)
         {
-            var point = local ? points.First() : points.Last();
+            int y = local ? 76 : 108;
+            var point = Enumerable.Range(27, 105).Select(distance => (X: 1234 - distance, Triangle: FieldPartyTraceGeometry.Resolve(field.Walkmesh, 1234 - distance, y, -242)))
+                .First(point => point.Triangle is int tri && FieldPartyTraceGeometry.ContainsPoint(field.Walkmesh, tri, point.X, y, -242));
             return new()
             {
                 Name = name,
                 Model = local ? actorModel with { VisualAsset = visualPath } : actorModel,
-                Placement = new() { X = point.X, Y = 76, Z = -242, Triangle = point.Triangle!.Value, Direction = 64 },
+                Placement = new() { X = point.X, Y = y, Z = -242, Triangle = point.Triangle!.Value, Direction = 64 },
                 Handlers = [new() { Name = "conversation", Event = FieldScriptActorEvent.Talk, Actions = [new() { Opcode = "PSHN_L", Parameter = 0 }, new() { Text = name }, new() { Opcode = "PSHN_L", Parameter = 36 }, new() { Opcode = "PSHN_L", Parameter = 8 }, new() { Opcode = "AMESW" }] }]
             };
         }
@@ -81,13 +81,14 @@ public sealed class InstalledFieldActorVisualTests(ITestOutputHelper output)
             Assert.True(visiblePixels > 0);
             world.ApplyDebug(new(DebugSceneTarget.Clear));
             long frame = world.Events.Frame;
-            byte[] program = world.Field.Jsm;
+            byte[] program = world.Field.Jsm.ToArray();
             File.WriteAllBytes(Path.Combine(package, visualPath), InstalledFieldVisualBindingTests.PlainGlb("prop", 0, 0.2f));
             host.Mods.Refresh();
-            Assert.True(host.Pump(force: true), string.Join(Environment.NewLine, host.Mods.Diagnostics));
+            Assert.True(SpinWait.SpinUntil(() => host.Pump(force: true), TimeSpan.FromSeconds(15)), $"Refresh {host.Mods.View.Outcome}, pending {host.Mods.IsReloadPending}. {string.Join(Environment.NewLine, host.Mods.Diagnostics)}");
             Assert.Equal(visual, CheckOwners(world));
             Assert.Equal(frame, world.Events.Frame);
             Assert.Equal(program, world.Field.Jsm);
+            Assert.Equal(program, host.Resources.Read(new($"field/{fieldName}/{fieldName}.jsm")));
             byte[] refreshed = world.Render(TimeSpan.Zero, rareCardMarkers: false);
             int refreshedPixels = Enumerable.Range(0, drawn.Length / 4).Count(index => !drawn.AsSpan(index * 4, 4).SequenceEqual(refreshed.AsSpan(index * 4, 4)));
             Assert.True(refreshedPixels > 0);

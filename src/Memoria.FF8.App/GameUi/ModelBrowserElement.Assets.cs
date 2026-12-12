@@ -12,7 +12,8 @@ internal sealed partial class ModelBrowserWorkspace
         UiStack rows = Stack();
         UiGrid tabs = Grid([1, 1]);
         tabs.Children.Add(Button("model-assets-objects", controller.ImportSelection ? controller.SystemText("model.import.geometry-springs", "Geometry & springs") : Text("inspector.ui.modelbrowserelement.assets.drawassets.objects", "Objects"), () => controller.SetAssetTab(false), value: !controller.ClipsTab ? "›" : ""));
-        tabs.Children.Add(Button("model-assets-clips", Text("inspector.ui.modelbrowserelement.assets.drawassets.clips", "Clips"), () => controller.SetAssetTab(true), value: controller.ClipsTab ? "›" : "", column: 1));
+        string clipsLabel = controller.VisualEditor is null ? Text("inspector.ui.modelbrowserelement.assets.drawassets.clips", "Clips") : Text("model.visual.actions", "Actions");
+        tabs.Children.Add(Button("model-assets-clips", clipsLabel, () => controller.SetAssetTab(true), value: controller.ClipsTab ? "›" : "", column: 1));
         rows.Children.Add(tabs);
         rows.Children.Add(Button("model-asset-search", Text("inspector.ui.modelbrowserelement.assets.drawassets.search.assets", "Search assets (* / ?)"), () => controller.SetSearchFocused(!controller.SearchFocused), value: controller.AssetSearch));
         rows.Children.Add(Label(controller.DiscoveryStatus, 16));
@@ -58,6 +59,10 @@ internal sealed partial class ModelBrowserWorkspace
         if (controller.VisualEditor is { } editor)
         {
             AddVisualMapping(controls, editor);
+        }
+        else if (controller.ImportSelection && controller.EditImportedVisual is { } editBinding)
+        {
+            controls.Children.Add(Button("model-visual-edit", Text("model.visual.binding", "Model binding"), editBinding));
         }
         controls.Children.Add(Label(controller.SelectionSummary, 17));
         AddScope(controls);

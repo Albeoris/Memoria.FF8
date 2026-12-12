@@ -30,7 +30,7 @@ internal static class ModelBrowserDialogs
 
     public static async Task<string?> ImportAsync(nint owner, GlobalSettingsPaths settings, Func<string, string, string>? localizeText = null)
     {
-        string title = SystemTextCatalog.Translate(localizeText, "model.dialog.import.title", "Import from Blender (as mod)");
+        string title = SystemTextCatalog.Translate(localizeText, "model.dialog.import.title", "Import model (GLB / VRM)");
         string? directory = ReadDirectory(settings.ModelImportDirectoryPath);
         if (directory is not null && !Path.EndsInDirectorySeparator(directory))
         {
