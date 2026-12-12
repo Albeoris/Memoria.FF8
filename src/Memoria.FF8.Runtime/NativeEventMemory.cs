@@ -29,6 +29,19 @@ public sealed class NativeEventMemory
     [JsonIgnore]
     public IReadOnlyDictionary<int, int> KnownValues => knownValues;
 
+    /// <summary>Reads an explicitly represented exact cell with the requested boundary, without exposing its mutable scalar arrays.</summary>
+    public bool TryReadExactCell(int address, int width, out int value)
+    {
+        ValidateAccess(address, width);
+        if (cells.TryGetValue(address, out NativeMemoryValue? cell) && cell.Width == width && cell.Value.IsExact)
+        {
+            value = cell.Value.RequireExact();
+            return true;
+        }
+        value = 0;
+        return false;
+    }
+
     [JsonIgnore]
     public IReadOnlyDictionary<int, NativeMemoryValue> UncertainValues => CopyCells(cells.Where(pair => !pair.Value.Value.IsExact).ToDictionary());
 
@@ -234,7 +247,26 @@ public sealed class NativeEventMemory
         {
             throw new ArgumentOutOfRangeException(nameof(width), "An ownership range must fit the physical event address space.");
         }
-        return cells.Any(pair => Overlaps(pair.Key, pair.Value.Width, address, width));
+        // A small access can overlap only these cell starts; wide ownership ranges remain sparse.
+        if (width <= 4)
+        {
+            for (int start = Math.Max(0, address - 3); start < address + width; start++)
+            {
+                if (cells.TryGetValue(start, out NativeMemoryValue? cell) && Overlaps(start, cell.Width, address, width))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+        foreach ((int start, NativeMemoryValue cell) in cells)
+        {
+            if (Overlaps(start, cell.Width, address, width))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void ValidateCells(int version, IReadOnlyDictionary<int, NativeMemoryValue> entries)

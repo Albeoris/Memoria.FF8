@@ -16,7 +16,7 @@ public sealed partial class GameSession
 
     private static void ValidateDiscAliases(NativeEventMemory memory)
     {
-        if (memory.Cells.Any(pair => pair.Key <= 204 && (long)pair.Key + pair.Value.Width > 204))
+        if (memory.Overlaps(204, 1))
         {
             throw new InvalidDataException("Native disc BYTE204 overlaps a second memory owner.");
         }

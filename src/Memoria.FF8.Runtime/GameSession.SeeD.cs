@@ -44,7 +44,7 @@ public sealed partial class GameSession
         if (captured is not null && saved.TryGetProperty("EventMemory", out JsonElement memory) && memory.ValueKind != JsonValueKind.Null)
         {
             NativeEventMemory aliases = memory.Deserialize<NativeEventMemory>(JsonOptions) ?? throw new InvalidDataException("Empty typed event-memory metadata.");
-            if (aliases.Cells.Any(pair => OverlapsSeeDMemory(pair.Key, pair.Value.Width)))
+            if (OverlapsSeeDMemory(aliases))
             {
                 throw new InvalidDataException("Canonical SeeD words overlap a typed VM alias; migrate this save explicitly.");
             }
@@ -57,15 +57,14 @@ public sealed partial class GameSession
 
     private static void ValidateSeeDAliases(NativeEventMemory memory)
     {
-        if (memory.Cells.Any(pair => OverlapsSeeDMemory(pair.Key, pair.Value.Width)))
+        if (OverlapsSeeDMemory(memory))
         {
             throw new InvalidDataException("Canonical SeeD event words overlap a typed root variable alias; migrate this save explicitly.");
         }
     }
 
-    private static bool OverlapsSeeDMemory(int address, int width)
+    private static bool OverlapsSeeDMemory(NativeEventMemory memory)
     {
-        long end = (long)address + width;
-        return address < 12 && end > 8 || address < 20 && end > 16 || address < 188 && end > 184;
+        return memory.Overlaps(8, 4) || memory.Overlaps(16, 4) || memory.Overlaps(184, 4);
     }
 }

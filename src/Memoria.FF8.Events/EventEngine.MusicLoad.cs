@@ -112,7 +112,7 @@ public sealed partial class EventEngine
     {
         // These are physical BYTEs owned by MusicProcess, not DWORD entries in Variables.
         // Readers project the owner directly; even equal scalar copies create a second owner.
-        return memory.Cells.Any(pair => pair.Key <= 202 && (long)pair.Key + pair.Value.Width > 201 || pair.Key <= 214 && (long)pair.Key + pair.Value.Width > 213) ? "Native music process bytes overlap a second memory owner; migrate this save explicitly." : null;
+        return memory.Overlaps(201, 2) || memory.Overlaps(213, 2) ? "Native music process bytes overlap a second memory owner; migrate this save explicitly." : null;
     }
 
     private bool TryReadNativeMusicByte(int address, out int value)

@@ -72,7 +72,7 @@ public sealed partial class EventEngine
 
     private byte? ReadDrawPointSourceByte()
     {
-        return EventMemory.Cells.TryGetValue(88, out NativeMemoryValue? source) == true && source.Width == 1 && source.Value.IsExact ? checked((byte)source.Value.RequireExact()) : null;
+        return EventMemory.TryReadExactCell(88, 1, out int value) ? checked((byte)value) : null;
     }
 
     private string? UnsupportedDrawPointAccess(JsmOperation operation)
@@ -90,7 +90,7 @@ public sealed partial class EventEngine
         {
             return null;
         }
-        if (displaySource && operation.Parameter == 88 && operation.Opcode is Jsm.Opcode.PSHM_B or Jsm.Opcode.PSHSM_B && EventMemory.Cells.TryGetValue(88, out NativeMemoryValue? source) == true && source.Width == 1 && source.Value.IsExact)
+        if (displaySource && operation.Parameter == 88 && operation.Opcode is Jsm.Opcode.PSHM_B or Jsm.Opcode.PSHSM_B && EventMemory.TryReadExactCell(88, 1, out _))
         {
             return null;
         }

@@ -6,6 +6,95 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeEventMemoryTests
 {
     [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void Cell_overlap_queries_match_the_detached_cell_scan_including_uncertain_boundaries()
+    {
+        NativeEventMemory memory = NativeEventMemory.Empty.Write(198, 4, 17).Write(206, 2, TimerValue(1, 2)).Write(214, 1, 0).Write(NativeEventMemory.MaximumAddress, 4, 0);
+        IReadOnlyDictionary<int, NativeMemoryValue> cells = memory.Cells;
+        foreach (int width in new[] { 1, 2, 3, 4, 6, 66 })
+        {
+            for (int address = 190; address < 220; address++)
+            {
+                bool expected = cells.Any(pair => pair.Key < address + width && pair.Key + pair.Value.Width > address);
+                Assert.Equal(expected, memory.Overlaps(address, width));
+            }
+        }
+        Assert.False(NativeEventMemory.Empty.Overlaps(201, 2));
+        Assert.True(memory.Overlaps(NativeEventMemory.MaximumAddress, 4));
+        Assert.True(memory.Overlaps(0, ushort.MaxValue + 1));
+        Assert.False(NativeEventMemory.Empty.Overlaps(0, ushort.MaxValue + 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => memory.Overlaps(-1, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => memory.Overlaps(201, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => memory.Overlaps(ushort.MaxValue, 2));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int matches = 0;
+        for (int query = 0; query < 1000; query++)
+        {
+            if (memory.Overlaps(201, 2))
+            {
+                matches++;
+            }
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(1000, matches);
+        Assert.True(allocated < 1024, $"Cell-overlap queries allocated {allocated} bytes.");
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void Atomic_native_owner_publication_does_not_copy_unrelated_generic_cells_for_alias_checks()
+    {
+        GameSession session = GameSession.CreateColdProcess();
+        session.StartNewGame();
+        NativeEventMemory memory = new(1, Enumerable.Range(0, 1000).ToDictionary(index => 8192 + index, index => new NativeMemoryValue(1, NativeScalarValue.Exact(index & 255))));
+        session.SetEventMemory(memory);
+        session.SetNativeEventOwners(session.WorldControls!, eventRandom: session.EventRandom);
+        GameState before = session.State;
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int callback = 0; callback < 100; callback++)
+        {
+            session.SetNativeEventOwners(session.WorldControls!, eventRandom: session.EventRandom);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.True(allocated < 2 * 1024 * 1024, $"Atomic native owner alias checks allocated {allocated} bytes for an unchanged bank.");
+        Assert.Same(memory, session.EventMemory);
+        Assert.Equal(before.EventRandom, session.EventRandom);
+        Assert.Equal(before.SeeD, session.SeeD);
+        GameState valid = session.State;
+        Assert.Throws<InvalidDataException>(() => session.SetNativeEventOwners(session.WorldControls!, eventMemory: memory.Write(116, 1, 1)));
+        Assert.Same(valid, session.State);
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void Exact_cell_queries_preserve_explicit_boundaries_and_do_not_copy_the_memory_bank()
+    {
+        Dictionary<int, NativeMemoryValue> cells = Enumerable.Range(0, 1000).ToDictionary(index => 1024 + index, index => new NativeMemoryValue(1, NativeScalarValue.Exact(index & 255)));
+        cells.Add(88, new(1, NativeScalarValue.Exact(0)));
+        NativeEventMemory memory = new(1, cells);
+        Assert.True(memory.TryReadExactCell(88, 1, out int zero));
+        Assert.Equal(0, zero);
+        Assert.False(memory.TryReadExactCell(89, 1, out _));
+        Assert.False(memory.TryReadExactCell(88, 2, out _));
+        Assert.False(NativeEventMemory.Empty.Write(87, 2, 0).TryReadExactCell(88, 1, out _));
+        Assert.False(NativeEventMemory.Empty.Write(88, 2, TimerValue(1, 2)).TryReadExactCell(88, 2, out _));
+        cells[88].Value.Values[0] = 9;
+        memory.Cells[88].Value.Values[0] = 7;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int sum = 0;
+        for (int query = 0; query < 1000; query++)
+        {
+            if (memory.TryReadExactCell(88, 1, out int value))
+            {
+                sum += value;
+            }
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, sum);
+        Assert.True(allocated < 1024, $"Exact-cell queries allocated {allocated} bytes.");
+    }
+
+    [Fact]
     public void MixedCellReadsMatchAnIndependentByteImageAcrossGapsAndPhysicalBoundaries()
     {
         Random random = new(19);

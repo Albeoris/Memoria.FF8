@@ -21,7 +21,7 @@ public sealed partial class GameSession
 
     private static void ValidateEventRandomAliases(NativeEventMemory memory)
     {
-        if (memory.Cells.Any(pair => pair.Key < 182 && (long)pair.Key + pair.Value.Width > 116))
+        if (memory.Overlaps(116, 66))
         {
             throw new InvalidDataException("Canonical draw-point memory overlaps a separate native event-bank alias.");
         }

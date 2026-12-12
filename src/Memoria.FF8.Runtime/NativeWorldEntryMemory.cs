@@ -102,7 +102,7 @@ public sealed record NativeWorldEntryMemory([property: JsonRequired] int Version
     public void ValidateEventMemory(NativeEventMemory memory)
     {
         Validate();
-        if (memory.Cells.Any(pair => Overlaps(pair.Key, pair.Value.Width)))
+        if (memory.Overlaps(FirstAddress, ByteCount))
         {
             throw new InvalidDataException("Native world-entry byte owner overlaps generic event memory.");
         }

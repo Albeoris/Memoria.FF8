@@ -31,7 +31,7 @@ public sealed partial class GameSession
 
     private static void ValidateEconomyAliases(NativeEventMemory memory)
     {
-        if (memory.Cells.Any(pair => pair.Key < 80 && (long)pair.Key + pair.Value.Width > 72))
+        if (memory.Overlaps(72, 8))
         {
             throw new InvalidDataException("Canonical native gil bank words overlap a separately stored VM memory alias.");
         }
