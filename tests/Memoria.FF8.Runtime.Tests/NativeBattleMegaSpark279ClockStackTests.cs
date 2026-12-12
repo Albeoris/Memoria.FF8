@@ -33,6 +33,19 @@ public sealed class NativeBattleMegaSpark279ClockStackTests
         Assert.Single(commands.Queue);
     }
 
+    [Fact]
+    public void Full_packet_bank_preserves_the_incoming_word_without_reaching_the_empty_root_call()
+    {
+        NativeBattleUiCommands commands = NativeBattleUiCommands.Clear();
+        commands = commands with { Packets = commands.Packets.Select(packet => packet with { Bytes = packet.Bytes.SetItem(1, 0x80), UnknownByteMask = 0 }).ToImmutableArray() };
+        Assert.Equal(-1, NativeBattlePacketQueues.FindFreePacketSlot(commands.Packets));
+        NativeBattleStackBytes footer = NativeBattlePreRootStackObserver.ObserveUiWindowUpdate(NativeBattlePreRootStackObserver.BeginHostFrame(1), 0x4B0500, NativeBattleUiStackContext.NormalPreCore47CF60, "footer");
+        NativeBattleStackBytes observed = NativeBattleMegaSpark279ClockStack.ObserveCommonFrame(footer, 0x4842B0, "ATB", 4, NativeBattleMegaSpark279ClockPath.AtbMenu, new(commands, 2));
+        Assert.Equal(0x4B04E3u, observed.ReadUInt32(-0x8C));
+        Assert.Throws<NotSupportedException>(() => observed.ReadUInt32(-0x88));
+        Assert.DoesNotContain(observed.Observations, item => item.Instruction == 0x50CEB5);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
