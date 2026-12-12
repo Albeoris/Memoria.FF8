@@ -1,4 +1,5 @@
 id	en	fr	de	it	es	ja	ru
+refinement.summary.available	Available {0}	Disponible {0}	Verfügbar {0}	Disponibile {0}	Disponible {0}	所持数 {0}	Доступно {0}
 battle.ui.boost.title	GF Boost	Turbo G-Force	G.F.-Anfeuern	Supporto GF	Apoyo GF	G.F.おうえん	Поддержка стража
 battle.ui.boost.percent	{0}%	{0} %	{0} %	{0}%	{0} %	{0}%	{0}%
 refinement.recipient.help	Choose who receives the refined magic.	Choisissez qui reçoit la magie créée.	Wähle, wer die gewandelte Magie erhält.	Scegli chi riceve la magia elaborata.	Elige quién recibe la magia creada.	精製した魔法を受け取るキャラクターを選びます。	Выберите, кто получит созданную магию.

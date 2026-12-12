@@ -237,7 +237,7 @@ public sealed partial class MenuController
         }
         else if (HighlightedRefinementRecipe is { } recipe && ScreenId != "ability")
         {
-            details = [recipe.IngredientName ?? Data.Items.FirstOrDefault(item => item.Id == recipe.IngredientId)?.Name ?? recipe.IngredientId, $"{recipe.IngredientQuantity}  →  {recipe.ResultQuantity} {recipe.ResultName}", SystemText("refinement.summary.owned", "Owned   ") + RefinementResultStock(recipe).ToString(System.Globalization.CultureInfo.InvariantCulture), .. RefinementResultOwners(recipe)];
+            details = [recipe.IngredientName ?? Data.Items.FirstOrDefault(item => item.Id == recipe.IngredientId)?.Name ?? recipe.IngredientId, $"{recipe.IngredientQuantity}  →  {recipe.ResultQuantity} {recipe.ResultName}", .. ScreenId == "ability-refine" ? new[] { FormatSystemText("refinement.summary.available", "Available {0}", RefinementStock(recipe)) } : Array.Empty<string>(), SystemText("refinement.summary.owned", "Owned   ") + RefinementResultStock(recipe).ToString(System.Globalization.CultureInfo.InvariantCulture), .. RefinementResultOwners(recipe)];
         }
         else
         {

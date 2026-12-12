@@ -157,8 +157,9 @@ public sealed partial class MenuController
             return true;
         }
         actionRejected = false;
+        actionSound = null;
         Execute(new("shop-buy", selected.Id, Value: shopPurchaseQuantity.ToString(CultureInfo.InvariantCulture)));
-        if (!actionRejected)
+        if (!actionRejected && actionSound != MenuSound.Error)
         {
             BackCore(false);
         }

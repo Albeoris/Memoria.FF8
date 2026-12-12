@@ -209,6 +209,36 @@ public sealed class RefinementDestinationTests
         Assert.Equal(feedback == 0 ? MenuSound.RefinementComplete : MenuSound.Error, Assert.Single(sounds));
     }
 
+    [Theory]
+    [InlineData(MenuPresentation.Classic)]
+    [InlineData(MenuPresentation.Vector)]
+    public void Personal_magic_quantity_displays_the_selected_ingredient_and_result_stocks(MenuPresentation presentation)
+    {
+        MenuData data = CreateData(false);
+        data.Recipes[0] = data.Recipes[0] with { NativeKind = 2, IngredientId = "magic-5", IngredientStock = 42, ResultStock = 196, ResultStockByCharacter = new Dictionary<string, int> { ["character-0"] = 99, ["character-1"] = 97 } };
+        data.Magic.Add(new MenuMagic { Id = "magic-0-5", SpellId = 5, CharacterId = "character-0", Quantity = 5 });
+        data.Magic.Add(new MenuMagic { Id = "magic-1-5", SpellId = 5, CharacterId = "character-1", Quantity = 37 });
+        MenuController menu = new(() => data) { Presentation = presentation };
+        menu.Open("ability");
+        menu.Navigate(MenuInput.Confirm);
+        menu.Navigate(MenuInput.Confirm);
+        foreach ((string row, int ingredient, int output) in new[] { ("character-0", 5, 99), ("character-1", 37, 97) })
+        {
+            menu.SelectEntry(menu.ScreenId, row);
+            menu.Navigate(MenuInput.Confirm);
+            UiView view = menu.BuildView();
+            string[] labels = Descendants(view.Root).OfType<UiLabel>().Select(label => label.Text).ToArray();
+            Assert.Contains("Available " + ingredient, labels);
+            Assert.Contains("Owned   " + output, labels);
+            Assert.DoesNotContain("Owned   196", labels);
+            menu.Navigate(MenuInput.Cancel);
+        }
+        menu.Navigate(MenuInput.Cancel);
+        UiView overview = menu.BuildView();
+        UiList recipes = Assert.Single(Descendants(overview.Root).OfType<UiList>(), list => list.Id == "commands");
+        Assert.Contains("42", recipes.SecondaryItems!);
+    }
+
     private static void Confirm(MenuController menu, bool pointer)
     {
         if (pointer)

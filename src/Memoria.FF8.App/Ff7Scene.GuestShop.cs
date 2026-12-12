@@ -93,7 +93,7 @@ internal sealed partial class Ff7Scene
                 return;
             }
         }
-        guestPlayerMenu!.SetActionSound(MenuSound.Error);
+        guestPlayerMenu!.PresentActionRejection(guestPlayerMenu!.SystemText("shop.purchase.refused", "The shop cannot accept this transaction."));
     }
 
     internal static (NativeShopTransaction Shop, long GilDelta)? PrepareGuestShopTrade(NativeShopTransaction shop, PlayerAction action)

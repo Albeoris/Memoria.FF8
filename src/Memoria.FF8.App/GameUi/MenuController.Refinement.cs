@@ -63,12 +63,20 @@ public sealed partial class MenuController
 
     private string RefinementStock(MenuRecipe recipe)
     {
+        if (ScreenId == "ability-refine" && recipe.NativeKind == 2 && !Data.SharedMagicStock)
+        {
+            return RefinementMagicStock(recipe.IngredientId, Character?.Id ?? "").ToString(CultureInfo.InvariantCulture);
+        }
         int? stock = recipe.IngredientStock ?? (recipe.NativeKind == 4 ? Data.Cards.FirstOrDefault(card => card.Id == recipe.IngredientId)?.Quantity : Data.Items.FirstOrDefault(item => item.Id == recipe.IngredientId)?.Quantity);
         return stock?.ToString(CultureInfo.InvariantCulture) ?? "";
     }
 
     private int RefinementResultStock(MenuRecipe recipe)
     {
+        if (ScreenId == "ability-refine" && recipe.NativeKind is 0 or 2 && !Data.SharedMagicStock)
+        {
+            return RefinementCharacterStock(recipe, Character?.Id ?? "");
+        }
         if (recipe.ResultStock is { } stock)
         {
             return stock;
@@ -78,7 +86,13 @@ public sealed partial class MenuController
             : Data.Items.FirstOrDefault(item => item.Id == recipe.ResultId)?.Quantity ?? 0;
     }
 
-    private int RefinementCharacterStock(MenuRecipe recipe, string id) => recipe.ResultStockByCharacter.GetValueOrDefault(id, Data.Magic.FirstOrDefault(magic => magic.Id == recipe.ResultId && magic.CharacterId == id)?.Quantity ?? 0);
+    private int RefinementCharacterStock(MenuRecipe recipe, string id) => recipe.ResultStockByCharacter.GetValueOrDefault(id, RefinementMagicStock(recipe.ResultId, id));
+
+    private int RefinementMagicStock(string id, string character)
+    {
+        int? spell = id.StartsWith("magic-", StringComparison.Ordinal) && int.TryParse(id.AsSpan(6), NumberStyles.None, CultureInfo.InvariantCulture, out int native) ? native : null;
+        return Data.Magic.FirstOrDefault(magic => magic.CharacterId == character && (magic.Id == id || spell.HasValue && magic.SpellId == spell))?.Quantity ?? 0;
+    }
 
     private string[] RefinementResultOwners(MenuRecipe recipe)
     {

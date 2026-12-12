@@ -65,7 +65,11 @@ internal sealed partial class Ff7Scene
         }
         Ff7Session session = Session!;
         Ff7ShopState state = session.Shop ?? throw new InvalidOperationException("The shop action lost its native module owner.");
-        _ = session.ApplyShopTransaction(Ff7ShopMenuProjection.Transaction(state, action));
+        Ff7ShopTransactionReceipt receipt = session.ApplyShopTransaction(Ff7ShopMenuProjection.Transaction(state, action));
+        if (!receipt.Applied)
+        {
+            shopMenu!.PresentActionRejection(receipt.Refusal ?? shopMenu!.SystemText("shop.purchase.refused", "The shop cannot accept this transaction."));
+        }
     }
 
     private void PlayShopMenuSound(MenuSound sound)

@@ -1,4 +1,5 @@
 id	en	fr	de	it	es	ja	ru
+shop.purchase.refused	The shop cannot accept this transaction.	La boutique ne peut pas accepter cette transaction.	Der Laden kann diesen Handel nicht annehmen.	Il negozio non può accettare questa transazione.	La tienda no puede aceptar esta transacción.	この取引はできません。	Магазин не может выполнить эту операцию.
 screen.shop-purchase.title	Shop · Buy	Boutique · Acheter	Laden · Kaufen	Negozio · Compra	Tienda · Comprar	ショップ・購入	Магазин · Покупка
 screen.shop-purchase.help	Choose a quantity, then confirm the purchase.	Choisissez la quantité, puis confirmez l'achat.	Wähle die Anzahl und bestätige den Kauf.	Scegli la quantità, poi conferma l'acquisto.	Elige la cantidad y confirma la compra.	数量を選んで購入を決定します。	Выберите количество и подтвердите покупку.
 shop.purchase.choose-quantity	Choose how many {0} to buy.	Choisissez combien de {0} acheter.	Wähle, wie viele {0} du kaufen möchtest.	Scegli quanti {0} comprare.	Elige cuántos {0} comprar.	{0}の購入数を選びます。	Выберите количество: {0}.

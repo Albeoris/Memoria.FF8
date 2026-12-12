@@ -684,7 +684,7 @@ internal sealed partial class RecreateGame
             PlayerActionResult result = world!.Apply(NativeShopMenuProjection.PurchaseAction(action));
             if (!result.Accepted)
             {
-                throw new NotSupportedException(result.Detail);
+                gameMenus!.PresentActionRejection(result.Detail ?? gameMenus!.SystemText("shop.purchase.refused", "The shop cannot accept this transaction."));
             }
             fieldSeconds = 0;
             return;

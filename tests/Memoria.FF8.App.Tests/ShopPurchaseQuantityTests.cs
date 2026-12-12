@@ -201,6 +201,71 @@ public sealed class ShopPurchaseQuantityTests
         Assert.Contains(Descendants(menu.BuildView().Root).OfType<UiLabel>(), label => label.Text == "Total: 200 G");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExplicitHostErrorKeepsThePurchaseDraftForRetry(bool pointer)
+    {
+        MenuData data = Shop(1000, 100, 0, 100);
+        MenuController menu = null!;
+        int attempts = 0;
+        menu = new(() => data, _ =>
+        {
+            attempts++;
+            if (attempts == 1)
+            {
+                menu.SetActionSound(MenuSound.Error);
+            }
+        });
+        List<MenuSound> sounds = [];
+        menu.SoundRequested += sounds.Add;
+        menu.Open("shop-buy");
+        menu.Navigate(MenuInput.Confirm);
+        menu.Navigate(MenuInput.Right);
+        Buy();
+        Assert.Equal("shop-purchase", menu.ScreenId);
+        Assert.Equal(2, Slider(menu).Value);
+        Assert.Equal(MenuSound.Error, sounds[^1]);
+        Buy();
+        Assert.Equal(2, attempts);
+        Assert.Equal("shop-buy", menu.ScreenId);
+        Assert.Equal(MenuSound.Confirm, sounds[^1]);
+
+        void Buy()
+        {
+            if (!pointer)
+            {
+                menu.Navigate(MenuInput.Confirm);
+                return;
+            }
+            UiView view = menu.BuildView();
+            UiElement buy = Assert.Single(Descendants(view.Root), element => element.Id == "shop-purchase-confirm");
+            view.Pointer(buy.Bounds.X + buy.Bounds.Width / 2, buy.Bounds.Y + buy.Bounds.Height / 2, true);
+        }
+    }
+
+    [Fact]
+    public void DirectPurchaseRetryClearsThePreviousHostErrorBeforeCommitting()
+    {
+        MenuData data = Shop(1000, 100, 0, 100);
+        MenuController menu = null!;
+        int attempts = 0;
+        menu = new(() => data, _ =>
+        {
+            if (++attempts == 1)
+            {
+                menu.SetActionSound(MenuSound.Error);
+            }
+        });
+        menu.Open("shop-buy");
+        menu.Navigate(MenuInput.Confirm);
+        menu.Execute(new("shop-purchase-confirm"));
+        Assert.Equal("shop-purchase", menu.ScreenId);
+        menu.Execute(new("shop-purchase-confirm"));
+        Assert.Equal(2, attempts);
+        Assert.Equal("shop-buy", menu.ScreenId);
+    }
+
     [Fact]
     public void RejectedNativePurchaseKeepsItsDraftOpenAndPreservesTheRejection()
     {

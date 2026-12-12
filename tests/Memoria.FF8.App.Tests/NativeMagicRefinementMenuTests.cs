@@ -4,6 +4,7 @@ using Memoria.FF8.Audio;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -108,6 +109,88 @@ public sealed class NativeMagicRefinementMenuTests(SharedInstalledBattleResource
         }
         Assert.Equal("ability-recipes", menu.ScreenId);
         Assert.DoesNotContain(economy.Items, item => item.ItemId == recipe.Ingredient && item.Count > 0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Mounted_magic_to_magic_refinement_uses_one_recipients_ingredient_and_output_stock(bool sharedStock)
+    {
+        using GameAssets assets = new(TestResources.GameDirectory, resources: shared.Value.Host.Resources);
+        NativeRefinementDefinitions definitions = assets.ReadNativeRefinementDefinitions();
+        int ability = Enumerable.Range(97, 19).First(id => definitions.Ability(id).Kind == 2);
+        NativeRefinementAbility group = definitions.Ability(ability);
+        int index = Enumerable.Range(group.First, group.Last - group.First + 1).First(i => definitions.RecipeOrNull(ability, i) is { } recipe && recipe.Ingredient != recipe.Output);
+        NativeRefinementRecipe recipe = definitions.Recipe(ability, index);
+        NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals().WithMemberFlags(1, true);
+        vitals = vitals with { MagicSystem = vitals.MagicSystem with { SharedMagicStock = sharedStock } };
+        vitals.GuardianForces[0] = vitals.GuardianForces[0] with { Flags = 1, LearnedBank = vitals.GuardianForces[0].LearnedBank.Add(ability) };
+        for (int row = 0; row < 2; row++)
+        {
+            Array.Fill(vitals.Records[row].MagicInventory, new NativeMagicStock(0, 0));
+            vitals.Records[row].MagicInventory[0] = new(recipe.Ingredient, (byte)(row == 0 ? 100 : 60));
+            vitals.Records[row].MagicInventory[1] = new(recipe.Output, (byte)(row == 0 ? 99 : 97));
+        }
+        NativeEconomy economy = assets.ReadNewGameEconomy();
+        LiveMenuCatalog names = LiveMenuCatalog.ReadInstalled(assets);
+        MenuController menu = new(() =>
+        {
+            GameState state = new() { Scene = SceneKind.Field, CharacterVitals = vitals, Economy = economy };
+            MenuData data = LiveMenuData.Build(state, catalog: names);
+            NativeRefinementMenuProjection.Augment(data, state, definitions, names);
+            return data;
+        }, action =>
+        {
+            PlayerAction input = NativeRefinementMenuProjection.PlayerAction(action);
+            (int selectedIndex, int row) = NativeRefinementInput.Validate(input);
+            NativeRefinementResult next = definitions.Refine(vitals, economy, null, input.Value, selectedIndex, row, input.Quantity!.Value);
+            vitals = next.Vitals;
+            economy = next.Economy;
+        });
+        menu.Open("ability");
+        menu.SelectEntry(menu.ScreenId, $"native-refinement-{ability}");
+        menu.Navigate(MenuInput.Confirm);
+        menu.SelectEntry(menu.ScreenId, $"native-refine-{ability}-{index}");
+        menu.Navigate(MenuInput.Confirm);
+        foreach (int row in sharedStock ? new[] { 0 } : new[] { 0, 1 })
+        {
+            int maximum = definitions.MaximumBatches(vitals, economy, null, ability, index, row);
+            int previousIngredients = vitals.GetMagicCount(row, recipe.Ingredient);
+            int previousOutput = vitals.GetMagicCount(row, recipe.Output);
+            if (!sharedStock)
+            {
+                Assert.Equal("ability-refine-target", menu.ScreenId);
+                menu.SelectEntry(menu.ScreenId, $"character-{row}");
+                menu.Navigate(MenuInput.Confirm);
+            }
+            Assert.Equal("ability-refine", menu.ScreenId);
+            UiView view = menu.BuildView();
+            Assert.Contains(Labels(view.Root), text => text == "Available " + previousIngredients);
+            Assert.Contains(Labels(view.Root), text => text == "Owned   " + previousOutput);
+            menu.SelectEntry(menu.ScreenId, maximum.ToString());
+            menu.Navigate(MenuInput.Confirm);
+            Assert.Equal(100, vitals.GetMagicCount(row, recipe.Output));
+            Assert.Equal(previousIngredients - maximum * recipe.IngredientCount, vitals.GetMagicCount(row, recipe.Ingredient));
+            if (!sharedStock && row == 0)
+            {
+                Assert.Equal(60, vitals.GetMagicCount(1, recipe.Ingredient));
+                Assert.Equal(97, vitals.GetMagicCount(1, recipe.Output));
+                Assert.False(Assert.Single(menu.Entries, entry => entry.Id == "character-0").Enabled);
+            }
+        }
+        Assert.Equal("ability-recipes", menu.ScreenId);
+    }
+
+    private static IEnumerable<string> Labels(UiElement element)
+    {
+        if (element is UiLabel label)
+        {
+            yield return label.Text;
+        }
+        foreach (string text in element.Children.SelectMany(Labels))
+        {
+            yield return text;
+        }
     }
 
     [Fact]
