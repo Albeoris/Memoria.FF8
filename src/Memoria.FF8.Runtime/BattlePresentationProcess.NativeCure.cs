@@ -83,36 +83,7 @@ public sealed partial class BattlePresentationProcess
                         NativeBattleModelTextureOwner? material = PrepareNativeActorMaterials(graphics, context.Target, resource);
                         batch = NativeBattleCureActorAssembly.Emit8D7110(target, resource, copiedCamera, projection, actor.Center, actor.VerticalOffset, contextF4, actor.PilotIdentity, material);
                     }
-                    NativeBattleEffectMemory beforeDraw = NativeEffectMemory ?? throw new InvalidDataException("Native Cure lost its process memory before actor submission.");
-                    using (NativeBattleCommonPacketTransaction? common = beforeDraw.PrimitiveProcess is { CommonTransaction: null } process ? new(process) : null)
-                    {
-                        if (common is not null)
-                        {
-                            NativeEffectMemory = beforeDraw with { PrimitiveProcess = common.View };
-                        }
-                        try
-                        {
-                            // Overlay consumers remain interleaved with their immediately visible COMMON writes.
-                            foreach (NativeBattleCureAllocatedPrimitive allocation in batch.Primitives)
-                            {
-                                if (allocation.Bank == NativeBattleCurePacketBank.Process)
-                                {
-                                    graphics = AppendNativePrimitivePackets(graphics, [allocation.Primitive]);
-                                }
-                                else
-                                {
-                                    current = AppendEffect(current with { Memory = NativeEffectMemory! }, new([new(allocation.Primitive, 0, 0)], allocation.Primitive.Words.Length * 4));
-                                }
-                            }
-                        }
-                        finally
-                        {
-                            if (common is not null && NativeEffectMemory is { PrimitiveProcess: { } published } memory && ReferenceEquals(published.CommonTransaction, common))
-                            {
-                                NativeEffectMemory = memory with { PrimitiveProcess = common.Freeze(published) };
-                            }
-                        }
-                    }
+                    AppendNativeCureActorBatch(ref graphics, ref current, batch);
                     break;
                 default:
                     throw new NotSupportedException("Native Cure operation requires its original immediate owner.");
@@ -127,6 +98,56 @@ public sealed partial class BattlePresentationProcess
             NativeEffectMemory = write.Memory;
             graphics = graphics with { PrimitiveFrame = primitive with { Pending = write.Ordering } };
             return current with { Memory = write.Memory, State = write.State };
+        }
+    }
+
+    private void AppendNativeCureActorBatch(ref NativeBattleGraphicsState graphics, ref NativeBattleCureFrame current, NativeBattleCureActorPacketBatch batch)
+    {
+        NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new InvalidDataException("Native Cure lost its process memory before actor submission.");
+        NativeBattlePrimitiveFrame? primitive = null;
+        NativeBattleLogicalOrdering? pending = null;
+        NativeBattleCureState state = current.State;
+        NativeBattlePrimitiveProcess? process = memory.PrimitiveProcess;
+        using NativeBattleCommonPacketTransaction? common = process is { CommonTransaction: null } source ? new(source) : null;
+        process = common?.View ?? process;
+        if (common is not null)
+        {
+            memory = memory with { PrimitiveProcess = process };
+        }
+        try
+        {
+            foreach (NativeBattleCureAllocatedPrimitive allocation in batch.Primitives)
+            {
+                if (allocation.Bank == NativeBattleCurePacketBank.Process)
+                {
+                    primitive ??= graphics.PrimitiveFrame ?? throw new NotSupportedException("Native callback primitive submission requires its original initialized OT owner.");
+                    pending ??= primitive.Pending;
+                    (process, pending) = AppendNativePrimitiveBatchCore(process ?? throw new NotSupportedException("Native callback primitive submission requires its retained native packet bank."), pending, System.Collections.Immutable.ImmutableArray.Create(allocation.Primitive));
+                }
+                else
+                {
+                    primitive ??= graphics.PrimitiveFrame ?? throw new NotSupportedException("Native Cure requires its initialized original OT.");
+                    pending ??= primitive.Pending;
+                    // Each overlay reads the same immediately preceding COMMON writes and ordering prefix.
+                    NativeBattleCurePacketWrite write = NativeBattleCurePacketArena.AppendPrimary(memory, state, pending, new([new(allocation.Primitive, 0, 0)], allocation.Primitive.Words.Length * 4));
+                    memory = write.Memory;
+                    state = write.State;
+                    pending = write.Ordering;
+                }
+            }
+        }
+        finally
+        {
+            if (common is not null && process is { } published && ReferenceEquals(published.CommonTransaction, common))
+            {
+                process = common.Freeze(published);
+            }
+            NativeEffectMemory = ReferenceEquals(memory.PrimitiveProcess, process) ? memory : memory with { PrimitiveProcess = process };
+            if (primitive is not null)
+            {
+                graphics = graphics with { PrimitiveFrame = primitive with { Pending = pending! } };
+            }
+            current = current with { Memory = NativeEffectMemory, State = state };
         }
     }
 }

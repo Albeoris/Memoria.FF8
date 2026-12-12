@@ -48,6 +48,13 @@ public sealed partial class BattlePresentationProcess
         NativeBattlePrimitiveFrame frame = graphics.PrimitiveFrame ?? throw new NotSupportedException("Native callback primitive submission requires its original initialized OT owner.");
         NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new NotSupportedException("Native callback primitive submission requires its process owner.");
         NativeBattlePrimitiveProcess process = memory.PrimitiveProcess ?? throw new NotSupportedException("Native callback primitive submission requires its retained native packet bank.");
+        (process, NativeBattleLogicalOrdering pending) = AppendNativePrimitiveBatchCore(process, frame.Pending, primitives, moduleDraw, textureSourceOwner);
+        NativeEffectMemory = memory with { PrimitiveProcess = process };
+        return graphics with { PrimitiveFrame = frame with { Pending = pending } };
+    }
+
+    private static (NativeBattlePrimitiveProcess Process, NativeBattleLogicalOrdering Pending) AppendNativePrimitiveBatchCore(NativeBattlePrimitiveProcess process, NativeBattleLogicalOrdering source, NativeBattleModelPrimitiveBatch primitives, int? moduleDraw = null, string? textureSourceOwner = null)
+    {
         string bank = process.PacketBank ?? throw new NotSupportedException("Native callback primitive submission has no allocated logical packet bank.");
         int cursor = process.ByteCursor ?? throw new NotSupportedException("Native callback primitive submission has no observed packet cursor.");
         NativeBattlePlacedModelPrimitives? placed = null;
@@ -62,7 +69,7 @@ public sealed partial class BattlePresentationProcess
             }
             placed = new(primitives, placements.MoveToImmutable(), moduleDraw, textureSourceOwner);
         }
-        using NativeBattleLogicalOrdering.Builder ordering = new(frame.Pending);
+        using NativeBattleLogicalOrdering.Builder ordering = new(source);
         NativeBattleCommonPacketTransaction? transaction = process.CommonTransaction;
         ImmutableArray<NativeBattleCommonPacketStore>.Builder? stores = transaction is null ? ImmutableArray.CreateBuilder<NativeBattleCommonPacketStore>() : null;
         process.ValidateCommonPacketMemory();
@@ -128,8 +135,7 @@ public sealed partial class BattlePresentationProcess
                     offset = checked(offset + words.Length * sizeof(uint));
                 }
             }
-            NativeEffectMemory = memory with { PrimitiveProcess = process with { ByteCursor = cursor } };
-            return graphics with { PrimitiveFrame = frame with { Pending = pending } };
+            return (process with { ByteCursor = cursor }, pending);
         }
         finally
         {
