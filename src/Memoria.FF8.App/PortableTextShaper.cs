@@ -61,20 +61,24 @@ internal class PortableTextShaper : IDisposable
         List<TextElement> elements = [];
         int codePoint = 0;
         Script previousScript = Script.Common;
-        TextElementEnumerator iterator = StringInfo.GetTextElementEnumerator(value);
-        while (iterator.MoveNext())
+        int sourceStart = 0;
+        Span<int> glyphCodePoint = stackalloc int[1];
+        while (sourceStart < value.Length)
         {
-            string text = iterator.GetTextElement();
+            ReadOnlySpan<char> text = value.AsSpan(sourceStart, StringInfo.GetNextTextElementLength(value, sourceStart));
+            sbyte level = levels[codePoint];
             FontRun selected = fonts[typeface.Handle];
             Script script = Script.Common;
             foreach (Rune rune in text.EnumerateRunes())
             {
+                codePoint++;
+                glyphCodePoint[0] = rune.Value;
                 Script candidate = UnicodeFunctions.Default.GetScript(rune.Value);
                 if (candidate != Script.Common && candidate != Script.Inherited && candidate != Script.Unknown)
                 {
                     script = candidate;
                 }
-                if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.Format || rune.Value is >= 0xFE00 and <= 0xFE0F || selected.Font.ContainsGlyphs(rune.ToString()))
+                if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.Format || rune.Value is >= 0xFE00 and <= 0xFE0F || selected.Font.ContainsGlyphs(glyphCodePoint))
                 {
                     continue;
                 }
@@ -94,8 +98,8 @@ internal class PortableTextShaper : IDisposable
             {
                 previousScript = script;
             }
-            elements.Add(new(text, selected, script, levels[codePoint], iterator.ElementIndex));
-            codePoint += text.EnumerateRunes().Count();
+            elements.Add(new(selected, script, level, sourceStart, text.Length));
+            sourceStart += text.Length;
         }
         // Leading neutral elements take the following script. Inherited marks
         // remain in their extended grapheme and can never split their base.
@@ -117,11 +121,11 @@ internal class PortableTextShaper : IDisposable
         {
             if (runs.Count > 0 && runs[^1].Font == element.Font && runs[^1].Script == element.Script && runs[^1].Level == element.Level)
             {
-                runs[^1].Text.Append(element.Text);
+                runs[^1].Text.Append(value.AsSpan(element.SourceStart, element.SourceLength));
             }
             else
             {
-                runs.Add(new(new StringBuilder(element.Text), element.Font, element.Script, element.Level, element.SourceStart));
+                runs.Add(new(new StringBuilder().Append(value.AsSpan(element.SourceStart, element.SourceLength)), element.Font, element.Script, element.Level, element.SourceStart));
             }
         }
         // UAX #9 L2: reverse contiguous sequences from the highest embedding
@@ -241,7 +245,7 @@ internal class PortableTextShaper : IDisposable
         lines.Clear();
     }
 
-    private sealed record TextElement(string Text, FontRun Font, Script Script, sbyte Level, int SourceStart);
+    private readonly record struct TextElement(FontRun Font, Script Script, sbyte Level, int SourceStart, int SourceLength);
     private sealed record LogicalRun(StringBuilder Text, FontRun Font, Script Script, sbyte Level, int SourceStart);
     private sealed record ShapedRun(SKTextBlob? Blob, float X, string Text, sbyte Level, Script Script, int SourceStart, FontRun Font, SKShaper.Result Result);
     private sealed record ShapedLine(ShapedRun[] Runs, float Width);
