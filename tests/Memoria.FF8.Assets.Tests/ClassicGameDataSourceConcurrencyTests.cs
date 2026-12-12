@@ -143,6 +143,10 @@ public sealed class ClassicGameDataSourceConcurrencyTests
         using Stream first = original.OpenRead();
         Assert.Equal(0, first.ReadByte());
         ResourceContent[] others = Enumerable.Range(1, 7).Select(room => Assert.IsType<ResourceContent>(source.Find(new($"field/room{room}/room{room}.jsm")))).ToArray();
+        foreach (int room in Enumerable.Range(1, 7))
+        {
+            Assert.NotEmpty(((IGameArchiveMetadata)source).ListMemberPaths($"field/room{room}"));
+        }
         Assert.Equal(4, authoring.RetainedTextureAuthoringArchiveCount);
         authoring.ReleaseTextureAuthoringArchives();
         Assert.Equal(0, authoring.RetainedTextureAuthoringArchiveCount);
@@ -155,7 +159,7 @@ public sealed class ClassicGameDataSourceConcurrencyTests
         using Stream reopened = original.OpenRead();
         Assert.Equal(new byte[] { 0, 41, 61 }, ReadRemaining(reopened));
         Assert.Equal(new byte[] { 41, 61 }, ReadRemaining(first));
-        Assert.Equal(4, authoring.RetainedTextureAuthoringArchiveCount);
+        Assert.Equal(remastered ? 0 : 4, authoring.RetainedTextureAuthoringArchiveCount);
     }
 
     [Fact]

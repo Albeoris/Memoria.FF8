@@ -63,18 +63,33 @@ internal sealed class GameArchiveCache(bool repairRelocatedFieldColors = false)
 
     public ResourcePrefix? ReadFieldPrefix(string[] parts, int maximumBytes, Func<string, IFlArchive?> openRoot, Func<IFlArchive, string, IFlArchiveEntry?> selectMember)
     {
-        if (parts[0] != "field" || parts.Length is not (2 or 3))
+        return ReadFieldMember(parts, false, openRoot, selectMember, entry => ReadPrefix(entry, maximumBytes));
+    }
+
+    public string? FindFieldMemberPath(string[] parts, bool authoring, Func<string, IFlArchive?> openRoot, Func<IFlArchive, string, IFlArchiveEntry?> selectMember)
+    {
+        return ReadFieldMember(parts, authoring, openRoot, selectMember, entry => entry?.RelativePath);
+    }
+
+    public Stream? OpenFieldSnapshot(string[] parts, bool authoring, Func<string, IFlArchive?> openRoot, Func<IFlArchive, string, IFlArchiveEntry?> selectMember)
+    {
+        return ReadFieldMember(parts, authoring, openRoot, selectMember, entry => entry is null ? null : OpenSnapshot(entry, authoring));
+    }
+
+    private T? ReadFieldMember<T>(string[] parts, bool authoring, Func<string, IFlArchive?> openRoot, Func<IFlArchive, string, IFlArchiveEntry?> selectMember, Func<IFlArchiveEntry?, T?> read) where T : class
+    {
+        if (parts.Length is not (2 or 3) || parts[0] != "field")
         {
             return null;
         }
         if (parts.Length == 3 && GetRetainedNested($"field/{parts[1]}") is { } cached)
         {
-            return ReadPrefix(selectMember(cached, parts[2]), maximumBytes);
+            return read(selectMember(cached, parts[2]));
         }
         if (parts.Length == 3 && repairRelocatedFieldColors && parts[2].Equals(parts[1] + ".pcb", StringComparison.OrdinalIgnoreCase))
         {
             IFlArchive? field = Get($"field/{parts[1]}", openRoot, authoring: false);
-            return field is null ? null : ReadPrefix(selectMember(field, parts[2]), maximumBytes);
+            return field is null ? null : read(selectMember(field, parts[2]));
         }
         if (Get("field", openRoot, authoring: false) is not { } outer)
         {
@@ -82,20 +97,21 @@ internal sealed class GameArchiveCache(bool repairRelocatedFieldColors = false)
         }
         if (parts.Length == 2)
         {
-            return ReadPrefix(selectMember(outer, parts[1]), maximumBytes);
+            return read(selectMember(outer, parts[1]));
         }
-        using IFlArchive? nested = OpenFieldHeader(parts[1], basename => FindEntry(outer, basename));
-        return nested is null ? null : ReadPrefix(selectMember(nested, parts[2]), maximumBytes);
+        using IFlArchive? nested = OpenFieldHeader(parts[1], basename => FindEntry(outer, basename), authoring);
+        return nested is null ? null : read(selectMember(nested, parts[2]));
     }
 
-    internal static IFlArchive? OpenFieldHeader(string name, Func<string, IFlArchiveEntry?> find)
+    internal static IFlArchive? OpenFieldHeader(string name, Func<string, IFlArchiveEntry?> find, bool authoring = false)
     {
         if (find(name + ".fl") is not { } fl || find(name + ".fi") is not { } fi || find(name + ".fs") is not { } fs)
         {
             return null;
         }
-        byte[] listing = ReadEntry(fl);
-        byte[] metrics = ReadEntry(fi);
+        byte[] listing = ReadEntry(fl, authoring);
+        byte[] metrics = ReadEntry(fi, authoring);
+        ValidateEntrySize(fs, authoring);
         return NativeActorInfoArenaReader.OpenHeaderArchive(listing, metrics, fs.OpenForRead(), fs.Size);
     }
 
@@ -174,14 +190,19 @@ internal sealed class GameArchiveCache(bool repairRelocatedFieldColors = false)
 
     public static byte[] ReadEntry(IFlArchiveEntry entry, bool authoring = false)
     {
-        if (entry.Size < 0 || authoring && entry.Size > AuthoringUnitLimit)
-        {
-            throw new InvalidDataException("The archive entry exceeds its source-unit size limit.");
-        }
+        ValidateEntrySize(entry, authoring);
         byte[] bytes = new byte[checked((int)entry.Size)];
         using Stream stream = entry.OpenForRead();
         stream.ReadExactly(bytes, 0, bytes.Length);
         return bytes;
+    }
+
+    private static void ValidateEntrySize(IFlArchiveEntry entry, bool authoring)
+    {
+        if (entry.Size < 0 || authoring && entry.Size > AuthoringUnitLimit)
+        {
+            throw new InvalidDataException("The archive entry exceeds its source-unit size limit.");
+        }
     }
 
     public static Stream OpenSnapshot(IFlArchiveEntry entry, bool authoring)

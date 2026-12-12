@@ -138,8 +138,7 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IResourc
         string archivePath = key.Path[..key.Path.LastIndexOf('/')];
         string basename = parts[^1];
         string extension = Path.GetExtension(basename);
-        IFlArchiveEntry? entry = FindArchiveEntry(archivePath, basename, localize: true);
-        if (entry is null)
+        if (FindMemberPath(archivePath, basename) is null)
         {
             return null;
         }
@@ -196,9 +195,21 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IResourc
     {
         lock (archiveGate)
         {
-            return FindArchiveEntry(archivePath, basename, localize: true)?.RelativePath;
+            return FindMemberPath(archivePath, basename);
         }
     }
+
+    private string? FindMemberPath(string archivePath, string basename)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (IsFieldMemberArchive(archivePath))
+        {
+            return archives.FindFieldMemberPath((archivePath + "/" + basename).Split('/'), IsTextureAuthoringSource, OpenMountedArchive, FindLocalizedFieldEntry);
+        }
+        return FindArchiveEntry(archivePath, basename, localize: true)?.RelativePath;
+    }
+
+    private static bool IsFieldMemberArchive(string archivePath) => archivePath == "field" || archivePath.StartsWith("field/", StringComparison.Ordinal) && !archivePath.AsSpan(6).Contains('/');
 
     IReadOnlyList<string> IGameArchiveMetadata.ListMemberPaths(string archivePath)
     {
@@ -218,6 +229,10 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IResourc
             if (version != mountVersion)
             {
                 throw new IOException($"The mounted source for '{archivePath}/{basename}' changed. Resolve the resource again.");
+            }
+            if (IsFieldMemberArchive(archivePath))
+            {
+                return archives.OpenFieldSnapshot((archivePath + "/" + basename).Split('/'), IsTextureAuthoringSource, OpenMountedArchive, FindLocalizedFieldEntry) ?? throw new FileNotFoundException($"Archive resource '{archivePath}/{basename}' is unavailable.");
             }
             IFlArchiveEntry entry = FindArchiveEntry(archivePath, basename, localize: true) ?? throw new FileNotFoundException($"Archive resource '{archivePath}/{basename}' is unavailable.");
             return GameArchiveCache.OpenSnapshot(entry, IsTextureAuthoringSource);
