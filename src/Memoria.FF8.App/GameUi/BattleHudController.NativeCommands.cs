@@ -172,12 +172,7 @@ public sealed partial class BattleHudController
 
     private void PresentNativeShot()
     {
-        if (CommandMenuHidden && session.NativeGuardianBoost is { Enabled: true } boost)
-        {
-            string window = boost.Phase == 4 ? boost.Window == 0 ? SystemText("battle.ui.boost.stop", "STOP") : FormatSystemText("battle.ui.boost.press", "{0}: PRESS", ButtonPromptText.Mark(NativeButtonBindingHint(0x80))) : SystemText("battle.ui.boost.wait", "WAIT");
-            SetSystemMessage(() => FormatSystemText("battle.ui.presentnativeshot.gf.boost", "GF Boost {0}% \u00B7 {1}", boost.DisplayPercent, window));
-        }
-        else if (NativeShotActor is { } actor && session.GetNativeShot(actor.Id) is { } shot)
+        if (NativeShotActor is { } actor && session.GetNativeShot(actor.Id) is { } shot)
         {
             SetSystemMessage(() => shot.Phase == BattleNativeShotPhase.Ready ? FormatSystemText("battle.ui.presentnativeshot.shot.fire.finish.ammo", "Shot \u00B7 {0}: Fire \u00B7 {1}: Finish \u00B7 {2} ammo", GunbladeBindingHint, ButtonPromptText.Mark(NativeButtonBindingHint(0x10)), shot.RemainingAmmo) : SystemText("battle.ui.presentnativeshot.shot", "Shot"));
         }

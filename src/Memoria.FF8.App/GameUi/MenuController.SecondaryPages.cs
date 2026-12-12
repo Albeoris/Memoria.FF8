@@ -217,7 +217,7 @@ public sealed partial class MenuController
             commands.AutoSecondaryWidth = true;
             commands.SecondaryAlignment = UiAlignment.End;
         }
-        Place(page, Panel(ScreenId == "ability" ? null : SystemText("ui.buildsecondaryability.panel.item", "ITEM"), commands), 1);
+        Place(page, Panel(ScreenId == "ability" ? null : ScreenId == "ability-refine-target" ? SystemText("refinement.recipient.title", "RECIPIENT") : SystemText("ui.buildsecondaryability.panel.item", "ITEM"), commands), 1);
         string[] details;
         if (ScreenId == "ability" && SelectedEntry is { } entry && GuardianForcePassiveChoice(entry) is { } passive)
         {

@@ -13,7 +13,7 @@ public sealed class BattleSelectHudTests
         bool commandMenuHidden = false;
         BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { }, readPresentationUi: () => Presentation(commandMenuHidden));
         RecordingCanvas visible = Draw(hud);
-        Assert.Contains("COMMAND", visible.Texts);
+        Assert.Contains("<  COMMAND", visible.Texts);
         Assert.Contains("Attack", visible.Texts);
         Assert.Contains("Squall", visible.Texts);
         Assert.Contains("Zell", visible.Texts);

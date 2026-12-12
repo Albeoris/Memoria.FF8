@@ -9,6 +9,65 @@ namespace Memoria.FF8.App.Tests;
 public sealed class NativeMagicRefinementMenuTests
 {
     [Fact]
+    public void Installed_tents_refine_to_100_curagas_then_immediately_to_another_recipient()
+    {
+        using GameAssets assets = new(TestResources.GameDirectory);
+        NativeRefinementDefinitions definitions = assets.ReadNativeRefinementDefinitions();
+        LiveMenuCatalog names = LiveMenuCatalog.ReadInstalled(assets);
+        var selected = Enumerable.Range(97, 19).Select(id => (Id: id, Ability: definitions.Ability(id))).Where(entry => entry.Ability.Kind == 0).SelectMany(entry => Enumerable.Range(entry.Ability.First, entry.Ability.Last - entry.Ability.First + 1).Select(index => (AbilityId: entry.Id, Index: index, Recipe: definitions.RecipeOrNull(entry.Id, index)))).Single(entry => entry.Recipe is { } recipe && names.ItemName(recipe.Ingredient) == "Tent" && names.MagicName(recipe.Output) == "Curaga");
+        NativeRefinementRecipe recipe = selected.Recipe!;
+        NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals().WithMemberFlags(1, true);
+        vitals.GuardianForces[0] = vitals.GuardianForces[0] with { Flags = 1, LearnedBank = vitals.GuardianForces[0].LearnedBank.Add(selected.AbilityId) };
+        vitals.Records[0].MagicInventory[0] = new(recipe.Output, 0);
+        vitals.Records[1].MagicInventory[0] = new(recipe.Output, 0);
+        NativeEconomy economy = assets.ReadNewGameEconomy();
+        int batches = (100 + recipe.OutputCount - 1) / recipe.OutputCount;
+        for (int slot = 0; slot < economy.Items.Length; slot++)
+        {
+            if (economy.Items[slot].ItemId == recipe.Ingredient)
+            {
+                economy.Items[slot] = new(0, 0);
+            }
+        }
+        economy.Items[0] = new(recipe.Ingredient, checked((byte)(2 * batches * recipe.IngredientCount)));
+        MenuController menu = new(() =>
+        {
+            GameState state = new() { Scene = SceneKind.Field, CharacterVitals = vitals, Economy = economy };
+            MenuData data = LiveMenuData.Build(state, catalog: names);
+            NativeRefinementMenuProjection.Augment(data, state, definitions, names);
+            return data;
+        }, action =>
+        {
+            PlayerAction input = NativeRefinementMenuProjection.PlayerAction(action);
+            (int index, int row) = NativeRefinementInput.Validate(input);
+            NativeRefinementResult next = definitions.Refine(vitals, economy, null, input.Value, index, row, input.Quantity!.Value);
+            vitals = next.Vitals;
+            economy = next.Economy;
+        });
+        menu.Open("ability");
+        menu.SelectEntry(menu.ScreenId, $"native-refinement-{selected.AbilityId}");
+        menu.Navigate(MenuInput.Confirm);
+        menu.SelectEntry(menu.ScreenId, $"native-refine-{selected.AbilityId}-{selected.Index}");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("ability-refine-target", menu.ScreenId);
+        foreach (int row in new[] { 0, 1 })
+        {
+            menu.SelectEntry(menu.ScreenId, $"character-{row}");
+            menu.Navigate(MenuInput.Confirm);
+            menu.SelectEntry(menu.ScreenId, batches.ToString());
+            menu.Navigate(MenuInput.Confirm);
+            Assert.Equal(100, vitals.GetMagicCount(row, recipe.Output));
+            if (row == 0)
+            {
+                Assert.Equal("ability-refine-target", menu.ScreenId);
+                Assert.False(menu.Entries.Single(entry => entry.Id == "character-0").Enabled);
+            }
+        }
+        Assert.Equal("ability-recipes", menu.ScreenId);
+        Assert.DoesNotContain(economy.Items, item => item.ItemId == recipe.Ingredient && item.Count > 0);
+    }
+
+    [Fact]
     public void InstalledRecipeFlowsThroughLiveMenuAndRefreshesBothOwners()
     {
         string directory = TestResources.GameDirectory;

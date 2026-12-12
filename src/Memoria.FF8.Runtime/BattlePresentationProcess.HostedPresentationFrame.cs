@@ -172,7 +172,7 @@ public sealed partial class BattlePresentationProcess
     {
         if (NativeGraphics is { UiServices: { } ui } graphics)
         {
-            ui = ui.AdvancePublication(cadence).ApplySelect4A8C50();
+            ui = ui.AdvancePublication(cadence).ApplySelect4A8C50().QueuePresentationWindowCommands4A84E0();
             if (!ui.PauseDE9)
             {
                 ui = ui.DispatchCommands4AD400();

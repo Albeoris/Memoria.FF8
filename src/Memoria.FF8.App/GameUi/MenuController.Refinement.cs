@@ -35,8 +35,28 @@ public sealed partial class MenuController
             string help = available ? recipe.CardModOnce ? FormatSystemText("ui.refinementrecipes.help.receive.cards.are.kept.this.card.can.be", "Receive {0} {1}. Cards are kept; this card can be refined once per game.", recipe.ResultQuantity, recipe.ResultName) : SystemText("ui.refinementrecipes.help.select.an.item.to.refine", "Select an item to refine.") : SystemText("ui.refinementrecipes.help.not.enough.ingredients.or.no.room.for.the", "Not enough ingredients or no room for the result.");
             bool once = !IsDemo && recipe.CardModOnce && recipe.NativeAbility.HasValue && recipe.NativeRecipeIndex.HasValue;
             MenuAction action = once ? new MenuAction("native-refine", $"{recipe.NativeAbility}:{recipe.NativeRecipeIndex}", "0", "1") : new MenuAction("select-recipe", recipe.Id);
-            return new MenuEntry(recipe.Id, recipe.IngredientName ?? recipe.IngredientId, help, once ? null : "ability-refine", action, available);
+            return new MenuEntry(recipe.Id, recipe.IngredientName ?? recipe.IngredientId, help, once ? null : !IsDemo && !Data.SharedMagicStock && recipe.NativeKind is 0 or 2 ? "ability-refine-target" : "ability-refine", action, available);
         }).OrderByDescending(entry => entry.Enabled).ToArray();
+    }
+
+    internal IReadOnlyList<MenuEntry> RefinementRecipients()
+    {
+        if (Recipe is not { } recipe)
+        {
+            return [];
+        }
+        return Data.Characters.Select(character =>
+        {
+            int row = RefinementCharacterRow(character.Id);
+            int stock = RefinementCharacterStock(recipe, character.Id);
+            bool available = recipe.MaximumBatches.GetValueOrDefault(row) > 0;
+            return new MenuEntry(character.Id, $"{character.Name}  {stock}/100", available ? SystemText("refinement.recipient.help", "Choose who receives the refined magic.") : SystemText("ui.refinementrecipes.help.not.enough.ingredients.or.no.room.for.the", "Not enough ingredients or no room for the result."), "ability-refine", new MenuAction("select-refinement-target", character.Id), available);
+        }).ToArray();
+    }
+
+    internal static int RefinementCharacterRow(string id)
+    {
+        return id.StartsWith("character-", StringComparison.Ordinal) && int.TryParse(id.AsSpan(10), NumberStyles.None, CultureInfo.InvariantCulture, out int row) ? row : -1;
     }
 
     private MenuRecipe? HighlightedRefinementRecipe => ScreenId == "ability-recipes" ? Data.Recipes.FirstOrDefault(recipe => recipe.Id == SelectedEntry?.Id) : Recipe;
@@ -58,12 +78,14 @@ public sealed partial class MenuController
             : Data.Items.FirstOrDefault(item => item.Id == recipe.ResultId)?.Quantity ?? 0;
     }
 
+    private int RefinementCharacterStock(MenuRecipe recipe, string id) => recipe.ResultStockByCharacter.GetValueOrDefault(id, Data.Magic.FirstOrDefault(magic => magic.Id == recipe.ResultId && magic.CharacterId == id)?.Quantity ?? 0);
+
     private string[] RefinementResultOwners(MenuRecipe recipe)
     {
         if (Data.SharedMagicStock || recipe.NativeKind is not (0 or 2))
         {
             return [];
         }
-        return Data.Characters.Select(character => $"{character.Name} - {recipe.ResultStockByCharacter.GetValueOrDefault(character.Id, Data.Magic.FirstOrDefault(magic => magic.Id == recipe.ResultId && magic.CharacterId == character.Id)?.Quantity ?? 0)}").ToArray();
+        return Data.Characters.Select(character => $"{character.Name} - {RefinementCharacterStock(recipe, character.Id)}").ToArray();
     }
 }

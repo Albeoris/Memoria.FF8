@@ -121,6 +121,8 @@ public sealed class NativeRefinementUiTests
         controller.Open("ability");
         controller.Navigate(MenuInput.Confirm);
         controller.Navigate(MenuInput.Confirm);
+        Assert.Equal("ability-refine-target", controller.ScreenId);
+        controller.Navigate(MenuInput.Confirm);
         Assert.Equal("ability-refine", controller.ScreenId);
         Assert.False(controller.Entries.Single(entry => entry.Id == "10").Enabled);
         int selected = controller.Entries.ToList().FindIndex(entry => entry.Id == "7");

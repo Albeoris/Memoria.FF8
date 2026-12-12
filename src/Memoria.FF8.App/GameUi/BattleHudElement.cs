@@ -104,6 +104,10 @@ internal sealed partial class BattleHudElement : UiElement
             DrawNativeRenzokuken(canvas, theme, renzokuken);
             return;
         }
+        if (session.NativeGuardianBoost is { Enabled: true } boost && controller.PresentationUi.GuardianBoostOwnsInput)
+        {
+            DrawNativeGuardianBoost(canvas, theme, boost);
+        }
         if (controller.BattleMessageVisible && controller.BattleMessageDocument is { } battleMessage && session.Outcome == BattleOutcome.Active)
         {
             battleMessageBounds = TopMessagePopup.Draw(canvas, theme, battleMessage, Bounds, controller.PopupFontSize, controller.PopupFontFamily, controller.BattlePresentationSeconds);
@@ -502,7 +506,7 @@ internal sealed partial class BattleHudElement : UiElement
             float slashWidth = canvas.MeasureText("/", font, float.PositiveInfinity).Width / Scale;
             float nameWidth = Math.Min(canvas.MeasureText(name, font, float.PositiveInfinity).Width / Scale, 2 * partyList.FontSize);
             float availableWidth = hpRight - (row.X + 8) - nameGap - 4;
-            float textWidth = 2 * digitsWidth + nameWidth;
+            float textWidth = 2 * digitsWidth * 1.05f + nameWidth;
             if (textWidth + Math.Max(minimumSeparatorWidth, slashWidth + 4) > availableWidth)
             {
                 hpFont *= Math.Min((availableWidth - minimumSeparatorWidth) / textWidth, (availableWidth - 4) / (textWidth + slashWidth));
@@ -511,12 +515,24 @@ internal sealed partial class BattleHudElement : UiElement
                 hpHeight = Math.Min(height, canvas.MeasureText("Mg", hpFont, float.PositiveInfinity).Height / Scale + 2);
             }
             separatorWidth = Math.Max(minimumSeparatorWidth, slashWidth + 4);
-            currentWidth = maximumWidth = digitsWidth + 2;
+            currentWidth = maximumWidth = digitsWidth * 1.05f + 2;
         }
         else
         {
-            currentWidth = canvas.MeasureText(current, hpFont, float.PositiveInfinity).Width / Scale + 2;
-            maximumWidth = canvas.MeasureText(maximum, hpFont, float.PositiveInfinity).Width / Scale + 2;
+            currentWidth = canvas.MeasureText(current, hpFont, float.PositiveInfinity).Width / Scale * 1.05f + 2;
+            maximumWidth = canvas.MeasureText(maximum, hpFont, float.PositiveInfinity).Width / Scale * 1.05f + 2;
+        }
+        float availableRowWidth = Math.Max(0, hpRight - row.X - 8);
+        float reservedNameWidth = partyList.StackedVitals ? 0 : Math.Min(availableRowWidth / 3, nameGap + Math.Min(canvas.MeasureText(name, font, float.PositiveInfinity).Width / Scale, 2 * partyList.FontSize));
+        float numericWidth = currentWidth + separatorWidth + maximumWidth;
+        float availableNumericWidth = availableRowWidth - reservedNameWidth;
+        if (numericWidth > availableNumericWidth)
+        {
+            float fit = availableNumericWidth / numericWidth;
+            currentWidth *= fit;
+            maximumWidth *= fit;
+            separatorWidth *= fit;
+            hpFont *= fit;
         }
         float maximumX = hpRight - maximumWidth;
         float separatorX = maximumX - separatorWidth;
@@ -538,16 +554,9 @@ internal sealed partial class BattleHudElement : UiElement
         canvas.Text(label, nameFont, nameBounds, nameColor, UiAlignment.Start, UiTextFlow.SingleLine);
 
         UiRect currentBounds = Rect(currentX, vitalY, currentWidth, hpHeight);
-        if (drewPartyHpGauges)
-        {
-            canvas.AlignedText(current, hpFont, currentBounds, hpColor, UiAlignment.End);
-        }
-        else
-        {
-            canvas.Text(current, hpFont, currentBounds, hpColor);
-        }
-        canvas.AlignedText("/", hpFont, Rect(separatorX, vitalY, separatorWidth, hpHeight), new UiColor(255, 255, 255), UiAlignment.Center);
-        canvas.Text(maximum, hpFont, Rect(maximumX, vitalY, maximumWidth, hpHeight), new UiColor(255, 255, 255));
+        BattleHudLayout.DrawVitalNumber(canvas, current, hpFont, currentBounds, hpColor, drewPartyHpGauges ? UiAlignment.End : UiAlignment.Start);
+        BattleHudLayout.DrawVitalNumber(canvas, "/", hpFont, Rect(separatorX, vitalY, separatorWidth, hpHeight), new UiColor(255, 255, 255), UiAlignment.Center);
+        BattleHudLayout.DrawVitalNumber(canvas, maximum, hpFont, Rect(maximumX, vitalY, maximumWidth, hpHeight), new UiColor(255, 255, 255));
         return (atbBounds, hpBounds);
     }
 

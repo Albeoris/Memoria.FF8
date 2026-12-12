@@ -5,6 +5,27 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleUiServicesTests
 {
     [Theory]
+    [InlineData(0x100, 64, true)]
+    [InlineData(0x200, 65, false)]
+    [Trait("Category", "GameplayRegression")]
+    public void Presentation_visibility_requests_queue_once_and_restore_before_first_dispatch(ushort flag, ushort command, bool visible)
+    {
+        NativeBattleUiServices state = NativeBattleUiServices.Initialize().SetFlags(flag);
+        state = state.QueuePresentationWindowCommands4A84E0();
+        Assert.Equal(0, state.Flags942 & flag);
+        int packet = Assert.Single(state.Commands.Queue);
+        Assert.Equal(command, state.Commands.Packets[packet].Command);
+        Assert.True((state.Flags942 & 0x40) != 0);
+        state = JsonSerializer.Deserialize<NativeBattleUiServices>(JsonSerializer.Serialize(state))!;
+        state = state.QueuePresentationWindowCommands4A84E0();
+        Assert.Single(state.Commands.Queue);
+        NativeBattleUiServices dispatched = state.DispatchCommands4AD400();
+        Assert.Equal(visible, (dispatched.Flags942 & 0x40) != 0);
+        Assert.Empty(dispatched.Commands.Queue);
+        Assert.Equal(dispatched, dispatched.QueuePresentationWindowCommands4A84E0());
+    }
+
+    [Theory]
     [InlineData(30, 2)]
     [InlineData(60, 4)]
     public void Fresh_publication_keeps_Frame33_while_the_native_window_byte_advances_at_logic_rate(int hostRate, int divisor)

@@ -273,13 +273,24 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
         {
             canvas.Text(name, fontSize, nameBounds, nameColor);
         }
-        canvas.AlignedText(hp.ToString(), fontSize, Rect(hpLeft, y, CurrentHpRight - hpLeft, height), hpColor, UiAlignment.End);
-        canvas.Text("/", fontSize, Rect(738, y, 14, height), white);
-        canvas.Text(maximumHp.ToString(), fontSize, Rect(MaximumHpLeft, y, MaximumHpWidth, height), white);
+        DrawVitalNumber(canvas, hp.ToString(), fontSize, Rect(hpLeft - (CurrentHpRight - hpLeft) * 0.05f, y, (CurrentHpRight - hpLeft) * 1.05f, height), hpColor, UiAlignment.End);
+        DrawVitalNumber(canvas, "/", fontSize, Rect(738, y, 14, height), white);
+        DrawVitalNumber(canvas, maximumHp.ToString(), fontSize, Rect(MaximumHpLeft, y, MaximumHpWidth * 1.05f, height), white);
         if (mp is int currentMp)
         {
-            canvas.AlignedText($"MP {currentMp}/{maximumMp}", Math.Min(13 * textScale, 15) * Scale, Rect(674, y + mpOffset, 150, 15), new UiColor(120, 227, 255), UiAlignment.End);
+            DrawVitalNumber(canvas, $"MP {currentMp}/{maximumMp}", Math.Min(13 * textScale, 15) * Scale, Rect(666.5f, y + mpOffset, 157.5f, 15), new UiColor(120, 227, 255), UiAlignment.End);
         }
+    }
+
+    internal static void DrawVitalNumber(IUiCanvas canvas, string text, float preferredSize, UiRect bounds, UiColor color, UiAlignment alignment = UiAlignment.Start)
+    {
+        UiRect fitting = new(bounds.X, bounds.Y, Math.Max(0, bounds.Width - 1), Math.Max(0, bounds.Height - 1));
+        UiSize preferred = canvas.MeasureText(text, preferredSize, float.PositiveInfinity);
+        float estimate = preferredSize * Math.Min(1, Math.Min(fitting.Width / Math.Max(1, preferred.Width), fitting.Height / Math.Max(1, preferred.Height)));
+        float size = UiTextFit.FontSize(canvas, text, estimate, fitting, wrap: false);
+        float width = canvas.MeasureText(text, size, float.PositiveInfinity).Width;
+        float offset = alignment == UiAlignment.End ? Math.Max(0, bounds.Width - width) : alignment == UiAlignment.Center ? Math.Max(0, bounds.Width - width) / 2 : 0;
+        canvas.Text(text, size, new UiRect(bounds.X + offset, bounds.Y, bounds.Width - offset, bounds.Height), color, UiAlignment.Start, UiTextFlow.SingleLine);
     }
 
     private float VitalsFontSize(float textScale, float? compactHeight) => Math.Min(22 * textScale, compactHeight ?? float.PositiveInfinity) * Scale;
@@ -313,7 +324,7 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
     public UiRect PartyHpGauge(BattleHudPartyRow row, BattleHudVitalColumns? columns = null)
     {
         float left = columns?.CurrentHpLeft ?? CurrentHpLeft;
-        return HpGauge(left, row.Top + row.VitalHeight, MaximumHpLeft + MaximumHpWidth - left);
+        return HpGauge(left, row.Top + row.VitalHeight, MaximumHpLeft + MaximumHpWidth * 1.05f - left);
     }
 
     public UiRect HpGauge(float x, float textBottom, float width) => Rect(x, textBottom + HpGaugeGap, width, HpGaugeHeight);

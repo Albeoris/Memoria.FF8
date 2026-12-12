@@ -1277,6 +1277,9 @@ public sealed partial class MenuController
                 _refinementAbilityId = action.SubjectId;
                 _recipeId = Data.Recipes.FirstOrDefault(recipe => RefinementAbilityId(recipe) == _refinementAbilityId)?.Id ?? "";
                 return;
+            case "select-refinement-target":
+                _characterId = action.SubjectId;
+                return;
             case "select-recipe":
                 _recipeId = action.SubjectId;
                 _refinementAbilityId = Recipe is { } recipe ? RefinementAbilityId(recipe) : "";
@@ -1407,6 +1410,14 @@ public sealed partial class MenuController
             if (action.Kind == "angelo-learn" && ScreenId == "status-angelo-warning")
             {
                 Back();
+            }
+            if (action.Kind == "native-refine" && ScreenId == "ability-refine" && _history.TryPeek(out string? refinementParent) && refinementParent is "ability-recipes" or "ability-refine-target")
+            {
+                BackCore(false);
+                if (ScreenId == "ability-refine-target" && !RefinementRecipients().Any(entry => entry.Enabled))
+                {
+                    BackCore(false);
+                }
             }
             if (action.Kind == "native-refine" && ScreenId == "ability-recipes")
             {

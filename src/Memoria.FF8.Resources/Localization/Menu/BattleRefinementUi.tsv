@@ -1,0 +1,7 @@
+id	en	fr	de	it	es	ja	ru
+battle.ui.boost.title	GF Boost	Turbo G-Force	G.F.-Anfeuern	Supporto GF	Apoyo GF	G.F.おうえん	Поддержка стража
+battle.ui.boost.percent	{0}%	{0} %	{0} %	{0}%	{0} %	{0}%	{0}%
+refinement.recipient.help	Choose who receives the refined magic.	Choisissez qui reçoit la magie créée.	Wähle, wer die gewandelte Magie erhält.	Scegli chi riceve la magia elaborata.	Elige quién recibe la magia creada.	精製した魔法を受け取るキャラクターを選びます。	Выберите, кто получит созданную магию.
+screen.ability-refine-target.title	Ability · Refine Recipient	Capacité · Destinataire	Ability · Empfänger	Abilità · Destinatario	Habilidad · Destinatario	アビリティ・魔法の受取先	Способность · Получатель магии
+screen.ability-refine-target.help	Choose who receives the refined magic.	Choisissez qui reçoit la magie créée.	Wähle, wer die gewandelte Magie erhält.	Scegli chi riceve la magia elaborata.	Elige quién recibe la magia creada.	精製した魔法を受け取るキャラクターを選びます。	Выберите, кто получит созданную магию.
+refinement.recipient.title	RECIPIENT	DESTINATAIRE	EMPFÄNGER	DESTINATARIO	DESTINATARIO	受取先	ПОЛУЧАТЕЛЬ

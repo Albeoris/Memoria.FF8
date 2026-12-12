@@ -84,6 +84,21 @@ public sealed record NativeBattleUiServices([property: JsonRequired] uint Counte
         throw new ArgumentOutOfRangeException(nameof(command));
     }
 
+    internal NativeBattleUiServices QueuePresentationWindowCommands4A84E0()
+    {
+        return QueuePresentationWindowCommand(0x100, 64).QueuePresentationWindowCommand(0x200, 65);
+    }
+
+    private NativeBattleUiServices QueuePresentationWindowCommand(ushort flag, ushort command)
+    {
+        if ((Flags942 & flag) == 0)
+        {
+            return this;
+        }
+        NativeBattleUiWindows windows = Windows ?? throw new NotSupportedException("Native presentation window commands require the retained physical window bank.");
+        return this with { Windows = windows.Refresh4B9C40(7), Commands = Commands.Enqueue(0, command), Flags942 = (ushort)(Flags942 & ~flag) };
+    }
+
     internal NativeBattleUiServices DispatchCommands4AD400()
     {
         NativeBattleUiServices state = this;
