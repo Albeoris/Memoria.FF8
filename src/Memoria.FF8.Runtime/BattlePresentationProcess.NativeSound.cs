@@ -52,6 +52,7 @@ public sealed partial class BattlePresentationProcess
     private void PublishNativeModuleSound(NativeBattleModuleSound sound, string? actorId = null, NativeBattleSequenceSound? sequence = null)
     {
         NativeBattleModelLifecycleServices? services = HasBattleEntry ? RequireHostedAudioFrameServices() : null;
+        sound = sound.ResolvePan(NativeCamera?.Projection);
         if (services is null)
         {
             presentationSounds.Add(sound);

@@ -13,6 +13,21 @@ public sealed record NativeBattleModuleSound(uint Sound, uint Flags, NativeBattl
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<byte> SelectedOgg { get; init; }
 
+    internal NativeBattleModuleSound ResolvePan(NativeBattleCameraProjection? projection)
+    {
+        //5013A0's stereo path projects its point through5011B0 before46B2A0; explicit501740 pans already own that operand.
+        if (Pan.HasValue || RawPan.HasValue)
+        {
+            return this;
+        }
+        if (Anchor is not { } anchor)
+        {
+            return this;
+        }
+        NativeBattleCameraProjection camera = projection ?? throw new NotSupportedException("Native5011B0 sound requires its current camera projection.");
+        return this with { Pan = camera.ReadPan(new(anchor.X, anchor.Y, anchor.Z)) };
+    }
+
     public static void ValidateSelectedOgg(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length is < 58 or > 256 * 1024 || !bytes.StartsWith("OggS"u8) || bytes[4] != 0 ||

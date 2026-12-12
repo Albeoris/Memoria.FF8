@@ -83,9 +83,6 @@ public sealed partial class BattlePresentationProcess
 
     private void PublishNativeModuleSound(uint sound, uint flags, NativeBattleModuleAnchor anchor, string? actorId = null)
     {
-        //501160 clears the3D-mode switch;5017A0 then uses5011B0's current camera projection before46B2A0.
-        NativeBattleCameraProjection projection = NativeCamera?.Projection ?? throw new NotSupportedException("Native5017A0 sound requires its actual5011B0 camera projection.");
-        byte pan = projection.ReadPan(new(anchor.X, anchor.Y, anchor.Z));
-        PublishNativeModuleSound(new(sound, flags, anchor) { Pan = pan }, actorId);
+        PublishNativeModuleSound(new(sound, flags, anchor), actorId);
     }
 }

@@ -23,12 +23,16 @@ public sealed class StatusEffectAudioTests(InstalledBattleResourceFixture fixtur
     {
         string directory = TestResources.GameDirectory;
         using GameAssets game = new(directory, resources: fixture.Host.Resources);
-        uint expectedSound = effect switch
+        uint[] expectedSounds = effect switch
         {
-            111 => game.ReadNativeAuraResources().Sound,
-            121 => game.ReadNativeBlindResources().Sound,
-            122 => game.ReadNativeStatusMagicResources(effect).Sound,
-            145 => game.ReadNativeSleep145Resources().Sound,
+            106 => [game.ReadNativeReflectResources().Sound],
+            109 => [game.ReadNativeDispel109Resources().Sound],
+            111 => [game.ReadNativeAuraResources().Sound],
+            114 => [game.ReadNativeZombieResources().Sound],
+            121 => [game.ReadNativeBlindResources().Sound],
+            122 => [game.ReadNativeStatusMagicResources(effect).Sound],
+            145 => [game.ReadNativeSleep145Resources().Sound],
+            146 => [game.ReadNativeTornado146Resources().WindSound, game.ReadNativeTornado146Resources().LandSound],
             _ => throw new InvalidOperationException()
         };
         GameSession session = GameWorld.CreateColdProcess(directory);
@@ -36,7 +40,7 @@ public sealed class StatusEffectAudioTests(InstalledBattleResourceFixture fixtur
         using GameWorld world = new(session, directory, resources: fixture.Host.Resources, sharedAssets: game, modelOverrides: fixture.Host);
         using BattleAssets assets = new(directory, game.Resources, fixture.Host);
         BattleSession battle;
-        if (ordinaryCast)
+        if (ordinaryCast || effect == 109)
         {
             BattleDefinition original = NativeBattleTestDefinitions.CreateTargetGuardianDefinition(game, assets, 3, 95, out NativeBattleGraphicsDefinition graphics);
             BattleActionDefinition magic = selectedAction ?? assets.ActionDefinitions.Single(action => action.Ability == BattleAbility.Magic && action.NativeAction?.MagicId == effect);
@@ -49,12 +53,46 @@ public sealed class StatusEffectAudioTests(InstalledBattleResourceFixture fixtur
             }
             Assert.True(battle.NativeEntryReady);
             battle.QueueAction("party", "enemy", magic.Ability, magic.Id);
+            if (!ordinaryCast)
+            {
+                for (int callback = 0; callback < 1000 && battle.Presentation!.Graphics.OriginalEffect is not { RequestedEffect: 109, ReturnedDescriptor: > 0 }; callback++)
+                {
+                    battle.Tick();
+                }
+                Assert.True(battle.Presentation!.Graphics.OriginalEffect is { RequestedEffect: 109, ReturnedDescriptor: > 0 });
+                Assert.DoesNotContain(battle.Presentation.LastStep.Sounds, sound => expectedSounds.Contains(sound.Sound));
+                battle = battle.ForkForContinuation();
+                TestContext.Current.TestOutputHelper!.WriteLine($"Dispel component retained its authentic {magic.Ability} action {magic.Id} entry and caller context before the first sound.");
+            }
         }
         else
         {
             battle = NativeBattleComponentSourceTests.PrepareComponentSource(world, NativeBattleComponentSourceTests.CreateComponentRequest(effect));
         }
-        AssertStatusSound(battle, expectedSound, directory);
+        AssertStatusSound(battle, expectedSounds, directory, true);
+    }
+
+    [Theory]
+    [InlineData((ushort)106, false)]
+    [InlineData((ushort)109, false)]
+    [InlineData((ushort)114, false)]
+    [InlineData((ushort)146, false)]
+    [InlineData((ushort)106, true)]
+    [InlineData((ushort)109, true)]
+    [InlineData((ushort)114, true)]
+    [InlineData((ushort)146, true)]
+    public void InstalledPositionalEffectAudioReachesOutput(ushort effect, bool ordinaryCast)
+    {
+        BattleActionDefinition? action = null;
+        if (ordinaryCast)
+        {
+            using BattleAssets assets = new(TestResources.GameDirectory, fixture.Host.Resources, fixture.Host);
+            action = assets.ActionDefinitions.FirstOrDefault(action => action.Ability == BattleAbility.Magic && action.NativeAction?.MagicId == effect)
+                ?? assets.ActionDefinitions.FirstOrDefault(action => action.Ability == BattleAbility.Item && action.NativeAction?.MagicId == effect);
+            Assert.NotNull(action);
+            TestContext.Current.TestOutputHelper!.WriteLine($"Selected positional {action.Ability} action {action.Id} ({action.Name}) uses graphics {effect}.");
+        }
+        VerifyStatusEffectAudio(effect, ordinaryCast, action);
     }
 
     [Theory]
@@ -75,13 +113,13 @@ public sealed class StatusEffectAudioTests(InstalledBattleResourceFixture fixtur
         VerifyStatusEffectAudio(aura.NativeAction.MagicId, true, aura);
     }
 
-    private static void AssertStatusSound(BattleSession battle, uint expectedSound, string directory)
+    private static void AssertStatusSound(BattleSession battle, IReadOnlyList<uint> expectedSounds, string directory, bool requireAll)
     {
         BattleSession restored = battle.ForkForContinuation();
         List<NativeBattleModuleSound> restoredSounds = [];
         BattleAudioPresentation restoredAudio = BattleAudioTestOutput.Create(sound =>
         {
-            if (sound.Sound == expectedSound)
+            if (expectedSounds.Contains(sound.Sound))
             {
                 restoredSounds.Add(sound);
             }
@@ -92,7 +130,7 @@ public sealed class StatusEffectAudioTests(InstalledBattleResourceFixture fixtur
         List<NativeBattleModuleSound> sounds = [];
         BattleAudioPresentation audio = BattleAudioTestOutput.Create(sound =>
         {
-            if (sound.Sound != expectedSound)
+            if (!expectedSounds.Contains(sound.Sound))
             {
                 return;
             }
@@ -115,7 +153,15 @@ public sealed class StatusEffectAudioTests(InstalledBattleResourceFixture fixtur
                 break;
             }
         }
-        Assert.Single(sounds);
+        Assert.NotEmpty(sounds);
+        if (expectedSounds.Count == 1)
+        {
+            Assert.Single(sounds);
+        }
+        if (requireAll)
+        {
+            Assert.All(expectedSounds, sound => Assert.Contains(sounds, published => published.Sound == sound));
+        }
         Assert.Equal(sounds, restoredSounds);
         Assert.Null(battle.ActiveAction);
         Assert.Equal(0u, battle.Presentation!.Graphics.OriginalEffect!.ReturnedDescriptor);
@@ -123,8 +169,13 @@ public sealed class StatusEffectAudioTests(InstalledBattleResourceFixture fixtur
         mixer.Render(samples);
         Assert.True(samples.Count(sample => sample != 0) > 100);
         Assert.True(samples.Sum(sample => (double)sample * sample) > 1_000_000);
+        if (expectedSounds.Count != 1)
+        {
+            Assert.All(sounds, sound => Assert.NotEmpty(PcmAudioDecoder.ReadSample(directory, EventEngine.MapGlobalSoundSample(sound.Sound)).Bytes));
+            return;
+        }
         NativeBattleModuleSound heard = sounds[0];
-        PcmAudio pcm = PcmAudioDecoder.ReadSample(directory, EventEngine.MapGlobalSoundSample(expectedSound));
+        PcmAudio pcm = PcmAudioDecoder.ReadSample(directory, EventEngine.MapGlobalSoundSample(heard.Sound));
         NativeMusicCatalog catalog = new(directory);
         PcmMixer reference = new();
         using PcmMixer.Voice expected = reference.Create(pcm.Bytes, pcm.SampleRate, pcm.Channels);
@@ -135,6 +186,8 @@ public sealed class StatusEffectAudioTests(InstalledBattleResourceFixture fixtur
         reference.Render(expectedSamples);
         Assert.Equal(expectedSamples, samples);
     }
+
+    private static void AssertStatusSound(BattleSession battle, uint expectedSound, string directory) => AssertStatusSound(battle, [expectedSound], directory, true);
 
     [Theory]
     [InlineData(false)]

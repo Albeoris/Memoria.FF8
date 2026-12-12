@@ -94,6 +94,27 @@ public sealed class NativeBattleHostedAudioReceiptsTests
         Assert.Null(request.Allocation);
     }
 
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void HostedAnchorOnlySoundReachesItsReceiptWithTheCurrentCameraPan()
+    {
+        NativeBattleModelLifecycleServices services = new([]);
+        BattlePresentationProcess process = Fixture(services);
+        NativeBattleCameraProjection projection = new(new([4096, 0, 0, 0, 4096, 0, 0, 0, 4096], -100, 0, 4096, 4096), 216, 20, 108);
+        NativeBattleHostedTestFixture.SetProperty(process, nameof(BattlePresentationProcess.NativeCamera), NativeBattleCameraState.FromColdProcess() with { Projection = projection });
+        NativeBattleModuleSound source = new(123, 0x101, new(100, 0, 0, 123)) { Volume = 47 };
+        PublishSound.Invoke(process, [source, "ally", null]);
+        NativeBattlePresentationSoundCommitted receipt = Assert.IsType<NativeBattlePresentationSoundCommitted>(Assert.Single(services.ReadOrderedReceipts()));
+        Assert.Equal((byte)128, receipt.Sound.Pan);
+        Assert.Equal(source.Anchor, receipt.Sound.Anchor);
+        Assert.Equal(source.Sound, receipt.Sound.Sound);
+        Assert.Equal(source.Flags, receipt.Sound.Flags);
+        Assert.Equal(source.Volume, receipt.Sound.Volume);
+        Assert.NotNull(receipt.Sound.Allocation);
+        Assert.Null(source.Pan);
+        Assert.Equal(receipt.Sound, Assert.Single(process.ReadAndClearHostedPresentationFrameOutputs().Sounds));
+    }
+
     private static BattlePresentationProcess Fixture(NativeBattleModelLifecycleServices? services = null)
     {
         NativeGlobalSoundProcess sound = NativeGlobalSoundProcess.FromBufferlessColdProcess() with { MusicPlayback = new(63, 42, 17, 3) };
