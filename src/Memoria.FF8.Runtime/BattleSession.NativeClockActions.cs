@@ -31,12 +31,17 @@ public sealed partial class BattleSession
 
     internal static bool UsesNativeOrdinaryCompletion(BattleActionPresentation action)
     {
-        if (action.ExpandedAiCallback is { } callback)
-        {
-            return callback.Stage == 1;
-        }
-        return action.NativeAiCallbackStage == 1 || action.NativeAiCallbackStage is null &&
-            action.NativePlayerReaction is null && action.NativeQueuedCommand is not (0 or 246 or 247);
+        return UsesNativeOrdinaryCompletion(action.ExpandedAiCallback, action.NativeAiCallbackStage, action.NativePlayerReaction, action.NativeQueuedCommand);
+    }
+
+    private static bool UsesNativeOrdinaryCompletion(BattleAttackCommand command)
+    {
+        return UsesNativeOrdinaryCompletion(command.ExpandedAiCallback, command.NativeAiCallbackStage, command.NativePlayerReaction, command.NativeQueuedCommand);
+    }
+
+    private static bool UsesNativeOrdinaryCompletion(BattleExpandedAiCallbackRequest? callback, byte? stage, BattleNativePlayerReaction? reaction, byte? command)
+    {
+        return callback is not null ? callback.Stage == 1 : stage == 1 || stage is null && reaction is null && command is not (0 or 246 or 247);
     }
 
     private void CompleteExpandedHostedEventGauge(BattleActionPresentation action)

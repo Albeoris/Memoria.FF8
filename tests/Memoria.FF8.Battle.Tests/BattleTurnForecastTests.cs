@@ -3,6 +3,7 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Battle.Tests;
 
+[Trait("Category", "GameplayRegression")]
 public sealed class BattleTurnForecastTests
 {
     [Fact]
@@ -113,6 +114,29 @@ public sealed class BattleTurnForecastTests
         // frozen needs 6000 gain (2000 held + 4000 gauge) = 15 polls, then 10 per turn; other fills at 14 and 28.
         Assert.Equal(["other", "frozen", "frozen"], turns.Select(turn => turn.ActorId));
         Assert.Equal([14L, 15, 25], turns.Select(turn => turn.PollsUntil));
+    }
+
+    [Fact]
+    public void EnemySlotOrderOverridesParticipantEnumerationOrder()
+    {
+        ImmutableArray<BattleTurnForecastEntry> turns = BattleTurnForecaster.Forecast(
+        [
+            new("slot2", false, 3000, 4000, 100, false) { TurnOrder = 2 },
+            new("slot0", false, 3000, 4000, 100, false) { TurnOrder = 0 }
+        ], 2);
+        Assert.Equal(["slot0", "slot2"], turns.Select(turn => turn.ActorId));
+    }
+
+    [Fact]
+    public void QueuedSummonPrecedesNewSamePollCommands()
+    {
+        ImmutableArray<BattleTurnForecastEntry> turns = BattleTurnForecaster.Forecast(
+        [
+            new("enemy", false, 4000, 4000, 100, true),
+            new("caster", true, 4000, 4000, 100, false, SummonPolls: 0) { SummonQueued = true }
+        ], 3);
+        Assert.Equal(["caster", "enemy", "enemy"], turns.Select(turn => turn.ActorId));
+        Assert.Equal([0L, 0L, 40L], turns.Select(turn => turn.PollsUntil));
     }
 
     [Fact]

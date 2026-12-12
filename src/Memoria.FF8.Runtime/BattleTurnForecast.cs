@@ -13,21 +13,30 @@ public sealed record BattleTurnForecastEntry(string ActorId, bool IsPlayer, Batt
 
 /// <summary>
 /// Forecast input for one participant. <paramref name="Gain"/> is the raw gauge gain per poll (0 when the gauge cannot fill).
-/// <paramref name="SummonPolls"/> is set while the participant charges a GF; its gauge stays empty until the summon resolves.
+/// <paramref name="SummonPolls"/> is set while the participant charges a GF; ordinary completion resets its gauge.
 /// <paramref name="HeldGain"/> is gain a hold (such as a rear-facing freeze) consumes before the gauge resumes filling.
 /// </summary>
-public sealed record BattleTurnForecastParticipant(string ActorId, bool IsPlayer, int Current, int Maximum, int Gain, bool Ready, long? SummonPolls = null, int? GuardianForceId = null, int HeldGain = 0);
+public sealed record BattleTurnForecastParticipant(string ActorId, bool IsPlayer, int Current, int Maximum, int Gain, bool Ready, long? SummonPolls = null, int? GuardianForceId = null, int HeldGain = 0)
+{
+    public int? AutomaticCommandOrder { get; init; }
+    public int TurnOrder { get; init; }
+    public int SummonOrder { get; init; }
+    public bool SummonQueued { get; init; }
+}
 
 /// <summary>
 /// Order of events that land on the same native poll. The poll registers full enemy gauges, whose AI callbacks
 /// (4847B0) are queued before the script task pass that publishes a completed GF charge; a party member who becomes
-/// ready on that poll still has to choose a command, so it acts after both.
+/// ready on that poll still has to choose a command, so it acts after both. Compelled party commands are
+/// dispatched before enemy callbacks; Angel Wing dispatch precedes the other compelled commands.
 /// </summary>
 public static class NativeBattleSamePollOrder
 {
-    public const int EnemyTurn = 0;
-    public const int GuardianForce = 1;
-    public const int PartyTurn = 2;
+    public const int AngelWingTurn = 0;
+    public const int CompelledTurn = 1;
+    public const int EnemyTurn = 2;
+    public const int GuardianForce = 3;
+    public const int PartyTurn = 4;
 
     public static int Rank(bool isPlayer, BattleTurnForecastKind kind)
     {
@@ -79,8 +88,9 @@ public static class BattleTurnForecaster
             int selected = -1;
             for (int index = 0; index < participants.Count; index++)
             {
-                // Same-poll events follow NativeBattleSamePollOrder; equal ranks keep combatant order.
-                if (next[index] is long candidate && (selected < 0 || candidate < next[selected]!.Value || candidate == next[selected]!.Value && Rank(index) < Rank(selected)))
+                // Existing FIFO summons precede new events. New same-poll events follow the scheduler passes and each pass
+                // retains its own ordering (party order, enemy slot order or cast submission order).
+                if (next[index] is long candidate && (selected < 0 || candidate < next[selected]!.Value || candidate == next[selected]!.Value && (Rank(index) < Rank(selected) || Rank(index) == Rank(selected) && Order(index) < Order(selected))))
                 {
                     selected = index;
                 }
@@ -105,7 +115,9 @@ public static class BattleTurnForecaster
         }
         return result.ToImmutable();
 
-        int Rank(int index) => NativeBattleSamePollOrder.Rank(participants[index].IsPlayer, summonPending[index] ? BattleTurnForecastKind.GuardianForce : BattleTurnForecastKind.Turn);
+        int Rank(int index) => summonPending[index] ? participants[index].SummonQueued ? -1 : NativeBattleSamePollOrder.GuardianForce : participants[index].AutomaticCommandOrder ?? NativeBattleSamePollOrder.Rank(participants[index].IsPlayer, BattleTurnForecastKind.Turn);
+
+        int Order(int index) => summonPending[index] ? participants[index].SummonOrder : participants[index].TurnOrder;
     }
 
     public static long PollsToFill(int remaining, int gain)
@@ -120,7 +132,11 @@ public static class BattleTurnForecaster
 
 public sealed partial class BattleSession
 {
-    /// <summary>Predicts the next <paramref name="count"/> turns from the live native gauges. Empty when no native clock is available.</summary>
+    /// <summary>
+    /// Predicts the next <paramref name="count"/> turns from live native gauges, including queued GF invocations.
+    /// The action currently executing is omitted; its ordinary completion resets the gauge before its next turn.
+    /// Empty when no native clock is available.
+    /// </summary>
     public ImmutableArray<BattleTurnForecastEntry> ForecastTurnOrder(int count)
     {
         if (count <= 0 || Outcome != BattleOutcome.Active || definition.NativeClockRules is not { } rules)
@@ -145,6 +161,18 @@ public sealed partial class BattleSession
                 int heldGain = actor.NativeRearFacingFreeze is { Remaining: > 0 } freeze && (battleStatuses & NativeRearFacingRule.Status) != 0 ? freeze.Remaining : 0;
                 long? summonPolls = null;
                 int? guardianForceId = null;
+                int summonOrder = 0;
+                // Submitted actions are already owned by the action FIFO. Ordinary completion clears even a gauge
+                // which filled during a long GF charge; the currently executing action is omitted from this list.
+                bool resetsGauge = ActiveAction is { } active && active.ActorId == actor.Id && UsesNativeOrdinaryCompletion(active) ||
+                    actions.Any(command => command.ActorId == actor.Id && UsesNativeOrdinaryCompletion(command));
+                BattleAttackCommand? queuedSummon = actions.FirstOrDefault(command => command.ActorId == actor.Id && command.Ability == BattleAbility.GuardianForce && command.GuardianFormInvocation is null);
+                if (queuedSummon is not null)
+                {
+                    summonPolls = 0;
+                    guardianForceId = queuedSummon.ActionId;
+                    summonOrder = Array.IndexOf(actions.ToArray(), queuedSummon);
+                }
                 if (guardianForceCasts.TryGetValue(actor.Id, out BattleGuardianForceCast? cast) && (battleStatuses & 0x80000000) != 0)
                 {
                     bool alive = guardianForces.GetValueOrDefault(cast.Command.ActionId) is { HitPoints: > 0 };
@@ -155,8 +183,15 @@ public sealed partial class BattleSession
                     }
                     summonPolls = BattleTurnForecaster.PollsToFill(cast.RemainingTicks, decrement);
                     guardianForceId = cast.Command.ActionId;
+                    summonOrder = Array.IndexOf(guardianForceCasts.Keys.ToArray(), actor.Id);
                 }
-                participants.Add(new(actor.Id, actor.IsPlayer, gauge.Current, gauge.Maximum, gain, actor.IsReady, summonPolls, guardianForceId, heldGain));
+                participants.Add(new(actor.Id, actor.IsPlayer, resetsGauge ? 0 : gauge.Current, gauge.Maximum, gain, !resetsGauge && actor.IsReady, summonPolls, guardianForceId, heldGain)
+                {
+                    AutomaticCommandOrder = RequiresNativeCompelledCommand(actor) ? HasNativeAngelWing(actor) ? NativeBattleSamePollOrder.AngelWingTurn : NativeBattleSamePollOrder.CompelledTurn : null,
+                    TurnOrder = actor.IsPlayer ? allies.IndexOf(actor) : actor.Slot?.Position ?? int.MaxValue,
+                    SummonOrder = summonOrder,
+                    SummonQueued = queuedSummon is not null
+                });
             }
         }
         catch (NotSupportedException)
