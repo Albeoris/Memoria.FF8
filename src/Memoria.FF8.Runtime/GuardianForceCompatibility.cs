@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Memoria.FF8.Runtime;
 
@@ -193,21 +192,12 @@ public sealed partial class GameSession
         {
             return state;
         }
-        static JsonElement? Update(JsonElement? checkpoint, NativeCharacterVitals vitals)
-        {
-            if (checkpoint is not { ValueKind: JsonValueKind.Object } element || !element.TryGetProperty("CharacterVitals", out _))
-            {
-                return checkpoint;
-            }
-            JsonObject json = JsonNode.Parse(element.GetRawText())!.AsObject();
-            json["CharacterVitals"] = JsonSerializer.SerializeToNode(vitals);
-            return JsonSerializer.SerializeToElement(json);
-        }
+        var checkpoints = UpdateCharacterVitalsCheckpoints(state, normalized);
         return state with
         {
             CharacterVitals = normalized,
-            EventState = Update(state.EventState, normalized),
-            DepartingFieldState = Update(state.DepartingFieldState, normalized)
+            EventState = checkpoints.EventState,
+            DepartingFieldState = checkpoints.DepartingFieldState
         };
     }
 }

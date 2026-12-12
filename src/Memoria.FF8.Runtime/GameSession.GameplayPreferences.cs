@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Memoria.FF8.Runtime;
 
@@ -176,16 +175,7 @@ public sealed partial class GameSession
     private void PublishMagicVitals(NativeCharacterVitals vitals)
     {
         vitals.Validate();
-        static JsonElement? Update(JsonElement? checkpoint, NativeCharacterVitals current)
-        {
-            if (checkpoint is not { ValueKind: JsonValueKind.Object } element || !element.TryGetProperty("CharacterVitals", out _))
-            {
-                return checkpoint;
-            }
-            JsonObject json = JsonNode.Parse(element.GetRawText())!.AsObject();
-            json["CharacterVitals"] = JsonSerializer.SerializeToNode(current);
-            return JsonSerializer.SerializeToElement(json);
-        }
-        State = State with { CharacterVitals = vitals.DeepCopy(), EventState = Update(State.EventState, vitals), DepartingFieldState = Update(State.DepartingFieldState, vitals), SavedBattleFlags = SynchronizeSavedBattleFlags(vitals) };
+        var checkpoints = UpdateCharacterVitalsCheckpoints(State, vitals);
+        State = State with { CharacterVitals = vitals.DeepCopy(), EventState = checkpoints.EventState, DepartingFieldState = checkpoints.DepartingFieldState, SavedBattleFlags = SynchronizeSavedBattleFlags(vitals) };
     }
 }
