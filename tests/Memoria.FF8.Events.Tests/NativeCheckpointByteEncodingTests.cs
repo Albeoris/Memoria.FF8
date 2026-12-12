@@ -42,7 +42,8 @@ internal static partial class Program
 
         var host = Create();
         NativeBattleFileStaging working = host.Session.CurrentNativeBattleMemory!.FileStaging!;
-        uint address = checked((uint)working.KnownExtentEnd);
+        // Unknown cursor words still belong to the registered instance allocation.
+        uint address = checked((uint)Math.Max(working.KnownExtentEnd, host.Engine.Scene.NativeFieldRegistration!.EndAddress));
         byte[] original = [0, 255, 17, 42];
         working.Write(address, original);
         JsonElement compact = host.Engine.Capture();

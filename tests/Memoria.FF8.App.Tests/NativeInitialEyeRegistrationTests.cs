@@ -53,7 +53,7 @@ public sealed class NativeInitialEyeRegistrationTests
     [Fact]
     public void FieldEyeCallbacksKeepTheSharedVramPublicationDuringMovie()
     {
-        GameSession session = GameSession.CreateColdProcess();
+        GameSession session = GameWorld.CreateColdProcess(TestResources.GameDirectory);
         session.StartNewGame();
         using GameWorld world = new(session, TestResources.GameDirectory);
         for (int action = 0; action < 6000; action++)
@@ -101,7 +101,7 @@ public sealed class NativeInitialEyeRegistrationTests
     [InlineData(1)]
     public void Battle_save_validation_preserves_current_memory_and_crt_while_restoring_frozen_field_eyes(int slot)
     {
-        GameSession session = GameSession.CreateColdProcess();
+        GameSession session = GameWorld.CreateColdProcess(TestResources.GameDirectory);
         session.StartNewGame();
         using GameWorld world = new(session, TestResources.GameDirectory);
         world.EnsureField();
@@ -136,7 +136,7 @@ public sealed class NativeInitialEyeRegistrationTests
                 ReadNativeModelParts = model => field.Models[model].NativeParts,
                 InitInputAxisDirection = field.Information!.ControlDirection
             };
-            engine.LoadField(field.Id, field.Jsm, field.Messages, nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En, restoringCheckpoint: true);
+            engine.LoadField(field.Id, field.Jsm, field.Messages, nativeRuntimeProfile: world.Events.NativeRuntimeProfile, restoringCheckpoint: true);
             engine.Restore(owner.State.EventState!.Value);
             return engine;
         }
@@ -172,7 +172,7 @@ public sealed class NativeInitialEyeRegistrationTests
     [Fact]
     public void Original_new_game_field_registers_actual_models_and_restores_eye_owners_without_advancing_rng()
     {
-        GameSession session = GameSession.CreateColdProcess();
+        GameSession session = GameWorld.CreateColdProcess(TestResources.GameDirectory);
         session.StartNewGame();
         using GameWorld world = new(session, TestResources.GameDirectory);
         world.EnsureField();
@@ -187,11 +187,11 @@ public sealed class NativeInitialEyeRegistrationTests
         JsonElement currentCheckpoint = world.Events.Capture();
         NativeFieldEyeProcess currentProcess = JsonSerializer.Deserialize<NativeFieldEyeProcess>(currentCheckpoint.GetProperty("Scene").GetProperty("NativeEyeProcess"))!;
         currentProcess.Validate(registration);
-        Assert.Equal(JsonSerializer.Serialize(session.CaptureNativeFieldMemory()), JsonSerializer.Serialize(currentProcess.Memory));
+        Assert.Equal(JsonSerializer.Serialize(session.CaptureNativeFieldMemory()), JsonSerializer.Serialize(currentProcess.CaptureSnapshot().Memory));
         Assert.Equal(process.CrtRandom, currentProcess.CrtRandom);
         Assert.Equal(currentProcess.CrtRandom, session.State.CrtRandom);
         session.SetEventState(currentCheckpoint);
-        GameState snapshot = JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State))!;
+        GameState snapshot = JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.PrepareSnapshot()))!;
         using GameWorld restored = new(new GameSession(snapshot), TestResources.GameDirectory);
         restored.EnsureField();
         Assert.True(JsonElement.DeepEquals(world.Events.Capture(), restored.Events.Capture()));
@@ -204,7 +204,7 @@ public sealed class NativeInitialEyeRegistrationTests
     [Fact]
     public void Dormant_original_field_retains_cached_registration_without_replacing_current_field_crt()
     {
-        GameSession session = GameSession.CreateColdProcess();
+        GameSession session = GameWorld.CreateColdProcess(TestResources.GameDirectory);
         session.StartNewGame();
         using GameWorld world = new(session, TestResources.GameDirectory);
         world.EnsureField();
@@ -225,7 +225,7 @@ public sealed class NativeInitialEyeRegistrationTests
             ReadNativeModelParts = model => field.Models[model].NativeParts,
             InitInputAxisDirection = field.Information!.ControlDirection
         };
-        dormant.LoadField(74, field.Jsm, field.Messages, nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En, restoringCheckpoint: true);
+        dormant.LoadField(74, field.Jsm, field.Messages, nativeRuntimeProfile: world.Events.NativeRuntimeProfile, restoringCheckpoint: true);
         GameState before = session.State;
         NativeBattleRetainedMemory memory = session.CurrentNativeBattleMemory!;
         dormant.RestoreFieldState(frozen);
