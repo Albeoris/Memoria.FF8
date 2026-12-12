@@ -92,6 +92,10 @@ public sealed partial class MenuController
 
     private UiElement BuildSecondaryShop()
     {
+        if (ScreenId == "shop-purchase")
+        {
+            return BuildShopPurchase();
+        }
         if (ScreenId == "shop-junk")
         {
             return BuildWeaponShop();

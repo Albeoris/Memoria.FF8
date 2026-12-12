@@ -41,6 +41,7 @@ public sealed partial class MenuController
         _liveProvider = liveProvider;
         _liveAction = liveAction;
         MenuCatalog.Register(this);
+        RegisterShopPurchaseScreen();
         RegisterFontPickerScreen();
         RegisterAppearanceEditor();
         RegisterQuickSaveRetentionScreen();
@@ -393,6 +394,10 @@ public sealed partial class MenuController
     public void Navigate(MenuInput input)
     {
         if (!IsOpen || IsCapturingControls)
+        {
+            return;
+        }
+        if (NavigateShopPurchase(input))
         {
             return;
         }
@@ -1100,6 +1105,10 @@ public sealed partial class MenuController
     public void Execute(MenuAction action)
     {
         _view = null;
+        if (ExecuteShopPurchaseAction(action))
+        {
+            return;
+        }
         if (RejectUnavailableChocoboWorldMode(action))
         {
             return;
@@ -1772,11 +1781,11 @@ public sealed partial class MenuController
                 var shopItem = data.Items.FirstOrDefault(i => i.Id == action.SubjectId);
                 if (shopItem != null && shopItem.Price.HasValue && data.Currency.HasValue)
                 {
-                    if (action.Kind == "shop-buy" && data.Currency >= shopItem.Price)
+                    if (action.Kind == "shop-buy" && int.TryParse(action.Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int quantity) && quantity > 0 && quantity <= ShopPurchaseMaximum(shopItem))
                     {
-                        data.Currency -= shopItem.Price;
-                        shopItem.Quantity++;
-                        SetSystemMessage(() => FormatSystemText("ui.applydemo.message.fixture.bought.one", "Fixture bought one {0}.", shopItem.Name));
+                        data.Currency -= (long)shopItem.Price * quantity;
+                        shopItem.Quantity += quantity;
+                        SetSystemMessage(() => FormatSystemText("shop.purchase.demo-bought", "Fixture bought {0} {1}.", quantity, shopItem.Name));
                     }
                     else if (action.Kind == "shop-sell" && shopItem.Quantity > 0)
                     {

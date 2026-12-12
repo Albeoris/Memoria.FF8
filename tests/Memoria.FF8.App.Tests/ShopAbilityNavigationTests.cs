@@ -72,6 +72,8 @@ public sealed class ShopAbilityNavigationTests
         controller.Navigate(MenuInput.Confirm);
         Assert.Equal("shop-buy", controller.ScreenId);
         controller.Navigate(MenuInput.Confirm);
+        Assert.Equal("shop-purchase", controller.ScreenId);
+        controller.Navigate(MenuInput.Confirm);
         controller.Back();
         Assert.Equal("shop", controller.ScreenId);
         controller.Back();

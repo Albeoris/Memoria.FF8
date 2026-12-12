@@ -1,0 +1,18 @@
+id	en	fr	de	it	es	ja	ru
+screen.shop-purchase.title	Shop · Buy	Boutique · Acheter	Laden · Kaufen	Negozio · Compra	Tienda · Comprar	ショップ・購入	Магазин · Покупка
+screen.shop-purchase.help	Choose a quantity, then confirm the purchase.	Choisissez la quantité, puis confirmez l'achat.	Wähle die Anzahl und bestätige den Kauf.	Scegli la quantità, poi conferma l'acquisto.	Elige la cantidad y confirma la compra.	数量を選んで購入を決定します。	Выберите количество и подтвердите покупку.
+shop.purchase.choose-quantity	Choose how many {0} to buy.	Choisissez combien de {0} acheter.	Wähle, wie viele {0} du kaufen möchtest.	Scegli quanti {0} comprare.	Elige cuántos {0} comprar.	{0}の購入数を選びます。	Выберите количество: {0}.
+shop.purchase.quantity	Quantity   {0}	Quantité   {0}	Anzahl   {0}	Quantità   {0}	Cantidad   {0}	数量   {0}	Количество   {0}
+shop.purchase.quantity-help	{0}/{1}: one. {2}/{3}: ten.	{0}/{1} : un. {2}/{3} : dix.	{0}/{1}: eins. {2}/{3}: zehn.	{0}/{1}: uno. {2}/{3}: dieci.	{0}/{1}: uno. {2}/{3}: diez.	{0}/{1}：1個ずつ。{2}/{3}：10個ずつ。	{0}/{1}: по одному. {2}/{3}: по десять.
+shop.purchase.quantity-label	Quantity	Quantité	Anzahl	Quantità	Cantidad	数量	Количество
+shop.purchase.confirm	Buy	Acheter	Kaufen	Compra	Comprar	購入	Купить
+shop.purchase.confirm-help	Buy the selected quantity.	Achetez la quantité choisie.	Kaufe die gewählte Anzahl.	Compra la quantità scelta.	Compra la cantidad elegida.	選んだ数量を購入します。	Купить выбранное количество.
+shop.purchase.cancel	Cancel	Annuler	Abbrechen	Annulla	Cancelar	キャンセル	Отмена
+shop.purchase.cancel-help	Return without buying.	Revenir sans acheter.	Ohne Kauf zurückkehren.	Torna senza comprare.	Volver sin comprar.	購入せずに戻ります。	Вернуться без покупки.
+shop.purchase.unit-price	Unit price: {0} G	Prix unitaire : {0} G	Stückpreis: {0} G	Prezzo unitario: {0} G	Precio unitario: {0} G	単価：{0} G	Цена за штуку: {0} G
+shop.purchase.total	Total: {0} G	Total : {0} G	Gesamt: {0} G	Totale: {0} G	Total: {0} G	合計：{0} G	Итого: {0} G
+shop.purchase.owned	Owned	Possédés	Besitz	Posseduti	En posesión	所持数	В наличии
+shop.purchase.maximum	Can buy: {0}	Achat possible : {0}	Kaufbar: {0}	Acquistabili: {0}	Puedes comprar: {0}	購入可能数：{0}	Можно купить: {0}
+shop.purchase.balance	Gil: {0} G	Gils : {0} G	Gil: {0} G	Guil: {0} G	Guiles: {0} G	ギル：{0} G	Гил: {0} G
+shop.purchase.changed	The available quantity or price changed. Review the purchase.	La quantité disponible ou le prix a changé. Vérifiez l'achat.	Verfügbare Anzahl oder Preis geändert. Prüfe den Kauf.	La quantità disponibile o il prezzo è cambiato. Controlla l'acquisto.	La cantidad disponible o el precio ha cambiado. Revisa la compra.	購入可能数または価格が変わりました。内容を確認してください。	Доступное количество или цена изменились. Проверьте покупку.
+shop.purchase.demo-bought	Fixture bought {0} {1}.	Achat de démonstration : {0} {1}.	Demo kaufte {0} {1}.	Acquisto dimostrativo: {0} {1}.	Compra de prueba: {0} {1}.	デモで{1}を{0}個購入しました。	В демонстрации куплено: {0} {1}.

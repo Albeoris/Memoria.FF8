@@ -485,7 +485,7 @@ internal sealed partial class Ff7Scene
                 {
                     Navigate(menuInput.MenuPage < 0 ? MenuInput.PageUp : MenuInput.PageDown);
                 }
-                if ((ReferenceEquals(menu, guestPlayerMenu) || menu.IsModManager) && sharedInput.UiCharacterPage != 0)
+                if ((ReferenceEquals(menu, guestPlayerMenu) || menu.IsModManager || menu.ScreenId == "shop-purchase") && sharedInput.UiCharacterPage != 0)
                 {
                     Navigate(sharedInput.UiCharacterPage < 0 ? MenuInput.PageLeft : MenuInput.PageRight);
                 }

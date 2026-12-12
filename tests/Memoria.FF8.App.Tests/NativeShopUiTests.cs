@@ -73,6 +73,9 @@ public sealed class NativeShopUiTests
         }
         Assert.NotNull(controller.BuildView());
         controller.Navigate(MenuInput.Confirm);
+        Assert.Equal("shop-purchase", controller.ScreenId);
+        Assert.Empty(inputs);
+        controller.Navigate(MenuInput.Confirm);
         PlayerAction purchase = Assert.Single(inputs);
         Assert.Equal(PlayerActionKind.BuyShopItem, purchase.Kind);
         Assert.Equal(191, purchase.Value);

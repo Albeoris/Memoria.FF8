@@ -139,7 +139,7 @@ public sealed class MenuNavigationOwnershipTests
         Assert.NotEqual(afterFreshPress, route.Menu.SelectedIndex);
     }
 
-    private sealed class HostRoute : IDisposable
+    internal sealed class HostRoute : IDisposable
     {
         private const BindingFlags Members = BindingFlags.Instance | BindingFlags.NonPublic;
         private readonly string directory = Path.Combine(Path.GetTempPath(), "memoria-menu-owner-" + Guid.NewGuid().ToString("N"));
@@ -155,18 +155,22 @@ public sealed class MenuNavigationOwnershipTests
 
         internal MenuController Menu { get; }
 
-        internal HostRoute(bool ff7, bool controller)
+        internal HostRoute(bool ff7, bool controller, MenuData? suppliedData = null, Action<MenuAction>? apply = null)
         {
             this.controller = controller;
-            MenuData data = new();
-            data.Characters.Add(new() { Id = "character-0", NativeId = 0, Name = "First", InParty = true, CurrentHp = 100, MaximumHp = 100 });
-            data.Characters.Add(new() { Id = "character-1", NativeId = 1, Name = "Second", InParty = true, CurrentHp = 100, MaximumHp = 100 });
-            data.Items.Add(new() { Id = "potion", Name = "Potion", Quantity = 6, NativeFieldUseSupported = true });
-            data.Items.Add(new() { Id = "antidote", Name = "Antidote", Quantity = 6, NativeFieldUseSupported = true });
+            MenuData data = suppliedData ?? new();
+            if (suppliedData is null)
+            {
+                data.Characters.Add(new() { Id = "character-0", NativeId = 0, Name = "First", InParty = true, CurrentHp = 100, MaximumHp = 100 });
+                data.Characters.Add(new() { Id = "character-1", NativeId = 1, Name = "Second", InParty = true, CurrentHp = 100, MaximumHp = 100 });
+                data.Items.Add(new() { Id = "potion", Name = "Potion", Quantity = 6, NativeFieldUseSupported = true });
+                data.Items.Add(new() { Id = "antidote", Name = "Antidote", Quantity = 6, NativeFieldUseSupported = true });
+            }
             data.SupportedActions.Add("open-modal");
             MenuController? menu = null;
             Menu = menu = new(() => data, action =>
             {
+                apply?.Invoke(action);
                 if (action.Kind == "open-modal")
                 {
                     menu!.InvokeSettingsActions([new("First", () => { }), new("Second", () => { })]);
@@ -198,10 +202,10 @@ public sealed class MenuNavigationOwnershipTests
             }
         }
 
-        internal void Sample(int milliseconds, int direction = 0, bool confirm = false, MouseState pointer = default)
+        internal void Sample(int milliseconds, int direction = 0, bool confirm = false, MouseState pointer = default, int horizontal = 0, int page = 0)
         {
-            keys = controller ? default : new KeyboardState([.. direction == 0 ? Array.Empty<Keys>() : new[] { direction > 0 ? Keys.Down : Keys.Up }, .. confirm ? new[] { Keys.X } : Array.Empty<Keys>()]);
-            pad = controller ? new GamePadState(Vector2.Zero, Vector2.Zero, 0, 0, [.. direction == 0 ? Array.Empty<Buttons>() : new[] { direction > 0 ? Buttons.DPadDown : Buttons.DPadUp }, .. confirm ? new[] { Buttons.A } : Array.Empty<Buttons>()]) : default;
+            keys = controller ? default : new KeyboardState([.. direction == 0 ? Array.Empty<Keys>() : new[] { direction > 0 ? Keys.Down : Keys.Up }, .. horizontal == 0 ? Array.Empty<Keys>() : new[] { horizontal > 0 ? Keys.Right : Keys.Left }, .. page == 0 ? Array.Empty<Keys>() : new[] { page > 0 ? Keys.PageDown : Keys.PageUp }, .. confirm ? new[] { Keys.X } : Array.Empty<Keys>()]);
+            pad = controller ? new GamePadState(Vector2.Zero, Vector2.Zero, 0, 0, [.. direction == 0 ? Array.Empty<Buttons>() : new[] { direction > 0 ? Buttons.DPadDown : Buttons.DPadUp }, .. horizontal == 0 ? Array.Empty<Buttons>() : new[] { horizontal > 0 ? Buttons.DPadRight : Buttons.DPadLeft }, .. page == 0 ? Array.Empty<Buttons>() : new[] { page > 0 ? Buttons.RightShoulder : Buttons.LeftShoulder }, .. confirm ? new[] { Buttons.A } : Array.Empty<Buttons>()]) : default;
             mouse = pointer;
             physical.BeginFrame();
             InputFrame input = keyboard.Read(keys, pad, true, TimeSpan.FromMilliseconds(milliseconds));
