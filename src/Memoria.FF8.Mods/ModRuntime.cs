@@ -34,6 +34,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
     private readonly TimeSpan debounce;
     private readonly List<Action<ModCatalogSnapshot>> subscribers = [];
     private readonly Dictionary<ModFileKey, FileEntry> fileEntries = [];
+    private readonly ModTextureContentCache textureContentCache = new();
     private Dictionary<ModFileKey, FileEntry> committedFileEntries = [];
     private readonly List<(string ModsDirectory, FileSystemWatcher Watcher)> watchers = [];
     private readonly Queue<string> watcherErrors = [];
@@ -848,6 +849,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 return false;
             }
             catalog = pending;
+            textureContentCache.RetainRevisions(catalog.Files.Select(file => file.Revision));
             lighting = pendingLighting ?? FieldLightingMods.Empty;
             fieldScenes3D = pendingFieldScenes3D ?? FieldScene3DMods.Empty;
             pendingLighting = null;
@@ -904,6 +906,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 return;
             }
             disposed = true;
+            textureContentCache.Dispose();
             deferredPreparation?.Discard?.Invoke();
             deferredPreparation = null;
             explicitTextureImport?.Preparation?.Discard?.Invoke();
@@ -1317,7 +1320,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                             {
                                 readOptions |= ModFileReadOptions.OpenTextureVersion;
                             }
-                            previous = new(stamp, new ModFile(id, format, relative, revision, packageRoot, physical, stamp, readOptions)
+                            previous = new(stamp, new ModFile(id, format, relative, revision, packageRoot, physical, stamp, readOptions, textureContentCache)
                             {
                                 ContentStamp = localizationManifest ? (localizationEpoch, 0) : (stamp.Length, stamp.LastWriteTicks),
                                 TextureLayout = textureLayout

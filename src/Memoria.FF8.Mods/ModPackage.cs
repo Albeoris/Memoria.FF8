@@ -88,6 +88,8 @@ public sealed class ModFile
     private string? contentSha256;
     private Func<FileStream>? openPhysicalVersion;
     private Func<FileStream>? openTextureVersion;
+    private readonly ModTextureContentCache? textureContentCache;
+    private ModTextureContentCache.Entry? textureContentEntry;
 
     public ModFile(string packageId, ModFormat format, string relativePath, long revision, Func<byte[]> readBytes, Action<Stream>? copyTo = null, Func<ModFileSegment?>? resolveFileSegment = null)
         : this(packageId, format, relativePath, revision, readBytes, true, copyTo, resolveFileSegment)
@@ -102,10 +104,11 @@ public sealed class ModFile
         this.resolveFileSegment = resolveFileSegment;
     }
 
-    internal ModFile(string packageId, ModFormat format, string relativePath, long revision, string packageRoot, string physicalPath, ModRuntime.FileStamp stamp, ModFileReadOptions readOptions)
+    internal ModFile(string packageId, ModFormat format, string relativePath, long revision, string packageRoot, string physicalPath, ModRuntime.FileStamp stamp, ModFileReadOptions readOptions, ModTextureContentCache textureContentCache)
         : this(packageId, format, relativePath, revision, cacheContent: true)
     {
         this.packageRoot = packageRoot;
+        this.textureContentCache = textureContentCache;
         this.readOptions = readOptions;
         physicalStamp = stamp;
         AbsolutePath = Path.GetFullPath(physicalPath);
@@ -141,7 +144,7 @@ public sealed class ModFile
     /// <summary>Physical metadata version, retained when an explicit retry changes the read revision.</summary>
     public (long Length, long Modified)? ContentStamp { get; init; }
 
-    internal string ContentSha256 => LazyInitializer.EnsureInitialized(ref contentSha256, () => Convert.ToHexString(SHA256.HashData(ReadContent())));
+    internal string ContentSha256 => LazyInitializer.EnsureInitialized(ref contentSha256, () => Convert.ToHexString(SHA256.HashData(ReadTextureContent().Span)));
 
     public ModFileSegment? ResolveFileSegment()
     {
@@ -155,6 +158,10 @@ public sealed class ModFile
 
     internal ReadOnlyMemory<byte> ReadTextureContent()
     {
+        if (textureContentCache is not null && Volatile.Read(ref content)?.IsValueCreated != true)
+        {
+            return ReadSnapshotContent();
+        }
         // Decoders can borrow an owned snapshot. An uncached callback can supply its own mutable buffer.
         return cacheContent ? ReadContent() : ReadBytes();
     }
@@ -185,10 +192,20 @@ public sealed class ModFile
         Lazy<byte[]>? cached = Volatile.Read(ref content);
         if (cached is null)
         {
-            var unread = new Lazy<byte[]>(ReadOwnedContent, LazyThreadSafetyMode.ExecutionAndPublication);
+            var unread = new Lazy<byte[]>(ReadSnapshotContent, LazyThreadSafetyMode.ExecutionAndPublication);
             cached = Interlocked.CompareExchange(ref content, unread, null) ?? unread;
         }
         return cached.Value;
+    }
+
+    private byte[] ReadSnapshotContent()
+    {
+        if (textureContentCache is null)
+        {
+            return ReadOwnedContent();
+        }
+        ModTextureContentCache.Entry entry = LazyInitializer.EnsureInitialized(ref textureContentEntry, () => new(Revision));
+        return textureContentCache.Read(entry, ReadOwnedContent);
     }
 
     private byte[] ReadOwnedContent()
