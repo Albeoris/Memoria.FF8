@@ -127,7 +127,22 @@ internal sealed class KeyboardInput
     internal Func<ushort, string> CaptureNativeButtonBindingPrompt()
     {
         var bindings = NativeButtons.Select(binding => (binding.Mask, Text: BindingPrompt(binding.Action))).ToArray();
-        return buttons => string.Join("+", bindings.Where(binding => (buttons & binding.Mask) != 0).Select(binding => binding.Text));
+        return new CapturedNativeButtonPrompts(bindings).Format;
+    }
+
+    private sealed class CapturedNativeButtonPrompts
+    {
+        private readonly (ushort Mask, string Text)[] bindings;
+
+        public CapturedNativeButtonPrompts((ushort Mask, string Text)[] bindings)
+        {
+            this.bindings = bindings;
+        }
+
+        public string Format(ushort buttons)
+        {
+            return string.Join("+", bindings.Where(binding => (buttons & binding.Mask) != 0).Select(binding => binding.Text));
+        }
     }
 
     internal static ControlAction NativeButtonAction(ushort button)
