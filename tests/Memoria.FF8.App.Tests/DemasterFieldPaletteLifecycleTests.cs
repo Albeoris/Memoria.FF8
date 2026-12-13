@@ -12,6 +12,17 @@ public sealed partial class DemasterFieldRenderingTests
     [Trait("Category", "GameplayRegression")]
     public void VisibleNativeConsumersAllocatePaletteSlotsWithoutChangingSharedAuthoredTargets()
     {
+        VerifyPaletteLifecycle(useGpu: false);
+    }
+
+    [Fact]
+    public void GpuRendererMatchesRestoredNativePaletteSlots()
+    {
+        VerifyPaletteLifecycle(useGpu: true);
+    }
+
+    private static void VerifyPaletteLifecycle(bool useGpu)
+    {
         using InMemoryResourceSource source = new(Source);
         ResourceService resources = new(source);
         var first = Map(0, 0, palette: 9, z: 10);
@@ -48,11 +59,15 @@ public sealed partial class DemasterFieldRenderingTests
         Assert.Equal(2, renderer.ReadNativePaletteSlot(tiles[0]));
         resources.Prepare(Resolver(plain, zero, second)).Commit();
         Assert.Equal(initial, renderer.Render(new Dictionary<int, int> { [7] = 0 }, [], TimeSpan.Zero));
-        using GpuTestDevice device = new();
-        using GpuTriangleRenderer gpu = new(device.Device);
-        renderer.TriangleRenderer = gpu;
-        renderer.Render(new Dictionary<int, int> { [7] = 0 }, [], TimeSpan.Zero);
-        AssertPixels(initial, GpuTestDevice.Read(gpu.Target));
+        using GpuTestDevice? device = useGpu ? new() : null;
+        using GpuTriangleRenderer? gpu = device is null ? null : new(device.Device);
+        if (gpu is not null)
+        {
+            renderer.TriangleRenderer = gpu;
+            renderer.Render(new Dictionary<int, int> { [7] = 0 }, [], TimeSpan.Zero);
+            AssertPixels(initial, GpuTestDevice.Read(gpu.Target));
+        }
+
         resources.Prepare(null).Commit();
         renderer.Render(new Dictionary<int, int> { [7] = 0 }, [], TimeSpan.Zero);
         Assert.Equal(new Rgba32(20, 30, 40), renderer.ReadPresentedBackgroundTexture(tiles[0])!.Image[0, 0]);
