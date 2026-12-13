@@ -18,6 +18,16 @@ internal sealed partial class RecreateGame
         return DispatchControl(request);
     }
 
+    private bool PollPausedUpdateControls()
+    {
+        if (!updateSave.Paused)
+        {
+            return false;
+        }
+        PollModalRecoveryControls();
+        return true;
+    }
+
     private SaveBoundaryState ReadSaveBoundaryState(bool ignoreInterface = false)
     {
         SaveBoundaryState state = new()

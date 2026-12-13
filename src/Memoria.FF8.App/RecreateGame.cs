@@ -360,7 +360,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             return false;
         }
-        if (updateSave.Paused)
+        if (PollPausedUpdateControls())
         {
             return false;
         }
