@@ -8,6 +8,7 @@ namespace Memoria.FF8.Runtime;
 public sealed record NativeBattleEffect31State([property: JsonRequired] NativeBattleEffectArena Storage, [property: JsonRequired] ImmutableDictionary<uint, NativeBattleEffectArena?> FixedBanks, [property: JsonRequired] ImmutableDictionary<uint, NativeBattleEffectArena?> FixedQueues, [property: JsonRequired] bool ColdSourceOrigin, [property: JsonRequired] bool StaticSourcesBound)
 {
     [JsonRequired]
+    [JsonConverter(typeof(NativeBattleStackSnapshotJsonConverter))]
     public NativeBattleStackBytes? CallbackStack { get; init; }
 
     public NativeBattleStackBytes ReadCallbackStack() => CallbackStack ?? throw new NotSupportedException("Effect31 requires its retained callback stack owner.");
