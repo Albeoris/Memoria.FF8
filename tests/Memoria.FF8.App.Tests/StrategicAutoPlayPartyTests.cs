@@ -8,7 +8,7 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Tests;
 
-public sealed class StrategicAutoPlayPartyTests
+public sealed partial class StrategicAutoPlayPartyTests
 {
     [Fact]
     public void RepeatedStatusPreparationInputsHaveABoundedAllocationFreeHitPath()

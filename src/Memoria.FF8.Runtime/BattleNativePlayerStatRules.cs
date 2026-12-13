@@ -7,6 +7,8 @@ public sealed record BattleNativePlayerStatistics(ushort MaximumHp, int Strength
 /// <summary>Immutable original inputs for495960 and the496xxx player-stat consumers.</summary>
 public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, ImmutableArray<byte> CharacterRecord, ImmutableArray<byte> WeaponRecord, ImmutableArray<ImmutableArray<byte>> MagicRecords, ImmutableArray<ImmutableArray<byte>> PassiveRecords, ImmutableArray<byte> MagicJunctions, uint Abilities, NativeStatDefinitions SavedDefinitions)
 {
+    public static ReadOnlySpan<int> StatusDefenseIndices => [0, 1, 2, 3, 4, 5, 6, 8, 10, 11, 17, 22, 23];
+
     public bool LevelBasedStatBonuses { get; init; }
 
     public uint? NativeStatusPassiveFlags { get; init; }
@@ -144,7 +146,7 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
             defense[bit] = (byte)Math.Min(200, total);
         }
         byte[] resistance = Enumerable.Repeat((byte)100, 40).ToArray();
-        int[] indices = [0, 1, 2, 3, 4, 5, 6, 8, 10, 11, 17, 22, 23];
+        ReadOnlySpan<int> indices = StatusDefenseIndices;
         for (int index = 0; index < indices.Length; index++)
         {
             resistance[indices[index]] = defense[index];

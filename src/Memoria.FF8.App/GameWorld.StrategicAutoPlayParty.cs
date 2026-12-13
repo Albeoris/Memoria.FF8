@@ -500,7 +500,9 @@ internal static partial class StrategicAutoPlayParty
                 party = MagicJunctionPolicy.Assign(party, row, 15, defense.Spell);
             }
         }
-        return party;
+        return readRules is not null && canEquip is not null
+            ? PreserveFocusedStatusDefenses(original, party, activeRows, readRules, canEquip, statusDefense)
+            : party;
     }
 
     private static NativeCharacterVitals EquipLearnedStatPassives(NativeCharacterVitals party, int row, BattleNativePlayerStatRules rules)
