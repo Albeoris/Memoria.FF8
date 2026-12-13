@@ -554,12 +554,12 @@ internal abstract class NativeBattleStorageContext
 
     private bool CanShareImmutableValues => this is NativeBattleStorageCaptureContext || this is NativeBattleStorageRestoreContext { Purpose: NativeBattleStorageRestorePurpose.PrivateContinuation };
 
-    private static bool IsImmutableValue(Type type) => ImmutableTypes.GetOrAdd(type, static current => IsImmutableValue(current, []));
+    internal static bool IsImmutableValue(Type type) => ImmutableTypes.GetOrAdd(type, static current => IsImmutableValue(current, []));
 
     private static bool IsImmutableValue(Type type, HashSet<Type> visiting)
     {
         bool immutableContainer = type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(ImmutableArray<>) || type.GetGenericTypeDefinition() == typeof(ImmutableDictionary<,>) || type.GetGenericTypeDefinition() == typeof(ImmutableList<>) || type.GetGenericTypeDefinition() == typeof(Nullable<>));
-        if (typeof(IEnumerable).IsAssignableFrom(type) && type != typeof(string) && !immutableContainer)
+        if (typeof(INativeBattleArenaStorageNode).IsAssignableFrom(type) || typeof(IEnumerable).IsAssignableFrom(type) && type != typeof(string) && !immutableContainer)
         {
             return false;
         }

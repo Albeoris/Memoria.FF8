@@ -47,6 +47,10 @@ internal static class NativeBattleStorageGraphViews
         {
             return;
         }
+        if (NativeBattleStorageContext.IsImmutableValue(type))
+        {
+            return;
+        }
         if (value is not IEnumerable && IsReferenceFree(type))
         {
             return;
