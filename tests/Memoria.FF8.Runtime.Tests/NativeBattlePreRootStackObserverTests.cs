@@ -148,6 +148,92 @@ public sealed class NativeBattlePreRootStackObserverTests
         Assert.Throws<InvalidDataException>(() => NativeBattlePreRootStackObserver.ObserveModelStatus50A000(linked, 0, 0x509CE5));
     }
 
+    [Theory]
+    [InlineData(0, 4096, 4096u, 0u)]
+    [InlineData(1024, 4096, 4096u, 61440u)]
+    [InlineData(1024, -4096, 61440u, 4096u)]
+    [InlineData(1024, 0, 0u, 0u)]
+    public void Defensive_draw_reestablishes_the_actual_composed_rotation_words(short rotation, short scale, uint first, uint second)
+    {
+        byte[] payload = new byte[24];
+        BinaryPrimitives.WriteInt16LittleEndian(payload.AsSpan(12), rotation);
+        BinaryPrimitives.WriteInt16LittleEndian(payload.AsSpan(16), scale);
+        NativeBattleModuleTask task = new(1, 0, null, NativeBattleModuleKind.DefensiveDraw570650, payload.ToImmutableArray());
+        NativeBattleActionMatrix camera = new([4096, 0, 0, 0, 4096, 0, 0, 0, 4096], 123, -456, 789, 4096);
+        NativeBattleStackBytes unknown = NativeBattlePreRootStackObserver.ObserveModuleCallback(Vitals(), task with { Kind = NativeBattleModuleKind.Defensive5705A0 }, "seed", camera);
+        Assert.Throws<NotSupportedException>(() => unknown.IsNonzero(-0x88));
+        NativeBattleStackBytes result = NativeBattlePreRootStackObserver.ObserveModuleCallback(unknown, task, "draw", camera);
+        Assert.Equal(first, result.ReadUInt32(-0x8C));
+        Assert.Equal(second, result.ReadUInt32(-0x88));
+        Assert.Equal(second != 0, result.IsNonzero(-0x88));
+        Assert.Equal(0x56C351u, result.Observations[^1].Instruction);
+        Assert.Throws<NotSupportedException>(() => NativeBattlePreRootStackObserver.ObserveModuleCallback(result, task with { Kind = NativeBattleModuleKind.Sprite570BC0 }, "later", camera).IsNonzero(-0x88));
+    }
+
+    [Fact]
+    public void Defensive_draw_uses_current_camera_rotation_and_requires_the_selected_native_owner()
+    {
+        byte[] payload = new byte[24];
+        BinaryPrimitives.WriteInt16LittleEndian(payload.AsSpan(16), 4096);
+        NativeBattleModuleTask task = new(1, 0, null, NativeBattleModuleKind.DefensiveDraw570650, payload.ToImmutableArray());
+        NativeBattleActionMatrix camera = new([100, -200, 300, -400, 500, -600, 700, -800, 900], int.MinValue, int.MaxValue, -1, 4096);
+        NativeBattleStackBytes result = NativeBattlePreRootStackObserver.ObserveModuleCallback(Vitals(), task, "draw", camera);
+        Assert.Equal(500u | (uint)unchecked((ushort)-600) << 16, result.ReadUInt32(-0x8C));
+        Assert.Equal(700u | (uint)unchecked((ushort)-800) << 16, result.ReadUInt32(-0x88));
+        Assert.Throws<NotSupportedException>(() => NativeBattlePreRootStackObserver.ObserveModuleCallback(result, task, "missing-camera").IsNonzero(-0x88));
+        Assert.Throws<NotSupportedException>(() => NativeBattlePreRootStackObserver.ObserveModuleCallback(result, task with { Callback = 0x570650 }, "other-dispatch", camera).IsNonzero(-0x88));
+        Assert.Throws<InvalidDataException>(() => NativeBattlePreRootStackObserver.ObserveModuleCallback(result, task with { Payload = [] }, "bad-payload", camera));
+        Assert.Throws<NotSupportedException>(() => NativeBattlePreRootStackObserver.BeginHostFrame(126).IsNonzero(-0x88));
+    }
+
+    [Theory]
+    [InlineData(0x1Cu, true)]
+    [InlineData(0x1Du, false)]
+    public void Same_pass_placement_seed_and_draw_publish_in_native_next_pointer_order(uint flags, bool draws)
+    {
+        NativeBattleModuleResource resource = new(5, 0xC70000, 0x570CC0, 0x5705A0, [2, 0, 0, 3]);
+        NativeBattleModuleState initial = NativeBattleModuleState.Clear().AppendModelResource(OriginalOwner(1), resource, 0x00100005, OriginalAliases);
+        NativeBattleModuleInputs inputs = new(flags)
+        {
+            Resources = [resource],
+            ModelAliases = OriginalAliases,
+            CrtRandom = new(1),
+            ReadModelAnchor = _ => new(10, -20, 30, -40),
+            ReadModelRotation14 = _ => -1234
+        };
+        NativeBattleActionMatrix camera = new([4096, 0, 0, 0, 4096, 0, 0, 0, 4096], 0, 0, 0, 4096);
+        NativeBattleStackBytes stack = Vitals();
+        List<NativeBattleModuleKind> observed = [];
+        NativeBattleModuleStep step = initial.Advance(inputs, null, task =>
+        {
+            observed.Add(task.Kind);
+            stack = NativeBattlePreRootStackObserver.ObserveModuleCallback(stack, task, "module", camera);
+        });
+        Assert.Equal(draws ? new[] { NativeBattleModuleKind.Placement570CC0, NativeBattleModuleKind.Defensive5705A0, NativeBattleModuleKind.DefensiveDraw570650 } : new[] { NativeBattleModuleKind.Placement570CC0, NativeBattleModuleKind.Defensive5705A0 }, observed);
+        Assert.Equal((byte)1, step.State.PublishedCount);
+        Assert.Equal(draws ? NativeBattleModuleKind.DefensiveDraw570650 : NativeBattleModuleKind.Defensive5705A0, step.State.Slots[step.State.Head!.Value].Kind);
+        if (draws)
+        {
+            Assert.All(stack.Known, known => Assert.True(known));
+            Assert.Equal(0x56C351u, stack.Observations[^1].Instruction);
+            Assert.Single(step.Draws, draw => draw.Kind == NativeBattleModuleDrawKind.Defensive);
+        }
+        else
+        {
+            Assert.Throws<NotSupportedException>(() => stack.IsNonzero(-0x88));
+            Assert.Empty(step.Draws);
+        }
+        NativeBattleStackBytes missing = Vitals();
+        Assert.Throws<NotSupportedException>(() => initial.Advance(inputs with { Resources = [] }, null, task => missing = NativeBattlePreRootStackObserver.ObserveModuleCallback(missing, task, "missing", camera)));
+        Assert.Throws<NotSupportedException>(() => missing.IsNonzero(-0x88));
+    }
+
+    [Fact]
+    public void Public_three_argument_module_observation_signature_remains_available()
+    {
+        Assert.NotNull(typeof(NativeBattlePreRootStackObserver).GetMethod(nameof(NativeBattlePreRootStackObserver.ObserveModuleCallback), [typeof(NativeBattleStackBytes), typeof(NativeBattleModuleTask), typeof(string)]));
+    }
+
     private static NativeBattleStackBytes Vitals()
     {
         return NativeBattlePreRootStackObserver.ObserveUiWindowUpdate(NativeBattlePreRootStackObserver.BeginHostFrame(125), 0x4B0500, NativeBattleUiStackContext.NormalPreCore47CF60, "vitals");

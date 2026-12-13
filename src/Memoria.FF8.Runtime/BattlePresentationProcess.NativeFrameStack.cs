@@ -121,7 +121,7 @@ public sealed partial class BattlePresentationProcess
         {
             return;
         }
-        nativePreRootStack = NativeBattlePreRootStackObserver.ObserveModuleCallback(stack, task, "shared module callback");
+        nativePreRootStack = NativeBattlePreRootStackObserver.ObserveModuleCallback(stack, task, "shared module callback", NativeCamera?.Projection?.View);
     }
 
     internal void ObserveLogicalStackCall(uint callback, string phase)

@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+
 namespace Memoria.FF8.Runtime;
 
 public enum NativeBattleUiStackContext
@@ -102,11 +104,36 @@ public static class NativeBattlePreRootStackObserver
 
     public static NativeBattleStackBytes ObserveModuleCallback(NativeBattleStackBytes stack, NativeBattleModuleTask task, string phase)
     {
+        return ObserveModuleCallback(stack, task, phase, null);
+    }
+
+    internal static NativeBattleStackBytes ObserveModuleCallback(NativeBattleStackBytes stack, NativeBattleModuleTask task, string phase, NativeBattleActionMatrix? camera)
+    {
         RequireInterval(stack);
         if (task.Kind == NativeBattleModuleKind.CriticalFlash571300 && task.Callback is null)
         {
             //Its full rendering path reaches only R-30, above the tracked R-38/R-34 words.
             return stack;
+        }
+        if (task.Kind == NativeBattleModuleKind.DefensiveDraw570650 && task.Callback is null && camera is not null)
+        {
+            if (task.Payload.IsDefault || task.Payload.Length != 24)
+            {
+                throw new InvalidDataException("Native570650 observation requires its physical module payload.");
+            }
+            ReadOnlySpan<byte> payload = task.Payload.AsSpan();
+            short scale = BinaryPrimitives.ReadInt16LittleEndian(payload.Slice(16));
+            NativeBattleModuleDraw draw = new(NativeBattleModuleDrawKind.Mesh, 0)
+            {
+                Anchor = new(0, 0, 0, 0),
+                MeshRotation = new(0, BinaryPrimitives.ReadInt16LittleEndian(payload.Slice(12)), BinaryPrimitives.ReadInt16LittleEndian(payload.Slice(14))),
+                MeshScale = new(scale, scale, scale)
+            };
+            NativeBattleActionMatrix matrix = NativeBattlePoseMatrices.ModuleMeshCamera(draw, camera);
+            uint first = (ushort)matrix.Rotation[4] | (uint)(ushort)matrix.Rotation[5] << 16;
+            uint second = (ushort)matrix.Rotation[6] | (uint)(ushort)matrix.Rotation[7] << 16;
+            //570650's composed matrix at E-20 aliases C-8C/C-88 at its rotation DWORDs8/C.
+            return stack.StoreUInt32(CommonWordOffset, first, 0x56C351, phase).StoreUInt32(HeroScaleWordOffset, second, 0x56C351, phase);
         }
         return ObserveUnknownCall(stack, task.Callback ?? 0x508434, phase);
     }
