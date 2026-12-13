@@ -437,7 +437,8 @@ public sealed partial class GameAssets
             return model.Textures.Select((image, index) =>
             {
                 TextureSourceRegion? region = index < model.TextureRegions.Count ? model.TextureRegions[index] : null;
-                return Context(new(owner, $"texture/{index}"), image, "classic-battle", model.TextureSourceDescriptor, region, region is null ? null : BattleAssets.BattleModelSheetAddress(owner, region, model.Textures.Count, modelRowZeroEyeMotion), index < model.TextureSourceAddresses.Count ? model.TextureSourceAddresses[index] : null);
+                TextureSourceAddress? sheet = region is null ? null : BattleAssets.BattleModelSheetAddress(owner, region, model.Textures.Count, modelRowZeroEyeMotion, index < model.TextureSourceAddresses.Count ? model.TextureSourceAddresses[index].ModelSheetReference : null);
+                return Context(new(owner, $"texture/{index}"), image, "classic-battle", model.TextureSourceDescriptor, region, sheet, index < model.TextureSourceAddresses.Count ? model.TextureSourceAddresses[index] : null);
             }).ToArray();
         }
         if (entry.Category == "Battle stage")

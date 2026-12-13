@@ -53,7 +53,7 @@ public sealed partial class DemasterTextureResolver
             {
                 ValidateExplicitTextureLayout(anchor);
                 PixelImage anchorImage = ReferenceEquals(anchor, file) ? decoded.Image : ModImageDecoder.Decode(anchor).Image;
-                int planeWidth = anchorImage.Width;
+                int planeWidth = ReferenceMonsterPlaneWidth(address, anchorImage, anchor: true) ?? anchorImage.Width;
                 if (planeWidth <= 0 || planeWidth % 128 != 0)
                 {
                     throw new ModTextureLoadException(anchor.PackageId, anchor.RelativePath, new InvalidDataException("Monster sheet row zero must anchor a positive integral native plane scale."));
@@ -78,6 +78,11 @@ public sealed partial class DemasterTextureResolver
                     return ResolveMonsterAtlas(context, file, address, row, first, second, planeWidth);
                 }
                 return ResolveMonsterMaterialUpload(context, file, address, decoded, planeWidth, row);
+            }
+            if (ReferenceMonsterPlaneWidth(address, decoded.Image) is int installedPitch)
+            {
+                int row = int.Parse(address.Subresource.AsSpan(4), System.Globalization.CultureInfo.InvariantCulture);
+                return ResolveMonsterMaterialUpload(context, file, address, decoded, installedPitch, row);
             }
         }
         if (decoded.Image.Width <= 0 || decoded.Image.Height <= 0 || decoded.Image.Width % address.CanvasWidth != 0 || decoded.Image.Height % address.CanvasHeight != 0 || decoded.Image.Width / address.CanvasWidth != decoded.Image.Height / address.CanvasHeight)
@@ -132,6 +137,22 @@ public sealed partial class DemasterTextureResolver
         }
         PixelImage square = ModImageDecoder.Decode(adjacent).Image;
         return square.Width == image.Height && square.Height == image.Height;
+    }
+
+    private static int? ReferenceMonsterPlaneWidth(TextureSourceAddress address, PixelImage image, bool anchor = false)
+    {
+        if (address.ModelSheetReference is not { ImageWidth: > 0, ImageHeight: > 0, PlaneWidth: > 0 } reference)
+        {
+            return null;
+        }
+        int width = anchor && reference.AnchorImageWidth > 0 ? reference.AnchorImageWidth : reference.ImageWidth;
+        int height = anchor && reference.AnchorImageHeight > 0 ? reference.AnchorImageHeight : reference.ImageHeight;
+        if ((long)image.Width * height != (long)image.Height * width || (long)image.Width * reference.PlaneWidth % width != 0)
+        {
+            return null;
+        }
+        int pitch = checked((int)((long)image.Width * reference.PlaneWidth / width));
+        return pitch > 0 && pitch % 128 == 0 ? pitch : null;
     }
 
     private static TextureReplacement ResolveDeclaredMonsterAtlas(TextureBuildContext context, ModFile file, TextureSourceAddress address, int row, TextureLayoutMetadata layout)
@@ -193,7 +214,8 @@ public sealed partial class DemasterTextureResolver
         }
         ValidateExplicitTextureLayout(previous);
         ValidateExplicitTextureLayout(anchor);
-        int pitch = ModImageDecoder.Decode(anchor).Image.Width;
+        PixelImage anchorImage = ModImageDecoder.Decode(anchor).Image;
+        int pitch = ReferenceMonsterPlaneWidth(address, anchorImage, anchor: true) ?? anchorImage.Width;
         if (pitch <= 0 || pitch % 128 != 0)
         {
             throw new ModTextureLoadException(anchor.PackageId, anchor.RelativePath, new InvalidDataException("Monster sheet row zero must anchor a positive integral native plane scale."));

@@ -98,7 +98,7 @@ public sealed class NativeUltimeciaMaterialsTests
             }
             TextureBuildContext legacy = new(context.Key, context.Source, context.Revision, context.Layout, context.LogicalWidth, context.LogicalHeight, () => context.Original, context.Region)
             {
-                NativeSheet = sheet with { ModelRowZeroEyeMotion = false }
+                NativeSheet = sheet with { ModelRowZeroEyeMotion = false, ModelSheetReference = null }
             };
             return resolver.Resolve(legacy);
         }

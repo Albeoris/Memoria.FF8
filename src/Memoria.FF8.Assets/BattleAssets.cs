@@ -440,7 +440,7 @@ public sealed partial class BattleAssets : IDisposable
         AssetHandle<TextureValue>[] handles = images.Select((image, index) =>
         {
             TextureSourceRegion? region = regions is not null && index < regions.Count ? regions[index] : null;
-            TextureSourceAddress? sheet = region is not null && region.CanvasWidth == image.Width && region.CanvasHeight == image.Height ? BattleModelSheetAddress(owner, region, images.Count, modelRowZeroEyeMotion) : null;
+            TextureSourceAddress? sheet = region is not null && region.CanvasWidth == image.Width && region.CanvasHeight == image.Height ? BattleModelSheetAddress(owner, region, images.Count, modelRowZeroEyeMotion, index < addresses.Count ? addresses[index].ModelSheetReference : null) : null;
             return (registrationScope ?? textureScope).Register(new TextureKey(owner, $"texture/{index}"), image, "classic-battle", region, nativeAlias: index < addresses.Count ? addresses[index] : null, nativeSheet: sheet, sourceDescriptor: sourceDescriptor)!;
         }).ToArray();
         return new ResourceTextureList(handles);

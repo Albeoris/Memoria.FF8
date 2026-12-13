@@ -176,6 +176,63 @@ public sealed class DemasterMonsterPartialPlaneTests
         }
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    public void Original_source_plane_pitch_preserves_wide_authored_uploads_without_inferring_eye_motion(int row, bool duplicate)
+    {
+        ModFile first = Png(0, 256, 128);
+        ModFile[] files = Enumerable.Range(0, 4).Select(index => duplicate ? new ModFile(first.PackageId, first.Format, Path(index).Replace(".dds", ".png"), 1, first.ReadBytes) : Png(index, 256, 128)).ToArray();
+        TextureBuildContext context = Context(row, reference: new(768, 384, 384));
+        TextureReplacement actual = Assert.IsType<TextureReplacement>(Resolver(files).Resolve(context));
+
+        Assert.Equal((128, 128), (actual.Image.Width, actual.Image.Height));
+        Assert.Equal(Color(127, 127, duplicate ? 0 : row), actual.Image[127, 127]);
+        Assert.Null(actual.Variants);
+        TextureNativeBattleSampling sampling = Assert.IsType<TextureNativeBattleSampling>(actual.NativeBattleSampling);
+        Assert.Equal((row & 1) * 128, sampling.Y);
+        Assert.Equal(128, sampling.Width);
+        Assert.Equal(Color(255, 127, duplicate ? 0 : row), sampling.Image.Value[255, sampling.Y + 127]);
+    }
+
+    [Fact]
+    public void A_replacement_with_a_different_shape_keeps_its_literal_upload_contract()
+    {
+        TextureReplacement actual = Assert.IsType<TextureReplacement>(Resolver(Image(0, 384, 384), Image(1, 384, 192)).Resolve(Context(1, reference: new(768, 384, 384))));
+
+        Assert.Equal((384, 384), (actual.Image.Width, actual.Image.Height));
+        Assert.Equal(default, actual.Image[383, 383]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void A_single_replacement_can_use_the_original_source_pitch_without_a_mod_anchor(int row)
+    {
+        TextureReplacement actual = Assert.IsType<TextureReplacement>(Resolver(Png(row, 256, 128)).Resolve(Context(row, reference: new(768, 384, 384))));
+
+        Assert.Equal((128, 128), (actual.Image.Width, actual.Image.Height));
+        Assert.Equal(Color(127, 127, row), actual.Image[127, 127]);
+    }
+
+    [Theory]
+    [InlineData(288)]
+    [InlineData(384)]
+    public void An_independent_partial_row_uses_its_own_original_shape_and_the_shared_native_pitch(int sourceHeight)
+    {
+        TextureModelSheetReference reference = new(768, sourceHeight, 384, 384, 384);
+        TextureReplacement actual = Assert.IsType<TextureReplacement>(Resolver(Png(1, 1536, sourceHeight * 2)).Resolve(Context(1, reference: reference)));
+
+        Assert.Equal((768, 768), (actual.Image.Width, actual.Image.Height));
+        Assert.Equal(Color(767, sourceHeight * 2 - 1, 1), actual.Image[767, sourceHeight * 2 - 1]);
+        Assert.Equal(sourceHeight == 384 ? Color(767, 767, 1) : default, actual.Image[767, 767]);
+    }
+
     private static ModFile Png(int row, int width, int height)
     {
         PixelImage pixels = new(width, height);
@@ -194,12 +251,12 @@ public sealed class DemasterMonsterPartialPlaneTests
     private static DemasterTextureResolver Resolver(params ModFile[] files) => new(new(1, [], files));
     private static Rgba32 Color(int x, int y, int mip) => new((byte)(x % 251), (byte)(y % 251), (byte)(mip + 50), 255);
 
-    private static TextureBuildContext Context(int row, int x = 0, int y = 0, int width = 128, int height = 128, bool nativeEyeMotion = false)
+    private static TextureBuildContext Context(int row, int x = 0, int y = 0, int width = 128, int height = 128, bool nativeEyeMotion = false, TextureModelSheetReference? reference = null)
     {
         ResourceKey owner = new("battle/c0m777.dat");
         return new(new(owner, "texture/0"), new("fixture", GameDataEdition.Classic, ["native-battle-model-sheet"]), 1, "classic-battle", width, height, () => throw new InvalidOperationException("Original pixels stay lazy."))
         {
-            NativeSheet = new(owner, $"row/{row}", 0, x, y, width, height, 128, 128) { ModelRowZeroEyeMotion = nativeEyeMotion }
+            NativeSheet = new(owner, $"row/{row}", 0, x, y, width, height, 128, 128) { ModelRowZeroEyeMotion = nativeEyeMotion, ModelSheetReference = reference }
         };
     }
 

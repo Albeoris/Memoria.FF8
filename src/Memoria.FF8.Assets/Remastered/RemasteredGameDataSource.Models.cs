@@ -134,7 +134,7 @@ public sealed partial class RemasteredGameDataSource
         string name = Path.GetFileNameWithoutExtension(owner.Path);
         BattleModel model = BattleResourceReader.ReadModel(Path.GetFileName(owner.Path), SelectBattleModelBytes(owner, content));
         ClearBattleImageBindings(owner);
-        BindBattleMonsterImages(owner, name, model);
+        model = BindBattleMonsterImages(owner, name, model);
         if (name.Length == 6 && name[0] == 'd' && name[2] == 'c')
         {
             string preferred = $"textures/battle.fs/hd_new/{name}";
@@ -207,7 +207,7 @@ public sealed partial class RemasteredGameDataSource
         PixelImage image = decoded.Image;
         IReadOnlyDictionary<string, PixelImage>? variants = null;
         const int nativeScale = 3;
-        const int nativeRowWidth = 384;
+        const int nativeRowWidth = NativeBattleModelPlaneWidth;
         int width = checked(logicalWidth * nativeScale);
         int height = checked(logicalHeight * nativeScale);
         if (width != nativeRowWidth || image.Width is not (nativeRowWidth or nativeRowWidth * 2) || image.Height > nativeRowWidth)
@@ -232,7 +232,7 @@ public sealed partial class RemasteredGameDataSource
     private PixelImage ReadBattleModelAtlas(ImageBinding binding, PixelImage selected)
     {
         const int atlasSize = 768;
-        const int rowHeight = 384;
+        const int rowHeight = NativeBattleModelPlaneWidth;
         PixelImage atlas = new(atlasSize, atlasSize);
         CopyRow(selected, binding.AtlasY);
         if (binding.CompanionPath is { } companionPath && FindExternalFile(companionPath) is { } companion)

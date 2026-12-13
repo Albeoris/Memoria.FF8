@@ -5,7 +5,7 @@ namespace Memoria.FF8.Assets;
 
 public sealed partial class BattleAssets
 {
-    internal static TextureSourceAddress? BattleModelSheetAddress(ResourceKey owner, TextureSourceRegion region, int textureCount, bool modelRowZeroEyeMotion = false)
+    internal static TextureSourceAddress? BattleModelSheetAddress(ResourceKey owner, TextureSourceRegion region, int textureCount, bool modelRowZeroEyeMotion = false, TextureModelSheetReference? modelSheetReference = null)
     {
         string name = owner.Path;
         if (region.BitsPerPixel is not (4 or 8) || region.CanvasWidth != 128 || textureCount <= 0)
@@ -48,7 +48,7 @@ public sealed partial class BattleAssets
         {
             return null;
         }
-        return new TextureSourceAddress(owner, $"row/{row}", 0, 0, 0, region.CanvasWidth, region.CanvasHeight, 128, canvasHeight) { ModelRowZeroEyeMotion = modelRowZeroEyeMotion };
+        return new TextureSourceAddress(owner, $"row/{row}", 0, 0, 0, region.CanvasWidth, region.CanvasHeight, 128, canvasHeight) { ModelRowZeroEyeMotion = modelRowZeroEyeMotion, ModelSheetReference = modelSheetReference };
     }
 
     internal static bool HasBattleModelRowZeroEyeMotion(ReadOnlySpan<byte> motion, TextureSourceRegion firstRegion)

@@ -5,7 +5,9 @@ namespace Memoria.FF8.Assets.Remastered;
 
 public sealed partial class RemasteredGameDataSource
 {
+    private const int NativeBattleModelPlaneWidth = 384;
     private Dictionary<int, string>? battleImageNames;
+    private readonly Dictionary<string, TextureModelSheetReference?> battleSheetReferences = new(StringComparer.Ordinal);
 
     public BattleModel ReadWeapon(ResourceKey owner, byte[] content, BattleModel character)
     {
@@ -27,17 +29,20 @@ public sealed partial class RemasteredGameDataSource
         return model;
     }
 
-    private void BindBattleMonsterImages(ResourceKey owner, string name, BattleModel model)
+    private BattleModel BindBattleMonsterImages(ResourceKey owner, string name, BattleModel model)
     {
         if (name.Length != 6 || !name.StartsWith("c0m", StringComparison.OrdinalIgnoreCase) || !int.TryParse(name.AsSpan(3), NumberStyles.None, CultureInfo.InvariantCulture, out int index))
         {
-            return;
+            return model;
         }
         battleImageNames ??= ReadBattleImageNames();
         if (!battleImageNames.TryGetValue(1000 + index, out string? stem))
         {
-            return;
+            return model;
         }
+        string suffix = stem == "c0m034" && language == "jp" ? "_jp" : "";
+        TextureModelSheetReference? anchor = ReadStockBattleSheetReference($"textures/battle.fs/hd_new/{stem}_0{suffix}.png");
+        TextureModelSheetReference?[] references = new TextureModelSheetReference?[model.TextureSourceAddresses.Count];
         for (int texture = 0; texture < model.Textures.Count; texture++)
         {
             if (texture >= model.TextureRegions.Count || model.TextureRegions[texture] is not { CanvasWidth: 128, CanvasHeight: 128 } region || region.X is not (640 or 704 or 768) || region.Y is not (0 or 128))
@@ -45,16 +50,43 @@ public sealed partial class RemasteredGameDataSource
                 throw new NotSupportedException("The selected battle monster image has no supported native 128x128 material.");
             }
             int material = (region.X - 640) / 64 * 2 + region.Y / 128;
-            string suffix = stem == "c0m034" && language == "jp" ? "_jp" : "";
             string path = $"textures/battle.fs/hd_new/{stem}_{material}{suffix}.png";
+            if (anchor is not null && ReadStockBattleSheetReference(path) is { } materialReference && texture < references.Length)
+            {
+                references[texture] = materialReference with { AnchorImageWidth = anchor.ImageWidth, AnchorImageHeight = anchor.ImageHeight };
+            }
             if (!Contains(path))
             {
                 continue;
             }
             int row = material & 1;
             string companion = $"textures/battle.fs/hd_new/{stem}_{material ^ 1}{suffix}.png";
-            imageBindings[new TextureKey(owner, $"texture/{texture}")] = new ImageBinding(path, false, TextureNativeBattleAllocation.MonsterAtlas, row * 384, region.X / 64, companion);
+            imageBindings[new TextureKey(owner, $"texture/{texture}")] = new ImageBinding(path, false, TextureNativeBattleAllocation.MonsterAtlas, row * NativeBattleModelPlaneWidth, region.X / 64, companion);
         }
+        return anchor is null ? model : model with { TextureSourceAddresses = model.TextureSourceAddresses.Select((address, texture) => address with { ModelSheetReference = references[texture] }).ToArray() };
+    }
+
+    private TextureModelSheetReference? ReadStockBattleSheetReference(string path)
+    {
+        if (battleSheetReferences.TryGetValue(path, out TextureModelSheetReference? cached))
+        {
+            return cached;
+        }
+        TextureModelSheetReference? reference = null;
+        if (FindStockFile(path) is { } stock)
+        {
+            using Stream stream = stock.OpenRead();
+            Span<byte> header = stackalloc byte[24];
+            stream.ReadExactly(header);
+            (int width, int height) = TextureImageDecoder.ReadPngDimensions(header, path);
+            if (width != NativeBattleModelPlaneWidth && width != NativeBattleModelPlaneWidth * 2 || height > NativeBattleModelPlaneWidth)
+            {
+                throw new InvalidDataException("The original battle sheet leaves its native 384-pixel material plane.");
+            }
+            reference = new(width, height, NativeBattleModelPlaneWidth);
+        }
+        battleSheetReferences.Add(path, reference);
+        return reference;
     }
 
     private void ClearBattleImageBindings(ResourceKey owner)
