@@ -105,6 +105,7 @@ internal sealed partial class AutoPlayController
         bool optionalFieldEncounter = session.State.RandomEncounters?.Pending is { Scene: SceneKind.Field } request &&
             world.Events.Scene.NativeRandomFieldBattle is { Result: null } fieldBattle && fieldBattle.Request == request &&
             session.State.PendingBattleEncounter is { ScriptedOwner: null };
+        bool timedWithdrawal = PreferTimedFieldWithdrawal(optionalFieldEncounter, session.State.ExamTimer);
         bool sealedOptionalFieldEncounter = optionalFieldEncounter && session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Resurrection) == true;
         bool avoidOptionalSealedCombat = sealedOptionalFieldEncounter && (WantsCastlePrisonExperience || WantsCastlePrisonLoadout || WantsCastlePrisonBahamut || run.CastlePrisonSupportWorldCourse || WantsCastlePrisonSupportCourse || WantsCastlePrisonSupportRecovery || WantsCastlePrisonRelic(world) ||
             WantsCastleResurrection(world, VisitKey()) && world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram);
@@ -140,7 +141,7 @@ internal sealed partial class AutoPlayController
             {
                 (run.StrategicCombatActions ??= []).UnionWith(active.StrategicAutoPlayCompletedUses);
             }
-            BattleInput input = StrategicCombatEnabled ? active.PlanStrategicAutoPlayInput(run.StrategicCombatActions, IsAuthoredWithdrawal(world.Events.PendingInteractiveBattle), allowSoloPetrifyWithdrawal: optionalFieldEncounter || optionalWorldEncounter, allowGroupEmergencyWithdrawal: optionalWorldEncounter || sealedOptionalFieldEncounter, preferOptionalWithdrawal: avoidOptionalSealedCombat || prisonExperienceEncounter && active.HasStrategicCompoundDisableThreat(), preferElementalSequence: UseCellarElementalTactics(world), deferOrdinaryStock: trainingEncounter && !run.CastlePrisonArmorTraining || preparedSphinx || castleFinale || preparedGallery || preparedPrison, protectGuardianForces: trainingEncounter ? run.CastlePrisonEnduranceTraining ? CastlePrisonEnduranceGuardians : run.CastlePrisonDefenseTraining ? CastlePrisonDefenseGuardians : CastleWardGuardians : null, preferFinaleSupport: castleFinale || preparedGallery || preparedPrison, preferredMugItem: preferredMugItem, preserveHealthJunctions: prisonExperienceEncounter) : PlanBattleInput(active);
+            BattleInput input = StrategicCombatEnabled ? active.PlanStrategicAutoPlayInput(run.StrategicCombatActions, IsAuthoredWithdrawal(world.Events.PendingInteractiveBattle), allowSoloPetrifyWithdrawal: optionalFieldEncounter || optionalWorldEncounter, allowGroupEmergencyWithdrawal: optionalWorldEncounter || sealedOptionalFieldEncounter, preferOptionalWithdrawal: timedWithdrawal || avoidOptionalSealedCombat || prisonExperienceEncounter && active.HasStrategicCompoundDisableThreat(), preferElementalSequence: UseCellarElementalTactics(world), deferOrdinaryStock: trainingEncounter && !run.CastlePrisonArmorTraining || preparedSphinx || castleFinale || preparedGallery || preparedPrison, protectGuardianForces: trainingEncounter ? run.CastlePrisonEnduranceTraining ? CastlePrisonEnduranceGuardians : run.CastlePrisonDefenseTraining ? CastlePrisonDefenseGuardians : CastleWardGuardians : null, preferFinaleSupport: castleFinale || preparedGallery || preparedPrison, preferredMugItem: preferredMugItem, preserveHealthJunctions: prisonExperienceEncounter) : PlanBattleInput(active);
             if (StrategicCombatEnabled && input.Kind == BattleInputKind.Return)
             {
                 run.StrategicCombatLastEncounter = active.ReadStrategicAutoPlayProgress();
@@ -257,6 +258,11 @@ internal sealed partial class AutoPlayController
             run.LastProgressStep = run.Steps;
             ResetIdleDeadline();
         }
+    }
+
+    internal static bool PreferTimedFieldWithdrawal(bool optionalFieldEncounter, NativeExamTimerState? timer)
+    {
+        return optionalFieldEncounter && timer is { TimerMemoryActivated: true, DisplayEnabled: true, Event182Mask4: true, Event183Mask1: false };
     }
 
     internal static bool IsAuthoredWithdrawal(NativeBattleCompletion? request)

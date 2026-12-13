@@ -143,13 +143,16 @@ public sealed class AutoPlayInputSearchTests
         Assert.Equal(2, frame.Trials.Count);
     }
 
-    [Fact]
-    public void ConfirmedLossDefersNeutralPromptUntilAncestorPhysicalAlternativesAreExhausted()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConfirmedLossDefersNeutralPromptUntilAncestorPhysicalAlternativesAreExhausted(bool terminalPrompt)
     {
         AutoPlayInputSearchFrame parent = Frame("parent");
         AutoPlayInputSearchFrame lossPrompt = Frame("loss-prompt");
         ScriptedInputQuery confirm = new(0, 1, 125, "KEYON", 64);
         lossPrompt.FieldId = 75;
+        lossPrompt.ProgramHash = terminalPrompt ? "6769F7A3978B627EF772CD7825C161AAD0846F21EF16727234633D282F1EA6F5" : new string('a', 64);
         lossPrompt.Key = "input:75:confirm";
         lossPrompt.Input = new("confirm", [64], [confirm]) { ObservedQueriesProven = true };
         lossPrompt.IncludeNeutralInput = true;
@@ -163,7 +166,7 @@ public sealed class AutoPlayInputSearchTests
             Sampled = true,
             SampledQuery = confirm,
             Outcome = AutoPlayInputTrialOutcome.NativeLoss,
-            Loss = new(1, 75, new string('a', 64), NativeFieldRuntimeProfile.FF8EnExecutableHash, 0, 1, 137, 386, 4)
+            Loss = new(1, 75, lossPrompt.ProgramHash, NativeFieldRuntimeProfile.FF8EnExecutableHash, 0, 1, 137, 386, 4)
         });
         AutoPlayInputSearch search = new() { Frames = [parent, lossPrompt], TrialCount = 2, ActiveFrameId = lossPrompt.Id };
         AutoPlayController.RecordInputSearchKnowledge(search, parent, parent.Trials[0]);
@@ -171,8 +174,8 @@ public sealed class AutoPlayInputSearchTests
         AutoPlayController.ValidateInputSearchLedger(search);
 
         Assert.Same(parent, AutoPlayController.SelectInputSearchRecoveryFrame(search, lossPrompt));
-        Assert.False(lossPrompt.Exhausted);
-        Assert.Equal(1, AutoPlayController.NextInputSearchSelection(lossPrompt));
+        Assert.Equal(terminalPrompt, lossPrompt.Exhausted);
+        Assert.Equal(terminalPrompt ? null : (int?)1, AutoPlayController.NextInputSearchSelection(lossPrompt));
         Assert.Null(AutoPlayController.NextInputSearchSelection(lossPrompt, includeNeutral: false));
         Assert.Single(lossPrompt.Trials);
 
@@ -183,10 +186,10 @@ public sealed class AutoPlayInputSearchTests
         cold.TrialCount++;
         AutoPlayController.ValidateInputSearchLedger(cold);
 
-        Assert.Same(coldPrompt, AutoPlayController.SelectInputSearchRecoveryFrame(cold, coldPrompt));
+        Assert.Same(terminalPrompt ? null : coldPrompt, AutoPlayController.SelectInputSearchRecoveryFrame(cold, coldPrompt));
         Assert.True(coldParent.Exhausted);
-        Assert.False(coldPrompt.Exhausted);
-        Assert.Equal(1, AutoPlayController.NextInputSearchSelection(coldPrompt));
+        Assert.Equal(terminalPrompt, coldPrompt.Exhausted);
+        Assert.Equal(terminalPrompt ? null : (int?)1, AutoPlayController.NextInputSearchSelection(coldPrompt));
         Assert.Equal(AutoPlayInputTrialOutcome.NativeLoss, Assert.Single(coldPrompt.Trials).Outcome);
         Assert.Equal(2, cold.DistinctSampledPhysicalEdges);
         AutoPlayController.ValidateInputSearchLedger(cold);

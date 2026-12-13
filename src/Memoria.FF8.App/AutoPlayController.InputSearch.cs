@@ -236,6 +236,19 @@ internal sealed partial class AutoPlayController
 
     internal static int? NextInputSearchSelection(AutoPlayInputSearchFrame frame, bool includeNeutral = true)
     {
+        // NG-143. Waiting at the confirmed game-over prompt can only postpone the same loss.
+        const string gameOverProgram = "6769F7A3978B627EF772CD7825C161AAD0846F21EF16727234633D282F1EA6F5";
+        if (includeNeutral && frame is { FieldId: 75, ProgramHash: gameOverProgram, IncludeNeutralInput: true } &&
+            frame.Trials.Any(trial => trial is
+            {
+                Outcome: AutoPlayInputTrialOutcome.NativeLoss,
+                Sampled: true,
+                SampledQuery: { ObjectId: 0, ScriptId: 1, Operation: 125, Opcode: "KEYON", Mask: 64 },
+                Loss: { FieldId: 75, ProgramHash: gameOverProgram, ObjectId: 0, ScriptId: 1, Operation: 137, RequestKind: 4 } loss
+            } && NativeFieldRuntimeProfile.IsSupportedImage(loss.ExecutableHash)))
+        {
+            includeNeutral = false;
+        }
         int positiveCount = frame.Input?.Masks.Count ?? frame.Options.Count;
         int start = 0;
         if (frame.PreferredSelection is int preferred)

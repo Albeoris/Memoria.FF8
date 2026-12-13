@@ -4,6 +4,43 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class AutoPlayNavigationPlannerTests
 {
+    [Fact]
+    public void ExhaustedJourneyCanFinishAnUntriedSecondLegAfterAnEarlierDiversion()
+    {
+        AutoPlayPlanner planner = new(progressionOrder: (_, item) => item.Id == "entry" ? 1 : 0);
+        AutoPlayEvent hall = new("hall", AutoPlayEventKind.Transition, ConditionSignature: "open");
+        AutoPlayEvent back = new("back", AutoPlayEventKind.Transition, ConditionSignature: "open");
+        AutoPlayEvent onward = new("onward", AutoPlayEventKind.Transition, ConditionSignature: "open");
+        AutoPlayEvent entry = new("entry", AutoPlayEventKind.Interaction, ConditionSignature: "ready");
+        AutoPlayEvent detour = new("detour", AutoPlayEventKind.Interaction, ConditionSignature: "ordinary");
+        planner.Observe(new("start", "garden"), [hall]);
+        planner.ObserveNavigation("start", "start-nav", [hall]);
+        planner.Observe(new("mid", "garden"), [back, onward, detour]);
+        planner.ObserveNavigation("mid", "mid-nav", [back, onward, detour]);
+        planner.Observe(new("end", "garden"), [entry]);
+        planner.ObserveNavigation("end", "end-nav", [entry]);
+        Connect(planner, "start", "hall", "mid", "start-nav", "mid-nav");
+        Connect(planner, "mid", "back", "start", "mid-nav", "start-nav");
+        Connect(planner, "mid", "onward", "end", "mid-nav", "end-nav");
+        AutoPlayTravelGoal goal = new("end-nav", "entry", "ready");
+        AutoPlayRunState state = new() { Coverage = planner.State };
+        state.JourneyHops.Add(new("start-nav", "mid", "hall", "open", goal, 0, AutoPlayPlanner.CurrentWalkingSearchRevision));
+        state.JourneyHops.Add(new("start-nav", "mid", "hall", "open", new("mid-nav", "detour", "ordinary"), 0, AutoPlayPlanner.CurrentWalkingSearchRevision));
+        AutoPlayPlanStep? FromStart() => AutoPlayController.PlanWithExhaustedSurvey(state, planner, "start-nav", _ => false, _ => true, _ => null, _ => false);
+        Assert.Null(FromStart());
+        state.JourneyHops.Add(new("mid-nav", "start", "back", "open", new("start-nav", "other"), 0, AutoPlayPlanner.CurrentWalkingSearchRevision));
+        AutoPlayJourneyHop continued = new("mid-nav", "end", "onward", "open", goal, 0, AutoPlayPlanner.CurrentWalkingSearchRevision);
+        state.JourneyHops.Add(continued);
+        Assert.Null(FromStart());
+        state.JourneyHops.Remove(continued);
+        Assert.Equal("detour", planner.PlanNavigation("mid-nav", preferredGoal: goal)!.Event.Id);
+        Assert.Equal(goal, Assert.IsType<AutoPlayPlanStep>(FromStart()).Goal);
+        state = JsonSerializer.Deserialize<AutoPlayRunState>(JsonSerializer.Serialize(state, AutoPlayController.JsonOptions), AutoPlayController.JsonOptions)!;
+        AutoPlayPlanStep? continuation = AutoPlayController.PlanWithExhaustedSurvey(state, new(state.Coverage), "mid-nav", _ => false, _ => true, _ => null, preferredGoal: goal);
+        Assert.Equal("onward", Assert.IsType<AutoPlayPlanStep>(continuation).Event.Id);
+        Assert.Null(FromStart());
+    }
+
     [Theory]
     [InlineData(false, "122:gateway:0")]
     [InlineData(true, "122:line:18")]

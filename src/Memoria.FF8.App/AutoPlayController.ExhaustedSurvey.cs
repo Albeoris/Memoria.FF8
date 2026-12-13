@@ -66,7 +66,8 @@ internal sealed partial class AutoPlayController
     internal static AutoPlayPlanStep? PlanWithExhaustedSurvey(AutoPlayRunState state, AutoPlayPlanner planner, string navigation, Func<AutoPlayVisit, bool>? needsRefresh, Func<AutoPlayNavigationVisit, bool> isCurrent, Func<AutoPlayVisitGuard, string?> readFingerprint, Func<AutoPlayPlanStep, bool>? canTravel = null, AutoPlayTravelGoal? preferredGoal = null, Func<AutoPlayNavigationVisit, AutoPlayEvent, bool>? preferFrontier = null, IReadOnlyDictionary<string, string>? localTieOrder = null)
     {
         UpdateExhaustedSurveyTarget(state, state.RefreshTargetVisit);
-        AutoPlayPlanStep? next = planner.PlanNavigation(navigation, needsRefresh, state.RefreshTargetVisit, isCurrent, canTravel: canTravel, preferredGoal: preferredGoal, preferFrontier: preferFrontier, localTieOrder: localTieOrder);
+        bool finishingJourney = preferredGoal is not null && state.ResumedJourneyGoals.Contains(preferredGoal);
+        AutoPlayPlanStep? next = planner.PlanNavigation(navigation, needsRefresh, state.RefreshTargetVisit, isCurrent, canTravel: canTravel, preferredGoal: preferredGoal, strongPreferredGoal: finishingJourney, preferFrontier: preferFrontier, localTieOrder: localTieOrder);
         if (next is not null)
         {
             UpdateExhaustedSurveyTarget(state, next.RefreshVisitKey);
@@ -130,7 +131,8 @@ internal sealed partial class AutoPlayController
             state.PendingExhaustedSurvey = requested;
         }
         UpdateExhaustedSurveyTarget(state, next?.RefreshVisitKey);
-        return next ?? planner.PlanNavigation(navigation, isCurrent: isCurrent, allowRemoteConditionRoutes: true, canTravel: canTravel, preferredGoal: preferredGoal, localTieOrder: localTieOrder);
+        return next ?? planner.PlanNavigation(navigation, isCurrent: isCurrent, allowRemoteConditionRoutes: true, canTravel: canTravel, preferredGoal: preferredGoal, localTieOrder: localTieOrder)
+            ?? ResumeDivertedJourney(state, planner, navigation, isCurrent);
     }
 
     private static string FieldDiscoveryInspectionSignature(string navigation, AutoPlayVisitGuard guard)

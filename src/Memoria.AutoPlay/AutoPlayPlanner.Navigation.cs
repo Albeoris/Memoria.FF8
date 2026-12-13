@@ -118,7 +118,7 @@ public sealed partial class AutoPlayPlanner<TDeferral> where TDeferral : class, 
         bool CheckTravel(AutoPlayPlanStep step)
         {
             AutoPlayEventRoute route = step.Route!;
-            if (canTravel!(step with { Route = route with { DestinationVisitKey = visitByNavigation![route.DestinationVisitKey] } }))
+            if (canTravel!(step with { Route = route with { DestinationVisitKey = visitByNavigation![route.DestinationVisitKey] }, DestinationNavigationKey = route.DestinationVisitKey }))
             {
                 return true;
             }

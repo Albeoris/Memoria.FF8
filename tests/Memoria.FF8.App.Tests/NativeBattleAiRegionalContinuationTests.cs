@@ -9,6 +9,17 @@ namespace Memoria.FF8.App.Tests;
 public sealed class NativeBattleAiRegionalContinuationTests
 {
     [Fact]
+    public void TimedWithdrawalRequiresAnOptionalFieldEncounterAndAnActiveCountdown()
+    {
+        NativeExamTimerState timer = NativeExamTimerState.FromReachedSet(501).Display(20, 20) with { Event183Mask1 = false };
+        Assert.True(AutoPlayController.PreferTimedFieldWithdrawal(true, timer));
+        Assert.False(AutoPlayController.PreferTimedFieldWithdrawal(false, timer));
+        Assert.False(AutoPlayController.PreferTimedFieldWithdrawal(true, timer.KillDisplay()));
+        Assert.False(AutoPlayController.PreferTimedFieldWithdrawal(true, timer with { Event183Mask1 = true }));
+        Assert.False(AutoPlayController.PreferTimedFieldWithdrawal(true, null));
+    }
+
+    [Fact]
     public void Strategic_withdrawal_matches_only_the_authenticated_first_Dollet_chase()
     {
         const string program = "8D301BFFACE5BA34C2C101DFC7FB3A813A6C9B59EE1B2558F4B92993EB00C917";

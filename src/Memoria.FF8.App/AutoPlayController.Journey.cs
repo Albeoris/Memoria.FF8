@@ -6,6 +6,34 @@ internal sealed partial class AutoPlayController
 {
     private const int MaximumJourneyHops = 8192;
 
+    private static AutoPlayPlanStep? ResumeDivertedJourney(AutoPlayRunState state, AutoPlayPlanner planner, string navigation, Func<AutoPlayNavigationVisit, bool> isCurrent)
+    {
+        // A higher-priority goal can divert travel at an intermediate vertex. Only retry
+        // a spent first hop when that vertex has never continued toward the original goal.
+        if (state.JourneyHops.Count == 0)
+        {
+            return null;
+        }
+        bool CanResume(AutoPlayPlanStep step)
+        {
+            if (step.Goal is not { EventId: not null } goal || state.ResumedJourneyGoals.Contains(goal) || step.Route is not { } route ||
+                step.DestinationNavigationKey is not { } intermediate || intermediate == goal.NavigationKey)
+            {
+                return false;
+            }
+            int evidence = state.WalkRejections.Count(item => item.Source.VisitKey == route.DestinationVisitKey);
+            return state.JourneyHops.Contains(new(navigation, route.DestinationVisitKey, step.Event.Id, step.Event.ConditionSignature, goal, evidence, AutoPlayPlanner.CurrentWalkingSearchRevision)) &&
+                state.JourneyHops.Any(hop => hop.Source == intermediate) && !state.JourneyHops.Any(hop => hop.Source == intermediate && hop.Goal == goal);
+        }
+        AutoPlayPlanStep? plan = planner.PlanNavigation(navigation, isCurrent: isCurrent, canTravel: CanResume);
+        if (plan is not { Goal: { } goal, DestinationNavigationKey: not null })
+        {
+            return null;
+        }
+        state.ResumedJourneyGoals.Add(goal);
+        return plan;
+    }
+
     private Func<AutoPlayPlanStep, bool>? TravelAdmission(string navigation)
     {
         ResetJourneyOnStoryChange();
@@ -53,6 +81,7 @@ internal sealed partial class AutoPlayController
             state.TravelStory = story;
             state.TravelAfterBalambAdmission = admittedToOccupiedBalamb;
             state.JourneyHops.Clear();
+            state.ResumedJourneyGoals.Clear();
         }
     }
 }

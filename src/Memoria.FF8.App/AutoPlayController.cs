@@ -49,6 +49,7 @@ internal sealed partial class AutoPlayRunState
     public AutoPlayTravelGoal? ActiveTravelGoal { get; set; }
     public int? TravelStory { get; set; }
     public HashSet<AutoPlayJourneyHop> JourneyHops { get; set; } = [];
+    public HashSet<AutoPlayTravelGoal> ResumedJourneyGoals { get; set; } = [];
     public bool TravelAfterBalambAdmission { get; set; }
     public string? ActiveBeforeCheckpoint { get; set; }
     public string? ActiveTargetId { get; set; }
