@@ -15,6 +15,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame : GamePresentationHost
 {
+    private readonly WorldMapFade worldMapFade = new();
     private LaunchOptions options;
     private GameResourceHost? resourceHost;
     private GameSession session;
@@ -310,6 +311,12 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             PauseChocoboJourneyInput();
             PollModalRecoveryControls();
+            return false;
+        }
+        worldMapFade.Advance(gameTime.ElapsedGameTime, texturePresentedScene);
+        if (worldMapFade.HoldOutgoingFrame)
+        {
+            fieldAudio?.Update();
             return false;
         }
         if (authoringExitRequested && localizationWorkbench.Enabled && !dialogContext.IsBusy)
@@ -1984,8 +1991,21 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         if (autoPlayBattleEntryPreparation is not null || autoPlay?.FieldRestorePending == true)
         {
-            DrawBattleEntrySurface(gameTime, autoPlayBattleEntrySurface ?? PresentedFieldTexture);
+            DrawHeldSurface(gameTime, autoPlayBattleEntrySurface ?? PresentedFieldTexture);
             return;
+        }
+        if (PresentedFieldTexture is not null && ReferenceEquals(texturePresentedWorldOwner, world) && !playerLoadTransition.Active && !playerLoadSurfacePending && !fieldFaulted && !fieldRenderFaulted && ActiveBattle is null && world?.ActiveTripleTriad is null && !startup.Active)
+        {
+            worldMapFade.Observe(texturePresentedScene, session.State.Scene);
+            if (worldMapFade.HoldOutgoingFrame)
+            {
+                DrawHeldSurface(gameTime, PresentedFieldTexture, worldMapFade.BlackOpacity);
+                return;
+            }
+        }
+        else
+        {
+            worldMapFade.Reset();
         }
         UpdateLocationWindowTitle();
         AdvanceFieldBackgroundPreload();
@@ -2171,6 +2191,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
         if (sceneInspector is null && ActiveBattle is null && session.State.Scene != SceneKind.Title && session.State.SalaryPresentation is { Scale9A: > 0 } salary)
         {
             DrawSalaryUi(bounds, salary);
+        }
+        if (!fieldFaulted && !fieldRenderFaulted && worldMapFade.BlackOpacity > 0)
+        {
+            batch.Draw(pixel, bounds, Color.Black * worldMapFade.BlackOpacity);
         }
         if (!BattleModalBlocksGameplay && sceneInspector is null && events?.PartyMenu is not null && gameMenus?.IsItemImageOpen != true)
         {

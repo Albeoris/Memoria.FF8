@@ -486,17 +486,17 @@ internal sealed partial class RecreateGame
     {
         if (battleEntryCapture is not { IsDisposed: false } || battleEntryPrevious is not { IsDisposed: false } || battleEntryNext is not { IsDisposed: false })
         {
-            DrawBattleEntrySurface(gameTime, null);
+            DrawHeldSurface(gameTime, null);
             return;
         }
         while (battleEntryRenderedCounter < battleEntryTransition!.Counter)
         {
             RenderBattleEntryCallback(battleEntryTransition.Sample(battleEntryRenderedCounter + 1));
         }
-        DrawBattleEntrySurface(gameTime, battleEntryPrevious!);
+        DrawHeldSurface(gameTime, battleEntryPrevious!);
     }
 
-    private void DrawBattleEntrySurface(GameTime gameTime, Texture2D? surface)
+    private void DrawHeldSurface(GameTime gameTime, Texture2D? surface, float blackOpacity = 0)
     {
         Rectangle bounds = GraphicsDevice.Viewport.Bounds;
         BeginMeasuredFrame();
@@ -506,7 +506,7 @@ internal sealed partial class RecreateGame
         if (surface is { IsDisposed: false })
         {
             PixelBounds fit = ViewportLayout.Fit(surface.Width, surface.Height, bounds.Width, bounds.Height);
-            batch.Draw(surface, new Rectangle(fit.X, fit.Y, fit.Width, fit.Height), Color.White);
+            batch.Draw(surface, new Rectangle(fit.X, fit.Y, fit.Width, fit.Height), Color.White * (1f - blackOpacity));
         }
         DrawFps(bounds);
         if (authoringExitRequested)
