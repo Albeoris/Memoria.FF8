@@ -42,7 +42,7 @@ public sealed partial class BattlePresentationProcess
             temporary = NativeBattleEffectNodeContextMemory.Copy(NativeBattleTemporaryMemory.ReadView(RequireStaging(frame), 0x1D969A8, 4), 0, temporary, 0x30, 4);
             NativeBattlePrimitiveProcess process = frame.Memory.PrimitiveProcess ?? throw new NotSupportedException("Effect140 body requires its current renderer process.");
             NativeBattleResourcePointer owner = resources.Model.GeometryPointer();
-            NativeBattleModelGeometrySource geometry = NativeBattleModelGeometrySource.OpenShared(owner, (offset, length) => ReadBytes(frame, checked(owner.StagingAddress!.Value + (uint)offset), length).Read(0, length));
+            NativeBattleModelGeometrySource geometry = NativeBattleModelGeometrySource.OpenShared(owner, (offset, length) => ReadData(frame, checked(owner.StagingAddress!.Value + (uint)offset), length));
             NativeBattleEffectArena context = NativeBattleEffectNodeContextMemory.Copy(temporary, 0x20, NativeBattleEffectArena.Clear().MarkUnknown(0, 44), 0, 44);
             NativeBattleModelContext44Step rendered = NativeBattleModelContext44.Draw(frame.Memory, context, NativeBattleEffectOwnedModelRendering.CaptureBones(staging, resources.Model), geometry, scratch, scratchLength, inputs.ReadProjection(frame), inputs.Colors, this.resources.NativeGraphics?.PrimitiveCapabilities?.HardwareEnabled ?? throw new NotSupportedException("Effect140 body requires its actual hardware capability."), 17, 4, CurrentPacketAddress(process), pilotIdentity: draw.PilotIdentity);
             temporary = NativeBattleEffectNodeContextMemory.Copy(rendered.Context44, 0, temporary, 0x20, 44);

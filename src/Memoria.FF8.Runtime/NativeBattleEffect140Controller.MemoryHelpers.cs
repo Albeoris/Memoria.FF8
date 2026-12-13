@@ -82,6 +82,29 @@ public static partial class NativeBattleEffect140Controller
         return result;
     }
 
+    internal static byte[] ReadData(NativeBattleEffect140Frame frame, uint address, int length)
+    {
+        if (length > 0 && length <= NativeBattleEffectArena.Length && (ulong)address + (uint)length <= (ulong)uint.MaxValue + 1 &&
+            RegionLength(frame, address, length, out int poolIndex, out int stateKind) == length && poolIndex < 0 && stateKind == 0)
+        {
+            NativeBattleFileStaging staging = RequireStaging(frame);
+            byte[] data = new byte[length];
+            Span<bool> known = stackalloc bool[Math.Min(length, 512)];
+            for (int offset = 0; offset < length;)
+            {
+                int count = Math.Min(length - offset, known.Length);
+                NativeBattleTemporaryMemory.ReadWithKnownness(staging, checked(address + (uint)offset), data.AsSpan(offset, count), known[..count]);
+                if (known[..count].Contains(false))
+                {
+                    return ReadBytes(frame, address, length).Read(0, length);
+                }
+                offset += count;
+            }
+            return data;
+        }
+        return ReadBytes(frame, address, length).Read(0, length);
+    }
+
     public static NativeBattleEffect140Frame WriteBytes(NativeBattleEffect140Frame frame, uint address, NativeBattleEffectArena source, int length)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);

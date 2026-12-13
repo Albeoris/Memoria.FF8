@@ -79,9 +79,9 @@ internal static class NativeBattleEffect140Fields
 {
     internal const uint Cursor = 0x2517B0C;
     internal const uint Pause = 0x2517AAC;
-    internal static uint U(NativeBattleEffectArena arena, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(arena.Read(offset, 4));
+    internal static uint U(NativeBattleEffectArena arena, int offset) => arena.ReadUInt32(offset);
     internal static int I(NativeBattleEffectArena arena, int offset) => unchecked((int)U(arena, offset));
-    internal static short S(NativeBattleEffectArena arena, int offset) => BinaryPrimitives.ReadInt16LittleEndian(arena.Read(offset, 2));
+    internal static short S(NativeBattleEffectArena arena, int offset) => arena.ReadInt16(offset);
     internal static NativeBattleEffectArena Put(NativeBattleEffectArena arena, int offset, uint value) => arena.Write(offset, BitConverter.GetBytes(value));
     internal static NativeBattleEffectArena Word(NativeBattleEffectArena arena, int offset, int value) => arena.Write(offset, BitConverter.GetBytes(unchecked((short)value)));
     internal static NativeBattleVector Vector(NativeBattleEffectArena arena, int offset) => new(S(arena, offset), S(arena, offset + 2), S(arena, offset + 4));
