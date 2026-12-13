@@ -22,7 +22,7 @@ internal sealed partial class WorldMapScene
         NativeWorldPathWords player = context.RelativeWords(new(state.X, state.NativeHeight, -state.Z));
         NativeTrainRailBank? primary = station.Primary.TrackIndex == 0 ? station.Primary : station.Alternate;
         NativeTrainRailBank? alternate = station.Primary.TrackIndex == 1 ? station.Primary : station.Alternate;
-        NativeNormalFootObjectProcess objects = new(1, source.Load.Allocation, station.Callback, primary, alternate, camera, primary is null ? null : NormalTrainDistance(primary, player, context), alternate is null ? null : NormalTrainDistance(alternate, player, context))
+        NativeNormalFootObjectProcess objects = new(1, source.Load.Allocation, station.Callback, primary, alternate, camera, primary is null ? null : WorldRailGeometry.DistanceSquared(primary.Presentation, player, context), alternate is null ? null : WorldRailGeometry.DistanceSquared(alternate.Presentation, player, context))
         {
             RidingTrainSource = source,
             CarDistancePosition = new(state.X, state.NativeHeight, -state.Z)

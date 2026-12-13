@@ -761,6 +761,13 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
     internal sealed class Ramp(float initial, float target, int milliseconds, TimeProvider? timeProvider = null)
     {
         private readonly SoundClock clock = new(timeProvider);
+        public void Retarget(float value, float next, int duration)
+        {
+            initial = value;
+            target = next;
+            milliseconds = duration;
+            clock.SetPosition(TimeSpan.Zero);
+        }
         public void SetSpeed(double speed)
         {
             clock.SetSpeed(speed);

@@ -98,7 +98,7 @@ internal sealed partial class WorldMapScene
         if (validateProximity && process.Callback > 0)
         {
             NativeWorldPathWords player = context.RelativeWords(new NativeWorldPathPosition(world.X, world.NativeHeight, -world.Z));
-            if (process.Primary is not null && process.PrimaryDistanceSquared != NormalTrainDistance(process.Primary, player, context) || process.Alternate is not null && process.AlternateDistanceSquared != NormalTrainDistance(process.Alternate, player, context))
+            if (process.Primary is not null && process.PrimaryDistanceSquared != WorldRailGeometry.DistanceSquared(process.Primary.Presentation, player, context) || process.Alternate is not null && process.AlternateDistanceSquared != WorldRailGeometry.DistanceSquared(process.Alternate.Presentation, player, context))
             {
                 throw new InvalidDataException("Native normal train speed lost the preceding54E650 distance-word producer.");
             }
@@ -132,31 +132,12 @@ internal sealed partial class WorldMapScene
         return foot with { NormalObjects = process with { Callback = callback, Primary = primary, Alternate = alternate, Camera = camera } };
     }
 
-    private static uint NormalTrainDistance(NativeTrainRailBank bank, NativeWorldPathWords player, NativeWorldPathProjectionCertificate context)
-    {
-        uint minimum = uint.MaxValue;
-        foreach (NativeWorldPathNodePresentation pose in bank.Presentation)
-        {
-            NativeWorldPathNodeProjection projection = pose.Projection ?? throw new InvalidDataException("Native54E650 requires its executed node WORD16/18/20 and proximity byte48.");
-            if (!context.IsNear(projection.Source))
-            {
-                continue;
-            }
-            short dx = unchecked((short)(player.X - projection.Words.X));
-            short dy = unchecked((short)(player.Y - projection.Words.Y));
-            short dz = unchecked((short)(player.Z - projection.Words.Z));
-            uint squared = unchecked((uint)(dx * dx + dy * dy + dz * dz));
-            minimum = Math.Min(minimum, squared);
-        }
-        return minimum;
-    }
-
     private static NativeFootWorldRuntimeState CompleteNormalFootObjectCallback(NativeFootWorldRuntimeState foot, int x, int rawZ, int height)
     {
         NativeNormalFootObjectProcess process = foot.NormalObjects!;
         NativeWorldPathProjectionCertificate context = NativeWorldPathProjectionCertificate.CreateFoot(process.Camera);
         NativeWorldPathWords player = context.RelativeWords(new NativeWorldPathPosition(x, height, -rawZ));
-        return foot with { NormalObjects = process with { PrimaryDistanceSquared = process.Primary is null ? null : NormalTrainDistance(process.Primary, player, context), AlternateDistanceSquared = process.Alternate is null ? null : NormalTrainDistance(process.Alternate, player, context) } };
+        return foot with { NormalObjects = process with { PrimaryDistanceSquared = process.Primary is null ? null : WorldRailGeometry.DistanceSquared(process.Primary.Presentation, player, context), AlternateDistanceSquared = process.Alternate is null ? null : WorldRailGeometry.DistanceSquared(process.Alternate.Presentation, player, context) } };
     }
 
     private bool HasNormalFootObjectContact(NativeFootWorldRuntimeState foot, int x, int rawZ, int height, int padding = 0)

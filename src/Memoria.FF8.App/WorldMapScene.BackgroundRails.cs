@@ -62,7 +62,7 @@ internal sealed partial class WorldMapScene
         NativeWorldPathProjectionCertificate context = RailProjection(rails.Camera, rails.ProjectionCurveThreshold);
         NativeWorldPathPosition producer = new(x, height, -rawZ);
         NativeWorldPathWords player = context.RelativeWords(producer);
-        return rails with { DistancePosition = producer, PrimaryDistanceSquared = rails.Primary is null ? null : NormalTrainDistance(rails.Primary, player, context), AlternateDistanceSquared = rails.Alternate is null ? null : NormalTrainDistance(rails.Alternate, player, context) };
+        return rails with { DistancePosition = producer, PrimaryDistanceSquared = rails.Primary is null ? null : WorldRailGeometry.DistanceSquared(rails.Primary.Presentation, player, context), AlternateDistanceSquared = rails.Alternate is null ? null : WorldRailGeometry.DistanceSquared(rails.Alternate.Presentation, player, context) };
     }
 
     private IReadOnlyList<NativeWorldStaticModelDraw> ReadBackgroundRailModels(NativeWorldBackgroundRailState rails)
@@ -107,7 +107,7 @@ internal sealed partial class WorldMapScene
         {
             NativeWorldPathPosition distancePosition = distanceProducer ?? throw new InvalidDataException("Native car rail process lost its preceding selected-body distance origin.");
             NativeWorldPathWords player = context.RelativeWords(distancePosition);
-            if (primary is not null && primaryDistance != NormalTrainDistance(primary, player, context) || alternate is not null && alternateDistance != NormalTrainDistance(alternate, player, context))
+            if (primary is not null && primaryDistance != WorldRailGeometry.DistanceSquared(primary.Presentation, player, context) || alternate is not null && alternateDistance != WorldRailGeometry.DistanceSquared(alternate.Presentation, player, context))
             {
                 throw new InvalidDataException("Native car train speed lost its preceding54E650 distance-word producer.");
             }

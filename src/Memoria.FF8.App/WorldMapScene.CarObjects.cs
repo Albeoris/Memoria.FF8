@@ -66,7 +66,7 @@ internal sealed partial class WorldMapScene
         }
         NativeWorldPathProjectionCertificate context = NativeWorldPathProjectionCertificate.CreateFoot(process.Camera);
         NativeWorldPathWords player = context.RelativeWords(new(x, height, -rawZ));
-        return car with { ObjectProcess = process with { CarDistancePosition = new(x, height, -rawZ), PrimaryDistanceSquared = process.Primary is null ? null : NormalTrainDistance(process.Primary, player, context), AlternateDistanceSquared = process.Alternate is null ? null : NormalTrainDistance(process.Alternate, player, context) } };
+        return car with { ObjectProcess = process with { CarDistancePosition = new(x, height, -rawZ), PrimaryDistanceSquared = process.Primary is null ? null : WorldRailGeometry.DistanceSquared(process.Primary.Presentation, player, context), AlternateDistanceSquared = process.Alternate is null ? null : WorldRailGeometry.DistanceSquared(process.Alternate.Presentation, player, context) } };
     }
 
     private IReadOnlyList<NativeWorldStaticModelDraw> ReadCarRailModels(NativeCarWorldRuntimeState car)
