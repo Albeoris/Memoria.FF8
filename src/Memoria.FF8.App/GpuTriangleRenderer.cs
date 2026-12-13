@@ -945,7 +945,6 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         long bytes = blockCompressed ? source!.Blocks.Length : RgbaTextureBytes(image);
         bool cacheable = bytes <= maximumCachedTextureBytes;
         Rgba32[]? decodedPixels = null;
-#if MEMORIA_DX12
         if (!blockCompressed && !dynamicTexture && cacheable && source is not null && GetVersionedBlockKey(source).HasValue)
         {
             // An RGBA upload can still own the exact immutable file level. Keep the writable image closed.
@@ -959,7 +958,6 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
                 decodedPixels = null;
             }
         }
-#endif
         if (retainedBlocks is null && cacheable && FindOrphanedTexture(image.Width, image.Height) is { } reusable && reusable.Value.Bytes == bytes)
         {
             Texture2D retained = reusable.Value.Texture;

@@ -13,6 +13,12 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class GpuTriangleTextureCacheTests
 {
+#if MEMORIA_DX12
+    private static int LevelBytes => GpuTriangleRenderer.SupportsDx12BlockTextures ? 64 : 256;
+#else
+    private const int LevelBytes = 256;
+#endif
+
     [Fact]
     public void BattleBlockTextureSurvivesItsCpuImageAndRespectsMipVersionAndWritableAccess()
     {
@@ -34,9 +40,9 @@ public sealed class GpuTriangleTextureCacheTests
         Assert.Equal(0, renderer.FrameTextureUploads);
 
         Frame(renderer, new TriangleMaterial(rebuilt.MipLevels[1]));
-        Assert.Equal(16, renderer.FrameTextureUploadBytes);
+        Assert.Equal(LevelBytes / 4, renderer.FrameTextureUploadBytes);
         Frame(renderer, new TriangleMaterial(VersionedBc7(new object()).Image));
-        Assert.Equal(64, renderer.FrameTextureUploadBytes);
+        Assert.Equal(LevelBytes, renderer.FrameTextureUploadBytes);
 
         Array.Fill(rebuilt.Image.Pixels, new Rgba32(0, 255, 0));
         Assert.False(renderer.ContainsTexture(rebuilt.Image));
@@ -51,12 +57,12 @@ public sealed class GpuTriangleTextureCacheTests
     public void ImmutableBlocksShareExistingBattleTextureBoundsWithMutableTextures()
     {
         using GpuTestDevice device = new();
-        using GpuTriangleRenderer renderer = new(device.Device, 4, 1024, retainVersionedBlocks: true);
+        using GpuTriangleRenderer renderer = new(device.Device, 4, 16 * LevelBytes, retainVersionedBlocks: true);
         PixelImage[] blocks = [VersionedBc7(new object()).Image, VersionedBc7(new object()).Image, VersionedBc7(new object()).Image, VersionedBc7(new object()).Image];
         foreach (PixelImage block in blocks[..3])
         {
             Frame(renderer, new TriangleMaterial(block));
-            Assert.Equal(64, renderer.FrameTextureUploadBytes);
+            Assert.Equal(LevelBytes, renderer.FrameTextureUploadBytes);
         }
 
         PixelImage old = Image(255, 0, 0);
@@ -68,14 +74,14 @@ public sealed class GpuTriangleTextureCacheTests
         Frame(renderer, new TriangleMaterial(blocks[3]));
         Assert.False(renderer.ContainsTexture(blocks[0]));
         Assert.True(renderer.ContainsTexture(recent));
-        Assert.Equal(196, renderer.CachedTextureBytes);
+        Assert.Equal(3 * LevelBytes + 4, renderer.CachedTextureBytes);
     }
 
     [Fact]
     public void BlockBytePressureKeepsRoomForOrdinaryBattleTextures()
     {
         using GpuTestDevice device = new();
-        using GpuTriangleRenderer renderer = new(device.Device, 8, 128, retainVersionedBlocks: true);
+        using GpuTriangleRenderer renderer = new(device.Device, 8, 2 * LevelBytes, retainVersionedBlocks: true);
         PixelImage first = VersionedBc7(new object()).Image;
         PixelImage second = VersionedBc7(new object()).Image;
         PixelImage ordinary = new(4, 2);
@@ -85,7 +91,7 @@ public sealed class GpuTriangleTextureCacheTests
         Assert.False(renderer.ContainsTexture(first));
         Assert.True(renderer.ContainsTexture(ordinary));
         Assert.True(renderer.ContainsTexture(second));
-        Assert.Equal(96, renderer.CachedTextureBytes);
+        Assert.Equal(LevelBytes + 32, renderer.CachedTextureBytes);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -93,7 +99,8 @@ public sealed class GpuTriangleTextureCacheTests
     {
         PixelImage image = VersionedBc7(fileVersion).Image;
         Frame(renderer, new TriangleMaterial(image));
-        Assert.Equal(64, renderer.FrameTextureUploadBytes);
+        Assert.Equal(LevelBytes, renderer.FrameTextureUploadBytes);
+        Assert.False(image.HasExposedPixels);
         return new(image);
     }
 
@@ -281,6 +288,25 @@ public sealed class GpuTriangleTextureCacheTests
         Frame(renderer);
         CollectImages();
         Assert.False(IsAlive(image));
+    }
+
+    [Fact]
+    public void BattleExitReleasesLastPresentedImagesWithoutWaitingForAnotherFrame()
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = new(device.Device);
+        PixelImage shared = Image(0, 0, 255);
+        Frame(renderer, new TriangleMaterial(shared));
+        renderer.Begin(16, 16, Vector4.One);
+        WeakReference<PixelImage> image = QueueTemporaryImage(renderer);
+        renderer.End();
+        CollectImages();
+        Assert.True(IsAlive(image));
+        renderer.ReleaseBattleContent();
+        CollectImages();
+        Assert.False(IsAlive(image));
+        Frame(renderer, new TriangleMaterial(shared));
+        Assert.Equal(0, renderer.FrameTextureUploads);
     }
 
     [Fact]

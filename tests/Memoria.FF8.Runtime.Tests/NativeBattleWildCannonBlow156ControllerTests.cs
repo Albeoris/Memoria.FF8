@@ -177,7 +177,7 @@ public sealed class NativeBattleWildCannonBlow156ControllerTests
         (roots, _) = roots.Append(0x606C20);
         NativeBattleEffectTaskPool children = NativeBattleEffectTaskPool.Initialize(0x23EF478, 0x23EF488, 36, 100);
         (children, _) = children.Append(callback);
-        return frame with { Effect = frame.Effect with { Pools = [roots, children] }, State = frame.State.WriteDword(0x23F07E8, 0x20DFAB8).WriteDword(0x23F03BC, 3) with { RootBankStorage = null, ChildBankStorage = null } };
+        return frame with { Effect = frame.Effect with { Pools = [roots, children] }, State = frame.State.WriteDword(0x23F07E8, 0x20DFAB8).WriteModelOwner(0x23F03BC, OriginalOwner(3), OriginalPackets().ModelAliases) with { RootBankStorage = null, ChildBankStorage = null } };
     }
     private static NativeBattleWildCannonBlow156Frame Frame()
     {

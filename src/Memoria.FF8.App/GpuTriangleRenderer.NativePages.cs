@@ -121,7 +121,13 @@ public sealed partial class GpuTriangleRenderer
         }
     }
 
-    internal void ClearNativePageUploads()
+    internal void ReleaseBattleContent()
+    {
+        ClearNativePageUploads();
+        presentedTextureImages.Clear();
+    }
+
+    private void ClearNativePageUploads()
     {
         nativePageUploads.Clear();
         nativePageUploadOwner = null;

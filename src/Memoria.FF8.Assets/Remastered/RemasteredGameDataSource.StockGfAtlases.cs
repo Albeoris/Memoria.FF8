@@ -24,9 +24,32 @@ public sealed partial class RemasteredGameDataSource
         internal long Bytes => Atlas is null ? 0 : Key.ByteLength;
     }
 
-    private sealed record StockGfAtlas(PixelImage Image, string Origin)
+    private sealed class StockGfAtlas(PixelImage image, string origin)
     {
-        internal Lazy<PixelImage> SamplingImage { get; } = new(() => Image);
+        private sealed record Crop(int X, int Y, WeakReference<PixelImage> Pixels);
+        private Crop? lastCrop;
+
+        internal PixelImage Image { get; } = image;
+        internal string Origin { get; } = origin;
+        internal Lazy<PixelImage> SamplingImage { get; } = new(() => image);
+
+        internal PixelImage Select(int x, int y, int width, int height)
+        {
+            if (x == 0 && y == 0 && width == Image.Width && height == Image.Height)
+            {
+                return Image;
+            }
+            // VRAM revisions can select the same installed pixels with different sampler bindings.
+            // Share only a still-live crop, without keeping another allocation resident.
+            Crop? previous = Volatile.Read(ref lastCrop);
+            if (previous is not null && previous.X == x && previous.Y == y && previous.Pixels.TryGetTarget(out PixelImage? cached) && cached.Width == width && cached.Height == height)
+            {
+                return cached;
+            }
+            PixelImage selected = CropStockGfAtlas(Image, x, y, width, height);
+            Volatile.Write(ref lastCrop, new(x, y, new(selected)));
+            return selected;
+        }
     }
 
     private TextureReplacement? ResolveStockGfAtlas(TextureBuildContext context)
@@ -44,7 +67,7 @@ public sealed partial class RemasteredGameDataSource
         int y = address.Y * StockGfScale;
         int width = address.Width * StockGfScale;
         int height = address.Height * StockGfScale;
-        PixelImage selected = CropStockGfAtlas(atlas.Image, x, y, width, height);
+        PixelImage selected = atlas.Select(x, y, width, height);
         return new(selected, atlas.Origin, context.LogicalWidth, context.LogicalHeight)
         {
             NativeBattleSampling = new(TextureNativeBattleAllocation.EffectAtlas, atlas.SamplingImage, x, y, width, height) { Resident = address.SamplerResident }
@@ -128,10 +151,6 @@ public sealed partial class RemasteredGameDataSource
 
     private static PixelImage CropStockGfAtlas(PixelImage atlas, int x, int y, int width, int height)
     {
-        if (x == 0 && y == 0 && width == atlas.Width && height == atlas.Height)
-        {
-            return atlas;
-        }
         PixelImage crop = new(width, height);
         int copyWidth = Math.Clamp(atlas.Width - x, 0, width);
         for (int row = 0; row < height; row++)

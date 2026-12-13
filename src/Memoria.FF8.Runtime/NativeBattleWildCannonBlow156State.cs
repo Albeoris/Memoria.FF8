@@ -77,13 +77,20 @@ public sealed record NativeBattleWildCannonBlow156State([property: JsonRequired]
 
     private static int Require(uint address, int length)
     {
-        ulong end = (ulong)address + (uint)Math.Max(length, 0);
-        if (length < 0 || !GlobalRanges.Any(range => address >= range.Address && end <= (ulong)range.Address + (uint)range.Length))
+        if (length >= 0)
         {
-            throw new InvalidDataException("Wild Cannon Blow carrier bytes exclude its physical task banks, descriptors and unused gaps.");
+            ulong end = (ulong)address + (uint)length;
+            foreach ((uint start, int size) in GlobalRanges)
+            {
+                if (address >= start && end <= (ulong)start + (uint)size)
+                {
+                    return checked((int)(address - BaseAddress));
+                }
+            }
         }
-        return checked((int)(address - BaseAddress));
+        throw new InvalidDataException("Wild Cannon Blow carrier bytes exclude its physical task banks, descriptors and unused gaps.");
     }
+
     private static void ValidateBounded(NativeBattleEffectArena arena, int length)
     {
         arena.Validate();

@@ -1073,7 +1073,7 @@ internal sealed partial class RecreateGame
         battleTexture = null;
         battleScene?.ClearNativeRawTextureCache();
         battleScene?.ReleaseBattleContent();
-        battleGpu?.ClearNativePageUploads();
+        battleGpu?.ReleaseBattleContent();
         battleScene = null;
     }
 

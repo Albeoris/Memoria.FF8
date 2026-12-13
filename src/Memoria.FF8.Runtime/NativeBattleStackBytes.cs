@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Serialization;
 
@@ -356,7 +357,8 @@ public sealed record NativeBattleStackBytes([property: JsonRequired] string Fram
             cells = cells.Add(new(offset, pointer, order));
         }
         NativeBattleStackObservation observation = new(order, operation, offset, length, instruction, phase, literal, pointer) { RegisterKnownBytes = registerKnown };
-        NativeBattleStackBytes result = this with { Bytes = bytes.ToImmutableArray(), Known = known.ToImmutableArray(), Pointers = cells, Observations = Observations.Add(observation) };
+        // Both arrays are private copies of the previous version. Transfer them after the last write.
+        NativeBattleStackBytes result = this with { Bytes = ImmutableCollectionsMarshal.AsImmutableArray(bytes), Known = ImmutableCollectionsMarshal.AsImmutableArray(known), Pointers = cells, Observations = Observations.Add(observation) };
         // This closed transition starts from validated state and its checked store operands reproduce replay exactly.
         // Only its new immutable result receives the receipt; imports and with-expressions still require full replay.
         ValidatedStacks.Add(result, ValidationReceipt);

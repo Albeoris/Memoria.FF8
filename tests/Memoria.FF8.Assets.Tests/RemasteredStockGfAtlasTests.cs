@@ -35,6 +35,24 @@ public sealed class RemasteredStockGfAtlasTests : IDisposable
     }
 
     [Fact]
+    public void RepeatedFullPagesShareTheLiveCropButKeepTheirOwnSamplerBinding()
+    {
+        using RemasteredGameDataSource source = Stock(("mag095_0.png", Solid(1536, 384, Upper)), ("mag095_1.png", Solid(1536, 384, Lower)));
+        TextureSourceAtlasAddress page = new("mag095", 0, 2, 512, 256, 0, 0, 256, 256);
+        TextureReplacement first = Assert.IsType<TextureReplacement>(source.Resolve(Context(source.Descriptor, page, 1)));
+        TextureNativeBattleResident resident = new(29, 0, 186);
+        TextureReplacement repeated = Assert.IsType<TextureReplacement>(source.Resolve(Context(source.Descriptor, page with { SamplerResident = resident }, 2)));
+        Assert.Same(first.Image, repeated.Image);
+        Assert.Null(first.NativeBattleSampling!.Resident);
+        Assert.Equal(resident, repeated.NativeBattleSampling!.Resident);
+        TextureReplacement shifted = Assert.IsType<TextureReplacement>(source.Resolve(Context(source.Descriptor, page with { SampleXOffset = 256 }, 3)));
+        Assert.NotSame(first.Image, shifted.Image);
+        Assert.Equal(768, shifted.NativeBattleSampling!.X);
+        Assert.Equal(Upper, shifted.Image[0, 0]);
+        Assert.Equal(Lower, shifted.Image[767, 767]);
+    }
+
+    [Fact]
     public void StockPrewarmingReturnsTheExactLiveAllocationWithinItsByteBudget()
     {
         using RemasteredGameDataSource source = Stock(("mag325_0.png", Solid(384, 384, Upper)), ("mag325_1.png", Solid(384, 384, Lower)));

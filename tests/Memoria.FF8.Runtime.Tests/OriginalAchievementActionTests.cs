@@ -111,6 +111,34 @@ public sealed class OriginalAchievementActionTests
     }
 
     [Fact]
+    public void RestoredDrawCursorChecksTheEntirePrefixBeforeAcceptingNewReceipts()
+    {
+        BattleSession battle = Create(100);
+        battle.QueueAction("party", "source", BattleAbility.Draw, 1);
+        StepDraw(battle);
+        for (int callback = 0; callback < 25 && battle.ActiveAction is not null; callback++)
+        {
+            StepDraw(battle);
+        }
+        Assert.Null(battle.ActiveAction);
+        BattleSnapshot snapshot = battle.Capture();
+        BattleOriginalStockDrawOperation first = Assert.Single(snapshot.OriginalStockDrawOperations!);
+        BattleOriginalStockDrawOperation second = first with { Ordinal = 2 };
+        GameSession session = CreateDrawGame(battle);
+        session.SetBattle(snapshot with { OriginalStockDrawOperations = [first, second] });
+        OriginalAchievementActionEvent receipt = Assert.Single(session.State.PendingOriginalAchievementActions);
+        session.AcknowledgeOriginalAchievementActions([receipt]);
+        GameSession restored = new(JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State))!);
+        BattleOriginalStockDrawOperation changed = first with { Result = first.Result with { Quantity = first.Result.Quantity == 1 ? (byte)2 : (byte)1 } };
+        BattleOriginalStockDrawOperation third = first with { Ordinal = 3 };
+        Assert.Throws<InvalidDataException>(() => restored.SetBattle(snapshot with { OriginalStockDrawOperations = [changed, second, third] }));
+        Assert.Empty(restored.State.PendingOriginalAchievementActions);
+        restored.SetBattle(snapshot with { OriginalStockDrawOperations = [first, second, third] });
+        Assert.Equal(3, restored.State.OriginalAchievementDrawCursor!.Operations);
+        Assert.Single(restored.State.PendingOriginalAchievementActions);
+    }
+
+    [Fact]
     public void LegacyAcceptedBattleSeedsCursorWithoutHistoricalActionBackfill()
     {
         BattleSession battle = Create(0);

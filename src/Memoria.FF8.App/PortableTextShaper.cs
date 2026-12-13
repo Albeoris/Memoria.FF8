@@ -58,7 +58,7 @@ internal class PortableTextShaper : IDisposable
         }
         int[] codePoints = value.EnumerateRunes().Select(rune => rune.Value).ToArray();
         sbyte[] levels = bidi.ResolveLevels(codePoints);
-        List<TextElement> elements = [];
+        List<LogicalRun> runs = [];
         int codePoint = 0;
         Script previousScript = Script.Common;
         int sourceStart = 0;
@@ -94,44 +94,39 @@ internal class PortableTextShaper : IDisposable
             {
                 script = previousScript;
             }
+            else if (previousScript == Script.Common)
+            {
+                // Only leading neutrals still lack a script. Resolve them before merging
+                // the first strong grapheme so it can shape together with its prefix.
+                for (int index = 0; index < runs.Count; index++)
+                {
+                    runs[index] = runs[index] with { Script = script };
+                }
+            }
+            previousScript = script;
+            if (runs.Count > 0 && runs[^1].Font == selected && runs[^1].Script == script && runs[^1].Level == level)
+            {
+                LogicalRun last = runs[^1];
+                runs[^1] = last with { SourceLength = last.SourceLength + text.Length };
+            }
             else
             {
-                previousScript = script;
+                runs.Add(new(selected, script, level, sourceStart, text.Length));
             }
-            elements.Add(new(selected, script, level, sourceStart, text.Length));
             sourceStart += text.Length;
-        }
-        // Leading neutral elements take the following script. Inherited marks
-        // remain in their extended grapheme and can never split their base.
-        Script followingScript = Script.Common;
-        for (int index = elements.Count - 1; index >= 0; index--)
-        {
-            TextElement element = elements[index];
-            if (element.Script == Script.Common)
-            {
-                elements[index] = element with { Script = followingScript };
-            }
-            else
-            {
-                followingScript = element.Script;
-            }
-        }
-        List<LogicalRun> runs = [];
-        foreach (TextElement element in elements)
-        {
-            if (runs.Count > 0 && runs[^1].Font == element.Font && runs[^1].Script == element.Script && runs[^1].Level == element.Level)
-            {
-                runs[^1].Text.Append(value.AsSpan(element.SourceStart, element.SourceLength));
-            }
-            else
-            {
-                runs.Add(new(new StringBuilder().Append(value.AsSpan(element.SourceStart, element.SourceLength)), element.Font, element.Script, element.Level, element.SourceStart));
-            }
         }
         // UAX #9 L2: reverse contiguous sequences from the highest embedding
         // level down to the lowest odd level. HarfBuzz orders glyphs within runs.
-        int minimumOdd = runs.Where(run => (run.Level & 1) != 0).Select(run => (int)run.Level).DefaultIfEmpty(int.MaxValue).Min();
-        int maximum = runs.Select(run => (int)run.Level).DefaultIfEmpty(0).Max();
+        int minimumOdd = int.MaxValue;
+        int maximum = 0;
+        foreach (LogicalRun run in runs)
+        {
+            if ((run.Level & 1) != 0)
+            {
+                minimumOdd = Math.Min(minimumOdd, run.Level);
+            }
+            maximum = Math.Max(maximum, run.Level);
+        }
         for (int level = maximum; level >= minimumOdd; level--)
         {
             for (int index = 0; index < runs.Count; index++)
@@ -148,11 +143,12 @@ internal class PortableTextShaper : IDisposable
                 runs.Reverse(first, index - first + 1);
             }
         }
-        List<ShapedRun> shaped = [];
+        ShapedRun[] shaped = new ShapedRun[runs.Count];
         float width = 0;
-        foreach (LogicalRun run in runs)
+        for (int runIndex = 0; runIndex < runs.Count; runIndex++)
         {
-            string text = run.Text.ToString();
+            LogicalRun run = runs[runIndex];
+            string text = value.Substring(run.SourceStart, run.SourceLength);
             using HbBuffer buffer = new();
             buffer.AddUtf16(text);
             buffer.Direction = (run.Level & 1) == 0 ? Direction.LeftToRight : Direction.RightToLeft;
@@ -171,10 +167,10 @@ internal class PortableTextShaper : IDisposable
                 }
                 blob = builder.Build();
             }
-            shaped.Add(new(blob, width, text, run.Level, run.Script, run.SourceStart, run.Font, result));
+            shaped[runIndex] = new(blob, width, text, run.Level, run.Script, run.SourceStart, run.Font, result);
             width += result.Width;
         }
-        ShapedLine line = new(shaped.ToArray(), width / RasterScale);
+        ShapedLine line = new(shaped, width / RasterScale);
         lines.Add(value, line);
         return line;
     }
@@ -245,8 +241,7 @@ internal class PortableTextShaper : IDisposable
         lines.Clear();
     }
 
-    private readonly record struct TextElement(FontRun Font, Script Script, sbyte Level, int SourceStart, int SourceLength);
-    private sealed record LogicalRun(StringBuilder Text, FontRun Font, Script Script, sbyte Level, int SourceStart);
+    private readonly record struct LogicalRun(FontRun Font, Script Script, sbyte Level, int SourceStart, int SourceLength);
     private sealed record ShapedRun(SKTextBlob? Blob, float X, string Text, sbyte Level, Script Script, int SourceStart, FontRun Font, SKShaper.Result Result);
     private sealed record ShapedLine(ShapedRun[] Runs, float Width);
     private sealed record FontRun(SKTypeface Face, SKFont Font, SKShaper Shaper);

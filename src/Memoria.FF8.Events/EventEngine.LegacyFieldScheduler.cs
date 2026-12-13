@@ -157,18 +157,7 @@ public sealed partial class EventEngine
             }
             memory.Validate();
             int count = wait ? 1 : NativeBlockingDialogueOperandCount(opcode);
-            // The old pop lowered the live depth without clearing the physical DWORDs.
-            if (depth < fiber.Stack.Length - 1 || depth + count >= memory.Words.Length)
-            {
-                throw new InvalidDataException("Legacy field consumer has no physical operand span in its selected actor.");
-            }
-            for (int stackIndex = 0; stackIndex < fiber.Stack.Length; stackIndex++)
-            {
-                if (fiber.Stack[stackIndex] is not { IsExact: true } logical || memory.Words[depth - stackIndex] is not { IsExact: true } physical || logical.RequireExact() != physical.RequireExact())
-                {
-                    throw new InvalidDataException("Legacy field consumer does not match the selected actor's physical stack.");
-                }
-            }
+            ValidateLegacyOperandSpan(fiber, memory, depth, count);
             NativeScalarValue?[] operands = memory.Words.AsSpan(depth + 1, count).ToArray();
             if (operands.Any(value => value?.IsExact != true))
             {
@@ -264,6 +253,22 @@ public sealed partial class EventEngine
             throw new InvalidDataException("Legacy WAIT cannot insert its consumed operand into an already recorded physical stack.");
         }
         return fiber with { Position = operation, WaitReason = WaitReason.None, WaitUntil = 0, Stack = [NativeScalarValue.Exact((int)remaining), .. fiber.Stack], StackExpressions = ["WAIT countdown", .. fiber.StackExpressions] };
+    }
+
+    private static void ValidateLegacyOperandSpan(FiberCheckpoint fiber, NativeActorOperandMemory memory, int depth, int count)
+    {
+        // The old pop lowered the live depth without clearing the physical DWORDs.
+        if (depth < fiber.Stack.Length - 1 || depth + count >= memory.Words.Length)
+        {
+            throw new InvalidDataException("Legacy field consumer has no physical operand span in its selected actor.");
+        }
+        for (int stackIndex = 0; stackIndex < fiber.Stack.Length; stackIndex++)
+        {
+            if (fiber.Stack[stackIndex] is not { IsExact: true } logical || memory.Words[depth - stackIndex] is not { IsExact: true } physical || logical.RequireExact() != physical.RequireExact())
+            {
+                throw new InvalidDataException("Legacy field consumer does not match the selected actor's physical stack.");
+            }
+        }
     }
 
     private static void RestoreLegacyOperandFrames(Checkpoint saved, JsonElement sourceActor, JsonElement sourceFibers, ActorState actor, int[] current, bool nativeActor)

@@ -23,6 +23,7 @@ internal static partial class Program
                 else
                 {
                     code.AddRange([(Jsm.Opcode.PSHN_L, 7), (Jsm.Opcode.MESFORCUS, 0)]);
+                    code.Add((Jsm.Opcode.PSHN_L, 123456));
                 }
                 code.AddRange([(Jsm.Opcode.PSHN_L, channel), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PSHN_L, 1), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PSHN_L, 1)]);
                 if (opcode == Jsm.Opcode.AASK)
@@ -73,6 +74,7 @@ internal static partial class Program
                 copy.Step();
                 Require(JsonElement.DeepEquals(live.Capture(), copy.Capture()), "Native choice reveal changed focus or ownership after restore.");
             }
+            CheckLegacyOpenChoice(Create, live.Capture(), opcode == Jsm.Opcode.ASK ? 6 : 8);
             live.ConfirmDialogue(1);
             copy.ConfirmDialogue(1);
             Require(live.Scene.NativeDialogueFocus == 1, "Choice selection restored focus before its completing VM poll.");
@@ -105,5 +107,39 @@ internal static partial class Program
             Require(live.Scene.NativeDialogueFocus == 0 && live.CurrentDialogue is null && JsonElement.DeepEquals(live.Capture(), copy.Capture()), "First choice restored a per-window historical marker instead of the shared native global.");
         }
         Console.WriteLine("ASK/AASK focus: unchanged issue marker, actor-ordered poll focus, distinct opcode globals, overlap overwrite, VM completion restoration and independent restore passed.");
+    }
+
+    private static void CheckLegacyOpenChoice(Func<EventEngine> create, JsonElement snapshot, int operandCount)
+    {
+        JsonObject old = JsonNode.Parse(snapshot.GetRawText())!.AsObject();
+        old["LegacyOpenDialogueWindows"] = true;
+        JsonObject window = old["Dialogues"]!.AsArray().Single(node => node!["Channel"]!.GetValue<int>() == 0)!.AsObject();
+        window.Remove("NativeWindow");
+        JsonObject fiber = old["Fibers"]!.AsArray().Single(node => node!["ScriptId"]!.GetValue<int>() == 1)!.AsObject();
+        fiber.Remove("NativeDialogueConsumer");
+        fiber["Position"] = window["Operation"]!.GetValue<int>() + 1;
+        fiber["Stack"] = new JsonArray(123456);
+        fiber["StackExpressions"] = new JsonArray("123456");
+        JsonObject memory = old["Actors"]![0]!["NativeOperandMemory"]!.AsObject();
+        memory["LiveDepth"] = memory["LiveDepth"]!.GetValue<int>() - operandCount;
+        EventEngine restored = create();
+        restored.Restore(JsonSerializer.SerializeToElement(old));
+        JsonElement current = restored.Capture();
+        JsonElement waiter = current.GetProperty("Fibers").EnumerateArray().Single(item => item.GetProperty("ScriptId").GetInt32() == 1);
+        Require(waiter.GetProperty("Stack").GetArrayLength() == operandCount + 1 && waiter.GetProperty("Position").GetInt32() == window["Operation"]!.GetValue<int>(), "Legacy choice did not restore its operands above the waiting script's original stack.");
+        foreach (int index in new[] { 0, operandCount })
+        {
+            JsonNode damaged = old.DeepClone();
+            damaged["Actors"]![0]!["NativeOperandMemory"]!["Words"]![index] = -1;
+            try
+            {
+                restored.Restore(JsonSerializer.SerializeToElement(damaged));
+                throw new InvalidOperationException("Legacy choice accepted changed physical operands.");
+            }
+            catch (InvalidDataException)
+            {
+                Require(JsonElement.DeepEquals(current, restored.Capture()), "Rejected choice replaced the current dialogue.");
+            }
+        }
     }
 }

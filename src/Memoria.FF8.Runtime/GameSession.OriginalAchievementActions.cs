@@ -27,8 +27,12 @@ public sealed partial class GameSession
         {
             return candidate;
         }
-        BattleOriginalStockDrawOperation[] operations = owned.StockDraws.ToArray();
-        BattleOriginalStockDrawOperation[] previous = State.PendingBattleEncounter?.OccurrenceId == encounter.OccurrenceId ? acceptedBattleObservation?.StockDraws.ToArray() ?? State.Battle?.OriginalStockDrawOperations ?? [] : [];
+        ReadOnlySpan<BattleOriginalStockDrawOperation> operations = owned.StockDraws.AsSpan();
+        ReadOnlySpan<BattleOriginalStockDrawOperation> previous = [];
+        if (State.PendingBattleEncounter?.OccurrenceId == encounter.OccurrenceId)
+        {
+            previous = acceptedBattleObservation is { } accepted ? accepted.StockDraws.AsSpan() : State.Battle?.OriginalStockDrawOperations;
+        }
         OriginalAchievementDrawCursor cursor = candidate.OriginalAchievementDrawCursor ?? new(encounter.OccurrenceId, previous.Length);
         if (cursor.OccurrenceId != encounter.OccurrenceId || cursor.Operations > operations.Length || cursor.Operations < 0)
         {

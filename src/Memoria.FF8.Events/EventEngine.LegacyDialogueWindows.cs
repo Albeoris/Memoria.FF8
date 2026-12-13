@@ -103,11 +103,17 @@ public sealed partial class EventEngine
             {
                 NativeActorOperandMemory memory = actor.NativeOperandMemory ?? throw new InvalidDataException("Legacy open choice has an explicit unknown physical operand owner.");
                 memory.Validate();
-                if (memory.LiveDepth is not int depth || depth + args.Length >= memory.Words.Length || depth + 1 < owner.Stack.Length ||
-                    !Enumerable.Range(0, owner.Stack.Length).All(index => owner.Stack[index] == memory.Words[depth - index]) ||
-                    !args.Select((value, index) => memory.Words[depth + 1 + index] == NativeScalarValue.Exact(value)).All(matches => matches))
+                if (memory.LiveDepth is not int depth)
                 {
                     throw new InvalidDataException("Legacy open choice mismatches its retained physical operands.");
+                }
+                ValidateLegacyOperandSpan(owner, memory, depth, args.Length);
+                for (int index = 0; index < args.Length; index++)
+                {
+                    if (memory.Words[depth + 1 + index] is not { IsExact: true } physical || physical.RequireExact() != args[index])
+                    {
+                        throw new InvalidDataException("Legacy open choice mismatches its retained physical operands.");
+                    }
                 }
                 foreach (NativeScalarValue operand in held.Reverse())
                 {
