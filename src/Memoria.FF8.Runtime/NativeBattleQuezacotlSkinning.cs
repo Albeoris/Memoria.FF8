@@ -81,11 +81,15 @@ public static class NativeBattleQuezacotlSkinning
             {
                 bool quad = group != 0;
                 int count = quad ? quads : triangles;
+                if (count == 0)
+                {
+                    continue;
+                }
                 int length = quad ? 20 : 16;
+                NativeBattleQuezacotlSkinnedVertex[] corners = new NativeBattleQuezacotlSkinnedVertex[quad ? 4 : 3];
                 for (int index = 0; index < count; index++)
                 {
                     ReadOnlySpan<byte> face = Read(geometry, cursor, length);
-                    NativeBattleQuezacotlSkinnedVertex[] corners = new NativeBattleQuezacotlSkinnedVertex[quad ? 4 : 3];
                     for (int corner = 0; corner < corners.Length; corner++)
                     {
                         int vertex = BinaryPrimitives.ReadUInt16LittleEndian(face[(corner * 2)..]) & 0xFFF;
@@ -95,7 +99,8 @@ public static class NativeBattleQuezacotlSkinning
                         }
                         corners[corner] = vertices[vertex];
                     }
-                    NativeBattleQuezacotlSkinBatch emitted = NativeBattleQuezacotlSkinnedPackets.Emit6C6A00(face, corners, context with { PilotIdentity = context.PilotIdentity is { } identity ? identity with { Primitive = unchecked(identity.Primitive * 65537 + cursor) } : null }, colors, common, effect);
+                    NativeBattlePilotVisualIdentity? faceIdentity = context.PilotIdentity is { } identity ? identity with { Primitive = unchecked(identity.Primitive * 65537 + cursor) } : null;
+                    NativeBattleQuezacotlSkinBatch emitted = NativeBattleQuezacotlSkinnedPackets.Emit6C6A00(face, corners, context, colors, common, effect, faceIdentity);
                     writes.AddRange(emitted.Writes);
                     common = checked(common + emitted.CommonAllocationBytes);
                     effect = checked(effect + emitted.EffectAllocationBytes);

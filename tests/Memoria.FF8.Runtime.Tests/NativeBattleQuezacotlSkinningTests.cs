@@ -193,6 +193,31 @@ public sealed class NativeBattleQuezacotlSkinningTests
     }
 
     [Fact]
+    public void AdjacentFacesKeepTheirOwnProjectedCornersAndPrimitiveIdentities()
+    {
+        byte[] geometry = new byte[76];
+        Geometry().AsSpan().CopyTo(geometry);
+        BinaryPrimitives.WriteUInt16LittleEndian(geometry.AsSpan(32), 2);
+        geometry.AsSpan(44, 16).CopyTo(geometry.AsSpan(60));
+        BinaryPrimitives.WriteUInt16LittleEndian(geometry.AsSpan(60), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(geometry.AsSpan(62), 2);
+        BinaryPrimitives.WriteUInt16LittleEndian(geometry.AsSpan(64), 0);
+        NativeBattleQuezacotlSkinContext context = Context with { PilotIdentity = new(64, 1, 0, 3, 5) };
+
+        NativeBattleQuezacotlSkinBatch batch = NativeBattleQuezacotlSkinning.Emit6C68F0(geometry.ToImmutableArray(), _ => Identity, Identity, Projection, context, Colors);
+        NativeBattleGeometryPrimitive[] overlays = batch.Writes.Where(write => write.Bank == NativeBattleQuezacotlSkinBank.Common).Select(write => write.Attempt.Primitive!).ToArray();
+        Assert.Equal(2, overlays.Length);
+        Assert.NotEqual(overlays[0].Words[2], overlays[1].Words[2]);
+        Assert.Equal(overlays[0].Words[4], overlays[1].Words[2]);
+        NativeBattlePilotVisualGeometry first = Assert.IsType<NativeBattlePilotVisualGeometry>(overlays[0].PilotGeometry);
+        NativeBattlePilotVisualGeometry second = Assert.IsType<NativeBattlePilotVisualGeometry>(overlays[1].PilotGeometry);
+        Assert.Equal(first.B, second.A);
+        Assert.Equal(first.C, second.B);
+        Assert.Equal(first.A, second.C);
+        Assert.Equal(16 * 397, second.Identity.Primitive - first.Identity.Primitive);
+    }
+
+    [Fact]
     public void Mesh_mask_reuses_x86_low_five_shift_bits_and_scratch_base_resets_for_each_mesh()
     {
         byte[] one = Geometry().ToArray();
