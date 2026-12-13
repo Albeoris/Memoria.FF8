@@ -12,6 +12,7 @@ public sealed record NativePlayerAbsenceReceipt(int Version, int FieldId, string
 
 public sealed partial class EventEngine
 {
+
     /// <summary>Certifies an initialized allocation whose remaining native scripts cannot publish a playable body or another scene owner.</summary>
     public NativePlayerAbsenceReceipt? InspectNativePlayerAbsence()
     {
@@ -71,7 +72,99 @@ public sealed partial class EventEngine
         return ReadPersistentPredicateFingerprint(reads, trackUnrepresented: true);
     }
 
-    private string? ReadPersistentPredicateFingerprint(IReadOnlyList<NativePersistentPredicateRead> reads, bool trackUnrepresented)
+    /// <summary>Reuses survey reads only during the synchronous callback. Each later pass samples native state again.</summary>
+    public T ReadPersistentSurveyPass<T>(Func<Func<IReadOnlyList<NativePersistentPredicateRead>, string?>, T> inspect)
+    {
+        ArgumentNullException.ThrowIfNull(inspect);
+        using PersistentSurveyPass pass = new(this);
+        return inspect(pass.Read);
+    }
+
+    private sealed class PersistentSurveyPass : IDisposable
+    {
+        private EventEngine? engine;
+        private GameState? state;
+        private object? scene;
+        private object? locals;
+        private long frame;
+        private int generation;
+        private NativeEventSceneMemoryOwners sceneOwners;
+        private int[] party = [];
+        private readonly Dictionary<NativePersistentPredicateRead, (int? Value, bool Accepted)> samples = [];
+        private readonly Dictionary<IReadOnlyList<NativePersistentPredicateRead>, string?> fingerprints = new(PersistentPredicateReadSetComparer.Instance);
+
+        internal PersistentSurveyPass(EventEngine engine)
+        {
+            this.engine = engine;
+        }
+
+        internal string? Read(IReadOnlyList<NativePersistentPredicateRead> reads)
+        {
+            EventEngine current = engine ?? throw new ObjectDisposedException(nameof(PersistentSurveyPass));
+            ArgumentNullException.ThrowIfNull(reads);
+            if (current.services is not GameSession session)
+            {
+                return current.ReadPersistentSurveyFingerprint(reads);
+            }
+            NativeEventSceneMemoryOwners currentOwners = SceneMemoryOwners(current.Scene);
+            bool sameParty = party.Length == current.Scene.Party.Count;
+            for (int index = 0; sameParty && index < party.Length; index++)
+            {
+                sameParty = party[index] == current.Scene.Party[index];
+            }
+            if (!ReferenceEquals(state, session.State) || !ReferenceEquals(scene, current.Scene) || !ReferenceEquals(locals, current.fieldScriptLocals) || frame != current.Frame || generation != current.generation || sceneOwners != currentOwners || !sameParty)
+            {
+                samples.Clear();
+                fingerprints.Clear();
+                state = session.State;
+                scene = current.Scene;
+                locals = current.fieldScriptLocals;
+                frame = current.Frame;
+                generation = current.generation;
+                sceneOwners = currentOwners;
+                party = current.Scene.Party.ToArray();
+            }
+            if (!fingerprints.TryGetValue(reads, out string? fingerprint))
+            {
+                fingerprint = current.ReadPersistentPredicateFingerprint(reads, trackUnrepresented: true, samples);
+                fingerprints.Add(reads.ToArray(), fingerprint);
+            }
+            return fingerprint;
+        }
+
+        public void Dispose()
+        {
+            engine = null;
+            state = null;
+            scene = null;
+            locals = null;
+            party = [];
+            samples.Clear();
+            fingerprints.Clear();
+        }
+    }
+
+    private sealed class PersistentPredicateReadSetComparer : IEqualityComparer<IReadOnlyList<NativePersistentPredicateRead>>
+    {
+        internal static readonly PersistentPredicateReadSetComparer Instance = new();
+
+        public bool Equals(IReadOnlyList<NativePersistentPredicateRead>? first, IReadOnlyList<NativePersistentPredicateRead>? second)
+        {
+            return ReferenceEquals(first, second) || first is not null && second is not null && first.SequenceEqual(second);
+        }
+
+        public int GetHashCode(IReadOnlyList<NativePersistentPredicateRead> reads)
+        {
+            HashCode hash = new();
+            foreach (NativePersistentPredicateRead read in reads)
+            {
+                hash.Add(read);
+            }
+            return hash.ToHashCode();
+        }
+    }
+
+    private string? ReadPersistentPredicateFingerprint(IReadOnlyList<NativePersistentPredicateRead> reads, bool trackUnrepresented, Dictionary<NativePersistentPredicateRead, (int? Value, bool Accepted)>? samples = null)
     {
         ArgumentNullException.ThrowIfNull(reads);
         StringBuilder identity = new("native-persistent-predicate-v2|party:");
@@ -79,11 +172,17 @@ public sealed partial class EventEngine
         identity.Append("|dream:").Append(services.CharacterVitals is { } vitals ? vitals.DreamEnabled ? "1" : "0" : "?");
         foreach (NativePersistentPredicateRead descriptor in reads.Distinct().OrderBy(read => read.Address).ThenBy(read => read.Width).ThenBy(read => read.Opcode, StringComparer.Ordinal))
         {
-            int? value = ReadPersistentPredicateValue(descriptor);
-            if (value is null && (!trackUnrepresented || !IsUnrepresentedPersistentSurveyRead(descriptor)))
+            if (samples is null || !samples.TryGetValue(descriptor, out var sample))
+            {
+                int? current = ReadPersistentPredicateValue(descriptor);
+                sample = (current, current is not null || trackUnrepresented && IsUnrepresentedPersistentSurveyRead(descriptor));
+                samples?.Add(descriptor, sample);
+            }
+            if (!sample.Accepted)
             {
                 return null;
             }
+            int? value = sample.Value;
             identity.Append('|').Append(descriptor.Opcode).Append(':').Append(descriptor.Address).Append('/').Append(descriptor.Width).Append('=');
             if (value is int present)
             {

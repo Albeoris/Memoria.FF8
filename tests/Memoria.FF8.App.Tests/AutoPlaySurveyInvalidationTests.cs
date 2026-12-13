@@ -143,6 +143,51 @@ public sealed class AutoPlaySurveyInvalidationTests
         Assert.Throws<InvalidDataException>(() => AutoPlayController.FindChangedSurveyVisits(baseline with { Version = 2 }, baseline.Guards, _ => "program-2", _ => "actual-input"));
     }
 
+    [Fact]
+    public void ScopedNativeSamplingPreservesProductionShortCircuitAndFreshInvalidation()
+    {
+        GameSession session = new(new GameState { EventMemory = NativeEventMemory.Empty.Write(512, 1, NativeScalarValue.Exact(7)) });
+        EventEngine engine = new(session);
+        NativePersistentPredicateRead[] reads = [new("PSHM_B", 512, 1)];
+        string fingerprint = engine.ReadPersistentSurveyFingerprint(reads)!;
+        AutoPlayVisitGuard live = Guard(2, 512, fingerprint);
+        Dictionary<string, AutoPlayVisitGuard> guards = new(StringComparer.Ordinal)
+        {
+            ["a-missing"] = Guard(3, 87, "unsupported-must-not-be-read"),
+            ["b-metadata"] = Guard(4, 87, "unsupported-must-not-be-read"),
+            ["c-live"] = live,
+            ["d-duplicate"] = live with { Reads = ImmutableArray.Create(new NativePersistentPredicateRead("PSHM_B", 512, 1)) }
+        };
+        AutoPlaySurveyBaseline baseline = new(1, 1, "program-1", guards);
+        string before = JsonSerializer.Serialize(baseline);
+        Dictionary<string, AutoPlayVisitGuard> current = new(guards, StringComparer.Ordinal);
+        current.Remove("a-missing");
+        current["b-metadata"] = current["b-metadata"] with { ProgramHash = "changed-program" };
+        List<int> programReads = [];
+        List<int> nativeReads = [];
+
+        IReadOnlyList<string> Observe()
+        {
+            return engine.ReadPersistentSurveyPass(read => AutoPlayController.FindChangedSurveyVisits(baseline, current, field =>
+            {
+                programReads.Add(field);
+                return $"program-{field}";
+            }, selected =>
+            {
+                nativeReads.Add(selected[0].Address);
+                Assert.Equal(512, selected[0].Address);
+                return read(selected);
+            }));
+        }
+
+        Assert.Equal(new[] { "a-missing", "b-metadata" }, Observe());
+        Assert.Equal(new[] { 2, 2 }, programReads);
+        Assert.Equal(new[] { 512, 512 }, nativeReads);
+        session.SetEventMemory(session.EventMemory.Write(512, 1, NativeScalarValue.Exact(9)));
+        Assert.Equal(new[] { "a-missing", "b-metadata", "c-live", "d-duplicate" }, Observe());
+        Assert.Equal(before, JsonSerializer.Serialize(baseline));
+    }
+
     private static AutoPlayVisitGuard Guard(int fieldId, int address, string fingerprint)
     {
         return new(AutoPlayVisitGuard.CurrentVersion, fieldId, $"program-{fieldId}", ImmutableArray.Create(new NativePersistentPredicateRead("PSHM_B", address, 1)), fingerprint);

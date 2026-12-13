@@ -15,6 +15,7 @@ internal static partial class Program
             string selectedGameDirectory = args is ["--list"] ? string.Empty : args.Length >= 2 && args[0] == "--scenario" ? (args.Length >= 3 ? args[2] : TestResources.GameDirectory) : (args.Length == 1 ? args[0] : TestResources.GameDirectory);
             Dictionary<string, Action> scenarios = new(StringComparer.OrdinalIgnoreCase)
             {
+                ["persistent-predicate-operation"] = PersistentPredicateOperationContract,
                 ["autoplay-position-gate"] = AutoPlayPositionGateContract,
                 ["gameplay-field-actors"] = () => GameplaySaveFieldActorContract(selectedGameDirectory),
                 ["gameplay-animation-waits"] = GameplayAnimationWaitContract,
