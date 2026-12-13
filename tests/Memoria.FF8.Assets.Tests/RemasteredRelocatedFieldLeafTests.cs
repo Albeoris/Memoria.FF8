@@ -7,9 +7,9 @@ using Memoria.FF8.Resources;
 
 namespace Memoria.FF8.Assets.Tests;
 
-[Trait("Category", "GameplayRegression")]
 public sealed class RemasteredRelocatedFieldLeafTests
 {
+    [Trait("Category", "GameplayRegression")]
     [Theory]
     [InlineData("snapshot")]
     [InlineData("prefix")]
@@ -57,6 +57,7 @@ public sealed class RemasteredRelocatedFieldLeafTests
         Assert.Equal((uint)5, BinaryPrimitives.ReadUInt32LittleEndian(corpus.Room.Fi.AsSpan(3 * 12 + 4)));
     }
 
+    [Trait("Category", "GameplayRegression")]
     [Theory]
     [InlineData("marker")]
     [InlineData("locale")]
@@ -70,6 +71,7 @@ public sealed class RemasteredRelocatedFieldLeafTests
         Assert.Throws<InvalidDataException>(() => resources.Read(new("field/room/room.mrt")));
     }
 
+    [Trait("Category", "GameplayRegression")]
     [Fact]
     public void OrdinaryColdColorAndMrtReadsKeepTheStreamingLeafRoute()
     {
@@ -83,6 +85,7 @@ public sealed class RemasteredRelocatedFieldLeafTests
         Assert.Equal(0, source.ArchiveCacheUsage.ContentBytesRead);
     }
 
+    [Trait("Category", "GameplayRegression")]
     [Fact]
     public void LargeOrderedDisjointIndexSkipsListingAllocation()
     {
@@ -122,6 +125,7 @@ public sealed class RemasteredRelocatedFieldLeafTests
         Assert.Equal(mrt, source.ReadPrefix(new("field/ewpanel1/ewpanel1.mrt"), 8)!.Bytes);
     }
 
+    [Trait("Category", "GameplayRegression")]
     [Fact]
     public void ClassicDoesNotApplyRemasteredRepackingRules()
     {
