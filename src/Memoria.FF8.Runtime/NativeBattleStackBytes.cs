@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
@@ -263,10 +264,75 @@ public sealed record NativeBattleStackBytes([property: JsonRequired] string Fram
         {
             return BinaryPrimitives.ReadUInt32LittleEndian(Bytes.AsSpan().Slice(index, 4)) == expected;
         }
-        throw new NotSupportedException("Native stack comparison requires literal bytes or a proved pointer distinction.");
+        throw new NotSupportedException(DescribeUndecidableComparison(offset, index, expected, pointer));
     }
 
     public bool IsNonzero(int offset) => !EqualsUInt32(offset, 0);
+
+    private string DescribeUndecidableComparison(int offset, int index, uint expected, NativeBattleStackPointerCell? pointer)
+    {
+        StringBuilder message = new("Native stack comparison requires literal bytes or a proved pointer distinction. owner=");
+        AppendDiagnosticText(message, FrameOwner, 40);
+        message.Append(";off=").Append(offset).Append(";expected=").Append(expected.ToString("X8")).Append(";raw=");
+        for (int item = 0; item < 4; item++)
+        {
+            message.Append(Bytes[index + item].ToString("X2"));
+        }
+        message.Append(";known=");
+        for (int item = 0; item < 4; item++)
+        {
+            message.Append(Known[index + item] ? '1' : '0');
+        }
+        message.Append(";ptr=");
+        if (pointer is null)
+        {
+            message.Append("none");
+        }
+        else
+        {
+            message.Append(pointer.Pointer.Kind).Append('/');
+            AppendDiagnosticText(message, pointer.Pointer.Owner, 24);
+            message.Append('@').Append(pointer.Pointer.Offset);
+        }
+        NativeBattleStackObservation? last = null;
+        foreach (NativeBattleStackObservation observation in Observations)
+        {
+            if (observation.Offset < (long)offset + 4 && (long)observation.Offset + observation.Length > offset)
+            {
+                last = observation;
+            }
+        }
+        message.Append(";last=");
+        if (last is null)
+        {
+            message.Append("none");
+        }
+        else
+        {
+            message.Append(last.Operation).Append('@').Append(last.Instruction.ToString("X8")).Append('[').Append(last.Offset).Append(',').Append(last.Length).Append("]#").Append(last.Order).Append(':');
+            AppendDiagnosticText(message, last.Phase, 48);
+        }
+        if (message.Length > 384)
+        {
+            message.Length = 381;
+            message.Append("...");
+        }
+        return message.ToString();
+    }
+
+    private static void AppendDiagnosticText(StringBuilder destination, string value, int maximum)
+    {
+        int count = value.Length > maximum ? maximum - 3 : value.Length;
+        for (int index = 0; index < count; index++)
+        {
+            char character = value[index];
+            destination.Append(char.IsControl(character) ? ' ' : character);
+        }
+        if (count < value.Length)
+        {
+            destination.Append("...");
+        }
+    }
 
     private NativeBattleStackBytes Apply(NativeBattleStackOperation operation, int offset, int length, uint instruction, string phase, ImmutableArray<byte> literal, NativeBattleStackPointer? pointer, ImmutableArray<bool>? registerKnown = null)
     {

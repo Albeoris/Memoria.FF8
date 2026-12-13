@@ -348,4 +348,49 @@ public sealed class NativeBattleStackBytesTests
         Assert.Equal(2L, second.Observations[^1].Order);
         Assert.Equal(0x201u, second.ReadUInt32(-4));
     }
+    [Fact]
+    public void Undecidable_common_word_reports_bounded_current_frame_bytes_and_last_overlapping_observation()
+    {
+        NativeBattleStackBytes stack = NativeBattlePreRootStackObserver.BeginHostFrame(2353)
+            .StoreLiteral(-0x88, new byte[] { 0x34, 0x12 }, 0x1000, "partial test store")
+            .StoreUInt32(-0x8C, 0x11223344, 0x1001, "unrelated adjacent word");
+        NotSupportedException failure = Assert.Throws<NotSupportedException>(() => stack.EqualsUInt32(-0x88, 0));
+        Assert.StartsWith("Native stack comparison requires literal bytes or a proved pointer distinction.", failure.Message);
+        Assert.Contains("owner=common47CF60:2353;off=-136;expected=00000000;raw=34120000;known=1100;ptr=none", failure.Message);
+        Assert.Contains("last=LiteralStore@00001000[-136,2]#1:partial test store", failure.Message);
+        Assert.DoesNotContain("unrelated adjacent word", failure.Message);
+        Assert.InRange(failure.Message.Length, 1, 384);
+        Assert.Throws<NotSupportedException>(() => stack.ReadUInt32(-0x88));
+    }
+
+    [Fact]
+    public void Undecidable_pointer_context_is_single_line_and_bounded_for_public_failure_status()
+    {
+        string longText = "xx\r\n" + new string('x', 1000);
+        NativeBattleStackBytes stack = NativeBattleStackBytes.Unknown(longText, -8, 8)
+            .StorePointer(-8, new(NativeBattleStackPointerKind.Frame, longText, -32), 0x1234, longText);
+        NotSupportedException failure = Assert.Throws<NotSupportedException>(() => stack.EqualsUInt32(-8, 0x1000));
+        Assert.Contains("expected=00001000;raw=00000000;known=0000;ptr=Frame/", failure.Message);
+        Assert.Contains("last=PointerStore@00001234[-8,4]#1:", failure.Message);
+        Assert.DoesNotContain("\r", failure.Message);
+        Assert.DoesNotContain("\n", failure.Message);
+        Assert.InRange(failure.Message.Length, 1, 384);
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(failure.Message), 1, 1024);
+        Assert.True(stack.IsNonzero(-8));
+    }
+
+    [Fact]
+    public void Latest_overlapping_writer_survives_many_adjacent_writes_and_partial_matches_stay_unsupported()
+    {
+        NativeBattleStackBytes stack = NativeBattleStackBytes.Unknown("common47CF60:2353", -0x8C, 8).StoreLiteral(-0x88, new byte[] { 0 }, 0x1000, "matching partial byte");
+        for (int index = 0; index < 17; index++)
+        {
+            stack = stack.StoreUInt32(-0x8C, (uint)index, 0x1001, "adjacent writes");
+        }
+        NotSupportedException failure = Assert.Throws<NotSupportedException>(() => stack.EqualsUInt32(-0x88, 0));
+        Assert.Contains("raw=00000000;known=1000;ptr=none;last=LiteralStore@00001000[-136,1]#1:matching partial byte", failure.Message);
+        Assert.True(stack.StoreUInt32(-0x88, 0, 0x1002, "full zero").EqualsUInt32(-0x88, 0));
+        Assert.False(stack.StoreUInt32(-0x88, 1, 0x1002, "full one").EqualsUInt32(-0x88, 0));
+    }
+
 }
