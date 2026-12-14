@@ -13,7 +13,7 @@ public sealed partial class MenuController
     private readonly Dictionary<(string Screen, string Pane), float> settingsScrollOffsets = [];
     private readonly Dictionary<string, string> settingsEntryFocus = new(StringComparer.Ordinal);
 
-    private bool IsPlayerWorkspaceScreen => IsConfigSettingsScreen || ScreenId is "config-keyboard" or "config-controller" or "config-controller-settings" or "ff7-enemy-integration";
+    private bool IsPlayerWorkspaceScreen => IsConfigSettingsScreen || ScreenId is "config-keyboard" or "config-controller" or "config-controller-settings" or WorldCameraScreen or "ff7-enemy-integration";
     private bool IsPlayerSettingsReview => ScreenId is "quick-save-editor" or "quick-save-confirm" or "hardcore-confirm" or "mode-review";
     internal bool UsesSettingsWorkspace => IsPlayerWorkspaceScreen || IsPlayerSettingsReview || IsDebugWorkspaceScreen || IsDebugDrilldownScreen || IsResponsiveSpecializedSettingsScreen;
 
@@ -482,7 +482,7 @@ public sealed partial class MenuController
     {
         "config-frame-limits" or "config-graphics-api" => "config-graphics",
         "language" or "config-text" or "font-picker" or TitleMusicScreen => "config-interface",
-        "config-keyboard" or "config-controller" or "config-controller-settings" => "config-controls",
+        "config-keyboard" or "config-controller" or "config-controller-settings" or WorldCameraScreen => "config-controls",
         "config-speed" or "config-combat" or "config-magic" or "config-exploration" or "config-chocobo" => "config-gameplay",
         "ff7-enemy-integration" => "config-mods",
         _ => ScreenId

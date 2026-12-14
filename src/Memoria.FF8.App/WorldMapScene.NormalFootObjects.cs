@@ -176,7 +176,7 @@ internal sealed partial class WorldMapScene
                     }
                     continue;
                 }
-                if (!pose.Projection.Visible)
+                if (!SubmitWorldModel(world, context, pose.Projection, pose.Angles is not null))
                 {
                     continue;
                 }
@@ -192,7 +192,7 @@ internal sealed partial class WorldMapScene
                 continue;
             }
             NativeWorldPathNodeProjection projection = context.ProjectNode(item.Position) ?? throw new NativeWorldPresentationDeferredException(context.UnsupportedReason ?? "Native normal static allocation projection is unsupported.");
-            if (!projection.Visible)
+            if (!SubmitWorldModel(world, context, projection))
             {
                 continue;
             }

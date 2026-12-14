@@ -207,7 +207,7 @@ public sealed class NativeFootWorldReloadTests
         Assert.Equal(before, JsonSerializer.Serialize(field));
     }
 
-    private static GameState FirstEntry()
+    internal static GameState FirstEntry()
     {
         using Memoria.FF8.Assets.GameAssets assets = new(GameDirectory());
         // Declared original-resource loader component, with actual InitOut and executed cold/New Game owner factories.

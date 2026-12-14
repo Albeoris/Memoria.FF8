@@ -87,10 +87,11 @@ public sealed class GuardianEditorKeyboardInputTests
     {
         ControlsProfile profile = ControlsProfile.CreateDefault();
         InputChord chord = new([], [Buttons.RightStick]);
-        Assert.Equal(new[] { ControlAction.GuardianSwitchColumn }, profile.FindConflicts(ControlAction.Card, ControlDevice.Controller, chord));
+        Assert.Equal(new[] { ControlAction.GuardianSwitchColumn, ControlAction.CameraCenter }, profile.FindConflicts(ControlAction.Card, ControlDevice.Controller, chord));
         Assert.Throws<InvalidOperationException>(() => profile.WithBinding(ControlAction.Card, ControlDevice.Controller, chord));
         profile = profile.WithBinding(ControlAction.Card, ControlDevice.Controller, chord, replaceConflicts: true);
         Assert.Empty(profile.GetBindings(ControlAction.GuardianSwitchColumn, ControlDevice.Controller));
+        Assert.Empty(profile.GetBindings(ControlAction.CameraCenter, ControlDevice.Controller));
         KeyboardInput input = new() { Profile = profile, GuardianEditorEnabled = true };
         input.Read(default, new GamePadState(Vector2.Zero, Vector2.Zero, 0, 0, Buttons.None), true);
         input.Read(default, new GamePadState(Vector2.Zero, Vector2.Zero, 0, 0, Buttons.RightStick), true);
@@ -144,7 +145,7 @@ public sealed class GuardianEditorKeyboardInputTests
             (ControlAction.Menu, input => Assert.True(input.GameMenuRequested))
         })
         {
-            KeyboardInput input = new() { GuardianEditorEnabled = true, Profile = ControlsProfile.CreateDefault().WithBinding(action, ControlDevice.Keyboard, new InputChord([Keys.K], [])) };
+            KeyboardInput input = new() { GuardianEditorEnabled = true, Profile = ControlsProfile.CreateDefault().WithBinding(action, ControlDevice.Keyboard, new InputChord([Keys.K], []), replaceConflicts: true) };
             input.Read(new KeyboardState(Keys.K), true);
             verify(input);
             Assert.False(input.UiSwitchColumnRequested);
@@ -165,7 +166,7 @@ public sealed class GuardianEditorKeyboardInputTests
             File.WriteAllText(path, document.ToJsonString());
             Assert.Equal(2, ControlsProfile.Load(path).GetBindings(ControlAction.GuardianSwitchColumn, ControlDevice.Keyboard).Count);
 
-            profile.WithBinding(ControlAction.Card, ControlDevice.Controller, new InputChord([], [Buttons.RightStick])).Save(path);
+            profile.WithBinding(ControlAction.Card, ControlDevice.Controller, new InputChord([], [Buttons.RightStick]), replaceConflicts: true).Save(path);
             document = JsonNode.Parse(File.ReadAllText(path))!;
             document["Version"] = 1;
             File.WriteAllText(path, document.ToJsonString());
@@ -182,7 +183,7 @@ public sealed class GuardianEditorKeyboardInputTests
             Assert.Equal(customChord.DisplayName, Assert.Single(loaded.GetBindings(ControlAction.QuickSave, ControlDevice.Keyboard)).DisplayName);
             Assert.Single(loaded.GetBindings(ControlAction.GuardianSwitchColumn, ControlDevice.Keyboard));
             loaded.Save(path);
-            Assert.Equal(3, JsonNode.Parse(File.ReadAllText(path))!["Version"]!.GetValue<int>());
+            Assert.Equal(4, JsonNode.Parse(File.ReadAllText(path))!["Version"]!.GetValue<int>());
         }
         finally
         {

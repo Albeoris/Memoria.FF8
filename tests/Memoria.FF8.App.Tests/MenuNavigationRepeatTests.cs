@@ -22,7 +22,7 @@ public sealed class MenuNavigationRepeatTests
         KeyboardInput keyboard = new() { RecoveryNavigationEnabled = source == 3 };
         if (source is 3 or 4)
         {
-            keyboard.Profile = keyboard.Profile.WithBinding(ControlAction.MoveDown, ControlDevice.Keyboard, new InputChord([Keys.K], []));
+            keyboard.Profile = keyboard.Profile.WithBinding(ControlAction.MoveDown, ControlDevice.Keyboard, new InputChord([Keys.K], []), replaceConflicts: true);
         }
         Read(0, false);
         Assert.Equal(1, Read(10, true).MenuVertical);

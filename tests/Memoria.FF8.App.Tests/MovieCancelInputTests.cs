@@ -45,7 +45,7 @@ public sealed class MovieCancelInputTests
     [Fact]
     public void Remapped_cancel_uses_the_current_key_and_binding_hint()
     {
-        KeyboardInput input = new() { Profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Cancel, ControlDevice.Keyboard, new InputChord([Keys.K], [])) };
+        KeyboardInput input = new() { Profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Cancel, ControlDevice.Keyboard, new InputChord([Keys.K], []), replaceConflicts: true) };
 
         Assert.False(input.Read(new KeyboardState(Keys.C), true).Cancel);
         Assert.False(input.CancelHeld);
@@ -75,7 +75,7 @@ public sealed class MovieCancelInputTests
     [Fact]
     public void Remapped_cancel_chord_is_continuous_and_consumes_its_simple_key()
     {
-        ControlsProfile profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Cancel, ControlDevice.Keyboard, new InputChord([Keys.LeftControl, Keys.K], [])).WithBinding(ControlAction.QuickSave, ControlDevice.Keyboard, new InputChord([Keys.K], []));
+        ControlsProfile profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Cancel, ControlDevice.Keyboard, new InputChord([Keys.LeftControl, Keys.K], [])).WithBinding(ControlAction.QuickSave, ControlDevice.Keyboard, new InputChord([Keys.K], []), replaceConflicts: true);
         KeyboardInput input = new() { Profile = profile };
 
         Runtime.InputFrame pressed = input.Read(new KeyboardState(Keys.LeftControl, Keys.K), true);
@@ -179,7 +179,7 @@ public sealed class MovieCancelInputTests
         string path = Path.Combine(Path.GetTempPath(), "memoria-movie-controls-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
-            ControlsProfile.CreateDefault().WithBinding(ControlAction.Cancel, ControlDevice.Keyboard, new InputChord([Keys.K], [])).Save(path);
+            ControlsProfile.CreateDefault().WithBinding(ControlAction.Cancel, ControlDevice.Keyboard, new InputChord([Keys.K], []), replaceConflicts: true).Save(path);
             JsonNode document = JsonNode.Parse(File.ReadAllText(path))!;
             JsonArray bindings = document["Bindings"]!.AsArray();
             bindings.Add(JsonNode.Parse("""{"Action":"SkipMovie","Device":"Keyboard","Chord":{"Keys":["Escape"],"Buttons":[]}}"""));

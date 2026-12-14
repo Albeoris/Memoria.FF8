@@ -18,7 +18,7 @@ public sealed class GlobalConfigurationTests
             Directory.CreateDirectory(Path.GetDirectoryName(secondSave)!);
             UiPreferences preferences = new UiPreferences().WithSetting("Cursor", "Memory").WithSetting("Field message", "5").WithSetting("Music volume", "25%");
             preferences.Save(Path.Combine(Path.GetDirectoryName(firstSave)!, "ui-settings.json"));
-            ControlsProfile profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Confirm, ControlDevice.Keyboard, new([Keys.K], []));
+            ControlsProfile profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Confirm, ControlDevice.Keyboard, new([Keys.K], []), replaceConflicts: true);
             profile.Save(Path.Combine(Path.GetDirectoryName(firstSave)!, "controls.json"));
             GlobalSettingsPaths settings = new(Path.Combine(directory, "app-data"));
             settings.ImportLegacyFiles(firstSave);

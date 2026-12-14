@@ -186,7 +186,7 @@ public static partial class SystemTextCatalog
         defaults["controls.action.BattleDebug"] = "Open battle laboratory";
         defaults["controls.action.BattleInstantDefeat"] = "Instant defeat";
         defaults["controls.action.BattleInstantVictory"] = "Instant victory";
-        defaults["controls.action.CameraLeft"] = "Escape battle (left)";
+        defaults["controls.action.CameraLeft"] = "Zoom modifier / Escape battle (L)";
         defaults["controls.action.CameraRight"] = "Camera mode / Escape battle (R)";
         defaults["controls.action.Cancel"] = "Cancel / Walk";
         defaults["controls.action.Card"] = "Card / Details";
@@ -2577,7 +2577,7 @@ public static partial class SystemTextCatalog
         defaults["ui.registercontrolsscreens.details.device"] = "Device: {0}";
         defaults["ui.registercontrolsscreens.details.global.changes.save.automatically"] = "Global: changes save automatically.";
         defaults["ui.registercontrolsscreens.details.other.bindings.and.controller.settings.stay"] = "Other bindings and controller settings stay.";
-        defaults["ui.registercontrolsscreens.details.right.stick.steers.throttles.the.car"] = "Right stick steers / throttles the car.";
+        defaults["ui.registercontrolsscreens.details.right.stick.steers.throttles.the.car"] = "Modern camera uses the right stick.";
         defaults["ui.registercontrolsscreens.details.run.threshold.uses.the.adjusted.stick"] = "Run threshold uses the adjusted stick.";
         defaults["ui.registercontrolsscreens.details.scope"] = "Scope: {0}";
         defaults["ui.registercontrolsscreens.entry.help.assign.this.combination.and.remove.its.conflicting.bindings"] = "Assign this combination and remove its conflicting bindings.";

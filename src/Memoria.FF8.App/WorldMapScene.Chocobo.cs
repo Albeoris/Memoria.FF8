@@ -101,7 +101,7 @@ internal sealed partial class WorldMapScene
             dampCamera = Math.Abs(delta) > 256;
             yaw = dampCamera ? WrapYaw(yaw + Math.Sign(delta) * 512) : desired;
         }
-        int velocity = cameraHorizontal == 0 ? FollowCamera(before.CameraVelocity, YawDelta(yaw, before.CameraYaw), dampCamera) : Math.Clamp(before.CameraVelocity + Math.Sign(cameraHorizontal) * 8, -128, 128);
+        int velocity = FootCameraVelocity(before, yaw, dampCamera, cameraHorizontal);
         int cameraYaw = WrapYaw(before.CameraYaw + (velocity >> 3));
         int targetX = (before.X + NearWrapped(before.CameraTargetX, before.X, 262144)) >> 1;
         int targetZ = (before.Z + NearWrapped(before.CameraTargetZ, before.Z, 196608)) >> 1;

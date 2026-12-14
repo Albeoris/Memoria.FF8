@@ -19,9 +19,10 @@ internal sealed partial class WorldMapScene
         }
         sbyte steering = checked((sbyte)ReadSignedMovementComponent(-horizontal));
         sbyte throttle = checked((sbyte)ReadSignedMovementComponent(-vertical));
-        NativeGardenMotorResult motor = NativeGardenMotor.Step(before.BodyYaw, before.CameraYaw, garden.Speed, garden.GroundYaw, garden.CameraFollowSpeed, steering, throttle, garden.AnimationVariant);
-        int cameraVelocity = garden.ManualCameraVelocity;
-        if (garden.AnimationVariant == 1 && !lowering && cameraEnabled)
+        bool orbit = before.OrbitCamera is { Active: true };
+        NativeGardenMotorResult motor = NativeGardenMotor.Step(before.BodyYaw, before.CameraYaw, garden.Speed, garden.GroundYaw, garden.CameraFollowSpeed, steering, throttle, orbit ? (byte)1 : garden.AnimationVariant);
+        int cameraVelocity = orbit ? 0 : garden.ManualCameraVelocity;
+        if (!orbit && garden.AnimationVariant == 1 && !lowering && cameraEnabled)
         {
             (int yaw, int velocity) = NativeVehicleCamera.Step(before.CameraYaw, cameraVelocity, NativeWorldEntryControl.DelayAfterCallback(before.Frame + 1, 0) > 0 ? 0 : cameraHorizontal);
             cameraVelocity = velocity;

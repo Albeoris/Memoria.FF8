@@ -85,8 +85,9 @@ internal sealed partial class WorldMapScene
         return foot with { StationTrainProcess = new NativeStationTrainProcess(1, callback, primary, alternate, camera) };
     }
 
-    private IReadOnlyList<NativeWorldStaticModelDraw> ReadStationTrainModels(NativeFootWorldRuntimeState foot)
+    private IReadOnlyList<NativeWorldStaticModelDraw> ReadStationTrainModels(WorldState state)
     {
+        NativeFootWorldRuntimeState foot = state.NativeFootRuntime!;
         ValidateStationTrainProcess(foot);
         NativeStationTrainProcess process = foot.StationTrainProcess!;
         NativeTrainWorldRuntimeState source = foot.StationTrains!;
@@ -98,7 +99,7 @@ internal sealed partial class WorldMapScene
             for (int index = 0; index < bank.Presentation.Length; index++)
             {
                 NativeWorldPathNodePresentation pose = bank.Presentation[index];
-                if (NativeTrainRailBank.Link(index) == 0 || pose.Projection is not { Visible: true } projection)
+                if (NativeTrainRailBank.Link(index) == 0 || pose.Projection is not { } projection || !SubmitWorldModel(state, context, projection, pose.Angles is not null))
                 {
                     continue;
                 }
@@ -115,7 +116,7 @@ internal sealed partial class WorldMapScene
                 continue;
             }
             NativeWorldPathNodeProjection projection = context.ProjectNode(item.Position) ?? throw new NativeWorldPresentationDeferredException(context.UnsupportedReason ?? "Native station static allocation has unproved projection words.");
-            if (!projection.Visible)
+            if (!SubmitWorldModel(state, context, projection))
             {
                 continue;
             }

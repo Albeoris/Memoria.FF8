@@ -89,6 +89,14 @@ public sealed partial class MenuController
                 }
                 continue;
             }
+            if (id == WorldCameraScreen)
+            {
+                if (!Ff7Settings)
+                {
+                    entries.Add(new(id, SystemText("screen.config-controls-camera.title", "Camera"), SystemText("screen.config-controls-camera.help", "Adjust the world map camera."), id));
+                }
+                continue;
+            }
             if (id == "language")
             {
                 if (readLanguages is not null)

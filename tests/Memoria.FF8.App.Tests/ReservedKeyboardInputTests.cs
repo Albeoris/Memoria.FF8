@@ -15,7 +15,7 @@ public sealed class ReservedKeyboardInputTests
     [InlineData(Keys.Right, ControlAction.MoveRight, 0x2000)]
     public void Permanent_keys_survive_custom_rebinding_and_clearing(Keys key, ControlAction action, int mask)
     {
-        ControlsProfile profile = ControlsProfile.CreateDefault().WithBinding(action, ControlDevice.Keyboard, new InputChord([Keys.K], []));
+        ControlsProfile profile = ControlsProfile.CreateDefault().WithBinding(action, ControlDevice.Keyboard, new InputChord([Keys.K], []), replaceConflicts: true);
         Assert.Equal("K", Assert.Single(profile.GetBindings(action, ControlDevice.Keyboard)).DisplayName);
         KeyboardInput custom = new() { Profile = profile };
         custom.Read(new KeyboardState(Keys.K), true);
@@ -62,7 +62,7 @@ public sealed class ReservedKeyboardInputTests
         Assert.False(input.CancelHeld);
         input.Read(default, pad, true);
         Assert.True(input.Read(new KeyboardState(Keys.Escape), pad, true).Cancel);
-        input.Profile = input.Profile.WithBinding(ControlAction.Cancel, ControlDevice.Keyboard, new InputChord([Keys.K], []));
+        input.Profile = input.Profile.WithBinding(ControlAction.Cancel, ControlDevice.Keyboard, new InputChord([Keys.K], []), replaceConflicts: true);
         Assert.False(input.Read(new KeyboardState(Keys.Escape), pad, true).Cancel);
         Assert.False(input.CancelHeld);
         input.Read(default, pad, true);
@@ -76,7 +76,7 @@ public sealed class ReservedKeyboardInputTests
         string path = Path.Combine(Path.GetTempPath(), "memoria-reserved-controls-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
-            ControlsProfile.CreateDefault().WithBinding(ControlAction.Confirm, ControlDevice.Keyboard, new InputChord([Keys.K], [])).Save(path);
+            ControlsProfile.CreateDefault().WithBinding(ControlAction.Confirm, ControlDevice.Keyboard, new InputChord([Keys.K], []), replaceConflicts: true).Save(path);
             JsonNode document = JsonNode.Parse(File.ReadAllText(path))!;
             JsonArray bindings = document["Bindings"]!.AsArray();
             bindings.Add(JsonNode.Parse("""{"Action":"QuickSave","Device":"Keyboard","Chord":{"Keys":["LeftControl","Enter"],"Buttons":[]}}"""));

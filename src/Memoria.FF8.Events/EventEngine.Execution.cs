@@ -100,7 +100,7 @@ public sealed partial class EventEngine
         {
             NativeJunctionMenuInput.Validate(action);
         }
-        if (action.CameraHorizontal != 0)
+        if (action.CameraHorizontal != 0 || action.HasOrbitInput || action.CameraSettings is not null)
         {
             throw new NotSupportedException("Manual camera input belongs to the ordinary world motor; field cameras require their executed script contract.");
         }

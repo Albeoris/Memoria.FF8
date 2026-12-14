@@ -201,7 +201,7 @@ public sealed class StartupSequenceTests
     [Fact]
     public void Held_confirmation_skips_one_stage_and_release_allows_the_next_skip()
     {
-        KeyboardInput keyboard = new() { Profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Confirm, ControlDevice.Keyboard, new InputChord([Keys.K], [])) };
+        KeyboardInput keyboard = new() { Profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Confirm, ControlDevice.Keyboard, new InputChord([Keys.K], []), replaceConflicts: true) };
         StartupSequence sequence = new(true);
         InputFrame first = keyboard.Read(new KeyboardState(Keys.K), true);
         Assert.True(sequence.HandleInput(first.Confirm, first.Cancel));

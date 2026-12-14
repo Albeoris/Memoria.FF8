@@ -105,6 +105,10 @@ public sealed partial class MenuController
         {
             return BuildSettingsActionRow(entry, index, ControlsBindingText(action, _controlsDevice) + " ›", () => OpenBindingOptions(binding));
         }
+        if (ScreenId == WorldCameraScreen)
+        {
+            return BuildWorldCameraSettingsRow(entry, index);
+        }
         if (ScreenId == "config-controller-settings" && entry.Action is { Kind: "controls-setting" })
         {
             return BuildGamepadSettingsRow(entry, index);

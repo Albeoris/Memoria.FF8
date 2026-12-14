@@ -137,7 +137,7 @@ public sealed class RefinementDestinationTests
         List<MenuSound> sounds = [];
         menu.SoundRequested += sounds.Add;
         KeyboardInput keyboard = new();
-        keyboard.Profile = keyboard.Profile.WithBinding(ControlAction.Confirm, ControlDevice.Keyboard, new InputChord([Keys.K], []));
+        keyboard.Profile = keyboard.Profile.WithBinding(ControlAction.Confirm, ControlDevice.Keyboard, new InputChord([Keys.K], []), replaceConflicts: true);
         bool pad = route == 2;
         keyboard.Read(default, pad ? new GamePadState(default, default, 0, 0, Array.Empty<Buttons>()) : default, true);
         menu.Open("ability");

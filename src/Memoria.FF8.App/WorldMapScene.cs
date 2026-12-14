@@ -54,6 +54,7 @@ internal sealed partial class WorldMapScene : IDisposable
     {
         this.session = session;
         this.resources = resources;
+        session.State.World?.OrbitCamera?.Validate();
         if (session.State.Scene != SceneKind.WorldMap || session.State.WorldArrival is not WorldTransition arrival)
         {
             throw new InvalidOperationException("A world scene requires its original field-to-world transition.");
@@ -256,6 +257,7 @@ internal sealed partial class WorldMapScene : IDisposable
                     Z = z,
                     NativeHeight = height,
                     CameraYaw = carReload?.CameraYaw96 ?? reload?.CameraYaw96 ?? (spawn.Unknown & 255) * 16,
+                    OrbitCamera = battleReload is null ? null : session.State.DepartingWorldState?.OrbitCamera,
                     BodyYaw = carReload?.Pose.Yaw ?? reload?.Pose0.Yaw ?? (spawn.Unknown >> 8) * 16,
                     CameraTargetX = x,
                     CameraTargetZ = z,
@@ -377,6 +379,7 @@ internal sealed partial class WorldMapScene : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         ArgumentNullException.ThrowIfNull(action);
+        ValidateOrbitInput(action);
         if (action.Frames is < 1 or > 30000)
         {
             throw new ArgumentOutOfRangeException(nameof(action), "World action duration must be between one and 30000 simulation frames.");
@@ -531,6 +534,7 @@ internal sealed partial class WorldMapScene : IDisposable
                 WorldState callbackStart = candidate;
                 // Retain configured preferences while automatic callbacks use the native translation scale.
                 int movementSpeedPercent = inputScriptMode == 0 && mapScriptMode == 0 && NativeWorldEntryControl.DelayAfterCallback(candidate.Frame + 1, 0) == 0 ? PlayerMovementSpeedPercent : PlayerMovementSpeed.DefaultPercent;
+                candidate = AdvanceOrbit(candidate, action, salary.InputHistory, index, inputScriptMode == 0 && mapScriptMode == 0);
                 candidate = Step(candidate, movementSpeedPercent, horizontal, vertical, inputScriptMode != 0 ? 0 : action.CameraHorizontal, priorGraphics, buttons, salary.WorldEntryMemory, ref salary, out bool consumeGardenRequest, out NativeGardenWorldObject? boardingTarget, out fieldEntry, out uint movementUnits, out int graphicsSpeed, mapOnly: mapScriptMode == 12, motorButtons: inputScriptMode == 0 ? buttons : 0);
                 if (consumeGardenRequest)
                 {
@@ -538,7 +542,10 @@ internal sealed partial class WorldMapScene : IDisposable
                 }
                 salary = salary.WithGraphicsSpeed(graphicsSpeed);
                 WorldState beforeToggle = candidate;
-                candidate = PrepareFootCameraToggle(candidate, salary.InputHistory);
+                if (action.CameraSettings is not { Modern: true })
+                {
+                    candidate = PrepareFootCameraToggle(candidate, salary.InputHistory);
+                }
                 if (!ReferenceEquals(beforeToggle, candidate))
                 {
                     WorldEntryVariables variables = WorldEntryVariables.Read(session.State);
@@ -846,7 +853,7 @@ internal sealed partial class WorldMapScene : IDisposable
         {
             throw new NativeWorldPresentationDeferredException("World presentation awaits its allocation's first actual callback.");
         }
-        WorldRenderFrame frame = PrepareLogicalRenderFrame(state);
+        WorldRenderFrame frame = ApplyOrbitProjection(state, PrepareLogicalRenderFrame(state));
         return frame with { Shadows = CaptureShadows(state, frame) };
     }
 
@@ -895,7 +902,7 @@ internal sealed partial class WorldMapScene : IDisposable
         }
         WorldSky sky = WorldTerrainSelection.SelectSky(assets.Skies, state.X, state.Z, storyByte);
         Vector3 position = new(state.X, -state.NativeHeight, state.Z);
-        IReadOnlyList<NativeWorldStaticModelDraw>? models = state.NativeCarRuntime is NativeCarWorldRuntimeState car ? ReadCarModels(state, position, car) : state.NativeFootRuntime?.ParkedCar is not null ? ReadParkedCarModels(state) : state.NativeFootRuntime?.StationTrains is not null ? ReadStationTrainModels(state.NativeFootRuntime) : state.NativeFootRuntime?.NormalObjects is not null ? ReadNormalFootObjectModels(state) : null;
+        IReadOnlyList<NativeWorldStaticModelDraw>? models = state.NativeCarRuntime is NativeCarWorldRuntimeState car ? ReadCarModels(state, position, car) : state.NativeFootRuntime?.ParkedCar is not null ? ReadParkedCarModels(state) : state.NativeFootRuntime?.StationTrains is not null ? ReadStationTrainModels(state) : state.NativeFootRuntime?.NormalObjects is not null ? ReadNormalFootObjectModels(state) : null;
         NativeCarWorldRuntimeState? presentationCar = state.NativeCarRuntime ?? state.NativeFootRuntime?.ParkedCar?.Car;
         IReadOnlyList<NativeWorldAnimatedModelDraw>? animated = presentationCar?.RagnarokObjects is not null ? ReadCarRagnarokAnimatedModels(state, presentationCar) : null;
         WorldRenderFrame ordinaryFrame = new(position, state.BodyYaw * MathF.Tau / 4096, state.AnimationId, state.AnimationCounter >> 4, camera, sky, state.NativeCarRuntime is null && state.GroundType is null or > 5, AvatarModel: state.NativeCarRuntime is null ? assets.GetFootModel(state.NativeFootRuntime!.EntityType) : null, StaticModels: models, Forest: state.NativeFootRuntime?.Forest ?? state.NativeCarRuntime?.Forest, AnimatedModels: animated);
@@ -1019,7 +1026,7 @@ internal sealed partial class WorldMapScene : IDisposable
             }
         }
         // Native557A90 offset14 takes precedence over automatic follow/damping.
-        int velocity = cameraHorizontal == 0 ? FollowCamera(before.CameraVelocity, YawDelta(bodyYaw, before.CameraYaw), dampCamera) : Math.Clamp(before.CameraVelocity + Math.Sign(cameraHorizontal) * 8, -128, 128);
+        int velocity = FootCameraVelocity(before, bodyYaw, dampCamera, cameraHorizontal);
         int cameraYaw = WrapYaw(before.CameraYaw + (velocity >> 3));
         int targetX = (before.X + NearWrapped(before.CameraTargetX, before.X, 262144)) >> 1;
         int targetZ = (before.Z + NearWrapped(before.CameraTargetZ, before.Z, 196608)) >> 1;
@@ -1236,6 +1243,15 @@ internal sealed partial class WorldMapScene : IDisposable
     private static WorldCamera FootCamera(WorldState state)
     {
         return WorldCamera.Foot(state.CameraYaw, 2048, projectionDistance: state.NativeFootRuntime?.CameraTransition?.ProjectionDistance ?? 1024) with { TargetPosition = new Vector3(state.CameraTargetX, -state.CameraTargetNativeHeight, state.CameraTargetZ), NativePitch = state.NativeFootRuntime?.Forest?.CameraPitch, NativeOffsetY = state.NativeFootRuntime?.CameraOffsetY, NativeOffsetZ = state.NativeFootRuntime?.CameraOffsetZ, ParticleProjection = NativeWorldPathProjectionCertificate.CreateFoot(state.NativeCarRuntime?.ProjectionCamera ?? NativeWorldFootCameraState.Create(state)) };
+    }
+
+    private static int FootCameraVelocity(WorldState before, int bodyYaw, bool damping, float horizontal)
+    {
+        if (before.OrbitCamera is { Active: true })
+        {
+            return 0;
+        }
+        return horizontal == 0 ? FollowCamera(before.CameraVelocity, YawDelta(bodyYaw, before.CameraYaw), damping) : Math.Clamp(before.CameraVelocity + Math.Sign(horizontal) * 8, -128, 128);
     }
 
     private static int FollowCamera(int velocity, int delta, bool damping)

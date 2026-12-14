@@ -119,7 +119,7 @@ internal sealed partial class WorldMapScene
         if (runtime.BackgroundRails is { } background)
         {
             ValidateBackgroundRails(state, background, true);
-            models.AddRange(ReadBackgroundRailModels(background));
+            models.AddRange(ReadBackgroundRailModels(state, background));
         }
         List<NativeWorldAnimatedModelDraw> animated = [];
         List<NativeWorldShadowDraw> shadows = [];
@@ -142,7 +142,7 @@ internal sealed partial class WorldMapScene
             if (item.ShapeId == 1)
             {
                 float? ground = foot is null && index == runtime.Allocation.RagnarokIndex ? -(runtime.DrawGroundHeight ?? runtime.CurrentGroundHeight!.Value) : null;
-                AddRagnarokDraw(projection, item.Position, item.Pitch, item.Yaw, item.Roll, index, ground, animated, shadows);
+                AddRagnarokDraw(state, projection, item.Position, item.Pitch, item.Yaw, item.Roll, index, ground, animated, shadows);
                 continue;
             }
             if (item.ShapeId < 64)
@@ -150,7 +150,7 @@ internal sealed partial class WorldMapScene
                 throw new NotSupportedException($"Nearby Ragnarok auxiliary actor shape{item.ShapeId} requires its executed original animation/process publication.");
             }
             NativeWorldPathNodeProjection node = projection.ProjectNode(item.Position) ?? throw new NotSupportedException(projection.UnsupportedReason);
-            if (node.Visible)
+            if (SubmitWorldModel(state, projection, node))
             {
                 NativeWorldPathAngles angles = WorldStaticModelTransform.AllocationAngles(item.ShapeId, item.Pitch, item.Yaw, item.Roll);
                 models.Add(new(assets.ReadScriptedStaticModel(item.ShapeId), new(projection.CanonicalModelAnchor(node), angles)) { ObjectId = new(WorldRenderObjectKind.Allocation, index) });
@@ -164,10 +164,10 @@ internal sealed partial class WorldMapScene
         return new WorldRenderFrame(new Vector3(state.X, -state.NativeHeight, state.Z), state.BodyYaw * MathF.Tau / 4096, foot is null ? 0 : state.AnimationId, foot is null ? 0 : state.AnimationCounter >> 4, camera, sky, avatarVisible, AvatarModel: foot is null ? assets.GetRagnarokModel() : assets.GetFootModel(foot.EntityType), StaticModels: models, Forest: foot?.Forest ?? runtime.Forest, AnimatedModels: animated) { Shadows = shadows };
     }
 
-    private void AddRagnarokDraw(NativeWorldPathProjectionCertificate projection, NativeWorldPathPosition position, short pitch, short yaw, short roll, int index, float? ground, List<NativeWorldAnimatedModelDraw> animated, List<NativeWorldShadowDraw> shadows)
+    private void AddRagnarokDraw(WorldState state, NativeWorldPathProjectionCertificate projection, NativeWorldPathPosition position, short pitch, short yaw, short roll, int index, float? ground, List<NativeWorldAnimatedModelDraw> animated, List<NativeWorldShadowDraw> shadows)
     {
         NativeWorldPathNodeProjection ship = projection.ProjectNode(position) ?? throw new NotSupportedException(projection.UnsupportedReason);
-        if (ship.Visible)
+        if (SubmitWorldModel(state, projection, ship))
         {
             Vector3 anchor = projection.CanonicalModelAnchor(ship);
             WorldRenderObjectId id = new(WorldRenderObjectKind.Allocation, index);

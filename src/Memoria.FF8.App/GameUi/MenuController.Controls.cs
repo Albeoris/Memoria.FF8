@@ -25,7 +25,7 @@ public sealed partial class MenuController
     [
         [ControlAction.MoveUp, ControlAction.MoveDown, ControlAction.MoveLeft, ControlAction.MoveRight, ControlAction.UiTab, ControlAction.UiPageUp, ControlAction.UiPageDown, ControlAction.GuardianSwitchColumn],
         [ControlAction.Confirm, ControlAction.Cancel, ControlAction.Menu, ControlAction.Card, ControlAction.Select, ControlAction.Pause, ControlAction.HoldFieldButtons],
-        [ControlAction.CameraLeft, ControlAction.CameraRight, ControlAction.RotateLeft, ControlAction.RotateRight, ControlAction.BattleAdvanceTurn],
+        [ControlAction.CameraLeft, ControlAction.CameraRight, ControlAction.RotateLeft, ControlAction.RotateRight, ControlAction.CameraUp, ControlAction.CameraDown, ControlAction.CameraCenter, ControlAction.BattleAdvanceTurn],
         [ControlAction.SpeedToggle, ControlAction.QuickSave, ControlAction.QuickLoad, ControlAction.SaveMenu, ControlAction.LoadMenu, ControlAction.BattleInstantVictory, ControlAction.BattleInstantDefeat]
     ];
     private readonly Dictionary<int, string> _controlsGroupSelection = [];
@@ -202,7 +202,15 @@ public sealed partial class MenuController
             Title = "Controller settings",
             Help = "Confirm cycles each setting. Changes save automatically.",
             Entries = c => c.ControllerSettingsEntries(),
-            Details = c => [SystemText("ui.registercontrolsscreens.details.deadzones.remove.stick.drift", "Deadzones remove stick drift."), SystemText("ui.registercontrolsscreens.details.run.threshold.uses.the.adjusted.stick", "Run threshold uses the adjusted stick."), SystemText("ui.registercontrolsscreens.details.a.lighter.tilt.selects.native.walking", "A lighter tilt selects native walking."), SystemText("ui.registercontrolsscreens.details.right.stick.steers.throttles.the.car", "Right stick steers / throttles the car."), SystemText("ui.registercontrolsscreens.details.button.labels.follow.the.connected.pad", "Button labels follow the connected pad."), SystemText("ui.registercontrolsscreens.details.choose.labels.manually.for.virtual.pads", "Choose labels manually for virtual pads."), SystemText("ui.registercontrolsscreens.details.confirm.cycles.the.selected.setting", "Confirm cycles the selected setting.")]
+            Details = c => [SystemText("ui.registercontrolsscreens.details.deadzones.remove.stick.drift", "Deadzones remove stick drift."), SystemText("ui.registercontrolsscreens.details.run.threshold.uses.the.adjusted.stick", "Run threshold uses the adjusted stick."), SystemText("ui.registercontrolsscreens.details.a.lighter.tilt.selects.native.walking", "A lighter tilt selects native walking."), SystemText("ui.registercontrolsscreens.details.right.stick.steers.throttles.the.car", "Modern camera uses the right stick."), SystemText("ui.registercontrolsscreens.details.button.labels.follow.the.connected.pad", "Button labels follow the connected pad."), SystemText("ui.registercontrolsscreens.details.choose.labels.manually.for.virtual.pads", "Choose labels manually for virtual pads."), SystemText("ui.registercontrolsscreens.details.confirm.cycles.the.selected.setting", "Confirm cycles the selected setting.")]
+        });
+        Register(new MenuScreenDefinition
+        {
+            Id = WorldCameraScreen,
+            Title = "Camera",
+            Help = "Adjust the world map camera.",
+            Entries = c => c.WorldCameraEntries(),
+            Details = c => [c.SelectedEntry?.Help ?? c.CurrentScreen.Help]
         });
         foreach (string id in new[] { "config-keyboard-choice", "config-controller-choice" })
         {
@@ -366,6 +374,9 @@ public sealed partial class MenuController
                     Back();
                     Message = "";
                 }
+                return true;
+            case "controls-camera":
+                WriteControls(() => ChangeWorldCameraSetting(action.SubjectId));
                 return true;
             case "controls-setting":
                 WriteControls(() => CycleControllerSetting(action.SubjectId));

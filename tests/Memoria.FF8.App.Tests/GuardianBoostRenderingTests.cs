@@ -24,7 +24,7 @@ public sealed class GuardianBoostRenderingTests(SharedInstalledBattleResourceFix
         definition = definition with { ActionDefinitions = [definition.ActionDefinitions[0] with { NativeGuardianBoostAvailable = true }] };
         BattleSession live = NativeBattleTypedFixture.CreateBattle(definition, BattleAtbMode.TurnBased, graphics);
         KeyboardInput keyboard = new();
-        keyboard.Profile = keyboard.Profile.WithBinding(ControlAction.Select, ControlDevice.Keyboard, new InputChord([Keys.K], [])).WithBinding(ControlAction.Card, ControlDevice.Keyboard, new InputChord([Keys.T], []));
+        keyboard.Profile = keyboard.Profile.WithBinding(ControlAction.Select, ControlDevice.Keyboard, new InputChord([Keys.K], []), replaceConflicts: true).WithBinding(ControlAction.Card, ControlDevice.Keyboard, new InputChord([Keys.T], []));
         keyboard.Read(default, controller ? new GamePadState(default, default, 0, 0, Array.Empty<Buttons>()) : default, true);
         Sample(holdBeforeActivation, false);
         live.PublishNativeGuardianBoostMappedButtons(keyboard.HeldFieldButtons);

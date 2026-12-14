@@ -40,7 +40,7 @@ internal sealed partial class WorldMapScene
             runtime = runtime with { BackgroundRails = CreateBackgroundRails(inputs.EventFlags265, runtime.ProjectionCamera!) };
             foot.RequireNativeGroundState();
             runtime.RequireSceneState();
-            session.SetWorldState(new WorldState { X = pose.X, Z = pose.RawZ, NativeHeight = pose.Height, BodyYaw = pose.Yaw, CameraYaw = allocation.CameraYaw, CameraTargetX = pose.X, CameraTargetZ = pose.RawZ, CameraTargetNativeHeight = pose.Height - 256, GroundType = ground.Ground.Triangle.GroundType, ReplacementMask = WorldTerrainSelection.ReplacementMask(inputs.ReplacementFlags, inputs.StoryByte), NativeFootRuntime = foot, NativeRagnarokRuntime = runtime, EventUi = NativeWorldEventUi.Create() });
+            session.SetWorldState(new WorldState { X = pose.X, Z = pose.RawZ, NativeHeight = pose.Height, BodyYaw = pose.Yaw, CameraYaw = allocation.CameraYaw, OrbitCamera = battleReload is null ? null : previous?.OrbitCamera, CameraTargetX = pose.X, CameraTargetZ = pose.RawZ, CameraTargetNativeHeight = pose.Height - 256, GroundType = ground.Ground.Triangle.GroundType, ReplacementMask = WorldTerrainSelection.ReplacementMask(inputs.ReplacementFlags, inputs.StoryByte), NativeFootRuntime = foot, NativeRagnarokRuntime = runtime, EventUi = NativeWorldEventUi.Create() });
             if (allocation.AuxiliaryEntry is { } auxiliary)
             {
                 session.SetEventMemory(auxiliary.ApplyTo(session.State.EventMemory));

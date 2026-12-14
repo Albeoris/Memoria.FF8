@@ -78,7 +78,7 @@ public sealed class ControllerPreferencesTests
     public void Scoped_reset_preserves_other_owner_device_and_controller_preferences(ControlDevice device, bool developer)
     {
         ControlsProfile profile = ControlsProfile.CreateDefault().WithControllerSettings(0.35f, 0.1f, 0.65f, ControllerPresentation.PlayStation, false)
-            .WithBinding(ControlAction.QuickSave, ControlDevice.Keyboard, new([Keys.K], []))
+            .WithBinding(ControlAction.QuickSave, ControlDevice.Keyboard, new([Keys.K], []), replaceConflicts: true)
             .WithBinding(ControlAction.DebugRoom, ControlDevice.Keyboard, new([Keys.L], []))
             .WithBinding(ControlAction.QuickSave, ControlDevice.Controller, new([], [Buttons.LeftStick]))
             .WithBinding(ControlAction.DebugRoom, ControlDevice.Controller, new([], [Buttons.RightStick, Buttons.LeftShoulder]));

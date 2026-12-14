@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Xna.Framework.Input;
 using Memoria.FF8.Platform;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
@@ -55,7 +56,10 @@ public enum ControlAction
     GuardianFormSkip,
     GuardianSwitchColumn,
     BattleInstantDefeat,
-    HoldFieldButtons
+    HoldFieldButtons,
+    CameraUp,
+    CameraDown,
+    CameraCenter
 }
 
 public sealed record ControlActionDefinition(ControlAction Action, string Label, string Category);
@@ -191,7 +195,7 @@ public sealed record InputChord(Keys[] Keys, Buttons[] Buttons)
 public sealed class ControlsProfile
 {
     private sealed record Binding(ControlAction Action, ControlDevice Device, InputChord Chord);
-    private sealed record Document(int Version, Binding[] Bindings, ControllerSettings? Controller = null);
+    private sealed record Document(int Version, Binding[] Bindings, ControllerSettings? Controller = null, WorldCameraSettings? WorldCamera = null);
     private readonly Binding[] bindings;
     private readonly Binding[] matchingBindings;
     private readonly Binding[] guardianColumnDefaults;
@@ -209,8 +213,9 @@ public sealed class ControlsProfile
     public static IReadOnlyList<ControlActionDefinition> Definitions { get; } = Enum.GetValues<ControlAction>().Where(action => action is not (ControlAction.SkipMovie or ControlAction.GuardianFormSkip)).Select(action => new ControlActionDefinition(action, Label(action), action <= ControlAction.MoveRight ? "Movement" : action <= ControlAction.RotateRight ? "Original game" : "Memoria shortcuts")).ToArray();
     public static IReadOnlyList<Buttons> BindableButtons { get; } = [Buttons.A, Buttons.B, Buttons.X, Buttons.Y, Buttons.LeftShoulder, Buttons.RightShoulder, Buttons.LeftTrigger, Buttons.RightTrigger, Buttons.Back, Buttons.Start, Buttons.LeftStick, Buttons.RightStick, Buttons.DPadUp, Buttons.DPadDown, Buttons.DPadLeft, Buttons.DPadRight];
 
-    private ControlsProfile(IEnumerable<Binding> bindings, ControllerSettings? controller = null)
+    private ControlsProfile(IEnumerable<Binding> bindings, ControllerSettings? controller = null, WorldCameraSettings? worldCamera = null)
     {
+        WorldCamera = worldCamera ?? new WorldCameraSettings();
         Controller = controller ?? new ControllerSettings();
         this.bindings = bindings.Where(binding => binding.Action is not (ControlAction.SkipMovie or ControlAction.GuardianFormSkip)).Select(binding => binding with { Chord = Normalize(binding.Chord, binding.Device) }).ToArray();
         Validate();
@@ -218,8 +223,9 @@ public sealed class ControlsProfile
         guardianColumnDefaults = this.bindings.Where(binding => binding.Action == ControlAction.GuardianSwitchColumn && GuardianColumnChords.Any(binding.Chord.Same)).ToArray();
     }
 
-    private ControlsProfile(ControlsProfile source, ControllerSettings controller)
+    private ControlsProfile(ControlsProfile source, ControllerSettings controller, WorldCameraSettings? worldCamera = null)
     {
+        WorldCamera = worldCamera ?? source.WorldCamera;
         Controller = controller;
         bindings = source.bindings;
         matchingBindings = source.matchingBindings;
@@ -228,12 +234,15 @@ public sealed class ControlsProfile
     }
 
     public ControllerSettings Controller { get; }
+    public WorldCameraSettings WorldCamera { get; }
     public float LeftStickDeadZone => Controller.LeftStickDeadZone;
     public float RightStickDeadZone => Controller.RightStickDeadZone;
     public float WalkRunThreshold => Controller.WalkRunThreshold;
     public bool VibrationEnabled => Controller.VibrationEnabled;
 
     public ControlsProfile WithControllerSettings(float leftStickDeadZone, float rightStickDeadZone, float walkRunThreshold, ControllerPresentation? presentation = null, bool? vibrationEnabled = null, int? vibrationIntensityPercent = null) => new(this, new ControllerSettings(leftStickDeadZone, rightStickDeadZone, walkRunThreshold, presentation ?? Controller.Presentation, vibrationEnabled ?? Controller.VibrationEnabled, vibrationIntensityPercent ?? Controller.VibrationIntensityPercent));
+
+    public ControlsProfile WithWorldCameraSettings(WorldCameraSettings settings) => new(this, Controller, settings);
 
     internal bool SharesBindingsWith(ControlsProfile other) => ReferenceEquals(bindings, other.bindings);
 
@@ -245,10 +254,21 @@ public sealed class ControlsProfile
 
     private static bool UsesReservedKeyForAnotherAction(ControlAction action, ControlDevice device, InputChord chord) => PermanentBindings.Any(binding => binding.Action != action && binding.Device == device && binding.Chord.Keys.Any(chord.Keys.Contains));
 
+    private static bool IsWorldCameraAction(ControlAction action) => action is ControlAction.CameraUp or ControlAction.CameraDown or ControlAction.CameraCenter;
+
+    private static bool Conflicts(Binding binding, ControlAction action, ControlDevice device, InputChord chord)
+    {
+        if (binding.Action == ControlAction.GuardianSwitchColumn && IsWorldCameraAction(action) || action == ControlAction.GuardianSwitchColumn && IsWorldCameraAction(binding.Action))
+        {
+            return false;
+        }
+        return binding.Action != action && binding.Device == device && binding.Chord.Same(chord);
+    }
+
     public IReadOnlyList<ControlAction> FindConflicts(ControlAction action, ControlDevice device, InputChord chord)
     {
         chord = Normalize(chord, device);
-        return bindings.Where(binding => binding.Action != action && binding.Device == device && binding.Chord.Same(chord)).Select(binding => binding.Action).Distinct().ToArray();
+        return bindings.Where(binding => Conflicts(binding, action, device, chord)).Select(binding => binding.Action).Distinct().ToArray();
     }
 
     public ControlsProfile WithBinding(ControlAction action, ControlDevice device, InputChord chord, bool replaceConflicts = false)
@@ -263,12 +283,12 @@ public sealed class ControlsProfile
         {
             throw new InvalidOperationException("Already assigned to " + string.Join(", ", conflicts.Select(Label)) + ".");
         }
-        return new ControlsProfile(bindings.Where(binding => binding.Device != device || binding.Action != action && !binding.Chord.Same(chord)).Append(new Binding(action, device, chord)), Controller);
+        return new ControlsProfile(bindings.Where(binding => binding.Device != device || binding.Action != action && !Conflicts(binding, action, device, chord)).Append(new Binding(action, device, chord)), Controller, WorldCamera);
     }
 
     public ControlsProfile WithoutBinding(ControlAction action, ControlDevice device)
     {
-        return new ControlsProfile(bindings.Where(binding => binding.Action != action || binding.Device != device), Controller);
+        return new ControlsProfile(bindings.Where(binding => binding.Action != action || binding.Device != device), Controller, WorldCamera);
     }
 
     public static bool IsDeveloperAction(ControlAction action) => action is ControlAction.DebugRoom or ControlAction.BattleDebug;
@@ -290,12 +310,12 @@ public sealed class ControlsProfile
             throw new InvalidOperationException("Default bindings conflict with " + string.Join(", ", conflicts.Select(Label)) + ". Review replacement before restoring.");
         }
         Binding[] defaults = CreateDefault().bindings.Where(binding => binding.Device == device && IsDeveloperAction(binding.Action) == developer).ToArray();
-        return new ControlsProfile(bindings.Where(binding => binding.Device != device || IsDeveloperAction(binding.Action) != developer && !defaults.Any(value => value.Chord.Same(binding.Chord))).Concat(defaults), Controller);
+        return new ControlsProfile(bindings.Where(binding => binding.Device != device || IsDeveloperAction(binding.Action) != developer && !defaults.Any(value => value.Chord.Same(binding.Chord))).Concat(defaults), Controller, WorldCamera);
     }
 
     public ControlsProfile ResetControllerSettings() => new(this, new ControllerSettings());
 
-    public ControlsProfile Reset(ControlDevice device) => new(bindings.Where(binding => binding.Device != device).Concat(CreateDefault().bindings.Where(binding => binding.Device == device)), device == ControlDevice.Controller ? new ControllerSettings() : Controller);
+    public ControlsProfile Reset(ControlDevice device) => new(bindings.Where(binding => binding.Device != device).Concat(CreateDefault().bindings.Where(binding => binding.Device == device)), device == ControlDevice.Controller ? new ControllerSettings() : Controller, WorldCamera);
 
     public static ControlsProfile CreateDefault()
     {
@@ -326,6 +346,9 @@ public sealed class ControlsProfile
         Key(ControlAction.CameraRight, Keys.F);
         Key(ControlAction.RotateLeft, Keys.H);
         Key(ControlAction.RotateRight, Keys.G);
+        Key(ControlAction.CameraUp, Keys.I);
+        Key(ControlAction.CameraDown, Keys.K);
+        Key(ControlAction.CameraCenter, Keys.Home);
         Key(ControlAction.SpeedToggle, Keys.F1);
         Key(ControlAction.DebugRoom, Keys.F2);
         Key(ControlAction.BattleDebug, Keys.F4);
@@ -339,6 +362,7 @@ public sealed class ControlsProfile
         Key(ControlAction.UiPageDown, Keys.PageDown);
         result.AddRange(GuardianColumnChords.Select(chord => new Binding(ControlAction.GuardianSwitchColumn, ControlDevice.Keyboard, chord)));
         Pad(ControlAction.GuardianSwitchColumn, Buttons.RightStick);
+        Pad(ControlAction.CameraCenter, Buttons.RightStick);
         Pad(ControlAction.MoveUp, Buttons.DPadUp);
         Pad(ControlAction.MoveDown, Buttons.DPadDown);
         Pad(ControlAction.MoveLeft, Buttons.DPadLeft);
@@ -356,9 +380,9 @@ public sealed class ControlsProfile
         return new ControlsProfile(result);
     }
 
-    internal IReadOnlyList<(ControlAction Action, ControlDevice Device, InputChord Chord)> Match(KeyboardState keyboard, GamePadState controller, bool guardianEditor, bool scriptedField, Predicate<InputChord> canActivate)
+    internal IReadOnlyList<(ControlAction Action, ControlDevice Device, InputChord Chord)> Match(KeyboardState keyboard, GamePadState controller, bool guardianEditor, bool scriptedField, Predicate<InputChord> canActivate, bool worldCamera = false)
     {
-        Binding[] held = matchingBindings.Where(binding => (guardianEditor || binding.Action != ControlAction.GuardianSwitchColumn) && (scriptedField || binding.Action != ControlAction.HoldFieldButtons) && binding.Chord.Matches(keyboard, controller) && canActivate(binding.Chord)).ToArray();
+        Binding[] held = matchingBindings.Where(binding => (worldCamera && !guardianEditor || !IsWorldCameraAction(binding.Action)) && (guardianEditor || binding.Action != ControlAction.GuardianSwitchColumn) && (scriptedField || binding.Action != ControlAction.HoldFieldButtons) && binding.Chord.Matches(keyboard, controller) && canActivate(binding.Chord)).ToArray();
         // The default Ctrl+Tab navigation also switches columns while Shift is held, unless a specific Tab chord matches.
         if (guardianEditor && keyboard.IsKeyDown(Keys.Tab) && !held.Any(binding => binding.Chord.HasExactKeyboardModifiers && binding.Chord.Keys.Contains(Keys.Tab)))
         {
@@ -374,7 +398,7 @@ public sealed class ControlsProfile
             return CreateDefault();
         }
         Document document = JsonSerializer.Deserialize<Document>(File.ReadAllText(path), JsonOptions) ?? throw new InvalidDataException("Empty controls profile.");
-        if (document.Version is < 1 or > 3 || document.Bindings is null)
+        if (document.Version is < 1 or > 4 || document.Bindings is null)
         {
             throw new InvalidDataException("Unsupported controls profile.");
         }
@@ -384,19 +408,25 @@ public sealed class ControlsProfile
             Binding[] additions = CreateDefault().bindings.Where(binding => binding.Action == ControlAction.HoldFieldButtons || document.Version == 1 && binding.Action == ControlAction.GuardianSwitchColumn).ToArray();
             loaded = loaded.Concat(additions.Where(binding => !loaded.Any(existing => existing.Action == binding.Action || existing.Device == binding.Device && existing.Chord.Same(binding.Chord)))).ToArray();
         }
-        return new ControlsProfile(loaded, document.Controller);
+        if (document.Version < 4)
+        {
+            IEnumerable<Binding> camera = CreateDefault().bindings.Where(binding => IsWorldCameraAction(binding.Action));
+            loaded = loaded.Concat(camera.Where(binding => !loaded.Any(existing => existing.Action == binding.Action && existing.Device == binding.Device || Conflicts(existing, binding.Action, binding.Device, binding.Chord)))).ToArray();
+        }
+        return new ControlsProfile(loaded, document.Controller, document.WorldCamera ?? new WorldCameraSettings(Modern: false));
     }
 
     public void Save(string path)
     {
         Validate();
-        AtomicFile.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(new Document(3, bindings, Controller), JsonOptions));
+        AtomicFile.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(new Document(4, bindings, Controller, WorldCamera), JsonOptions));
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
 
     private void Validate()
     {
+        WorldCamera.Validate();
         if (!float.IsFinite(LeftStickDeadZone) || LeftStickDeadZone < 0 || LeftStickDeadZone > 0.5f || !float.IsFinite(RightStickDeadZone) || RightStickDeadZone < 0 || RightStickDeadZone > 0.5f || !float.IsFinite(WalkRunThreshold) || WalkRunThreshold < 0.1f || WalkRunThreshold > 0.95f || !Enum.IsDefined(Controller.Presentation))
         {
             throw new ArgumentException("Stick deadzones must be between 0% and 50%; run threshold must be between 10% and 95%.");
@@ -437,7 +467,10 @@ public sealed class ControlsProfile
         ControlAction.Cancel => "Cancel / Walk",
         ControlAction.Card => "Card / Actions",
         ControlAction.Select => "Select / World map",
-        ControlAction.CameraLeft => "Escape battle (left)",
+        ControlAction.CameraLeft => "Zoom modifier / Escape battle (L)",
+        ControlAction.CameraUp => "Tilt camera up",
+        ControlAction.CameraDown => "Tilt camera down",
+        ControlAction.CameraCenter => "Center camera",
         ControlAction.CameraRight => "Camera mode / Escape battle (right)",
         ControlAction.RotateLeft => "Rotate world left / Previous character",
         ControlAction.RotateRight => "Rotate world right / Gunblade / Next character",

@@ -40,7 +40,7 @@ If an action has no controller binding, its assigned keyboard binding can still 
 | Select | J | Back / View / Share |
 | Pause | A | Start / Menu / Options |
 | Hold field action buttons | Right Ctrl | Unbound |
-| Escape battle (left) | D | Left trigger |
+| Zoom modifier / escape battle (left) | D | Left trigger |
 | Camera mode / escape battle (right) | F | Right trigger |
 | Rotate left / previous character | H | Left shoulder |
 | Rotate right / next character | G | Right shoulder |
@@ -51,9 +51,24 @@ At the castle organ, play the four note keys together. If your keyboard drops si
 
 During the Lunatic Pandora attack on Esthar, press **Card / detail** (default **S**, Xbox **X** / PlayStation **Square**) to show or hide the contact-point picture and caption. The countdown and progress bar remain visible when the hint is hidden.
 
-Press **Confirm** to leave a car where the terrain permits, or to board it again while standing nearby. In a car, Garden or Ragnarok, **Camera mode** switches between automatic following and manual camera rotation. Use **Rotate left/right** or the right stick horizontally to rotate in manual mode. A stationary vehicle can look the same immediately after switching; rotate or steer to see the difference. Scripted train and boat travel keeps its authored camera controls.
+### World map camera
 
-The right stick supplies camera input in supported world contexts. In a car or while driving Garden, Card / detail accelerates and Cancel / walk reverses; left/right or the left stick steers. Up/down, including remapped direction keys such as W/S, also drives forward/backward. The separate throttle buttons take priority over these directional alternatives. The right stick's vertical axis also controls forward/reverse. These actions follow your current bindings, including the buttons shown by the driving tutorial. Tilt the left stick gently to walk on foot; the default run threshold is 50%. Input availability still depends on the current scene and script: a binding does not guarantee that an action is valid everywhere.
+Open **Settings → Controls → Camera** to choose **Modern camera**. New controls profiles start with it on. Existing profiles keep the classic controls until you turn it on. The modern camera works on foot, on a chocobo, in a car, and aboard Garden or Ragnarok. Use either device at any time, including a mix of mouse and controller.
+
+| Action | Keyboard and mouse | Controller |
+| --- | --- | --- |
+| Look around | Hold the right mouse button and drag, or use H/G to turn and I/K to tilt | Right stick, or LB/RB to turn |
+| Zoom in or out | Scroll up or down, or hold D and press I/K | Hold LT and move the right stick up or down |
+| Center behind you | Click the mouse wheel or press Home | Click the right stick (R3) |
+| Switch automatic / free | F | RT |
+
+You can look around in both modes. **Automatic** holds the angle while you stand still and starts returning behind you after two seconds of movement. **Free** holds the angle as you travel. Centering keeps the selected mode and zoom. The Camera page sets the starting mode, separate mouse and stick sensitivity, axis inversion, return delay and return speed. F / RT changes the current view. Keyboard and controller actions follow your button bindings. Scripted travel, takeoff, landing and the full map retain control of the view.
+
+With **Modern camera** off, F / RT selects the classic viewing presets on foot and on a chocobo. In a vehicle it switches between following and manual rotation. Turn with H/G, LB/RB or the horizontal right stick in manual mode. The vertical right stick controls forward and reverse in a car or Garden.
+
+### World map travel
+
+Press **Confirm** to leave a car where the terrain permits, or to board it again while standing nearby. In a car or Garden, use left/right to steer and up/down to drive. With the modern camera, the left stick does both. **Card / detail** accelerates and **Cancel / walk** reverses, taking priority over directional input. On Ragnarok, the modern left stick controls steering and altitude while the throttle buttons control thrust. Tilt the left stick gently to walk on foot. The default run threshold is 50%.
 
 On the world map, press **Select** (default **J**, controller **Back / View / Share**) to cycle **off → globe → mini-map → full map → off**. Release and press again for the next mode. The full map pauses travel; messages and scripted world modes can restrict opening it. The selected display is retained in the world snapshot. Maps preserve their proportions in wide or tall windows: globe and mini-map stay at the lower right, and the full map stays centered. Change the Select binding in Settings → Controls to use another key or button.
 

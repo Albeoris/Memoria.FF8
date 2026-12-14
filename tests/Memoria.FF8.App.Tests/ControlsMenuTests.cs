@@ -33,7 +33,7 @@ public sealed class ControlsMenuTests
     [InlineData("config-controller")]
     public void Bindings_show_device_tabs_and_measured_action_rows(string screen)
     {
-        ControlsProfile profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Card, ControlDevice.Keyboard, new([Keys.K], []));
+        ControlsProfile profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Card, ControlDevice.Keyboard, new([Keys.K], []), replaceConflicts: true);
         MenuController menus = Connected(() => profile, next => profile = next);
         menus.Open(screen);
         menus.SelectEntry(screen, nameof(ControlAction.Confirm));
@@ -148,13 +148,13 @@ public sealed class ControlsMenuTests
         }
         Assert.True(menus.IsCapturingControls);
         menus.UpdateControlsCapture(default, default, true);
-        menus.UpdateControlsCapture(new(Keys.K), default, true);
+        menus.UpdateControlsCapture(new(Keys.L), default, true);
         menus.UpdateControlsCapture(default, default, true);
         Assert.Equal("config-keyboard", menus.ScreenId);
         Assert.Equal(nameof(ControlAction.MoveUp), menus.SelectedEntry?.Id);
         Assert.Empty(menus.Message);
-        Assert.Equal(Keys.K, profile.GetBindings(ControlAction.MoveUp, ControlDevice.Keyboard).Single().Keys.Single());
-        Assert.True(menus.UpdateControlsCapture(new(Keys.K), default, true));
+        Assert.Equal(Keys.L, profile.GetBindings(ControlAction.MoveUp, ControlDevice.Keyboard).Single().Keys.Single());
+        Assert.True(menus.UpdateControlsCapture(new(Keys.L), default, true));
         Assert.True(menus.UpdateControlsCapture(default, default, true));
         Assert.False(menus.UpdateControlsCapture(default, default, true));
         menus.Navigate(MenuInput.Cancel);
@@ -198,7 +198,7 @@ public sealed class ControlsMenuTests
         Assert.Equal("config-keyboard", menus.ScreenId);
         menus.UpdateControlsCapture(default, default, true);
         menus.Navigate(MenuInput.Alternate);
-        Capture(menus, new(Keys.K));
+        Capture(menus, new(Keys.L));
         Assert.Equal("config-keyboard-choice", menus.ScreenId);
         Assert.Empty(menus.Message);
         menus.Navigate(MenuInput.Cancel);
@@ -372,7 +372,7 @@ public sealed class ControlsMenuTests
         ControlsProfile profile = ControlsProfile.CreateDefault();
         MenuController menus = Connected(() => profile, _ => throw new IOException("Cannot save controls."));
         Select(menus, ControlAction.QuickSave);
-        Capture(menus, new(Keys.K));
+        Capture(menus, new(Keys.L));
         Assert.Equal("Cannot save controls.", menus.Message);
         Assert.Equal(Keys.F5, profile.GetBindings(ControlAction.QuickSave, ControlDevice.Keyboard).Single().Keys.Single());
         menus.UpdateControlsCapture(default, default, true);
@@ -385,7 +385,7 @@ public sealed class ControlsMenuTests
     [Fact]
     public void Reset_requires_confirmation_and_demo_edits_do_not_write_live_profile()
     {
-        ControlsProfile profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.QuickSave, ControlDevice.Keyboard, new([Keys.K], []));
+        ControlsProfile profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.QuickSave, ControlDevice.Keyboard, new([Keys.K], []), replaceConflicts: true);
         int writes = 0;
         MenuController menus = Connected(() => profile, next =>
         {

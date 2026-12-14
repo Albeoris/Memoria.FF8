@@ -14,15 +14,20 @@ internal sealed partial class WorldMapScene
         int cooldown = NativeWorldEntryControl.DelayAfterCallback(before.Frame + 1, 0);
         NativeRagnarokInputPacket input = NativeRagnarokWorldInput.ReadDigitalButtons(cooldown > 0 ? 0 : motorButtons ?? buttons);
         NativeRagnarokMotorState motorBefore = runtime.Motor with { FlightHeight = unchecked((short)before.NativeHeight) };
-        NativeRagnarokMotorResult motor = scriptMode is 0 or 12 ? NativeRagnarokMotor.Step(motorBefore, input.Steering13, input.Throttle11, input.Vertical12, variant: runtime.AnimationVariant, scriptMode: scriptMode) : NativeRagnarokMotor.StepScripted(motorBefore, scriptMode, scriptMode == 5 ? 16 : 120);
+        bool orbit = before.OrbitCamera is { Active: true };
+        if (orbit)
+        {
+            motorBefore = motorBefore with { CameraYaw = checked((ushort)before.CameraYaw) };
+        }
+        NativeRagnarokMotorResult motor = scriptMode is 0 or 12 ? NativeRagnarokMotor.Step(motorBefore, input.Steering13, input.Throttle11, input.Vertical12, variant: orbit ? (byte)1 : runtime.AnimationVariant, scriptMode: scriptMode) : NativeRagnarokMotor.StepScripted(motorBefore, scriptMode, scriptMode == 5 ? 16 : 120);
         int nativeGraphicsSpeed = NativeWorldVectorMagnitude.Truncate(motor.MotionX, 0, motor.MotionGraphicsZ);
         if (scriptMode == 0)
         {
             int heightDelta = unchecked((short)(motor.State.FlightHeight - motorBefore.FlightHeight));
             motor = motor with { MotionX = ScalePlayerMovement(motor.MotionX, movementSpeedPercent), MotionGraphicsZ = ScalePlayerMovement(motor.MotionGraphicsZ, movementSpeedPercent), State = motor.State with { FlightHeight = unchecked((short)(motorBefore.FlightHeight + ScalePlayerMovement(heightDelta, movementSpeedPercent))) } };
         }
-        int cameraVelocity = runtime.ManualCameraVelocity;
-        if (runtime.AnimationVariant == 1 && scriptMode == 0)
+        int cameraVelocity = orbit ? 0 : runtime.ManualCameraVelocity;
+        if (!orbit && runtime.AnimationVariant == 1 && scriptMode == 0)
         {
             (int yaw, int velocity) = NativeVehicleCamera.Step(before.CameraYaw, cameraVelocity, cooldown > 0 ? 0 : cameraHorizontal);
             cameraVelocity = velocity;

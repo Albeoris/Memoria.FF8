@@ -191,6 +191,39 @@ internal sealed partial class RecreateGame : GamePresentationHost
     private SynchronizationContext? previousDialogContext;
     private bool dialogInputBlocked;
     private long sliderInputFrame;
+    private readonly WorldCameraInput worldCameraInput = new();
+    private bool worldCameraActive;
+    private bool? cursorWasVisible;
+
+    private bool CanReadWorldCamera => keyboard.Profile.WorldCamera.Modern && session.State.Scene == SceneKind.WorldMap && session.State.World is { } state
+        && !locationMovement.Blocked && WorldMapScene.CanControlOrbit(state) && world?.CurrentDialogue is null
+        && physicalInput.CanRead && fieldEditor is null && !userPaused && !capturingControls && !fieldFaulted && !fieldRenderFaulted
+        && !UsesFf8MenuFrameLimit && !ErrorReportOwnsInput && sceneInspector is null && modelBrowser is null && textureBrowser is null
+        && ActiveBattle is null && autoPlay?.Running != true && !options.ControlStep && pendingCapture is null;
+
+    private void UpdateCameraCursor(Point? target)
+    {
+        if (worldCameraInput.Captured && cursorWasVisible is null)
+        {
+            cursorWasVisible = IsMouseVisible;
+            IsMouseVisible = false;
+        }
+        else if (!worldCameraInput.Captured && cursorWasVisible is bool visible)
+        {
+            IsMouseVisible = visible;
+            cursorWasVisible = null;
+        }
+        if (target is Point position && physicalInput.CanRead)
+        {
+            Mouse.SetPosition(position.X, position.Y);
+        }
+    }
+
+    private void ResetWorldCameraInput()
+    {
+        worldCameraActive = false;
+        UpdateCameraCursor(worldCameraInput.Reset());
+    }
 
     protected override void Update(GameTime gameTime)
     {
@@ -199,12 +232,17 @@ internal sealed partial class RecreateGame : GamePresentationHost
             return;
         }
         bool updated = false;
+        worldCameraActive = false;
         try
         {
             updated = UpdateHostFrame(gameTime);
         }
         finally
         {
+            if (!worldCameraActive || !CanReadWorldCamera)
+            {
+                ResetWorldCameraInput();
+            }
             if (pendingBattleNative is null && recordedBattle is not null && (ActiveBattle is not { } target || !CanRecordBattle(target)))
             {
                 SuspendRecordedBattle();
@@ -419,6 +457,13 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 base.Update(gameTime);
                 return true;
             }
+            // The display loop may run zero or several game updates against this same physical sample.
+            worldCameraActive = CanReadWorldCamera;
+            if (worldCameraActive)
+            {
+                Rectangle bounds = Window.ClientBounds;
+                UpdateCameraCursor(worldCameraInput.SampleMouse(physicalInput.ReadMouse(), new Point(bounds.Width / 2, bounds.Height / 2)));
+            }
             UpdateDisplayFrame(gameTime);
             SynchronizeFieldVoices();
             return true;
@@ -434,6 +479,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     private void UpdateGameFrame(GameTime gameTime)
     {
+        worldCameraActive = false;
         long updateStarted = Stopwatch.GetTimestamp();
         fieldAudio?.PumpPendingSegmentMusic();
         SynchronizeMenuPresentation();
@@ -498,7 +544,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         keyboard.NamingNavigationEnabled = namingNavigation;
         keyboard.NativeButtonsOwnInput = !ErrorReportOwnsInput && DuelOwnsInput;
         EventEngine? scriptedField = ScriptedFieldInputOwner;
-        InputFrame input = keyboard.Read(keys, pad, acceptsInput && !capturing, scriptedField?.Scene, mouse: physicalInput.ReadMouse());
+        InputFrame input = keyboard.Read(keys, pad, acceptsInput && !capturing, scriptedField?.Scene, mouse: physicalInput.ReadMouse(), worldCamera: CanReadWorldCamera);
         if (playerMenuTransition is not null)
         {
             keyboard.SuppressHeldUiInput();
@@ -1193,12 +1239,35 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 }
                 return;
             }
+            WorldCameraSettings? settings = keyboard.Profile.WorldCamera.Modern ? keyboard.Profile.WorldCamera : null;
+            worldCameraActive = CanReadWorldCamera;
+            if (worldCameraActive)
+            {
+                worldCameraInput.SampleButtons(input.CameraCenter, keyboard.HeldControlButtons);
+            }
             worldSimulationClock.Accumulate(options.ControlStep ? TimeSpan.Zero : elapsed);
             while (worldSimulationClock.TryStep())
             {
                 NativeLimitProgress? previousLimits = session.State.LimitProgress;
-                PlayerAction action = ControllerGameplayInput.CreateWorldAction(input, session.State, locationMovement.FilterButtons(keyboard.HeldControlButtons));
+                ushort buttons = locationMovement.FilterButtons(keyboard.HeldControlButtons);
+                InputFrame step = input;
+                if (settings is not null)
+                {
+                    if (worldCameraActive && CanReadWorldCamera)
+                    {
+                        step = worldCameraInput.Consume(input, ref buttons);
+                    }
+                    else
+                    {
+                        worldCameraActive = false;
+                        step = input with { CameraHorizontal = 0, CameraVertical = 0, CameraZoom = 0, CameraCenter = false };
+                        buttons = (ushort)(buttons & ~2);
+                    }
+                }
+                WorldOrbitCamera? previousCamera = session.State.World?.OrbitCamera;
+                PlayerAction action = ControllerGameplayInput.CreateWorldAction(step, session.State, buttons, settings);
                 metrics.Simulate(world.Apply(action).FramesAdvanced);
+                NotifyCameraChange(previousCamera, action.CameraSettings);
                 if (PresentAngeloLearning(previousLimits) || session.State.Scene != SceneKind.WorldMap)
                 {
                     worldSimulationClock.Reset();
@@ -2319,6 +2388,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
     {
         if (disposing)
         {
+            ResetWorldCameraInput();
             CloseRecordedBattle();
             controllerFeedback?.Stop();
             editorSurface?.Dispose();

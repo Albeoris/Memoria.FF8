@@ -19,6 +19,8 @@ public sealed record WorldState
     public int NativeHeight { get; init; }
     public int BodyYaw { get; init; }
     public int CameraYaw { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorldOrbitCamera? OrbitCamera { get; init; }
     public int CameraVelocity { get; init; }
     public int CameraTargetX { get; init; }
     public int CameraTargetZ { get; init; }

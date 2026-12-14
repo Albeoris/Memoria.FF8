@@ -41,6 +41,7 @@ internal sealed partial class RecreateGame
             return;
         }
         inputWasFocused = false;
+        ResetWorldCameraInput();
         controllerFeedback?.Stop();
         lightingEditor?.Poll(physicalInput.ReadKeyboard(), physicalInput.ReadMouse(), false, GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
         keyboard.Read(default, default, false);

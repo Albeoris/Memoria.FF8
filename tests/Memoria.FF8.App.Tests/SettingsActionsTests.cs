@@ -177,7 +177,7 @@ public sealed class SettingsActionsTests
         data.SupportedActions.Add("config");
         var menus = new MenuController(() => data);
         menus.Open("config-graphics");
-        var input = new KeyboardInput { Profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Card, ControlDevice.Keyboard, new([Keys.K], [])) };
+        var input = new KeyboardInput { Profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Card, ControlDevice.Keyboard, new([Keys.K], []), replaceConflicts: true) };
         menus.ConnectControls(() => input.Profile, _ => { }, inputDevice: () => input.LastInputDevice);
         menus.Data.Settings["Anti-aliasing"] = "MSAA 8x";
         menus.SelectEntry("config-graphics", "Anti-aliasing");

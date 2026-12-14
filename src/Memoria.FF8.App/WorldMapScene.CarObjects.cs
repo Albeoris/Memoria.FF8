@@ -69,12 +69,12 @@ internal sealed partial class WorldMapScene
         return car with { ObjectProcess = process with { CarDistancePosition = new(x, height, -rawZ), PrimaryDistanceSquared = process.Primary is null ? null : WorldRailGeometry.DistanceSquared(process.Primary.Presentation, player, context), AlternateDistanceSquared = process.Alternate is null ? null : WorldRailGeometry.DistanceSquared(process.Alternate.Presentation, player, context) } };
     }
 
-    private IReadOnlyList<NativeWorldStaticModelDraw> ReadCarRailModels(NativeCarWorldRuntimeState car)
+    private IReadOnlyList<NativeWorldStaticModelDraw> ReadCarRailModels(WorldState state, NativeCarWorldRuntimeState car)
     {
         if (car.ObjectProcess is not { } process)
         {
             return [];
         }
-        return ReadOrdinaryRailModels(process.Primary, process.Alternate, process.Camera);
+        return ReadOrdinaryRailModels(state, process.Primary, process.Alternate, process.Camera);
     }
 }

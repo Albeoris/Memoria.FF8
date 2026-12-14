@@ -19,6 +19,7 @@ public readonly record struct WorldCamera(float Heading, float Distance, float H
     public NativeWorldPathProjectionCertificate? PreviousParticleProjection { get; init; }
     public float ParticleProjectionBlend { get; init; } = 1;
     public bool NativeProjection => NativeFoot || ScriptedFrame.HasValue;
+    internal WorldOrbitProjection? Orbit { get; init; }
 
     public static WorldCamera ScriptedPath(NativeWorldPathCamera camera, float farDistance, int skyIndex = 0)
     {
@@ -65,7 +66,12 @@ public readonly record struct WorldCamera(float Heading, float Distance, float H
 
     public WorldCameraFrame FootFrame(Vector3 playerPosition)
     {
-        Matrix4x4 rotation = Matrix4x4.CreateRotationX((NativePitch ?? -112) * MathF.Tau / 4096) * Matrix4x4.CreateRotationY(Heading);
+        return FootFrame(playerPosition, NativePitch ?? -112);
+    }
+
+    internal WorldCameraFrame FootFrame(Vector3 playerPosition, float pitch)
+    {
+        Matrix4x4 rotation = Matrix4x4.CreateRotationX(pitch * MathF.Tau / 4096) * Matrix4x4.CreateRotationY(Heading);
         static Vector3 Canonical(Vector3 native) => new(native.X, -native.Y, -native.Z);
         Vector3 target = TargetPosition ?? playerPosition + Vector3.UnitY * 256;
         Vector3 eye = target + Canonical(Vector3.Transform(new Vector3(0, NativeOffsetY ?? -341, NativeOffsetZ ?? -7168), rotation));

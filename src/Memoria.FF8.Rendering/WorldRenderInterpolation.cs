@@ -120,6 +120,17 @@ public static class WorldRenderInterpolation
         {
             return result;
         }
+        if (before.NativeFoot && after.NativeFoot && (after.Orbit ?? before.Orbit) is { } orbit)
+        {
+            // Follow the arc instead of cutting across the terrain on the chord between eyes.
+            result = result with
+            {
+                Orbit = orbit,
+                TargetPosition = result.TargetPosition ?? position + Vector3.UnitY * 256,
+                NativeOffsetY = (int)MathF.Round(Lerp(before.NativeOffsetY ?? -341, after.NativeOffsetY ?? -341, alpha))
+            };
+            return orbit.Resolve(result, position, Lerp(before.NativePitch ?? -112, after.NativePitch ?? -112, alpha));
+        }
         WorldCameraFrame first = before.ScriptedFrame ?? before.FootFrame(previous.Position);
         WorldCameraFrame second = after.ScriptedFrame ?? after.FootFrame(current.Position);
         Matrix4x4 basis = Rotation(Basis(first), Basis(second), alpha);

@@ -206,7 +206,7 @@ internal sealed partial class WorldMapScene
         if (garden.BackgroundRails is { } background)
         {
             ValidateBackgroundRails(state, background, true);
-            models.AddRange(ReadBackgroundRailModels(background));
+            models.AddRange(ReadBackgroundRailModels(state, background));
         }
         for (int index = 0; index < garden.Objects.Length; index++)
         {
@@ -224,7 +224,7 @@ internal sealed partial class WorldMapScene
                 throw new NotSupportedException("Nearby Garden allocation actor requires its actual animated world-model presentation.");
             }
             NativeWorldPathNodeProjection draw = projection.ProjectNode(item.Position) ?? throw new NotSupportedException(projection.UnsupportedReason);
-            if (draw.Visible)
+            if (SubmitWorldModel(state, projection, draw))
             {
                 NativeWorldPathAngles angles = index == garden.Allocation.SavedCarIndex ? new(checked((short)car.ModelTilt), unchecked((short)(item.RotationY - 1024)), 0) : WorldStaticModelTransform.AnimatedAllocationAngles(item, car.AllocationAnimationCounter);
                 models.Add(new(assets.ReadScriptedStaticModel(item.ShapeId), new(projection.CanonicalModelAnchor(draw), angles)) { ObjectId = new(WorldRenderObjectKind.Allocation, index) });

@@ -245,10 +245,10 @@ internal sealed class KeyboardInput
 
     internal bool AllowsNameText(Keys key) => !disarmedKeys.Contains(key) && !IsArrowKey(key);
 
-    internal InputFrame Read(KeyboardState current, GamePadState pad, bool active, SceneEventState? scriptedField = null, bool journeyControls = false, MouseState mouse = default)
-        => Read(current, pad, active, System.Diagnostics.Stopwatch.GetElapsedTime(0), scriptedField, journeyControls, mouse);
+    internal InputFrame Read(KeyboardState current, GamePadState pad, bool active, SceneEventState? scriptedField = null, bool journeyControls = false, MouseState mouse = default, bool worldCamera = false)
+        => Read(current, pad, active, System.Diagnostics.Stopwatch.GetElapsedTime(0), scriptedField, journeyControls, mouse, worldCamera);
 
-    internal InputFrame Read(KeyboardState current, GamePadState pad, bool active, TimeSpan sampleTime, SceneEventState? scriptedField = null, bool journeyControls = false, MouseState mouse = default)
+    internal InputFrame Read(KeyboardState current, GamePadState pad, bool active, TimeSpan sampleTime, SceneEventState? scriptedField = null, bool journeyControls = false, MouseState mouse = default, bool worldCamera = false)
     {
         SampleTime = sampleTime;
         if (!pad.IsConnected)
@@ -268,10 +268,11 @@ internal sealed class KeyboardInput
         {
             disarmedButtons.UnionWith(PhysicalButtons.Where(pad.IsButtonDown));
         }
-        (Vector2 movement, Vector2 camera) = SampleDevices(current, pad, mouse, active, deviceChanged);
+        worldCamera &= active && Profile.WorldCamera.Modern;
+        (Vector2 movement, Vector2 camera) = SampleDevices(current, pad, mouse, active, deviceChanged, worldCamera);
         // A release can make a modified chord match, but only a new press can activate it.
         bool CanActivate(InputChord chord) => !chord.HasExactKeyboardModifiers || activeModifiedChords.Contains(chord) || chord.Keys.Any(previousKeyboard.IsKeyUp);
-        IReadOnlyList<(ControlAction Action, ControlDevice Device, InputChord Chord)> matches = Profile.Match(current, pad, GuardianEditorEnabled && !TextEntryEnabled, scriptedField is not null, CanActivate);
+        IReadOnlyList<(ControlAction Action, ControlDevice Device, InputChord Chord)> matches = Profile.Match(current, pad, GuardianEditorEnabled && !TextEntryEnabled, scriptedField is not null, CanActivate, worldCamera);
         if (TextEntryEnabled)
         {
             matches = matches.Where(match => match.Device == ControlDevice.Controller).ToArray();
@@ -417,6 +418,17 @@ internal sealed class KeyboardInput
         bool confirm = UiConfirmRequested || RecoveryPressed(Keys.Enter);
         bool cancel = UiCancelRequested || RecoveryPressed(Keys.Escape);
         InputFrame input = new(horizontal, vertical, confirm, cancel, false, Pressed(ControlAction.QuickSave), verticalNavigation, Pressed(ControlAction.QuickLoad), Pressed(ControlAction.SaveMenu), Pressed(ControlAction.LoadMenu), horizontalNavigation, (Pressed(ControlAction.UiPageDown) || RecoveryPressed(Keys.PageDown) ? 1 : 0) - (Pressed(ControlAction.UiPageUp) || RecoveryPressed(Keys.PageUp) ? 1 : 0), CameraHorizontal: active ? camera.X != 0 ? camera.X : (Down(ControlAction.RotateRight) ? 1 : 0) - (Down(ControlAction.RotateLeft) ? 1 : 0) : 0, SecondaryVertical: active ? -camera.Y : 0, SecondaryHorizontal: active ? camera.X : 0);
+        if (worldCamera)
+        {
+            float pitch = Math.Clamp((Down(ControlAction.CameraDown) ? 1 : 0) - (Down(ControlAction.CameraUp) ? 1 : 0) - camera.Y, -1, 1);
+            bool zoom = Down(ControlAction.CameraLeft);
+            input = input with
+            {
+                CameraVertical = zoom ? 0 : pitch,
+                CameraZoom = zoom ? pitch : 0,
+                CameraCenter = Pressed(ControlAction.CameraCenter)
+            };
+        }
         previous = effective;
         previousGeneration = ControllerGeneration;
         previousKeyboard = current;
@@ -431,7 +443,7 @@ internal sealed class KeyboardInput
         return NativeButtonsOwnInput ? default : input with { MenuVertical = Math.Sign(input.MenuVertical), MenuHorizontal = Math.Sign(input.MenuHorizontal), CardChallenge = UiDetailRequested };
     }
 
-    private (Vector2 Movement, Vector2 Camera) SampleDevices(KeyboardState current, GamePadState pad, MouseState mouse, bool active, bool deviceChanged)
+    private (Vector2 Movement, Vector2 Camera) SampleDevices(KeyboardState current, GamePadState pad, MouseState mouse, bool active, bool deviceChanged, bool worldCamera)
     {
         Vector2 movement = ApplyRadialDeadZone(pad.ThumbSticks.Left, Profile.LeftStickDeadZone);
         Vector2 camera = ApplyRadialDeadZone(pad.ThumbSticks.Right, Profile.RightStickDeadZone);
@@ -471,7 +483,7 @@ internal sealed class KeyboardInput
         // Compare host samples across view rebuilds. A fresh navigation press takes priority over incidental motion.
         bool mouseActive = active && previousActive && hasSampledInput;
         PointerMoved = mouseActive && mouse.Position != previousMouse.Position && !keyPressed && !padPressed;
-        bool pointerInput = PointerMoved || mouseActive && (mouse.ScrollWheelValue != previousMouse.ScrollWheelValue || mouse.HorizontalScrollWheelValue != previousMouse.HorizontalScrollWheelValue || MouseButtonPressed(mouse, previousMouse));
+        bool pointerInput = PointerMoved && !worldCamera || mouseActive && (mouse.ScrollWheelValue != previousMouse.ScrollWheelValue || mouse.HorizontalScrollWheelValue != previousMouse.HorizontalScrollWheelValue || MouseButtonPressed(mouse, previousMouse));
         if (pointerInput)
         {
             SuppressHeldMenuNavigation();
@@ -486,8 +498,10 @@ internal sealed class KeyboardInput
         {
             device = ControlDevice.Controller;
         }
-        if (device == LastInputDevice)
+        // Walking, steering and looking can belong to different devices at the same time.
+        if (worldCamera || device == LastInputDevice)
         {
+            LastInputDevice = device;
             return (movement, camera);
         }
 

@@ -105,7 +105,7 @@ internal sealed partial class WorldMapScene
         {
             ValidateCarObjects(world, car, true);
         }
-        models.AddRange(ReadCarRailModels(car));
+        models.AddRange(ReadCarRailModels(world, car));
         NativeWorldPathProjectionCertificate context = CarProjection(world);
         for (int index = 0; index < car.AllocatedObjects.Length; index++)
         {
@@ -115,7 +115,7 @@ internal sealed partial class WorldMapScene
                 continue;
             }
             NativeWorldPathNodeProjection projection = context.ProjectNode(item.Position) ?? throw new NotSupportedException(context.UnsupportedReason);
-            if (projection.Visible)
+            if (SubmitWorldModel(world, context, projection))
             {
                 models.Add(new NativeWorldStaticModelDraw(assets.ReadScriptedStaticModel(item.ShapeId), new NativeWorldStaticModelPose(context.CanonicalModelAnchor(projection), WorldStaticModelTransform.AnimatedAllocationAngles(item, car.AllocationAnimationCounter))) { ObjectId = new(WorldRenderObjectKind.Allocation, index) });
             }
@@ -132,7 +132,8 @@ internal sealed partial class WorldMapScene
         // Original5573C0 supplies signed steering/throttle bytes to557A90.
         // Full digital input retains127; fractional input keeps stick magnitude.
         int steering = ReadSignedMovementComponent(-horizontal);
-        int turnShift = car.AnimationVariant == 0 && Math.Abs(unchecked((short)before.CameraYaw) - unchecked((short)before.BodyYaw)) > 511 ? 3 : 2;
+        bool orbit = before.OrbitCamera is { Active: true };
+        int turnShift = !orbit && car.AnimationVariant == 0 && Math.Abs(unchecked((short)before.CameraYaw) - unchecked((short)before.BodyYaw)) > 511 ? 3 : 2;
         int bodyYaw = WrapYaw(before.BodyYaw + (-steering >> turnShift));
         int throttle = ReadSignedMovementComponent(-vertical);
         int maximumSpeed = 64;
@@ -160,7 +161,13 @@ internal sealed partial class WorldMapScene
         int follow = Math.Clamp(car.CameraFollowSpeed + (Math.Abs(delta) >= 64 ? 8 : -2), 0, followLimit);
         int cameraYaw = WrapYaw(before.CameraYaw + (delta > 0 ? follow >> 3 : -(follow >> 3)));
         int cameraVelocity = car.ManualCameraVelocity;
-        if (car.AnimationVariant == 1 && cameraEnabled)
+        if (orbit)
+        {
+            cameraVelocity = 0;
+            cameraYaw = before.CameraYaw;
+            follow = car.CameraFollowSpeed;
+        }
+        else if (car.AnimationVariant == 1 && cameraEnabled)
         {
             (cameraYaw, cameraVelocity) = NativeVehicleCamera.Step(before.CameraYaw, cameraVelocity, NativeWorldEntryControl.DelayAfterCallback(before.Frame + 1, 0) > 0 ? 0 : cameraHorizontal);
             follow = car.CameraFollowSpeed;

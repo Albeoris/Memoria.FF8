@@ -170,14 +170,14 @@ internal sealed partial class WorldMapScene
                 continue;
             }
             NativeWorldPathNodeProjection projection = context.ProjectNode(item.Position) ?? throw new NotSupportedException(context.UnsupportedReason);
-            if (projection.Visible)
+            if (SubmitWorldModel(state, context, projection))
             {
                 result.Add(new(assets.ReadScriptedStaticModel(item.ShapeId), new(context.CanonicalModelAnchor(projection), WorldStaticModelTransform.AnimatedAllocationAngles(item, parked.Car.AllocationAnimationCounter))) { ObjectId = new(WorldRenderObjectKind.Allocation, index) });
             }
         }
-        result.AddRange(ReadCarRailModels(parked.Car));
+        result.AddRange(ReadCarRailModels(state, parked.Car));
         NativeWorldPathNodeProjection carProjection = context.ProjectNode(parked.Position) ?? throw new NotSupportedException(context.UnsupportedReason);
-        if (carProjection.Visible)
+        if (SubmitWorldModel(state, context, carProjection))
         {
             result.Add(new(assets.GetCarModel(parked.Car.EntityType), new(context.CanonicalModelAnchor(carProjection), new(checked((short)parked.Car.ModelTilt), unchecked((short)(parked.BodyYaw - 1024)), 0))) { ObjectId = new(WorldRenderObjectKind.Allocation, CarSelectedAllocationIndex(parked.Car)) });
         }

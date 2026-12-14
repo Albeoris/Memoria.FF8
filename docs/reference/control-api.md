@@ -90,7 +90,11 @@ The capture response acknowledges scheduling, not file completion. Wait until th
 
 ## PlayerAction fields and operations
 
-`Kind` is required. Other fields default to `Value:0`, `Text:null`, `Horizontal:0`, `Vertical:0`, `Frames:1`, `Quantity:null`, `CameraHorizontal:0`, `WaitWhilePlayable:false`. Ordinary field/world frame budgets must be 1–30000. Axes must be finite and within -1..1; field diagonals normalize. `CameraHorizontal` belongs to world Move/Wait and is refused for field actions.
+`Kind` is required. Other fields default to `Value:0`, `Text:null`, `Horizontal:0`, `Vertical:0`, `Frames:1`, `Quantity:null`, `CameraHorizontal:0`, `WaitWhilePlayable:false`. Ordinary field/world frame budgets must be 1–30000. Axes must be finite and within -1..1. Field diagonals normalize. Camera controls belong to world `Move`, `Wait` and `WorldButtons`.
+
+Omit `CameraSettings` for the classic motor. To use the orbit camera include `"CameraSettings":{"Modern":true}` on each world movement, wait or vehicle packet. For example, `{"Kind":"Wait","Frames":15,"CameraSettings":{"Modern":true,"Free":true},"CameraHorizontal":0.5,"CameraVertical":0.25}` turns right and tilts down. The signed axes `CameraHorizontal`, `CameraVertical` and `CameraZoom` apply on every step. Negative zoom moves closer. Finite relative pixel deltas `CameraMouseX`, `CameraMouseY`, wheel notches `CameraWheel` (positive moves closer) and `CameraCenter:true` apply once on the first step. These inputs default to zero or false. A rising `0x02` switches automatic and free view. Use `WorldButtons` for this mask on `Move` or `Wait`, and `Value` on vehicle packets.
+
+`CameraSettings` accepts `Free`, `InvertX` and `InvertY` (all default false), `MouseSensitivityPercent`, `StickSensitivityPercent` and `ReturnSpeedPercent` (10–300, default 100), and `ReturnDelayMilliseconds` (0–5000, default 2000). Orbit state is optional in snapshots. The vehicle packet's `Vertical` remains the throttle regardless of the host's physical stick mapping.
 
 Choose identities from the active dialogue/menu/battle owner and current resources. Numeric examples demonstrate payload shape rather than guaranteeing an eligible item or actor in every save. Availability, control gates, learned abilities, stock and target rules still apply.
 

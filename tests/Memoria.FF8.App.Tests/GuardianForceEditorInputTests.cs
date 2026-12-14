@@ -10,7 +10,7 @@ public sealed class GuardianForceEditorInputTests
     {
         KeyboardInput input = new()
         {
-            Profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.CameraLeft, ControlDevice.Keyboard, new([Keys.K], [])).WithBinding(ControlAction.CameraRight, ControlDevice.Keyboard, new([Keys.L], []))
+            Profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.CameraLeft, ControlDevice.Keyboard, new([Keys.K], []), replaceConflicts: true).WithBinding(ControlAction.CameraRight, ControlDevice.Keyboard, new([Keys.L], []))
         };
         input.Read(default, true);
         input.Read(new KeyboardState(Keys.K, Keys.L), true);

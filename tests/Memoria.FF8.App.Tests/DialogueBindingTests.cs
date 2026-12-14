@@ -59,7 +59,7 @@ public sealed class DialogueBindingTests
     [Fact]
     public void Tutorial_text_uses_the_current_profile_for_physical_and_action_tags()
     {
-        ControlsProfile profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Cancel, ControlDevice.Keyboard, new([Keys.K], []));
+        ControlsProfile profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Cancel, ControlDevice.Keyboard, new([Keys.K], []), replaceConflicts: true);
         MenuController menu = new();
         menu.ConnectControls(() => profile, value => profile = value);
         Assert.True(ButtonPromptText.Contains(menu.FormatNativeTutorialText(Template)));
@@ -129,7 +129,7 @@ public sealed class DialogueBindingTests
         }
         var first = Get();
         Assert.True(first.Pager.Advance(first.Pages.Count));
-        input.Profile = input.Profile.WithBinding(ControlAction.Cancel, ControlDevice.Keyboard, new([Keys.K], []));
+        input.Profile = input.Profile.WithBinding(ControlAction.Cancel, ControlDevice.Keyboard, new([Keys.K], []), replaceConflicts: true);
         var changed = Get();
         Assert.NotSame(first.Pages, changed.Pages);
         Assert.Equal(1, changed.Pager.PageIndex);

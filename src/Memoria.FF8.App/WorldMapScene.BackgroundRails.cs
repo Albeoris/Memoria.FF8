@@ -65,9 +65,9 @@ internal sealed partial class WorldMapScene
         return rails with { DistancePosition = producer, PrimaryDistanceSquared = rails.Primary is null ? null : WorldRailGeometry.DistanceSquared(rails.Primary.Presentation, player, context), AlternateDistanceSquared = rails.Alternate is null ? null : WorldRailGeometry.DistanceSquared(rails.Alternate.Presentation, player, context) };
     }
 
-    private IReadOnlyList<NativeWorldStaticModelDraw> ReadBackgroundRailModels(NativeWorldBackgroundRailState rails)
+    private IReadOnlyList<NativeWorldStaticModelDraw> ReadBackgroundRailModels(WorldState state, NativeWorldBackgroundRailState rails)
     {
-        return ReadOrdinaryRailModels(rails.Primary, rails.Alternate, rails.Camera, rails.ProjectionCurveThreshold);
+        return ReadOrdinaryRailModels(state, rails.Primary, rails.Alternate, rails.Camera, rails.ProjectionCurveThreshold);
     }
 
     private void ValidateOrdinaryRailPresentation(WorldState world, long callback, NativeTrainRailBank? primary, NativeTrainRailBank? alternate, NativeWorldFootCameraState camera, uint? primaryDistance, uint? alternateDistance, NativeWorldPathPosition? distanceProducer, bool validateProximity, int projectionCurveThreshold = 5216)
@@ -114,7 +114,7 @@ internal sealed partial class WorldMapScene
         }
     }
 
-    private IReadOnlyList<NativeWorldStaticModelDraw> ReadOrdinaryRailModels(NativeTrainRailBank? primary, NativeTrainRailBank? alternate, NativeWorldFootCameraState camera, int projectionCurveThreshold = 5216)
+    private IReadOnlyList<NativeWorldStaticModelDraw> ReadOrdinaryRailModels(WorldState state, NativeTrainRailBank? primary, NativeTrainRailBank? alternate, NativeWorldFootCameraState camera, int projectionCurveThreshold = 5216)
     {
         NativeWorldPathProjectionCertificate context = RailProjection(camera, projectionCurveThreshold);
         List<NativeWorldStaticModelDraw> models = [];
@@ -136,7 +136,7 @@ internal sealed partial class WorldMapScene
                     }
                     continue;
                 }
-                if (!pose.Projection.Visible)
+                if (!SubmitWorldModel(state, context, pose.Projection, pose.Angles is not null))
                 {
                     continue;
                 }

@@ -29,7 +29,7 @@ internal static class SettingsPlacement
         ["config-audio"] = new("Audio", "Output levels shared across saves.",
             ["Music volume", "Effect volume", "Voice volume"]),
         ["config-controls"] = new("Controls", "Player bindings and controller preferences.",
-            ["config-keyboard", "config-controller-settings"]),
+            ["config-keyboard", "config-controller-settings", MenuController.WorldCameraScreen]),
         ["config-interface"] = new("Interface & Language", "Configure language, interface style, dialogue and battle hints.",
             ["language", MenuController.TitleMusicScreen, "Text scale", "UI presentation", "Battle HP gauges", "Highlight HP changes", "ATB gauges", "Field message", "Cursor", "Achievement progress", "Enemy spell names", "Scan hints", "Turn order", "Turn order position", "config-text"]),
         [MenuController.TitleMusicScreen] = new("Title screen music", "Choose the music for this game's title screen.", []),

@@ -757,6 +757,10 @@ internal sealed partial class GameWorld : IDisposable
     public PlayerActionResult Apply(PlayerAction action)
     {
         EnsureField();
+        if ((action.HasOrbitInput || action.CameraSettings is not null) && (session.State.Scene != SceneKind.WorldMap || action.Kind is not (PlayerActionKind.Move or PlayerActionKind.Wait or PlayerActionKind.WorldButtons)))
+        {
+            throw new ArgumentException("World camera controls require a world movement, wait or vehicle action.", nameof(action));
+        }
         if (PendingEntityName is not null)
         {
             if (action.Kind == PlayerActionKind.EnterName)

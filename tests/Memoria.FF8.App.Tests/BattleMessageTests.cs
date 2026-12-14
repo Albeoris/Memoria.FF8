@@ -210,7 +210,7 @@ public sealed class BattleMessageTests
         BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => battle.AdvanceTurn(), readPresentationUi: BattleHudTestPresentation.Visible) { NativeButtonBindingHint = input.NativeButtonBindingHint };
         hud.BuildView();
         Assert.Equal("C/X", hud.BattleMessage);
-        input.Profile = input.Profile.WithBinding(ControlAction.Cancel, ControlDevice.Keyboard, new([Microsoft.Xna.Framework.Input.Keys.K], []));
+        input.Profile = input.Profile.WithBinding(ControlAction.Cancel, ControlDevice.Keyboard, new([Microsoft.Xna.Framework.Input.Keys.K], []), replaceConflicts: true);
         Assert.Equal("K/X", hud.BattleMessage);
     }
 

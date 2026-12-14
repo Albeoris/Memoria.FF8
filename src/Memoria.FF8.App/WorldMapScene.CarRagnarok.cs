@@ -210,7 +210,7 @@ internal sealed partial class WorldMapScene
         if (runtime.BackgroundRails is { } background)
         {
             ValidateBackgroundRails(state, background, true);
-            models.AddRange(ReadBackgroundRailModels(background));
+            models.AddRange(ReadBackgroundRailModels(state, background));
         }
         for (int index = 0; index < runtime.Objects.Length; index++)
         {
@@ -229,7 +229,7 @@ internal sealed partial class WorldMapScene
                 throw new NotSupportedException("Nearby Ragnarok-allocation auxiliary actor requires its original animated presentation.");
             }
             NativeWorldPathNodeProjection draw = projection.ProjectNode(item.Position) ?? throw new NotSupportedException(projection.UnsupportedReason);
-            if (draw.Visible)
+            if (SubmitWorldModel(state, projection, draw))
             {
                 NativeWorldPathAngles angles = index == runtime.Allocation.SavedCarIndex ? new(checked((short)car.ModelTilt), unchecked((short)(item.Yaw - 1024)), 0) : WorldStaticModelTransform.AnimatedAllocationAngles(item, car.AllocationAnimationCounter);
                 models.Add(new(assets.ReadScriptedStaticModel(item.ShapeId), new(projection.CanonicalModelAnchor(draw), angles)) { ObjectId = new(WorldRenderObjectKind.Allocation, index) });
@@ -249,6 +249,6 @@ internal sealed partial class WorldMapScene
             return [];
         }
         NativeWorldPathNodeProjection draw = projection.ProjectNode(ship.Position) ?? throw new NotSupportedException(projection.UnsupportedReason);
-        return draw.Visible ? [new(assets.GetRagnarokModel(), projection.CanonicalModelAnchor(draw), ship.Yaw * MathF.Tau / 4096, 0, 0) { ObjectId = new(WorldRenderObjectKind.Allocation, runtime.Allocation.RagnarokIndex) }] : [];
+        return SubmitWorldModel(state, projection, draw) ? [new(assets.GetRagnarokModel(), projection.CanonicalModelAnchor(draw), ship.Yaw * MathF.Tau / 4096, 0, 0) { ObjectId = new(WorldRenderObjectKind.Allocation, runtime.Allocation.RagnarokIndex) }] : [];
     }
 }

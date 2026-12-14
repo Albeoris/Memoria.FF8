@@ -33,7 +33,19 @@ internal sealed class LocationMovementGate
         released = visibleAge >= 0.35 || age >= 2;
     }
 
-    public InputFrame Filter(InputFrame input) => Blocked ? input with { Horizontal = 0, Vertical = 0, SecondaryHorizontal = 0, SecondaryVertical = 0 } : input;
+    public InputFrame Filter(InputFrame input) => Blocked ? input with
+    {
+        Horizontal = 0,
+        Vertical = 0,
+        SecondaryHorizontal = 0,
+        SecondaryVertical = 0,
+        CameraVertical = 0,
+        CameraZoom = 0,
+        CameraCenter = false,
+        CameraMouseX = 0,
+        CameraMouseY = 0,
+        CameraWheel = 0
+    } : input;
 
     public ushort FilterButtons(ushort buttons) => Blocked ? (ushort)(buttons & ~0xF000) : buttons;
 }

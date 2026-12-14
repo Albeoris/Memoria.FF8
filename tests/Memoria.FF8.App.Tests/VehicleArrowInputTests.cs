@@ -117,6 +117,50 @@ public sealed class VehicleArrowInputTests
         Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(session.State), JsonSerializer.SerializeToElement(independent.State)));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ModernCameraReservesRightStickAndDrivesWithLeftStick(bool garden)
+    {
+        NativeCarWorldRuntimeState car = new()
+        {
+            Version = 1,
+            Rule = NativeCarWorldRuntimeState.LoadRule,
+            EntityType = 52,
+            ShapeId = 0,
+            Speed = 0,
+            CameraFollowSpeed = 0,
+            TerrainTiltBlend = 0,
+            ModelTilt = 0,
+            MapDisplayMode = 0
+        };
+        GameState state = garden ? GardenState() : new GameState { Scene = SceneKind.WorldMap, World = new WorldState { NativeCarRuntime = car } };
+        InputFrame input = new(0.25f, -0.5f, false, false, false, false, CameraHorizontal: -0.75f, SecondaryVertical: 0.75f, CameraVertical: 0.75f);
+        PlayerAction action = ControllerGameplayInput.CreateWorldAction(input, state, 0, new WorldCameraSettings());
+        Assert.Equal((0.25f, -0.5f), ControllerGameplayInput.ReadVehicleAxes((uint)action.Value, action.Horizontal, action.Vertical));
+        Assert.Equal(-0.75f, action.CameraHorizontal);
+        Assert.Equal(0.75f, action.CameraVertical);
+        action = ControllerGameplayInput.CreateWorldAction(input, state, 0x2010, new WorldCameraSettings());
+        Assert.Equal((1f, 1f), ControllerGameplayInput.ReadVehicleAxes((uint)action.Value, action.Horizontal, action.Vertical));
+    }
+
+    [Theory]
+    [InlineData(0.6f, -0.7f, 0, 0x3000)]
+    [InlineData(-0.8f, 0.6f, 0x80, 0xC080)]
+    [InlineData(0.6f, -0.7f, 0x8010, 0x9010)]
+    [InlineData(0.6f, -0.7f, 0x4000, 0x6000)]
+    [InlineData(0.1f, 0.1f, 0x80, 0x80)]
+    public void ModernRagnarokFillsOnlyMissingDigitalAxesAndKeepsThrust(float x, float y, int buttons, int expected)
+    {
+        NativeRagnarokWorldAllocation allocation = new("", "", "", 0, 0, 0, 0, [], [], 0, null!, null!, 0, 0);
+        GameState state = new() { Scene = SceneKind.WorldMap, World = new WorldState { NativeRagnarokRuntime = new(allocation, [], null!) } };
+        InputFrame input = new(x, y, false, false, false, false, SecondaryVertical: 1, CameraZoom: 1);
+        PlayerAction action = ControllerGameplayInput.CreateWorldAction(input, state, (ushort)buttons, new WorldCameraSettings());
+        Assert.Equal(expected, action.Value);
+        Assert.Equal(0, action.Vertical);
+        Assert.Equal(1, action.CameraZoom);
+    }
+
     private static GameState GardenState()
     {
         // Host routing markers only; actual motor/restore checks use standalone fixtures above.

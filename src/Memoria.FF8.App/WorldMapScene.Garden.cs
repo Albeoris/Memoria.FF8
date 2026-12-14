@@ -114,7 +114,7 @@ internal sealed partial class WorldMapScene
         if (garden.BackgroundRails is { } background)
         {
             ValidateBackgroundRails(state, background, true);
-            models.AddRange(ReadBackgroundRailModels(background));
+            models.AddRange(ReadBackgroundRailModels(state, background));
         }
         for (int index = 0; index < garden.Objects.Length; index++)
         {
@@ -136,11 +136,11 @@ internal sealed partial class WorldMapScene
             }
             if (item.ShapeId == 1)
             {
-                AddRagnarokDraw(projection, item.Position, item.RotationX, item.RotationY, item.RotationZ, index, null, animated, shadows);
+                AddRagnarokDraw(state, projection, item.Position, item.RotationX, item.RotationY, item.RotationZ, index, null, animated, shadows);
                 continue;
             }
             NativeWorldPathNodeProjection draw = projection.ProjectNode(item.Position) ?? throw new NotSupportedException(projection.UnsupportedReason);
-            if (!draw.Visible)
+            if (!SubmitWorldModel(state, projection, draw))
             {
                 continue;
             }

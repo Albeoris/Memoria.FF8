@@ -61,30 +61,58 @@ public sealed partial class WorldTerrainRenderer
 
     private void DrawForestPackets(WorldCamera camera)
     {
-        NativeWorldPathProjectionCertificate projection = camera.ParticleProjection ?? throw new NotSupportedException("World particle drawing requires its retained native camera projection certificate.");
+        NativeWorldPathProjectionCertificate? projection = camera.ParticleProjection;
         Span<short> inverse = stackalloc short[9];
-        if (!projection.TryWriteViewRotation(inverse))
+        Vector3 translation = default;
+        int nativeFocal;
+        if (camera.Orbit is not null)
         {
-            throw new NotSupportedException("World particle drawing requires a unique native view matrix.");
+            WorldOrbitProjection.ParticleView(camera.ScriptedFrame!.Value, inverse);
+            nativeFocal = (int)MathF.Round(112 / MathF.Tan(camera.FieldOfView / 2));
         }
-        NativeWorldPathPosition nativeTranslation = projection.ViewTranslation ?? throw new NotSupportedException("World particle drawing requires a unique native view translation.");
-        Vector3 translation = new(nativeTranslation.X, nativeTranslation.Y, nativeTranslation.Z);
-        int nativeFocal = projection.Camera.FootState?.ProjectionDistance ?? 1024;
+        else
+        {
+            if (projection is null)
+            {
+                throw new NotSupportedException("World particle drawing requires its retained native camera projection certificate.");
+            }
+            if (!projection.TryWriteViewRotation(inverse))
+            {
+                throw new NotSupportedException("World particle drawing requires a unique native view matrix.");
+            }
+            NativeWorldPathPosition nativeTranslation = projection.ViewTranslation ?? throw new NotSupportedException("World particle drawing requires a unique native view translation.");
+            translation = new(nativeTranslation.X, nativeTranslation.Y, nativeTranslation.Z);
+            nativeFocal = projection.Camera.FootState?.ProjectionDistance ?? 1024;
+        }
         Span<short> rotation = stackalloc short[9];
         foreach ((WorldForestParticleFrame visual, _) in forestDrawOrder)
         {
             NativeWorldForestParticle particle = visual.Particle;
             NativeWorldForestEffect effect = assets.ForestTables.GetEffect(particle.Type);
-            Vector3 sourcePosition = visual.PreviousParticle is null ? visual.Position : new Vector3(particle.X, particle.NativeY, -particle.GraphicsZ);
-            NativeWorldPathPosition source = new((int)MathF.Round(sourcePosition.X), (int)MathF.Round(sourcePosition.Y), (int)MathF.Round(-sourcePosition.Z));
-            NativeWorldPathNodeProjection node = projection.ProjectNode(source) ?? throw new NotSupportedException(projection.UnsupportedReason ?? "World particle anchor projection is unsupported.");
-            if (!node.Visible)
+            Vector3 anchor;
+            if (camera.Orbit is not null)
             {
-                continue;
+                anchor = Vector3.Zero;
+                translation = WorldOrbitProjection.ParticleCenter(camera.ScriptedFrame!.Value, visual.Position);
+                if (translation.Z <= 0)
+                {
+                    continue;
+                }
             }
-            Vector3 anchor = new(node.Words.X, node.Words.Y, node.Words.Z);
+            else
+            {
+                Vector3 sourcePosition = visual.PreviousParticle is null ? visual.Position : new Vector3(particle.X, particle.NativeY, -particle.GraphicsZ);
+                NativeWorldPathPosition source = new((int)MathF.Round(sourcePosition.X), (int)MathF.Round(sourcePosition.Y), (int)MathF.Round(-sourcePosition.Z));
+                NativeWorldPathNodeProjection node = projection!.ProjectNode(source) ?? throw new NotSupportedException(projection.UnsupportedReason ?? "World particle anchor projection is unsupported.");
+                if (!node.Visible)
+                {
+                    continue;
+                }
+                anchor = new(node.Words.X, node.Words.Y, node.Words.Z);
+            }
             var centerProjection = NativeWorldParticleMath.Project(NativeWorldParticleMath.Transform(inverse, anchor) + translation, nativeFocal);
-            int halfSize = unchecked(particle.Scale * effect.HalfSize) >> 13;
+            int scale = camera.Orbit is not null ? (int)MathF.Round(visual.Scale) : particle.Scale;
+            int halfSize = unchecked(scale * effect.HalfSize) >> 13;
             if (effect.DrawMode == 1)
             {
                 DrawNativeForestTile(centerProjection, halfSize, effect, PreviousParticleQuad(camera, visual, particle, effect), camera.ParticleProjectionBlend);
@@ -92,7 +120,21 @@ public sealed partial class WorldTerrainRenderer
             }
             int frame = Math.Clamp(particle.Age / effect.FrameDuration, 0, effect.Frames - 1);
             PixelImage texture = assets.GetForestTexture(particle.Type, frame);
-            NativeWorldParticleMath.WriteRotation(particle.RotationX, particle.Yaw, particle.Roll, rotation);
+            if (camera.Orbit is not null && visual.Interpolated)
+            {
+                // System.Numerics uses row vectors. Particle packets use column vectors.
+                for (int row = 0; row < 3; row++)
+                {
+                    for (int column = 0; column < 3; column++)
+                    {
+                        rotation[3 * row + column] = (short)MathF.Round(visual.Rotation[column, row] * 4096);
+                    }
+                }
+            }
+            else
+            {
+                NativeWorldParticleMath.WriteRotation(particle.RotationX, particle.Yaw, particle.Roll, rotation);
+            }
             var projected = NativeWorldParticleMath.ProjectQuad(inverse, translation, anchor, rotation, halfSize, effect.DrawMode, nativeFocal);
             int ordering = NativeWorldParticleMath.OrderingDepth(projected[0].Depth, projected[1].Depth, projected[2].Depth, projected[3].Depth, effect.DrawMode);
             if (ordering < 0)
