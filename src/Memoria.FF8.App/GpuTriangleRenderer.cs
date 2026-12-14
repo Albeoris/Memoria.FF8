@@ -1035,6 +1035,12 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             RecordTextureUpload((long)count * 4);
             return;
         }
+        if (decodedPixels is null && BattleSceneCaptureTexture.TryPrepareUpload(image, ref textureUploadPixels, out int pixelCount))
+        {
+            texture.SetData(0, null, textureUploadPixels, 0, pixelCount);
+            RecordTextureUpload((long)pixelCount * 4);
+            return;
+        }
         Rgba32[] pixels = decodedPixels ?? image.Pixels;
         texture.SetData(pixels);
         RecordTextureUpload((long)pixels.Length * 4);

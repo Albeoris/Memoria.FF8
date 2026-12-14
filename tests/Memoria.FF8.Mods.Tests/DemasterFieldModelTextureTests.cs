@@ -62,6 +62,14 @@ public sealed class DemasterFieldModelTextureTests
         Assert.Equal(Pixel(19, 0), selected.Image[0, 0]);
     }
 
+    [Fact]
+    public void CompleteSinglePlaneDoesNotRetainASecondFullImage()
+    {
+        TextureReplacement replacement = Assert.IsType<TextureReplacement>(Resolver(Image(Path("p123", 4), 384, 384)).Resolve(Context("p123", 4)));
+        Assert.Equal(384L * 384 * 4, TextureImageMemory.EstimateBytes([replacement.Image]));
+        Assert.Equal(Pixel(383, 117), replacement.Image[383, 117]);
+    }
+
     [Theory]
     [InlineData(384, false)]
     [InlineData(768, true)]

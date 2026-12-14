@@ -11,6 +11,8 @@ internal sealed class NativeBattleVramVersion
     private readonly ImmutableArray<NativeBattleEffectMemoryRegion> initial;
     private readonly ImmutableDictionary<int, ImmutableArray<byte>> pages;
     private readonly ImmutableSortedDictionary<int, int> coverage;
+    private readonly bool hasCanonicalInitialRegions;
+    private WeakReference<NativeBattleEffectMemoryRegion[]>? capturedRegions;
 
     internal NativeBattleVramVersion(ImmutableArray<NativeBattleEffectMemoryRegion> regions)
     {
@@ -23,6 +25,8 @@ internal sealed class NativeBattleVramVersion
             ranges = AddRange(ranges, region.Offset, region.Data.Length);
         }
         coverage = ranges;
+        // Initial regions are sorted and disjoint. Only adjacent ranges need coalescing.
+        hasCanonicalInitialRegions = coverage.Count == initial.Length;
     }
 
     private NativeBattleVramVersion(NativeBattleVramVersion previous, ImmutableDictionary<int, ImmutableArray<byte>> pages, ImmutableSortedDictionary<int, int> coverage)
@@ -167,14 +171,26 @@ internal sealed class NativeBattleVramVersion
 
     internal ImmutableArray<NativeBattleEffectMemoryRegion> CaptureRegions()
     {
-        ImmutableArray<NativeBattleEffectMemoryRegion>.Builder result = ImmutableArray.CreateBuilder<NativeBattleEffectMemoryRegion>();
+        if (hasCanonicalInitialRegions)
+        {
+            return initial;
+        }
+        // Share an immutable publication while a snapshot uses it. Keeping the version
+        // alive for a later draw must not pin another flattened copy of VRAM.
+        if (Volatile.Read(ref capturedRegions) is { } cached && cached.TryGetTarget(out NativeBattleEffectMemoryRegion[]? regions))
+        {
+            return ImmutableCollectionsMarshal.AsImmutableArray(regions);
+        }
+        NativeBattleEffectMemoryRegion[] result = new NativeBattleEffectMemoryRegion[coverage.Count];
+        int index = 0;
         foreach ((int offset, int length) in coverage)
         {
             byte[] bytes = new byte[length];
             ReadInto(offset, bytes);
-            result.Add(new(offset, ImmutableCollectionsMarshal.AsImmutableArray(bytes)));
+            result[index++] = new(offset, ImmutableCollectionsMarshal.AsImmutableArray(bytes));
         }
-        return result.ToImmutable();
+        Volatile.Write(ref capturedRegions, new WeakReference<NativeBattleEffectMemoryRegion[]>(result));
+        return ImmutableCollectionsMarshal.AsImmutableArray(result);
     }
 
     private static ImmutableSortedDictionary<int, int> AddRange(ImmutableSortedDictionary<int, int> ranges, int offset, int length)

@@ -72,6 +72,10 @@ public sealed partial class DemasterTextureResolver
         {
             throw new ModTextureLoadException(file.PackageId, file.RelativePath, new InvalidDataException("Field model sheets require one or two horizontal native planes at an integral scale, with partial uploads anchored by a complete source material."));
         }
+        if (decoded.Image.Width == planeWidth && decoded.Image.Height == planeWidth && address is { X: 0, Y: 0, Width: 128, Height: 128 })
+        {
+            return new(decoded.Image, $"{file.PackageId}/{file.RelativePath}@{file.Revision}", address.Width, address.Height, decoded.MipLevels);
+        }
         int planes = decoded.Image.Width > planeWidth ? 2 : 1;
         List<PixelImage> levels = CropAnchoredPlane(decoded.MipLevels, address, planeWidth, 0);
         IReadOnlyDictionary<string, PixelImage>? variants = planes == 2 ? new Dictionary<string, PixelImage> { ["eyes-closed"] = CropAnchoredPlane([decoded.Image], address, planeWidth, 1)[0] } : null;

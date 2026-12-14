@@ -91,6 +91,21 @@ public sealed class AutoPlayDiscoveryTests
     }
 
     [Fact]
+    public void AmbiguousDestinationsDoNotHideAStoryChangeInALaterRequestedScript()
+    {
+        JsmProgram program = JsmProgram.Read(Program(
+            [(Jsm.Opcode.PSHN_L, 7), (Jsm.Opcode.PSHN_L, 1), (Jsm.Opcode.REQ, 0), (Jsm.Opcode.PSHN_L, 7), (Jsm.Opcode.PSHN_L, 2), (Jsm.Opcode.REQ, 0), (Jsm.Opcode.PSHN_L, 7), (Jsm.Opcode.PSHN_L, 3), (Jsm.Opcode.REQ, 0)],
+            [(Jsm.Opcode.PSHN_L, 157), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.MAPJUMPO, 0)],
+            [(Jsm.Opcode.PSHN_L, 158), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.MAPJUMPO, 0)],
+            [(Jsm.Opcode.PSHN_L, 5), (Jsm.Opcode.POPM_W, 256)]));
+        EventScript root = program.Objects[0].Scripts[0];
+        Assert.Equal(157, GameWorld.AutoPlayScriptDestination(program, program.Objects[0].Scripts[1]));
+        Assert.Equal(158, GameWorld.AutoPlayScriptDestination(program, program.Objects[0].Scripts[2]));
+        Assert.Null(GameWorld.AutoPlayScriptDestination(program, root));
+        Assert.True(GameWorld.AutoPlayScriptChangesStory(program, root));
+    }
+
+    [Fact]
     public void ReachabilityExcludesDisconnectedAndLockedTriangles()
     {
         WalkmeshTriangle triangle = new(Vector3.Zero, Vector3.UnitX, Vector3.UnitY, 1, -1, -1);

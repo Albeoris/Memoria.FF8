@@ -7,6 +7,44 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleVramWorkingStorageTests
 {
     [Fact]
+    public void CapturesShareOnlyTheSameImmutablePublicationAndPreserveOlderSnapshots()
+    {
+        NativeBattleEffectTextureState first = NativeBattleEffectTextureState.FromColdProcess().Upload45BD30(0, 0, 2, 1, [1, 0, 2, 0]);
+        NativeBattleEffectTextureState saved = NativeBattleStorageSnapshots.Capture(first);
+        NativeBattleEffectTextureState repeated = NativeBattleStorageSnapshots.Capture(first);
+        Assert.True(saved.VramRegions == repeated.VramRegions);
+
+        NativeBattleEffectTextureState restored = NativeBattleStorageSnapshots.Restore(saved);
+        Assert.True(saved.VramRegions == NativeBattleStorageSnapshots.Capture(restored).VramRegions);
+        NativeBattleEffectTextureState changed = restored.Upload45BD30(1, 0, 1, 1, [3, 0]);
+        Assert.Equal(new byte[] { 1, 0, 3, 0 }, Assert.Single(NativeBattleStorageSnapshots.Capture(changed).VramRegions).Data);
+        Assert.Equal((ushort)2, Word(NativeBattleStorageSnapshots.Restore(saved), 1, 0));
+        Assert.Equal((ushort)3, Word(changed, 1, 0));
+    }
+
+    [Fact]
+    public void CaptureStillCoalescesAdjacentRestoredRanges()
+    {
+        NativeBattleVramVersion version = new([new(0, [1, 2]), new(2, [3, 4]), new(6, [5])]);
+        ImmutableArray<NativeBattleEffectMemoryRegion> regions = version.CaptureRegions();
+        Assert.Equal(2, regions.Length);
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, regions[0].Data);
+        Assert.Equal(6, regions[1].Offset);
+        Assert.Equal(new byte[] { 5 }, regions[1].Data);
+    }
+
+    [Fact]
+    public void KnownZerosAtTheEndOfAnInitialRangeExtendItsSnapshot()
+    {
+        NativeBattleVramOwner owner = new([new(0, [1, 0])]);
+        using NativeBattleVramOwner.Mutation mutation = owner.BeginMutation(owner.Initial);
+        mutation.Write(2, [0, 0]);
+        NativeBattleVramVersion changed = mutation.Commit();
+        Assert.Equal(new byte[] { 1, 0, 0, 0 }, Assert.Single(changed.CaptureRegions()).Data);
+        Assert.Equal(new byte[] { 1, 0 }, Assert.Single(owner.Initial.CaptureRegions()).Data);
+    }
+
+    [Fact]
     public void First_zero_upload_publishes_coverage_and_repeated_known_zero_keeps_the_version()
     {
         NativeBattleEffectTextureState cold = NativeBattleEffectTextureState.FromColdProcess();

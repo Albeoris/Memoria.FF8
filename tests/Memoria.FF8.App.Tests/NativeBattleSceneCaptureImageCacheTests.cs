@@ -31,6 +31,45 @@ public sealed class NativeBattleSceneCaptureImageCacheTests
     }
 
     [Fact]
+    public void Four_bit_screen_samples_reuse_upload_storage_without_sharing_writable_pixels()
+    {
+        Capture capture = new();
+        BattleRenderer renderer = Renderer(capture);
+        NativeBattlePreparedPrimitiveFrame frame = Frame(0, 2, 1);
+        NativeBattlePreparedPrimitiveFrame variant = PaletteVariant(frame, 7);
+        PixelImage first = Render(renderer, capture, frame);
+        PixelImage second = Render(renderer, capture, variant);
+        Assert.False(first.HasExposedPixels);
+        Assert.False(second.HasExposedPixels);
+        Rgba32[] staging = [];
+        Assert.True(BattleSceneCaptureTexture.TryPrepareUpload(first, ref staging, out int count));
+        Assert.Equal(first.Width * first.Height, count);
+        Rgba32[] expected = ReferencePixels(frame, NativeBattlePcDirectTextureFormat.Rgb555);
+        Assert.Equal(expected, staging);
+        Rgba32[] buffer = staging;
+        Assert.True(BattleSceneCaptureTexture.TryPrepareUpload(second, ref staging, out int variantCount));
+        Assert.Same(buffer, staging);
+        Assert.Equal(count, variantCount);
+        Assert.Equal(ReferencePixels(variant, NativeBattlePcDirectTextureFormat.Rgb555), staging);
+        Assert.False(second.HasExposedPixels);
+
+        // A queued image may outlive its cache entry, and the staging array may already have been overwritten.
+        for (int seed = 10; seed < 80; seed++)
+        {
+            Render(renderer, capture, PaletteVariant(frame, seed));
+        }
+        Assert.NotSame(first, Render(renderer, capture, frame));
+        Assert.True(BattleSceneCaptureTexture.TryPrepareUpload(first, ref staging, out _));
+        Assert.Same(buffer, staging);
+        Assert.Equal(expected, staging);
+        Assert.NotSame(staging, first.Pixels);
+        Assert.Equal(expected, first.Pixels);
+        first.Pixels[0] = new(1, 2, 3, 4);
+        Assert.False(BattleSceneCaptureTexture.TryPrepareUpload(first, ref staging, out _));
+        Assert.Equal(expected[0], staging[0]);
+    }
+
+    [Fact]
     public void Malformed_second_source_page_payload_is_rejected_before_image_retention()
     {
         NativeBattlePreparedPrimitiveFrame frame = Frame(0, 0, 0);

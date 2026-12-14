@@ -133,6 +133,7 @@ internal sealed partial class GameWorld
 
         void AddActorTarget(ActorState actor, EventScript script, AutoPlayTargetKind kind, string label, float radius, string suffix = "")
         {
+            (int? Destination, bool ChangesStory)? facts = null;
             // Multiple approaches allow the ordinary action query to resolve occlusion and competing actors.
             for (int side = 0; side < 8; side++)
             {
@@ -159,7 +160,8 @@ internal sealed partial class GameWorld
                     approach = resolved;
                     approachTriangle = resolvedTriangle;
                 }
-                targets.Add(new AutoPlayTarget($"{field.Id}:{label}:{actor.ObjectId}:{side}{suffix}", kind, position.X, position.Y, position.Z, triangle, actor.ObjectId, AutoPlayScriptDestination(program, script), AutoPlayScriptChangesStory(program, script), side, approach?.X, approach?.Y, approach?.Z, approachTriangle, AutoPlayDirection(position, new Vector3(actor.X, actor.Y, actor.Z))));
+                facts ??= AnalyzeAutoPlayScript(program, script);
+                targets.Add(new AutoPlayTarget($"{field.Id}:{label}:{actor.ObjectId}:{side}{suffix}", kind, position.X, position.Y, position.Z, triangle, actor.ObjectId, facts.Value.Destination, facts.Value.ChangesStory, side, approach?.X, approach?.Y, approach?.Z, approachTriangle, AutoPlayDirection(position, new Vector3(actor.X, actor.Y, actor.Z))));
             }
         }
 
@@ -173,6 +175,7 @@ internal sealed partial class GameWorld
             Vector2 normal = Vector2.Normalize(new Vector2(-segment.Y, segment.X));
             float distance = Math.Max(1, Math.Min(8, (ushort)player.PushRadius / 2f));
             int before = targets.Count;
+            bool? changesStory = null;
             AddSamples(distance, useActionReach: false);
             if (requiresConfirm && targets.Count == before)
             {
@@ -221,7 +224,21 @@ internal sealed partial class GameWorld
                             suffix = ":facing";
                         }
                         int direction = useActionReach ? AutoPlayDirection(position, midpoint) : AutoPlayDirection(approach, position);
-                        targets.Add(new AutoPlayTarget($"{field.Id}:{id}:{sample}:{side}{suffix}", kind, position.X, position.Y, position.Z, triangle, objectId, destination ?? scripts.Select(script => AutoPlayScriptDestination(program, script)).FirstOrDefault(value => value is not null), scripts.Any(script => AutoPlayScriptChangesStory(program, script)), sample * 2 + side, approach.X, approach.Y, approach.Z, approachTriangle, direction, requiresConfirm));
+                        if (changesStory is null)
+                        {
+                            changesStory = false;
+                            foreach (EventScript script in scripts)
+                            {
+                                var facts = AnalyzeAutoPlayScript(program, script);
+                                destination ??= facts.Destination;
+                                changesStory |= facts.ChangesStory;
+                                if (destination.HasValue && changesStory.Value)
+                                {
+                                    break;
+                                }
+                            }
+                        }
+                        targets.Add(new AutoPlayTarget($"{field.Id}:{id}:{sample}:{side}{suffix}", kind, position.X, position.Y, position.Z, triangle, objectId, destination, changesStory.Value, sample * 2 + side, approach.X, approach.Y, approach.Z, approachTriangle, direction, requiresConfirm));
                     }
                 }
             }
@@ -261,32 +278,43 @@ internal sealed partial class GameWorld
 
     internal static bool AutoPlayScriptChangesStory(JsmProgram program, EventScript script)
     {
-        return AutoPlayScriptClosure(program, script).Any(index =>
-        {
-            JsmOperation operation = program.Operations[index];
-            if (operation.Opcode == Jsm.Opcode.CLEAR)
-            {
-                return true;
-            }
-            int width = operation.Opcode switch { Jsm.Opcode.POPM_B => 1, Jsm.Opcode.POPM_W => 2, Jsm.Opcode.POPM_L => 4, _ => 0 };
-            // The canonical global story progress occupies the two bytes at 256.
-            return width > 0 && operation.Parameter < 258 && operation.Parameter + width > 256;
-        });
+        return AnalyzeAutoPlayScript(program, script).ChangesStory;
     }
 
     internal static int? AutoPlayScriptDestination(JsmProgram program, EventScript script)
     {
-        HashSet<int> destinations = [];
+        return AnalyzeAutoPlayScript(program, script).Destination;
+    }
+
+    private static (int? Destination, bool ChangesStory) AnalyzeAutoPlayScript(JsmProgram program, EventScript script)
+    {
+        int? destination = null;
+        bool ambiguous = false;
+        bool changesStory = false;
         foreach (int index in AutoPlayScriptClosure(program, script))
         {
             JsmOperation operation = program.Operations[index];
+            int width = operation.Opcode switch { Jsm.Opcode.POPM_B => 1, Jsm.Opcode.POPM_W => 2, Jsm.Opcode.POPM_L => 4, _ => 0 };
+            // The canonical global story progress occupies the two bytes at 256.
+            changesStory |= operation.Opcode == Jsm.Opcode.CLEAR || width > 0 && operation.Parameter < 258 && operation.Parameter + width > 256;
             int count = operation.Opcode switch { Jsm.Opcode.MAPJUMP => 4, Jsm.Opcode.MAPJUMP3 => 5, Jsm.Opcode.MAPJUMPO => 2, _ => 0 };
-            if (count > 0 && index >= count && Enumerable.Range(index - count, count).All(operand => program.Operations[operand].Opcode == Jsm.Opcode.PSHN_L))
+            if (count == 0 || index < count)
             {
-                destinations.Add(unchecked((ushort)program.Operations[index - count].Parameter));
+                continue;
+            }
+            int operand = index - count;
+            while (operand < index && program.Operations[operand].Opcode == Jsm.Opcode.PSHN_L)
+            {
+                operand++;
+            }
+            if (operand == index)
+            {
+                int field = unchecked((ushort)program.Operations[index - count].Parameter);
+                destination ??= field;
+                ambiguous |= destination != field;
             }
         }
-        return destinations.Count == 1 ? destinations.Single() : null;
+        return (ambiguous ? null : destination, changesStory);
     }
 
     private static HashSet<int> AutoPlayScriptClosure(JsmProgram program, EventScript script)
@@ -318,10 +346,10 @@ internal sealed partial class GameWorld
                     }
                     continue;
                 }
-                IEnumerable<EventObject> targets = [program.Objects[program.NativeObjects[operation.Parameter]]];
-                foreach (EventObject target in targets)
+                EventObject target = program.Objects[program.NativeObjects[operation.Parameter]];
+                foreach (EventScript requested in target.Scripts)
                 {
-                    foreach (EventScript requested in target.Scripts.Where(item => selector is null || item.Id == unchecked((ushort)selector.Value)))
+                    if (selector is null || requested.Id == unchecked((ushort)selector.Value))
                     {
                         pending.Enqueue(requested);
                     }
