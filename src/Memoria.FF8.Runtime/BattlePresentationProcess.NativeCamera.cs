@@ -69,21 +69,21 @@ public sealed partial class BattlePresentationProcess
         }
         NativeBattleGraphicsState graphics = RequireNativeGraphics();
         byte selector = (byte)(reference >> 4);
-        BattleModelOwner owner;
+        (BattleModelOwner? Owner, NativeBattleGraphicsModel Model) selected;
         if (selector is 9 or 10)
         {
             NativeBattleCameraAliases aliases = NativeEffectMemory?.CameraAliases ?? throw new NotSupportedException("Native50D790 requires its retained camera aliases.");
-            owner = aliases.Resolve50D790(reference, graphics.ActorModels, graphics.NativeBindings);
+            selected = aliases.Resolve50D790(reference, graphics.ActorModels, graphics.NativeBindings);
         }
         else if (selector < NativeBattleModelBoundary.CellCount)
         {
-            owner = graphics.NativeBindings.DecodeLiteral(selector, graphics.ActorModels);
+            selected = graphics.NativeBindings.ReadOriginalCellWithOwner(NativeBattleModelSlot.Decode(selector), graphics.ActorModels);
         }
         else
         {
             throw new NotSupportedException($"Native camera reference{reference:X2} requires its active command or auxiliary matrix owner.");
         }
-        return TransformNativeGraphicsCameraPoint(owner, (byte)(reference & 15), local, (graphicsFlags & 0x20) != 0);
+        return TransformNativeGraphicsCameraPoint(graphics, selected.Owner, selected.Model, (byte)(reference & 15), local, (graphicsFlags & 0x20) != 0);
     }
 
     private void ScheduleNativeCameraBlend(byte duration)

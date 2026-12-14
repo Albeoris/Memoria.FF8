@@ -159,11 +159,18 @@ public sealed partial class BattlePresentationProcess
         return NativeBattlePoseMatrices.ReadBone(model, source, selector, fraction, sourceOperand);
     }
 
-    internal NativeBattleCameraPoint TransformNativeGraphicsCameraPoint(BattleModelOwner owner, byte lowNibble, NativeBattleCameraPoint local, bool mirror)
+    private NativeBattleCameraPoint TransformNativeGraphicsCameraPoint(NativeBattleGraphicsState graphics, BattleModelOwner? owner, NativeBattleGraphicsModel model, byte lowNibble, NativeBattleCameraPoint local, bool mirror)
     {
-        NativeBattleGraphicsState graphics = RequireNativeGraphics();
-        NativeBattleGraphicsModel model = graphics.ActorModels.Get(owner);
-        NativeBattlePoseSource? source = lowNibble != 15 && (model.Flags0 & 2) != 0 ? NativeGraphicsPoseResource(graphics, owner).PoseSource ?? throw new NotSupportedException("Native actor-relative camera requires its original skeleton and animation source.") : null;
+        // 50D790 reads the physical cell even before entry binds an actor. Only a loaded 502170 bone needs a skeleton.
+        NativeBattlePoseSource? source = null;
+        if (lowNibble != 15 && (model.Flags0 & 2) != 0)
+        {
+            if (owner is null)
+            {
+                throw new InvalidDataException("An active camera bone requires a bound model owner.");
+            }
+            source = NativeGraphicsPoseResource(graphics, owner).PoseSource ?? throw new NotSupportedException("Native actor-relative camera requires its original skeleton and animation source.");
+        }
         NativeBattleVector result = NativeBattlePoseMatrices.TransformCameraPoint(model, source, lowNibble, new(local.X, local.Y, local.Z), mirror);
         return new(result.X, result.Y, result.Z);
     }

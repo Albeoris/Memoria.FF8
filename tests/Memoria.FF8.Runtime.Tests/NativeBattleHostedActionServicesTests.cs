@@ -9,7 +9,7 @@ public sealed class NativeBattleHostedActionServicesTests
     private static readonly MethodInfo ModelsBusy = typeof(BattlePresentationProcess).GetMethod("NativeActionModelsBusy", PrivateInstance)!;
     private static readonly MethodInfo HeaderGeometry = typeof(BattlePresentationProcess).GetMethod("PrepareNativeHeaderGeometry", PrivateInstance)!;
     private static readonly MethodInfo TypedGeometry = typeof(BattlePresentationProcess).GetMethod("PrepareNativeActionGeometry", PrivateInstance, null,
-        [typeof(NativeBattleGraphicsState), typeof(BattleModelOwner), typeof(BattleModelTargets), typeof(BattleModelTargets), typeof(bool)], null)!;
+        [typeof(NativeBattleGraphicsState), typeof(BattleModelOwner), typeof(BattleModelTargets), typeof(BattleModelTargets), typeof(bool), typeof(byte?)], null)!;
 
     private static readonly BattlePartyActorModel OriginalAlly = new(new("ally"));
     private static readonly BattleEnemyActorModel OriginalEnemy = new(new("enemy"));
@@ -103,8 +103,8 @@ public sealed class NativeBattleHostedActionServicesTests
         Assert.Equal(targets, prepared.ActionContext.TargetActors!.Resolve(prepared.ActorModels, prepared.NativeBindings));
         Assert.Equal(LateEnemy, prepared.ActionContext.ResolveTarget(prepared.ActorModels, prepared.NativeBindings));
         Assert.Equal(5, prepared.ActionContext.Matrices!.Value.Length);
-        Assert.Equal(EarlyAlly, aliases.Resolve50D790(0x90, prepared.ActorModels, prepared.NativeBindings));
-        Assert.Equal(LateEnemy, aliases.Resolve50D790(0xA0, prepared.ActorModels, prepared.NativeBindings));
+        Assert.Equal(EarlyAlly, aliases.Resolve50D790(0x90, prepared.ActorModels, prepared.NativeBindings).Owner);
+        Assert.Equal(LateEnemy, aliases.Resolve50D790(0xA0, prepared.ActorModels, prepared.NativeBindings).Owner);
         Assert.Equal(prepared.ActionContext.ContactDistance, globals.ContactDistance);
         Assert.Equal(prepared.ActionContext.TargetYaw, globals.TargetYaw);
 
@@ -279,7 +279,7 @@ public sealed class NativeBattleHostedActionServicesTests
 
     private static NativeBattleGraphicsState PrepareTyped(BattleSession session, NativeBattleGraphicsState graphics, BattleModelOwner actor, BattleModelTargets source, BattleModelTargets targets, bool sourceHasNonActorSelectors = false)
     {
-        return (NativeBattleGraphicsState)TypedGeometry.Invoke(session.Presentation!, [graphics, actor, source, targets, sourceHasNonActorSelectors])!;
+        return (NativeBattleGraphicsState)TypedGeometry.Invoke(session.Presentation!, [graphics, actor, source, targets, sourceHasNonActorSelectors, null])!;
     }
 
     private static void AssertInvalid(Action act)

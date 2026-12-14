@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
 
-/// <summary>50D300's retained original BYTEs and the live aliases consumed independently by50D790.</summary>
+/// <summary>50D300's retained original BYTEs and the live aliases consumed independently by 50D790.</summary>
 public sealed record NativeBattleCameraAliases([property: JsonRequired] byte? Actor1D99B95, [property: JsonRequired] byte? Target1D99AAA)
 {
     [JsonIgnore]
@@ -45,10 +45,14 @@ public sealed record NativeBattleCameraAliases([property: JsonRequired] byte? Ac
     internal BattleModelOwner? ResolveTarget(BattleActorModels models, NativeBattleModelBoundary boundary)
     {
         Validate();
-        return Resolve(Target, Target1D99AAA, models, boundary);
+        if (Target1D99AAA is byte original)
+        {
+            return boundary.DecodeLiteral(original, models);
+        }
+        return Target is null ? null : new BattleRetainedModelReference.CanonicalOwner(Target).Resolve(models, boundary);
     }
 
-    internal BattleModelOwner Resolve50D790(byte reference, BattleActorModels models, NativeBattleModelBoundary boundary)
+    internal (BattleModelOwner? Owner, NativeBattleGraphicsModel Model) Resolve50D790(byte reference, BattleActorModels models, NativeBattleModelBoundary boundary)
     {
         Validate();
         (BattleModelOwner? owner, byte? alias) = (reference >> 4) switch
@@ -57,15 +61,18 @@ public sealed record NativeBattleCameraAliases([property: JsonRequired] byte? Ac
             10 => (Target, Target1D99AAA),
             _ => throw new ArgumentOutOfRangeException(nameof(reference))
         };
-        return Resolve(owner, alias, models, boundary) ?? throw new NotSupportedException("Native50D790 requires its retained actor or target BYTE.");
-    }
-
-    private static BattleModelOwner? Resolve(BattleModelOwner? owner, byte? alias, BattleActorModels models, NativeBattleModelBoundary boundary)
-    {
         if (alias is byte original)
         {
-            return boundary.DecodeLiteral(original, models);
+            return boundary.ReadOriginalCellWithOwner(NativeBattleModelSlot.Decode(original), models);
         }
-        return owner is null ? null : new BattleRetainedModelReference.CanonicalOwner(owner).Resolve(models, boundary);
+        if (owner is null)
+        {
+            throw new NotSupportedException("Native50D790 requires its retained actor or target BYTE.");
+        }
+        if (!models.TryGet(owner, out NativeBattleGraphicsModel? model))
+        {
+            throw new InvalidDataException("The retained camera selector names a retired owner.");
+        }
+        return (owner, model);
     }
 }

@@ -11,8 +11,33 @@ public sealed class NativeBattleCameraAliases146Tests
     {
         NativeBattleGraphicsState graphics = Graphics();
         NativeBattleCameraAliases aliases = Assert.IsType<NativeBattleCameraAliases>(NativeBattleEffectMemory.FromColdProcess().CameraAliases);
-        Assert.Equal(Original(graphics, 0), aliases.Resolve50D790(reference, graphics.ActorModels, graphics.NativeBindings));
+        Assert.Equal(Original(graphics, 0), aliases.Resolve50D790(reference, graphics.ActorModels, graphics.NativeBindings).Owner);
         Assert.Equal(new NativeBattleCameraPoint(11, 22, 33), Transform(graphics, aliases, reference));
+    }
+
+    [Theory]
+    [InlineData(0x00, 0, 11)]
+    [InlineData(0x0F, 0, 41)]
+    [InlineData(0x90, 0, 11)]
+    [InlineData(0x9F, 0, 41)]
+    [InlineData(0xA1, 5, 511)]
+    [InlineData(0xAF, 5, 541)]
+    public void EntryCameraUsesTheRetainedCellUntilItsNextActorBinds(byte reference, byte index, short x)
+    {
+        NativeBattleGraphicsState graphics = Graphics();
+        NativeBattleModelSlot slot = NativeBattleModelSlot.Decode(index);
+        (NativeBattleModelBoundary boundary, BattleActorModels models) = graphics.NativeBindings.UnbindOriginalSlot(slot, graphics.ActorModels);
+        NativeBattleGraphicsModel retained = boundary.ReadOriginalCell(slot, models);
+        NativeBattleActionMatrix matrix = retained.GeometryWorldMatrix!;
+        boundary = boundary.WriteUnboundCell(slot, retained with { GeometryWorldMatrix = matrix with { X = matrix.X + 30 } });
+        NativeBattleCameraAliases aliases = new(0, 5);
+        Assert.Equal(new NativeBattleCameraPoint(x, (short)(index * 100 + 22), (short)(index * 100 + 33)), Transform(graphics with { ActorModels = models, NativeBindings = boundary }, aliases, reference));
+        Assert.Throws<InvalidDataException>(() => boundary.DecodeLiteral(index, models));
+
+        BattleModelOwner owner = Original(graphics, index);
+        (boundary, models) = boundary.BindOriginalSlot(slot, owner, models);
+        models = models.Set(owner, graphics.ActorModels.Get(Original(graphics, 2)));
+        Assert.Equal(new NativeBattleCameraPoint(211, 222, 233), Transform(graphics with { ActorModels = models, NativeBindings = boundary }, aliases, reference));
     }
 
     [Fact]
@@ -34,7 +59,7 @@ public sealed class NativeBattleCameraAliases146Tests
         NativeBattleCameraAliases empty = previous.Observe50D300(Original(graphics, 2), BattleModelTargets.Empty, graphics.ActorModels, bindings);
         Assert.Equal((byte)2, empty.Actor1D99B95);
         Assert.Equal((byte)5, empty.Target1D99AAA);
-        Assert.Equal(Original(graphics, 5), empty.Resolve50D790(0xAF, graphics.ActorModels, graphics.NativeBindings));
+        Assert.Equal(Original(graphics, 5), empty.Resolve50D790(0xAF, graphics.ActorModels, graphics.NativeBindings).Owner);
         NativeBattleCameraAliases selected = empty.Observe50D300(Original(graphics, 3), BattleModelTargets.From([Original(graphics, 6), Original(graphics, 2), Original(graphics, 4)]), graphics.ActorModels, bindings);
         Assert.Equal((byte)6, selected.Target1D99AAA);
     }
@@ -58,8 +83,8 @@ public sealed class NativeBattleCameraAliases146Tests
         NativeBattleCameraAliases observed = NativeBattleCameraAliases.Unknown().Observe50D300(extra, BattleModelTargets.From([extra, Original(graphics, 6)]), models, bindings);
         Assert.Null(observed.Actor1D99B95);
         Assert.Null(observed.Target1D99AAA);
-        Assert.Equal(extra, observed.Resolve50D790(0x90, models, graphics.NativeBindings));
-        Assert.Equal(extra, observed.Resolve50D790(0xAF, models, graphics.NativeBindings));
+        Assert.Equal(extra, observed.Resolve50D790(0x90, models, graphics.NativeBindings).Owner);
+        Assert.Equal(extra, observed.Resolve50D790(0xAF, models, graphics.NativeBindings).Owner);
         Assert.Throws<InvalidDataException>(() => observed.Resolve50D790(0x90, graphics.ActorModels, graphics.NativeBindings));
         Assert.Null(NativeBattleTestSnapshots.RestoreJson<NativeBattleCameraAliases>(NativeBattleTestSnapshots.Json(observed))!.Source);
     }

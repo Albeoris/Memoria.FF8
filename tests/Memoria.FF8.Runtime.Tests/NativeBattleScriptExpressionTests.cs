@@ -140,9 +140,9 @@ public sealed class NativeBattleScriptExpressionTests
         Assert.Equal(3, operand.RequireScalar());
         Assert.True(NativeBattleScriptValue.Subtract(NativeBattleScriptValue.Scalar(3), operand).TakeBranch(3));
         Assert.Equal(next, retained.Resolve(models, boundary));
-        Assert.Equal(next, camera.Resolve50D790(0x90, models, boundary));
+        Assert.Equal(next, camera.Resolve50D790(0x90, models, boundary).Owner);
         Assert.Equal(extra, canonical.Resolve(models, boundary));
-        Assert.Equal(extra, camera.Resolve50D790(0xA0, models, boundary));
+        Assert.Equal(extra, camera.Resolve50D790(0xA0, models, boundary).Owner);
         BattleActorModels retired = models.Remove(extra);
         Assert.Throws<InvalidDataException>(() => canonical.Resolve(retired, boundary));
         Assert.Throws<InvalidDataException>(() => camera.Resolve50D790(0xA0, retired, boundary));

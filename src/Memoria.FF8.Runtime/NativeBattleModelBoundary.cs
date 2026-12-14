@@ -51,9 +51,14 @@ public sealed partial class NativeBattleModelBoundary
 
     internal NativeBattleGraphicsModel ReadOriginalCell(NativeBattleModelSlot slot, BattleActorModels models)
     {
+        return ReadOriginalCellWithOwner(slot, models).Model;
+    }
+
+    internal (BattleModelOwner? Owner, NativeBattleGraphicsModel Model) ReadOriginalCellWithOwner(NativeBattleModelSlot slot, BattleActorModels models)
+    {
         ArgumentNullException.ThrowIfNull(models);
         Cell cell = cells[slot.Offset];
-        return cell.Owner is { } owner ? models.Get(owner) : cell.Retained!;
+        return (cell.Owner, cell.Owner is { } owner ? models.Get(owner) : cell.Retained!);
     }
 
     internal ImmutableArray<NativeBattleGraphicsModel> CaptureOriginalCells(BattleActorModels models)
