@@ -113,7 +113,7 @@ public sealed partial class DemasterTextureResolver
         }
         int scale = decoded.Image.Width / address.CanvasWidth;
         bool weapon = address.Owner.Path[9] == 'w';
-        int atlasRow = weapon ? 224 : 128 * (int.Parse(address.Subresource.AsSpan(4), System.Globalization.CultureInfo.InvariantCulture) & 1);
+        int atlasRow = weapon ? NativeBattleCharacterAtlas.WeaponY : 128 * (int.Parse(address.Subresource.AsSpan(4), System.Globalization.CultureInfo.InvariantCulture) & 1);
         TextureNativeBattleSampling sampling = new(weapon ? TextureNativeBattleAllocation.CharacterAtlas : TextureNativeBattleAllocation.MonsterAtlas, ModelAtlas(128 * scale, (decoded.Image, atlasRow * scale)), address.X * scale, (atlasRow + address.Y) * scale, levels[0].Width, levels[0].Height);
         if (!weapon)
         {
@@ -475,7 +475,7 @@ public sealed partial class DemasterTextureResolver
             return false;
         }
         string name = owner.Groups["name"].Value;
-        if (!SupportsModelSheetName(context.Source, name) || !ValidModelSheetRow(name, row) || address.CanvasHeight != (name[2] == 'w' ? 32 : 128))
+        if (!SupportsModelSheetName(context.Source, name) || !ValidModelSheetRow(name, row) || address.CanvasHeight != (name[2] == 'w' ? NativeBattleCharacterAtlas.WeaponHeight : 128))
         {
             return false;
         }

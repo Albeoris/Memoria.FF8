@@ -20,11 +20,11 @@ public sealed partial class RemasteredGameDataSource
         string? path = Contains(preferred) ? preferred : Contains(fallback) ? fallback : null;
         if (path is not null)
         {
-            if (model.Textures.Count != 1 || model.TextureRegions.Count != 1 || model.TextureRegions[0].CanvasWidth != 128 || model.TextureRegions[0].CanvasHeight != 32)
+            if (model.Textures.Count != 1 || model.TextureRegions.Count != 1 || model.TextureRegions[0].CanvasWidth != 128 || model.TextureRegions[0].CanvasHeight != NativeBattleCharacterAtlas.WeaponHeight)
             {
                 throw new NotSupportedException("The selected battle weapon image has no supported native 128x32 material.");
             }
-            imageBindings[new TextureKey(owner, "texture/0")] = new ImageBinding(path, false, TextureNativeBattleAllocation.CharacterAtlas, 672);
+            imageBindings[new TextureKey(owner, "texture/0")] = new ImageBinding(path, false, TextureNativeBattleAllocation.CharacterAtlas, NativeBattleCharacterAtlas.WeaponY * (NativeBattleModelPlaneWidth / 128));
         }
         return model;
     }

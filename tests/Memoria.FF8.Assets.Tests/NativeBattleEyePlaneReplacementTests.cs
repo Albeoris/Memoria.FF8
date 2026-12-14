@@ -218,7 +218,57 @@ public sealed class NativeBattleEyePlaneReplacementTests
         }
     }
 
-    private static BattleModel Model(ResourceTextureList textures, int target, bool distinctOpenCopy)
+    [Theory]
+    [Trait("Category", "GameplayRegression")]
+    [InlineData(97, 95, 1, 96)]
+    [InlineData(97, 90, 96, 97)]
+    [InlineData(112, 90, 1, 96)]
+    [InlineData(128, 126, 1, 128)]
+    public void Linked_strip_can_only_replace_unused_body_padding(int timHeight, int lastV, byte copyV, int ownedHeight)
+    {
+        using InMemoryResourceSource source = new(new("synthetic", GameDataEdition.Remastered, []));
+        ResourceService resources = new(source);
+        AssetHandle<TextureValue>[] handles = Enumerable.Range(0, 2).Select(index => resources.GetTexture(new(new(new("battle/d0c000.dat"), $"texture/{index}"), source.Descriptor, 1, "classic-battle", 8, index == 0 ? 8 : timHeight, () => new(8, index == 0 ? 8 : timHeight)))).ToArray();
+        resources.Prepare(new Planes()).Commit();
+        BattleModel model = Model(new ResourceTextureList(handles), 1, true, timHeight, lastV, copyV);
+        NativeBattleModelTextureLoad load = NativeBattleModelTextures.Prepare507400(model.NativeBodyTexturePack!, 0);
+        NativeBattleEffectTextureState state = NativeBattleModelTextures.Enqueue507400(NativeBattleEffectTextureState.FromColdProcess(), load).Drain505D20().State;
+        IReadOnlyList<NativeBattleTextureReplacement> replacements = NativeBattleTextureReplacements.Bind(model, load.Binding);
+        NativeBattleTextureReplacement body = replacements.First(item => item.RequiresCompleteMaterialWords);
+        Assert.Equal(ownedHeight, body.Height);
+        Assert.Equal(timHeight, body.LogicalImageHeight);
+        NativeBattleTextureCopy copy = NativeBattleTextureMotion.Plan50C780(model.NativeTextureAnimations, load.AllocatedSlots, 0, 1)!;
+        state = state.EnqueueCopy505EB0(copy.SourceX, copy.SourceY, copy.Width, copy.Height, copy.DestinationX, copy.DestinationY).Drain505D20().State;
+        NativeBattleModelTextureProofs proofs = new();
+        Check(true);
+        state = state.Upload45BD30(640, 224, 4, 32, new byte[4 * 32 * 2]);
+        Check(ownedHeight == 96);
+        state = state.Upload45BD30(640, 223, 1, 1, [9, 9]);
+        Check(false);
+
+        void Check(bool expectHd)
+        {
+            int row = (body.Page & 31) + ((body.Page >> 7) & 3) * 32;
+            NativeBattlePcTextureWindowPixels retained = NativeBattlePcTextureWindowPixels.Capture(row, new(0, 0, 256, 256), state);
+            NativeBattlePrimitiveTextureWindow corner = new(body.U, body.V, 1, 1);
+            NativeBattleSamplerTexture? sampler = NativeBattleEffectTextureReader.TrySelectModelBinding(state, body.Page, body.Clut, 0, 0, 256, 256, retained, replacements, null, corner, proofs);
+            PixelImage native = NativeBattleEffectTextureReader.DecodePcRegion(state, body.Page, body.Clut, body.U, body.V, 1, 1);
+            PixelImage selected = NativeBattleEffectTextureReader.ApplyModelReplacements(native, state, body.Page, body.Clut, body.U, body.V, null, replacements);
+            if (expectHd)
+            {
+                Assert.Equal(0.5f, sampler!.Value.OffsetU);
+                Assert.Equal(256f / timHeight, sampler.Value.ScaleV);
+                Assert.All(selected.Pixels, pixel => Assert.Equal(ClosedColor, pixel));
+            }
+            else
+            {
+                Assert.Null(sampler);
+                Assert.Same(native, selected);
+            }
+        }
+    }
+
+    private static BattleModel Model(ResourceTextureList textures, int target, bool distinctOpenCopy, int secondHeight = 8, int lastV = 0, byte copyV = 1)
     {
         using MemoryStream stream = new();
         using BinaryWriter writer = new(stream);
@@ -238,12 +288,13 @@ public sealed class NativeBattleEyePlaneReplacementTests
             {
                 writer.Write((ushort)(color == 1 ? 31 : color == 2 ? 992 : 0));
             }
-            writer.Write(76);
+            int height = index == 0 ? 8 : secondHeight;
+            writer.Write(12 + 8 * height);
             writer.Write((ushort)640);
             writer.Write((ushort)(128 * index));
             writer.Write((ushort)4);
-            writer.Write((ushort)8);
-            for (int y = 0; y < 8; y++)
+            writer.Write((ushort)height);
+            for (int y = 0; y < height; y++)
             {
                 for (int x = 0; x < 4; x++)
                 {
@@ -251,11 +302,11 @@ public sealed class NativeBattleEyePlaneReplacementTests
                 }
             }
         }
-        BattleMesh[] meshes = Enumerable.Range(0, 2).Select(index => new BattleMesh([], [new([], [Vector2.Zero], index, default) { NativeMaterial = new(0x8A, (ushort)((224 + index) << 6), [Vector2.Zero]) }])).ToArray();
+        BattleMesh[] meshes = Enumerable.Range(0, 2).Select(index => new BattleMesh([], [new([], [Vector2.Zero, new(0, index * lastV)], index, default) { NativeMaterial = new(0x8A, (ushort)((224 + index) << 6), [Vector2.Zero, new(0, index * lastV)]) }])).ToArray();
         return new("d0c000.dat", [], meshes, textures, [], 1)
         {
             NativeBodyTexturePack = new("synthetic:body", stream.ToArray().ToImmutableArray()),
-            NativeTextureAnimations = new byte[] { 2, 0, (byte)target, 1, 1, 1, 1, 1, 0, 0, 1, 4, 2, 4 }.ToImmutableArray()
+            NativeTextureAnimations = new byte[] { 2, 0, (byte)target, 1, copyV, 1, 1, 1, 0, 0, 1, 4, 2, 4 }.ToImmutableArray()
         };
     }
 

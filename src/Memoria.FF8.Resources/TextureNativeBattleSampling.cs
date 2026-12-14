@@ -13,6 +13,13 @@ public sealed record TextureNativeBattleSampling(TextureNativeBattleAllocation A
 
 public readonly record struct TextureNativeBattleResident(int Slot, int Variant, int Identity);
 
+/// <summary>Logical coordinates in the shared character texture page, before HD scaling.</summary>
+public static class NativeBattleCharacterAtlas
+{
+    public const int WeaponHeight = 32;
+    public const int WeaponY = 256 - WeaponHeight;
+}
+
 public enum TextureNativeBattleAllocation
 {
     CharacterAtlas,

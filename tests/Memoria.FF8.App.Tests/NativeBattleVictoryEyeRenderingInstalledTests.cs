@@ -17,11 +17,25 @@ public sealed class NativeBattleVictoryEyeRenderingInstalledTests
         Assert.SkipUnless(Directory.Exists(directory), "Select optional Remastered resources with MEMORIA_FF8_REMASTERED_GAME_DIR.");
         using IResourceSource source = GameDataSourceFactory.Open(directory!);
         ResourceService resources = new(source);
-        using GameAssets game = new(directory!, resources: resources);
-        using BattleAssets assets = new(directory!, resources);
-        BattleModel model = assets.LoadModel("d3c007.dat");
-        NativeBattleGraphicsResource standing = assets.ReadNativeGraphicsResource(new() { Id = "party", IsPlayer = true, ModelId = 3, WeaponId = 18 });
-        NativeBattleVictoryModelSection section = game.ReadNativeBattleGraphicsRules().VictoryModelSections!.Value.Single(value => value.Model == 3);
+        VerifyVictory(directory!, resources, 3, 18);
+    }
+
+    [Fact]
+    public void Linked_upload_preserves_the_visible_body_across_eye_copies_and_restore()
+    {
+        string directory = TestResources.GameDirectory;
+        Assert.SkipUnless(File.Exists(Path.Combine(directory, "main.zzz")), "Select an installed Remastered game.");
+        using InstalledBattleResourceFixture installed = new(directory);
+        VerifyVictory(directory, installed.Host.Resources, 4, 23);
+    }
+
+    private static void VerifyVictory(string directory, ResourceService resources, int character, int weapon)
+    {
+        using GameAssets game = new(directory, resources: resources);
+        using BattleAssets assets = new(directory, resources);
+        BattleModel model = assets.LoadPlayer(character);
+        NativeBattleGraphicsResource standing = assets.ReadNativeGraphicsResource(new() { Id = "party", IsPlayer = true, ModelId = character, WeaponId = weapon });
+        NativeBattleVictoryModelSection section = game.ReadNativeBattleGraphicsRules().VictoryModelSections!.Value.Single(value => value.Model == character);
         NativeBattleGraphicsResource victory = NativeBattleVictoryResources.ReadAnimationBank(assets.ReadNativeBattleFile(766), standing, section.Section);
         NativeBattlePoseSource motion = victory.PoseSource!;
         byte animation = checked((byte)(victory.AnimationFrames.Length - 1));
@@ -41,11 +55,22 @@ public sealed class NativeBattleVictoryEyeRenderingInstalledTests
         Vector3 center = (minimum + maximum) / 2;
         float radius = Vector3.Distance(minimum, maximum) / 2;
         BattleCamera camera = new(center + new Vector3(radius * 0.1f, 0, -radius * 3.2f), center, 0.65f);
+        if (character == 4)
+        {
+            center.Y = maximum.Y - radius * 0.22f;
+            camera = new(center + new Vector3(radius * 0.45f, radius * 0.12f, radius * 0.9f), center, 0.65f);
+        }
         NativeBattleModelTextureLoad load = NativeBattleModelTextures.Prepare507400(model.NativeBodyTexturePack!, 0);
         NativeBattleEffectTextureState state = NativeBattleModelTextures.Enqueue507400(NativeBattleEffectTextureState.FromColdProcess(), load).Drain505D20().State;
         using GpuTestDevice device = new();
         using GpuTriangleRenderer gpu = new(device.Device);
+        var original = Capture("body");
+        NativeBattleEffectHeapAllocation pack = Assert.IsType<NativeBattleEffectHeapAllocation>(standing.LinkedTexturePack);
+        NativeBattleModelTextureCacheLoad attachment = NativeBattleModelTextureCache.Initialize508260(null).LoadLinkedWeapon((byte)weapon, 0, pack);
+        state = NativeBattleModelTextures.Enqueue507400(state, attachment.Upload!).Drain505D20().State;
         var opened = Capture("victory-open");
+        Assert.True(original.Cpu.AsSpan().SequenceEqual(opened.Cpu), "Linked upload changed the CPU body draw.");
+        Assert.True(original.Gpu.AsSpan().SequenceEqual(opened.Gpu), "Linked upload changed the GPU body draw.");
         Copy(1);
         var closed = Capture("victory-closed");
         Assert.False(opened.Cpu.AsSpan().SequenceEqual(closed.Cpu));
@@ -77,6 +102,7 @@ public sealed class NativeBattleVictoryEyeRenderingInstalledTests
             string? evidence = Environment.GetEnvironmentVariable("MEMORIA_FF8_MOD_EVIDENCE_DIRECTORY");
             if (!string.IsNullOrEmpty(evidence))
             {
+                evidence = Path.Combine(evidence, model.Name);
                 Directory.CreateDirectory(evidence);
                 using var bitmap = GameUi.BattlePreviewCanvas.BitmapFromRgba(pixels, 960, 960);
                 bitmap.Save(Path.Combine(evidence, name + "-cpu.png"));

@@ -34,10 +34,10 @@ public sealed partial class BattleAssets
                 row = region.Y / 128 & 1;
                 canvasHeight = 128;
             }
-            else if (name[9] == 'w' && textureCount == 1 && region.CanvasHeight == 32)
+            else if (name[9] == 'w' && textureCount == 1 && region.CanvasHeight == NativeBattleCharacterAtlas.WeaponHeight)
             {
                 row = 0;
-                canvasHeight = 32;
+                canvasHeight = NativeBattleCharacterAtlas.WeaponHeight;
             }
             else
             {

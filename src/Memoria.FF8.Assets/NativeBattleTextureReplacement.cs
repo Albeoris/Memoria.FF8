@@ -78,14 +78,27 @@ public static class NativeBattleTextureReplacements
                 if (materials.Add((page, clut, u, v)))
                 {
                     TextureNativeBattleSampling? sampling = importedTexture < 0 ? value?.NativeBattleSampling : null;
-                    result.Add(new(page, clut, u, v, tim.Width, tim.Height, materialImage, tim.WordWidth, tim.Words, Palette(tim, original.Clut)) { NativeBattleSampling = sampling, RequiresCompleteMaterialWords = eyeCopies.Count != 0 && ReferenceEquals(materialImage, image) });
+                    int height = MaterialHeight(model, texture, v, tim.Height, sampling, eyeCopies);
+                    ImmutableArray<byte> palette = Palette(tim, original.Clut);
+                    AddPlane(materialImage, tim.Words, sampling, eyeCopies.Count != 0 && ReferenceEquals(materialImage, image));
                     if (ReferenceEquals(materialImage, image))
                     {
                         foreach (TextureCopyVariant eyeCopy in eyeCopies)
                         {
                             TextureNativeBattleSampling? eyeSampling = ReferenceEquals(eyeCopy.Image, image) ? sampling : sampling?.AlternateXOffset is int eyeOffset ? sampling with { X = sampling.X + eyeOffset } : null;
-                            result.Add(new(page, clut, u, v, tim.Width, tim.Height, eyeCopy.Image, tim.WordWidth, eyeCopy.Words, Palette(tim, original.Clut)) { NativeBattleSampling = eyeSampling, RequiresCompleteMaterialWords = true });
+                            AddPlane(eyeCopy.Image, eyeCopy.Words, eyeSampling, true);
                         }
+                    }
+
+                    void AddPlane(PixelImage plane, ImmutableArray<byte> words, TextureNativeBattleSampling? sampler, bool complete)
+                    {
+                        ImmutableArray<byte> owned = height == tim.Height ? words : words.Slice(0, 2 * height * tim.WordWidth);
+                        result.Add(new(page, clut, u, v, tim.Width, height, plane, tim.WordWidth, owned, palette)
+                        {
+                            NativeBattleSampling = sampler,
+                            RequiresCompleteMaterialWords = complete,
+                            ImageCanvasHeight = tim.Height
+                        });
                     }
                 }
             }
@@ -93,7 +106,29 @@ public static class NativeBattleTextureReplacements
         return result;
     }
 
-    private sealed record TextureCopyVariant(PixelImage Image, ImmutableArray<byte> Words);
+    private static int MaterialHeight(BattleModel model, int texture, int v, int height, TextureNativeBattleSampling? sampling, IReadOnlyList<TextureCopyVariant> copies)
+    {
+        // A body TIM may include padding where the linked model uploads its strip.
+        // Exclude only unused rows from the material proof. UV scaling keeps the full TIM canvas.
+        int available = NativeBattleCharacterAtlas.WeaponY - v;
+        if (sampling?.Allocation != TextureNativeBattleAllocation.CharacterAtlas || available <= 0 || available >= height || copies.Any(copy => copy.RequiredHeight > available))
+        {
+            return height;
+        }
+        foreach (BattleMesh mesh in model.NativeControlMeshes ?? model.Meshes)
+        {
+            foreach (BattleFace face in mesh.Faces)
+            {
+                if (face.Texture == texture && face.Uv.Any(uv => uv.Y >= available))
+                {
+                    return height;
+                }
+            }
+        }
+        return available;
+    }
+
+    private sealed record TextureCopyVariant(PixelImage Image, ImmutableArray<byte> Words, int RequiredHeight);
 
     private static readonly ConditionalWeakTable<BattleModel, ModelEyeCopyCache> eyeCopyCaches = new();
 
@@ -161,12 +196,13 @@ public static class NativeBattleTextureReplacements
         {
             return [];
         }
+        int requiredHeight = Math.Max(openCopy.DestinationY, Math.Max(openCopy.SourceY, closedCopy.SourceY)) + openCopy.Height - destination.Y;
         List<TextureCopyVariant> result = [];
         if (!openWords.Value.AsSpan().SequenceEqual(tim.Words.AsSpan()))
         {
-            result.Add(new(open, openWords.Value));
+            result.Add(new(open, openWords.Value, requiredHeight));
         }
-        result.Add(new(closed, closedWords.Value));
+        result.Add(new(closed, closedWords.Value, requiredHeight));
         return result;
 
         ImmutableArray<byte>? CopyWords(NativeBattleTextureCopy copy)

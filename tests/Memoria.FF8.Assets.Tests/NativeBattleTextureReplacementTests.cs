@@ -49,14 +49,20 @@ public sealed class NativeBattleTextureReplacementTests
         BattleModel weapon = assets.LoadWeapon(0, 0, model);
         BattleStage stage = assets.LoadStage(0);
         NativeBattleModelTextureLoad bodyLoad = NativeBattleModelTextures.Prepare507400(model.NativeBodyTexturePack!, 0);
-        NativeBattleModelTextureLoad weaponLoad = NativeBattleModelTextures.Prepare507400(weapon.NativeWeaponTexturePack!, bodyLoad.AllocatedSlots);
+        NativeBattleModelTextureLoad weaponLoad = NativeBattleModelTextureCache.Initialize508260(null).LoadLinkedWeapon(0, 0, weapon.NativeWeaponTexturePack!).Upload!;
         NativeBattleEffectTextureState state = NativeBattleModelTextures.Enqueue507400(NativeBattleModelTextures.Enqueue507400(NativeBattleEffectTextureState.FromColdProcess(), bodyLoad), weaponLoad).EnqueueTim505E30(stage.NativeSource!.Texture).State.Drain505D20().State;
-        Assert.Empty(NativeBattleTextureReplacements.Bind(model, bodyLoad.Binding));
-        Assert.Empty(NativeBattleTextureReplacements.Bind(weapon, weaponLoad.Binding, true));
-        Assert.Empty(NativeBattleTextureReplacements.Bind(stage));
+        var baseline = Bind();
+        if (source.Descriptor.Edition == GameDataEdition.Classic)
+        {
+            Assert.All(baseline, group => Assert.Empty(group));
+        }
+        else
+        {
+            Assert.NotEmpty(baseline[0]);
+            Assert.NotEmpty(baseline[1]);
+        }
         resources.Prepare(new SolidResolver(scale)).Commit();
-        IReadOnlyList<NativeBattleTextureReplacement>[] groups = [NativeBattleTextureReplacements.Bind(model, bodyLoad.Binding), NativeBattleTextureReplacements.Bind(weapon, weaponLoad.Binding, true), NativeBattleTextureReplacements.Bind(stage)];
-        foreach (IReadOnlyList<NativeBattleTextureReplacement> replacements in groups)
+        foreach (IReadOnlyList<NativeBattleTextureReplacement> replacements in Bind())
         {
             Assert.NotEmpty(replacements);
             foreach (NativeBattleTextureReplacement replacement in replacements)
@@ -69,9 +75,20 @@ public sealed class NativeBattleTextureReplacementTests
             }
         }
         resources.Prepare(null).Commit();
-        Assert.Empty(NativeBattleTextureReplacements.Bind(model, bodyLoad.Binding));
-        Assert.Empty(NativeBattleTextureReplacements.Bind(weapon, weaponLoad.Binding, true));
-        Assert.Empty(NativeBattleTextureReplacements.Bind(stage));
+        foreach (var (original, restored) in baseline.Zip(Bind()))
+        {
+            Assert.Equal(original.Count, restored.Count);
+            foreach (var (expected, actual) in original.Zip(restored))
+            {
+                Assert.Equal((expected.Page, expected.Clut, expected.Image.Width, expected.Image.Height), (actual.Page, actual.Clut, actual.Image.Width, actual.Image.Height));
+                Assert.True(expected.Image.Pixels.AsSpan().SequenceEqual(actual.Image.Pixels));
+            }
+        }
+
+        IReadOnlyList<NativeBattleTextureReplacement>[] Bind()
+        {
+            return [NativeBattleTextureReplacements.Bind(model, bodyLoad.Binding), NativeBattleTextureReplacements.Bind(weapon, weaponLoad.Binding, true), NativeBattleTextureReplacements.Bind(stage)];
+        }
     }
 
     [Fact]
