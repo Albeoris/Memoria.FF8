@@ -155,7 +155,7 @@ public sealed class NativeLimitGraphicsCallbackTests
         BattleActionPresentation action = new("party", "enemy", BattleActionPhase.Recovery, Target, BattleAbility.LimitBreak, 0) { NativeQueuedCommand = command, NativeAction = native, NativeLimitCallback = limit };
         Shots(session).Add("party", state);
         SetActiveAction(session, action);
-        Event(session) = new(action, action, 0x47DE70, null, CompletionOwner: owner);
+        Event(session) = new(action, action, callback, null, CompletionOwner: owner);
         Operations(session) = new([new ExpandedHostedInvocation(action, new(owner, command, 0, -1, 0, 0, null), [], null, ExpandedHostedContactDisposition.ContextOnly)], Next: 1, Current: 0);
         ActionToken(session) = token;
         if (command == 237)
@@ -171,6 +171,9 @@ public sealed class NativeLimitGraphicsCallbackTests
         Assert.Equal(callback, readiness.Shot.Callback);
         Assert.Same(state, readiness.Shot.State);
         ApplyExpandedHostedShotReadiness(session, frame, readiness, token);
+        Assert.True(Event(session)!.LogicallyComplete);
+        Assert.Null(Event(session)!.CompletionToken);
+        Assert.Throws<InvalidDataException>(() => ApplyExpandedHostedShotReadiness(session, frame, readiness, token));
         Assert.Same(state, Shots(session)["party"]);
         ApplyNativeShotWidgetUpdate(session, Assert.IsType<NativeBattleShotWidgetUpdated>(receipts[1]));
     }

@@ -288,7 +288,7 @@ public sealed partial class BattleSession
         ReserveExpandedAiInvocation(resolved, hostedHeader);
         resolvingNativeAction = formulaCommand;
         expandedRecoverSourceHp = native.AttackType == 25 ? actor.CurrentHp : null;
-        if (!producingExpandedAiCallback)
+        if (!producingExpandedAiCallback && command.NativeLimitCallback is not (NativeLimitCallback.ShotEffect or NativeLimitCallback.ShotEnding))
         {
             BeginNativeReactionBatch();
         }

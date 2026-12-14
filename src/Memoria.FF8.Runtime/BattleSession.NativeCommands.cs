@@ -394,7 +394,7 @@ public sealed partial class BattleSession
             SelectedFamily = GetActor(id).SelectedNativeLimitFamily,
             HasCrisisSelection = GetActor(id).SelectedNativeLimitFamily is null || nativeLimitLevels.ContainsKey(id) ? null : false,
             Slots = nativeSlotsRolls.GetValueOrDefault(id),
-            Shot = GetNativeShot(id),
+            Shot = OwnsHostedShotClosing(expandedHostedEvent, id) ? nativeShotProcesses.GetValueOrDefault(id) : GetNativeShot(id),
             Duel = OwnsHostedDuelRestore(expandedHostedEvent, id) ? nativeDuelProcesses.GetValueOrDefault(id) : GetNativeDuel(id),
             Renzokuken = GetNativeRenzokuken(id)
         }).ToArray();
@@ -438,7 +438,7 @@ public sealed partial class BattleSession
             }
             if (state.Shot is { } shot)
             {
-                RestoreNativeShot(state.ActorId, state.CrisisLevel, shot);
+                RestoreNativeShot(state.ActorId, state.CrisisLevel, shot, hostedEvent);
             }
             if (state.Duel is { } duel)
             {

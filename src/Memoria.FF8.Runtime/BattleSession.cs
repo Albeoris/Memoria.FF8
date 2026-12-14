@@ -1512,9 +1512,10 @@ public sealed partial class BattleSession
             {
                 throw new InvalidDataException("Invalid battle action admission state.");
             }
-            bool committedFormReturn = IsRetainedGuardianFormReturn(action);
+            bool committedShot = expandedHostedEvent is { Callback: 0x47E120, CompletionToken: not null } closing && ReferenceEquals(closing.ActivePresentation, action) && OwnsHostedShotClosing(closing, action.ActorId);
+            bool committedPresentation = IsRetainedGuardianFormReturn(action) || committedShot;
             ValidateDevourCrisis(action.NativeAction, action.DevourCrisisLevel);
-            ValidateSavedAction(action.ActorId, action.TargetId, busy, action.Ability, action.ActionId, !action.MagicCasts.IsDefaultOrEmpty || !action.AngelWingCasts.IsEmpty || action.Phase == BattleActionPhase.Recovery, action.NativeAction, action.TargetRequest, action.NativeGraphic, action.NativeRenzokuken, reaction: action.NativePlayerReaction, duel: action.NativeDuel, slots: action.NativeSlots, nativeQueuedCommand: action.NativeQueuedCommand, aiCallbackStage: action.NativeAiCallbackStage, limitCallback: action.NativeLimitCallback, guardianFormLearnedAbility: action.GuardianFormLearnedAbility, guardianFormAction: action.GuardianFormAction, committedFormReturn: committedFormReturn, angelWingTactics: !action.AngelWingCasts.IsEmpty);
+            ValidateSavedAction(action.ActorId, action.TargetId, busy, action.Ability, action.ActionId, !action.MagicCasts.IsDefaultOrEmpty || !action.AngelWingCasts.IsEmpty || action.Phase == BattleActionPhase.Recovery, action.NativeAction, action.TargetRequest, action.NativeGraphic, action.NativeRenzokuken, reaction: action.NativePlayerReaction, duel: action.NativeDuel, slots: action.NativeSlots, nativeQueuedCommand: action.NativeQueuedCommand, aiCallbackStage: action.NativeAiCallbackStage, limitCallback: action.NativeLimitCallback, guardianFormLearnedAbility: action.GuardianFormLearnedAbility, guardianFormAction: action.GuardianFormAction, committedPresentation: committedPresentation, angelWingTactics: !action.AngelWingCasts.IsEmpty);
             ValidateIndependentGuardianInvocation(byId[action.ActorId], action);
             if (action.NativeSpecial is not null)
             {
@@ -1637,7 +1638,7 @@ public sealed partial class BattleSession
         ValidateOriginalMaximumHitPoints(snapshot);
     }
 
-    private void ValidateSavedAction(string actorId, string targetId, HashSet<string> busy, BattleAbility ability, int actionId, bool allowDefeatedTarget, BattleNativeAction? nativeAction, BattleTargetRequest targetRequest, BattleNativeGraphicCommand? graphic = null, BattleNativeRenzokukenInvocation? renzokuken = null, BattleNativePlayerReaction? reaction = null, BattleNativeDuelInvocation? duel = null, BattleNativeSlotsRoll? slots = null, byte? nativeQueuedCommand = null, byte? aiCallbackStage = null, NativeLimitCallback? limitCallback = null, int? guardianFormLearnedAbility = null, BattleGuardianFormAction? guardianFormAction = null, bool committedFormReturn = false, bool angelWingTactics = false)
+    private void ValidateSavedAction(string actorId, string targetId, HashSet<string> busy, BattleAbility ability, int actionId, bool allowDefeatedTarget, BattleNativeAction? nativeAction, BattleTargetRequest targetRequest, BattleNativeGraphicCommand? graphic = null, BattleNativeRenzokukenInvocation? renzokuken = null, BattleNativePlayerReaction? reaction = null, BattleNativeDuelInvocation? duel = null, BattleNativeSlotsRoll? slots = null, byte? nativeQueuedCommand = null, byte? aiCallbackStage = null, NativeLimitCallback? limitCallback = null, int? guardianFormLearnedAbility = null, BattleGuardianFormAction? guardianFormAction = null, bool committedPresentation = false, bool angelWingTactics = false)
     {
         BattleCombatant actor = GetActor(actorId);
         BattleCombatant target = GetActor(targetId);
@@ -1753,7 +1754,7 @@ public sealed partial class BattleSession
             !compelled && aiCallbackStage is <= 4 && (nativeAction is not null || graphic is not null);
         bool retainedExpandedClockGauge = definition.NativeClockRules is not null && actor.NativeAtb is not null && installedNativeAction;
         bool retainedNativeGauge = retainedExpandedAiGauge || retainedExpandedClockGauge;
-        if (aiCallbackStage == 3 && !IsExpandedEnemyDeathAction(actor, aiCallbackStage, targetRequest) || !committedFormReturn && !CanRetainBattleActionActor(actor, reaction, aiCallbackStage, targetRequest) || actor.Atb != 0 && reaction is null && !retainedNativeGauge || !native && !validTargetSide || !validTarget || !unique && !native || !native && !actor.Abilities.Contains(ability) && !HasRetainedReservedCommand(actor, ability, nativeQueuedCommand))
+        if (aiCallbackStage == 3 && !IsExpandedEnemyDeathAction(actor, aiCallbackStage, targetRequest) || !committedPresentation && !CanRetainBattleActionActor(actor, reaction, aiCallbackStage, targetRequest) || actor.Atb != 0 && reaction is null && !retainedNativeGauge || !native && !validTargetSide || !validTarget || !unique && !native || !native && !actor.Abilities.Contains(ability) && !HasRetainedReservedCommand(actor, ability, nativeQueuedCommand))
         {
             throw new InvalidDataException("Invalid queued or active battle action.");
         }

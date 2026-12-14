@@ -163,6 +163,14 @@ public sealed partial class BattleSession
             {
                 throw new InvalidDataException("Hosted event retired without reaching native combat completion.");
             }
+            if (hostedEvent.Callback is 0x48D1A0 or 0x4AD7C0)
+            {
+                CompleteNativeShotAction(hostedEvent.ActivePresentation);
+                if (hostedEvent.ExecutesPlayerCommand)
+                {
+                    ObserveStrategicAutoPlayCompletion(hostedEvent.ActivePresentation);
+                }
+            }
             ReleaseExpandedHostedFence();
             return;
         }

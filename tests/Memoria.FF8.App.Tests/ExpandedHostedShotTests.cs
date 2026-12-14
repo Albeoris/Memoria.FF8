@@ -52,7 +52,8 @@ public sealed class ExpandedHostedShotTests
             Assert.True(battle.TriggerNativeShot(IrvineId));
             TickUntil(() => battle.GetNativeShot(IrvineId) is { Phase: BattleNativeShotPhase.Ready, RemainingAmmo: 2 }, "Fire Ammo readiness");
             Assert.Equal((byte?)2, battle.Capture().NativeActionScratch!.WeaponSetupMemory!.ShotStep);
-            Assert.Contains(battle.QueuedActions, pending => pending.ExpandedAiCallback is { Stage: 2 or 3 });
+            Assert.Contains(battle.Combatants, enemy => !enemy.IsPlayer && enemy.NativePendingReaction.Stage is 2 or 3);
+            Assert.DoesNotContain(battle.QueuedActions, pending => pending.ExpandedAiCallback is { Stage: 2 or 3 });
             battle.EndNativeShot(IrvineId);
             TickUntil(() => battle.GetNativeShot(IrvineId) is null && !process.HasActiveAction && process.PendingCompletion is null, "Shot close");
             Assert.Equal((byte?)0, battle.Capture().NativeActionScratch!.WeaponSetupMemory!.ShotStep);
@@ -92,12 +93,25 @@ public sealed class ExpandedHostedShotTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Installed_poisoned_Shot_pays_one_status_cost_only_after_closing(bool lethal)
+    {
+        RunInstalledShot(0, 3, lethal ? "LethalPoison" : "Poison");
+    }
+
+    [Theory]
     [InlineData(0, 2, "Manual")]
     [InlineData(1, 1, "Ammo")]
     [InlineData(0, 2, "Timer")]
     [InlineData(1, 1, "Terminal")]
     [InlineData(0, 2, "BeforeShot")]
     public void Installed_Shot_uses_actual_opening_readiness_contact_and_ending(int ammo, byte stock, string close)
+    {
+        RunInstalledShot(ammo, stock, close);
+    }
+
+    private static void RunInstalledShot(int ammo, byte stock, string close)
     {
         string directory = TestResources.GameDirectory;
         using GameAssets assets = new(directory);
@@ -150,7 +164,9 @@ public sealed class ExpandedHostedShotTests
         BattleModelOwner source = battle.ReadPresentationModelOwner(IrvineId);
         Assert.False(process.ActionPackets.ModelAliases.TryEncodeExact(source, out _));
         Assert.Equal(4, battle.Combatants.Count(actor => actor.IsPlayer));
-        Assert.Equal(5, battle.Combatants.Count(actor => !actor.IsPlayer));
+        int originalEnemies = world.BattleResources.LoadEncounter(ExpandedBattleInstalledEntry.Formation).Slots.Count(placement => placement.Enabled);
+        int addedEnemies = new GameplayPreferences { AdditionalEnemies = 4 }.GetEffectiveAdditionalEnemies(4);
+        Assert.Equal(originalEnemies + addedEnemies, battle.Combatants.Count(actor => !actor.IsPlayer && actor.IsActive));
         BattleCombatant[] enemies = battle.Combatants.Where(IsAvailableEnemy).ToArray();
         BattleCombatant target = enemies.First(enemy => !process.ActionPackets.ModelAliases.TryEncodeExact(battle.ReadPresentationModelOwner(enemy.Id), out _));
         BattleNativeAction effect = Assert.Single(battle.ReadDefinition().NativeActions, action => action.Command == 237 && action.ActionId == ammo);
@@ -168,11 +184,19 @@ public sealed class ExpandedHostedShotTests
             return;
         }
         Assert.NotEqual((byte)0, battle.RefreshNativeLimit(IrvineId));
+        bool poisoned = close is "Poison" or "LethalPoison";
+        if (poisoned)
+        {
+            irvine.CurrentHp = close == "Poison" ? irvine.MaximumHp : 1;
+            irvine.NativeStatus0 |= 2;
+        }
+        int initialHp = irvine.CurrentHp;
         world.ApplyBattleInput(new(BattleInputKind.Action, ActorId: IrvineId, TargetId: target.Id, Ability: BattleAbility.LimitBreak, ActionId: (14 << 16) | ammo));
 
         Assert.Equal(BattleNativeShotPhase.Opening, battle.GetNativeShot(IrvineId)!.Phase);
         Assert.False(battle.TriggerNativeShot(IrvineId));
-        AdvanceUntil(() => battle.GetNativeShot(IrvineId)?.Phase == BattleNativeShotPhase.Ready && CompletedCount() == 1);
+        AdvanceUntil(() => battle.GetNativeShot(IrvineId)?.Phase == BattleNativeShotPhase.Ready && battle.ActiveAction is null);
+        Assert.Equal(0, CompletedCount());
         Assert.Equal(stock, Stock());
         Assert.Equal(group ? enemies.Length : 1, contacts[14].Length);
         Assert.Empty(receipts.OfType<NativeBattlePresentationContactReceived>());
@@ -205,12 +229,27 @@ public sealed class ExpandedHostedShotTests
             Assert.False(battle.TriggerNativeShot(IrvineId));
             Assert.Equal(stock, Stock());
             AdvanceUntil(() => Stock() == stock - 1);
-            AdvanceUntil(() => CompletedCount() >= 2);
+            AdvanceUntil(() => receipts.OfType<NativeBattleShotReadinessReached>().Any(ready => ready.Shot.Callback == 0x4AD7C0));
+            Assert.Equal(0, CompletedCount());
             BattleModelOwner[] selected = (group ? enemies : [target]).Select(enemy => battle.ReadPresentationModelOwner(enemy.Id)).ToArray();
             Assert.Equal(selected, contacts[237].Select(contact => contact.Primary.Recipient));
             Assert.Single(receipts.OfType<NativeBattleShotReadinessReached>(), ready => ready.Shot.Callback == 0x4AD7C0);
             Assert.All(contacts[237], contact => Assert.Contains(receipts.OfType<NativeBattlePresentationContactReceived>(), receipt => receipt.Packet.Occurrence == contact.Occurrence));
-            if (close == "Manual")
+            if (poisoned)
+            {
+                Assert.Equal(initialHp, irvine.CurrentHp);
+                Assert.Empty(IrvineCompletions());
+                Assert.Equal(1u, battle.Capture().NativeClock!.ActionPause);
+                BattleSession continuation = battle.ForkForContinuation();
+                Assert.True(battle.TriggerNativeShot(IrvineId));
+                Assert.True(continuation.TriggerNativeShot(IrvineId));
+                AdvanceUntil(() => Stock() == stock - 2 && battle.GetNativeShot(IrvineId)?.Phase == BattleNativeShotPhase.Ready, () => continuation.Tick());
+                Assert.Equal(battle.GetNativeShot(IrvineId)?.Widget, continuation.GetNativeShot(IrvineId)?.Widget);
+                Assert.Equal(initialHp, continuation.Combatants.Single(actor => actor.Id == IrvineId).CurrentHp);
+                Assert.Equal(initialHp, irvine.CurrentHp);
+                Assert.Empty(IrvineCompletions());
+            }
+            if (close == "Manual" || poisoned)
             {
                 Assert.Equal(BattleNativeShotPhase.Ready, battle.GetNativeShot(IrvineId)!.Phase);
                 battle.EndNativeShot(IrvineId);
@@ -218,9 +257,33 @@ public sealed class ExpandedHostedShotTests
         }
 
         BattleModelOwner[] closingGroup = battle.Combatants.Where(IsAvailableEnemy).Select(enemy => battle.ReadPresentationModelOwner(enemy.Id)).ToArray();
-        AdvanceUntil(() => battle.GetNativeShot(IrvineId) is null && battle.ActiveAction is null && process.ActiveActionToken is null);
-        Assert.Equal(close == "Timer" ? stock : stock - 1, Stock());
+        BattleSession? aftercare = null;
+        if (poisoned)
+        {
+            AdvanceUntil(() => battle.ReadStrategicAutoPlayHostedProgress() is { Handler: 0x47E120, SelectedAction: 2 });
+            aftercare = battle.ForkForContinuation();
+        }
+        AdvanceUntil(() => battle.GetNativeShot(IrvineId) is null && battle.ActiveAction is null && process.ActiveActionToken is null, () => aftercare?.Tick());
+        Assert.Equal(1, CompletedCount());
+        int fired = close == "Timer" ? 0 : poisoned ? 2 : 1;
+        Assert.Equal(stock - fired, Stock());
         Assert.False(irvine.IsBusy);
+        if (poisoned)
+        {
+            Assert.Null(aftercare!.ActiveAction);
+            Assert.Equal(irvine.CurrentHp, aftercare.Combatants.Single(actor => actor.Id == IrvineId).CurrentHp);
+            Assert.Equal(battle.Capture().Random, aftercare.Capture().Random);
+            Assert.Equal(new uint[] { 0x47DE70, 0x47E120 }, IrvineCompletions());
+            Assert.Single(battle.Events.Skip(begin), entry => entry is { Kind: "EffectDamage", TargetId: IrvineId } && entry.Message.Contains("Poison", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal(0u, battle.Capture().NativeClock!.ActionPause);
+            if (close == "LethalPoison")
+            {
+                Assert.Equal(0, irvine.CurrentHp);
+                AdvanceUntil(() => battle.Outcome == BattleOutcome.Defeat);
+                return;
+            }
+            Assert.InRange(irvine.CurrentHp, 1, initialHp - 1);
+        }
         if (close == "Terminal")
         {
             string survivors = string.Join(", ", battle.Combatants.Where(IsAvailableEnemy).Select(enemy => $"{enemy.Id}/model{enemy.ModelId}:hp={enemy.CurrentHp}"));
@@ -252,6 +315,7 @@ public sealed class ExpandedHostedShotTests
         AdvanceUntil(() => battle.Events.Skip(firstAttack).Any(entry => entry is { Kind: "ActionComplete", ActorId: IrvineId }));
 
         int CompletedCount() => battle.Events.Skip(begin).Count(entry => entry is { Kind: "ActionComplete", ActorId: IrvineId });
+        IEnumerable<uint> IrvineCompletions() => receipts.OfType<NativeBattlePresentationCompletionRequested>().Where(receipt => receipt.ActorId == IrvineId).Select(receipt => receipt.Callback);
         int Stock() => battle.Items.SingleOrDefault(itemStock => itemStock.Id == item)?.Count ?? 0;
 
         void AdvanceUntil(Func<bool> completed, Action? afterCallback = null)

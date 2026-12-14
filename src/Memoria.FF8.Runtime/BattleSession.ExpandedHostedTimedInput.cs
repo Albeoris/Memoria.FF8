@@ -17,6 +17,10 @@ public sealed partial class BattleSession
 
     private void StageExpandedHostedShotReadiness(BattleActionPresentation command, NativeBattleActionHeaderPreparation header)
     {
+        if (command.NativeLimitCallback is NativeLimitCallback.ShotEffect or NativeLimitCallback.ShotEnding)
+        {
+            StageExpandedHostedControl(new HostedDispatchControl.ResetCounts());
+        }
         if (ReadExpandedHostedShotCallback(command, header) is uint callback)
         {
             StageExpandedHostedControl(new HostedDispatchControl.ShotReadiness(callback));
@@ -48,7 +52,8 @@ public sealed partial class BattleSession
         HostedShotFrameOwner shot = receipt.Shot;
         BattleCombatant actor = RequireEmittingHostedActor(services, receipt);
         if (shot != services.Shot || shot.ActionToken != actionToken || shot.ActionToken != expandedHostedActionToken ||
-            expandedHostedEvent is not { } hostedEvent || hostedEvent.Command.ActorId != actor.Id || !ReferenceEquals(hostedEvent.ActivePresentation, ActiveAction) ||
+            expandedHostedEvent is not { CompletionToken: null, LogicallyComplete: false } hostedEvent || hostedEvent.Callback != shot.Callback ||
+            hostedEvent.Command.ActorId != actor.Id || !ReferenceEquals(hostedEvent.ActivePresentation, ActiveAction) ||
             CurrentExpandedHostedInvocation is not { } invocation || invocation.Header.Source != shot.Owner ||
             ReadExpandedHostedShotCallback(invocation.Command, invocation.Header) != shot.Callback)
         {
@@ -56,6 +61,10 @@ public sealed partial class BattleSession
         }
         if (shot.Phase is null && nativeShotProcesses.Count == 0 && !CanNativeBattleActorAct(actor))
         {
+            // The defeated caster no longer owns a widget that could submit the close. Retire the turn after this last shot.
+            const uint completion = 0x47DE70;
+            StageExpandedHostedCompletion(hostedEvent.Command, completion, shot.Owner, capturedBeforeAi: false);
+            expandedHostedEvent = hostedEvent with { Callback = completion };
             return;
         }
         BattleNativeShotPhase expected = shot.Callback == 0x48D1A0 ? BattleNativeShotPhase.Opening : BattleNativeShotPhase.AwaitingEffect;
@@ -64,6 +73,7 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Native Shot readiness does not match its current widget phase.");
         }
+        expandedHostedEvent = hostedEvent with { LogicallyComplete = true };
     }
 
     private NativeBattleShotWidgetFacts? ReadNativeShotWidgetFacts()

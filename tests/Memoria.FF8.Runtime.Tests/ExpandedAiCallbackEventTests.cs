@@ -457,7 +457,7 @@ public sealed class ExpandedAiCallbackEventTests
         SetHostedOperationIndex(logical, BindingFlags.Instance | BindingFlags.NonPublic, 0);
         Field(logical, "expandedHostedActionToken").SetValue(logical, token);
         FieldInfo eventField = Field(logical, "expandedHostedEvent");
-        eventField.SetValue(logical, Activator.CreateInstance(eventField.FieldType, [command, command, 0x47DE70u, null, false, owner]));
+        eventField.SetValue(logical, Activator.CreateInstance(eventField.FieldType, [command, command, callback, null, false, owner]));
         typeof(BattleSession).GetProperty(nameof(BattleSession.ActiveAction))!.SetValue(logical, command);
         var shots = Assert.IsType<Dictionary<string, BattleNativeShotState>>(Field(logical, "nativeShotProcesses").GetValue(logical));
         shots.Add(actor.Id, new(0, target, 20, 20, 1, BattleNativeShotPhase.AwaitingEffect));
@@ -491,6 +491,8 @@ public sealed class ExpandedAiCallbackEventTests
         int events = logical.Events.Count;
         Assert.IsType<InvalidDataException>(Assert.Throws<TargetInvocationException>(() => Invoke(logical, "ApplyExpandedHostedShotReadiness", services, receipt, token + 1)).InnerException);
         Invoke(logical, "ApplyExpandedHostedShotReadiness", services, receipt, token);
+        Assert.True(logical.ReadStrategicAutoPlayHostedProgress() is { Handler: 0x47DE70, LogicallyComplete: false });
+        Assert.IsType<InvalidDataException>(Assert.Throws<TargetInvocationException>(() => Invoke(logical, "ApplyExpandedHostedShotReadiness", services, receipt, token)).InnerException);
         Assert.Empty(shots);
         Assert.Equal(new NativeItemStock(101, 1), stock[0]);
         Assert.Equal(before.Random, logical.Capture().Random);

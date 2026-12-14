@@ -44,7 +44,7 @@ public sealed partial class BattleSession
         PreparedActionSeed seed = CapturePreparedActionSeed(retainCommittedMirror ? before with { ActiveAction = null } : before, definition);
         HostedEventCompletionCandidateProof proof = new(seed.Snapshot, hostedEvent, receipt);
         BattleSession candidate = CreatePreparedHostedActionCandidate(seed.Snapshot, proof, seed.Definition);
-        if (hostedEvent.Command.NativeDuel is not null || hostedEvent.Renzokuken is not null)
+        if (hostedEvent.Command.NativeDuel is not null || hostedEvent.Renzokuken is not null || hostedEvent.Command.NativeLimitCallback == NativeLimitCallback.ShotEnding)
         {
             // A timed Limit retains this exact owner while the native aftercare suffix is pending.
             candidate.expandedHostedEvent = hostedEvent;

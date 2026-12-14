@@ -143,11 +143,20 @@ public sealed partial class BattleSession
         if (candidate.HasStagedExpandedHostedOperations || command.ExpandedAiCallback is not null)
         {
             BattleModelRoster roster = process.PlannedModelRoster;
-            uint callback = UsesNativeOrdinaryCompletion(command) ? 0x47DE70u : 0x47DDA0u;
             BattleModelOwner completionOwner = capturedCompletionOwner ?? RequirePresentationModelOwner(roster, GetActor(command.ActorId));
-            candidate.StageExpandedHostedCompletion(command, callback, completionOwner, capturedCompletionOwner is not null);
-            // Routed ordinary counters can publish only after their source mirror and its actual completion are staged.
-            candidate.FlushEncounterCounterCommands();
+            uint callback;
+            if (candidate.expandedOperationCursor.Operations is [.., ExpandedHostedDescriptor { Control: HostedDispatchControl.ShotReadiness readiness }])
+            {
+                // Shot keeps the same turn through opening and firing. Only the closing command requests ordinary completion.
+                callback = readiness.Callback;
+            }
+            else
+            {
+                callback = UsesNativeOrdinaryCompletion(command) ? 0x47DE70u : 0x47DDA0u;
+                candidate.StageExpandedHostedCompletion(command, callback, completionOwner, capturedCompletionOwner is not null);
+                // Routed ordinary counters can publish only after their source mirror and its actual completion are staged.
+                candidate.FlushEncounterCounterCommands();
+            }
             ImmutableArray<HostedModelLoadAdmission> allocations = candidate.PrepareExpandedModelLoadAdmissions(process);
             BattleModelRoster admittedRoster = allocations.IsEmpty ? roster : new(roster.Owners.Concat(allocations.Select(plan => plan.Load.ModelOwner)));
             candidate.ValidateExpandedHostedInvocations(admittedRoster);

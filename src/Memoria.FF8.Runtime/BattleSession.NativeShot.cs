@@ -119,7 +119,7 @@ public sealed partial class BattleSession
         }
         if (action.NativeLimitCallback == NativeLimitCallback.ShotEnding)
         {
-            if (state.Widget?.Closed == true)
+            if (state.Widget?.Closed == true || !CanNativeBattleActorAct(GetActor(action.ActorId)))
             {
                 nativeShotProcesses.Remove(action.ActorId);
                 nativeLimitLevels.Remove(action.ActorId);
@@ -150,9 +150,17 @@ public sealed partial class BattleSession
         return true;
     }
 
-    private void RestoreNativeShot(string actorId, byte crisis, BattleNativeShotState state)
+    private bool OwnsHostedShotClosing(ExpandedHostedEvent? hostedEvent, string actorId)
+    {
+        return hostedEvent is { Command.NativeLimitCallback: NativeLimitCallback.ShotEnding, LogicallyComplete: false } &&
+            hostedEvent.Command.ActorId == actorId && hostedEvent.CompletionOwner == CreatePresentationModelOwner(GetActor(actorId)) &&
+            (ReferenceEquals(hostedEvent.ActivePresentation, ActiveAction) || ActiveAction is null && !CanNativeBattleActorAct(GetActor(actorId)));
+    }
+
+    private void RestoreNativeShot(string actorId, byte crisis, BattleNativeShotState state, ExpandedHostedEvent? hostedEvent)
     {
         BattleCombatant actor = GetActor(actorId);
+        bool closing = state.Phase == BattleNativeShotPhase.Ending && OwnsHostedShotClosing(hostedEvent, actorId);
         if (state.TargetRequest is null || (state.TargetRequest.Selection is not BattleTargetSelection.Explicit { Actors: [BattleEnemyActorReference target] } || FindTargetActor(target) is null))
         {
             throw new InvalidDataException("Saved Shot process lacks its original host's target owner.");
@@ -161,7 +169,7 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Saved expanded Shot ammunition differs from its inventory owner.");
         }
-        if (Outcome != BattleOutcome.Active || !actor.IsAlive || actor.NativeLimit is not { Command: 14 } rules || rules.ShotTimers.IsDefault || rules.ShotTimers.Length != 4 || crisis is < 1 or > 4 || state.ActionId >= 8 || state.InitialTimer != ShotTimer(actor, rules.ShotTimers[crisis - 1]) || state.InitialTimer == 0 || state.Phase != BattleNativeShotPhase.Ending && state.RemainingTimer < 0 || state.RemainingTimer > state.InitialTimer || state.RemainingAmmo > 100 || !Enum.IsDefined(state.Phase) || state.Phase == BattleNativeShotPhase.Ready && state.RemainingTimer <= 0 || state.Widget is { } widget && (widget.RemainingTimer != state.RemainingTimer || widget.Phase > 12 || widget.PublicationLatch > 4))
+        if (Outcome != BattleOutcome.Active || !actor.IsAlive && !closing || actor.NativeLimit is not { Command: 14 } rules || rules.ShotTimers.IsDefault || rules.ShotTimers.Length != 4 || crisis is < 1 or > 4 || state.ActionId >= 8 || state.InitialTimer != ShotTimer(actor, rules.ShotTimers[crisis - 1]) || state.InitialTimer == 0 || state.Phase != BattleNativeShotPhase.Ending && state.RemainingTimer < 0 || state.RemainingTimer > state.InitialTimer || state.RemainingAmmo > 100 || !Enum.IsDefined(state.Phase) || state.Phase == BattleNativeShotPhase.Ready && state.RemainingTimer <= 0 || state.Widget is { } widget && (widget.RemainingTimer != state.RemainingTimer || widget.Phase > 12 || widget.PublicationLatch > 4))
         {
             string timers = actor.NativeLimit is { } limit && !limit.ShotTimers.IsDefault ? string.Join("/", limit.ShotTimers) : "missing";
             throw new InvalidDataException($"Saved Shot process contradicts its native character, timer or ammunition owner: outcome={Outcome}, active={actor.IsActive}, alive={actor.IsAlive}, savedStatus={NativeSavedStatusBits(actor):X4}, command={actor.NativeLimit?.Command}, timers={timers}, crisis={crisis}, action={state.ActionId}, initial={state.InitialTimer}, remaining={state.RemainingTimer}, ammo={state.RemainingAmmo}, phase={state.Phase}, widget={state.Widget}.");
@@ -172,7 +180,7 @@ public sealed partial class BattleSession
         {
             BattleNativeShotPhase.Opening when state.Widget is null => NativeLimitCallback.ShotOpening,
             BattleNativeShotPhase.AwaitingEffect when state.Widget is { Rearmed: false } => NativeLimitCallback.ShotEffect,
-            BattleNativeShotPhase.Ending when state.Widget is { ClosingPolls: > 0 } && !state.ClosingCommandCompleted => NativeLimitCallback.ShotEnding,
+            BattleNativeShotPhase.Ending when state.Widget is { ClosingPolls: > 0 } && !state.ClosingCommandCompleted && !closing => NativeLimitCallback.ShotEnding,
             _ => null
         };
         RequireNativeLimitCallback(actorId, expected);
@@ -263,6 +271,11 @@ public sealed partial class BattleSession
             return;
         }
         (string actorId, BattleNativeShotState state) = nativeShotProcesses.Single();
+        if (state.Phase == BattleNativeShotPhase.Ending && OwnsHostedShotClosing(expandedHostedEvent, actorId))
+        {
+            // A lethal status hit can land between the two completion callbacks. Keep the closing owner until both retire.
+            return;
+        }
         if (!CanNativeBattleActorAct(GetActor(actorId)))
         {
             nativeShotProcesses.Remove(actorId);
