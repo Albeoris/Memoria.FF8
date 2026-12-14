@@ -27,6 +27,18 @@ internal static class EditorDialogs
         return await window.ShowDialog<bool>(owner);
     }
 
+    public static async Task<bool?> SaveChangesAsync(Window owner, EditorText text, string fields)
+    {
+        Button save = new() { Content = text.Get("Save all", "Сохранить всё"), IsDefault = true };
+        Button discard = new() { Content = text.Get("Don't save", "Не сохранять") };
+        Button cancel = new() { Content = text.Get("Cancel", "Отмена"), IsCancel = true };
+        Window window = Create(text.Get("Unsaved work", "Несохранённые правки"), new TextBlock { Text = fields, TextWrapping = TextWrapping.Wrap, MaxWidth = 640 }, save, discard, cancel);
+        save.Click += (_, _) => window.Close(true);
+        discard.Click += (_, _) => window.Close(false);
+        cancel.Click += (_, _) => window.Close();
+        return await window.ShowDialog<bool?>(owner);
+    }
+
     public static async Task<bool> FormAsync(Window owner, EditorText text, string title, Control fields, Func<bool> validate)
     {
         Button confirm = new() { Content = text.Get("OK", "OK"), IsDefault = true };

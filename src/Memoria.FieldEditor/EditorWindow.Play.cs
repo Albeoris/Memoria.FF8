@@ -23,6 +23,7 @@ internal sealed partial class EditorWindow
     private EditorSite? rotationSite;
     private int? rotationValue;
     private (string Package, string Name)? authoredSelection;
+    private IReadOnlyList<FieldScriptActor> previewNpcs = [];
     private HashSet<int>? connectedMoveTriangles;
 
     private sealed record TestStart(int FieldId, EditorTestProfile? Profile, string? SnapshotPath, string? ContentLanguage);
@@ -241,6 +242,7 @@ internal sealed partial class EditorWindow
             if (!testPlay)
             {
                 await InspectAndPauseAsync();
+                previewNpcs = selected.Npcs;
             }
             else
             {
@@ -556,6 +558,11 @@ internal sealed partial class EditorWindow
     private async Task SelectAuthoredActorAsync(string package, string name)
     {
         ClearDecorationSelection();
+        inspectorVisible = true;
+        navigationSearch.Text = "";
+        browsingScenes = false;
+        selectedScene = null;
+        questionAfter = false;
         authoredSelection = (package, name);
         handler = null;
         site = null;
@@ -665,23 +672,12 @@ internal sealed partial class EditorWindow
             viewport.InvalidateVisual();
             return;
         }
-        FieldEditorPoint[] points = scene.Triangles.SelectMany(triangle => new[] { triangle.A, triangle.B, triangle.C }).Distinct().ToArray();
-        var index = points.Select((point, position) => (point, position)).ToDictionary(item => item.point, item => item.position);
-        FieldEditorScreenPoint?[]? projection = await current.ProjectBatchAsync(points, lifetime.Token);
-        if (current != host || projection is null || projection.Length != points.Length)
+        IReadOnlyList<EditorProjectedTriangle> projected = await ProjectMeshAsync(current, scene, lifetime.Token);
+        if (current == host && scene == inspected && showWalkmesh && !playing)
         {
-            return;
+            viewport.Walkmesh = projected;
+            viewport.InvalidateVisual();
         }
-        List<EditorProjectedTriangle> projected = [];
-        foreach (FieldEditorTriangle triangle in scene.Triangles)
-        {
-            if (projection[index[triangle.A]] is { } a && projection[index[triangle.B]] is { } b && projection[index[triangle.C]] is { } c)
-            {
-                projected.Add(new(a, b, c, triangle.Locked));
-            }
-        }
-        viewport.Walkmesh = projected;
-        viewport.InvalidateVisual();
     }
 
     private async Task ProjectSiteAsync()

@@ -208,9 +208,9 @@ internal sealed partial class EditorWindow : Window
 
     private Control BuildChanges()
     {
-        StackPanel panel = new() { Spacing = 8, Margin = new Thickness(10) };
+        StackPanel panel = new() { Spacing = 8, Margin = new Thickness(10), Width = 480 };
         panel.Children.Add(Row(Action(T("Add", "Добавить"), AddChangeAsync), Action(T("Mod dialogue", "Реплики мода"), EditAuthoredDialogueAsync), Action(T("Undo", "Отменить"), UndoAsync), Action(T("Redo", "Повторить"), RedoAsync)));
-        panel.Children.Add(new ScrollViewer { Content = changesBody, MaxHeight = 400 });
+        panel.Children.Add(new ScrollViewer { Content = changesBody, MaxHeight = 460 });
         return panel;
     }
 
@@ -240,7 +240,28 @@ internal sealed partial class EditorWindow : Window
     private Button Action(string title, Func<Task> command)
     {
         Button button = new() { Content = title, VerticalAlignment = VerticalAlignment.Center };
-        button.Click += (_, _) => WhenReady(command);
+        button.Click += async (_, _) =>
+        {
+            // Modal forms run inside the command that opened them. Their own controls remain usable.
+            if (TopLevel.GetTopLevel(button) is not Window owner || owner == this)
+            {
+                WhenReady(command);
+                return;
+            }
+            button.IsEnabled = false;
+            try
+            {
+                await command();
+            }
+            catch (Exception exception)
+            {
+                await EditorDialogs.MessageWindow(T("Cannot complete action", "Не удалось выполнить действие"), exception.Message).ShowDialog(owner);
+            }
+            finally
+            {
+                button.IsEnabled = true;
+            }
+        };
         return button;
     }
 
@@ -306,6 +327,11 @@ internal sealed partial class EditorWindow : Window
         previewMode.IsEnabled = ready && !playing && document is not null;
         sourceMode.IsEnabled = ready && !playing;
         modTitle.Text = mod is null ? (document?.IsDirty == true ? T("Draft *", "Черновик *") : "") : mod.Name + (document?.IsDirty == true ? " *" : "");
+        EditorDocument[] dirty = UnsavedDocuments();
+        unsavedFields.IsVisible = dirty.Length > 0;
+        unsavedFields.IsEnabled = ready && !playing;
+        unsavedFields.Content = T($"Save all ({dirty.Length})", $"Сохранить всё ({dirty.Length})");
+        ToolTip.SetTip(unsavedFields, string.Join(Environment.NewLine, dirty.Select(item => item.Field.Name)));
         foreach (var (item, available) in menuAvailability)
         {
             item.IsEnabled = ready && available();
@@ -346,7 +372,7 @@ internal sealed partial class EditorWindow : Window
         {
             Func<Task>? action = arguments.Key switch
             {
-                Key.S => SaveCurrentAsync,
+                Key.S => shift ? SaveAllAsync : SaveCurrentAsync,
                 Key.O when assets is not null => OpenFieldPickerAsync,
                 Key.F when showingCode => ShowCodeSearchAsync,
                 Key.Enter when CanApplySource() => ApplySourceAsync,

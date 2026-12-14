@@ -12,17 +12,19 @@ Open **Tools → Field editor** in the launcher with a Classic installation sele
 
 ## Add a character with a conversation
 
-1. Open a field and create or open a writable package. On the **Field** tab, right-click the ground where the character should stand and choose **Add NPC here**. The ground pick supplies the placement and walkmesh triangle.
-2. Give the character a stable package name and a display name. Choose a field model, then its idle, walking and running clips. To reuse a model from another field, load that donor field in the same form. Leave visibility unrestricted for a first test.
-3. Open the new character's **Talk** handler. Give it a line in the package dialogue bank and add the action to say that line. Use a distinct message key for each utterance. The same key carries its translations.
+1. Open a field and right-click a walkable spot on the **Field** tab. Choose **Add NPC here**. You can start in a draft and choose the package later, when saving.
+2. Enter a permanent ID and a display name. Search for the donor field by name or number, select a model by its thumbnail and play its idle, walking and running clips. You can also copy the appearance of an existing actor. Leave visibility unrestricted for a first test. The preview reloads and selects your new character.
+3. In **Properties**, enter the first line under **Talk** and choose **Apply reply**. The editor creates the dialogue key and handler in a single undo step. Edit other languages under **Translations**. Use **Advanced Talk** to add more actions, conditions or a question. Your commands and comments will be available when you reopen the handler.
 4. Save the field with **Ctrl+S**. Start a test with **F5**, approach the new NPC and press the game's **Confirm** control. **Shift+F5** returns to the editor. After moving the NPC or revising its dialogue, **Ctrl+F5** repeats the test from the selected start.
 
 ## Edit an existing event
 
 1. Open `bgroad_3` (226), the corridor outside the training center. Open **Objects**, select `s1`, the first student, and select the movement in its entry handler. The other student, `s2`, has a separate handler and route.
 2. Select the movement destination in the inspector. Drag the target onto the walkmesh or enter its coordinates. With a turn selected you can set the direction or turn the actor toward the player. Select a model or animation instruction to change the value used by the script. **Preview pose** lets you try a model and clip on a live actor.
-3. To add a choice, open the event in **Cutscene**, select the point at which the student should speak and insert the question there. Enter the prompt, the answers and what happens for each answer. **Menu → Edit → Mod changes** lists the edits. **Ctrl+Z** and **Ctrl+Y** undo and redo field edits. In the source editor they undo and redo typing.
-4. Choose **Save field** to write the field contribution. A field script package stores anchored edits under `field-scripts/`. Memoria applies them to the corresponding program in the player's installation. Contributions that touch distinct instructions can share a field. Incompatible anchors or overlapping edits produce a diagnostic naming the package and field.
+3. In **Cutscene**, search for a participant or a line of dialogue. Select a step and choose **Insert action**. Pick the anchor and choose whether to insert before it, replace it or insert after it. Check the surrounding steps and name the scene. **Question** opens a form for the prompt, answers and their actions. Choose the initial answer and the one selected on cancel by name. A diamond (◇) marks paths that depend on game state or a later choice.
+4. To extend an existing question, choose **Add answer** in its inspector. Add an optional reply and actions. You can end the conversation, follow the original first answer or transfer to a different field. For a question with unsupported control flow, open the code.
+5. Under **Menu → Edit → Mod changes**, expand an actor's handler and the specific change to compare original instructions with the authored actions. Use **Go to change** or **Revert change**. Links to other fields in the package open their changes. **Ctrl+Z** and **Ctrl+Y** undo and redo field edits. In the source editor they undo and redo typing.
+6. **Save field** (Ctrl+S) writes the current field. **Save all** (Ctrl+Shift+S) saves every modified field in the package together. The number beside **Save all** counts the unsaved fields. Closing the editor or switching packages lists them before you decide whether to save. A field script package stores anchored edits under `field-scripts/`. Memoria applies them to the corresponding program in the player's installation. Contributions that touch distinct instructions can share a field. Incompatible anchors or overlapping edits produce a diagnostic naming the package and field.
 
 To borrow a model from another field, open the actor's presentation settings in the inspector. Choose its source field, model and animation. You can also choose a battle enemy, adjust its scale and restrict the replacement to a value of a world variable. Switch between the original and modified scene to compare. Use **Copy mod** to make a writable copy when starting from a bundled example.
 
@@ -38,13 +40,17 @@ A standalone Memoria save or an original PC `.ff8` slot can supply a profile's w
 
 To reproduce the first student encounter, create a fresh profile on `bgroad_3`. Set the story to **17**, select **Squall** as party leader and set byte **434** to **16**. For a reproducible starting point, use triangle **186**, coordinates **1234, 76, −242** and direction **192**. Save the profile and run it again to try the other reply. A value of **24** at byte 434 represents a visit after the students' original escape. On that visit both students are already standing in the corridor.
 
-**F5** stages the current draft and starts the game using the selected profile. Click inside the viewport to use game controls. **F11** toggles fullscreen. **Ctrl+F5** repeats from the same start. **Shift+F5** stops the game and returns to your edit. Save the field when you want the changes available outside the editor.
+**F5** stages all open fields in an isolated copy and starts the game using the selected profile. Click inside the viewport to use game controls. **F11** toggles fullscreen. **Ctrl+F5** repeats from the same start. **Shift+F5** stops the game and returns to your edit. Use **Save all** before distributing a multi-field event.
 
 Open the arrow next to **Test** and choose **Test dialogue language** to try the package's translated lines. For example, choose **Русский** to play Russian mod dialogue on an English field script. Repeating the test remembers the chosen dialogue language along with its starting state.
 
 ## Give the mod its own state
 
 Under **Mod changes → Add**, choose **Declare a variable**. Give it a name, an initial value and a scope. Choose **World** for progress shared between fields or **Field instance** for state used during a visit. The package ID namespaces both scopes, so two packages may both declare `rescueStage`. Keep the ID stable when distributing updates.
+
+Use **Add state** to label values such as “Invited”, “Accepted” and “Reward received”. In a scene, **Set variable** assigns a value and **Condition** provides two branches. Both forms let you select a state by name. Under **Cutscene → ⋯ → Variables**, expand the read and write counts to locate references. Reuse an existing world variable when declaring it on another field.
+
+**Transfer** searches by location or number. Choose a point on the destination walkmesh, select a floor when several overlap and drag the ring to turn the arrival arrow. Check event-dependent locks in play. **Battle** searches by enemy name, model or formation number. Add separate actions for victory, defeat and retreat. A defeat branch runs only when the game returns to the field. For a reward, put **Give card** inside the victory branch. Choose **Give only once** and give the receipt flag a unique name. Use the same flag for a later retry. The flag changes only after a successful handover.
 
 Use **Set a variable on entry** for a handler assignment or **Run this action conditionally** to test a value before a selected action. To work through a cross-field example, open the bundled **Training Center Rescue** package. Follow the first student's request in `bgroad_3`, then open `bgmon_6` (219) for the encounter and card handover. The package keeps its translations beside its event changes. It is disabled by default for ordinary play.
 

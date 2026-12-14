@@ -12,6 +12,10 @@
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
+    <Compile Include="../Memoria.FF8.App/ModelPreviewRenderer.cs" Link="ModelPreviewRenderer.cs" />
+    <Compile Include="../Memoria.FF8.App/FieldModelAuthorPreview.cs" Link="FieldModelAuthorPreview.cs" />
+    <Compile Include="../Memoria.FF8.App/GameUi/ModelPreviewCamera.cs" Link="ModelPreviewCamera.cs" />
+    <ProjectReference Include="../Memoria.FF8.Rendering/Memoria.FF8.Rendering.csproj" />
     <ProjectReference Include="../Memoria.FF8.Assets/Memoria.FF8.Assets.csproj" />
     <ProjectReference Include="../Memoria.FF8.Events/Memoria.FF8.Events.csproj" />
     <ProjectReference Include="../Memoria.FF8.Mods/Memoria.FF8.Mods.csproj" />

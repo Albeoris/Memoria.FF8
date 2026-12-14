@@ -314,6 +314,64 @@ public sealed class EditorWorkspaceTests
         }
     }
 
+    [Fact]
+    public void SavingMultipleFieldsRejectsConflictingRevisionsBeforePublishingAnyDocument()
+    {
+        using GameAssets assets = InstalledAssets();
+        using TemporaryFolder folder = new();
+        EditorMod mod = EditorMod.Create(folder.Path, "combined-save", "Workshop");
+        EditorDocument first = new(new EditorField(assets, 226), mod);
+        EditorDocument second = new(new EditorField(assets, 219), mod);
+        foreach (EditorDocument field in new[] { first, second })
+        {
+            field.SetDialogueBank("line", new Dictionary<string, string> { ["en"] = field.Field.Name });
+        }
+        EditorDocument.SaveAll([first, second]);
+        foreach (EditorDocument field in new[] { first, second })
+        {
+            Assert.False(field.IsDirty);
+            Assert.Contains(field.Field.Name, new EditorDocument(field.Field, mod).Patch.Dialogue["line"]["en"]);
+            field.SetAuthoredText("line", "en", "Second draft");
+        }
+        EditorDocument concurrent = new(second.Field, mod);
+        concurrent.SetAuthoredText("line", "en", "External edit");
+        concurrent.Save();
+        Assert.Throws<IOException>(() => EditorDocument.SaveAll([first, second]));
+        Assert.True(first.IsDirty);
+        Assert.True(second.IsDirty);
+        Assert.Contains(first.Field.Name, new EditorDocument(first.Field, mod).Patch.Dialogue["line"]["en"]);
+        Assert.Contains("External edit", new EditorDocument(second.Field, mod).Patch.Dialogue["line"]["en"]);
+    }
+
+    [Fact]
+    public async Task NestedFormsUndoTogetherAndCancellationPreservesRedo()
+    {
+        using GameAssets assets = InstalledAssets();
+        EditorDocument field = new(Corridor(assets), null);
+        Task<bool> EditBoth() => field.EditFormAsync(async () =>
+        {
+            field.SetDialogueBank("prompt", new Dictionary<string, string> { ["en"] = "Ready?" });
+            return await field.EditFormAsync(() =>
+            {
+                field.SetDialogueBank("answer", new Dictionary<string, string> { ["en"] = "Go." });
+                return Task.FromResult(true);
+            });
+        });
+        Assert.True(await EditBoth());
+        Assert.Equal(2, field.Patch.Dialogue.Count);
+        field.Undo();
+        Assert.False(field.IsDirty);
+        Assert.False(await field.EditFormAsync(async () =>
+        {
+            await EditBoth();
+            return false;
+        }));
+        Assert.False(field.IsDirty);
+        Assert.True(field.CanRedo);
+        field.Redo();
+        Assert.Equal(2, field.Patch.Dialogue.Count);
+    }
+
     private static GameAssets InstalledAssets()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");

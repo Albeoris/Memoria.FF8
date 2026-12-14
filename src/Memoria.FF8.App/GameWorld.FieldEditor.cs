@@ -30,7 +30,10 @@ internal sealed partial class GameWorld
             {
                 Package = binding?.Package,
                 Name = binding?.Name,
-                DisplayName = binding?.DisplayName
+                DisplayName = binding?.DisplayName,
+                IdleAnimation = actor.NativeBaseAnimationVersion == 1 ? actor.BaseAnimationId : null,
+                WalkAnimation = actor.NativeBaseAnimationVersion == 1 ? actor.WalkAnimationId : null,
+                RunAnimation = actor.NativeBaseAnimationVersion == 1 ? actor.RunAnimationId : null
             };
         }).ToArray();
         FieldEditorModel[] models = field.Models.Select((model, index) => new FieldEditorModel(index, model.Name, model.Animations.Select(animation => animation.Frames.Count).ToArray())).ToArray();

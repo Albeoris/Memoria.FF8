@@ -1,0 +1,205 @@
+using System.Globalization;
+using Avalonia.Controls;
+using Memoria.FF8.Mods;
+
+namespace Memoria.FieldEditor;
+
+internal sealed partial class EditorWindow
+{
+    private Task ComposeQuestionAsync(EditorDocument selected, TextBox body)
+    {
+        Window owner = (Window?)TopLevel.GetTopLevel(body) ?? this;
+        return QuestionFormAsync(selected, owner, null, source => InsertSceneBlock(body, source));
+    }
+
+    private async Task EditQuestionBlockAsync(EditorDocument selected, EditorScene scene, FieldScriptEdit edit, EditorQuestionBlock block)
+    {
+        EnsureVisualEdit();
+        if (await QuestionFormAsync(selected, this, block, Apply))
+        {
+            sceneBranches.Remove((selected.Field.Id, scene.Key));
+            await DraftChangedAsync();
+        }
+
+        void Apply(string source)
+        {
+            selected.SetEpisode(scene.Entry, edit.Operation, edit.Expect.Count, edit.Title!, EditorSceneActions.Parse(source), edit, source);
+        }
+    }
+
+    private async Task<bool> QuestionFormAsync(EditorDocument selected, Window owner, EditorQuestionBlock? previous, Action<string> apply)
+    {
+        TextBox prompt = new() { Name = "QuestionPrompt", Text = previous?.Question.Prompt };
+        string suggestedKey = previous?.Question.Key ?? NextKey();
+        TextBox name = new() { Name = "QuestionKey", Text = suggestedKey, IsReadOnly = previous is not null };
+        ComboBox initial = new() { Name = "QuestionInitial", Width = 270 };
+        ComboBox cancel = new() { Name = "QuestionCancel", Width = 270 };
+        TextBlock failure = Copy("");
+        StackPanel choices = new() { Spacing = 12 };
+        List<(TextBox Label, TextBox Body, int? OriginalLine)> responses = [];
+        if (previous is null)
+        {
+            AddAnswer();
+            AddAnswer();
+            cancel.SelectedIndex = 1;
+        }
+        else
+        {
+            foreach (EditorAnswer answer in previous.Question.Answers)
+            {
+                AddAnswer(answer);
+            }
+            initial.SelectedIndex = previous.Question.Initial;
+            cancel.SelectedIndex = previous.Question.Cancel;
+        }
+        Button add = Action(T("Add answer", "Добавить ответ"), () =>
+        {
+            AddAnswer();
+            return Task.CompletedTask;
+        });
+        StackPanel form = EditorDialogs.FormColumn(Labeled(T("Question", "Вопрос"), prompt), choices, add,
+            Row(Labeled(T("Initially selected", "Выбран по умолчанию"), initial), Labeled(T("On cancel", "При отмене"), cancel)),
+            new Expander { Header = T("Dialogue key", "Ключ реплики"), Content = name }, failure);
+        form.Width = 640;
+        return await selected.EditFormAsync(() => EditorDialogs.FormAsync(owner, text, T("Question and answers", "Вопрос и ответы"), form, Commit));
+
+        string NextKey()
+        {
+            int sequence = 1;
+            string key;
+            do
+            {
+                key = "question_" + (sequence++).ToString(CultureInfo.InvariantCulture);
+            }
+            while (selected.Patch.Dialogue.ContainsKey(key));
+            return key;
+        }
+
+        void RefreshOptions(int removed = -1)
+        {
+            int first = initial.SelectedIndex;
+            int back = cancel.SelectedIndex;
+            string[] names = responses.Select(item => string.IsNullOrWhiteSpace(item.Label.Text) ? T("Untitled answer", "Ответ без названия") : item.Label.Text.Trim()).ToArray();
+            initial.ItemsSource = names;
+            cancel.ItemsSource = names;
+            initial.SelectedIndex = Adjust(first, 0);
+            cancel.SelectedIndex = Adjust(back, responses.Count - 1);
+
+            int Adjust(int index, int fallback) => index < 0 || index == removed ? fallback : removed >= 0 && removed < index ? index - 1 : index;
+        }
+
+        void AddAnswer(EditorAnswer? answer = null)
+        {
+            TextBox label = new() { Name = "QuestionAnswerLabel", Text = answer?.Label, Width = 430, Watermark = T("Answer text", "Текст ответа") };
+            TextBox actions = ActionTextEditor(answer?.Source ?? "");
+            actions.CaretIndex = actions.Text?.Length ?? 0;
+            actions.Name = "QuestionAnswerActions";
+            responses.Add((label, actions, answer is null ? null : responses.Count + 1));
+            label.TextChanged += (_, _) => RefreshOptions();
+            Button remove = Action(T("Remove", "Удалить"), () =>
+            {
+                if (responses.Count <= 2)
+                {
+                    failure.Text = T("Keep at least two answers.", "Оставьте не менее двух ответов.");
+                    return Task.CompletedTask;
+                }
+                int index = responses.FindIndex(item => item.Label == label);
+                responses.RemoveAt(index);
+                choices.Children.RemoveAt(index);
+                RefreshOptions(index);
+                failure.Text = "";
+                return Task.CompletedTask;
+            });
+            choices.Children.Add(EditorDialogs.FormColumn(Row(label, remove), BranchActions(selected, actions)));
+            RefreshOptions();
+        }
+
+        bool Commit()
+        {
+            try
+            {
+                EditorAnswer[] answers = responses.Select(item => new EditorAnswer(item.Label.Text ?? "", item.Body.Text ?? "")).ToArray();
+                string key = name.Text?.Trim() ?? "";
+                if (previous is null && key == suggestedKey && selected.Patch.Dialogue.ContainsKey(key))
+                {
+                    key = NextKey();
+                }
+                EditorSceneQuestion question = new(key, prompt.Text ?? "", answers, initial.SelectedIndex, cancel.SelectedIndex);
+                string source = previous is null ? question.Compose() : previous.Replace(question);
+                Dictionary<string, string> translations = new(StringComparer.OrdinalIgnoreCase);
+                if (previous is null && selected.Patch.Dialogue.ContainsKey(question.Key))
+                {
+                    throw new InvalidDataException(T("This dialogue key is already in use. Choose a different key.", "Этот ключ реплики уже занят. Выберите другой ключ."));
+                }
+                if (previous is not null)
+                {
+                    translations = new(selected.Patch.Dialogue[question.Key], StringComparer.OrdinalIgnoreCase);
+                    if (responses.Count != previous.Question.Answers.Count || responses.Any(item => item.OriginalLine is null))
+                    {
+                        foreach ((string locale, string value) in translations.ToArray())
+                        {
+                            string[] lines = value.Replace("{End}", "", StringComparison.Ordinal).Replace("{Line}", "\n", StringComparison.Ordinal).ReplaceLineEndings("\n").Split('\n');
+                            if (lines.Length == previous.Question.Answers.Count + 1)
+                            {
+                                translations[locale] = string.Join("{Line}", responses.Select(item => item.OriginalLine is int line ? lines[line] : item.Label.Text!.Trim()).Prepend(lines[0]));
+                            }
+                        }
+                    }
+                }
+                string language = selected.Field.Language == "jp" ? "ja" : selected.Field.Language;
+                translations[language] = question.Message;
+                selected.SetDialogueBank(question.Key, translations);
+                apply(source);
+                return true;
+            }
+            catch (Exception exception) when (exception is InvalidDataException or ArgumentException or OverflowException)
+            {
+                failure.Text = exception.Message;
+                return false;
+            }
+        }
+    }
+
+    private string[] BranchTitles(EditorDocument selected, string source)
+    {
+        string[][] lines = EditorChoicePath.Lines(source);
+        int ask = Array.FindIndex(lines, words => words[0] == "ask");
+        string[] options = ask >= 0 ? AuthoredOptions(selected, lines[ask]).ToArray() : [];
+        EditorChoicePath path = EditorChoicePath.Trace(lines, ask, null);
+        return lines.Select((words, index) => AuthoredActionTitle(selected, words, index, path, options)).ToArray();
+    }
+
+    private Control BranchActions(EditorDocument selected, TextBox body)
+    {
+        StackPanel preview = new() { Spacing = 3 };
+        body.IsVisible = false;
+        CheckBox code = new() { Content = T("Show commands", "Показать команды") };
+        code.IsCheckedChanged += (_, _) => body.IsVisible = code.IsChecked == true;
+        body.TextChanged += (_, _) => Refresh();
+        Refresh();
+        return EditorDialogs.FormColumn(preview, BuildActionPalette(selected, body), code, body);
+
+        void Refresh()
+        {
+            preview.Children.Clear();
+            string source = body.Text ?? "";
+            try
+            {
+                _ = EditorSceneActions.Parse(source);
+                string[] titles = BranchTitles(selected, source);
+                foreach (string title in titles)
+                {
+                    preview.Children.Add(Copy("• " + title));
+                }
+                if (titles.Length == 0)
+                {
+                    preview.Children.Add(Copy(T("No actions yet", "Действия пока не добавлены")));
+                }
+            }
+            catch (Exception exception) when (exception is InvalidDataException or ArgumentException)
+            {
+                preview.Children.Add(Copy(exception.Message));
+            }
+        }
+    }
+}

@@ -193,7 +193,7 @@ public sealed class EditorDesktopTests
                     await Until(() => !window.IsVisible || window.OwnedWindows.Any(dialog => dialog.IsVisible && dialog.Title == "Несохранённые правки"));
                     if (window.OwnedWindows.FirstOrDefault(dialog => dialog.IsVisible && dialog.Title == "Несохранённые правки") is { } discard)
                     {
-                        Click(ButtonNamed(discard, "Сбросить черновик"));
+                        Click(ButtonNamed(discard, "Не сохранять"));
                     }
                     await Until(() => !window.IsVisible);
                     Trace("closed");

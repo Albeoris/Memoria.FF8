@@ -19,7 +19,7 @@ internal sealed partial class EditorWindow
             inspectorBody.IsEnabled = !playing;
             return;
         }
-        if (document is { } authored && authoredSelection is { } selection && authored.Mod?.Id == selection.Package && authored.Npcs.FirstOrDefault(actor => actor.Name == selection.Name) is { } npc)
+        if (SelectedNpc is { } npc)
         {
             inspectorBody.Children.Add(BuildNpcInspector(npc));
             inspectorBody.IsEnabled = !playing;
@@ -317,7 +317,7 @@ internal sealed partial class EditorWindow
         return content;
     }
 
-    private Task EditAuthoredDialogueAsync() => EditAuthoredDialogueAsync(null);
+    private Task EditAuthoredDialogueAsync() => document is { } selected ? OpenDialogueBankAsync(selected) : Task.CompletedTask;
 
     private async Task EditAuthoredDialogueAsync(string? key)
     {
@@ -400,63 +400,6 @@ internal sealed partial class EditorWindow
         }
     }
 
-    private void RefreshChanges()
-    {
-        changesBody.Children.Clear();
-        if (document is not { } selected)
-        {
-            return;
-        }
-        IReadOnlyList<EditorChange> changes = selected.ReadChanges();
-        foreach (EditorChange change in changes)
-        {
-            EditorHandler? owner = selected.Field.Handlers.FirstOrDefault(candidate => candidate.Pointer.Index == change.ScriptPointer);
-            string label = ChangeName(change);
-            if (owner is not null)
-            {
-                label += $" · {selected.Field.ObjectName(owner.ObjectId, text)}";
-            }
-            bool after = change.Edits.Any(edit => edit.Expect.Count == 0 && edit.Actions.Any(action => action.Opcode == "AASK"));
-            Button choose = Action(label, () => SelectChangeAsync(owner, change.Site, after));
-            choose.Content = new TextBlock { Text = label, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-            choose.HorizontalContentAlignment = HorizontalAlignment.Left;
-            choose.HorizontalAlignment = HorizontalAlignment.Stretch;
-            if (site is not null && site == change.Site && questionAfter == after)
-            {
-                choose.Foreground = Accent;
-            }
-            Button remove = Action(T("Remove", "Убрать"), async () =>
-            {
-                EnsureVisualEdit();
-                selected.Remove(change);
-                if (site == change.Site && after)
-                {
-                    questionAfter = false;
-                }
-                await DraftChangedAsync();
-            });
-            Grid row = new() { ColumnDefinitions = new ColumnDefinitions("*,8,Auto") };
-            AddToGrid(row, choose, 0, 0);
-            AddToGrid(row, remove, 2, 0);
-            changesBody.Children.Add(row);
-        }
-        foreach (FieldScriptVariableDeclaration variable in selected.Patch.Variables)
-        {
-            changesBody.Children.Add(Row(Action($"{VariableName(variable)} = {variable.Initial}", () => EditVariableAsync(variable)), Action(T("Remove", "Убрать"), async () =>
-            {
-                EnsureVisualEdit();
-                selected.RemoveVariable(variable);
-                await DraftChangedAsync();
-            })));
-        }
-        AppendPresentationChanges(selected);
-        AppendDecorationChanges(selected);
-        if (changesBody.Children.Count == 0)
-        {
-            changesBody.Children.Add(Copy(T("Change an action's properties or add an edit.", "Измените свойства действия или добавьте правку.")));
-        }
-    }
-
     private string ChangeName(EditorChange change)
     {
         HashSet<string> opcodes = change.Edits.SelectMany(edit => edit.Actions).Select(action => action.Opcode).OfType<string>().ToHashSet(StringComparer.Ordinal);
@@ -514,6 +457,8 @@ internal sealed partial class EditorWindow
 
     private async Task SelectChangeAsync(EditorHandler? owner, EditorSite? target, bool after = false)
     {
+        ClearDecorationSelection();
+        authoredSelection = null;
         handler = owner;
         site = target;
         questionAfter = target is not null && after;
@@ -540,6 +485,15 @@ internal sealed partial class EditorWindow
         _ => T("Action", "Действие")
     };
 
+    internal static IEnumerable<EditorSite> ChangeTargets(IEnumerable<EditorSite> sites, int pointer, EditorSiteKind kind, EditorSite? current)
+    {
+        if (current?.ScriptPointer == pointer && current.Kind == kind)
+        {
+            return [current];
+        }
+        return sites.Where(candidate => candidate.ScriptPointer == pointer && candidate.Kind == kind);
+    }
+
     private async Task AddChangeAsync()
     {
         EnsureVisualEdit();
@@ -552,9 +506,9 @@ internal sealed partial class EditorWindow
         {
             choices.Add((T("Run this action conditionally", "Выполнять действие по условию"), () => ApplyVariableAsync(true)));
         }
-        if (selected.Field.Sites.FirstOrDefault(candidate => candidate.ScriptPointer == owner.Pointer.Index && candidate.Kind == EditorSiteKind.Turn) is { } turn)
+        foreach (EditorSite turn in ChangeTargets(selected.Field.Sites, owner.Pointer.Index, EditorSiteKind.Turn, site))
         {
-            choices.Add((T("Face the player", "Повернуться к игроку"), async () =>
+            choices.Add(($"{T("Face the player", "Повернуться к игроку")} · {TargetContext(turn)}", async () =>
             {
                 selected.TurnToPlayer(turn, Math.Clamp(selected.TurnFrames(turn), 1, byte.MaxValue));
                 site = turn;
@@ -570,9 +524,22 @@ internal sealed partial class EditorWindow
         {
             choices.Insert(0, (T("Ask a question after this action", "Задать вопрос после действия"), () => EditQuestionAsync(target, after: true)));
         }
-        foreach (EditorSite candidate in selected.Field.Sites.Where(candidate => candidate.ScriptPointer == owner.Pointer.Index && candidate.Kind is EditorSiteKind.Move or EditorSiteKind.Place or EditorSiteKind.Model or EditorSiteKind.Animation).GroupBy(candidate => candidate.Kind).Select(group => group.First()))
+        foreach (EditorSiteKind kind in new[] { EditorSiteKind.Move, EditorSiteKind.Place, EditorSiteKind.Model, EditorSiteKind.Animation })
         {
-            choices.Add((SiteName(candidate.Kind), () => SelectChangeAsync(owner, candidate)));
+            foreach (EditorSite candidate in ChangeTargets(selected.Field.Sites, owner.Pointer.Index, kind, site))
+            {
+                choices.Add(($"{SiteName(kind)} · {TargetContext(candidate)}", () => SelectChangeAsync(owner, candidate)));
+            }
+        }
+
+        string TargetContext(EditorSite target)
+        {
+            string values = string.Join(", ", target.Arguments.Select((_, index) => selected.Value(target, index)));
+            if (values.Length == 0)
+            {
+                values = selected.Parameter(target).ToString(CultureInfo.InvariantCulture);
+            }
+            return $"{target.Operation} ({values})";
         }
         ComboBox picker = new() { ItemsSource = choices.Select(choice => choice.Title).ToArray(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         if (await EditorDialogs.FormAsync(this, text, T("Add a mod change", "Добавить правку мода"), EditorDialogs.FormColumn(picker), () => picker.SelectedIndex >= 0))
@@ -586,54 +553,35 @@ internal sealed partial class EditorWindow
     private async Task EditVariableAsync(FieldScriptVariableDeclaration? existing)
     {
         EnsureVisualEdit();
-        EditorDocument selected = document!;
-        TextBox name = new() { Name = "VariableName", Text = existing?.Name ?? "", IsReadOnly = existing is not null };
-        ComboBox scope = new() { Name = "VariableScope", ItemsSource = new[] { T("Field instance", "Экземпляр поля"), T("World", "Мир") }, SelectedIndex = existing?.Scope == FieldScriptVariableScope.Global ? 1 : 0, IsEnabled = existing is null };
-        TextBox initial = IntegerBox(existing?.Initial ?? 0);
-        initial.Name = "VariableInitial";
-        StackPanel form = EditorDialogs.FormColumn(Labeled(T("Name", "Имя"), name), Labeled(T("Scope", "Область"), scope), Labeled(T("Initial value", "Начальное значение"), initial));
-        if (await EditorDialogs.FormAsync(this, text, T("Named variable", "Именованная переменная"), form, () => !string.IsNullOrWhiteSpace(name.Text)))
-        {
-            string key = name.Text!.Trim();
-            if (!FieldScriptVariableState.ValidName(key))
-            {
-                throw new ArgumentException(T("Start with a letter and use ASCII letters, digits or underscores for the variable name.", "Начните имя переменной с латинской буквы. Допускаются латинские буквы, цифры и подчёркивания."));
-            }
-            selected.Declare(new(key, scope.SelectedIndex == 1 ? FieldScriptVariableScope.Global : FieldScriptVariableScope.Field, RequiredInt(initial.Text, int.MinValue, int.MaxValue)));
-            await DraftChangedAsync();
-        }
+        await EditDeclarationAsync(this, document!, existing);
     }
 
     private async Task ApplyVariableAsync(bool guard)
     {
         EnsureVisualEdit();
         EditorDocument selected = document!;
-        if (selected.Patch.Variables.Count == 0)
+        if (await selected.EditFormAsync(Edit))
         {
-            await EditVariableAsync(null);
+            await DraftChangedAsync();
         }
-        FieldScriptVariableDeclaration[] declarations = selected.Patch.Variables.ToArray();
-        if (declarations.Length == 0)
+
+        async Task<bool> Edit()
         {
-            return;
-        }
-        ComboBox variable = new() { ItemsSource = declarations.Select(VariableName).ToArray(), SelectedIndex = 0 };
-        TextBox value = IntegerBox(0);
-        StackPanel form = EditorDialogs.FormColumn(Labeled(T("Variable", "Переменная"), variable), Labeled(guard ? T("Runs when equal to", "Выполнять при значении") : T("Assigned value", "Присвоить значение"), value));
-        if (await EditorDialogs.FormAsync(this, text, guard ? T("Action condition", "Условие действия") : T("Variable assignment", "Присваивание переменной"), form, () => variable.SelectedIndex >= 0))
-        {
-            FieldScriptVariableDeclaration declaration = declarations[variable.SelectedIndex];
-            FieldScriptVariableRef reference = new(declaration.Scope, declaration.Name);
-            int operand = RequiredInt(value.Text, -0x800000, 0x7FFFFF);
+            var picker = VariablePicker(selected, guard ? T("Runs when equal to", "Выполнять при значении") : T("Assigned value", "Присвоить значение"));
+            if (!await EditorDialogs.FormAsync(this, text, guard ? T("Action condition", "Условие действия") : T("Variable assignment", "Присваивание переменной"), picker.Form, picker.Validate))
+            {
+                return false;
+            }
+            FieldScriptVariableRef reference = new(picker.Current().Scope, picker.Current().Name);
             if (guard && site is { } target)
             {
-                selected.Guard(target, reference, operand);
+                selected.Guard(target, reference, picker.Value());
             }
             else if (!guard && handler is { } owner)
             {
-                selected.Assign(owner, reference, operand);
+                selected.Assign(owner, reference, picker.Value());
             }
-            await DraftChangedAsync();
+            return true;
         }
     }
 

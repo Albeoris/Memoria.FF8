@@ -10,13 +10,13 @@ In the package, declare a **World** variable called `rescueStage` with initial v
 
 ## Write the invitation and its branches
 
-1. In the corridor's dialogue bank, create keys for the invitation, question, acceptance and refusal. In the question put the prompt on its first line, acceptance on the second and refusal on the third. Fill in the language versions in the same order. Keep the same keys when revising the wording.
-2. Select the arrival action in the student's handler. Choose **Insert action** and set the insertion point relative to the selected action. In the scene composer you can insert commands using the palette or type their text. The following fragment selects between two answers. The four numbers after the question key mean first option, last option, initial cursor and cancel option.
+1. In the corridor's dialogue bank, create keys for the invitation, acceptance and refusal. Select the arrival action in the student's handler and choose where to insert the invitation. In the scene composer add the invitation, then choose **Question…**. Enter the prompt and name the answers **Help** and **Decline**. Under **Help**, add the acceptance line and set the World variable `rescueStage` to 2. Under **Decline**, add the refusal line and set it to 1. Select **Help** as the initial answer and **Decline** for cancellation.
+2. Expand **Dialogue key** to name the question `question`. Confirm the form to generate the branches. Translate the question in the dialogue bank, keeping the prompt on the first line and the two answers in the same order. The following equivalent example uses short labels for readability.
 
    ```text
    say invitation
    ask question 1 2 1 2
-   if-result eq 1 decline
+   if-result eq 0 decline
    say agree
    set global rescueStage 2
    jump endChoice
@@ -26,10 +26,12 @@ In the package, declare a **World** variable called `rescueStage` with initial v
    label endChoice
    ```
 
-   The last argument of `if-result` is the **otherwise** destination. Here an answer of 1 continues to `say agree`. The other answer jumps to `decline`. The same convention applies to the battle and inventory checks below.
+   In the command view, the four numbers after the question key specify the first answer line, last answer line, initial cursor and cancel line. The prompt occupies line 0. **Help** is on line 1 and **Decline** is on line 2. The result counts from the first selectable line, so **Help** returns 0 and **Decline** returns 1. The last argument of `if-result` is the **otherwise** destination. Here **Help** continues to `say agree`. **Decline** and cancellation jump to `decline`. The battle and inventory checks below use the same **otherwise** convention.
 
 3. Give each branch its own movement before it rejoins the handler. For refusal, send the student towards the instructor's exit, hide him on arrival and return player control. For acceptance, have the student start running and request the leader's escort handler. **Continue** lets the two move together. **Wait for return** lets a subsequent action depend on the target reaching its destination. Transfer to field 219 from the escort branch.
 4. Open **Field** to place characters and adjust their movements against the walkmesh. To introduce another participant, right-click the ground and choose **Add NPC here**. A new character can have its own Talk handler even if the donor model belongs to an existing student.
+
+In the Cutscene view, select an answer by name to inspect its actions in script order. Use **Edit question and answers…** to reopen a generated question while its branch structure is intact. A diamond marks checks that need game state or a later choice. The preview includes both possible outcomes of those checks. For an original two-answer question that offers **Add answer**, you can enter an optional opening reply and add actions from the same palette. Choose whether to finish the conversation, continue along the named original route or transfer to a different field. The original options and cancel behaviour stay in place.
 
 ## Stage the clearing and pay once
 

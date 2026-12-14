@@ -3,7 +3,12 @@ using Memoria.FF8.Mods;
 
 namespace Memoria.FieldEditor;
 
-internal sealed record EditorChoiceExtension(string Label, string Reply, int Index);
+internal enum EditorChoiceEnding
+{
+    FinishConversation, ContinueOriginal, Transfer
+}
+
+internal sealed record EditorChoiceExtension(string Label, string Reply, int Index, string Actions = "", EditorChoiceEnding Ending = EditorChoiceEnding.FinishConversation);
 
 internal sealed partial class EditorDocument
 {
@@ -16,51 +21,66 @@ internal sealed partial class EditorDocument
 
     public EditorChoiceExtension? ExtendedChoice(EditorSceneStep step)
     {
-        if (ChoiceAt(step) is not { } shape || ChoiceEdit(step, shape) is null)
-        {
-            return null;
-        }
-        string key = ChoiceKey(step);
-        if (Patch.Dialogue.GetValueOrDefault(key)?.GetValueOrDefault(Field.Language) is not { } options
-            || Patch.Dialogue.GetValueOrDefault(key + "_reply")?.GetValueOrDefault(Field.Language) is not { } reply)
-        {
-            return null;
-        }
-        string label = options.Replace("{End}", "", StringComparison.Ordinal).Split("{Line}", StringSplitOptions.None)[^1];
-        return new(label, reply.Replace("{End}", "", StringComparison.Ordinal).Replace("{Line}", "\n", StringComparison.Ordinal), shape.Last + 1);
+        return ChoiceAt(step) is { } shape ? ReadExtension(step, shape).Extension : null;
     }
 
-    public void ExtendChoice(EditorSceneStep step, string label, string reply)
+    public EditorSceneStep? OriginalQuestion(FieldScriptEdit edit)
+    {
+        if (edit.Expect.Count is not (6 or 8) || edit.Actions.FirstOrDefault()?.Text is not { } key || !key.StartsWith("choice_", StringComparison.Ordinal))
+        {
+            return null;
+        }
+        EditorHandler owner = Field.Handlers[edit.ScriptPointer];
+        int operation = edit.Operation + edit.Expect.Count - 1;
+        EditorSceneStep? step = Field.ReadSceneSteps(owner, edit.Operation - 1, operation).FirstOrDefault(candidate => candidate.Operation == operation && candidate.Kind == EditorSceneStepKind.Choice);
+        return step is not null && ChoiceAt(step) is { } shape && ReadExtension(step, shape).Edit == edit ? step : null;
+    }
+
+    public void ExtendChoice(EditorSceneStep step, string label, string reply, string actions = "", EditorChoiceEnding ending = EditorChoiceEnding.FinishConversation)
     {
         label = label.Trim();
         reply = reply.Trim();
-        if (label.Length == 0 || reply.Length == 0 || label.IndexOfAny(['\r', '\n', '{', '}']) >= 0)
+        actions = actions.Trim();
+        if (label.Length == 0 || label.IndexOfAny(['\r', '\n', '{', '}']) >= 0)
         {
-            throw new InvalidDataException("A new answer requires a one-line label and a reply.");
+            throw new InvalidDataException("A new answer requires a one-line label.");
         }
         if (!HasCurrentVariant || ChoiceAt(step) is not { } shape || ConflictingChoiceEdit(step, shape) is not null)
         {
             throw new InvalidDataException("This question has a different or already edited control flow. Open its code to change the branches.");
         }
         string key = ChoiceKey(step);
-        FieldScriptEdit? previous = ChoiceEdit(step, shape);
+        FieldScriptEdit? previous = ReadExtension(step, shape).Edit;
         Dictionary<string, Dictionary<string, string>> dialogue = CopyDialogue();
         if (previous is null && (dialogue.ContainsKey(key) || dialogue.ContainsKey(key + "_reply")))
         {
             throw new InvalidDataException("This question's generated dialogue keys are already used.");
         }
+        IReadOnlyList<FieldScriptAction> body = EditorSceneActions.Parse(actions);
+        bool transfers = body.LastOrDefault()?.Opcode == "MAPJUMP3";
+        if (ending == EditorChoiceEnding.Transfer && !transfers)
+        {
+            throw new InvalidDataException("Add a field transfer as the last action or choose another ending.");
+        }
+        if (transfers && ending != EditorChoiceEnding.Transfer)
+        {
+            throw new InvalidDataException("The last action transfers to another field. Choose the transfer ending or remove that action.");
+        }
         SetText(dialogue, key, Field.Language, shape.OriginalText + "{Line}" + label + "{End}");
-        SetText(dialogue, key + "_reply", Field.Language, End(reply));
-        FieldScriptEdit extension = Field.Replace(step.Owner.Pointer.Index, shape.Start, step.Operation - shape.Start + 1, ChoiceActions(shape, key)) with { Title = "Add response" };
+        if (reply.Length != 0)
+        {
+            SetText(dialogue, key + "_reply", Field.Language, End(reply.ReplaceLineEndings("{Line}")));
+        }
+        string source = ChoiceHeader(shape, key, reply.Length > 0) + actions + "\n" + ChoiceFooter(shape, key, ending);
+        FieldScriptEdit extension = Field.Replace(step.Owner.Pointer.Index, shape.Start, step.Operation - shape.Start + 1, EditorSceneActions.Parse(source)) with { Title = "Add response", AuthoringSource = source };
         FieldScriptPatch candidate = WithEdits(ActiveEdits.Where(edit => edit != previous).Append(extension).OrderBy(edit => edit.Operation).ToArray()) with { Dialogue = dialogue };
         _ = Compile(candidate);
         Change(candidate);
     }
 
-    private static IReadOnlyList<FieldScriptAction> ChoiceActions(ChoiceShape shape, string key)
+    private static string ChoiceHeader(ChoiceShape shape, string key, bool reply)
     {
         int[] operands = shape.Operands;
-        string original = key + "_original";
         List<FieldScriptAction> actions = [new() { Text = key }, Push(shape.First), Push(shape.Last + 1), Push(operands[4]), Push(operands[5])];
         if (shape.Opcode == "AASK")
         {
@@ -71,18 +91,78 @@ internal sealed partial class EditorDocument
             new() { Opcode = shape.Opcode },
             new() { Opcode = "PSHI_L", Parameter = 0 },
             Push(shape.Last - shape.First + 1), new() { Opcode = "CAL", Parameter = 6 },
-            new() { Opcode = "JPF", Target = original },
-            Push(operands[0]), new() { Text = key + "_reply" }
+            new() { Opcode = "JPF", Target = key + "_original" }
         ]);
-        if (shape.Opcode == "AASK")
+        if (reply)
         {
-            actions.Add(Push(operands[6]));
-            actions.Add(Push(operands[7]));
+            actions.Add(Push(operands[0]));
+            actions.Add(new() { Text = key + "_reply" });
+            if (shape.Opcode == "AASK")
+            {
+                actions.Add(Push(operands[6]));
+                actions.Add(Push(operands[7]));
+            }
+            actions.Add(new() { Opcode = shape.Opcode == "AASK" ? "AMESW" : "MESW" });
         }
-        actions.Add(new() { Opcode = shape.Opcode == "AASK" ? "AMESW" : "MESW" });
-        actions.Add(new() { Opcode = "JMP", Target = "@" + shape.RestoreControl.ToString(CultureInfo.InvariantCulture) });
-        actions.Add(new() { Label = original });
-        return actions;
+        return EditorSceneActions.Format(actions).ReplaceLineEndings("\n") + "\n";
+    }
+
+    private static string ChoiceFooter(ChoiceShape shape, string key, EditorChoiceEnding ending)
+    {
+        // The original comparison reads result zero. Re-enter it with the first answer even if an action changed the result.
+        string continuation = ending switch
+        {
+            EditorChoiceEnding.ContinueOriginal => "push 0\nnative POPI_L 0\n",
+            EditorChoiceEnding.FinishConversation => "jump @" + shape.RestoreControl.ToString(CultureInfo.InvariantCulture) + "\n",
+            EditorChoiceEnding.Transfer => "",
+            _ => throw new ArgumentOutOfRangeException(nameof(ending))
+        };
+        return continuation + "label " + key + "_original";
+    }
+
+    private (FieldScriptEdit? Edit, EditorChoiceExtension? Extension) ReadExtension(EditorSceneStep step, ChoiceShape shape)
+    {
+        string key = ChoiceKey(step);
+        FieldScriptEdit? edit = ActiveEdits.FirstOrDefault(edit => edit.Operation == shape.Start && edit.ScriptPointer == step.Owner.Pointer.Index && edit.Expect.Count == step.Operation - shape.Start + 1);
+        if (edit is null || Patch.Dialogue.GetValueOrDefault(key)?.GetValueOrDefault(Field.Language) is not { } options)
+        {
+            return default;
+        }
+        string source = EditorSceneActions.Format(edit.Actions, edit.AuthoringSource).ReplaceLineEndings("\n");
+        string header = ChoiceHeader(shape, key, true);
+        string reply = "";
+        if (source.StartsWith(header, StringComparison.Ordinal))
+        {
+            if (Patch.Dialogue.GetValueOrDefault(key + "_reply")?.GetValueOrDefault(Field.Language) is not { } text)
+            {
+                return default;
+            }
+            reply = WithoutEnd(text).Replace("{Line}", "\n", StringComparison.Ordinal);
+        }
+        else
+        {
+            header = ChoiceHeader(shape, key, false);
+            if (!source.StartsWith(header, StringComparison.Ordinal))
+            {
+                return default;
+            }
+        }
+        string label = WithoutEnd(options).Split("{Line}", StringSplitOptions.None)[^1];
+        string tail = source[header.Length..];
+        foreach (EditorChoiceEnding ending in Enum.GetValues<EditorChoiceEnding>())
+        {
+            string footer = ChoiceFooter(shape, key, ending);
+            if (tail == footer || tail.EndsWith("\n" + footer, StringComparison.Ordinal))
+            {
+                string actions = tail[..^footer.Length].Trim();
+                if (ending == EditorChoiceEnding.Transfer && EditorSceneActions.Parse(actions).LastOrDefault()?.Opcode != "MAPJUMP3")
+                {
+                    return default;
+                }
+                return (edit, new(label, reply, shape.Last + 1, actions, ending));
+            }
+        }
+        return default;
     }
 
     private ChoiceShape? ChoiceAt(EditorSceneStep step)
@@ -122,15 +202,10 @@ internal sealed partial class EditorDocument
 
     private FieldScriptEdit? ConflictingChoiceEdit(EditorSceneStep step, ChoiceShape shape)
     {
-        FieldScriptEdit? previous = ChoiceEdit(step, shape);
+        FieldScriptEdit? previous = ReadExtension(step, shape).Edit;
         return ActiveEdits.FirstOrDefault(edit => edit != previous && (Covers(edit, step.Start, step.Operation + 4) || Covers(edit, shape.RestoreControl, shape.RestoreControl)));
 
         static bool Covers(FieldScriptEdit edit, int first, int last) => edit.Operation <= last && edit.Operation + Math.Max(1, edit.Expect.Count) > first;
-    }
-
-    private FieldScriptEdit? ChoiceEdit(EditorSceneStep step, ChoiceShape shape)
-    {
-        return ActiveEdits.FirstOrDefault(edit => edit.Operation == shape.Start && edit.ScriptPointer == step.Owner.Pointer.Index && edit.Actions.SequenceEqual(ChoiceActions(shape, ChoiceKey(step))));
     }
 
     private static string ChoiceKey(EditorSceneStep step) => FormattableString.Invariant($"choice_{step.Owner.Pointer.Index}_{step.Operation}");

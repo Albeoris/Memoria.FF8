@@ -12,6 +12,25 @@ internal sealed partial class EditorWindow
 {
     private static readonly string[] SceneLanguages = ["en", "de", "fr", "es", "it", "ja", "ru"];
 
+    internal enum InsertionMode
+    {
+        Before,
+        Replace,
+        After,
+        Custom
+    }
+
+    internal static (int Operation, int Count) SceneSpan(EditorSceneStep step, InsertionMode mode)
+    {
+        return mode switch
+        {
+            InsertionMode.Before => (step.Start, 0),
+            InsertionMode.Replace => (step.Start, step.Operation - step.Start + 1),
+            InsertionMode.After => (step.Operation + 1, 0),
+            _ => throw new ArgumentOutOfRangeException(nameof(mode))
+        };
+    }
+
     private async Task ComposeEpisodeAsync(EditorDocument selected, EditorHandler owner, EditorSceneStep? seed, FieldScriptEdit? previous = null)
     {
         EnsureVisualEdit();
@@ -22,25 +41,44 @@ internal sealed partial class EditorWindow
         TextBox span = IntegerBox(previous?.Expect.Count ?? 0);
         operation.Name = "SceneAnchor";
         span.Name = "SceneSpan";
-        ComboBox anchor = new() { ItemsSource = anchors.Select(SceneStepTitle).ToArray() };
+        string Describe(EditorSceneStep step)
+        {
+            string detail = step.Message is int id ? " · " + ShortLine(ReadOriginalMessage(selected, id), 42) : "";
+            return $"{step.Start} · {SceneStepTitle(step)}{detail}";
+        }
+
+        int start = previous?.Operation ?? seed?.Start ?? anchors.FirstOrDefault()?.Start ?? -1;
+        int initial = Array.FindIndex(anchors, step => step.Start == start);
+        ComboBox anchor = new() { Name = "SceneAnchorAction", ItemsSource = anchors.Select(Describe).ToArray(), SelectedIndex = initial, MaxWidth = 540 };
+        InsertionMode initialMode = initial < 0 ? InsertionMode.Custom : previous is null || previous.Expect.Count == 0 ? InsertionMode.Before
+            : previous.Expect.Count == SceneSpan(anchors[initial], InsertionMode.Replace).Count ? InsertionMode.Replace : InsertionMode.Custom;
+        ComboBox mode = new()
+        {
+            Name = "SceneInsertionMode",
+            ItemsSource = new[] { T("Before this action", "Перед действием"), T("Replace this action", "Заменить действие"), T("After this action", "После действия"), T("Custom range", "Свой диапазон") },
+            SelectedIndex = (int)initialMode
+        };
+        TextBlock preview = Copy("", Accent);
+        StackPanel address = Row(Labeled(T("Original operation", "Исходная операция"), operation), Labeled(T("Replace words (0 inserts)", "Заменить слов (0 — вставить)"), span));
         anchor.SelectionChanged += (_, _) =>
         {
-            if (anchor.SelectedIndex >= 0)
+            if (mode.SelectedIndex == (int)InsertionMode.Custom)
             {
-                operation.Text = anchors[anchor.SelectedIndex].Start.ToString(CultureInfo.InvariantCulture);
+                mode.SelectedIndex = (int)InsertionMode.Before;
             }
+            RefreshTarget();
         };
+        mode.SelectionChanged += (_, _) => RefreshTarget();
+        operation.TextChanged += (_, _) => PreviewTarget();
+        span.TextChanged += (_, _) => PreviewTarget();
+        RefreshTarget();
         TextBox body = ActionTextEditor(previous is null ? "" : EditorSceneActions.Format(previous.Actions, previous.AuthoringSource));
         body.Name = "SceneActions";
         TextBlock failure = Copy("");
         int committedAnchor = 0;
-        StackPanel form = EditorDialogs.FormColumn(Labeled(T("Scene name", "Название сцены"), title), Labeled(T("Native anchor", "Действие-привязка"), anchor), Row(Labeled(T("Original operation", "Исходная операция"), operation), Labeled(T("Replace words (0 inserts)", "Заменить слов (0 — вставить)"), span)), BuildActionPalette(selected, body), body, failure);
-        if (seed is not null)
-        {
-            form.Children.Insert(3, Row(Action(T("Before this action", "Перед действием"), () => SelectSpanAsync(seed.Start, 0)), Action(T("Replace this action", "Заменить действие"), () => SelectSpanAsync(seed.Start, seed.Operation - seed.Start + 1)), Action(T("After this action", "После действия"), () => SelectSpanAsync(seed.Operation + 1, 0))));
-        }
+        StackPanel form = EditorDialogs.FormColumn(Labeled(T("Scene name", "Название сцены"), title), Labeled(T("Native anchor", "Действие-привязка"), anchor), mode, address, preview, BuildActionPalette(selected, body), body, failure);
         form.Children.Add(new Expander { Header = T("Scene command reference", "Справочник команд сцены"), Content = Copy(EditorSceneActions.Reference) });
-        if (await EditorDialogs.FormAsync(this, text, previous is null ? T("Compose a scene", "Собрать сцену") : T("Edit a scene contribution", "Изменить вклад сцены"), form, Commit))
+        if (await selected.EditFormAsync(() => EditorDialogs.FormAsync(this, text, previous is null ? T("Compose a scene", "Собрать сцену") : T("Edit a scene contribution", "Изменить вклад сцены"), form, Commit)))
         {
             await DraftChangedAsync();
             if (CurrentWorkspace == EditorWorkspaceMode.Cutscene)
@@ -57,17 +95,41 @@ internal sealed partial class EditorWindow
             }
         }
 
-        Task SelectSpanAsync(int pc, int count)
+        void RefreshTarget()
         {
-            operation.Text = pc.ToString(CultureInfo.InvariantCulture);
-            span.Text = count.ToString(CultureInfo.InvariantCulture);
-            return Task.CompletedTask;
+            address.IsVisible = mode.SelectedIndex == (int)InsertionMode.Custom;
+            if (!address.IsVisible && anchor.SelectedIndex >= 0 && mode.SelectedIndex >= 0)
+            {
+                (int pc, int count) = SceneSpan(anchors[anchor.SelectedIndex], (InsertionMode)mode.SelectedIndex);
+                operation.Text = pc.ToString(CultureInfo.InvariantCulture);
+                span.Text = count.ToString(CultureInfo.InvariantCulture);
+            }
+            PreviewTarget();
+        }
+
+        void PreviewTarget()
+        {
+            if (!int.TryParse(operation.Text, out int pc) || !int.TryParse(span.Text, out int count) || !selected.Field.IsAuthoringSpan(owner, pc, count))
+            {
+                preview.Text = T("Choose a range inside this handler.", "Выберите диапазон внутри обработчика.");
+                return;
+            }
+            string range = count == 0 ? T($"Insert at {pc}", $"Вставка в {pc}") : T($"Replace {pc}–{pc + count - 1}", $"Замена {pc}–{pc + count - 1}");
+            EditorSceneStep? before = steps.LastOrDefault(step => step.Operation < pc);
+            EditorSceneStep? after = steps.FirstOrDefault(step => step.Operation >= pc + count);
+            string affected = count > 0 ? string.Join(", ", steps.Where(step => step.Operation >= pc && step.Start < pc + count).Select(Describe).Take(3)) : "";
+            preview.Text = string.Join(Environment.NewLine, new[] { before is null ? null : Describe(before), $"→ {range} {affected}", after is null ? null : Describe(after) }.OfType<string>());
         }
 
         bool Commit()
         {
             try
             {
+                if (mode.SelectedIndex != (int)InsertionMode.Custom && anchor.SelectedIndex < 0)
+                {
+                    failure.Text = T("Select an action first.", "Выберите действие.");
+                    return false;
+                }
                 string source = body.Text ?? "";
                 committedAnchor = RequiredInt(operation.Text, 0, ushort.MaxValue);
                 selected.SetEpisode(owner, committedAnchor, RequiredInt(span.Text, 0, 4096), title.Text ?? "", EditorSceneActions.Parse(source), previous, source);
@@ -83,12 +145,39 @@ internal sealed partial class EditorWindow
 
     private Control BuildActionPalette(EditorDocument selected, TextBox body)
     {
-        return Row(Action(T("Insert action…", "Добавить действие…"), () => AppendSceneActionAsync(selected, body)), Action(T("New dialogue key…", "Новый ключ реплики…"), () => ShowDialogueBankAsync(selected, null, (Window?)TopLevel.GetTopLevel(body) ?? this)));
+        WrapPanel palette = new() { MaxWidth = 610 };
+        Add(T("Insert action…", "Добавить действие…"), () => AppendSceneActionAsync(selected, body));
+        Add(T("New dialogue key…", "Новый ключ реплики…"), () => ShowDialogueBankAsync(selected, null, (Window?)TopLevel.GetTopLevel(palette) ?? this));
+        Add(T("Question…", "Вопрос…"), () => ComposeQuestionAsync(selected, body));
+        Add(T("Set variable…", "Задать переменную…"), () => ComposeVariableAsync(selected, body, false));
+        Add(T("Condition…", "Условие…"), () => ComposeVariableAsync(selected, body, true));
+        Add(T("Transfer…", "Переход…"), () => ComposeTransferAsync(selected, body));
+        Add(T("Battle…", "Бой…"), () => ComposeBattleAsync(selected, body));
+        Add(T("Give card…", "Выдать карту…"), () => ComposeCardAsync(selected, body));
+        return palette;
+
+        void Add(string title, Func<Task> command)
+        {
+            Button button = Action(title, command);
+            button.Margin = new Thickness(0, 0, 5, 5);
+            palette.Children.Add(button);
+        }
+    }
+
+    private static void InsertSceneBlock(TextBox body, string block)
+    {
+        string before = body.Text ?? "";
+        int cursor = body.CaretIndex;
+        int newline = cursor < before.Length ? before.IndexOf('\n', cursor) : -1;
+        int at = newline < 0 ? before.Length : newline + 1;
+        string entry = (at > 0 && before[at - 1] != '\n' ? Environment.NewLine : "") + block.TrimEnd() + Environment.NewLine;
+        body.Text = before.Insert(at, entry);
+        body.CaretIndex = at + entry.Length;
     }
 
     private async Task AppendSceneActionAsync(EditorDocument selected, TextBox body)
     {
-        string[] labels = [T("Say", "Сказать"), T("Ask a question", "Задать вопрос"), T("Move actor", "Переместить"), T("Turn to player", "Повернуться к игроку"), T("Wait", "Ждать"), T("Start battle", "Начать бой"), T("Give card", "Выдать карту"), T("Transfer to field", "Перейти на поле"), T("Change named variable", "Задать переменную"), T("Return player control", "Вернуть управление"), T("Request handler", "Вызвать обработчик")];
+        string[] labels = [T("Say", "Сказать"), T("Move actor", "Переместить"), T("Turn to player", "Повернуться к игроку"), T("Wait", "Ждать"), T("Return player control", "Вернуть управление"), T("Request handler", "Вызвать обработчик")];
         ComboBox action = new() { ItemsSource = labels, SelectedIndex = 0 };
         StackPanel inputs = new() { Spacing = 6 };
         TextBlock failure = Copy("");
@@ -109,56 +198,20 @@ internal sealed partial class EditorWindow
             switch (action.SelectedIndex)
             {
                 case 0:
-                case 1:
                     chosenKeys = selected.Patch.Dialogue.Keys.Order(StringComparer.Ordinal).ToArray();
                     Selection(T("Text key", "Ключ реплики"), chosenKeys);
-                    if (action.SelectedIndex == 1)
-                    {
-                        Number(T("First answer line", "Первая строка ответа"), 1);
-                        Number(T("Last answer line", "Последняя строка ответа"), 2);
-                        Number(T("Initial cursor line", "Строка начального выбора"), 1);
-                        Number(T("Cancel answer line", "Строка отмены"), 2);
-                    }
                     break;
-                case 2:
+                case 1:
                     Number("X", 0);
                     Number("Y", 0);
                     Number("Z", 0);
                     Number(T("Stop distance", "Расстояние остановки"), 0);
                     break;
+                case 2:
                 case 3:
-                case 4:
                     Number(T("Frames", "Кадры"), 12);
                     break;
                 case 5:
-                    Number(T("Formation number", "Номер формации"), 0);
-                    Number(T("Native flags", "Нативные флаги"), 0);
-                    break;
-                case 6:
-                    IReadOnlyList<string> cards = SourceCardNames();
-                    if (cards.Count > 0)
-                    {
-                        Selection(T("Card", "Карта"), cards.Select((name, id) => $"{id} · {name}").ToArray());
-                    }
-                    else
-                    {
-                        Number(T("Card number", "Номер карты"), 0);
-                    }
-                    break;
-                case 7:
-                    Number(T("Destination field", "Поле назначения"), 0);
-                    Number(T("Triangle", "Треугольник"), 0);
-                    Number("X", 0);
-                    Number("Y", 0);
-                    Number("Z", 0);
-                    Number(T("Direction (0–255)", "Направление (0–255)"), 0);
-                    break;
-                case 8:
-                    chosenKeys = selected.Patch.Variables.Select(variable => $"{(variable.Scope == Memoria.FF8.Runtime.FieldScriptVariableScope.Global ? "global" : "field")} {variable.Name}").ToArray();
-                    Selection(T("Variable", "Переменная"), selected.Patch.Variables.Select(VariableName).ToArray());
-                    Number(T("Value", "Значение"), 1);
-                    break;
-                case 10:
                     EditorHandler[] destinations = selected.Field.Handlers.ToArray();
                     chosenKeys = destinations.Select(candidate => $"{candidate.ObjectId} {candidate.Slot}").ToArray();
                     Selection(T("Actor and handler", "Актёр и обработчик"), destinations.Select(candidate => $"{candidate.ObjectName} · {TriggerName(candidate)} · {candidate.Pointer.Index}").ToArray());
@@ -178,25 +231,14 @@ internal sealed partial class EditorWindow
                 string line = action.SelectedIndex switch
                 {
                     0 => $"say {Picked()}",
-                    1 => $"ask {Picked()} {arguments}",
-                    2 => $"move {arguments}",
-                    3 => $"face-player {arguments}",
-                    4 => $"wait {arguments}",
-                    5 => $"battle {arguments}",
-                    6 => $"give-card {selection?.SelectedIndex.ToString(CultureInfo.InvariantCulture) ?? arguments}",
-                    7 => $"transfer {arguments}",
-                    8 => $"set {Picked()} {arguments}",
-                    9 => "restore-input",
-                    10 => $"request {RequestModeName()} {Picked()} {arguments}",
+                    1 => $"move {arguments}",
+                    2 => $"face-player {arguments}",
+                    3 => $"wait {arguments}",
+                    4 => "restore-input",
+                    5 => $"request {RequestModeName()} {Picked()} {arguments}",
                     _ => throw new InvalidDataException("Choose an action.")
                 };
-                int cursor = body.CaretIndex;
-                string before = body.Text ?? "";
-                int newline = cursor < before.Length ? before.IndexOf('\n', cursor) : -1;
-                int at = newline < 0 ? before.Length : newline + 1;
-                string entry = (at > 0 && before[at - 1] != '\n' ? Environment.NewLine : "") + line + Environment.NewLine;
-                body.Text = before.Insert(at, entry);
-                body.CaretIndex = at + entry.Length;
+                InsertSceneBlock(body, line);
                 return true;
             }
             catch (Exception exception) when (exception is InvalidDataException or ArgumentException)
@@ -248,7 +290,8 @@ internal sealed partial class EditorWindow
         EnsureVisualEdit();
         TextBox name = new() { Name = "DialogueKey", Text = key ?? "", IsReadOnly = key is not null };
         Dictionary<string, string>? previous = key is null ? null : selected.Patch.Dialogue.GetValueOrDefault(key);
-        Dictionary<string, TextBox> editors = SceneLanguages.ToDictionary(language => language, language => new TextBox { Name = $"Dialogue_{language}", AcceptsReturn = true, MinHeight = 62, TextWrapping = TextWrapping.Wrap, Text = previous?.GetValueOrDefault(language)?.Replace("{Line}", "\n", StringComparison.Ordinal).Replace("{End}", "", StringComparison.Ordinal) ?? "" });
+        string[] locales = previous?.ContainsKey("jp") == true && !previous.ContainsKey("ja") ? SceneLanguages.Select(language => language == "ja" ? "jp" : language).ToArray() : SceneLanguages;
+        Dictionary<string, TextBox> editors = locales.ToDictionary(language => language, language => new TextBox { Name = $"Dialogue_{language}", AcceptsReturn = true, MinHeight = 62, TextWrapping = TextWrapping.Wrap, Text = previous?.GetValueOrDefault(language)?.Replace("{Line}", "\n", StringComparison.Ordinal).Replace("{End}", "", StringComparison.Ordinal) ?? "" });
         TextBlock failure = Copy("");
         StackPanel form = EditorDialogs.FormColumn(Labeled(T("Stable text key", "Постоянный ключ текста"), name), Copy(T("Use one line per option for a question. The question command links an explicit range of answer lines.", "Для вопроса пишите каждый ответ на отдельной строке. Команда вопроса связывает выбранные строки ответов.")));
         foreach (var (language, editor) in editors)
@@ -280,8 +323,6 @@ internal sealed partial class EditorWindow
             }
         });
     }
-
-    private Task OpenSceneVariablesAsync(EditorDocument selected) => EditVariableAsync(null);
 
     private IReadOnlyList<string> SourceCardNames()
     {

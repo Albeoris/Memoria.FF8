@@ -259,7 +259,10 @@ internal sealed partial class EditorWindow
         RefreshNavigation();
         RefreshInspector();
         RefreshRouteInspector();
-        RefreshChanges();
+        if (changesMenu.IsOpen)
+        {
+            RefreshChanges();
+        }
         RefreshDecorations();
         if (CurrentWorkspace == EditorWorkspaceMode.Cutscene)
         {
@@ -352,13 +355,30 @@ internal sealed partial class EditorWindow
         RefreshDocument();
     }
 
+    private EditorDocument[] UnsavedDocuments()
+    {
+        return documents.Values.Where(item => item.IsDirty || pendingSource is not null && pendingFor == item).OrderBy(item => item.Field.Id).ToArray();
+    }
+
     private async Task<bool> ConfirmDiscardAsync()
     {
-        if (pendingSource is null && documents.Values.All(item => !item.IsDirty))
+        EditorDocument[] dirty = UnsavedDocuments();
+        if (dirty.Length == 0)
         {
             return true;
         }
-        return await EditorDialogs.ConfirmAsync(this, text, T("Unsaved work", "Несохранённые правки"), T("This switch discards the unsaved draft fields and source text.", "При переключении несохранённые правки полей и текста будут потеряны."), T("Discard draft", "Сбросить черновик"));
+        string list = string.Join(Environment.NewLine, dirty.Select(item => $"{item.Field.Name} · {item.Field.Id}"));
+        bool? save = await EditorDialogs.SaveChangesAsync(this, text, T("Save changes to these fields?", "Сохранить изменения этих полей?") + Environment.NewLine + list);
+        if (save == true)
+        {
+            if (playing)
+            {
+                await StopPlayAsync();
+            }
+            await SaveAllAsync();
+            return UnsavedDocuments().Length == 0;
+        }
+        return save == false;
     }
 
     private async Task<bool> ConfirmSourceBufferAsync()
@@ -428,6 +448,7 @@ internal sealed partial class EditorWindow
                 item.Attach(created);
             }
             mod = created;
+            await DraftPackageChangedAsync();
         }
         else
         {
@@ -438,20 +459,23 @@ internal sealed partial class EditorWindow
         RefreshToolbar();
     }
 
-    private async Task SaveAsync()
+    private Task SaveAllAsync() => SaveAsync(all: true);
+
+    private async Task SaveAsync(bool all)
     {
         if (document is null)
         {
             return;
         }
-        if (pendingFor == document && pendingSource is not null)
+        await ApplySourceAsync();
+        if (all && UnsavedDocuments().Length == 0)
         {
-            throw new InvalidOperationException(T("Apply or revert the source text before saving.", "Примените или сбросьте исходник перед сохранением."));
+            return;
         }
         if (mod is null)
         {
             ComboBox destination = new() { ItemsSource = new[] { T("Choose an existing package", "Выбрать существующий пакет"), T("Create a new package", "Создать новый пакет") }, SelectedIndex = 0 };
-            if (!await EditorDialogs.FormAsync(this, text, T("Save field to a mod", "Сохранить поле в мод"), EditorDialogs.FormColumn(destination), () => destination.SelectedIndex >= 0))
+            if (!await EditorDialogs.FormAsync(this, text, T("Save to a mod", "Сохранить в мод"), EditorDialogs.FormColumn(destination), () => destination.SelectedIndex >= 0))
             {
                 return;
             }
@@ -459,44 +483,50 @@ internal sealed partial class EditorWindow
             {
                 await NewModAsync();
             }
-            else if (await EditorDialogs.PickFolderAsync(this, T("Choose the target package folder", "Выбрать папку целевого пакета")) is { } folder && document is { } draft)
+            else if (await EditorDialogs.PickFolderAsync(this, T("Choose the target package folder", "Выберите папку целевого пакета")) is { } folder && document is { } draft)
             {
                 EditorMod target = EditorMod.Open(folder);
-                EditorDocument merged = await Task.Run(() => draft.MergeInto(target), lifetime.Token);
+                EditorDocument[] merged = await Task.Run(() => documents.Values.Select(item => item.MergeInto(target)).ToArray(), lifetime.Token);
                 mod = target;
-                document = merged;
-                documents[merged.Field.Id] = merged;
-            }
-        }
-        if (mod is not null && document is { } selected)
-        {
-            if (selected.Mod is null)
-            {
-                EditorMod target = mod;
-                EditorDocument draft = selected;
-                selected = await Task.Run(() => draft.MergeInto(target), lifetime.Token);
-                document = selected;
-                documents[selected.Field.Id] = selected;
-            }
-            bool restartPreview = stagedRoot is null && host is not null;
-            if (restartPreview)
-            {
-                await StopHostAsync();
-            }
-            try
-            {
-                await Task.Run(selected.Save, lifetime.Token);
-            }
-            finally
-            {
-                if (restartPreview)
+                foreach (EditorDocument item in merged)
                 {
-                    await StartPreviewAsync();
+                    if (alternateFields.Remove(documents[item.Field.Id]))
+                    {
+                        alternateFields.Add(item);
+                    }
+                    documents[item.Field.Id] = item;
+                }
+                document = documents[draft.Field.Id];
+                await DraftPackageChangedAsync();
+                if (showingCode)
+                {
+                    await LoadCodeAsync();
                 }
             }
-            RefreshDocument();
-            SetStatus(T("Field changes saved to the mod package.", "Правки поля сохранены в пакете мода."));
         }
+        if (mod is null || document is not { } selected)
+        {
+            return;
+        }
+        EditorDocument[] fieldsToWrite = all ? UnsavedDocuments() : [selected];
+        bool restartPreview = stagedRoot is null && host is not null;
+        if (restartPreview)
+        {
+            await StopHostAsync();
+        }
+        try
+        {
+            await Task.Run(() => EditorDocument.SaveAll(fieldsToWrite), lifetime.Token);
+        }
+        finally
+        {
+            if (restartPreview)
+            {
+                await StartPreviewAsync();
+            }
+        }
+        RefreshDocument();
+        SetStatus(all ? T($"Saved fields: {fieldsToWrite.Length}.", $"Сохранено полей: {fieldsToWrite.Length}.") : T("Field changes saved to the mod package.", "Правки поля сохранены в пакете мода."));
     }
 
     private async Task CopyModAsync()
@@ -553,15 +583,12 @@ internal sealed partial class EditorWindow
         {
             await LoadCodeAsync();
         }
+        await RefreshNpcPreviewAsync();
         await RefreshDraftPoseAsync();
         await ProjectSiteAsync();
     }
 
-    private async Task SaveCurrentAsync()
-    {
-        await ApplySourceAsync();
-        await SaveAsync();
-    }
+    private Task SaveCurrentAsync() => SaveAsync(all: false);
 
     private async Task LoadCodeAsync()
     {

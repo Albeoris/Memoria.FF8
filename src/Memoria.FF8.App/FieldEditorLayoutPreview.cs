@@ -25,6 +25,7 @@ internal sealed class FieldEditorLayoutPreview
         this.field = field;
         backgroundStates = field.Background.Where(tile => tile.AnimationId != 255).GroupBy(tile => tile.AnimationId).ToDictionary(group => group.Key, group => group.First().AnimationState);
         JsmProgram program = JsmProgram.Read(field.Jsm, field.ScriptActors.Count);
+        var authored = field.ScriptActors.ToDictionary(binding => binding.ObjectId);
         actors = program.NativeActorObjects.Select(ReadActor).OfType<FieldEditorActor>().ToArray();
         models = field.Models.Select((model, index) => new FieldEditorModel(index, model.Name, model.Animations.Select(animation => animation.Frames.Count).ToArray())).ToArray();
         triangles = field.Walkmesh.Triangles.Select((triangle, index) => new FieldEditorTriangle(index, new(triangle.A.X, triangle.A.Y, triangle.A.Z), new(triangle.B.X, triangle.B.Y, triangle.B.Z), new(triangle.C.X, triangle.C.Y, triangle.C.Z), false) { Neighbors = [triangle.NeighborA, triangle.NeighborB, triangle.NeighborC] }).ToArray();
@@ -35,7 +36,13 @@ internal sealed class FieldEditorLayoutPreview
             {
                 return null;
             }
-            return new(objectId, model, setup.Animation, 0, new(setup.Position.X, setup.Position.Y, setup.Position.Z), setup.Direction, -1, true, setup.Visible);
+            var binding = authored.GetValueOrDefault(objectId);
+            return new(objectId, model, setup.Animation, 0, new(setup.Position.X, setup.Position.Y, setup.Position.Z), setup.Direction, -1, true, setup.Visible)
+            {
+                Package = binding?.Package,
+                Name = binding?.Name,
+                DisplayName = binding?.DisplayName
+            };
         }
     }
 

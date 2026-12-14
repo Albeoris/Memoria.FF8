@@ -28,6 +28,28 @@ public sealed class EditorSceneAuthoringTests
     }
 
     [Fact]
+    public void SearchFindsDialogueOfTheCalledRoleAndTheLocalizedAuthoredAction()
+    {
+        using GameAssets assets = InstalledClassic();
+        EditorField field = new(assets, 142);
+        EditorDocument selected = new(field, null);
+        EditorScene magic = field.ReadScenes().Single(scene => scene.Key == "Control_66_3110");
+        var entry = field.ReadSceneSteps(magic, magic.Entry).Select(step => step.Message).ToHashSet();
+        EditorSceneStep target = magic.Participants.SelectMany(owner => field.ReadSceneSteps(magic, owner))
+            .First(step => step.Message is int id && !entry.Contains(id) && field.BankText[id].Length > 10);
+        string query = field.BankText[target.Message!.Value].Replace("{End}", "", StringComparison.Ordinal).Replace("{Line}", "\n", StringComparison.Ordinal);
+        query = System.Text.RegularExpressions.Regex.Replace(query, @"\{Char ([^{}]+)\}", "$1");
+        EditorWindow.SceneChoice? choice = EditorWindow.MatchScene(selected, new("Magic", magic), query);
+        Assert.Equal(target.Operation, choice?.Step?.Operation);
+        Assert.Equal(target.Owner, choice?.Step?.Owner);
+
+        selected.SetDialogueBank("line", new Dictionary<string, string> { ["en"] = "Hello", ["ru"] = "Добро пожаловать!" });
+        const string source = "# Greeting\nwait 4\nsay line";
+        FieldScriptEdit edit = field.Insert(magic.Entry.Pointer.Index, magic.Start, EditorSceneActions.Parse(source)) with { Title = "Greeting", AuthoringSource = source };
+        Assert.Equal(2, EditorWindow.MatchScene(selected, new("Greeting", magic, edit), "пожаловать")?.Line);
+    }
+
+    [Fact]
     public void ReopensSemanticActionsWithStableTextAndRewritesOnlyOneCommand()
     {
         using GameAssets assets = InstalledClassic();

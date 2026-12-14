@@ -86,10 +86,66 @@ internal sealed partial class EditorDocument
 
     public void SetNpc(FieldScriptActor actor)
     {
-        FieldScriptActor[] actors = Patch.Actors.Where(item => item.Name != actor.Name).Append(actor).OrderBy(item => item.Name, StringComparer.Ordinal).ToArray();
-        FieldScriptPatch candidate = Patch with { Actors = actors };
+        CommitNpc(actor, Patch);
+    }
+
+    private void CommitNpc(FieldScriptActor actor, FieldScriptPatch patch)
+    {
+        FieldScriptActor[] actors = patch.Actors.Where(item => item.Name != actor.Name).Append(actor).OrderBy(item => item.Name, StringComparer.Ordinal).ToArray();
+        FieldScriptPatch candidate = patch with { Actors = actors };
         _ = Compile(candidate);
         Change(candidate);
+    }
+
+    public (string? Key, string Text)? QuickTalk(FieldScriptActor actor)
+    {
+        FieldScriptActorHandler? talk = actor.Handlers.SingleOrDefault(item => item.Event == FieldScriptActorEvent.Talk);
+        if (talk is null)
+        {
+            return (null, "");
+        }
+        if (talk.Actions is not [{ Opcode: "PSHN_L", Parameter: int window }, { Text: string key }, { Opcode: "PSHN_L", Parameter: int x }, { Opcode: "PSHN_L", Parameter: int y }, { Opcode: "AMESW" }]
+            || !talk.Actions.SequenceEqual(EditorSceneActions.Parse(FormattableString.Invariant($"say {key} {window} {x} {y}")))
+            || !Patch.Dialogue.TryGetValue(key, out Dictionary<string, string>? translations))
+        {
+            return null;
+        }
+        return (key, WithoutEnd(translations.GetValueOrDefault(TalkLanguage(translations)) ?? "").Replace("{Line}", "\n", StringComparison.Ordinal));
+    }
+
+    private string TalkLanguage(Dictionary<string, string>? translations)
+    {
+        return Field.Language == "jp" && translations?.ContainsKey("jp") != true ? "ja" : Field.Language;
+    }
+
+    public void SetQuickTalk(string actorName, string line)
+    {
+        FieldScriptActor actor = Npcs.Single(item => item.Name == actorName);
+        if (QuickTalk(actor) is not { } current || string.IsNullOrWhiteSpace(line))
+        {
+            throw new InvalidDataException("A quick reply needs text and a single dialogue action.");
+        }
+        string? key = current.Key;
+        if (key is null)
+        {
+            string stem = actor.Name[..Math.Min(actor.Name.Length, 68)] + "-talk";
+            key = stem;
+            for (int suffix = 2; Patch.Dialogue.ContainsKey(key); suffix++)
+            {
+                key = FormattableString.Invariant($"{stem}-{suffix}");
+            }
+            string name = "talk";
+            for (int suffix = 2; actor.Handlers.Any(handler => handler.Name == name); suffix++)
+            {
+                name = FormattableString.Invariant($"talk_{suffix}");
+            }
+            string source = $"say {key}";
+            FieldScriptActorHandler talk = new() { Name = name, Event = FieldScriptActorEvent.Talk, Actions = EditorSceneActions.Parse(source), AuthoringSource = source };
+            actor = actor with { Handlers = [.. actor.Handlers, talk] };
+        }
+        Dictionary<string, Dictionary<string, string>> dialogue = CopyDialogue();
+        SetText(dialogue, key, TalkLanguage(dialogue.GetValueOrDefault(key)), End(line.ReplaceLineEndings("{Line}")));
+        CommitNpc(actor, Patch with { Dialogue = dialogue });
     }
 
     public void SetNpcHandler(string actorName, FieldScriptActorHandler body)

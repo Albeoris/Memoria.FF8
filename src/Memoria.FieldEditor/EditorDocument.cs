@@ -467,6 +467,21 @@ internal sealed partial class EditorDocument
             {
                 throw new InvalidDataException($"Package '{target.Name}' declares a different initial value for '{variable.Name}'.");
             }
+            else if (variable.States is { Count: > 0 } labels)
+            {
+                Dictionary<int, string> merged = new(previous.States ?? new Dictionary<int, string>());
+                foreach ((int value, string label) in labels)
+                {
+                    if (merged.TryGetValue(value, out string? other) && other != label)
+                    {
+                        throw new InvalidDataException($"Package '{target.Name}' has a different name for '{variable.Name}' state {value}.");
+                    }
+                    merged[value] = label;
+                }
+                FieldScriptVariableDeclaration combined = previous with { States = merged };
+                combined.ValidateStates();
+                variables[variables.IndexOf(previous)] = combined;
+            }
         }
         Dictionary<string, FieldScriptActor> actors = existing.Patch.Actors.ToDictionary(actor => actor.Name, StringComparer.Ordinal);
         foreach (FieldScriptActor actor in Patch.Actors)
@@ -509,25 +524,44 @@ internal sealed partial class EditorDocument
         return existing;
     }
 
-    public void Save()
+    public void Save() => SaveAll([this]);
+
+    public static void SaveAll(IReadOnlyList<EditorDocument> fields)
     {
-        EditorMod target = Mod ?? throw new InvalidOperationException("Select a mod package before saving the field.");
-        string path = target.DocumentPath(Field.Name);
-        byte[] content = Serialize(Patch);
-        bool scriptChanged = !saved.AsSpan().SequenceEqual(content);
-        if (scriptChanged && HasPayload)
+        if (fields.Count == 0)
         {
-            _ = Compile();
+            return;
         }
-        EditorFileUpdate? presentation = Presentation.PrepareSave(target);
+        EditorMod target = fields[0].Mod ?? throw new InvalidOperationException("Select a mod package before saving the field.");
+        if (fields.Any(field => field.Mod != target) || fields.Select(field => field.Field.Id).Distinct().Count() != fields.Count)
+        {
+            throw new InvalidOperationException("Save distinct fields of one package together.");
+        }
+
         List<EditorFileUpdate> updates = [];
-        if (scriptChanged)
+        List<Action> accept = [];
+        foreach (EditorDocument field in fields)
         {
-            updates.Add(new(path, loadedRevision, HasPayload ? content : null));
-        }
-        if (presentation is not null)
-        {
-            updates.Add(presentation);
+            byte[] content = field.Payload();
+            if (!field.saved.AsSpan().SequenceEqual(content))
+            {
+                if (field.HasPayload)
+                {
+                    _ = field.Compile();
+                }
+                EditorFileUpdate script = new(target.DocumentPath(field.Field.Name), field.loadedRevision, field.HasPayload ? content : null);
+                updates.Add(script);
+                accept.Add(() =>
+                {
+                    field.loadedRevision = EditorFile.Revision(script.Content);
+                    field.saved = content;
+                });
+            }
+            if (field.Presentation.PrepareSave(target) is { } presentation)
+            {
+                updates.Add(presentation);
+                accept.Add(() => field.Presentation.AcceptSave(presentation));
+            }
         }
         if (updates.Count == 0)
         {
@@ -535,20 +569,18 @@ internal sealed partial class EditorDocument
         }
         EditorFile.Commit(target, updates, () =>
         {
-            if (!StringComparer.Ordinal.Equals(loadedRevision, EditorFile.ReadRevision(path)))
+            foreach (EditorDocument field in fields)
             {
-                throw new IOException("The field script changed on disk. Reopen the package before saving.");
+                if (!StringComparer.Ordinal.Equals(field.loadedRevision, EditorFile.ReadRevision(target.DocumentPath(field.Field.Name))))
+                {
+                    throw new IOException($"The field script {field.Field.Name} changed on disk. Reopen the package before saving.");
+                }
+                field.Presentation.CheckSource(target);
             }
-            Presentation.CheckSource(target);
         });
-        if (presentation is not null)
+        foreach (Action acknowledge in accept)
         {
-            Presentation.AcceptSave(presentation);
-        }
-        if (scriptChanged)
-        {
-            loadedRevision = EditorFile.Revision(HasPayload ? content : null);
-            saved = content;
+            acknowledge();
         }
     }
 
@@ -634,8 +666,38 @@ internal sealed partial class EditorDocument
         Presentation.Restore(draft.Presentation);
     }
 
+    private int editDepth;
+
+    public async Task<bool> EditFormAsync(Func<Task<bool>> show)
+    {
+        Draft before = Snapshot();
+        bool accepted = false;
+        editDepth++;
+        try
+        {
+            accepted = await show();
+            return accepted;
+        }
+        finally
+        {
+            editDepth--;
+            if (!accepted)
+            {
+                Restore(before);
+            }
+            else if (!ReferenceEquals(before.Script, Patch) || !JsonNode.DeepEquals(before.Presentation, Presentation.Snapshot()))
+            {
+                PushUndo(before);
+            }
+        }
+    }
+
     private void PushUndo(Draft previous)
     {
+        if (editDepth > 0)
+        {
+            return;
+        }
         undo.Push(previous);
         redo.Clear();
     }

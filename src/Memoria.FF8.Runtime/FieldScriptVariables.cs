@@ -9,7 +9,25 @@ public enum FieldScriptVariableScope
     Field
 }
 
-public sealed record FieldScriptVariableDeclaration(string Name, FieldScriptVariableScope Scope, int Initial = 0);
+public sealed record FieldScriptVariableDeclaration(string Name, FieldScriptVariableScope Scope, int Initial = 0)
+{
+    // Display labels travel with the package. Bindings and saves keep integer values.
+    public IReadOnlyDictionary<int, string>? States { get; init; }
+
+    public void ValidateStates()
+    {
+        if (States is null)
+        {
+            return;
+        }
+        if (States.Count > 4096 || States.Any(pair => pair.Key is < -0x800000 or > 0x7FFFFF || string.IsNullOrWhiteSpace(pair.Value) || pair.Value.Length > 120 || pair.Value.Any(char.IsControl) || pair.Value.Trim() != pair.Value)
+            || States.Values.Distinct(StringComparer.OrdinalIgnoreCase).Count() != States.Count)
+        {
+            throw new InvalidDataException($"Variable '{Name}' requires distinct state names (1–120 characters) and signed 24-bit values.");
+        }
+    }
+}
+
 public sealed record FieldScriptVariableRef(FieldScriptVariableScope Scope, string Name);
 public sealed record FieldScriptSavedVariable(string Package, string Name, int Value);
 

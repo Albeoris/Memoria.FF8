@@ -104,7 +104,7 @@ internal sealed partial class EditorWindow
         ComboBox condition = new() { Name = "PresentationCondition", ItemsSource = new[] { unconditional }.Concat(declared).ToArray(), SelectedItem = previous?.WhenVariable?.Name ?? unconditional };
         TextBox value = IntegerBox(previous?.WhenVariable?.EqualsValue ?? 0);
         value.Name = "PresentationConditionValue";
-        StackPanel equals = Labeled(T("When equal to", "Когда равно"), value);
+        StackPanel equals = Labeled(T("When equal to", "Когда равно"), StatePicker(condition, () => selected.Patch.Variables.FirstOrDefault(entry => entry.Scope == FieldScriptVariableScope.Global && entry.Name == condition.SelectedItem as string), value));
         equals.IsVisible = condition.SelectedIndex > 0;
         condition.SelectionChanged += (_, _) => equals.IsVisible = condition.SelectedIndex > 0;
         TextBlock detail = Copy("");

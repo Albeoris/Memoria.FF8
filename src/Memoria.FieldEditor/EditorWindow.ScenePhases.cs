@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FieldEditor;
 
@@ -102,56 +103,80 @@ internal sealed partial class EditorWindow
             return string.Join("\n", edits.Select(edit => edit.Title).Take(2));
         }
         string[] important = steps.Where(step => step.Kind is EditorSceneStepKind.Choice or EditorSceneStepKind.Request or EditorSceneStepKind.RestoreInput or EditorSceneStepKind.Transfer or EditorSceneStepKind.Battle or EditorSceneStepKind.Card)
-            .Select(step => step.Kind == EditorSceneStepKind.Choice && steps.Any(item => item.Kind == EditorSceneStepKind.Dialogue) ? T("Conversation and choice", "Разговор и выбор") : SceneStepTitle(step)).Distinct().ToArray();
+            .Select(step => step.Kind == EditorSceneStepKind.Choice && steps.Any(item => item.Kind == EditorSceneStepKind.Dialogue) ? T("Conversation and choice", "Разговор и выбор") : SceneStepTitle(step)).ToArray();
         if (important.Length > 0)
         {
             return string.Join("\n", important.Take(3));
         }
         string[] descriptions = steps.Where(step => step.Kind is EditorSceneStepKind.Dialogue or EditorSceneStepKind.Move or EditorSceneStepKind.Animation or EditorSceneStepKind.Hide or EditorSceneStepKind.Show)
-            .Select(step => step.Message is int id ? ShortLine(SceneMessagePreview(ReadOriginalMessage(selected, id)), 44) : SceneStepTitle(step)).Distinct().Take(2).ToArray();
+            .Select(step => step.Message is int id ? ShortLine(SceneMessagePreview(ReadOriginalMessage(selected, id)), 44) : SceneStepTitle(step)).Take(2).ToArray();
         return descriptions.Length > 0 ? string.Join("\n", descriptions) : T("Scene setup", "Настройка сцены");
     }
 
     private void DrawAuthoredScene(EditorDocument selected, EditorScene scene, FieldScriptEdit edit)
     {
-        string[][] lines = EditorSceneActions.Format(edit.Actions, edit.AuthoringSource).Split('\n')
-            .Select(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).Where(words => words.Length > 0 && !words[0].StartsWith('#')).ToArray();
+        if (selected.OriginalQuestion(edit) is { } original && selected.ExtendedChoice(original) is { } extension)
+        {
+            sceneBody.Children.Add(Heading(extension.Label));
+            if (extension.Reply.Length > 0)
+            {
+                sceneBody.Children.Add(Copy(extension.Reply));
+            }
+            foreach (string phrase in BranchTitles(selected, extension.Actions))
+            {
+                sceneBody.Children.Add(Copy(phrase));
+            }
+            sceneBody.Children.Add(Copy(ChoiceEndings(selected, original)[(int)extension.Ending]));
+            InspectSceneStep(selected, original);
+            return;
+        }
+        string[][] lines = EditorChoicePath.Lines(EditorSceneActions.Format(edit.Actions, edit.AuthoringSource));
         int ask = Array.FindIndex(lines, words => words[0] == "ask");
         string[] options = ask >= 0 ? AuthoredOptions(selected, lines[ask]).ToArray() : [];
-        IReadOnlySet<int>[] routes = options.Select((_, index) => AuthoredAnswerPath(lines, ask, index)).OfType<IReadOnlySet<int>>().ToArray();
+        EditorChoicePath[] routes = options.Select((_, index) => EditorChoicePath.Trace(lines, ask, index)).ToArray();
         var key = (selected.Field.Id, scene.Key);
         int active = sceneBranches.GetValueOrDefault(key) ?? -1;
-        int answerEnd = routes.Length > 1 ? Enumerable.Range(ask + 1, lines.Length - ask - 1).Where(index => routes.Any(path => path.Contains(index)) && !routes.All(path => path.Contains(index))).DefaultIfEmpty(ask).Max() : lines.Length;
-        int end = ask < 0 ? Array.FindIndex(lines, words => words[0] is "restore-input" or "transfer") : -1;
-        if (routes.Length == options.Length && options.Length > 1)
+        if ((uint)active >= routes.Length)
         {
-            ComboBox path = new() { ItemsSource = options.Prepend(T("All branches", "Все ветки")).ToArray(), SelectedIndex = active + 1 };
-            path.SelectionChanged += (_, _) =>
+            active = -1;
+        }
+        EditorChoicePath path = active < 0 ? EditorChoicePath.Trace(lines, ask, null) : routes[active];
+        int answerEnd = routes.Length > 1 ? Enumerable.Range(ask + 1, lines.Length - ask - 1).Where(index => routes.Any(route => route.Visible.Contains(index)) && !routes.All(route => route.Visible.Contains(index))).DefaultIfEmpty(ask).Max() : lines.Length;
+        int end = ask < 0 ? Array.FindIndex(lines, words => words[0] is "restore-input" or "transfer") : -1;
+        if (options.Length > 1)
+        {
+            ComboBox picker = new() { ItemsSource = options.Prepend(T("All branches", "Все ветки")).ToArray(), SelectedIndex = active + 1 };
+            picker.SelectionChanged += (_, _) =>
             {
-                sceneBranches[key] = path.SelectedIndex - 1;
+                sceneBranches[key] = picker.SelectedIndex - 1;
                 DrawScene(scene, edit);
             };
-            sceneBody.Children.Add(Labeled(T("Choice path", "Ветка ответа"), path));
+            sceneBody.Children.Add(Labeled(T("Choice path", "Ветка ответа"), picker));
+        }
+        if (path.Uncertain.Count > 0)
+        {
+            sceneBody.Children.Add(Copy(T("◇ Depends on game state or a later choice. Both possible paths are shown in script order.", "◇ Зависит от состояния игры или следующего выбора. Показаны обе возможные ветки в порядке сценария.")));
         }
         Grid matrix = PhaseGrid(ask >= 0 ? T("Conversation", "Разговор") : T("Scene actions", "Действия"), T("After the answer", "После ответа"), T("Exit and completion", "Выход и завершение"));
         int row = AddActorRow(matrix, scene.Entry.ObjectName);
-        var groups = lines.Select((words, index) => (Words: words, Index: index)).Where(item => active < 0 || active >= routes.Length || routes[active].Contains(item.Index))
+        var groups = lines.Select((words, index) => (Words: words, Index: index)).Where(item => path.Visible.Contains(item.Index))
             .ToLookup(item => item.Index > answerEnd || end >= 0 && item.Index >= end ? 2 : ask >= 0 && item.Index > ask ? 1 : 0);
         for (int phase = 0; phase < 3; phase++)
         {
-            var actions = groups[phase].Select(item => (Command: item.Words[0], Title: AuthoredStepTitle(selected, item.Words))).Where(item => item.Title is not null).ToArray();
-            string[] phrases = actions.Select(item => item.Title!).Distinct().ToArray();
+            string[] phrases = groups[phase].Where(item => active < 0 || !path.Decisions.Contains(item.Index) || EditorChoicePath.Compare(active, item.Words[1], int.Parse(item.Words[2], CultureInfo.InvariantCulture)))
+                .Select(item => AuthoredActionTitle(selected, item.Words, item.Index, path, options)).ToArray();
             if (phrases.Length == 0 && phase != 0)
             {
                 continue;
             }
-            string? ending = actions.FirstOrDefault(item => item.Command == "transfer").Title;
-            string summary = phrases.Length == 0 ? T("Edited source", "Изменённый исходник") : string.Join("\n", ending is null ? phrases.Take(3) : phrases.Take(2).Append(ending).Distinct());
-            AddCell(matrix, PhaseButton(summary, () =>
+            string summary = phrases.Length == 0 ? T("Edited source", "Изменённый исходник") : string.Join("\n", phrases);
+            Button cell = PhaseButton(summary, () =>
             {
                 InspectAuthoredScene(selected, scene, edit, phrases, options, ask >= 0 ? lines[ask][1] : null);
                 return Task.CompletedTask;
-            }), row, phase + 1);
+            });
+            cell.Content = new TextBlock { Text = summary, TextWrapping = TextWrapping.Wrap };
+            AddCell(matrix, cell, row, phase + 1);
         }
         sceneBody.Children.Add(matrix);
         foreach (FieldScriptActor npc in selected.SceneNpcs(scene, new HashSet<EditorHandler>(), null))
@@ -168,6 +193,10 @@ internal sealed partial class EditorWindow
         if (question is not null)
         {
             sceneInspector.Children.Add(Copy(AuthoredMessage(selected, question)));
+            if (EditorQuestionBlock.Read(EditorSceneActions.Format(edit.Actions, edit.AuthoringSource), question, AuthoredMessage(selected, question)) is { } block)
+            {
+                sceneInspector.Children.Add(Action(T("Edit question and answers…", "Изменить вопрос и ответы…"), () => EditQuestionBlockAsync(selected, scene, edit, block)));
+            }
             sceneInspector.Children.Add(Action(T("Edit text", "Изменить реплику"), async () =>
             {
                 await ShowDialogueBankAsync(selected, question, this);
@@ -186,20 +215,99 @@ internal sealed partial class EditorWindow
         sceneInspector.Children.Add(Action(T("Code", "Код"), () => OpenCodeAsync(scene.Entry, edit.Operation)));
     }
 
-    private string? AuthoredStepTitle(EditorDocument selected, string[] words)
+    private void FocusAuthoredAction(EditorDocument selected, EditorScene scene, FieldScriptEdit edit, int lineIndex)
     {
+        if (selected.OriginalQuestion(edit) is { } original)
+        {
+            InspectSceneStep(selected, original);
+            return;
+        }
+        string source = EditorSceneActions.Format(edit.Actions, edit.AuthoringSource);
+        string[] sourceLines = source.ReplaceLineEndings("\n").Split('\n');
+        if ((uint)lineIndex >= sourceLines.Length)
+        {
+            return;
+        }
+        string[][] lines = EditorChoicePath.Lines(source);
+        int index = EditorChoicePath.Lines(string.Join("\n", sourceLines.Take(lineIndex))).Length;
+        int ask = Array.FindIndex(lines, words => words[0] == "ask");
+        string[] options = ask >= 0 ? AuthoredOptions(selected, lines[ask]).ToArray() : [];
+        EditorChoicePath path = EditorChoicePath.Trace(lines, ask, null);
+        string title = EditorChoicePath.Lines(sourceLines[lineIndex]).Length == 0 ? sourceLines[lineIndex] : AuthoredActionTitle(selected, lines[index], index, path, options);
+        InspectAuthoredScene(selected, scene, edit, [title], options, ask >= 0 ? lines[ask][1] : null);
+    }
+
+    private string AuthoredActionTitle(EditorDocument selected, string[] words, int index, EditorChoicePath path, string[] options)
+    {
+        if (path.Decisions.Contains(index) && options.Length > 0)
+        {
+            int expected = int.Parse(words[2], CultureInfo.InvariantCulture);
+            string[] answers = options.Where((_, answer) => EditorChoicePath.Compare(answer, words[1], expected)).ToArray();
+            return T("If the answer is ", "Если ответ ") + (answers.Length == 0 ? T("outside the listed answers", "вне списка") : string.Join(" / ", answers));
+        }
+        return (path.Uncertain.Contains(index) ? "◇ " : "") + AuthoredStepTitle(selected, words);
+    }
+
+    private string AuthoredStepTitle(EditorDocument selected, string[] words)
+    {
+        string Target(string label)
+        {
+            if (label.Split('_') is not [var kind, var id, var branch] || !Guid.TryParseExact(id, "N", out _))
+            {
+                return label;
+            }
+            return (kind, branch) switch
+            {
+                ("question", "end") => T("After the question", "После вопроса"),
+                ("question", _) => T("Next answer", "Следующий ответ"),
+                ("battle", "defeat") => T("Check defeat", "Проверка поражения"),
+                ("battle", "escape") => T("Check retreat", "Проверка отступления"),
+                ("card", "failed") => T("Card unavailable", "Карта недоступна"),
+                ("state", "else") => T("Otherwise", "Иначе"),
+                (_, "done") => T("Continue", "Продолжить"),
+                _ => label
+            };
+        }
+
+        string NamedState(int index)
+        {
+            FieldScriptVariableScope scope = words[1] == "global" ? FieldScriptVariableScope.Global : FieldScriptVariableScope.Field;
+            FieldScriptVariableDeclaration? variable = selected.Patch.Variables.FirstOrDefault(item => item.Scope == scope && item.Name == words[2]);
+            string value = variable?.States?.GetValueOrDefault(int.Parse(words[index], CultureInfo.InvariantCulture)) ?? words[index];
+            string comparison = index == 3 ? "=" : words[3] switch { "eq" => "=", "ne" => "≠", "gt" => ">", "ge" => "≥", "lt" => "<", "le" => "≤", _ => words[3] };
+            string name = variable is null ? $"{words[1]} {words[2]}" : VariableName(variable);
+            return $"{name} {comparison} {value}";
+        }
+
+        string Condition(int first) => string.Join(" ", words.Skip(first).SkipLast(1)) + T(" · otherwise → ", " · иначе → ") + Target(words[^1]);
         return words[0] switch
         {
             "ask" => T("Ask a question", "Задать вопрос") + " · " + ShortLine(AuthoredMessage(selected, words[1]), 44),
             "say" => ShortLine(AuthoredMessage(selected, words[1]), 52),
-            "move" => T("Move along the route", "Пройти по маршруту"),
+            "move" => T("Move along the route", "Пройти по маршруту") + " · " + string.Join(", ", words.Skip(1).Take(3)),
+            "if-variable" => T("Check variable ", "Проверка переменной ") + NamedState(4) + T(" · otherwise → ", " · иначе → ") + Target(words[^1]),
+            "if-memory" => T("Check memory ", "Проверка памяти ") + Condition(1),
+            "if-result" => T("Check result ", "Проверка результата ") + Condition(1),
+            "set" => T("Set ", "Установить ") + NamedState(3),
+            "write" => T("Write state ", "Записать состояние ") + $"{words[1]} {words[2]}",
+            "read" => T("Read state ", "Прочитать состояние ") + $"{words[1]} {words[2]}",
+            "wait" => T("Wait · frames ", "Ждать · кадров ") + words[1],
+            "jump" => "→ " + Target(words[1]),
+            "branch" => T("If false → ", "Если нет → ") + Target(words[1]),
+            "label" => "▸ " + Target(words[1]),
+            "stop" => T("Stop this handler", "Остановить обработчик"),
+            "return" => T("Return from handler", "Вернуться из обработчика"),
+            "lock-input" => T("Lock player control", "Ограничить управление"),
+            "face-player" => T("Turn to player", "Повернуться к игроку"),
+            "hide" => T("Hide actor", "Скрыть актёра"),
+            "show" => T("Show actor", "Показать актёра"),
             "transfer" => T("Go to field", "Перейти на поле") + " " + words[1],
             "battle" => T("Start battle", "Начать бой") + " " + words[1],
             "give-card" => T("Give card", "Выдать карту") + " " + words[1],
             "restore-input" => T("Return player control", "Вернуть управление игроку"),
             "request" or "request-actor" => RequestTitle(words[1] switch { "started" => EditorRequestWait.Started, "returned" => EditorRequestWait.Returned, "shared" => EditorRequestWait.SharedCall, _ => EditorRequestWait.Continue },
                 words[0] == "request-actor" ? words[2] : int.TryParse(words[2], out int id) ? selected.Field.Handlers.FirstOrDefault(handler => handler.ObjectId == id)?.ObjectName : null),
-            _ => null
+            _ => string.Join(" ", words)
         };
     }
 
@@ -217,51 +325,15 @@ internal sealed partial class EditorWindow
     private IEnumerable<string> AuthoredOptions(EditorDocument selected, string[] words)
     {
         if (words.Length < 6 || !int.TryParse(words[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int first)
-            || !int.TryParse(words[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int last) || last < first || last - first > 7)
+            || !int.TryParse(words[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int last) || first < 0 || last < first || last > byte.MaxValue)
         {
             yield break;
         }
         string[] lines = AuthoredMessage(selected, words[1]).Split('\n');
         for (int index = first; index <= last; index++)
         {
-            yield return lines.ElementAtOrDefault(index) ?? $"{T("Answer", "Ответ")} {index}";
+            yield return lines.ElementAtOrDefault(index) ?? T("Missing answer text", "Нет текста ответа");
         }
-    }
-
-    private static IReadOnlySet<int>? AuthoredAnswerPath(string[][] lines, int question, int result)
-    {
-        int decision = question + 1;
-        if (decision >= lines.Length || lines[decision] is not ["if-result", "eq" or "ne", var compare, _] || !int.TryParse(compare, out int expected))
-        {
-            return null;
-        }
-        var labels = lines.Select((words, index) => (words, index)).Where(item => item.words is ["label", _]).ToDictionary(item => item.words[1], item => item.index, StringComparer.Ordinal);
-        HashSet<int> visited = [];
-        Queue<int> remaining = new([0]);
-        while (remaining.TryDequeue(out int index))
-        {
-            if ((uint)index >= (uint)lines.Length || !visited.Add(index))
-            {
-                continue;
-            }
-            string[] words = lines[index];
-            string command = words[0];
-            if (command is "return" or "stop" or "transfer")
-            {
-                continue;
-            }
-            bool conditional = command.StartsWith("if-", StringComparison.Ordinal);
-            bool fallThrough = index != decision || (words[1] == "eq") == (result == expected);
-            if ((command is "jump" or "branch" || conditional && (index != decision || !fallThrough)) && labels.TryGetValue(command is "jump" or "branch" ? words[1] : words[^1], out int target))
-            {
-                remaining.Enqueue(target);
-            }
-            if (command != "jump" && fallThrough)
-            {
-                remaining.Enqueue(index + 1);
-            }
-        }
-        return visited;
     }
 
     private string RequestTitle(EditorSceneStep step) => RequestTitle(step.Request, step.Recipient?.ObjectName);

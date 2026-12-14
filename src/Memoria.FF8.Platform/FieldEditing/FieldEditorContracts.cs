@@ -61,6 +61,9 @@ public sealed record FieldEditorActor(int ObjectId, int ModelId, int AnimationId
     public string? Package { get; init; }
     public string? Name { get; init; }
     public string? DisplayName { get; init; }
+    public int? IdleAnimation { get; init; }
+    public int? WalkAnimation { get; init; }
+    public int? RunAnimation { get; init; }
 }
 
 public sealed record FieldEditorModel(int Id, string Name, int[] AnimationFrames);

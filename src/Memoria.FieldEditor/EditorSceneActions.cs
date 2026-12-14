@@ -147,7 +147,7 @@ internal static class EditorSceneActions
                 Native("CAL", 12);
                 Push(0);
             }
-            Native("CAL", test switch { "eq" or "bit-clear" => 6, "ne" or "bit-set" => 7, "gt" => 8, "lt" => 9, "le" => 10, "ge" => 11, _ => throw new FormatException("Unknown comparison.") });
+            Native("CAL", test switch { "eq" or "bit-clear" => 6, "gt" => 7, "ge" => 8, "lt" => 9, "le" => 10, "ne" or "bit-set" => 11, _ => throw new FormatException("Unknown comparison.") });
             actions.Add(new() { Opcode = "JPF", Target = otherwise });
         }
 

@@ -52,6 +52,7 @@ public sealed record FieldScriptActorHandler
     public required string Name { get; init; }
     public FieldScriptActorEvent? Event { get; init; }
     public bool Subroutine { get; init; }
+    public string? AuthoringSource { get; init; }
     public IReadOnlyList<FieldScriptAction> Actions { get; init; } = [];
 }
 

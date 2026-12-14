@@ -11,6 +11,7 @@ namespace Memoria.FieldEditor;
 
 internal sealed partial class EditorWindow
 {
+    private readonly Button unsavedFields = new() { Name = "UnsavedFields", IsVisible = false };
     private readonly Button testOptions = new() { Name = "TestOptions", Content = "⌄" };
     private readonly Button objectButton = new();
     private readonly Button inspectorButton = new();
@@ -50,7 +51,8 @@ internal sealed partial class EditorWindow
             MenuCommand(T("New mod…", "Создать мод…"), NewModAsync),
             MenuCommand(T("Copy mod…", "Копировать мод…"), CopyModAsync, () => mod is not null),
             MenuCommand(T("Mod properties…", "Свойства мода…"), EditModPropertiesAsync, () => mod is not null),
-            MenuCommand(T("Save field", "Сохранить поле"), SaveCurrentAsync, () => document is not null, new(Key.S, KeyModifiers.Control))));
+            MenuCommand(T("Save field", "Сохранить поле"), SaveCurrentAsync, () => document is not null, new(Key.S, KeyModifiers.Control)),
+            MenuCommand(T("Save all", "Сохранить всё"), SaveAllAsync, () => unsavedFields.IsVisible, new(Key.S, KeyModifiers.Control | KeyModifiers.Shift))));
         mainMenu.Items.Add(MenuSection(T("Edit", "Правка"),
             MenuCommand(T("Undo", "Отменить"), UndoAsync, () => document?.CanUndo == true, new(Key.Z, KeyModifiers.Control)),
             MenuCommand(T("Redo", "Повторить"), RedoAsync, () => document?.CanRedo == true, new(Key.Y, KeyModifiers.Control)),
@@ -80,7 +82,8 @@ internal sealed partial class EditorWindow
         AddToGrid(strip, tabs, 1, 0);
         testOptions.Flyout = testProfilesMenu;
         Avalonia.Automation.AutomationProperties.SetName(testOptions, T("Test profiles", "Варианты теста"));
-        AddToGrid(strip, Row(play, testOptions), 2, 0);
+        unsavedFields.Click += (_, _) => WhenReady(SaveAllAsync);
+        AddToGrid(strip, Row(unsavedFields, play, testOptions), 2, 0);
         chrome = new Border { Child = strip, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1) };
 
         recentFieldHeading.Text = T("Recent fields first", "Сначала недавние поля");

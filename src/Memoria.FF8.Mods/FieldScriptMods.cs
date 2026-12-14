@@ -137,6 +137,10 @@ public static class FieldScriptMods
         {
             throw new InvalidDataException("Variable declarations require distinct names within each scope.");
         }
+        foreach (FieldScriptVariableDeclaration variable in patch.Variables)
+        {
+            variable.ValidateStates();
+        }
         if (patch.Dialogue is null || patch.Dialogue.Count > 4096 || patch.Dialogue.Any(pair => !ValidKey(pair.Key) || pair.Value is not { Count: > 0 and <= 64 } || pair.Value.Any(translation => !ValidLanguage(translation.Key) || translation.Value is not { Length: > 0 and <= 16384 })))
         {
             throw new InvalidDataException("Dialogue uses named nonempty records with language-specific text.");
@@ -187,7 +191,7 @@ public static class FieldScriptMods
             }
             if (actor.Handlers is null || actor.Handlers.Count > 128 || actor.Handlers.Count(handler => handler?.Event is null) > 124
                 || actor.Handlers.Any(handler => handler is null || !FieldScriptVariableState.ValidName(handler.Name) || handler.Event is FieldScriptActorEvent @event && !Enum.IsDefined(@event)
-                    || handler.Actions is null || handler.Actions.Count > 4096 || handler.Actions.Any(action => action is null))
+                    || handler.AuthoringSource is { Length: > 65536 } || handler.Actions is null || handler.Actions.Count > 4096 || handler.Actions.Any(action => action is null))
                 || actor.Handlers.Select(handler => handler.Name).Distinct(StringComparer.Ordinal).Count() != actor.Handlers.Count
                 || actor.Handlers.Where(handler => handler.Event.HasValue).Select(handler => handler.Event).Distinct().Count() != actor.Handlers.Count(handler => handler.Event.HasValue))
             {
