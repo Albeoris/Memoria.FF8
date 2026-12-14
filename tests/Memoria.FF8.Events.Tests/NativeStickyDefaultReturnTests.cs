@@ -68,6 +68,33 @@ internal static partial class Program
         {
         }
 
+        EventEngine FirstActor()
+        {
+            GameSession session = CreateDirectedLinearTurnSession(vitals, economy);
+            EventEngine engine = new(session) { AnimationFrameCount = (_, _) => 4 };
+            byte[] content = SyntheticObjects([1, (16 << 7) | 1],
+            [
+                [(Jsm.Opcode.LBL, 0), (Jsm.Opcode.RET, 8)],
+                [(Jsm.Opcode.LBL, 1), (Jsm.Opcode.RET, 8)],
+                [(Jsm.Opcode.LBL, 16), (Jsm.Opcode.SETMODEL, 0), (Jsm.Opcode.RET, 8)],
+                [(Jsm.Opcode.LBL, 17), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)]
+            ]);
+            engine.LoadField(600, content, [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
+            return engine;
+        }
+
+        EventEngine leading = FirstActor();
+        leading.Step();
+        leading.Step();
+        JsonElement checkpoint = leading.Capture();
+        JsonElement leadingFiber = checkpoint.GetProperty("Fibers").EnumerateArray().Single(item => item.GetProperty("ScriptId").GetInt32() == 1);
+        Require(leadingFiber.GetProperty("NativeDefaultReturnAliasDepth").GetSByte() == 127 && !leadingFiber.GetProperty("Complete").GetBoolean(), "The first native actor lost its sticky RET8 or signed alias depth.");
+        EventEngine restored = FirstActor();
+        restored.Restore(checkpoint);
+        leading.Step();
+        restored.Step();
+        Require(JsonElement.DeepEquals(leading.Capture(), restored.Capture()), "The first actor's default return diverged after restoring its aliased depth.");
+
         EventEngine consumer = Create(true);
         try
         {

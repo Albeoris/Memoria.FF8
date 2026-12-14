@@ -120,9 +120,9 @@ public sealed partial class EventEngine
             return false;
         }
         JsmProgram scripts = program!;
-        // Signed indices -128..-1 read through the preceding allocated actor; 0..127 stay inside this actor.
-        int physicalIndex = scripts.NativeActorObjects.ToList().IndexOf(fiber.ObjectId);
-        return physicalIndex > 0 && !scripts.Operations.Any(operation => operation.Opcode switch
+        // The signed alias window extends at most 512 bytes before the actor. Even the
+        // first actor has mapped storage there. Its words stay opaque to this default slot.
+        return scripts.NativeActorObjects.Contains(fiber.ObjectId) && !scripts.Operations.Any(operation => operation.Opcode switch
         {
             Jsm.Opcode.REQ or Jsm.Opcode.REQSW or Jsm.Opcode.REQEW => (uint)operation.Parameter >= scripts.NativeObjects.Count || scripts.NativeObjects[operation.Parameter] == fiber.ObjectId,
             Jsm.Opcode.PREQ or Jsm.Opcode.PREQSW or Jsm.Opcode.PREQEW => true,
