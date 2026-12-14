@@ -9,7 +9,13 @@ public static partial class NativeBattleModulePackets
 {
     public static NativeBattleModuleMeshTemporaryResult EmitRetainedBatch7043B0(NativeBattleFileStaging staging, uint temporary, uint meshAddress, ImmutableArray<byte> source, NativeBattleActionMatrix matrix, NativeBattleCameraProjection projection, NativeBattleGfGeometryContext context, NativeBattleSummonColors colors, Func<int, NativeBattleVector> readSelectedVertex, NativeBattlePilotVisualIdentity? pilotIdentity = null)
     {
-        staging = staging.Write(temporary + 32, BitConverter.GetBytes(checked(meshAddress + BinaryPrimitives.ReadUInt32LittleEndian(source.AsSpan()))));
+        using NativeBattleGfSourceReader reader = new(source);
+        return EmitRetainedBatch7043B0(staging, temporary, meshAddress, reader, matrix, projection, context, colors, readSelectedVertex, pilotIdentity);
+    }
+
+    internal static NativeBattleModuleMeshTemporaryResult EmitRetainedBatch7043B0(NativeBattleFileStaging staging, uint temporary, uint meshAddress, NativeBattleGfSourceReader source, NativeBattleActionMatrix matrix, NativeBattleCameraProjection projection, NativeBattleGfGeometryContext context, NativeBattleSummonColors colors, Func<int, NativeBattleVector> readSelectedVertex, NativeBattlePilotVisualIdentity? pilotIdentity = null)
+    {
+        staging = staging.Write(temporary + 32, BitConverter.GetBytes(checked(meshAddress + source.UInt(0))));
         NativeBattleMeshPacketVariant observations = new(null, null, false, false)
         {
             ObserveFlags = flags => staging = staging.Write(temporary + 48, BitConverter.GetBytes(flags)),

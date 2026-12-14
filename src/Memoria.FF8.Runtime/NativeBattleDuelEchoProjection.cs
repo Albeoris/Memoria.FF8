@@ -26,19 +26,25 @@ public static class NativeBattleDuelEchoProjection
 
     public static NativeBattleDuelEchoProjectionResult Project6A2A90(NativeBattleModulePoolTask context, int offset, ImmutableArray<byte> vertices, NativeBattleActionMatrix matrix, NativeBattleCameraProjection projection, int vertexOffset, Action<int, ImmutableArray<byte>> writeCpu, Action<NativeBattleModulePoolTask, int, int>? observeContext = null, Action<int, NativeBattleVector>? observePoint = null)
     {
-        if (vertices.IsDefault || vertices.Length < 2 || vertexOffset < 0)
+        return Project(context, offset, vertices.AsSpan(), matrix, projection, vertexOffset, (destination, bytes) => writeCpu(destination, ImmutableArray.Create(bytes)), observeContext, observePoint);
+    }
+
+    internal static NativeBattleDuelEchoProjectionResult Project(NativeBattleModulePoolTask context, int offset, ReadOnlySpan<byte> vertices, NativeBattleActionMatrix matrix, NativeBattleCameraProjection projection, int vertexOffset, Action<int, ReadOnlySpan<byte>> writeCpu, Action<NativeBattleModulePoolTask, int, int>? observeContext = null, Action<int, NativeBattleVector>? observePoint = null)
+    {
+        if (vertices.Length < 2 || vertexOffset < 0)
         {
             throw new InvalidDataException("Native Duel vertex projection requires its bounded source and canonical CPU destination.");
         }
-        ushort count = BinaryPrimitives.ReadUInt16LittleEndian(vertices.AsSpan());
+        ushort count = BinaryPrimitives.ReadUInt16LittleEndian(vertices);
         if (count > short.MaxValue || vertices.Length < checked(2 + count * 6))
         {
             throw new InvalidDataException("Native Duel vertex projection leaves its original signed count and source extent.");
         }
+        Span<byte> bytes = stackalloc byte[8];
         for (int index = 0; index < count; index++)
         {
             int source = 2 + index * 6;
-            NativeBattleVector point = new(BinaryPrimitives.ReadInt16LittleEndian(vertices.AsSpan().Slice(source)), BinaryPrimitives.ReadInt16LittleEndian(vertices.AsSpan().Slice(source + 2)), BinaryPrimitives.ReadInt16LittleEndian(vertices.AsSpan().Slice(source + 4)));
+            NativeBattleVector point = new(BinaryPrimitives.ReadInt16LittleEndian(vertices.Slice(source)), BinaryPrimitives.ReadInt16LittleEndian(vertices.Slice(source + 2)), BinaryPrimitives.ReadInt16LittleEndian(vertices.Slice(source + 4)));
             NativeBattleModuleProjectedVertex projected = NativeBattleModuleProjection.Project45FE10(matrix, point, projection);
             ushort depth = (ushort)(projected.Depth >> 2);
             context = context.WriteDword(offset + 28, projected.Screen).WriteDword(offset + 32, depth);
@@ -47,7 +53,7 @@ public static class NativeBattleDuelEchoProjection
             observePoint?.Invoke(destination, point);
             if (depth == 0)
             {
-                writeCpu(checked(destination + 6), BitConverter.GetBytes((ushort)16).ToImmutableArray());
+                writeCpu(checked(destination + 6), [16, 0]);
                 continue;
             }
             short x = unchecked((short)projected.Screen);
@@ -56,11 +62,10 @@ public static class NativeBattleDuelEchoProjection
             clip |= y < 8 * Signed(context, offset + 14) ? (ushort)4 : y >= 8 * Signed(context, offset + 18) ? (ushort)8 : (ushort)0;
             context = context.WriteWord(offset + 34, clip);
             observeContext?.Invoke(context, offset + 34, 2);
-            byte[] bytes = new byte[8];
             BinaryPrimitives.WriteUInt32LittleEndian(bytes, projected.Screen);
-            BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(4), depth);
-            BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(6), clip);
-            writeCpu(destination, bytes.ToImmutableArray());
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes[4..], depth);
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes[6..], clip);
+            writeCpu(destination, bytes);
         }
         return new(context, checked(2 + count * 6), checked(count * 8));
     }

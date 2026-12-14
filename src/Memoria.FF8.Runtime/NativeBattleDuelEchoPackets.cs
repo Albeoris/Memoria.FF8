@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Numerics;
 
 namespace Memoria.FF8.Runtime;
 
@@ -14,7 +15,16 @@ public static class NativeBattleDuelEchoPackets
 {
     public static NativeBattleDuelEchoPacketsResult Emit68AAE0(NativeBattleModulePoolTask context, int offset, ImmutableArray<byte> faces, Func<int, NativeBattleDuelEchoProjectedVertex> readVertex, int tableBaseBucket, byte depthShift, short zsf3, short zsf4, Action<NativeBattleModulePoolTask, int, int>? observeContext = null, NativeBattlePilotVisualIdentity? pilotIdentity = null, Func<int, System.Numerics.Vector3>? readWorld = null)
     {
-        if (faces.IsDefault || depthShift > 31)
+        if (faces.IsDefault)
+        {
+            throw new InvalidDataException("Native Duel echo requires its actual face owner.");
+        }
+        return Emit(context, offset, faces.AsSpan(), readVertex, tableBaseBucket, depthShift, zsf3, zsf4, observeContext, pilotIdentity, readWorld);
+    }
+
+    internal static NativeBattleDuelEchoPacketsResult Emit(NativeBattleModulePoolTask context, int offset, ReadOnlySpan<byte> faces, Func<int, NativeBattleDuelEchoProjectedVertex> readVertex, int tableBaseBucket, byte depthShift, short zsf3, short zsf4, Action<NativeBattleModulePoolTask, int, int>? observeContext = null, NativeBattlePilotVisualIdentity? pilotIdentity = null, Func<int, System.Numerics.Vector3>? readWorld = null)
+    {
+        if (depthShift > 31)
         {
             throw new InvalidDataException("Native Duel echo requires its actual face owner and depth shift.");
         }
@@ -28,29 +38,36 @@ public static class NativeBattleDuelEchoPackets
         int allocated = 0;
         int source = 0;
         Span<byte> projectedBytes = stackalloc byte[8];
+        Span<NativeBattleModuleProjectedVertex> projected = stackalloc NativeBattleModuleProjectedVertex[4];
+        Span<int> sourceVertices = stackalloc int[4];
+        Span<Vector3> corners = stackalloc Vector3[4];
+        Span<uint> words = stackalloc uint[10];
+        Span<byte> packetBytes = stackalloc byte[40];
         for (int group = 0; group < 2; group++)
         {
+            bool quad = group != 0;
+            int faceLength = quad ? 20 : 16;
+            Span<NativeBattleModuleProjectedVertex> vertices = projected[..(quad ? 4 : 3)];
+            Span<uint> packet = words[..(quad ? 10 : 8)];
+            int length = packet.Length * sizeof(uint);
+            ImmutableArray<NativeBattleGfPacketByteState> mask = NativeBattleGeometryPackets.RawPhysicalWriteMask(quad);
             int countOffset = offset + 8 + group * 2;
             ushort count = context.ReadWord(countOffset);
             context = context.WriteWord(countOffset, unchecked((ushort)(count - 1)));
             observeContext?.Invoke(context, countOffset, 2);
             for (int faceIndex = 0; faceIndex < count; faceIndex++)
             {
-                bool quad = group != 0;
-                ReadOnlySpan<byte> face = faces.AsSpan().Slice(source, quad ? 20 : 16);
-                NativeBattleDuelEchoProjectedVertex[] vertices = new NativeBattleDuelEchoProjectedVertex[quad ? 4 : 3];
-                int[]? sourceVertices = readWorld is null ? null : new int[vertices.Length];
+                ReadOnlySpan<byte> face = faces.Slice(source, faceLength);
                 bool clipped = false;
                 ushort clipAnd = ushort.MaxValue;
+                byte known = byte.MaxValue;
+                uint depthSum = 0;
                 for (int corner = 0; corner < vertices.Length; corner++)
                 {
                     int vertex = BinaryPrimitives.ReadUInt16LittleEndian(face.Slice(corner * 2)) & 0xFFF;
                     NativeBattleDuelEchoProjectedVertex selected = readVertex(vertex);
-                    if (sourceVertices is not null)
-                    {
-                        sourceVertices[corner] = vertex;
-                    }
-                    vertices[corner] = selected;
+                    sourceVertices[corner] = vertex;
+                    vertices[corner] = new(selected.Screen, selected.Depth, 0);
                     int target = offset + 28 + corner * 8;
                     BinaryPrimitives.WriteUInt32LittleEndian(projectedBytes, selected.Screen);
                     BinaryPrimitives.WriteUInt16LittleEndian(projectedBytes.Slice(4), selected.Depth);
@@ -74,10 +91,12 @@ public static class NativeBattleDuelEchoPackets
                         break;
                     }
                     clipAnd &= selected.Clip;
+                    known &= selected.KnownBytesMask;
+                    depthSum += selected.Depth;
                 }
                 if (!clipped && (clipAnd & 0xFF) == 0)
                 {
-                    if (vertices.Any(vertex => vertex.KnownBytesMask != byte.MaxValue))
+                    if (known != byte.MaxValue)
                     {
                         throw new NotSupportedException("Native Duel echo area and depth require the actual projected screen and depth bytes.");
                     }
@@ -86,40 +105,52 @@ public static class NativeBattleDuelEchoPackets
                     observeContext?.Invoke(context, offset + 60, 4);
                     if (area >= 0)
                     {
-                        uint depth = unchecked((uint)vertices.Sum(vertex => (int)vertex.Depth) * unchecked((uint)(quad ? zsf4 : zsf3))) >> 12;
+                        uint depth = unchecked(depthSum * (uint)(quad ? zsf4 : zsf3)) >> 12;
                         context = context.WriteDword(offset + 68, depth);
                         observeContext?.Invoke(context, offset + 68, 4);
-                        int length = quad ? 40 : 32;
-                        SkinWrites packet = new(length, allocated);
                         uint color = context.ReadDword(offset + 20) | (quad ? 0x2E000000u : 0x26000000u);
-                        packet.Word(0, (uint)(length / 4 - 1) << 24);
-                        packet.Word(4, color);
-                        for (int corner = 0; corner < vertices.Length; corner++)
-                        {
-                            packet.Word(8 + corner * 8, vertices[corner].Screen);
-                        }
-                        packet.Word(12, BinaryPrimitives.ReadUInt32LittleEndian(face.Slice(8)));
-                        uint material = BinaryPrimitives.ReadUInt32LittleEndian(face.Slice(12));
-                        packet.Word(20, material & ~0x02000000u);
-                        packet.Word16(28, BinaryPrimitives.ReadUInt16LittleEndian(face.Slice(quad ? 16 : 6)));
+                        packet[0] = (uint)(packet.Length - 1) << 24;
+                        packet[1] = color;
+                        packet[2] = vertices[0].Screen;
+                        packet[3] = BinaryPrimitives.ReadUInt32LittleEndian(face[8..]);
+                        packet[4] = vertices[1].Screen;
+                        packet[5] = BinaryPrimitives.ReadUInt32LittleEndian(face[12..]) & ~0x02000000u;
+                        packet[6] = vertices[2].Screen;
+                        // The high halves remain zero in logical words and untouched in physical packet memory.
+                        packet[7] = BinaryPrimitives.ReadUInt16LittleEndian(face[(quad ? 16 : 6)..]);
                         if (quad)
                         {
-                            packet.Word16(36, BinaryPrimitives.ReadUInt16LittleEndian(face.Slice(18)));
+                            packet[8] = vertices[3].Screen;
+                            packet[9] = BinaryPrimitives.ReadUInt16LittleEndian(face[18..]);
+                        }
+                        for (int word = 0; word < packet.Length; word++)
+                        {
+                            BinaryPrimitives.WriteUInt32LittleEndian(packetBytes[(word * sizeof(uint))..], packet[word]);
                         }
                         int bucket = checked(tableBaseBucket + (int)(depth >> depthShift));
-                        NativeBattleModuleProjectedVertex[] projected = vertices.Select(vertex => new NativeBattleModuleProjectedVertex(vertex.Screen, vertex.Depth, 0)).ToArray();
-                        NativeBattleGeometryPrimitive primitive = new(bucket, packet.Words(), NativeBattleEffectMeshPackets.Payload(projected, color));
+                        ImmutableArray<int> payload = NativeBattleEffectMeshPackets.Payload(vertices, color);
+                        NativeBattleSceneCapture? capture = NativeBattleSceneCapture.Current;
+                        NativeBattlePilotVisualGeometry? visual = null;
                         if (pilotIdentity is { } identity)
                         {
-                            System.Numerics.Vector3 Point(int corner) => readWorld is not null ? readWorld(sourceVertices![corner]) : new(unchecked((short)vertices[corner].Screen), unchecked((short)(vertices[corner].Screen >> 16)), 0);
-                            System.Numerics.Vector4 depths = primitive.VertexPayload4.Length == 4 ? new(primitive.VertexPayload4[0], primitive.VertexPayload4[1], primitive.VertexPayload4[2], primitive.VertexPayload4[3]) : System.Numerics.Vector4.Zero;
-                            primitive = primitive with { PilotGeometry = new(identity with { Primitive = unchecked(identity.Primitive * 397 + source) }, Point(0), Point(1), Point(2), quad ? Point(3) : default, (byte)vertices.Length, readWorld is not null) { ScreenSpace = readWorld is null, SourceDepths = depths, UseSourceDepths = true } };
+                            for (int corner = 0; corner < vertices.Length; corner++)
+                            {
+                                uint screen = vertices[corner].Screen;
+                                corners[corner] = readWorld is not null ? readWorld(sourceVertices[corner]) : new(unchecked((short)screen), unchecked((short)(screen >> 16)), 0);
+                            }
+                            visual = new(identity with { Primitive = unchecked(identity.Primitive * 397 + source) }, corners[0], corners[1], corners[2], quad ? corners[3] : default, (byte)vertices.Length, readWorld is not null)
+                            {
+                                ScreenSpace = readWorld is null,
+                                SourceDepths = new(payload[0], payload[1], payload[2], payload[3]),
+                                UseSourceDepths = true
+                            };
                         }
-                        attempts.Add(packet.Attempt(primitive));
+                        NativeBattleGeometryPrimitive primitive = new(bucket, ImmutableArray.Create((ReadOnlySpan<uint>)packet), payload) { PilotGeometry = visual, SceneCapture = capture };
+                        attempts.Add(new(allocated, ImmutableArray.Create((ReadOnlySpan<byte>)packetBytes[..length]), mask, primitive));
                         allocated = checked(allocated + length);
                     }
                 }
-                source += group == 0 ? 16 : 20;
+                source += faceLength;
                 if (faceIndex + 1 < count)
                 {
                     context = context.WriteWord(countOffset, unchecked((ushort)(context.ReadWord(countOffset) - 1)));
@@ -132,6 +163,6 @@ public static class NativeBattleDuelEchoPackets
                 observeContext?.Invoke(context, countOffset, 2);
             }
         }
-        return new(context, new(attempts.ToImmutable(), allocated));
+        return new(context, new(attempts.DrainToImmutable(), allocated));
     }
 }

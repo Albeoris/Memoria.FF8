@@ -36,7 +36,7 @@ public record NativeBattleGfAnimationSource
     [JsonRequired]
     public virtual ImmutableArray<byte> Data
     {
-        get => arena is null && staging is null ? data : throw new InvalidOperationException("Borrowed animation sources require bounded readers, not a payload export.");
+        get => arena is null && staging is null && offset == 0 ? data : throw new InvalidOperationException("Borrowed animation sources require bounded readers, not a payload export.");
         init
         {
             data = value;
@@ -57,6 +57,15 @@ public record NativeBattleGfAnimationSource
     internal NativeBattleFileStaging? Staging => staging;
     internal uint StagingAddress => stagingAddress;
     internal ImmutableArray<byte> CatalogData => data;
+
+    internal static NativeBattleGfAnimationSource BorrowCatalogTail(uint address, ImmutableArray<byte> catalog, int offset)
+    {
+        if (catalog.IsDefault || (uint)offset > catalog.Length)
+        {
+            throw new InvalidDataException("Native animation source leaves its immutable catalog.");
+        }
+        return new(address, catalog) { offset = offset, length = catalog.Length - offset };
+    }
 
     internal static NativeBattleGfAnimationSource Borrow(uint address, NativeBattleEffectArena arena, int offset, int length)
     {

@@ -1,7 +1,6 @@
 using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
-using System.Text.Json;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -54,7 +53,9 @@ public sealed class NativeBattleDuel274BasicMovesTests
         frame = fixture.Advance(At(frame, 10));
         Assert.Equal(new NativeBattleVector(105, 212, 297), fixture.Models[3].Transform!.Position28);
         Assert.Throws<NotSupportedException>(() => frame.Effect.Pools[1].Slots[0].ReadWord(102));
-        frame = NativeBattleTestSnapshots.RestoreJson<NativeBattleDuel274Frame>(NativeBattleTestSnapshots.Json(frame))!;
+        // The active move owns process-local actor and task references excluded from public JSON.
+        frame = NativeBattleTestSnapshots.Independent(frame);
+        Assert.Equal(OriginalOwner(0), frame.Effect.Parameters!.Source);
         frame = fixture.Advance(At(frame, 32));
         Assert.Equal(new NativeBattleVector(100, 200, 300), fixture.ContactPosition);
         Assert.Equal(new NativeBattleVector(100, 200, 300), fixture.Models[3].Transform!.Position28);

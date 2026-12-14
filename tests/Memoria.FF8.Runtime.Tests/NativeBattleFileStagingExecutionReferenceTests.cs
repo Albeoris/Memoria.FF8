@@ -84,6 +84,38 @@ public sealed class NativeBattleFileStagingExecutionReferenceTests
     }
 
     [Fact]
+    public void Repeated_vertex_stores_do_not_snapshot_inherited_references_or_invalidate_a_shorter_replacement()
+    {
+        NativeBattleFileStaging staging = NativeBattleFileStaging.FromColdProcess();
+        staging.WriteExecutionReference(Start, 4, Header, [12, 0, 0, 0]);
+        using NativeBattleFileStagingTransaction parent = new(staging);
+        parent.View.WriteExecutionReference(Start, 1, Model, [9]);
+        using (NativeBattleFileStagingTransaction child = NativeBattleFileStagingTransaction.CreatePrivateChild(parent.View))
+        {
+            NativeBattleFileStaging view = child.View;
+            ReadOnlySpan<byte> row = [1, 2, 3, 4, 5, 6, 7, 8];
+            view.Write(Start + 1, row);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 256; i++)
+            {
+                view.Write(Start + 1, row);
+            }
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.True(allocated < 4096, $"Repeated staging writes allocated {allocated} bytes.");
+            Assert.Equal(Model, view.ReadExecutionReference<BattleExecutionReference.Model>(Start, 1));
+            view.WriteExecutionReference(Start, 4, Header);
+            view.MarkUnknown(Start + 3, 1);
+            Assert.False(view.TryReadExecutionReference<BattleExecutionReference.Header>(Start, 4, out _));
+            Assert.Equal(Model, parent.View.ReadExecutionReference<BattleExecutionReference.Model>(Start, 1));
+            child.Freeze(view);
+        }
+        Assert.False(parent.View.TryReadExecutionReference<BattleExecutionReference.Model>(Start, 1, out _));
+        parent.Freeze(parent.View);
+        Assert.False(staging.TryReadExecutionReference<BattleExecutionReference.Header>(Start, 4, out _));
+        Assert.Equal((byte)8, staging.ReadByte(Start + 8));
+    }
+
+    [Fact]
     public void Child_overlay_merge_and_nested_rollback_preserve_the_actual_parent_view()
     {
         NativeBattleFileStaging staging = NativeBattleFileStaging.FromColdProcess();

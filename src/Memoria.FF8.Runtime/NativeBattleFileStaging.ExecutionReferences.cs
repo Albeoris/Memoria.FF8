@@ -116,13 +116,7 @@ internal sealed partial class NativeBattleFileStagingWorkingOwner
             return;
         }
         removedExecutionReferences.Clear();
-        foreach ((uint start, BattleExecutionReferenceEntry entry) in executionReferences)
-        {
-            if (NativeBattleFileStaging.ExecutionReferenceOverlaps(start, entry.Width, address, length))
-            {
-                removedExecutionReferences.Add(start);
-            }
-        }
+        CollectOverlappingExecutionReferences(address, length, removedExecutionReferences);
         if (checkpoint)
         {
             executionUndo.EnsureCapacity(checked(executionUndo.Count + removedExecutionReferences.Count));
@@ -130,6 +124,17 @@ internal sealed partial class NativeBattleFileStagingWorkingOwner
         foreach (uint start in removedExecutionReferences)
         {
             SetExecutionReference(start, null);
+        }
+    }
+
+    internal void CollectOverlappingExecutionReferences(uint address, int length, List<uint> output)
+    {
+        foreach ((uint start, BattleExecutionReferenceEntry entry) in executionReferences)
+        {
+            if (NativeBattleFileStaging.ExecutionReferenceOverlaps(start, entry.Width, address, length))
+            {
+                output.Add(start);
+            }
         }
     }
 
@@ -241,6 +246,41 @@ internal sealed partial class NativeBattleFileStagingOverlay
         executionChanges[address] = entry;
     }
 
+    private void CollectOverlappingExecutionReferences(uint address, int length, List<uint> output)
+    {
+        if (parent is null)
+        {
+            source.CollectOverlappingExecutionReferences(address, length, output);
+        }
+        else
+        {
+            parent.CollectOverlappingExecutionReferences(address, length, output);
+        }
+        if (executionChanges.Count == 0)
+        {
+            return;
+        }
+
+        // A replacement may have a different width. Filter shadowed starts before testing this layer.
+        int retained = 0;
+        for (int index = 0; index < output.Count; index++)
+        {
+            uint start = output[index];
+            if (!executionChanges.TryGetValue(start, out _))
+            {
+                output[retained++] = start;
+            }
+        }
+        output.RemoveRange(retained, output.Count - retained);
+        foreach ((uint start, BattleExecutionReferenceEntry? entry) in executionChanges)
+        {
+            if (entry is not null && NativeBattleFileStaging.ExecutionReferenceOverlaps(start, entry.Width, address, length))
+            {
+                output.Add(start);
+            }
+        }
+    }
+
     private bool MayHaveExecutionReferences()
     {
         return executionChanges.Count != 0 || (parent is null ? source.ExecutionReferenceCount != 0 : parent.MayHaveExecutionReferences());
@@ -253,13 +293,7 @@ internal sealed partial class NativeBattleFileStagingOverlay
             return;
         }
         invalidatedExecution.Clear();
-        foreach ((uint start, BattleExecutionReferenceEntry entry) in EnumerateExecutionReferences())
-        {
-            if (NativeBattleFileStaging.ExecutionReferenceOverlaps(start, entry.Width, address, length))
-            {
-                invalidatedExecution.Add(start);
-            }
-        }
+        CollectOverlappingExecutionReferences(address, length, invalidatedExecution);
         executionChanges.EnsureCapacity(checked(executionChanges.Count + invalidatedExecution.Count));
         if (checkpoint)
         {

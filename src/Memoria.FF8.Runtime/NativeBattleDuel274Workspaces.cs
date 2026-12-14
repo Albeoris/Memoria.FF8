@@ -9,7 +9,7 @@ public static class NativeBattleDuel274Workspaces
     {
         _ = Offset(destination, size);
         NativeBattleGfAnimationWorkspace workspace = NativeBattleEffectTaskMemory.BorrowAnimationWorkspace(frame.Memory, frame.Effect.Pools, destination, size);
-        workspace = workspace.Initialize7016B0(resources.Hierarchy(sourceAddress), size);
+        workspace = workspace.Initialize7016B0(resources.BorrowHierarchy(sourceAddress), size);
         NativeBattleEffectTaskMemory.PublishAnimationWorkspace(frame.Memory, frame.Effect.Pools, destination, workspace);
         if (frame.CapturePresentation)
         {
@@ -36,7 +36,7 @@ public static class NativeBattleDuel274Workspaces
             0x110198C => 904,
             _ => throw new NotSupportedException("Native Duel workspace selected an unsupported original animation resource.")
         };
-        NativeBattleGfAnimationSource source = resources.Hierarchy(resourceAddress);
+        NativeBattleGfAnimationSource source = resources.BorrowHierarchy(resourceAddress);
         NativeBattleGfAnimationWorkspace workspace = NativeBattleEffectTaskMemory.BorrowAnimationWorkspace(frame.Memory, frame.Effect.Pools, address, size);
         NativeBattleGfAnimationAdvance advanced = workspace.Advance701970(source, 0, (current, node) =>
         {

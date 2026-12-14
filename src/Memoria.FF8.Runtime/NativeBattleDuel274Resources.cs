@@ -34,6 +34,12 @@ public sealed record NativeBattleDuel274Resources(ImmutableArray<byte> StaticDat
 
     public NativeBattleGfAnimationSource Hierarchy(uint address) => new(address, Read(address, checked((int)(EndAddress - address))));
 
+    internal NativeBattleGfAnimationSource BorrowHierarchy(uint address)
+    {
+        _ = ReadSpan(address, checked((int)(EndAddress - address)));
+        return NativeBattleGfAnimationSource.BorrowCatalogTail(address, StaticData, checked((int)(address - Address)));
+    }
+
     public ImmutableArray<byte> ReadActorDat()
     {
         ImmutableArray<byte> bytes = Read(Address, 0x4DF4);

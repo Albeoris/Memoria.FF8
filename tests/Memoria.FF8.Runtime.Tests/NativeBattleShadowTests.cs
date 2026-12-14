@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -117,6 +119,73 @@ public sealed class NativeBattleShadowTests
     }
 
     [Fact]
+    public void Shadow_fans_share_only_immutable_mode_payloads_and_masks_across_draws()
+    {
+        NativeBattleModuleProjectedVertex[] points = Projected();
+        NativeBattleGfGeometryBatch first = NativeBattleShadowPackets.EmitBatch5088A0(points, 0x32A1C3E5, true, 17, 4);
+        points[1] = points[1] with { Depth = 1007 };
+        NativeBattleGfGeometryBatch second = NativeBattleShadowPackets.EmitBatch5088A0(points, 0x32123456, false, 17, 4);
+        foreach (int index in new[] { 0, 9 })
+        {
+            NativeBattleGfGeometryAttempt left = first.Attempts[index];
+            NativeBattleGfGeometryAttempt right = second.Attempts[index];
+            Assert.Same(ImmutableCollectionsMarshal.AsArray(left.Data), ImmutableCollectionsMarshal.AsArray(right.Data));
+            Assert.Same(ImmutableCollectionsMarshal.AsArray(left.Primitive!.Words), ImmutableCollectionsMarshal.AsArray(right.Primitive!.Words));
+            Assert.Same(ImmutableCollectionsMarshal.AsArray(left.Primitive.VertexPayload4), ImmutableCollectionsMarshal.AsArray(right.Primitive.VertexPayload4));
+        }
+        for (int index = 0; index < first.Attempts.Length; index++)
+        {
+            NativeBattleGfGeometryAttempt attempt = first.Attempts[index];
+            Assert.Same(ImmutableCollectionsMarshal.AsArray(attempt.WriteMask), ImmutableCollectionsMarshal.AsArray(second.Attempts[index].WriteMask));
+            Assert.Equal(attempt.PacketLength, attempt.WriteMask.Length);
+            Assert.All(attempt.WriteMask, state => Assert.Equal(NativeBattleGfPacketByteState.Known, state));
+            for (int word = 0; word < attempt.Primitive!.Words.Length; word++)
+            {
+                Assert.Equal(attempt.Primitive.Words[word], BinaryPrimitives.ReadUInt32LittleEndian(attempt.Data.AsSpan()[(word * 4)..]));
+            }
+        }
+        Assert.Equal(0x32A1C3E5u, first.Attempts[1].Primitive!.Words[1]);
+        Assert.Equal(700, first.Attempts[1].Primitive!.VertexPayload4[1]);
+        Assert.Equal(0x32091A2Bu, second.Attempts[1].Primitive!.Words[1]);
+        Assert.Equal(704, second.Attempts[1].Primitive!.VertexPayload4[1]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Actor_shadow_keeps_original_fan_indices_and_actor_metadata_through_hosted_ordering(bool screenSpace)
+    {
+        NativeBattleShadowGeometry shape = new(Identity(), [new(0, 0, 1024), new(-8, -8, 1024), new(8, -8, 1024), new(16, 0, 1024), new(8, 8, 303), new(0, 16, 1024), new(-8, 8, 1024), new(-16, 0, 1024), new(-8, -8, 1024), new(-8, -8, 1024)]);
+        NativeBattleCameraProjection projection = new(Identity() with { X = 5 }, 256, 0, 0);
+        NativeBattlePilotVisualIdentity identity = NativeBattlePilotVisualIdentity.ForModel(0, 0x5088A0, new BattleEnemyActorModel(new("enemy-0")));
+        NativeBattleGfGeometryBatch batch = NativeBattleShadowPackets.EmitActorBatch5088A0(shape, projection, 0x32A1C3E5, true, 4121, 16, "enemy-0", identity, screenSpace, !screenSpace);
+        Assert.Equal(184, batch.AllocationBytes);
+        Assert.Equal(new[] { 0, 8, 36, 64, 64, 64, 92, 120, 148, 176 }, batch.Attempts.Select(attempt => attempt.ByteOffsetRelative));
+        Assert.Null(batch.Attempts[3].Primitive);
+        Assert.Null(batch.Attempts[4].Primitive);
+        NativeBattleHostedModelPackets packets = new();
+        NativeBattlePrimitiveProcess process = NativeBattlePrimitiveProcess.FromColdProcess().Initialize500400();
+        NativeBattleLogicalOrdering ordering = packets.Append(process, NativeBattleLogicalOrdering.Clear(), batch);
+        ImmutableArray<byte> lengths = new byte[256].ToImmutableArray().SetItem(0x32, 6).SetItem(0xE1, 1);
+        ImmutableArray<NativeBattleLogicalCommand> commands = ordering.Traverse(lengths, packets.Read);
+        Assert.Equal(8, commands.Length);
+        Assert.All(commands, command => Assert.Equal("enemy-0", command.PresentationActorId));
+        Assert.Null(commands[0].PilotGeometry);
+        Assert.Null(commands[^1].PilotGeometry);
+        Assert.Equal(new[] { 7, 6, 5, 4, 1, 0 }, commands.Skip(1).Take(6).Select(command => command.PilotGeometry!.Identity.Primitive));
+        NativeBattlePilotVisualGeometry pilot = Assert.IsType<NativeBattlePilotVisualGeometry>(commands[^2].PilotGeometry);
+        Assert.Equal(identity, pilot.Identity);
+        Assert.Equal(screenSpace, pilot.ScreenSpace);
+        Assert.Equal(!screenSpace, pilot.Continuous);
+        Assert.Equal(screenSpace, pilot.UseSourceDepths);
+        Assert.Equal(new Vector4(724, 724, 724, 0), pilot.SourceDepths);
+        Assert.Null(pilot.ProjectionScreenBounds);
+        Assert.Equal(screenSpace ? new Vector3(0, 0, 1024) : new Vector3(-5, 0, 1024), pilot.A);
+        Assert.Equal(screenSpace ? new Vector3(-16, -16, 1024) : new Vector3(-13, -8, 1024), pilot.B);
+        Assert.Equal(screenSpace ? new Vector3(16, -16, 1024) : new Vector3(3, -8, 1024), pilot.C);
+    }
+
+    [Fact]
     public void Shadow_matrix_flattens_rows_after_local_center_and_keeps_native_ground_and_seed_axes()
     {
         NativeBattleActionMatrix world = new([4096, 0, 0, 0, 0, -4096, 0, 4096, 0], 100, 200, 300, 4096);
@@ -179,6 +248,8 @@ public sealed class NativeBattleShadowTests
             Assert.Equal(world[triangle + 2], geometry.C);
             Assert.Equal(4, geometry.DepthQuantum);
             Assert.Equal(-300, geometry.DepthOffset);
+            Assert.Equal(new Vector4(-8192, -8192, 8184, 8184), geometry.ProjectionScreenBounds);
+            Assert.Null(geometry.SourceDepths);
         }
     }
 

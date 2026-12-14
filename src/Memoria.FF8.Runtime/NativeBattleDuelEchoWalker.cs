@@ -17,6 +17,41 @@ public static class NativeBattleDuelEchoWalker
 
     internal static NativeBattleModulePoolTask Draw(NativeBattleModulePoolTask context, int offset, NativeBattleModelGeometrySource section, NativeBattleModulePoolTask echo, int echoOffset, int history, NativeBattleCameraProjection projection, Action<int, ImmutableArray<byte>> writeCpu, Func<int, (byte[] Data, bool[] Known)> readCpu, Action<NativeBattleGfGeometryBatch> submit, int tableBaseBucket, byte depthShift, short zsf3, short zsf4, Action<NativeBattleModulePoolTask, int, int>? observeContext, int historyStride, int preparedOffset, NativeBattlePilotVisualIdentity? pilotIdentity = null)
     {
+        return DrawProjected(context, offset, section, echo, echoOffset, history, projection, (destination, bytes) => writeCpu(destination, ImmutableArray.Create(bytes)), address => Decode(readCpu(address)), submit, tableBaseBucket, depthShift, zsf3, zsf4, observeContext, historyStride, preparedOffset, pilotIdentity);
+    }
+
+    internal static NativeBattleDuelEchoProjectedVertex ReadProjected(NativeBattleFileStaging staging, uint address)
+    {
+        Span<byte> raw = stackalloc byte[8];
+        Span<bool> known = stackalloc bool[8];
+        staging.ReadWithKnownness(address, raw, known);
+        return Decode(raw, known);
+    }
+
+    internal static NativeBattleDuelEchoProjectedVertex Decode((byte[] Data, bool[] Known) row)
+    {
+        return Decode(row.Data, row.Known);
+    }
+
+    private static NativeBattleDuelEchoProjectedVertex Decode(ReadOnlySpan<byte> raw, ReadOnlySpan<bool> known)
+    {
+        if (raw.Length != 8 || known.Length != 8)
+        {
+            throw new InvalidDataException("Native Duel echo requires its canonical eight-byte projected vertex row.");
+        }
+        byte mask = 0;
+        for (int current = 0; current < 8; current++)
+        {
+            if (known[current])
+            {
+                mask |= (byte)(1 << current);
+            }
+        }
+        return new(BinaryPrimitives.ReadUInt32LittleEndian(raw), BinaryPrimitives.ReadUInt16LittleEndian(raw[4..]), BinaryPrimitives.ReadUInt16LittleEndian(raw[6..])) { KnownBytesMask = mask };
+    }
+
+    internal static NativeBattleModulePoolTask DrawProjected(NativeBattleModulePoolTask context, int offset, NativeBattleModelGeometrySource section, NativeBattleModulePoolTask echo, int echoOffset, int history, NativeBattleCameraProjection projection, Action<int, ReadOnlySpan<byte>> writeCpu, Func<int, NativeBattleDuelEchoProjectedVertex> readCpu, Action<NativeBattleGfGeometryBatch> submit, int tableBaseBucket, byte depthShift, short zsf3, short zsf4, Action<NativeBattleModulePoolTask, int, int>? observeContext, int historyStride, int preparedOffset, NativeBattlePilotVisualIdentity? pilotIdentity = null)
+    {
         int count = Int(0);
         if (count > 256)
         {
@@ -52,14 +87,14 @@ public static class NativeBattleDuelEchoWalker
                     cursor = checked(cursor + 2 + vertices * 6);
                     for (int vertex = 0; vertex < vertices; vertex++)
                     {
-                        writeCpu(checked(destination + 6), BitConverter.GetBytes((ushort)16).ToImmutableArray());
+                        writeCpu(checked(destination + 6), [16, 0]);
                         destination = checked(destination + 8);
                     }
                     continue;
                 }
                 int matrixAddress = checked(NativeBattleDuelEcho.ReadHistoryOffset(echo, echoOffset, history, historyStride) + preparedOffset + selected * 32);
                 NativeBattleActionMatrix matrix = Matrix(echo, matrixAddress);
-                NativeBattleDuelEchoProjectionResult projected = NativeBattleDuelEchoProjection.Project6A2A90(context, offset, Bytes(cursor, checked(2 + vertices * 6)).ToImmutableArray(), matrix, projection, destination, writeCpu, observeContext, world is null ? null : (vertex, point) => world[vertex / 8] = NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(matrix, point), projection));
+                NativeBattleDuelEchoProjectionResult projected = NativeBattleDuelEchoProjection.Project(context, offset, Bytes(cursor, checked(2 + vertices * 6)), matrix, projection, destination, writeCpu, observeContext, world is null ? null : (vertex, point) => world[vertex / 8] = NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(matrix, point), projection));
                 context = projected.Context;
                 cursor = checked(cursor + projected.SourceBytes);
                 destination = checked(destination + projected.VertexBytes);
@@ -72,24 +107,8 @@ public static class NativeBattleDuelEchoWalker
             context = section.Owner.CpuPublication is null && section.NumericCursor(cursor) is uint address ? context.WriteDword(offset, address) : context.WriteResourcePointer(offset, section.Cursor(cursor));
             observeContext?.Invoke(context, offset + 8, 4);
             observeContext?.Invoke(context, offset, 4);
-            ImmutableArray<byte> faces = Bytes(cursor, checked(triangles * 16 + quads * 20)).ToImmutableArray();
-            NativeBattleDuelEchoPacketsResult packets = NativeBattleDuelEchoPackets.Emit68AAE0(context, offset, faces, vertex =>
-            {
-                (byte[] raw, bool[] known) = readCpu(checked(vertex * 8));
-                if (raw.Length != 8 || known.Length != 8)
-                {
-                    throw new InvalidDataException("Native Duel echo requires its canonical eight-byte projected vertex row.");
-                }
-                byte mask = 0;
-                for (int current = 0; current < 8; current++)
-                {
-                    if (known[current])
-                    {
-                        mask |= (byte)(1 << current);
-                    }
-                }
-                return new(BinaryPrimitives.ReadUInt32LittleEndian(raw), BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(4)), BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(6))) { KnownBytesMask = mask };
-            }, tableBaseBucket, depthShift, zsf3, zsf4, observeContext, pilotIdentity: pilotIdentity is { } identity ? identity with { Primitive = unchecked(identity.Primitive * 397 + mesh) } : null, readWorld: world is null ? null : vertex => world[vertex]);
+            ReadOnlySpan<byte> faces = Bytes(cursor, checked(triangles * 16 + quads * 20));
+            NativeBattleDuelEchoPacketsResult packets = NativeBattleDuelEchoPackets.Emit(context, offset, faces, vertex => readCpu(checked(vertex * 8)), tableBaseBucket, depthShift, zsf3, zsf4, observeContext, pilotIdentity: pilotIdentity is { } identity ? identity with { Primitive = unchecked(identity.Primitive * 397 + mesh) } : null, readWorld: world is null ? null : vertex => world[vertex]);
             context = packets.Context;
             submit(packets.Batch);
         }

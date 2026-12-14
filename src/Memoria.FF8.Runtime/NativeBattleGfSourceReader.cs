@@ -41,6 +41,11 @@ internal sealed class NativeBattleGfSourceReader : IDisposable
         Length = source.Length;
         IsDefault = source.IsDefault;
         frozenArena = source.FrozenArena;
+        if (!data.IsDefault && source.Offset != 0)
+        {
+            parent = new(data);
+            parentOffset = source.Offset;
+        }
         if (frozenArena is null && (source.Arena is not null || source.Staging is not null))
         {
             borrowed = true;

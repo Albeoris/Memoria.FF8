@@ -115,9 +115,9 @@ public sealed class NativeBattleDuelEchoResourceTests
                 }
                 return current.Staging.Read(SourceAddress + (uint)offset, length);
             };
-            Frame Write(Frame current, uint address, ImmutableArray<byte> bytes)
+            Frame Write(Frame current, uint address, ReadOnlySpan<byte> bytes)
             {
-                current.Staging.Write(address, bytes.AsSpan());
+                current.Staging.Write(address, bytes);
                 if (mutable)
                 {
                     current.Staging.WriteByte(SourceAddress + 60, 0xA5);
@@ -128,9 +128,9 @@ public sealed class NativeBattleDuelEchoResourceTests
             if (selected is { } resource)
             {
                 read = shared ? read : (_, _, _) => throw new InvalidOperationException("CPU geometry must borrow its selected publication.");
-                return effect == 216 ? NativeBattleDuelEchoDrawing.Draw697520(frame, model, EchoAddress, 12, current => current.Echo, (current, written, _) => current with { Echo = written }, resource, read, 4, Identity, new(Identity, 256, 160, 108), Write, (current, address, length) => current.Staging.ReadSnapshot(address, length), Submit, 0x155, 0x100, current => current.Staging, (current, staging) => current with { Staging = staging }) : NativeBattleDuelEchoDrawing.Draw6A2760(frame, model, EchoAddress, 12, current => current.Echo, (current, written, _) => current with { Echo = written }, resource, read, 4, Identity, new(Identity, 256, 160, 108), Write, (current, address, length) => current.Staging.ReadSnapshot(address, length), Submit, 0x155, 0x100, current => current.Staging, (current, staging) => current with { Staging = staging });
+                return effect == 216 ? NativeBattleDuelEchoDrawing.Draw697520(frame, model, EchoAddress, 12, current => current.Echo, (current, written, _) => current with { Echo = written }, resource, read, 4, Identity, new(Identity, 256, 160, 108), Submit, 0x155, 0x100, current => current.Staging, (current, staging) => current with { Staging = staging }, writeCpu: Write) : NativeBattleDuelEchoDrawing.Draw6A2760(frame, model, EchoAddress, 12, current => current.Echo, (current, written, _) => current with { Echo = written }, resource, read, 4, Identity, new(Identity, 256, 160, 108), Submit, 0x155, 0x100, current => current.Staging, (current, staging) => current with { Staging = staging }, writeCpu: Write);
             }
-            return effect == 216 ? NativeBattleDuelEchoDrawing.Draw697520(frame, model, EchoAddress, 12, current => current.Echo, (current, written, _) => current with { Echo = written }, SourceAddress, read, 4, Identity, new(Identity, 256, 160, 108), Write, (current, address, length) => current.Staging.ReadSnapshot(address, length), Submit, 0x155, 0x100, current => current.Staging, (current, staging) => current with { Staging = staging }) : NativeBattleDuelEchoDrawing.Draw6A2760(frame, model, EchoAddress, 12, current => current.Echo, (current, written, _) => current with { Echo = written }, SourceAddress, read, 4, Identity, new(Identity, 256, 160, 108), Write, (current, address, length) => current.Staging.ReadSnapshot(address, length), Submit, 0x155, 0x100, current => current.Staging, (current, staging) => current with { Staging = staging });
+            return effect == 216 ? NativeBattleDuelEchoDrawing.Draw697520(frame, model, EchoAddress, 12, current => current.Echo, (current, written, _) => current with { Echo = written }, SourceAddress, read, 4, Identity, new(Identity, 256, 160, 108), (current, address, bytes) => Write(current, address, bytes.AsSpan()), (current, address, length) => current.Staging.ReadSnapshot(address, length), Submit, 0x155, 0x100, current => current.Staging, (current, staging) => current with { Staging = staging }) : NativeBattleDuelEchoDrawing.Draw6A2760(frame, model, EchoAddress, 12, current => current.Echo, (current, written, _) => current with { Echo = written }, SourceAddress, read, 4, Identity, new(Identity, 256, 160, 108), (current, address, bytes) => Write(current, address, bytes.AsSpan()), (current, address, length) => current.Staging.ReadSnapshot(address, length), Submit, 0x155, 0x100, current => current.Staging, (current, staging) => current with { Staging = staging });
         }
     }
 

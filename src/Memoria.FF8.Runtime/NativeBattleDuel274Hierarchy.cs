@@ -15,10 +15,10 @@ public static class NativeBattleDuel274Hierarchy
             return new(frame, new([], 0));
         }
         int geometryIndex = unchecked((short)node.GeometryIndex);
-        uint relative = BinaryPrimitives.ReadUInt32LittleEndian(resources.Read(unchecked(source.Address + 8u + (uint)(geometryIndex * 4)), 4).AsSpan());
+        uint relative = BinaryPrimitives.ReadUInt32LittleEndian(resources.ReadSpan(unchecked(source.Address + 8u + (uint)(geometryIndex * 4)), 4));
         uint mesh = unchecked(source.Address + relative);
         int geometry = checked((int)((long)mesh - NativeBattleDuel274Resources.Address));
-        int count = BinaryPrimitives.ReadInt32LittleEndian(resources.Read(unchecked(mesh + 4), 4).AsSpan());
+        int count = BinaryPrimitives.ReadInt32LittleEndian(resources.ReadSpan(unchecked(mesh + 4), 4));
         if (count < 0 || count > resources.StaticData.Length / 8)
         {
             throw new InvalidDataException("Native Duel hierarchy has no bounded original vertex owner.");
@@ -57,7 +57,8 @@ public static class NativeBattleDuel274Hierarchy
         {
             flags |= 0xC0;
         }
-        ImmutableArray<byte> meshBytes = resources.Read(mesh, checked((int)(NativeBattleDuel274Resources.EndAddress - mesh)));
+        using NativeBattleGfSourceReader catalog = new(resources.StaticData);
+        using NativeBattleGfSourceReader meshBytes = catalog.Slice(geometry);
         NativeBattleTemporaryAllocation temporary = NativeBattleTemporaryMemory.Allocate5082B0(frame.Staging, 88);
         NativeBattleFileStaging staging = temporary.Staging.Write(temporary.Address, BitConverter.GetBytes(mesh)).Write(temporary.Address + 4, BitConverter.GetBytes(selected)).Write(temporary.Address + 28, BitConverter.GetBytes(flags)).Write(temporary.Address + 12, BitConverter.GetBytes((int)node.Scalar36));
         if (fade)
@@ -68,9 +69,9 @@ public static class NativeBattleDuel274Hierarchy
         if (context.DrawMode == 1)
         {
             batch = NativeBattleDuel274MeshPackets.EmitBatch68BD50(meshBytes, matrix, projection, node.Scalar36, flags, ReadSelected, Observe, pilotIdentity);
-            int cursor = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(meshBytes.AsSpan()) + 16);
-            cursor = checked(cursor + 4 + BinaryPrimitives.ReadInt32LittleEndian(meshBytes.AsSpan().Slice(cursor)) * 20);
-            cursor = checked(cursor + 4 + BinaryPrimitives.ReadInt32LittleEndian(meshBytes.AsSpan().Slice(cursor)) * 24);
+            int cursor = checked((int)meshBytes.UInt(0) + 16);
+            cursor = checked(cursor + 4 + meshBytes.Int(cursor) * 20);
+            cursor = checked(cursor + 4 + meshBytes.Int(cursor) * 24);
             Observe(32, checked(mesh + (uint)cursor));
         }
         else if (context.DrawMode == 2 && geometryIndex == 0)
@@ -78,8 +79,8 @@ public static class NativeBattleDuel274Hierarchy
             ushort vertical = context.VerticalOffset ?? throw new NotSupportedException("Native Duel textured hierarchy requires its actual context WORD38.");
             staging = staging.Write(temporary.Address + 18, BitConverter.GetBytes(vertical)).Write(temporary.Address + 20, new byte[4]).Write(temporary.Address + 24, BitConverter.GetBytes(0x01000100u)).Write(temporary.Address + 28, new byte[4]).Write(temporary.Address + 32, BitConverter.GetBytes(0x00800100u)).Write(temporary.Address + 12, new byte[4]);
             batch = NativeBattleDuel274MeshPackets.EmitBatch68C320(meshBytes, matrix, projection, vertical, ReadSelected, Observe, pilotIdentity);
-            int cursor = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(meshBytes.AsSpan()) + 8);
-            cursor = checked(cursor + 4 + BinaryPrimitives.ReadInt32LittleEndian(meshBytes.AsSpan().Slice(cursor)) * 20);
+            int cursor = checked((int)meshBytes.UInt(0) + 8);
+            cursor = checked(cursor + 4 + meshBytes.Int(cursor) * 20);
             Observe(36, checked(mesh + (uint)cursor));
         }
         else

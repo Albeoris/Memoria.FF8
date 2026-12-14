@@ -19,6 +19,56 @@ public sealed class NativeBattleDuel274HierarchyTests
     }
 
     [Fact]
+    public void AnimationWorkspaceReadsTheCurrentBoundedResourceAtItsRetainedAddress()
+    {
+        const uint source = 0x10EA030;
+        const uint address = NativeBattleEffectNodeMemory.ArenaAddress + 116;
+        const int offset = (int)(source - NativeBattleDuel274Resources.Address);
+        byte[] image = new byte[NativeBattleDuel274Resources.EndAddress - NativeBattleDuel274Resources.Address];
+        BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(offset + 4), 12);
+        BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(offset + 16), 3);
+        NativeBattleDuel274Resources resources = new(image.ToImmutableArray(), []);
+        NativeBattleDuel274Frame frame = NativeBattleDuel274Workspaces.Initialize7016B0(Frame(), resources, address, source, 332);
+        Assert.Equal(source, frame.Memory.Arena!.ReadUInt32(116));
+        Advance(resources);
+        Assert.Equal(1, frame.Memory.Arena.ReadInt32(120));
+
+        NativeBattleDuel274Resources ended = resources with { StaticData = resources.StaticData.SetItem(offset + 16, (byte)1) };
+        Advance(ended);
+        Assert.Equal(1, frame.Memory.Arena.ReadInt32(120));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Advance(resources);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(2, frame.Memory.Arena.ReadInt32(120));
+        Assert.True(allocated < 65536, $"Advancing an empty Duel hierarchy allocated {allocated} bytes.");
+
+        void Advance(NativeBattleDuel274Resources current)
+        {
+            frame = NativeBattleDuel274Workspaces.Advance701970(frame, current, address, null!, null!, null!, (_, _) => throw new InvalidOperationException("The empty animation must not draw."));
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 32, 60)]
+    [InlineData(1, 32, 52)]
+    [InlineData(2, 36, 40)]
+    public void MeshViewsRetainRelativeGroupCursorsWithoutCopyingTheRemainingCatalog(short mode, uint cursorOffset, uint expected)
+    {
+        NativeBattleDuel274Resources resources = Resources();
+        NativeBattleGfAnimationSource source = resources.Hierarchy(NativeBattleDuel274Resources.Address + 0x80);
+        NativeBattleDuel274HierarchyContext context = new(Identity(), null, 0, mode, 0, null);
+        NativeBattleGfAnimationNode node = Node(4096, 0, 1, 0);
+        NativeBattleDuel274Frame frame = NativeBattleDuel274Hierarchy.Draw68A400(Frame(), resources, source, node, context, null!, null!).Frame;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        NativeBattleDuel274HierarchyStep result = NativeBattleDuel274Hierarchy.Draw68A400(frame, resources, source, node, context, null!, null!);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Empty(result.Batch.Attempts);
+        Assert.Equal(NativeBattleDuel274Resources.Address + 0x100 + expected, result.Frame.Staging.ReadUInt32(NativeBattleTemporaryMemory.Address + cursorOffset));
+        Assert.Equal(NativeBattleTemporaryMemory.Address, result.Frame.Staging.ReadUInt32(NativeBattleTemporaryMemory.Cursor));
+        Assert.True(allocated < 65536, $"Duel draw mode {mode} allocated {allocated} bytes for an empty mesh.");
+    }
+
+    [Fact]
     public void IntermediateShapePublishesOnlyActualXyzAndRetainsDestinationPadding()
     {
         NativeBattleDuel274Resources resources = Resources();
