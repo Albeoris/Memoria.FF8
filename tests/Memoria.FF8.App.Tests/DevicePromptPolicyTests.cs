@@ -67,6 +67,76 @@ public sealed class DevicePromptPolicyTests
     }
 
     [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void EveryPhysicalButtonTakesOverFromHeldKeyboardInputAndAnUnboundKeyTakesItBack()
+    {
+        foreach (Buttons button in ControlsProfile.BindableButtons.Append(Buttons.BigButton))
+        {
+            KeyboardInput input = new();
+            input.Read(new KeyboardState(Keys.Down), Pad(), true);
+            var frame = input.Read(new KeyboardState(Keys.Down), Pad(button), true);
+            Assert.Equal(ControlDevice.Controller, input.LastInputDevice);
+            Assert.Equal(button == Buttons.DPadDown ? 1 : button == Buttons.DPadUp ? -1 : 0, frame.MenuVertical);
+            frame = input.Read(new KeyboardState(Keys.Down, Keys.F24), Pad(button), true);
+            Assert.Equal(ControlDevice.Keyboard, input.LastInputDevice);
+            Assert.Equal(0, frame.MenuVertical);
+            Assert.Equal(0, input.Read(new KeyboardState(Keys.Down), Pad(button), true).MenuVertical);
+            Assert.Equal(ControlDevice.Keyboard, input.LastInputDevice);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void TakingOverCanPressTheSameActionAndStopsThePreviousDirection()
+    {
+        KeyboardInput input = new();
+        input.Read(default, Pad(), true);
+        Assert.True(input.Read(default, Pad(Buttons.A, Buttons.DPadDown), true).Confirm);
+        var keyboard = input.Read(new KeyboardState(Keys.X, Keys.Up), Pad(Buttons.A, Buttons.DPadDown), true);
+        Assert.True(keyboard.Confirm);
+        Assert.Equal(-1, keyboard.MenuVertical);
+        input.Read(new KeyboardState(Keys.X, Keys.Up), Pad(), true);
+        var controller = input.Read(new KeyboardState(Keys.X, Keys.Up), Pad(Buttons.A, Buttons.DPadDown), true);
+        Assert.True(controller.Confirm);
+        Assert.Equal(1, controller.MenuVertical);
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void MouseActivityTakesOverButHoldingReleasingAndRegainingFocusDoNot()
+    {
+        MouseState[] samples =
+        [
+            new(1, 0, 0, default, default, default, default, default),
+            new(0, 0, 120, default, default, default, default, default),
+            new(0, 0, 0, default, default, default, default, default, 120),
+            new(0, 0, 0, ButtonState.Pressed, default, default, default, default),
+            new(0, 0, 0, default, ButtonState.Pressed, default, default, default),
+            new(0, 0, 0, default, default, ButtonState.Pressed, default, default),
+            new(0, 0, 0, default, default, default, ButtonState.Pressed, default),
+            new(0, 0, 0, default, default, default, default, ButtonState.Pressed)
+        ];
+        foreach (MouseState mouse in samples)
+        {
+            KeyboardInput input = new();
+            input.Read(default, Pad(), true);
+            input.Read(default, Pad(Buttons.DPadDown), true);
+            Assert.Equal(ControlDevice.Controller, input.LastInputDevice);
+            var frame = input.Read(default, Pad(Buttons.DPadDown), true, mouse: mouse);
+            Assert.Equal(ControlDevice.Keyboard, input.LastInputDevice);
+            Assert.Equal(0, frame.Vertical);
+            input.Read(default, Pad(Buttons.DPadDown, Buttons.Y), true, mouse: mouse);
+            Assert.Equal(ControlDevice.Controller, input.LastInputDevice);
+            input.Read(default, Pad(), true, mouse: new MouseState(mouse.X, mouse.Y, mouse.ScrollWheelValue, default, default, default, default, default, mouse.HorizontalScrollWheelValue));
+            Assert.Equal(ControlDevice.Controller, input.LastInputDevice);
+            input.Read(default, Pad(), false);
+            input.Read(default, Pad(), true, mouse: mouse);
+            Assert.False(input.PointerMoved);
+            Assert.Equal(ControlDevice.Controller, input.LastInputDevice);
+        }
+    }
+
+    [Fact]
     public void Tutorial_prompts_follow_the_same_asymmetric_fallback_policy()
     {
         ControlsProfile profile = ControlsProfile.CreateDefault().WithoutBinding(ControlAction.Card, ControlDevice.Keyboard);

@@ -98,7 +98,7 @@ internal sealed partial class RecreateGame
             keyboard.SuppressHeldMenuNavigation();
         }
         MouseState mouse = physicalInput.ReadMouse();
-        view.Pointer(mouse.X, mouse.Y, physicalInput.CanRead && mouse.LeftButton == ButtonState.Pressed);
+        view.Pointer(mouse.X, mouse.Y, physicalInput.CanRead && mouse.LeftButton == ButtonState.Pressed, moved: keyboard.PointerMoved);
         if (!ReferenceEquals(preparedTripleTriadMatch, controller.Match))
         {
             uiCanvas!.PrepareTripleTriadImages(controller.Match?.InitialHands.SelectMany(hand => hand) ?? []);

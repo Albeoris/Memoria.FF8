@@ -26,7 +26,7 @@ internal sealed partial class RecreateGame
         {
             return;
         }
-        InputFrame input = keyboard.Read(physicalInput.ReadKeyboard(), physicalInput.ReadController(), physicalInput.CanRead);
+        InputFrame input = keyboard.Read(physicalInput.ReadKeyboard(), physicalInput.ReadController(), physicalInput.CanRead, mouse: physicalInput.ReadMouse());
         if (input.Cancel)
         {
             overlay.Handle(UiKey.Cancel);

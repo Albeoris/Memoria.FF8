@@ -263,8 +263,8 @@ internal sealed partial class RecreateGame
             keyboard.RecoveryNavigationEnabled = false;
             keyboard.GuardianEditorEnabled = false;
             keyboard.ModsManagerEnabled = false;
-            InputFrame input = keyboard.Read(physicalInput.ReadKeyboard(), pad, true, journeyControls: !IsChocoboJourneyMenu && chocoboJourneyOverlay == ChocoboJourneyOverlay.None);
             MouseState mouse = physicalInput.ReadMouse();
+            InputFrame input = keyboard.Read(physicalInput.ReadKeyboard(), pad, true, journeyControls: !IsChocoboJourneyMenu && chocoboJourneyOverlay == ChocoboJourneyOverlay.None, mouse: mouse);
             Point pointer = mouse.Position;
             bool pressed = mouse.LeftButton == ButtonState.Pressed;
             bool click = pressed && !previousUiMousePressed;
@@ -388,7 +388,7 @@ internal sealed partial class RecreateGame
             menus.PrepareViewport(viewport.Width, viewport.Height);
             var view = menus.BuildView();
             view.Resize(viewport.Width, viewport.Height);
-            view.Pointer(pointer.X, pointer.Y, click);
+            view.Pointer(pointer.X, pointer.Y, click, moved: keyboard.PointerMoved);
         }
         if (!IsChocoboJourneyMenu)
         {

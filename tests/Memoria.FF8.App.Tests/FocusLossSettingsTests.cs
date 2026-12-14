@@ -4,6 +4,7 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
+[Collection("GPU rendering")]
 public sealed class FocusLossSettingsTests
 {
     [Theory]

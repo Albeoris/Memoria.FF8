@@ -26,7 +26,9 @@ When selecting a single target for status-curing magic or items, menus and battl
 
 Controller names below use physical positions. The button-label setting can display Generic, Xbox, PlayStation or Nintendo names; changing labels does not exchange button positions.
 
-On-screen hints follow the last device you use. A keyboard press shows keyboard bindings; controller buttons or stick movement show controller bindings. Mouse movement, clicks and scrolling do not change this choice. If an action has no controller binding, its assigned keyboard binding can still appear while using a controller. Keyboard hints never substitute a controller-only binding. PlayStation and Xbox hints use scalable vector button artwork in their traditional shapes and colors, including remapped buttons and button combinations.
+On-screen hints follow the last device you use. Press any controller button or move a stick out of its dead zone to switch to controller bindings. Press a key, move the mouse, click or scroll to switch back to keyboard bindings. A stationary mouse pointer leaves your menu selection alone, even when the menu redraws.
+
+If an action has no controller binding, its assigned keyboard binding can still appear while using a controller. Keyboard hints never substitute a controller-only binding. PlayStation and Xbox hints use scalable vector button artwork in their traditional shapes and colors, including remapped buttons and button combinations.
 
 | Action | Keyboard | Controller |
 | --- | --- | --- |

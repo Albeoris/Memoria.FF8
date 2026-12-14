@@ -139,6 +139,57 @@ public sealed class MenuNavigationOwnershipTests
         Assert.NotEqual(afterFreshPress, route.Menu.SelectedIndex);
     }
 
+    [Trait("Category", "GameplayRegression")]
+    [Theory]
+    [InlineData(false, false, MenuPresentation.Classic)]
+    [InlineData(false, true, MenuPresentation.Classic)]
+    [InlineData(true, false, MenuPresentation.Classic)]
+    [InlineData(true, true, MenuPresentation.Classic)]
+    [InlineData(false, false, MenuPresentation.Vector)]
+    [InlineData(false, true, MenuPresentation.Vector)]
+    [InlineData(true, false, MenuPresentation.Vector)]
+    [InlineData(true, true, MenuPresentation.Vector)]
+    public void StatusNavigationKeepsSelectionUntilActualPointerInput(bool ff7, bool controller, MenuPresentation presentation)
+    {
+        using HostRoute route = new(ff7, controller);
+        MenuController menu = route.Menu;
+        menu.Presentation = presentation;
+        menu.Open("status");
+        route.Sample(0);
+        UiView view = menu.BuildView();
+        UiRect bounds = Assert.Single(Descendants(view.Root).OfType<UiButton>(), button => button.Id == "status-info").Bounds;
+        MouseState AtInfo(int offset = 0, ButtonState left = ButtonState.Released)
+        {
+            return new((int)(bounds.X + bounds.Width / 2) + offset, (int)(bounds.Y + bounds.Height / 2), 0, left, ButtonState.Released, ButtonState.Released, ButtonState.Released, ButtonState.Released);
+        }
+        MouseState pointer = AtInfo();
+        route.Sample(1, pointer: pointer);
+        Assert.Equal("status-info", menu.SelectedEntry?.Id);
+        route.Sample(10, direction: 1, pointer: pointer);
+        Assert.Equal("status-limit", menu.SelectedEntry?.Id);
+        route.Sample(11, direction: 1, pointer: pointer);
+        Assert.Equal("status-limit", menu.SelectedEntry?.Id);
+        route.Sample(20, direction: -1, pointer: pointer);
+        Assert.Equal("status-info", menu.SelectedEntry?.Id);
+        route.Sample(370, direction: -1, pointer: pointer);
+        Assert.Equal("status-stats", menu.SelectedEntry?.Id);
+        pointer = AtInfo(1);
+        route.Sample(371, direction: -1, pointer: pointer);
+        Assert.Equal("status-info", menu.SelectedEntry?.Id);
+        route.Sample(1000, direction: -1, pointer: pointer);
+        Assert.Equal("status-info", menu.SelectedEntry?.Id);
+        route.Sample(1001, pointer: pointer);
+        route.Sample(1002, direction: -1, pointer: pointer);
+        Assert.Equal("status-stats", menu.SelectedEntry?.Id);
+        route.Sample(1003, confirm: true, pointer: pointer);
+        Assert.Equal("status-stats", menu.ScreenId);
+        menu.Navigate(MenuInput.Cancel);
+        route.Sample(1004, pointer: pointer);
+        Assert.Equal("status-stats", menu.SelectedEntry?.Id);
+        route.Sample(1005, pointer: AtInfo(1, ButtonState.Pressed));
+        Assert.Equal("status-info", menu.ScreenId);
+    }
+
     internal sealed class HostRoute : IDisposable
     {
         private const BindingFlags Members = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -208,7 +259,7 @@ public sealed class MenuNavigationOwnershipTests
             pad = controller ? new GamePadState(Vector2.Zero, Vector2.Zero, 0, 0, [.. direction == 0 ? Array.Empty<Buttons>() : new[] { direction > 0 ? Buttons.DPadDown : Buttons.DPadUp }, .. horizontal == 0 ? Array.Empty<Buttons>() : new[] { horizontal > 0 ? Buttons.DPadRight : Buttons.DPadLeft }, .. page == 0 ? Array.Empty<Buttons>() : new[] { page > 0 ? Buttons.RightShoulder : Buttons.LeftShoulder }, .. confirm ? new[] { Buttons.A } : Array.Empty<Buttons>()]) : default;
             mouse = pointer;
             physical.BeginFrame();
-            InputFrame input = keyboard.Read(keys, pad, true, TimeSpan.FromMilliseconds(milliseconds));
+            InputFrame input = keyboard.Read(keys, pad, true, TimeSpan.FromMilliseconds(milliseconds), mouse: mouse);
             UiView view = Menu.BuildView();
             Viewport viewport = new(0, 0, (int)view.DesignWidth, (int)view.DesignHeight);
             if (host is Ff7Scene ff7)

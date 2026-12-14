@@ -41,9 +41,9 @@ internal sealed partial class RecreateGame
         {
             return false;
         }
-        keyboard.Read(physicalInput.ReadKeyboard(), physicalInput.ReadController(), physicalInput.CanRead);
-        keyboard.SuppressHeldUiInput(suppressSticks: transition.Opening);
         MouseState mouse = physicalInput.ReadMouse();
+        keyboard.Read(physicalInput.ReadKeyboard(), physicalInput.ReadController(), physicalInput.CanRead, mouse: mouse);
+        keyboard.SuppressHeldUiInput(suppressSticks: transition.Opening);
         previousUiMousePressed = mouse.LeftButton == ButtonState.Pressed;
         previousMenuWheel = mouse.ScrollWheelValue;
         transition.Advance(elapsed, () =>

@@ -10,6 +10,8 @@ namespace Memoria.FF8;
 /// <summary>Shared host input sampler for gameplay, menus and shortcuts on both devices.</summary>
 internal sealed class KeyboardInput
 {
+    // Guide is reported by the host even though it cannot be bound to a game action.
+    private static readonly Buttons[] PhysicalButtons = [.. ControlsProfile.BindableButtons, Buttons.BigButton];
     private HashSet<ControlAction> previous = [];
     private readonly HashSet<InputChord> activeModifiedChords = [];
     private readonly HashSet<Keys> consumedKeys = [];
@@ -28,6 +30,8 @@ internal sealed class KeyboardInput
     private ControllerPresentation connectedPresentation = ControllerPresentation.Generic;
     private KeyboardState previousKeyboard;
     private GamePadState previousPad;
+    private MouseState previousMouse;
+    internal bool PointerMoved { get; private set; }
     private bool previousConnected;
     private bool previousActive = true;
 
@@ -198,7 +202,7 @@ internal sealed class KeyboardInput
     internal void SuppressHeldUiInput(bool suppressSticks = true)
     {
         disarmedKeys.UnionWith(previousKeyboard.GetPressedKeys());
-        disarmedButtons.UnionWith(ControlsProfile.BindableButtons.Where(previousPad.IsButtonDown));
+        disarmedButtons.UnionWith(PhysicalButtons.Where(previousPad.IsButtonDown));
         JourneyControlHeld = false;
         uiLeftStickDisarmed = suppressSticks;
         uiRightStickDisarmed = suppressSticks;
@@ -241,10 +245,10 @@ internal sealed class KeyboardInput
 
     internal bool AllowsNameText(Keys key) => !disarmedKeys.Contains(key) && !IsArrowKey(key);
 
-    internal InputFrame Read(KeyboardState current, GamePadState pad, bool active, SceneEventState? scriptedField = null, bool journeyControls = false)
-        => Read(current, pad, active, System.Diagnostics.Stopwatch.GetElapsedTime(0), scriptedField, journeyControls);
+    internal InputFrame Read(KeyboardState current, GamePadState pad, bool active, SceneEventState? scriptedField = null, bool journeyControls = false, MouseState mouse = default)
+        => Read(current, pad, active, System.Diagnostics.Stopwatch.GetElapsedTime(0), scriptedField, journeyControls, mouse);
 
-    internal InputFrame Read(KeyboardState current, GamePadState pad, bool active, TimeSpan sampleTime, SceneEventState? scriptedField = null, bool journeyControls = false)
+    internal InputFrame Read(KeyboardState current, GamePadState pad, bool active, TimeSpan sampleTime, SceneEventState? scriptedField = null, bool journeyControls = false, MouseState mouse = default)
     {
         SampleTime = sampleTime;
         if (!pad.IsConnected)
@@ -262,8 +266,9 @@ internal sealed class KeyboardInput
         }
         if (!active || !previousActive || bindingsChanged || deviceChanged || pad.IsConnected && !previousConnected)
         {
-            disarmedButtons.UnionWith(ControlsProfile.BindableButtons.Where(pad.IsButtonDown));
+            disarmedButtons.UnionWith(PhysicalButtons.Where(pad.IsButtonDown));
         }
+        (Vector2 movement, Vector2 camera) = SampleDevices(current, pad, mouse, active, deviceChanged);
         // A release can make a modified chord match, but only a new press can activate it.
         bool CanActivate(InputChord chord) => !chord.HasExactKeyboardModifiers || activeModifiedChords.Contains(chord) || chord.Keys.Any(previousKeyboard.IsKeyUp);
         IReadOnlyList<(ControlAction Action, ControlDevice Device, InputChord Chord)> matches = Profile.Match(current, pad, GuardianEditorEnabled && !TextEntryEnabled, scriptedField is not null, CanActivate);
@@ -299,49 +304,6 @@ internal sealed class KeyboardInput
         bool Pressed(ControlAction action) => !NativeButtonsOwnInput && Down(action) && !previous.Contains(action) && (previousConnected || !pad.IsConnected || effectiveMatches.Any(match => match.Action == action && match.Device == ControlDevice.Keyboard));
         bool RecoveryDown(Keys key) => !NativeButtonsOwnInput && active && (RecoveryNavigationEnabled || NamingNavigationEnabled || TextEntryEnabled || ModsManagerEnabled) && !disarmedKeys.Contains(key) && !consumedKeys.Contains(key) && current.IsKeyDown(key);
         bool RecoveryPressed(Keys key) => RecoveryDown(key) && previousKeyboard.IsKeyUp(key);
-        Vector2 movement = ApplyRadialDeadZone(pad.ThumbSticks.Left, Profile.LeftStickDeadZone);
-        Vector2 camera = ApplyRadialDeadZone(pad.ThumbSticks.Right, Profile.RightStickDeadZone);
-        if (!active || !previousActive || bindingsChanged || deviceChanged || hasSampledInput && pad.IsConnected && !previousConnected)
-        {
-            leftStickDisarmed |= movement != Vector2.Zero;
-            rightStickDisarmed |= camera != Vector2.Zero;
-        }
-        if (leftStickDeadZoneChanged && menuHorizontal == 0 && menuVertical == 0)
-        {
-            // A lower dead zone must not turn a stationary stick into a fresh menu press.
-            Vector2 previousMovement = ApplyRadialDeadZone(previousPad.ThumbSticks.Left, Profile.LeftStickDeadZone);
-            leftStickDisarmed |= Math.Max(Math.Abs(previousMovement.X), Math.Abs(previousMovement.Y)) >= 0.5f;
-        }
-        if (rightStickDeadZoneChanged)
-        {
-            rightStickDisarmed |= previousPad.ThumbSticks.Right != Vector2.Zero;
-        }
-        leftStickDisarmed &= movement != Vector2.Zero;
-        rightStickDisarmed &= camera != Vector2.Zero;
-        uiLeftStickDisarmed &= movement != Vector2.Zero;
-        uiRightStickDisarmed &= camera != Vector2.Zero;
-        if (leftStickDisarmed || uiLeftStickDisarmed)
-        {
-            movement = Vector2.Zero;
-        }
-        if (rightStickDisarmed || uiRightStickDisarmed)
-        {
-            camera = Vector2.Zero;
-        }
-        bool leftStickEngaged = movement != Vector2.Zero && ApplyRadialDeadZone(previousPad.ThumbSticks.Left, Profile.LeftStickDeadZone) == Vector2.Zero;
-        bool rightStickEngaged = camera != Vector2.Zero && ApplyRadialDeadZone(previousPad.ThumbSticks.Right, Profile.RightStickDeadZone) == Vector2.Zero;
-        if (!pad.IsConnected)
-        {
-            LastInputDevice = ControlDevice.Keyboard;
-        }
-        if (active && current.GetPressedKeys().Any(key => previousKeyboard.IsKeyUp(key) && !disarmedKeys.Contains(key)))
-        {
-            LastInputDevice = ControlDevice.Keyboard;
-        }
-        else if (active && (leftStickEngaged || rightStickEngaged || ControlsProfile.BindableButtons.Any(button => pad.IsButtonDown(button) && previousPad.IsButtonUp(button) && !disarmedButtons.Contains(button))))
-        {
-            LastInputDevice = ControlDevice.Controller;
-        }
         float horizontal = Down(ControlAction.MoveRight) || Down(ControlAction.MoveLeft) ? (Down(ControlAction.MoveRight) ? 1 : 0) - (Down(ControlAction.MoveLeft) ? 1 : 0) : active ? movement.X : 0;
         float vertical = Down(ControlAction.MoveDown) || Down(ControlAction.MoveUp) ? (Down(ControlAction.MoveDown) ? 1 : 0) - (Down(ControlAction.MoveUp) ? 1 : 0) : active ? -movement.Y : 0;
         (int stickHorizontal, int stickVertical) = ReadStickNavigation(movement, active);
@@ -459,6 +421,7 @@ internal sealed class KeyboardInput
         previousGeneration = ControllerGeneration;
         previousKeyboard = current;
         previousPad = pad;
+        previousMouse = mouse;
         previousConnected = pad.IsConnected;
         previousActive = active;
         hasSampledInput = true;
@@ -466,6 +429,94 @@ internal sealed class KeyboardInput
         leftStickDeadZoneChanged = false;
         rightStickDeadZoneChanged = false;
         return NativeButtonsOwnInput ? default : input with { MenuVertical = Math.Sign(input.MenuVertical), MenuHorizontal = Math.Sign(input.MenuHorizontal), CardChallenge = UiDetailRequested };
+    }
+
+    private (Vector2 Movement, Vector2 Camera) SampleDevices(KeyboardState current, GamePadState pad, MouseState mouse, bool active, bool deviceChanged)
+    {
+        Vector2 movement = ApplyRadialDeadZone(pad.ThumbSticks.Left, Profile.LeftStickDeadZone);
+        Vector2 camera = ApplyRadialDeadZone(pad.ThumbSticks.Right, Profile.RightStickDeadZone);
+        if (!active || !previousActive || bindingsChanged || deviceChanged || hasSampledInput && pad.IsConnected && !previousConnected)
+        {
+            leftStickDisarmed |= movement != Vector2.Zero;
+            rightStickDisarmed |= camera != Vector2.Zero;
+        }
+        if (leftStickDeadZoneChanged && menuHorizontal == 0 && menuVertical == 0)
+        {
+            // A lower dead zone must not turn a stationary stick into a fresh menu press.
+            Vector2 previousMovement = ApplyRadialDeadZone(previousPad.ThumbSticks.Left, Profile.LeftStickDeadZone);
+            leftStickDisarmed |= Math.Max(Math.Abs(previousMovement.X), Math.Abs(previousMovement.Y)) >= 0.5f;
+        }
+        if (rightStickDeadZoneChanged)
+        {
+            rightStickDisarmed |= previousPad.ThumbSticks.Right != Vector2.Zero;
+        }
+        leftStickDisarmed &= movement != Vector2.Zero;
+        rightStickDisarmed &= camera != Vector2.Zero;
+        uiLeftStickDisarmed &= movement != Vector2.Zero;
+        uiRightStickDisarmed &= camera != Vector2.Zero;
+        if (leftStickDisarmed || uiLeftStickDisarmed)
+        {
+            movement = Vector2.Zero;
+        }
+        if (rightStickDisarmed || uiRightStickDisarmed)
+        {
+            camera = Vector2.Zero;
+        }
+
+        bool leftStickEngaged = movement != Vector2.Zero && ApplyRadialDeadZone(previousPad.ThumbSticks.Left, Profile.LeftStickDeadZone) == Vector2.Zero;
+        bool rightStickEngaged = camera != Vector2.Zero && ApplyRadialDeadZone(previousPad.ThumbSticks.Right, Profile.RightStickDeadZone) == Vector2.Zero;
+        bool keyPressed = active && current.GetPressedKeys().Any(key => previousKeyboard.IsKeyUp(key) && !disarmedKeys.Contains(key));
+        bool padPressed = active && (leftStickEngaged || rightStickEngaged || PhysicalButtons.Any(button => pad.IsButtonDown(button) && previousPad.IsButtonUp(button) && !disarmedButtons.Contains(button)));
+
+        // Compare host samples across view rebuilds. A fresh navigation press takes priority over incidental motion.
+        bool mouseActive = active && previousActive && hasSampledInput;
+        PointerMoved = mouseActive && mouse.Position != previousMouse.Position && !keyPressed && !padPressed;
+        bool pointerInput = PointerMoved || mouseActive && (mouse.ScrollWheelValue != previousMouse.ScrollWheelValue || mouse.HorizontalScrollWheelValue != previousMouse.HorizontalScrollWheelValue || MouseButtonPressed(mouse, previousMouse));
+        if (pointerInput)
+        {
+            SuppressHeldMenuNavigation();
+        }
+
+        ControlDevice device = LastInputDevice;
+        if (!pad.IsConnected || keyPressed || pointerInput)
+        {
+            device = ControlDevice.Keyboard;
+        }
+        else if (padPressed)
+        {
+            device = ControlDevice.Controller;
+        }
+        if (device == LastInputDevice)
+        {
+            return (movement, camera);
+        }
+
+        // A held control on the outgoing device must neither repeat nor mask the same action on the incoming device.
+        LastInputDevice = device;
+        previous.Clear();
+        horizontalRepeat.Reset();
+        verticalRepeat.Reset();
+        if (device == ControlDevice.Controller)
+        {
+            disarmedKeys.UnionWith(current.GetPressedKeys());
+            return (movement, camera);
+        }
+        // Simultaneous fresh presses keep the existing combined directional input.
+        if (padPressed)
+        {
+            return (movement, camera);
+        }
+        disarmedButtons.UnionWith(PhysicalButtons.Where(pad.IsButtonDown));
+        // Closing the menu can resume continuous movement. Focus and connection guards remain independent.
+        uiLeftStickDisarmed |= movement != Vector2.Zero;
+        uiRightStickDisarmed |= camera != Vector2.Zero;
+        return default;
+    }
+
+    private static bool MouseButtonPressed(MouseState current, MouseState previous)
+    {
+        return current.LeftButton > previous.LeftButton || current.RightButton > previous.RightButton ||
+            current.MiddleButton > previous.MiddleButton || current.XButton1 > previous.XButton1 || current.XButton2 > previous.XButton2;
     }
 
     private static readonly Keys[] TextEditKeys = [Keys.Back, Keys.Delete, Keys.Left, Keys.Right, Keys.Home, Keys.End];

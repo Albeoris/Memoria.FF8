@@ -502,7 +502,7 @@ internal sealed partial class Ff7Scene
             {
                 UiView view = menu.BuildView();
                 view.Resize(pointerViewport.Width, pointerViewport.Height);
-                view.Pointer(mouse.X, mouse.Y, pressEdge);
+                view.Pointer(mouse.X, mouse.Y, pressEdge, moved: sharedInput.PointerMoved);
                 SuppressInputOnOwnershipChange();
                 if (CanDispatch())
                 {

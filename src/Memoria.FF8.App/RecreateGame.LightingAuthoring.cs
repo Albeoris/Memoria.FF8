@@ -518,7 +518,7 @@ internal sealed partial class RecreateGame
             resourceHost?.Mods.PreparePending();
             LightingEditorController editor = lightingEditor;
             keyboard.NativeButtonsOwnInput = false;
-            InputFrame controllerInput = keyboard.Read(keys, physicalInput.ReadController(), physicalInput.CanRead);
+            InputFrame controllerInput = keyboard.Read(keys, physicalInput.ReadController(), physicalInput.CanRead, mouse: physicalInput.ReadMouse());
             editor.Poll(keys, physicalInput.ReadMouse(), physicalInput.CanRead, GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
             if (physicalInput.CanRead)
             {

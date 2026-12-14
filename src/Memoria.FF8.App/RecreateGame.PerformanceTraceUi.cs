@@ -98,7 +98,7 @@ internal sealed partial class RecreateGame
         keyboard.NamingNavigationEnabled = false;
         if (traceReport is not null)
         {
-            InputFrame input = keyboard.Read(keys, physicalInput.ReadController(), true);
+            InputFrame input = keyboard.Read(keys, physicalInput.ReadController(), true, mouse: physicalInput.ReadMouse());
             traceReport.Update(traceReportTitle, input, keyboard, physicalInput.ReadMouse(), GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
         }
         else if (traceDecision is { } decision)
@@ -133,7 +133,7 @@ internal sealed partial class RecreateGame
 
     private void SetTraceModalPause()
     {
-        keyboard.Read(physicalInput.ReadKeyboard(), physicalInput.ReadController(), physicalInput.CanRead);
+        keyboard.Read(physicalInput.ReadKeyboard(), physicalInput.ReadController(), physicalInput.CanRead, mouse: physicalInput.ReadMouse());
         keyboard.SuppressHeldUiInput();
         SynchronizeUiMoviePause();
         SynchronizeFieldAudioPause();

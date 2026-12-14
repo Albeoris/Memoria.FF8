@@ -1228,9 +1228,10 @@ internal sealed partial class RecreateGame
             }
             if (navigationOwner.OwnsInput(gameMenus) && !searchOwnershipChanged && !SettingsModalChanged())
             {
-                if (!gameMenus.TurnOrderEditorPointer(mouse.X, mouse.Y, physicalInput.CanRead && mouse.LeftButton == ButtonState.Pressed))
+                bool dragInput = !mousePressed || mousePressEdge || keyboard.PointerMoved;
+                if (!dragInput || !gameMenus.TurnOrderEditorPointer(mouse.X, mouse.Y, mousePressed))
                 {
-                    view.Pointer(mouse.X, mouse.Y, mousePressEdge);
+                    view.Pointer(mouse.X, mouse.Y, mousePressEdge, moved: keyboard.PointerMoved);
                 }
                 navigationOwner.SuppressHeldNavigationOnChange(gameMenus, keyboard);
                 if (chocoboJourneyActive || windowCloseDecision is not null)

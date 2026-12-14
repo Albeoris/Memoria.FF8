@@ -498,7 +498,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         keyboard.NamingNavigationEnabled = namingNavigation;
         keyboard.NativeButtonsOwnInput = !ErrorReportOwnsInput && DuelOwnsInput;
         EventEngine? scriptedField = ScriptedFieldInputOwner;
-        InputFrame input = keyboard.Read(keys, pad, acceptsInput && !capturing, scriptedField?.Scene);
+        InputFrame input = keyboard.Read(keys, pad, acceptsInput && !capturing, scriptedField?.Scene, mouse: physicalInput.ReadMouse());
         if (playerMenuTransition is not null)
         {
             keyboard.SuppressHeldUiInput();

@@ -4,6 +4,7 @@ using Microsoft.Xna.Framework;
 
 namespace Memoria.FF8.App.Tests;
 
+[Collection("GPU rendering")]
 public sealed class FocusPauseTests
 {
     [Fact]
@@ -16,7 +17,7 @@ public sealed class FocusPauseTests
         try
         {
             game.SetWindowActive(false);
-            Assert.True((bool)Invoke(game, "BeginDraw")!);
+            Assert.True(CanPresentFrame(game));
             game.SetWindowActive(true);
             Assert.True(Get<bool>(game, "uiMovieSuspended"));
         }
@@ -79,7 +80,7 @@ public sealed class FocusPauseTests
         for (int frame = 0; frame < 3; frame++)
         {
             Invoke(game, "Update", new GameTime(TimeSpan.FromHours(1), TimeSpan.FromSeconds(30)));
-            Assert.False((bool)Invoke(game, "BeginDraw")!);
+            Assert.False(CanPresentFrame(game));
         }
         Assert.Equal(0, Get<int>(game, "updateFrames"));
         Assert.Equal(initial, timing.SimulationTotal);
@@ -131,6 +132,11 @@ public sealed class FocusPauseTests
     {
         LaunchOptions options = new() { MuteAudio = true, ControlDirectory = controlDirectory, GameDirectory = AppContext.BaseDirectory, SettingsDirectory = AppContext.BaseDirectory };
         return new RecreateGame(options, new GameSession(new GameState()));
+    }
+
+    private static bool CanPresentFrame(RecreateGame game)
+    {
+        return (bool)typeof(RecreateGame).GetProperty("CanPresentFrame", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(game)!;
     }
 
     private static T Get<T>(RecreateGame game, string name)

@@ -80,7 +80,7 @@ internal sealed partial class Ff7Scene
         sharedInput.TextEntryEnabled = error is null && (namingMenus?.IsTypingName == true || menu?.IsTypingName == true || menu?.IsModSearchEditing == true);
         sharedInput.NamingNavigationEnabled = error is null && (namingMenus?.IsOpen == true || menu?.IsEditingName == true);
         sharedInput.ModsManagerEnabled = menu is not null && (menu.IsModManager || ModWorkspaceInput.Handles(menu));
-        semanticInput = sharedInput.Read(keys, pad, acceptsInput);
+        semanticInput = sharedInput.Read(keys, pad, acceptsInput, mouse: pointerState);
         if (sharedInput.PauseRequested && !ScriptedStartPrompt && ActivePlayerMenu?.IsCapturingControls != true)
         {
             userPaused = !userPaused;

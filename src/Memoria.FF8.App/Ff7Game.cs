@@ -172,11 +172,11 @@ internal sealed partial class Ff7Game : GamePresentationHost
             MouseState mouse = physicalInput.ReadMouse();
             if (saveMenu.IsOpen)
             {
-                HandlePlayerSaveInput(keyboard.Read(keys, pad, inputActive));
+                HandlePlayerSaveInput(keyboard.Read(keys, pad, inputActive, mouse: mouse));
             }
             else if (mappingMenu is not null)
             {
-                InputFrame mappingInput = keyboard.Read(keys, pad, inputActive);
+                InputFrame mappingInput = keyboard.Read(keys, pad, inputActive, mouse: mouse);
                 mappingMenu.Update(mappingInput, mouse, GraphicsDevice.Viewport.Bounds, keyboard.UiTabRequested);
             }
             else

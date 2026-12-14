@@ -335,10 +335,15 @@ public sealed class UiView
     /// <summary>A press transition activates once; holding the pointer does not repeat activation.</summary>
     public void Pointer(float x, float y, bool pressed)
     {
+        Pointer(x, y, pressed, !_hasPointerPosition || x != _pointerX || y != _pointerY);
+    }
+
+    /// <summary>Use movement sampled by the host when navigation can rebuild the view between frames.</summary>
+    public void Pointer(float x, float y, bool pressed, bool moved)
+    {
         EnsureLayout();
         bool activate = pressed && !_pointerPressed;
         _pointerPressed = pressed;
-        bool moved = !_hasPointerPosition || x != _pointerX || y != _pointerY;
         _hasPointerPosition = true;
         _pointerX = x;
         _pointerY = y;

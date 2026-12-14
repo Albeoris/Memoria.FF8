@@ -345,7 +345,7 @@ internal sealed partial class RecreateGame
         MouseState mouse = physicalInput.ReadMouse();
         bool pressed = physicalInput.CanRead && mouse.LeftButton == ButtonState.Pressed;
         view.Resize(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
-        view.Pointer(mouse.X, mouse.Y, pressed && !previousBattleMouse);
+        view.Pointer(mouse.X, mouse.Y, pressed && !previousBattleMouse, moved: keyboard.PointerMoved);
         previousBattleMouse = pressed;
     }
 

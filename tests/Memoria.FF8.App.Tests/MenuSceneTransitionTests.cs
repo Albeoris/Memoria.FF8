@@ -6,13 +6,21 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class MenuSceneTransitionTests
 {
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Category", "GameplayRegression")]
-    public void ContinuousStickAcrossOpeningMenuAndClosingOnlyRearmsUiSuppression()
+    public void ContinuousStickAcrossOpeningMenuAndClosingOnlyRearmsUiSuppression(bool keyboardMenu)
     {
         KeyboardInput input = new();
         GamePadState held = new(new Vector2(.8f, .3f), new Vector2(.7f, -.3f), 0, 0, Buttons.None);
         var moving = input.Read(default, held, true);
+        if (keyboardMenu)
+        {
+            Assert.Equal(0, input.Read(new KeyboardState(Keys.V), held, true).Horizontal);
+            Assert.True(input.GameMenuRequested);
+            Assert.Equal(ControlDevice.Keyboard, input.LastInputDevice);
+        }
         input.SuppressHeldUiInput();
         for (int tick = 0; tick < 40; tick++)
         {
