@@ -126,14 +126,6 @@ internal sealed partial class WorldMapScene
         {
             return state;
         }
-        if (drawPointContact is not { } publication || publication.Frame != state.Frame)
-        {
-            if (foot.NormalObjects is not null && HasNormalFootObjectContact(foot, state.X, state.Z, state.NativeHeight, 200) ||
-                foot.StationTrains is not null && HasStationContact(foot, state.X, state.Z, state.NativeHeight, 200))
-            {
-                return state;
-            }
-        }
         byte index = checked((byte)(matches[0] + 128));
         byte definition = DrawPointCatalog.PointBytes[index];
         NativeDrawPointMemory bank = salary.EventRandom?.DrawPoints ?? throw new NotSupportedException("World Draw requires its saved depletion bank.");

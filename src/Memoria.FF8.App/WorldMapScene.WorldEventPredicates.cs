@@ -157,6 +157,10 @@ internal sealed partial class WorldMapScene
                     int[] excluded = [garden.Allocation.FootObjectIndex, FindShape(2), FindShape(3), FindShape(1), car, garden.Allocation.Garden64Index, garden.Allocation.Garden65Index];
                     return WorldAllocatedContactPredicate.Evaluate(new(state.X, state.Z, 0, 0), opcode, operand, state.BodyYaw, state.NativeCarRuntime?.PrimaryContact ?? garden.PrimaryContact, state.NativeCarRuntime?.BroadContact ?? garden.BroadContact, garden.Objects.Length, index => garden.Objects[index].ShapeId, index => garden.Objects[index].Position, excluded);
                 }
+                if (state.NativeFootRuntime is { } walking && (walking.NormalObjects is not null || walking.StationTrains is not null))
+                {
+                    return WorldAllocatedContactPredicate.EvaluateFoot(new(state.X, state.Z, 0, walking.EntityType), opcode, operand, state.BodyYaw, walking, assets.CanRetainWorldShape);
+                }
                 else
                 {
                     RequireWorldEventShapeAllocation(state, operand);

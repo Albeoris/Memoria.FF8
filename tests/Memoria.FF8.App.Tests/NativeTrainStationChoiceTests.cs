@@ -93,6 +93,8 @@ public sealed class NativeTrainStationChoiceTests
         Assert.Equal(station.Frame + 1, session.State.World!.Frame);
         Assert.NotNull(session.State.World.NativeFootRuntime!.StationTrainProcess!.ProjectionCamera);
         Assert.Equal(session.State.World.Frame, session.State.World.NativeFootRuntime.StationTrainProcess.Callback);
+        Assert.NotNull(session.State.World.NativeFootRuntime.PrimaryContact);
+        Assert.NotNull(session.State.World.NativeFootRuntime.BroadContact);
         AssertSameState(session, restoredSession);
         Assert.True(JsonElement.DeepEquals(world.Events.Capture(), restored.Events.Capture()));
         Assert.Equal(world.Render(TimeSpan.Zero), restored.Render(TimeSpan.Zero));

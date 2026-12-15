@@ -111,7 +111,7 @@ public sealed partial class WorldAssets
         }
     }
 
-    public WorldNativeGroundResult ResolveNativeGround(int beforeX, int beforeZ, int moveX, int graphicsMoveZ, int previousGroundHeight, int? selectedGroup, NativeWorldGroundCacheState prior, IReadOnlyDictionary<int, int> replacements, byte entityType = 33, bool selectionMayRetainGroup = false, Func<int, int, int, bool>? contact = null, Func<IReadOnlyList<WorldNativeGardenProbe>, int, int>? footprintContact = null, bool commitSuppressed = false, int? currentBodyHeight = null, int rawSpeed = 0)
+    public WorldNativeGroundResult ResolveNativeGround(int beforeX, int beforeZ, int moveX, int graphicsMoveZ, int previousGroundHeight, int? selectedGroup, NativeWorldGroundCacheState prior, IReadOnlyDictionary<int, int> replacements, byte entityType = 33, bool selectionMayRetainGroup = false, Func<IReadOnlyList<WorldNativeGardenProbe>, int, int>? footprintContact = null, bool commitSuppressed = false, int? currentBodyHeight = null, int rawSpeed = 0)
     {
         bool foot = entityType < 10 || entityType == 128;
         bool car = entityType is >= 32 and <= 40 or 132;
@@ -122,10 +122,6 @@ public sealed partial class WorldAssets
         }
         int radius = NativeWorldTerrain.ProbeRadius(entityType);
         byte permission = NativeWorldTerrain.PermissionMask(entityType);
-        if (contact is not null && footprintContact is not null)
-        {
-            throw new ArgumentException("Native ground contact requires one canonical callback owner.");
-        }
         ValidateNativeGroundCache(prior, replacements);
         List<NativeWorldGroundAlternative> alternatives = [];
         WorldGroundSelection? center = null;
@@ -180,17 +176,11 @@ public sealed partial class WorldAssets
                     {
                         int currentHeight = currentBodyHeight ?? unchecked((short)(-previousGroundHeight + (oldType <= 5 ? 320 : 0)));
                         short height = unchecked((short)(selected is null ? currentHeight : NativeWorldTerrain.ResolveHeight(entityType, -(int)selected.Ground.Height, selected.Ground.Triangle.GroundType, currentHeight, rawSpeed: rawSpeed).Height));
-                        primaryContact = footprintContact(PublishNativeGardenProbes(footprint, height), 0);
-                        broadContact = primaryContact >= 0 ? primaryContact : footprintContact(PublishNativeGardenProbes(footprint, height), 200);
+                        // 53BB90 tests the same candidate footprint for collision and interaction.
+                        IReadOnlyList<WorldNativeGardenProbe> probes = PublishNativeGardenProbes(footprint, height);
+                        primaryContact = footprintContact(probes, 0);
+                        broadContact = primaryContact >= 0 ? primaryContact : footprintContact(probes, 200);
                         contactBlocked = primaryContact >= 0;
-                    }
-                    if (selected is not null && contact is not null)
-                    {
-                        //53BB90 commits the candidate height to all five probes before548CD0.
-                        //A blocking contact skips the XYZ/ground-pointer commit, without selecting a later fan.
-                        int currentHeight = currentBodyHeight ?? unchecked((short)(-previousGroundHeight + (oldType <= 5 ? 320 : 0)));
-                        int height = NativeWorldTerrain.ResolveHeight(entityType, -(int)selected.Ground.Height, selected.Ground.Triangle.GroundType, currentHeight, rawSpeed: rawSpeed).Height;
-                        contactBlocked = contact(acceptedProbe.X, acceptedProbe.Z, height);
                     }
                     bool rejected = blocked || contactBlocked;
                     bool publication = !rejected && !commitSuppressed;

@@ -5,13 +5,49 @@ namespace Memoria.FF8.Assets;
 /// <summary>546100/FF1A..FF1D consume the actual548CD0 primary/broad contact indices and native facing comparison.</summary>
 public static class WorldAllocatedContactPredicate
 {
+    public static bool? EvaluateFoot(WorldFieldSelectionInput input, ushort opcode, ushort shape, int bodyYaw, NativeFootWorldRuntimeState foot, Func<int, ushort, bool> canRetainShape)
+    {
+        NativeTrainWorldAllocation allocation = foot.NormalObjects?.Allocation ?? foot.StationTrains?.Load.Allocation ?? throw new InvalidDataException("Foot contact requires its dense allocation.");
+        var objects = allocation.Objects;
+        int savedCar = -1;
+        if (foot.StationTrains?.Load.SavedVehicleObjects is { IsEmpty: false } appended)
+        {
+            savedCar = objects.Length;
+            objects = objects.AddRange(appended);
+        }
+        // Only the appended saved car is excluded. Parked cars declared by the
+        // script may share its shape and are distinct interaction targets.
+        int count = foot.FootObjectCount;
+        int? index = SelectContact(opcode, foot.PrimaryContact, foot.BroadContact);
+        if (foot.HasCactuarContactSlot && index == objects.Length)
+        {
+            throw new InvalidDataException("A physical foot contact cannot select the skipped Cactuar slot.");
+        }
+        if (index == count && foot.HasFootRails && !canRetainShape(count, shape))
+        {
+            return false;
+        }
+        if (index is null && !objects.Any(item => unchecked((sbyte)item.ShapeId) == shape))
+        {
+            return false;
+        }
+        byte ShapeAt(int slot) => slot < objects.Length ? objects[slot].ShapeId : (byte)94;
+        return Evaluate(input, opcode, shape, bodyYaw, foot.PrimaryContact, foot.BroadContact, count, ShapeAt, slot => objects[slot].Position, [allocation.ControlledObjectIndex, savedCar], foot.HasFootRails);
+    }
+
+    private static int? SelectContact(ushort opcode, int? primary, int? broad)
+    {
+        return opcode switch
+        {
+            0xFF1A or 0xFF1B => primary,
+            0xFF1C or 0xFF1D => broad,
+            _ => throw new ArgumentOutOfRangeException(nameof(opcode))
+        };
+    }
+
     public static bool? Evaluate(WorldFieldSelectionInput input, ushort opcode, ushort shape, int bodyYaw, int? primaryContact, int? broadContact, int objectCount, Func<int, byte> shapeAt, Func<int, NativeWorldPathPosition> positionAt, IReadOnlyCollection<int> excludedIndices, bool hasRailTail = false)
     {
-        if (opcode is not (0xFF1A or 0xFF1B or 0xFF1C or 0xFF1D))
-        {
-            throw new ArgumentOutOfRangeException(nameof(opcode));
-        }
-        int? selected = opcode is 0xFF1A or 0xFF1B ? primaryContact : broadContact;
+        int? selected = SelectContact(opcode, primaryContact, broadContact);
         if (selected is not int index)
         {
             return null;

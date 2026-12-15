@@ -5,6 +5,38 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class WorldAllocatedContactPredicateTests
 {
     [Theory]
+    [Trait("Category", "GameplayRegression")]
+    [InlineData(0xFF1A, false)]
+    [InlineData(0xFF1B, false)]
+    [InlineData(0xFF1C, true)]
+    [InlineData(0xFF1D, true)]
+    public void FootEventsUseThePublishedObjectEvenWhenSeveralCarsShareTheSameShape(ushort opcode, bool padded)
+    {
+        ushort[] words = [8, 0, 0, 0, 0xFF01, 0, 0xFF02, 0, 0xFF03, 1, 0xFF04, 0, 0xFF13, 0, 0xFF13, 0x014B, 0xFF13, 0x024B, 0xFF05, 0];
+        byte[] coordinates = new byte[48];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(coordinates.AsSpan(16), -100);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(coordinates.AsSpan(32), 100);
+        NativeTrainWorldAllocation allocation = NativeTrainWorldAllocationReader.Read(System.Runtime.InteropServices.MemoryMarshal.AsBytes(words.AsSpan()), coordinates, 0, 1);
+        NativeWorldFootCameraState camera = new(0, 0, 0, 0, 0, -256, 0, -341, -341, -7168);
+        NativeFootWorldRuntimeState foot = NativeFootWorldRuntimeState.CreateFirstNormalLoad(NativeSavedWorldState.CreateNewGame()) with
+        {
+            NormalObjects = new(1, allocation, 1, null, null, camera, null, null)
+        };
+        bool? Check(NativeFootWorldRuntimeState state, ushort shape = 75)
+        {
+            return WorldAllocatedContactPredicate.EvaluateFoot(default, opcode, shape, 0, state, (_, _) => throw new InvalidOperationException());
+        }
+
+        Assert.Null(Check(foot));
+        Assert.False(Check(foot, 92));
+        Assert.False(Check(foot with { PrimaryContact = -1, BroadContact = -1 }));
+        Assert.Equal(padded, Check(foot with { PrimaryContact = -1, BroadContact = 2 }));
+        Assert.True(Check(foot with { PrimaryContact = 2, BroadContact = 2 }));
+        Assert.Equal(!padded, Check(foot with { PrimaryContact = 1, BroadContact = 1 }));
+        Assert.Throws<InvalidDataException>(() => Check(foot with { PrimaryContact = 3, BroadContact = 3 }));
+    }
+
+    [Theory]
     [InlineData(512, true)]
     [InlineData(511, false)]
     [InlineData(1537, true)]

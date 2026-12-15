@@ -48,6 +48,16 @@ public sealed partial record NativeFootWorldRuntimeState
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? BroadContact { get; init; }
 
+    // 544860 can append shape 94 after the saved vehicle. 548CD0 skips it for
+    // collision, but includes the slot in the index returned for train contacts.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasCactuarContactSlot { get; init; }
+
+    [JsonIgnore]
+    public int FootObjectCount => (NormalObjects?.Allocation.Objects.Length ?? StationTrains?.Load.Allocation.Objects.Length ?? 0) + (StationTrains?.Load.SavedVehicleObjects.Length ?? 0) + (HasCactuarContactSlot ? 1 : 0);
+
+    [JsonIgnore]
+    public bool HasFootRails => NormalObjects is { Primary: not null } or { Alternate: not null } || StationTrainProcess is not null;
 
     public const string FirstLoadRule = "ff8-en-first-foot-542b90-548080-save110-v1";
     public const string SavedReloadRule = "ff8-en-foot-entry62-548080-54a0d0-v1";
@@ -257,19 +267,36 @@ public sealed partial record NativeFootWorldRuntimeState
             }
         }
         ParkedCar?.Validate();
-        if ((PrimaryContact is null) != (BroadContact is null) || PrimaryContact < -1 || BroadContact < -1 || PrimaryContact >= 0 && BroadContact != PrimaryContact || ParkedCar is null && PrimaryContact is not null)
+        if (HasCactuarContactSlot && (NormalObjects is null && StationTrains is null || BroadContact is null))
         {
-            throw new InvalidDataException("Parked-car foot contacts require the actual paired physical query results.");
+            throw new InvalidDataException("The Cactuar contact slot requires the corresponding foot allocation and queries.");
         }
-        if (ParkedCar is { } parkedContactOwner)
+        if ((PrimaryContact is null) != (BroadContact is null) || PrimaryContact < -1 || BroadContact < -1 || PrimaryContact >= 0 && BroadContact != PrimaryContact)
         {
-            NativeCarWorldRuntimeState contactCar = parkedContactOwner.Car;
-            int objectCount = contactCar.GardenObjects?.Objects.Length ?? contactCar.RagnarokObjects?.Objects.Length ?? contactCar.AllocatedObjects.Length;
-            bool rails = contactCar.ObjectProcess?.Primary is not null || contactCar.ObjectProcess?.Alternate is not null || contactCar.GardenObjects?.BackgroundRails?.HasBanks == true || contactCar.RagnarokObjects?.BackgroundRails?.HasBanks == true;
-            int maximumContact = objectCount - 1 + (rails ? 1 : 0);
-            if (PrimaryContact > maximumContact || BroadContact > maximumContact)
+            throw new InvalidDataException("Foot contacts require paired physical query results.");
+        }
+        if (BroadContact is int broad)
+        {
+            int objectCount;
+            bool rails;
+            if (ParkedCar is { } parkedContactOwner)
             {
-                throw new InvalidDataException("Parked-car foot contact index leaves its actual dense objects and rail tail.");
+                NativeCarWorldRuntimeState car = parkedContactOwner.Car;
+                objectCount = car.GardenObjects?.Objects.Length ?? car.RagnarokObjects?.Objects.Length ?? car.AllocatedObjects.Length;
+                rails = car.ObjectProcess?.Primary is not null || car.ObjectProcess?.Alternate is not null || car.GardenObjects?.BackgroundRails?.HasBanks == true || car.RagnarokObjects?.BackgroundRails?.HasBanks == true;
+            }
+            else if (NormalObjects is not null || StationTrains is not null)
+            {
+                objectCount = FootObjectCount;
+                rails = HasFootRails;
+            }
+            else
+            {
+                throw new InvalidDataException("Foot contacts have no physical object allocation.");
+            }
+            if (broad > (rails ? objectCount : objectCount - 1) || HasCactuarContactSlot && broad == objectCount - 1)
+            {
+                throw new InvalidDataException("Foot contact index leaves its actual dense objects and rail tail.");
             }
         }
         if (Rule == CarDismountRule && ParkedCar is null || ParkedCar is not null && Rule is not (CarDismountRule or FirstLoadRule or SavedReloadRule or BattleReloadRule or TrainDismountRule))

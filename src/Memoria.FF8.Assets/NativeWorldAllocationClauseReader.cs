@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets;
 
@@ -134,6 +135,49 @@ public static class NativeWorldAllocationClauseReader
 
 public sealed partial class WorldAssets
 {
+    // A rail hit points one slot beyond the current allocation. Prove a miss
+    // only if no loader clause could have left this shape in that slot.
+    public bool CanRetainWorldShape(int slot, ushort shape)
+    {
+        if (shape is 0 or 79 or 80 or 94)
+        {
+            return true;
+        }
+        ReadOnlySpan<byte> program = wmset.AsSpan(sections[9], sections[10] - sections[9]);
+        int tableSize = BinaryPrimitives.ReadInt32LittleEndian(program);
+        for (int offset = 0; offset < tableSize - 4; offset += 4)
+        {
+            int start = BinaryPrimitives.ReadInt32LittleEndian(program[offset..]);
+            ushort story = BinaryPrimitives.ReadUInt16LittleEndian(program[(start + 6)..]);
+            NativeWorldAllocationClause clause = ReadWorldAllocationClause(story);
+            if (clause.Offset != start)
+            {
+                return true;
+            }
+            int minimum = 0;
+            int maximum = 0;
+            for (int index = 9; index < clause.Words.Length - 2; index += 2)
+            {
+                byte allocated = unchecked((byte)clause.Words[index]);
+                if (slot >= minimum && slot <= maximum && shape == unchecked((sbyte)allocated))
+                {
+                    return true;
+                }
+                // The Chocobo flags can suppress shape 3 without consuming a slot.
+                if (allocated != 3)
+                {
+                    minimum++;
+                }
+                maximum++;
+            }
+            if (slot >= minimum && slot <= maximum && shape <= sbyte.MaxValue && NativeTrainWorldObject.ClassifyShape((byte)shape) is >= 32 and <= 40 or 132)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public NativeWorldAllocationClause ReadWorldAllocationClause(ushort story)
     {
         return NativeWorldAllocationClauseReader.Read(wmset.AsSpan(sections[9], sections[10] - sections[9]), story);

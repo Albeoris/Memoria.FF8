@@ -104,7 +104,7 @@ internal sealed partial class WorldMapScene : IDisposable
             bool parkedRagnarok = footClause?.ContainsShape(1) == true;
             bool parkedGarden = footEntityType == 0 && !parkedRagnarok && footClause?.ContainsShape(64) == true && footClause.ContainsShape(65);
             bool singleFootClause = ordinaryFoot && footClause is { Index: 7, MinimumStory: 482, MaximumStory: 740 };
-            if (!scripted && !stationFoot && !car && !garden && !ragnarok && !parkedGarden && !parkedRagnarok && !parkedCarFoot && !HasSavedParkedCar(session.State.SavedWorld) && !singleFootClause && (footEntityType == 2 ? inputs.StoryWord is < 2140 or >= 2500 : footEntityType == 1 ? inputs.StoryWord is < 34 or >= 205 : inputs.StoryWord is >= 34 and < 205 or >= 392))
+            if (!scripted && !stationFoot && !car && !garden && !ragnarok && !parkedGarden && !parkedRagnarok && !parkedCarFoot && !HasSavedParkedCar(session.State.SavedWorld) && !singleFootClause && (footEntityType == 2 ? inputs.StoryWord is < 2140 or >= 2500 : footEntityType == 1 ? inputs.StoryWord is < 34 or >= 205 : footEntityType == 6 ? inputs.StoryWord is < 392 or >= 482 : inputs.StoryWord is >= 34 and < 205 or >= 392))
             {
                 throw new NotSupportedException("World entry story lies outside this entity's proved native object/contact clause.");
             }
@@ -1120,11 +1120,30 @@ internal sealed partial class WorldMapScene : IDisposable
         }
         int? previousInput = foot.PreviousHorizontalInput ?? (session.State.WorldProcess is { } inputProcess ? PreviousFootHorizontalInput(inputProcess) : null);
         int? selectedGroup = inputX != 0 && previousInput != inputX ? inputX > 0 ? 0 : 1 : null;
-        WorldNativeGroundResult ground = assets.ResolveNativeGround(before.X, before.Z, moveX, graphicsMoveZ, previousGroundHeight, selectedGroup, foot.GroundCache!, replacements, foot.EntityType, previousInput is null, foot.StationTrains is not null ? (candidateX, candidateZ, candidateHeight) => HasStationContact(foot, candidateX, candidateZ, candidateHeight) : foot.NormalObjects is not null ? (candidateX, candidateZ, candidateHeight) => HasNormalFootObjectContact(foot, candidateX, candidateZ, candidateHeight) : null, footprintContact: foot.ParkedCar is { } parkedCar ? (probes, padding) => CarTransferContact(before with { CameraYaw = cameraYaw, CameraTargetX = targetX, CameraTargetZ = targetZ, CameraTargetNativeHeight = targetHeight, NativeFootRuntime = foot }, parkedCar.Car, probes, foot.EntityType, padding, parkedCar) : ragnarokCameraState is not null ? (probes, padding) => RagnarokFootContact(ragnarokCameraState, probes, foot.EntityType, padding) : gardenCameraState is not null ? (probes, padding) => GardenFootContact(gardenCameraState, probes, foot.EntityType, padding) : null, commitSuppressed: gardenFootCallback?.BoardingTarget is not null || ragnarokFootCallback?.BoardingTarget is not null || gardenFootCallback?.RagnarokBoardingTarget is not null);
-        drawPointContact = ground.BroadContact is int broadContact ? new DrawPointContact(before.Frame + 1, broadContact) : null;
-        if (foot.ParkedCar is not null)
+        Func<IReadOnlyList<WorldNativeGardenProbe>, int, int>? contact = null;
+        if (foot.ParkedCar is { } parkedCar)
         {
-            foot = foot with { PrimaryContact = ground.PrimaryContact ?? throw new InvalidDataException("Parked-car foot callback omitted its native primary contact publication."), BroadContact = ground.BroadContact ?? throw new InvalidDataException("Parked-car foot callback omitted its native broad contact publication.") };
+            WorldState cameraState = before with { CameraYaw = cameraYaw, CameraTargetX = targetX, CameraTargetZ = targetZ, CameraTargetNativeHeight = targetHeight, NativeFootRuntime = foot };
+            contact = (probes, padding) => CarTransferContact(cameraState, parkedCar.Car, probes, foot.EntityType, padding, parkedCar);
+        }
+        else if (ragnarokCameraState is not null)
+        {
+            contact = (probes, padding) => RagnarokFootContact(ragnarokCameraState, probes, foot.EntityType, padding);
+        }
+        else if (gardenCameraState is not null)
+        {
+            contact = (probes, padding) => GardenFootContact(gardenCameraState, probes, foot.EntityType, padding);
+        }
+        else if (foot.NormalObjects is not null || foot.StationTrains is not null)
+        {
+            foot = foot with { HasCactuarContactSlot = (session.State.CharacterVitals?.GuardianForces[13].Flags & 1) == 0 };
+            contact = PrepareFootObjectContact(foot);
+        }
+        WorldNativeGroundResult ground = assets.ResolveNativeGround(before.X, before.Z, moveX, graphicsMoveZ, previousGroundHeight, selectedGroup, foot.GroundCache!, replacements, foot.EntityType, previousInput is null, footprintContact: contact, commitSuppressed: gardenFootCallback?.BoardingTarget is not null || ragnarokFootCallback?.BoardingTarget is not null || gardenFootCallback?.RagnarokBoardingTarget is not null);
+        drawPointContact = ground.BroadContact is int broadContact ? new DrawPointContact(before.Frame + 1, broadContact) : null;
+        if (foot.ParkedCar is not null || foot.NormalObjects is not null || foot.StationTrains is not null)
+        {
+            foot = foot with { PrimaryContact = ground.PrimaryContact ?? throw new InvalidDataException("Foot callback omitted its native primary contact publication."), BroadContact = ground.BroadContact ?? throw new InvalidDataException("Foot callback omitted its native broad contact publication.") };
         }
         x = ground.X;
         z = ground.Z;

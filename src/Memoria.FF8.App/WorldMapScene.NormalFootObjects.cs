@@ -13,7 +13,7 @@ internal sealed partial class WorldMapScene
             return InitializeSavedParkedCar(world, inputs);
         }
         bool type2 = world.NativeFootRuntime!.EntityType == 2;
-        if (!type2 && inputs.StoryWord is < 290 or >= 392)
+        if (!type2 && inputs.StoryWord is < 290 or >= 482)
         {
             return world;
         }
@@ -140,13 +140,25 @@ internal sealed partial class WorldMapScene
         return foot with { NormalObjects = process with { PrimaryDistanceSquared = process.Primary is null ? null : WorldRailGeometry.DistanceSquared(process.Primary.Presentation, player, context), AlternateDistanceSquared = process.Alternate is null ? null : WorldRailGeometry.DistanceSquared(process.Alternate.Presentation, player, context) } };
     }
 
-    private bool HasNormalFootObjectContact(NativeFootWorldRuntimeState foot, int x, int rawZ, int height, int padding = 0)
+    private Func<IReadOnlyList<WorldNativeGardenProbe>, int, int> PrepareFootObjectContact(NativeFootWorldRuntimeState foot)
     {
-        NativeNormalFootObjectProcess process = foot.NormalObjects!;
-        NativeWorldPathProjectionCertificate context = NativeWorldPathProjectionCertificate.CreateFoot(process.Camera);
-        NativeWorldPathWords player = context.RelativeWords(new NativeWorldPathPosition(x, height, -rawZ));
-        NativeTrainRailBank[] banks = new[] { process.Primary, process.Alternate }.OfType<NativeTrainRailBank>().ToArray();
-        return WorldStationContactCertificate.Evaluate(assets, process.Allocation, banks, player, height, node => context.ProjectNode(node) ?? throw new NotSupportedException(context.UnsupportedReason), context.IsNear, padding).Hit;
+        NativeNormalFootObjectProcess? normal = foot.NormalObjects;
+        NativeStationTrainProcess? station = foot.StationTrainProcess;
+        NativeWorldFootCameraState camera = normal?.Camera ?? station?.ProjectionCamera ?? throw new InvalidDataException("Foot contact requires the current pre-terrain camera.");
+        NativeWorldPathProjectionCertificate context = NativeWorldPathProjectionCertificate.CreateFoot(camera);
+        NativeTrainWorldAllocation allocation = normal?.Allocation ?? foot.StationTrains!.Load.Allocation;
+        NativeTrainRailBank[] banks = new[] { normal?.Primary ?? station?.Primary, normal?.Alternate ?? station?.Alternate }.OfType<NativeTrainRailBank>().ToArray();
+        var appended = foot.StationTrains?.Load.SavedVehicleObjects;
+        return Query;
+
+        int Query(IReadOnlyList<WorldNativeGardenProbe> probes, int padding)
+        {
+            WorldNativeGardenProbe center = probes[0];
+            NativeWorldPathWords player = context.RelativeWords(new(center.X, center.Y, -center.Z));
+            WorldStationContactResult hit = WorldStationContactCertificate.Evaluate(assets, allocation, banks, player, center.Y, position => context.ProjectNode(position) ?? throw new NotSupportedException(context.UnsupportedReason), context.IsNear, padding, appendedObjects: appended);
+            // 548CD0 skips the Cactuar body but still counts its slot before the rails.
+            return hit.BankIndex is not null ? foot.FootObjectCount : hit.ContactIndex;
+        }
     }
 
     private IReadOnlyList<NativeWorldStaticModelDraw> ReadNormalFootObjectModels(WorldState world)

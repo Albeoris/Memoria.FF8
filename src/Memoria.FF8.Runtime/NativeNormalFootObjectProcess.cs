@@ -31,6 +31,7 @@ public sealed record NativeNormalFootObjectProcess([property: JsonRequired] int 
             3 when Allocation.MinimumStory == 290 && Allocation.MaximumStory == 345 => [0, 0x034B, 0x054B, 0x064B, 0x0A4B, 0x0B4B, 0x225F, 0x235F, 0x245F],
             4 when Allocation.MinimumStory == 345 && Allocation.MaximumStory == 348 => [0, 0x0C44, 0x0D45, 0x3F45, 0x0E44, 0x034B, 0x054B, 0x064B, 0x0A4B, 0x0B4B, 0x225F, 0x235F, 0x245F],
             5 when Allocation.MinimumStory == 348 && Allocation.MaximumStory == 392 => [0],
+            6 when Allocation.MinimumStory == 392 && Allocation.MaximumStory == 482 => [6, 0x0F4B, 0x114B, 0x144B, 0x154B, 0x164B, 0x255F, 0x265F, 0x275F],
             12 when Allocation.MinimumStory == 2140 && Allocation.MaximumStory == 2500 => [5, 0x1C59],
             _ => throw new NotSupportedException("Native normal foot object allocation reached an unimplemented original clause.")
         };

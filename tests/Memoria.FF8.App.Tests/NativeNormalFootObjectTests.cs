@@ -89,6 +89,8 @@ public sealed class NativeNormalFootObjectTests
     [InlineData(348, 5, 1)]
     [InlineData(352, 5, 1)]
     [InlineData(391, 5, 1)]
+    [InlineData(392, 6, 9)]
+    [InlineData(481, 6, 9)]
     public void OriginalSelectedClauseRetainsEveryDenseObjectAndBothFreshRailBanks(ushort story, int clause, int count)
     {
         using WorldAssets assets = new(TestResources.GameDirectory);
@@ -233,6 +235,7 @@ public sealed class NativeNormalFootObjectTests
     [InlineData(315, 9)]
     [InlineData(345, 13)]
     [InlineData(352, 1)]
+    [InlineData(455, 9)]
     public void OriginalDisabledRailSelectorsRetainStaticAllocationWithoutProducingBankOrMinimumWords(ushort story, int count)
     {
         using WorldAssets assets = new(TestResources.GameDirectory);
