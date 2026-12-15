@@ -7,6 +7,7 @@ namespace Memoria.FF8;
 internal sealed class ControllerDevice : IDisposable
 {
     private const float TriggerButtonThreshold = 30f / 255f;
+    private const int RetryIntervalMilliseconds = 5000;
     internal const uint VibrationDurationMilliseconds = 250;
 
     private static readonly (SDL.GamepadButton Source, Buttons Target)[] ButtonMap =
@@ -28,6 +29,10 @@ internal sealed class ControllerDevice : IDisposable
         (SDL.GamepadButton.DPadRight, Buttons.DPadRight)
     ];
 
+    private readonly Func<bool> initializeGamepad;
+    private readonly Func<long> milliseconds;
+    private long retryAt;
+    private bool initialized;
     private nint gamepad;
     private nint unmappedRumbleJoystick;
     private uint[] unmappedCandidatesWithoutRumble = [];
@@ -35,17 +40,40 @@ internal sealed class ControllerDevice : IDisposable
     private bool disposed;
 
     public ControllerDevice()
+        : this(() => SDL.InitSubSystem(SDL.InitFlags.Gamepad), () => Environment.TickCount64)
     {
+    }
+
+    internal ControllerDevice(Func<bool> initializeGamepad, Func<long> milliseconds)
+    {
+        this.initializeGamepad = initializeGamepad;
+        this.milliseconds = milliseconds;
         // SDL has no window in this host. The game window gates polling and vibration.
         SDL.SetHint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
-        if (!SDL.InitSubSystem(SDL.InitFlags.Gamepad))
+        TryInitialize();
+    }
+
+    private bool TryInitialize()
+    {
+        if (!initializeGamepad())
         {
-            throw new InvalidOperationException($"Cannot initialize SDL gamepad input: {SDL.GetError()}");
+            if (retryAt == 0)
+            {
+                Console.Error.WriteLine($"SDL gamepad input unavailable, continuing with keyboard and mouse and retrying: {SDL.GetError()}");
+            }
+            retryAt = milliseconds() + RetryIntervalMilliseconds;
+            return false;
         }
 
+        initialized = true;
         // There is no SDL event loop: update state explicitly without building an unused event queue.
         SDL.SetGamepadEventsEnabled(false);
         SDL.SetJoystickEventsEnabled(false);
+        if (retryAt != 0)
+        {
+            Console.Error.WriteLine("SDL gamepad input restored.");
+        }
+        return true;
     }
 
     public ControllerPresentation Presentation { get; private set; } = ControllerPresentation.Generic;
@@ -55,6 +83,12 @@ internal sealed class ControllerDevice : IDisposable
     public GamePadState Read()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        // Retry on the input thread only while the host is polling physical input.
+        if (!initialized && (milliseconds() < retryAt || !TryInitialize()))
+        {
+            return default;
+        }
+
         SDL.UpdateGamepads();
         uint previousId = instanceId;
         if (gamepad != 0 && !SDL.GamepadConnected(gamepad))
@@ -125,7 +159,7 @@ internal sealed class ControllerDevice : IDisposable
 
     public bool SetVibration(ushort low, ushort high)
     {
-        if (disposed)
+        if (disposed || !initialized)
         {
             return false;
         }
@@ -155,9 +189,12 @@ internal sealed class ControllerDevice : IDisposable
             return;
         }
 
-        CloseSelectedDevice();
-        CloseUnmappedRumbleJoystick();
-        SDL.QuitSubSystem(SDL.InitFlags.Gamepad);
+        if (initialized)
+        {
+            CloseSelectedDevice();
+            CloseUnmappedRumbleJoystick();
+            SDL.QuitSubSystem(SDL.InitFlags.Gamepad);
+        }
         disposed = true;
     }
 

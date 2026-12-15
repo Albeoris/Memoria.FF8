@@ -14,6 +14,71 @@ public sealed class SdlControllerCollection;
 [Collection("SDL virtual controllers")]
 public sealed partial class ControllerDeviceTests
 {
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void Failed_gamepad_startup_keeps_keyboard_and_mouse_and_retries_only_on_focused_polls()
+    {
+        using SdlSession session = new();
+        using VirtualGamepad pad = new("XboxOne");
+        pad.Button(SDL.GamepadButton.South, true);
+        long now = 0;
+        int attempts = 0;
+        bool focused = true;
+        using ControllerDevice device = new(() =>
+        {
+            attempts++;
+            return attempts >= 3 && SDL.InitSubSystem(SDL.InitFlags.Gamepad);
+        }, () => now);
+        HostPhysicalInput input = new(true, () => focused, () => new KeyboardState(Keys.Enter), device.Read, () => new MouseState(42, 17, 0, default, default, default, default, default));
+
+        Assert.False(input.ReadController().IsConnected);
+        Assert.True(input.ReadKeyboard().IsKeyDown(Keys.Enter));
+        Assert.Equal(42, input.ReadMouse().X);
+        Assert.Equal(ControllerPresentation.Generic, device.Presentation);
+        Assert.Equal(0, device.Generation);
+        Assert.Equal(1, attempts);
+
+        now = 5000;
+        focused = false;
+        input.BeginFrame();
+        Assert.False(input.ReadController().IsConnected);
+        Assert.Equal(1, attempts);
+        focused = true;
+        input.BeginFrame();
+        Assert.False(input.ReadController().IsConnected);
+        now = 9999;
+        input.BeginFrame();
+        Assert.False(input.ReadController().IsConnected);
+        Assert.Equal(2, attempts);
+
+        now = 10000;
+        input.BeginFrame();
+        Assert.True(input.ReadController().IsButtonDown(Buttons.A));
+        Assert.Equal(ControllerPresentation.Xbox, device.Presentation);
+        Assert.Equal(1, device.Generation);
+        Assert.False(SDL.GamepadEventsEnabled());
+        Assert.False(SDL.JoystickEventsEnabled());
+        Assert.True(device.SetVibration(100, 200));
+        Assert.Equal(((ushort)100, (ushort)200), pad.LastRumble);
+        now += 5000;
+        Assert.True(device.Read().IsConnected);
+        Assert.Equal(3, attempts);
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void Failed_gamepad_startup_neither_rumbles_nor_releases_another_owners_subsystem()
+    {
+        using SdlSession session = new();
+        using VirtualGamepad joystick = new("Generic", joystickType: SDL.JoystickType.Unknown);
+        using ControllerDevice device = new(() => false, () => 0);
+        Assert.False(device.SetVibration(100, 200));
+        Assert.Equal(((ushort)0, (ushort)0), joystick.LastRumble);
+        device.Dispose();
+        Assert.Equal(SDL.InitFlags.Gamepad, SDL.WasInit(SDL.InitFlags.Gamepad));
+        Assert.Throws<ObjectDisposedException>(() => device.Read());
+    }
+
     [Theory]
     [InlineData(SDL.GamepadAxis.LeftTrigger, Buttons.LeftTrigger, ControlAction.CameraLeft)]
     [InlineData(SDL.GamepadAxis.RightTrigger, Buttons.RightTrigger, ControlAction.CameraRight)]
