@@ -101,8 +101,7 @@ public sealed record NativeBattleGatlingGun150State([property: JsonRequired] Nat
 
     private static int Require(uint address, int length)
     {
-        ulong end = (ulong)address + (uint)Math.Max(length, 0);
-        if (length < 0 || !GlobalRanges.Any(range => address >= range.Address && end <= (ulong)range.Address + (uint)range.Length))
+        if (!NativeBattleGlobalRange.Contains(GlobalRanges, address, length))
         {
             throw new InvalidDataException("Gatling Gun carrier bytes exclude its physical task banks, descriptors and unused gaps.");
         }

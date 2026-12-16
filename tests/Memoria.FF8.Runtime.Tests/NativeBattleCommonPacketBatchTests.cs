@@ -5,6 +5,27 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleCommonPacketBatchTests
 {
     [Fact]
+    public void RepeatedStoresToOneRangeDoNotAllocateASecondBatch()
+    {
+        NativeBattlePrimitiveProcess original = NativeBattlePrimitiveProcess.FromColdProcess().Initialize500400();
+        NativeBattleCommonPacketStore store = new(8, [1, 2, 3, 4], Known(4));
+        ImmutableArray<NativeBattleCommonPacketStore> single = [store];
+        ImmutableArray<NativeBattleCommonPacketStore> repeated = Enumerable.Repeat(store, 4096).ToImmutableArray();
+        original.ApplyCommonWrites(single);
+        original.ApplyCommonWrites(repeated);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        original.ApplyCommonWrites(single);
+        long one = GC.GetAllocatedBytesForCurrentThread() - before;
+        before = GC.GetAllocatedBytesForCurrentThread();
+        NativeBattlePrimitiveProcess result = original.ApplyCommonWrites(repeated);
+        long many = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.NotSame(original, result);
+        Assert.True(many <= one + 4096, $"Repeated packet stores allocated {many} bytes versus {one} bytes for the same range.");
+    }
+
+    [Fact]
     public void Linked_primitive_stores_retain_bytes_and_masks_without_allocating_constant_headers_per_packet()
     {
         NativeBattleGeometryPrimitive primitive = new(0, [0x01020304u], []) { PhysicalWriteMask = Known(4) };

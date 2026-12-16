@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
@@ -44,51 +43,52 @@ public sealed partial record NativeBattlePrimitiveProcess
             transaction.Append(this, writes);
             return this;
         }
-        ImmutableArray<NativeBattleCommonPacketStore>.Builder first = ImmutableArray.CreateBuilder<NativeBattleCommonPacketStore>();
-        ImmutableArray<NativeBattleCommonPacketStore>.Builder second = ImmutableArray.CreateBuilder<NativeBattleCommonPacketStore>();
-        ImmutableArray<NativeBattleCommonPacketStore>.Builder? extension = null;
-        foreach (NativeBattleCommonPacketStore write in writes)
-        {
-            foreach (CommonSlice slice in CommonSlices(write.Offset, write.Data.Length))
-            {
-                NativeBattleCommonPacketStore part;
-                if (slice.Count == write.Data.Length)
-                {
-                    part = slice.Offset == write.Offset ? write : write with { Offset = slice.Offset };
-                }
-                else
-                {
-                    part = new(slice.Offset, ImmutableCollectionsMarshal.AsImmutableArray(write.Data.AsSpan().Slice(slice.SourceOffset, slice.Count).ToArray()), ImmutableCollectionsMarshal.AsImmutableArray(write.Mask.AsSpan().Slice(slice.SourceOffset, slice.Count).ToArray()));
-                }
-                if (slice.Bank == RemasteredExtensionIndex)
-                {
-                    (extension ??= ImmutableArray.CreateBuilder<NativeBattleCommonPacketStore>()).Add(part);
-                }
-                else
-                {
-                    (slice.Bank == bank ? first : second).Add(part);
-                }
-            }
-        }
-        NativeBattlePrimitiveProcess result = ApplyCommonSliceWrites(bank, capacity, first.ToImmutable());
-        result = result.ApplyCommonSliceWrites(bank + 1, capacity, second.ToImmutable());
-        return extension is null ? result : result.ApplyCommonSliceWrites(RemasteredExtensionIndex, CommonSliceCapacity(RemasteredExtensionIndex), extension.ToImmutable());
-    }
-
-    private NativeBattlePrimitiveProcess ApplyCommonSliceWrites(int bank, int capacity, ImmutableArray<NativeBattleCommonPacketStore> writes)
-    {
-        NativeBattleEffectArenaWriter? writer = null;
+        NativeBattleEffectArenaWriter? first = null;
+        NativeBattleEffectArenaWriter? second = null;
+        NativeBattleEffectArenaWriter? extension = null;
         try
         {
-            foreach (NativeBattleCommonPacketStore write in writes.AsSpan())
+            foreach (NativeBattleCommonPacketStore write in writes)
             {
-                StageCommonSlice(ref writer, bank, capacity, 0, write.Offset, write.Data.AsSpan(), write.Mask.AsSpan());
+                foreach (CommonSlice slice in CommonSlices(write.Offset, write.Data.Length))
+                {
+                    ReadOnlySpan<byte> data = write.Data.AsSpan(slice.SourceOffset, slice.Count);
+                    ReadOnlySpan<NativeBattleGfPacketByteState> mask = write.Mask.AsSpan(slice.SourceOffset, slice.Count);
+                    if (slice.Bank == RemasteredExtensionIndex)
+                    {
+                        StageCommonSlice(ref extension, slice.Bank, CommonSliceCapacity(slice.Bank), 0, slice.Offset, data, mask);
+                    }
+                    else if (slice.Bank == bank)
+                    {
+                        StageCommonSlice(ref first, bank, capacity, 0, slice.Offset, data, mask);
+                    }
+                    else
+                    {
+                        StageCommonSlice(ref second, slice.Bank, capacity, 0, slice.Offset, data, mask);
+                    }
+                }
             }
-            return writer is null ? this : StoreCommonArena(bank, writer.Freeze());
+
+            NativeBattlePrimitiveProcess result = this;
+            if (first is not null)
+            {
+                result = result.StoreCommonArena(bank, first.Freeze());
+            }
+            if (second is not null)
+            {
+                result = result.StoreCommonArena(bank + 1, second.Freeze());
+            }
+            if (extension is not null)
+            {
+                result = result.StoreCommonArena(RemasteredExtensionIndex, extension.Freeze());
+            }
+            return result;
         }
         finally
         {
-            writer?.Dispose();
+            first?.Dispose();
+            second?.Dispose();
+            extension?.Dispose();
         }
     }
 

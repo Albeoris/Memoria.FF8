@@ -79,8 +79,7 @@ public sealed record NativeBattlePoisonGas171State([property: JsonRequired] Nati
 
     private static int Require(uint address, int length)
     {
-        ulong end = (ulong)address + (uint)Math.Max(length, 0);
-        if (length < 0 || !GlobalRanges.Any(range => address >= range.Address && end <= (ulong)range.Address + (uint)range.Length))
+        if (!NativeBattleGlobalRange.Contains(GlobalRanges, address, length))
         {
             throw new InvalidDataException("PoisonGas171 carrier bytes exclude its physical task banks, descriptors, COMMON packets, unused gaps.");
         }

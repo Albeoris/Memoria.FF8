@@ -79,8 +79,7 @@ public sealed record NativeBattleResonance49State([property: JsonRequired] Nativ
 
     private static int Require(uint address, int length)
     {
-        ulong end = (ulong)address + (uint)Math.Max(length, 0);
-        if (length < 0 || !GlobalRanges.Any(range => address >= range.Address && end <= (ulong)range.Address + (uint)range.Length))
+        if (!NativeBattleGlobalRange.Contains(GlobalRanges, address, length))
         {
             throw new InvalidDataException("Resonance globals exclude hierarchy banks, descriptors, shared camera, COMMON storage and unobserved gaps.");
         }

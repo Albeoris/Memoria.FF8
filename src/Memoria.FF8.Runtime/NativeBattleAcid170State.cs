@@ -82,8 +82,7 @@ public sealed record NativeBattleAcid170State([property: JsonRequired] NativeBat
 
     private static int Require(uint address, int length)
     {
-        ulong end = (ulong)address + (uint)Math.Max(length, 0);
-        if (length < 0 || !GlobalRanges.Any(range => address >= range.Address && end <= (ulong)range.Address + (uint)range.Length))
+        if (!NativeBattleGlobalRange.Contains(GlobalRanges, address, length))
         {
             throw new InvalidDataException("Acid170 carrier bytes exclude its physical task banks, descriptors, COMMON packets, unused gaps.");
         }
