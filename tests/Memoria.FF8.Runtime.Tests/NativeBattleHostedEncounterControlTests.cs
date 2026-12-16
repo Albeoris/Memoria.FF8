@@ -66,9 +66,12 @@ public sealed class NativeBattleHostedEncounterControlTests
     public void Effect76_delivers_hosted_file_audio_and_its_original_actor_text_once_in_order()
     {
         (BattleSession logical, BattleSession child, NativeBattleGraphicsState graphics, BattleModelOwner owner, NativeBattleModelLifecycleServices services) = Fixture();
-        AssertRejected(child, "QueueNativeEffect76Text", graphics, new NativeBattleEffect76Text4876F0(new BattleEnemyActorModel(new("retired")), 1, 60));
+        BattlePresentationProcess process = child.Presentation!;
+        Assert.Throws<InvalidDataException>(() => process.QueueNativeEffectActorText4876F0(graphics, new BattleEnemyActorModel(new("retired")), 1, 60));
+        Assert.Throws<InvalidDataException>(() => process.QueueNativeEffectActorText4876F0(graphics, owner, 2, 60));
+        Assert.Empty(services.ReadOrderedReceipts());
         _ = Invoke(child.Presentation!, "PublishNativeEffect76WaveRequest", new NativeBattleEffect76WaveRequest46CBB0(0, "field2.fs", 127));
-        NativeBattleGraphicsState queued = Assert.IsType<NativeBattleGraphicsState>(Invoke(child.Presentation!, "QueueNativeEffect76Text", graphics, new NativeBattleEffect76Text4876F0(owner, 1, 60)));
+        NativeBattleGraphicsState queued = process.QueueNativeEffectActorText4876F0(graphics, owner, 1, 60);
         NativeBattleDescriptorPacket descriptor = queued.Descriptors.Packets[Assert.Single(queued.Descriptors.Queue)];
         Assert.Equal((ushort)8, descriptor.Command);
         Assert.Equal((byte)240, descriptor.PriorityState);

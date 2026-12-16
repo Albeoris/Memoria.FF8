@@ -2,8 +2,6 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
-
-
     private static NativeBattleGraphicsState QueueNativeDescriptorMessage(NativeBattleGraphicsState graphics, BattleEvent message, byte tag, byte priority = 128)
     {
         return graphics with { Descriptors = graphics.Descriptors.EnqueueMessage(message, priority, tag).State };
@@ -38,13 +36,30 @@ public sealed partial class BattlePresentationProcess
         return new(Frame, "NativeText", null, null, duration, message) { NativeMessageMode = 3, NativeTextIdentity = BattleTextIdentity.Global(text) };
     }
 
-    private NativeBattleGraphicsState QueueNativeEffectActorText4876F0(NativeBattleGraphicsState graphics, BattleModelOwner owner, int index, int duration)
+    internal NativeBattleGraphicsState QueueNativeEffectActorText4876F0(NativeBattleGraphicsState graphics, BattleModelOwner owner, int index, int duration)
     {
+        NativeBattleModelLifecycleServices? services = null;
+        BattleTextIdentity? identity = null;
+        string actorId;
+        if (HasBattleEntry)
+        {
+            services = hostedFrameServices ?? throw new InvalidOperationException("Hosted effect text requires its current frame facts.");
+            NativeBattleModelActorFacts actor = RequireHostedContactActorFacts(graphics, services, owner);
+            actorId = actor.ActorId;
+            if (!actor.IsParty)
+            {
+                identity = BattleTextIdentity.Enemy(actor.OriginalModelId, index);
+            }
+        }
+        else
+        {
+            actorId = ReadGraphicsPresentationId(owner);
+        }
         NativeBattleGraphicsResource resource = ReadOriginalPresentationModelResource(owner)
             ?? throw new NotSupportedException("Effect text requires its original model text resource.");
-        string actorId = ReadGraphicsPresentationId(owner);
-        string text = resource.ReadText91(index);
-        BattleEvent message = new(Frame, "NativeText", actorId, null, duration, text) { NativeMessageMode = 3 };
-        return QueueNativeDescriptorMessage(graphics, message, 0, 240);
+        BattleEvent message = new(Frame, "NativeText", actorId, null, duration, resource.ReadText91(index)) { NativeMessageMode = 3, NativeTextIdentity = identity };
+        NativeBattleGraphicsState queued = QueueNativeDescriptorMessage(graphics, message, 0, 240);
+        services?.Emit(new NativeBattleModelTurnAdvanceStopRequested(owner, actorId));
+        return queued;
     }
 }
