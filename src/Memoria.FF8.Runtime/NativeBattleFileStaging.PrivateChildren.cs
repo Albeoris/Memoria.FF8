@@ -77,7 +77,40 @@ internal sealed partial class NativeBattleFileStagingOverlay
 
     private bool BaselinePointer(uint address, out NativeBattleResourcePointer? pointer) => parent is null ? source.TryGetPointer(address, out pointer) : parent.TryGetPointer(address, out pointer);
 
+    private int LargestPointerTableSize => Math.Max(pointers.Count, parent?.LargestPointerTableSize ?? source.PointerCount);
+
+    private bool HasPointerKey(uint address)
+    {
+        // A deletion still shadows the same address if an ancestor later restores its metadata.
+        return pointers.TryGetValue(address, out _) || (parent is null ? source.TryGetPointer(address, out _) : parent.HasPointerKey(address));
+    }
+
     private void CollectVisiblePointerKeys(uint address, int length, List<uint> output)
+    {
+        int count = LargestPointerTableSize;
+        if (count == 0)
+        {
+            return;
+        }
+
+        // An unaligned DWORD can start up to three bytes before the write.
+        uint first = address - Math.Min(address, sizeof(uint) - 1u);
+        ulong end = (ulong)address + (uint)length;
+        if (end - first >= (ulong)count)
+        {
+            ScanPointerKeys(address, length, output);
+            return;
+        }
+        for (ulong current = first; current < end; current++)
+        {
+            if (HasPointerKey((uint)current))
+            {
+                output.Add((uint)current);
+            }
+        }
+    }
+
+    private void ScanPointerKeys(uint address, int length, List<uint> output)
     {
         if (parent is null)
         {
@@ -93,7 +126,7 @@ internal sealed partial class NativeBattleFileStagingOverlay
         }
         else
         {
-            parent.CollectVisiblePointerKeys(address, length, output);
+            parent.ScanPointerKeys(address, length, output);
         }
         foreach (uint current in pointers.Keys)
         {
@@ -221,6 +254,8 @@ internal sealed partial class NativeBattleFileStagingOverlay
 
 internal sealed partial class NativeBattleFileStagingWorkingOwner
 {
+    internal int PointerCount => pointers.Count;
+
     internal NativeBattleFileStagingOverlay? EffectivePublicOverlay()
     {
         NativeBattleFileStagingOverlay? result = null;
