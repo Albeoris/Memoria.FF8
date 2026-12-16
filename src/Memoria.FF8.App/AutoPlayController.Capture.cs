@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Enumeration;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -173,9 +174,8 @@ internal sealed partial class AutoPlayController
     private static CaptureWriteBudget CreateOwnedCaptureBudget(string directory, OwnedCaptureConfiguration configuration, bool shared, string? additionalDestination = null)
     {
         // A reusable store's local ceiling is independent of the aggregate owner grant.
-        long local = shared ? RemainingCaptureBytes(directory, configuration.Ceiling) : configuration.Ceiling;
         string grant = shared ? configuration.Grant : configuration.Ceiling.ToString(CultureInfo.InvariantCulture);
-        return new(LimitFailureCaptureBytes(additionalDestination ?? directory, local, configuration.Root, grant, allowOwnerDirectory: additionalDestination is not null));
+        return new(LimitFailureCaptureBytes(additionalDestination ?? directory, configuration.Ceiling, configuration.Root, grant, allowOwnerDirectory: additionalDestination is not null, campaignDirectory: shared ? directory : null));
     }
 
     internal void SaveOwnedBundle(string directory, string snapshot, string manifest, GameState state, CaptureWriteBudget budget)
@@ -659,11 +659,11 @@ internal sealed partial class AutoPlayController
             Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_FAILURE_CAPTURE_HEADROOM_BYTES"), allowOwnerDirectory: additionalDestination is not null));
     }
 
-    internal static long LimitFailureCaptureBytes(string directory, long localRemaining, string? ownerRoot, string? grantedBytes, bool allowOwnerDirectory = false)
+    internal static long LimitFailureCaptureBytes(string directory, long localAllowance, string? ownerRoot, string? grantedBytes, bool allowOwnerDirectory = false, string? campaignDirectory = null)
     {
         if (ownerRoot is null && grantedBytes is null)
         {
-            return Math.Max(0, localRemaining);
+            return Math.Max(0, localAllowance);
         }
         if (ownerRoot is null || !Path.IsPathFullyQualified(ownerRoot) ||
             !long.TryParse(grantedBytes, NumberStyles.None, CultureInfo.InvariantCulture, out long allowance))
@@ -683,35 +683,64 @@ internal sealed partial class AutoPlayController
                 throw new IOException("A failure capture owner path cannot follow a redirected directory.");
             }
         }
-        long used = 0;
-        Stack<DirectoryInfo> pending = new();
-        pending.Push(new DirectoryInfo(ownerRoot));
-        while (pending.TryPop(out DirectoryInfo? path))
+        (long used, long campaignUsed) = MeasureCaptureBytes(ownerRoot, owned: true, campaignDirectory);
+        return Math.Max(0, Math.Min(localAllowance - campaignUsed, allowance - used));
+    }
+
+    private static (long Total, long Campaign) MeasureCaptureBytes(string root, bool owned, string? campaignDirectory = null)
+    {
+        // Take a fresh measurement for each write. Use the lengths from enumeration so each
+        // block contributes to both ceilings without opening a second path or caching usage.
+        EnumerationOptions options = new() { AttributesToSkip = 0, IgnoreInaccessible = false };
+        (string? Child, long Length) ReadEntry(ref FileSystemEntry entry)
         {
-            foreach (FileSystemInfo entry in path.EnumerateFileSystemInfos())
+            try
             {
-                try
+                if (owned && (entry.Attributes & FileAttributes.ReparsePoint) != 0)
                 {
-                    if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
-                    {
-                        throw new IOException("A failure capture owner cannot contain redirected entries.");
-                    }
-                    if (entry is DirectoryInfo child)
-                    {
-                        pending.Push(child);
-                    }
-                    else
-                    {
-                        used = checked(used + ((FileInfo)entry).Length);
-                    }
+                    throw new IOException("A failure capture owner cannot contain redirected entries.");
                 }
-                catch (FileNotFoundException)
-                {
-                    // A consumed control file can disappear while the runner is waiting for the error receipt.
-                }
+                return entry.IsDirectory ? (entry.ToFullPath(), 0) : (null, entry.Length);
+            }
+            catch (FileNotFoundException) when (owned)
+            {
+                // A consumed control file can disappear while the runner is waiting for the error receipt.
+                return default;
             }
         }
-        return Math.Max(0, Math.Min(localRemaining, allowance - used));
+
+        long total = 0;
+        long campaign = 0;
+        bool foundCampaign = false;
+        Stack<(string Path, bool InCampaign)> pending = new();
+        pending.Push((root, false));
+        while (pending.TryPop(out var folder))
+        {
+            long bytes = 0;
+            foreach ((string? child, long length) in new FileSystemEnumerable<(string?, long)>(folder.Path, ReadEntry, options))
+            {
+                if (child is not null)
+                {
+                    bool inCampaign = folder.InCampaign || campaignDirectory is not null && Path.GetRelativePath(campaignDirectory, child) == ".";
+                    pending.Push((child, inCampaign));
+                }
+                else
+                {
+                    bytes = checked(bytes + length);
+                }
+            }
+            total = checked(total + bytes);
+            if (folder.InCampaign)
+            {
+                foundCampaign = true;
+                campaign = checked(campaign + bytes);
+            }
+        }
+        if (campaignDirectory is not null && !foundCampaign)
+        {
+            throw new IOException("The campaign checkpoint directory is missing from its granted owner root.");
+        }
+        return (total, campaign);
     }
 
     private (string Manifest, bool InterruptedCallback) SaveFailureBundle(string directory, Exception exception, CaptureWriteBudget budget)
@@ -883,7 +912,7 @@ internal sealed partial class AutoPlayController
     }
 
     private static long RemainingCaptureBytes(string directory, long ceiling) =>
-        ceiling - Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length);
+        ceiling - MeasureCaptureBytes(directory, owned: false).Total;
 
     internal static void RetireClosedSearchSnapshots(AutoPlayRunState state)
     {

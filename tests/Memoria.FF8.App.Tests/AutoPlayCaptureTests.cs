@@ -200,6 +200,42 @@ public sealed class AutoPlayCaptureTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void CaptureBudgetScansObserveExternalWritesWithoutAllocatingPerBlock()
+    {
+        string owner = Directory.CreateTempSubdirectory("autoplay-budget-").FullName;
+        try
+        {
+            string directory = Directory.CreateDirectory(Path.Combine(owner, "campaign")).FullName;
+            string blocks = Directory.CreateDirectory(Path.Combine(directory, ".blocks")).FullName;
+            for (int i = 0; i < 512; i++)
+            {
+                File.WriteAllBytes(Path.Combine(blocks, $"{i:x64}.br"), [1, 2]);
+            }
+            long Available() => AutoPlayController.LimitFailureCaptureBytes(owner, 2048, owner, "3072", allowOwnerDirectory: true, campaignDirectory: directory);
+            Assert.Equal(1024, Available());
+            string sibling = Directory.CreateDirectory(Path.Combine(owner, "campaign-other")).FullName;
+            using FileStream observer = new(Path.Combine(sibling, "trace"), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            observer.SetLength(1536);
+            observer.Flush(true);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            long remaining = Available();
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(512, remaining);
+            Assert.True(allocated < 64 * 1024, $"Capture budget scan allocated {allocated} bytes for 512 blocks.");
+            observer.SetLength(128);
+            observer.Flush(true);
+            Assert.Equal(1024, Available());
+            File.WriteAllBytes(Path.Combine(directory, "manifest"), new byte[256]);
+            Assert.Equal(768, Available());
+            Assert.Throws<IOException>(() => AutoPlayController.LimitFailureCaptureBytes(directory, 2048, owner, "3072", campaignDirectory: Path.Combine(owner, "absent")));
+        }
+        finally
+        {
+            Directory.Delete(owner, recursive: true);
+        }
+    }
+
+    [Fact]
     public void FailureAllowanceUsesTheStricterBudgetAndRejectsAnUnownedDirectory()
     {
         string owner = Directory.CreateTempSubdirectory("autoplay-failure-owner-").FullName;
