@@ -14,6 +14,46 @@ namespace Memoria.FF8.App.Tests;
 public sealed class InstalledUiTexturePublicationTests
 {
     [Fact]
+    public void ChangingTextReusesEvictedTextureOnlyAfterTheFrameAndReplacesThePixels()
+    {
+        using GpuTestDevice graphics = new();
+        using SpriteBatch batch = new(graphics.Device);
+        using RenderTarget2D target = graphics.CreateTarget(48, 24);
+        using SystemTextRenderer text = new(graphics.Device);
+        var cache = (System.Collections.IDictionary)typeof(SystemTextRenderer).GetField("cache", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(text)!;
+        PreparedSystemText Line(int number, Color color, int width = 16) => new((number.ToString(), 12f, 64f, text.FontFamily, true), width, 16, Enumerable.Repeat(color, width * 16).ToArray());
+        PreparedSystemText first = Line(0, Color.Red);
+        text.Preload(first);
+        Texture2D original = Assert.IsType<Texture2D>(cache[first.Key]);
+        for (int index = 1; index <= 512; index++)
+        {
+            text.Preload(Line(index, Color.Green));
+        }
+        Assert.Same(original, cache[first.Key]);
+
+        text.BeginFrame();
+        Assert.Null(cache[first.Key]);
+        PreparedSystemText different = Line(513, Color.Blue, 24);
+        PreparedSystemText replacement = Line(514, Color.White);
+        text.Preload(different);
+        text.Preload(replacement);
+        Assert.NotSame(original, cache[different.Key]);
+        Assert.Same(original, cache[replacement.Key]);
+        graphics.Device.SetRenderTarget(target);
+        graphics.Device.Clear(Color.Black);
+        batch.Begin();
+        batch.Draw(original, Vector2.Zero, Color.White);
+        batch.Draw(Assert.IsType<Texture2D>(cache[different.Key]), new Vector2(16, 0), Color.White);
+        batch.End();
+        Color[] pixels = GpuTestDevice.Read(target);
+        Assert.Equal(Color.White, pixels[4 * target.Width + 4]);
+        Assert.Equal(Color.Blue, pixels[4 * target.Width + 20]);
+        text.BeginFrame();
+        text.Dispose();
+        Assert.True(original.IsDisposed);
+    }
+
+    [Fact]
     public void Preloaded_compact_portrait_reuses_texture_for_contained_and_cropped_draws_and_borrowed_art()
     {
         byte[] png = LocalizationArtworkExporter.EncodePng(new(16, 24, Enumerable.Repeat(new Rgba32(12, 34, 56), 384).ToArray()));
@@ -78,6 +118,10 @@ public sealed class InstalledUiTexturePublicationTests
             graphics.Device.SetRenderTarget(null);
         }
 
+        // The installed portrait may be a region of a larger atlas. Budget only its resident crop.
+        Draw(false);
+        long budget = canvas.ResidentImageBytes;
+        Assert.True(budget > 0);
         Draw(true);
         PixelImage enemyImage = Assert.Single(canvas.PresentedTextureImages, image => image.Width == 16 && image.Height == 16);
         TextureSourceSnapshot face = Assert.Single(resources.CaptureTextureSourcesForImages(canvas.PresentedTextureImages));
@@ -87,8 +131,7 @@ public sealed class InstalledUiTexturePublicationTests
         ModCatalogSnapshot next = new(2, [], removeProvider ? [nativeFile] : [nativeFile, new("Memoria/replacement", ModFormat.Memoria, portrait.RelativePath, 2, () => portraitPng)]);
         Assert.True(NativeTextureMods.TryPrepare(next, out NativeTextureMods native, out var diagnostics, cancellationToken: TestContext.Current.CancellationToken), string.Join("; ", diagnostics.Select(item => item.Message)));
         ResourceService.PreparedResources candidate = resources.Prepare(native);
-        long budget = canvas.ResidentImageBytes - (long)enemyImage.Width * enemyImage.Height * 4;
-        Assert.InRange(budget, 1, 64 * 1024);
+        Assert.Equal(budget + (long)enemyImage.Width * enemyImage.Height * 4, canvas.ResidentImageBytes);
         Assert.Throws<InvalidDataException>(() => canvas.PrepareTexturePublication(candidate, candidate.TextureValues, budget, current));
         using (TexturePublication discarded = Assert.IsType<TexturePublication>(canvas.PrepareTexturePublication(candidate, candidate.TextureValues, budget, next)))
         {

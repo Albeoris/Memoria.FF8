@@ -11,19 +11,55 @@ internal sealed class SystemTextRenderer(GraphicsDevice device) : IDisposable
     private const int MaximumRetainedUploadPixels = 1024 * 1024;
     private readonly Dictionary<(string Text, float Size, float Width, string Family, bool PreserveLineMetrics), Texture2D> cache = [];
     private readonly Queue<(string Text, float Size, float Width, string Family, bool PreserveLineMetrics)> order = [];
+    private readonly List<Texture2D> recycled = [];
     private XnaColor[] uploadPixels = [];
 
     public string FontFamily { get; set; } = SystemFontCatalog.DefaultFamily;
 
     public void BeginFrame()
     {
+        // Evict only between frames. A texture still in the cache can be queued in the current sprite batch.
+        ReleaseRecycled();
+        int remainingPixels = MaximumRetainedUploadPixels;
         while (cache.Count > 512 && order.TryDequeue(out var oldest))
         {
             if (cache.Remove(oldest, out Texture2D? removed))
             {
-                removed.Dispose();
+                long pixels = (long)removed.Width * removed.Height;
+                if (recycled.Count < 8 && pixels <= remainingPixels)
+                {
+                    recycled.Add(removed);
+                    remainingPixels -= (int)pixels;
+                }
+                else
+                {
+                    removed.Dispose();
+                }
             }
         }
+    }
+
+    private Texture2D AcquireTexture(int width, int height)
+    {
+        for (int index = recycled.Count - 1; index >= 0; index--)
+        {
+            Texture2D texture = recycled[index];
+            if (texture.Width == width && texture.Height == height)
+            {
+                recycled.RemoveAt(index);
+                return texture;
+            }
+        }
+        return new Texture2D(device, width, height);
+    }
+
+    private void ReleaseRecycled()
+    {
+        foreach (Texture2D texture in recycled)
+        {
+            texture.Dispose();
+        }
+        recycled.Clear();
     }
 
     public void Preload(string value, float size, float maximumWidth)
@@ -43,7 +79,7 @@ internal sealed class SystemTextRenderer(GraphicsDevice device) : IDisposable
 
     private Texture2D Upload((string Text, float Size, float Width, string Family, bool PreserveLineMetrics) key, int width, int height, XnaColor[] pixels)
     {
-        Texture2D texture = new(device, width, height);
+        Texture2D texture = AcquireTexture(width, height);
         try
         {
             texture.SetData(0, null, pixels, 0, checked(width * height));
@@ -169,6 +205,7 @@ internal sealed class SystemTextRenderer(GraphicsDevice device) : IDisposable
         {
             texture.Dispose();
         }
+        ReleaseRecycled();
         cache.Clear();
         order.Clear();
         uploadPixels = [];
