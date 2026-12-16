@@ -18,6 +18,26 @@ public sealed class NativeBattleFileStagingTransactionTests
     }
 
     [Fact]
+    public void KnownTransactionReadAllocatesOnlyTheDetachedPayload()
+    {
+        const int length = 128 * 1024;
+        uint address = NativeBattleFileStaging.Address;
+        NativeBattleFileStaging source = NativeBattleFileStaging.Unknown().Write(address, new byte[length]);
+        using NativeBattleFileStagingTransaction transaction = new(source);
+        transaction.View.Write(address + 4095, [3, 5]);
+        transaction.View.Read(address, length);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        byte[] data = transaction.View.Read(address, length);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.InRange(allocated, length, length + 1024);
+        Assert.Equal(3, data[4095]);
+        Assert.Equal(5, data[4096]);
+        data[4096] = 9;
+        Assert.Equal(5, transaction.View.ReadByte(address + 4096));
+    }
+
+    [Fact]
     public void Read_only_pages_do_not_publish_unknown_gaps_or_change_the_original_storage()
     {
         uint address = NativeBattleFileStaging.Address;

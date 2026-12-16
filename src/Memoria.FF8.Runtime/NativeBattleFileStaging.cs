@@ -127,22 +127,12 @@ public sealed partial record NativeBattleFileStaging : INativeBattleStorageNode
     public byte[] Read(uint address, int length)
     {
         RequireOffsetRange(address, length);
-        if (Transaction is { } transaction)
-        {
-            return transaction.Read(address, length);
-        }
         if (!IsKnown(address, length))
         {
             throw new NotSupportedException("Native retained memory read reaches unobserved bytes.");
         }
         byte[] data = new byte[length];
-        Span<bool> known = stackalloc bool[Math.Min(length, NativeBattleFileStagingWorkingOwner.PageLength)];
-        for (int offset = 0; offset < length;)
-        {
-            int count = Math.Min(length - offset, known.Length);
-            ReadWithKnownness(checked(address + (uint)offset), data.AsSpan(offset, count), known[..count]);
-            offset += count;
-        }
+        ReadKnownInto(address, data);
         return data;
     }
 
@@ -153,6 +143,11 @@ public sealed partial record NativeBattleFileStaging : INativeBattleStorageNode
         {
             throw new NotSupportedException("Native retained memory read reaches unobserved bytes.");
         }
+        ReadKnownInto(address, destination);
+    }
+
+    private void ReadKnownInto(uint address, Span<byte> destination)
+    {
         Span<bool> known = stackalloc bool[Math.Min(destination.Length, NativeBattleFileStagingWorkingOwner.PageLength)];
         for (int offset = 0; offset < destination.Length;)
         {

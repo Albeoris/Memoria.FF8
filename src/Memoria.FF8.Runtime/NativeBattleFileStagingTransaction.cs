@@ -97,16 +97,6 @@ internal sealed class NativeBattleFileStagingTransaction : IDisposable
         }
     }
 
-    public byte[] Read(uint address, int length)
-    {
-        RequireRange(address, length);
-        if (!overlay.IsKnown(address, length))
-        {
-            throw new NotSupportedException("Native retained memory read reaches unobserved bytes.");
-        }
-        return ReadSnapshot(address, length).Data;
-    }
-
     public bool IsKnown(uint address, int length)
     {
         RequireRange(address, length);
