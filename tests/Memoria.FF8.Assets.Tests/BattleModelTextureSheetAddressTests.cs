@@ -31,6 +31,22 @@ public sealed class BattleModelTextureSheetAddressTests
     }
 
     [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void Eye_motion_selects_an_allocated_material_independently_of_the_original_sheet_row()
+    {
+        TextureSourceRegion region = new(704, 0, 8, 128, 128);
+        byte[] motion = [2, 0, 1, 3, 20, 7, 6, 1, 0, 0, 0, 109, 32, 104];
+        Assert.True(BattleAssets.HasBattleModelEyeMotion(motion, region, 1));
+        Assert.False(BattleAssets.HasBattleModelEyeMotion(motion, region, 0));
+        Assert.False(BattleAssets.HasBattleModelEyeMotion(motion.AsSpan(0, 13), region, 1));
+        motion[12] = 58;
+        Assert.False(BattleAssets.HasBattleModelEyeMotion(motion, region, 1));
+        motion[12] = motion[10];
+        motion[13] = motion[11];
+        Assert.False(BattleAssets.HasBattleModelEyeMotion(motion, region, 1));
+    }
+
+    [Fact]
     public void WeaponStripHasItsOwnCanvasAndDoesNotUseItsAtlasDestinationAsTheSourceRow()
     {
         ResourceKey owner = new("battle/d5w028.dat");

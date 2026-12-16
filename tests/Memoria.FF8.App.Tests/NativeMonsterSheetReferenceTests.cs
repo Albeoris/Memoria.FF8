@@ -9,6 +9,65 @@ namespace Memoria.FF8.App.Tests;
 [Collection("Installed Junction resources")]
 public sealed class NativeMonsterSheetReferenceTests
 {
+    [Theory]
+    [Trait("Category", "GameplayRegression")]
+    [InlineData("d1c003", true)]
+    [InlineData("c0m074", false)]
+    [InlineData("mag200", false)]
+    public void Monster_materials_keep_their_own_allocation_when_the_source_selects_a_shared_image(string imageName, bool eyePlanes)
+    {
+        ResourceKey owner = new("battle/c0m777.dat");
+        ResourceSourceDescriptor source = new("fixture", GameDataEdition.Remastered, ["native-battle-model-sheet"]);
+        ModFile wrong = FileFor("c0m777", 1, 128, 11);
+        ModFile top = FileFor(imageName, 0, 128, 22);
+        ModFile bottom = FileFor(imageName, 1, 256, 33);
+        TextureBuildContext context = new(new(owner, "texture/0"), source, 1, "classic-battle", 128, 128, () => throw new InvalidOperationException("The original material stays lazy."))
+        {
+            NativeSheet = new(owner, "row/1", 0, 0, 0, 128, 128, 128, 128)
+            {
+                ModelSheetReference = new(768, 384, 384, 384, 384) { ImageName = imageName, HasEyePlanes = eyePlanes }
+            }
+        };
+        Assert.Contains(bottom.RelativePath, DemasterTextureResolver.CandidatePaths(context));
+        Assert.DoesNotContain(wrong.RelativePath, DemasterTextureResolver.CandidatePaths(context));
+        Assert.Null(new DemasterTextureResolver(new(1, [], [wrong, top])).Resolve(context));
+        foreach (ModFile[] files in new[] { new[] { wrong, top, bottom }, new[] { wrong, bottom } })
+        {
+            DemasterTextureResolver resolver = new(new(1, [], files));
+            TextureReplacement actual = Assert.IsType<TextureReplacement>(resolver.Resolve(context));
+            Assert.Equal(33, actual.Image[0, 0].R);
+            var sampler = Assert.IsType<TextureNativeBattleSampling>(actual.NativeBattleSampling);
+            Assert.Equal(TextureNativeBattleAllocation.MonsterAtlas, sampler.Allocation);
+            Assert.Equal(10, sampler.DescriptorPage);
+            Assert.Equal(128, sampler.Y);
+            Assert.Equal(files.Contains(top) ? 22 : 0, sampler.Image.Value[0, 0].R);
+            Assert.Equal(33, sampler.Image.Value[0, 128].R);
+            if (eyePlanes)
+            {
+                Assert.Equal(128, sampler.AlternateXOffset);
+                Assert.Equal(44, actual.Variants!["eyes-closed"][0, 0].R);
+                Assert.Equal(44, sampler.Image.Value[128, 128].R);
+            }
+            else
+            {
+                Assert.Null(actual.Variants);
+                Assert.Null(sampler.AlternateXOffset);
+            }
+        }
+
+        static ModFile FileFor(string name, int row, int width, byte red)
+        {
+            Albeoris.Games.FF8.Imaging.PixelImage image = new(width, 128);
+            image[0, 0] = new(red, 0, 0, 255);
+            if (width == 256)
+            {
+                image[128, 0] = new(44, 0, 0, 255);
+            }
+            byte[] png = Memoria.FF8.Assets.Localization.LocalizationArtworkExporter.EncodePng(image);
+            return new("Fixture", ModFormat.Demaster, $"textures/battle.fs/hd_new/{name}_{row}.png", 1, () => png);
+        }
+    }
+
     [Fact]
     [Trait("Category", "GameplayRegression")]
     public void A_wide_original_sheet_keeps_both_material_rows_opaque_at_their_native_plane_pitch()

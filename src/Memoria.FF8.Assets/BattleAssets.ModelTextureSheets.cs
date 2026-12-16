@@ -53,7 +53,12 @@ public sealed partial class BattleAssets
 
     internal static bool HasBattleModelRowZeroEyeMotion(ReadOnlySpan<byte> motion, TextureSourceRegion firstRegion)
     {
-        if (firstRegion is not { X: 640, Y: 0, CanvasWidth: 128, CanvasHeight: 128, BitsPerPixel: 4 or 8 } || motion.Length < 2)
+        return firstRegion is { X: 640, Y: 0 } && HasBattleModelEyeMotion(motion, firstRegion, 0);
+    }
+
+    internal static bool HasBattleModelEyeMotion(ReadOnlySpan<byte> motion, TextureSourceRegion region, int allocationIndex)
+    {
+        if (region is not { CanvasWidth: 128, CanvasHeight: 128, BitsPerPixel: 4 or 8 } || motion.Length < 2)
         {
             return false;
         }
@@ -63,11 +68,11 @@ public sealed partial class BattleAssets
             return false;
         }
         ReadOnlySpan<byte> eye = motion[descriptor..];
-        if (eye[0] != 0 || eye[5] != 1 || eye[3] == 0 || eye[4] == 0 || eye.Slice(8, 2).SequenceEqual(eye.Slice(10, 2)))
+        if (eye[0] != allocationIndex || eye[5] != 1 || eye[3] == 0 || eye[4] == 0 || eye.Slice(8, 2).SequenceEqual(eye.Slice(10, 2)))
         {
             return false;
         }
-        int wordsPerLine = firstRegion.CanvasWidth * firstRegion.BitsPerPixel / 16;
+        int wordsPerLine = region.CanvasWidth * region.BitsPerPixel / 16;
         return Fits(eye[1], eye[2], eye[3], eye[4], wordsPerLine) &&
             Fits(eye[8], eye[9], eye[3], eye[4], wordsPerLine) &&
             Fits(eye[10], eye[11], eye[3], eye[4], wordsPerLine);

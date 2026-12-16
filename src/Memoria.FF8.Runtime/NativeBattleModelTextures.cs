@@ -8,6 +8,11 @@ public sealed record NativeBattleModelTextureLoad(NativeBattleEffectHeapAllocati
 
 public static class NativeBattleModelTextures
 {
+    public static bool AllocatesSlot507400(int? clutX, int? clutY)
+    {
+        return clutX is < 256 && clutY is >= 224 and < 240;
+    }
+
     /// <summary>507400's sequential TIM selection and exact rectangle relocation; geometry uses the returned507550 row map.</summary>
     public static NativeBattleModelTextureLoad Prepare507400(NativeBattleEffectHeapAllocation source, ushort blockedSlots)
     {
@@ -33,7 +38,7 @@ public static class NativeBattleModelTextures
             int imageLength = Length(image);
             short clutX = BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(offset + 12));
             short clutY = BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(offset + 14));
-            if (clutX < 256 && clutY is >= 224 and < 240)
+            if (AllocatesSlot507400(clutX, clutY))
             {
                 int slot = 0;
                 while (((1 << slot) & (blockedSlots | allocated)) != 0)

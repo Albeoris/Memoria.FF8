@@ -32,6 +32,23 @@ public sealed class DemasterWholeMonsterAtlasTests
     }
 
     [Fact]
+    public void An_explicit_monster_bank_still_owns_both_rows_when_the_source_shares_a_sheet()
+    {
+        ModFile bank = Image(0, 256, 256, Whole);
+        ResourceKey owner = new("battle/c0m777.dat");
+        TextureBuildContext context = new(new(owner, "texture/1"), new("fixture", GameDataEdition.Remastered, ["native-battle-model-sheet"]), 1, "classic-battle", 128, 128, () => throw new InvalidOperationException())
+        {
+            NativeSheet = new(owner, "row/1", 0, 0, 0, 128, 128, 128, 128)
+            {
+                ModelSheetReference = new(768, 384, 384) { ImageName = "d1c003", HasEyePlanes = true }
+            }
+        };
+        TextureReplacement actual = Assert.IsType<TextureReplacement>(Resolver(bank).Resolve(context));
+        Assert.Equal(Color(0, 128, 0), actual.Image[0, 0]);
+        Assert.Null(actual.Variants);
+    }
+
+    [Fact]
     public void Classic_bite_bug_keeps_the_physical_atlas_for_remastered_sampling()
     {
         ModFile source = Image(0, 768, 768, Whole);

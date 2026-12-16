@@ -27,10 +27,20 @@ public sealed partial class DemasterTextureResolver
         {
             int row = int.Parse(address.Subresource.AsSpan(4), System.Globalization.CultureInfo.InvariantCulture);
             string prefix = stem[..stem.LastIndexOf('_')];
-            ModFile? bank = WithExtensions($"{prefix}_{row & ~1}").SelectMany(path => catalog.FindAll(ModFormat.Demaster, path)).FirstOrDefault();
+            string owner = ModelSheetPrefix + Path.GetFileNameWithoutExtension(address.Owner.Path);
+            if (owner != prefix && FindBank(owner) is { } declared && MonsterBankLayout(declared) is { } explicitLayout)
+            {
+                return ResolveDeclaredMonsterAtlas(context, declared, address, row, explicitLayout);
+            }
+            ModFile? bank = FindBank(prefix);
             if (bank is not null && MonsterBankLayout(bank) is { } layout)
             {
                 return ResolveDeclaredMonsterAtlas(context, bank, address, row, layout);
+            }
+
+            ModFile? FindBank(string name)
+            {
+                return WithExtensions($"{name}_{row & ~1}").SelectMany(path => catalog.FindAll(ModFormat.Demaster, path)).FirstOrDefault();
             }
         }
         ModFile? file = ModelSheetPaths(context.Source, stem).SelectMany(path => catalog.FindAll(ModFormat.Demaster, path)).FirstOrDefault();
@@ -59,23 +69,17 @@ public sealed partial class DemasterTextureResolver
                     throw new ModTextureLoadException(anchor.PackageId, anchor.RelativePath, new InvalidDataException("Monster sheet row zero must anchor a positive integral native plane scale."));
                 }
                 int row = int.Parse(address.Subresource.AsSpan(4), System.Globalization.CultureInfo.InvariantCulture);
-                if (HasMonsterEyeStrip(address, prefix, file, anchor, anchorImage))
+                bool eyeStrip = HasMonsterEyeStrip(address, prefix, file, anchor, anchorImage);
+                if (eyeStrip)
                 {
                     planeWidth = anchorImage.Height;
-                    if (row == 0)
-                    {
-                        List<PixelImage> open = CropAnchoredPlane(decoded.MipLevels, address, planeWidth, 0);
-                        PixelImage closed = CropAnchoredPlane([decoded.Image], address, planeWidth, 1)[0];
-                        TextureNativeBattleSampling eyeSampling = MonsterSampling(address, row, planeWidth, ModelAtlas(planeWidth, (decoded.Image, 0))) with { AlternateXOffset = planeWidth };
-                        return new(open[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, open.AsReadOnly(), new Dictionary<string, PixelImage> { ["eyes-closed"] = closed }) { NativeBattleSampling = eyeSampling };
-                    }
                 }
                 int firstRow = row & ~1;
                 ModFile? first = WithExtensions($"{prefix}_{firstRow}").SelectMany(path => catalog.FindAll(ModFormat.Demaster, path)).FirstOrDefault();
                 ModFile? second = WithExtensions($"{prefix}_{firstRow + 1}").SelectMany(path => catalog.FindAll(ModFormat.Demaster, path)).FirstOrDefault();
                 if (first is not null && second is not null)
                 {
-                    return ResolveMonsterAtlas(context, file, address, row, first, second, planeWidth);
+                    return ResolveMonsterAtlas(context, file, address, row, first, second, planeWidth, eyeStrip && row == 0);
                 }
                 return ResolveMonsterMaterialUpload(context, file, address, decoded, planeWidth, row);
             }
@@ -235,10 +239,10 @@ public sealed partial class DemasterTextureResolver
         }
         List<PixelImage> levels = CropAnchoredPlane(decoded.MipLevels, address, planeWidth, 0);
         TextureNativeBattleSampling sampling = MonsterSampling(address, row, planeWidth, ModelAtlas(planeWidth, (decoded.Image, (row & 1) * planeWidth)));
-        return new(levels[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, levels.AsReadOnly()) { NativeBattleSampling = sampling };
+        return MonsterReplacement(context, file, address, decoded.Image, planeWidth, levels, sampling);
     }
 
-    private TextureReplacement ResolveMonsterAtlas(TextureBuildContext context, ModFile file, TextureSourceAddress address, int row, ModFile first, ModFile second, int planeWidth)
+    private TextureReplacement ResolveMonsterAtlas(TextureBuildContext context, ModFile file, TextureSourceAddress address, int row, ModFile first, ModFile second, int planeWidth, bool eyeStrip)
     {
         ModFile[] files = [first, second];
         foreach (ModFile layer in files)
@@ -292,7 +296,19 @@ public sealed partial class DemasterTextureResolver
             levels.Add(CropModelPlane(firstLevel, queryX, queryY, cropWidth, cropHeight, secondLevel, pitch));
         }
         TextureNativeBattleSampling sampling = MonsterSampling(address, row, planeWidth, ModelAtlas(planeWidth, (images[0].Image, 0), (images[1].Image, planeWidth)));
-        return new(levels[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, levels.AsReadOnly()) { NativeBattleSampling = sampling };
+        return MonsterReplacement(context, file, address, images[row & 1].Image, planeWidth, levels, sampling, eyeStrip);
+    }
+
+    private static TextureReplacement MonsterReplacement(TextureBuildContext context, ModFile file, TextureSourceAddress address, PixelImage image, int planeWidth, List<PixelImage> levels, TextureNativeBattleSampling sampling, bool eyeStrip = false)
+    {
+        IReadOnlyDictionary<string, PixelImage>? variants = null;
+        if ((eyeStrip || address.ModelSheetReference?.HasEyePlanes == true) && image.Width == 2L * planeWidth && image.Height <= planeWidth)
+        {
+            PixelImage closed = CropAnchoredPlane([image], address, planeWidth, 1)[0];
+            variants = new Dictionary<string, PixelImage> { ["eyes-closed"] = closed };
+            sampling = sampling with { AlternateXOffset = planeWidth };
+        }
+        return new(levels[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, levels.AsReadOnly(), variants) { NativeBattleSampling = sampling };
     }
 
     private static TextureNativeBattleSampling MonsterSampling(TextureSourceAddress address, int row, int planeWidth, Lazy<PixelImage> atlas)
@@ -478,6 +494,12 @@ public sealed partial class DemasterTextureResolver
         if (!SupportsModelSheetName(context.Source, name) || !ValidModelSheetRow(name, row) || address.CanvasHeight != (name[2] == 'w' ? NativeBattleCharacterAtlas.WeaponHeight : 128))
         {
             return false;
+        }
+        // A monster DAT can use another monster's, a character's or a summon's images.
+        // Keep the DAT as the material owner and resolve the entire bank by its source name.
+        if (name.StartsWith("c0m", StringComparison.Ordinal) && address.ModelSheetReference?.ImageName is { } imageName)
+        {
+            name = imageName;
         }
         stem = $"{ModelSheetPrefix}{name}_{row}";
         return true;

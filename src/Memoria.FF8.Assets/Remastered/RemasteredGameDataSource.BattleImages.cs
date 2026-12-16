@@ -1,5 +1,6 @@
 using System.Globalization;
 using Memoria.FF8.Resources;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets.Remastered;
 
@@ -43,17 +44,31 @@ public sealed partial class RemasteredGameDataSource
         string suffix = stem == "c0m034" && language == "jp" ? "_jp" : "";
         TextureModelSheetReference? anchor = ReadStockBattleSheetReference($"textures/battle.fs/hd_new/{stem}_0{suffix}.png");
         TextureModelSheetReference?[] references = new TextureModelSheetReference?[model.TextureSourceAddresses.Count];
+        int allocationIndex = 0;
         for (int texture = 0; texture < model.Textures.Count; texture++)
         {
             if (texture >= model.TextureRegions.Count || model.TextureRegions[texture] is not { CanvasWidth: 128, CanvasHeight: 128 } region || region.X is not (640 or 704 or 768) || region.Y is not (0 or 128))
             {
                 throw new NotSupportedException("The selected battle monster image has no supported native 128x128 material.");
             }
+            // 507400 allocates eligible TIMs in load order. Selector zero indexes those allocations, independent of the source sheet row.
+            bool allocated = NativeBattleModelTextures.AllocatesSlot507400(region.PaletteX, region.PaletteY);
+            bool eyeMotion = allocated && BattleAssets.HasBattleModelEyeMotion(model.NativeTextureAnimations.GetValueOrDefault().AsSpan(), region, allocationIndex);
+            if (allocated)
+            {
+                allocationIndex++;
+            }
             int material = (region.X - 640) / 64 * 2 + region.Y / 128;
             string path = $"textures/battle.fs/hd_new/{stem}_{material}{suffix}.png";
             if (anchor is not null && ReadStockBattleSheetReference(path) is { } materialReference && texture < references.Length)
             {
-                references[texture] = materialReference with { AnchorImageWidth = anchor.ImageWidth, AnchorImageHeight = anchor.ImageHeight };
+                references[texture] = materialReference with
+                {
+                    ImageName = stem,
+                    AnchorImageWidth = anchor.ImageWidth,
+                    AnchorImageHeight = anchor.ImageHeight,
+                    HasEyePlanes = eyeMotion && materialReference.ImageWidth == 2 * NativeBattleModelPlaneWidth
+                };
             }
             if (!Contains(path))
             {
@@ -61,7 +76,7 @@ public sealed partial class RemasteredGameDataSource
             }
             int row = material & 1;
             string companion = $"textures/battle.fs/hd_new/{stem}_{material ^ 1}{suffix}.png";
-            imageBindings[new TextureKey(owner, $"texture/{texture}")] = new ImageBinding(path, false, TextureNativeBattleAllocation.MonsterAtlas, row * NativeBattleModelPlaneWidth, region.X / 64, companion);
+            imageBindings[new TextureKey(owner, $"texture/{texture}")] = new ImageBinding(path, eyeMotion, TextureNativeBattleAllocation.MonsterAtlas, row * NativeBattleModelPlaneWidth, region.X / 64, companion);
         }
         return anchor is null ? model : model with { TextureSourceAddresses = model.TextureSourceAddresses.Select((address, texture) => address with { ModelSheetReference = references[texture] }).ToArray() };
     }

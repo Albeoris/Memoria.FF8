@@ -10,7 +10,11 @@ public readonly record struct TextureKey(ResourceKey Owner, string Subresource, 
 public sealed record TextureSourceRegion(int X = 0, int Y = 0, int BitsPerPixel = 0, int CanvasWidth = 256, int CanvasHeight = 256, int? PaletteX = null, int? PaletteY = null);
 
 /// <summary>The installed source image dimensions and native square material pitch, before replacement selection.</summary>
-public sealed record TextureModelSheetReference(int ImageWidth, int ImageHeight, int PlaneWidth, int AnchorImageWidth = 0, int AnchorImageHeight = 0);
+public sealed record TextureModelSheetReference(int ImageWidth, int ImageHeight, int PlaneWidth, int AnchorImageWidth = 0, int AnchorImageHeight = 0)
+{
+    public string? ImageName { get; init; }
+    public bool HasEyePlanes { get; init; }
+}
 
 /// <summary>An equivalent region of another native source, before internal texture enlargement.</summary>
 public sealed record TextureSourceAddress(ResourceKey Owner, string Subresource, int Palette, int X, int Y, int Width, int Height, int CanvasWidth, int CanvasHeight)
