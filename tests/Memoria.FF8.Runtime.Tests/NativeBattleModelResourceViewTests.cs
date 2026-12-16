@@ -95,6 +95,44 @@ public sealed class NativeBattleModelResourceViewTests
         Assert.Equal(new byte[] { 4, 5 }, NativeBattleModelResourceView.Open(cpu, staging, numeric, 2).Read(0, 2));
     }
 
+    [Fact]
+    public void StagedSequencesAreDetachedWithOnePayloadCopy()
+    {
+        NativeBattleModelCpuResources cpu = NativeBattleModelCpuResources.Unknown();
+        cpu = cpu.BindPartyOwner((BattlePartyModelOwner)OriginalOwner(1), NativeBattleModelSlot.Decode(1));
+        NativeBattleFileStaging staging = NativeBattleFileStaging.Unknown();
+        (cpu, staging) = Load(cpu, staging, Source(false, 2, 11), 0, null);
+        (cpu, staging) = Load(cpu, staging, Source(true, 3, 22), 0, 1);
+        uint directory = NativeBattleFileStaging.Address + 0x1000;
+        uint row = directory - 0x100;
+        NativeBattleGraphicsModel model = new(2) { ModelId4 = 0, Flags2 = 4, ActiveResourceRow100 = 0, OriginalResourceRow104 = 0, LinkedTextureResourceIndex = 1, LinkedTransform = new(new(0, 0, 0), new(0, 0, 0)), SequenceState = new() { Default2 = 6 } };
+        NativeBattleGraphicsResource original = new([0, 0]) { AnimationFrames = [] };
+
+        long Measure(int length)
+        {
+            staging.Write(directory, Dat([Animation(4), new byte[length], Animation(5)]));
+            NativeBattleVictoryResourceBinding bound = NativeBattleVictoryResources.Bind5022C0(staging, cpu, model, row, directory);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            NativeBattleGraphicsResource resolved = NativeBattleVictoryResources.Resolve(bound.Staging, cpu, bound.Model, original);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+            Assert.Equal(length, resolved.SequenceSection.Length);
+            return allocated;
+        }
+
+        Measure(4);
+        long small = Measure(4);
+        const int length = 65536;
+        long large = Measure(length);
+        Assert.True(large - small < length + length / 2, $"Resolving {length} staged bytes added {large - small} bytes.");
+
+        byte[] borrowed = new byte[length];
+        NativeBattleVictoryResourceBinding binding = NativeBattleVictoryResources.Bind5022C0(staging, cpu, model, row, directory);
+        NativeBattleGraphicsResource external = NativeBattleVictoryResources.Resolve(binding.Model, original, binding.Staging.ReadResourcePointer, (pointer, count) =>
+            count == length ? borrowed : NativeBattleModelResourceView.Open(cpu, binding.Staging, pointer, count).Read(0, count));
+        borrowed[0] = 123;
+        Assert.Equal(0, external.SequenceSection[0]);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

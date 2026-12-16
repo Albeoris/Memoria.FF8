@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
@@ -95,7 +96,7 @@ public static class NativeBattleVictoryResources
 
     public static NativeBattleGraphicsResource Resolve(NativeBattleFileStaging staging, NativeBattleModelCpuResources cpu, NativeBattleGraphicsModel model, NativeBattleGraphicsResource original)
     {
-        return Resolve(model, original, staging.ReadResourcePointer, Read);
+        return ResolveOwned(model, original, staging.ReadResourcePointer, Read);
 
         byte[] Read(NativeBattleResourcePointer pointer, int length)
         {
@@ -104,6 +105,13 @@ public static class NativeBattleVictoryResources
     }
 
     public static NativeBattleGraphicsResource Resolve(NativeBattleGraphicsModel model, NativeBattleGraphicsResource original, Func<uint, NativeBattleResourcePointer?> readPointer, Func<NativeBattleResourcePointer, int, byte[]> read)
+    {
+        // A caller-supplied reader may reuse its storage.
+        return ResolveOwned(model, original, readPointer, (pointer, length) => read(pointer, length).AsSpan().ToArray());
+    }
+
+    // Only the engine's detached byte reads can transfer ownership directly to an immutable pose.
+    internal static NativeBattleGraphicsResource ResolveOwned(NativeBattleGraphicsModel model, NativeBattleGraphicsResource original, Func<uint, NativeBattleResourcePointer?> readPointer, Func<NativeBattleResourcePointer, int, byte[]> readOwned)
     {
         uint row = model.ActiveStagedResourceRow100 ?? throw new InvalidOperationException("No staged resource row is selected.");
         NativeBattlePoseSource pose = new(Skeleton(row), Block(checked(row + 8))) { ActionBoneAliases = original.PoseSource?.ActionBoneAliases ?? [], RetargetBinding = original.PoseSource?.RetargetBinding };
@@ -117,15 +125,15 @@ public static class NativeBattleVictoryResources
         {
             NativeBattleResourcePointer pointer = readPointer(pointerRow) ?? throw new NotSupportedException("Native staged skeleton pointer remains unknown.");
             byte count = Read(pointer, 1)[0];
-            return Read(pointer, checked(16 + 48 * count)).ToImmutableArray();
+            return Read(pointer, checked(16 + 48 * count));
         }
 
         ImmutableArray<byte> Block(uint address)
         {
             NativeBattleResourcePointer pointer = readPointer(address) ?? throw new NotSupportedException("Native staged resource pointer remains unknown.");
-            return Read(pointer, pointer.Length ?? throw new NotSupportedException("Native staged animation/sequence extent is not owned after its pointer bytes changed.")).ToImmutableArray();
+            return Read(pointer, pointer.Length ?? throw new NotSupportedException("Native staged animation/sequence extent is not owned after its pointer bytes changed."));
         }
 
-        byte[] Read(NativeBattleResourcePointer pointer, int length) => read(pointer, length);
+        ImmutableArray<byte> Read(NativeBattleResourcePointer pointer, int length) => ImmutableCollectionsMarshal.AsImmutableArray(readOwned(pointer, length));
     }
 }

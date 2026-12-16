@@ -27,7 +27,7 @@ public sealed partial class BattlePresentationProcess
             NativeBattleFileStaging staging = NativeFileStaging ?? throw new NotSupportedException("Native staged graphics requires its actual shared file bytes.");
             NativeBattleModelCpuResources cpu = NativeModelCpuResources ?? throw new NotSupportedException("Native staged graphics requires its current CPU skeleton/geometry references.");
             System.Collections.Immutable.ImmutableArray<NativeBattleEffectTaskPool> pools = graphics.OriginalEffect?.Pools ?? [];
-            return NativeBattleVictoryResources.Resolve(graphics.ActorModels.Get(owner), originalResource, ReadPointer, ReadBytes);
+            return NativeBattleVictoryResources.ResolveOwned(graphics.ActorModels.Get(owner), originalResource, ReadPointer, ReadBytes);
 
             NativeBattleResourcePointer? ReadPointer(uint address)
             {
