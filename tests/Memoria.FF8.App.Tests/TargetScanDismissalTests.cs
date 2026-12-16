@@ -118,6 +118,13 @@ public sealed class TargetScanDismissalTests
             Microsoft.Xna.Framework.Color[] modelPixels = new Microsoft.Xna.Framework.Color[scanRenderer.Target.Width * scanRenderer.Target.Height];
             scanRenderer.Target.GetData(modelPixels);
             NativeBattlePreparedScanActor observedActor = Ff8TargetScan.VisibleActor(battle.PreparedPresentation?.Scan)!;
+            BattleScanDrops observedDrops = Assert.IsType<BattleScanDrops>(observedActor.Drops);
+            Assert.Equal(3, observedDrops.Bands.Length);
+            Assert.All(observedDrops.Bands, band =>
+            {
+                Assert.NotEmpty(band.Entries);
+                Assert.All(band.Entries, entry => Assert.Null(entry.KnownName));
+            });
             Assert.Contains(modelPixels, pixel => pixel.A > 0);
             GameplayClock clock = (GameplayClock)typeof(RecreateGame).GetField("gameplayClock", flags)!.GetValue(game)!;
 
@@ -163,6 +170,8 @@ public sealed class TargetScanDismissalTests
             BattleCombatant known = battle.Combatants.First(actor => !actor.IsPlayer && actor.ModelId == modelId);
             hud.SelectTarget(known.Id, confirm: true);
             Assert.Same(known, hud.KnownScanTarget);
+            BattleScanDrops rescanned = Assert.IsType<BattleScanDrops>(battle.ReadKnownEnemyScan(known)!.Drops);
+            Assert.Equal(observedDrops.Bands.SelectMany(band => band.Entries), rescanned.Bands.SelectMany(band => band.Entries));
             game.RunOneFrame();
             Assert.NotNull(typeof(RecreateGame).GetField("targetScanRenderer", flags)!.GetValue(game));
             hud.Navigate(MenuInput.Cancel);

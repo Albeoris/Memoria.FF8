@@ -29,6 +29,40 @@ internal static class Ff8TargetScan
     {
         private LabelSource? labelSource;
         private Labels? labels;
+        private BattleScanDrops? previousDrops;
+        private int? previousLevel;
+        private TargetScanDrops? projectedDrops;
+
+        internal TargetScanDrops? ReadDrops(BattleScanDrops? drops, int? visibleLevel)
+        {
+            if (drops is null)
+            {
+                return null;
+            }
+            if (ReferenceEquals(previousDrops, drops) && previousLevel == visibleLevel)
+            {
+                return projectedDrops;
+            }
+
+            TargetScanDropBand[] bands = new TargetScanDropBand[drops.Bands.Length];
+            double probability = 0;
+            for (int index = 0; index < bands.Length; index++)
+            {
+                BattleScanDropBand band = drops.Bands[index];
+                bool current = visibleLevel >= band.MinimumLevel && (band.MaximumLevel is null || visibleLevel <= band.MaximumLevel);
+                string range = band.MaximumLevel is int maximum ? $"{band.MinimumLevel}–{maximum}" : $"{band.MinimumLevel}+";
+                TargetScanDrop[] entries = band.Entries.Select(item => new TargetScanDrop(item.KnownName ?? "????", item.Quantity, item.Probability, item.Slot)).ToArray();
+                bands[index] = new(range, current, entries);
+                if (current || visibleLevel is null && index == 0)
+                {
+                    probability = entries.Sum(item => item.Probability);
+                }
+            }
+            previousDrops = drops;
+            previousLevel = visibleLevel;
+            projectedDrops = new(probability, bands);
+            return projectedDrops;
+        }
 
         public TargetScanData Read(NativeBattleScanTextResources? nativeResources, NativeBattleScanTargetData data, string name, string description, ResourceService uiResources, string uiLanguage, bool maskVitals = false)
         {

@@ -6,6 +6,7 @@ using Memoria.FF8.Resources;
 using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
+using SkiaSharp;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -231,6 +232,111 @@ public sealed class TargetScanScreenTests
         var drawn = Assert.Single(canvas.Texts, entry => entry.Bounds.Y == 470);
         Assert.True(canvas.MeasureText(description, drawn.FontSize, drawn.Bounds.Width).Height <= drawn.Bounds.Height);
         Assert.True(canvas.MeasureText(description, drawn.FontSize + 0.1f, drawn.Bounds.Width).Height > drawn.Bounds.Height);
+    }
+
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(960, 672)]
+    [InlineData(1920, 720)]
+    public void Scan_fits_three_drop_bands_beside_the_model_and_resistances(int width, int height)
+    {
+        UiRect viewport = new(12, 24, width, height);
+        TargetScanData data = ScanWithDrops();
+        RecordingCanvas canvas = new();
+        UiRect model = default;
+        TargetScanScreen.Draw(canvas, new VectorUiTheme(), new(viewport), 1, data, null, bounds => model = bounds);
+
+        Assert.All(canvas.Texts, cell =>
+        {
+            Assert.True(cell.Bounds.X >= viewport.X && cell.Bounds.Right <= viewport.Right);
+            Assert.True(cell.Bounds.Y >= viewport.Y && cell.Bounds.Bottom <= viewport.Bottom);
+        });
+        var title = Assert.Single(canvas.Texts, cell => cell.Value == "Drops");
+        var rate = Assert.Single(canvas.Texts, cell => cell.Value == 0.75.ToString("0.0%", CultureInfo.CurrentCulture));
+        var current = Assert.Single(canvas.Texts, cell => cell.Value == "Current");
+        Assert.Equal(rate.Color, current.Color);
+        Assert.Equal(rate.Color, Assert.Single(canvas.Texts, cell => cell.Value == "Lv 20–29").Color);
+        Assert.True(title.Bounds.Right < rate.Bounds.X);
+        Assert.True(model.Right < Assert.Single(canvas.Texts, cell => cell.Value == "Fire").Bounds.X);
+        Assert.True(Assert.Single(canvas.Texts, cell => cell.Value == "Poison").Bounds.Right < title.Bounds.X);
+        if (width == 1280)
+        {
+            Assert.InRange(model.X - viewport.X, 8, 9);
+            Assert.InRange(viewport.Right - rate.Bounds.Right, 19, 20);
+        }
+
+        var rows = canvas.Texts.Where(cell => cell.Bounds.X >= title.Bounds.X && cell.Value.StartsWith('×')).ToArray();
+        Assert.Equal(12, rows.Length);
+        foreach (var quantity in rows)
+        {
+            var cells = canvas.Texts.Where(cell => cell.Bounds.X >= title.Bounds.X && cell.Bounds.Y == quantity.Bounds.Y).ToArray();
+            Assert.Equal(3, cells.Length);
+            Assert.True(cells[0].Bounds.Right < quantity.Bounds.X);
+            Assert.True(quantity.Bounds.Right < cells[2].Bounds.X);
+            Assert.Equal(UiTextFlow.SingleLine, cells[0].Flow);
+            Assert.Equal(0.125.ToString("0.0%", CultureInfo.CurrentCulture), cells[2].Value);
+            Assert.Equal(quantity.Value is "×3" or "×4" ? new UiColor(255, 218, 141) : title.Color, cells[2].Color);
+        }
+        Assert.Equal(3, canvas.Texts.Count(cell => cell.Value == "????"));
+    }
+
+    [Fact]
+    public void Long_drop_names_scroll_inside_their_cells_without_moving_other_values()
+    {
+        TargetScanData data = ScanWithDrops();
+        BattleHudLayout layout = new(new UiRect(0, 0, 1280, 720));
+        VectorUiTheme theme = new();
+        RecordingCanvas cells = new();
+        TargetScanScreen.Draw(cells, theme, layout, 1, data, null);
+        using SKBitmap frame = new(1280, 720);
+        using BattlePreviewCanvas renderer = new(frame, gameDirectory: string.Empty);
+        SKColor[] initial = Draw(0);
+        SKColor[] paused = Draw(1);
+        SKColor[] moving = Draw(3);
+
+        foreach (var cell in cells.Texts.Where(cell => cell.Bounds.X >= 1024))
+        {
+            bool longName = cell.Value.StartsWith("Long", StringComparison.Ordinal);
+            Assert.False(Changed(cell.Bounds, paused));
+            Assert.Equal(longName, Changed(cell.Bounds, moving));
+        }
+
+        SKColor[] Draw(double seconds)
+        {
+            frame.Erase(SKColors.Black);
+            renderer.BeginFrame(TimeSpan.FromSeconds(seconds));
+            TargetScanScreen.Draw(renderer, theme, layout, 1, data, null);
+            return frame.Pixels;
+        }
+
+        bool Changed(UiRect bounds, SKColor[] pixels)
+        {
+            for (int y = (int)bounds.Y; y < bounds.Bottom; y++)
+            {
+                for (int x = (int)bounds.X; x < bounds.Right; x++)
+                {
+                    int index = y * frame.Width + x;
+                    if (pixels[index] != initial[index])
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+    }
+
+    private static TargetScanData ScanWithDrops()
+    {
+        TargetScanDrop[] entries =
+        [
+            new("Long translated name for an item", 1, 0.125),
+            new("Longer translated name for another item", 2, 0.125, 1),
+            new("????", 3, 0.125, 2),
+            new("Ring", 4, 0.125, 3)
+        ];
+        TargetScanDrops drops = new(0.75, [new("1–19", false, entries), new("20–29", true, entries), new("30+", false, entries)]);
+        return new("Scan", "Target", "Description", 22, 100, 100, 1, 2, 3, 4, 5, 6, [new("Fire", null, 0)], [new("Poison", null, 0)], drops);
     }
 
     private sealed class RecordingCanvas : IUiCanvas

@@ -1,0 +1,14 @@
+{
+  "id": "memoria-rare-item-fix",
+  "name": "Rare Item Fix",
+  "package": "Memoria",
+  "description": {
+    "en": "With Rare Item active, rarer items are more likely to drop or be stolen. The rarest slot becomes available again. The chance of getting any item stays the same.",
+    "fr": "Avec Sensor, les objets rares sont plus fréquents comme butin ou lors d’un vol. Le quatrième emplacement redevient accessible. La chance d’obtenir un objet reste la même.",
+    "de": "Mit Rarität erhältst du häufiger seltene Beute beim Kämpfen und Stehlen. Der vierte Platz ist wieder verfügbar. Die Chance, überhaupt einen Gegenstand zu erhalten, bleibt gleich.",
+    "it": "Con Oggetti Rari è più facile ottenere oggetti rari a fine battaglia o con il furto. Il quarto slot torna disponibile. La probabilità di ottenere un oggetto resta invariata.",
+    "es": "Con Objetos raros es más probable robar u obtener objetos raros tras el combate. La cuarta opción vuelve a estar disponible. La probabilidad de conseguir algún objeto no cambia.",
+    "ja": "「レアアイテム」が有効なとき、戦闘後の入手や盗みでレアなアイテムが出やすくなり、4枠目のアイテムも再び入手できます。アイテム自体の入手率は変わりません。",
+    "ru": "С активным «Раритетом» редкие предметы чаще выпадают после боя и чаще попадаются при краже. Четвёртый слот снова доступен. Общий шанс получить предмет не меняется."
+  }
+}

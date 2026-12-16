@@ -5,10 +5,10 @@ using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
 
-internal sealed record TargetScanData(string Title, string Name, string Description, int? Level, long? Hp, long? MaximumHp, int Strength, int Vitality, int Speed, int Magic, int Spirit, int Evasion, IReadOnlyList<TargetScanResistance> Elements, IReadOnlyList<TargetScanResistance> Statuses);
+internal sealed record TargetScanData(string Title, string Name, string Description, int? Level, long? Hp, long? MaximumHp, int Strength, int Vitality, int Speed, int Magic, int Spirit, int Evasion, IReadOnlyList<TargetScanResistance> Elements, IReadOnlyList<TargetScanResistance> Statuses, TargetScanDrops? Drops = null);
 internal readonly record struct TargetScanResistance(string Name, UiImageSource? Icon, int Percent);
 
-internal static class TargetScanScreen
+internal static partial class TargetScanScreen
 {
     internal static readonly NativeStatusId[] Statuses =
     [
@@ -54,6 +54,11 @@ internal static class TargetScanScreen
         if (layout.Bounds.IsEmpty)
         {
             return;
+        }
+        if (data.Drops is { } drops)
+        {
+            layout = FitWithDrops(layout.Bounds);
+            DrawDrops(canvas, theme, layout, textScale, drops, localize);
         }
         float scale = layout.Scale;
         UiColor rule = new(125, 155, 179, 150);

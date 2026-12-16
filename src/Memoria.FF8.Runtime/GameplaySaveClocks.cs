@@ -14,12 +14,15 @@ public sealed record GameplaySaveClocks([property: JsonRequired] NativeExamTimer
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GameplaySaveSceneClock? SceneClock { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BattleEnemyVariantRandom? EnemyVariantRandom { get; init; }
 
     internal static GameplaySaveClocks Capture(GameState state)
     {
         state.SeeD?.Validate();
         return new(state.ExamTimer, state.Playtime, state.EventRandom, state.CrtRandom, state.MenuRandom, state.GlobalRandom, state.SeeD is { } seed ? new(seed.RankPoints, seed.SalaryUiEnabled, seed.SalaryMovementCounter, seed.KillBaseline18, seed.SalaryDisplayCountdown184, seed.PreviousRank186, seed.TestLevel) : null)
         {
+            EnemyVariantRandom = state.EnemyVariantRandom,
             SceneClock = state.SceneClock is { } sceneClock ? new(sceneClock.Seconds, sceneClock.Paused) : null
         };
     }
@@ -30,6 +33,7 @@ public sealed record GameplaySaveClocks([property: JsonRequired] NativeExamTimer
         Playtime?.Validate();
         EventRandom?.Validate();
         MenuRandom?.Validate();
+        EnemyVariantRandom?.Validate();
         SceneClock?.Restore().Validate();
     }
 }

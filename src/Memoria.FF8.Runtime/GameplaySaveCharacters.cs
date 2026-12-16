@@ -88,7 +88,7 @@ public sealed record GameplaySaveCharacters
     }
 
     /// <summary>Combines saved progression with current installed definitions; it does not initialize a scene or execute scripts.</summary>
-    public NativeCharacterVitals Restore(NativeCharacterVitals installed)
+    public NativeCharacterVitals Restore(NativeCharacterVitals installed, RareItemProbabilities? savedRareItem = null)
     {
         ArgumentNullException.ThrowIfNull(installed);
         installed.Validate();
@@ -96,7 +96,7 @@ public sealed record GameplaySaveCharacters
         GameplaySaveCharacters detached = GameplaySaveCodec.Detach(this);
         detached = detached.Magic.TransferStock(detached, installed.SpellIdentities);
         installed = detached.GuardianForceIntent?.RestoreDefinitions(installed) ?? installed;
-        detached = GameplaySaveGuardianForceProfiles.Transfer(detached, installed);
+        detached = GameplaySaveGuardianForceProfiles.Transfer(detached, installed, savedRareItem);
         NativeGuardianForceVital[] guardianForces = detached.GuardianForces.Select(gf => gf.Restore()).ToArray();
         NativeCharacterVitals result = installed with
         {

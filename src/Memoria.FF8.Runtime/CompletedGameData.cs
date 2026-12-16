@@ -14,6 +14,7 @@ public sealed record CompletedGameData
     public int MaximumCharacterLevel { get; init; } = GameplayLevelRules.DefaultMaximumLevel;
     public ImmutableArray<ImmutableArray<GuardianForceAbilityTemplate>> GuardianForceTemplates { get; init; } = [];
     public ImmutableArray<string> EmbeddedGuardianForceDocuments { get; init; } = [];
+    public BattleDropHistory KnownDrops { get; init; } = new();
     public NativeCardInventory? Cards { get; init; }
     public bool? FullBattlePlaythrough { get; init; }
     public bool? RandomEncountersEnabled { get; init; }
@@ -31,6 +32,7 @@ public sealed record CompletedGameData
         Completion.Validate();
         Settings.Validate();
         Cards.Validate();
+        BattleDropHistory.Validate(KnownDrops);
         if (EmbeddedGuardianForceDocuments.Distinct(StringComparer.Ordinal).Count() != EmbeddedGuardianForceDocuments.Length)
         {
             throw new InvalidDataException("Completed Game GF document identities must be distinct.");
@@ -66,6 +68,7 @@ public sealed record CompletedGameData
                 Settings = state.GameplayPreferences,
                 MaximumCharacterLevel = state.LevelRules.MaximumCharacterLevel,
                 Cards = state.CardInventory,
+                KnownDrops = state.KnownDrops,
                 Playtime = state.Playtime,
                 FullBattlePlaythrough = state.FullBattlePlaythrough,
                 RandomEncountersEnabled = state.RandomEncounters?.Enabled,
@@ -95,6 +98,7 @@ public sealed record CompletedGameData
             CharacterVitals = transfer.Restore(characters),
             Economy = document.Economy.Restore(economy),
             CardInventory = clear.Cards,
+            KnownDrops = clear.KnownDrops,
             GameplayPreferences = clear.Settings,
             Playtime = clear.Playtime,
             ExamTimer = clear.Playtime is { } playtime ? (initialized.ExamTimer ?? NativeExamTimerState.FromColdProcess()) with { ClockCalls = playtime.ClockCalls } : initialized.ExamTimer,

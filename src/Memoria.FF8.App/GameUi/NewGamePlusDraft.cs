@@ -476,6 +476,7 @@ internal sealed class NewGamePlusDraft
             CharacterVitals = result,
             Economy = cold.Economy! with { Items = items.Items.ToArray() },
             CardInventory = cards.DeepCopy(),
+            KnownDrops = source.KnownDrops,
             NewGamePlus = definition,
             FullBattlePlaythrough = definition.InitialFullBattlePlaythrough,
             RandomEncounters = new(definition.InitialRandomEncountersEnabled, NativeRandomEncounterState.FromColdProcess(), null),

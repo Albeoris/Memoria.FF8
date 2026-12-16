@@ -32,6 +32,7 @@ public sealed record NativeBattlePreparedPrimitiveFrame(NativeBattleResolvedComm
 public sealed record NativeBattlePreparedActor(string Id, string Name, bool IsPlayer, int ModelId, int Costume, int? WeaponId, int? SceneSlot, int? GuardianFormVisual, NativeBattleModelTextureBinding BodyTextures, NativeBattleModelTextureBinding? LinkedTextures);
 public sealed record NativeBattlePreparedScanActor(int ModelId, string Name, bool IsPlayer, bool HasNativeDisplayNameOverride)
 {
+    public BattleScanDrops? Drops { get; init; }
     public NativeBattleScanTargetData? TargetData { get; init; }
     public string? ActorId { get; init; }
     public NativeBattleGraphicsModel? Model { get; init; }

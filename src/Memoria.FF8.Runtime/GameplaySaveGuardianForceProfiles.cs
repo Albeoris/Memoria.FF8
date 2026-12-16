@@ -40,7 +40,7 @@ internal static class GameplaySaveGuardianForceProfiles
         };
     }
 
-    internal static GameplaySaveCharacters Transfer(GameplaySaveCharacters saved, NativeCharacterVitals installed)
+    internal static GameplaySaveCharacters Transfer(GameplaySaveCharacters saved, NativeCharacterVitals installed, RareItemProbabilities? savedRareItem)
     {
         GameplaySaveGuardianForceIdentity? source = saved.GuardianForceIdentity;
         GameplaySaveGuardianForceIdentity? destination = Capture(installed);
@@ -76,7 +76,7 @@ internal static class GameplaySaveGuardianForceProfiles
             {
                 continue;
             }
-            if (targetHash == hash)
+            if (targetHash == hash || id == 82 && savedRareItem is not null && MatchesSavedRareItem(installed.MenuDefinitions, savedRareItem, hash))
             {
                 matches.Add(id, resolved);
             }
@@ -172,6 +172,22 @@ internal static class GameplaySaveGuardianForceProfiles
             EncNoneDisabled = sources.ContainsKey(81) ? saved.EncNoneDisabled : baseline.EncNoneDisabled,
             RareItemDisabled = sources.ContainsKey(82) ? saved.RareItemDisabled : baseline.RareItemDisabled
         };
+    }
+
+    private static bool MatchesSavedRareItem(NativeGuardianForceMenuDefinitions menu, RareItemProbabilities probabilities, string savedHash)
+    {
+        // Older saves included the effective slot distribution in the ability hash.
+        // Recreate that hash with the installed definition so changes to the ability itself still invalidate it.
+        const int ability = 82;
+        if (menu.CanonicalAbilityDefinitionWords.IsDefault || menu.AbilityBehaviorFingerprints.ContainsKey(ability))
+        {
+            return false;
+        }
+        byte[] outcomes = Enumerable.Range(0, 256).Select(sample => (byte)probabilities.Select((byte)sample)).ToArray();
+        string behavior = Convert.ToHexString(SHA256.HashData(outcomes));
+        NativeGuardianForceMenuDefinitions previous = menu with { AbilityBehaviorFingerprints = menu.AbilityBehaviorFingerprints.Add(ability, behavior) };
+        uint data = menu.CanonicalAbilityDefinitionWords[ability];
+        return Fingerprint(previous, ability, data, menu.ResolveAbilityPointCost(ability, (byte)data)) == savedHash;
     }
 
     private static uint TransferSlots(uint slots, Dictionary<int, int> matches)

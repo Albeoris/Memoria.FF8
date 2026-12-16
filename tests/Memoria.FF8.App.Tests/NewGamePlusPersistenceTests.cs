@@ -17,7 +17,9 @@ public sealed class NewGamePlusPersistenceTests
             Ff8Completion = null,
             EventState = null
         };
-        NewGamePlusDraft draft = new(CompletedSaveFixture.State(), native, new());
+        GameState cleared = CompletedSaveFixture.State() with { KnownDrops = new BattleDropHistory().Record([new(15, 17)]) };
+        GameState transfer = CompletedGameData.ToTransferState(CompletedGameData.Capture(cleared), native);
+        NewGamePlusDraft draft = new(transfer, native, new());
         draft.ExperienceMultiplierTenths = 15;
         draft.ApMultiplierTenths = 4;
         GameplayLevelRules levelRules = new() { MaximumEnemyLevel = 300, MaximumCharacterLevel = 260, AdditionalPartyLevel = 199 };
@@ -26,6 +28,7 @@ public sealed class NewGamePlusPersistenceTests
         draft.Reset("items", NewGamePlusPreset.Empty);
         draft.Reset("magic", NewGamePlusPreset.Empty);
         GameState started = draft.ApplyTo(native);
+        Assert.True(started.KnownDrops.Contains(15, 17));
         NativeCharacterVitals currentCharacters = started.CharacterVitals!.ChangeMagicStock(0, 1, 37, MagicOperationReason.ScriptReward, out _);
         currentCharacters.Records[0] = currentCharacters.Records[0] with { Experience = currentCharacters.Records[0].Experience + 59 };
         NativeEconomy currentItems = started.Economy!.AddItem(17, 23, out _);
@@ -39,6 +42,8 @@ public sealed class NewGamePlusPersistenceTests
         GameplaySaveComponentDocument decoded = GameplaySaveCodec.Read(stream);
         GameState restored = GameplaySaveStateRestoration.Restore(decoded, native);
         Assert.Null(restored.CompletedGame);
+        Assert.True(restored.KnownDrops.Contains(15, 17));
+        Assert.False(restored.KnownDrops.Contains(16, 17));
         Assert.Null(restored.Ff8Completion);
         Assert.Equal(37, restored.CharacterVitals!.GetMagicCount(0, 1));
         Assert.Equal(currentCharacters.Records[0].Experience, restored.CharacterVitals.Records[0].Experience);

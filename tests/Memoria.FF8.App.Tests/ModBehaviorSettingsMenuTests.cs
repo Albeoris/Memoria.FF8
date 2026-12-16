@@ -1,5 +1,6 @@
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using SkiaSharp;
 
@@ -447,6 +448,72 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         Assert.True(help.Muted);
         Assert.Equal(description, help.Text);
         Assert.DoesNotContain(Descendants(menu.BuildView().Root), element => element.Id == "mod-setting-description-status/balance/Vit0/Vitality");
+    }
+
+    [Fact]
+    public void BundledRareItemFixUsesNormalSettingsAndYieldsToInstalledRules()
+    {
+        const string id = "memoria-rare-item-fix";
+        string fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Rare Item Fix");
+        foreach (string file in Directory.EnumerateFiles(fixture, "*", SearchOption.AllDirectories))
+        {
+            WriteBundled(Path.Combine("Rare Item Fix", Path.GetRelativePath(fixture, file)), File.ReadAllText(file));
+        }
+        Directory.CreateDirectory(Path.Combine(root, "Mods"));
+        File.WriteAllText(Path.Combine(root, "Mods", "mods.ini"), "auto_enable_new_mods = 0");
+        using (ModRuntime runtime = new(root, watch: false))
+        {
+            GameplayTuningPolicy policy = Publish(runtime);
+            Assert.Equal(new[] { 128, 79, 25, 24 }, Counts(policy, true));
+            Assert.Equal(new[] { 178, 51, 15, 12 }, Counts(policy, false));
+            MenuController menu = Menu(runtime);
+            menu.ConnectLocalizationText((_, original) => original, () => "ru");
+            menu.Execute(new("mod-settings-open", ModRuntime.MemoriaPackageId));
+            menu.Navigate(MenuInput.Right);
+            MenuEntry toggle = Assert.Single(menu.Entries, entry => entry.Label == "Исправление «Раритета»");
+            Assert.Contains("при краже", toggle.Help);
+            Assert.True(Assert.IsType<UiToggleSettingRow>(Element(menu, toggle.Id)).Value);
+            menu.SelectEntry("mod-settings", toggle.Id);
+            menu.Navigate(MenuInput.Confirm);
+            Assert.Equal(new[] { 128, 114, 14, 0 }, Counts(Publish(runtime), true));
+        }
+        using ModRuntime restarted = new(root, watch: false);
+        Assert.Equal(new[] { 128, 114, 14, 0 }, Counts(Publish(restarted), true));
+        Assert.True(restarted.SetBehaviorSetting(ModRuntime.MemoriaPackageId, "component", id, 1).Success);
+        Assert.Equal(new[] { 128, 79, 25, 24 }, Counts(Publish(restarted), true));
+
+        string folder = Path.Combine(root, "Mods", "Memoria", "Custom");
+        Directory.CreateDirectory(Path.Combine(folder, "gameplay"));
+        File.WriteAllText(Path.Combine(folder, "mod.json"), """{"id":"z-custom","name":"Custom","package":"Memoria","description":{"en":"Custom weights"}}""");
+        File.WriteAllText(Path.Combine(folder, "mod.ini"), "enabled = 1");
+        File.WriteAllText(Path.Combine(folder, "gameplay", "rules.json"), """
+            {"schemaVersion":1,"tuning":[
+              {"setting":"RareItemFirst","value":0},
+              {"setting":"RareItemSecond","value":0},
+              {"setting":"RareItemThird","value":0},
+              {"setting":"RareItemFourth","value":100}
+            ]}
+            """);
+        restarted.RequestRefresh();
+        Assert.Equal(new[] { 0, 0, 0, 256 }, Counts(Publish(restarted), true));
+
+        static GameplayTuningPolicy Publish(ModRuntime runtime)
+        {
+            Assert.True(runtime.PreparePending(force: true), string.Join(Environment.NewLine, runtime.Diagnostics));
+            Assert.True(runtime.CommitPending());
+            return GameplayTuningPolicy.FromCatalog(runtime.Catalog);
+        }
+
+        static int[] Counts(GameplayTuningPolicy policy, bool rareItem)
+        {
+            int[] counts = new int[4];
+            RareItemProbabilities weights = policy.Apply(new GameplayTuning()).RareItem;
+            for (int sample = 0; sample < 256; sample++)
+            {
+                counts[BattleEnemyRewardDefinition.SelectDropSlot((byte)sample, rareItem, weights)]++;
+            }
+            return counts;
+        }
     }
 
     [Fact]

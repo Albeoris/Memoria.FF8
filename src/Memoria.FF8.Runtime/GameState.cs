@@ -89,6 +89,7 @@ public sealed record GameState
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeBattleRetainedMemory? NativeBattleMemory { get; init; }
     public NativeKnownMagic? KnownMagic { get; init; }
+    public BattleDropHistory KnownDrops { get; init; } = new();
     public NativeScannedModels? ScannedModels { get; init; }
     public NativeCrtRandomState? CrtRandom { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

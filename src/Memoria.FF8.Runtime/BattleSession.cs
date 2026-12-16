@@ -1293,6 +1293,7 @@ public sealed partial class BattleSession
         source.NativeGlobalSoundProcess?.Validate();
         source.NativeMusicProcess?.Validate();
         source.NativeScannedModels?.Validate();
+        BattleDropHistory.Validate(source.KnownDrops);
         source.NativeKnownMagic?.Validate();
         source.NativeExamTimerAtEntry?.Validate();
         source.NativePocketStation?.Validate();

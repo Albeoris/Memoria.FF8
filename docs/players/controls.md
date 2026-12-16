@@ -162,6 +162,16 @@ With the Vector theme selected, enable **Settings → Interface & Language → B
 
 The preference is stored as `ShowEnemySpellNames` in `ui-settings.json`; existing configurations without the property default to Off.
 
+## Scan drops
+
+Scan a monster to see its possible item drops by level beside its resistances. The highlighted range matches its current level. The battle menu’s Scan command can show the same table again without revealing the monster’s level or HP. Long names scroll within their rows.
+
+Each row shows a possible quantity and the chance of that outcome per defeat. Identical item and quantity pairs share a row. The heading shows the overall chance of an item. A successful Mug leaves no item drop for that enemy.
+
+An item appears as **????** until you receive it from that monster as battle loot. Getting it from a shop, another monster or a theft does not reveal the name. One discovery reveals the name at every level and quantity for that monster. Discoveries stay with the save and carry over to New Game+ even if you leave your inventory behind. Saves without a discovery history start with the names hidden.
+
+The **Rare Item Fix** component in **Mods → Memoria** is enabled by default. When the party has Rare Item equipped, the two rarest slots are more likely to appear and the fourth slot remains available. The overall chance of a drop or a successful theft stays the same. Disable the component to restore the previous slot weights or use custom [Rare Item settings](debug-room.md).
+
 ## Scan hints
 
 **Settings → Interface & Language → Scan hints** controls when battles show what Scan has revealed about an enemy.

@@ -11,7 +11,18 @@ public sealed partial class BattleSession
     public IReadOnlyList<BattleStock> NativeRewardItems => Outcome == BattleOutcome.Escaped && nativeVictoryOnlyRewardItemPositions.Count != 0
         ? nativeRewardItems.Where((_, position) => !nativeVictoryOnlyRewardItemPositions.Contains(position)).ToArray()
         : nativeRewardItems.AsReadOnly();
-    public IReadOnlyList<BattleEnemyDefeat> EnemyDefeats => enemyDefeats.AsReadOnly();
+    public IReadOnlyList<BattleEnemyDefeat> EnemyDefeats => Outcome == BattleOutcome.Escaped && nativeVictoryOnlyRewardItemPositions.Count != 0
+        ? enemyDefeats.Select(AdjustEscapedDropPosition).ToArray()
+        : enemyDefeats.AsReadOnly();
+
+    private BattleEnemyDefeat AdjustEscapedDropPosition(BattleEnemyDefeat defeat)
+    {
+        if (defeat.DropBankPosition is not int position)
+        {
+            return defeat;
+        }
+        return defeat with { DropBankPosition = position - nativeVictoryOnlyRewardItemPositions.Count(index => index < position) };
+    }
 
     private void ObserveEnemyDefeat(BattleCombatant? actor, BattleCombatant target)
     {
@@ -50,11 +61,12 @@ public sealed partial class BattleSession
         //Both chance rolls precede their bank-capacity checks. A full item bank suppresses only the rarity roll; stolen800 suppresses both item rolls.
         bool card = rewards.SelectCard(checked((byte)NextRandomByte())) && enemyDefeats.Count(defeat => defeat.CardSelected) < 8;
         sbyte selection = (target.NativeCombatantFlags & 0x800) != 0 ? (sbyte)-1 : rewards.SelectDrop(checked((byte)NextRandomByte())) && nativeRewardItems.Count < 24 ? SelectEnemyItemSlot(variant?.DropWeights) : (sbyte)-1;
+        int? dropPosition = selection >= 0 ? nativeRewardItems.Count : null;
         if (selection >= 0)
         {
             nativeRewardItems.Add(rewards.Drop(target.Level, selection));
         }
-        BattleEnemyDefeat fact = new(slot, target.Level, credit, row, guardianForce, card, selection) { AllocationId = target.Id, NativeCommand = nativeCommand, SharedExperience = sharedExperience };
+        BattleEnemyDefeat fact = new(slot, target.Level, credit, row, guardianForce, card, selection) { DropBankPosition = dropPosition, AllocationId = target.Id, NativeCommand = nativeCommand, SharedExperience = sharedExperience };
         if (definition.Tuning.IndividualBattleExperience && nativeCommand is not (7 or 29))
         {
             ushort[] levels = new ushort[NativeCharacterVitals.ExtendedRecordCount];
@@ -85,7 +97,11 @@ public sealed partial class BattleSession
 
     private sbyte SelectEnemyItemSlot(BattleEnemyVariantWeights? weights)
     {
-        byte sample = checked((byte)NextRandomByte());
+        return SelectEnemyItemSlot(weights, checked((byte)NextRandomByte()));
+    }
+
+    private sbyte SelectEnemyItemSlot(BattleEnemyVariantWeights? weights, byte sample)
+    {
         return weights?.Select(sample) ?? BattleEnemyRewardDefinition.SelectDropSlot(sample, definition.RareItem, definition.Tuning.RareItem);
     }
 

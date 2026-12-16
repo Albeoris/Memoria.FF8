@@ -20,6 +20,8 @@ public enum BattleDefeatCredit
 /// <summary>Observed death and selected reward branches, without action history or random samples.</summary>
 public sealed record BattleEnemyDefeat([property: JsonRequired] int Slot, [property: JsonRequired] int Level, [property: JsonRequired] BattleDefeatCredit Credit, [property: JsonRequired] byte? KillerRow, [property: JsonRequired] byte? GuardianForceId, [property: JsonRequired] bool CardSelected, [property: JsonRequired] sbyte DropSelection)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DropBankPosition { get; init; }
     public byte? NativeCommand { get; init; }
     public string? AllocationId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -29,6 +31,10 @@ public sealed record BattleEnemyDefeat([property: JsonRequired] int Slot, [prope
     public string AllocationKey => AllocationId ?? $"scene-{Slot}";
     public void Validate()
     {
+        if (DropBankPosition is int position && (position is < 0 or >= 24 || DropSelection < 0))
+        {
+            throw new InvalidDataException("A reward bank position requires a selected enemy drop.");
+        }
         if (!IndividualExperienceSlotLevels.IsDefault && (NativeCommand is 7 or 29 || IndividualExperienceSlotLevels.Length is < 1 or > NativeCharacterVitals.ExtendedRecordCount || IndividualExperienceSlotLevels.All(level => level == 0) || IndividualExperienceSlotLevels.Any(level => level > GameplayLevelRules.HighestLevel)))
         {
             throw new InvalidDataException("Individual experience requires its observed active slot levels.");
@@ -94,6 +100,7 @@ public sealed record BattleRewardOffer(bool IsCard, int Id, int Quantity, bool A
 public sealed record BattleLootOwners(NativeEconomy Economy, NativeCardInventory? Cards, BattleStock[] ItemsGranted, byte[] CardsGranted)
 {
     public BattleRewardOffer[] Offers { get; init; } = [];
+    public ImmutableArray<BattleGrantedDrop> GrantedDrops { get; init; } = [];
 }
 
 public static class NativeBattleRewardDistribution
@@ -111,7 +118,7 @@ public static class NativeBattleRewardDistribution
         }
     }
 
-    public static BattleLootOwners Loot(IReadOnlyList<BattleEnemyDefeat> defeats, IReadOnlyDictionary<int, BattleEnemyRewardDefinition> definitions, NativeEconomy economy, NativeCardInventory? cards, IReadOnlyList<BattleStock>? orderedItems = null, NativeItemOrderAliases? itemOrderAliases = null)
+    public static BattleLootOwners Loot(IReadOnlyList<BattleEnemyDefeat> defeats, IReadOnlyDictionary<int, BattleEnemyRewardDefinition> definitions, NativeEconomy economy, NativeCardInventory? cards, IReadOnlyList<BattleStock>? orderedItems = null, NativeItemOrderAliases? itemOrderAliases = null, BattleDefinition? admittedBattle = null)
     {
         NativeEconomy nextEconomy = economy.DeepCopy();
         NativeCardInventory? nextCards = cards?.DeepCopy();
@@ -169,7 +176,52 @@ public static class NativeBattleRewardDistribution
                 grantedCards.Add(id);
             }
         }
-        return new BattleLootOwners(nextEconomy, nextCards, granted.ToArray(), grantedCards.ToArray()) { Offers = offers.ToArray() };
+        return new BattleLootOwners(nextEconomy, nextCards, granted.ToArray(), grantedCards.ToArray())
+        {
+            Offers = offers.ToArray(),
+            GrantedDrops = admittedBattle is null ? [] : GrantedEnemyDrops(admittedBattle, defeats, definitions, bank, granted)
+        };
+    }
+
+    private static ImmutableArray<BattleGrantedDrop> GrantedEnemyDrops(BattleDefinition battle, IReadOnlyList<BattleEnemyDefeat> defeats, IReadOnlyDictionary<int, BattleEnemyRewardDefinition> definitions, IReadOnlyList<BattleStock> bank, List<BattleStock> granted)
+    {
+        // Older saves lack source positions. Only a bank containing exclusively drops proves their order.
+        BattleEnemyDefeat[] drops = defeats.Where(defeat => defeat.DropSelection >= 0).ToArray();
+        Dictionary<int, int> models = [];
+        for (int index = 0; index < drops.Length; index++)
+        {
+            BattleEnemyDefeat defeat = drops[index];
+            if (defeat.DropBankPosition is null && bank.Count != drops.Length)
+            {
+                continue;
+            }
+            int position = defeat.DropBankPosition ?? index;
+            BattleCombatantDefinition enemy = battle.Combatants.Single(actor => !actor.IsPlayer && actor.RewardSlot == defeat.Slot);
+            if ((uint)position >= bank.Count || bank[position] != definitions[defeat.Slot].Drop(defeat.Level, defeat.DropSelection) || !models.TryAdd(position, enemy.ModelId))
+            {
+                throw new InvalidDataException("An enemy drop does not match its ordered reward bank entry.");
+            }
+        }
+
+        // Native loot merges equal items. Allocate the actual inventory increase in bank order,
+        // consuming scripted rewards too, so capped or rejected quantities cannot teach a drop.
+        Dictionary<int, int> remaining = granted.ToDictionary(stock => stock.Id, stock => stock.Count);
+        ImmutableArray<BattleGrantedDrop>.Builder result = ImmutableArray.CreateBuilder<BattleGrantedDrop>();
+        for (int position = 0; position < bank.Count && bank[position].Id != 0; position++)
+        {
+            BattleStock stock = bank[position];
+            int count = remaining.GetValueOrDefault(stock.Id);
+            if (count <= 0 || stock.Count == 0)
+            {
+                continue;
+            }
+            remaining[stock.Id] = count - Math.Min(count, stock.Count);
+            if (models.TryGetValue(position, out int model))
+            {
+                result.Add(new(model, stock.Id));
+            }
+        }
+        return result.ToImmutable();
     }
 
     public static BattleExperienceAwards Experience(IReadOnlyList<BattleEnemyDefeat> defeats, NativeCharacterVitals vitals, IReadOnlyDictionary<int, BattleEnemyRewardDefinition> definitions, bool noExperience, IReadOnlyList<BattleEnemyRemainingExperience>? remainingEnemies = null, GameplayTuning? tuning = null, IReadOnlyList<byte>? battleRows = null, NewGamePlusRewardRules? newGamePlusRewards = null, GuardianForceGrowthRule? guardianGrowth = null, bool suppressGuardianSharedExperience = false, bool suppressCharacterExperience = false)

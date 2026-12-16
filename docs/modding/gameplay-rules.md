@@ -23,7 +23,7 @@ The supported automatic startup rules are `SkipPublisherMovie`, `SkipSquareLogo`
 | `ApMultiplier`, `ExperienceMultiplier`, `GuardianExperienceMultiplier` | Whole multipliers 0–100 for their respective rewards |
 | `UnlimitedMagic`, `UnrestrictedScanRotation` | 0 or 1 |
 | `MaximumDamage` | Whole units 0–100,000. The default 9,999 preserves each action's native cap |
-| `RareItemFirst`, `RareItemSecond`, `RareItemThird`, `RareItemFourth` | Percentages with a combined total of 100. Declare all four together |
+| `RareItemFirst`, `RareItemSecond`, `RareItemThird`, `RareItemFourth` | Percentages with a combined total of 100. Declare all four together. See the [bundled Rare Item Fix](../../Mods/Memoria/Rare%20Item%20Fix/gameplay/rules.json) for a distribution of 128, 79, 25 and 24 outcomes out of 256. |
 | `UseStandardScan` | Set to 1 to display the standard Scan result for previously scanned targets. |
 | `RevealScanAffinities` | Set to 1 to display elemental affinities for targets with concealed HP. |
 | `UseExpandedEnemyTypes` | Set to 1 to interpret the selected enemy classification flags and use corresponding kernel Scan labels. The original startup status producers for these repurposed flags are disabled. Provide matching enemy and text data. |

@@ -22,16 +22,7 @@ internal static class GameplaySaveGuardianForceDefinitions
     {
         NativeGuardianForceMenuDefinitions menu = vitals.MenuDefinitions;
         ImmutableDictionary<int, string>.Builder behavior = ImmutableDictionary.CreateBuilder<int, string>();
-        const int rareItem = 82;
-        if (menu.IsAvailableAbility(rareItem) && tuning.RareItem != new RareItemProbabilities())
-        {
-            RareItemProbabilities stock = new();
-            byte[] outcomes = Enumerable.Range(0, 256).Select(sample => (byte)tuning.RareItem.Select((byte)sample)).ToArray();
-            if (!outcomes.SequenceEqual(Enumerable.Range(0, 256).Select(sample => (byte)stock.Select((byte)sample))))
-            {
-                behavior.Add(rareItem, Convert.ToHexString(SHA256.HashData(outcomes)));
-            }
-        }
+        // Item selection weights apply at battle entry and do not redefine a learned ability.
         if (tuning.MultiItemCommand is int command)
         {
             string fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Command = command, Picks = 2, SeparateActions = true })));

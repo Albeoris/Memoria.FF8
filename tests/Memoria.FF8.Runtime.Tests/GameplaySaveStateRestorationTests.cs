@@ -23,6 +23,32 @@ public sealed class GameplaySaveStateRestorationTests
     }
 
     [Fact]
+    public void DropHistoryAndVariantDrawsResumeWithoutInferringProgressFromInventory()
+    {
+        BattleEnemyVariantRandom random = BattleEnemyVariantRandom.Seed(111).DrawPercent(out _);
+        BattleDropHistory drops = new BattleDropHistory().Record([new(21, 17), new(21, 19), new(18, 19)]);
+        GameplaySaveComponentDocument document = Document(Source() with { EnemyVariantRandom = random, KnownDrops = drops });
+        using MemoryStream stream = new();
+        GameplaySaveCodec.Write(stream, document);
+        stream.Position = 0;
+        GameState restored = GameplaySaveStateRestoration.Restore(GameplaySaveCodec.Read(stream), Initialized());
+        Assert.True(restored.KnownDrops.Contains(21, 17));
+        Assert.True(restored.KnownDrops.Contains(21, 19));
+        Assert.True(restored.KnownDrops.Contains(18, 19));
+        Assert.False(restored.KnownDrops.Contains(18, 17));
+        _ = random.DrawPercent(out double expected);
+        _ = restored.EnemyVariantRandom!.DrawPercent(out double actual);
+        Assert.Equal(expected, actual);
+
+        JsonObject older = JsonSerializer.SerializeToNode(document.Progression!.Collections)!.AsObject();
+        Assert.True(older.Remove(nameof(GameplaySaveCollections.KnownDrops)));
+        GameplaySaveProgression progress = document.Progression with { Collections = older.Deserialize<GameplaySaveCollections>()! };
+        GameState unknown = GameplaySaveStateRestoration.Restore(document with { Progression = progress }, Initialized());
+        Assert.Empty(unknown.KnownDrops.ItemsByModel);
+        Assert.Equal(restored.Economy!.Items, unknown.Economy!.Items);
+    }
+
+    [Fact]
     public void ScanHistoryRoundTripsAnExtendedComBankThroughPortableProgression()
     {
         NativeScannedModels history = NativeScannedModels.FromNativeWords([0, 0, 0, 0, 0])

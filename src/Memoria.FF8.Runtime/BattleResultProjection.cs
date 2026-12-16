@@ -12,7 +12,10 @@ public sealed record BattleRewardSummary(IReadOnlyDictionary<byte, ushort> Chara
     public BattleRefinementUnlock[] RefinementUnlocks { get; init; } = [];
     public LocalizedResultTemplate? RefinementUnlockTemplate { get; init; }
 }
-public sealed record BattleResultOwners(NativeCharacterVitals CharacterVitals, NativeEconomy Economy, NativeCardInventory? Cards, BattleRewardSummary Rewards);
+public sealed record BattleResultOwners(NativeCharacterVitals CharacterVitals, NativeEconomy Economy, NativeCardInventory? Cards, BattleRewardSummary Rewards)
+{
+    public IReadOnlyList<BattleGrantedDrop> GrantedDrops { get; init; } = [];
+}
 
 /// <summary>Applies observed persistent battle effects and current reward rules without constructing or dispatching combat.</summary>
 public static partial class BattleResultProjection
@@ -207,7 +210,7 @@ public static partial class BattleResultProjection
         {
             experience = NativeBattleRewardDistribution.ExperienceForParticipatingParty(result.EnemyDefeats, vitals, currentEnemyRewards, noExperience, result.RemainingEnemyExperience, result.Tuning, party, participatingRows, newGamePlusRewards, result.GuardianForceGrowth, result.SuppressGuardianSharedExperience, result.SuppressCharacterExperience, finalSlots);
             vitals = vitals.AwardBattleExperience(experience.Characters, experience.GuardianForces, experienceDefinition, [.. party, .. experience.ReserveRows], result.Tuning.PermanentStatIncrement);
-            loot = NativeBattleRewardDistribution.Loot(result.EnemyDefeats, currentEnemyRewards, loot.Economy, loot.Cards, result.NativeRewardItems, itemOrderAliases);
+            loot = NativeBattleRewardDistribution.Loot(result.EnemyDefeats, currentEnemyRewards, loot.Economy, loot.Cards, result.NativeRewardItems, itemOrderAliases, admittedBattle);
             List<byte> grantedCards = [.. loot.CardsGranted];
             foreach (byte id in result.NativeScriptEffects.Cards)
             {
@@ -277,7 +280,7 @@ public static partial class BattleResultProjection
             RefinementUnlocks = refinementUnlocks,
             RefinementUnlockTemplate = refinementUnlocks.Length == 0 ? null : unlockRule!.Template
         };
-        return new BattleResultOwners(vitals.RebuildParty(), loot.Economy, loot.Cards, rewards);
+        return new BattleResultOwners(vitals.RebuildParty(), loot.Economy, loot.Cards, rewards) { GrantedDrops = loot.GrantedDrops };
     }
 
     public static int[] EligibleGuardianForces(NativeCharacterVitals vitals, IReadOnlyList<byte>? battleRows = null, bool includeDefeatedGuardians = false)

@@ -207,6 +207,7 @@ public sealed record BattleDefinition
     public NativeGlobalRandomState? NativeGlobalRandom { get; init; }
     public NativeKnownMagic? NativeKnownMagic { get; init; }
     public NativeScannedModels? NativeScannedModels { get; init; }
+    public BattleDropHistory KnownDrops { get; init; } = new();
     public bool? NativeScanAlwaysShow { get; init; }
     public ChocoboWorldMode? ChocoboWorldMode { get; init; }
     public ChocoboRewardLedger ChocoboRewards { get; init; } = new();

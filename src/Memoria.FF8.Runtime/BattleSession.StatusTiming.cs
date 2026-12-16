@@ -14,8 +14,21 @@ public sealed partial class BattleSession
     private bool BlocksAuthoredStatus(BattleCombatant recipient, uint current, uint incoming, bool battle)
     {
         BattleStatusTimingPolicy? policy = definition.StatusTimingPolicy;
-        return policy?.StatusProtection?.Blocks(current, incoming, battle) == true ||
-            battle && policy is { EnemyStatusProtections.IsDefaultOrEmpty: false } && policy.EnemyStatusProtections.Any(rule => rule.Blocks(recipient, incoming));
+        if (policy?.StatusProtection?.Blocks(current, incoming, battle) == true)
+        {
+            return true;
+        }
+        if (battle && policy is { EnemyStatusProtections.IsDefaultOrEmpty: false })
+        {
+            foreach (BattleEnemyStatusProtectionRule rule in policy.EnemyStatusProtections)
+            {
+                if (rule.Blocks(recipient, incoming))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private bool BlocksAuthoredStatus(BattleCombatant recipient, uint current, NativeStatusId incoming)

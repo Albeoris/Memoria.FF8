@@ -51,7 +51,8 @@ public sealed record GameplaySaveComponentDocument
             installed = NewGamePlusGuardianForceDefinitions.BindEmbedded(installed, run.InitialGuardianForceTemplates, run.GuardianForceExcludedDocuments);
         }
         int maximumCharacterLevel = NewGamePlus?.LevelRules.MaximumCharacterLevel ?? CompletedGame?.MaximumCharacterLevel ?? GameplayLevelRules.DefaultMaximumLevel;
-        return Characters.Restore(installed with { MaximumCharacterLevel = maximumCharacterLevel }) with { LevelBasedStatBonuses = Progression?.Rules.Preferences.Tuning.LevelBasedStatBonuses ?? false };
+        GameplayTuning? tuning = Progression?.Rules.Preferences.Tuning;
+        return Characters.Restore(installed with { MaximumCharacterLevel = maximumCharacterLevel }, tuning?.RareItem) with { LevelBasedStatBonuses = tuning?.LevelBasedStatBonuses ?? false };
     }
 
     /// <summary>Captures only the named component owners. The coordinator must separately preserve all remaining gameplay owners.</summary>

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "tuning": [
+    { "setting": "RareItemFirst", "value": 50 },
+    { "setting": "RareItemSecond", "value": 30.859375 },
+    { "setting": "RareItemThird", "value": 9.765625 },
+    { "setting": "RareItemFourth", "value": 9.375 }
+  ]
+}

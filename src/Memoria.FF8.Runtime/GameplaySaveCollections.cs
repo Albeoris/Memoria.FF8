@@ -26,6 +26,7 @@ public sealed record GameplaySaveCollections
     public required ChocoboRewardLedger ChocoboRewards { get; init; }
     [JsonRequired]
     public required ImmutableArray<uint>? KnownMagic { get; init; }
+    public BattleDropHistory KnownDrops { get; init; } = new();
     [JsonRequired]
     public required ImmutableArray<uint>? ScannedModels { get; init; }
     [JsonRequired]
@@ -42,6 +43,7 @@ public sealed record GameplaySaveCollections
         state.ChocoboWorldJourney?.Validate();
         state.KnownMagic?.Validate();
         state.ScannedModels?.Validate();
+        BattleDropHistory.Validate(state.KnownDrops);
         state.ChocoboRewards.Validate();
         return new()
         {
@@ -56,6 +58,7 @@ public sealed record GameplaySaveCollections
             ChocoboRewards = state.ChocoboRewards,
             KnownMagic = state.KnownMagic?.Words,
             ScannedModels = state.ScannedModels?.Words,
+            KnownDrops = state.KnownDrops,
             RefinedCardIds = state.RefinedCardIds
         };
     }
@@ -73,6 +76,7 @@ public sealed record GameplaySaveCollections
         ChocoboWorldJourney?.Validate();
         Cards?.Validate();
         ChocoboRewards.Validate();
+        BattleDropHistory.Validate(KnownDrops);
         if (Recipes is { } recipes && ((recipes.MagazineRecipes & ~recipes.Discovered) != 0 || (recipes.MagazineRecipes & 0xF0000000u) != 0 || (recipes.ObtainedWeapons & 0xF0000000u) != 0))
         {
             throw new InvalidDataException("Gameplay weapon recipe bits are malformed.");

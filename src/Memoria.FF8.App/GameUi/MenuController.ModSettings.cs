@@ -66,7 +66,7 @@ public sealed partial class MenuController
         {
             return setting.LabelTranslations is null ? StatusStatLabel(stat) : setting.LabelForLanguage(interfaceLanguage?.Invoke());
         }
-        return setting.Descriptor?.Name ?? SystemText($"mods.behavior.{setting.Behavior}.{setting.Parameter}", setting.Label);
+        return SystemText($"mods.behavior.{setting.Behavior}.{setting.Parameter}", setting.Label);
     }
 
     private string StatusStatLabel(Memoria.FF8.Runtime.BattleStatId stat)

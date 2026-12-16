@@ -1,4 +1,5 @@
 id	en	fr	de	it	es	ja	ru
+mods.behavior.component.memoria-rare-item-fix	Rare Item Fix	Correction de Sensor	Korrektur für Rarität	Correzione Oggetti Rari	Corrección de Objetos raros	レアアイテムの修正	Исправление «Раритета»
 mods.settings.component-actions	{0} · Actions	{0} · Actions	{0} · Aktionen	{0} · Azioni	{0} · Acciones	{0} · 操作	{0} · Действия
 mods.settings.component-count	Components: {0}	Composants : {0}	Komponenten: {0}	Componenti: {0}	Componentes: {0}	コンポーネント数：{0}	Компонентов: {0}
 mods.settings.unavailable-count	Unavailable: {0}	Indisponibles : {0}	Nicht verfügbar: {0}	Non disponibili: {0}	No disponibles: {0}	利用不可：{0}	Недоступно: {0}

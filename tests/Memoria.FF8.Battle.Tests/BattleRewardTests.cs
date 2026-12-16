@@ -58,6 +58,7 @@ public sealed class BattleRewardTests
             Assert.Empty(session.GuardianForceCounterChanges);
         }
         Assert.True(fact.CardSelected);
+        Assert.Equal(0, fact.DropBankPosition);
         Assert.InRange(fact.DropSelection, (sbyte)0, (sbyte)3);
         Assert.Equal(rewards.Drop(8, fact.DropSelection), Assert.Single(session.NativeRewardItems));
         BattleSnapshot snapshot = session.Capture() with { Events = [] };
@@ -79,7 +80,9 @@ public sealed class BattleRewardTests
         InterpretExpandedAiCallback(battle, initial, Assert.IsType<BattleExpandedAiCallbackRequest>(initial.ExpandedAiCallback), battle.Combatants[1]);
         ApplyDefeatingContact(battle, "enemy-0", BattleAbility.Attack, 0);
         Assert.Equal(BattleOutcome.Victory, battle.Outcome);
-        Assert.Equal(expectDrop, Assert.Single(battle.EnemyDefeats).DropSelection >= 0);
+        BattleEnemyDefeat defeat = Assert.Single(battle.EnemyDefeats);
+        Assert.Equal(expectDrop, defeat.DropSelection >= 0);
+        Assert.Equal(expectDrop ? 23 : (int?)null, defeat.DropBankPosition);
         Assert.Equal(24, battle.NativeRewardItems.Count);
     }
 
@@ -149,7 +152,7 @@ public sealed class BattleRewardTests
     private static extern void InterpretExpandedAiCallback(BattleSession battle, BattleAttackCommand packet, BattleExpandedAiCallbackRequest request, BattleCombatant actor);
 
     [UnsafeAccessor(UnsafeAccessorKind.Method)]
-    private static extern NativeBattleContactPacket ResolveInstalledNativeHitWithContact(BattleSession battle, BattleCombatant actor, BattleCombatant recipient, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native, BattleModelOwner? coverSource, bool preliminary);
+    private static extern NativeBattleContactPacket ResolveInstalledNativeHitWithContact(BattleSession battle, BattleCombatant actor, BattleCombatant recipient, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native, BattleModelOwner? coverSource, bool preliminary, int? hpCostAmount = null);
 
     [UnsafeAccessor(UnsafeAccessorKind.Method)]
     private static extern void CompleteBattleIfNeeded(BattleSession battle);

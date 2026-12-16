@@ -937,6 +937,10 @@ internal sealed partial class RecreateGame
             LocalizationBattlePresentation localization = new(resources, id => liveMenuCatalog?.CharacterName(id));
             var (name, description) = localization.TargetScanText(scanResources, actor, target.DescriptionIndex, battleHud!.TextNames());
             TargetScanData data = targetScanProjection.Read(scanResources, target, name, description, resources, EffectiveUiLanguage(), maskVitals);
+            if (actor.Drops is { } drops)
+            {
+                data = data with { Drops = targetScanProjection.ReadDrops(drops, data.Level) };
+            }
             float textScale = uiPreferences.TextScale / 100f * uiPreferences.UiFontSize / 24f;
             TargetScanScreen.Draw(uiCanvas!, uiTheme, new(viewport), textScale, data, LocalizeUiText, modelBounds =>
             {

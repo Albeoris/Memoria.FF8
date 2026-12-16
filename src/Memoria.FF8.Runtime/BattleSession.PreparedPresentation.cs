@@ -38,6 +38,7 @@ public sealed partial class BattleSession
         return new(actor.ModelId, actor.Name, actor.IsPlayer, actor.HasNativeDisplayNameOverride)
         {
             ActorId = actor.Id,
+            Drops = ReadScanDrops(actor),
             Model = Presentation is { } presentation ? presentation.Graphics.ActorModels.Get(RequirePresentationModelOwner(presentation.PlannedModelRoster, actor)) : null,
             UseDefaultPreviewFraming = viewer is null || NativeBattleScanViewer.UsesDefaultPreviewTransform(viewer),
             TargetData = new(model, actor.Level, ScanHp(actor.CurrentHp), ScanHp(actor.MaximumHp), EffectiveStat(actor, BattleStatId.Strength), EffectiveStat(actor, BattleStatId.Vitality), actor.Speed, actor.Magic, EffectiveStat(actor, BattleStatId.Spirit), actor.Evasion,

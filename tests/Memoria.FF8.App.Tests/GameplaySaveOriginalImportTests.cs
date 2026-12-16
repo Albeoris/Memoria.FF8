@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Memoria.FF8.Assets;
@@ -9,7 +10,7 @@ namespace Memoria.FF8.App.Tests;
 public sealed class GameplaySaveOriginalImportTests
 {
     [Fact]
-    public void GuardianForceDefinitionSignaturesUseRareItemOutcomesAndSelectedRefinementRules()
+    public void GuardianForceDefinitionSignaturesIgnoreItemWeightsAndTrackSelectedRefinementRules()
     {
         using GameAssets assets = new(TestResources.GameDirectory);
         NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals();
@@ -26,7 +27,7 @@ public sealed class GameplaySaveOriginalImportTests
         NativeRefinementDefinitions changed = range with { Tables = range.Tables.SetItem(card.Kind, range.Tables[card.Kind].SetItem(first, recipe with { OutputCount = (ushort)(recipe.OutputCount + 1) })) };
         var differentRecipe = Signatures(changed, stockMenus, original);
 
-        Assert.NotEqual(source[82], rare[82]);
+        Assert.Equal(source[82], rare[82]);
         Assert.Equal(source[115], rare[115]);
         Assert.NotEqual(source[115], gated[115]);
         Assert.NotEqual(source[115], differentRecipe[115]);
@@ -36,6 +37,40 @@ public sealed class GameplaySaveOriginalImportTests
 
         IReadOnlyDictionary<int, string> Signatures(NativeRefinementDefinitions data, NativeMenuRules rules, GameplayTuning tuning) =>
             GameplaySaveCharacters.Capture(GameplaySaveGuardianForceDefinitions.BindAbilityBehavior(vitals, data, rules, tuning)).GuardianForceIdentity!.DefinitionFingerprints!;
+    }
+
+    [Fact]
+    public void ChangingRareItemWeightsPreservesLearnedDisabledAndPartialProgressFromEarlierSaves()
+    {
+        const int ability = 82;
+        using GameAssets assets = new(TestResources.GameDirectory);
+        NativeCharacterVitals stock = assets.ReadNewGameCharacterVitals();
+        NativeRefinementDefinitions refinement = assets.ReadNativeRefinementDefinitions();
+        NativeCharacterVitals installed = GameplaySaveGuardianForceDefinitions.BindAbilityBehavior(stock, refinement, NativeMenuRules.Original, new());
+        int owner = Enumerable.Range(0, 16).Single(id => installed.MenuDefinitions.Learning[id].Any(rule => rule.Ability == ability));
+        NativeCharacterVitals source = installed.AcquireGuardianForce(owner).SelectGuardianForceLearning(owner, ability).AwardGuardianForceAbilityPoints(owner, 17);
+        source = source.AcquireGuardianForce(0).TeachGuardianForceAbility(0, ability).SetGuardianForcePassiveAbilityEnabled(0, ability, false);
+        RareItemProbabilities oldWeights = new() { First = 100, Second = 0, Third = 0 };
+        string oldBehavior = Convert.ToHexString(SHA256.HashData(new byte[256]));
+        NativeGuardianForceMenuDefinitions menu = source.MenuDefinitions;
+        source = source with { MenuDefinitions = menu with { AbilityBehaviorFingerprints = menu.AbilityBehaviorFingerprints.Add(ability, oldBehavior) } };
+        GameplaySaveComponentDocument saved = GameplaySaveSessionLoaderTests.Document(assets, false);
+        GameplaySaveProgression progress = saved.Progression!;
+        GameplaySaveRules rules = progress.Rules;
+        saved = saved with
+        {
+            Characters = GameplaySaveCharacters.Capture(source),
+            Progression = progress with { Rules = rules with { Preferences = rules.Preferences with { Tuning = new() { RareItem = oldWeights } } } }
+        };
+
+        NativeCharacterVitals restored = saved.RestoreCharacterVitals(installed);
+        Assert.True(restored.GuardianForces[0].HasLearnedAbility(ability));
+        Assert.True(restored.GuardianForces[0].RareItemDisabled);
+        Assert.False(restored.HasActivePassiveAbility(ability));
+        Assert.True(restored.SetGuardianForcePassiveAbilityEnabled(0, ability, true).HasActivePassiveAbility(ability));
+        Assert.Equal(17, Assert.Single(restored.GuardianForceAbilities(owner), entry => entry.Ability == ability).Progress);
+        NativeCharacterVitals next = restored.AwardGuardianForceAbilityPoints(owner, 1);
+        Assert.Equal(18, Assert.Single(next.GuardianForceAbilities(owner), entry => entry.Ability == ability).Progress);
     }
 
     [Fact]
