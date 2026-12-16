@@ -15,10 +15,15 @@ public sealed partial class NativeTutorialCatalog
 
     public static NativeCharacterVitals AutoJunctionAttack(NativeCharacterVitals party, int row, ReadOnlySpan<byte> kernel, int reservedSpell, ushort preferredStatusAttack = 0)
     {
-        return AutoJunction(party, row, priority: 0, kernel, allowElementalJunctions: false, reservedSpell, preferredStatusAttack);
+        return AutoJunctionAttack(party, row, kernel, reservedSpell, preferredStatusAttack, preserveStatusDefense: false);
     }
 
-    private static NativeCharacterVitals AutoJunction(NativeCharacterVitals party, int row, int priority, ReadOnlySpan<byte> kernel, bool allowElementalJunctions, int reservedSpell, ushort preferredStatusAttack = 0)
+    public static NativeCharacterVitals AutoJunctionAttack(NativeCharacterVitals party, int row, ReadOnlySpan<byte> kernel, int reservedSpell, ushort preferredStatusAttack, bool preserveStatusDefense)
+    {
+        return AutoJunction(party, row, priority: 0, kernel, allowElementalJunctions: false, reservedSpell, preferredStatusAttack, preserveStatusDefense);
+    }
+
+    private static NativeCharacterVitals AutoJunction(NativeCharacterVitals party, int row, int priority, ReadOnlySpan<byte> kernel, bool allowElementalJunctions, int reservedSpell, ushort preferredStatusAttack = 0, bool preserveStatusDefense = false)
     {
         ArgumentNullException.ThrowIfNull(party);
         party.Validate();
@@ -34,17 +39,19 @@ public sealed partial class NativeTutorialCatalog
             [0, 2, 4, 6, 10, 12, 1, 3, 5, 7, 8, 9, 11]
         ];
         NativeCharacterVital character = party.Records[row];
-        NativeMagicStock[] inventory = party.GetMagicInventory(row).Where(stock => stock.SpellId != 0 && stock.SpellId != reservedSpell && stock.Count != 0 && (!party.MagicSystem.SharedMagicStock || MagicJunctionPolicy.GetOwner(party, stock.SpellId) is not int owner || owner == row)).ToArray();
+        NativeMagicStock[] inventory = party.GetMagicInventory(row).Where(stock => stock.SpellId != 0 && stock.SpellId != reservedSpell && stock.Count != 0 &&
+            (!preserveStatusDefense || !character.Junction.MagicJunctions.AsSpan(15, 4).Contains(stock.SpellId)) &&
+            (!party.MagicSystem.SharedMagicStock || MagicJunctionPolicy.GetOwner(party, stock.SpellId) is not int owner || owner == row)).ToArray();
         HashSet<int> remaining = Enumerable.Range(0, inventory.Length).ToHashSet();
         if (inventory.Any(stock => stock.SpellId >= magicCount))
         {
             throw new InvalidDataException("Original Auto junction stock has no magic kernel record.");
         }
         byte[] junctions = character.Junction.MagicJunctions.ToArray();
-        Array.Clear(junctions, 0, 19);
+        Array.Clear(junctions, 0, preserveStatusDefense ? 15 : 19);
         foreach (int category in priorities[priority])
         {
-            if (!allowElementalJunctions && category is 9 or 11)
+            if ((!allowElementalJunctions && category is 9 or 11) || (preserveStatusDefense && category == 12))
             {
                 continue;
             }

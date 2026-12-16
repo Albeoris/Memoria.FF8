@@ -500,8 +500,13 @@ internal static partial class StrategicAutoPlayParty
                 party = MagicJunctionPolicy.Assign(party, row, 15, defense.Spell);
             }
         }
-        return readRules is not null && canEquip is not null
-            ? PreserveFocusedStatusDefenses(original, party, activeRows, readRules, canEquip, statusDefense)
+        if (readRules is null || canEquip is null)
+        {
+            return party;
+        }
+        party = PreserveFocusedStatusDefenses(original, party, activeRows, readRules, canEquip, statusDefense);
+        return activeRows.Length < 3
+            ? PrepareSmallPartyDefense(original, party, activeRows, readRules, canEquip, kernel, preferredStatusAttack)
             : party;
     }
 

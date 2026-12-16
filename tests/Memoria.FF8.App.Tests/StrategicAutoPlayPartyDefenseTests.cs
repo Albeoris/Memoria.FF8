@@ -7,6 +7,65 @@ namespace Memoria.FF8.Tests;
 
 public sealed partial class StrategicAutoPlayPartyTests
 {
+    [Fact]
+    public void SmallPartyRetainsStrongDefenseWhenAutoWouldMoveItsSpellToMagicPower()
+    {
+        NativeCharacterVitals source = DefensiveParty(2);
+        source = source with { GuardianForces = source.GuardianForces.Select(gf => gf with { LearnedBank = gf.LearnedBank with { Low = gf.LearnedBank.Low | 1UL << 4 } }).ToArray() };
+        byte[] kernel = DefensiveKernel();
+        kernel[228 + 3 * 60 + 0x1A] = 50;
+        kernel[228 + 1 * 60 + 0x1A] = 10;
+        NativeCharacterVitals automatic = StrategicAutoPlayParty.Prepare(source, 3, kernel, false);
+        Assert.Equal(3, automatic.Records[0].Junction.MagicJunctions[3]);
+
+        NativeCharacterVitals party = automatic;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            party = StrategicAutoPlayParty.Prepare(party, 3, kernel, false, canEquip: _ => true, readRules: (current, row, _) => DefenseRules(current, row, kernel));
+            Assert.Equal(187, DefenseRules(party, 0, kernel).ProjectStatusResistances(party.GetMagicInventory(0))[(int)NativeStatusId.Petrify]);
+            Assert.Equal(1, party.Records[0].Junction.MagicJunctions[3]);
+            Assert.Equal(2, party.Records[0].Junction.MagicJunctions[1]);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SmallPartyCanBuildMissingPetrifyDefenseFromAvailableReserve(bool available)
+    {
+        NativeCharacterVitals source = CreateParty() with { CombatParty = [1, 0, 255] };
+        source = source with
+        {
+            GuardianForces = source.GuardianForces.Select((gf, id) => id switch
+            {
+                0 or 1 => gf,
+                2 => gf with { LearnedBank = gf.LearnedBank with { Low = gf.LearnedBank.Low | 1UL << 16 } },
+                _ => gf with { Flags = 0 }
+            }).ToArray()
+        };
+        source = source.ToggleGuardianForceJunction(0, 0).ToggleGuardianForceJunction(1, 1).ToggleGuardianForceJunction(2, 2);
+        source = source.ChangeMagicStock(0, 3, 71, MagicOperationReason.ScriptReward, out _).ChangeMagicStock(0, 4, 76, MagicOperationReason.ScriptReward, out _);
+        source = source.ChangeMagicStock(1, 4, 55, MagicOperationReason.ScriptReward, out _);
+        source = source.ChangeMagicStock(2, 3, 77, MagicOperationReason.ScriptReward, out _).ChangeMagicStock(2, 4, 100, MagicOperationReason.ScriptReward, out _);
+        source = source.SetJunctionMagic(2, 15, 4).SetJunctionMagic(2, 16, 3);
+        byte[] kernel = DefensiveKernel();
+        NativeCharacterVitals Prepare(NativeCharacterVitals party) => StrategicAutoPlayParty.Prepare(party, 3, kernel, false, canEquip: row => row < 2 || row == 2 && available, readRules: (current, row, _) => DefenseRules(current, row, kernel));
+
+        NativeCharacterVitals prepared = Prepare(source);
+        foreach (NativeCharacterVitals actual in new[] { prepared, Prepare(prepared) })
+        {
+            Assert.Equal(available ? 190 : 100, DefenseRules(actual, 0, kernel).ProjectStatusResistances(actual.GetMagicInventory(0))[(int)NativeStatusId.Petrify]);
+            Assert.Equal(available ? 5 : 1, actual.Records[0].Junction.GuardianForces);
+            Assert.Equal(available ? 0 : 4, actual.Records[2].Junction.GuardianForces);
+            Assert.Equal(available ? 100 : 71, actual.GetMagicCount(0, 3));
+            Assert.Equal(available ? 100 : 76, actual.GetMagicCount(0, 4));
+            Assert.Equal(available ? 48 : 77, actual.GetMagicCount(2, 3));
+            Assert.Equal(available ? 76 : 100, actual.GetMagicCount(2, 4));
+            Assert.Equal(55, actual.GetMagicCount(1, 4));
+            Assert.Equal(2, actual.Records[0].Junction.MagicJunctions[1]);
+        }
+    }
+
     [Theory]
     [InlineData(2)]
     [InlineData(3)]
