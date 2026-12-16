@@ -95,12 +95,14 @@ public sealed class AutoPlayControllerTests
             planner.Observe(new AutoPlayVisit($"room{index}", "region"), [new("talk", AutoPlayEventKind.Interaction)]);
         }
 
+        Assert.Equal(0, AutoPlayController.CountParticipantDeferrals(state));
         int expected = AutoPlayController.ProgressScore(state);
         long before = GC.GetAllocatedBytesForCurrentThread();
         int score = 0;
         for (int step = 0; step < 32; step++)
         {
             score += AutoPlayController.ProgressScore(state);
+            score += AutoPlayController.CountParticipantDeferrals(state);
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 

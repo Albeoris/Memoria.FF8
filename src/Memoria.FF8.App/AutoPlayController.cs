@@ -780,6 +780,19 @@ internal sealed partial class AutoPlayController : IDisposable
         }
     }
 
+    internal static int CountParticipantDeferrals(AutoPlayRunState state)
+    {
+        int deferred = 0;
+        foreach (var visit in state.Coverage.Visits)
+        {
+            foreach (var item in visit.Events)
+            {
+                deferred = checked(deferred + item.ParticipantPolicyDeferrals.Count);
+            }
+        }
+        return deferred;
+    }
+
     internal static int ProgressScore(AutoPlayRunState state)
     {
         int score = state.ObservedScenes.Count + state.ObservedMessages.Count + state.Coverage.Visits.Count + state.Coverage.NavigationVisits.Count + state.Coverage.NavigationRoutes.Count + state.Coverage.NavigationRetirements.Count + state.Coverage.Choices.Count + state.WalkRejections.Count + state.ContactInterruptions.Count;
@@ -1097,7 +1110,7 @@ internal sealed partial class AutoPlayController : IDisposable
             Status = StatusText("ending", "Ending reached. Inspect coverage for conditional or unreachable events.");
             return;
         }
-        int deferred = run.Coverage.Visits.Sum(visit => visit.Events.Sum(item => item.ParticipantPolicyDeferrals.Count));
+        int deferred = CountParticipantDeferrals(run);
         string location = session.State.World is { } overworld && session.State.Scene == SceneKind.WorldMap
             ? StatusFormat("world", "world:{0} ({1}, {2}) · frame {3}", session.State.Variables.GetValueOrDefault(256), overworld.X, overworld.Z, overworld.Frame)
             : StatusFormat("field", "{0}:{1} · frame {2}", session.State.FieldId, session.State.FieldName, world.Events.Frame);
