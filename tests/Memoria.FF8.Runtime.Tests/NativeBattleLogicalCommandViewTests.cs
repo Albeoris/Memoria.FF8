@@ -5,6 +5,25 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleLogicalCommandViewTests
 {
     [Fact]
+    public void CapturingImmutableCommandsDoesNotTrackTheirPacketsIndividually()
+    {
+        NativeBattleLogicalCommand template = new(new("packet", 0, 0), 0, 0x20, [0x200000FF, 0, 8, 8 << 16], 1, [], null)
+        {
+            ProjectedCoordinates = [new(0, 0), new(8, 0), new(0, 8)],
+            ModelTextureOwner = new("party-10")
+        };
+        ImmutableArray<NativeBattleLogicalCommand> commands = Enumerable.Range(0, 2048).Select(index => template with { Packet = new("packet", 0, index * 16) }).ToImmutableArray();
+        NativeBattleStorageSnapshots.Restore(NativeBattleStorageSnapshots.Capture(commands));
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var restored = NativeBattleStorageSnapshots.Restore(NativeBattleStorageSnapshots.Capture(commands));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(commands == restored);
+        Assert.True(allocated < 16384, $"Mapping immutable command pages allocated {allocated} bytes.");
+    }
+
+    [Fact]
     public void Raw_view_exposes_the_same_command_and_survives_ordering_mutation()
     {
         NativeBattleModelTextureOwner material = new("party-10");

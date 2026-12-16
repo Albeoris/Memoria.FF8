@@ -260,6 +260,12 @@ internal abstract class NativeBattleStorageContext
         {
             return value;
         }
+        // Model pose references and packet slices are immutable. Authored geometry and scene captures
+        // still pass through the graph mapper so any nested writable storage is detached.
+        if (value is NativeBattleLogicalCommand { Pilot.AuthoredGeometry: null, SceneCapture: null })
+        {
+            return value;
+        }
         if (CanShareImmutableValues && IsImmutableValue(type))
         {
             return value;
