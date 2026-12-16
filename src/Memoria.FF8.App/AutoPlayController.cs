@@ -967,13 +967,15 @@ internal sealed partial class AutoPlayController : IDisposable
             ResetIdleDeadline();
             return;
         }
+        // NG-082: Recover before entering the fight where a party wipe also endangers the captive.
+        bool approachingAdel = world.Events.FieldId is 352 or 369 or 348 or 349 && ReadStoryWord(session.State) == 3860;
         bool preparingPrisonEntry = preparesPrisonGuardian && world.Events.FieldId == 572;
         if (run.CastlePrisonMedicinePrepared && preparesPrisonGuardian && world.Events.FieldId is 568 or 572 && world.TryTransferStrategicPrisonBattleMagic(afterTraining: true))
         {
             ResetIdleDeadline();
             return;
         }
-        if (StrategicCombatEnabled && (world.TryApplyStrategicFieldRecovery(preparingPrisonEntry ? 100 : restoringCastleParty || preparesFinalMagic || preparesGalleryGuardian || preparesSummoningGuardian || preparesItemGuardian ? 96 : world.Events.FieldId == 596 && WantsCastleResurrection(world, VisitKey()) ? 90 : 50,
+        if (StrategicCombatEnabled && (world.TryApplyStrategicFieldRecovery(preparingPrisonEntry ? 100 : approachingAdel || restoringCastleParty || preparesFinalMagic || preparesGalleryGuardian || preparesSummoningGuardian || preparesItemGuardian ? 96 : world.Events.FieldId == 596 && WantsCastleResurrection(world, VisitKey()) ? 90 : 50,
                 restoreCombatReadiness: maintainsCastleParty || preparesFinalMagic || preparesGalleryGuardian || preparesSummoningGuardian || preparesItemGuardian || preparingPrisonEntry,
                 includeFinalReserves: preparesFinalReserves || preparesSummoningGuardian && world.Events.FieldId == 596 || preparesFinalMagic || preparesGalleryGuardian) || world.TryTransferStrategicRecoveryMagic()))
         {

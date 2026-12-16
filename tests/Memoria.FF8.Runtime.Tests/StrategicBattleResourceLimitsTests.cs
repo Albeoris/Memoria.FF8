@@ -681,6 +681,39 @@ public sealed class StrategicBattleResourceLimitsTests
         };
     }
 
+    [Theory]
+    [InlineData(true, 22)]
+    [InlineData(false, 23)]
+    public void ProtectedActorKeepsTheStrongestHealOnlyWhenTheCasterCanStabilizeAnAlly(bool hasCura, int expected)
+    {
+        BattleDefinition original = Prepare(scanKnown: true, redGiantEncounter: 142).ReadDefinition();
+        BattleNativeAction curaga = NativeAction(2, 23, 1, 26, 3, 80, "Curaga") with { TargetFlags = 0x14 };
+        BattleCombatantDefinition caster = original.Combatants[0] with { MagicStocks = hasCura ? [new(22, 1), new(23, 1)] : [new(23, 1)] };
+        BattleCombatantDefinition patient = original.Combatants[1] with { CurrentHp = 100, MaximumHp = 1000, InitialAtb = 0 };
+        NativeBattleEnemyLevel level = new(100, 10, 10, 10, 10, 10, new int[8], [], [], 0);
+        NativeBattleEnemyTemplate template = new(7, Enumerable.Repeat(level, 101).ToArray())
+        {
+            NativeStatusAllocation = new(0, 0, [.. Enumerable.Repeat((byte)100, 40)])
+        };
+        BattleCombatantDefinition enemy = original.Combatants[2] with { ModelId = 16, SceneSlot = 0, NativeTemplate = template };
+        BattleCombatantDefinition protectedActor = new()
+        {
+            Id = "protected", Name = "Protected", ModelId = 17, SceneSlot = 1, NativeTemplate = template, MaximumHp = 10000, CurrentHp = 10000,
+            NativeAi = new([[0], [0], [0], [24, 1, 57, 0], [0]], Enumerable.Repeat(new NativeBattleAiAbility(0, 0, 0), 48).ToArray(), 0, [])
+        };
+        BattleSession battle = new(original with
+        {
+            UsesOriginalEnemySlots = true,
+            NativeFieldBattleMode = 0,
+            NativeActions = [.. original.NativeActions, curaga],
+            ActionDefinitions = [.. original.ActionDefinitions, new(BattleAbility.Magic, 23, "Curaga", BattleActionEffect.Native, 0, true) { NativeAction = curaga }],
+            Combatants = [caster, patient, enemy, protectedActor]
+        }, BattleAtbMode.Normal);
+        Bind(battle);
+        BattleInput plan = battle.PlanStrategicAutoPlayInput(null);
+        Assert.Equal(("party-1", BattleAbility.Magic, expected), (plan.TargetId, plan.Ability, plan.ActionId));
+    }
+
     private static void Bind(BattleSession battle)
     {
         var (roster, aliases) = battle.ReadBattlePresentationPacketBindings();

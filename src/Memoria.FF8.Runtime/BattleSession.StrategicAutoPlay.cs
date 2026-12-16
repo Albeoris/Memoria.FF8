@@ -1052,7 +1052,7 @@ public sealed partial class BattleSession
                 {
                     return ScoreStrategicProtectedRecovery(actor, recipient, action, native);
                 }
-                if (recipient.IsPlayer && reserveForProtected && recipient.CurrentHp * 5L > recipient.MaximumHp)
+                if (recipient.IsPlayer && reserveForProtected && (recipient.CurrentHp * 5L > recipient.MaximumHp || CanStabilizeWithWeakerSpell(actor, recipient, native, protectedEnemy!)))
                 {
                     return 0;
                 }
@@ -1079,6 +1079,25 @@ public sealed partial class BattleSession
             }
             options.Add((StrategicAction(actor, target, action.Ability, action.Id) with { StrategicRecovery = !canUse }, score));
         }
+    }
+
+    private bool CanStabilizeWithWeakerSpell(BattleCombatant actor, BattleCombatant recipient, BattleNativeAction reserved, BattleCombatant protectedEnemy)
+    {
+        foreach (BattleActionDefinition spell in definition.ActionDefinitions)
+        {
+            if (spell is not { Available: true, Ability: BattleAbility.Magic, NativeAction: { AttackType: 3, Power: > 0 } alternative } ||
+                alternative.Power >= reserved.Power || !CanUseStrategicResource(actor.Id, spell.Ability, spell.Id) ||
+                GetAvailableMagicCasts(actor.Id, spell.Id) == 0 || !IsValidSelectedActionTarget(actor, spell, recipient) ||
+                !CanUseStrategicActionWithProtectedEnemy(actor, spell, recipient, protectedEnemy))
+            {
+                continue;
+            }
+            if (ForecastRecoveryMagic(actor, recipient, spell) is { } forecast && (recipient.CurrentHp + forecast.ExpectedDamage) * 5 > recipient.MaximumHp)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private BattleCombatant? ReadStrategicProtectedEnemy()
