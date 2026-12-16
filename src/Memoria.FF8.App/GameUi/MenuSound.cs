@@ -17,5 +17,6 @@ public enum MenuSound
     Junction = 17,
     SaveLoadComplete = 19,
     BattleLimitCursor = 21,
+    WeaponRemodelComplete = 25,
     RefinementComplete = 29
 }

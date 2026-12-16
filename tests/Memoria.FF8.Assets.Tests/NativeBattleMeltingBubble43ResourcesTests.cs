@@ -20,7 +20,10 @@ public sealed class NativeBattleMeltingBubble43ResourcesTests
         Assert.Equal(memory.Read(0x15C3684, 10748), resources.StaticData.Bytes.ToArray());
         Assert.Same(resources, game.ReadNativeMeltingBubble43Resources());
         Assert.Equal(296, resources.Animation.Data.Length);
-        Assert.Equal(0u, resources.Sound);
+        Assert.Equal(0u, BinaryPrimitives.ReadUInt32LittleEndian(resources.Executable.Data.AsSpan().Slice(256)));
+        Assert.Equal(BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0x15C3680, 4)), resources.Sound);
+        Assert.Equal(410068u, resources.Sound);
+        Assert.Throws<InvalidDataException>(() => (resources with { Sound = 0 }).Validate());
         Assert.Equal(260, resources.Executable.Data.Length);
         Assert.Equal(10748, resources.StaticData.Bytes.Length);
         Assert.Equal((ushort)43, resources.GenericNodes().Effect);

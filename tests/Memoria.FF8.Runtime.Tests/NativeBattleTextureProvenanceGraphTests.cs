@@ -9,11 +9,11 @@ public sealed class NativeBattleTextureProvenanceGraphTests
     public void Json_alias_restore_preserves_projected_file_descriptors_and_independent_authorities()
     {
         BattleSession session = Fixture();
-        BattleSnapshot captured = session.Capture();
+        NativeBattleRetainedMemory captured = session.CaptureRetainedBattleMemory(session.Capture(), null);
         string json = JsonSerializer.Serialize(captured);
-        BattleSession first = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(json)!);
-        BattleSession second = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(json)!);
-        NativeBattleNodeSource source = first.Presentation!.Memory.Recover93!.Nodes.Data!;
+        NativeBattleRetainedMemory first = NativeBattleStorageSnapshots.Restore(JsonSerializer.Deserialize<NativeBattleRetainedMemory>(json)!);
+        NativeBattleRetainedMemory second = NativeBattleStorageSnapshots.Restore(JsonSerializer.Deserialize<NativeBattleRetainedMemory>(json)!);
+        NativeBattleNodeSource source = first.EffectMemory!.Recover93!.Nodes.Data!;
         NativeBattleTextureFileSource file = Assert.Single(source.Arena.TextureFiles!.Value);
         Assert.Equal(16, file.Offset);
         Assert.Equal(4, file.Length);
@@ -23,25 +23,26 @@ public sealed class NativeBattleTextureProvenanceGraphTests
         Assert.Equal(new string('A', 64), file.Sha256);
         NativeBattleTextureFileSource absolute = Assert.Single(source.Arena.Working.TextureFiles!.Value);
         Assert.Equal(80, absolute.Offset);
-        Assert.Same(first.Presentation!.Memory.Arena!.Working, source.Arena.Working);
+        Assert.Same(first.EffectMemory!.Arena!.Working, source.Arena.Working);
         source.Arena.RememberTextureFile(16, [1, 2, 3, 4], new("next.tim", NativeBattleTextureDomain.Magic));
         Assert.Equal("next.tim", Assert.Single(source.Arena.TextureFiles!.Value).Identity.Name);
-        Assert.Equal("source.tim", Assert.Single(second.Presentation!.Memory.Recover93!.Nodes.Data!.Arena.TextureFiles!.Value).Identity.Name);
+        Assert.Equal("source.tim", Assert.Single(second.EffectMemory!.Recover93!.Nodes.Data!.Arena.TextureFiles!.Value).Identity.Name);
         Assert.Equal(json, JsonSerializer.Serialize(captured));
     }
 
     [Fact]
     public void Conflicting_view_file_receipt_is_rejected_instead_of_dropping_provenance()
     {
-        JsonObject saved = JsonNode.Parse(JsonSerializer.Serialize(Fixture().Capture()))!.AsObject();
-        saved["NativeEffectMemory"]!["Recover93"]!["Nodes"]!["Data"]!["TextureFiles"]![0]!["Sha256"] = new string('B', 64);
-        InvalidDataException failure = Assert.Throws<InvalidDataException>((Action)(() => BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(saved.ToJsonString())!)));
-        Assert.Contains("texture files disagree", Assert.IsType<InvalidOperationException>(failure.InnerException).Message, StringComparison.Ordinal);
+        BattleSession session = Fixture();
+        JsonObject saved = JsonSerializer.SerializeToNode(session.CaptureRetainedBattleMemory(session.Capture(), null))!.AsObject();
+        saved["EffectMemory"]!["Recover93"]!["Nodes"]!["Data"]!["TextureFiles"]![0]!["Sha256"] = new string('B', 64);
+        InvalidOperationException failure = Assert.Throws<InvalidOperationException>(() => NativeBattleStorageSnapshots.Restore(saved.Deserialize<NativeBattleRetainedMemory>()!));
+        Assert.Contains("texture files disagree", failure.Message, StringComparison.Ordinal);
     }
 
     private static BattleSession Fixture()
     {
-        BattleSession session = new(new BattleDefinition
+        BattleSession session = NativeBattleLogicalHostFixture.CreateHosted(new BattleDefinition
         {
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
             Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }]

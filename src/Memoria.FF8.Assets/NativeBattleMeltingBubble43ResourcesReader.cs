@@ -19,7 +19,9 @@ public static class NativeBattleMeltingBubble43ResourcesReader
             throw new InvalidDataException("Melting Bubble requires its original initializer texture name.");
         }
         uint[] addresses = [0x15C3684, 0x15C38B4, 0x15C3AE4, 0x15C3F44, 0x15C40F0, 0x15C429C, 0x15C4448, 0x15C45F4];
-        NativeBattleMeltingBubble43Resources result = new(new("FF8_EN:15C6184", memory.Read(0x15C6184, 296).ToImmutableArray()), new(memory.Read(0x15C6080, 260).ToImmutableArray()) { ResourceAddress = 0x15C6080 }, new(0, 0x15C3684, 0, 0, memory.Read(0x15C3684, 10748).ToImmutableArray()), addresses.Select(address => new NativeBattleModuleResource(0, address, 0, 0, NativeBattleEffectStaticResourcesReader.ReadProjectedSprite(memory, address))).ToImmutableArray(), BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0x15C6180, 4)));
+        // The target callback at 839CAE passes the descriptor immediately before the first sprite to 501330.
+        uint sound = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0x15C3680, 4));
+        NativeBattleMeltingBubble43Resources result = new(new("FF8_EN:15C6184", memory.Read(0x15C6184, 296).ToImmutableArray()), new(memory.Read(0x15C6080, 260).ToImmutableArray()) { ResourceAddress = 0x15C6080 }, new(0, 0x15C3684, 0, 0, memory.Read(0x15C3684, 10748).ToImmutableArray()), addresses.Select(address => new NativeBattleModuleResource(0, address, 0, 0, NativeBattleEffectStaticResourcesReader.ReadProjectedSprite(memory, address))).ToImmutableArray(), sound);
         result.Validate();
         int sources = 0;
         int sprites = 0;

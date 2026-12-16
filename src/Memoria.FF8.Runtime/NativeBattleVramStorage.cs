@@ -144,7 +144,7 @@ internal sealed class NativeBattleVramVersion
         return 0;
     }
 
-    internal NativeBattleVramVersion PublishChangedPages(NativeBattleEffectArena arena, HashSet<int> changedPages, List<(int Offset, int Length)> writes)
+    internal NativeBattleVramVersion PublishChangedPages(NativeBattleVramOwner owner, HashSet<int> changedPages, List<(int Offset, int Length)> writes)
     {
         ImmutableSortedDictionary<int, int> ranges = coverage;
         foreach ((int offset, int length) in writes)
@@ -162,9 +162,7 @@ internal sealed class NativeBattleVramVersion
         ImmutableDictionary<int, ImmutableArray<byte>>.Builder next = pages.ToBuilder();
         foreach (int page in changedPages)
         {
-            byte[] bytes = new byte[PageLength];
-            arena.ReadInto(page * PageLength, bytes);
-            next[page] = ImmutableCollectionsMarshal.AsImmutableArray(bytes);
+            next[page] = owner.CapturePage(page);
         }
         return new(this, next.ToImmutable(), ranges);
     }
@@ -240,6 +238,28 @@ internal sealed class NativeBattleVramOwner : INativeBattleCheckpointParticipant
         Arena = new(regions);
         Initial = new(regions);
         Current = Initial;
+    }
+
+    // A small content cache for repeated tile transfers. Only immutable bytes are
+    // shared. The publication, its coverage and the native writes remain independent.
+    private const int PageCacheSlots = 1024;
+    private ImmutableArray<byte>[]? pageCache;
+
+    internal ImmutableArray<byte> CapturePage(int page)
+    {
+        Span<byte> data = stackalloc byte[NativeBattleVramVersion.PageLength];
+        Arena.ReadInto(page * NativeBattleVramVersion.PageLength, data);
+        HashCode hash = new();
+        hash.AddBytes(data);
+        int slot = hash.ToHashCode() & (PageCacheSlots - 1);
+        pageCache ??= new ImmutableArray<byte>[PageCacheSlots];
+        ImmutableArray<byte> cached = pageCache[slot];
+        if (!data.SequenceEqual(cached.AsSpan()))
+        {
+            cached = ImmutableArray.Create<byte>(data);
+            pageCache[slot] = cached;
+        }
+        return cached;
     }
 
     internal Mutation BeginMutation(NativeBattleVramVersion version)
@@ -321,7 +341,7 @@ internal sealed class NativeBattleVramOwner : INativeBattleCheckpointParticipant
         internal NativeBattleVramVersion Commit()
         {
             RequireActive();
-            NativeBattleVramVersion version = previous.PublishChangedPages(owner.Arena, pages, writes);
+            NativeBattleVramVersion version = previous.PublishChangedPages(owner, pages, writes);
             owner.Current = version;
             if (nested)
             {

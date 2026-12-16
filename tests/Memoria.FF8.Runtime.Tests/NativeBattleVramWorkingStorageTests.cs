@@ -6,6 +6,26 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattleVramWorkingStorageTests
 {
+    [Trait("Category", "GameplayRegression")]
+    [Fact]
+    public void RepeatingTileUploadsDoNotAllocateAFullPagePerChangedScanline()
+    {
+        NativeBattleEffectTextureState state = NativeBattleEffectTextureState.FromColdProcess();
+        byte[][] frames = Enumerable.Range(1, 7).Select(value => Enumerable.Repeat((byte)value, 128 * 64).ToArray()).ToArray();
+        foreach (byte[] frame in frames)
+        {
+            state = state.Upload45BD30(0, 0, 64, 64, frame);
+        }
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        foreach (byte[] frame in frames)
+        {
+            state = state.Upload45BD30(0, 0, 64, 64, frame);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(allocated < 7 * 64 * 512, $"Allocated {allocated} bytes for repeated tiles.");
+        Assert.Equal(0x0707, state.ReadVramWord(63, 63));
+    }
+
     [Fact]
     public void CapturesShareOnlyTheSameImmutablePublicationAndPreserveOlderSnapshots()
     {

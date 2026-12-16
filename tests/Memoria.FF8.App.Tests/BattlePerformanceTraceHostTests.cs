@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
 using System.Reflection;
+using System.Runtime;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Platform;
@@ -19,6 +20,15 @@ public sealed class BattlePerformanceTraceHostTests
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF8_BATTLE_TRACE_HOST_TEST") == "1", "An installed Remastered graphics host with DEMASTER_EXP is required.");
         string? output = Environment.GetEnvironmentVariable("MEMORIA_FF8_BATTLE_TRACE_OUTPUT");
+        int encounter = ReadSetting("ENCOUNTER", 512);
+        bool activeParty = ReadSetting("ACTIVE_PARTY", 0) != 0;
+        DiagnosticBattleRequest request = new(encounter, 0, 0, 0, 0)
+        {
+            BattleMusic = 5,
+            PrimaryMusicChannel = -1,
+            AtbMode = activeParty ? BattleAtbMode.Normal : BattleAtbMode.TurnBased,
+            Fixture = activeParty ? new([], [], false) { CombatParty = [0, 1, 2] } : null
+        };
         int width = ReadSetting("WIDTH", 640);
         int height = ReadSetting("HEIGHT", 480);
         int battleFps = ReadSetting("FPS", 60);
@@ -64,6 +74,7 @@ public sealed class BattlePerformanceTraceHostTests
             string context;
             int stage;
             GameSession session = GameWorld.CreateColdProcess(options);
+            GCLatencyMode previousMode = GCSettings.LatencyMode;
             using (RecreateGame game = new(options, session))
             {
                 KeyboardState keys = default;
@@ -103,8 +114,8 @@ public sealed class BattlePerformanceTraceHostTests
                 session.StartNewGame();
                 GameWorld world = Assert.IsType<GameWorld>(HostMethod("CreateWorld").Invoke(game, null));
                 HostField("world").SetValue(game, world);
-                BattleSession battle = world.StartDiagnosticBattle(new(512, 0, 0, 0, 0) { BattleMusic = 5, PrimaryMusicChannel = -1 });
-                Assert.Equal(512, battle.EncounterId);
+                BattleSession battle = world.StartDiagnosticBattle(request);
+                Assert.Equal(encounter, battle.EncounterId);
                 stage = Assert.IsType<DiagnosticBattleReceipt>(world.DiagnosticReceipt).Stage;
 
                 Stopwatch entry = Stopwatch.StartNew();
@@ -112,7 +123,7 @@ public sealed class BattlePerformanceTraceHostTests
                 {
                     Frame();
                 }
-                Assert.True(battle.NativeEntryReady, HostField("error").GetValue(game) as string ?? "Encounter 512 did not finish its native entry within 15 seconds.");
+                Assert.True(battle.NativeEntryReady, HostField("error").GetValue(game) as string ?? $"Encounter {encounter} did not finish its native entry within 15 seconds.");
 
                 void SampleWindow(int minimumFrames, int minimumCallbacks)
                 {
@@ -120,11 +131,17 @@ public sealed class BattlePerformanceTraceHostTests
                     Stopwatch duration = Stopwatch.StartNew();
                     for (int frame = 0; frame < minimumFrames || battle.Presentation.Graphics.Callback - initialCallback < minimumCallbacks; frame++)
                     {
+                        if (battle.Outcome != BattleOutcome.Active)
+                        {
+                            Assert.Fail($"Encounter {encounter} ended with {battle.Outcome} after {battle.Presentation.Graphics.Callback - initialCallback} callbacks inside the measurement window.");
+                        }
                         Assert.True(duration.Elapsed < TimeSpan.FromSeconds(90), "The benchmark could not reach the requested native callback or display frame boundary.");
                         Frame();
                     }
                 }
 
+                GCLatencyMode expectedMode = previousMode == GCLatencyMode.Interactive ? GCLatencyMode.SustainedLowLatency : previousMode;
+                Assert.Equal(expectedMode, GCSettings.LatencyMode);
                 long readyFrame = trace.NextFrameNumber;
                 long readyCallback = battle.Presentation!.Graphics.Callback;
                 SampleWindow(warmupFrames, warmupCallbacks);
@@ -175,15 +192,20 @@ public sealed class BattlePerformanceTraceHostTests
                     comparisonSession.StartNewGame();
                     using GameWorld comparisonWorld = new(comparisonSession, options.GameDirectory, resources: resources.Resources, modelOverrides: resources, readSceneMods: () => resources.SceneMods, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods);
                     comparisonWorld.PrepareSavedBattleLoadouts();
-                    BattleSession comparisonBattle = comparisonWorld.StartDiagnosticBattle(new(512, 0, 0, 0, 0) { BattleMusic = 5, PrimaryMusicChannel = -1 });
+                    BattleSession comparisonBattle = comparisonWorld.StartDiagnosticBattle(request);
                     CaptureNativeFrames(game, comparisonWorld, resources, comparisonBattle, comparison);
                 }
+
+                world.EndDiagnosticBattle();
+                HostMethod("ClearBattlePresentation").Invoke(game, [false]);
+                Assert.Equal(previousMode, GCSettings.LatencyMode);
             }
 
+            Assert.Equal(previousMode, GCSettings.LatencyMode);
             SynchronizationContext.SetSynchronizationContext(testContext);
             byte[] originalCsv = File.ReadAllBytes(path);
             Assert.True(originalCsv[^1] == (byte)'\n', "The finalized trace must end with a row terminator.");
-            CheckTrace(File.ReadAllLines(path), stage, demasterEnabled);
+            CheckTrace(File.ReadAllLines(path), encounter, stage, demasterEnabled);
 
             using PreparedErrorReport report = await ErrorReport.PreparePerformanceAsync(path, "Battle", Path.Combine(directory, "reports"), context);
             using ZipArchive archive = ZipFile.OpenRead(report.ArchivePath);
@@ -260,7 +282,7 @@ public sealed class BattlePerformanceTraceHostTests
         return value is null ? fallback : int.Parse(value, CultureInfo.InvariantCulture);
     }
 
-    private static void CheckTrace(string[] lines, int stage, bool demasterEnabled)
+    private static void CheckTrace(string[] lines, int encounter, int stage, bool demasterEnabled)
     {
         string[] header = lines[0].Split(',');
         Dictionary<string, int> columns = header.Select((name, index) => (name, index)).ToDictionary(column => column.name, column => column.index);
@@ -274,9 +296,9 @@ public sealed class BattlePerformanceTraceHostTests
             Assert.Equal(header.Length, row.Length);
             Assert.Equal(index + 1, int.Parse(row[columns["frame"]], CultureInfo.InvariantCulture));
             return row;
-        }).Where(row => row[columns["scene"]] == "Battle" && row[columns["encounter_id"]] == "512").ToArray();
+        }).Where(row => row[columns["scene"]] == "Battle" && row[columns["encounter_id"]] == encounter.ToString(CultureInfo.InvariantCulture)).ToArray();
 
-        Assert.True(battleRows.Length >= 24, $"Expected at least 24 encounter 512 frames, found {battleRows.Length}.");
+        Assert.True(battleRows.Length >= 24, $"Expected at least 24 encounter {encounter} frames, found {battleRows.Length}.");
         Assert.Contains(battleRows, row => ReadNumber(row, "scene_render_ms") > 0);
         Assert.Contains(battleRows, row => ReadNumber(row, "battle_callbacks") > 0 && ReadNumber(row, "battle_models_ms") > 0);
         string[][] stageRows = battleRows.Where(row => row[columns["battle_stage_id"]] == stage.ToString(CultureInfo.InvariantCulture)).ToArray();
@@ -289,7 +311,7 @@ public sealed class BattlePerformanceTraceHostTests
             Assert.Equal("unsupported", row[columns["battle_gpu_timing_status"]]);
         });
 
-        TestContext.Current.TestOutputHelper!.WriteLine(FormattableString.Invariant($"Encounter 512, stage {stage}, {GraphicsHostReadiness.Backend}, InstalledDemaster {(demasterEnabled ? "active" : "disabled")}, {battleRows.Length} battle frames. Frame interval p95 {P95(battleRows, "interval_ms"):F3} ms, scene render p95 {P95(battleRows, "scene_render_ms"):F3} ms, raster submission p95 {P95(stageRows, "battle_raster_submit_ms"):F3} ms."));
+        TestContext.Current.TestOutputHelper!.WriteLine(FormattableString.Invariant($"Encounter {encounter}, stage {stage}, {GraphicsHostReadiness.Backend}, InstalledDemaster {(demasterEnabled ? "active" : "disabled")}, {battleRows.Length} battle frames. Frame interval p95 {P95(battleRows, "interval_ms"):F3} ms, scene render p95 {P95(battleRows, "scene_render_ms"):F3} ms, raster submission p95 {P95(stageRows, "battle_raster_submit_ms"):F3} ms."));
         TestContext.Current.TestOutputHelper!.WriteLine(FormattableString.Invariant($"Model replacement calls {stageRows.Sum(row => ReadNumber(row, "battle_model_replace_calls")):F0}, produced images {stageRows.Sum(row => ReadNumber(row, "battle_model_replace_images")):F0}, replacement p95 {P95(stageRows, "battle_model_replace_ms"):F3} ms, native decode p95 {P95(stageRows, "battle_texture_decode_ms"):F3} ms, GPU readbacks {stageRows.Sum(row => ReadNumber(row, "battle_readbacks")):F0}, raster begin p95 {P95(stageRows, "battle_raster_begin_ms"):F3} ms."));
         string[][] steady = stageRows.TakeLast(48).ToArray();
         TestContext.Current.TestOutputHelper!.WriteLine(FormattableString.Invariant($"Last {steady.Length} battle frames: {1000 / steady.Average(row => ReadNumber(row, "interval_ms")):F2} FPS, interval p95 {P95(steady, "interval_ms"):F3} ms, texture upload p95 {P95(steady, "battle_texture_upload_bytes") / 1048576:F2} MiB, texture cache peak {stageRows.Max(row => ReadNumber(row, "battle_texture_cache_bytes")) / 1048576:F2} MiB of {stageRows.Max(row => ReadNumber(row, "battle_texture_cache_budget_bytes")) / 1048576:F2} MiB."));

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
@@ -122,6 +123,58 @@ public sealed class NativeWeaponShopUiTests
         var remodeled = prepared.Shop.Remodel(1, prepared.Vitals, prepared.Recipes, out bool accepted);
         Assert.True(accepted);
         Assert.DoesNotContain("weapon-remodel:weapon-1", NativeWeaponShopMenuProjection.Build(remodeled.Shop, remodeled.Vitals).SupportedActions);
+    }
+
+    [Trait("Category", "GameplayRegression")]
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void WorkshopPlaysRemodelSoundOnlyOnSuccess(bool pointer, bool rejected)
+    {
+        MenuData data = new();
+        data.Characters.Add(new MenuCharacter { Id = "character-0", Name = "Squall", InParty = true });
+        data.Items.Add(new MenuItem { Id = "weapon-1", Name = "Shear Trigger", Price = 200 });
+        data.SupportedActions.UnionWith(["weapon-character:character-0", "weapon-remodel:weapon-1"]);
+        List<MenuSound> sounds = [];
+        MenuController controller = null!;
+        controller = new(() => data, action =>
+        {
+            if (action.Kind == "weapon-remodel" && rejected)
+            {
+                controller.PresentActionRejection("Insufficient materials.");
+            }
+        });
+        controller.SoundRequested += sounds.Add;
+        controller.Open("shop-junk");
+        controller.Navigate(MenuInput.Confirm);
+        Assert.Equal(MenuSound.Confirm, Assert.Single(sounds));
+        sounds.Clear();
+        if (pointer)
+        {
+            UiList weapons = Descendants(controller.BuildView().Root).OfType<UiList>().Single(list => list.Id == "commands");
+            weapons.Confirmed!(0);
+        }
+        else
+        {
+            controller.Navigate(MenuInput.Confirm);
+        }
+        Assert.Equal(rejected ? MenuSound.Error : MenuSound.WeaponRemodelComplete, Assert.Single(sounds));
+    }
+
+    [Theory]
+    [InlineData("MEMORIA_FF8_GAME_DIR")]
+    [InlineData("MEMORIA_FF8_REMASTERED_DIR")]
+    public void WorkshopRemodelCueResolvesToInstalledSound(string directoryVariable)
+    {
+        string? directory = Environment.GetEnvironmentVariable(directoryVariable);
+        Assert.SkipUnless(Directory.Exists(directory), $"Select installed resources with {directoryVariable}.");
+        using InstalledBattleResourceFixture mounted = new(directory!);
+        uint sound = new NativeMusicCatalog(mounted.Host.Resources).MenuSound((int)MenuSound.WeaponRemodelComplete);
+        Assert.Equal(108u, sound);
+        PcmAudio pcm = PcmAudioDecoder.ReadSample(mounted.Host.Resources, EventEngine.MapGlobalSoundSample(sound));
+        Assert.Contains(pcm.Bytes, value => value != 0);
     }
 
     [Fact]

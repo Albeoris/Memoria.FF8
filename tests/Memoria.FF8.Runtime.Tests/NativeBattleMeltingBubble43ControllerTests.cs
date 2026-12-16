@@ -53,7 +53,11 @@ public sealed class NativeBattleMeltingBubble43ControllerTests
         Assert.Equal((ushort)0, generic.ReadWord(0x298));
         Assert.Equal((ushort)45, generic.ReadWord(0x29E));
         Assert.Equal((ushort)0, generic.ReadWord(0x29C));
-        Assert.Single(fixture.Operations.OfType<NativeBattleMeltingBubble43Sound>());
+        NativeBattleModuleSound sound = Assert.Single(fixture.Operations.OfType<NativeBattleMeltingBubble43Sound>()).Sound;
+        Assert.Equal(fixture.Resources.Sound, sound.Sound);
+        Assert.Equal(0u, sound.Flags);
+        Assert.Equal(128u, sound.RawPan);
+        Assert.Equal(127u, sound.Volume);
         frame = fixture.Step(frame);
         Assert.Single(fixture.Operations.OfType<NativeBattleMeltingBubble43Sound>());
         Assert.Empty(fixture.Operations.OfType<NativeBattleMeltingBubble43Contact>());
@@ -218,7 +222,7 @@ public sealed class NativeBattleMeltingBubble43ControllerTests
                 bytes.CopyTo(data, checked((int)(addresses[index] - 0x15C3684)));
                 sprites.Add(new(0, addresses[index], 0, 0, bytes.ToImmutableArray()));
             }
-            return new(new("camera", camera.ToImmutableArray()), new(header.ToImmutableArray()) { ResourceAddress = 0x15C6080 }, new(0, 0x15C3684, 0, 0, data.ToImmutableArray()), sprites.ToImmutable(), 0);
+            return new(new("camera", camera.ToImmutableArray()), new(header.ToImmutableArray()) { ResourceAddress = 0x15C6080 }, new(0, 0x15C3684, 0, 0, data.ToImmutableArray()), sprites.ToImmutable(), 410068);
         }
     }
 }

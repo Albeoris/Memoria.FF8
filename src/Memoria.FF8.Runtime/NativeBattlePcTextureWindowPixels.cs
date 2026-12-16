@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
@@ -25,7 +26,47 @@ public sealed record NativeBattlePcTextureWindowPixels([property: JsonRequired] 
         private readonly object gate = new();
         private readonly ConcurrentDictionary<(int Row, NativeBattlePrimitiveTextureWindow Rectangle), CaptureEntry> captures = new();
         private readonly ConditionalWeakTable<object, CaptureProvenance> publications = new();
+        // Animated regions can cycle through several images. Retain only displaced words,
+        // never the old publication or its source metadata, within the same byte budget.
+        private const int MaximumDisplacedImages = 32;
+        private readonly List<ImmutableArray<byte>> displaced = [];
+        private int displacedBytes;
         private int bytes;
+
+        private ImmutableArray<byte> CaptureChangedWords(NativeBattlePcTextureWindowPixels previous, NativeBattleEffectTextureState textures)
+        {
+            int length = previous.Data.Length;
+            byte[] rented = ArrayPool<byte>.Shared.Rent(length);
+            try
+            {
+                Span<byte> words = rented.AsSpan(0, length);
+                ReadWords(textures, previous.X, previous.Y, previous.Width, words);
+                for (int index = 0; index < displaced.Count; index++)
+                {
+                    ImmutableArray<byte> candidate = displaced[index];
+                    if (words.SequenceEqual(candidate.AsSpan()))
+                    {
+                        displaced.RemoveAt(index);
+                        displacedBytes -= length;
+                        return candidate;
+                    }
+                }
+                return ImmutableArray.Create<byte>(words);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
+
+        private void TrimDisplaced()
+        {
+            while (displaced.Count > MaximumDisplacedImages || displacedBytes > MaximumBytes - bytes)
+            {
+                displacedBytes -= displaced[0].Length;
+                displaced.RemoveAt(0);
+            }
+        }
 
         private sealed class CaptureEntry(NativeBattlePcTextureWindowPixels pixels, CaptureProvenance provenance)
         {
@@ -129,7 +170,19 @@ public sealed record NativeBattlePcTextureWindowPixels([property: JsonRequired] 
                         return rebound;
                     }
                 }
-                NativeBattlePcTextureWindowPixels result = CaptureUncached(row, rectangle, textures);
+                NativeBattlePcTextureWindowPixels result;
+                if (cached is null)
+                {
+                    result = CaptureUncached(row, rectangle, textures);
+                }
+                else
+                {
+                    NativeBattlePcTextureWindowPixels previous = cached.Pixels;
+                    ImmutableArray<byte> words = CaptureChangedWords(previous, textures);
+                    result = CreateCapture(textures, previous.X, previous.Y, previous.Width, previous.Height, words);
+                    displaced.Add(previous.Data);
+                    displacedBytes += previous.Data.Length;
+                }
                 int replacedBytes = cached?.Pixels.Data.Length ?? 0;
                 if (result.Data.Length > MaximumBytes)
                 {
@@ -145,11 +198,14 @@ public sealed record NativeBattlePcTextureWindowPixels([property: JsonRequired] 
                 if ((!found && captures.Count >= MaximumCaptures) || bytes - replacedBytes > MaximumBytes - result.Data.Length)
                 {
                     captures.Clear();
+                    displaced.Clear();
+                    displacedBytes = 0;
                     bytes = 0;
                     replacedBytes = 0;
                 }
                 captures[key] = new(result, proof);
                 bytes += result.Data.Length - replacedBytes;
+                TrimDisplaced();
                 return result;
             }
         }
@@ -284,13 +340,23 @@ public sealed record NativeBattlePcTextureWindowPixels([property: JsonRequired] 
         int y = ((row & 31) >> 4) * 256 + rectangle.Y;
         int width = (rectangle.X % pixelsPerWord + rectangle.Width + pixelsPerWord - 1) / pixelsPerWord;
         byte[] data = new byte[2 * width * rectangle.Height];
-        for (int line = 0; line < rectangle.Height; line++)
+        ReadWords(textures, x, y, width, data);
+        return CreateCapture(textures, x, y, width, rectangle.Height, ImmutableCollectionsMarshal.AsImmutableArray(data));
+    }
+
+    private static void ReadWords(NativeBattleEffectTextureState textures, int x, int y, int width, Span<byte> data)
+    {
+        int count = 2 * width;
+        for (int offset = 0; offset < data.Length; offset += count)
         {
-            int address = 2 * ((y + line) * 1024 + x);
-            int count = 2 * width;
-            ReadSourceRow(textures, address, data.AsSpan(2 * line * width, count));
+            ReadSourceRow(textures, 2 * (y * 1024 + x), data.Slice(offset, count));
+            y++;
         }
-        NativeBattlePcTextureWindowPixels result = new(x, y, width, rectangle.Height, ImmutableCollectionsMarshal.AsImmutableArray(data)) { LiveTextureSources = textures.LiveTextureSources, TextureRegistrations = textures.TextureRegistrations, SceneCopies = NativeBattleSceneCopyProvenance.Intersect(textures.SceneCopies, x, y, width, rectangle.Height) };
+    }
+
+    private static NativeBattlePcTextureWindowPixels CreateCapture(NativeBattleEffectTextureState textures, int x, int y, int width, int height, ImmutableArray<byte> data)
+    {
+        NativeBattlePcTextureWindowPixels result = new(x, y, width, height, data) { LiveTextureSources = textures.LiveTextureSources, TextureRegistrations = textures.TextureRegistrations, SceneCopies = NativeBattleSceneCopyProvenance.Intersect(textures.SceneCopies, x, y, width, height) };
         result.Validate();
         return result;
     }

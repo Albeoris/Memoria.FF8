@@ -7,9 +7,9 @@ public sealed record NativeBattleMeltingBubble43Resources(NativeBattleEffectHeap
 {
     public void Validate()
     {
-        if (Animation is null || Animation.Data.IsDefault || Animation.Data.Length != 296 || BinaryPrimitives.ReadUInt16LittleEndian(Animation.Data.AsSpan()) != 2 || BinaryPrimitives.ReadUInt16LittleEndian(Animation.Data.AsSpan().Slice(6)) != 296 || Executable is null || Executable.ResourceAddress != 0x15C6080 || Executable.Data.IsDefault || Executable.Data.Length != 260 || BinaryPrimitives.ReadUInt32LittleEndian(Executable.Data.AsSpan()) != 1 || StaticData is null || StaticData.Address != 0x15C3684 || StaticData.Bytes.IsDefault || StaticData.Bytes.Length != 10748 || Sound != 0 || BinaryPrimitives.ReadUInt32LittleEndian(Executable.Data.AsSpan().Slice(256)) != Sound)
+        if (Animation is null || Animation.Data.IsDefault || Animation.Data.Length != 296 || BinaryPrimitives.ReadUInt16LittleEndian(Animation.Data.AsSpan()) != 2 || BinaryPrimitives.ReadUInt16LittleEndian(Animation.Data.AsSpan().Slice(6)) != 296 || Executable is null || Executable.ResourceAddress != 0x15C6080 || Executable.Data.IsDefault || Executable.Data.Length != 260 || BinaryPrimitives.ReadUInt32LittleEndian(Executable.Data.AsSpan()) != 1 || StaticData is null || StaticData.Address != 0x15C3684 || StaticData.Bytes.IsDefault || StaticData.Bytes.Length != 10748 || Sound == 0 || BinaryPrimitives.ReadUInt32LittleEndian(Executable.Data.AsSpan().Slice(256)) != 0)
         {
-            throw new InvalidDataException("Melting Bubble requires its original flag1 directory, backwards static resources, camera and aliased sound descriptor.");
+            throw new InvalidDataException("Melting Bubble requires its original flag1 directory, backwards static resources, camera and separate sound descriptor.");
         }
         uint[] addresses = [0x15C3684, 0x15C38B4, 0x15C3AE4, 0x15C3F44, 0x15C40F0, 0x15C429C, 0x15C4448, 0x15C45F4];
         int[] lengths = [560, 560, 560, 428, 428, 428, 428, 40];

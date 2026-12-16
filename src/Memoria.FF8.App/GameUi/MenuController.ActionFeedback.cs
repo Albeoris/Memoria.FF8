@@ -22,6 +22,10 @@ public sealed partial class MenuController
         {
             actionSound ??= MenuSound.RefinementComplete;
         }
+        if (action.Kind == "weapon-remodel")
+        {
+            actionSound ??= MenuSound.WeaponRemodelComplete;
+        }
         return true;
     }
 }

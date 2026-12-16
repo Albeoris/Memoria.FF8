@@ -1,3 +1,4 @@
+using System.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
@@ -16,6 +17,7 @@ internal sealed partial class RecreateGame
     private GameAssets? practiceBattleGameAssets;
     private BattleDebugCatalog? presentationBattleCatalog;
     private BattleSession? debugBattle;
+    private bool ownsBattleGcMode;
     private BattleHudController? battleHud;
     private readonly TargetScanDismissal targetScanDismissal = new();
     private readonly Ff8TargetScan.Projection targetScanProjection = new();
@@ -93,6 +95,7 @@ internal sealed partial class RecreateGame
 
     private void ReportBattleUpdateFailure(Exception exception)
     {
+        RestoreBattleGcMode();
         CancelBattleHudOpening();
         fieldFaulted = true;
         CaptureErrorIncident(exception, "battle update");
@@ -389,6 +392,14 @@ internal sealed partial class RecreateGame
             battleHud.NativeButtonBindingHint = keyboard.NativeButtonBindingPrompt;
             slotsInputReleasePending = false;
             targetScanDismissal.Reset();
+
+            // Keep background collections available during combat. Leave explicit host
+            // policies (including disabled background GC) and no-GC regions alone.
+            if (GCSettings.LatencyMode == GCLatencyMode.Interactive)
+            {
+                GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
+                ownsBattleGcMode = true;
+            }
         }
         battleHud!.OriginalCompatibleLayout = OriginalTextLayout;
         battleHud.ShowActorDialogue = !ReferenceEquals(diagnosticIdleBattle?.Battle, active);
@@ -1081,8 +1092,18 @@ internal sealed partial class RecreateGame
         battleScene = null;
     }
 
+    private void RestoreBattleGcMode()
+    {
+        if (ownsBattleGcMode && GCSettings.LatencyMode == GCLatencyMode.SustainedLowLatency)
+        {
+            GCSettings.LatencyMode = GCLatencyMode.Interactive;
+        }
+        ownsBattleGcMode = false;
+    }
+
     private void ClearBattlePresentation(bool synchronizeAudio = true)
     {
+        RestoreBattleGcMode();
         RetireRecordedBattle();
         measuredBattle = null;
         measuredNativeCost = TimeSpan.Zero;

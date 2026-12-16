@@ -7,6 +7,33 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattlePcTextureWindowPixelsTests
 {
+    [Trait("Category", "GameplayRegression")]
+    [Fact]
+    public void CyclingPagesReuseOnlyExactWordsAndKeepCurrentSourceMetadata()
+    {
+        NativeBattleEffectTextureState state = NativeBattleEffectTextureState.FromColdProcess();
+        NativeBattlePrimitiveTextureWindow window = new(0, 0, 256, 256);
+        NativeBattlePcTextureWindowPixels[] initial = new NativeBattlePcTextureWindowPixels[7];
+        for (byte index = 0; index < initial.Length; index++)
+        {
+            state = state.Upload45BD30(127, 255, 1, 1, [index, 0]);
+            initial[index] = NativeBattlePcTextureWindowPixels.Capture(32, window, state);
+            Assert.Equal(index, initial[index].ReadWord(127, 255));
+        }
+        NativeBattleTextureOrigin origin = new("cycle.tex", 1, NativeBattleTextureRole.Pixels, 16, 8, 8);
+        for (byte index = 0; index < initial.Length; index++)
+        {
+            state = state.Upload45BD30(127, 255, 1, 1, [index, 0]) with { LiveTextureSources = [new(origin with { Member = index }, 0, 0, 8, 8)] };
+            NativeBattlePcTextureWindowPixels current = NativeBattlePcTextureWindowPixels.Capture(32, window, state);
+            Assert.True(initial[index].Data == current.Data);
+            Assert.Equal(index, current.LiveTextureSources!.Value[0].Origin.Member);
+            Assert.Equal(index, initial[index].ReadWord(127, 255));
+        }
+        state = state.Upload45BD30(127, 255, 1, 1, [0, 1]);
+        Assert.Equal(256, NativeBattlePcTextureWindowPixels.Capture(32, window, state).ReadWord(127, 255));
+        Assert.Equal(0, initial[0].ReadWord(127, 255));
+    }
+
     [Fact]
     public void Direct_page_reads_continue_linearly_into_the_retained_static_tail()
     {
