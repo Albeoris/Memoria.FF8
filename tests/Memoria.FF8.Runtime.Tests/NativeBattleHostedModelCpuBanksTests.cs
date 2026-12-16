@@ -187,6 +187,22 @@ public sealed class NativeBattleHostedModelCpuBanksTests
     }
 
     [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void Party_replacement_can_change_members_but_cannot_reorder_retained_owners()
+    {
+        NativeBattleModelCpuBanks banks = Resources().Cpu;
+        BattleModelRoster replacement = new([NativeParty, Enemy, SecondExtra, ThirdExtra, Unbound]);
+        NativeBattleModelAliases aliases = new(replacement, [(NativeBattleModelSlot.Decode(0), NativeParty), (NativeBattleModelSlot.Decode(4), Enemy)]);
+        NativeBattleModelCpuBanks next = banks.RebindPresentationRoster(Roster, replacement, [FirstExtra], aliases);
+        Assert.Equal(banks.PartyBankIndex(SecondExtra), next.PartyBankIndex(SecondExtra));
+        Assert.False(next.PartyBankOwners.ContainsKey(FirstExtra));
+
+        BattleModelRoster reordered = new([NativeParty, Enemy, ThirdExtra, SecondExtra, Unbound]);
+        NativeBattleModelAliases reorderedAliases = new(reordered, [(NativeBattleModelSlot.Decode(0), NativeParty), (NativeBattleModelSlot.Decode(4), Enemy)]);
+        Assert.Throws<InvalidDataException>(() => banks.RebindPresentationRoster(Roster, reordered, [FirstExtra], reorderedAliases));
+    }
+
+    [Fact]
     public void EnemyRebindRejectsStaleRosterPartyChangesAndWrongAliases()
     {
         NativeBattleModelCpuBanks banks = Resources().Cpu;

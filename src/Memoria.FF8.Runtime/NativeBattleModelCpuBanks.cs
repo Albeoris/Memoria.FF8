@@ -326,6 +326,10 @@ public sealed record NativeBattleModelCpuBanks(ImmutableArray<NativeBattleModelC
         {
             throw new InvalidDataException("A roster rebind requires exactly the removed owners.");
         }
+        if (!expected.Party.Where(replacement.Contains).SequenceEqual(replacement.Party.Where(expected.Contains)))
+        {
+            throw new InvalidDataException("A roster rebind must preserve the relative order of retained party owners.");
+        }
         return retiredOwners;
     }
 
