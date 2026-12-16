@@ -60,10 +60,15 @@ public sealed partial class BattlePresentationProcess
 
     private static NativeBattleGeometryPrimitive BindNativeModelMaterial(NativeBattleGeometryPrimitive primitive, string? actorId, NativeBattleModelTextureOwner? material)
     {
-        if (primitive.ModelTextureOwner is null && primitive.PilotGeometry?.ForeignSurface is null && primitive.SceneCapture is null)
+        NativeBattleModelTextureOwner? owner = primitive.ModelTextureOwner;
+        if (owner is null && primitive.PilotGeometry?.ForeignSurface is null && primitive.SceneCapture is null)
         {
-            primitive = primitive with { ModelTextureOwner = material };
+            owner = material;
         }
-        return primitive with { PresentationActorId = actorId };
+        if (ReferenceEquals(owner, primitive.ModelTextureOwner) && ReferenceEquals(actorId, primitive.PresentationActorId))
+        {
+            return primitive;
+        }
+        return primitive with { ModelTextureOwner = owner, PresentationActorId = actorId };
     }
 }

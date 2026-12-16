@@ -782,7 +782,23 @@ internal sealed partial class AutoPlayController : IDisposable
 
     internal static int ProgressScore(AutoPlayRunState state)
     {
-        return state.ObservedScenes.Count + state.ObservedMessages.Count + state.Coverage.Visits.Count + state.Coverage.NavigationVisits.Count + state.Coverage.NavigationRoutes.Count + state.Coverage.NavigationRetirements.Count + state.Coverage.Choices.Count + state.WalkRejections.Count + state.ContactInterruptions.Count + state.Coverage.Visits.Sum(visit => visit.Events.Count(item => item.Completed) + visit.Events.Sum(item => item.UnavailableAttempts.Count + item.ParticipantPolicyDeferrals.Count + (item.Conditions?.ConsumedEntries.Count ?? 0))) + state.Coverage.Choices.Sum(choice => choice.CompletedOptions.Count);
+        int score = state.ObservedScenes.Count + state.ObservedMessages.Count + state.Coverage.Visits.Count + state.Coverage.NavigationVisits.Count + state.Coverage.NavigationRoutes.Count + state.Coverage.NavigationRetirements.Count + state.Coverage.Choices.Count + state.WalkRejections.Count + state.ContactInterruptions.Count;
+        foreach (var visit in state.Coverage.Visits)
+        {
+            foreach (var item in visit.Events)
+            {
+                if (item.Completed)
+                {
+                    score++;
+                }
+                score += item.UnavailableAttempts.Count + item.ParticipantPolicyDeferrals.Count + (item.Conditions?.ConsumedEntries.Count ?? 0);
+            }
+        }
+        foreach (var choice in state.Coverage.Choices)
+        {
+            score += choice.CompletedOptions.Count;
+        }
+        return score;
     }
 
     internal void ResetIdleDeadline()

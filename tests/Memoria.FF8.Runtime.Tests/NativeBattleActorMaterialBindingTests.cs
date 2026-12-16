@@ -13,6 +13,31 @@ public sealed class NativeBattleActorMaterialBindingTests
     private static readonly NativeBattlePoseSource Pose = CreatePose();
 
     [Fact]
+    public void BindingMaterialAndActorCreatesAtMostOneNewPrimitive()
+    {
+        MethodInfo method = typeof(BattlePresentationProcess).GetMethod("BindNativeModelMaterial", BindingFlags.Static | BindingFlags.NonPublic, [typeof(NativeBattleGeometryPrimitive), typeof(string), typeof(NativeBattleModelTextureOwner)])!;
+        var bind = method.CreateDelegate<Func<NativeBattleGeometryPrimitive, string, NativeBattleModelTextureOwner, NativeBattleGeometryPrimitive>>();
+        NativeBattleModelTextureOwner owner = new("second");
+        NativeBattleGeometryPrimitive original = new(0, [], []);
+        NativeBattleGeometryPrimitive warmup = bind(original, "first", owner);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        NativeBattleGeometryPrimitive expected = original with { ModelTextureOwner = owner, PresentationActorId = "first" };
+        long singleCopy = GC.GetAllocatedBytesForCurrentThread() - before;
+        before = GC.GetAllocatedBytesForCurrentThread();
+        NativeBattleGeometryPrimitive bound = bind(original, "first", owner);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(expected, warmup);
+        Assert.Equal(expected, bound);
+        Assert.Null(original.ModelTextureOwner);
+        Assert.Null(original.PresentationActorId);
+        Assert.Equal(singleCopy, allocated);
+        Assert.Same(bound, bind(bound, "first", new("other")));
+        Assert.Same(owner, bind(bound, "other", new("other")).ModelTextureOwner);
+    }
+
+    [Fact]
     public void Body_and_both_link_paths_publish_the_actor_material_and_leave_stage_and_shadow_global()
     {
         var (session, graphics) = Fixture();

@@ -86,6 +86,30 @@ public sealed class AutoPlayControllerTests
     }
 
     [Fact]
+    public void ScoringVisitedEventsDoesNotAllocateOnEveryControllerStep()
+    {
+        AutoPlayRunState state = new();
+        AutoPlayPlanner planner = new(state.Coverage);
+        for (int index = 0; index < 64; index++)
+        {
+            planner.Observe(new AutoPlayVisit($"room{index}", "region"), [new("talk", AutoPlayEventKind.Interaction)]);
+        }
+
+        int expected = AutoPlayController.ProgressScore(state);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int score = 0;
+        for (int step = 0; step < 32; step++)
+        {
+            score += AutoPlayController.ProgressScore(state);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(64, expected);
+        Assert.Equal(expected * 32, score);
+        Assert.Equal(0, allocated);
+    }
+
+    [Fact]
     public void StandaloneStartPreservesSessionAndSettingsWithFreshCoverage()
     {
         using TestRun run = new();
