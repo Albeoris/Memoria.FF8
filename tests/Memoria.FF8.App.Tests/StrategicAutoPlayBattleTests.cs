@@ -485,15 +485,17 @@ public sealed class StrategicAutoPlayBattleTests
         string directory = TestResources.GameDirectory;
         Assert.SkipUnless(File.Exists(Path.Combine(directory, "main.zzz")), "Select Remastered resources for the installed strategic encounter check.");
         using GameAssets assets = new(directory);
-        GameSession session = new(ExpandedBattleEffectMatrixTests.PrepareField(directory, assets.ReadColdProcessNativeBattleMemory()));
+        // The cavern countdown makes strategic play flee optional battles. Use the untimed starting field for both formations.
+        GameSession session = GameSession.CreateColdProcess(assets.ReadColdProcessNativeBattleMemory());
+        session.StartNewGame();
         int appliedBattles = session.State.AppliedBattleResultIds.Length;
-        session.SetExamTimer(session.ExamTimer!.SetRemaining(600));
         using GameWorld world = new(session, directory, sharedAssets: assets);
         ExpandedBattleInstalledEntry.Prepare(world, session, game =>
         {
             NativeCharacterVitals vitals = game.State.CharacterVitals!.AcquireGuardianForce(0).AcquireGuardianForce(1);
             game.SetCharacterVitals(vitals, updateFieldCheckpoints: true);
         }, formation: 89, allies: 3, additionalEnemies: 0);
+        Assert.True(world.PrepareStrategicAutoPlayParty(seedScan: true));
         string output = TestResources.ArtifactFile("strategic-combat");
         AutoPlayController controller = new(session, () => world, _ => throw new InvalidOperationException("This battle requires no exploration rollback."), output, deadlineTime: new AutoPlayFullBattleTests.PausedInspectionClock())
         {
@@ -562,7 +564,7 @@ public sealed class StrategicAutoPlayBattleTests
                 Assert.Contains(battle.Events, entry => entry.Kind == "Draw" && entry.Amount > 0);
             }
         }
-        Assert.True(fighting);
+        Assert.True(fighting, $"No offensive command observed by frame {battle.Frame}. Outcome {battle.Outcome}, starting Scan stock {originalScanStock}, scanned {checkedScanStock}.");
         Assert.True(checkedScanStock);
         Assert.True(battle.Outcome == BattleOutcome.Victory, $"Expected Victory at frame {battle.Frame}. Outcome {battle.Outcome}, Quezacotl phase {battle.StrategicAutoPlayQuezacotlPhase}, active action {battle.ActiveAction?.Ability}/{battle.ActiveAction?.ActionId}, ready {string.Join(", ", battle.ReadyPlayerCommandOrder.Select(actor => actor.Id))}, actors {string.Join(", ", battle.Combatants.Select(actor => $"{actor.Id} HP {actor.CurrentHp} ATB {actor.Atb} busy {actor.IsBusy}"))}, last event {battle.Events.LastOrDefault()?.Kind}.");
         Assert.Null(world.Battle);

@@ -16,7 +16,7 @@ internal static class ExpandedBattleInstalledEntry
         world.ConfigureGameplayPreferences(session.State.GameplayPreferences with { BattleAllyCount = allies, AdditionalEnemies = additionalEnemies });
         string source = world.Events.Capture().GetProperty("ProgramHash").GetString()!;
         NativeRandomEncounterState random = session.State.RandomEncounters?.Native ?? NativeRandomEncounterState.FromColdProcess();
-        session.SetRandomEncounters(new(true, random, new(SceneKind.Field, 133, world.Events.Frame, formation, source)));
+        session.SetRandomEncounters(new(true, random, new(SceneKind.Field, world.Events.FieldId, world.Events.Frame, formation, source)));
     }
 
     public static BattleSession Start(GameWorld world)
