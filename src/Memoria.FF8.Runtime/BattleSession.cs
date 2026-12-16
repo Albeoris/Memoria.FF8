@@ -657,12 +657,17 @@ public sealed partial class BattleSession
         {
             return;
         }
+        // A model control can claim the presentation process between windup and publication.
+        if (Presentation is { HasPendingDispatch: true })
+        {
+            return;
+        }
         if (ActiveAction is { } action)
         {
             AdvanceExpandedAction(action);
             return;
         }
-        if (Presentation is { HasActiveAction: true } or { IsControlPrefixRetired: false } || TryDispatchPendingExpandedDoom() || !TryTakeQueuedCommand(out BattleAttackCommand command))
+        if (TryDispatchPendingExpandedDoom() || !TryTakeQueuedCommand(out BattleAttackCommand command))
         {
             return;
         }

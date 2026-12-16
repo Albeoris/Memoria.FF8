@@ -7,6 +7,49 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class ExpandedBattleActionCompletionTests
 {
     [Theory]
+    [Trait("Category", "GameplayRegression")]
+    [InlineData(false, BattleAtbMode.TurnBased, false)]
+    [InlineData(true, BattleAtbMode.TurnBased, false)]
+    [InlineData(true, BattleAtbMode.TurnBased, true)]
+    [InlineData(true, BattleAtbMode.Normal, false)]
+    [InlineData(true, BattleAtbMode.Normal, true)]
+    public void ControlDescriptorDefersBothQueuedAndWindingUpMagicUntilRetirement(bool windup, BattleAtbMode mode, bool restore)
+    {
+        BattleSession battle = CreateHosted(CreateDefinition(2), mode);
+        battle.QueueAction("caster", "target", BattleAbility.Magic, 1);
+        if (windup)
+        {
+            StepHosted(battle);
+            Assert.Equal(BattleActionPhase.Windup, battle.ActiveAction!.Phase);
+        }
+        BattlePresentationProcess process = battle.Presentation!;
+        var barrier = process.PrepareDispatch([], controls: new([new BattlePresentationProcess.HostedDispatchControl.Barrier()], []));
+        process.ValidatePreparedDispatch(barrier);
+        process.CommitDispatch(barrier);
+        if (restore)
+        {
+            battle = battle.ForkForContinuation();
+            process = battle.Presentation!;
+        }
+        Assert.False(process.IsControlPrefixRetired);
+
+        BattleActionPresentation? action = battle.ActiveAction;
+        for (int frame = 0; frame < 10 && !process.IsControlPrefixRetired; frame++)
+        {
+            StepHosted(battle);
+            Assert.Same(action, battle.ActiveAction);
+            Assert.Equal(windup ? 0 : 1, battle.QueuedActions.Count);
+            Assert.Equal(0, process.ActionPackets.ActionCount);
+        }
+        Assert.True(process.IsControlPrefixRetired);
+
+        Complete(battle);
+        Assert.Single(battle.Events, entry => entry.Kind == "Windup");
+        Assert.Single(battle.Events, entry => entry.Kind == "EffectContact" && entry.TargetId == "target");
+        Assert.Equal(1, battle.Combatants.Single(actor => actor.Id == "caster").MagicStocks.Sum(stock => stock.Count));
+    }
+
+    [Theory]
     [InlineData(0x20000u, 2, 2, 0, 3125)]
     [InlineData(0x40000u, 2, 2, 0, 3125)]
     [InlineData(0x40000u, 3, 4, 1, 3175)]

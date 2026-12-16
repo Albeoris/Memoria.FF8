@@ -27,37 +27,36 @@ public sealed partial class AttachedEncounterMagicTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Installed_Edea_reaches_its_own_terminal_after_party_incapacity(bool petrified)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Installed_Edea_reaches_its_own_terminal_after_party_incapacity(bool petrified, bool summonCopies)
     {
-        RunTerminal();
-
-        void RunTerminal()
-        {
-            string directory = TestResources.GameDirectory;
-            using GameAssets game = new(directory);
-            using BattleAssets assets = new(directory);
-            NativeBattleGraphicsResource resource = assets.ReadEnemyNativeGraphicsResource(88);
-            GameSession session = new(ExpandedBattleEffectMatrixTests.PrepareField(directory, game.ReadColdProcessNativeBattleMemory()));
-            session.SetExamTimer(session.ExamTimer!.SetRemaining(600));
-            using GameWorld world = new(session, directory, sharedAssets: game, applyEncounterMods: (definition, _) => BindFirePolicy(definition, resource));
-            ExpandedBattleInstalledEntry.Prepare(world, session, PrepareEdeaParty, 136, allies: 3, additionalEnemies: 0);
-            world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: BattleAtbMode.TurnBased, NativeSeed: 4));
-            BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
-            DriveEdeaTerminal(world, battle, petrified);
-        }
+        string directory = TestResources.GameDirectory;
+        using GameAssets game = new(directory);
+        using BattleAssets assets = new(directory);
+        NativeBattleGraphicsResource resource = assets.ReadEnemyNativeGraphicsResource(88);
+        GameSession session = new(ExpandedBattleEffectMatrixTests.PrepareField(directory, game.ReadColdProcessNativeBattleMemory()));
+        session.SetExamTimer(session.ExamTimer!.SetRemaining(600));
+        using GameWorld world = new(session, directory, sharedAssets: game, applyEncounterMods: (definition, _) => summonCopies ? BindSummonPolicy(definition, resource) : BindFirePolicy(definition, resource));
+        ExpandedBattleInstalledEntry.Prepare(world, session, PrepareEdeaParty, 136, allies: 3, additionalEnemies: 0);
+        world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: BattleAtbMode.TurnBased, NativeSeed: 4));
+        BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+        DriveEdeaTerminal(world, battle, petrified, summonCopies);
     }
 
-    [Fact]
-    public void Installed_Edea_attached_terminal_returns_to_the_suspended_field_request()
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Installed_Edea_attached_terminal_returns_to_the_suspended_field_request(bool petrified, bool summonCopies)
     {
         string directory = TestResources.GameDirectory;
         using GameAssets game = new(directory);
         using BattleAssets assets = new(directory);
         NativeBattleGraphicsResource resource = assets.ReadEnemyNativeGraphicsResource(88);
         GameSession session = new(GameSession.Load(TestResources.FixturePath("story-battle-136")));
-        using GameWorld world = new(session, directory, sharedAssets: game, expandedBattleAllyCount: 3, applyEncounterMods: (definition, context) => BindFirePolicy(definition, resource, context));
+        using GameWorld world = new(session, directory, sharedAssets: game, expandedBattleAllyCount: 3, applyEncounterMods: (definition, context) => summonCopies ? BindSummonPolicy(definition, resource, context) : BindFirePolicy(definition, resource, context));
         world.EnsureField();
 
         NativeBattleCompletion request = Assert.IsType<NativeBattleCompletion>(world.Events.PendingInteractiveBattle);
@@ -69,7 +68,7 @@ public sealed partial class AttachedEncounterMagicTests
         BattleEncounterOccurrence occurrence = Assert.IsType<BattleEncounterOccurrence>(session.State.PendingBattleEncounter);
         Assert.Equal(new ScriptedBattleOwner(request.FieldId, request.ObjectId, request.ScriptId, request.Operation, request.Flags, request.ProgramHash), occurrence.ScriptedOwner);
 
-        DriveEdeaTerminal(world, battle, petrified: true);
+        DriveEdeaTerminal(world, battle, petrified, summonCopies);
         Assert.Equal(request.Frame, world.Events.Frame);
         Assert.Equal(request, world.Events.PendingInteractiveBattle);
         int callbacks = checked((int)battle.NativeHostCallbacks!.Value);
@@ -88,9 +87,17 @@ public sealed partial class AttachedEncounterMagicTests
         Assert.Equal((request.FieldId, request.ProgramHash, request.Frame, (byte)4), (receipt.Reload.FieldId, receipt.Reload.ProgramHash, receipt.Reload.BattleEntryFrame, receipt.Reload.NativeResult));
     }
 
-    private static void DriveEdeaTerminal(GameWorld world, BattleSession battle, bool petrified)
+    private static void DriveEdeaTerminal(GameWorld world, BattleSession battle, bool petrified, bool summonCopies)
     {
-        battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true);
+        if (summonCopies)
+        {
+            StartEdeaSummon(world, battle);
+            TickUntil(world, () => battle.EncounterAllocation?.Phase == BattleEncounterAllocationPhase.Complete);
+        }
+        else
+        {
+            battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true);
+        }
         TickUntil(world, () => battle.NativeEntryReady && battle.QueuedActions.Count == 0 && battle.ActiveAction is null);
         BattleCombatant[] party = battle.Combatants.Where(actor => actor.IsPlayer).ToArray();
         int[] initialHp = party.Select(actor => actor.CurrentHp).ToArray();
@@ -105,6 +112,7 @@ public sealed partial class AttachedEncounterMagicTests
         }
         string casterId = battle.ReadDefinition().EncounterMod!.OriginalActorId;
         BattleModelOwner source = battle.ReadPresentationModelOwner(casterId);
+        int eventStart = battle.Events.Count;
         TickUntil(world, () => battle.EncounterPolicies?.TerminalStarted == true);
         Assert.Equal(BattleOutcome.Active, battle.Outcome);
         Assert.False(battle.EncounterPolicies!.TerminalReached);
@@ -116,12 +124,35 @@ public sealed partial class AttachedEncounterMagicTests
             return battle.Outcome != BattleOutcome.Active;
         });
         Assert.True(sawTerminal);
+        Assert.Single(battle.Events.Skip(eventStart), entry => entry.Kind == "Windup" && entry.ActorId == casterId);
         Assert.Equal(BattleOutcome.Victory, battle.Outcome);
         Assert.Equal((byte)4, battle.NativeResult);
         Assert.True(battle.EncounterPolicies.TerminalReached);
         Assert.True(battle.EncounterPolicies.CleanedUp);
         Assert.Equal(petrified ? initialHp : new int[party.Length], party.Select(actor => actor.CurrentHp).ToArray());
         TickUntil(world, () => battle.CanReturnToField && (battle.Presentation?.TerminalFinished ?? true));
+        if (summonCopies)
+        {
+            Assert.False(battle.HasPendingEncounterRetirements);
+            Assert.Equal(2, battle.EncounterAllocation!.ActorIds.Length);
+            foreach (string id in battle.EncounterAllocation.ActorIds)
+            {
+                Assert.Single(battle.Events, entry => entry.Kind == "NativeModelRemoved" && entry.ActorId == id);
+            }
+        }
+    }
+
+    private static (BattleCombatant Caster, BattleCombatant ReadyParty) StartEdeaSummon(GameWorld world, BattleSession battle)
+    {
+        BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == battle.ReadDefinition().EncounterMod!.OriginalActorId);
+        BattleCombatant readyParty = battle.Combatants.First(actor => actor.IsPlayer);
+        foreach (BattleCombatant actor in battle.Combatants)
+        {
+            actor.Atb = actor == readyParty ? BattleSession.AtbMaximum : 0;
+        }
+        TickUntil(world, () => battle.NativeEntryReady && battle.QueuedActions.Count == 0 && battle.ActiveAction is null && battle.CanChoosePlayerCommand(readyParty.Id));
+        caster.Atb = BattleSession.AtbMaximum;
+        return (caster, readyParty);
     }
 
     [Fact]
@@ -137,14 +168,7 @@ public sealed partial class AttachedEncounterMagicTests
         ExpandedBattleInstalledEntry.Prepare(world, session, PrepareEdeaParty, 136, allies: 3, additionalEnemies: 0);
         world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: BattleAtbMode.TurnBased, NativeSeed: 4));
         BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
-        BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == battle.ReadDefinition().EncounterMod!.OriginalActorId);
-        BattleCombatant readyParty = battle.Combatants.First(actor => actor.IsPlayer);
-        foreach (BattleCombatant actor in battle.Combatants)
-        {
-            actor.Atb = actor == readyParty ? BattleSession.AtbMaximum : 0;
-        }
-        TickUntil(world, () => battle.NativeEntryReady && battle.QueuedActions.Count == 0 && battle.ActiveAction is null && battle.CanChoosePlayerCommand(readyParty.Id));
-        caster.Atb = BattleSession.AtbMaximum;
+        var (caster, readyParty) = StartEdeaSummon(world, battle);
         int eventStart = battle.Events.Count;
         HashSet<string> loaded = [];
         bool originalControl = false;
@@ -567,9 +591,9 @@ public sealed partial class AttachedEncounterMagicTests
         session.SetCharacterVitals((vitals with { Records = records }).Rest().WithBattleParty([0, 2, 4], 3));
     }
 
-    private static BattleDefinition BindSummonPolicy(BattleDefinition definition, NativeBattleGraphicsResource resource)
+    private static BattleDefinition BindSummonPolicy(BattleDefinition definition, NativeBattleGraphicsResource resource, EncounterBindingContext? context = null)
     {
-        definition = BindFirePolicy(definition, resource);
+        definition = BindFirePolicy(definition, resource, context);
         EncounterCompiledDefinition mod = definition.EncounterMod!;
         EncounterCompiledAction summon = new(EncounterCompiledActionKind.SummonGroup, [], EncounterCompiledTargetKind.Self, null, false, false, null, [new("first-copy", "left"), new("second-copy", "right")]);
         EncounterCompiledPolicy policy = new("summon", [new("first-turn", 1, 1, 0, summon)]);

@@ -18,7 +18,7 @@ public sealed class NativeBattleHostedDuelTests
         };
         BattleSession logical = new(definition, BattleAtbMode.TurnBased);
         var (roster, aliases) = logical.ReadBattlePresentationPacketBindings();
-        NativeBattleGraphicsState graphics = NativeBattleHostedTestFixture.Graphics(roster, aliases, _ => new(0)) with { EntryReady = true, EntryLifecycle = 4 };
+        NativeBattleGraphicsState graphics = NativeBattleHostedTestFixture.Graphics(roster, aliases, _ => new(0)) with { EntryReady = true, EntryLifecycle = 4, UiServices = NativeBattleUiServices.Initialize() };
         BattlePresentationProcess child = NativeBattleHostedTestFixture.SeedProcess(logical, graphics);
         BattleModelOwner owner = logical.ReadPresentationModelOwner("zell");
         HostedDuelPoll poll = new(owner, "zell", 0x48E5A0);
@@ -47,6 +47,7 @@ public sealed class NativeBattleHostedDuelTests
         Assert.Equal((byte?)2, selection.Frame.Widget.Selection1D28DEF);
         Assert.Same(selection, child.PendingHostedDuelSelection);
         Assert.True(child.HostedControlPrefixRetired);
+        Assert.True(child.HasPendingDispatch);
         Assert.Equal(requeued.Serial, selection.Serial);
         NativeBattleActionPacketsState packets = child.NativeActionPackets;
         BattlePresentationProcess.HostedDispatchControls continuation = new([new BattlePresentationProcess.HostedDispatchControl.ResetCounts()], []);

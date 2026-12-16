@@ -45,8 +45,11 @@ public sealed class NativeBattleHostedCompletionTests
             }
         });
         long token = process.PublishCompletion(process.PrepareCompletion(callback, Owner, ActorId));
+        Assert.Null(process.PendingCompletion);
+        Assert.True(process.HasPendingDispatch);
         NativeBattleModelLifecycleServices outbox = logical.CaptureModelLifecycleServices(process.Graphics.ActorModels.Roster);
         RunDescriptors(process, outbox);
+        Assert.True(process.HasPendingDispatch);
         NativeBattlePresentationCompletionRequested receipt = Assert.IsType<NativeBattlePresentationCompletionRequested>(Assert.Single(outbox.ReadOrderedReceipts()));
         Assert.Equal(token, receipt.Token);
         Assert.Single(executing!.Descriptors.Queue);
@@ -55,6 +58,7 @@ public sealed class NativeBattleHostedCompletionTests
         Assert.Empty(process.Graphics.Descriptors.Queue);
         Assert.Equal((byte)128, original!.PriorityState);
         process.PublishCompletionAck(process.PrepareCompletionAck(token, true));
+        Assert.False(process.HasPendingDispatch);
         Assert.Equal(0, process.ActionPackets.ActionCount);
         Assert.Single(executing.Descriptors.Queue);
         Assert.Equal(1, executingHeaders);

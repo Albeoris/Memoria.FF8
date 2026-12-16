@@ -175,7 +175,7 @@ public sealed partial class BattleSession
             {
                 continue;
             }
-            if (process.HasActiveAction || !process.IsControlPrefixRetired || process.PendingCompletion is not null)
+            if (process.HasPendingDispatch)
             {
                 continue;
             }

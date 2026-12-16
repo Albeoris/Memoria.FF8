@@ -156,6 +156,8 @@ public sealed partial class BattlePresentationProcess
     internal BattleModelRoster PlannedModelRoster => HostedPlannedModelRoster;
 
     internal bool IsControlPrefixRetired => HostedControlPrefixRetired;
+    internal bool HasPendingDispatch => hostedPresentationInvocation is not null || hostedCompletionInvocation is not null ||
+        pendingHostedDuelSelection is not null || pendingHostedRenzokukenFinisher is not null || !HostedControlPrefixRetired;
     internal NativeBattleDuelSelectionReached? PendingDuelSelection => PendingHostedDuelSelection;
     internal NativeBattleRenzokukenFinisherReached? PendingRenzokukenFinisher => PendingHostedRenzokukenFinisher;
     internal NativeBattleActionPacketsState ActionPackets => NativeActionPackets;

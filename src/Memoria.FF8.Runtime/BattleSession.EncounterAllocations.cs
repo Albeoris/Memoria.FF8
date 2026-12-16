@@ -343,7 +343,7 @@ public sealed partial class BattleSession
             AdvanceHostedEncounterPolicySpawn(process);
             return;
         }
-        if (encounterAllocation is not { Phase: BattleEncounterAllocationPhase.Loading } batch || !process.IsControlPrefixRetired)
+        if (encounterAllocation is not { Phase: BattleEncounterAllocationPhase.Loading } batch || process.HasPendingDispatch)
         {
             return;
         }
