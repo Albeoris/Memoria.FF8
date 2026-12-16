@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -42,6 +43,37 @@ public sealed class AutoPlayProgressionOrderTests
         static bool BothStairsAvailable(string candidate) => candidate is "570:gateway:0" or "570:gateway:6";
         Assert.Equal("570:gateway:0", AutoPlayTraversalPolicy.CastleResurrectionPassage("570:4050", prisonProgram, BothStairsAvailable, canReviveOutside: true));
         Assert.Equal("570:gateway:6", AutoPlayTraversalPolicy.CastleResurrectionPassage("570:4050", prisonProgram, BothStairsAvailable));
+    }
+
+    [Theory]
+    [InlineData(NativeCommandSeal.Magic, null, false, true)]
+    [InlineData(NativeCommandSeal.Magic, 441, false, false)]
+    [InlineData(NativeCommandSeal.Magic, null, true, false)]
+    [InlineData(NativeCommandSeal.None, null, false, false)]
+    [InlineData(NativeCommandSeal.Draw, null, false, false)]
+    [InlineData(NativeCommandSeal.Magic | NativeCommandSeal.Draw, null, false, false)]
+    public void CastleMagicApproachKeepsPreparedAndTargetedPrisonRoutes(NativeCommandSeal released, int? stop, bool preparedPrison, bool expected)
+    {
+        Assert.Equal(expected, AutoPlayController.UseCastleMagicApproach(released, (ushort?)stop, preparedPrison));
+    }
+
+    [Theory]
+    [InlineData(null, false, false, true)]
+    [InlineData(null, true, false, false)]
+    [InlineData(null, false, true, false)]
+    [InlineData(363, false, false, true)]
+    [InlineData(436, false, false, false)]
+    [InlineData(441, false, false, false)]
+    public void CastleApproachPreservesCommittedAndTargetedRoutes(int? stop, bool committed, bool supplied, bool seekMagic)
+    {
+        bool needsMagic = AutoPlayController.ShouldSeekCastleMagicFirst((ushort?)stop, committed, supplied);
+        Assert.Equal(seekMagic, needsMagic);
+        if (needsMagic)
+        {
+            string? passage = AutoPlayTraversalPolicy.CastleResurrectionPassage("568:4050", AutoPlayTraversalPolicy.CastleResurrectionPrisonProgram,
+                candidate => candidate is "568:gateway:0" or "568:gateway:2", needsMagic: needsMagic);
+            Assert.Equal("568:gateway:0", passage);
+        }
     }
 
     [Theory]

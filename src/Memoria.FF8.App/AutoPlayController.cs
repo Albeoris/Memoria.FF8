@@ -2672,9 +2672,7 @@ internal sealed partial class AutoPlayController : IDisposable
             // NG-083: The native broken hatch's affirmative result opens the cellar.
             authoredSelection = 2;
         }
-        if (run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared && session.State.FieldId == 583 &&
-            dialogue is { ObjectId: 9, ScriptId: 70, Operation: 647, MessageId: 9, FirstChoice: 2 } &&
-            CanPrepareCastleFinalMagic(getWorld()))
+        if (session.State.FieldId == 583 && CastleReadinessDecline(dialogue) is not null && CanPrepareCastleFinalMagic(getWorld()))
         {
             // NG-083: The selected partial-seal prompt accepts the first native row.
             authoredSelection = 2;

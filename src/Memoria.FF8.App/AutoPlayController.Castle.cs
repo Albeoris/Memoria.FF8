@@ -67,11 +67,25 @@ internal sealed partial class AutoPlayController
 
     private bool CanPrepareCastleFinalMagic(GameWorld world)
     {
-        // NG-083: The matching partial-seal door accepts any original release mask with usable Magic and Draw.
-        const NativeCommandSeal spells = NativeCommandSeal.Magic | NativeCommandSeal.Draw;
-        return StrategicCombatEnabled && (run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared || CastlePrisonReleasedResurrection(world)) &&
-            world.Events.EventMemory.Read(334, 1).Values is [int released] && (released & (byte)spells) == (byte)spells &&
-            world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram;
+        return StrategicCombatEnabled && world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram &&
+            world.Events.EventMemory.Read(334, 1).Values is [int released] && (released & (byte)NativeCommandSeal.Magic) != 0 &&
+            HasCastleFinalApproach(world, released);
+    }
+
+    private bool HasCastleFinalApproach(GameWorld world, int released)
+    {
+        // NG-083: The door uses the release mask to choose its prompt. Draw is optional after the hall guardian.
+        if (UseCastleMagicApproach((NativeCommandSeal)released, StopBeforeBattleFormation, run.CastlePrisonMedicinePrepared))
+        {
+            return true;
+        }
+        return (released & (byte)NativeCommandSeal.Draw) != 0 &&
+            (run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared || CastlePrisonReleasedResurrection(world));
+    }
+
+    internal static bool UseCastleMagicApproach(NativeCommandSeal released, ushort? stopBeforeFormation, bool preparedPrison)
+    {
+        return stopBeforeFormation is null && !preparedPrison && released == NativeCommandSeal.Magic;
     }
 
     private static bool CastlePrisonReleasedResurrection(GameWorld world)
@@ -246,8 +260,8 @@ internal sealed partial class AutoPlayController
             return CastleGalleryPassage(world, available);
         }
         if (StrategicCombatEnabled && visit.EndsWith(":4050", StringComparison.Ordinal) && field is >= 556 and <= 595 &&
-            (run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared || CastlePrisonReleasedResurrection(world)) && world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram &&
-            world.Events.EventMemory.Read(334, 1).Values is [int mask] && (mask & (byte)NativeCommandSeal.Draw) != 0)
+            world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram &&
+            world.Events.EventMemory.Read(334, 1).Values is [int mask] && HasCastleFinalApproach(world, mask))
         {
             run.CastleRecovery = AdvanceCastleRecovery(run.CastleRecovery, checked((byte)mask), field, world.Events.Scene.PreviousFieldWord84,
                 needsRecovery: false, needsAntechamberRecovery: field == 583 && world.HasStrategicCastlePartyReadinessDeficit(),
@@ -300,10 +314,28 @@ internal sealed partial class AutoPlayController
         if (world.Events.FieldId is >= 556 and <= 595 && (seals & earlySeals) == earlySeals &&
             world.ReadAutoPlayFieldProgramHash(560) == CastleArmoryProgram && world.ReadAutoPlayFieldProgramHash(561) == AutoPlayTraversalPolicy.CastleBridgeProgram)
         {
+            if (PrioritizeCastleMagic(world))
+            {
+                return AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, world.ReadAutoPlayFieldProgramHash(572), available, needsMagic: true) ??
+                    CastleGatewayToward(world, 570, available);
+            }
             return FindCastleArmoryPassage(world, needsPreparation, targets, available);
         }
         return AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, world.ReadAutoPlayFieldProgramHash(572), available, needsPreparation,
             needsMagic: seals.HasFlag(NativeCommandSeal.Magic) && world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram);
+    }
+
+    private bool PrioritizeCastleMagic(GameWorld world)
+    {
+        // NG-083: The weapon-only armory route needs the cellar supplies. The hall guardian can release Magic first.
+        return world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram &&
+            world.ReadAutoPlayFieldProgramHash(572) == AutoPlayTraversalPolicy.CastleResurrectionPrisonProgram &&
+            ShouldSeekCastleMagicFirst(StopBeforeBattleFormation, KeepsCellarLoadout, world.CanPrepareStrategicCellarLoadout());
+    }
+
+    internal static bool ShouldSeekCastleMagicFirst(ushort? stopBeforeFormation, bool committedToCellar, bool canPrepareCellar)
+    {
+        return stopBeforeFormation is null or 363 && !committedToCellar && !canPrepareCellar;
     }
 
     private bool WantsCastleItemGuardian(GameWorld world)
@@ -471,7 +503,7 @@ internal sealed partial class AutoPlayController
         }
         if (!run.CastleWardTraining)
         {
-            if (field != 569 || run.CastleRecovery is not { ReturnedInside: true, FromFinalAntechamber: true } ||
+            if (field != 569 || run.CastleRecovery is not { ReturnedInside: true, FromFinalAntechamber: true } && !PrioritizeCastleMagic(world) ||
                 session.InputConfiguration?.CommandSeals is not NativeCommandSeal seals || (seals & CastleFinalPreparationSeals) != CastleFinalPreparationSeals ||
                 world.ReadAutoPlayFieldProgramHash(570) != AutoPlayTraversalPolicy.SphinxMagicProgram ||
                 !skills.All(skill => (vitals.GuardianForces[skill.Guardian].Flags & 1) != 0 &&
