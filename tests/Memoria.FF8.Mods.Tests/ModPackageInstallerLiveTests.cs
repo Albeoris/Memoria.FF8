@@ -3,6 +3,46 @@ namespace Memoria.FF8.Mods.Tests;
 public sealed partial class ModPackageInstallerTests
 {
     [Fact]
+    public void PollingPublicationAndTransactionMarkersHandlesAbsenceWithoutExceptions()
+    {
+        string path = Path.Combine(State, "marker");
+        int thread = Environment.CurrentManagedThreadId;
+        int missing = 0;
+        void Observe(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs args)
+        {
+            if (Environment.CurrentManagedThreadId == thread && args.Exception is FileNotFoundException or DirectoryNotFoundException)
+            {
+                missing++;
+            }
+        }
+
+        AppDomain.CurrentDomain.FirstChanceException += Observe;
+        try
+        {
+            Assert.Null(ModRuntime.ReadPublicationMarkerFile(path));
+            Directory.CreateDirectory(State);
+            Assert.Null(ModRuntime.ReadTransactionMarkerFile(path));
+            File.WriteAllText(path, "first\nsecond");
+            Assert.Equal("first", ModRuntime.ReadPublicationMarkerFile(path));
+            Assert.Equal("first\nsecond", ModRuntime.ReadTransactionMarkerFile(path));
+            if (OperatingSystem.IsWindows())
+            {
+                using FileStream exclusive = new(path, FileMode.Open, FileAccess.Read, FileShare.None);
+                Assert.ThrowsAny<IOException>(() => ModRuntime.ReadPublicationMarkerFile(path));
+                Assert.ThrowsAny<IOException>(() => ModRuntime.ReadTransactionMarkerFile(path));
+            }
+            File.Delete(path);
+            Assert.Null(ModRuntime.ReadPublicationMarkerFile(path));
+            Assert.Null(ModRuntime.ReadTransactionMarkerFile(path));
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.FirstChanceException -= Observe;
+        }
+        Assert.Equal(0, missing);
+    }
+
+    [Fact]
     public async Task WindowsStatusRetriesAFileTemporarilyHeldDuringPublication()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Exercises Windows metadata sharing violations.");

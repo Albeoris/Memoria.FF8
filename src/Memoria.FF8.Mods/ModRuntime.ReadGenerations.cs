@@ -344,13 +344,24 @@ public sealed partial class ModRuntime
 
     public static string? ReadPublicationMarker(string modsDirectory) => ReadPublicationMarkerFile(ModPackageInstaller.PublicationMarkerFor(modsDirectory));
 
-    public static string? ReadPublicationMarkerFile(string path)
+    public static string? ReadPublicationMarkerFile(string path) => ReadMarkerFile(path, firstLineOnly: true);
+
+    internal static string? ReadTransactionMarkerFile(string path) => ReadMarkerFile(path, firstLineOnly: false);
+
+    private static string? ReadMarkerFile(string path, bool firstLineOnly)
     {
+        // Missing markers are the normal idle state. Attributes reports -1 for an absent path
+        // without hiding access errors. A concurrent removal can still race the open below.
+        if (new FileInfo(path).Attributes == (FileAttributes)(-1))
+        {
+            return null;
+        }
         try
         {
-            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            FileShare share = firstLineOnly ? FileShare.ReadWrite | FileShare.Delete : FileShare.Read | FileShare.Delete;
+            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, share);
             using StreamReader reader = new(stream);
-            return reader.ReadLine();
+            return firstLineOnly ? reader.ReadLine() : reader.ReadToEnd();
         }
         catch (IOException exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {

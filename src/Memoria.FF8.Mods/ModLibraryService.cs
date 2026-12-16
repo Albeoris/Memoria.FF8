@@ -657,12 +657,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             try
             {
-                using FileStream stream = new(transactionMarkers[i], FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-                using StreamReader reader = new(stream);
-                next[i] = reader.ReadToEnd();
-            }
-            catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
-            {
+                next[i] = ModRuntime.ReadTransactionMarkerFile(transactionMarkers[i]);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
