@@ -701,6 +701,29 @@ internal sealed partial class AutoPlayController
         return CastleGatewayToward(world, 569, available);
     }
 
+    private string? CastleCourtyardPassage(GameWorld world, Func<string, bool> available)
+    {
+        bool lowerHall = world.Events.PlayerActor is { Z: < 400 } || session.State.FieldArrival is { FieldId: 569, Triangle: 116 };
+        return SelectCastleCourtyardPassage(world.Events.FieldId, lowerHall, available);
+    }
+
+    internal static string? SelectCastleCourtyardPassage(int field, bool lowerHall, Func<string, bool> available)
+    {
+        // NG-083: The closer upper landing loops back to the stairs. Only the lower landing reaches the corridor.
+        return field switch
+        {
+            569 when lowerHall => Pick("569:gateway:5"),
+            569 => Pick("569:gateway:2", "569:gateway:3", "569:gateway:1"),
+            570 => Pick("570:gateway:0", "570:gateway:1", "570:gateway:2", "570:gateway:3", "570:gateway:4"),
+            571 => Pick("571:gateway:1"),
+            576 => Pick("576:gateway:1"),
+            595 => Pick("595:gateway:2"),
+            _ => null
+        };
+
+        string? Pick(params string[] targets) => targets.FirstOrDefault(available);
+    }
+
     private string? CastleFinalPassage(GameWorld world, Func<string, bool> available)
     {
         // NG-083: The southern descent reaches the final readiness question even with seals remaining.
@@ -709,6 +732,8 @@ internal sealed partial class AutoPlayController
             557 when world.Events.Scene.PreviousFieldWord84 == 585 && world.ReadAutoPlayFieldProgramHash(557) == CastleGalleryProgram &&
                 available("557:gateway:1") => "557:gateway:1",
             566 => new[] { "566:line:6", "566:line-action:8", "566:line:8" }.FirstOrDefault(available),
+            569 or 570 or 571 or 576 or 595 when world.ReadAutoPlayFieldProgramHash(569) == CastleGalleryHallProgram && world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram =>
+                CastleCourtyardPassage(world, available),
             583 => new[] { "583:line:9", "583:line-action:9" }.FirstOrDefault(available),
             _ => CastleGatewayToward(world, 566, available, finalApproach: true)
         };

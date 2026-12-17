@@ -46,6 +46,25 @@ public sealed class AutoPlayProgressionOrderTests
     }
 
     [Theory]
+    [InlineData(569, false, "569:gateway:2")]
+    [InlineData(570, false, "570:gateway:0")]
+    [InlineData(569, true, "569:gateway:5")]
+    [InlineData(571, false, "571:gateway:1")]
+    [InlineData(576, false, "576:gateway:1")]
+    [InlineData(595, false, "595:gateway:2")]
+    public void CastleCourtyardUsesTheLowerLandingInsteadOfReturningToTheStairs(int field, bool lower, string expected)
+    {
+        Assert.Equal(expected, AutoPlayController.SelectCastleCourtyardPassage(field, lower, _ => true));
+    }
+
+    [Fact]
+    public void CastleCourtyardStaysOnTheLowerExitGroupWhenTheFirstApproachIsBlocked()
+    {
+        Assert.Equal("570:gateway:4", AutoPlayController.SelectCastleCourtyardPassage(570, false, id => id is "570:gateway:4" or "570:gateway:5"));
+        Assert.Null(AutoPlayController.SelectCastleCourtyardPassage(570, false, id => id == "570:gateway:5"));
+    }
+
+    [Theory]
     [InlineData(NativeCommandSeal.Magic, null, false, true)]
     [InlineData(NativeCommandSeal.Magic, 441, false, false)]
     [InlineData(NativeCommandSeal.Magic, null, true, false)]

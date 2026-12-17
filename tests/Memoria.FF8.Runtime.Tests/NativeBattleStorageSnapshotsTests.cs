@@ -147,6 +147,21 @@ public sealed class NativeBattleStorageSnapshotsTests
         UnknownContainer Capture(UnknownContainer value) => privateContinuation ? NativeBattleStorageSnapshots.CapturePrivate(value) : NativeBattleStorageSnapshots.Capture(value);
     }
 
+    [Fact]
+    public void Checking_repeated_references_inside_unknown_wrappers_does_not_allocate_per_visit()
+    {
+        UnknownContainer shared = new("stable");
+        UnknownContainer wrapper = new(Enumerable.Repeat(shared, 8192).ToArray());
+        Assert.Same(wrapper, NativeBattleStorageSnapshots.Capture(wrapper));
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        UnknownContainer captured = NativeBattleStorageSnapshots.Capture(wrapper);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Same(wrapper, captured);
+        Assert.InRange(allocated, 0, 16384);
+    }
+
     [Theory]
     [InlineData("direct")]
     [InlineData("object-array")]

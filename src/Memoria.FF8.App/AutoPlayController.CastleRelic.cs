@@ -96,12 +96,7 @@ internal sealed partial class AutoPlayController
         {
             return field switch
             {
-                569 when world.Events.PlayerActor is { Z: < 400 } || session.State.FieldArrival is { FieldId: 569, Triangle: 116 } => Pick("569:gateway:5"),
-                569 => Pick("569:gateway:2", "569:gateway:3", "569:gateway:1"),
-                570 => Pick("570:gateway:0", "570:gateway:1", "570:gateway:2", "570:gateway:3", "570:gateway:4"),
-                571 => Pick("571:gateway:1"),
-                576 => Pick("576:gateway:1"),
-                595 => Pick("595:gateway:2"),
+                569 or 570 or 571 or 576 or 595 => CastleCourtyardPassage(world, available),
                 593 => Pick("593:gateway:2", "593:gateway:3"),
                 594 when world.ReadAutoPlayFieldProgramHash(594) == CastleOrganProgram => Contact(6),
                 _ => RouteTo(594)

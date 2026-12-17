@@ -646,6 +646,13 @@ internal abstract class NativeBattleStorageContext
             }
             return false;
         }
-        return GetFields(type).Any(field => ContainsStorage(field.GetValue(value), visited));
+        foreach (FieldInfo field in GetFields(type))
+        {
+            if (ContainsStorage(field.GetValue(value), visited))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 }
