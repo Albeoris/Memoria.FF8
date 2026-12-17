@@ -154,16 +154,11 @@ internal sealed partial class GameWorld
             {
                 return false;
             }
-            EventScript callee;
-            try
-            {
-                callee = program.ResolveNativeRequestPointer(actor, program.Operations[index - 1].Parameter, party.Where(id => id >= 0).ToArray()).Script;
-            }
-            catch (NotSupportedException)
+            if (program.FindNativeRequestPointer(actor, program.Operations[index - 1].Parameter, party.Where(id => id >= 0).ToArray()) is not { } pointer)
             {
                 return false;
             }
-            foreach (int operation in callee.ReachableOperations)
+            foreach (int operation in pointer.Script.ReachableOperations)
             {
                 if (program.Operations[operation].Opcode is not (LBL or PSHN_L or PUSHRADIUS or THROUGHON or THROUGHOFF or RET))
                 {

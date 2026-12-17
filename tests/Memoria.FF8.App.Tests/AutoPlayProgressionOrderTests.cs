@@ -65,6 +65,17 @@ public sealed class AutoPlayProgressionOrderTests
     }
 
     [Theory]
+    [InlineData(SceneKind.WorldMap, 598, false)]
+    [InlineData(SceneKind.WorldMap, 596, false)]
+    [InlineData(SceneKind.Field, 598, true)]
+    [InlineData(SceneKind.Field, 596, true)]
+    [InlineData(SceneKind.Field, 569, false)]
+    public void ArmorCourseWaitsForReturnToTheCastlePortals(SceneKind scene, int field, bool expected)
+    {
+        Assert.Equal(expected, AutoPlayController.IsCastleTrainingDeparture(scene, field));
+    }
+
+    [Theory]
     [InlineData(false, true, true, true)]
     [InlineData(false, false, true, false)]
     [InlineData(true, false, true, true)]

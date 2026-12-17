@@ -369,15 +369,12 @@ internal sealed partial class GameWorld
         List<EventScript> requested = [];
         foreach (int objectId in possibleActors)
         {
-            try
-            {
-                requested.Add(program.ResolveNativeRequestPointer(objectId, selector.Value, possibleActors).Script);
-            }
-            catch (NotSupportedException)
+            if (program.FindNativeRequestPointer(objectId, selector.Value, possibleActors) is not { } pointer)
             {
                 // Unknown execution admission must not omit possible story writes or predicate reads.
-                return program.NativeScriptPointers.Select(pointer => pointer.Script).ToArray();
+                return program.NativeScriptPointers.Select(entry => entry.Script).ToArray();
             }
+            requested.Add(pointer.Script);
         }
         return requested;
     }

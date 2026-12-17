@@ -217,14 +217,7 @@ internal sealed partial class GameWorld
                         EventScript? requested;
                         if (partyRequest)
                         {
-                            try
-                            {
-                                requested = program.ResolveNativeRequestPointer(target.Index, selector, possibleActors).Script;
-                            }
-                            catch (NotSupportedException)
-                            {
-                                return false;
-                            }
+                            requested = program.FindNativeRequestPointer(target.Index, selector, possibleActors)?.Script;
                         }
                         else
                         {

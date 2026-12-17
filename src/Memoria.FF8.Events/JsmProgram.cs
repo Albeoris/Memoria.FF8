@@ -104,21 +104,35 @@ public sealed class JsmProgram
 
     public NativeScriptPointer ResolveNativeRequestPointer(int objectId, int localSelector, IReadOnlyCollection<int> retainedActors)
     {
+        return FindNativeRequestPointer(objectId, localSelector, retainedActors, out string? rejection) ?? throw new NotSupportedException(rejection);
+    }
+
+    public NativeScriptPointer? FindNativeRequestPointer(int objectId, int localSelector, IReadOnlyCollection<int> retainedActors)
+    {
+        return FindNativeRequestPointer(objectId, localSelector, retainedActors, out _);
+    }
+
+    private NativeScriptPointer? FindNativeRequestPointer(int objectId, int localSelector, IReadOnlyCollection<int> retainedActors, out string? rejection)
+    {
         if (retainedActors.Distinct().Count() != retainedActors.Count || retainedActors.Any(id => !NativeActorObjects.Contains(id)) || (uint)objectId >= Objects.Count || !retainedActors.Contains(objectId) || !NativeActorObjects.Contains(objectId))
         {
-            throw new NotSupportedException("Native request pointer requires its actually retained physical actor.");
+            rejection = "Native request pointer requires its actually retained physical actor.";
+            return null;
         }
         ushort pointer = unchecked((ushort)(Objects[objectId].Label + localSelector));
         if (pointer >= NativeScriptPointers.Count)
         {
-            throw new NotSupportedException("Native request pointer lies outside the validated original script table.");
+            rejection = "Native request pointer lies outside the validated original script table.";
+            return null;
         }
         NativeScriptPointer entry = NativeScriptPointers[pointer];
         bool admitted = (entry.RawPointer & 0x8000) != 0 || retainedActors.Any(id => (uint)id < Objects.Count && pointer >= Objects[id].Label && pointer <= Objects[id].Label + Objects[id].Scripts.Count);
         if (!admitted)
         {
-            throw new NotSupportedException("Native request pointer has no executed instruction-copy allocation; an omitted table entry cannot select its original code.");
+            rejection = "Native request pointer has no executed instruction-copy allocation; an omitted table entry cannot select its original code.";
+            return null;
         }
+        rejection = null;
         return entry;
     }
 

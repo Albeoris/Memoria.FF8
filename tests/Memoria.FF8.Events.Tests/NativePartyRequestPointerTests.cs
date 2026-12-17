@@ -19,6 +19,7 @@ internal static partial class Program
         foreach (int selector in new[] { 3, 65539, -65533 })
         {
             NativeScriptPointer physical = program.ResolveNativeRequestPointer(0, selector, [0, 1]);
+            Require(ReferenceEquals(physical, program.FindNativeRequestPointer(0, selector, [0, 1])), "Autoplay and execution resolved different physical pointers.");
             Require(physical.Index == 3 && physical.ObjectId == 1 && physical.Script.Id == 3 && physical.Script.Start == program.Objects[1].Scripts[1].Start, "PREQ physical lookup used declared group bounds, changed the requested body, or lost DWORD-addition/WORD truncation.");
         }
         NativeScriptPointer wrapped = program.ResolveNativeRequestPointer(1, 65535, [0, 1]);
@@ -27,6 +28,7 @@ internal static partial class Program
         Require(inclusive.Index == 2 && inclusive.ObjectId == 1, "Instruction-copy admission omitted the retained actor's inclusive WORD378 boundary.");
         foreach ((int target, int selector, int[] retained) in new[] { (0, 3, new[] { 0 }), (1, 1, new[] { 0 }), (0, 4, new[] { 0, 1 }), (0, 3, new[] { 0, 99 }) })
         {
+            Require(program.FindNativeRequestPointer(target, selector, retained) is null, "Autoplay admitted an absent physical pointer.");
             try
             {
                 program.ResolveNativeRequestPointer(target, selector, retained);

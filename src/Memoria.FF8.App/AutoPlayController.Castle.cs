@@ -380,6 +380,12 @@ internal sealed partial class AutoPlayController
         _ => null
     };
 
+    internal static bool IsCastleTrainingDeparture(SceneKind scene, int field)
+    {
+        // World travel retains the last field ID, even on a different continent.
+        return scene == SceneKind.Field && field is 596 or 598;
+    }
+
     private bool PrepareCastleWardTraining(GameWorld world)
     {
         int field = world.Events.FieldId;
@@ -388,7 +394,7 @@ internal sealed partial class AutoPlayController
             return true;
         }
         if (run.CastlePrisonEnduranceTraining && run.CastleWardTrainingComplete && !run.CastlePrisonArmorTraining &&
-            field is 596 or 598 && !world.HasPendingBattle && WantsCastlePrisonGuardian(world, VisitKey()) &&
+            IsCastleTrainingDeparture(session.State.Scene, field) && !world.HasPendingBattle && WantsCastlePrisonGuardian(world, VisitKey()) &&
             session.InputConfiguration?.CommandSeals == NativeCommandSeal.None && world.CanTrainStrategicPrisonArmor())
         {
             run.CastlePrisonArmorTraining = true;
