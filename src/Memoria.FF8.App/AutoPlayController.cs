@@ -912,6 +912,12 @@ internal sealed partial class AutoPlayController : IDisposable
                 ObserveSurveySegmentChanges(world);
             }
             world.EnsureField();
+            // The reward can unlock a Guardian Force while its name still owns all input.
+            if (world.PendingEntityName is not null)
+            {
+                Apply(new(PlayerActionKind.EnterName));
+                return;
+            }
             RetainClassroomPreparationCheckpoint(world);
             bool keepsFinalLoadout = (world.Events.FieldId is 583 or 573 || world.Events.FieldId is >= 556 and <= 596 && run.CastleRecovery is { ForFinalReserves: true }) &&
                 CanPrepareCastleFinalMagic(world);
@@ -1117,11 +1123,6 @@ internal sealed partial class AutoPlayController : IDisposable
         Status = deferred == 0
             ? StatusFormat("progress", "{0} · {1} visits · {2} steps", location, run.Coverage.Visits.Count, run.Steps)
             : StatusFormat("progress-deferred", "{0} · {1} visits · {2} steps · {3} deferred", location, run.Coverage.Visits.Count, run.Steps, deferred);
-        if (world.PendingEntityName is not null)
-        {
-            Apply(new(PlayerActionKind.EnterName));
-            return;
-        }
         if (session.State.Scene == SceneKind.Movie && ((!PlayMovies && !InteractiveFieldMovies.RequiresPlayerInput(session.State)) || world.CurrentDialogue is not { CanConfirm: true } movieDialogue || !world.Events.CanReceiveDialogueInput(movieDialogue)))
         {
             run.SettleFrames = 0;

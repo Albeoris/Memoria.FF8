@@ -175,11 +175,21 @@ internal sealed partial class GameWorld
         return false;
     }
 
+    private const int MagicalLamp = 168;
+
+    internal bool CanSummonStrategicPrisonGuardian()
+    {
+        return session.State.CharacterVitals is { } vitals && (vitals.GuardianForces[5].Flags & 1) == 0 &&
+            vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Contains((byte)0) &&
+            (!vitals.JunctionMagicSlotAvailable(0, 0) || vitals.Records[0].Junction.MagicJunctions[0] == 0) &&
+            session.State.Economy?.Items.Any(stock => stock.ItemId == MagicalLamp && stock.Count > 0) == true &&
+            FieldItemCatalog.FieldItem(MagicalLamp) is { SupportsBattleUse: true, Power: 43, StatusMask: 3 };
+    }
+
     internal bool TryPrepareStrategicPrisonHealth()
     {
         const int squall = 0;
         const int diablos = 5;
-        const int magicalLamp = 168;
         const int curaga = 23;
         if (HasPendingBattle || session.InputConfiguration?.CommandSeals != NativeCommandSeal.None ||
             session.State.CharacterVitals is not { } vitals || !vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Contains((byte)squall) ||
@@ -190,10 +200,9 @@ internal sealed partial class GameWorld
         bool acquired = (vitals.GuardianForces[diablos].Flags & 1) != 0;
         if (!acquired && session.State.Scene == SceneKind.WorldMap && session.ExamTimer?.DisplayEnabled == false &&
             WorldScene is { CurrentDialogue: null, State.Frame: > 0, State.DrawPoint: null, State.NativeFootRuntime.EntityType: 0 or 1 or 2, State.NativeScriptedRuntime: null, State.NativeTrainRuntime: null } &&
-            session.State.Economy?.Items.Any(stock => stock.ItemId == magicalLamp && stock.Count > 0) == true &&
-            FieldItemCatalog.FieldItem(magicalLamp) is { SupportsBattleUse: true, Power: 43, StatusMask: 3 })
+            CanSummonStrategicPrisonGuardian())
         {
-            return Apply(new(PlayerActionKind.UseFieldItem, magicalLamp, Quantity: 0)).Accepted;
+            return Apply(new(PlayerActionKind.UseFieldItem, MagicalLamp, Quantity: 0)).Accepted;
         }
         if (!acquired || !vitals.GuardianForces[diablos].HasLearnedAbility(1))
         {

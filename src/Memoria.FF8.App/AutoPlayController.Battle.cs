@@ -122,7 +122,7 @@ internal sealed partial class AutoPlayController
             { FieldId: 570, ObjectId: 6, ScriptId: 27, Operation: 124, Encounter: 363, ProgramHash: AutoPlayTraversalPolicy.SphinxMagicProgram };
         bool castleFinale = world.Events.PendingInteractiveBattle is
             { FieldId: 573, ObjectId: 7, ScriptId: 36, Operation: 334, Encounter: 511, ProgramHash: CastleFinalBattleProgram };
-        bool preparedPrison = run.CastlePrisonMedicinePrepared && world.Events.PendingInteractiveBattle is
+        bool preparedPrison = world.Events.PendingInteractiveBattle is
             { FieldId: 572, ObjectId: 9, Encounter: 441, ProgramHash: AutoPlayTraversalPolicy.CastleResurrectionPrisonProgram } prison &&
             (prison.ScriptId, prison.Operation) is (52, 343) or (54, 404);
         bool preparedGallery = world.Events.PendingInteractiveBattle is

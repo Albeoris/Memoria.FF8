@@ -65,15 +65,13 @@ public sealed class AutoPlayProgressionOrderTests
     }
 
     [Theory]
-    [InlineData(NativeCommandSeal.Magic, null, false, true)]
-    [InlineData(NativeCommandSeal.Magic, 441, false, false)]
-    [InlineData(NativeCommandSeal.Magic, null, true, false)]
-    [InlineData(NativeCommandSeal.None, null, false, false)]
-    [InlineData(NativeCommandSeal.Draw, null, false, false)]
-    [InlineData(NativeCommandSeal.Magic | NativeCommandSeal.Draw, null, false, false)]
-    public void CastleMagicApproachKeepsPreparedAndTargetedPrisonRoutes(NativeCommandSeal released, int? stop, bool preparedPrison, bool expected)
+    [InlineData(false, true, true, true)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, false, true, true)]
+    [InlineData(true, false, false, false)]
+    public void PrisonTrainingCanAcquireDiablosWithTheEarnedLamp(bool acquired, bool lampAvailable, bool needsVitality, bool expected)
     {
-        Assert.Equal(expected, AutoPlayController.UseCastleMagicApproach(released, (ushort?)stop, preparedPrison));
+        Assert.Equal(expected, AutoPlayController.CanStartPrisonDefense(acquired, lampAvailable, needsVitality));
     }
 
     [Theory]

@@ -230,6 +230,26 @@ public sealed class BattleResultFactTests
     }
 
     [Fact]
+    public void StrategicAutoPlayConfirmsTheEarnedGuardianBeforePreparingJunctions()
+    {
+        (NativeCharacterVitals vitals, NativeEconomy economy, BattleResult fact, _) = Fixture();
+        fact = fact with { NativeScriptEffects = new() { AcquiredGuardianForces = [2] } };
+        GameSession session = new(GameSession.CreateColdProcess().State with { Scene = SceneKind.Field, FieldId = 74, CharacterVitals = vitals, Economy = economy });
+        session.SetPendingBattleEncounter(fact.Encounter);
+        using GameWorld world = new(session, TestResources.GameDirectory);
+        ApplyResult(world, vitals, fact.Encounter, fact);
+        Assert.NotNull(world.PendingEntityName);
+        var before = session.State.CharacterVitals!.Records.Select(record => record.Junction).ToArray();
+        using AutoPlayController controller = new(session, () => world, session.Restore, TestResources.ArtifactFile("autoplay-guardian-naming")) { StrategicCombat = true };
+        controller.StartFromCurrentState();
+        controller.Advance(1);
+        Assert.Null(controller.Error);
+        Assert.Null(world.PendingEntityName);
+        Assert.Equal(before, session.State.CharacterVitals!.Records.Select(record => record.Junction));
+        Assert.Single(session.State.AppliedBattleResultIds);
+    }
+
+    [Fact]
     public void NativeScriptAcquisitionsCommitGfCardsAndTutorialsWithTheSameReceipt()
     {
         (NativeCharacterVitals vitals, NativeEconomy economy, BattleResult fact, _) = Fixture();

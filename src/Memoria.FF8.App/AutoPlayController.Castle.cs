@@ -74,18 +74,14 @@ internal sealed partial class AutoPlayController
 
     private bool HasCastleFinalApproach(GameWorld world, int released)
     {
-        // NG-083: The door uses the release mask to choose its prompt. Draw is optional after the hall guardian.
-        if (UseCastleMagicApproach((NativeCommandSeal)released, StopBeforeBattleFormation, run.CastlePrisonMedicinePrepared))
-        {
-            return true;
-        }
-        return (released & (byte)NativeCommandSeal.Draw) != 0 &&
-            (run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared || CastlePrisonReleasedResurrection(world));
+        // NG-083: The door admits partial seals. Phoenix also needs the prison release for its KO cure.
+        return CastlePrisonReleasedResurrection(world) && (released & (byte)CastleFinalPreparationSeals) == (byte)CastleFinalPreparationSeals ||
+            (released & (byte)NativeCommandSeal.Draw) != 0 && run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared;
     }
 
-    internal static bool UseCastleMagicApproach(NativeCommandSeal released, ushort? stopBeforeFormation, bool preparedPrison)
+    internal static bool CanStartPrisonDefense(bool hasDiablos, bool canSummonDiablos, bool needsVitality)
     {
-        return stopBeforeFormation is null && !preparedPrison && released == NativeCommandSeal.Magic;
+        return canSummonDiablos || hasDiablos && needsVitality;
     }
 
     private static bool CastlePrisonReleasedResurrection(GameWorld world)
@@ -199,6 +195,11 @@ internal sealed partial class AutoPlayController
         }
         if (WantsCastlePrisonGuardian(world, visit))
         {
+            if (field == 583 && world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram && world.Events.EventMemory.Read(334, 1).Values is [int maskBeforePrison])
+            {
+                run.CastleRecovery = new(checked((byte)maskBeforePrison), false, FromFinalAntechamber: true);
+                return CastleRecoveryExit(world, available);
+            }
             return CastleUpperHallApproach(world, available) ?? AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, AutoPlayTraversalPolicy.CastleResurrectionPrisonProgram, available) ??
                 CastleGatewayToward(world, 572, available);
         }
@@ -349,8 +350,12 @@ internal sealed partial class AutoPlayController
 
     private bool WantsCastlePrisonGuardian(GameWorld world, string visit)
     {
-        return (StopBeforeBattleFormation == 441 || StopBeforeBattleFormation is null && run.CastlePrisonMedicinePrepared) && WantsCastleResurrection(world, visit) &&
-            world.ReadAutoPlayFieldProgramHash(572) == AutoPlayTraversalPolicy.CastleResurrectionPrisonProgram;
+        if (!WantsCastleResurrection(world, visit) || world.ReadAutoPlayFieldProgramHash(572) != AutoPlayTraversalPolicy.CastleResurrectionPrisonProgram)
+        {
+            return false;
+        }
+        return StopBeforeBattleFormation == 441 || StopBeforeBattleFormation is null && (run.CastlePrisonMedicinePrepared ||
+            world.Events.EventMemory.Read(334, 1).Values is [(int)NativeCommandSeal.Magic] && world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram);
     }
 
     private int? ReadCastleSummoningGuardianStation(GameWorld world)
@@ -402,10 +407,11 @@ internal sealed partial class AutoPlayController
             run.CastleWardTrainingComplete = false;
             run.CastleWardLoadoutPrepared = false;
         }
-        if (!run.CastleWardTraining && !run.CastlePrisonDefenseTraining && field is 596 or 598 && !world.HasPendingBattle &&
+        // NG-083: The hall is also on the direct route from the Sphinx, before any retreat from the final door.
+        if (!run.CastleWardTraining && !run.CastlePrisonDefenseTraining && field is 569 or 596 or 598 && !world.HasPendingBattle &&
             WantsCastlePrisonGuardian(world, VisitKey()) && session.State.CharacterVitals is { } prisonParty &&
-            prisonParty.GuardianForces[3].HasLearnedAbility(100) && (prisonParty.GuardianForces[5].Flags & 1) != 0 &&
-            prisonParty.GuardianForceAbilities(6).Any(ability => ability is { Ability: 45, Learned: false }))
+            prisonParty.GuardianForces[3].HasLearnedAbility(100) && CanStartPrisonDefense((prisonParty.GuardianForces[5].Flags & 1) != 0,
+                world.CanSummonStrategicPrisonGuardian(), prisonParty.GuardianForceAbilities(6).Any(ability => ability is { Ability: 45 or 46, Learned: false })))
         {
             run.CastleWardTraining = true;
             run.CastleArmoryTraining = true;
@@ -526,7 +532,7 @@ internal sealed partial class AutoPlayController
         {
             return false;
         }
-        if (run.CastlePrisonDefenseTraining && !worldMenu && (world.TryPrepareStrategicPrisonHealth() || world.TryPrepareStrategicArmoryMagic(preparePrisonDefense: true)))
+        if (run.CastlePrisonDefenseTraining && (world.TryPrepareStrategicPrisonHealth() || !worldMenu && world.TryPrepareStrategicArmoryMagic(preparePrisonDefense: true)))
         {
             return true;
         }
@@ -534,7 +540,7 @@ internal sealed partial class AutoPlayController
         foreach (var skill in outstanding)
         {
             NativeGuardianForceVital guardian = vitals.GuardianForces[skill.Guardian];
-            if (!vitals.GuardianForceAbilities(skill.Guardian).Any(ability => ability.Ability == skill.Ability))
+            if ((guardian.Flags & 1) == 0 || !vitals.GuardianForceAbilities(skill.Guardian).Any(ability => ability.Ability == skill.Ability))
             {
                 continue;
             }
