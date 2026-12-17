@@ -84,6 +84,25 @@ public sealed class NativeBattleEffect63ProgrammeTests
     }
 
     [Fact]
+    public void Static_shape_draw_avoids_per_corner_working_memory()
+    {
+        Fixture fixture = new();
+        (NativeBattleGfAnimationSource source, NativeBattleStaticMeshResource mesh) = Source(true);
+        NativeBattleEffect63Resources resources = fixture.Resources with { Geometry = fixture.Resources.Geometry.Add(mesh.Address, mesh) };
+        NativeBattleGfAnimationNode node = Node(0, 0);
+        NativeBattleEffectArena caller = Caller(NativeBattleCuragaMatrices.Identity8DD770());
+        NativeBattleEffect63Frame Draw() => NativeBattleEffect63Programme.DrawNode(fixture.Frame, source, node, caller, resources, fixture.Inputs);
+
+        Draw();
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        NativeBattleEffect63Frame frame = Draw();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+
+        Assert.True(frame.Memory.ScriptedColorRegisters!.NormalInputKnown!.Value.All(value => value));
+        Assert.True(allocated <= 26 * 1024, $"Static shape draw allocated {allocated} bytes.");
+    }
+
+    [Fact]
     public void ASCII_zero_does_not_read_unknown_phase_and_retains_unwritten_suffix()
     {
         Fixture f = new();

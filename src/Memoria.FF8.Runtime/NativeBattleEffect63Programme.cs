@@ -99,8 +99,15 @@ public static class NativeBattleEffect63Programme
             context = PutWord63(PutWord63(PutWord63(PutWord63(context, 0x2C, 0), 0x2E, 0), 0x30, 256), 0x32, 128);
             context = PutWord63(context, 0x22, caller52.Read(0x26, 1)[0] & 0x7F);
         }
-        NativeBattleEffectArena Row(int offset) => morph ? ReadBytes(frame, checked(vertices + (uint)offset), 8) : NativeBattleEffectArena.Clear().Write(0, source.Data.AsSpan().Slice(checked((int)(vertices - source.Address)) + offset, 8));
-        frame = DrawWindow108(frame, temporary, context, mesh, count, Row, inputs, pilotIdentity is { } identity ? identity with { Primitive = unchecked(identity.Primitive * 397 + node.ResourceOffset), ResourceGeneration = geometry } : null);
+        NativeBattlePilotVisualIdentity? nodeIdentity = pilotIdentity is { } identity ? identity with { Primitive = unchecked(identity.Primitive * 397 + node.ResourceOffset), ResourceGeneration = geometry } : null;
+        if (morph)
+        {
+            frame = DrawWindow108(frame, temporary, context, mesh, count, offset => ReadBytes(frame, checked(vertices + (uint)offset), 8), inputs, nodeIdentity);
+        }
+        else
+        {
+            frame = DrawStaticWindow108(frame, temporary, context, mesh, count, source.Data, checked((int)(vertices - source.Address)), inputs, nodeIdentity);
+        }
         return Release(frame, 108);
 
         NativeBattleVector Shape(int shape, int vertex)
