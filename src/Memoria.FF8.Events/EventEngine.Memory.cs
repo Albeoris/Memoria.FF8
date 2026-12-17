@@ -66,21 +66,29 @@ public sealed partial class EventEngine
         return owners;
     }
 
-    private static List<NativeEventMemoryRegion> SceneMemoryRegions(SceneEventState scene)
-    {
-        return [.. NativeEventMemoryOwnership.SceneRegions(SceneMemoryOwners(scene))];
-    }
+    private IReadOnlyList<NativeEventMemoryRegion>? cachedRootRegions;
+    private NativeEventSceneMemoryOwners cachedSceneOwners;
+    private NativeEventMemoryRegion[]? cachedMemoryRegions;
 
-    private List<NativeEventMemoryRegion> MemoryRegions()
+    private IReadOnlyList<NativeEventMemoryRegion> MemoryRegions()
     {
-        List<NativeEventMemoryRegion> regions = SceneMemoryRegions(Scene);
-        regions.AddRange(NativeEventMemoryOwnership.RootRegions(services));
+        NativeEventSceneMemoryOwners owners = SceneMemoryOwners(Scene);
+        var roots = NativeEventMemoryOwnership.RootRegions(services);
+        if (cachedMemoryRegions is not null && cachedSceneOwners == owners && ReferenceEquals(cachedRootRegions, roots))
+        {
+            return cachedMemoryRegions;
+        }
+
+        NativeEventMemoryRegion[] regions = [.. NativeEventMemoryOwnership.SceneRegions(owners), .. roots];
+        cachedSceneOwners = owners;
+        cachedRootRegions = roots;
+        cachedMemoryRegions = regions;
         return regions;
     }
 
     private static void ValidateSceneMemoryOwners(NativeEventMemory memory, SceneEventState scene)
     {
-        NativeEventMemoryOwnership.Validate(memory, SceneMemoryRegions(scene));
+        NativeEventMemoryOwnership.Validate(memory, NativeEventMemoryOwnership.SceneRegions(SceneMemoryOwners(scene)));
     }
 
     private NativeEventMemoryOwner ResolveMemoryOwner(int address, int width)

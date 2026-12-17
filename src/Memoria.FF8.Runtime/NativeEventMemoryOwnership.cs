@@ -42,8 +42,9 @@ public static partial class NativeEventMemoryOwnership
         }
         NativeEventMemoryOwner owner = NativeEventMemoryOwner.Generic;
         bool found = false;
-        foreach (NativeEventMemoryRegion region in regions)
+        for (int index = 0; index < regions.Count; index++)
         {
+            NativeEventMemoryRegion region = regions[index];
             if (!region.Overlaps(address, width))
             {
                 continue;

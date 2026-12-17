@@ -188,6 +188,44 @@ public sealed class AutoPlaySurveyInvalidationTests
         Assert.Equal(before, JsonSerializer.Serialize(baseline));
     }
 
+    [Fact]
+    public void SurveyComparisonAndRenewalShareOneSampleButRefreshOnTheNextPass()
+    {
+        GameSession session = new(new GameState { EventMemory = NativeEventMemory.Empty.Write(512, 1, NativeScalarValue.Exact(7)) });
+        EventEngine engine = new(session);
+        AutoPlayVisitGuard guard = Guard(2, 512, "historical");
+        Dictionary<string, AutoPlayVisitGuard> visits = new() { ["first"] = guard, ["second"] = guard };
+        HashSet<string> inspected = ["first", "second"];
+        int reads = 0;
+        string program = "program-2";
+        var first = Sample(null);
+        Assert.Equal(1, reads);
+        Assert.Equal(2, first.Count);
+        Assert.Equal(2, inspected.Count);
+
+        session.SetEventMemory(session.EventMemory.Write(512, 1, NativeScalarValue.Exact(9)));
+        var second = Sample(new(1, 1, "program-1", first));
+        Assert.Equal(2, reads);
+        Assert.Empty(inspected);
+        Assert.NotEqual(first["first"].Fingerprint, second["first"].Fingerprint);
+        Assert.Equal(second["first"].Fingerprint, second["second"].Fingerprint);
+
+        inspected.UnionWith(visits.Keys);
+        program = "replacement";
+        Assert.Empty(Sample(new(1, 1, "program-1", second)));
+        Assert.Equal(3, reads);
+        Assert.Empty(inspected);
+
+        Dictionary<string, AutoPlayVisitGuard> Sample(AutoPlaySurveyBaseline? baseline)
+        {
+            return engine.ReadPersistentSurveyPass(read => AutoPlayController.RefreshSurveyGuards(baseline, visits, inspected, _ =>
+            {
+                reads++;
+                return program;
+            }, read, recordedTravel: false, canonical: null));
+        }
+    }
+
     private static AutoPlayVisitGuard Guard(int fieldId, int address, string fingerprint)
     {
         return new(AutoPlayVisitGuard.CurrentVersion, fieldId, $"program-{fieldId}", ImmutableArray.Create(new NativePersistentPredicateRead("PSHM_B", address, 1)), fingerprint);

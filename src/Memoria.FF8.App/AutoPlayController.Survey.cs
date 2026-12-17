@@ -25,7 +25,7 @@ internal sealed partial class AutoPlayController
         surveyAwaitingInitialization = false;
     }
 
-    private void BeginSurveySegment(GameWorld world)
+    private void BeginSurveySegment(GameWorld world, AutoPlaySurveyBaseline? previous = null)
     {
         using AutoPlayPerformanceProfile.Scope measurement = performance.Measure("Survey.Begin");
         if (world.Events.Scene.NativeFieldInitialization is not { Stage: NativeFieldInitializationStage.Completed } initialization)
@@ -34,22 +34,45 @@ internal sealed partial class AutoPlayController
             surveyAwaitingInitialization = world.Events.Scene.NativeFieldInitialization is { Stage: NativeFieldInitializationStage.Allocated or NativeFieldInitializationStage.Initializing };
             return;
         }
-        world.Events.ReadPersistentSurveyPass(read =>
-        {
-            Dictionary<string, AutoPlayVisitGuard> guards = new(StringComparer.Ordinal);
-            foreach ((string key, AutoPlayVisitGuard guard) in run.VisitGuards)
-            {
-                if (guard.Version != AutoPlayVisitGuard.CurrentVersion || ReadSurveyProgramHash(world, guard.FieldId) != guard.ProgramHash || ReadSurveyFingerprint(read, guard.Reads) is not string fingerprint)
-                {
-                    run.InspectedVisitsSinceProgress.Remove(key);
-                    continue;
-                }
-                guards.Add(key, guard with { Fingerprint = fingerprint });
-            }
-            run.SurveyBaseline = new(1, initialization.FieldId, initialization.ProgramHash, guards, ReadSurveyCanonicalProgress(world));
-            return 0;
-        });
+        // Comparison and renewal sample the same state. Keep both inside one read pass, never across ticks.
+        string? canonical = ReadSurveyCanonicalProgress(world);
+        var guards = world.Events.ReadPersistentSurveyPass(read => RefreshSurveyGuards(previous, run.VisitGuards, run.InspectedVisitsSinceProgress,
+            field => ReadSurveyProgramHash(world, field), reads => ReadSurveyFingerprint(read, reads), run.ActiveTravelRoute is not null, canonical));
+        run.SurveyBaseline = new(1, initialization.FieldId, initialization.ProgramHash, guards, canonical);
         surveyAwaitingInitialization = false;
+    }
+
+    internal static Dictionary<string, AutoPlayVisitGuard> RefreshSurveyGuards(AutoPlaySurveyBaseline? previous, IReadOnlyDictionary<string, AutoPlayVisitGuard> visits, HashSet<string> inspected, Func<int, string> readProgramHash, Func<IReadOnlyList<NativePersistentPredicateRead>, string?> readFingerprint, bool recordedTravel, string? canonical)
+    {
+        Dictionary<int, string> hashes = [];
+        if (previous is not null)
+        {
+            foreach (string key in FindChangedSurveyVisits(previous, visits, ProgramHash, readFingerprint, recordedTravel, canonical))
+            {
+                inspected.Remove(key);
+            }
+        }
+        Dictionary<string, AutoPlayVisitGuard> guards = new(visits.Count, StringComparer.Ordinal);
+        foreach ((string key, AutoPlayVisitGuard guard) in visits)
+        {
+            if (guard.Version != AutoPlayVisitGuard.CurrentVersion || ProgramHash(guard.FieldId) != guard.ProgramHash || readFingerprint(guard.Reads) is not string fingerprint)
+            {
+                inspected.Remove(key);
+                continue;
+            }
+            guards.Add(key, guard.Fingerprint == fingerprint ? guard : guard with { Fingerprint = fingerprint });
+        }
+        return guards;
+
+        string ProgramHash(int field)
+        {
+            if (!hashes.TryGetValue(field, out string? hash))
+            {
+                hash = readProgramHash(field);
+                hashes.Add(field, hash);
+            }
+            return hash;
+        }
     }
 
     private void ObserveSurveyInitialization(GameWorld world)
@@ -85,7 +108,6 @@ internal sealed partial class AutoPlayController
         {
             throw new InvalidDataException("The field survey baseline has an unsupported version.");
         }
-        string? canonical = ReadSurveyCanonicalProgress(world);
         if (world.Events.Scene.NativeFieldInitialization is not { Stage: NativeFieldInitializationStage.Completed } initialization || baseline.FieldId != initialization.FieldId || baseline.ProgramHash != initialization.ProgramHash)
         {
             foreach (string key in baseline.Guards.Keys)
@@ -95,12 +117,7 @@ internal sealed partial class AutoPlayController
             ResetSurveySegment();
             return;
         }
-        IReadOnlyList<string> changed = world.Events.ReadPersistentSurveyPass(read => FindChangedSurveyVisits(baseline, run.VisitGuards, field => ReadSurveyProgramHash(world, field), reads => ReadSurveyFingerprint(read, reads), recordedTravel: run.ActiveTravelRoute is not null, currentCanonicalProgressFingerprint: canonical));
-        foreach (string key in changed)
-        {
-            run.InspectedVisitsSinceProgress.Remove(key);
-        }
-        BeginSurveySegment(world);
+        BeginSurveySegment(world, baseline);
     }
 
     private string ReadSurveyProgramHash(GameWorld world, int field)

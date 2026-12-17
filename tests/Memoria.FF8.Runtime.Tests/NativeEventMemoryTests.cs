@@ -7,6 +7,35 @@ public sealed class NativeEventMemoryTests
 {
     [Fact]
     [Trait("Category", "GameplayRegression")]
+    public void Repeated_owner_queries_reuse_the_layout_and_follow_changed_registrations()
+    {
+        GameSession session = GameSession.CreateColdProcess();
+        GameState withCards = session.State with { CardInventory = NativeCardInventory.CreateNewGame() };
+        GameState withoutCards = session.State with { CardInventory = null };
+        var registered = NativeEventMemoryOwnership.RootRegions(withCards);
+        Assert.Equal(NativeEventMemoryOwner.Cards, NativeEventMemoryOwnership.Resolve(1408, 1, registered));
+        Assert.Equal(NativeEventMemoryOwner.Generic, NativeEventMemoryOwnership.Resolve(1408, 1, NativeEventMemoryOwnership.RootRegions(withoutCards)));
+        Assert.Equal(NativeEventMemoryOwner.Cards, NativeEventMemoryOwnership.Resolve(1408, 1, registered));
+
+        var regions = NativeEventMemoryOwnership.RootRegions(session);
+        NativeEventMemoryOwner expected = NativeEventMemoryOwnership.Resolve(1408, 1, regions);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int matches = 0;
+        for (int i = 0; i < 8192; i++)
+        {
+            if (NativeEventMemoryOwnership.Resolve(1408, 1, NativeEventMemoryOwnership.RootRegions(session)) == expected)
+            {
+                matches++;
+            }
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(8192, matches);
+        Assert.InRange(allocated, 0, 16384);
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
     public void Cell_overlap_queries_match_the_detached_cell_scan_including_uncertain_boundaries()
     {
         NativeEventMemory memory = NativeEventMemory.Empty.Write(198, 4, 17).Write(206, 2, TimerValue(1, 2)).Write(214, 1, 0).Write(NativeEventMemory.MaximumAddress, 4, 0);
