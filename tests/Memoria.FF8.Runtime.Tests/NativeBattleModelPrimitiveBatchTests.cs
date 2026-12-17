@@ -225,7 +225,7 @@ public sealed class NativeBattleModelPrimitiveBatchTests
     }
 
     [Fact]
-    public void RetainedModelRowsFitSevenWordsPerPolygon()
+    public void RetainedModelRowsFitFiveWordsPerPolygon()
     {
         const int count = 4096;
         NativeBattleModelPrimitiveBatch.Builder builder = new();
@@ -238,8 +238,83 @@ public sealed class NativeBattleModelPrimitiveBatchTests
             builder.AddRaw(index, [], [], [], [], default, emission);
         }
         long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
-        Assert.True(bytes <= 29L * count, $"The model row pages allocated {bytes} bytes for {count} polygons.");
+        Assert.True(bytes <= 21L * count, $"The model row pages allocated {bytes} bytes for {count} polygons.");
         Assert.Equal(count, builder.Freeze().Count);
+    }
+
+    [Fact]
+    public void SmallModelsAvoidFullSizePayloadPages()
+    {
+        NativeBattleRawMesh mesh = Mesh(true, 1);
+        Func<object> emit = () => EmitBatch(mesh);
+        GC.KeepAlive(emit());
+        long bytes = Measure(emit);
+        Assert.True(bytes < 8192, $"One quad allocated {bytes} bytes, enough for three full payload pages alone.");
+    }
+
+    [Fact]
+    public void SmallBatchPreservesScreenSpacePilotsAcrossWrappedMeshMask()
+    {
+        ImmutableArray<NativeBattleRawMesh> meshes = Enumerable.Repeat(Mesh(false, 1), 32).Append(Mesh(true, 1)).ToImmutableArray();
+        ImmutableArray<NativeBattleGeometryPrimitive> expected = NativeBattleRawGeometryPackets.Emit5099D0(meshes, [Identity], Projection, 0x808080, 1, null, 17, 4, null, viewport: Viewport, pilotIdentity: Pilot, pilotScreenSpace: true);
+        NativeBattleModelPrimitiveBatch actual = NativeBattleRawGeometryPackets.EmitModel5099D0(meshes, [Identity], Projection, 0x808080, 1, null, 17, 4, null, viewport: Viewport, pilotIdentity: Pilot, pilotScreenSpace: true);
+        Assert.Equal(2, actual.Count);
+        for (int index = 0; index < actual.Count; index++)
+        {
+            Assert.True(actual.ReadPilot(index).ScreenSpace);
+            Assert.Equal(expected[index].PilotGeometry, actual[index].PilotGeometry);
+            Assert.Equal(expected[index].PhysicalWriteMask, actual.ReadPhysicalWriteMask(index));
+            Assert.True(expected[index].Words.AsSpan().SequenceEqual(actual.ReadWords(index).AsSpan()));
+        }
+    }
+
+    [Fact]
+    public void EmptyModelReusesFrozenBatchButMissingGeometryIsStillRejected()
+    {
+        static NativeBattleModelPrimitiveBatch Emit(ImmutableArray<NativeBattleRawMesh> meshes)
+        {
+            return NativeBattleRawGeometryPackets.EmitModel5099D0(meshes, [Identity], Projection, 0x808080, uint.MaxValue, null, 17, 4, null, pilotIdentity: Pilot);
+        }
+
+        NativeBattleModelPrimitiveBatch batch = Emit([]);
+        Assert.True(batch.IsEmpty);
+        Assert.False(batch.IsDefault);
+        Assert.Same(batch, Emit([]));
+        Assert.Throws<NotSupportedException>(() => Emit(default));
+    }
+
+    [Fact]
+    public void ModelRowsPreserveExtendedEmissionMaskAndPolygonIndices()
+    {
+        NativeBattleModelPrimitiveBatch.Builder builder = new();
+        NativeBattleRawMesh mesh = Mesh(false, 65537);
+        NativeBattlePilotModelPose pose = NativeBattlePilotModelPose.Capture([mesh], [Identity], Projection, Pilot, 257, true, true);
+        int first = builder.BeginEmission(new("first", null, null, Pilot, true, false) { ModelPose = pose, ModelPoseMesh = 0 });
+        builder.AddPosedRaw(12, [], [], [], false, 65534, first);
+        builder.AddPosedRaw(13, [], [], [], false, 65536, first);
+        ImmutableArray<NativeBattleGfPacketByteState>[] masks = new ImmutableArray<NativeBattleGfPacketByteState>[5];
+        for (int index = 0; index < masks.Length; index++)
+        {
+            masks[index] = [NativeBattleGfPacketByteState.Known];
+            builder.AddRaw(14 + index, [], [], [], masks[index], default, first);
+        }
+        for (int index = 1; index < 4096; index++)
+        {
+            builder.BeginEmission(new(null, null, null, Pilot, false, false));
+        }
+        int last = builder.BeginEmission(new("last", null, null, Pilot, false, false));
+        builder.AddRaw(19, [], [], [], masks[0], default, last);
+        NativeBattleModelPrimitiveBatch batch = builder.Freeze();
+
+        Assert.Equal(pose.RetainPolygon(0, 65534), batch.ReadPilot(0));
+        Assert.Equal(pose.RetainPolygon(0, 65536), batch.ReadPilot(1));
+        for (int index = 0; index < masks.Length; index++)
+        {
+            Assert.True(masks[index] == batch.ReadPhysicalWriteMask(2 + index));
+            Assert.Equal("first", batch[2 + index].PresentationActorId);
+        }
+        Assert.Equal("last", batch.ReadPresentationActorId(7));
+        Assert.True(masks[0] == batch[7].PhysicalWriteMask);
     }
 
     [Fact]

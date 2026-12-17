@@ -107,6 +107,31 @@ internal static class SnapshotStorage
 
     internal static void WritePayload(Stream stream, GameState state, JsonSerializerOptions options)
     {
+        using SnapshotJsonBuffer output = new(stream);
+        using Utf8JsonWriter writer = new(output, new JsonWriterOptions
+        {
+            Encoder = options.Encoder,
+            Indented = options.WriteIndented,
+            IndentCharacter = options.IndentCharacter,
+            IndentSize = options.IndentSize,
+            NewLine = options.NewLine,
+            // The serializer's default is 64, while an unconfigured Utf8JsonWriter permits 1000.
+            MaxDepth = options.MaxDepth == 0 ? 64 : options.MaxDepth
+        });
+        try
+        {
+            WriteState(writer, state, options);
+        }
+        catch
+        {
+            // Dispose flushes pending bytes. A failed write may have already committed a prefix.
+            writer.Reset();
+            throw;
+        }
+    }
+
+    private static void WriteState(Utf8JsonWriter writer, GameState state, JsonSerializerOptions options)
+    {
         if (state.PendingScriptedWorldEndpoint is not null || state.RequiresLegacyLimitInitialization)
         {
             JsonObject saved = JsonSerializer.SerializeToNode(state, options)!.AsObject();
@@ -115,10 +140,10 @@ internal static class SnapshotStorage
             {
                 saved[nameof(GameState.LimitProgress)] = state.LegacyLimitSource is { } source ? JsonObject.Create(source) : null;
             }
-            JsonSerializer.Serialize(stream, saved, options);
+            JsonSerializer.Serialize(writer, saved, options);
             return;
         }
-        JsonSerializer.Serialize(stream, state, options);
+        JsonSerializer.Serialize(writer, state, options);
     }
 
     internal static GameState Read(Stream stream, JsonSerializerOptions options, Func<NativeLimitProgress>? initializeLegacyAngelo = null)

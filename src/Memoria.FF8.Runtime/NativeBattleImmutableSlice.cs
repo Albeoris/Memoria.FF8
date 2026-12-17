@@ -88,7 +88,7 @@ internal readonly struct NativeBattleImmutableSlice<T> where T : unmanaged
         private int length;
         private bool frozen;
 
-        internal NativeBattleImmutableSlice<T> Append(ReadOnlySpan<T> values)
+        internal NativeBattleImmutableSlice<T> Append(ReadOnlySpan<T> values, int pageLength = NativeBattleImmutableSliceAddress.PageLength)
         {
             if (frozen)
             {
@@ -100,7 +100,7 @@ internal readonly struct NativeBattleImmutableSlice<T> where T : unmanaged
             }
             if (active is null || active.Length - length < values.Length)
             {
-                active = new T[Math.Max(NativeBattleImmutableSliceAddress.PageLength, values.Length)];
+                active = new T[Math.Max(Math.Min(pageLength, NativeBattleImmutableSliceAddress.PageLength), values.Length)];
                 pages?.Add(active);
                 length = 0;
             }
@@ -110,10 +110,10 @@ internal readonly struct NativeBattleImmutableSlice<T> where T : unmanaged
             return result;
         }
 
-        internal NativeBattleImmutableSliceAddress AppendAddress(ReadOnlySpan<T> values)
+        internal NativeBattleImmutableSliceAddress AppendAddress(ReadOnlySpan<T> values, int pageLength = NativeBattleImmutableSliceAddress.PageLength)
         {
             List<T[]> indexed = pages ?? throw new InvalidOperationException("Packet slice addresses require their page table owner.");
-            NativeBattleImmutableSlice<T> slice = Append(values);
+            NativeBattleImmutableSlice<T> slice = Append(values, pageLength);
             if (slice.IsEmpty)
             {
                 return default;

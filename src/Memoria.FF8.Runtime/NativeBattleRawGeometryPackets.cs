@@ -8,6 +8,8 @@ public delegate void NativeBattleProjectedScratchWriter(ReadOnlySpan<NativeBattl
 
 public static class NativeBattleRawGeometryPackets
 {
+    private static readonly NativeBattleModelPrimitiveBatch EmptyModel = new NativeBattleModelPrimitiveBatch.Builder().Freeze();
+
     public static ImmutableArray<NativeBattleGeometryPrimitive> Emit5099D0(ImmutableArray<NativeBattleRawMesh> meshes, IReadOnlyList<NativeBattleActionMatrix> matrices, NativeBattleCameraProjection projection, uint colorFlags28, uint objectMask32, short? colorDepth36, int tableBaseBucket, byte depthShift, NativeBattleModelTextureBinding? textureBinding, NativeBattleSummonColors? colorRules = null, NativeBattleProjectedScratchWriter? publishProjectedScratch = null, NativeBattleGeometryViewport? viewport = null, NativeBattlePilotVisualIdentity? pilotIdentity = null, bool pilotScreenSpace = false, bool pilotContinuous = true, string? actorId = null, NativeBattleModelTextureOwner? material = null)
     {
         return EmitCore5099D0(meshes, matrices, projection, colorFlags28, objectMask32, colorDepth36, tableBaseBucket, depthShift, textureBinding, colorRules, publishProjectedScratch, viewport, pilotIdentity, pilotScreenSpace, pilotContinuous, actorId, material, null);
@@ -15,7 +17,20 @@ public static class NativeBattleRawGeometryPackets
 
     internal static NativeBattleModelPrimitiveBatch EmitModel5099D0(ImmutableArray<NativeBattleRawMesh> meshes, IReadOnlyList<NativeBattleActionMatrix> matrices, NativeBattleCameraProjection projection, uint colorFlags28, uint objectMask32, short? colorDepth36, int tableBaseBucket, byte depthShift, NativeBattleModelTextureBinding? textureBinding, NativeBattleSummonColors? colorRules = null, NativeBattleProjectedScratchWriter? publishProjectedScratch = null, NativeBattleGeometryViewport? viewport = null, NativeBattlePilotVisualIdentity? pilotIdentity = null, bool pilotScreenSpace = false, bool pilotContinuous = true, string? actorId = null, NativeBattleModelTextureOwner? material = null, NativeBattlePilotModelPose? capturedPose = null)
     {
-        NativeBattleModelPrimitiveBatch.Builder result = new();
+        if (!meshes.IsDefault && meshes.IsEmpty)
+        {
+            return EmptyModel;
+        }
+        ReadOnlySpan<NativeBattleRawMesh> source = meshes.AsSpan();
+        long maximumPolygons = 0;
+        for (int index = 0; index < source.Length; index++)
+        {
+            if ((objectMask32 & (1u << (index & 31))) != 0)
+            {
+                maximumPolygons += source[index].Polygons.AsSpan().Length;
+            }
+        }
+        NativeBattleModelPrimitiveBatch.Builder result = new((int)Math.Min(int.MaxValue, maximumPolygons));
         AppendModel5099D0(result, meshes, matrices, projection, colorFlags28, objectMask32, colorDepth36, tableBaseBucket, depthShift, textureBinding, colorRules, publishProjectedScratch, viewport, pilotIdentity, pilotScreenSpace, pilotContinuous, actorId, material, capturedPose);
         return result.Freeze();
     }

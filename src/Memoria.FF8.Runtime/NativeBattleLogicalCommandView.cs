@@ -32,7 +32,8 @@ public ref struct NativeBattleLogicalCommandView
     internal void Read(NativeBattlePlacedModelPrimitives placement, int index, int bucket)
     {
         ref readonly NativeBattleModelPrimitiveRow row = ref placement.Batch.ReadRow(index);
-        ref readonly NativeBattleModelEmission emission = ref placement.Batch.ReadRawEmission(row.Emission);
+        NativeBattleModelRowOwner owner = placement.Batch.ReadOwner(in row);
+        ref readonly NativeBattleModelEmission emission = ref placement.Batch.ReadRawEmission(owner.Emission);
         Packet = placement.ReadPacket(index);
         WordOffset = 1;
         WordSpan = placement.Batch.ReadWords(in row).AsSpan()[1..];
@@ -45,7 +46,7 @@ public ref struct NativeBattleLogicalCommandView
         ModelTextureOwner = emission.ModelTextureOwner;
         ScreenCoverage = null;
         SceneCapture = emission.SceneCapture;
-        Pilot = placement.Batch.ReadRawPilot(in row, in emission);
+        Pilot = placement.Batch.ReadRawPilot(in owner, in emission);
 
         hasVertexPayload = true;
         vertexPayload = placement.Batch.ReadVertexPayload4(in row).AsSpan();

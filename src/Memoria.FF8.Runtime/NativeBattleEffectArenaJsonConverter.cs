@@ -11,23 +11,15 @@ public sealed class NativeBattleEffectArenaJsonConverter : JsonConverter<NativeB
 
     internal static NativeBattleEffectArenaSnapshot ReadSnapshot(ref Utf8JsonReader reader, JsonSerializerOptions options)
     {
-        using JsonDocument document = JsonDocument.ParseValue(ref reader);
-        JsonElement root = document.RootElement;
-        if (!TryProperty(root, "Regions", options, out JsonElement regions))
+        // Read from the current UTF-8 input without copying the entire arena into a second DOM.
+        Snapshot saved = JsonSerializer.Deserialize<Snapshot>(ref reader, options) ?? throw new JsonException("Missing native arena snapshot.");
+        NativeBattleEffectArenaSnapshot snapshot = NativeBattleEffectArena.CreateSnapshot(saved.Regions, saved.UnknownRegions, saved.ResourcePointers, saved.LogicalLength);
+        if (saved.TextureFiles is { } textureFiles)
         {
-            throw new JsonException("Native arena snapshot requires its region owner.");
-        }
-        ImmutableArray<NativeBattleEffectUnknownRegion> unknown = TryProperty(root, "UnknownRegions", options, out JsonElement unknownValue) ? unknownValue.Deserialize<ImmutableArray<NativeBattleEffectUnknownRegion>>(options) : [];
-        ImmutableDictionary<int, NativeBattleResourcePointer?>? pointers = TryProperty(root, "ResourcePointers", options, out JsonElement pointerValue) ? pointerValue.Deserialize<ImmutableDictionary<int, NativeBattleResourcePointer?>>(options) : null;
-        int logicalLength = TryProperty(root, "LogicalLength", options, out JsonElement logicalLengthValue) ? logicalLengthValue.GetInt32() : NativeBattleEffectArena.Length;
-        NativeBattleEffectArenaSnapshot snapshot = NativeBattleEffectArena.CreateSnapshot(regions.Deserialize<ImmutableArray<NativeBattleEffectMemoryRegion>>(options), unknown, pointers, logicalLength);
-        if (TryProperty(root, "TextureFiles", options, out JsonElement textureFiles))
-        {
-            snapshot = snapshot with { TextureFiles = textureFiles.Deserialize<ImmutableArray<NativeBattleTextureFileSource>?>(options) };
+            snapshot = snapshot with { TextureFiles = textureFiles };
             snapshot.Validate();
         }
-        NativeBattleStorageReference? reference = TryProperty(root, "StorageReference", options, out JsonElement referenceValue) ? referenceValue.Deserialize<NativeBattleStorageReference>(options) : null;
-        return snapshot.WithStorageReference(reference);
+        return snapshot.WithStorageReference(saved.StorageReference);
     }
 
     internal static void WriteSnapshot(Utf8JsonWriter writer, NativeBattleEffectArena value, JsonSerializerOptions options)
@@ -66,24 +58,17 @@ public sealed class NativeBattleEffectArenaJsonConverter : JsonConverter<NativeB
 
     private static string PropertyName(string name, JsonSerializerOptions options) => options.PropertyNamingPolicy?.ConvertName(name) ?? name;
 
-    private static bool TryProperty(JsonElement root, string name, JsonSerializerOptions options, out JsonElement value)
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Skip)]
+    private sealed class Snapshot
     {
-        string expected = PropertyName(name, options);
-        if (!options.PropertyNameCaseInsensitive)
-        {
-            return root.TryGetProperty(expected, out value);
-        }
-        bool found = false;
-        value = default;
-        foreach (JsonProperty property in root.EnumerateObject())
-        {
-            if (string.Equals(property.Name, expected, StringComparison.OrdinalIgnoreCase))
-            {
-                value = property.Value;
-                found = true;
-            }
-        }
-        return found;
+        [JsonRequired]
+        public ImmutableArray<NativeBattleEffectMemoryRegion> Regions { get; init; }
+        public ImmutableArray<NativeBattleEffectUnknownRegion> UnknownRegions { get; init; } = [];
+        public ImmutableDictionary<int, NativeBattleResourcePointer?>? ResourcePointers { get; init; }
+        [JsonNumberHandling(JsonNumberHandling.Strict)]
+        public int LogicalLength { get; init; } = NativeBattleEffectArena.Length;
+        public ImmutableArray<NativeBattleTextureFileSource>? TextureFiles { get; init; }
+        public NativeBattleStorageReference? StorageReference { get; init; }
     }
 }
 

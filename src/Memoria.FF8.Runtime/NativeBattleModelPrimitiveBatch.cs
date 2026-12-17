@@ -30,7 +30,40 @@ internal readonly record struct NativeBattleModelPrimitive(int Bucket, NativeBat
     }
 }
 
-internal readonly record struct NativeBattleModelPrimitiveRow(int Bucket, int Emission, NativeBattleImmutableSliceAddress Words, NativeBattleImmutableSliceAddress VertexPayload4, NativeBattleImmutableSliceAddress ProjectedCoordinates, int PhysicalMaskIndex, int PilotIndex);
+internal readonly record struct NativeBattleModelPrimitiveRow(int Bucket, int Owner, NativeBattleImmutableSliceAddress Words, NativeBattleImmutableSliceAddress VertexPayload4, NativeBattleImmutableSliceAddress ProjectedCoordinates);
+
+// A nonnegative key holds a mesh emission, physical mask and signed one-based pilot index.
+// Negative keys select full-width entries, allocated only for batches exceeding the compact ranges.
+internal readonly record struct NativeBattleModelRowOwner(int Emission, int PhysicalMaskIndex, int PilotIndex)
+{
+    private const int EmissionBits = 12;
+    private const int MaskBits = 2;
+    private const int PilotBits = 31 - EmissionBits - MaskBits;
+    private const int PilotLimit = 1 << (PilotBits - 1);
+
+    internal int Encode(ref List<NativeBattleModelRowOwner>? overflow)
+    {
+        if ((uint)Emission < 1 << EmissionBits && (uint)PhysicalMaskIndex < 1 << MaskBits && PilotIndex >= -PilotLimit && PilotIndex < PilotLimit)
+        {
+            return (Emission << (MaskBits + PilotBits)) | (PhysicalMaskIndex << PilotBits) | (PilotIndex & ((1 << PilotBits) - 1));
+        }
+        overflow ??= [];
+        overflow.Add(this);
+        return -overflow.Count;
+    }
+
+    internal static NativeBattleModelRowOwner Decode(int key, ImmutableArray<NativeBattleModelRowOwner> overflow)
+    {
+        if (key < 0)
+        {
+            return overflow[~key];
+        }
+        int emission = key >> (MaskBits + PilotBits);
+        int mask = (key >> PilotBits) & ((1 << MaskBits) - 1);
+        int pilot = (key << (32 - PilotBits)) >> (32 - PilotBits);
+        return new(emission, mask, pilot);
+    }
+}
 
 internal readonly record struct NativeBattleModelEmission(string? PresentationActorId, NativeBattleModelTextureOwner? ModelTextureOwner, NativeBattleSceneCapture? SceneCapture, NativeBattlePilotVisualIdentity PilotIdentity, bool PilotContinuous, bool PilotScreenSpace)
 {
@@ -95,9 +128,10 @@ internal sealed class NativeBattleModelPrimitiveBatch
     private readonly NativeBattleImmutableSlice<BattleSceneScreenPoint>.PageTable positions;
     private readonly ImmutableArray<ImmutableArray<NativeBattleGfPacketByteState>> physicalMasks;
     private readonly ImmutableArray<NativeBattlePilotGeometryReference> externalPilots;
+    private readonly ImmutableArray<NativeBattleModelRowOwner> extendedOwners;
     private readonly ImmutableArray<NativeBattleGeometryPrimitive> objects;
 
-    private NativeBattleModelPrimitiveBatch(ImmutableArray<NativeBattleModelPrimitiveRow[]> pages, int count, NativeBattleModelEmissionStorage emissions, NativeBattleImmutableSlice<uint>.PageTable words, NativeBattleImmutableSlice<int>.PageTable depths, NativeBattleImmutableSlice<BattleSceneScreenPoint>.PageTable positions, ImmutableArray<ImmutableArray<NativeBattleGfPacketByteState>> physicalMasks, ImmutableArray<NativeBattlePilotGeometryReference> externalPilots)
+    private NativeBattleModelPrimitiveBatch(ImmutableArray<NativeBattleModelPrimitiveRow[]> pages, int count, NativeBattleModelEmissionStorage emissions, NativeBattleImmutableSlice<uint>.PageTable words, NativeBattleImmutableSlice<int>.PageTable depths, NativeBattleImmutableSlice<BattleSceneScreenPoint>.PageTable positions, ImmutableArray<ImmutableArray<NativeBattleGfPacketByteState>> physicalMasks, ImmutableArray<NativeBattlePilotGeometryReference> externalPilots, ImmutableArray<NativeBattleModelRowOwner> extendedOwners)
     {
         this.pages = pages;
         this.emissions = emissions;
@@ -106,6 +140,7 @@ internal sealed class NativeBattleModelPrimitiveBatch
         this.positions = positions;
         this.physicalMasks = physicalMasks;
         this.externalPilots = externalPilots;
+        this.extendedOwners = extendedOwners;
         Count = count;
     }
 
@@ -129,12 +164,13 @@ internal sealed class NativeBattleModelPrimitiveBatch
                 return objects[index];
             }
             ref readonly NativeBattleModelPrimitiveRow row = ref ReadRow(index);
-            ref readonly NativeBattleModelEmission emission = ref emissions!.Read(row.Emission);
+            NativeBattleModelRowOwner owner = ReadOwner(in row);
+            ref readonly NativeBattleModelEmission emission = ref ReadRawEmission(owner.Emission);
             return new(row.Bucket, ReadWords(in row), ReadVertexPayload4(in row))
             {
-                PhysicalWriteMask = physicalMasks[row.PhysicalMaskIndex],
+                PhysicalWriteMask = physicalMasks[owner.PhysicalMaskIndex],
                 ProjectedCoordinates = ReadProjectedCoordinates(in row),
-                Pilot = ReadRawPilot(in row, in emission),
+                Pilot = ReadRawPilot(in owner, in emission),
                 PresentationActorId = emission.PresentationActorId,
                 ModelTextureOwner = emission.ModelTextureOwner,
                 SceneCapture = emission.SceneCapture
@@ -143,8 +179,9 @@ internal sealed class NativeBattleModelPrimitiveBatch
     }
 
     internal ref readonly NativeBattleModelPrimitiveRow ReadRow(int index) => ref pages[index / PageSize][index % PageSize];
+    internal NativeBattleModelRowOwner ReadOwner(in NativeBattleModelPrimitiveRow row) => NativeBattleModelRowOwner.Decode(row.Owner, extendedOwners);
     internal ref readonly NativeBattleModelEmission ReadRawEmission(int emission) => ref emissions!.Read(emission);
-    private ref readonly NativeBattleModelEmission ReadEmission(int index) => ref ReadRawEmission(ReadRow(index).Emission);
+    private ref readonly NativeBattleModelEmission ReadEmission(int index) => ref emissions!.Read(ReadOwner(in ReadRow(index)).Emission);
 
     internal int ReadBucket(int index) => UsesRawRows ? ReadRow(index).Bucket : objects[index].Bucket;
     internal NativeBattleImmutableSlice<uint> ReadWords(int index) => UsesRawRows ? ReadWords(in ReadRow(index)) : (NativeBattleImmutableSlice<uint>)objects[index].Words;
@@ -166,37 +203,38 @@ internal sealed class NativeBattleModelPrimitiveBatch
         {
             return objects[index].PilotGeometry;
         }
-        ref readonly NativeBattleModelPrimitiveRow row = ref ReadRow(index);
-        return ReadRawPilot(in row, in ReadRawEmission(row.Emission));
+        NativeBattleModelRowOwner owner = ReadOwner(in ReadRow(index));
+        return ReadRawPilot(in owner, in ReadRawEmission(owner.Emission));
     }
 
-    internal NativeBattlePilotGeometryReference ReadRawPilot(in NativeBattleModelPrimitiveRow row, in NativeBattleModelEmission emission)
+    internal NativeBattlePilotGeometryReference ReadRawPilot(in NativeBattleModelRowOwner owner, in NativeBattleModelEmission emission)
     {
         // Posed polygons share the mesh owner in their emission. Screen-space rows retain their separate page.
-        return row.PilotIndex switch
+        return owner.PilotIndex switch
         {
             0 => default,
-            > 0 => emission.ModelPose!.RetainPolygon(emission.ModelPoseMesh, row.PilotIndex - 1),
-            _ => externalPilots[-row.PilotIndex - 1]
+            > 0 => emission.ModelPose!.RetainPolygon(emission.ModelPoseMesh, owner.PilotIndex - 1),
+            _ => externalPilots[-owner.PilotIndex - 1]
         };
     }
     internal string? ReadPresentationActorId(int index) => UsesRawRows ? ReadEmission(index).PresentationActorId : objects[index].PresentationActorId;
     internal NativeBattleModelTextureOwner? ReadModelTextureOwner(int index) => UsesRawRows ? ReadEmission(index).ModelTextureOwner : objects[index].ModelTextureOwner;
     internal NativeBattleScreenCoverage? ReadScreenCoverage(int index) => UsesRawRows ? null : objects[index].ScreenCoverage;
     internal NativeBattleSceneCapture? ReadSceneCapture(int index) => UsesRawRows ? ReadEmission(index).SceneCapture : objects[index].SceneCapture;
-    internal ImmutableArray<NativeBattleGfPacketByteState>? ReadPhysicalWriteMask(int index) => UsesRawRows ? physicalMasks[ReadRow(index).PhysicalMaskIndex] : objects[index].PhysicalWriteMask;
+    internal ImmutableArray<NativeBattleGfPacketByteState>? ReadPhysicalWriteMask(int index) => UsesRawRows ? physicalMasks[ReadOwner(in ReadRow(index)).PhysicalMaskIndex] : objects[index].PhysicalWriteMask;
 
     public static implicit operator NativeBattleModelPrimitiveBatch(ImmutableArray<NativeBattleGeometryPrimitive> primitives)
     {
         return new(primitives);
     }
 
-    internal sealed class Builder
+    internal sealed class Builder(int maximumPolygons = int.MaxValue)
     {
         private readonly List<NativeBattleModelPrimitiveRow[]> pages = [];
         private readonly NativeBattleModelEmissionStorage emissions = new();
         private readonly List<ImmutableArray<NativeBattleGfPacketByteState>> physicalMasks = [];
         private List<NativeBattlePilotGeometryReference>? externalPilots;
+        private List<NativeBattleModelRowOwner>? extendedOwners;
         private int count;
         private bool frozen;
         private int triangleMaskIndex = -1;
@@ -255,11 +293,14 @@ internal sealed class NativeBattleModelPrimitiveBatch
 
         private void AppendRawRow(int bucket, ReadOnlySpan<uint> packet, ReadOnlySpan<int> vertexDepths, ReadOnlySpan<BattleSceneScreenPoint> coordinates, int maskIndex, int pilotIndex, int emission)
         {
+            // A standalone batch has at most one row per enabled polygon, even before clipping.
+            int remaining = Math.Min(maximumPolygons - count, NativeBattleImmutableSliceAddress.PageLength);
             if (count % PageSize == 0)
             {
-                pages.Add(new NativeBattleModelPrimitiveRow[PageSize]);
+                pages.Add(new NativeBattleModelPrimitiveRow[Math.Min(PageSize, remaining)]);
             }
-            pages[count / PageSize][count % PageSize] = new(bucket, emission, words.AppendAddress(packet), depths.AppendAddress(vertexDepths), positions.AppendAddress(coordinates), maskIndex, pilotIndex);
+            NativeBattleModelRowOwner owner = new(emission, maskIndex, pilotIndex);
+            pages[count / PageSize][count % PageSize] = new(bucket, owner.Encode(ref extendedOwners), words.AppendAddress(packet, 10 * remaining), depths.AppendAddress(vertexDepths, 4 * remaining), positions.AppendAddress(coordinates, 4 * remaining));
             count++;
         }
 
@@ -286,7 +327,7 @@ internal sealed class NativeBattleModelPrimitiveBatch
             RequireOpen();
             frozen = true;
             emissions.Freeze();
-            return new(pages.ToImmutableArray(), count, emissions, words.FreezePageTable(), depths.FreezePageTable(), positions.FreezePageTable(), [.. physicalMasks], externalPilots is null ? [] : [.. externalPilots]);
+            return new(pages.ToImmutableArray(), count, emissions, words.FreezePageTable(), depths.FreezePageTable(), positions.FreezePageTable(), [.. physicalMasks], externalPilots is null ? [] : [.. externalPilots], extendedOwners is null ? [] : [.. extendedOwners]);
         }
     }
 }

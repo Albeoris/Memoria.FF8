@@ -36,6 +36,23 @@ public sealed class ImmutableBytesJsonConverter : JsonConverter<ImmutableArray<b
         {
             throw new JsonException("An uninitialized byte buffer cannot be saved as an empty buffer.");
         }
-        writer.WriteBase64StringValue(value.AsSpan());
+        WriteBase64(writer, value.AsSpan());
+    }
+
+    internal static void WriteBase64(Utf8JsonWriter writer, ReadOnlySpan<byte> bytes)
+    {
+        // Each full input segment produces 16 KiB with no intermediate padding.
+        const int segmentSize = 12 * 1024;
+        if (bytes.Length <= segmentSize)
+        {
+            writer.WriteBase64StringValue(bytes);
+            return;
+        }
+        while (bytes.Length > segmentSize)
+        {
+            writer.WriteBase64StringSegment(bytes[..segmentSize], isFinalSegment: false);
+            bytes = bytes[segmentSize..];
+        }
+        writer.WriteBase64StringSegment(bytes, isFinalSegment: true);
     }
 }

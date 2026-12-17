@@ -51,7 +51,8 @@ public sealed class NativeBattleStackSnapshotJsonConverter : JsonConverter<Nativ
         JsonSerializer.Serialize(writer, packed.Phases, options);
         writer.WritePropertyName(Name("Pointers", options));
         JsonSerializer.Serialize(writer, packed.Pointers, options);
-        writer.WriteBase64String(Name("Data", options), packed.Data);
+        writer.WritePropertyName(Name("Data", options));
+        ImmutableBytesJsonConverter.WriteBase64(writer, packed.Data);
         writer.WriteEndObject();
         writer.WriteEndObject();
     }

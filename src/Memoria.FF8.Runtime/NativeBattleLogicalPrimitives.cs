@@ -863,10 +863,11 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         {
             NativeBattleModelPrimitiveBatch batch = placement.Batch;
             ref readonly NativeBattleModelPrimitiveRow row = ref batch.ReadRow(index);
-            ref readonly NativeBattleModelEmission emission = ref batch.ReadRawEmission(row.Emission);
+            NativeBattleModelRowOwner owner = batch.ReadOwner(in row);
+            ref readonly NativeBattleModelEmission emission = ref batch.ReadRawEmission(owner.Emission);
             NativeBattleImmutableSlice<int> depths = batch.ReadVertexPayload4(in row);
             PrependCore(row.Bucket, reference, batch.ReadWords(in row), depths.IsEmpty ? (ushort)1 : (ushort)0, depths, placement.ModuleDraw, batch.ReadProjectedCoordinates(in row), placement.TextureSourceOwner,
-                batch.ReadRawPilot(in row, in emission), emission.PresentationActorId, null, emission.SceneCapture, emission.ModelTextureOwner, placement, index, disjointRange);
+                batch.ReadRawPilot(in owner, in emission), emission.PresentationActorId, null, emission.SceneCapture, emission.ModelTextureOwner, placement, index, disjointRange);
         }
 
         internal void PrependHostedModelBatch(NativeBattlePlacedModelPrimitives placement, Span<uint> headers)
