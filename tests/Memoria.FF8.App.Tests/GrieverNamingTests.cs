@@ -4,6 +4,7 @@ using Albeoris.Games.FF8.Jsm;
 using Albeoris.Games.FF8.TextEncoding;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -56,12 +57,36 @@ public sealed class GrieverNamingTests
     }
 
     [Fact]
-    public void Original_newgame_bytes_and_saved_name_token_keep_native_identity()
+    public void Original_newgame_bytes_keep_native_identity()
     {
-        using GameAssets assets = new(GameDirectory());
-        byte[] executable = assets.ReadNativeExecutable();
+        string path = Environment.GetEnvironmentVariable("MEMORIA_FF8_NATIVE_EXECUTABLE") ?? Path.Combine(GameDirectory(), "FF8_EN.exe");
+        Assert.SkipUnless(File.Exists(path), "Set MEMORIA_FF8_NATIVE_EXECUTABLE to the original English executable for its new game tables.");
+        byte[] executable = File.ReadAllBytes(path);
         Assert.Equal("Griever", FF8Encoding.CreateEuropean(FF8TextLanguage.EN).GetString(executable.AsSpan(0x7887C8, 7).ToArray()));
         Assert.Equal([9, 12, 54, 0, 252, 10, 0, 0], executable.AsSpan(0x7887E8 + 20 * 8, 8).ToArray());
+    }
+
+    [Fact]
+    public void Installed_final_encounter_uses_the_saved_ring_name_in_the_hud()
+    {
+        string directory = GameDirectory();
+        using GameAssets game = new(directory);
+        using BattleAssets assets = new(directory, game.Resources);
+        BattleEnemyPlacement griever = assets.LoadEncounter(511).Slots.Single(slot => slot.ModelId == 122);
+        string tag = assets.ReadEnemyName(griever.ModelId);
+        Assert.Equal("{Char UnknownCharacter3}", tag);
+        BattleDefinition definition = NativeBattleMusicSessionPresentationTests.CreateDefinition(game, assets, out NativeBattleGraphicsDefinition graphics);
+        definition = definition with { Combatants = definition.Combatants.Select(actor => actor.IsPlayer ? actor : actor with { Name = tag }).ToArray() };
+        BattleSession battle = NativeBattleTypedFixture.CreateBattle(definition, BattleAtbMode.TurnBased, graphics);
+        Dictionary<int, string> names = new() { [GameNames.GrieverSubject] = "Lionheart" };
+        BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => battle.AdvanceTurn(), battleNames: names);
+
+        Assert.Equal("Lionheart", hud.CombatantDisplayName(battle.Combatants.Single(actor => !actor.IsPlayer)));
+    }
+
+    [Fact]
+    public void Saved_name_token_keeps_native_identity()
+    {
         Assert.Equal("Griever", GameNames.DefaultName(GameNames.GrieverSubject));
         Assert.True(GameNames.IsValidSubject(GameNames.GrieverSubject));
         Dictionary<int, string> names = new() { [GameNames.GrieverSubject] = "Lionheart", [20] = "BrothersX" };
