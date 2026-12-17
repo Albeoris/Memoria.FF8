@@ -225,6 +225,47 @@ public sealed class NativeBattleModelPrimitiveBatchTests
     }
 
     [Fact]
+    public void RetainedModelRowsFitSevenWordsPerPolygon()
+    {
+        const int count = 4096;
+        NativeBattleModelPrimitiveBatch.Builder builder = new();
+        int emission = builder.BeginEmission(new(null, null, null, Pilot, false, false));
+        builder.AddRaw(0, [], [], [], [], default, emission);
+
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 1; index < count; index++)
+        {
+            builder.AddRaw(index, [], [], [], [], default, emission);
+        }
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.True(bytes <= 29L * count, $"The model row pages allocated {bytes} bytes for {count} polygons.");
+        Assert.Equal(count, builder.Freeze().Count);
+    }
+
+    [Fact]
+    public void IndexedPayloadsRoundTripAcrossPageAndAddressBoundaries()
+    {
+        NativeBattleImmutableSlice<byte>.Builder builder = new(indexPages: true);
+        byte[] page = new byte[512];
+        NativeBattleImmutableSliceAddress prefix = builder.AppendAddress(page.AsSpan(1));
+        NativeBattleImmutableSliceAddress tail = builder.AppendAddress([17]);
+        NativeBattleImmutableSliceAddress full = builder.AppendAddress(page);
+        for (int index = 2; index < 8191; index++)
+        {
+            builder.AppendAddress(page);
+        }
+        NativeBattleImmutableSliceAddress late = builder.AppendAddress([31, 32]);
+        NativeBattleImmutableSliceAddress next = builder.AppendAddress([41]);
+        NativeBattleImmutableSlice<byte>.PageTable pages = builder.FreezePageTable();
+
+        Assert.Equal(511, pages.Read(prefix).Length);
+        Assert.Equal(17, pages.Read(tail)[0]);
+        Assert.Equal(512, pages.Read(full).Length);
+        Assert.True(pages.Read(late).AsSpan().SequenceEqual(new byte[] { 31, 32 }));
+        Assert.Equal(41, pages.Read(next)[0]);
+    }
+
+    [Fact]
     public void IndexedPayloadsPreserveEmptyPagesAndSeparatelyOwnedLargeSlices()
     {
         NativeBattleImmutableSlice<uint>.Builder builder = new(indexPages: true);

@@ -3,9 +3,23 @@ using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
-internal readonly record struct NativeBattleImmutableSliceAddress(int Page, ushort Start, ushort Count)
+// Zero means empty. Positive addresses encode a one-based page, offset and length minus one.
+// Negative addresses index the table of slices outside the compact range.
+internal readonly record struct NativeBattleImmutableSliceAddress(int Value)
 {
-    internal bool IsEmpty => Page == 0;
+    private const int PageBits = 9;
+    internal const int PageLength = 1 << PageBits;
+    internal const int MaximumPage = int.MaxValue >> (2 * PageBits);
+
+    internal bool IsEmpty => Value == 0;
+    internal int Page => Value >> (2 * PageBits);
+    internal int Start => (Value >> PageBits) & (PageLength - 1);
+    internal int Count => (Value & (PageLength - 1)) + 1;
+
+    internal static NativeBattleImmutableSliceAddress Pack(int page, int start, int count)
+    {
+        return new((page << (2 * PageBits)) | (start << PageBits) | (count - 1));
+    }
 }
 
 /// <summary>A value span retained on an owned immutable packet page.</summary>
@@ -48,7 +62,7 @@ internal readonly struct NativeBattleImmutableSlice<T> where T : unmanaged
         return new(values, 0, values.IsDefault ? 0 : values.Length);
     }
 
-    internal readonly struct PageTable(ImmutableArray<T[]> pages)
+    internal readonly struct PageTable(ImmutableArray<T[]> pages, ImmutableArray<NativeBattleImmutableSlice<T>> overflow)
     {
         internal NativeBattleImmutableSlice<T> Read(NativeBattleImmutableSliceAddress address)
         {
@@ -56,17 +70,19 @@ internal readonly struct NativeBattleImmutableSlice<T> where T : unmanaged
             {
                 return ImmutableArray<T>.Empty;
             }
+            if (address.Value < 0)
+            {
+                return overflow[~address.Value];
+            }
             T[] page = pages[address.Page - 1];
-            // An oversized slice has an exact page of its own.
-            int count = address.Count == 0 ? page.Length : address.Count;
-            return new(ImmutableCollectionsMarshal.AsImmutableArray(page), address.Start, count);
+            return new(ImmutableCollectionsMarshal.AsImmutableArray(page), address.Start, address.Count);
         }
     }
 
     /// <summary>Appends disjoint slices. A batch never publishes its slices before freezing all its builders.</summary>
     internal sealed class Builder(bool indexPages = false)
     {
-        private const int PageLength = 512;
+        private List<NativeBattleImmutableSlice<T>>? overflow;
         private readonly List<T[]>? pages = indexPages ? [] : null;
         private T[]? active;
         private int length;
@@ -84,7 +100,7 @@ internal readonly struct NativeBattleImmutableSlice<T> where T : unmanaged
             }
             if (active is null || active.Length - length < values.Length)
             {
-                active = new T[Math.Max(PageLength, values.Length)];
+                active = new T[Math.Max(NativeBattleImmutableSliceAddress.PageLength, values.Length)];
                 pages?.Add(active);
                 length = 0;
             }
@@ -98,7 +114,17 @@ internal readonly struct NativeBattleImmutableSlice<T> where T : unmanaged
         {
             List<T[]> indexed = pages ?? throw new InvalidOperationException("Packet slice addresses require their page table owner.");
             NativeBattleImmutableSlice<T> slice = Append(values);
-            return slice.IsEmpty ? default : new(indexed.Count, checked((ushort)slice.start), slice.Length > ushort.MaxValue ? (ushort)0 : (ushort)slice.Length);
+            if (slice.IsEmpty)
+            {
+                return default;
+            }
+            if (indexed.Count <= NativeBattleImmutableSliceAddress.MaximumPage && slice.Length <= NativeBattleImmutableSliceAddress.PageLength)
+            {
+                return NativeBattleImmutableSliceAddress.Pack(indexed.Count, slice.start, slice.Length);
+            }
+            overflow ??= [];
+            overflow.Add(slice);
+            return new(-overflow.Count);
         }
 
         internal PageTable FreezePageTable()
@@ -107,7 +133,9 @@ internal readonly struct NativeBattleImmutableSlice<T> where T : unmanaged
             ImmutableArray<T[]> retained = [.. indexed];
             indexed.Clear();
             Freeze();
-            return new(retained);
+            ImmutableArray<NativeBattleImmutableSlice<T>> extended = overflow is null ? [] : [.. overflow];
+            overflow = null;
+            return new(retained, extended);
         }
 
         internal void Freeze()
