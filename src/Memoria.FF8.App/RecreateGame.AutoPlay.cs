@@ -261,6 +261,8 @@ internal sealed partial class RecreateGame
     {
         if (autoPlay?.Running == true && gameMenus?.IsOpen != true)
         {
+            // The changing step counter should not displace resident menu and HUD labels.
+            using var frameTextures = text.UseFrameTextures();
             DrawNoticeUi(bounds, "Auto · " + autoPlay.Status, false);
         }
     }

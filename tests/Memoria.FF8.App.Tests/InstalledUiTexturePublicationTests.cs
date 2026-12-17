@@ -14,6 +14,42 @@ namespace Memoria.FF8.App.Tests;
 public sealed class InstalledUiTexturePublicationTests
 {
     [Fact]
+    public void FrameTextReusesUploadsBeforeThePersistentCacheFills()
+    {
+        using GpuTestDevice graphics = new();
+        using SystemTextRenderer text = new(graphics.Device);
+        var cache = (System.Collections.IDictionary)typeof(SystemTextRenderer).GetField("cache", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(text)!;
+        PreparedSystemText Line(string value) => new((value, 12f, 64f, text.FontFamily, true), 16, 16, new Color[256]);
+        PreparedSystemText stable = Line("HP");
+        PreparedSystemText first = Line("Battle frame 1");
+        PreparedSystemText second = Line("Battle frame 2");
+        text.Preload(stable);
+        using (text.UseFrameTextures())
+        {
+            text.Preload(stable);
+            text.Preload(first);
+        }
+        Texture2D upload = Assert.IsType<Texture2D>(cache[first.Key]);
+        Assert.NotSame(cache[stable.Key], upload);
+        Assert.Single(text.CaptureTextureKeys());
+        text.BeginFrame();
+        using (text.UseFrameTextures())
+        {
+            text.Preload(second);
+        }
+
+        Assert.Null(cache[first.Key]);
+        Assert.Same(upload, cache[second.Key]);
+        Assert.NotNull(cache[stable.Key]);
+        PreparedSystemText regular = Line("MP");
+        text.Preload(regular);
+        text.BeginFrame();
+        Assert.Null(cache[second.Key]);
+        Assert.NotNull(cache[regular.Key]);
+        Assert.NotNull(cache[stable.Key]);
+    }
+
+    [Fact]
     public void ChangingTextReusesEvictedTextureOnlyAfterTheFrameAndReplacesThePixels()
     {
         using GpuTestDevice graphics = new();

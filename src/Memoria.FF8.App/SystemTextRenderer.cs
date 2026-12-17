@@ -12,16 +12,38 @@ internal sealed class SystemTextRenderer(GraphicsDevice device) : IDisposable
     private const int MaximumRecycledTextures = 8;
     private readonly Dictionary<(string Text, float Size, float Width, string Family, bool PreserveLineMetrics), Texture2D> cache = [];
     private readonly Queue<(string Text, float Size, float Width, string Family, bool PreserveLineMetrics)> order = [];
+    private readonly Queue<(string Text, float Size, float Width, string Family, bool PreserveLineMetrics)> frameOrder = [];
+    private bool useFrameTextures;
     private readonly List<Texture2D> recycled = [];
     private int recycledPixels;
     private XnaColor[] uploadPixels = [];
 
     public string FontFamily { get; set; } = SystemFontCatalog.DefaultFamily;
 
+    internal FrameTextures UseFrameTextures() => new(this);
+
+    internal readonly ref struct FrameTextures
+    {
+        private readonly SystemTextRenderer renderer;
+        private readonly bool previous;
+
+        internal FrameTextures(SystemTextRenderer renderer)
+        {
+            this.renderer = renderer;
+            previous = renderer.useFrameTextures;
+            renderer.useFrameTextures = true;
+        }
+
+        public void Dispose()
+        {
+            renderer.useFrameTextures = previous;
+        }
+    }
+
     public void BeginFrame()
     {
         // Evict only between frames. A texture still in the cache can be queued in the current sprite batch.
-        while (cache.Count > 512 && order.TryDequeue(out var oldest))
+        while (frameOrder.TryDequeue(out var oldest) || cache.Count > 512 && order.TryDequeue(out oldest))
         {
             if (!cache.Remove(oldest, out Texture2D? removed))
             {
@@ -70,7 +92,7 @@ internal sealed class SystemTextRenderer(GraphicsDevice device) : IDisposable
         _ = GetTexture(value, size, maximumWidth);
     }
 
-    internal HashSet<(string Text, float Size, float Width, string Family, bool PreserveLineMetrics)> CaptureTextureKeys() => new(cache.Keys);
+    internal HashSet<(string Text, float Size, float Width, string Family, bool PreserveLineMetrics)> CaptureTextureKeys() => new(order);
 
     internal void Preload(PreparedSystemText texture)
     {
@@ -93,7 +115,7 @@ internal sealed class SystemTextRenderer(GraphicsDevice device) : IDisposable
             throw;
         }
         cache.Add(key, texture);
-        order.Enqueue(key);
+        (useFrameTextures ? frameOrder : order).Enqueue(key);
         return texture;
     }
 
@@ -216,6 +238,7 @@ internal sealed class SystemTextRenderer(GraphicsDevice device) : IDisposable
         recycledPixels = 0;
         cache.Clear();
         order.Clear();
+        frameOrder.Clear();
         uploadPixels = [];
     }
 }
