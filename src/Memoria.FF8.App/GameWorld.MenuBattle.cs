@@ -31,12 +31,7 @@ internal sealed partial class GameWorld
         if (sourceScene == SceneKind.WorldMap)
         {
             WorldMapScene scene = worldScene!;
-            WorldState world = scene.State;
-            if (world.NativeFootRuntime is not { EntityType: 0 or 1 or 2 } || world.NativeScriptedRuntime is not null || world.NativeTrainRuntime is not null)
-            {
-                throw new NotSupportedException("World menu battle departure requires the normal foot resource and saved pose contract.");
-            }
-            NativeSavedWorldFootReturn receipt = NativeSavedWorldFootReturn.RecordBattleDeparture(world, checked((ushort)session.State.FieldId), WorldEntryVariables.Read(session.State).StoryWord, scene.PlaceId);
+            NativeSavedWorldFootReturn receipt = NativeSavedWorldFootReturn.RecordBattleDeparture(scene.State, checked((ushort)session.State.FieldId), WorldEntryVariables.Read(session.State).StoryWord, scene.PlaceId);
             session.RecordNativeMenuWorldBattleDeparture(occurrence, receipt);
         }
         Events.BeginNativeMenuBattle(action.Value, next.Encounter, sourceScene, sourceFrame, sourceHash, flags);

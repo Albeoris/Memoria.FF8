@@ -16,6 +16,7 @@ internal sealed class NativeFieldRegistrationMemory : IDisposable
     private readonly uint origin;
     private readonly int length;
     private const int PageLength = NativeBattleFileStagingWorkingOwner.PageLength;
+    private static readonly bool[] FullPageMask = Enumerable.Repeat(true, PageLength).ToArray();
     private static readonly NativeBattleStagingPage KnownZeroPage = NativeBattleStagingPage.FromOwnedSnapshot(new byte[PageLength], Enumerable.Repeat(true, PageLength).ToArray());
     private static readonly NativeBattleStagingPage UnknownZeroPage = NativeBattleStagingPage.FromOwnedSnapshot(new byte[PageLength], new bool[PageLength]);
     private readonly Dictionary<int, Page> pages = [];
@@ -26,8 +27,8 @@ internal sealed class NativeFieldRegistrationMemory : IDisposable
     {
         internal readonly int Length = length;
         internal NativeBattleStagingPage Content = content;
-        internal readonly bool[] Changed = new bool[length];
-        internal readonly bool[] Publish = new bool[length];
+        internal bool[]? Changed;
+        internal bool[]? Publish;
 
         internal NativeBattleWorkingMemory Writable()
         {
@@ -113,12 +114,12 @@ internal sealed class NativeFieldRegistrationMemory : IDisposable
             {
                 int index = first + offset;
                 int count = Math.Min(data.Length - offset, PageLength - index % PageLength);
-                if (pages.TryGetValue(index / PageLength, out Page? page))
+                if (pages.TryGetValue(index / PageLength, out Page? page) && page.Changed is { } changed)
                 {
                     page.Content.ReadWithKnownness(index % PageLength, currentBytes[..count], currentKnown[..count]);
                     for (int item = 0; item < count; item++)
                     {
-                        if (page.Changed[index % PageLength + item])
+                        if (changed[index % PageLength + item])
                         {
                             observed[offset + item] = currentKnown[item];
                             data[offset + item] = currentBytes[item];
@@ -174,9 +175,13 @@ internal sealed class NativeFieldRegistrationMemory : IDisposable
             return;
         }
         uint first = checked(origin + (uint)index);
-        foreach (uint address in producedPointers.Keys.Where(address => address < (ulong)first + (uint)count && (ulong)address + 4 > first).ToArray())
+        ulong end = (ulong)first + (uint)count;
+        foreach (uint address in producedPointers.Keys)
         {
-            producedPointers.Remove(address);
+            if (address < end && (ulong)address + 4 > first)
+            {
+                producedPointers.Remove(address);
+            }
         }
     }
 
@@ -412,7 +417,7 @@ internal sealed class NativeFieldRegistrationMemory : IDisposable
         RequireMutable();
         int index = Index(address, length);
         InvalidateProducedPointers(index, length);
-        Span<byte> bytes = stackalloc byte[PageLength];
+        Span<byte> bytes = stackalloc byte[Math.Min(length, PageLength)];
         bytes.Fill(value);
         for (int offset = 0; offset < length;)
         {
@@ -479,7 +484,16 @@ internal sealed class NativeFieldRegistrationMemory : IDisposable
         List<(int First, int End)> publish = [];
         foreach ((int number, Page page) in pages)
         {
-            for (int index = 0; index < page.Publish.Length;)
+            if (page.Publish is null)
+            {
+                continue;
+            }
+            if (ReferenceEquals(page.Publish, FullPageMask))
+            {
+                publish.Add((number * PageLength, number * PageLength + page.Length));
+                continue;
+            }
+            for (int index = 0; index < page.Length;)
             {
                 if (!page.Publish[index])
                 {
@@ -487,7 +501,7 @@ internal sealed class NativeFieldRegistrationMemory : IDisposable
                     continue;
                 }
                 int first = index++;
-                while (index < page.Publish.Length && page.Publish[index])
+                while (index < page.Length && page.Publish[index])
                 {
                     index++;
                 }
@@ -623,18 +637,21 @@ internal sealed class NativeFieldRegistrationMemory : IDisposable
             }
             else
             {
-                (byte[] bytes, bool[] known) = source.ReadSnapshot(address, count);
-                if (bytes.AsSpan().IndexOfAnyExcept((byte)0) < 0 && !known.AsSpan().Contains(false))
+                Span<byte> bytes = stackalloc byte[count];
+                Span<bool> known = stackalloc bool[count];
+                source.ReadWithKnownness(address, bytes, known);
+                bool zero = bytes.IndexOfAnyExcept((byte)0) < 0;
+                if (zero && !known.Contains(false))
                 {
                     content = KnownZeroPage;
                 }
-                else if (bytes.AsSpan().IndexOfAnyExcept((byte)0) < 0 && !known.AsSpan().Contains(true))
+                else if (zero && !known.Contains(true))
                 {
                     content = UnknownZeroPage;
                 }
                 else
                 {
-                    content = NativeBattleStagingPage.FromOwnedSnapshot(bytes, known);
+                    content = NativeBattleStagingPage.FromOwnedSnapshot(bytes.ToArray(), known.ToArray());
                 }
             }
             page = new(count, content);
@@ -671,10 +688,23 @@ internal sealed class NativeFieldRegistrationMemory : IDisposable
 
     private static void Mark(Page page, int offset, int length, bool changed)
     {
-        page.Publish.AsSpan(offset, length).Fill(true);
+        MarkRange(ref page.Publish);
         if (changed)
         {
-            page.Changed.AsSpan(offset, length).Fill(true);
+            MarkRange(ref page.Changed);
+        }
+
+        void MarkRange(ref bool[]? mask)
+        {
+            if (length == page.Length)
+            {
+                mask = FullPageMask;
+            }
+            else if (!ReferenceEquals(mask, FullPageMask))
+            {
+                mask ??= new bool[page.Length];
+                mask.AsSpan(offset, length).Fill(true);
+            }
         }
     }
 
@@ -771,6 +801,10 @@ internal sealed class NativeFieldRegistrationMemory : IDisposable
                 known[..take].Fill(true);
                 page.Writable().WriteWithKnownness(local, bytes[..take], known[..take]);
             }
+            else if (ReferenceEquals(page.Content, UnknownZeroPage) || take == page.Length && ReferenceEquals(page.Content, KnownZeroPage))
+            {
+                page.Content = UnknownZeroPage;
+            }
             else
             {
                 page.Writable().MarkUnknown(local, take);
@@ -787,7 +821,7 @@ internal sealed class NativeFieldRegistrationMemory : IDisposable
             int position = index + offset;
             int local = position % PageLength;
             int take = Math.Min(count - offset, PageLength - local);
-            if (pages.TryGetValue(position / PageLength, out Page? page) && page.Changed.AsSpan(local, take).Contains(true))
+            if (pages.TryGetValue(position / PageLength, out Page? page) && page.Changed is { } changed && changed.AsSpan(local, take).Contains(true))
             {
                 return true;
             }

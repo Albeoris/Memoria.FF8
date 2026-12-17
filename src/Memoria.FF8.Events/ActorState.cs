@@ -251,6 +251,10 @@ public sealed class ActorState
     public Vector3? LineStart { get; internal set; }
     [JsonInclude]
     public Vector3? LineEnd { get; internal set; }
+    // Multiple door scripts can prepare different destinations in the same callback.
+    [JsonInclude]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? PreparedFieldId { get; internal set; }
     [JsonInclude]
     public bool LineEnabled { get; internal set; } = true;
     [JsonInclude]

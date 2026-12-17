@@ -112,22 +112,30 @@ public sealed class NativeFootWorldReloadTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void BattleMode2ReloadKeepsItsDepartureAcrossCameraSavesAndColdRestore(bool legacy)
+    [InlineData(false, 159, 17, 0, 0)]
+    [InlineData(true, 159, 17, 0, 0)]
+    [InlineData(false, 750, 455, 8, 6)]
+    public void BattleMode2ReloadKeepsItsDepartureAcrossCameraSavesAndColdRestore(bool legacy, ushort field, ushort story, short spawn, short entity)
     {
         // Original-resource loader component; this does not reconstruct or claim a live battle journey.
-        GameSession initial = new(FirstEntry() with { FieldId = 159 });
+        GameState entry = FirstEntry();
+        if (entity == 6)
+        {
+            // Deling follows the mission briefing and car controls, which set world event flag 5.
+            entry = entry with { SavedWorld = entry.SavedWorld! with { WorldEventFlags116 = entry.SavedWorld.WorldEventFlags116!.WithOperand(0x0105) } };
+        }
+        GameSession initial = new(entry with { FieldId = field, WorldArrival = new WorldTransition(spawn, entity, -1), WorldEntryMemory = entry.WorldEntryMemory!.WriteBytes(256, 2, story) });
         using WorldMapScene first = new(initial, GameDirectory());
         first.Apply(new PlayerAction(PlayerActionKind.Move, Horizontal: 1, Frames: 2));
         WorldState departure = first.State;
-        NativeSavedWorldFootReturn receipt = NativeSavedWorldFootReturn.RecordBattleDeparture(departure, 159, 17, first.PlaceId);
+        NativeSavedWorldFootReturn receipt = NativeSavedWorldFootReturn.RecordBattleDeparture(departure, field, story, first.PlaceId);
         GameState input = initial.State with { World = null, DepartingWorldState = departure, SavedWorld = initial.State.SavedWorld!.WithFootReturn(receipt) };
         GameSession reloadedSession = new(input);
         using WorldMapScene reloaded = new(reloadedSession, GameDirectory(), battleReload: receipt);
         Assert.Equal((byte)3, receipt.WorldMode);
         Assert.Equal(input.WorldArrival, reloadedSession.State.WorldArrival);
         Assert.Equal(NativeFootWorldRuntimeState.BattleReloadRule, reloaded.State.NativeFootRuntime!.Rule);
+        Assert.Equal(entity, reloaded.State.NativeFootRuntime.EntityType);
         Assert.Equal((departure.X, departure.Z, departure.BodyYaw, departure.CameraYaw), (reloaded.State.X, reloaded.State.Z, reloaded.State.BodyYaw, reloaded.State.CameraYaw));
         Assert.Equal(0, reloaded.State.Frame);
         Assert.Equal(receipt, reloaded.State.NativeFootRuntime.BattleReload);
@@ -138,6 +146,11 @@ public sealed class NativeFootWorldReloadTests
 
         GameSession restoredSession = new(JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(reloadedSession.State))!);
         using WorldMapScene restored = new(restoredSession, GameDirectory());
+        Assert.Equal(reloaded.IsPresentationDeferred, restored.IsPresentationDeferred);
+        if (reloaded.IsPresentationDeferred)
+        {
+            Assert.Equal(reloaded.Apply(new(PlayerActionKind.Wait)), restored.Apply(new(PlayerActionKind.Wait)));
+        }
         Assert.Equal(reloaded.Render(320, 224), restored.Render(320, 224));
         Assert.Equal(reloaded.Apply(new(PlayerActionKind.Wait, Frames: 24)), restored.Apply(new(PlayerActionKind.Wait, Frames: 24)));
         PlayerAction camera = new(PlayerActionKind.Wait, WorldButtons: 2);

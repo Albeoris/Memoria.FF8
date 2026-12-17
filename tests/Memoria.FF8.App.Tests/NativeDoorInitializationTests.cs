@@ -11,6 +11,25 @@ namespace Memoria.FF8.App.Tests;
 public sealed class NativeDoorInitializationTests
 {
     [Theory]
+    [Trait("Category", "GameplayRegression")]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void Executed_door_preparation_is_a_proximity_hint_only_while_the_line_is_enabled(bool shortForm, bool enabled)
+    {
+        (Jsm.Opcode, int)[] request = shortForm
+            ? [(Jsm.Opcode.PSHN_L, 150), (Jsm.Opcode.PREMAPJUMP2, 0)]
+            : [(Jsm.Opcode.PSHN_L, 150), (Jsm.Opcode.PSHN_L, 10), (Jsm.Opcode.PSHN_L, 20), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PREMAPJUMP, 0)];
+        EventEngine engine = Engine(DoorProgram([.. Line(), .. request, (enabled ? Jsm.Opcode.LINEON : Jsm.Opcode.LINEOFF, 0)], []));
+        engine.Step();
+        Assert.Equal(150, engine.Scene.PreparedField);
+        Assert.Equal(150, engine.Actors[0].PreparedFieldId);
+        Assert.Equal(enabled ? 150 : (int?)null, GameWorld.SelectNearbyGateway(999, Vector3.Zero, [], engine.Actors));
+        Assert.Null(GameWorld.SelectNearbyGateway(999, new Vector3(3000, 0, 0), [], engine.Actors));
+        Assert.Equal(999, engine.FieldId);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(5)]

@@ -60,6 +60,7 @@ internal sealed partial class GameWorld
 
     private void CompleteBattle(BattleSession active, IReadOnlyDictionary<int, int>? guardianForceLearning = null)
     {
+        using DiagnosticHostPhaseTiming.Scope timing = HostPhaseTiming?.Measure(DiagnosticHostPhase.BattleReturn) ?? default;
         BattleEncounterOccurrence occurrence = session.State.PendingBattleEncounter ?? throw new InvalidOperationException("A live battle has no owned encounter occurrence.");
         RequireNativeBattleReturnBranch(occurrence.SourceScene, occurrence.ScriptedOwner is not null);
         PublishBattleSnapshot(active);
@@ -131,6 +132,7 @@ internal sealed partial class GameWorld
         FieldAssets? reloadedField = null;
         if (occurrence.SourceScene == SceneKind.Field)
         {
+            using DiagnosticHostPhaseTiming.Scope registrationTiming = HostPhaseTiming?.Measure(DiagnosticHostPhase.BattleFieldRegistration) ?? default;
             FieldAssets currentField = Field ?? throw new NotSupportedException("Native kind3 requires its current original field resources.");
             NativeBattleRetainedMemory retained = session.State.NativeBattleMemory ?? throw new NotSupportedException("Native kind3 requires its actual retained battle process memory.");
             registration = Events.ExecuteNativeBattleFieldResourceReload(currentField.NativeRegistration ?? throw new NotSupportedException("Native kind3 requires the current original field ONE/MCH registration inputs."), active.NativeResult ?? throw new InvalidOperationException("Active battle has no native return result."), retained, result.NativeCrtRandomAfter);

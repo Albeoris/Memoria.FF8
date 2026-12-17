@@ -91,6 +91,15 @@ public sealed partial class EventEngine
         return true;
     }
 
+    private static int? ResolveWorldMusicEntity(WorldTransition packet, bool battleReturn, byte? battleEntityType)
+    {
+        if (!battleReturn)
+        {
+            return unchecked((sbyte)packet.Mode);
+        }
+        return battleEntityType is byte entity && NativeWorldEntityTypes.IsSupportedFoot(entity) ? entity : null;
+    }
+
     public Action PrepareWorldMusic(WorldTransition packet, Func<byte, NativeWorldMusicResource> resolveResource, Func<int, NativeWorldMusicResource>? resolveFileResource = null, NativeBattleMusicProcessState? battleReturn = null, byte? battleEntityType = null)
     {
         ArgumentNullException.ThrowIfNull(packet);
@@ -116,7 +125,7 @@ public sealed partial class EventEngine
         NativeWorldMusicResource? resource = null;
         byte? music = prior;
         byte nextBank = bank;
-        int entity = mode2 ? battleEntityType is <= 2 ? battleEntityType.Value : throw new NotSupportedException("World battle music requires its actual normal-foot entity byte.") : unchecked((sbyte)packet.Mode);
+        int entity = ResolveWorldMusicEntity(packet, mode2, battleEntityType) ?? throw new NotSupportedException("World battle music requires its actual normal-foot entity byte.");
         void PrepareFile(int currentMusic)
         {
             int index = PendingWorldMusicSelection(entity, selection.Music, unchecked((byte)currentMusic));
@@ -303,7 +312,7 @@ public sealed partial class EventEngine
         }
         bool play = load.Operation == NativeWorldMusicOperation.Play;
         bool mode2 = load.LoaderMode == 2;
-        int entity = mode2 ? load.BattleEntityType is <= 2 ? load.BattleEntityType.Value : throw new InvalidDataException("World battle music lost its actual normal-foot entity byte.") : unchecked((sbyte)load.Packet.Mode);
+        int entity = ResolveWorldMusicEntity(load.Packet, mode2, load.BattleEntityType) ?? throw new InvalidDataException("World battle music lost its actual normal-foot entity byte.");
         bool ordinary = unchecked((uint)entity) < 10 || entity == 48;
         byte? expectedMusic = load.RequestedMusic == 24 ? (byte)24 : load.RequestedMusic == 41 && entity is not (49 or 50) || ordinary && load.RequestedMusic is 81 or 89 ? (byte)41 : null;
         bool file = load.Resource?.File is { };

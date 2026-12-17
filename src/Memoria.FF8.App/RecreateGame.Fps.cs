@@ -55,7 +55,7 @@ internal sealed partial class RecreateGame
             DiagnosticHostFramePhases? sampled = diagnosticHostPhaseTiming.Enabled ? CompleteHostPresentationPhases() : null;
             if (sampled is { } recordedPhases)
             {
-                performanceTrace.Presented("Battle", recorded.SourceField, recorded.Encounter, presentBegin, presentEnd, pacing, recordedPhases);
+                performanceTrace.Presented("Battle", recorded.SourceField, recorded.Encounter, presentBegin, presentEnd, pacing, recordedPhases, recorded.TraceContext);
                 frameCosts?.Presented(presentEnd, recordedPhases, recorded.SourceScene, recorded.SourceField, null, recorded.Encounter, frame.Phase.Earlier);
             }
             PresentedFrameObserver?.Invoke(presentBegin, presentEnd, pacing, sampled);
@@ -78,7 +78,7 @@ internal sealed partial class RecreateGame
             BattleSession? battle = InFf7 ? null : ActiveBattle;
             string scene = PerformanceTraceScene();
             int? fieldId = scene == "Field" ? session.State.FieldId : null;
-            performanceTrace.Presented(scene, fieldId, battle?.EncounterId, presentBegin, presentEnd, pacer, framePhases);
+            performanceTrace.Presented(scene, fieldId, battle?.EncounterId, presentBegin, presentEnd, pacer, framePhases, BattleTraceContext.Capture(battle));
         }
         CollectAfterBattleEntryPresent();
         PresentedFrameObserver?.Invoke(presentBegin, presentEnd, pacer, phases);

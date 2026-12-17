@@ -4,9 +4,9 @@ namespace Memoria.FF8;
 
 internal sealed partial class WorldMapScene
 {
-    private NativeWorldSalaryState StageWorldEventBattle(WorldState accepted, NativeWorldSalaryState salary, ushort formation)
+    internal NativeWorldSalaryState StageWorldEventBattle(WorldState accepted, NativeWorldSalaryState salary, ushort formation)
     {
-        if (accepted.NativeFootRuntime is not { EntityType: 0 or 1 or 2 } || accepted.NativeScriptedRuntime is not null || accepted.NativeTrainRuntime is not null || formation >= 1024)
+        if (!NativeSavedWorldFootReturn.CanRecordBattleDeparture(accepted) || formation >= 1024)
         {
             throw new NotSupportedException("The world event battle requires an original formation and the implemented mode 3 foot return.");
         }

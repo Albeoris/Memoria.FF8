@@ -483,10 +483,17 @@ public static partial class NativeFieldRegistrationMachine
             int first = raw & 0x7FFF;
             int last = BinaryPrimitives.ReadUInt16LittleEndian(program.Slice(table + index * 2 + 2, 2)) & 0x7FFF;
             memory.Write16(tableAddress + (uint)index * 2, checked((ushort)copied));
-            for (int count = Math.Max(1, last - first); count > 0; count--)
+            int count = Math.Max(1, last - first);
+            uint source = checked(ProgramSource + (uint)code + (uint)first * 4);
+            uint destination = checked(operations + (uint)copied * 4);
+            // Copy each admitted script as a range. A forward overlap must still observe
+            // earlier DWORD stores, so no batch can extend past its first destination.
+            int batch = destination > source && destination - source < count * 4 ? Math.Max(1, (int)(destination - source) / 4) : count;
+            for (int offset = 0; offset < count; offset += batch)
             {
-                memory.Copy(checked(ProgramSource + (uint)code + (uint)first++ * 4), checked(operations + (uint)copied++ * 4), 4);
+                memory.Copy(checked(source + (uint)offset * 4), checked(destination + (uint)offset * 4), Math.Min(batch, count - offset) * 4);
             }
+            copied = checked(copied + count);
         }
         memory.Write32(0x1D9D0E4, tableAddress);
         memory.Write32(0x1D9CF50, operations);

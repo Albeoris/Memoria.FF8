@@ -914,6 +914,7 @@ public sealed partial class EventEngine
             case Jsm.Opcode.PREMAPJUMP2:
                 args = Pop(fiber, 1);
                 Scene.PreparedField = args[0];
+                actor.PreparedFieldId = args[0];
                 break;
             case Jsm.Opcode.MAPJUMPO:
                 args = Pop(fiber, 2);
@@ -1245,6 +1246,7 @@ public sealed partial class EventEngine
             case Jsm.Opcode.PREMAPJUMP:
                 args = Pop(fiber, 4);
                 Scene.PreparedField = args[0];
+                actor.PreparedFieldId = args[0];
                 break;
             case Jsm.Opcode.BATTLE:
                 args = ExecuteMinimalBattle(fiber);

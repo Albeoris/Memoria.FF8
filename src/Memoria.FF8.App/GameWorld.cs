@@ -311,6 +311,11 @@ internal sealed partial class GameWorld : IDisposable
         {
             return state with { WorldEventState = Events.CaptureWorldEventState() };
         }
+        if (state.Scene == SceneKind.Field && state.DepartingFieldState is null && Field is not null && Events.NextTrigger.Kind == PlayerTriggerKind.FieldTransition)
+        {
+            // Until the destination is allocated the outgoing VM still owns the completed callback.
+            return state with { DepartingFieldState = Events.Capture() };
+        }
         if (state.Scene is SceneKind.Field or SceneKind.Movie && HasCurrentFieldAllocation || state.Scene == SceneKind.WorldMap && HasSuspendedWorldField || battle is not null && Events.PendingMenuBattle is not null || tutorial is not null)
         {
             // Suspended exploration publishes its current shared owners and battle callbacks only for persistence.
@@ -396,6 +401,7 @@ internal sealed partial class GameWorld : IDisposable
 
     internal DiagnosticHostPhaseTiming? HostPhaseTiming { get; set; }
     internal EventEngine.PreparedFieldRestore? PendingFieldRestore { get; set; }
+    internal bool DeferFieldDepartureCapture { get; set; }
 
     public WorldMapScene? WorldScene => worldScene;
     public DialogueState? CurrentDialogue => session.State.Scene == SceneKind.WorldMap ? worldScene?.CurrentDialogue : Events.CurrentDialogue;
@@ -497,6 +503,7 @@ internal sealed partial class GameWorld : IDisposable
             }
         }
         PreparedGateway? prepared = TakeGatewayPreparation(fieldId, arrival, snapshot is not null);
+        HostPhaseTiming?.RecordFieldPreparation(prepared is not null);
         IDisposable lease = assets.PinField(fieldId, prepared?.Field, out FieldAssets next);
         try
         {
@@ -832,8 +839,14 @@ internal sealed partial class GameWorld : IDisposable
     {
         if (Events.FieldId != session.State.FieldId || Events.NextTrigger.Kind == PlayerTriggerKind.FieldTransition || session.State.Scene == SceneKind.WorldMap)
         {
+            using DiagnosticHostPhaseTiming.Scope departure = HostPhaseTiming?.Measure(DiagnosticHostPhase.FieldDeparture) ?? default;
             Events.RestoreWorldPartySelection();
-            session.SetDepartingFieldState(Events.Capture());
+            // Diagnostic action callers consume the intermediate checkpoint directly. The player
+            // continues on this same VM and only needs its serialized form if a save intervenes.
+            if (!DeferFieldDepartureCapture || session.State.Scene != SceneKind.Field)
+            {
+                session.SetDepartingFieldState(Events.Capture());
+            }
             pendingWorldDepartureCapture = false;
             return result;
         }

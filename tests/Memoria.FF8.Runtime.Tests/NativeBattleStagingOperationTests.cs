@@ -95,6 +95,10 @@ public sealed class NativeBattleStagingOperationTests
     public void Rollback_diagnostic_failure_finishes_every_page_metadata_and_ambient_operation()
     {
         NativeBattleFileStaging staging = NativeBattleFileStaging.FromColdProcess();
+        // Make both pages writable before the checkpoint so rollback copies bytes back.
+        // Pages first created by the operation are discarded by restoring their mappings.
+        staging.WriteUInt32(Address, 0);
+        staging.WriteUInt32(Address + 0x20000, 0);
         uint originalBase = staging.BaseAddress;
         using NativeBattleTaskOperation operation = new([]);
         operation.AdmitStaging(staging);

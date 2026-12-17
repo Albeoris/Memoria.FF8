@@ -150,6 +150,11 @@ public sealed partial class GameAssets
             if (entry.Pins == 0)
             {
                 lastUnpinnedField = entry;
+                // A room was in use until its last lease ended, even if another field
+                // was inspected while that room was pinned.
+                LinkedListNode<CachedField> node = fields[entry.Field.Id];
+                recentFields.Remove(node);
+                recentFields.AddLast(node);
             }
             TrimFieldCache();
         }

@@ -7,6 +7,32 @@ public sealed class NativeBattleFileStagingSinglePageUnknownTests
     private const uint Address = 0x3000000;
     private const int PageLength = 4096;
 
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void Replacing_a_borrowed_page_uses_page_undo_for_the_initial_write_and_preserves_nested_rollback()
+    {
+        ImmutableArray<byte> bytes = Enumerable.Repeat((byte)0x39, PageLength).ToImmutableArray();
+        NativeBattleFileStaging staging = NativeBattleFileStaging.Unknown().BindResource(Address, bytes);
+        NativeBattleFileStagingWorkingOwner owner = staging.WorkingOwner;
+        owner.BeginCheckpoint();
+        staging.MarkUnknown(Address, PageLength);
+        var pages = owner.EnumeratePages();
+        Assert.True(pages.MoveNext());
+        Assert.Equal(0, pages.Current.Value.Working!.JournalEntryCount);
+        Assert.False(pages.MoveNext());
+        Assert.Equal(0x39, staging.ReadSnapshot(Address, 1).Data[0]);
+
+        owner.BeginNestedCheckpoint();
+        staging.WriteByte(Address, 0x7E);
+        Assert.Equal(0x7E, staging.ReadByte(Address));
+        owner.RollbackNestedCheckpoint();
+        Assert.Throws<NotSupportedException>(() => staging.ReadByte(Address));
+        Assert.Equal(0x39, staging.ReadSnapshot(Address, 1).Data[0]);
+        owner.RollbackCheckpoint();
+        Assert.Equal(0, staging.MaterializedPageCount);
+        Assert.Equal(bytes, staging.Read(Address, PageLength));
+    }
+
     [Theory]
     [InlineData(3, 2)]
     [InlineData(4092, 4)]

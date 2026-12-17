@@ -135,7 +135,7 @@ public sealed class BattlePerformanceTraceHostTests
                         {
                             Assert.Fail($"Encounter {encounter} ended with {battle.Outcome} after {battle.Presentation.Graphics.Callback - initialCallback} callbacks inside the measurement window.");
                         }
-                        Assert.True(duration.Elapsed < TimeSpan.FromSeconds(90), "The benchmark could not reach the requested native callback or display frame boundary.");
+                        Assert.True(duration.Elapsed < TimeSpan.FromSeconds(Math.Max(90, minimumCallbacks / 8)), "The benchmark could not reach the requested native callback or display frame boundary.");
                         Frame();
                     }
                 }
@@ -300,7 +300,7 @@ public sealed class BattlePerformanceTraceHostTests
 
         Assert.True(battleRows.Length >= 24, $"Expected at least 24 encounter {encounter} frames, found {battleRows.Length}.");
         Assert.Contains(battleRows, row => ReadNumber(row, "scene_render_ms") > 0);
-        Assert.Contains(battleRows, row => ReadNumber(row, "battle_callbacks") > 0 && ReadNumber(row, "battle_models_ms") > 0);
+        Assert.Contains(battleRows, row => ReadNumber(row, "battle_callbacks") > 0 && ReadNumber(row, "battle_models_ms") > 0 && ReadNumber(row, "battle_models_bytes") > 0);
         string[][] stageRows = battleRows.Where(row => row[columns["battle_stage_id"]] == stage.ToString(CultureInfo.InvariantCulture)).ToArray();
         Assert.NotEmpty(stageRows);
         Assert.Contains(stageRows, row => row[columns["battle_render_path"]] is "Replay" or "Interpolated" && ReadNumber(row, "battle_raster_submit_ms") > 0 && ReadNumber(row, "battle_gpu_draws") > 0);

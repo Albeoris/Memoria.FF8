@@ -8,6 +8,57 @@ public sealed class NativeBattleBodyBoneMatricesTests
 {
     private static readonly NativeBattleActionMatrix Basis = new([0, 0, 4096, 0, 4096, 0, -4096, 0, 0], 1000, -2000, 3000, 4096);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "GameplayRegression")]
+    public void Local_rig_construction_allocates_only_the_published_rotations_and_matrix_tables(bool scaled)
+    {
+        const int count = 64;
+        const int iterations = 32;
+        NativeBattlePoseSource source = Source(count);
+        NativeBattleDecodedPose pose = Model(count).SequenceState!.DecodedPose! with { HasScale = scaled };
+        ImmutableArray<NativeBattleActionMatrix> first = NativeBattlePoseMatrices.StageBoneMatrices(source, pose);
+        ImmutableArray<NativeBattleActionMatrix> latest = default;
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int iteration = 0; iteration < iterations; iteration++)
+        {
+            latest = NativeBattlePoseMatrices.StageBoneMatrices(source, pose);
+        }
+        long bytes = (GC.GetAllocatedBytesForCurrentThread() - start) / iterations;
+        TestContext.Current.TestOutputHelper?.WriteLine($"Allocated {bytes} bytes per {count}-bone publication with scaling {scaled}.");
+        // Per bone, allow the final rotation and action matrix, their array slot and the private matrix row.
+        Assert.InRange(bytes, 0, 128L * count + 256);
+        EqualMatrices(first, latest);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "GameplayRegression")]
+    public void Rig_publication_preserves_signed_rotations_and_sibling_transforms(bool scaled)
+    {
+        ImmutableArray<NativeBattleRigBone> rig = [new(-1, -412), new(0, 37), new(1, 200), new(0, 91)];
+        NativeBattleDecodedPose pose = new(new(25000, -119, 308), [
+            new(new(37, -88, 194), new(1024, 1152, 941)),
+            new(new(-511, 794, -172), new(1256, 768, 1024)),
+            new(new(1024, 37, 0), new(1402, -241, 2095)),
+            new(new(716, -1451, 452), new(511, 621, 736))], scaled);
+        ImmutableArray<NativeBattleActionMatrix> matrices = NativeBattlePoseMatrices.RigBoneMatrices(3579, rig, pose);
+        ImmutableArray<NativeBattleActionMatrix> expected = scaled
+            ? [
+                new([3382, -1201, -443, 1047, 3841, -187, 519, 56, 3253], 349511, -1664, 4305, 4096),
+                new([2839, -1989, 1265, 87, 1566, 2810, -3347, -1647, 1145], 349556, -1645, 3978, 4096),
+                new([3749, -300, 4430, -172, -608, -3491, -4692, -217, 3667], 349567, -1620, 3988, 4096),
+                new([-1771, -307, -91, -12, 832, -2221, 234, -2275, -802], 349556, -1645, 3978, 4096)]
+            : [
+                new([3382, -1067, -481, 1047, 3415, -203, 519, 50, 3540], 349511, -1664, 4305, 4096),
+                new([2315, -2357, 1377, 71, 1857, 3058, -2728, -1951, 1246], 349559, -1644, 3949, 4096),
+                new([2233, 1506, 2357, -102, 3057, -1857, -2794, 1089, 1951], 349571, -1616, 3960, 4096),
+                new([-3547, -449, -137, -23, 1221, -3362, 469, -3334, -1213], 349559, -1644, 3949, 4096)];
+        EqualMatrices(expected, matrices);
+    }
+
     [Fact]
     public void Actual_local_producer_then_composition_then_same_pose_publication_restores_local_values()
     {

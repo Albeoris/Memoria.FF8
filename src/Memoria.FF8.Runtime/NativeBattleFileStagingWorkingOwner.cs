@@ -519,7 +519,12 @@ internal sealed partial class NativeBattleFileStagingWorkingOwner
             page = new(page.Materialize());
             SetPage(address, page);
         }
-        EnlistPage(page.Working!);
+        else
+        {
+            // SetPage already journals the old mapping for a newly allocated or materialized
+            // page. Only an in-place write needs a byte journal for the current checkpoints.
+            EnlistPage(page.Working);
+        }
         return page.Working!;
     }
 

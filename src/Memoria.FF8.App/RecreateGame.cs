@@ -858,7 +858,8 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     private void ConfigureWorldPresentation(GameWorld next)
     {
-        next.HostPhaseTiming = frameCosts is null ? null : diagnosticHostPhaseTiming;
+        next.DeferFieldDepartureCapture = true;
+        next.HostPhaseTiming = diagnosticHostPhaseTiming;
         next.ConfigureMovementSpeeds(uiPreferences.FieldMovementSpeedPercent, uiPreferences.WorldMovementSpeedPercent);
         fieldAudio?.Attach(next.Events);
         drawPointNoticeSeconds = 0;

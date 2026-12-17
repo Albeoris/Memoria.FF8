@@ -78,6 +78,16 @@ public static class ErrorReport
             ## Reading the CSV
             Each row is one interval between displayed frames. Host timings are wall clock milliseconds. Scene render is included in draw. Battle replay includes texture processing and raster work. Raster submission includes texture uploads and can also occur inside raster end. These columns overlap.
 
+            `process_allocated_bytes` estimates managed allocations across all threads in the interval, including the game thread and tracing itself. The counter updates in batches. Native and GPU allocations are excluded.
+
+            Field and scene byte counters measure allocations on the game thread. Native battle phases include measured callbacks on the worker, whose total is also reported separately. Nested phases overlap. Battle registration is included in battle return, even on a row labeled Field. A prepared field count means a completed gateway preparation was consumed. Unprepared entries can still reuse cached resources.
+            Battle context describes the latest published state. Callback, ability number, action ID, queued command, graphic magic ID and requested effect can be empty. Recorded or interpolated frames can display an earlier state.
+            Game thread cycles cover the interval between samples on Windows. The process working set is sampled approximately once a second and when collection counts or pause time change. This measures resident process memory, including shared pages. A blank sample is unavailable or was not requested.
+
+            `gc_pause_ms` is the change in total GC pause time. The `gc0_total`, `gc1_total` and `gc2_total` counters are cumulative. A populated `gc_index` identifies a newly observed completed collection. When several complete together, the trace shows one, preferring a blocking full collection, then a background collection, then a younger collection. Background completion can appear on a later row with a lower index. Blank details mean no new sample was observed.
+
+            The two pause columns describe the sampled collection across its lifetime and can span multiple frame intervals. Heap size includes fragmentation. Live bytes estimate the occupied portion after collection. LOH and POH are the large and pinned object heaps. Pinned object count is separate from POH size. Committed bytes refer to managed heap memory. Memory load and the high-load threshold are the runtime's view of system memory pressure.
+
             Battle rows identify the rendered arena and target size, whether the image was reused, and report draw, upload and framebuffer readback counts and sizes. Texture cache bytes and budget refer to retained GPU textures. Texture timings isolate native decoding, model texture replacement and effect texture replacement. Render-thread cycles, where available, measure CPU work during the battle renderer call.
 
             Battle GPU timestamp columns such as `battle_gpu_source_frame` are retained for CSV compatibility. The current graphics backends report these measurements as unsupported.

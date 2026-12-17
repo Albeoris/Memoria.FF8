@@ -103,8 +103,18 @@ public sealed record NativeSavedWorldFootReturn
         return Create(world, lastFieldId, storyWord, mapLocationId, world.NativeFootRuntime?.AnimationVariant, world.NativeFootRuntime?.MapDisplayMode, world.NativeFootRuntime?.EntityType ?? throw new NotSupportedException("Native foot departure requires its executed world-entry entity type."));
     }
 
+    public static bool CanRecordBattleDeparture(WorldState world)
+    {
+        return world.NativeFootRuntime is { } foot && NativeWorldEntityTypes.IsSupportedFoot(foot.EntityType) && world.NativeScriptedRuntime is null && world.NativeTrainRuntime is null && world.NativeChocoboRuntime is null;
+    }
+
     public static NativeSavedWorldFootReturn RecordBattleDeparture(WorldState world, ushort lastFieldId, ushort storyWord, short mapLocationId)
     {
+        ArgumentNullException.ThrowIfNull(world);
+        if (!CanRecordBattleDeparture(world))
+        {
+            throw new NotSupportedException("World combat departure requires an ordinary supported foot actor.");
+        }
         NativeSavedWorldFootReturn saved = RecordFootDeparture(world, lastFieldId, storyWord, mapLocationId);
         //549E80 mode3 preserves the same foot writes; only mode1 clears a selected vehicle slot.
         return saved with { Rule = BattleSaveRule, WorldMode = 3 };

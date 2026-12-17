@@ -5,6 +5,35 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeFootWorldReturnTests
 {
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(6)]
+    [Trait("Category", "GameplayRegression")]
+    public void BattleDeparturePreservesEachSupportedFootOwner(byte entity)
+    {
+        NativeFootWorldRuntimeState foot = NativeFootWorldRuntimeState.CreateFirstNormalLoad(NativeSavedWorldState.CreateNewGame(), entity);
+        WorldState world = World() with { NativeFootRuntime = foot };
+        NativeSavedWorldFootReturn receipt = NativeSavedWorldFootReturn.RecordBattleDeparture(world, 750, 455, 1);
+        Assert.Equal(3, receipt.WorldMode);
+        Assert.Equal(entity, receipt.EntityType105);
+        Assert.Equal(world.Frame, receipt.SourceWorldFrame);
+        NativeFootWorldRuntimeState returned = NativeFootWorldRuntimeState.CreateBattleReload(receipt);
+        Assert.Equal(entity, returned.EntityType);
+        Assert.Equal(receipt, returned.BattleReload);
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void BattleDepartureRejectsAnUnimplementedFootOwner()
+    {
+        WorldState world = World();
+        NativeFootWorldRuntimeState unsupported = world.NativeFootRuntime! with { EntityType = 3 };
+        Assert.Throws<NotSupportedException>(() => NativeSavedWorldFootReturn.RecordBattleDeparture(world with { NativeFootRuntime = unsupported }, 750, 455, 1));
+        Assert.Throws<NotSupportedException>(() => NativeSavedWorldFootReturn.RecordBattleDeparture(world with { NativeFootRuntime = null }, 750, 455, 1));
+    }
+
     [Fact]
     public void World_load_uses_departing_VM_and_validates_its_frozen_timer_against_elapsed_world_callbacks()
     {

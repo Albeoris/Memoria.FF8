@@ -70,6 +70,44 @@ internal sealed partial class RecreateGame
         }
     }
 
+    internal static object? CaptureWorldIncident(GameState state)
+    {
+        if (state.Scene != SceneKind.WorldMap)
+        {
+            return null;
+        }
+        ushort? story;
+        try
+        {
+            story = state.WorldEntryMemory?.StoryWord;
+        }
+        catch (InvalidDataException)
+        {
+            // A damaged story bank must not prevent collection of the original fault.
+            story = null;
+        }
+        WorldState? map = state.World;
+        RandomEncounterRequest? request = state.RandomEncounters?.Pending is { Scene: SceneKind.WorldMap } pending ? pending : null;
+        BattleEncounterOccurrence? occurrence = state.PendingBattleEncounter is { SourceScene: SceneKind.WorldMap } battle ? battle : null;
+        return new
+        {
+            StoryWord = story,
+            EntryIndex = state.WorldArrival?.EntryIndex,
+            EntryMode = state.WorldArrival?.Mode,
+            EntryExtra = state.WorldArrival?.Extra,
+            FootEntityType = map?.NativeFootRuntime?.EntityType,
+            CarEntityType = map?.NativeCarRuntime?.EntityType,
+            HasScriptedRuntime = map?.NativeScriptedRuntime is not null,
+            HasTrainRuntime = map?.NativeTrainRuntime is not null,
+            HasChocoboRuntime = map?.NativeChocoboRuntime is not null,
+            X = map?.X,
+            Z = map?.Z,
+            GroundType = map?.GroundType,
+            EncounterFormation = request?.Formation ?? occurrence?.Formation,
+            EncounterFrame = request?.Frame ?? occurrence?.SourceFrame
+        };
+    }
+
     private void CaptureErrorIncident(Exception exception, string subsystem, bool force = false)
     {
         if (exception is OperationCanceledException || !force && errorIncident is not null && error is not null)
@@ -91,6 +129,7 @@ internal sealed partial class RecreateGame
                 LastFault = events?.LastFault, Transition = events?.NextTrigger.Kind.ToString(),
                 EventRandom = session.State.EventRandom, MenuRandom = session.State.MenuRandom,
                 WorldFrame = session.State.World?.Frame,
+                World = CaptureWorldIncident(session.State),
                 Battle = battle is null ? null : new { battle.EncounterId, battle.Name, battle.Frame, Outcome = battle.Outcome.ToString(), LastInput = lastReportBattleInput, Combatants = battle.Combatants.Select(actor => new { actor.Id, actor.IsPlayer, actor.CurrentHp, actor.IsActive, actor.NativeCombatantFlags }).ToArray(), ActiveAction = battle.ActiveAction, PendingActions = battle.QueuedActions.Take(32).ToArray() },
                 MenuOpen = gameMenus?.IsOpen, SaveMenuOpen = saveMenu.IsOpen, StartupStage = startup.Stage.ToString(),
                 CompletedTimingSample = metrics.Latest,

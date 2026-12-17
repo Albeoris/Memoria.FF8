@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
@@ -141,7 +142,7 @@ public sealed partial class BattlePresentationProcess
             {
                 model = graphics.ActorModels.Get(actor);
                 graphics = graphics with { ActorModels = graphics.ActorModels.Set(actor, model with { Flags0 = (ushort)(model.Flags0 | 4) }) };
-                graphics = DrawNativeBreak117Body(graphics, actor, NativeBattleBreak117Body.StoneLevel(age - 24), NativeEffectMemory!.Arena!.Read(buffer + 0x5CF0, 512).ToImmutableArray(), NativeBattlePilotVisualLifetimes.Identity(117, task) with { ModelOwner = actor });
+                graphics = DrawNativeBreak117Body(graphics, actor, NativeBattleBreak117Body.StoneLevel(age - 24), ImmutableCollectionsMarshal.AsImmutableArray(NativeEffectMemory!.Arena!.Read(buffer + 0x5CF0, 512)), NativeBattlePilotVisualLifetimes.Identity(117, task) with { ModelOwner = actor });
             }
             if (age == 0)
             {
@@ -251,14 +252,14 @@ public sealed partial class BattlePresentationProcess
                     {
                         throw new InvalidDataException("Native Break exceeds its original64-vertex morph scratch.");
                     }
-                    selected = NativeBattleGfMorphGeometry.Morph701390(source.Data, geometry, node.Word40, node.Word42, node.Scalar38, NativeEffectMemory!.Arena!.Read(buffer + 0x4AF0, 512).ToImmutableArray());
+                    selected = NativeBattleGfMorphGeometry.Morph701390(source.Data, geometry, node.Word40, node.Word42, node.Scalar38, ImmutableCollectionsMarshal.AsImmutableArray(NativeEffectMemory!.Arena!.Read(buffer + 0x4AF0, 512)));
                     NativeEffectMemory = NativeEffectMemory! with { Arena = NativeEffectMemory.Arena!.Write(buffer + 0x4AF0, selected.AsSpan()) };
                     selected = selected.Slice(0, count * 8);
                 }
                 NativeBattleActionMatrix matrix = NativeBattleBreak117Geometry.Compose(node, anchor, scale, view, effectCamera);
                 if (node.NodeIndex <= 27 && frame < 50)
                 {
-                    NativeBattleBreak117CutResult drawn = NativeBattleBreak117Cut.Draw(source.Data, geometry, selected, matrix, projection, -(node.Vector8.Y / 2), NativeEffectMemory!.Arena!.Read(buffer + 0x4CF0, 4096).ToImmutableArray(), identity with { Primitive = node.ResourceOffset });
+                    NativeBattleBreak117CutResult drawn = NativeBattleBreak117Cut.DrawFromArena(source.Data, geometry, selected, matrix, projection, -(node.Vector8.Y / 2), NativeEffectMemory!.Arena!, buffer + 0x4CF0, identity with { Primitive = node.ResourceOffset });
                     NativeEffectMemory = NativeEffectMemory! with { Arena = NativeEffectMemory.Arena!.Write(buffer + 0x4CF0, drawn.Projected.AsSpan()) };
                     Append(drawn.Packets);
                 }

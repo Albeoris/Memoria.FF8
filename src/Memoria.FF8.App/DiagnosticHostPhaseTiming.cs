@@ -17,6 +17,9 @@ internal enum DiagnosticHostPhase
     AutoPlayBattleAdmissionForeground,
     AutoPlayAdvance,
     FieldAllocation,
+    FieldDeparture,
+    BattleReturn,
+    BattleFieldRegistration,
     WorldDeparturePreparation,
     WorldArrivalPreparation,
     HostContinuations,
@@ -37,6 +40,18 @@ internal readonly record struct DiagnosticHostFramePhases(long Update, long Batt
     internal long AutoPlayBattleAdmissionForeground { get; init; }
     internal long AutoPlayAdvance { get; init; }
     internal long FieldAllocation { get; init; }
+    internal long FieldDeparture { get; init; }
+    internal long BattleReturn { get; init; }
+    internal long BattleFieldRegistration { get; init; }
+    internal long FieldAllocationBytes { get; init; }
+    internal long FieldDepartureBytes { get; init; }
+    internal long BattleReturnBytes { get; init; }
+    internal long BattleFieldRegistrationBytes { get; init; }
+    internal long SceneUpdateBytes { get; init; }
+    internal long SceneRenderBytes { get; init; }
+    internal int PreparedFields { get; init; }
+    internal int ColdFields { get; init; }
+    internal DiagnosticNativeFramePhases NativeAllocations { get; init; }
     internal long WorldDeparturePreparation { get; init; }
     internal long WorldArrivalPreparation { get; init; }
     internal long HostContinuations { get; init; }
@@ -151,9 +166,19 @@ internal sealed class DiagnosticHostPhaseTiming(bool enabled, bool nativeCpuCycl
     internal bool RecordsNativeCpuCycles => readCycles is not null;
     bool INativeBattlePhaseTimingSink.DetailEnabled => readCycles is not null;
 
+    private long? nativeAllocationStart;
+
+    internal void RecordFieldPreparation(bool prepared)
+    {
+        if (CaptureEnabled)
+        {
+            current = prepared ? current with { PreparedFields = current.PreparedFields + 1 } : current with { ColdFields = current.ColdFields + 1 };
+        }
+    }
+
     internal Scope Measure(DiagnosticHostPhase phase)
     {
-        return Enabled ? new(this, phase, Stopwatch.GetTimestamp()) : default;
+        return Enabled ? new(this, phase, Stopwatch.GetTimestamp(), CaptureEnabled ? GC.GetAllocatedBytesForCurrentThread() : null) : default;
     }
 
     internal DiagnosticHostFramePhases CompleteInterval()
@@ -182,23 +207,31 @@ internal sealed class DiagnosticHostPhaseTiming(bool enabled, bool nativeCpuCycl
 
     internal void Record(DiagnosticHostPhase phase, long elapsed)
     {
+        Record(phase, elapsed, 0);
+    }
+
+    private void Record(DiagnosticHostPhase phase, long elapsed, long bytes)
+    {
         current = phase switch
         {
             DiagnosticHostPhase.Update => current with { Update = current.Update + elapsed },
             DiagnosticHostPhase.BattlePresentationUpdate => current with { BattlePresentationUpdate = current.BattlePresentationUpdate + elapsed },
-            DiagnosticHostPhase.SceneUpdate => current with { SceneUpdate = current.SceneUpdate + elapsed },
-            DiagnosticHostPhase.SceneRender => current with { SceneRender = current.SceneRender + elapsed },
+            DiagnosticHostPhase.SceneUpdate => current with { SceneUpdate = current.SceneUpdate + elapsed, SceneUpdateBytes = current.SceneUpdateBytes + bytes },
+            DiagnosticHostPhase.SceneRender => current with { SceneRender = current.SceneRender + elapsed, SceneRenderBytes = current.SceneRenderBytes + bytes },
             DiagnosticHostPhase.AutoPlayCaptureState => current with { AutoPlayCaptureState = current.AutoPlayCaptureState + elapsed },
             DiagnosticHostPhase.AutoPlayFreezeManifest => current with { AutoPlayFreezeManifest = current.AutoPlayFreezeManifest + elapsed },
             DiagnosticHostPhase.AutoPlayApplyPreparedRun => current with { AutoPlayApplyPreparedRun = current.AutoPlayApplyPreparedRun + elapsed },
             DiagnosticHostPhase.AutoPlayBattleAdmissionForeground => current with { AutoPlayBattleAdmissionForeground = current.AutoPlayBattleAdmissionForeground + elapsed },
             DiagnosticHostPhase.AutoPlayAdvance => current with { AutoPlayAdvance = current.AutoPlayAdvance + elapsed },
-            DiagnosticHostPhase.FieldAllocation => current with { FieldAllocation = current.FieldAllocation + elapsed },
+            DiagnosticHostPhase.FieldAllocation => current with { FieldAllocation = current.FieldAllocation + elapsed, FieldAllocationBytes = current.FieldAllocationBytes + bytes },
+            DiagnosticHostPhase.FieldDeparture => current with { FieldDeparture = current.FieldDeparture + elapsed, FieldDepartureBytes = current.FieldDepartureBytes + bytes },
+            DiagnosticHostPhase.BattleReturn => current with { BattleReturn = current.BattleReturn + elapsed, BattleReturnBytes = current.BattleReturnBytes + bytes },
+            DiagnosticHostPhase.BattleFieldRegistration => current with { BattleFieldRegistration = current.BattleFieldRegistration + elapsed, BattleFieldRegistrationBytes = current.BattleFieldRegistrationBytes + bytes },
             DiagnosticHostPhase.WorldDeparturePreparation => current with { WorldDeparturePreparation = current.WorldDeparturePreparation + elapsed },
             DiagnosticHostPhase.WorldArrivalPreparation => current with { WorldArrivalPreparation = current.WorldArrivalPreparation + elapsed },
             DiagnosticHostPhase.HostContinuations => current with { HostContinuations = current.HostContinuations + elapsed },
             DiagnosticHostPhase.Draw => current with { Draw = current.Draw + elapsed },
-            DiagnosticHostPhase.BattleSceneRender => current with { BattleSceneRender = current.BattleSceneRender + elapsed },
+            DiagnosticHostPhase.BattleSceneRender => current with { BattleSceneRender = current.BattleSceneRender + elapsed, SceneRenderBytes = current.SceneRenderBytes + bytes },
             DiagnosticHostPhase.PostPresent => current with { PostPresent = current.PostPresent + elapsed },
             _ => throw new ArgumentOutOfRangeException(nameof(phase))
         };
@@ -206,6 +239,7 @@ internal sealed class DiagnosticHostPhaseTiming(bool enabled, bool nativeCpuCycl
 
     void INativeBattlePhaseTimingSink.BeginCallback()
     {
+        nativeAllocationStart = CaptureEnabled ? GC.GetAllocatedBytesForCurrentThread() : null;
         if (readCycles is null)
         {
             return;
@@ -301,6 +335,12 @@ internal sealed class DiagnosticHostPhaseTiming(bool enabled, bool nativeCpuCycl
     void INativeBattlePhaseTimingSink.Record(NativeBattleTimedPhase phase, long elapsedTicks)
     {
         current = current with { Native = current.Native.Add(phase, elapsedTicks) };
+        if (nativeAllocationStart is long previous)
+        {
+            long allocated = GC.GetAllocatedBytesForCurrentThread();
+            current = current with { NativeAllocations = current.NativeAllocations.Add(phase, allocated - previous) };
+            nativeAllocationStart = allocated;
+        }
         if (!callbackCyclesValid)
         {
             return;
@@ -320,6 +360,7 @@ internal sealed class DiagnosticHostPhaseTiming(bool enabled, bool nativeCpuCycl
 
     void INativeBattlePhaseTimingSink.CompleteCallback()
     {
+        nativeAllocationStart = null;
         current = current with { Native = current.Native with { Callbacks = current.Native.Callbacks + 1 } };
         if (readCycles is null)
         {
@@ -360,13 +401,13 @@ internal sealed class DiagnosticHostPhaseTiming(bool enabled, bool nativeCpuCycl
         return true;
     }
 
-    internal readonly struct Scope(DiagnosticHostPhaseTiming? owner, DiagnosticHostPhase phase, long started) : IDisposable
+    internal readonly struct Scope(DiagnosticHostPhaseTiming? owner, DiagnosticHostPhase phase, long started, long? startBytes) : IDisposable
     {
         public void Dispose()
         {
             if (owner is not null)
             {
-                owner.Record(phase, Stopwatch.GetTimestamp() - started);
+                owner.Record(phase, Stopwatch.GetTimestamp() - started, startBytes is long bytes ? GC.GetAllocatedBytesForCurrentThread() - bytes : 0);
             }
         }
     }

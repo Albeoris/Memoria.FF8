@@ -29,7 +29,9 @@ internal sealed partial class GameWorld
 
     private PreparedGateway? TakeGatewayPreparation(int fieldId, FieldTransition? arrival, bool restoring)
     {
-        PreparedGateway? result = !restoring && arrival?.FieldId == fieldId && gatewayPreparation?.Destination == arrival ? ReadPreparedGateway() : null;
+        // Only the destination's assets are prepared. The live request supplies the arrival
+        // coordinates, direction and native packet, including for a scripted door.
+        PreparedGateway? result = !restoring && arrival?.FieldId == fieldId && gatewayPreparation?.Destination == fieldId ? ReadPreparedGateway() : null;
         CancelGatewayPreparation();
         return result;
     }
@@ -43,7 +45,7 @@ internal sealed partial class GameWorld
             CancelGatewayPreparation();
             return;
         }
-        FieldTransition? destination = SelectNearbyGateway(Events.FieldId, new Vector3(player.X, player.Y, player.Z), Events.InfGateways);
+        int? destination = SelectNearbyGateway(Events.FieldId, new Vector3(player.X, player.Y, player.Z), Events.InfGateways, Events.Actors, assets);
         long generation = FieldResourceCatalogGeneration;
         if (gatewayPreparation is { } current)
         {
@@ -53,7 +55,7 @@ internal sealed partial class GameWorld
             }
             CancelGatewayPreparation();
         }
-        if (gatewayPreparation is not null || destination is null || !assets.CanPrepareField(destination.FieldId))
+        if (gatewayPreparation is not null || destination is not int fieldId || !assets.CanPrepareField(fieldId))
         {
             return;
         }
@@ -69,39 +71,51 @@ internal sealed partial class GameWorld
         CancellationTokenSource cancellation = new();
         CancellationToken token = cancellation.Token;
         string directory = assets.GameDirectory;
-        int fieldId = destination.FieldId;
         bool prepareAtlas = PrepareGatewayBackgroundAtlas;
         Task<PreparedGateway?> task = Task.Run(() => PrepareGateway(directory, fieldId, snapshot, prepareAtlas, token));
-        gatewayPreparation = new(Events.FieldId, destination, generation, cancellation, task);
+        gatewayPreparation = new(Events.FieldId, fieldId, generation, cancellation, task);
     }
 
-    internal static FieldTransition? SelectNearbyGateway(int sourceFieldId, Vector3 position, IReadOnlyList<InfGateway> gateways)
+    internal static int? SelectNearbyGateway(int sourceFieldId, Vector3 position, IReadOnlyList<InfGateway> gateways, IReadOnlyList<ActorState> actors, GameAssets? assets = null)
     {
-        FieldTransition? destination = null;
+        int? destination = null;
         float distance = GatewayPreparationDistance * GatewayPreparationDistance;
-        foreach (InfGateway gateway in gateways)
+        for (int index = 0; index < gateways.Count; index++)
         {
+            InfGateway gateway = gateways[index];
             FieldTransition target = gateway.Destination;
             if (target.FieldId is < 0 or >= 0x7FFF || target.Direction is < 0 or > 255 ||
                 target.FieldId >= 72 && (target.X == 0x7FFF || target.Triangle is < 0 or >= 0x7FFF))
             {
                 continue;
             }
-            Vector3 segment = gateway.End - gateway.Start;
-            float length = segment.LengthSquared();
-            if (length == 0)
+            Consider(target.FieldId, gateway.Start, gateway.End);
+        }
+        for (int index = 0; index < actors.Count; index++)
+        {
+            if (actors[index] is { Active: true, LineEnabled: true, PreparedFieldId: int fieldId, LineStart: Vector3 start, LineEnd: Vector3 end } && fieldId is >= 72 and < 0x7FFF)
             {
-                continue;
+                Consider(fieldId, start, end);
             }
-            float projection = Math.Clamp(Vector3.Dot(position - gateway.Start, segment) / length, 0, 1);
-            float candidateDistance = Vector3.DistanceSquared(position, gateway.Start + projection * segment);
+        }
+        return destination >= 72 && destination != sourceFieldId ? destination : null;
+
+        void Consider(int fieldId, Vector3 start, Vector3 end)
+        {
+            Vector3 segment = end - start;
+            float length = segment.LengthSquared();
+            if (length == 0 || fieldId != sourceFieldId && assets?.HasCachedField(fieldId) == true)
+            {
+                return;
+            }
+            float projection = Math.Clamp(Vector3.Dot(position - start, segment) / length, 0, 1);
+            float candidateDistance = Vector3.DistanceSquared(position, start + projection * segment);
             if (candidateDistance <= distance)
             {
-                destination = target;
+                destination = fieldId;
                 distance = candidateDistance;
             }
         }
-        return destination is { FieldId: >= 72 } && destination.FieldId != sourceFieldId ? destination : null;
     }
 
     private static PreparedGateway? PrepareGateway(string directory, int fieldId, DetachedGameResourceSnapshot snapshot, bool prepareAtlas, CancellationToken token)
@@ -161,10 +175,10 @@ internal sealed partial class GameWorld
 
     private sealed record PreparedGateway(GameAssets.PreparedField Field, FieldRenderer.BackgroundAtlasCache.PreparedAtlas? Atlas);
 
-    private sealed class GatewayPreparation(int sourceFieldId, FieldTransition destination, long catalogGeneration, CancellationTokenSource cancellation, Task<PreparedGateway?> task) : IDisposable
+    private sealed class GatewayPreparation(int sourceFieldId, int destination, long catalogGeneration, CancellationTokenSource cancellation, Task<PreparedGateway?> task) : IDisposable
     {
         internal int SourceFieldId { get; } = sourceFieldId;
-        internal FieldTransition Destination { get; } = destination;
+        internal int Destination { get; } = destination;
         internal long CatalogGeneration { get; } = catalogGeneration;
         internal Task<PreparedGateway?> Task { get; } = task;
         internal bool Cancelled => cancellation.IsCancellationRequested;

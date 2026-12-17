@@ -4,6 +4,41 @@ public sealed partial class GameSession
 {
     public bool CanStoreNativeBattleFieldReturn => true;
 
+    private static bool SameFieldReturnOwners(NativeBattleRetainedMemory allowed, NativeBattleRetainedMemory actual)
+    {
+        static IEnumerable<NativeBattleStorageReference?> References(NativeBattleRetainedMemory memory)
+        {
+            return NativeBattleStorageGraphViews.Enumerate(memory).Select(arena => arena.StorageReference);
+        }
+
+        static NativeBattleRetainedMemory UnchangedOwners(NativeBattleRetainedMemory memory)
+        {
+            return memory with { FileStaging = null, EffectMemory = null, ModelCpuResources = null, FieldTextureAnimations = null, Stage = null, StorageGraph = null };
+        }
+
+        // Capture can rebind views even inside a shared input. Compare all links and authority
+        // metadata before skipping payloads with identical sources.
+        if (!References(allowed).SequenceEqual(References(actual)))
+        {
+            // Independent copies may visit shared objects in a different order.
+            return SameStoredValue(allowed, actual);
+        }
+        if (!SameStoredValue(allowed.StorageGraph, actual.StorageGraph))
+        {
+            return false;
+        }
+        // Stage overlays are detached even when identical. Compare them separately so that
+        // a cloned overlay does not force serialization of unrelated retained payloads.
+        NativeBattleRetainedMemory first = UnchangedOwners(allowed);
+        NativeBattleRetainedMemory second = UnchangedOwners(actual);
+        return SameStoredValue(allowed.Stage, actual.Stage) && (first == second || SameStoredValue(first, second));
+    }
+
+    private static bool SameStoredValue<T>(T first, T second)
+    {
+        return ReferenceEquals(first, second) || System.Text.Json.JsonElement.DeepEquals(System.Text.Json.JsonSerializer.SerializeToElement(first, CompactJsonOptions), System.Text.Json.JsonSerializer.SerializeToElement(second, CompactJsonOptions));
+    }
+
     public void SetNativeBattleFieldReturn(NativeBattleFieldReturnOwners owners)
     {
         ArgumentNullException.ThrowIfNull(owners);
@@ -27,10 +62,11 @@ public sealed partial class GameSession
         {
             reloaded.Validate();
             NativeBattleRetainedMemory allowed = memory with { FileStaging = reloaded.FileStaging, EffectMemory = reloaded.EffectMemory, ModelCpuResources = reloaded.ModelCpuResources, FieldTextureAnimations = reloaded.FieldTextureAnimations };
-            // These lifecycle receipts need independent ownership metadata as well as detached bytes.
+            // The four replacement subtrees are the same inputs to both captures. Their bytes
+            // cannot differ, but a link to another owner can change their view metadata.
             NativeBattleRetainedMemory detachedAllowed = NativeBattleStorageSnapshots.Capture(allowed);
             NativeBattleRetainedMemory detachedReloaded = NativeBattleStorageSnapshots.Capture(reloaded);
-            if (!System.Text.Json.JsonElement.DeepEquals(System.Text.Json.JsonSerializer.SerializeToElement(detachedAllowed, CompactJsonOptions), System.Text.Json.JsonSerializer.SerializeToElement(detachedReloaded, CompactJsonOptions)))
+            if (!SameFieldReturnOwners(detachedAllowed, detachedReloaded))
             {
                 throw new InvalidDataException("Native field resource reload changed an unrelated retained battle owner.");
             }

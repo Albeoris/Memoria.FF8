@@ -25,7 +25,7 @@ internal sealed partial class RecreateGame
     private readonly record struct BattleNativeContinuation(BattleSession Active, TimeSpan Elapsed, InputFrame Input, TimeSpan PresentationElapsed,
         bool DuelOwned, bool SlotsOwned, bool MouseHeld, bool ScanOwnsInput, bool SkipInput, bool BoostInput, bool GunbladeInput);
 
-    private readonly record struct BattleNativeWorkMeasurement(long Elapsed, long AllocatedBytes, DiagnosticNativeFramePhases Phases, DiagnosticNativeCpuCycles? CpuCycles);
+    private readonly record struct BattleNativeWorkMeasurement(long Elapsed, long AllocatedBytes, DiagnosticNativeFramePhases Phases, DiagnosticNativeFramePhases Allocations, DiagnosticNativeCpuCycles? CpuCycles);
 
     private readonly record struct CanonicalBattleSample(BattleSceneEndpoint Previous, BattleSceneEndpoint Current, float Phase);
 
@@ -63,7 +63,7 @@ internal sealed partial class RecreateGame
                 return default;
             }
 
-            var timing = new DiagnosticHostPhaseTiming(true, cpuCycles);
+            var timing = new DiagnosticHostPhaseTiming(true, cpuCycles) { CaptureEnabled = true };
             long allocated = GC.GetAllocatedBytesForCurrentThread();
             long started = Stopwatch.GetTimestamp();
             using (NativeBattlePhaseTiming.Observe(timing))
@@ -73,7 +73,7 @@ internal sealed partial class RecreateGame
             long duration = Stopwatch.GetTimestamp() - started;
             allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
             DiagnosticHostFramePhases measured = timing.CompleteInterval();
-            return new(duration, allocated, measured.Native, measured.NativeCpuCycles);
+            return new(duration, allocated, measured.Native, measured.NativeAllocations, measured.NativeCpuCycles);
         });
         pendingBattleNative = new(work, continuation, keys, pad, mouse);
         battlePresentationUpdated = true;
@@ -132,7 +132,7 @@ internal sealed partial class RecreateGame
                     cycles = cycles is null ? nextCycles : new(false, cycles.InvalidObservations + nextCycles.InvalidObservations + 1, null, null, null);
                 }
                 recordedNativeMeasurement = new(recordedNativeMeasurement.Elapsed + measured.Elapsed, recordedNativeMeasurement.AllocatedBytes + measured.AllocatedBytes,
-                    recordedNativeMeasurement.Phases.Add(measured.Phases), cycles);
+                    recordedNativeMeasurement.Phases.Add(measured.Phases), recordedNativeMeasurement.Allocations.Add(measured.Allocations), cycles);
             }
             CompleteBattleUpdate(pending.Continuation);
             if (publish)
@@ -157,6 +157,7 @@ internal sealed partial class RecreateGame
             BattleNativeWorker = measurement.Elapsed,
             BattleNativeWorkerAllocatedBytes = measurement.AllocatedBytes,
             Native = phases.Native.Add(measurement.Phases),
+            NativeAllocations = phases.NativeAllocations.Add(measurement.Allocations),
             NativeCpuCycles = measurement.CpuCycles ?? phases.NativeCpuCycles
         };
     }
@@ -263,6 +264,7 @@ internal sealed partial class RecreateGame
                 active.EntryStageId, session.State.Scene, session.State.FieldId, battleGpu!.SupportsNativePointAlternatePalette);
         }
         RecordedBattlePresentation current = recordedBattle;
+        current.TraceContext = BattleTraceContext.Capture(active);
         current.DisplayAdmitted = active.NativeEntryReady;
         if (!current.DisplayAdmitted && !current.AllowOpeningWarmup())
         {
@@ -497,6 +499,7 @@ internal sealed partial class RecreateGame
         internal long CatalogGeneration { get; }
         internal bool TextureFiltering { get; }
         internal int? Encounter { get; }
+        internal BattleTraceContext TraceContext { get; set; }
         internal int? Stage { get; }
         internal SceneKind SourceScene { get; }
         internal int SourceField { get; }

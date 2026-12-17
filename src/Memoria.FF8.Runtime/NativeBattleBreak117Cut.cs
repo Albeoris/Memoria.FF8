@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
@@ -32,16 +33,33 @@ public static class NativeBattleBreak117Cut
 
     public static NativeBattleBreak117CutResult Draw(ImmutableArray<byte> source, int geometry, ImmutableArray<byte> selected, NativeBattleActionMatrix matrix, NativeBattleCameraProjection projection, int cut, ImmutableArray<byte> retainedProjected, NativeBattlePilotVisualIdentity? pilotIdentity = null)
     {
+        if (retainedProjected.IsDefault)
+        {
+            throw new InvalidDataException("Native Break requires its actual retained projected scratch bytes.");
+        }
+        return DrawCore(source, geometry, selected, matrix, projection, cut, retainedProjected.AsSpan(), pilotIdentity);
+    }
+
+    internal static NativeBattleBreak117CutResult DrawFromArena(ImmutableArray<byte> source, int geometry, ImmutableArray<byte> selected, NativeBattleActionMatrix matrix, NativeBattleCameraProjection projection, int cut, NativeBattleEffectArena arena, int offset, NativeBattlePilotVisualIdentity? pilotIdentity = null)
+    {
+        // Keep the full retained workspace read and its knownness checks. Only the live vertex prefix escapes.
+        Span<byte> retained = stackalloc byte[512 * 8];
+        arena.ReadInto(offset, retained);
+        return DrawCore(source, geometry, selected, matrix, projection, cut, retained, pilotIdentity);
+    }
+
+    private static NativeBattleBreak117CutResult DrawCore(ImmutableArray<byte> source, int geometry, ImmutableArray<byte> selected, NativeBattleActionMatrix matrix, NativeBattleCameraProjection projection, int cut, ReadOnlySpan<byte> retainedProjected, NativeBattlePilotVisualIdentity? pilotIdentity)
+    {
         int count = I32(geometry + 4);
         if (selected.IsDefault || count < 0 || count > 512 || selected.Length < count * 8)
         {
             throw new InvalidDataException("Native Break shell cut requires its complete selected vertex bank.");
         }
-        if (retainedProjected.IsDefault || retainedProjected.Length < count * 8)
+        if (retainedProjected.Length < count * 8)
         {
             throw new InvalidDataException("Native Break requires its actual retained projected scratch bytes.");
         }
-        byte[] projectedBytes = retainedProjected.AsSpan().Slice(0, count * 8).ToArray();
+        byte[] projectedBytes = retainedProjected[..(count * 8)].ToArray();
         Vertex[] vertices = new Vertex[count];
         for (int index = 0; index < count; index++)
         {
@@ -63,7 +81,7 @@ public static class NativeBattleBreak117Cut
         ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>();
         int allocated = 0;
         int cursor = geometry + I32(geometry);
-        int[] strides = [12, 12, 20, 24, 20, 24, 28, 36];
+        ReadOnlySpan<int> strides = [12, 12, 20, 24, 20, 24, 28, 36];
         for (int kind = 0; kind < 8; kind++)
         {
             int faces = I32(cursor);
@@ -106,7 +124,7 @@ public static class NativeBattleBreak117Cut
                             emitted = kept.Length == 1 ? [kept[0], Edge(kept[0], removed[0], cut, matrix, projection), Edge(kept[0], removed[1], cut, matrix, projection)] : [kept[0], kept[1], Edge(kept[0], removed[0], cut, matrix, projection), Edge(kept[1], removed[0], cut, matrix, projection)];
                         }
                         bool quad = emitted.Length == 4;
-                        SkinWrites writes = new(gouraud ? quad ? 52 : 40 : quad ? 40 : 32, allocated);
+                        SkinWrites writes = new(gouraud ? quad ? 52 : 40 : quad ? 40 : 32, allocated, retainOwnedStorage: true);
                         writes.Word(0, gouraud ? quad ? 0xC000000u : 0x9000000u : 0x7000000u);
                         uint command = BinaryPrimitives.ReadUInt32LittleEndian(record);
                         for (int corner = 0; corner < emitted.Length; corner++)
@@ -158,7 +176,7 @@ public static class NativeBattleBreak117Cut
                 cursor += strides[kind];
             }
         }
-        return new(new(attempts.ToImmutable(), allocated), projectedBytes.ToImmutableArray());
+        return new(new(attempts.DrainToImmutable(), allocated), ImmutableCollectionsMarshal.AsImmutableArray(projectedBytes));
 
         int I32(int offset) => BinaryPrimitives.ReadInt32LittleEndian(source.AsSpan().Slice(offset));
     }

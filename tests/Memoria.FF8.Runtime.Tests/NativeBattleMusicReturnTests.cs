@@ -125,6 +125,7 @@ public sealed class NativeBattleMusicReturnTests
     }
 
     [Fact]
+    [Trait("Category", "GameplayRegression")]
     public void Atomic_field_transport_clears_live_battle_and_preserves_the_same_retained_music_and_global_owners()
     {
         GameSession host = GameSession.CreateColdProcess();
@@ -144,7 +145,12 @@ public sealed class NativeBattleMusicReturnTests
         InvalidDataException changedOwner = Assert.Throws<InvalidDataException>(() => host.SetNativeBattleFieldReturn(owners with { ReloadedMemory = changedBytes }));
         Assert.Contains("unrelated retained battle owner", changedOwner.Message);
         Assert.Same(before, host.State);
-        owners = owners with { ReloadedMemory = reloaded };
+        NativeBattleStageState stage = reloaded.Stage ?? NativeBattleStageState.FromColdProcess();
+        NativeBattleRetainedMemory changedStage = reloaded with { Stage = stage with { Rotation = stage.Rotation + 1 } };
+        InvalidDataException changedStageOwner = Assert.Throws<InvalidDataException>(() => host.SetNativeBattleFieldReturn(owners with { ReloadedMemory = changedStage }));
+        Assert.Contains("unrelated retained battle owner", changedStageOwner.Message);
+        Assert.Same(before, host.State);
+        owners = owners with { ReloadedMemory = NativeBattleStorageSnapshots.Capture(reloaded) };
         host.SetNativeBattleFieldReturn(owners);
         Assert.Null(host.State.Battle);
         Assert.Equal(NativeBattleTestSnapshots.Json(reloaded.FileStaging), NativeBattleTestSnapshots.Json(host.State.NativeBattleMemory!.FileStaging));
