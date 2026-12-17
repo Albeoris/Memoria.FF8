@@ -23,6 +23,20 @@ public sealed class BattleMessageLayoutTests(ITestOutputHelper output)
         Equal(expected, cache.Prepare(document, 20, width, family, fitToContent: true));
     }
 
+    [Theory]
+    [InlineData("Auto · Battle 511 · frame 97578 · 1972042 steps")]
+    [InlineData("日本語 e\u0301 العربية follows text")]
+    public void FittingSingleRunOnlyShapesTheWholeText(string value)
+    {
+        DialogueDocument document = DialogueTextFormatter.Parse(value);
+        BattleMessageLayoutCache cache = new();
+        BattleMessageLayout expected = Legacy(document, 20, 900, "Arial");
+        BattleMessageLayout actual = cache.Prepare(document, 20, 900, "Arial", fitToContent: true);
+
+        Equal(expected, actual);
+        Assert.Equal(1, cache.MeasurementCount);
+    }
+
     [Fact]
     public void ChangingBattleStatusAndStableNoticeAvoidRepeatedPrefixShaping()
     {

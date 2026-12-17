@@ -90,7 +90,21 @@ internal sealed class BattleMessageLayoutCache
         {
             // Popup bounds use outward raster-grid advances; rich text uses exact shaping advances.
             // Both passes share the same scalar measurements and the same temporary font owner.
-            float RoundedAdvance(string value) => MathF.Ceiling(Advance(value) * SystemTextLayout.RasterScale) / SystemTextLayout.RasterScale;
+            static float RoundWidth(float width) => MathF.Ceiling(width * SystemTextLayout.RasterScale) / SystemTextLayout.RasterScale;
+            float RoundedAdvance(string value) => RoundWidth(Advance(value));
+
+            // A single shaped run that fits the popup needs no break positions in either pass.
+            if (source.Pages is [var page] && page.Lines is [var singleLine] && singleLine.HangingIndent.Length == 0 &&
+                singleLine.Runs is [var run] && !run.IsInlineObject && run.Text.Length > 0)
+            {
+                float width = Advance(run.Text);
+                float rounded = RoundWidth(width);
+                if (rounded <= maximumWidth)
+                {
+                    DialogueVisualLine visual = new([new DialoguePlacedRun(run, 0)], width, singleLine.SourceLineIndex, false);
+                    return new([visual], measure.LineHeight, rounded, 1);
+                }
+            }
             DialogueVisualLine[] measured = source.Pages.SelectMany(page => page.Lines).SelectMany(line => DialogueLayout.Wrap(line, maximumWidth, RoundedAdvance, false, measure.LineHeight)).ToArray();
             popupWidth = renderWidth = Math.Min(maximumWidth, measured.Select(line => line.Width).DefaultIfEmpty(0).Max());
             popupLineCount = measured.Length;
