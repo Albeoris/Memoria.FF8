@@ -27,7 +27,7 @@ public sealed class InstalledUiTexturePublicationTests
         Texture2D original = Assert.IsType<Texture2D>(cache[first.Key]);
         for (int index = 1; index <= 512; index++)
         {
-            text.Preload(Line(index, Color.Green));
+            text.Preload(Line(index, Color.Green, index == 1 ? 24 : 16));
         }
         Assert.Same(original, cache[first.Key]);
 
@@ -36,6 +36,9 @@ public sealed class InstalledUiTexturePublicationTests
         PreparedSystemText different = Line(513, Color.Blue, 24);
         PreparedSystemText replacement = Line(514, Color.White);
         text.Preload(different);
+        // A varying status width can miss the recycled texture for several frames.
+        text.BeginFrame();
+        text.BeginFrame();
         text.Preload(replacement);
         Assert.NotSame(original, cache[different.Key]);
         Assert.Same(original, cache[replacement.Key]);
@@ -49,6 +52,14 @@ public sealed class InstalledUiTexturePublicationTests
         Assert.Equal(Color.White, pixels[4 * target.Width + 4]);
         Assert.Equal(Color.Blue, pixels[4 * target.Width + 20]);
         text.BeginFrame();
+        Texture2D oldest = Assert.IsType<Texture2D>(cache[Line(3, Color.Green).Key]);
+        for (int index = 515; index < 524; index++)
+        {
+            text.Preload(Line(index, Color.Green, 32));
+        }
+        text.BeginFrame();
+        Assert.True(oldest.IsDisposed);
+        Assert.False(original.IsDisposed);
         text.Dispose();
         Assert.True(original.IsDisposed);
     }

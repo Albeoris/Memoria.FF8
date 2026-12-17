@@ -9,9 +9,11 @@ namespace Memoria.FF8;
 internal sealed class SystemTextRenderer(GraphicsDevice device) : IDisposable
 {
     private const int MaximumRetainedUploadPixels = 1024 * 1024;
+    private const int MaximumRecycledTextures = 8;
     private readonly Dictionary<(string Text, float Size, float Width, string Family, bool PreserveLineMetrics), Texture2D> cache = [];
     private readonly Queue<(string Text, float Size, float Width, string Family, bool PreserveLineMetrics)> order = [];
     private readonly List<Texture2D> recycled = [];
+    private int recycledPixels;
     private XnaColor[] uploadPixels = [];
 
     public string FontFamily { get; set; } = SystemFontCatalog.DefaultFamily;
@@ -19,23 +21,26 @@ internal sealed class SystemTextRenderer(GraphicsDevice device) : IDisposable
     public void BeginFrame()
     {
         // Evict only between frames. A texture still in the cache can be queued in the current sprite batch.
-        ReleaseRecycled();
-        int remainingPixels = MaximumRetainedUploadPixels;
         while (cache.Count > 512 && order.TryDequeue(out var oldest))
         {
-            if (cache.Remove(oldest, out Texture2D? removed))
+            if (!cache.Remove(oldest, out Texture2D? removed))
             {
-                long pixels = (long)removed.Width * removed.Height;
-                if (recycled.Count < 8 && pixels <= remainingPixels)
-                {
-                    recycled.Add(removed);
-                    remainingPixels -= (int)pixels;
-                }
-                else
-                {
-                    removed.Dispose();
-                }
+                continue;
             }
+            long pixels = (long)removed.Width * removed.Height;
+            if (pixels > MaximumRetainedUploadPixels)
+            {
+                removed.Dispose();
+                continue;
+            }
+
+            // Status lines can alternate widths. Keep unused sizes until another eviction needs the space.
+            while (recycled.Count >= MaximumRecycledTextures || recycledPixels + pixels > MaximumRetainedUploadPixels)
+            {
+                TakeRecycled(0).Dispose();
+            }
+            recycled.Add(removed);
+            recycledPixels += (int)pixels;
         }
     }
 
@@ -46,20 +51,18 @@ internal sealed class SystemTextRenderer(GraphicsDevice device) : IDisposable
             Texture2D texture = recycled[index];
             if (texture.Width == width && texture.Height == height)
             {
-                recycled.RemoveAt(index);
-                return texture;
+                return TakeRecycled(index);
             }
         }
         return new Texture2D(device, width, height);
     }
 
-    private void ReleaseRecycled()
+    private Texture2D TakeRecycled(int index)
     {
-        foreach (Texture2D texture in recycled)
-        {
-            texture.Dispose();
-        }
-        recycled.Clear();
+        Texture2D texture = recycled[index];
+        recycled.RemoveAt(index);
+        recycledPixels -= texture.Width * texture.Height;
+        return texture;
     }
 
     public void Preload(string value, float size, float maximumWidth)
@@ -205,7 +208,12 @@ internal sealed class SystemTextRenderer(GraphicsDevice device) : IDisposable
         {
             texture.Dispose();
         }
-        ReleaseRecycled();
+        foreach (Texture2D texture in recycled)
+        {
+            texture.Dispose();
+        }
+        recycled.Clear();
+        recycledPixels = 0;
         cache.Clear();
         order.Clear();
         uploadPixels = [];
