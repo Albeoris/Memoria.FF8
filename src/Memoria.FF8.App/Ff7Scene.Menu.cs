@@ -61,12 +61,12 @@ internal sealed partial class Ff7Scene
             Entries = controller =>
             [
                 new("items", controller.SystemText("ff7.menu.items", "Item"), "View inventory and use available recovery items.", "ff7-items"),
-                ResidentCommand(controller, "magic", "Magic", "View spells granted by equipped materia and cast recovery magic."),
-                ResidentCommand(controller, "materia", "Materia", "Equip and link materia in the current party."),
-                ResidentCommand(controller, "equip", "Equip", "Choose weapons, armor or accessories."),
+                PartyCommand(controller, "magic", "Magic", "View spells granted by equipped materia and cast recovery magic."),
+                PartyCommand(controller, "materia", "Materia", "Equip and link materia in the current party."),
+                PartyCommand(controller, "equip", "Equip", "Choose weapons, armor or accessories."),
                 new("status", controller.SystemText("ff7.sheet.status", "Status"), "View the current party.", "ff7-status"),
                 new("order", controller.SystemText("ff7.menu.order", "Order"), "Change the party order or battle row.", "ff7-order"),
-                ResidentCommand(controller, "limit", "Limit", "View learned Limits or change the active level."),
+                PartyCommand(controller, "limit", "Limit", "View learned Limits or change the active level."),
                 new("config", controller.SystemText("title.config", "Config"), "Configure controls, presentation, saves and gameplay rules.", "config"),
                 new("mods", controller.SystemText("ff7.menu.mods", "Mods"), "Configure FFVII enemy integration and installed packages.", "ff7-enemy-integration"),
                 new("phs", "PHS", CanUsePlayerMenuPhs ? "Exchange active and reserve party members." : "PHS is unavailable at this location.", "ff7-phs", Enabled: CanUsePlayerMenuPhs),
@@ -86,10 +86,10 @@ internal sealed partial class Ff7Scene
         RegisterPlayerCombatSettings(playerMenu);
     }
 
-    private MenuEntry ResidentCommand(MenuController menu, string id, string title, string help)
+    private MenuEntry PartyCommand(MenuController menu, string id, string title, string help)
     {
         bool available = menu.Data.Characters.Where(character => character.InParty).Select(character => NativeMenuCharacterId(character.Id))
-            .Any(story => !IsGuestStoryCharacter(story) && (id != "limit" || !Ff7NativeCharacterIdentity.IsFlashbackAlias(story)));
+            .Any(story => id == "equip" ? CanEditNativeEquipment(story) : !IsGuestStoryCharacter(story) && (id != "limit" || !Ff7NativeCharacterIdentity.IsFlashbackAlias(story)));
         return new(id, menu.SystemText("ff7.menu." + id, title), help, "ff7-" + id, Enabled: available)
         {
             DisabledReason = available ? null : menu.SystemText("ff7.sheet.no-eligible-member", "No current party member can use this FFVII command.")

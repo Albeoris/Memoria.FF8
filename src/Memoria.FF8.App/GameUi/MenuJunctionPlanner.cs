@@ -59,6 +59,10 @@ public sealed class MenuJunctionPlanner
         this.placeId = placeId;
         equippedWeapons = Enumerable.Range(0, source.Records.Length).Select(row => state.BattleLoadouts?.ResolveWeaponId(source.Records[row].CharacterId) ?? source.GetBattleWeapon(row)).ToArray();
         rulesFingerprint = (catalog?.StatRulesFingerprint ?? "Unavailable") + ":" + string.Join(",", equippedWeapons.Select(weapon => weapon.ToString(CultureInfo.InvariantCulture)));
+        if (!source.Definitions.StatPolicies.IsDefaultOrEmpty)
+        {
+            rulesFingerprint += ":" + JsonSerializer.Serialize(source.Definitions.StatPolicies);
+        }
         nativeFingerprint = NativeJunctionEdits.Fingerprint(source);
         SourceFingerprint = nativeFingerprint + ":" + rulesFingerprint;
     }

@@ -42,7 +42,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
     {
     }
 
-    internal CrossoverMixedBattle(CrossoverMixedBattleResources.Lease resources, CombinedSessionSave source, Ff7BattleSession host, Func<BattleDifficulty, ImmutableArray<StatusStatModifier>>? readStatusStatModifiers = null, CrossoverMixedBattle? previousFormation = null, Func<GameplayTuning, GameplayTuning>? applyGameplayTuning = null, GameplaySaveComponentDocument? originDocument = null, Action<Ff7TargetScan>? publishTargetScan = null, (Ff7BattleGuestVitalsBinding Binding, CrossoverFf8BattleKit Kit)[]? preparedOpeningGuests = null)
+    internal CrossoverMixedBattle(CrossoverMixedBattleResources.Lease resources, CombinedSessionSave source, Ff7BattleSession host, Func<BattleDifficulty, ImmutableArray<StatusStatModifier>>? readStatusStatModifiers = null, CrossoverMixedBattle? previousFormation = null, Func<GameplayTuning, GameplayTuning>? applyGameplayTuning = null, GameplaySaveComponentDocument? originDocument = null, Action<Ff7TargetScan>? publishTargetScan = null, (Ff7BattleGuestVitalsBinding Binding, CrossoverFf8BattleKit Kit)[]? preparedOpeningGuests = null, ImmutableArray<NativeCharacterStatPolicy> statPolicies = default)
     {
         this.resources = resources;
         try
@@ -67,6 +67,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
             CrossoverMixedBattleProfile captured = previousFormation?.profile ?? savedSnapshot?.Copy() ?? new()
             {
                 StatusStatModifiers = openingStatus,
+                StatPolicies = statPolicies,
                 EquipmentStatBonuses = sourcePolicy?.EquipmentStatBonuses,
                 GuardianTiming = sourcePolicy?.StatusTimingPolicy?.Summon,
                 CardImmunityMask = sourcePolicy?.StatusTimingPolicy?.CardImmunityMask,

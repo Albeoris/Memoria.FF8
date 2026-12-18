@@ -3,6 +3,7 @@ ff7.sheet.choose-character.help	Choose a party member to view their status.	Choi
 ff7.sheet.no-eligible-member	No current party member can use this FFVII command.	Aucun membre de l’équipe actuelle ne peut utiliser cette commande de FFVII.	Kein Mitglied der aktuellen Gruppe kann diesen FFVII-Befehl verwenden.	Nessun membro del gruppo attuale può usare questo comando di FFVII.	Ningún miembro del grupo actual puede usar este comando de FFVII.	現在のパーティには、このFFVIIコマンドを使えるメンバーがいません。	Ни один участник текущего отряда не может использовать эту команду FFVII.
 ff7.sheet.no-party	No party members.	L’équipe est vide.	Keine Gruppenmitglieder.	Il gruppo è vuoto.	El grupo está vacío.	パーティにメンバーがいません。	Отряд пуст.
 ff7.sheet.level	Lv {0}	Niv. {0}	St. {0}	Liv. {0}	Nv. {0}	Lv {0}	Ур. {0}
+ff7.sheet.effective-level	Effective level	Niveau effectif	Effektive Stufe	Livello effettivo	Nivel efectivo	実効レベル	Эффективный уровень
 ff7.sheet.hp	HP {0}	PV {0}	HP {0}	HP {0}	PV {0}	HP {0}	ОЗ {0}
 ff7.sheet.mp	MP {0}	PM {0}	MP {0}	MP {0}	PM {0}	MP {0}	ОМ {0}
 ff7.sheet.exp	EXP {0}	EXP {0}	EP {0}	ESP {0}	EXP {0}	EXP {0}	Опыт {0}
@@ -36,6 +37,10 @@ ff7.sheet.evasion	Evasion %	Esquive %	Ausweichen %	Elusione %	Evasión %	回避�
 ff7.sheet.hit	Hit %	Précision %	Treffer %	Precisione %	Acierto %	命中％	Меткость %
 ff7.sheet.weapon	Weapon	Arme	Waffe	Arma	Arma	武器	Оружие
 ff7.sheet.armor	Armor	Armure	Rüstung	Armatura	Armadura	防具	Броня
+ff7.sheet.bracelet	Bracelet	Bracelet	Armreif	Bracciale	Brazalete	腕輪	Браслет
+ff7.sheet.bracelet-rank	Bracelet rank	Rang du bracelet	Rang des Armreifs	Grado del bracciale	Rango del brazalete	腕輪のランク	Ранг браслета
+ff7.sheet.element-defense-slots	Elemental defense slots	Empl. de défense élémentaire	Plätze für Elementabwehr	Slot difesa elementale	Ranuras de defensa elemental	属性防御枠	Слоты защиты от стихий
+ff7.sheet.status-defense-slots	Status defense slots	Empl. de défense contre les altérations	Plätze für Zustandsabwehr	Slot difesa da alterazioni	Ranuras de defensa de estado	ステータス防御枠	Слоты защиты от статусов
 ff7.sheet.accessory	Accessory	Accessoire	Accessoire	Accessorio	Accesorio	アクセサリ	Аксессуар
 ff7.sheet.none	None	Aucun	Keins	Nessuno	Ninguno	なし	Нет
 ff7.sheet.weapon-slots	Weapon slots	Empl. d’arme	Waffenplätze	Slot arma	Ranuras de arma	武器の穴	Слоты оружия
@@ -73,6 +78,7 @@ ff7.equip.confirm	Equip	Équiper	Anlegen	Equipaggia	Equipar	装備する	Эки�
 ff7.equip.confirm-remove	Remove	Retirer	Ablegen	Rimuovi	Quitar	外す	Снять
 ff7.equip.cancel	Cancel	Annuler	Abbrechen	Annulla	Cancelar	キャンセル	Отмена
 ff7.equip.guest	FFVIII guests use their own equipment rules.	Les invités de FFVIII suivent leurs propres règles d’équipement.	Für Gäste aus FFVIII gelten eigene Ausrüstungsregeln.	Gli ospiti di FFVIII seguono regole di equipaggiamento proprie.	Los invitados de FFVIII tienen sus propias reglas de equipo.	FFVIIIのゲストには専用の装備ルールが適用されます。	Для гостей из FFVIII действуют свои правила экипировки.
+ff7.equip.bracelet.help	Bracelet rank scales junctions and weapon upgrades. Native armor bonuses do not apply.	Le rang du bracelet module les associations et les améliorations d’arme. Les bonus d’armure de FFVII ne s’appliquent pas.	Der Rang des Armreifs bestimmt die Stärke von Kopplungen und Waffenverbesserungen. FFVII-Rüstungsboni gelten nicht.	Il grado del bracciale regola l’effetto delle junction e delle migliorie dell’arma. I bonus dell’armatura di FFVII non si applicano.	El rango del brazalete regula los enlaces y las mejoras de arma. Los bonos de armadura de FFVII no se aplican.	腕輪のランクに応じてジャンクションと武器改造の効果が変わります。FFVIIの防具のボーナスは適用されません。	Ранг браслета влияет на силу связей и улучшений оружия. Бонусы брони FFVII не действуют.
 ff7.equip.select-slot	Choose a slot and equip gear from inventory.	Choisissez un emplacement et équipez un objet de l’inventaire.	Wähle einen Platz und lege einen Gegenstand aus dem Inventar an.	Scegli uno slot ed equipaggia un oggetto dall’inventario.	Elige una ranura y equipa un objeto del inventario.	装備箇所を選び、所持品から装備してください。	Выберите слот и экипируйте предмет из инвентаря.
 ff7.equip.choose-character.help	Choose a party member.	Choisissez un membre de l’équipe.	Wähle ein Gruppenmitglied.	Scegli un membro del gruppo.	Elige a un miembro del grupo.	パーティメンバーを選んでください。	Выберите участника отряда.
 ff7.equip.choose-gear.help	Choose gear from inventory.	Choisissez un équipement dans l’inventaire.	Wähle Ausrüstung aus dem Inventar.	Scegli un equipaggiamento dall’inventario.	Elige equipo del inventario.	所持品から装備を選んでください。	Выберите снаряжение из инвентаря.

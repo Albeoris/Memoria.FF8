@@ -2,7 +2,21 @@
 
 This bundled Memoria package enriches original Final Fantasy VII encounters for parties travelling from Final Fantasy VIII. Its content belongs to FFVII and binds to native enemy IDs, independently of translated names, models, and formation placements.
 
-The campaign preference is Automatic, Enabled, or Disabled. Automatic requires and locks the built-in component after entry from FFVIII. An ordinary FFVII campaign starts inactive in Automatic mode. Explicit Enable uses the setting saved for the component, and explicit Disable turns the behavior off for the campaign. Changes apply at an encounter boundary, preserving the active encounter's captured profiles and outcomes.
+The campaign preference controls enemy extensions. Automatic requires the component after travel from FFVIII. An ordinary FFVII campaign starts with enemy extensions inactive in Automatic mode. Enabled uses the installed component and Disabled turns off enemy extensions. Changes apply to the next encounter.
+
+Mapped FFVIII guests always require this component, even when enemy extensions are Disabled. The package lock preserves your setting for ordinary FFVII play. A guest uses the mapped character's FFVII armor as a bracelet. Its rank determines Junction strength, weapon upgrade bonuses and the available elemental and status defense slots. The guest receives no native FFVII armor bonuses. The guest's effective level is limited to the FFVII reference level plus three. These limits leave the guest's earned level, stock and Junction assignments intact.
+
+Choose **Equip → guest → Bracelet** to see how an armor change affects HP, stats and defense slots. The reference level follows the mapped resident's FFVII EXP curve and includes victories survived by a guest in that slot. The [guest balance profile](ff7/gameplay/guest-balance.json) lists all 32 armor ranks. The bundled values give the following maximum contributions from a single stat Junction at full stock, before passive abilities.
+
+| Bracelet | Rank | HP | Str | Vit | Mag | Spr | Spd | Eva | Hit | Luck | Element / status defense slots |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bronze Bangle | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 / 0 |
+| Carbon Bangle | 15 | 108 | 15 | 12 | 15 | 12 | 7 | 2 | 4 | 4 | 1 / 1 |
+| Diamond Bangle | 45 | 972 | 45 | 36 | 45 | 36 | 22 | 6 | 13 | 13 | 2 / 1 |
+| Ziedrich | 85 | 3468 | 85 | 69 | 85 | 68 | 42 | 12 | 25 | 25 | 3 / 3 |
+| Mystile | 100 | 4800 | 100 | 82 | 100 | 80 | 50 | 15 | 30 | 30 | 4 / 4 |
+
+Each column assumes the strongest spell for that stat. The same spell cannot occupy several slots at once. Strength and Magic percentage abilities multiply only the level curve. The initial weapon keeps its full contribution. Elemental and status defense still require the appropriate GF abilities. Assignments beyond the current limits become active again when the bracelet and abilities allow them.
 
 Open the FFVII menu and choose **Mods** to change the campaign preference. To set the component preference, open **Installed packages > Memoria > FFVII**.
 
@@ -18,4 +32,4 @@ Draw belongs to a genuinely Draw-capable FFVIII actor and its authoritative magi
 
 FFVIII guests who equip Card or Devour can use either command on the 182 eligible ordinary enemy IDs. The 37 Death-immune ordinary species have a normal victory card drop. Across these groups, each of the 219 collectibles has its own FFVII identity and a Card Mod recipe for a native FFVII or FFVIII item. Bosses, scripted parts, and uncatalogued actors are excluded. Automatic mapped battles can use these actions with the active package even when the campaign's broader enemy scaling has not been activated.
 
-The content is authored in [ff7/gameplay/enemy-extensions/enemies.json](ff7/gameplay/enemy-extensions/enemies.json). See [FFVII enemy extension documents](../../../docs/modding/ff7-enemy-extensions.md) for delta composition and the schema. No original game archives, models, textures, executable data, or native enemy record copies are included.
+The package contains [enemy extensions](ff7/gameplay/enemy-extensions/enemies.json) and [guest balance](ff7/gameplay/guest-balance.json). See [FFVII enemy extension documents](../../../docs/modding/ff7-enemy-extensions.md) for the schemas and override rules. No original game archives, models, textures, executable data, or native enemy record copies are included.

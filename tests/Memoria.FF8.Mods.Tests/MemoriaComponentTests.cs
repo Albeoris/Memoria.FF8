@@ -46,6 +46,30 @@ public sealed class MemoriaComponentTests : IDisposable
     }
 
     [Fact]
+    public void Ff7GuestRulesLockBundledBalanceAndHonorHigherPriorityNativeOverrides()
+    {
+        string payload = Ff7EnemyExtensionMods.GuestBalancePath;
+        Write("BundledMods/Memoria/FF7EnemyIntegration/" + payload, File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Ff7GuestBalance.json")));
+        Write("Mods/Memoria/FF7EnemyIntegration/mod.ini", "enabled=0");
+        Write("Mods/Memoria/Custom/mod.json", """{"id":"guest-tuning","name":"Guest tuning","package":"Memoria","description":{"en":"Adjust a single armor rank."}}""");
+        Write("Mods/Memoria/Custom/mod.ini", "enabled=1\npriority=5");
+        Write("Mods/Memoria/Custom/" + payload, """{"schemaVersion":1,"armorRanks":{"4":22}}""");
+        using ModRuntime runtime = new(root, watch: false);
+        runtime.SetFf7BridgeEnemyIntegration(true);
+        Publish(runtime);
+        Assert.False(runtime.SetBehaviorSetting(Group, "component", "FF7EnemyIntegration", 0).Success);
+        Assert.True(Ff7EnemyExtensionMods.TryPrepare(runtime.Catalog, out _, out var balance, out var diagnostics));
+        Assert.Empty(diagnostics);
+        Assert.NotNull(balance);
+        Assert.Equal(22, balance.ArmorRanks[4]);
+        Assert.Equal(25, balance.ArmorRanks[5]);
+        runtime.SetFf7BridgeEnemyIntegration(false);
+        Publish(runtime);
+        Assert.Equal(0, Find(runtime, "FF7EnemyIntegration").Value);
+        Assert.DoesNotContain(runtime.Catalog.Files, file => file.PackageId == ModRuntime.Ff7EnemyIntegrationPackageId);
+    }
+
+    [Fact]
     public void ForcedRulesLockOnlyTheirOwnSettingsAndRestorePreferences()
     {
         WriteBundledMeltdown();

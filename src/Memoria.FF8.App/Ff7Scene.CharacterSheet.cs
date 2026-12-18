@@ -13,7 +13,8 @@ internal sealed partial class Ff7Scene
         int story = NativeMenuCharacterId(character.Id);
         if (IsGuestStoryCharacter(story))
         {
-            return previewSlot.HasValue ? null : ReadGuestCharacterSheet(character, story);
+            Ff7GuestArmorPreview? armor = previewSlot == Ff7EquipmentSlot.Armor && previewItemId is int item ? Session!.PreviewGuestArmor(story, item) : null;
+            return previewSlot.HasValue && armor is null ? null : ReadGuestCharacterSheet(character, story, armor);
         }
         Ff7Session session = Session!;
         Ff7EquipmentPreview? preview = previewSlot is { } slot ? session.PreviewMenuEquipment(story, slot, previewItemId) : null;
@@ -122,7 +123,7 @@ internal sealed partial class Ff7Scene
         }
         status.Add(SheetConditions(conditionNames));
         sections.Add(SheetSection("status", "Status", status));
-        List<string> notes = preview?.ReturnedMateria.Select(materia => playerMenu!.FormatSystemText("ff7.equip.preview.returned-materia", "Returns {0} to stock ({1} AP).", MateriaName(materia.MateriaId), materia.AbilityPoints)).ToList() ?? [];
+        List<string> notes = ReturnedMateriaNotes(preview?.ReturnedMateria);
         List<string> unsupportedItems = stats.UnsupportedBattleMateria.Select(MateriaName).ToList();
         if (stats.UnsupportedBattleAccessory is int accessory)
         {
@@ -133,6 +134,11 @@ internal sealed partial class Ff7Scene
             notes.Add(playerMenu!.FormatSystemText("ff7.sheet.unsupported-effects", "Special battle effects are not reflected for {0}.", string.Join(", ", unsupportedItems)));
         }
         return new(character, sections) { MaximumHp = stats.MaximumHitPoints, Notes = notes };
+    }
+
+    private List<string> ReturnedMateriaNotes(IReadOnlyList<Ff7MateriaState>? returned)
+    {
+        return returned?.Select(materia => playerMenu!.FormatSystemText("ff7.equip.preview.returned-materia", "Returns {0} to stock ({1} AP).", MateriaName(materia.MateriaId), materia.AbilityPoints)).ToList() ?? [];
     }
 
     private IReadOnlyList<Ff7CharacterSheetRow> ReadEquipmentEffectRows(Ff7EquipmentEffects effects)
@@ -284,32 +290,48 @@ internal sealed partial class Ff7Scene
         }
     }
 
-    private Ff7CharacterSheet? ReadGuestCharacterSheet(MenuCharacter character, int story)
+    private Ff7CharacterSheet? ReadGuestCharacterSheet(MenuCharacter character, int story, Ff7GuestArmorPreview? preview)
     {
         LiveMenuCatalog catalog = EnsureGuestMenuCatalog();
-        if (mixedFieldVitals?.ReadStatus(story, guestMenuAssets!, catalog, playerMenu!.SystemText, systemTextLanguage?.Invoke()) is not { } guest)
+        if (mixedFieldVitals?.ReadStatus(story, guestMenuAssets!, catalog, playerMenu!.SystemText, systemTextLanguage?.Invoke(), preview?.Progress) is not { } guest)
         {
             return null;
         }
         IReadOnlyDictionary<string, int> stats = guest.Statistics;
+        List<Ff7CharacterSheetRow> equipment = [SheetValue("weapon", "Weapon", guest.Weapon)];
+        if (guest.BraceletRank is int rank)
+        {
+            Ff7CharacterState native = Ff7NativeCharacterIdentity.ActiveRecord(preview?.Progress ?? Session!.Progress, story)!;
+            int? bracelet = Session!.EquippedMenuItem(native, Ff7EquipmentSlot.Armor);
+            equipment.Add(SheetValue("bracelet", "Bracelet", bracelet is int item ? menuText!.ItemNames[item] : SheetText("none", "None")));
+            equipment.Add(SheetStat("bracelet-rank", "Bracelet rank", rank));
+            equipment.Add(SheetStat("element-defense-slots", "Elemental defense slots", guest.ElementDefenseSlots));
+            equipment.Add(SheetStat("status-defense-slots", "Status defense slots", guest.StatusDefenseSlots));
+        }
         List<Ff7CharacterSheetSection> sections =
         [
             SheetSection("attributes", "Attributes", [SheetStat("str", "Strength", stats["Str"]), SheetStat("vit", "Vitality", stats["Vit"]), SheetStat("mag", "Magic", stats["Mag"]), SheetStat("spr", "Spirit", stats["Spr"]), SheetStat("speed", "Speed", stats["Spd"]), SheetStat("luck", "Luck", stats["Luck"])]),
-            SheetSection("combat", "Combat", [SheetStat("evasion", "Evasion %", stats["Eva"]), SheetStat("hit", "Hit %", stats["Hit"])]),
-            SheetSection("equipment", "Equipment", [SheetValue("weapon", "Weapon", guest.Weapon)])
+            SheetSection("combat", "Combat", [SheetStat("effective-level", "Effective level", guest.EffectiveLevel), SheetStat("evasion", "Evasion %", stats["Eva"]), SheetStat("hit", "Hit %", stats["Hit"])]),
+            SheetSection("equipment", "Equipment", equipment)
         ];
         AddGuestJunctionRows(sections, guest.JunctionEffects);
         if (guest.Commands.Count != 0)
         {
             sections.Add(SheetSection("commands", "Commands", [SheetValue("equipped-commands", "Battle commands", string.Join(", ", guest.Commands))]));
         }
-        List<Ff7CharacterSheetRow> status = [SheetStat("max-hp", "Max HP", stats["HP"]), SheetConditions(guest.Conditions)];
+        List<Ff7CharacterSheetRow> status = [];
+        if (character.CurrentHp is int hp)
+        {
+            status.Add(SheetStat("current-hp", "Current HP", Math.Min(hp, guest.MaximumHp)));
+        }
+        status.Add(SheetStat("max-hp", "Max HP", guest.MaximumHp));
+        status.Add(SheetConditions(guest.Conditions));
         if (guest.RemainingExperience is int remaining)
         {
             status.Add(SheetStat("exp-to-next", "Next level in", remaining));
         }
         sections.Add(SheetSection("status", "Status", status));
-        return new(character, sections) { MaximumHp = stats["HP"] };
+        return new(character, sections) { MaximumHp = guest.MaximumHp, Notes = ReturnedMateriaNotes(preview?.ReturnedMateria) };
     }
 
     private void AddGuestJunctionRows(List<Ff7CharacterSheetSection> sections, MenuJunctionEffects junctions)

@@ -7,6 +7,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff7Scene
 {
+    private static readonly Ff7EquipmentSlot[] NativeEquipmentSlots = Enum.GetValues<Ff7EquipmentSlot>();
     private Ff7EquipmentSlot selectedNativeEquipmentSlot;
     private string? pendingNativeEquipmentChoice;
 
@@ -21,10 +22,12 @@ internal sealed partial class Ff7Scene
             HelpText = controller => controller.SystemText("ff7.equip.choose-character.help", "Choose a party member."),
             Entries = controller => controller.Data.Characters.Where(character => character.InParty).Select(character =>
             {
-                bool resident = CanEditNativeEquipment(NativeMenuCharacterId(character.Id));
-                string help = resident ? controller.SystemText("ff7.equip.select-slot", "Choose a slot and equip gear from inventory.")
-                    : controller.SystemText("ff7.equip.guest", "FFVIII guests use their own equipment rules.");
-                return new MenuEntry(character.Id, character.Name, help, Action: new("ff7-character-menu-select", character.Id, Value: "ff7-equip-character"), Enabled: resident);
+                int story = NativeMenuCharacterId(character.Id);
+                bool enabled = CanEditNativeEquipment(story);
+                string help = !enabled ? controller.SystemText("ff7.equip.guest", "FFVIII guests use their own equipment rules.")
+                    : IsGuestStoryCharacter(story) ? BraceletHelp(controller)
+                    : controller.SystemText("ff7.equip.select-slot", "Choose a slot and equip gear from inventory.");
+                return new MenuEntry(character.Id, character.Name, help, Action: new("ff7-character-menu-select", character.Id, Value: "ff7-equip-character"), Enabled: enabled);
             }).ToArray(),
             BuildContent = (controller, panel) =>
             {
@@ -66,26 +69,41 @@ internal sealed partial class Ff7Scene
 
     private bool CanEditNativeEquipment(int characterId)
     {
-        return Session is { } session && !IsGuestStoryCharacter(characterId) && Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, characterId) is not null;
+        return Session is { } session && NativeEquipmentSlots.Any(slot => session.CanEditMenuEquipment(characterId, slot));
+    }
+
+    private static string BraceletHelp(MenuController controller)
+    {
+        return controller.SystemText("ff7.equip.bracelet.help", "Bracelet rank scales junctions and weapon upgrades. Native armor bonuses do not apply.");
+    }
+
+    private string EquipmentHelp(MenuController controller, int? item)
+    {
+        if (IsGuestStoryCharacter(selectedNativeMenuCharacter))
+        {
+            int rank = Ff7Session.BraceletRank(guestBalance!, item);
+            return $"{controller.SystemText("ff7.sheet.bracelet-rank", "Bracelet rank")} {rank}. {BraceletHelp(controller)}";
+        }
+        return item is int id ? menuText!.ItemDescriptions.GetValueOrDefault(id, controller.SystemText("ff7.equip.description-unavailable", "Equipment description unavailable."))
+            : controller.SystemText("ff7.equip.none-equipped", "No gear equipped.");
     }
 
     private IReadOnlyList<MenuEntry> ReadNativeEquipment(MenuController controller)
     {
         Ff7Session session = Session!;
-        if (!CanEditNativeEquipment(selectedNativeMenuCharacter) || Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, selectedNativeMenuCharacter) is not { } character)
+        if (Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, selectedNativeMenuCharacter) is not { } character)
         {
             return [];
         }
-        return Enum.GetValues<Ff7EquipmentSlot>().Select(slot =>
+        bool guest = IsGuestStoryCharacter(selectedNativeMenuCharacter);
+        return NativeEquipmentSlots.Where(slot => session.CanEditMenuEquipment(selectedNativeMenuCharacter, slot)).Select(slot =>
         {
             int? equipped = session.EquippedMenuItem(character, slot);
             string slotId = slot.ToString();
             string missingName = controller.SystemText("ff7.equip.gear-unavailable", "Unavailable");
-            string missingDescription = controller.SystemText("ff7.equip.description-unavailable", "Equipment description unavailable.");
             string name = equipped is int item ? menuText!.ItemNames.GetValueOrDefault(item, missingName) : controller.SystemText("ff7.equip.empty-slot", "None");
-            string help = equipped is int id ? menuText!.ItemDescriptions.GetValueOrDefault(id, missingDescription) : controller.SystemText("ff7.equip.none-equipped", "No gear equipped.");
-            string label = controller.SystemText("ff7.sheet." + slotId.ToLowerInvariant(), slotId);
-            return new MenuEntry(slotId, $"{label}   {name}", help, Action: new("ff7-equip-slot", slotId));
+            string label = guest ? controller.SystemText("ff7.sheet.bracelet", "Bracelet") : controller.SystemText("ff7.sheet." + slotId.ToLowerInvariant(), slotId);
+            return new MenuEntry(slotId, $"{label}   {name}", EquipmentHelp(controller, equipped), Action: new("ff7-equip-slot", slotId));
         }).ToArray();
     }
 
@@ -106,9 +124,8 @@ internal sealed partial class Ff7Scene
                 return new MenuEntry("remove", label, description, Action: new("ff7-equip-apply"), Enabled: disabled is null) { DisabledReason = disabled };
             }
             string name = menuText!.ItemNames.GetValueOrDefault(item, controller.SystemText("ff7.equip.gear-unavailable", "Unavailable"));
-            string help = menuText.ItemDescriptions.GetValueOrDefault(item, controller.SystemText("ff7.equip.description-unavailable", "Equipment description unavailable."));
             string id = item.ToString(CultureInfo.InvariantCulture);
-            return new MenuEntry(id, $"{name}   ×{choice.Quantity}", help, Action: new("ff7-equip-apply", id), Enabled: disabled is null) { DisabledReason = disabled };
+            return new MenuEntry(id, $"{name}   ×{choice.Quantity}", EquipmentHelp(controller, item), Action: new("ff7-equip-apply", id), Enabled: disabled is null) { DisabledReason = disabled };
         }).ToArray();
     }
 
@@ -146,8 +163,7 @@ internal sealed partial class Ff7Scene
         MenuController menu = playerMenu!;
         if (action.Kind == "ff7-equip-slot")
         {
-            if (menu.ScreenId == "ff7-equip-character" && CanEditNativeEquipment(selectedNativeMenuCharacter) &&
-                Enum.TryParse(action.SubjectId, out Ff7EquipmentSlot slot) && Enum.IsDefined(slot))
+            if (menu.ScreenId == "ff7-equip-character" && Enum.TryParse(action.SubjectId, out Ff7EquipmentSlot slot) && Session!.CanEditMenuEquipment(selectedNativeMenuCharacter, slot))
             {
                 selectedNativeEquipmentSlot = slot;
                 pendingNativeEquipmentChoice = null;
@@ -175,6 +191,7 @@ internal sealed partial class Ff7Scene
             {
                 pendingNativeEquipmentChoice = null;
                 menu.InvalidateLiveData();
+                guestPlayerMenu?.InvalidateLiveData();
                 menu.Back();
                 menu.Back();
             }

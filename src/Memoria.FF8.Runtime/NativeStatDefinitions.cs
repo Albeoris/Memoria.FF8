@@ -94,6 +94,9 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CapStatJunctionStockAtLevel { get; init; }
 
+    [JsonIgnore]
+    public ImmutableArray<NativeCharacterStatPolicy> StatPolicies { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RequireFieldMagicForSpell { get; init; }
     [JsonIgnore]
@@ -123,6 +126,48 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
         return CapStatJunctionStockAtLevel ? Math.Min(level, projected) : projected;
     }
 
+    public NativeCharacterStatPolicy? FindStatPolicy(int characterId)
+    {
+        foreach (NativeCharacterStatPolicy policy in StatPolicies.AsSpan())
+        {
+            if (policy.CharacterId == characterId)
+            {
+                return policy;
+            }
+        }
+        return null;
+    }
+
+    public int EffectiveStatLevel(int characterId, int level)
+    {
+        return FindStatPolicy(characterId) is { } policy ? Math.Min(level, policy.LevelCap) : level;
+    }
+
+    public int ProjectStatJunctionBonus(int characterId, int slot, int coefficient, int quantity, int level)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)slot, 8u);
+        NativeCharacterStatPolicy? policy = FindStatPolicy(characterId);
+        // Without a policy the original Hit and Eva paths use full-stock projection alone.
+        int stock = policy is null && slot is 6 or 7 ? ProjectJunctionQuantity(quantity) : ProjectStatJunctionQuantity(quantity, EffectiveStatLevel(characterId, level));
+        int bonus = coefficient * stock / (slot == 0 ? 1 : 100);
+        return policy is null ? bonus : policy.JunctionScales[slot].Apply(bonus);
+    }
+
+    internal int ProjectEquipmentBonus(int characterId, byte? equippedWeapon, NativeEquipmentBonusStat stat)
+    {
+        if (EquipmentStatBonuses is null || equippedWeapon is null)
+        {
+            return 0;
+        }
+        int bonus = EquipmentStatBonuses.Bonus(characterId, equippedWeapon, stat);
+        if (bonus == 0 || FindStatPolicy(characterId) is not { } policy)
+        {
+            return bonus;
+        }
+        int initial = EquipmentStatBonuses.Bonus(characterId, NativeCharacterStatPolicy.InitialWeaponId(characterId), stat);
+        return policy.ProjectWeaponBonus(bonus, initial);
+    }
+
     public uint EquippedStatusPassiveFlags(uint abilities)
     {
         uint result = 0;
@@ -147,6 +192,7 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
 
     public void Validate()
     {
+        NativeCharacterStatPolicy.Validate(StatPolicies);
         EquipmentStatBonuses?.Validate();
         ElementalDefense?.Validate();
         HealingStat?.Validate();
@@ -226,7 +272,7 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
     public ushort CharacterMaximum(NativeCharacterVital character, bool levelBasedStatBonuses = false, int maximumLevel = GameplayLevelRules.DefaultMaximumLevel)
     {
         NativeStatCurve curve = Characters[character.CharacterId];
-        int level = Level(character.Experience, curve, maximumLevel);
+        int level = EffectiveStatLevel(character.CharacterId, Level(character.Experience, curve, maximumLevel));
         byte spell = character.Junction.MagicJunctions[0];
         int quantity = spell == 0 ? 0 : character.MagicInventory.FirstOrDefault(stock => stock.SpellId == spell)?.Count ?? 0;
         return CharacterMaximum(character.CharacterId, level, character.Growth.Effective(levelBasedStatBonuses, level, character.Junction.Abilities, SuppressedLevelUpBonusFlags).HitPointBonus, spell, quantity, character.Junction.Abilities, character.Weapon);
@@ -239,8 +285,10 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
         {
             throw new NotSupportedException("Native HP junction requires its actual magic kernel definition.");
         }
-        int equippedBonus = EquipmentStatBonuses?.Bonus(characterId, equippedWeapon, NativeEquipmentBonusStat.HitPoints) ?? 0;
-        int baseMaximum = hitPointBonus + equippedBonus + curve.HitPointConstant + level * curve.HitPointLinear + ProjectStatJunctionQuantity(quantity, level) * MagicHitPoints[spell] - 10 * level * level / curve.HitPointDivisor;
+        level = EffectiveStatLevel(characterId, level);
+        int equippedBonus = ProjectEquipmentBonus(characterId, equippedWeapon, NativeEquipmentBonusStat.HitPoints);
+        int junctionBonus = ProjectStatJunctionBonus(characterId, 0, MagicHitPoints[spell], quantity, level);
+        long baseMaximum = (long)junctionBonus + hitPointBonus + equippedBonus + curve.HitPointConstant + level * curve.HitPointLinear - 10 * level * level / curve.HitPointDivisor;
         int percentage = 100;
         for (int slot = 0; slot < 4; slot++)
         {
@@ -254,7 +302,7 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
                 percentage += extension.Value;
             }
         }
-        int maximum = unchecked((byte)percentage * baseMaximum) / 100;
+        long maximum = unchecked((byte)percentage * baseMaximum) / 100;
         return level > GameplayLevelRules.DefaultMaximumLevel ? (ushort)Math.Clamp(maximum, 1, 9999) : unchecked((ushort)Math.Min(maximum, 9999));
     }
 

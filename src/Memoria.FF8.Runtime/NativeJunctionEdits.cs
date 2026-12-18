@@ -19,6 +19,10 @@ public static class NativeJunctionEdits
 {
     public static string Fingerprint(NativeCharacterVitals source)
     {
+        if (!source.Definitions.StatPolicies.IsDefaultOrEmpty)
+        {
+            return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Source = source, source.Definitions.StatPolicies })));
+        }
         return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(source)));
     }
 

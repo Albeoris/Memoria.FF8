@@ -212,6 +212,11 @@ public sealed partial class MenuController
         {
             PlaceClassicJunction(page, ClassicJunctionDisplay(Character is null ? "--" : Hp(Character), 31), 218, 253, 200, 41);
         }
+        if (Character?.JunctionRank is int rank)
+        {
+            PlaceClassicJunction(page, ClassicJunctionDisplay(SystemText("ff7.sheet.bracelet-rank", "Bracelet rank"), 24), 20, 299, 316, 35);
+            PlaceClassicJunction(page, ClassicJunctionNumber(Number(rank), 24), 336, 299, 73, 35);
+        }
         PlaceExperience(SystemText("ui.buildjunction.label.current.exp", "Current EXP"), Character?.Experience, 340);
         PlaceExperience(SystemText("ui.buildjunction.label.next.level", "Next LEVEL"), Character?.NextLevelExperience, 377);
 

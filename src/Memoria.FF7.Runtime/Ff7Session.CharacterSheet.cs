@@ -29,7 +29,7 @@ public sealed partial class Ff7Session
 {
     public Ff7CharacterSheetStats? ReadMenuCharacterStats(int characterId)
     {
-        if (FindNativeEquipmentCharacter(characterId) is not { } character)
+        if (GuestFieldVitals?.StoryCharacters.Contains(characterId) == true || Ff7NativeCharacterIdentity.ActiveRecord(Progress, characterId) is not { } character)
         {
             return null;
         }
@@ -39,7 +39,7 @@ public sealed partial class Ff7Session
 
     public Ff7EquipmentPreview? PreviewMenuEquipment(int characterId, Ff7EquipmentSlot slot, int? itemId)
     {
-        if (PrepareMenuEquipmentChange(characterId, slot, itemId) is not { } change)
+        if (PrepareMenuEquipmentChange(characterId, slot, itemId) is not { GuestArmor: null } change)
         {
             return null;
         }

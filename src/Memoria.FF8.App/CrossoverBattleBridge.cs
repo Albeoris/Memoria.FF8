@@ -348,7 +348,7 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
         BattleWeaponProfile profile = resources.ReadWeaponProfile(weapon);
         BattleNativePlayerStatRules rules = resources.ReadPlayerNativeStatRules(vitals, row, weapon);
         ImmutableArray<BattleNativeAction> spells = resources.NativeActions.Where(action => action.Command == 2 && action.KernelSection == 1 && action.ActionId != 0).ToImmutableArray();
-        return new(row, saved.HitPoints.Minimum, vitals.GetMagicMaximumHitPoints(row, maximumHpWeapon), rules.Level, weapon, resources.ReadPlayerStats(vitals, row, weapon), resources.ReadPlayerNativeStatusData(vitals, row), resources.ReadPlayerNativeAttackData(vitals, row, weapon), resources.ReadNativeLimitDefinition(characterId), profile.RenzokukenFinisherMask, resources.ReadPlayerNativeCommandSlots(vitals, row), spells)
+        return new(row, saved.HitPoints.Minimum, vitals.GetMagicMaximumHitPoints(row, maximumHpWeapon), rules.EffectiveLevel, weapon, resources.ReadPlayerStats(vitals, row, weapon), resources.ReadPlayerNativeStatusData(vitals, row), resources.ReadPlayerNativeAttackData(vitals, row, weapon), resources.ReadNativeLimitDefinition(characterId), profile.RenzokukenFinisherMask, resources.ReadPlayerNativeCommandSlots(vitals, row), spells)
         {
             CharacterId = (byte)characterId,
             Equipment = equipment,

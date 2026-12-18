@@ -158,7 +158,7 @@ internal sealed partial class Ff7Scene
         GameAssets assets = guestMenuAssets!;
         GameplaySaveProgression progress = document.Progression ?? throw new InvalidDataException("The suspended FFVIII save has no durable menu owners.");
         NativeWorldControlState? controls = progress.Story.Controls is { } savedControls ? NativeWorldControlState.CreateNewGame() with { EventFlags103 = savedControls.Flags, EventFlags104 = savedControls.EventFlags, Menu209 = (byte)(savedControls.Menu & ~2), MusicKeep207 = savedControls.MusicKeep } : null;
-        NativeCharacterVitals vitals = suspendedGuests.ReadFieldVitals(ReadInstalledGuestFieldVitals, assets).DeepCopy();
+        NativeCharacterVitals vitals = (mixedFieldVitals?.ReadProjectedVitals() ?? suspendedGuests.ReadFieldVitals(ReadInstalledGuestFieldVitals, assets)).DeepCopy();
         byte[] party = [255, 255, 255];
         int[] active = ActiveGuestCharacters(envelope.GetMixedCombatBindings(), Session!.Progress.Party);
         for (int index = 0; index < active.Length; index++)
@@ -171,12 +171,22 @@ internal sealed partial class Ff7Scene
             party[index] = checked((byte)row);
         }
         NativeCharacterVital[] rows = vitals.Records.Select((record, row) => record with { CharacterId = checked((byte)row) }).ToArray();
+        vitals = CrossoverGuestRecord.WithLoadoutMaximumHp(vitals with { CombatParty = party, DreamEnabled = false, Records = rows }, document.BattleLoadouts);
+        foreach (int row in party.Where(id => id != 255))
+        {
+            ushort maximum = vitals.GetMagicMaximumHitPoints(row);
+            NativeCharacterVital character = rows[row];
+            if (character.HitPoints.Maximum > maximum)
+            {
+                rows[row] = character with { HitPoints = new(Math.Min(character.HitPoints.Minimum, maximum), maximum) };
+            }
+        }
         return new()
         {
             Scene = document.Resume.Kind == GameplaySaveResumeKind.Field ? SceneKind.Field : SceneKind.WorldMap,
             FieldId = document.Resume.FieldId,
             GameplaySceneFacts = progress.SceneFacts,
-            CharacterVitals = vitals with { CombatParty = party, DreamEnabled = false, Records = rows },
+            CharacterVitals = vitals,
             BattleLoadouts = document.BattleLoadouts,
             Economy = document.Economy.Restore(assets.ReadNewGameEconomy()),
             LimitProgress = document.Limits.Restore(assets.ReadNewGameLimitProgress()),

@@ -17,9 +17,17 @@ public sealed record Ff7EquipmentChoice(int? ItemId, int Quantity, string? Unava
     public string? UnavailableReasonKey { get; init; }
 }
 
+public interface IFf7GuestArmorEquipment : IFf7GuestFieldVitals
+{
+    bool SupportsBracelets { get; }
+    void ApplyArmorChange(Ff7Progress candidate);
+}
+
+public sealed record Ff7GuestArmorPreview(Ff7Progress Progress, IReadOnlyList<Ff7MateriaState> ReturnedMateria);
+
 public sealed partial class Ff7Session
 {
-    private sealed record MenuEquipmentChange(Ff7Progress Progress, int CharacterRecordId, byte MateriaFlags, IReadOnlyList<Ff7MateriaState> ReturnedMateria);
+    private sealed record MenuEquipmentChange(Ff7Progress Progress, int CharacterRecordId, byte MateriaFlags, IReadOnlyList<Ff7MateriaState> ReturnedMateria, IFf7GuestArmorEquipment? GuestArmor);
     private readonly record struct MenuEquipmentRestriction(string Key, string Fallback);
 
     public int? EquippedMenuItem(Ff7CharacterState character, Ff7EquipmentSlot slot)
@@ -37,9 +45,29 @@ public sealed partial class Ff7Session
         return layout.FirstItemId + index;
     }
 
+    public bool CanEditMenuEquipment(int characterId, Ff7EquipmentSlot slot)
+    {
+        return FindMenuEquipmentCharacter(characterId, slot, out _) is not null;
+    }
+
+    public static int BraceletRank(Ff7GuestBalance balance, int? armorItemId)
+    {
+        if (armorItemId is not int item)
+        {
+            return 0;
+        }
+        var layout = EquipmentLayout(Ff7EquipmentSlot.Armor);
+        int index = item - layout.FirstItemId;
+        if ((uint)index >= layout.Count || index >= balance.ArmorRanks.Count)
+        {
+            throw new InvalidDataException("A mapped FFVII armor has no junction rank.");
+        }
+        return balance.ArmorRanks[index];
+    }
+
     public IReadOnlyList<Ff7EquipmentChoice> MenuEquipmentChoices(int characterId, Ff7EquipmentSlot slot)
     {
-        if (FindNativeEquipmentCharacter(characterId) is not { } character)
+        if (FindMenuEquipmentCharacter(characterId, slot, out _) is not { } character)
         {
             return [];
         }
@@ -67,19 +95,26 @@ public sealed partial class Ff7Session
         }
     }
 
+    public Ff7GuestArmorPreview? PreviewGuestArmor(int characterId, int itemId)
+    {
+        return PrepareMenuEquipmentChange(characterId, Ff7EquipmentSlot.Armor, itemId) is { GuestArmor: not null } change
+            ? new(change.Progress, change.ReturnedMateria)
+            : null;
+    }
+
     public bool TryEquipMenuItem(int characterId, Ff7EquipmentSlot slot, int? itemId)
     {
         if (PrepareMenuEquipmentChange(characterId, slot, itemId) is not { } change)
         {
             return false;
         }
-        PublishNativeMenuPartyStatistics(change.Progress, change.CharacterRecordId, change.MateriaFlags);
+        PublishNativeMenuPartyStatistics(change.Progress, change.CharacterRecordId, change.MateriaFlags, change.GuestArmor);
         return true;
     }
 
     private MenuEquipmentChange? PrepareMenuEquipmentChange(int characterId, Ff7EquipmentSlot slot, int? itemId)
     {
-        if (!CanUsePlayerMenu || FindNativeEquipmentCharacter(characterId) is not { } character)
+        if (!CanUsePlayerMenu || FindMenuEquipmentCharacter(characterId, slot, out IFf7GuestArmorEquipment? guestArmor) is not { } character)
         {
             return null;
         }
@@ -141,7 +176,7 @@ public sealed partial class Ff7Session
             Materia = materia
         };
         candidate.Validate();
-        return new(candidate, character.Id, materiaFlags, returnedMateria.AsReadOnly());
+        return new(candidate, character.Id, materiaFlags, returnedMateria.AsReadOnly(), guestArmor);
     }
 
     private MenuEquipmentRestriction? EquipmentChangeRestriction(Ff7CharacterState character, Ff7EquipmentSlot slot, int? equipped, Ff7InventorySlot? incoming)
@@ -189,9 +224,23 @@ public sealed partial class Ff7Session
         return null;
     }
 
-    private Ff7CharacterState? FindNativeEquipmentCharacter(int characterId)
+    private Ff7CharacterState? FindMenuEquipmentCharacter(int characterId, Ff7EquipmentSlot slot, out IFf7GuestArmorEquipment? guestArmor)
     {
-        return GuestFieldVitals?.StoryCharacters.Contains(characterId) == true ? null : Ff7NativeCharacterIdentity.ActiveRecord(Progress, characterId);
+        guestArmor = null;
+        if (!Enum.IsDefined(slot))
+        {
+            return null;
+        }
+        IFf7GuestFieldVitals? guests = GuestFieldVitals;
+        if (guests?.StoryCharacters.Contains(characterId) == true)
+        {
+            if (slot != Ff7EquipmentSlot.Armor || guests is not IFf7GuestArmorEquipment { SupportsBracelets: true } equipment)
+            {
+                return null;
+            }
+            guestArmor = equipment;
+        }
+        return Ff7NativeCharacterIdentity.ActiveRecord(Progress, characterId);
     }
 
     private bool IsCompatibleEquipment(int characterId, Ff7EquipmentSlot slot, int itemId)

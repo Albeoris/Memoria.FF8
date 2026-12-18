@@ -69,6 +69,7 @@ public sealed class MenuData
 
 public sealed class MenuCharacter
 {
+    public int? JunctionRank { get; init; }
     public UiImageSource? Portrait { get; set; }
     public bool NativeFieldItemTargetAllowed { get; set; }
     public string AttackMode { get; set; } = "PhysicalOnly";

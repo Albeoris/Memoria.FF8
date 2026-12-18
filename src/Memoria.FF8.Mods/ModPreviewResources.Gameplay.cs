@@ -51,6 +51,10 @@ public static partial class ModPreviewResources
             {
                 return new(path, "Gameplay", "FFVII enemies", name);
             }
+            if (path.Equals(Ff7EnemyExtensionMods.GuestBalancePath, StringComparison.OrdinalIgnoreCase))
+            {
+                return new(path, "Gameplay", "FFVIII guests in FFVII", "Junctions and armor ranks");
+            }
             if (IsFieldLightingDocument(path))
             {
                 return new(path, "Lighting", "Fields", name);
@@ -118,6 +122,10 @@ public static partial class ModPreviewResources
         if (IsFf7EnemyDocument(file.RelativePath))
         {
             return CompareFf7EnemyChanges(catalog, file, profile, cancellationToken);
+        }
+        if (file.RelativePath.Equals(Ff7EnemyExtensionMods.GuestBalancePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return CompareGuestBalance(Ff7GuestBalanceDocument.Read(file));
         }
         return IsFieldLightingDocument(file.RelativePath) ? CompareFieldLighting(catalog, file) : null;
     }
@@ -346,6 +354,43 @@ public static partial class ModPreviewResources
     }
 
     private static bool IsFf7EnemyDocument(string path) => path.StartsWith(Ff7EnemyExtensionMods.PayloadDirectory, StringComparison.OrdinalIgnoreCase) && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+
+    private static ModPreviewComparison CompareGuestBalance(Ff7GuestBalanceDocument document)
+    {
+        List<string> changes = [];
+        if (document.LevelAllowance is int allowance)
+        {
+            changes.Add($"Guest level limit  ·  Host level +{allowance}");
+        }
+        if (document.ScaleWeaponUpgrade is bool scale)
+        {
+            changes.Add(scale ? "Armor rank scales weapon upgrades." : "Weapon upgrades retain full strength.");
+        }
+        if (document.BaseOnlyOffensivePercent is bool baseOnly)
+        {
+            changes.Add(baseOnly ? "STR and MAG percentages apply to base stats only." : "STR and MAG percentages include Junctions.");
+        }
+        foreach ((string id, int rank) in document.ArmorRanks)
+        {
+            changes.Add($"Armor {id}  ·  Rank {rank}");
+        }
+        AddStats("Source maximum", document.SourceMaxima);
+        AddStats("Junction maximum", document.JunctionMaxima);
+        AddStats("Rank exponent", document.RankExponents);
+        foreach (Ff7GuestDefenseTier tier in document.DefenseTiers ?? [])
+        {
+            changes.Add($"Rank {tier.Rank}+  ·  {tier.ElementalSlots} elemental and {tier.StatusSlots} status defense slots");
+        }
+        return CompareLines(["Other packages supply any omitted guest settings."], changes);
+
+        void AddStats(string label, Dictionary<string, int> values)
+        {
+            foreach ((string stat, int value) in values)
+            {
+                changes.Add($"{stat.ToUpperInvariant()}  ·  {label} {value}");
+            }
+        }
+    }
 
     private static ModPreviewComparison CompareFf7EnemyChanges(ModCatalogSnapshot catalog, ModFile file, ModPreviewResourcesProfile profile, CancellationToken cancellationToken)
     {

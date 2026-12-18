@@ -690,6 +690,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             usable.Add(ModRuntime.Ff7EnemyIntegrationPackageId);
         }
+        usable.AddRange(catalog.FindAll(ModFormat.Memoria, Ff7EnemyExtensionMods.GuestBalancePath).Select(file => file.PackageId));
         List<ModDiagnostic> shellDiagnostics = [];
         if (ShellArtworkMods.Prepare(catalog, Resources.GetSource<RemasteredGameDataSource>(), shellDiagnostics) is { } shell)
         {

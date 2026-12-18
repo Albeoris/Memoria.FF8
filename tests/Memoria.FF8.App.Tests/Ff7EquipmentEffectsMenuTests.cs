@@ -64,6 +64,7 @@ public sealed class Ff7EquipmentEffectsMenuTests
 
             Ff7CharacterState dormant = progress.Characters.Single(character => character.Id == 0);
             byte[] dormantRecord = dormant.NativeRecord.ToArray();
+            dormantRecord[29] = 28;
             dormantRecord[30] = checked((byte)(fireRing - 288));
             progress = progress with { Characters = progress.Characters.Select(character => character.Id == 0 ? dormant with { NativeRecord = dormantRecord } : character).ToArray() };
             source = CrossoverSaveAdapter.WithFf8(source with

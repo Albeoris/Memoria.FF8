@@ -56,7 +56,14 @@ public sealed class CrossoverGameplayProfileTests
         scene.ConfigureCharacterIdentity(ff8Root!);
         scene.ConfigureSharedDialogueDefaults(batch, ff8Root!, root);
 
-        CombinedSessionSave standalone = new() { ActiveGame = SessionGame.Ff7, Ff7 = initial.Capture() };
+        // Exercise the full weapon upgrade bonus at the original guest's level.
+        Ff7SessionSave endgame = initial.Capture();
+        Ff7CharacterState cloud = endgame.Progress.Characters.Single(character => character.Id == 0);
+        byte[] record = cloud.NativeRecord.ToArray();
+        record[1] = 99;
+        record[29] = 28;
+        endgame = endgame with { Progress = endgame.Progress with { Characters = endgame.Progress.Characters.Select(character => character.Id == 0 ? cloud with { Level = 99, NativeRecord = record } : character).ToArray() } };
+        CombinedSessionSave standalone = new() { ActiveGame = SessionGame.Ff7, Ff7 = endgame };
         scene.Continue(standalone);
         Assert.Null(scene.OriginGameplayResources);
 
@@ -137,6 +144,7 @@ public sealed class CrossoverGameplayProfileTests
             Assert.Equal(50, Assert.Single(snapshot.StatusStatModifiers!.Value, rule => rule.Stat == BattleStatId.Vitality).Value);
             Assert.Equal(alternateWeapon, snapshot.Vitals.MaximumHpWeapon);
             Assert.Equal(fieldMaximumHp, snapshot.Vitals.MaximumHp);
+            Assert.Equal(100, Assert.Single(snapshot.StatPolicies).WeaponUpgradePercent);
 
             scene.Continue(entered);
             Assert.Same(hardcore, scene.OriginGameplayResources);
@@ -144,6 +152,8 @@ public sealed class CrossoverGameplayProfileTests
             CrossoverMixedBattleSnapshot restored = Assert.IsType<CrossoverMixedBattleSnapshot>(JsonSerializer.Deserialize<CrossoverMixedBattleSnapshot>(scene.Capture().MixedBattlePayload!));
             Assert.Equal(snapshot.StatusStatModifiers.Value.ToArray(), restored.StatusStatModifiers!.Value.ToArray());
             Assert.Equal(snapshot.Vitals, restored.Vitals);
+            Assert.Equal(snapshot.StatPolicies[0].JunctionScales.ToArray(), restored.StatPolicies[0].JunctionScales.ToArray());
+            Assert.Equal(100, restored.StatPolicies[0].JunctionRank);
             Assert.Equal(900, restored.EquipmentStatBonuses!.Bonus(0, alternateWeapon, NativeEquipmentBonusStat.HitPoints));
             Assert.Equal(snapshot.Vitals.MaximumHp, scene.Session!.Battle!.GuestProjection!.MaximumHp);
             ushort legacyMaximumHp = document.RestoreCharacterVitals(installed).GetMagicMaximumHitPoints(0);
@@ -226,7 +236,7 @@ public sealed class CrossoverGameplayProfileTests
             if (legacy)
             {
                 binding = binding with { MaximumHpWeapon = null, MaximumHp = maximumHp, InitialHp = Math.Min(binding.InitialHp, maximumHp) };
-                snapshot = snapshot with { EquipmentStatBonuses = null };
+                snapshot = snapshot with { EquipmentStatBonuses = null, StatPolicies = default };
             }
             Ff7BattleActorState[] actors = battle.Actors.Select(actor => actor.Actor.Slot == binding.HostSlot
                 ? actor with { Actor = actor.Actor with { HitPoints = maximumHp, MaxHitPoints = maximumHp } }

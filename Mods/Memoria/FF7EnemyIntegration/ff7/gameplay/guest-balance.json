@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "levelAllowance": 3,
+  "scaleWeaponUpgrade": true,
+  "baseOnlyOffensivePercent": true,
+  "armorRanks": {
+    "0": 0, "1": 5, "2": 5, "3": 10,
+    "4": 15, "5": 25, "6": 35, "7": 45,
+    "8": 70, "9": 25, "10": 45, "11": 35,
+    "12": 55, "13": 45, "14": 55, "15": 70,
+    "16": 85, "17": 70, "18": 70, "19": 25,
+    "20": 70, "21": 15, "22": 70, "23": 55,
+    "24": 55, "25": 55, "26": 85, "27": 85,
+    "28": 100, "29": 85, "30": 70, "31": 70
+  },
+  "sourceMaxima":   { "hp": 6000, "str": 100, "vit": 82, "mag": 100, "spr": 95, "spd": 70, "eva": 60, "hit": 150, "luck": 60 },
+  "junctionMaxima": { "hp": 4800, "str": 100, "vit": 82, "mag": 100, "spr": 80, "spd": 50, "eva": 15, "hit": 30, "luck": 30 },
+  "rankExponents":  { "hp": 2,    "str": 1,   "vit": 1,  "mag": 1,   "spr": 1,  "spd": 1,  "eva": 1,  "hit": 1,  "luck": 1 },
+  "defenseTiers": [
+    { "rank": 0,   "elementalSlots": 0, "statusSlots": 0 },
+    { "rank": 15,  "elementalSlots": 1, "statusSlots": 1 },
+    { "rank": 35,  "elementalSlots": 2, "statusSlots": 1 },
+    { "rank": 55,  "elementalSlots": 2, "statusSlots": 2 },
+    { "rank": 85,  "elementalSlots": 3, "statusSlots": 3 },
+    { "rank": 100, "elementalSlots": 4, "statusSlots": 4 }
+  ]
+}

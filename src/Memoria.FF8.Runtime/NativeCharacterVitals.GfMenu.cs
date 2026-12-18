@@ -200,6 +200,12 @@ public sealed partial record NativeCharacterVitals
         return JunctionMagicSlotAvailable(JunctionLearnedAbilities(row), slot);
     }
 
+    /// <summary>Temporary defense limits affect projection while preserving native slot ownership and assignments.</summary>
+    public bool IsJunctionSlotEffective(int row, int slot)
+    {
+        return JunctionMagicSlotAvailable(row, slot) && (Definitions.FindStatPolicy(Records[row].CharacterId)?.AllowsJunctionSlot(slot) ?? true);
+    }
+
     private bool JunctionMagicSlotAvailable(IReadOnlySet<int> learned, int slot)
     {
         uint flags = LearnedJunctionFlags(learned);
@@ -255,6 +261,10 @@ public sealed partial record NativeCharacterVitals
         if ((uint)slot >= 19 || (uint)spell >= Definitions.MagicHitPoints.Length)
         {
             throw new ArgumentOutOfRangeException(nameof(slot), "Magic junction requires one of the nineteen native slots and an actual kernel spell.");
+        }
+        if (spell != 0 && Definitions.FindStatPolicy(Records[row].CharacterId) is { } policy && !policy.AllowsJunctionSlot(slot))
+        {
+            throw new InvalidOperationException("The selected defense slot is unavailable with the current equipment.");
         }
         if (!JunctionMagicSlotAvailable(row, slot) || spell != 0 && GetMagicCount(row, spell) == 0)
         {

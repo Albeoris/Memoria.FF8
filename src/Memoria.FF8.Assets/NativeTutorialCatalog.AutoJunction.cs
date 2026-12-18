@@ -39,16 +39,24 @@ public sealed partial class NativeTutorialCatalog
             [0, 2, 4, 6, 10, 12, 1, 3, 5, 7, 8, 9, 11]
         ];
         NativeCharacterVital character = party.Records[row];
+        NativeCharacterStatPolicy? policy = party.Definitions.FindStatPolicy(character.CharacterId);
+        int level = party.CharacterLevel(character);
+        byte[] junctions = character.Junction.MagicJunctions.ToArray();
+        for (int slot = 0; slot < (preserveStatusDefense ? 15 : 19); slot++)
+        {
+            if (policy is null || policy.AllowsJunctionSlot(slot))
+            {
+                junctions[slot] = 0;
+            }
+        }
         NativeMagicStock[] inventory = party.GetMagicInventory(row).Where(stock => stock.SpellId != 0 && stock.SpellId != reservedSpell && stock.Count != 0 &&
-            (!preserveStatusDefense || !character.Junction.MagicJunctions.AsSpan(15, 4).Contains(stock.SpellId)) &&
+            !junctions.AsSpan(0, 19).Contains(stock.SpellId) &&
             (!party.MagicSystem.SharedMagicStock || MagicJunctionPolicy.GetOwner(party, stock.SpellId) is not int owner || owner == row)).ToArray();
         HashSet<int> remaining = Enumerable.Range(0, inventory.Length).ToHashSet();
         if (inventory.Any(stock => stock.SpellId >= magicCount))
         {
             throw new InvalidDataException("Original Auto junction stock has no magic kernel record.");
         }
-        byte[] junctions = character.Junction.MagicJunctions.ToArray();
-        Array.Clear(junctions, 0, preserveStatusDefense ? 15 : 19);
         foreach (int category in priorities[priority])
         {
             if ((!allowElementalJunctions && category is 9 or 11) || (preserveStatusDefense && category == 12))
@@ -56,7 +64,7 @@ public sealed partial class NativeTutorialCatalog
                 continue;
             }
             int destination = category < 11 ? category : category == 11 ? 11 : 15;
-            int count = category < 11 ? party.JunctionMagicSlotAvailable(row, destination) ? 1 : 0 : Enumerable.Range(destination, 4).Count(slot => party.JunctionMagicSlotAvailable(row, slot));
+            int count = category < 11 ? party.IsJunctionSlotEffective(row, destination) ? 1 : 0 : Enumerable.Range(destination, 4).Count(slot => party.IsJunctionSlotEffective(row, slot));
             for (int repeat = 0; repeat < count; repeat++)
             {
                 int selected = -1;
@@ -72,14 +80,16 @@ public sealed partial class NativeTutorialCatalog
                     ReadOnlySpan<byte> magic = magicRecords.Slice(stock.SpellId * NativeKernelDirectory.MagicRecordSize, NativeKernelDirectory.MagicRecordSize);
                     int coefficient = category switch
                     {
-                        < 9 => unchecked((sbyte)magic[0x17 + category]),
+                        < 9 => policy is null ? unchecked((sbyte)magic[0x17 + category]) : magic[0x17 + category],
                         9 => BitOperations.PopCount((uint)magic[0x20]) * magic[0x21],
                         10 => BitOperations.PopCount((uint)BinaryPrimitives.ReadUInt16LittleEndian(magic[0x26..])) * magic[0x24],
                         11 => party.Definitions.ElementalDefense?.FindSpell(stock.SpellId)?.Percentages.Sum(value => (int)value) ?? BitOperations.PopCount((uint)magic[0x22]) * magic[0x23],
                         12 => BitOperations.PopCount((uint)BinaryPrimitives.ReadUInt16LittleEndian(magic[0x28..])) * magic[0x25],
                         _ => throw new InvalidDataException("Original Auto junction priority category is invalid.")
                     };
-                    int score = coefficient * unchecked((sbyte)stock.Count);
+                    int score = policy is not null && category < 9
+                        ? party.Definitions.ProjectStatJunctionBonus(character.CharacterId, category, coefficient, stock.Count, level)
+                        : coefficient * unchecked((sbyte)stock.Count);
                     int preferred = category == 10 && preferredStatusAttack != 0 && (BinaryPrimitives.ReadUInt16LittleEndian(magic[0x26..]) & preferredStatusAttack) != 0 ? magic[0x24] * stock.Count : 0;
                     if (preferred > maximumPreferred || preferred == maximumPreferred && score > maximum)
                     {

@@ -246,7 +246,8 @@ public sealed partial class MenuController
         face.Id = "junction-character-portrait";
         Place(header, face, 0);
         UiGrid identity = JunctionRows([14, 0], [1]);
-        Place(identity, JunctionLabel(J("title", "Junction"), 11, true), 0);
+        string title = Character?.JunctionRank is int rank ? $"{SystemText("ff7.sheet.bracelet-rank", "Bracelet rank")} {Number(rank)}" : J("title", "Junction");
+        Place(identity, JunctionLabel(title, 11, true), 0);
         Place(identity, JunctionLabel($"{Character?.Name}   {J("level", "Lv")} {Number(Character?.Level)}", 23), 1);
         Place(header, identity, 0, 1);
         UiGrid hp = JunctionRows([0, 5], [1], 4);

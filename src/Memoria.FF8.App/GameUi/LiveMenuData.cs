@@ -203,7 +203,8 @@ public static class LiveMenuData
                         NativeId = native.CharacterId,
                         Name = CharacterName(state, native.CharacterId, names, catalog),
                         InParty = inParty,
-                        Level = vitals.CharacterLevel(native),
+                        Level = vitals.EffectiveStatLevel(native),
+                        JunctionRank = vitals.Definitions.FindStatPolicy(native.CharacterId)?.JunctionRank,
                         CurrentHp = native.HitPoints.Minimum == native.HitPoints.Maximum ? native.HitPoints.Minimum : null,
                         HpDisplay = native.HitPoints.Minimum == native.HitPoints.Maximum ? native.HitPoints.Minimum.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"{native.HitPoints.Minimum}..{native.HitPoints.Maximum}",
                         MaximumHp = vitals.GetMagicMaximumHitPoints(row),
@@ -301,7 +302,7 @@ public static class LiveMenuData
                     }
                     for (int slot = 0; slot < 19; slot++)
                     {
-                        if (vitals.JunctionMagicSlotAvailable(row, slot))
+                        if (vitals.IsJunctionSlotEffective(row, slot))
                         {
                             character.AvailableJunctionSlots.Add(JunctionSlotName(slot));
                         }
@@ -395,7 +396,7 @@ public static class LiveMenuData
                     Learning = native.Learning == 0 ? "--" : AbilityName(native.Learning, "Ability {0}", "fallback.ability.name"),
                     LearningAbilityId = native.Learning == 0 ? null : native.Learning.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 };
-                int? ownerLevel = ownerRow < 0 ? null : vitals.CharacterLevel(vitals.Records[ownerRow]);
+                int? ownerLevel = ownerRow < 0 ? null : vitals.EffectiveStatLevel(vitals.Records[ownerRow]);
                 foreach (NativeGuardianForceAbility entry in vitals.GuardianForceAbilities(id))
                 {
                     if (entry.Learned)

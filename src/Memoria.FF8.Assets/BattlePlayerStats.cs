@@ -41,6 +41,7 @@ public sealed class BattlePlayerStatReader(byte[] kernel)
         }
         rules = rules with
         {
+            InitialWeaponRecord = vitals.Definitions.FindStatPolicy(character.CharacterId) is null ? default : Record(4, NativeCharacterStatPolicy.InitialWeaponId(character.CharacterId), 12).ToArray().ToImmutableArray(),
             NativeStatusPassiveFlags = statusPassiveFlags,
             LevelBasedStatBonuses = vitals.LevelBasedStatBonuses,
             EquippedWeapon = vitals.Definitions.EquipmentStatBonuses is null ? null : checked((byte)weapon),

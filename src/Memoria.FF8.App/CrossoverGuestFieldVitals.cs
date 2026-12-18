@@ -6,10 +6,20 @@ using System.Collections.Immutable;
 
 namespace Memoria.FF8;
 
-internal sealed record CrossoverGuestStatus(string Weapon, IReadOnlyDictionary<string, int> Statistics, IReadOnlyList<string> Commands, IReadOnlyList<string> Conditions, int? RemainingExperience, MenuJunctionEffects JunctionEffects);
-
-internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
+internal sealed record CrossoverGuestStatus(string Weapon, IReadOnlyDictionary<string, int> Statistics, IReadOnlyList<string> Commands, IReadOnlyList<string> Conditions, int? RemainingExperience, MenuJunctionEffects JunctionEffects)
 {
+    public int? BraceletRank { get; init; }
+    public int EffectiveLevel { get; init; }
+    public int MaximumHp => Statistics["HP"];
+    public int ElementDefenseSlots { get; init; }
+    public int StatusDefenseSlots { get; init; }
+}
+
+internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery, IFf7GuestArmorEquipment
+{
+    private readonly CrossoverGuestBalance? balance;
+    private NativeCharacterVitals? projectedVitals;
+    private NativeCharacterVitals? projectionSource;
     private readonly CrossoverSuspendedGuestState owner;
     private readonly ImmutableArray<Ff7MixedCombatBinding> bindings;
     private readonly Func<NativeCharacterVitals> readInstalled;
@@ -21,10 +31,10 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
     private NativeCharacterVitals? encounterSource;
     private Ff7GuestEncounterRate encounterRate;
     private StatusProjection? statusProjection;
-    private long statusRevision;
 
-    public CrossoverGuestFieldVitals(CrossoverSuspendedGuestState owner, IReadOnlyList<Ff7MixedCombatBinding> bindings, Func<NativeCharacterVitals> readInstalled, Func<GameAssets>? readAssets = null)
+    public CrossoverGuestFieldVitals(CrossoverSuspendedGuestState owner, IReadOnlyList<Ff7MixedCombatBinding> bindings, Func<NativeCharacterVitals> readInstalled, Func<GameAssets>? readAssets = null, CrossoverGuestBalance? balance = null)
     {
+        this.balance = balance;
         this.owner = owner;
         this.bindings = bindings.ToImmutableArray();
         this.readInstalled = readInstalled;
@@ -33,6 +43,58 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
     }
 
     public IReadOnlyList<int> StoryCharacters { get; }
+    public bool SupportsBracelets => balance is not null;
+
+    internal NativeCharacterVitals ReadProjectedVitals(Ff7Progress? preview = null)
+    {
+        NativeCharacterVitals source = owner.ReadFieldVitals(readInstalled, readAssets?.Invoke());
+        if (balance is null)
+        {
+            return source;
+        }
+        ImmutableArray<NativeCharacterStatPolicy> policies = balance.Resolve(bindings, preview);
+        if (ReferenceEquals(projectionSource, source) && projectedVitals?.Definitions.StatPolicies == policies)
+        {
+            return projectedVitals;
+        }
+        NativeCharacterVitals projected = source with { Definitions = source.Definitions with { StatPolicies = policies } };
+        if (preview is null)
+        {
+            projectionSource = source;
+            projectedVitals = projected;
+        }
+        return projected;
+    }
+
+    public void ApplyArmorChange(Ff7Progress candidate)
+    {
+        NativeCharacterVitals previous = ReadProjectedVitals();
+        NativeCharacterVitals vitals = ReadProjectedVitals(candidate);
+        GameplaySaveComponentDocument document = owner.Read();
+        NativeCharacterVital[]? changed = null;
+        foreach (Ff7MixedCombatBinding binding in bindings)
+        {
+            int character = binding.OriginCharacter;
+            if (previous.Definitions.FindStatPolicy(character)?.JunctionRank == vitals.Definitions.FindStatPolicy(character)?.JunctionRank)
+            {
+                continue;
+            }
+            int row = ReadGuestRow(vitals, character);
+            // A guest can arrive with more saved HP than the starting bracelet allows.
+            ushort maximum = Math.Min(MaximumHitPoints(document, previous, row, character), MaximumHitPoints(document, vitals, row, character));
+            NativeCharacterVital current = document.Characters.Records[row];
+            if (current.HitPoints.Maximum > maximum)
+            {
+                changed ??= document.Characters.Records.ToArray();
+                changed[row] = current with { HitPoints = new(Math.Min(current.HitPoints.Minimum, maximum), maximum) };
+            }
+        }
+        if (changed is not null)
+        {
+            owner.Commit(owner.Revision, document with { Characters = document.Characters with { Records = changed } });
+        }
+    }
+
     public Ff7GuestEncounterRate EncounterRate
     {
         get
@@ -52,7 +114,7 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
 
     public IReadOnlyList<Ff7GuestFieldVitalsView> ReadAll()
     {
-        NativeCharacterVitals vitals = owner.ReadFieldVitals(readInstalled, readAssets?.Invoke());
+        NativeCharacterVitals vitals = ReadProjectedVitals();
         GameplaySaveComponentDocument document = owner.Read();
         var names = (document.Progression?.SceneFacts?.Names, document.Progression?.OriginalResidue?.Names);
         if (views is null || !ReferenceEquals(viewsSource, vitals) || !ReferenceEquals(viewsLoadouts, document.BattleLoadouts) || viewsNames != names)
@@ -65,7 +127,7 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
         return views;
     }
 
-    internal CrossoverGuestStatus? ReadStatus(int storyCharacter, GameAssets originAssets, LiveMenuCatalog catalog, Func<string, string, string> localize, string? language = null)
+    internal CrossoverGuestStatus? ReadStatus(int storyCharacter, GameAssets originAssets, LiveMenuCatalog catalog, Func<string, string, string> localize, string? language = null, Ff7Progress? previewProgress = null)
     {
         if (!bindings.Any(binding => binding.StoryCharacter == storyCharacter))
         {
@@ -74,18 +136,21 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
         long resourceGeneration = originAssets.Resources.Generation;
         StatusProjection? current = statusProjection;
         bool sameResources = current is not null && ReferenceEquals(current.Assets, originAssets) && ReferenceEquals(current.Catalog, catalog) && current.ResourceGeneration == resourceGeneration && current.Language == language;
-        if (!sameResources || statusRevision != owner.Revision)
+        GameplaySaveComponentDocument document = owner.Read();
+        NativeCharacterVitals vitals = ReadProjectedVitals(previewProgress);
+        bool guardianForms = document.Progression?.Rules.Preferences.GuardianFormsEnabled == true;
+        if (!sameResources || !ReferenceEquals(current!.Vitals, vitals) || !ReferenceEquals(current.Loadouts, document.BattleLoadouts) || current.GuardianForms != guardianForms)
         {
-            GameplaySaveComponentDocument document = owner.Read();
-            NativeCharacterVitals vitals = owner.ReadFieldVitals(originAssets.ReadNewGameCharacterVitals, originAssets);
-            bool guardianForms = document.Progression?.Rules.Preferences.GuardianFormsEnabled == true;
-            if (!sameResources || !ReferenceEquals(current!.Vitals, vitals) || !ReferenceEquals(current.Loadouts, document.BattleLoadouts) || current.GuardianForms != guardianForms)
+            CrossoverGuestStatus Status(Ff7MixedCombatBinding binding)
             {
-                IReadOnlyDictionary<int, CrossoverGuestStatus> guests = bindings.ToImmutableDictionary(binding => binding.StoryCharacter, binding => ProjectStatus(vitals, binding, document.BattleLoadouts, guardianForms, catalog, localize));
-                current = new(originAssets, catalog, resourceGeneration, language, vitals, document.BattleLoadouts, guardianForms, guests);
-                statusProjection = current;
+                return ProjectStatus(vitals, binding, document.BattleLoadouts, guardianForms, catalog, localize);
             }
-            statusRevision = owner.Revision;
+            if (previewProgress is not null)
+            {
+                return Status(bindings.Single(binding => binding.StoryCharacter == storyCharacter));
+            }
+            current = new(originAssets, catalog, resourceGeneration, language, vitals, document.BattleLoadouts, guardianForms, bindings.ToImmutableDictionary(binding => binding.StoryCharacter, Status));
+            statusProjection = current;
         }
         return current!.Guests[storyCharacter];
     }
@@ -125,7 +190,14 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
             }
         }
         int? remainingExperience = rules.Level < vitals.MaximumCharacterLevel ? LiveMenuData.ExperienceToNextLevel(character.Experience, vitals.Definitions.Characters[character.CharacterId], vitals.MaximumCharacterLevel) : null;
-        return new(weaponName, statistics, commands.ToImmutable(), conditions.ToImmutable(), remainingExperience, LiveMenuData.JunctionEffects(rules, character, inventory, computed));
+        NativeCharacterStatPolicy? policy = vitals.Definitions.FindStatPolicy(character.CharacterId);
+        return new(weaponName, statistics, commands.ToImmutable(), conditions.ToImmutable(), remainingExperience, LiveMenuData.JunctionEffects(rules, character, inventory, computed))
+        {
+            EffectiveLevel = rules.EffectiveLevel,
+            BraceletRank = policy?.JunctionRank,
+            ElementDefenseSlots = policy?.ElementDefenseSlots ?? 4,
+            StatusDefenseSlots = policy?.StatusDefenseSlots ?? 4
+        };
     }
 
     public void Recover(bool clearStatuses) => RecoverCharacters(StoryCharacters, clearStatuses);
@@ -151,7 +223,7 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
                 continue;
             }
             document ??= owner.Read();
-            vitals ??= owner.ReadFieldVitals(readInstalled, readAssets?.Invoke());
+            vitals ??= ReadProjectedVitals();
             int row = ReadGuestRow(vitals, binding.OriginCharacter);
             NativeCharacterVital saved = document.Characters.Records[row];
             ushort maximum = MaximumHitPoints(document, vitals, row, binding.OriginCharacter);
@@ -162,7 +234,8 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
             ushort hp = selectedHp ?? maximum;
             if (amount is short delta)
             {
-                hp = subtract ? Ff7NativePartyRecovery.SubtractHitPointWord(saved.HitPoints.Minimum, delta) : checked((ushort)Math.Clamp((int)saved.HitPoints.Minimum + delta, 0, maximum));
+                ushort current = Math.Min(saved.HitPoints.Minimum, maximum);
+                hp = subtract ? Ff7NativePartyRecovery.SubtractHitPointWord(current, delta) : checked((ushort)Math.Clamp((int)current + delta, 0, maximum));
             }
             ushort statuses = (ushort)(saved.Status & ~(clearStatuses ? Ff7GuestBattleStatuses.SupportedOrigin : 1));
             if (hp == 0)
@@ -188,7 +261,8 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery
         int row = ReadGuestRow(vitals, binding.OriginCharacter);
         NativeCharacterVital saved = vitals.Records[row];
         int level = NativeStatDefinitions.Level(saved.Experience, vitals.Definitions.Characters[binding.OriginCharacter], vitals.MaximumCharacterLevel);
-        return new(binding.StoryCharacter, ReadGuestName(document, binding.OriginCharacter), level, saved.HitPoints.Minimum, MaximumHitPoints(document, vitals, row, binding.OriginCharacter)) { Experience = saved.Experience };
+        ushort maximum = MaximumHitPoints(document, vitals, row, binding.OriginCharacter);
+        return new(binding.StoryCharacter, ReadGuestName(document, binding.OriginCharacter), vitals.Definitions.EffectiveStatLevel(binding.OriginCharacter, level), Math.Min(saved.HitPoints.Minimum, maximum), maximum) { Experience = saved.Experience };
     }
 
     private static ushort MaximumHitPoints(GameplaySaveComponentDocument document, NativeCharacterVitals vitals, int row, int character)

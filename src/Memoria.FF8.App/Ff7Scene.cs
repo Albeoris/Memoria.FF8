@@ -602,6 +602,7 @@ internal sealed partial class Ff7Scene : IDisposable
         preparedMovieSource = null;
         preparedMovieIdentity = null;
         Session = session;
+        guestStatProjection = session is null ? null : new(session, () => guestBalance ?? throw new InvalidDataException("FFVIII guests require FFVII bracelet rules."), () => envelope.GuestBattleSettlements);
         ResetBattleEntry();
         battleEntryObserved = session?.Battle is not null;
         envelope = saved;

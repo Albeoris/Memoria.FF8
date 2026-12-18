@@ -61,4 +61,35 @@ Unknown executable properties, duplicate JSON properties, duplicate document or 
 
 The built-in [FFVII Enemy Integration package](../../Mods/Memoria/FF7EnemyIntegration/README.md) is a complete example of the declaration structure. Its activation preference and the existing source-data compatibility checks remain host responsibilities.
 
-Automatic mode loads the active package's monster actions in mapped FFVII combat with a suspended FFVIII party. Entering FFVII from FFVIII also activates the package's wider integration rules. The explicit campaign disable and package setup govern eligibility at entry. The current encounter retains its allocated profiles when the package changes.
+Automatic mode loads the active package's monster actions in mapped FFVII combat with a suspended FFVIII party. Entering FFVII from FFVIII also activates the package's wider integration rules. Disabled turns off the enemy channels. The current encounter retains its allocated profiles when the package changes.
+
+## FFVIII guest balance
+
+The [bundled guest profile](../../Mods/Memoria/FF7EnemyIntegration/ff7/gameplay/guest-balance.json) lives beside the enemy directory at `ff7/gameplay/guest-balance.json`. Mapped guests require the component and a complete profile under every enemy preference, including Disabled. Leaving the guest context restores the player's component preference unless automatic integration still requires the component. An ordinary FFVII party needs no guest profile.
+
+The reference level starts at the mapped resident's level. The engine adds the FFVII EXP subtotal of each recorded victory survived by a guest in that story slot to the resident's EXP for this calculation only. It follows the resident's level thresholds without rolling stat gains. The guest uses the lower of their earned level and the reference level plus the allowance. This affects the base stat curves, level-based Bonus abilities and the level supplied to the battle conversion. FFVIII retains its normal EXP and level progression. The current encounter keeps its resolved rules across formation changes and restoration.
+
+To adjust a single bracelet, give a separate native Memoria package a higher `priority` in `mod.ini` than the bundled default of 0. Put the following UTF-8 document at the same relative path in that package. It changes armor index 4 to rank 22 and lowers the full-rank HP Junction target.
+
+```json
+{
+  "schemaVersion": 1,
+  "armorRanks": { "4": 22 },
+  "junctionMaxima": { "hp": 4200 }
+}
+```
+
+Documents can be up to 32 KiB. For each scalar, armor index and stat key, the first writer in catalog order wins. The highest-priority writer of `defenseTiers` supplies the entire list. Each document must declare `schemaVersion` 1. Omitted settings inherit from lower-priority packages. The combined profile must provide every setting, armor index and stat. Unknown properties, duplicate keys, invalid ranges or incomplete profiles reject the pending publication together with its enemy changes. A failed refresh keeps the last accepted rules.
+
+| Property | Meaning |
+| --- | --- |
+| `armorRanks` | Map the FFVII armor record index, a decimal string from `"0"` to `"31"` (inventory item ID minus 256), to an integer rank from 0 to 100. Only rank passes to the guest. The armor's native bonuses still belong to ordinary FFVII characters. |
+| `levelAllowance` | Integer from 0 to 300 added to the FFVII reference level to cap the effective guest level. The bundled value is 3. Earned levels are preserved. |
+| `sourceMaxima` | Reference Junction bonus for each stat in native units, from 1 to 9999 for HP and 1 to 255 for other stats. |
+| `junctionMaxima` | Full-rank target for each reference bonus, from 0 through the matching `sourceMaxima` value. |
+| `rankExponents` | Per-stat power of the rank fraction. Use 1 for linear scaling or 2 for quadratic scaling. |
+| `scaleWeaponUpgrade` | When true, multiply the Strength gain above the guest's initial weapon by the rank fraction. The initial weapon contribution is preserved. |
+| `baseOnlyOffensivePercent` | When true, Strength and Magic percentage abilities affect only the stat from the level curve. When false, they apply after adding other bonuses. |
+| `defenseTiers` | List of objects with strictly increasing integer `rank` thresholds from 0 to 100, starting at 0. The last reached row limits `elementalSlots` and `statusSlots` to the declared counts of 0–4 each. Existing assignments outside these limits stay saved. |
+
+The three stat maps use `hp`, `str`, `vit`, `mag`, `spr`, `spd`, `eva`, `hit` and `luck`. For each stat, multiply the stock-derived FFVIII Junction bonus by `junctionMaxima / sourceMaxima × (rank / 100)^rankExponents`, then round down once. For example, the bundled HP curve turns a 6000-point Junction into 1200 HP at rank 50 and 4800 HP at rank 100. The remaining stats use linear scaling. Defense slot limits apply separately from stat scaling and do not grant Junction abilities.

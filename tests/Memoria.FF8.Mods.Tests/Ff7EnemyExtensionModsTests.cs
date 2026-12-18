@@ -5,13 +5,28 @@ namespace Memoria.FF8.Mods.Tests;
 
 public sealed class Ff7EnemyExtensionModsTests
 {
+    private static ModFile GuestDocument(string? json = null)
+    {
+        return new(json is null ? ModRuntime.Ff7EnemyIntegrationPackageId : "Memoria/Custom", ModFormat.Memoria, Ff7EnemyExtensionMods.GuestBalancePath, 1,
+            () => json is null ? File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Ff7GuestBalance.json")) : Encoding.UTF8.GetBytes(json));
+    }
+
     [Fact]
     public void ShippedContentPreparesAllIdentitiesWithoutNativeReplacementFields()
     {
         byte[] payload = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Ff7EnemyIntegration.json"));
         ModFile file = new("Memoria/FF7EnemyIntegration", ModFormat.Memoria, Ff7EnemyExtensionMods.PayloadDirectory + "enemies.json", 1, () => payload);
-        Assert.True(Ff7EnemyExtensionMods.TryPrepare(new(1, [], [file]), out Ff7EnemyExtensionCatalog catalog, out var diagnostics));
+        Assert.True(Ff7EnemyExtensionMods.TryPrepare(new(1, [], [file, GuestDocument()]), out Ff7EnemyExtensionCatalog catalog, out Ff7GuestBalance? balance, out var diagnostics));
         Assert.Empty(diagnostics);
+        Assert.NotNull(balance);
+        Assert.Equal(3, balance.LevelAllowance);
+        Assert.True(balance.ScaleWeaponUpgrade);
+        Assert.True(balance.BaseOnlyOffensivePercent);
+        Assert.Equal([0, 5, 5, 10, 15, 25, 35, 45, 70, 25, 45, 35, 55, 45, 55, 70, 85, 70, 70, 25, 70, 15, 70, 55, 55, 55, 85, 85, 100, 85, 70, 70], balance.ArmorRanks);
+        Assert.Equal([4800, 100, 82, 100, 80, 50, 15, 30, 30], balance.JunctionMaxima);
+        Assert.Equal([6000, 100, 82, 100, 95, 70, 60, 150, 60], balance.SourceMaxima);
+        Assert.Equal([2, 1, 1, 1, 1, 1, 1, 1, 1], balance.RankExponents);
+        Assert.Equal([new(0, 0, 0), new(15, 1, 1), new(35, 2, 1), new(55, 2, 2), new(85, 3, 3), new(100, 4, 4)], balance.DefenseTiers);
         Assert.Equal(352, catalog.Count);
         Assert.StartsWith("A small, furious ember", catalog.Find(105)!.ScanDescription);
         Assert.NotEmpty(catalog.Find(0)!.Growth!);
@@ -39,6 +54,80 @@ public sealed class Ff7EnemyExtensionModsTests
         Assert.Null(monsterOnly.Find(105)!.Growth);
         Assert.Null(monsterOnly.Find(105)!.DrawTiers);
         Assert.Equal(catalog.Find(105)!.Devour, monsterOnly.Find(105)!.Devour);
+    }
+
+    [Fact]
+    public void GuestOverridesComposeByPropertyAndSelectorInCatalogPriorityOrder()
+    {
+        ModFile highest = GuestDocument("""
+            {
+              "schemaVersion": 1,
+              "levelAllowance": 0,
+              "scaleWeaponUpgrade": false,
+              "baseOnlyOffensivePercent": false,
+              "armorRanks": { "4": 42 },
+              "junctionMaxima": { "hit": 0 },
+              "sourceMaxima": { "eva": 75 },
+              "rankExponents": { "hp": 1 },
+              "defenseTiers": [{ "rank": 0, "elementalSlots": 2, "statusSlots": 3 }]
+            }
+            """);
+        ModFile lower = GuestDocument("""{"schemaVersion":1,"levelAllowance":7,"armorRanks":{"4":60,"8":88}}""");
+        Assert.True(Ff7EnemyExtensionMods.TryPrepare(new(1, [], [highest, lower, GuestDocument()]), out var enemies, out var balance, out var diagnostics));
+        Assert.Empty(diagnostics);
+        Assert.Equal(0, enemies.Count);
+        Assert.NotNull(balance);
+        Assert.Equal(0, balance.LevelAllowance);
+        Assert.False(balance.ScaleWeaponUpgrade);
+        Assert.False(balance.BaseOnlyOffensivePercent);
+        Assert.Equal(42, balance.ArmorRanks[4]);
+        Assert.Equal(88, balance.ArmorRanks[8]);
+        Assert.Equal(100, balance.ArmorRanks[28]);
+        Assert.Equal(0, balance.JunctionMaxima[7]);
+        Assert.Equal(75, balance.SourceMaxima[6]);
+        Assert.Equal(1, balance.RankExponents[0]);
+        Assert.Equal(new Ff7GuestDefenseTier(0, 2, 3), Assert.Single(balance.DefenseTiers));
+    }
+
+    [Theory]
+    [InlineData("""{"schemaVersion":2}""")]
+    [InlineData("""{"schemaVersion":1,"unknown":true}""")]
+    [InlineData("""{"schemaVersion":1,"levelAllowance":-1}""")]
+    [InlineData("""{"schemaVersion":1,"armorRanks":{"32":20}}""")]
+    [InlineData("""{"schemaVersion":1,"armorRanks":{"1":25,"1":40}}""")]
+    [InlineData("""{"schemaVersion":1,"armorRanks":{"0":101}}""")]
+    [InlineData("""{"schemaVersion":1,"sourceMaxima":{"hp":0}}""")]
+    [InlineData("""{"schemaVersion":1,"junctionMaxima":{"speed":99}}""")]
+    [InlineData("""{"schemaVersion":1,"junctionMaxima":{"vit":256}}""")]
+    [InlineData("""{"schemaVersion":1,"junctionMaxima":{"vit":83}}""")]
+    [InlineData("""{"schemaVersion":1,"rankExponents":{"hp":3}}""")]
+    [InlineData("""{"schemaVersion":1,"defenseTiers":[{"rank":15,"elementalSlots":1,"statusSlots":1}]}""")]
+    [InlineData("""{"schemaVersion":1,"defenseTiers":[{"rank":0,"elementalSlots":5,"statusSlots":4}]}""")]
+    [InlineData("""{"schemaVersion":1,"defenseTiers":[{"rank":0,"elementalSlots":0}]}""")]
+    [InlineData("""{"schemaVersion":1,"defenseTiers":[{"rank":0,"elementalSlots":0,"statusSlots":0},{"rank":0,"elementalSlots":1,"statusSlots":1}]}""")]
+    public void InvalidGuestDocumentRejectsEnemyPublicationWithPackageAndPath(string json)
+    {
+        ModFile scan = new("Memoria/Scan", ModFormat.Memoria, Ff7EnemyExtensionMods.PayloadDirectory + "scan.json", 1,
+            () => """{"schemaVersion":1,"documentId":"scan","enemies":[{"enemyId":1,"scanDescription":"A test."}]}"""u8.ToArray());
+        Assert.False(Ff7EnemyExtensionMods.TryPrepare(new(1, [], [scan, GuestDocument(json), GuestDocument()]), out var enemies, out var balance, out var diagnostics));
+        Assert.Equal(0, enemies.Count);
+        Assert.Null(balance);
+        ModDiagnostic failure = Assert.Single(diagnostics);
+        Assert.Equal("Memoria.InvalidFf7GuestBalance", failure.Code);
+        Assert.Equal("Memoria/Custom", failure.PackageId);
+        Assert.Equal(Ff7EnemyExtensionMods.GuestBalancePath, failure.RelativePath);
+    }
+
+    [Fact]
+    public void AbsentGuestProfileIsOptionalButIncompleteOverridesCannotProvideAProfile()
+    {
+        Assert.True(Ff7EnemyExtensionMods.TryPrepare(new(1, [], []), out _, out var balance, out var diagnostics));
+        Assert.Null(balance);
+        Assert.Empty(diagnostics);
+        ModFile partial = GuestDocument("""{"schemaVersion":1,"armorRanks":{"2":60}}""");
+        Assert.False(Ff7EnemyExtensionMods.TryPrepare(new(1, [], [partial]), out _, out balance, out diagnostics));
+        Assert.Null(balance);
+        Assert.Contains("levelAllowance", Assert.Single(diagnostics).Message);
     }
 
     [Fact]

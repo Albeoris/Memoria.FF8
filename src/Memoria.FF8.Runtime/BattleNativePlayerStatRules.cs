@@ -11,6 +11,11 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
 
     public bool LevelBasedStatBonuses { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ImmutableArray<byte> InitialWeaponRecord { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int EffectiveLevel => SavedDefinitions.EffectiveStatLevel(CharacterId, Level);
+
     public uint? NativeStatusPassiveFlags { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public byte? EquippedWeapon { get; init; }
@@ -24,6 +29,10 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
             throw new InvalidDataException("Native player statistic rules require complete original records and saved junction inputs.");
         }
         SavedDefinitions.Validate();
+        if (SavedDefinitions.FindStatPolicy(CharacterId) is { WeaponUpgradePercent: < 100 } && (InitialWeaponRecord.IsDefault || InitialWeaponRecord.Length != 12))
+        {
+            throw new InvalidDataException("Weapon upgrade scaling requires the character's initial weapon record.");
+        }
         if (!GuardianForceElementalDefense.IsDefault && (SavedDefinitions.ElementalDefense is null || GuardianForceElementalDefense.Length != NativeElementalDefenseTable.ElementCount || GuardianForceElementalDefense.Any(value => value is < 16 * short.MinValue or > 16 * short.MaxValue)))
         {
             throw new InvalidDataException("Guardian Force elemental defense requires one signed contribution per element.");
@@ -34,8 +43,15 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
     {
         Validate();
         growth.Validate();
-        growth = growth.Effective(LevelBasedStatBonuses, Level, Abilities, SavedDefinitions.SuppressedLevelUpBonusFlags);
+        NativeCharacterStatPolicy? policy = SavedDefinitions.FindStatPolicy(CharacterId);
+        int level = EffectiveLevel;
+        growth = growth.Effective(LevelBasedStatBonuses, level, Abilities, SavedDefinitions.SuppressedLevelUpBonusFlags);
         int Quantity(int spell) => JunctionQuantity(stocks, spell);
+        int JunctionBonus(int slot)
+        {
+            int spell = MagicJunctions[slot];
+            return SavedDefinitions.ProjectStatJunctionBonus(CharacterId, slot, MagicRecords[spell][23 + slot], StockQuantity(stocks, spell), level);
+        }
         int Percentage(int selector)
         {
             int percent = 100;
@@ -57,35 +73,41 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
             }
             return unchecked((byte)percent);
         }
-        int Stat(int kind, int curve, int junction, int bonus)
+        int Stat(int kind, int curve, int bonus)
         {
             ReadOnlySpan<byte> data = CharacterRecord.AsSpan().Slice(curve, 4);
             if (data[1] == 0 || data[3] == 0)
             {
                 throw new InvalidDataException("Native character stat curve has a zero divisor.");
             }
-            int spell = MagicJunctions[junction];
-            int junctionBonus = MagicRecords[spell][23 + junction] * SavedDefinitions.ProjectStatJunctionQuantity(StockQuantity(stocks, spell), Level) / 100;
-            int baseValue = kind is 5 or 8 ? Level * data[0] + Level / data[1] - Level / data[3] + data[2] : (data[2] + Level * data[0] / 10 + Level / data[1] - Level * Level / data[3] / 2) / 4;
+            int baseValue = kind is 5 or 8 ? level * data[0] + level / data[1] - level / data[3] + data[2] : (data[2] + level * data[0] / 10 + level / data[1] - level * level / data[3] / 2) / 4;
             int weaponBonus = kind == 1 ? WeaponRecord[8] : 0;
-            int equippedBonus = SavedDefinitions.EquipmentStatBonuses?.Bonus(CharacterId, EquippedWeapon, (NativeEquipmentBonusStat)kind) ?? 0;
-            int value = Math.Min(255, growth.StatBonuses[bonus] + baseValue + junctionBonus + weaponBonus + equippedBonus);
-            if (Level > GameplayLevelRules.DefaultMaximumLevel)
+            if (kind == 1 && policy is { WeaponUpgradePercent: < 100 })
+            {
+                weaponBonus = policy.ProjectWeaponBonus(weaponBonus, InitialWeaponRecord[8]);
+            }
+            int equippedBonus = SavedDefinitions.ProjectEquipmentBonus(CharacterId, EquippedWeapon, (NativeEquipmentBonusStat)kind);
+            int percentage = Percentage(kind);
+            if (policy is { BaseOnlyOffensivePercent: true } && kind is 1 or 3)
+            {
+                baseValue = baseValue * percentage / 100;
+                percentage = 100;
+            }
+            int value = (int)Math.Min(255, (long)JunctionBonus(kind) + growth.StatBonuses[bonus] + baseValue + weaponBonus + equippedBonus);
+            if (level > GameplayLevelRules.DefaultMaximumLevel)
             {
                 value = Math.Max(0, value);
             }
-            return Math.Min(255, value * Percentage(kind == 8 ? 8 : kind) / 100);
+            return Math.Min(255, value * percentage / 100);
         }
-        int speed = Stat(5, 28, 5, 4);
-        int hitSpell = MagicJunctions[7];
-        int evadeSpell = MagicJunctions[6];
-        int hit = Math.Min(255, Math.Min(255, WeaponRecord[7] + MagicRecords[hitSpell][30] * Quantity(hitSpell) / 100) * Percentage(7) / 100);
-        int evade = Math.Min(255, Math.Min(255, (speed >> 2) + MagicRecords[evadeSpell][29] * Quantity(evadeSpell) / 100) * Percentage(6) / 100);
+        int speed = Stat(5, 28, 4);
+        int hit = (int)Math.Min(255, Math.Min(255, WeaponRecord[7] + (long)JunctionBonus(7)) * Percentage(7) / 100);
+        int evade = (int)Math.Min(255, Math.Min(255, (speed >> 2) + (long)JunctionBonus(6)) * Percentage(6) / 100);
         ImmutableArray<int> defenses = ProjectElementalDefense(stocks);
         int elementSpell = MagicJunctions[9];
         byte hpSpell = MagicJunctions[0];
-        ushort maximumHp = SavedDefinitions.CharacterMaximum(CharacterId, Level, growth.HitPointBonus, hpSpell, StockQuantity(stocks, hpSpell), Abilities, EquippedWeapon);
-        return new BattleNativePlayerStatistics(maximumHp, Stat(1, 12, 1, 0), Stat(2, 16, 2, 1), Stat(3, 20, 3, 2), Stat(4, 24, 4, 3), speed, Stat(8, 32, 8, 5), hit, evade, defenses, MagicRecords[elementSpell][32], MagicRecords[elementSpell][33] * Quantity(elementSpell) / 100);
+        ushort maximumHp = SavedDefinitions.CharacterMaximum(CharacterId, level, growth.HitPointBonus, hpSpell, StockQuantity(stocks, hpSpell), Abilities, EquippedWeapon);
+        return new BattleNativePlayerStatistics(maximumHp, Stat(1, 12, 0), Stat(2, 16, 1), Stat(3, 20, 2), Stat(4, 24, 3), speed, Stat(8, 32, 5), hit, evade, defenses, MagicRecords[elementSpell][32], MagicRecords[elementSpell][33] * Quantity(elementSpell) / 100);
     }
 
     private ImmutableArray<int> ProjectElementalDefense(IReadOnlyList<NativeMagicStock> stocks)
@@ -97,7 +119,8 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
         {
             defenses[element] = 800 + (character?.Percentages[element] ?? 0) + (GuardianForceElementalDefense.IsDefault ? 0 : GuardianForceElementalDefense[element]);
         }
-        for (int slot = 11; slot < 15; slot++)
+        int slots = SavedDefinitions.FindStatPolicy(CharacterId)?.ElementDefenseSlots ?? 4;
+        for (int slot = 11; slot < 11 + slots; slot++)
         {
             int spell = MagicJunctions[slot];
             int quantity = table is null ? JunctionQuantity(stocks, spell) : StockQuantity(stocks, spell);
@@ -129,10 +152,11 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
         Validate();
         uint passiveFlags = NativeStatusPassiveFlags ?? throw new NotSupportedException("Native player status projection requires its original equipped character-ability flags.");
         byte[] defense = new byte[13];
+        int slots = SavedDefinitions.FindStatPolicy(CharacterId)?.StatusDefenseSlots ?? 4;
         for (int bit = 0; bit < defense.Length; bit++)
         {
             int total = 100;
-            for (int slot = 15; slot < 19; slot++)
+            for (int slot = 15; slot < 15 + slots; slot++)
             {
                 int spellId = MagicJunctions[slot];
                 ImmutableArray<byte> spell = MagicRecords[spellId];

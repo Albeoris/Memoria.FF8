@@ -14,6 +14,7 @@ internal sealed partial class Ff7Scene
     private CrossoverMixedBattleResources? mixedBattleResources;
     private CrossoverGuestCapabilityPreparation? guestCapabilityPreparation;
     private CrossoverGuestFieldVitals? mixedFieldVitals;
+    private CrossoverGuestBalance? guestStatProjection;
     private CrossoverSuspendedGuestState? settlingGuestState;
     private Ff7BattleSession? nativeOnlyBattle;
     private PreparedOpeningBattle? preparedOpeningBattle;
@@ -179,11 +180,16 @@ internal sealed partial class Ff7Scene
 
     private void SetMappedCombat(Ff7MixedCombatBinding[] bindings)
     {
+        bool required = RequiresGuestBalance;
         envelope = envelope with
         {
             MixedCombat = bindings.Length == 1 ? bindings[0] : null,
             MixedCombatBindings = bindings.Length > 1 ? bindings : null
         };
+        if (required != RequiresGuestBalance)
+        {
+            UpdateEnemyIntegrationBridge();
+        }
         ApplyEnemyIntegration();
     }
 
@@ -225,7 +231,7 @@ internal sealed partial class Ff7Scene
         try
         {
             GameplaySaveComponentDocument document = suspendedGuests.Read();
-            CrossoverMixedBattleProfile profile = new() { EquipmentStatBonuses = OriginGameplayResources?.GameplayPolicy.EquipmentStatBonuses };
+            CrossoverMixedBattleProfile profile = new() { EquipmentStatBonuses = OriginGameplayResources?.GameplayPolicy.EquipmentStatBonuses, StatPolicies = guestStatProjection!.Resolve(mapped) };
             NativeCharacterVitals origin = document.RestoreCharacterVitals(profile.ReadInstalled(resources.Game));
             string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(suspendedGuests.Capture(envelope).Ff8Payload!));
             CrossoverBattleBinding[] bindings = mapped.Select(binding => new CrossoverBattleBinding(Array.IndexOf(session.Progress.Party, binding.StoryCharacter), binding.StoryCharacter, binding.OriginCharacter)).OrderBy(binding => binding.HostSlot).ToArray();
@@ -291,7 +297,7 @@ internal sealed partial class Ff7Scene
             string directory = identityFf8Directory ?? throw new InvalidOperationException("Select the FFVIII installation before entering mixed combat.");
             GameplaySaveComponentDocument document = suspendedGuests.Read();
             mixedBattleResources ??= new(directory, sharedOriginGameplayResources?.CaptureOriginalClassicReader(directory), OriginGameplayResources);
-            mixed = new(opening?.Resources ?? mixedBattleResources.Acquire(), source, battle, ReadOriginStatusStatModifiers, previousFormation, tuning => OriginGameplayResources?.GameplayPolicy.Apply(tuning) ?? tuning, originDocument: document, publishTargetScan: session.RecordTargetScan, preparedOpeningGuests: opening?.Guests);
+            mixed = new(opening?.Resources ?? mixedBattleResources.Acquire(), source, battle, ReadOriginStatusStatModifiers, previousFormation, tuning => OriginGameplayResources?.GameplayPolicy.Apply(tuning) ?? tuning, originDocument: document, publishTargetScan: session.RecordTargetScan, preparedOpeningGuests: opening?.Guests, statPolicies: guestStatProjection!.Resolve(source.GetMixedCombatBindings()));
             mixed.BindForeignGeometry(slot =>
             {
                 if (mixed.GuestAt(slot) is { } guest)
@@ -449,14 +455,14 @@ internal sealed partial class Ff7Scene
         }
         if (MixedCombatEnabled)
         {
-            mixedFieldVitals = new(suspendedGuests, envelope.GetMixedCombatBindings(), ReadInstalledGuestFieldVitals, EnsureGuestAssets);
+            mixedFieldVitals = new(suspendedGuests, envelope.GetMixedCombatBindings(), ReadInstalledGuestFieldVitals, EnsureGuestAssets, guestStatProjection);
             session.GuestFieldVitals = mixedFieldVitals;
         }
     }
 
     private IFf7GuestFieldEntry BeginFieldEntry()
     {
-        return new GuestFieldEntry((settlingGuestState ?? suspendedGuests).Fork(), envelope.Mappings.ToArray(), ReadInstalledGuestFieldVitals, EnsureGuestAssets);
+        return new GuestFieldEntry((settlingGuestState ?? suspendedGuests).Fork(), envelope.Mappings.ToArray(), ReadInstalledGuestFieldVitals, EnsureGuestAssets, guestStatProjection!);
     }
 
     private int? ReadGuestRosterLevel(int story)
@@ -467,7 +473,12 @@ internal sealed partial class Ff7Scene
             {
                 NativeCharacterVitals vitals = suspendedGuests.ReadFieldVitals(ReadInstalledGuestFieldVitals, EnsureGuestAssets());
                 int row = CrossoverGuestRecord.FindOriginalRow(vitals, mapping.AppearanceCharacter);
-                return row < 0 ? null : NativeStatDefinitions.Level(vitals.Records[row].Experience, vitals.Definitions.Characters[mapping.AppearanceCharacter], vitals.MaximumCharacterLevel);
+                if (row < 0)
+                {
+                    return null;
+                }
+                int level = NativeStatDefinitions.Level(vitals.Records[row].Experience, vitals.Definitions.Characters[mapping.AppearanceCharacter], vitals.MaximumCharacterLevel);
+                return Math.Min(level, guestStatProjection!.Resolve([new(story, mapping.AppearanceCharacter)])[0].LevelCap);
             }
         }
         return null;
@@ -478,7 +489,7 @@ internal sealed partial class Ff7Scene
         return EnsureGuestAssets().ReadNewGameCharacterVitals();
     }
 
-    private sealed class GuestFieldEntry(CrossoverSuspendedGuestState.PreparedEdit edit, CharacterAppearanceMapping[] mappings, Func<NativeCharacterVitals> readInstalled, Func<GameAssets> readAssets) : IFf7GuestFieldEntry
+    private sealed class GuestFieldEntry(CrossoverSuspendedGuestState.PreparedEdit edit, CharacterAppearanceMapping[] mappings, Func<NativeCharacterVitals> readInstalled, Func<GameAssets> readAssets, CrossoverGuestBalance projection) : IFf7GuestFieldEntry
     {
         private int[]? projectedParty;
         private CrossoverGuestFieldVitals? projectedVitals;
@@ -489,7 +500,7 @@ internal sealed partial class Ff7Scene
             {
                 Ff7MixedCombatBinding[] bindings = ResolveMappedCombat(party, edit.State, mappings, requireUnique: true);
                 projectedParty = party.ToArray();
-                projectedVitals = bindings.Length == 0 ? null : new(edit.State, bindings, readInstalled, readAssets);
+                projectedVitals = bindings.Length == 0 ? null : new(edit.State, bindings, readInstalled, readAssets, projection);
             }
             return projectedVitals;
         }

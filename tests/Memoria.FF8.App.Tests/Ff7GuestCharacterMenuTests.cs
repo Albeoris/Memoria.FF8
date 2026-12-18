@@ -12,7 +12,7 @@ public sealed class Ff7GuestCharacterMenuTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void GuestCanInspectStatusAndOnlyResidentsCanChooseFf7Equipment(bool includeResident)
+    public void GuestCanInspectStatusAndChooseOnlyBraceletsWithOrWithoutResidents(bool includeResident)
     {
         string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
@@ -32,26 +32,30 @@ public sealed class Ff7GuestCharacterMenuTests
         using SpriteBatch batch = new(device.Device);
         using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), null, audioEnabled: false);
         MenuController menu = Ff7ProfileTestResources.OpenFieldMenu(scene, batch, ff8Root!, source);
-        Assert.All(menu.Entries.Where(entry => entry.Id is "equip" or "materia" or "magic" or "limit"), entry => Assert.Equal(includeResident, entry.Enabled));
+        Assert.True(menu.Entries.Single(entry => entry.Id == "equip").Enabled);
+        Assert.All(menu.Entries.Where(entry => entry.Id is "materia" or "magic" or "limit"), entry => Assert.Equal(includeResident, entry.Enabled));
         menu.SelectEntry("main", "status");
         menu.Navigate(MenuInput.Confirm);
         menu.SelectEntry("ff7-status", "ff7-character/0");
         menu.BuildView().Resize(960, 720);
         Assert.Null(menu.Data.Characters.Single(character => character.Id == "ff7-character/0").MagicPointsReadout);
         menu.Navigate(MenuInput.Cancel);
-        menu.SelectEntry("main", "equip", allowDisabled: true);
+        menu.SelectEntry("main", "equip");
         menu.Navigate(MenuInput.Confirm);
-        Assert.Equal(includeResident ? "ff7-equip" : "main", menu.ScreenId);
+        menu.SelectEntry("ff7-equip", "ff7-character/0");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("ff7-equip-character", menu.ScreenId);
+        Assert.Equal("Armor", Assert.Single(menu.Entries).Id);
+        menu.Execute(new("ff7-equip-slot", "Weapon"));
+        menu.Execute(new("ff7-equip-slot", "Accessory"));
+        Assert.Equal("ff7-equip-character", menu.ScreenId);
+        menu.Navigate(MenuInput.Cancel);
         if (includeResident)
         {
-            Assert.False(menu.Entries.Single(entry => entry.Id == "ff7-character/0").Enabled);
-            menu.SelectEntry("ff7-equip", "ff7-character/0", allowDisabled: true);
-            menu.Navigate(MenuInput.Confirm);
-            menu.Execute(new("ff7-character-menu-select", "ff7-character/0", Value: "ff7-equip-character"));
-            Assert.Equal("ff7-equip", menu.ScreenId);
             menu.SelectEntry("ff7-equip", "ff7-character/1");
             menu.Navigate(MenuInput.Confirm);
             Assert.Equal("ff7-equip-character", menu.ScreenId);
+            Assert.Equal(["Weapon", "Armor", "Accessory"], menu.Entries.Select(entry => entry.Id));
         }
         Assert.Equal(source.Ff8Payload, scene.Capture().Ff8Payload);
     }
