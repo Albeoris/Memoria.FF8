@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
@@ -115,11 +116,11 @@ internal sealed partial class Ff7Scene
         {
             status.Add(SheetValue("exp-to-next", "Next level in", remaining.ToString(CultureInfo.CurrentCulture)));
         }
-        var conditions = Ff7StatusBadges((uint)(record[31] & 0x30));
+        var conditions = Ff7StatusBadges((uint)(record[31] & 0x30), installation.Localizer);
         List<string> conditionNames = conditions.Select(condition => SheetText(condition.Name.ToLowerInvariant(), condition.Name)).ToList();
         if (stats.HitPoints == 0)
         {
-            conditionNames.Insert(0, SheetText("ko", "KO"));
+            conditionNames.Insert(0, StatusName(Ff7NativeBattleActionResolver.Death, SheetText("ko", "KO"), installation.Localizer));
         }
         status.Add(SheetConditions(conditionNames));
         sections.Add(SheetSection("status", "Status", status));
@@ -188,7 +189,7 @@ internal sealed partial class Ff7Scene
 
     private string EquipmentElementName(int index)
     {
-        return index < 9 ? Ff7ScanElement(index, 0, playerMenu!.SystemText).Name : playerMenu!.FormatSystemText("ff7.sheet.element-id", "Element {0}", index);
+        return index < 9 ? Ff7ScanElement(index, 0, playerMenu!.SystemText, installation.Localizer).Name : playerMenu!.FormatSystemText("ff7.sheet.element-id", "Element {0}", index);
     }
 
     private IReadOnlyList<Ff7CharacterSheetRow> ReadEquipmentReactionRows(IReadOnlyList<Ff7EquipmentReaction> reactions)
@@ -279,7 +280,7 @@ internal sealed partial class Ff7Scene
 
     private void AddEquipmentStatusRow(List<Ff7CharacterSheetRow> rows, string id, string label, uint statuses)
     {
-        string[] names = Ff7StatusBadges(statuses).Select(badge =>
+        string[] names = Ff7StatusBadges(statuses, installation.Localizer).Select(badge =>
         {
             string key = badge.Name.ToLowerInvariant().Replace(' ', '-');
             return key is "ko" or "fury" or "sadness" ? SheetText(key, badge.Name) : SheetText("status-" + key, playerMenu!.SystemText("battle.status." + key, badge.Name));
@@ -397,7 +398,35 @@ internal sealed partial class Ff7Scene
     }
 
     private Ff7CharacterSheetRow SheetConditions(IReadOnlyList<string> conditions) => SheetValue("condition", "Condition", conditions.Count == 0 ? SheetText("normal", "Normal") : string.Join(", ", conditions));
-    private string SheetText(string id, string fallback) => playerMenu!.SystemText("ff7.sheet." + id, fallback);
+    private string SheetText(string id, string fallback)
+    {
+        int index = id switch
+        {
+            "str" => 10,
+            "dex" => 11,
+            "vit" => 12,
+            "mag" => 13,
+            "spr" => 14,
+            "luck" => 15,
+            "attack" => 16,
+            "attack-percent" => 17,
+            "defense" => 18,
+            "defense-percent" => 19,
+            "magic-attack" => 20,
+            "magic-defense" => 21,
+            "magic-defense-percent" => 22,
+            "weapon" => 23,
+            "armor" => 24,
+            "accessory" => 25,
+            "limit-level" => 26,
+            _ => -1
+        };
+        if (index >= 0 && installation.Localizer?.Find(Ff7TextKeys.Executable("stat", index)) is { } translated)
+        {
+            return translated;
+        }
+        return playerMenu!.SystemText("ff7.sheet." + id, fallback);
+    }
     private Ff7CharacterSheetSection SheetSection(string id, string label, IReadOnlyList<Ff7CharacterSheetRow> rows) => new(id, SheetText(id, label), rows);
     private Ff7CharacterSheetRow SheetValue(string id, string label, string value) => new(id, SheetText(id, label), value);
     private Ff7CharacterSheetRow SheetStat(string id, string label, int value) => new(id, SheetText(id, label), value.ToString(CultureInfo.CurrentCulture), value);

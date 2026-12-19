@@ -3,7 +3,10 @@ using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Resources;
 
-public sealed record Ff7EndingCreditRow(byte Style, int DrawArgument, int CenteredX, int VerticalAdvance, ReadOnlyMemory<byte> Glyphs);
+public sealed record Ff7EndingCreditRow(byte Style, int DrawArgument, int CenteredX, int VerticalAdvance, ReadOnlyMemory<byte> Glyphs)
+{
+    public string? LocalizedText { get; init; }
+}
 
 /// <summary>The installed PC credit roll at its original 640-pixel layout scale.</summary>
 public sealed class Ff7EndingCredits
@@ -37,26 +40,78 @@ public sealed class Ff7EndingCredits
     public int LastScrollingRow { get; }
     public int ScrollUpdateCount { get; }
 
+    public static IReadOnlyDictionary<string, string> Export(Ff7Installation installation)
+    {
+        using LgpArchive archive = installation.OpenArchive("cr");
+        Ff7EndingCreditRow[] rows = ReadRows(ReadMember(archive, "people.bin"), Ff7PcExecutableData.ReadEndingCreditGlyphWidths(installation));
+        Dictionary<string, string> text = new(StringComparer.Ordinal);
+        for (int index = 0; index < rows.Length; index++)
+        {
+            string value = DecodeText(rows[index].Glyphs, installation.Language);
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                text.Add(Key(index), value);
+            }
+        }
+        return text;
+    }
+
+    private static string Key(int index) => FormattableString.Invariant($"ff7.credits.{index}");
+
+    public static void ValidateText(string text)
+    {
+        if (text.Any(character => char.IsControl(character) && character != '\t') || text.Count(character => character == '\t') > 1)
+        {
+            throw new InvalidDataException("A FFVII credit row must be a single line with at most one column tab.");
+        }
+    }
+
+    internal static string DecodeText(ReadOnlyMemory<byte> glyphs, string language)
+    {
+        // The credits have their own alphabet. A tab resets the horizontal cursor to the second column.
+        const string common = "ABCDEFGHIJKLMNOPQRSTUVWXYZ12:,.&()'“”-3Å";
+        string alphabet = language == "es" ? common + "ÁÍÓÑÉÈÚ \t" : common + "ÁÄÓÖÉÈÜ \t";
+        return string.Create(glyphs.Length, (glyphs, alphabet), static (text, source) =>
+        {
+            for (int index = 0; index < text.Length; index++)
+            {
+                text[index] = source.alphabet[source.glyphs.Span[index]];
+            }
+        });
+    }
+
+    private static byte[] ReadMember(LgpArchive archive, string name)
+    {
+        IReadOnlyList<LgpEntry> members = archive.Find(name);
+        if (members.Count != 1)
+        {
+            throw new InvalidDataException($"Native FFVII credits require exactly one archive member named '{name}'.");
+        }
+        return archive.ReadEntry(members[0], 1024 * 1024);
+    }
+
     public static Ff7EndingCredits Load(Ff7Installation installation)
     {
-        ArgumentNullException.ThrowIfNull(installation);
-        int[] glyphWidths = Ff7PcExecutableData.ReadEndingCreditGlyphWidths(installation);
         using LgpArchive archive = installation.OpenArchive("cr");
-        Ff7EndingCreditRow[] rows = ReadRows(ReadMember("people.bin"), glyphWidths);
-        string[] fontNames = ["font.tex", "font_ub.tex", "font_ua.tex", "font_s.tex"];
-        PcTexture[] fonts = fontNames.Select(name => PcTexture.Read(ReadMember(name))).ToArray();
-        PcTexture afterCreditsTexture = PcTexture.Read(ReadMember("after_1.tex"));
-        return new Ff7EndingCredits(rows, glyphWidths, fonts, afterCreditsTexture);
-
-        byte[] ReadMember(string name, int maximumBytes = 1024 * 1024)
+        int[] glyphWidths = Ff7PcExecutableData.ReadEndingCreditGlyphWidths(installation);
+        Ff7EndingCreditRow[] rows = ReadRows(ReadMember(archive, "people.bin"), glyphWidths);
+        if (installation.Localizer is { } localizer)
         {
-            IReadOnlyList<LgpEntry> members = archive.Find(name);
-            if (members.Count != 1)
+            for (int index = 0; index < rows.Length; index++)
             {
-                throw new InvalidDataException($"Native FFVII credits require exactly one archive member named '{name}'.");
+                string? translated = localizer.Find(Key(index));
+                if (translated is null || translated == DecodeText(rows[index].Glyphs, installation.Language))
+                {
+                    continue;
+                }
+                ValidateText(translated);
+                rows[index] = rows[index] with { LocalizedText = translated };
             }
-            return archive.ReadEntry(members[0], maximumBytes);
         }
+        string[] fontNames = ["font.tex", "font_ub.tex", "font_ua.tex", "font_s.tex"];
+        PcTexture[] fonts = fontNames.Select(name => PcTexture.Read(ReadMember(archive, name))).ToArray();
+        PcTexture afterCreditsTexture = PcTexture.Read(ReadMember(archive, "after_1.tex"));
+        return new Ff7EndingCredits(rows, glyphWidths, fonts, afterCreditsTexture);
     }
 
     public PcTexture Font(int style)

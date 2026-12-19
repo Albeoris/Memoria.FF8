@@ -18,13 +18,14 @@ public sealed class Ff7BattleCommandResources
         return installation.KernelText.BattleCommands;
     }
 
-    public static Ff7BattleCommandResources Read(ReadOnlySpan<byte> commandNameSection, bool japanese = false)
+    public static Ff7BattleCommandResources Read(ReadOnlySpan<byte> commandNameSection, bool japanese = false, IFf7TextLocalizer? localizer = null)
     {
         if (commandNameSection.Length < 64 || BinaryPrimitives.ReadUInt16LittleEndian(commandNameSection) != 64)
         {
             throw new InvalidDataException("The command name category requires a directory of 32 entries.");
         }
-        return new(KernelTextArchive.ReadPlainStrings(commandNameSection, 32, japanese: japanese));
+        IReadOnlyList<string> names = KernelTextArchive.ReadPlainStrings(commandNameSection, 32, japanese: japanese);
+        return new(Ff7KernelTextCatalog.LocalizePlain(names, 8, localizer));
     }
 
     public string Name(byte command)

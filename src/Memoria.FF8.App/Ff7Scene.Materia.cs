@@ -1,6 +1,7 @@
 using System.Globalization;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Resources.Localization;
 
 namespace Memoria.FF8;
 
@@ -15,11 +16,13 @@ internal sealed partial class Ff7Scene
         {
             Id = "ff7-materia",
             Title = "Materia",
+            TitleText = controller => controller.SystemText("ff7.menu.materia", "Materia"),
             Help = "Choose a party member.",
+            HelpText = controller => controller.SystemText("ff7.equip.choose-character.help", "Choose a party member."),
             Entries = controller => controller.Data.Characters.Where(character => character.InParty).Select(character =>
             {
                 bool guest = IsGuestStoryCharacter(NativeMenuCharacterId(character.Id));
-                string help = guest ? "Use the Final Fantasy VIII page for this guest." : "View weapon and armor slots.";
+                string help = guest ? controller.SystemText("ff7.menu.guest", "Use the Final Fantasy VIII page for this guest.") : controller.SystemText("ff7.materia.view", "View weapon and armor slots.");
                 return new MenuEntry(character.Id, character.Name, help, Action: new("ff7-materia-character", character.Id), Enabled: !guest);
             }).ToArray()
         });
@@ -27,36 +30,40 @@ internal sealed partial class Ff7Scene
         {
             Id = "ff7-materia-slots",
             Title = "Materia slots",
+            TitleText = controller => controller.SystemText("ff7.materia.slots", "Materia slots"),
             Help = "Adjacent linked slots share support materia.",
-            Entries = _ => ReadMateriaSlots()
+            HelpText = controller => controller.SystemText("ff7.materia.slots.help", "Adjacent linked slots share support materia."),
+            Entries = ReadMateriaSlots
         });
         menu.Register(new()
         {
             Id = "ff7-materia-stock",
             Title = "Materia stock",
+            TitleText = controller => controller.SystemText("ff7.materia.stock", "Materia stock"),
             Help = "Choose materia to equip in this slot.",
-            Entries = _ => ReadMateriaStock()
+            HelpText = controller => controller.SystemText("ff7.materia.stock.help", "Choose materia to equip in this slot."),
+            Entries = ReadMateriaStock
         });
     }
 
-    private IReadOnlyList<MenuEntry> ReadMateriaSlots()
+    private IReadOnlyList<MenuEntry> ReadMateriaSlots(MenuController menu)
     {
         IReadOnlyList<Ff7EquippedMateriaSlot> slots = Session!.EquippedMateria(materiaCharacter);
         if (slots.Count == 0)
         {
-            return [new("empty", "No materia slots", "The equipped weapon and armor have no materia slots.", Enabled: false)];
+            return [new("empty", menu.SystemText("ff7.materia.no-slots", "No materia slots"), menu.SystemText("ff7.materia.no-slots.help", "The equipped weapon and armor have no materia slots."), Enabled: false)];
         }
         return slots.Select(slot =>
         {
             string id = slot.Slot.ToString(CultureInfo.InvariantCulture);
-            string gear = slot.Slot < 8 ? "Weapon" : "Armor";
-            string link = slot.Linked ? " [linked]" : "";
-            string help = slot.MateriaId == byte.MaxValue ? "Choose materia to equip." : $"AP {slot.AbilityPoints}";
+            string gear = slot.Slot < 8 ? menu.SystemText("ff7.sheet.weapon", "Weapon") : menu.SystemText("ff7.sheet.armor", "Armor");
+            string link = slot.Linked ? " " + menu.SystemText("ff7.materia.linked", "[linked]") : "";
+            string help = slot.MateriaId == byte.MaxValue ? menu.SystemText("ff7.materia.equip", "Choose materia to equip.") : menu.FormatSystemText("ff7.materia.ap", "AP {0}", slot.AbilityPoints);
             return new MenuEntry(id, $"{gear} {slot.Slot % 8 + 1}{link}   {MateriaName(slot.MateriaId)}", help, Action: new("ff7-materia-slot", id));
         }).ToArray();
     }
 
-    private IReadOnlyList<MenuEntry> ReadMateriaStock()
+    private IReadOnlyList<MenuEntry> ReadMateriaStock(MenuController menu)
     {
         Ff7Session session = Session!;
         Ff7EquippedMateriaSlot equipped = session.EquippedMateria(materiaCharacter).Single(slot => slot.Slot == materiaEquippedSlot);
@@ -64,19 +71,19 @@ internal sealed partial class Ff7Scene
         bool hasMateria = equipped.MateriaId != byte.MaxValue;
         if (!hasMateria && stock.Length == 0)
         {
-            return [new("empty", "No materia in inventory", "There is no materia to equip in this slot.", Enabled: false)];
+            return [new("empty", menu.SystemText("ff7.materia.no-stock", "No materia in inventory"), menu.SystemText("ff7.materia.no-stock.help", "There is no materia to equip in this slot."), Enabled: false)];
         }
 
         List<MenuEntry> entries = [];
         if (hasMateria)
         {
-            string help = stock.Length == 200 ? "Materia inventory is full. Choose materia to swap." : "Return the equipped materia to inventory.";
-            entries.Add(new("remove", "Remove materia", help, Action: new("ff7-materia-equip"), Enabled: stock.Length < 200));
+            string help = stock.Length == 200 ? menu.SystemText("ff7.materia.full", "Materia inventory is full. Choose materia to swap.") : menu.SystemText("ff7.materia.remove.help", "Return the equipped materia to inventory.");
+            entries.Add(new("remove", menu.SystemText("ff7.materia.remove", "Remove materia"), help, Action: new("ff7-materia-equip"), Enabled: stock.Length < 200));
         }
         foreach (Ff7MateriaState materia in stock)
         {
             string id = materia.NativeSlot!.Value.ToString(CultureInfo.InvariantCulture);
-            entries.Add(new(id, MateriaName(materia.MateriaId), $"AP {materia.AbilityPoints}", Action: new("ff7-materia-equip", id)));
+            entries.Add(new(id, MateriaName(materia.MateriaId), menu.FormatSystemText("ff7.materia.ap", "AP {0}", materia.AbilityPoints), Action: new("ff7-materia-equip", id)));
         }
         return entries;
     }
@@ -110,7 +117,7 @@ internal sealed partial class Ff7Scene
     {
         if (id == byte.MaxValue)
         {
-            return "Empty";
+            return SystemTextCatalog.Translate(localizeSystemText, "ff7.materia.empty", "Empty", systemTextLanguage?.Invoke());
         }
         return installation.KernelText.MateriaNames[id];
     }

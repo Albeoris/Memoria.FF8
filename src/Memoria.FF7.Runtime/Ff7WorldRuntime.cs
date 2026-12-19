@@ -89,7 +89,8 @@ public sealed partial class Ff7WorldRuntime : IWorldHost, IDisposable
         {
             InitializePlayerInput(installation);
             cameraController = new(Ff7PcExecutableData.LoadWorldCameraProfiles(installation));
-            Texts = ReadTexts(Resources.ReadRequired("mes"), japaneseText);
+            localizer = installation.Localizer;
+            Texts = PcWorldText.Read(Resources.ReadRequired("mes"), japaneseText);
             audioSongs = Ff7PcExecutableData.LoadWorldAudioSongs(installation, ResolveAudioArea(worldId, entrySelector, persistent));
             Machine = new(new WorldProgram(Resources.ReadEvents()), persistent, this);
             Machine.StartSystem(0);

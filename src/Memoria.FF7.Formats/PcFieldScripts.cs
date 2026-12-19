@@ -31,7 +31,26 @@ public sealed class PcFieldScripts
     public IReadOnlyList<ReadOnlyMemory<byte>> Texts { get; }
     public bool JapaneseText { get; }
 
-    public IReadOnlyList<FieldTextToken> ReadText(int index) => FieldText.Read(Texts[index].Span, JapaneseText);
+    private Func<int, string?>? translation;
+    public string? Translation(int index) => translation?.Invoke(index);
+    public IReadOnlyList<FieldTextToken> ReadText(int index) => Ff7DialogueText.Resolve(Texts[index].Span, JapaneseText, Translation(index));
+
+    public bool IsAudioPointer(int index)
+    {
+        int relative = BinaryPrimitives.ReadUInt16LittleEndian(Data.Span[(TextOffset + 2 + index * 2)..]);
+        int start = TextOffset + relative;
+        return AkaoOffsets.Contains((uint)start) && Data.Span[start..].StartsWith("AKAO"u8);
+    }
+
+    public static PcFieldScripts ReadLocalized(ReadOnlySpan<byte> source, bool japaneseText, string field, IFf7TextLocalizer? localizer)
+    {
+        PcFieldScripts scripts = Read(source, japaneseText);
+        if (localizer is not null)
+        {
+            scripts.translation = index => localizer.Find(Ff7TextKeys.Field(field, index));
+        }
+        return scripts;
+    }
 
     public static PcFieldScripts Read(ReadOnlySpan<byte> source, bool japaneseText = false)
     {

@@ -25,6 +25,7 @@ internal sealed partial class Ff7Scene
     private double endingCreditClock;
     private double endingRollOutClock;
     private readonly Dictionary<(int Font, int Palette), Texture2D> endingFonts = [];
+    private readonly Dictionary<int, Ff7CreditTextLayout> endingText = [];
     private Texture2D? endingAfterCredits;
     private RasterizerState? endingRasterizer;
 
@@ -94,6 +95,7 @@ internal sealed partial class Ff7Scene
         StopAudio();
         session.Dispose();
         Session = null;
+        InitializeTitleLanguages();
         tickRemainder = 0;
         titleSeconds = 0;
         titleSelection = 1;
@@ -200,6 +202,23 @@ internal sealed partial class Ff7Scene
             Ff7EndingCreditRow row = credits.Rows[index];
             int width = row.Style < 3 ? 32 : 16;
             int height = row.Style < 3 ? 40 : 20;
+            if (row.LocalizedText is { } translated)
+            {
+                string family = PresentationPreferences.UiFontFamily;
+                if (!endingText.TryGetValue(index, out Ff7CreditTextLayout? line) || line.Scale != scale || line.Family != family)
+                {
+                    line = Ff7CreditTextLayout.Create(translated, Math.Min(row.VerticalAdvance, height), scale, family);
+                    endingText[index] = line;
+                }
+                uint ink = credits.Font(row.Style).Palettes[row.DrawArgument][^1];
+                Color tint = new((byte)(ink >> 16), (byte)(ink >> 8), (byte)ink, (byte)(ink >> 24));
+                foreach ((string text, float offset) in line.Columns)
+                {
+                    dialogueText!.DrawLine(batch, text, line.Size, origin + new Vector2(offset, y * scale.Y), tint, family);
+                }
+                y += row.VerticalAdvance;
+                continue;
+            }
             int x = row.CenteredX;
             foreach (byte glyph in row.Glyphs.Span)
             {
@@ -259,6 +278,7 @@ internal sealed partial class Ff7Scene
             texture.Dispose();
         }
         endingFonts.Clear();
+        endingText.Clear();
         endingAfterCredits?.Dispose();
         endingAfterCredits = null;
         endingRasterizer?.Dispose();
@@ -276,5 +296,28 @@ internal sealed partial class Ff7Scene
         endingCreditOffset = 0;
         endingCreditClock = 0;
         endingRollOutClock = 0;
+    }
+}
+
+internal sealed record Ff7CreditTextLayout(Vector2 Scale, string Family, float Size, IReadOnlyList<(string Text, float Offset)> Columns)
+{
+    internal static Ff7CreditTextLayout Create(string value, int height, Vector2 scale, string family)
+    {
+        string[] columns = value.Split('\t');
+        float width = Ff7EndingCredits.CanvasWidth * scale.X / columns.Length;
+        float size = height * scale.Y;
+        using SystemTextMeasurer measurer = SystemTextLayout.CreateMeasurer(size, family);
+        float advance = columns.Max(measurer.Measure);
+        float fit = Math.Min(1, Math.Min(size / measurer.LineHeight, width / Math.Max(1, advance)));
+        List<(string, float)> runs = [];
+        for (int index = 0; index < columns.Length; index++)
+        {
+            if (columns[index].Length > 0)
+            {
+                float x = columns.Length == 1 ? (width - advance * fit) / 2 : index * width;
+                runs.Add((columns[index], x));
+            }
+        }
+        return new(scale, family, size * fit, runs);
     }
 }

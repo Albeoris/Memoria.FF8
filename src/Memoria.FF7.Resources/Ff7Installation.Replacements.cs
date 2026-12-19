@@ -46,14 +46,14 @@ public sealed partial class Ff7Installation
     {
         ArgumentNullException.ThrowIfNull(files);
         IEnumerable<KeyValuePair<string, Func<string>>> sources = files.Select(pair => KeyValuePair.Create<string, Func<string>>(pair.Key, () => pair.Value));
-        return new(RootDirectory, DataDirectory, Language, Layout, Profile, installedResources, new Replacements(sources, Language, decodePortrait, deferred: false));
+        return new(RootDirectory, DataDirectory, Language, Layout, Profile, installedResources, new Replacements(sources, Language, decodePortrait, deferred: false)) { Localizer = Localizer };
     }
 
     /// <summary>Resolves individual files on first use so that large movie packs can remain in their archives.</summary>
     public Ff7Installation WithReplacementSources(IReadOnlyDictionary<string, Func<string>> files, Func<string, Ff7MenuPortrait>? decodePortrait = null)
     {
         ArgumentNullException.ThrowIfNull(files);
-        return new(RootDirectory, DataDirectory, Language, Layout, Profile, installedResources, new Replacements(files, Language, decodePortrait, deferred: true));
+        return new(RootDirectory, DataDirectory, Language, Layout, Profile, installedResources, new Replacements(files, Language, decodePortrait, deferred: true)) { Localizer = Localizer };
     }
 
     private static string ValidatePath(string name, string path)

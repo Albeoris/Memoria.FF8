@@ -25,6 +25,9 @@ public sealed class ModCatalogSnapshot
     }
 
     internal ImmutableDictionary<string, int> StatusPreferences { get; init; } = ImmutableDictionary<string, int>.Empty;
+    internal IReadOnlyDictionary<string, Localization.Ff7Localization>? PreparedFf7Localizations { get; set; }
+
+    public bool HasFf7Translation(string packageId) => PreparedFf7Localizations?.Values.Any(translation => translation.Includes(packageId)) ?? Packages.Any(package => package.Id == packageId && package.HasFf7Localization && package.Status == ModEffectiveStatus.Active);
     internal StatusMods? PreparedStatusMods { get; set; }
     internal NativeGameplayRules? PreparedNativeGameplayRules { get; set; }
     internal NativeMenuRuleMods? PreparedNativeMenuRules { get; set; }

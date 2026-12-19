@@ -1,3 +1,4 @@
+using Memoria.FF7.Resources;
 using Memoria.FF8.Assets.Localization;
 using Memoria.FF8.Mods.Localization;
 using Memoria.FF8.Resources.Localization;
@@ -28,6 +29,7 @@ internal static class LocalizationCommands
             string command = arguments[0];
             string[] allowed = command switch
             {
+                "export-ff7" => ["game-dir", "script-base", "target", "name", "format", "layout", "output"],
                 "export" => ["game-dir", "source", "source-reference", "script-base", "target", "references", "name", "format", "layout", "output"],
                 "export-player" => ["input", "output"],
                 "convert" => ["input", "output", "format", "layout"],
@@ -41,6 +43,29 @@ internal static class LocalizationCommands
             if (options.Keys.Any(name => !allowed.Contains(name, StringComparer.Ordinal)))
             {
                 throw new ArgumentException("Unknown localization option.");
+            }
+            if (command == "export-ff7")
+            {
+                Ff7Installation installation = Ff7Installation.Discover(Required("game-dir"), options.GetValueOrDefault("script-base"));
+                string label = Required("target");
+                LocalizationProject project = Ff7Localization.Export(installation, label, options.GetValueOrDefault("name", "FFVII " + label), cancellation.Token);
+                Ff7Localization.WriteNew(project, Required("output"), options.GetValueOrDefault("format", "json"), options.GetValueOrDefault("layout", "split"), cancellation.Token);
+                Console.WriteLine($"Created FFVII localization with {project.Entries.Count} records ({installation.Language} → {label}).");
+                return 0;
+            }
+            if (command is "validate" or "convert" or "patch" && File.Exists(Path.Combine(Required("input"), Ff7Localization.ManifestPath)))
+            {
+                LocalizationProject project = LocalizationProjectIO.Read(Path.Combine(Required("input"), "ff7"));
+                if (command != "validate")
+                {
+                    if (command == "patch")
+                    {
+                        project = LocalizationProjectExport.CreatePatch(project, Required("name"));
+                    }
+                    Ff7Localization.WriteNew(project, Required("output"), options.GetValueOrDefault("format", project.Manifest.Format), options.GetValueOrDefault("layout", project.Manifest.Layout), cancellation.Token);
+                }
+                Console.WriteLine($"FFVII localization {project.Manifest.ProjectId} contains {project.Entries.Count} records.");
+                return 0;
             }
             if (command == "add-references")
             {

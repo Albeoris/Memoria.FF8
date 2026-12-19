@@ -95,6 +95,8 @@ public sealed record Ff7Window(int Id, int X, int Y, int Width, int Height, int 
 }
 public sealed record Ff7Dialogue(long RequestId, int Window, int Text, int? FirstChoice, int? LastChoice, int Selected, int Page = 0, bool Completed = false, int TokenPosition = 0, int WaitTicks = 0, bool AwaitingInput = false, Ff7DialoguePresentation? Presentation = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? TranslationRevision { get; init; }
     public Ff7DialogueNumbers? Numbers { get; init; }
     public bool TextVisible => !Completed && (Presentation?.NativeState ?? 2) >= 2;
     public bool ChoiceReady => !Completed && AwaitingInput && FirstChoice is not null && (Presentation is null || Presentation.NativeState == 6);

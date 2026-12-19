@@ -1,0 +1,24 @@
+id	en	fr	de	it	es	ja	ru
+ff7.hud.stop	Confirm to stop	Confirmer pour arrêter	Bestätigen zum Anhalten	Conferma per fermare	Confirma para detener	決定で止める	Нажмите подтверждение, чтобы остановить
+ff7.hud.checking	Checking…	Vérification…	Prüfen…	Verifica…	Comprobando…	確認中…	Проверка…
+ff7.hud.no-choices	No choices available	Aucun choix disponible	Keine Auswahl möglich	Nessuna scelta disponibile	No hay opciones	選択肢がありません	Нет доступных вариантов
+ff7.hud.dismiss	Confirm or Cancel to return	Confirmer ou annuler pour revenir	Zurück mit Bestätigen oder Abbrechen	Conferma o annulla per tornare	Confirma o cancela para volver	決定かキャンセルで戻る	Подтвердите или отмените для возврата
+ff7.hud.unavailable	Ability unavailable	Capacité indisponible	Fähigkeit nicht verfügbar	Abilità non disponibile	Habilidad no disponible	アビリティが使えません	Способность недоступна
+ff7.hud.target-all	TARGET  < ALL >	CIBLE  < TOUS >	ZIEL  < ALLE >	OBIETTIVO  < TUTTI >	OBJETIVO  < TODOS >	対象  < 全体 >	ЦЕЛЬ  < ВСЕ >
+ff7.hud.target-enemies	TARGET  < ENEMIES >	CIBLE  < ENNEMIS >	ZIEL  < GEGNER >	OBIETTIVO  < NEMICI >	OBJETIVO  < ENEMIGOS >	対象  < 敵 >	ЦЕЛЬ  < ВРАГИ >
+ff7.hud.target-allies	TARGET  < ALLIES >	CIBLE  < ALLIÉS >	ZIEL  < VERBÜNDETE >	OBIETTIVO  < ALLEATI >	OBJETIVO  < ALIADOS >	対象  < 味方 >	ЦЕЛЬ  < СОЮЗНИКИ >
+ff7.hud.triple	Triple: 75% damage per cast	Triple : 75% de dégâts par sort	Tripel: 75% Schaden pro Zauber	Triple: 75% dei danni per magia	Triple: 75% de daño por hechizo	トリプル：各魔法のダメージは75%	Тройная магия даёт 75% урона за заклинание
+ff7.hud.multicast	Select a target for each cast	Choisissez une cible par sort	Ziel für jeden Zauber wählen	Scegli un bersaglio per ogni magia	Elige un objetivo para cada hechizo	魔法ごとに対象を選択	Выберите цель для каждого заклинания
+ff7.hud.mastered	Mastered	Maîtrise	Gemeistert	Completata	Dominada	マスター	Освоено
+ff7.hud.rank	+{0} rank	Rang +{0}	Rang +{0}	Grado +{0}	Rango +{0}	ランク +{0}	Ранг +{0}
+ff7.hud.offspring	+1 materia	+1 matéria	+1 Substanz	+1 materia	+1 materia	マテリア +1	+1 материя
+ff7.hud.full	Materia inventory full	Stock de matérias plein	Substanzvorrat voll	Inventario materie pieno	Inventario de materias lleno	マテリアをこれ以上持てません	Нет места для материи
+ff7.hud.rejected	{0} could not fit	Place insuffisante pour {0}	Kein Platz für {0}	Spazio insufficiente per {0}	No caben {0}	{0}個持てませんでした	Не поместилось {0}
+ff7.hud.confirm	Confirm	Confirmer	Bestätigen	Conferma	Confirmar	決定	Подтвердить
+ff7.hud.victory	Victory!	Victoire !	Sieg!	Vittoria!	¡Victoria!	勝利！	Победа!
+ff7.hud.escaped	Escaped	Fuite réussie	Entkommen	Fuga riuscita	Has escapado	逃げきれた	Удалось сбежать
+ff7.hud.game-over	Game Over	Partie terminée	Spiel vorbei	Fine partita	Fin de la partida	ゲームオーバー	Игра окончена
+ff7.hud.rewards	{0} EXP   {1} Gil	{0} EXP   {1} Gils	{0} EXP   {1} Gil	{0} ESP   {1} Guil	{0} EXP   {1} Guiles	{0} EXP   {1} ギル	{0} опыта   {1} гил
+ff7.hud.miss	Miss	Raté	Verfehlt	Mancato	Fallo	ミス	Промах
+ff7.hud.full-cure	Full Cure	Soin total	Vollheilung	Cura totale	Cura total	全回復	Полное лечение
+ff7.hud.death	Death	Mort	Tod	Morte	Muerte	戦闘不能	Смерть

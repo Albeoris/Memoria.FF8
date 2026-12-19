@@ -27,6 +27,7 @@ public sealed partial class ModRuntime
             || path.Equals(AngelWingMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(GuardianForceRules.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(VibrationProfileMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("ff7/Localization/", StringComparison.OrdinalIgnoreCase) && (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))
             || DrawPointMods.IsPath(path)
             || NativeDataResourceFiles.IsBattleModelTable(path)
             || NativeTableMods.IsPath(path);

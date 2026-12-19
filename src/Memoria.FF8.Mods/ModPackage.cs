@@ -36,6 +36,9 @@ public sealed record ModPackage(string Id, string Name, ModFormat Format, bool? 
     public NativeModDescriptor? Descriptor { get; init; }
     public bool IsSettingsGroup { get; init; }
     public bool HasLocalization { get; init; }
+    public bool HasFf7Localization { get; init; }
+    public string? Ff7SourceLanguage { get; init; }
+    public string? Ff7TargetLanguage { get; init; }
     public bool IsLanguageProvider { get; init; }
     public bool HasLighting { get; init; }
     public bool HasFieldScene3D { get; init; }

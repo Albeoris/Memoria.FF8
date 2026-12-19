@@ -11,7 +11,13 @@ public sealed partial class Ff7Session
     public string ExpandDialogueToken(FieldTextToken token)
     {
         int[] scriptParty = Enumerable.Range(9, 3).Select(address => (int)(World?.ReadPersistentByte(256 + address) ?? Machine.Variables.ReadByte(FieldBank.Persistent1Byte, (byte)address))).ToArray();
-        return Ff7DialogueCursor.ExpandToken(token, Progress, scriptParty, PresentationNameResolver);
+        return Ff7DialogueCursor.ExpandToken(token, Progress, scriptParty, installation.Localizer is null ? PresentationNameResolver : ResolvePresentationName);
+
+        string ResolvePresentationName(int identity, string name)
+        {
+            string localized = Ff7CharacterDisplayName.Localize(installation, identity, name);
+            return PresentationNameResolver?.Invoke(identity, localized) ?? localized;
+        }
     }
 
     public string ExpandDialogueToken(Ff7Dialogue dialogue, FieldTextToken token)

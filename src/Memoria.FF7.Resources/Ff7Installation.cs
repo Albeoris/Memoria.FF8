@@ -1,3 +1,6 @@
+using System.Collections.Frozen;
+using Memoria.FF7.Formats;
+
 namespace Memoria.FF7.Resources;
 
 internal enum Ff7InstallationLayout
@@ -48,6 +51,10 @@ public sealed partial class Ff7Installation
     private readonly string? resourceCompatibilityIdentity;
     private readonly Lazy<Ff7PcExecutableImage> pcExecutableImage;
     private readonly Lazy<Ff7KernelTextCatalog> kernelText;
+    private readonly Lazy<IReadOnlyDictionary<string, string>> executableText;
+    private readonly Lazy<IReadOnlyDictionary<string, string>> originalExecutableText;
+    private readonly Lazy<IReadOnlyDictionary<string, string>> initialNames;
+    private readonly Lazy<Ff7CharacterNamingResources> characterNaming;
     private readonly Lazy<IReadOnlyDictionary<string, Lazy<Ff7MenuPortrait>>> menuPortraits;
 
     private Ff7Installation(string root, string data, string language, Ff7InstallationLayout layout, Ff7InstallationProfile profile, IReadOnlyList<Ff7ResourceLocation> resources, Replacements? replacements = null)
@@ -68,8 +75,19 @@ public sealed partial class Ff7Installation
         this.replacements = replacements;
         Resources = replacements is null ? resources : Array.AsReadOnly(resources.Select(SelectResource).ToArray());
         pcExecutableImage = new(() => Ff7PcExecutableImage.Load(RootDirectory, Profile));
-        kernelText = new(() => new(GetRequired(Ff7ResourceRole.Kernel2).Path, Language));
+        kernelText = new(() => new(GetRequired(Ff7ResourceRole.Kernel2).Path, Language, Localizer));
+        originalExecutableText = new(() => Ff7GameTextExport.Executable(this).ToFrozenDictionary(StringComparer.Ordinal));
+        initialNames = new(() => Ff7GameTextExport.Characters(File.ReadAllBytes(GetRequired(Ff7ResourceRole.Kernel).Path), Language == "ja"));
+        characterNaming = new(() => Ff7CharacterNamingResources.Load(this));
+        executableText = new(() => Localizer is null ? originalExecutableText.Value : originalExecutableText.Value.ToFrozenDictionary(pair => pair.Key, pair => Localizer.Find(pair.Key) ?? pair.Value, StringComparer.Ordinal));
         menuPortraits = new(() => Ff7MenuResources.PreparePortraits(this));
+    }
+
+    public IFf7TextLocalizer? Localizer { get; private init; }
+
+    public Ff7Installation WithLocalizer(IFf7TextLocalizer? localizer)
+    {
+        return new Ff7Installation(RootDirectory, DataDirectory, Language, Layout, Profile, installedResources, replacements) { Localizer = localizer };
     }
 
     public string RootDirectory { get; }
@@ -83,6 +101,11 @@ public sealed partial class Ff7Installation
     public IReadOnlyList<Ff7ResourceLocation> Resources { get; }
     internal Ff7PcExecutableImage PcExecutableImage => pcExecutableImage.Value;
     public Ff7KernelTextCatalog KernelText => kernelText.Value;
+    public IReadOnlyDictionary<string, string> ExecutableText => executableText.Value;
+    public Ff7CharacterNamingResources CharacterNaming => characterNaming.Value;
+    internal IReadOnlyDictionary<string, string> OriginalExecutableText => originalExecutableText.Value;
+
+    public bool IsInitialName(int slot, string name) => initialNames.Value[Ff7TextKeys.InitialName(slot)] == name;
 
     /// <summary>Checks an opaque saved data-set identity without converting the saved execution state.</summary>
     public void RequireSaveCompatibility(string identity, string language)

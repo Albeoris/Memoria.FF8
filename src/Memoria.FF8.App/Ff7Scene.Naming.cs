@@ -1,3 +1,4 @@
+using System.Globalization;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
@@ -62,14 +63,13 @@ internal sealed partial class Ff7Scene
         namingMenus.Presentation = dialoguePreferences().MenuPresentation;
         if (namingRequest != menu.RequestId)
         {
-            string nativeName = Session.Progress.Characters.Single(character => character.Id == menu.Parameter).Name;
-            Ff7CharacterDisplayIdentity identity = characterIdentity.Resolve(menu.Parameter, nativeName);
+            bool japanese = installation.Language == "ja";
+            string displayName = Ff7CharacterDisplayName.Resolve(Session.Progress.Characters, menu.Parameter, japanese, installation);
+            Ff7CharacterDisplayIdentity identity = characterIdentity.Resolve(menu.Parameter, displayName);
             UiImageSource portrait = identity.PortraitGame == SessionGame.Ff8 ? MappedNamingPortrait(identity.PortraitCharacter) : NativeMenuPortrait(identity.PortraitCharacter);
             namingDraftEdited = false;
-            bool presentationOwned = identity.PresentationOwned;
-            bool japanese = installation.Language == "ja";
             namingMenus.NamingControllerConnected = japanese && controllerConnected;
-            namingMenus.OpenNamePrompt(menu.Parameter, identity.Name, name => CompleteIdentityNaming(menu.RequestId, menu.Parameter, name, presentationOwned), new NamePromptOptions(presentationOwned ? GameNames.MaximumLength : 9, presentationOwned ? identity.DefaultName : identity.Name, portrait, value => presentationOwned ? GameNames.IsValidDraft(value) : FieldText.TryEncodeName(value, japanese, stackalloc byte[12]), JapanesePages: japanese));
+            namingMenus.OpenNamePrompt(menu.Parameter, identity.Name, name => CompleteIdentityNaming(menu.RequestId, menu.Parameter, name, identity.PresentationOwned), NamingOptions(identity, portrait, japanese));
             namingRequest = menu.RequestId;
         }
         if (semanticInput.MenuVertical != 0)
@@ -93,6 +93,19 @@ internal sealed partial class Ff7Scene
             NavigateNaming(MenuInput.Cancel);
         }
         return true;
+    }
+
+    internal static NamePromptOptions NamingOptions(Ff7CharacterDisplayIdentity identity, UiImageSource portrait, bool japanese)
+    {
+        if (identity.PresentationOwned)
+        {
+            return new(GameNames.MaximumLength, identity.DefaultName, portrait, GameNames.IsValidDraft, JapanesePages: japanese);
+        }
+        // Keeping the existing name leaves the native record untouched. Only a rename needs to fit the original encoding.
+        const int nativeLimit = 9;
+        int length = Math.Clamp(StringInfo.ParseCombiningCharacters(identity.Name).Length, nativeLimit, GameNames.MaximumLength);
+        bool Accepts(string value) => value == identity.Name || StringInfo.ParseCombiningCharacters(value).Length <= nativeLimit && FieldText.TryEncodeName(value, japanese, stackalloc byte[12]);
+        return new(length, identity.Name, portrait, Accepts, JapanesePages: japanese);
     }
 
     private void NavigateNaming(MenuInput input)

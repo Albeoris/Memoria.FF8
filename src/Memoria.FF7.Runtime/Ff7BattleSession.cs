@@ -217,6 +217,9 @@ public sealed partial class Ff7BattleSession
     private readonly Ff7BattleSystemMessages? systemMessages;
     private readonly Ff7BattleCommandResources? commandResources;
     private readonly bool japaneseText;
+    private readonly IFf7TextLocalizer? localizer;
+    private readonly Ff7Installation? installation;
+    private readonly IReadOnlyList<Ff7CharacterState> storyCharacters;
     private readonly Ff7BattleAnimationResources? animations;
     private readonly IReadOnlyList<Ff7BattleAttack> limits;
     private readonly IReadOnlyList<byte> beatRushSymbols;
@@ -234,7 +237,7 @@ public sealed partial class Ff7BattleSession
     private Ff7BattleSnapshot state;
     internal object ResultVersion => state;
 
-    public Ff7BattleSession(SceneFormation formation, Ff7Progress progress, IReadOnlyList<KernelSection> kernel, IReadOnlyList<short> materiaModifiers, long requestId, ushort requestFlags = 0, Ff7BattleSnapshot? snapshot = null, Ff7BattleAnimationResources? animations = null, IReadOnlyList<Ff7BattleAttack>? limits = null, IReadOnlyList<byte>? beatRushSymbols = null, byte requestMode = 0, int? musicTrack = null, short bigShotChargeRotation = 0, short bigShotCounterRotation = 0, short searchScopeScaleCounter = 0, Ff7BattleCameraScriptResources? cameraScripts = null, byte cameraPresentationCounter = 0, short silkDirection = 1, Ff7EnemyExtensionCatalog? enemyExtensions = null, IReadOnlyList<int>? enemyExtensionPartyLevels = null, byte[]? initialSaveBank1 = null, Ff7BattleSnapshot? previousFormation = null, Ff7BattleSystemMessages? systemMessages = null, Ff7BattleCommandResources? commandResources = null, Ff7EnemyLevelRules? enemyLevelRules = null, IReadOnlySet<int>? guestEquipmentSlots = null, IReadOnlyList<Ff7BattleGuestSlotState>? openingGuests = null, bool japaneseText = false)
+    public Ff7BattleSession(SceneFormation formation, Ff7Progress progress, IReadOnlyList<KernelSection> kernel, IReadOnlyList<short> materiaModifiers, long requestId, ushort requestFlags = 0, Ff7BattleSnapshot? snapshot = null, Ff7BattleAnimationResources? animations = null, IReadOnlyList<Ff7BattleAttack>? limits = null, IReadOnlyList<byte>? beatRushSymbols = null, byte requestMode = 0, int? musicTrack = null, short bigShotChargeRotation = 0, short bigShotCounterRotation = 0, short searchScopeScaleCounter = 0, Ff7BattleCameraScriptResources? cameraScripts = null, byte cameraPresentationCounter = 0, short silkDirection = 1, Ff7EnemyExtensionCatalog? enemyExtensions = null, IReadOnlyList<int>? enemyExtensionPartyLevels = null, byte[]? initialSaveBank1 = null, Ff7BattleSnapshot? previousFormation = null, Ff7BattleSystemMessages? systemMessages = null, Ff7BattleCommandResources? commandResources = null, Ff7EnemyLevelRules? enemyLevelRules = null, IReadOnlySet<int>? guestEquipmentSlots = null, IReadOnlyList<Ff7BattleGuestSlotState>? openingGuests = null, bool japaneseText = false, Ff7Installation? installation = null)
     {
         Formation = formation;
         nativeBattleData = SceneBattleData.Read(formation);
@@ -261,6 +264,9 @@ public sealed partial class Ff7BattleSession
         this.systemMessages = systemMessages;
         this.commandResources = commandResources;
         this.japaneseText = japaneseText;
+        this.installation = installation;
+        localizer = installation?.Localizer;
+        storyCharacters = progress.Characters;
         this.animations = animations;
         this.cameraScripts = cameraScripts;
         this.limits = limits ?? [];
@@ -295,7 +301,7 @@ public sealed partial class Ff7BattleSession
                 stats = stats with { Actor = stats.Actor with { Level = (ushort)cap } };
             }
             characters[slot] = character;
-            displayNames[slot] = Ff7CharacterDisplayName.Resolve(progress.Characters, id, japaneseText);
+            displayNames[slot] = Ff7CharacterDisplayName.Resolve(progress.Characters, id, japaneseText, installation);
             party[slot] = stats;
             limitDivisors[slot] = Ff7NativeBattleLimits.ReadGaugeDivisor(character, kernel);
             partyDexterity.Add(referenceGuests?.Where(guest => guest.Binding.HostSlot == slot).Select(guest => guest.BaseDexterity).SingleOrDefault() ?? character.NativeRecord[6]);
@@ -435,7 +441,11 @@ public sealed partial class Ff7BattleSession
     public string? Message => state.Messages?.Visible;
     public Ff7BattleActionTitle? ActionTitle => state.PrimaryEffects?.ActionTitle;
 
-    public string SceneAttackName(int slot) => attackNames.GetOrAdd(slot, static (key, battle) => battle.ReadBattleText(battle.Data.Attacks.Single(attack => attack.Slot == key).Name.Span), this);
+    public string SceneAttackName(int slot) => attackNames.GetOrAdd(slot, static (key, battle) =>
+    {
+        SceneBattleAttack attack = battle.Data.Attacks.Single(attack => attack.Slot == key);
+        return battle.localizer?.Find(Ff7TextKeys.SceneAttack(battle.Data.FormationId / 4, key)) ?? Ff7BattleText.Decode(attack.Name.Span, battle.japaneseText, fixedWidth: true);
+    }, this);
     public bool EscapeBlocked => state.EscapeBlocked;
     public bool EscapeInProgress => state.EscapePoseStarted is not null;
     private bool EscapePartyCanMove => state.Actors.Any(actor => actor.Actor.Slot < 3 && CanAct(actor) && (actor.Actor.Statuses & 0x400) == 0);
@@ -536,7 +546,11 @@ public sealed partial class Ff7BattleSession
         {
             return displayNames[slot]!;
         }
-        return enemyNames.GetOrAdd(slot, static (key, battle) => battle.ReadBattleText(battle.Enemy(key).Rewards.Name.Span), this);
+        return enemyNames.GetOrAdd(slot, static (key, battle) =>
+        {
+            SceneEnemyReward reward = battle.Enemy(key).Rewards;
+            return battle.localizer?.Find(Ff7TextKeys.SceneEnemy(battle.Data.FormationId / 4, reward.EnemyId)) ?? Ff7BattleText.Decode(reward.Name.Span, battle.japaneseText, fixedWidth: true);
+        }, this);
     }
 
     public int WeaponModel(int slot) => WeaponModelSelector(slot) & 15;
@@ -878,7 +892,7 @@ public sealed partial class Ff7BattleSession
         }
         if (command.CommandId == 0x21)
         {
-            string message = ReadBattleText(command.Message ?? throw new InvalidDataException("A FFVII battle message requires its original text."));
+            string message = ReadBattleMessage(command);
             state = state with { Messages = Ff7NativeBattleMessage.Enqueue(state.Messages ?? Ff7BattleMessageState.Empty, message) };
             if (command.Priority is 1 or 2)
             {
@@ -1075,7 +1089,39 @@ public sealed partial class Ff7BattleSession
     private static ushort Mask(IEnumerable<Ff7BattleActorState> actors) => (ushort)actors.Aggregate(0, (mask, actor) => mask | 1 << actor.Actor.Slot);
     private static bool IsAlive(Ff7BattleActorState actor) => actor.Actor.HitPoints != 0 && (actor.Actor.Statuses & 0x4001) == 0;
     private bool CanAct(Ff7BattleActorState actor) => IsAlive(actor) && (Ff7NativeBattleStatuses.ProjectClockStatuses(actor.Actor.Statuses, NativeImprisonedType) & 0x02004404) == 0;
-    private string ReadBattleText(ReadOnlySpan<byte> text) => string.Concat(FieldText.Read(text, japaneseText).Select(token => token.Text));
+    private string ReadBattleMessage(Ff7BattleQueuedCommand command)
+    {
+        byte[] source = command.Message ?? throw new InvalidDataException("A FFVII battle message requires its original text.");
+        string? text = null;
+        if (localizer is not null && command.Callback is byte callback && command.ActorSlot >= 3)
+        {
+            SceneBattleEnemy? enemy = command.ActorSlot == 3 ? null : Enemy(command.ActorSlot);
+            IReadOnlyList<ReadOnlyMemory<byte>>? scripts = enemy is null ? Data.FormationScripts : enemy.Scripts;
+            if (scripts is not null && callback < scripts.Count)
+            {
+                ReadOnlySpan<byte> script = scripts[callback].Span;
+                IReadOnlyList<Range> messages = Ff7BattleText.MessageRanges(script, japaneseText);
+                for (int index = 0; index < messages.Count; index++)
+                {
+                    Range range = messages[index];
+                    // Snapshots predating message offsets retain the original encoded message.
+                    if (command.MessageOffset is int offset && offset != range.Start.Value || !script[range].SequenceEqual(source))
+                    {
+                        continue;
+                    }
+                    string key = enemy is null ? Ff7TextKeys.FormationMessage(Data.FormationId, callback, index) : Ff7TextKeys.EnemyMessage(Data.FormationId / 4, enemy.Rewards.EnemyId, callback, index);
+                    text = localizer.Find(key);
+                    break;
+                }
+            }
+        }
+        text = Ff7BattleText.Plain(text ?? Ff7BattleText.Decode(source, japaneseText));
+        foreach (Ff7CharacterState character in storyCharacters)
+        {
+            text = text.Replace(Ff7BattleText.Parameter(0xEA, (ushort)character.Id), Ff7CharacterDisplayName.Localize(installation, character.Id, character.Name), StringComparison.Ordinal);
+        }
+        return text;
+    }
 
     private void ValidateSnapshot(Ff7BattleSnapshot snapshot, long requestId, List<Ff7BattleActorState> expected)
     {

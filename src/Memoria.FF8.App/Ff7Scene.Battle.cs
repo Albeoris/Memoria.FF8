@@ -865,9 +865,15 @@ internal sealed partial class Ff7Scene
         return installation.KernelText.SpellNames[spell];
     }
 
-    private static string BattleLimitName(int limit)
+    private string BattleLimitName(int limit) => installation.KernelText.LimitAbilityNames[limit];
+
+    internal static string BattleGroupName(Ff7Installation installation, BattleMenuGroup group, bool guest)
     {
-        return limit switch { 0x80 => "Braver", 0x81 => "Cross-slash", 0x87 => "Big Shot", 0x89 => "Mindblow", 0x95 => "Beat Rush", _ => Ff7BattleCommand.Limit.ToString() };
+        if (guest || group.Category.Command == Ff7BattleCommand.ControlledEnemy || group.Options.FirstOrDefault()?.Category is not null)
+        {
+            return group.Name;
+        }
+        return Ff7BattleCommandResources.Load(installation).Name((byte)group.Category.Command);
     }
 
     private string CommandName(Ff7BattleCommandOption option, int owner)
@@ -903,7 +909,7 @@ internal sealed partial class Ff7Scene
                 ? "Renzokuken"
                 : BattleLimitName(option.Argument);
         }
-        return option.Command.ToString();
+        return guest is null && (byte)option.Command < 32 ? Ff7BattleCommandResources.Load(installation).Name((byte)option.Command) : option.Command.ToString();
     }
 
     private List<Ff7BattleActorState> BattleTargets(Ff7BattleSession battle, Ff7BattleCommandOption command)

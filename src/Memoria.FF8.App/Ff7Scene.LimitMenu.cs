@@ -17,42 +17,48 @@ internal sealed partial class Ff7Scene
         {
             Id = "ff7-limit-set",
             Title = "Set Limit Level",
+            TitleText = controller => controller.SystemText("ff7.limit.set.title", "Set Limit Level"),
             Help = "Choose a level with a learned Limit.",
-            Entries = _ => ReadNativeLimitLevels(set: true)
+            HelpText = controller => controller.SystemText("ff7.limit.set.help", "Choose a level with a learned Limit."),
+            Entries = controller => ReadNativeLimitLevels(controller, set: true)
         });
         menu.Register(new()
         {
             Id = "ff7-limit-check",
             Title = "Check Limits",
+            TitleText = controller => controller.SystemText("ff7.limit.check.title", "Check Limits"),
             Help = "Review learned Limits at each level.",
-            Entries = _ => ReadNativeLimitLevels(set: false)
+            HelpText = controller => controller.SystemText("ff7.limit.check.help", "Review learned Limits at each level."),
+            Entries = controller => ReadNativeLimitLevels(controller, set: false)
         });
         menu.Register(new()
         {
             Id = "ff7-limit-confirm",
             Title = "Change Limit Level",
+            TitleText = controller => controller.SystemText("ff7.limit.change.title", "Change Limit Level"),
             Help = "Setting a Limit level resets the gauge to 0.",
-            Entries = _ =>
+            HelpText = controller => controller.SystemText("ff7.limit.change.help", "Setting a Limit level resets the gauge to 0."),
+            Entries = controller =>
             [
-                new("no", "No", ConfirmNativeLimitLevelHelp, Action: new("menu-back")),
-                new("yes", "Yes", ConfirmNativeLimitLevelHelp, Action: new("ff7-limit-apply"))
+                new("no", controller.SystemText("ff7.limit.no", "No"), ConfirmNativeLimitLevelHelp(controller), Action: new("menu-back")),
+                new("yes", controller.SystemText("ff7.limit.yes", "Yes"), ConfirmNativeLimitLevelHelp(controller), Action: new("ff7-limit-apply"))
             ]
         });
     }
 
-    private string ConfirmNativeLimitLevelHelp => $"Set Limit level {pendingNativeLimitLevel} and reset the gauge to 0?";
+    private string ConfirmNativeLimitLevelHelp(MenuController menu) => menu.FormatSystemText("ff7.limit.confirm", "Set Limit level {0} and reset the gauge to 0?", pendingNativeLimitLevel);
 
-    private static IReadOnlyList<MenuEntry> ReadNativeLimit(MenuController _, Ff7CharacterState character)
+    internal static IReadOnlyList<MenuEntry> ReadNativeLimit(MenuController menu, Ff7CharacterState character)
     {
         byte[] record = character.NativeRecord;
         return
         [
-            new("set", "Set", $"Current level {record[14]}   Gauge {record[15] * 100 / 255}%. Choose the active level.", "ff7-limit-set"),
-            new("check", "Check", "Review learned Limits.", "ff7-limit-check")
+            new("set", menu.SystemText("ff7.limit.set", "Set"), menu.FormatSystemText("ff7.limit.current.help", "Current level {0}   Gauge {1}%. Choose the active level.", record[14], record[15] * 100 / 255), "ff7-limit-set"),
+            new("check", menu.SystemText("ff7.limit.check", "Check"), menu.SystemText("ff7.limit.check.help", "Review learned Limits at each level."), "ff7-limit-check")
         ];
     }
 
-    private IReadOnlyList<MenuEntry> ReadNativeLimitLevels(bool set)
+    private IReadOnlyList<MenuEntry> ReadNativeLimitLevels(MenuController menu, bool set)
     {
         Ff7CharacterState character = Session!.Progress.Characters.Single(candidate => candidate.Id == selectedNativeMenuCharacter);
         nativeMenuLimitKernel ??= KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
@@ -63,12 +69,12 @@ internal sealed partial class Ff7Scene
         {
             bool learned = Ff7NativeBattleLimits.ReadLearnedMask(character, level) != 0;
             IReadOnlyList<byte> limits = Ff7NativeBattleLimits.ReadLearnedIds(character, nativeMenuLimitKernel, level);
-            string label = $"Level {level}";
+            string label = menu.FormatSystemText("ff7.limit.level", "Level {0}", level);
             if (level == character.NativeRecord[14])
             {
-                label += "   Current";
+                label += "   " + menu.SystemText("ff7.limit.active", "Current");
             }
-            string help = limits.Count == 0 ? "No learned Limits." : string.Join(", ", limits.Select(id => names[id]));
+            string help = limits.Count == 0 ? menu.SystemText("ff7.limit.none", "No learned Limits.") : string.Join(", ", limits.Select(id => names[id]));
             string value = level.ToString(CultureInfo.InvariantCulture);
             entries.Add(new($"level-{value}", label, help, Action: set ? new("ff7-limit-select-level", Value: value) : null, Enabled: !set || learned));
         }

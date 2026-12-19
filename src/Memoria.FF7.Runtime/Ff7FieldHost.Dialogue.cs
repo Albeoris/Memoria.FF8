@@ -65,12 +65,16 @@ public sealed partial class Ff7FieldHost
     public void RestoreDialoguePresentation()
     {
         bool inferred = false;
-        foreach (Ff7Dialogue dialogue in Process.Dialogues.Where(item => !item.Completed && item.Presentation is null).ToArray())
+        foreach (Ff7Dialogue dialogue in Process.Dialogues.Where(item => !item.Completed).ToArray())
         {
             IReadOnlyList<FieldTextToken> tokens = field.Scripts.ReadText(dialogue.Text);
             Ff7Window window = Process.Windows.Single(item => item.Id == dialogue.Window);
-            UpdateDialogue(Ff7DialogueCursor.RestorePresentation(dialogue, tokens, window));
-            inferred = true;
+            Ff7Dialogue restored = Ff7DialogueCursor.Rebind(dialogue, tokens, field.Scripts.Translation(dialogue.Text), window);
+            if (dialogue != restored)
+            {
+                UpdateDialogue(restored);
+                inferred |= dialogue.Presentation is null;
+            }
         }
         if (inferred)
         {

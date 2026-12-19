@@ -14,6 +14,7 @@ internal sealed class Ff7FontRenderer : IDisposable
     private readonly Texture2D?[] japaneseAtlases = new Texture2D?[6];
     private readonly GraphicsDevice device;
     private static readonly Color[] JapaneseColors = [Color.Gray, Color.LightBlue, Color.Red, Color.Violet, Color.LimeGreen, Color.Cyan, Color.Yellow, Color.White];
+    private static readonly IReadOnlyDictionary<string, byte> WesternGlyphs = Enumerable.Range(0, 0xE0).Select(code => (byte)code).GroupBy(FieldText.DecodeEnglishGlyph).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
 
     public Ff7FontRenderer(GraphicsDevice device, Ff7FontResources resources)
     {
@@ -63,7 +64,7 @@ internal sealed class Ff7FontRenderer : IDisposable
         return glyph.Advance * scale.X;
     }
 
-    public void DrawPlain(SpriteBatch batch, string text, Vector2 position, Vector2 scale, int color = 7, Rectangle? clip = null)
+    public float DrawPlain(SpriteBatch batch, string text, Vector2 position, Vector2 scale, int color = 7, Rectangle? clip = null, bool fixedSpacing = false)
     {
         float origin = position.X;
         foreach (Rune character in text.EnumerateRunes())
@@ -75,34 +76,46 @@ internal sealed class Ff7FontRenderer : IDisposable
             }
             else
             {
-                var (bank, code) = PlainGlyph(character);
-                position.X += DrawGlyph(batch, code, position, scale, color, clip: clip, bank: bank);
+                var (bank, code) = PlainGlyph(character, Japanese) ?? throw new InvalidDataException($"The FFVII atlas cannot display {character}.");
+                position.X += DrawGlyph(batch, code, position, scale, color, fixedSpacing, clip, bank);
             }
         }
+        return position.X - origin;
     }
 
-    public float MeasurePlain(string text)
+    internal static bool SupportsPlain(string text, bool japanese)
     {
-        return text.EnumerateRunes().Sum(character =>
+        foreach (Rune character in text.EnumerateRunes())
         {
-            var (bank, code) = PlainGlyph(character);
-            return resources.GetGlyph(code, bank: bank).Advance;
-        });
+            if (character.Value != '\n' && PlainGlyph(character, japanese) is null)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
-    private (int Bank, byte Code) PlainGlyph(Rune character)
+    internal static (int Bank, byte Code)? PlainGlyph(Rune character, bool japanese)
     {
-        if (resources.Japanese)
+        if (!character.IsBmp)
+        {
+            return null;
+        }
+        if (japanese)
         {
             char glyph = character.Value switch
             {
                 >= 'a' and <= 'z' => char.ToUpperInvariant((char)character.Value),
                 '>' => '→',
-                _ => character.IsBmp ? (char)character.Value : '?'
+                _ => (char)character.Value
             };
-            return FieldText.TryEncodeJapaneseGlyph(glyph, out int bank, out byte code) ? (bank, code) : (0, (byte)0xAF);
+            return FieldText.TryEncodeJapaneseGlyph(glyph, out int bank, out byte code) ? (bank, code) : null;
         }
-        return (0, character.Value is >= ' ' and <= '~' ? (byte)(character.Value - 32) : (byte)31);
+        if (character.Value is >= ' ' and <= '~')
+        {
+            return (0, (byte)(character.Value - 32));
+        }
+        return WesternGlyphs.TryGetValue(character.ToString(), out byte western) ? (0, western) : null;
     }
 
     private Texture2D UploadJapaneseAtlas(int bank)

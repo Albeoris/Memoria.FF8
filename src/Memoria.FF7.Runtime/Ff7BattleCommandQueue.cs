@@ -5,6 +5,8 @@ public sealed record Ff7BattleQueuedCommand(byte Priority, int ActorSlot, byte C
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? MagicSequenceId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? MessageOffset { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7QuadraMagicCast? QuadraMagic { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7EquipmentReactionTrigger? EquipmentReaction { get; init; }
@@ -43,7 +45,7 @@ public sealed record Ff7BattleQueuedCommand(byte Priority, int ActorSlot, byte C
         ArgumentNullException.ThrowIfNull(command);
         ushort argument = command.CommandId == 0x20 ? checked((ushort)command.SceneAttackSlot) : command.AttackId;
         ushort? attackId = command.CommandId == 0x20 ? command.AttackId : null;
-        return new(command.Priority, command.ActorSlot, command.CommandId, argument, command.TargetMask, attackId, command.Message, command.Callback);
+        return new(command.Priority, command.ActorSlot, command.CommandId, argument, command.TargetMask, attackId, command.Message, command.Callback) { MessageOffset = command.MessageOffset };
     }
 }
 

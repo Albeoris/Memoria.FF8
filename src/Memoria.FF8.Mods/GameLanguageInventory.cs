@@ -45,6 +45,7 @@ public sealed class GameLanguageInventory
         Groups = groups;
     }
 
+    public static GameLanguageInventory Empty { get; } = new([]);
     public IReadOnlyList<GameLanguageGroup> Groups { get; }
 
     public static GameLanguageInventory Create(IReadOnlyList<GameLanguageProfile> profiles, GameLanguageProfile currentProfile, IEnumerable<ModPackage> installed, IEnumerable<RemoteModEntry> junction, IEnumerable<RemoteModEntry> languageIndex)

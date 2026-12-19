@@ -1,3 +1,4 @@
+using System.Globalization;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
@@ -178,13 +179,13 @@ internal sealed partial class Ff7Scene
             FieldTextToken token = projected.Token;
             if (projected.HasText)
             {
-                if (token.Kind == FieldTextTokenKind.Glyph && (font.Japanese || token.Code < 224))
+                if (projected.UsesAtlasCode(font.Japanese))
                 {
                     position.X += font.DrawGlyph(batch, token.Code, position, scale, color, fixedSpacing, clip, token.GlyphBank);
                 }
                 else
                 {
-                    DrawExpansion(projected.VisibleText(Session!.ExpandDialogueToken(dialogue, token)));
+                    DrawExpansion(projected.VisibleText(Session!.ExpandDialogueToken(dialogue, token)), fixedSpacing && token.GlyphBank == -1);
                 }
                 continue;
             }
@@ -237,12 +238,28 @@ internal sealed partial class Ff7Scene
             }
         }
 
-        void DrawExpansion(string text)
+        void DrawExpansion(string text, bool fixedAdvance = false)
         {
-            font.DrawPlain(batch, text, position, scale, color, clip);
-            position.X += font.MeasurePlain(text) * scale.X;
+            if (Ff7FontRenderer.SupportsPlain(text, font.Japanese))
+            {
+                position.X += font.DrawPlain(batch, text, position, scale, color, clip, fixedAdvance);
+                return;
+            }
+            string family = PresentationPreferences.DialogueFontFamily;
+            float size = PresentationPreferences.DialogueFontSize * scale.Y;
+            Color tint = Ff7CommonDialogueText.TextColor(color);
+            if (fixedAdvance)
+            {
+                TextElementEnumerator elements = StringInfo.GetTextElementEnumerator(text);
+                while (elements.MoveNext())
+                {
+                    dialogueText!.DrawLineClipped(batch, elements.GetTextElement(), size, position, tint, clip, family);
+                    position.X += Ff7FontResources.FixedAdvance * scale.X;
+                }
+                return;
+            }
+            dialogueText!.DrawLineClipped(batch, text, size, position, tint, clip, family);
+            position.X += SystemTextLayout.MeasureAdvance(text, size, family);
         }
-
     }
-
 }

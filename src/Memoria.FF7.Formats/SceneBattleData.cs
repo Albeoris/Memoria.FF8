@@ -142,6 +142,27 @@ public sealed record SceneBattleData(int FormationId, IReadOnlyList<SceneCameraP
         return new(slot, placement, flags, rewards, level, speed, luck, evasion, strength, defense, magic, magicDefense, hp, mp, statusMask, Array.AsReadOnly(affinities), attacks.AsReadOnly(), ReadScripts(ai));
     }
 
+    public static IEnumerable<(int Owner, int Callback, ReadOnlyMemory<byte> Script)> ReadSceneScripts(SceneFormation formation, bool enemies)
+    {
+        ReadOnlyMemory<byte> scene = formation.RawScene;
+        ReadOnlyMemory<byte>[] entries = enemies ? ReadDirectory(scene[EnemyAi..], 3, 32) : ReadDirectory(scene[FormationAi..EnemyAi], 4, 32);
+        for (int index = 0; index < entries.Length; index++)
+        {
+            if (ReadScripts(entries[index]) is not { } scripts)
+            {
+                continue;
+            }
+            int owner = enemies ? formation.EnemyRewards[index].EnemyId : (formation.FormationId & ~3) + index;
+            for (int callback = 0; callback < scripts.Count; callback++)
+            {
+                if (!scripts[callback].IsEmpty)
+                {
+                    yield return (owner, callback, scripts[callback]);
+                }
+            }
+        }
+    }
+
     private static IReadOnlyList<ReadOnlyMemory<byte>>? ReadScripts(ReadOnlyMemory<byte> owner)
     {
         return owner.IsEmpty ? null : Array.AsReadOnly(ReadDirectory(owner, 16, 1));

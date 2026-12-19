@@ -12,52 +12,61 @@ internal sealed partial class Ff7Scene
     private void RegisterNativeCharacterMenus(MenuController menu)
     {
         RegisterStatusMenu(menu, character => ReadCharacterSheet(character));
-        AddCharacterMenu("ff7-magic", "Magic", "View spell costs or choose a recovery spell.", (_, character) => ReadNativeFieldMagic(character));
+        AddCharacterMenu("magic", "Magic", "ff7.magic.select", "View spell costs or choose a recovery spell.", ReadNativeFieldMagic);
         RegisterNativeEquipmentMenu(menu);
-        AddCharacterMenu("ff7-order", "Order", "Choose the first party member.", ReadNativeOrder, includeGuests: true);
-        AddCharacterMenu("ff7-limit", "Limit", "View learned Limits or change the active Limit level.", ReadNativeLimit, includeFlashbackAliases: false);
+        AddCharacterMenu("order", "Order", "ff7.order.select", "Choose the first party member.", ReadNativeOrder, includeGuests: true);
+        AddCharacterMenu("limit", "Limit", "ff7.menu.limit.help", "View learned Limits or change the active level.", ReadNativeLimit, includeFlashbackAliases: false);
         RegisterNativeLimitMenu(menu);
         menu.Register(new()
         {
             Id = "ff7-phs",
             Title = "PHS",
+            TitleText = controller => controller.SystemText("ff7.menu.phs", "PHS"),
             Help = "Choose the active member to replace.",
+            HelpText = controller => controller.SystemText("ff7.phs.active", "Choose the active member to replace."),
             Entries = controller => controller.Data.Characters.Where(character => character.InParty).Select(character =>
             {
                 int id = NativeMenuCharacterId(character.Id);
                 bool locked = Ff7NativeCharacterIdentity.IsFlashbackAlias(id) || IsPartyMemberLocked(id);
-                return new MenuEntry(character.Id, character.Name, locked ? "Locked by the current story." : "Choose a reserve member next.", Action: new("ff7-character-menu-select", character.Id, Value: "ff7-phs-reserve"), Enabled: !locked);
+                return new MenuEntry(character.Id, character.Name, locked ? controller.SystemText("ff7.phs.locked", "Locked by the current story.") : controller.SystemText("ff7.phs.reserve", "Choose a reserve member."), Action: new("ff7-character-menu-select", character.Id, Value: "ff7-phs-reserve"), Enabled: !locked);
             }).ToArray()
         });
         menu.Register(new()
         {
             Id = "ff7-phs-reserve",
             Title = "PHS",
+            TitleText = controller => controller.SystemText("ff7.menu.phs", "PHS"),
             Help = "Choose a reserve member.",
+            HelpText = controller => controller.SystemText("ff7.phs.reserve", "Choose a reserve member."),
             Entries = controller => controller.Data.Characters.Where(character => !character.InParty).Select(character =>
             {
                 int id = NativeMenuCharacterId(character.Id);
                 bool locked = IsPartyMemberLocked(id);
                 bool duplicate = ConflictsWithActiveGuest(id);
-                string help = locked ? "Locked by the current story." : duplicate ? "This FFVIII guest already occupies another party slot." : "Bring this member into the active party.";
+                string help = locked ? controller.SystemText("ff7.phs.locked", "Locked by the current story.") : duplicate ? controller.SystemText("ff7.phs.duplicate", "This FFVIII guest already occupies another party slot.") : controller.SystemText("ff7.phs.replace", "Bring this member into the active party.");
                 return new MenuEntry(character.Id, character.Name, help, Action: new("ff7-phs-apply", character.Id), Enabled: !locked && !duplicate);
             }).ToArray()
         });
 
-        void AddCharacterMenu(string id, string title, string help, Func<MenuController, Ff7CharacterState, IReadOnlyList<MenuEntry>> details, bool includeGuests = false, bool includeFlashbackAliases = true)
+        void AddCharacterMenu(string command, string title, string helpId, string help, Func<MenuController, Ff7CharacterState, IReadOnlyList<MenuEntry>> details, bool includeGuests = false, bool includeFlashbackAliases = true)
         {
+            string id = "ff7-" + command;
             string destination = id + "-character";
+            string ReadTitle(MenuController controller) => controller.SystemText("ff7.menu." + command, title);
+            string ReadHelp(MenuController controller) => controller.SystemText(helpId, help);
             menu.Register(new()
             {
                 Id = id,
                 Title = title,
+                TitleText = ReadTitle,
                 Help = "Choose a party member.",
+                HelpText = controller => controller.SystemText("ff7.equip.choose-character.help", "Choose a party member."),
                 Entries = controller => controller.Data.Characters.Where(character => character.InParty).Select(character =>
                 {
                     int story = NativeMenuCharacterId(character.Id);
                     bool guest = IsGuestStoryCharacter(story);
                     bool unavailableAlias = !includeFlashbackAliases && Ff7NativeCharacterIdentity.IsFlashbackAlias(story);
-                    string detail = unavailableAlias ? "Limits are unavailable for this party member." : guest && !includeGuests ? "Use the Final Fantasy VIII page for this guest." : help;
+                    string detail = unavailableAlias ? controller.SystemText("ff7.limit.unavailable", "Limits are unavailable for this party member.") : guest && !includeGuests ? controller.SystemText("ff7.menu.guest", "Use the Final Fantasy VIII page for this guest.") : ReadHelp(controller);
                     return new MenuEntry(character.Id, character.Name, detail, Action: new("ff7-character-menu-select", character.Id, Value: destination), Enabled: !unavailableAlias && (includeGuests || !guest));
                 }).ToArray()
             });
@@ -65,7 +74,9 @@ internal sealed partial class Ff7Scene
             {
                 Id = destination,
                 Title = title,
+                TitleText = ReadTitle,
                 Help = help,
+                HelpText = ReadHelp,
                 Entries = controller => Ff7NativeCharacterIdentity.ActiveRecord(Session!.Progress, selectedNativeMenuCharacter) is { } character ? details(controller, character) : []
             });
         }
@@ -110,16 +121,17 @@ internal sealed partial class Ff7Scene
     }
 
     private IReadOnlyList<MenuEntry> ReadNativeOrder(MenuController menu, Ff7CharacterState _)
-        => ReadNativeOrderEntries(menu.Data.Characters, Session!.Progress, selectedNativeMenuCharacter);
+        => ReadNativeOrderEntries(menu.Data.Characters, Session!.Progress, selectedNativeMenuCharacter, menu.SystemText);
 
-    internal static IReadOnlyList<MenuEntry> ReadNativeOrderEntries(IEnumerable<MenuCharacter> characters, Ff7Progress progress, int selectedCharacter)
+    internal static IReadOnlyList<MenuEntry> ReadNativeOrderEntries(IEnumerable<MenuCharacter> characters, Ff7Progress progress, int selectedCharacter, Func<string, string, string>? text = null)
     {
+        text ??= static (_, original) => original;
         return characters.Where(character => character.InParty).Select(character =>
         {
             int id = NativeMenuCharacterId(character.Id);
             bool same = id == selectedCharacter;
-            string row = (Ff7NativeCharacterIdentity.ActiveRecord(progress, id)!.NativeRecord[32] & 1) == 0 ? "Back" : "Front";
-            string help = !same ? "Swap the two party slots." : "Switch this character's front/back row.";
+            string row = (Ff7NativeCharacterIdentity.ActiveRecord(progress, id)!.NativeRecord[32] & 1) == 0 ? text("ff7.sheet.back", "Back") : text("ff7.sheet.front", "Front");
+            string help = !same ? text("ff7.order.swap", "Swap the two party slots.") : text("ff7.order.row", "Switch this character's front/back row.");
             return new MenuEntry(character.Id, $"{character.Name}   {row}", help, Action: new("ff7-order-apply", character.Id));
         }).ToArray();
     }

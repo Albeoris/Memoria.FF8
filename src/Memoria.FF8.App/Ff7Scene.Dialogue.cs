@@ -59,6 +59,7 @@ internal sealed partial class Ff7Scene
     }
 
     private bool UseNativeDialogue => dialoguePreferences?.Invoke().TextFontMode == GameTextFontMode.Native;
+    internal bool HasLocalizedText => installation.Localizer is not null;
 
     internal void ToggleWindowMode()
     {

@@ -122,6 +122,7 @@ internal sealed partial class Ff7Scene
         if (boundary is null && enemyIntegrationMods?.PreparePending() == true && enemyIntegrationMods.CommitPending())
         {
             ApplyEnemyIntegration();
+            RefreshTitleLanguage();
             playerMenu?.InvalidateLiveData();
             guestPlayerMenu?.InvalidateLiveData();
         }

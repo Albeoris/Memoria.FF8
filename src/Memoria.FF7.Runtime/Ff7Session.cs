@@ -95,16 +95,10 @@ public sealed partial class Ff7Session : IDisposable
         try
         {
             KernelInitialData initial = Ff7InitialGameData.Load(installation);
-            string[] names = installation.Language switch
-            {
-                "ja" => ["クラウド", "バレット", "ティファ", "エアリス", "レッドXIII", "ユフィ", "ケット・シー", "ヴィンセント", "シド"],
-                "fr" => ["Clad", "Barret", "Tifa", "Aeris", "Rouge XIII", "Yuffie", "Cait Sith", "Vincent", "Cid"],
-                _ => ["Cloud", "Barret", "Tifa", "Aeris", "Red XIII", "Yuffie", "Cait Sith", "Vincent", "Cid"]
-            };
             session.Progress = new Ff7Progress
             {
                 InitialKernelData = initial.NativeData.ToArray(),
-                Characters = initial.Characters.Select((character, slot) => new Ff7CharacterState(slot, names[slot], character.Level, character.Experience, character.CurrentHp, character.CurrentMp, character.Raw.ToArray())).ToArray(),
+                Characters = initial.Characters.Select((character, slot) => new Ff7CharacterState(slot, Ff7GameTextExport.OriginalCharacterName(installation, slot), character.Level, character.Experience, character.CurrentHp, character.CurrentMp, character.Raw.ToArray())).ToArray(),
                 Party = session.executable.InitialParty.Select(character => (int)character).ToArray(),
                 Inventory = initial.Inventory.Select((item, index) => (item, index)).Where(value => value.item.Encoded != 0xFFFF).Select(value => new Ff7InventorySlot(value.item.ItemId, value.item.Quantity, value.index)).ToArray(),
                 Materia = initial.Materia.Where(materia => materia.MateriaId != 255).Select(materia => new Ff7MateriaState(materia.MateriaId, materia.AbilityPoints)).ToArray(),
@@ -433,7 +427,7 @@ public sealed partial class Ff7Session : IDisposable
             throw new InvalidDataException("FFVII field transition is outside the original maplist.");
         }
         bool sameField = resourceSource?.Field.Name == mapList[map];
-        Ff7FieldResources loadedField = sameField ? resourceSource!.Field : Ff7FieldResources.Load(fields, mapList[map], installation.Language == "ja");
+        Ff7FieldResources loadedField = sameField ? resourceSource!.Field : Ff7FieldResources.Load(fields, mapList[map], installation.Language == "ja", installation.Localizer);
         if (!sameField)
         {
             loadedField = loadedField with { Models = loadedField.Models with { Models = loadedField.Models.Models.Select(model => model with { NativeRenderScale = executable.NativePresentation.ResolveModelScale(map, model.Scale) }).ToArray() } };

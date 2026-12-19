@@ -2,6 +2,8 @@
 
 [Documentation](../README.md) / Players
 
+For FINAL FANTASY VII, see [selecting and creating an FFVII translation](../modding/ff7-localization.md). The following steps cover FFVIII.
+
 Memoria can create translation projects, convert them between JSON and XLSX, and apply explicitly selected localization packages. A package changes displayed text; it does not replace field scripts, change gameplay choices, or rename characters in a save. Resource export from another edition or language does not establish playable support for it. The currently supported playable edition remains English Steam 2013.
 
 ## Create a project

@@ -1,3 +1,4 @@
+using Memoria.FF7.Formats;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
@@ -38,14 +39,14 @@ internal sealed partial class Ff7Scene
         return scans;
     }
 
-    internal static BattleResistanceBadge[] Ff7ResistanceBadges((ushort Elements, uint Statuses) profile, Ff7TargetScan? scan, Func<string, string, string>? localize = null)
+    internal static BattleResistanceBadge[] Ff7ResistanceBadges((ushort Elements, uint Statuses) profile, Ff7TargetScan? scan, Func<string, string, string>? localize = null, IFf7TextLocalizer? localizer = null)
     {
         List<BattleResistanceBadge> badges = [];
         for (int index = 0; index < 9; index++)
         {
             if ((profile.Elements & (1 << index)) != 0)
             {
-                TargetScanResistance row = Ff7ScanElement(index, scan?.ElementResistances[index] ?? 0, localize);
+                TargetScanResistance row = Ff7ScanElement(index, scan?.ElementResistances[index] ?? 0, localize, localizer);
                 badges.Add(ResistanceBadge(row, status: false));
             }
         }
@@ -56,7 +57,8 @@ internal sealed partial class Ff7Scene
             uint mask = id < 16 ? Ff7GuestBattleStatuses.ToHostStatuses((ushort)(1 << id), 0) : Ff7GuestBattleStatuses.ToHostStatuses(0, 1u << (id - 16));
             if ((remaining & mask) != 0)
             {
-                badges.Add(ResistanceBadge(TargetScanScreen.Status(index, StatusResistance(mask), localize), status: true));
+                TargetScanResistance row = TargetScanScreen.Status(index, StatusResistance(mask), localize);
+                badges.Add(ResistanceBadge(row with { Name = StatusName(mask, row.Name, localizer) }, status: true));
                 remaining &= ~mask;
             }
         }
@@ -64,7 +66,7 @@ internal sealed partial class Ff7Scene
         {
             if ((remaining & mask) != 0)
             {
-                badges.Add(ResistanceBadge(new(badge.Name, null, StatusResistance(mask)), status: true));
+                badges.Add(ResistanceBadge(new(StatusName(mask, badge.Name, localizer), null, StatusResistance(mask)), status: true));
             }
         }
         return badges.ToArray();
@@ -141,7 +143,7 @@ internal sealed partial class Ff7Scene
             {
                 continue;
             }
-            BattleResistanceBadge[] badges = Ff7ResistanceBadges(profile, scan, localizeSystemText);
+            BattleResistanceBadge[] badges = Ff7ResistanceBadges(profile, scan, localizeSystemText, installation.Localizer);
             if (badges.Length == 0)
             {
                 continue;

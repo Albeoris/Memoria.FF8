@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using Memoria.FF7.Events;
 using Memoria.FF7.Formats;
 
@@ -16,32 +15,11 @@ public sealed partial class Ff7WorldRuntime
 
     private static Ff7Window CreateNativeWindow() => new(0, 8, 149, 304, 73);
 
-    public IReadOnlyList<FieldTextToken> ReadText(int index) => FieldText.Read(Texts[index].Span, japaneseText);
+    private readonly IFf7TextLocalizer? localizer;
 
-    private static IReadOnlyList<ReadOnlyMemory<byte>> ReadTexts(byte[] data, bool japaneseText)
-    {
-        if (data.Length < 2)
-        {
-            throw new InvalidDataException("FFVII world text table is truncated.");
-        }
-        int count = BinaryPrimitives.ReadUInt16LittleEndian(data);
-        if (count > (data.Length - 2) / 2)
-        {
-            throw new InvalidDataException("FFVII world text count exceeds its table.");
-        }
-        ReadOnlyMemory<byte>[] texts = new ReadOnlyMemory<byte>[count];
-        for (int i = 0; i < count; i++)
-        {
-            int offset = BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(2 + i * 2));
-            if (offset < 2 + count * 2 || offset >= data.Length)
-            {
-                throw new InvalidDataException("FFVII world text offset is outside its string data.");
-            }
-            int length = FieldText.FindTerminatedLength(data.AsSpan(offset), japaneseText);
-            texts[i] = data.AsMemory(offset, length + 1);
-        }
-        return texts;
-    }
+    private string? Translation(int index) => localizer?.Find(Ff7TextKeys.World(index));
+
+    public IReadOnlyList<FieldTextToken> ReadText(int index) => Ff7DialogueText.Resolve(Texts[index].Span, japaneseText, Translation(index));
 
     private WorldHostReply? ExecuteDialogue(WorldHostRequest request)
     {
@@ -78,7 +56,7 @@ public sealed partial class Ff7WorldRuntime
                     window ??= CreateNativeWindow();
                     int? first = values.Length == 3 ? unchecked((byte)values[1]) : null;
                     int? last = values.Length == 3 ? unchecked((byte)values[2]) : null;
-                    dialogue = new(request.Id, 0, text, first, last, lastSelection, Presentation: new(0, 0, 0));
+                    dialogue = new(request.Id, 0, text, first, last, lastSelection, Presentation: new(0, 0, 0)) { TranslationRevision = Ff7DialogueCursor.Revision(Translation(text)) };
                     AdvanceWorldDialogue();
                 }
                 return new(true);
@@ -150,7 +128,7 @@ public sealed partial class Ff7WorldRuntime
     private void RestoreDialogue(Ff7WorldProcess state)
     {
         window = state.Window;
-        dialogue = state.Dialogue;
+        dialogue = state.Dialogue is Ff7Dialogue saved ? Ff7DialogueCursor.Rebind(saved, ReadText(saved.Text), Translation(saved.Text), state.Window!) : null;
         lastSelection = state.LastSelection;
     }
 
@@ -162,7 +140,7 @@ public sealed partial class Ff7WorldRuntime
             {
                 throw new InvalidDataException("FFVII world dialogue snapshot has an invalid window, text or request owner.");
             }
-            Ff7DialogueCursor.Validate(saved, ReadText(saved.Text));
+            _ = Ff7DialogueCursor.Rebind(saved, ReadText(saved.Text), Translation(saved.Text), state.Window);
         }
     }
 }

@@ -29,6 +29,11 @@ public static class LocalizationTextValidation
         {
             throw new InvalidDataException($"{row.Key}: translated text contains a raw control character.");
         }
+        if (row.Category == "FF7")
+        {
+            Ff7Localization.ValidateText(row, target);
+            return;
+        }
         string? source = row.Category == "System" && row.File == SystemTextCatalog.File && SystemSources.TryGetValue(row.Key, out string? authored) ? authored : row.SourcePresent ? row.Source : null;
         CompositeFormat? composite = null;
         if (row.Category == "System" && (source is null || LocalizationCompositeFormatValidation.TryReadSource(source, out composite)))

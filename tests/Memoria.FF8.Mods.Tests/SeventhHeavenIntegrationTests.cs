@@ -2,6 +2,8 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using Memoria.FF7.Resources;
+using Memoria.FF8.Mods.Localization;
+using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Mods.Tests;
@@ -85,6 +87,33 @@ public sealed class SeventhHeavenIntegrationTests : IDisposable
         Installer().RequestUninstall(Entry);
         Assert.False(Assert.Single(Installer().RecoverAndApply()).Installed);
         Assert.False(File.Exists(plan.Destination));
+    }
+
+    [Fact]
+    public void LanguageChangesKeepTheMountedResourceGeneration()
+    {
+        WriteArchive(Path.Combine(Mods, "SeventhHeaven", "A.iro"));
+        LocalizationProject project = new()
+        {
+            Manifest = new() { TargetLanguage = "ru", MappingVersion = "ff7-1", ExtensionData = new() { ["packageName"] = System.Text.Json.JsonSerializer.SerializeToElement("Example") } },
+            Entries = [new() { Category = "FF7", File = "ff7.field", Key = "$en_ff7.field_md1stin.0", Target = "Станция" }]
+        };
+        Ff7Localization.WriteNew(project, Path.Combine(Mods, "Memoria", "Example"), "json", "single", TestContext.Current.CancellationToken);
+        using ModRuntime mods = new(work.FullName, watch: false, modsDirectory: Mods);
+        Publish(mods);
+        string package = mods.Catalog.Packages.Single(entry => entry.HasFf7Localization).Id;
+        Assert.True(mods.SetEnabled(package, true).Success);
+        Publish(mods);
+        using SeventhHeavenMount mount = new();
+        Ff7Installation selected = mount.Open(Options, mods.Catalog);
+        Assert.Equal("Станция", selected.Localizer?.Find("ff7.field.md1stin.0"));
+        Assert.Equal(7, Track(selected));
+        Assert.True(mods.SetEnabled(package, false).Success);
+        Publish(mods);
+        Ff7Installation original = Ff7Localization.Apply(selected, mods.Catalog);
+        Assert.Null(original.Localizer);
+        Assert.Equal(7, Track(original));
+        Assert.Equal("Станция", selected.Localizer?.Find("ff7.field.md1stin.0"));
     }
 
     [Fact]

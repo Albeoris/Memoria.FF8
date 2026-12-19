@@ -66,7 +66,7 @@ internal sealed partial class Ff7Scene : IDisposable
     private readonly bool audioEnabled;
     private readonly PcmAudioOutput audioOutput;
     private readonly bool ownsAudioOutput;
-    private readonly Ff7Installation installation;
+    private Ff7Installation installation;
     private readonly string mediaToolsDirectory;
     private readonly Ff7ProjectionDepth projection;
     private readonly Func<int, Ff7MovieSource>? resolveMovie;
@@ -660,6 +660,7 @@ internal sealed partial class Ff7Scene : IDisposable
         }
         else
         {
+            InitializeTitleLanguages();
             titleSelection = 1;
         }
         ResetWorldPresentation();
@@ -856,7 +857,7 @@ internal sealed partial class Ff7Scene : IDisposable
     private void DrawPlain(SpriteBatch batch, string value, int x, int y, Rectangle bounds, int color = 7)
     {
         Vector2 scale = new(bounds.Width / 320f, bounds.Height / 240f);
-        if (!UseNativeDialogue && dialogueText is not null && dialoguePreferences is not null)
+        if ((!UseNativeDialogue || !Ff7FontRenderer.SupportsPlain(value, font.Japanese)) && dialogueText is not null && dialoguePreferences is not null)
         {
             UiPreferences preferences = dialoguePreferences();
             Color tint = color switch

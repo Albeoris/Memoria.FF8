@@ -413,12 +413,22 @@ internal sealed partial class RecreateGame
         }
         BeginMeasuredFrame();
         GraphicsDevice.Clear(Color.Black);
-        ff7Scene!.Draw(batch, GraphicsDevice.Viewport.Bounds);
-        if (Window.Title != ff7Scene.LocationWindowTitle)
+        bool nativeFonts = uiCanvas!.UseNativeFonts;
+        try
         {
-            Window.Title = ff7Scene.LocationWindowTitle;
+            // The shared canvas's atlas is bound to the FFVIII language and cannot encode an independent FFVII translation.
+            uiCanvas.UseNativeFonts = nativeFonts && !ff7Scene!.HasLocalizedText;
+            ff7Scene!.Draw(batch, GraphicsDevice.Viewport.Bounds);
+            if (Window.Title != ff7Scene.LocationWindowTitle)
+            {
+                Window.Title = ff7Scene.LocationWindowTitle;
+            }
+            DrawCrossoverOverlays();
         }
-        DrawCrossoverOverlays();
+        finally
+        {
+            uiCanvas.UseNativeFonts = nativeFonts;
+        }
         CapturePresentedFrame(time);
         base.Draw(time);
         return true;

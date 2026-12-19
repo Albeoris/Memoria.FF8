@@ -3,6 +3,9 @@ ff7.menu.items	Item	Objet	Gegenstand	Oggetto	Objeto	アイテム	Предмет�
 ff7.menu.magic	Magic	Magie	Magie	Magia	Magia	まほう	Магия
 ff7.menu.materia	Materia	Matéria	Substanz	Materia	Materia	マテリア	Материя
 ff7.menu.equip	Equip	Équipement	Ausrüstung	Equipaggiamento	Equipo	そうび	Снаряжение
+ff7.menu.phs	PHS	PHS	PHS	PHS	PHS	PHS	Телефон
+ff7.localization.new	New FFVII localization	Nouvelle traduction FFVII	Neue FFVII-Übersetzung	Nuova traduzione FFVII	Nueva traducción de FFVII	FFVIIの新規翻訳	Новая локализация FFVII
+ff7.localization.export	Export text from the selected FFVII installation.	Exporter les textes de FFVII.	Texte aus FFVII exportieren.	Esporta i testi di FFVII.	Exportar los textos de FFVII.	FFVIIのテキストを出力します。	Экспортировать тексты из выбранной установки FFVII.
 ff7.menu.order	Order	Ordre	Anordnung	Ordine	Orden	たいけい	Порядок
 ff7.menu.limit	Limit	Limite	Limit	Limite	Límite	リミット	Лимит
 ff7.menu.mods	Mods	Mods	Mods	Mod	Mods	Mod	Моды
@@ -12,3 +15,4 @@ ff7.menu.return	Return	Retour	Zurück	Indietro	Volver	戻る	Вернуться
 ff7.title.return-ff8	Return to FFVIII	Retour à FFVIII	Zurück zu FFVIII	Torna a FFVIII	Volver a FFVIII	FFVIIIに戻る	Вернуться в FFVIII
 debug.names.key.hiragana	Hiragana	Hiragana	Hiragana	Hiragana	Hiragana	ひらがな	Хирагана
 debug.names.key.katakana	Katakana	Katakana	Katakana	Katakana	Katakana	カタカナ	Катакана
+language.ff7.help	Install a FINAL FANTASY VII translation from the mod catalog, then select it here.	Installez une traduction de FINAL FANTASY VII depuis le catalogue de mods, puis sélectionnez-la ici.	Installiere eine Übersetzung für FINAL FANTASY VII aus dem Mod-Katalog und wähle sie hier aus.	Installa una traduzione di FINAL FANTASY VII dal catalogo delle mod, poi selezionala qui.	Instala una traducción de FINAL FANTASY VII desde el catálogo de mods y selecciónala aquí.	MODカタログからFINAL FANTASY VIIの翻訳をインストールし、ここで選択してください。	Установите перевод FINAL FANTASY VII из каталога модов и выберите его здесь.

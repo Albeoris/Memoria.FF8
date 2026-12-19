@@ -25,7 +25,7 @@ public sealed class Ff7PlayerMenuTests
         Ff7Scene.RegisterGuestMainMenu(menu);
         menu.Open();
         Assert.Equal("Final Fantasy VIII", menu.CurrentScreen.Title);
-        Assert.Equal(new[] { "junction", "magic", "gf", "ability", "switch", "card", "tutorial" }, menu.Entries.Select(entry => entry.Destination));
+        Assert.Equal(new[] { "junction", "magic", "gf", "ability", "switch", "card", "status", "tutorial" }, menu.Entries.Select(entry => entry.Destination));
         menu.SelectEntry("main", "magic");
         menu.Navigate(MenuInput.Confirm);
         Assert.True(menu.IsSelectingCharacter);

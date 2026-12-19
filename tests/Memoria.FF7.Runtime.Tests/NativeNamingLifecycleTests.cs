@@ -31,7 +31,36 @@ internal static class NativeNamingLifecycleTests
         CheckLegacyMenus(installation, source, resources);
         CheckDirtyStatistics(installation, source, resources);
         CheckConfiguredContinuation(installation);
+        CheckLocalizedDefaults(installation);
         CheckJapaneseNaming(directory);
+    }
+
+    private sealed record NameTranslation(string Name) : IFf7TextLocalizer
+    {
+        public string? Find(string key) => key == Ff7TextKeys.CharacterName(6) ? Name : null;
+    }
+
+    private static void CheckLocalizedDefaults(Ff7Installation original)
+    {
+        Ff7Installation translated = original.WithLocalizer(new NameTranslation("Персонаж"));
+        Ff7Installation changed = original.WithLocalizer(new NameTranslation("Другое имя"));
+        using Ff7Session initial = Ff7Session.NewGame(translated);
+        Ff7SessionSave source = initial.Capture();
+        foreach (string accepted in new[] { "Персонаж", "Custom" })
+        {
+            using Ff7Session session = Ff7Session.Restore(translated, source);
+            FieldHostRequest request = Request(6);
+            Check(!session.Host.Execute(request).Completed, "A translated naming menu must wait for input.");
+            Check(Ff7CharacterDisplayName.Resolve(session.Progress.Characters, 6, installation: translated) == "Персонаж", "The translated prompt did not use the executable name.");
+            session.CompleteNamingMenu(request.Id, accepted);
+            string recorded = accepted == "Custom" ? accepted : Ff7GameTextExport.OriginalCharacterName(original, 6);
+            Ff7CharacterState character = session.Progress.Characters[6];
+            Check(character.Name == recorded && Ff7NativeSaveSlot.ReadText(character.NativeRecord.AsSpan(16, 12)) == recorded, "A translated default leaked into the native name record.");
+            using Ff7Session restored = Ff7Session.Restore(changed, Cold(session.Capture()));
+            string expected = accepted == "Custom" ? accepted : "Другое имя";
+            FieldTextToken token = FieldText.Read([0xF0, 0xFF]).Single();
+            Check(restored.Progress.Characters[6].Name == recorded && restored.ExpandDialogueToken(token) == expected, "A new translation changed the saved name or missed its first dialogue substitution.");
+        }
     }
 
     private static void CheckJapaneseNaming(string directory)

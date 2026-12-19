@@ -1,5 +1,6 @@
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF7.Resources;
+using Memoria.FF8.Mods.Localization;
 using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 
@@ -21,7 +22,7 @@ public sealed class SeventhHeavenMount : IDisposable
             using ModRuntime runtime = new(ApplicationInstallation.DataDirectory, watch: false, modsDirectory: options.ModsDirectory, modLocations: options.ModLocations, additionalBaseDirectories: options.ModLocations is null ? [options.GameDirectory] : null);
             catalog = runtime.ReadSeventhHeaven();
         }
-        return Apply(installation, catalog);
+        return Ff7Localization.Apply(Apply(installation, catalog), catalog);
     }
 
     public Ff7Installation Apply(Ff7Installation installation, ModCatalogSnapshot catalog)

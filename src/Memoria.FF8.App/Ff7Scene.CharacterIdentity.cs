@@ -1,3 +1,4 @@
+using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 
 namespace Memoria.FF8;
@@ -39,6 +40,7 @@ internal sealed partial class Ff7Scene
 
     private Ff7CharacterPresentationIdentity ReadCharacterIdentity()
     {
-        return Ff7CharacterPresentationIdentity.FromSave(envelope, suspendedGuests.HasPayload ? suspendedGuests.Read() : null);
+        Func<int, string>? defaultName = HasLocalizedText || installation.Language != "en" ? character => Ff7GameTextExport.CharacterName(installation, character) : null;
+        return Ff7CharacterPresentationIdentity.FromSave(envelope, suspendedGuests.HasPayload ? suspendedGuests.Read() : null, defaultName);
     }
 }

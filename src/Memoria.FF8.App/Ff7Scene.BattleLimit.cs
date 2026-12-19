@@ -1,6 +1,5 @@
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
-using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
@@ -36,9 +35,9 @@ internal sealed partial class Ff7Scene
             menu.LimitFamilies.Any(family => family.Options.Any(option => option.UnsupportedReason is null && (option.ValidTargets != 0 || option.CapabilityPending)));
     }
 
-    private static string GuestLimitLabel(BattleMenuView menu)
+    private string GuestLimitLabel(BattleMenuView menu)
     {
-        return menu.LimitFamilies.Length == 1 ? menu.LimitFamilies[0].Name : GuestLimitCategory.Name;
+        return menu.LimitFamilies.Length == 1 ? menu.LimitFamilies[0].Name : GuestLimitText("ff7.menu.limit", GuestLimitCategory.Name);
     }
 
     private void OpenGuestLimit(Ff7BattleSession battle, int owner, BattleMenuView menu)
@@ -200,7 +199,7 @@ internal sealed partial class Ff7Scene
         {
             return false;
         }
-        string limit = SystemTextCatalog.Translate(localizeSystemText, "battle.ui.choicelabels.limit", "Limit");
+        string limit = GuestLimitText("battle.ui.choicelabels.limit", "Limit");
         if (guestLimitFamily is { } family)
         {
             var chosen = menu.LimitFamilies.FirstOrDefault(entry => entry.Family == family);

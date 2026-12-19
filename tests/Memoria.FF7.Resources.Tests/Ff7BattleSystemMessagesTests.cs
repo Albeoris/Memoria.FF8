@@ -6,6 +6,35 @@ namespace Memoria.FF7.Resources.Tests;
 
 public sealed class Ff7BattleSystemMessagesTests
 {
+    private sealed record Localizer(IReadOnlyDictionary<string, string> Values) : IFf7TextLocalizer
+    {
+        public string? Find(string key) => Values.GetValueOrDefault(key);
+    }
+
+    [Fact]
+    public void TranslatedBattleMessagesRetainOnlyTheirNativeArguments()
+    {
+        Dictionary<string, string> values = new()
+        {
+            [Ff7TextKeys.Kernel(16, ItemReceived)] = "Получено {item}.",
+            [Ff7TextKeys.Kernel(16, GilReceived)] = "Получено {number} гил.",
+            [Ff7TextKeys.Kernel(16, 0x57)] = "{actor} не может повторить за {target}.",
+            [Ff7TextKeys.Kernel(16, ManipulateSucceeded)] = "Цель — {actor}{occurrence}.",
+            [Ff7TextKeys.Kernel(16, PlayerStealFailed)] = "Неудача!"
+        };
+        Localizer localizer = new(values);
+        Ff7BattleSystemMessages Read() => Ff7BattleSystemMessages.Read(Section(), new Dictionary<int, string> { [0] = "Зелье" }, localizer: localizer);
+        Ff7BattleSystemMessages messages = Read();
+        Assert.Equal("Получено Зелье.", messages.FormatItemMessage(ItemReceived, 0));
+        Assert.Equal("Получено 65535 гил.", messages.FormatNumberMessage(GilReceived, ushort.MaxValue));
+        Assert.Equal("А не может повторить за Б.", messages.FormatMimeFailure("А", "Б"));
+        Assert.Equal("Цель — Волк A.", messages.FormatManipulateMessage("Волк A"));
+        Assert.Equal("Неудача!", messages.ReadPlainMessage(PlayerStealFailed));
+        Assert.Equal("GЗельеH", messages.FormatItemMessage(MorphSucceeded, 0));
+        values[Ff7TextKeys.Kernel(16, ItemReceived)] = "Получено {number}.";
+        Assert.Throws<InvalidDataException>(() => Read());
+    }
+
     [Fact]
     public void NativeTokensBindUnsignedWordsAndKeepResourceGlyphsAndDictionaryExpansion()
     {

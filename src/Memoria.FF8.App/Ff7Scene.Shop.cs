@@ -32,12 +32,14 @@ internal sealed partial class Ff7Scene
         {
             Id = "shop",
             Title = "Shop",
+            TitleText = controller => controller.SystemText("ff7.shop.title", "Shop"),
             Help = "Select a command.",
-            Entries = _ =>
+            HelpText = controller => controller.SystemText("ff7.menu.choose", "Select a command."),
+            Entries = controller =>
             [
-                new("buy", "Buy", "Choose an item to purchase.", "shop-buy"),
-                new("sell", "Sell", "Choose an item to sell.", "shop-sell"),
-                new("exit", "Exit", "Return to the game.", Action: new("ff7-shop-exit"))
+                new("buy", controller.SystemText("ff7.shop.buy", "Buy"), controller.SystemText("ff7.shop.buy.help", "Choose an item to purchase."), "shop-buy"),
+                new("sell", controller.SystemText("ff7.shop.sell", "Sell"), controller.SystemText("ff7.shop.sell.help", "Choose an item to sell."), "shop-sell"),
+                new("exit", controller.SystemText("ff7.shop.exit", "Exit"), controller.SystemText("ff7.menu.return.help", "Return to the game."), Action: new("ff7-shop-exit"))
             ]
         });
         shopMenu.ConnectReadOnlyTutorialControls(() => sharedInput.Profile, () => sharedInput.ControllerPresentation, () => sharedInput.LastInputDevice);
@@ -68,7 +70,8 @@ internal sealed partial class Ff7Scene
         Ff7ShopTransactionReceipt receipt = session.ApplyShopTransaction(Ff7ShopMenuProjection.Transaction(state, action));
         if (!receipt.Applied)
         {
-            shopMenu!.PresentActionRejection(receipt.Refusal ?? shopMenu!.SystemText("shop.purchase.refused", "The shop cannot accept this transaction."));
+            MenuController menu = shopMenu!;
+            menu.PresentActionRejection(menu.SystemText("ff7.shop.unavailable", "Check the quantity, available stock and gil."));
         }
     }
 

@@ -39,7 +39,7 @@ public sealed class Ff7BattleSystemMessages
     }
 
     /// <summary>Reads the original 128-entry battle system text category and its single-argument economy templates.</summary>
-    public static Ff7BattleSystemMessages Read(ReadOnlySpan<byte> systemMessageSection, IReadOnlyDictionary<int, string> itemNames, bool japanese = false)
+    public static Ff7BattleSystemMessages Read(ReadOnlySpan<byte> systemMessageSection, IReadOnlyDictionary<int, string> itemNames, bool japanese = false, IFf7TextLocalizer? localizer = null)
     {
         ArgumentNullException.ThrowIfNull(itemNames);
         if (systemMessageSection.Length < 256 || BinaryPrimitives.ReadUInt16LittleEndian(systemMessageSection) != 256)
@@ -67,7 +67,32 @@ public sealed class Ff7BattleSystemMessages
 
         Template Read(int index, byte? token, bool enemyOccurrence = false, byte? secondToken = null)
         {
-            return ReadTemplate(strings[index].Span, token, japanese, enemyOccurrence, secondToken);
+            Template original = ReadTemplate(strings[index].Span, token, japanese, enemyOccurrence, secondToken);
+            string key = Ff7TextKeys.Kernel(16, index);
+            if (localizer?.Find(key) is not { } translated)
+            {
+                return original;
+            }
+            string text = Ff7BattleText.Plain(translated);
+            string prefix = token is byte first ? TakeArgument(Ff7BattleText.Parameter(first) + (enemyOccurrence ? Ff7BattleText.Parameter(0xEF) : "")) : "";
+            string? middle = secondToken is byte second ? TakeArgument(Ff7BattleText.Parameter(second)) : null;
+            if (text.Contains('{') || text.Contains('}'))
+            {
+                throw new InvalidDataException($"The translated FFVII message '{key}' has an unexpected argument.");
+            }
+            return middle is null ? new(prefix, text) : new(prefix, middle, text);
+
+            string TakeArgument(string argument)
+            {
+                int position = text.IndexOf(argument, StringComparison.Ordinal);
+                if (position < 0 || text.AsSpan(0, position).ContainsAny('{', '}'))
+                {
+                    throw new InvalidDataException($"The translated FFVII message '{key}' requires {argument}.");
+                }
+                string before = text[..position];
+                text = text[(position + argument.Length)..];
+                return before;
+            }
         }
     }
 

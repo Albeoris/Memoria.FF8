@@ -57,24 +57,25 @@ internal sealed partial class Ff7Scene
             Title = "Final Fantasy VII",
             TitleText = _ => "Final Fantasy VII",
             Help = "Select a command.",
+            HelpText = controller => controller.SystemText("ff7.menu.choose", "Select a command."),
             Layout = MenuLayout.Main,
             Entries = controller =>
             [
-                new("items", controller.SystemText("ff7.menu.items", "Item"), "View inventory and use available recovery items.", "ff7-items"),
+                new("items", controller.SystemText("ff7.menu.items", "Item"), controller.SystemText("ff7.menu.items.help", "View inventory and use available recovery items."), "ff7-items"),
                 PartyCommand(controller, "magic", "Magic", "View spells granted by equipped materia and cast recovery magic."),
                 PartyCommand(controller, "materia", "Materia", "Equip and link materia in the current party."),
                 PartyCommand(controller, "equip", "Equip", "Choose weapons, armor or accessories."),
-                new("status", controller.SystemText("ff7.sheet.status", "Status"), "View the current party.", "ff7-status"),
-                new("order", controller.SystemText("ff7.menu.order", "Order"), "Change the party order or battle row.", "ff7-order"),
+                new("status", controller.SystemText("ff7.sheet.status", "Status"), controller.SystemText("ff7.menu.status.help", "View the current party."), "ff7-status"),
+                new("order", controller.SystemText("ff7.menu.order", "Order"), controller.SystemText("ff7.menu.order.help", "Change the party order or battle row."), "ff7-order"),
                 PartyCommand(controller, "limit", "Limit", "View learned Limits or change the active level."),
-                new("config", controller.SystemText("title.config", "Config"), "Configure controls, presentation, saves and gameplay rules.", "config"),
-                new("mods", controller.SystemText("ff7.menu.mods", "Mods"), "Configure FFVII enemy integration and installed packages.", "ff7-enemy-integration"),
-                new("phs", "PHS", CanUsePlayerMenuPhs ? "Exchange active and reserve party members." : "PHS is unavailable at this location.", "ff7-phs", Enabled: CanUsePlayerMenuPhs),
-                new("save", controller.SystemText("ff7.menu.save", "Save"), "Save the current continuation.", Action: new("ff7-save"), Enabled: CanSave && SaveRequested is not null),
-                new("load", controller.SystemText("ff7.menu.load", "Load"), "Load a saved continuation.", Action: new("ff7-load"), Enabled: ContinueRequested is not null),
+                new("config", controller.SystemText("title.config", "Config"), controller.SystemText("ff7.menu.config.help", "Configure controls, presentation, saves and gameplay rules."), "config"),
+                new("mods", controller.SystemText("ff7.menu.mods", "Mods"), controller.SystemText("ff7.menu.mods.help", "Configure FFVII enemy integration and installed packages."), "ff7-enemy-integration"),
+                new("phs", controller.SystemText("ff7.menu.phs", "PHS"), CanUsePlayerMenuPhs ? controller.SystemText("ff7.menu.phs.help", "Exchange active and reserve party members.") : controller.SystemText("ff7.menu.phs.unavailable", "PHS is unavailable at this location."), "ff7-phs", Enabled: CanUsePlayerMenuPhs),
+                new("save", controller.SystemText("ff7.menu.save", "Save"), controller.SystemText("ff7.menu.save.help", "Save the current continuation."), Action: new("ff7-save"), Enabled: CanSave && SaveRequested is not null),
+                new("load", controller.SystemText("ff7.menu.load", "Load"), controller.SystemText("ff7.menu.load.help", "Load a saved continuation."), Action: new("ff7-load"), Enabled: ContinueRequested is not null),
                 .. PartyMenuSwitchEntry(controller, toGuests: true),
                 new("world", controller.SystemText("ff7.menu.world", "FFVIII world"), Ff8WorldMenuHelp(controller), Action: new("ff7-world"), Enabled: CanSwitchToFf8),
-                new("close", controller.SystemText("ff7.menu.return", "Return"), "Return to the game.", Action: new("ff7-close"))
+                new("close", controller.SystemText("ff7.menu.return", "Return"), controller.SystemText("ff7.menu.return.help", "Return to the game."), Action: new("ff7-close"))
             ]
         });
         RegisterEnemyIntegrationMenu(playerMenu);
@@ -90,7 +91,7 @@ internal sealed partial class Ff7Scene
     {
         bool available = menu.Data.Characters.Where(character => character.InParty).Select(character => NativeMenuCharacterId(character.Id))
             .Any(story => id == "equip" ? CanEditNativeEquipment(story) : !IsGuestStoryCharacter(story) && (id != "limit" || !Ff7NativeCharacterIdentity.IsFlashbackAlias(story)));
-        return new(id, menu.SystemText("ff7.menu." + id, title), help, "ff7-" + id, Enabled: available)
+        return new(id, menu.SystemText("ff7.menu." + id, title), menu.SystemText("ff7.menu." + id + ".help", help), "ff7-" + id, Enabled: available)
         {
             DisabledReason = available ? null : menu.SystemText("ff7.sheet.no-eligible-member", "No current party member can use this FFVII command.")
         };
@@ -165,6 +166,7 @@ internal sealed partial class Ff7Scene
             Id = "config-combat",
             Title = "Combat",
             Help = "Battle timing and encounter settings for the current game. Save normally to retain changes.",
+            HelpText = controller => controller.SystemText("ff7.menu.combat.help", "Battle timing and encounter settings for the current game. Save normally to retain changes."),
             Entries = controller => controller.Ff7CombatSettingsEntries()
         });
     }
@@ -173,7 +175,7 @@ internal sealed partial class Ff7Scene
     {
         Ff7Session session = Session ?? throw new InvalidOperationException("FFVII party menus require an active continuation.");
         menuText ??= Ff7KernelTextResources.Load(installation);
-        MenuData data = Ff7PlayerMenuProjection.Create(session.Progress, session.Progress.Party, characterIdentity, menuText.ItemNames, menuText.ItemDescriptions, PlayerMenuLocation(session, playerMenu!), TimeSpan.FromSeconds(session.Clock.ElapsedSeconds), CanSave, PlayerMenuPortrait, session.GuestFieldVitals?.ReadAll(), session.Field.Scripts.JapaneseText);
+        MenuData data = Ff7PlayerMenuProjection.Create(session.Progress, session.Progress.Party, characterIdentity, menuText.ItemNames, menuText.ItemDescriptions, PlayerMenuLocation(session, playerMenu!), TimeSpan.FromSeconds(session.Clock.ElapsedSeconds), CanSave, PlayerMenuPortrait, session.GuestFieldVitals?.ReadAll(), session.Field.Scripts.JapaneseText, installation);
         if (HasActiveGuestMenu)
         {
             data.SupportedActions.Add(SwitchPartyMenuAction);
@@ -184,7 +186,7 @@ internal sealed partial class Ff7Scene
         return data;
     }
 
-    private static string PlayerMenuLocation(Ff7Session session, MenuController menu) => session.World is null ? Ff7PlayerMenuProjection.FieldLocationName(session.Host.Process, session.Field.Scripts.Texts, session.Field.Scripts.JapaneseText) ?? menu.SystemText("ff7.menu.location.field", "Field") : menu.SystemText("ff7.menu.location.world", "World map");
+    private static string PlayerMenuLocation(Ff7Session session, MenuController menu) => session.World is null ? Ff7PlayerMenuProjection.FieldLocationName(session.Host.Process, session.Field.Scripts.Texts, readText: session.Field.Scripts.ReadText) ?? menu.SystemText("ff7.menu.location.field", "Field") : menu.SystemText("ff7.menu.location.world", "World map");
 
     private void ApplyPlayerMenuContext(MenuData data, MenuController menu)
     {
@@ -551,6 +553,7 @@ internal sealed partial class Ff7Scene
     private void DisposePlayerMenu()
     {
         titleConfigMenu?.Close();
+        titleConfigMenu?.DisconnectMods();
         titleConfigMenu = null;
         nativePlayerMenuActive = false;
         storyPlayerMenuRequest = null;

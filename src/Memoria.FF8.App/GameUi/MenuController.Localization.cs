@@ -1,14 +1,20 @@
+using Memoria.FF7.Resources;
 using Memoria.FF8.Mods.Localization;
 using Memoria.FF8.Resources.Localization;
 
 namespace Memoria.FF8.GameUi;
 
 internal sealed record LocalizationDatasetOption(string Id, string Label, bool Available = true, string? Problem = null, bool ScriptBaseAvailable = true);
-internal sealed record LocalizationAuthoringServices(string MemoriaRoot, Func<IReadOnlyList<LocalizationDatasetOption>> ReadDatasets, Func<LocalizationAuthoringRequest, CancellationToken, IProgress<string>, LocalizationProject> Prepare, Action? Refresh = null, Func<IReadOnlyList<string>>? ReadTargetIds = null);
+internal sealed record LocalizationAuthoringServices(string MemoriaRoot, Func<IReadOnlyList<LocalizationDatasetOption>> ReadDatasets, Func<LocalizationAuthoringRequest, CancellationToken, IProgress<string>, LocalizationProject> Prepare, Action? Refresh = null, Func<IReadOnlyList<string>>? ReadTargetIds = null)
+{
+    internal string? Ff7Directory { get; init; }
+    internal string? Ff7Language { get; init; }
+}
 
 public sealed partial class MenuController
 {
     private LocalizationAuthoringServices? localizationAuthoring;
+    private bool exportingFf7;
     private string localizationScriptBase = "";
     private string localizationSourceReference = "";
     private string localizationTarget = "";
@@ -83,11 +89,21 @@ public sealed partial class MenuController
         }
         else
         {
-            entries.Add(new("base", SystemText("ui.localizationoptions.entry.label.base.game.language", "Base game language: ") + localizationScriptBase, SystemText("ui.localizationoptions.entry.help.base.determines.rows", "Determines exported rows and keys; does not switch the running installation."), Action: new("localization-language", "base")));
-            entries.Add(new("source-reference", SystemText("ui.localizationoptions.entry.label.source.reference", "Source Reference: ") + localizationSourceReference, SystemText("ui.localizationoptions.entry.help.source.reference", "Designated translation source. Reordering reference columns does not change it."), Action: new("localization-language", "source-reference")));
+            if (exportingFf7)
+            {
+                entries.Add(new("base", "FINAL FANTASY VII · " + (localizationAuthoring!.Ff7Language ?? "Auto"), SystemText("ff7.localization.export", "Export text from the selected FFVII installation."), Enabled: false));
+            }
+            else
+            {
+                entries.Add(new("base", SystemText("ui.localizationoptions.entry.label.base.game.language", "Base game language: ") + localizationScriptBase, SystemText("ui.localizationoptions.entry.help.base.determines.rows", "Determines exported rows and keys; does not switch the running installation."), Action: new("localization-language", "base")));
+                entries.Add(new("source-reference", SystemText("ui.localizationoptions.entry.label.source.reference", "Source Reference: ") + localizationSourceReference, SystemText("ui.localizationoptions.entry.help.source.reference", "Designated translation source. Reordering reference columns does not change it."), Action: new("localization-language", "source-reference")));
+            }
             entries.Add(new("target", SystemText("ui.localizationoptions.entry.label.target", "Target: ") + localizationTarget, SystemText("ui.localizationoptions.entry.help.use.a.distinct.custom.identifier.for.an.independent", "Use a distinct custom identifier for an independent translation."), Action: new("localization-text", "target")));
             entries.Add(new("package", SystemText("ui.localizationoptions.entry.label.package.name", "Package name: ") + localizationPackage, SystemText("ui.localizationoptions.entry.help.a.friendly.package.name.independent.of.target", "A friendly package name, independent of Target."), Action: new("localization-text", "package")));
-            entries.Add(new("references", SystemText("ui.localizationoptions.entry.label.references", "References: ") + string.Join(", ", localizationReferences), SystemText("ui.localizationoptions.entry.help.ordered.references", "Choose reference columns in reading order; the base language is retained. References do not add rows."), Action: new("localization-language", "references")));
+            if (!exportingFf7)
+            {
+                entries.Add(new("references", SystemText("ui.localizationoptions.entry.label.references", "References: ") + string.Join(", ", localizationReferences), SystemText("ui.localizationoptions.entry.help.ordered.references", "Choose reference columns in reading order; the base language is retained. References do not add rows."), Action: new("localization-language", "references")));
+            }
         }
         entries.Add(new("format", SystemText("ui.localizationoptions.entry.label.format", "Format: .") + localizationFormat, SystemText("ui.localizationoptions.entry.help.change.format.while.preserving.entered.options", "Change format while preserving entered options."), Action: new("localization-format")));
         entries.Add(new("layout", SystemText("ui.localizationoptions.entry.label.layout", "Layout: ") + (localizationLayout == "single" ? SystemText("ui.localizationoptions.entry.label.all.in.one", "All-in-one") : SystemText("ui.localizationoptions.entry.label.separate.category.file.payloads", "Separate category/file payloads")), SystemText("ui.localizationoptions.entry.help.change.payload.layout", "Change payload layout."), Action: new("localization-layout")));
@@ -182,9 +198,10 @@ public sealed partial class MenuController
             case "localization-convert":
             case "localization-patch":
                 localizationWrittenPath = null;
+                exportingFf7 = action.Kind == "localization-new" && action.SubjectId == "ff7";
                 localizationConverting = action.Kind == "localization-convert";
                 localizationPatching = action.Kind == "localization-patch";
-                if (!localizationConverting && !localizationPatching && localizationScriptBase.Length == 0)
+                if (!exportingFf7 && !localizationConverting && !localizationPatching && localizationScriptBase.Length == 0)
                 {
                     IReadOnlyList<LocalizationDatasetOption> datasets = localizationAuthoring!.ReadDatasets();
                     localizationScriptBase = datasets.FirstOrDefault(dataset => dataset.Available && dataset.ScriptBaseAvailable)?.Id ?? "";
@@ -288,7 +305,17 @@ public sealed partial class MenuController
                 localizationCancellation = new();
                 CancellationToken token = localizationCancellation.Token;
                 localizationProgress = "Writing package…";
-                localizationWriting = Task.Run(() => LocalizationProjectIO.WriteNew(project, destination, format, layout, token), token);
+                localizationWriting = Task.Run(() =>
+                {
+                    if (project.Manifest.MappingVersion == "ff7-1")
+                    {
+                        Ff7Localization.WriteNew(project, destination, format, layout, token);
+                    }
+                    else
+                    {
+                        LocalizationProjectIO.WriteNew(project, destination, format, layout, token);
+                    }
+                }, token);
                 localizationPreview = null;
                 break;
             case "localization-cancel":
@@ -311,7 +338,7 @@ public sealed partial class MenuController
             {
                 if (kind == "localization-input")
                 {
-                    localizationInput = path;
+                    localizationInput = File.Exists(Path.Combine(path, Ff7Localization.ManifestPath)) ? Path.Combine(path, "ff7") : path;
                 }
                 else
                 {
@@ -344,11 +371,13 @@ public sealed partial class MenuController
         {
             throw new InvalidDataException("Target must be a nonempty identifier without control characters.");
         }
-        if (!localizationConverting && !localizationPatching && localizationAuthoring!.ReadTargetIds?.Invoke().Contains(localizationTarget, StringComparer.OrdinalIgnoreCase) == true)
+        if (!exportingFf7 && !localizationConverting && !localizationPatching && localizationAuthoring!.ReadTargetIds?.Invoke().Contains(localizationTarget, StringComparer.OrdinalIgnoreCase) == true)
         {
             throw new InvalidDataException("An independent translation needs a Target ID distinct from existing languages and translations.");
         }
         LocalizationAuthoringRequest request = new(localizationScriptBase, localizationScriptBase, localizationTarget, localizationReferences.ToArray(), localizationPackage) { SourceReferenceLanguage = localizationSourceReference };
+        string? ff7Directory = exportingFf7 ? localizationAuthoring!.Ff7Directory : null;
+        string? ff7Language = localizationAuthoring!.Ff7Language;
         string input = localizationInput;
         bool convert = localizationConverting;
         bool patch = localizationPatching;
@@ -362,6 +391,10 @@ public sealed partial class MenuController
         localizationPreparation = Task.Run(() =>
         {
             token.ThrowIfCancellationRequested();
+            if (ff7Directory is not null)
+            {
+                return Ff7Localization.Export(Ff7Installation.Discover(ff7Directory, ff7Language), request.TargetLanguage, packageName, token, progress);
+            }
             LocalizationProject result = patch ? LocalizationProjectExport.CreatePatch(LocalizationProjectIO.Read(input), packageName) : convert ? LocalizationProjectIO.Read(input) : localizationAuthoring!.Prepare(request, token, progress);
             token.ThrowIfCancellationRequested();
             return result;

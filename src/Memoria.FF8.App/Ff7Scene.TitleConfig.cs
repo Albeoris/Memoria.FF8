@@ -10,6 +10,39 @@ internal sealed partial class Ff7Scene
     private bool titleConfigPointerPressed;
     private static IEnumerable<string> TitlePreferenceKeys => PlayerPreferenceKeys.Except(["Battle ATB mode", "Battle policy", "Random encounters"]);
 
+    internal void InitializeTitleLanguages()
+    {
+        if (enemyIntegrationMods is null)
+        {
+            AttachEnemyIntegration();
+        }
+        RefreshTitleLanguage();
+    }
+
+    private void RefreshTitleLanguage()
+    {
+        if (!IsTitle || enemyIntegrationMods is null)
+        {
+            return;
+        }
+        var selected = Mods.Localization.Ff7Localization.Apply(installation, enemyIntegrationMods.Catalog);
+        if (ReferenceEquals(selected, installation))
+        {
+            return;
+        }
+        installation = selected;
+        menuText = null;
+        if (localizeGuestSystemText is not null && guestSystemTextLanguage is not null)
+        {
+            ConfigureFf7SystemTextLocalization(localizeGuestSystemText, guestSystemTextLanguage);
+            if (titleConfigMenu is not null)
+            {
+                ConnectMenuLanguage(titleConfigMenu);
+                titleConfigMenu.InvalidateLiveData();
+            }
+        }
+    }
+
     private void OpenTitleConfig()
     {
         if (titleConfigMenu is null)
@@ -21,6 +54,10 @@ internal sealed partial class Ff7Scene
                 titleConfigMenu.ConnectTitleMusic(ReadTitleMusicTracks, selection => writePreferences((dialoguePreferences?.Invoke() ?? new UiPreferences()) with { Ff7TitleMusic = selection }));
             }
             ConnectMenuControls(titleConfigMenu);
+            if (enemyIntegrationMods is not null)
+            {
+                titleConfigMenu.ConnectFf7Languages(enemyIntegrationMods, installation.Language);
+            }
         }
         titleConfigMenu.Presentation = PresentationPreferences.MenuPresentation;
         titleConfigMenu.Open("config");

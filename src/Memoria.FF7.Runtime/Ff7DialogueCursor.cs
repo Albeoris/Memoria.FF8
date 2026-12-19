@@ -48,6 +48,38 @@ public static class Ff7DialogueCursor
         return new(window.X + (window.Width - width) / 2f, window.Y + (window.Height - height) / 2f, width, height);
     }
 
+    internal static string? Revision(string? text) => text is null ? null : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    // A translated cursor is measured in display tokens, not script bytes. Keep the pending request and its selected answer.
+    public static Ff7Dialogue Rebind(Ff7Dialogue dialogue, IReadOnlyList<FieldTextToken> tokens, string? translation, Ff7Window window)
+    {
+        string? revision = Revision(translation);
+        if (dialogue.TranslationRevision == revision)
+        {
+            return RestorePresentation(dialogue, tokens, window);
+        }
+        if (dialogue.Page < 0 || dialogue.TokenPosition < 0 || dialogue.WaitTicks is < 0 or > 65535 || dialogue.AwaitingInput && dialogue.WaitTicks > 0)
+        {
+            throw new InvalidDataException("Invalid saved FFVII message cursor.");
+        }
+        dialogue.Presentation?.Validate();
+        dialogue.Numbers?.Validate();
+        int[] starts = [0, .. tokens.Select((token, index) => token.Kind == FieldTextTokenKind.NewPage ? index + 1 : -1).Where(start => start > 0)];
+        bool done = dialogue.Completed || dialogue.Presentation?.NativeState == 7;
+        bool atEnd = done || dialogue.AwaitingInput && dialogue.Presentation?.NativeState is null or 6;
+        int page = atEnd ? starts.Length - 1 : Math.Min(dialogue.Page, starts.Length - 1);
+        Ff7Dialogue updated = dialogue with
+        {
+            TranslationRevision = revision,
+            Page = page,
+            TokenPosition = atEnd ? tokens.Count : starts[page],
+            WaitTicks = 0,
+            AwaitingInput = !done && atEnd,
+            Presentation = done ? dialogue.Presentation : null
+        };
+        return RestorePresentation(updated, tokens, window);
+    }
+
     public static Ff7Dialogue RestorePresentation(Ff7Dialogue dialogue, IReadOnlyList<FieldTextToken> tokens, Ff7Window window)
     {
         Validate(dialogue, tokens);

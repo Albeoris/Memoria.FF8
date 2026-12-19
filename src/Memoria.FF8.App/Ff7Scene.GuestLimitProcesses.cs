@@ -1,5 +1,6 @@
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
@@ -7,6 +8,12 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff7Scene
 {
+    private string GuestLimitText(string id, string original, params object?[] arguments)
+    {
+        string text = SystemTextCatalog.Translate(localizeSystemText, id, original, systemTextLanguage?.Invoke());
+        return arguments.Length == 0 ? text : SystemTextCatalog.Format(text, original, arguments);
+    }
+
     private int mixedSlotsChoice;
     private SlotsCardController? guestSlotsCards;
     private Guid guestSlotsDealId;
@@ -33,7 +40,7 @@ internal sealed partial class Ff7Scene
         guest.SetProcessButtons(sharedInput.HeldFieldButtons);
         if (guest.ProcessFailure is { } failure)
         {
-            unavailableBattleCommand = new(Ff7BattleCommand.Magic, 0, 0, true, false) { DisplayName = guest.SlotsChoosing ? guest.ProcessSlotsName : guest.DuelProcess is not null ? "Duel" : guest.ShotProcess is not null ? "Shot" : "Limit", UnsupportedReason = failure };
+            unavailableBattleCommand = new(Ff7BattleCommand.Magic, 0, 0, true, false) { DisplayName = guest.SlotsChoosing ? guest.ProcessSlotsName : guest.DuelProcess is not null ? GuestLimitText("ff7.guest-limit.duel", "Duel") : guest.ShotProcess is not null ? GuestLimitText("ff7.guest-limit.shot", "Shot") : GuestLimitText("ff7.menu.limit", "Limit"), UnsupportedReason = failure };
             guest.ClearProcessFailure();
             if (guest.SlotsDeal is not null)
             {
@@ -90,8 +97,8 @@ internal sealed partial class Ff7Scene
         {
             return false;
         }
-        string instruction = boost.Phase != 4 ? "Wait" : boost.Window == 0 ? "Stop" : $"Press {sharedInput.NativeButtonBindingHint(0x80)}";
-        DrawBattleChoices(canvas, theme, layout, textScale, $"GF BOOST {boost.DisplayPercent}%", [new(instruction)], 0);
+        string instruction = boost.Phase != 4 ? GuestLimitText("ff7.guest-limit.wait", "Wait") : boost.Window == 0 ? GuestLimitText("ff7.guest-limit.stop", "Stop") : GuestLimitText("ff7.guest-limit.press", "Press {0}", sharedInput.NativeButtonBindingHint(0x80));
+        DrawBattleChoices(canvas, theme, layout, textScale, GuestLimitText("ff7.guest-limit.boost", "GF BOOST {0}%", boost.DisplayPercent), [new(instruction)], 0);
         return true;
     }
 
@@ -147,14 +154,14 @@ internal sealed partial class Ff7Scene
             guestSlotsBounds = layout.Bounds;
             if (guestSlotsCards is { } cards && guestSlotsDealId == deal.Id && !cards.Finished)
             {
-                SlotsCardView.Draw(canvas, theme, layout.Bounds, cards, index => guest.SlotsCardLabel(deal.Candidates[index]), index => deal.Candidates[index].Repetitions, textScale, "Navigate", sharedInput.NativeButtonBindingHint(0x40));
+                SlotsCardView.Draw(canvas, theme, layout.Bounds, cards, index => guest.SlotsCardLabel(deal.Candidates[index]), index => deal.Candidates[index].Repetitions, textScale, GuestLimitText("ff7.guest-limit.navigate", "Navigate"), sharedInput.NativeButtonBindingHint(0x40));
             }
         }
         else if (guest.SlotsChoosing && guest.SlotsProcess is { } roll)
         {
             string? reason = guest.SlotsCastUnsupportedReason;
             string? status = guest.ProcessCapabilityStatus(reason);
-            DrawBattleChoices(canvas, theme, layout, textScale, "SLOTS", [new($"{guest.ProcessSlotsName} ×{roll.Repetitions}"), new("Do over"), new("Cast", status ?? "", Unsupported: status is null && reason is not null)], mixedSlotsChoice + 1);
+            DrawBattleChoices(canvas, theme, layout, textScale, GuestLimitText("ff7.guest-limit.slots", "SLOTS"), [new($"{guest.ProcessSlotsName} ×{roll.Repetitions}"), new(GuestLimitText("ff7.guest-limit.reroll", "Do over")), new(GuestLimitText("ff7.guest-limit.cast", "Cast"), status ?? "", Unsupported: status is null && reason is not null)], mixedSlotsChoice + 1);
         }
         else if (guest.DuelProcess is { Phase: not BattleNativeDuelPhase.Opening, WidgetClosed: false } duel)
         {
@@ -167,7 +174,7 @@ internal sealed partial class Ff7Scene
             }).ToArray();
             int hundredths = NativeBattleDuelRules.DisplayHundredths(duel.RemainingTimer);
             string time = $"{hundredths / 100}.{hundredths % 100:00}";
-            string caption = $"DUEL {time}";
+            string caption = GuestLimitText("ff7.guest-limit.duel.time", "DUEL {0}", time);
             if (choices.Length == 0)
             {
                 float captionSize = UiTheme.DefaultCaptionFontSize * layout.Scale * textScale;
@@ -183,7 +190,7 @@ internal sealed partial class Ff7Scene
         else if (guest.ShotProcess is { Widget.Visible: true } shot)
         {
             int percent = Math.Clamp(100 * shot.RemainingTimer / shot.InitialTimer, 0, 100);
-            DrawBattleChoices(canvas, theme, layout, textScale, $"SHOT {percent}%", [new($"{shot.RemainingAmmo} ammo"), new($"{sharedInput.NativeButtonBindingHint(8)}: Fire"), new($"{sharedInput.NativeButtonBindingHint(0x10)}: Finish")], 0);
+            DrawBattleChoices(canvas, theme, layout, textScale, GuestLimitText("ff7.guest-limit.shot.time", "SHOT {0}%", percent), [new(GuestLimitText("ff7.guest-limit.ammo", "{0} ammo", shot.RemainingAmmo)), new(sharedInput.NativeButtonBindingHint(8) + ": " + GuestLimitText("ff7.guest-limit.fire", "Fire")), new(sharedInput.NativeButtonBindingHint(0x10) + ": " + GuestLimitText("ff7.guest-limit.finish", "Finish"))], 0);
         }
         return true;
     }

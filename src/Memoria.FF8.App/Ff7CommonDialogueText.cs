@@ -63,18 +63,7 @@ internal sealed record Ff7CommonDialogueText(DialogueDocument Document, int Visi
                     }
                     break;
                 case FieldTextTokenKind.Color:
-                    color = token.Argument switch
-                    {
-                        0 => Color.Gray,
-                        1 => Color.CornflowerBlue,
-                        2 => Color.Red,
-                        3 => Color.Violet,
-                        4 => Color.LimeGreen,
-                        5 => Color.Cyan,
-                        6 => Color.Yellow,
-                        7 => Color.White,
-                        _ => throw new InvalidDataException("FFVII dialogue color exceeds its native palette.")
-                    };
+                    color = TextColor(token.Argument);
                     break;
                 case FieldTextTokenKind.Tab:
                     Add("    ", projected);
@@ -94,4 +83,17 @@ internal sealed record Ff7CommonDialogueText(DialogueDocument Document, int Visi
         }
         return new(new DialogueDocument([new DialoguePage(lines)]), visibleCharacters, retiredRows);
     }
+
+    internal static Color TextColor(int color) => color switch
+    {
+        0 => Color.Gray,
+        1 => Color.CornflowerBlue,
+        2 => Color.Red,
+        3 => Color.Violet,
+        4 => Color.LimeGreen,
+        5 => Color.Cyan,
+        6 => Color.Yellow,
+        7 => Color.White,
+        _ => throw new InvalidDataException("FFVII dialogue color exceeds its native palette.")
+    };
 }

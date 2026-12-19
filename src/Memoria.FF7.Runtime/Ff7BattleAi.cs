@@ -20,7 +20,10 @@ public sealed record Ff7BattleAiContext(int ActorSlot, IReadOnlyList<Ff7BattleAi
 {
     public int ScriptIdentity { get; init; } = -1;
 }
-public sealed record Ff7BattleAiCommand(int ActorSlot, byte CommandId, ushort AttackId, int SceneAttackSlot, ushort TargetMask, byte[]? Message = null, byte Callback = 1, byte Priority = 2);
+public sealed record Ff7BattleAiCommand(int ActorSlot, byte CommandId, ushort AttackId, int SceneAttackSlot, ushort TargetMask, byte[]? Message = null, byte Callback = 1, byte Priority = 2)
+{
+    public int? MessageOffset { get; init; }
+}
 public sealed record Ff7BattleAiTransfer(int SourceSlot, int DestinationSlot);
 public sealed record Ff7BattleAiResult(byte[] LocalMemory, Ff7BattleAiCommand[] Commands, Ff7BattleAiActor[] ActorUpdates)
 {
@@ -861,7 +864,7 @@ public static class Ff7BattleAi
             }
             while (value != 0xFF);
             // The encounter's message owner allocates the native text slot when consuming this request.
-            commands.Add(new(context.ActorSlot, 0x21, 0, -1, target, script[start..pc].ToArray(), context.Callback, priority));
+            commands.Add(new(context.ActorSlot, 0x21, 0, -1, target, script[start..pc].ToArray(), context.Callback, priority) { MessageOffset = start });
         }
 
         private uint ReadOperand(int size)
