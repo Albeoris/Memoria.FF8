@@ -9,6 +9,8 @@ namespace Memoria.FF8.Mods.Localization;
 public sealed class Ff7Localization : IFf7TextLocalizer
 {
     public const string ManifestPath = "ff7/" + LocalizationProjectIO.ManifestRelativePath;
+    public static string ProjectDirectory(string directory) => File.Exists(Path.Combine(directory, ManifestPath)) ? Path.Combine(directory, "ff7") : directory;
+
     private readonly Dictionary<string, string> values = new(StringComparer.Ordinal);
 
     private readonly HashSet<string> contributors = new(StringComparer.Ordinal);
@@ -77,9 +79,9 @@ public sealed class Ff7Localization : IFf7TextLocalizer
     private void Add(LocalizationProject project)
     {
         LocalizationManifest manifest = project.Manifest;
-        if (manifest.MappingVersion != "ff7-1" || manifest.SourceLanguage != manifest.FieldScriptBaseLanguage || manifest.SchemaVersion != 1)
+        if (manifest.MappingVersion != "ff7-1")
         {
-            throw new InvalidDataException("Expected an FFVII translation project with matching source and resource languages.");
+            throw new InvalidDataException("Expected an FFVII translation project.");
         }
         foreach (LocalizationRecord row in project.Entries)
         {
@@ -203,7 +205,7 @@ public sealed class Ff7Localization : IFf7TextLocalizer
             string content = Path.Combine(staging, "ff7");
             LocalizationProjectIO.WriteNew(project, content, format, layout, cancellation);
             File.Move(Path.Combine(content, "mod.ini"), Path.Combine(staging, "mod.ini"));
-            string name = project.Manifest.ExtensionData["packageName"].GetString()!;
+            string name = project.Manifest.ExtensionData.TryGetValue("packageName", out JsonElement label) && label.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(label.GetString()) ? label.GetString()! : "FFVII " + project.Manifest.TargetLanguage;
             var descriptor = new { id = "ff7-" + Guid.NewGuid().ToString("N"), name, package = "Memoria", description = new { en = "FINAL FANTASY VII · " + project.Manifest.TargetLanguage }, requiresExplicitEnable = true };
             File.WriteAllBytes(Path.Combine(staging, "mod.json"), LocalizationProjectIO.JsonBytes(descriptor));
             cancellation.ThrowIfCancellationRequested();

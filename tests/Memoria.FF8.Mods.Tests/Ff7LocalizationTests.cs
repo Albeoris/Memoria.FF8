@@ -3,6 +3,7 @@ using System.Text.Json;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Localization.Authoring;
 using Memoria.FF8.Mods.Localization;
 using Memoria.FF8.Resources.Localization;
 
@@ -40,6 +41,15 @@ public sealed class Ff7LocalizationTests : IDisposable
     public void UnknownOrInvalidControlsFailBeforePublication(string target)
     {
         Assert.Throws<InvalidDataException>(() => LocalizationProjectIO.Validate(Project(target)));
+    }
+
+    [Theory]
+    [InlineData("ff7.field", "$fr_ff7.field_md1stin.0")]
+    [InlineData("ff7.typo", "$en_ff7.typo_md1stin.0")]
+    public void InvalidResourceIdentitiesFailBeforeWrite(string file, string key)
+    {
+        LocalizationProject project = Project("Test");
+        Assert.Throws<InvalidDataException>(() => LocalizationProjectIO.Validate(project with { Entries = [project.Entries[0] with { File = file, Key = key }] }));
     }
 
     [Fact]
@@ -89,7 +99,8 @@ public sealed class Ff7LocalizationTests : IDisposable
         Assert.True(runtime.SetEnabled(found.Id, true).Success);
         Publish(runtime);
         Assert.Equal(ModEffectiveStatus.Active, runtime.Catalog.Packages.Single(package => package.Id == found.Id).Status);
-        LocalizationProject loaded = LocalizationProjectIO.Read(Path.Combine(package, "ff7"));
+        Assert.Equal(Path.Combine(package, "ff7"), Ff7Localization.ProjectDirectory(package));
+        LocalizationProject loaded = LocalizationProjectIO.Read(Ff7Localization.ProjectDirectory(package));
         Assert.Equal("Привет, {CharacterName 0}!", Assert.Single(loaded.Entries).Target);
         if (format == "json")
         {
@@ -103,6 +114,33 @@ public sealed class Ff7LocalizationTests : IDisposable
             Assert.Same(previous, runtime.Catalog);
             Assert.Contains(runtime.Diagnostics, item => item.Code == "Memoria.InvalidFf7Localization");
         }
+    }
+
+    [Theory]
+    [InlineData("json", "split")]
+    [InlineData("xlsx", "single")]
+    public async Task WorkshopEditsBecomeVisibleInTheNextTranslationGeneration(string format, string layout)
+    {
+        string package = Path.Combine(root, "Mods", "Memoria", "Example");
+        Ff7Localization.WriteNew(Project(""), package, format, layout, TestContext.Current.CancellationToken);
+        string id;
+        using (ModRuntime mods = new(root, watch: false))
+        {
+            Publish(mods);
+            id = mods.Catalog.Packages.Single(item => item.HasFf7Localization).Id;
+            Assert.True(mods.SetEnabled(id, true).Success);
+            Publish(mods);
+            Assert.False(mods.Catalog.HasFf7Translation(id));
+        }
+        string directory = Ff7Localization.ProjectDirectory(package);
+        LocalizationProjectStore store = new(directory);
+        LocalizationRowSnapshot row = await store.ReadRowAsync(new("FF7", "ff7.field", "$en_ff7.field_md1stin.0"), TestContext.Current.CancellationToken);
+        LocalizationCommitResult result = await store.CommitAsync(row, new(true, "Платформа"), TestContext.Current.CancellationToken);
+        Assert.Equal(LocalizationCommitStatus.Saved, result.Status);
+        Assert.Equal("Платформа", Assert.Single(LocalizationProjectIO.Read(directory).Entries).Target);
+        using ModRuntime reopened = new(root, watch: false);
+        Publish(reopened);
+        Assert.True(reopened.Catalog.HasFf7Translation(id));
     }
 
     [Fact]

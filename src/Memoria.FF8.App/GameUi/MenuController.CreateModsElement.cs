@@ -197,7 +197,7 @@ public sealed partial class MenuController
             "lighting" => package.HasLighting,
             "scene" => package.HasFieldScene3D,
             "gf" => package.Format == ModFormat.Memoria && File.Exists(Path.Combine(package.RootDirectory, GuardianForceAbilityMods.PayloadPath)),
-            "localization" => package.HasLocalization,
+            "localization" => package.HasLocalization || package.HasFf7Localization,
             _ => false
         }))
         .OrderBy(package => package.Name, StringComparer.CurrentCultureIgnoreCase) ?? Enumerable.Empty<ModPackage>();
@@ -217,7 +217,7 @@ public sealed partial class MenuController
             case "gf" when GuardianEditorEditionSupported && readGuardianEditor is not null && package.Status != ModEffectiveStatus.IncompatibleEdition:
                 Execute(new("gf-editor-target", package.Id));
                 break;
-            case "localization" when OpenWorkshopLocalization is not null && package.HasLocalization:
+            case "localization" when OpenWorkshopLocalization is not null && (package.HasLocalization || package.HasFf7Localization):
                 OpenWorkshopLocalization(package.RootDirectory);
                 break;
         }

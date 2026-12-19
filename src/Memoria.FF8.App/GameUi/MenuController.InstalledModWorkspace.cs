@@ -224,7 +224,7 @@ public sealed partial class MenuController
         {
             return "scene";
         }
-        if (package.HasLocalization && OpenWorkshopLocalization is not null)
+        if ((package.HasLocalization || package.HasFf7Localization) && OpenWorkshopLocalization is not null)
         {
             return "localization";
         }

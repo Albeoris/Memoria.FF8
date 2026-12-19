@@ -349,12 +349,20 @@ public static partial class LocalizationProjectIO
     private static void ValidateCore(LocalizationProject project, LocalizationProjectReadCache? cache, bool validateTargetText)
     {
         ValidateManifest(project.Manifest);
+        if (project.Manifest.MappingVersion == "ff7-1" && (project.Manifest.SchemaVersion != 1 || project.Manifest.SourceLanguage != project.Manifest.FieldScriptBaseLanguage))
+        {
+            throw new InvalidDataException("An FFVII translation requires matching source and resource languages.");
+        }
         LocalizationEditionProjection.ValidateBindings(project);
         ValidateArtworkFiles(project, cache);
         HashSet<string> keys = new(StringComparer.Ordinal);
         Dictionary<string, string> files = new(StringComparer.OrdinalIgnoreCase);
         foreach (LocalizationRecord row in project.Entries)
         {
+            if (project.Manifest.MappingVersion == "ff7-1" || row.Category == "FF7")
+            {
+                _ = Ff7Localization.ResourceKey(row, project.Manifest.SourceLanguage);
+            }
             if (validateTargetText)
             {
                 LocalizationTextValidation.Validate(row);

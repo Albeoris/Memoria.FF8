@@ -220,12 +220,33 @@ public sealed class ModWorkshopTests
         Assert.False(workbench.Enabled);
     }
 
-    private static MenuController Create()
+    [Theory]
+    [InlineData(MenuPresentation.Classic)]
+    [InlineData(MenuPresentation.Vector)]
+    public void Ff7TranslationUsesTheConfiguredResourceLanguage(MenuPresentation presentation)
+    {
+        MenuController menu = Create("en");
+        menu.Presentation = presentation;
+        menu.Open("mods-create", true);
+        UiView view = menu.BuildView();
+        Assert.True(view.Focus(Control(view, "workshop-family-localization")));
+        menu.Navigate(MenuInput.Confirm);
+        view = menu.BuildView();
+        Assert.True(view.Focus(Control(view, "mods-ff7-localization-new")));
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("localization-new", menu.ScreenId);
+        Assert.Contains(menu.Entries, entry => entry.Id == "base" && entry.Label == "FINAL FANTASY VII · en");
+        Assert.DoesNotContain(menu.Entries, entry => entry.Id is "references" or "source-reference");
+        menu.Execute(new("localization-format"));
+        Assert.Contains(menu.Entries, entry => entry.Id == "format" && entry.Label.Contains(".xlsx", StringComparison.Ordinal));
+    }
+
+    private static MenuController Create(string? language = null)
     {
         var source = GuardianForceAbilityEditorTests.Source();
         MenuController menu = new(() => new MenuData());
         menu.ConnectGuardianForceEditor(() => new(source, null, [], [], []), id => "GF" + id, id => "Ability" + id, id => "Description" + id, action => action.ToString(), (_, _, _) => throw new InvalidOperationException(), _ => throw new InvalidOperationException(), (_, _, _) => throw new InvalidOperationException());
-        menu.ConnectLocalizationAuthoring(new("Mods", () => [], (_, _, _) => throw new InvalidOperationException()));
+        menu.ConnectLocalizationAuthoring(new("Mods", () => [], (_, _, _) => throw new InvalidOperationException()) { Ff7Directory = language is null ? null : "FFVII", Ff7Language = language });
         menu.ConnectLocalizationStack(() => new([], []), _ => { });
         return menu;
     }

@@ -338,7 +338,7 @@ public sealed partial class MenuController
             {
                 if (kind == "localization-input")
                 {
-                    localizationInput = File.Exists(Path.Combine(path, Ff7Localization.ManifestPath)) ? Path.Combine(path, "ff7") : path;
+                    localizationInput = Ff7Localization.ProjectDirectory(path);
                 }
                 else
                 {
