@@ -26,20 +26,29 @@ internal sealed partial class Ff7Scene
             StopMusicAudio();
             titleMusicSelection = selection;
         }
-        if (selection != TitleMusicTrack.Off && musicPlayback is null && musicDecoder?.IsPending(MusicDecodeOwner) != true)
+        if (musicPlayback is null && musicDecoder?.IsPending(MusicDecodeOwner) != true)
         {
-            audioNative ??= Ff7PcExecutableData.Load(installation);
-            string track = TitleMusicTrack.ResolveFf7(selection, selection == TitleMusicTrack.Default ? [] : ReadTitleMusicTracks(), audioNative.MusicNames);
-            BeginMusicDecode(track, PcmMusicRepeat.WholeTrackIfUntagged, (prepared, _) =>
-            {
-                StartTitleMusic(prepared);
-                Console.WriteLine($"ff7-title-music=Playing track={track} loopStart={prepared.Loop.StartByte} loopEnd={prepared.Loop.EndByte}");
-            });
+            BeginTitleMusicDecode();
         }
         musicDecoder?.Pump();
         int volume = preferences?.MusicVolume ?? 100;
         musicPlayback?.SetGain(FieldAudioPresentation.OutputGain(0, volume));
         audioOutput.ThrowIfFailed();
+    }
+
+    private void BeginTitleMusicDecode()
+    {
+        if (titleMusicSelection == TitleMusicTrack.Off)
+        {
+            return;
+        }
+        audioNative ??= Ff7PcExecutableData.Load(installation);
+        string track = TitleMusicTrack.ResolveFf7(titleMusicSelection, titleMusicSelection == TitleMusicTrack.Default ? [] : ReadTitleMusicTracks(), audioNative.MusicNames);
+        BeginMusicDecode(track, PcmMusicRepeat.WholeTrackIfUntagged, (prepared, _) =>
+        {
+            StartTitleMusic(prepared);
+            Console.WriteLine($"ff7-title-music=Playing track={track} loopStart={prepared.Loop.StartByte} loopEnd={prepared.Loop.EndByte}");
+        });
     }
 
     private void StartTitleMusic(PreparedPcmMusic prepared)

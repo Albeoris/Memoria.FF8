@@ -152,15 +152,7 @@ public sealed class SeventhHeavenIntegrationTests : IDisposable
         triangle[174] = 2;
         triangle[200] = 1;
         triangle[208] = 3;
-        byte[] lgp = new byte[3645 + 24 + triangle.Length];
-        "SQUARESOFT"u8.CopyTo(lgp.AsSpan(2));
-        lgp[12] = 1;
-        "hand.p"u8.CopyTo(lgp.AsSpan(16));
-        BinaryPrimitives.WriteInt32LittleEndian(lgp.AsSpan(36), 3645);
-        "hand.p"u8.CopyTo(lgp.AsSpan(3645));
-        BinaryPrimitives.WriteInt32LittleEndian(lgp.AsSpan(3665), triangle.Length);
-        triangle.CopyTo(lgp, 3669);
-        File.WriteAllBytes(Path.Combine(Ff7, "data", "field", "char.lgp"), lgp);
+        WriteLgp("field/char.lgp", "hand.p", triangle);
 
         BinaryPrimitives.WriteSingleLittleEndian(triangle.AsSpan(140), 2);
         string folder = Directory.CreateDirectory(Path.Combine(Mods, "SeventhHeaven", "Mesh")).FullName;
@@ -215,10 +207,23 @@ public sealed class SeventhHeavenIntegrationTests : IDisposable
         Assert.Equal(1, camera.ReadByte());
     }
 
-    [Fact]
-    public async Task TextureComparisonAndPlaybackUseTheSelectedPaletteWithoutCroppingOrOverwritingOtherPalettes()
+    private void WriteLgp(string path, string member, byte[] data)
     {
-        string battle = Path.Combine(Ff7, "data", "battle");
+        byte[] lgp = new byte[3645 + 24 + data.Length];
+        "SQUARESOFT"u8.CopyTo(lgp.AsSpan(2));
+        lgp[12] = 1;
+        Encoding.ASCII.GetBytes(member, lgp.AsSpan(16, 20));
+        BinaryPrimitives.WriteInt32LittleEndian(lgp.AsSpan(36), 3645);
+        Encoding.ASCII.GetBytes(member, lgp.AsSpan(3645, 20));
+        BinaryPrimitives.WriteInt32LittleEndian(lgp.AsSpan(3665), data.Length);
+        data.CopyTo(lgp, 3669);
+        string file = Path.Combine(Ff7, "data", path);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllBytes(file, lgp);
+    }
+
+    private static byte[] Texture(uint color)
+    {
         byte[] tex = new byte[0xEC + 8 + 1];
         tex[0] = 1;
         tex[0x30] = 2;
@@ -227,8 +232,61 @@ public sealed class SeventhHeavenIntegrationTests : IDisposable
         tex[0x40] = 1;
         tex[0x58] = 2;
         tex[0x68] = 1;
-        BinaryPrimitives.WriteUInt32LittleEndian(tex.AsSpan(0xEC), 0xFFFF0000);
+        BinaryPrimitives.WriteUInt32LittleEndian(tex.AsSpan(0xEC), color);
         BinaryPrimitives.WriteUInt32LittleEndian(tex.AsSpan(0xF0), 0xFF00FF00);
+        return tex;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OpeningCreditsAloneInstallAndMountNativeOrExternalArtwork(bool external)
+    {
+        const uint original = 0xFFFF0000;
+        const uint replacement = 0xFF0C2238;
+        WriteLgp("cd/cr_us.lgp", "opback_a.tex", Texture(original));
+        PixelImage image = new(8, 4);
+        Array.Fill(image.Pixels, new Rgba32(12, 34, 56, 255));
+        string path = Path.Combine(work.FullName, "titles.iro");
+        string manifest = $"<ModInfo><ID>{id}</ID><Name>Titles</Name><Version>1.0</Version></ModInfo>";
+        string address = external ? "cr/opback_a_00.png" : "cr/opback_a.tex";
+        JunctionImporterTests.WriteArchive(path, 0x10002, ("mod.xml", 0, Encoding.UTF8.GetBytes(manifest)), (address, 0, external ? LocalizationArtworkExporter.EncodePng(image) : Texture(replacement)));
+        CancellationToken token = TestContext.Current.CancellationToken;
+        ModPackageInstaller installer = Installer();
+        ModPackageInstallPlan plan = await installer.InspectAsync(path, Entry, token);
+        Assert.False(plan.RequiresConfiguration);
+        await installer.RequestInstallAsync(plan, cancellationToken: token);
+        Assert.True(Assert.Single(Installer().RecoverAndApply()).Installed);
+        Assert.True(Assert.Single(Installer().CompleteStartupApplications([plan.PackageId])).Installed);
+
+        using ModRuntime mods = new(work.FullName, watch: false, modsDirectory: Mods);
+        Publish(mods);
+        Assert.Equal(ModEffectiveStatus.Active, Assert.Single(mods.Catalog.Packages).Status);
+        using SeventhHeavenMount mount = new();
+        PcTexture selected = mount.Open(Options, mods.Catalog).ReadTexture("cr/opback_a.tex");
+        if (external)
+        {
+            PcTextureImage artwork = Assert.IsType<PcTextureImage>(selected.GetExternalImage());
+            Assert.Equal((8, 4), (artwork.Width, artwork.Height));
+            Assert.Equal(replacement, artwork.Argb.Span[0]);
+            Assert.Equal(original, selected.Palettes[0][0]);
+        }
+        else
+        {
+            Assert.Equal(replacement, selected.Palettes[0][0]);
+        }
+        Assert.True(mods.SetEnabled(plan.PackageId, false).Success);
+        Publish(mods);
+        PcTexture restored = mount.Open(Options, mods.Catalog).ReadTexture("cr/opback_a.tex");
+        Assert.Equal(original, restored.Palettes[0][0]);
+        Assert.Null(restored.GetExternalImage());
+    }
+
+    [Fact]
+    public async Task TextureComparisonAndPlaybackUseTheSelectedPaletteWithoutCroppingOrOverwritingOtherPalettes()
+    {
+        string battle = Path.Combine(Ff7, "data", "battle");
+        byte[] tex = Texture(0xFFFF0000);
         File.WriteAllBytes(Path.Combine(battle, "seffect1.tex"), tex);
         PixelImage image = new(8, 4);
         Array.Fill(image.Pixels, new Rgba32(12, 34, 56, 255));

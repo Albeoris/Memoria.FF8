@@ -93,7 +93,7 @@ public sealed partial class ModPackageInstaller
                     return Result(previous, false, true);
                 }
                 string settingsPath = Configuration(destination, Directory.Exists(item.Payload));
-                string settings = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : plan.Entry.Official is null ? "[Mod]\nenabled=" + (autoEnableNewMods && !plan.RequiresConfiguration && plan.PreviewOnlyReason is null ? "1" : "0") + "\n" : "";
+                string settings = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : plan.Entry.Official is null ? "[Mod]\nenabled=" + (autoEnableNewMods && !plan.RequiresConfiguration ? "1" : "0") + "\n" : "";
                 if (previous is not null && plan.Entry.Official is null)
                 {
                     ValidatePackage(item.Payload, accepted, ModConfiguration.ReadJunctionOptions(settingsPath));

@@ -240,14 +240,18 @@ public sealed class SeventhHeavenModImporterTests : IDisposable
         Assert.Contains(package.Files, file => file.RelativePath == "menu/red_00.dds");
     }
 
-    [Fact]
-    public void OpeningCreditsAloneArePreviewOnlyAndDoNotBlockOtherPlayableFiles()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OpeningCreditsPreserveNativeAndExternalTextureAddresses(bool archive)
     {
-        string preview = Package(true, "<ModInfo />", ("cr/name1_a_00.dds", 1), ("cr/opback_a_00.dds", 2));
-        Assert.NotNull(SeventhHeavenModImporter.Open(preview).PreviewOnlyReason);
-        File.Delete(preview);
-        string combined = Package(false, "<ModInfo />", ("cr/ff7logo_00.dds", 1), ("menu/buster_00.dds", 2));
-        Assert.Null(SeventhHeavenModImporter.Open(combined).PreviewOnlyReason);
+        string path = Package(archive, """<ModInfo><ModFolder Folder="prelude" /></ModInfo>""",
+            ("prelude/cr/name1_a_00.DDS", 1), ("prelude/cr/opback_a.tex", 2), ("prelude/cr/ff7logo_00.png", 3));
+        JunctionModPackage package = SeventhHeavenModImporter.Open(path);
+        Assert.Equal(3, package.Files.Count);
+        Assert.Equal(1, Read(Assert.Single(package.Files, file => file.RelativePath == "cr/name1_a_00.DDS")));
+        Assert.Equal(2, Read(Assert.Single(package.Files, file => file.RelativePath == "cr/opback_a.tex")));
+        Assert.Equal(3, Read(Assert.Single(package.Files, file => file.RelativePath == "cr/ff7logo_00.png")));
     }
 
     [Theory]

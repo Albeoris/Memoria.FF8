@@ -7,7 +7,7 @@ public static class Ff7MusicResources
         ArgumentNullException.ThrowIfNull(installation);
         ArgumentNullException.ThrowIfNull(names);
         string directory = installation.GetRequired(Ff7ResourceRole.Music).Path;
-        return names.Select(name => name.ToLowerInvariant()).Distinct(StringComparer.Ordinal).Where(name => File.Exists(installation.Replacement($"music/{name}") ?? Path.Combine(directory, name + ".ogg"))).ToArray();
+        return names.Select(name => name.ToLowerInvariant()).Distinct(StringComparer.Ordinal).Where(name => installation.HasReplacement($"music/{name}") || File.Exists(Path.Combine(directory, name + ".ogg"))).ToArray();
     }
 
     public static string ResolvePath(Ff7Installation installation, string name)

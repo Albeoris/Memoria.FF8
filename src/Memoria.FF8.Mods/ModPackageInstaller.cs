@@ -31,7 +31,6 @@ public sealed class ModPackageInstallPlan
     public string Version { get; }
     public string? VersionWarning { get; internal init; }
     public bool RequiresConfiguration { get; internal init; }
-    public string? PreviewOnlyReason { get; internal init; }
     public IReadOnlyList<Guid> RequiredMods { get; internal init; } = [];
     public string Destination { get; }
     public long RequiredBytes { get; }
@@ -251,7 +250,6 @@ public sealed partial class ModPackageInstaller
             {
                 RequiredMods = package.Manifest.RequiredMods,
                 RequiresConfiguration = format == ModFormat.SeventhHeaven && package.Files.Count == 0,
-                PreviewOnlyReason = package.PreviewOnlyReason,
                 VersionWarning = entry.CompareVersion(version) == 0 ? null : $"The catalog lists version {entry.Version}, but the downloaded package contains version {version}."
             };
         }

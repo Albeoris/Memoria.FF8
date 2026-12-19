@@ -93,6 +93,8 @@ public sealed partial class Ff7Installation
 
     internal string ResolveDataFile(string file) => Replacement(file) ?? Path.Combine(DataDirectory, file);
 
+    internal bool HasReplacement(string file) => replacements?.Files.ContainsKey(file) == true;
+
     internal string? Replacement(string file) => replacements?.Files.GetValueOrDefault(file)?.Value;
 
     private Ff7ResourceLocation SelectResource(Ff7ResourceLocation original)

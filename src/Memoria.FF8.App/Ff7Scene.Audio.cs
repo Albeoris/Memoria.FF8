@@ -394,6 +394,7 @@ internal sealed partial class Ff7Scene
         musicDecoder?.Cancel(MusicDecodeOwner);
         musicPlayback?.Dispose();
         musicPlayback = null;
+        preludeMusic = null;
         musicSource = null;
     }
 

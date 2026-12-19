@@ -98,6 +98,10 @@ internal sealed partial class Ff7Game : GamePresentationHost
         {
             scene.Continue(initialEnvelope);
         }
+        else if (initialEnvelope is null && launchOptions is not null && Ff7OpeningSequence.ShouldPlay(launchOptions))
+        {
+            scene.BeginOpeningCredits();
+        }
         if (launchOptions?.ControlDirectory is string controlDirectory)
         {
             controls = new ControlQueue(controlDirectory, DispatchControl);

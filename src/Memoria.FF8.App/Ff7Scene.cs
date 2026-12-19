@@ -260,6 +260,11 @@ internal sealed partial class Ff7Scene : IDisposable
                 movieSkipGesture.Reset();
                 return;
             }
+            if (opening is not null && error is null)
+            {
+                UpdateOpeningCredits(gameTime.ElapsedGameTime);
+                return;
+            }
             if (IsTitle)
             {
                 titleSeconds += gameTime.ElapsedGameTime.TotalSeconds;
@@ -434,6 +439,11 @@ internal sealed partial class Ff7Scene : IDisposable
 
     private void DrawScene(SpriteBatch batch, Rectangle bounds, bool battleEntrySource = false)
     {
+        if (opening is not null && error is null)
+        {
+            RunGuarded(() => DrawOpeningCredits(batch, bounds));
+            return;
+        }
         if (IsEndingPresentationActive)
         {
             RunGuarded(() => DrawEndingPresentation(batch, bounds));
@@ -625,6 +635,7 @@ internal sealed partial class Ff7Scene : IDisposable
             previous.Dispose();
         }
         StopMovie();
+        ReleaseOpeningCredits();
         ResetEndingPresentation();
         preparedMovieSource = null;
         preparedMovieIdentity = null;
@@ -975,6 +986,7 @@ internal sealed partial class Ff7Scene : IDisposable
         ResetMixedCombat();
         DisposeGuestCapabilityPreparation();
         StopMovie();
+        ReleaseOpeningCredits();
         ResetEndingPresentation();
         DisposeNamingPresentation();
         DisposeReplacementArtwork();

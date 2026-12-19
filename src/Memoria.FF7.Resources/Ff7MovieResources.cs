@@ -8,6 +8,32 @@ public sealed record Ff7MovieResources(string Path, IReadOnlyList<PcMovieCamera>
     public bool IsVideoReplacement { get; init; }
     public string? ExternalAudioPath { get; init; }
 
+    /// <summary>Startup films are addressed by filename and have no field camera or script timeline.</summary>
+    public static Ff7MovieResources? FindOpeningMovie(Ff7Installation installation, string name)
+    {
+        if (name is not ("eidoslogo" or "sqlogo" or "explode"))
+        {
+            throw new ArgumentOutOfRangeException(nameof(name));
+        }
+        string? selected = installation.Replacement($"movies/{name}.avi");
+        string path = selected ?? ResolveOriginalPath(installation, name + ".avi");
+        if (selected is null && !File.Exists(path))
+        {
+            string? directory = System.IO.Path.GetDirectoryName(path);
+            if (!Directory.Exists(directory))
+            {
+                return null;
+            }
+            string? original = Directory.EnumerateFiles(directory, name + ".avi", new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive }).SingleOrDefault();
+            if (original is null)
+            {
+                return null;
+            }
+            path = original;
+        }
+        return new(path, null) { IsVideoReplacement = selected is not null, ExternalAudioPath = installation.Replacement($"movies/{name}.ogg") };
+    }
+
     public static Ff7MovieResources Load(Ff7Installation installation, int movieId, Ff7PcExecutableData? native = null, int disc = 1)
     {
         ArgumentNullException.ThrowIfNull(installation);

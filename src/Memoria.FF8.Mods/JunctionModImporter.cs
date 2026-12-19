@@ -9,7 +9,6 @@ namespace Memoria.FF8.Mods;
 public sealed record JunctionModPackage(string Name, string SourcePath, IReadOnlyList<JunctionReplacement> Files, IReadOnlyList<string> Diagnostics)
 {
     public JunctionManifestMetadata Manifest { get; init; } = new();
-    public string? PreviewOnlyReason { get; init; }
     public IReadOnlyList<JunctionHextDocument> HextDocuments { get; init; } = [];
     public IReadOnlyList<JunctionHextDiagnostic> HextDiagnostics { get; init; } = [];
     public JunctionHextAnalysis HextAnalysis { get; init; } = new([], System.Collections.Frozen.FrozenSet<string>.Empty);

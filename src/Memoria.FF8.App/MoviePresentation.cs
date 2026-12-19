@@ -62,6 +62,7 @@ internal sealed class MoviePresentation : IDisposable
     internal MovieFrameRevision FrameRevision => new(frameOwner, revision);
     private double ElapsedSeconds => soundAttached ? audioOutput.CapturePlaybackPosition(sound.PositionSecondsBeforeQueuedFrames) : clock.Elapsed.TotalSeconds;
     public double PositionSeconds => decoder.StartSeconds + ElapsedSeconds;
+    public double DurationSeconds => decoder.Information.DurationSeconds;
     public bool Finished
     {
         get

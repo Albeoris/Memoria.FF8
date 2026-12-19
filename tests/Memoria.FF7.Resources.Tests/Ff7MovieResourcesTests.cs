@@ -4,6 +4,40 @@ namespace Memoria.FF7.Resources.Tests;
 
 public sealed class Ff7MovieResourcesTests
 {
+    [Fact]
+    public void AnOptionalPublisherMovieCanBeSuppliedByTheInstallationOrAStandaloneReplacement()
+    {
+        DirectoryInfo temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            string field = temp.CreateSubdirectory("data/field").FullName;
+            File.WriteAllBytes(Path.Combine(field, "flevel.lgp"), []);
+            File.WriteAllBytes(Path.Combine(field, "char.lgp"), []);
+            string movies = temp.CreateSubdirectory("data/movies").FullName;
+            Ff7Installation original = Ff7Installation.Discover(temp.FullName, "en");
+            Assert.Null(Ff7MovieResources.FindOpeningMovie(original, "sqlogo"));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Ff7MovieResources.FindOpeningMovie(original, "../other"));
+            string replacement = Path.Combine(temp.FullName, "replacement.mp4");
+            string track = Path.Combine(temp.FullName, "audio.ogg");
+            File.WriteAllBytes(replacement, [1]);
+            File.WriteAllBytes(track, [2]);
+            Ff7Installation selected = original.WithReplacements(new Dictionary<string, string> { ["movies/SQLOGO.mp4"] = replacement, ["movies/sqlogo.ogg"] = track });
+            Ff7MovieResources clip = Assert.IsType<Ff7MovieResources>(Ff7MovieResources.FindOpeningMovie(selected, "sqlogo"));
+            Assert.True(clip.IsVideoReplacement);
+            Assert.Equal(replacement, clip.Path);
+            Assert.Equal(track, clip.ExternalAudioPath);
+            Assert.Null(clip.Cameras);
+            string native = Path.Combine(movies, "SQLOGO.AVI");
+            File.WriteAllBytes(native, [3]);
+            Assert.Equal(native, Ff7MovieResources.FindOpeningMovie(original, "sqlogo")!.Path, ignoreCase: true);
+            Assert.Equal(replacement, Ff7MovieResources.FindOpeningMovie(selected, "sqlogo")!.Path);
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(0, "ogg")]
     [InlineData(36, "wav")]

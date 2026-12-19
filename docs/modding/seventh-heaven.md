@@ -43,7 +43,7 @@ Static `ActiveWhen` expressions select folders in declaration order. The first a
 | LGP archives and members | Replace a whole archive such as `field/char.lgp` or individual members such as `char/aaaa.hrc` or `field/char.lgp/aaaa.hrc`. Supported roots include field, character, battle, magic, world, menu, movie camera, MIDI, credits and minigame archives. |
 | `flevel/<field>.chunk.1` through `.chunk.9` | Replace one section of the decompressed field. Other sections retain their selected contents. |
 | Menu portraits | Read native TEX files or matching DDS and PNG portraits, including the `_00` suffix. |
-| External textures | Select DDS, PNG or uncompressed Windows BMP images by resource name and palette. Consumers include battle stages, enemy models, supported magic textures, the world map, minigames, western field fonts, the title background, the Coin panel, Game Over and ending credits. |
+| External textures | Select DDS, PNG or uncompressed Windows BMP images by resource name and palette. Consumers include battle stages, enemy models, supported magic textures, the world map, minigames, western field fonts, the title background, the Coin panel, Game Over, opening credits and ending credits. |
 | Music and movies | Resolve OGG or WAV tracks and AVI, MP4, MKV or WebM clips on demand. A matching `movies/opening.ogg` or WAV supplies audio for the selected movie, including after a seek. A movie pack can also replace `moviecam.lgp` or individual CAM members. Playback requires the normal media tools. |
 
 The two digits at the end of `world/dfx_01.dds` select palette 1. Other palettes continue to use their selected images or the original TEX. Battle pages use names such as `battle/STAGE01_T00_00.dds` and `battle/ENEMY166_T00_00.dds`. For western field glyphs, select the original FFVII text font to use `menu/usfont_a_l` and `menu/usfont_b_l` pages. The common interface font and Japanese character banks have separate layouts.
@@ -52,6 +52,16 @@ The two digits at the end of `world/dfx_01.dds` select palette 1. Other palettes
 
 ## Unsupported packages
 
-Opening-credit artwork can be compared in the library. The current title screen does not play the original opening-credit sequence, so a package containing only those pages is preview-only. A combined package can still replace the title background and other supported resources. Each image appears only where the corresponding original resource is used. Some minigame screens and battle effects still lack a renderer.
+## Opening credits
+
+Starting FFVII at the title plays the installed publisher movies, Prelude credits, explosion and logo. The sequence repeats from the Square movie. A release that omits a publisher movie can still play a replacement supplied by a mod. Loading a save, transferring between worlds or launching directly into a new game bypasses the opening.
+
+Press **Cancel** (Escape) to go straight to the menu, even while a movie is loading. **Confirm** (Enter) advances one publisher movie or skips the credits and logo. The action also works with the configured controller buttons. Holding a button through the transition does not select New Game. The title menu uses its own music setting.
+
+Enable one Prelude Credits variant at a time. The library can compare the six backdrop tiles and sixteen name atlases. During playback the original layout determines how the images move and fade. A package can also replace the four logo tiles. Supported examples include `cr/opback_a_00.dds`, `cr/name1_a_00.dds`, `disc/ff7logo_a_00.dds`, `music/vgmstream/pre.ogg` and `movies/explode.avi`.
+
+## Limits
+
+Each image appears only where the corresponding original resource is used. Some minigame screens and battle effects still lack a renderer.
 
 The importer rejects ReShade presets, shader programs, executable patches, HEXT, plugins and scripts. It also rejects unsupported dynamic conditions, driver settings, external texture layouts without a matching reader and unknown selected resource paths. A missing required mod prevents activation. File replacements require no compatibility package. Support for a resource address does not guarantee that every scripted event in a custom campaign can run.

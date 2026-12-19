@@ -124,12 +124,8 @@ public static class SeventhHeavenModImporter
                 replacements.TryAdd(relativePath, new JunctionReplacement(relativePath, pathInMod, file.Length, file.OpenRead, file.FileSegment));
             }
         }
-        string? previewOnly = replacements.Count > 0 && replacements.Keys.All(Ff7Installation.IsOpeningCreditArtwork)
-            ? "The FFVII opening credits can be compared, but the title screen does not play this sequence."
-            : null;
         return new JunctionModPackage(name, sourcePath, Array.AsReadOnly(replacements.Values.ToArray()), selection.Diagnostics)
         {
-            PreviewOnlyReason = previewOnly,
             Manifest = metadata
         };
     }

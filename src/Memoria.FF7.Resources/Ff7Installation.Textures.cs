@@ -41,15 +41,6 @@ public sealed partial class Ff7Installation
         return archive.ReadTexture(matches[0], target.Image?.Name);
     }
 
-    public static bool IsOpeningCreditArtwork(string path)
-    {
-        if (ParseTarget(path, null) is not { Member: { } member, File: { } file } || !file.StartsWith("cd/cr_", StringComparison.Ordinal))
-        {
-            return false;
-        }
-        return member.StartsWith("opback", StringComparison.Ordinal) || member.StartsWith("name", StringComparison.Ordinal) || member.StartsWith("ff7logo", StringComparison.Ordinal);
-    }
-
     public static bool IsPortraitReplacement(string path) => ParseTarget(path, null)?.ExternalPortrait == true;
 
     public static int ReplacementPalette(string path) => ParseTarget(path, null)?.Image?.Palette ?? 0;
