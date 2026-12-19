@@ -46,12 +46,27 @@ public sealed class SeventhHeavenMount : IDisposable
             }
 
             // The first package in load order wins. Apply lower priority aliases first.
-            Dictionary<string, Func<string>> files = new(StringComparer.OrdinalIgnoreCase);
-            foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.SeventhHeaven && enabled.Contains(file.PackageId)).DistinctBy(file => file.RelativePath, StringComparer.OrdinalIgnoreCase).Reverse())
+            List<Ff7ReplacementSource> files = [];
+            Dictionary<string, Func<Ff7ResourceContext, bool>> conditions = new(StringComparer.Ordinal);
+            foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.SeventhHeaven && enabled.Contains(file.PackageId)).Reverse())
             {
-                files.Add(file.RelativePath, () => Materialize(file));
+                Func<Ff7ResourceContext, bool>? test = null;
+                if (file.Ff7Condition is { } condition && !conditions.TryGetValue(condition.Key, out test))
+                {
+                    test = condition.Bind(installation);
+                    conditions.Add(condition.Key, test);
+                }
+                if (test is not null && file.Ff7Condition is { NeedsState: false })
+                {
+                    if (!test(default))
+                    {
+                        continue;
+                    }
+                    test = null;
+                }
+                files.Add(new(file.RelativePath, () => Materialize(file), test));
             }
-            return files.Count == 0 ? installation : installation.WithReplacementSources(files, DecodePortrait, DecodeTexture);
+            return files.Count == 0 ? installation : installation.WithConditionalReplacements(files, DecodePortrait, DecodeTexture);
         }
     }
 

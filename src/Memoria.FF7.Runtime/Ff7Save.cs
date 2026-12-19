@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Memoria.FF7.Events;
+using Memoria.FF7.Resources;
 using Memoria.AutoPlay;
 
 namespace Memoria.FF7.Runtime;
@@ -83,6 +84,8 @@ public sealed record Ff7SessionSave
     public required string ResourceProfile { get; init; }
     public required string Language { get; init; }
     public required string FieldName { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7ResourceContext? FieldResourceContext { get; init; }
     public long FieldGeneration { get; init; }
     public required Ff7Progress Progress { get; init; }
     public required FieldVmSnapshot Vm { get; init; }

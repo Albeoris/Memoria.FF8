@@ -17,6 +17,7 @@ public sealed record ModPreviewEntry(string Id, string Category, string Group, s
     public string? Folder { get; init; }
     public string? SourcePath { get; init; }
     internal string? TextureMember { get; init; }
+    internal string? VariantTarget { get; init; }
     public bool IsMedia => Category == "Audio" || Category == "Video" && Group != "Camera tracks";
 }
 public sealed record ModPreviewSide(string Text, PixelImage? Image = null)
@@ -97,7 +98,7 @@ public sealed partial class ModPreviewDocument : IDisposable
     private const string FieldScenePrefix = "scene:field/";
     private const string BattleStagePrefix = "scene:battle/";
 
-    private ModPreviewDocument(ModPackage package, List<ModFile> files, JunctionManifestMetadata? junction, ModCatalogSnapshot? preferences)
+    private ModPreviewDocument(ModPackage package, List<ModFile> files, JunctionManifestMetadata? junction, ModCatalogSnapshot? preferences, IReadOnlyList<JunctionReplacement>? ff7Replacements)
     {
         Name = package.Name;
         package = package with
@@ -110,18 +111,23 @@ public sealed partial class ModPreviewDocument : IDisposable
             StatusPreferences = preferences?.StatusPreferences ?? System.Collections.Immutable.ImmutableDictionary<string, int>.Empty,
             Hardcore = preferences?.Hardcore == true
         };
-        this.files = files.ToDictionary(file => file.RelativePath, StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, ModFile> previewFiles = new(StringComparer.OrdinalIgnoreCase);
+        this.files = previewFiles;
         this.junction = junction;
         localization = new(() => LocalizationProjectIO.ReadForAuthoring(package.ResourceRoot));
         List<ModPreviewEntry> entries = [];
         HashSet<int> battleStages = [];
-        foreach (ModFile file in files)
+        for (int index = 0; index < files.Count; index++)
         {
-            if (file.Format == ModFormat.SeventhHeaven)
+            ModFile file = files[index];
+            if (ff7Replacements is not null)
             {
-                entries.Add(DescribeFf7File(file.RelativePath));
+                ModPreviewEntry entry = DescribeFf7Replacement(ff7Replacements[index], previewFiles);
+                previewFiles.Add(entry.Id, file);
+                entries.Add(entry);
                 continue;
             }
+            previewFiles.Add(file.RelativePath, file);
             if (FfnxTextureResolver.DescribeStagePreview(file) is { } stage)
             {
                 if (stage.IsReplacement && battleStages.Add(stage.Id))
@@ -154,7 +160,11 @@ public sealed partial class ModPreviewDocument : IDisposable
             entries.AddRange(junction.Behaviors.Select(behavior => new ModPreviewEntry("behavior:" + behavior, "Gameplay", "Reviewed patches", Behavior(behavior).Name)));
             entries.AddRange(junction.GameplayOverrides.Select(change => new ModPreviewEntry("rule:" + change.Setting, "Gameplay", "Reviewed patches", Gameplay(change).Name)));
         }
-        Entries = Array.AsReadOnly(entries.OrderBy(entry => entry.Category, StringComparer.OrdinalIgnoreCase).ThenBy(entry => entry.Group, StringComparer.OrdinalIgnoreCase).ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase).ThenBy(entry => entry.Id, StringComparer.Ordinal).ToArray());
+        // Keep variants together in importer priority order, regardless of their source folder names.
+        Entries = Array.AsReadOnly(entries.OrderBy(entry => entry.Category, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(entry => entry.Group, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(entry => entry.VariantTarget is { } path ? Path.GetFileName(path) : entry.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(entry => entry.VariantTarget ?? entry.Id, StringComparer.Ordinal).ToArray());
         Tree = ModPreviewTree.Create(Entries, this.files.Keys);
     }
 
@@ -222,11 +232,16 @@ public sealed partial class ModPreviewDocument : IDisposable
     {
         List<ModFile> files = [];
         JunctionManifestMetadata? junction = null;
+        IReadOnlyList<JunctionReplacement>? ff7Replacements = null;
         if (package.Format.IsIros())
         {
             string ini = Directory.Exists(package.RootDirectory) ? Path.Combine(package.RootDirectory, "mod.ini") : package.RootDirectory + ".ini";
             JunctionModPackage imported = package.Format.Open(package.ResourceRoot, useInstalledOptions ? ModConfiguration.ReadJunctionOptions(ini) : null);
             junction = imported.Manifest;
+            if (package.Format == ModFormat.SeventhHeaven)
+            {
+                ff7Replacements = imported.Files;
+            }
             package = package with { JunctionMetadata = junction };
             bool folder = Directory.Exists(package.ResourceRoot);
             foreach (JunctionReplacement file in imported.Files)
@@ -238,7 +253,7 @@ public sealed partial class ModPreviewDocument : IDisposable
                     return ReadSample(stream, file.Length);
                 }
                 string? absolute = folder ? Path.Combine(package.ResourceRoot, file.SourcePath) : null;
-                files.Add(new(package.Id, package.Format, file.RelativePath, files.Count, Read, false, file.CopyTo, () => file.FileSegment) { AbsolutePath = absolute });
+                files.Add(new(package.Id, package.Format, file.RelativePath, files.Count, Read, false, file.CopyTo, () => file.FileSegment) { AbsolutePath = absolute, Ff7Condition = file.Ff7Condition });
             }
         }
         else if (package.Format == ModFormat.Memoria)
@@ -273,7 +288,7 @@ public sealed partial class ModPreviewDocument : IDisposable
         {
             throw new NotSupportedException("This package format does not support comparison.");
         }
-        return new(package, files, junction, preferences);
+        return new(package, files, junction, preferences, ff7Replacements);
     }
 
     private static ModFile CreatePreviewFile(ModPackage package, string path, string relative, long revision, TextureLayoutMetadata? textureLayout = null)

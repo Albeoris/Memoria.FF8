@@ -8,6 +8,24 @@ namespace Memoria.FF8.Mods;
 
 public sealed partial class ModPreviewDocument
 {
+    private ModPreviewEntry DescribeFf7Replacement(JunctionReplacement replacement, IReadOnlyDictionary<string, ModFile> previewFiles)
+    {
+        IReadOnlyList<ModFile> variants = catalog.FindAll(ModFormat.SeventhHeaven, replacement.RelativePath);
+        if (variants.Count == 1)
+        {
+            return DescribeFf7File(replacement.RelativePath);
+        }
+
+        // A source path can also be the game address of a different, unambiguous entry.
+        // Reserve those addresses even if they occur later. Package paths cannot contain a colon.
+        string target = variants[0].RelativePath;
+        string source = replacement.SourcePath;
+        bool collision = previewFiles.ContainsKey(source) || catalog.FindAll(ModFormat.SeventhHeaven, source).Count == 1;
+        string id = collision ? $"variant:{previewFiles.Count}/{source}" : source;
+        string name = collision ? $"{source} ({previewFiles.Count + 1})" : source;
+        return DescribeFf7File(target) with { Id = id, Name = name, VariantTarget = target };
+    }
+
     private static ModPreviewEntry DescribeFf7File(string path)
     {
         string name = Path.GetFileName(path);

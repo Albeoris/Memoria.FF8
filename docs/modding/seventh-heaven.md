@@ -33,7 +33,30 @@ option.Track=1
 
 Use the exact `ConfigOption` ID from `mod.xml` and an integer value. Bool accepts 0 or 1. List accepts the declared option values. Missing options use their manifest defaults. If all replacement folders are off by default, the installer initially leaves the package disabled. Set an option, enable the mod and refresh the library. The installed preview uses the saved selection.
 
-Static `ActiveWhen` expressions select folders in declaration order. The first active folder providing a path wins within a package. When no folder is active, only files outside the declared folders are candidates. The first enabled package providing a path in the library's load order wins across packages. The importer currently requires English or `ANY` in a declared language list. Packages without a declaration and those with language-dependent folder selections target English. For other installations, a language-independent selection must also declare the selected language or `ANY`.
+Static `ActiveWhen` expressions choose which folders participate. Within a package the first matching `Conditional` folder wins, followed by the first matching `ModFolder`. When no folder is active, only files outside the declared folders are candidates. The first enabled package providing a path in the library's load order wins across packages. The importer currently requires English or `ANY` in a declared language list. Packages without a declaration and those with language-dependent folder selections target English. For other installations, a language-independent selection must also declare the selected language or `ANY`.
+
+## Conditional replacements
+
+A package can select a different file for each field, story state or equipped weapon. This example overrides the base model on fields 120 through 125 when Cloud has weapon 0 or 1.
+
+```xml
+<ModInfo>
+  <ModFolder Folder="Base" />
+  <Conditional Folder="Alternate">
+    <And>
+      <RuntimeVar Var="FieldID" Values="120..125" />
+      <RuntimeVar Var="CloudWeapon" Values="0,1" />
+    </And>
+  </Conditional>
+</ModInfo>
+```
+
+Put the models in `Base/char/aaaa.hrc` and `Alternate/char/aaaa.hrc`. **Compare** lists the variants by their package paths and compares each one with the same installed file.
+
+* `FieldID`, `PPV` (story progress), `CloudWeapon`, `BarretWeapon`, `AerisWeapon` and `CidWeapon` accept integers, comma-separated lists and inclusive ranges. Expressions can use `And`, `Or` and `Not`. An expression with `ApplyTo="char/aaaa.hrc"` takes precedence over the folder-wide expression for that file.
+* The session selects field sections on entry. A save retains the selection that loaded the running field script. Older saves use their recorded field, story progress and equipment. Models and portraits can change while the field is active. The battle model archive stays fixed through the current battle.
+* State-dependent sources include field, character, battle, world model, Chocobo, Highway and portrait assets. Checks for known original compatibility markers use the verified installation image. The importer never reads arbitrary process memory or applies executable patches.
+* A mod that requires FFNx advanced facial animation needs a basic option. For Universal Blink Fix, set `option.advancedBlink=0` under `[Mod]` and enable the package. This uses the original eye selection rules. Extra expressions and FFNx-specific NPC eye assignments are unavailable. For cmh175 Battle Models, choose a model such as `option.Cloud=1`.
 
 ## Resource coverage
 
@@ -50,8 +73,6 @@ The two digits at the end of `world/dfx_01.dds` select palette 1. Other palettes
 
 **Compare** reads the original from the selected FFVII installation. It can show portrait images, polygon geometry, changed field dialogue, kernel text and enemy rewards, and compare supported media. Files added by a mod have no original side. Other formats and large files may show only file information. The comparison covers the selected package, independently of other enabled packages.
 
-## Unsupported packages
-
 ## Opening credits
 
 Starting FFVII at the title plays the installed publisher movies, Prelude credits, explosion and logo. The sequence repeats from the Square movie. A release that omits a publisher movie can still play a replacement supplied by a mod. Loading a save, transferring between worlds or launching directly into a new game bypasses the opening.
@@ -64,4 +85,4 @@ Enable one Prelude Credits variant at a time. The library can compare the six ba
 
 Each image appears only where the corresponding original resource is used. Some minigame screens and battle effects still lack a renderer.
 
-The importer rejects ReShade presets, shader programs, executable patches, HEXT, plugins and scripts. It also rejects unsupported dynamic conditions, driver settings, external texture layouts without a matching reader and unknown selected resource paths. A missing required mod prevents activation. File replacements require no compatibility package. Support for a resource address does not guarantee that every scripted event in a custom campaign can run.
+The importer rejects ReShade presets, shader programs, executable patches, HEXT, plugins and scripts. It also rejects unsupported dynamic conditions, driver settings, and unknown selected resource paths. Exporter notes, model source files, preview art and renamed backups do not replace game assets. A diagnostic identifies unaddressable external font pages, including extra mini-avatar palettes. A missing required mod prevents activation. File replacements require no compatibility package. Support for a resource address does not guarantee that every scripted event in a custom campaign can run.

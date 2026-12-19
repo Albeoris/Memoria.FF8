@@ -155,20 +155,28 @@ public sealed partial class Ff7Installation
         internal readonly Dictionary<string, Lazy<Ff7MenuPortrait>> Portraits = new(StringComparer.OrdinalIgnoreCase);
 
         internal Replacements(IEnumerable<KeyValuePair<string, Func<string>>> files, string language, Func<string, Ff7MenuPortrait>? decodePortrait, Func<string, PcTextureImage>? decodeTexture, bool deferred)
+            : this(Prepare(files, language, deferred), language, decodePortrait, decodeTexture)
+        {
+        }
+
+        private static IEnumerable<Source> Prepare(IEnumerable<KeyValuePair<string, Func<string>>> files, string language, bool deferred)
+        {
+            foreach ((string name, Func<string> resolve) in files)
+            {
+                if (ReplacementForLanguage(name, language) is { } target)
+                {
+                    Lazy<string> source = deferred ? new(() => ValidatePath(name, resolve())) : new(ValidatePath(name, resolve()));
+                    yield return new(name, target, source, -1);
+                }
+            }
+        }
+
+        internal Replacements(IEnumerable<Source> files, string language, Func<string, Ff7MenuPortrait>? decodePortrait, Func<string, PcTextureImage>? decodeTexture)
         {
             Dictionary<string, Dictionary<string, string>> members = new(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, string> chunks = new(StringComparer.OrdinalIgnoreCase);
-            foreach ((string name, Func<string> resolve) in files)
+            foreach ((string name, ReplacementTarget target, Lazy<string> source, _) in files)
             {
-                if (ParseTarget(name, language) is not { } target)
-                {
-                    if (!SupportsReplacement(name))
-                    {
-                        throw new NotSupportedException($"Unsupported FFVII replacement '{name}'.");
-                    }
-                    continue;
-                }
-                Lazy<string> source = deferred ? new(() => ValidatePath(name, resolve())) : new(ValidatePath(name, resolve()));
                 if (target.Image is { } image)
                 {
                     if (decodeTexture is null)

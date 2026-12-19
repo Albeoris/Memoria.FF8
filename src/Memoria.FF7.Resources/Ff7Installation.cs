@@ -57,7 +57,7 @@ public sealed partial class Ff7Installation
     private readonly Lazy<Ff7CharacterNamingResources> characterNaming;
     private readonly Lazy<IReadOnlyDictionary<string, Lazy<Ff7MenuPortrait>>> menuPortraits;
 
-    private Ff7Installation(string root, string data, string language, Ff7InstallationLayout layout, Ff7InstallationProfile profile, IReadOnlyList<Ff7ResourceLocation> resources, Replacements? replacements = null)
+    private Ff7Installation(string root, string data, string language, Ff7InstallationLayout layout, Ff7InstallationProfile profile, IReadOnlyList<Ff7ResourceLocation> resources, Replacements? replacements = null, Lazy<Ff7PcExecutableImage>? executable = null)
     {
         RootDirectory = root;
         DataDirectory = data;
@@ -74,7 +74,7 @@ public sealed partial class Ff7Installation
         installedResources = resources;
         this.replacements = replacements;
         Resources = replacements is null ? resources : Array.AsReadOnly(resources.Select(SelectResource).ToArray());
-        pcExecutableImage = new(() => Ff7PcExecutableImage.Load(RootDirectory, Profile));
+        pcExecutableImage = executable ?? new(() => Ff7PcExecutableImage.Load(RootDirectory, Profile));
         kernelText = new(() => new(GetRequired(Ff7ResourceRole.Kernel2).Path, Language, Localizer));
         originalExecutableText = new(() => Ff7GameTextExport.Executable(this).ToFrozenDictionary(StringComparer.Ordinal));
         initialNames = new(() => Ff7GameTextExport.Characters(File.ReadAllBytes(GetRequired(Ff7ResourceRole.Kernel).Path), Language == "ja"));
@@ -87,7 +87,13 @@ public sealed partial class Ff7Installation
 
     public Ff7Installation WithLocalizer(IFf7TextLocalizer? localizer)
     {
-        return new Ff7Installation(RootDirectory, DataDirectory, Language, Layout, Profile, installedResources, replacements) { Localizer = localizer };
+        return new Ff7Installation(RootDirectory, DataDirectory, Language, Layout, Profile, installedResources, replacements, pcExecutableImage)
+        {
+            Localizer = localizer,
+            SourceTable = SourceTable,
+            ActiveConditions = ActiveConditions,
+            BaseSelection = BaseSelection?.WithLocalizer(localizer)
+        };
     }
 
     public string RootDirectory { get; }

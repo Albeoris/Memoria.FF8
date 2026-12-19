@@ -83,6 +83,7 @@ public sealed partial class Ff7Session
     {
         long generation = checked(FieldGeneration + 1);
         var original = (Field, MapId, models, encounterTables, Host, Machine, Progress, FieldGeneration, World, Battle, GatewayDeparture, worldPartyMenuPending);
+        var resources = (fieldResourceContext, fieldResources, displayedModelResources, displayedModels, selectedContext, selectedResources);
         List<Action> effects = [];
         fieldEntryEffects = effects;
         try
@@ -112,6 +113,7 @@ public sealed partial class Ff7Session
         catch
         {
             (Field, MapId, models, encounterTables, Host, Machine, Progress, FieldGeneration, World, Battle, GatewayDeparture, worldPartyMenuPending) = original;
+            (fieldResourceContext, fieldResources, displayedModelResources, displayedModels, selectedContext, selectedResources) = resources;
             throw;
         }
         finally

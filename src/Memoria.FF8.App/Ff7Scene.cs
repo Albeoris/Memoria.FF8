@@ -82,6 +82,7 @@ internal sealed partial class Ff7Scene : IDisposable
     private CrossoverSuspendedGuestState suspendedGuests;
     private Ff7FieldRenderer? renderer;
     private long renderedGeneration = -1;
+    private IReadOnlyList<Ff7FieldModelResources>? renderedModels;
     private double tickRemainder;
     private int titleSelection;
     private bool debugMenu => debugRoom?.IsOpen == true;
@@ -651,6 +652,7 @@ internal sealed partial class Ff7Scene : IDisposable
         autoSave.Reset(restoring && session is not null ? ReadAutoSaveLocation(session) : null);
         nativeOnlyBattle = session?.Battle is { GuestVitalsBindings.Count: 0 } nativeBattle ? nativeBattle : null;
         renderedGeneration = -1;
+        renderedModels = null;
         renderer = null;
         ResetBattlePresentation();
         if (session is not null)
@@ -730,10 +732,12 @@ internal sealed partial class Ff7Scene : IDisposable
             RenderWorld(world, bounds);
             return;
         }
-        if (renderer is null || renderedGeneration != session.FieldGeneration)
+        IReadOnlyList<Ff7FieldModelResources> currentModels = session.Models;
+        if (renderer is null || renderedGeneration != session.FieldGeneration || !ReferenceEquals(renderedModels, currentModels))
         {
             customLightingEffects.Clear();
-            renderer = new Ff7FieldRenderer(session.Field, session.Models.Select((model, index) => (model, index)).ToDictionary(pair => pair.index, pair => pair.model), new(session.FieldNearPlane, projection.FarPlane), appearance);
+            renderer = new Ff7FieldRenderer(session.Field, currentModels.Select((model, index) => (model, index)).ToDictionary(pair => pair.index, pair => pair.model), new(session.FieldNearPlane, projection.FarPlane), appearance);
+            renderedModels = currentModels;
             renderedGeneration = session.FieldGeneration;
         }
         Ff7FieldProcess state = session.Host.Process;
@@ -1030,6 +1034,7 @@ internal sealed partial class Ff7Scene : IDisposable
     private void DisposeBattleArchives()
     {
         battleRenderer = null;
+        battleModelResources = null;
         battleArenaResources = null;
         battleArchive?.Dispose();
         battleArchive = null;

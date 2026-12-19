@@ -28,7 +28,7 @@ public sealed partial class Ff7Session
 
     private void StartChocobo(FieldHostRequest request, byte[] parameters, uint randomSeed, Ff7ChocoboSnapshot? snapshot = null)
     {
-        Ff7ChocoboResources resources = Ff7ChocoboResources.Load(installation, parameters[7] != 0, out Ff7ChocoboNativeData native);
+        Ff7ChocoboResources resources = Ff7ChocoboResources.Load(CurrentResources, parameters[7] != 0, out Ff7ChocoboNativeData native);
         try
         {
             Ff7ChocoboRuntime race = new(request, parameters, resources.Course, native, randomSeed, snapshot, snapshot is null ? chocoboCarry : null);

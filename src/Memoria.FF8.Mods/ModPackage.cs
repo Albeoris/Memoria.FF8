@@ -89,6 +89,7 @@ internal enum ModFileReadOptions
 
 public sealed class ModFile
 {
+    internal SeventhHeavenCondition? Ff7Condition { get; init; }
     private readonly Func<byte[]>? readBytes;
     private readonly Action<Stream>? copyTo;
     private readonly Func<ModFileSegment?>? resolveFileSegment;

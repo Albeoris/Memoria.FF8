@@ -141,7 +141,7 @@ public sealed partial class ModRuntime
                     string physical = isFolder ? Path.Combine(resourceRoot, replacement.SourcePath.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar)) : resourceRoot;
                     FileInfo info = new(physical);
                     FileStamp stamp = isFolder ? new(info.Length, info.LastWriteTimeUtc.Ticks) : metadataStamp;
-                    ModFileKey key = new(id, replacement.RelativePath, physical, replacement.SourcePath);
+                    ModFileKey key = new(id, replacement.RelativePath, physical, replacement.SourcePath, replacement.Ff7Condition?.Key);
                     visitedFiles.Add(key);
                     if (!fileEntries.TryGetValue(key, out FileEntry? previous) || previous.Stamp != stamp || forceRevalidate)
                     {
@@ -162,7 +162,7 @@ public sealed partial class ModRuntime
                             Copy(destination);
                             return destination.ToArray();
                         }
-                        previous = new(stamp, new ModFile(id, format, replacement.RelativePath, ++fileRevision, Read, Copy, ResolveSegment));
+                        previous = new(stamp, new ModFile(id, format, replacement.RelativePath, ++fileRevision, Read, Copy, ResolveSegment) { Ff7Condition = replacement.Ff7Condition });
                         fileEntries[key] = previous;
                     }
                     identities.AddFile(previous.File.Revision);

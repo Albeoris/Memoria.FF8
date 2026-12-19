@@ -1757,7 +1757,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
         return exception is not OutOfMemoryException and not StackOverflowException and not AccessViolationException;
     }
 
-    private readonly record struct ModFileKey(string PackageId, string RelativePath, string PhysicalPath, string? SourcePath = null);
+    private readonly record struct ModFileKey(string PackageId, string RelativePath, string PhysicalPath, string? SourcePath = null, string? Condition = null);
     private sealed record FileEntry(FileStamp Stamp, ModFile File, long LocalizationEpoch = 0, string? TextureLayoutIdentity = null);
     internal readonly record struct FileStamp(long Length, long LastWriteTicks);
 

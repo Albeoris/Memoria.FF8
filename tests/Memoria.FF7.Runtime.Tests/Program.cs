@@ -3,6 +3,12 @@ using Memoria.FF7.Events;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 
+if (args.Contains("--conditional-resources-only", StringComparer.Ordinal))
+{
+    ConditionalResourceTests.Run();
+    return 0;
+}
+
 if (args.Contains("--native-field-recovery-only", StringComparer.Ordinal))
 {
     NativeFieldRecoveryTests.Run();
@@ -3189,6 +3195,7 @@ var tests = new (string Name, Action Run)[]
     ("native save bank projection and slot integrity", NativeSaveBankTests.Run),
     ("envelope preserves both game namespaces and exact FFVIII payload", EnvelopeRoundTrip),
     ("envelope corruption and missing active game rejected", InvalidEnvelope),
+    ("conditional resources follow field, world and equipped weapon ownership", ConditionalResourceTests.Run),
     ("envelope optional snapshots retain plain and compact wire contracts", () => CombinedSessionOptionalSnapshotCodecTests.Run(Fixture())),
     ("envelope optional snapshots retain an installed encounter", CombinedSessionOptionalSnapshotCodecTests.RunInstalledEncounter),
     ("world switch requires save permission and prepares before commit", SwitchGuard),

@@ -10,6 +10,8 @@ public sealed partial class Ff7Session
     private IReadOnlyList<KernelSection>? battleKernel;
     private readonly object battleArchiveSync = new();
     private LgpArchive? battleArchive;
+    private Ff7Installation? battleResources;
+    public Ff7Installation BattleResources => Battle is null ? CurrentResources : battleResources ?? CurrentResources;
     private LgpArchive? battleMagicArchive;
     private bool battleArchivesDisposed;
     private Ff7BattleAnimationResources? battleAnimations;
@@ -226,6 +228,19 @@ public sealed partial class Ff7Session
         lock (battleArchiveSync)
         {
             ObjectDisposedException.ThrowIf(battleArchivesDisposed, this);
+            if (role == Ff7ResourceRole.BattleArchive)
+            {
+                Ff7Installation selected = BattleResources;
+                if (!ReferenceEquals(selected, battleResources))
+                {
+                    LgpArchive loaded = selected.OpenArchive(role);
+                    archive?.Dispose();
+                    archive = loaded;
+                    battleResources = selected;
+                    battleAnimations = null;
+                }
+                return archive!;
+            }
             return archive ??= installation.OpenArchive(role);
         }
     }

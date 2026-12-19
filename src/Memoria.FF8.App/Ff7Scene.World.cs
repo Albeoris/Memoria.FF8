@@ -1,3 +1,4 @@
+using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Rendering;
 using Microsoft.Xna.Framework;
@@ -7,6 +8,7 @@ namespace Memoria.FF8;
 internal sealed partial class Ff7Scene
 {
     private Ff7WorldRuntime? worldPresentationOwner;
+    private Ff7WorldResources? worldModelResources;
     private Ff7WorldPresentation? worldPresentation;
     private readonly Ff7WorldRenderInterpolation worldInterpolation = new();
     private readonly CommittedPresentationHistory<(Ff7WorldRuntime Owner, long Tick, long RestoreEpoch, long CameraEpoch), Ff7WorldRenderFrame> worldHistory = new(
@@ -27,6 +29,7 @@ internal sealed partial class Ff7Scene
     private void ResetWorldPresentation()
     {
         worldPresentationOwner = null;
+        worldModelResources = null;
         worldPresentation = null;
         worldHistory.Reset();
         worldInterpolation.Reset();
@@ -75,9 +78,11 @@ internal sealed partial class Ff7Scene
 
     private void RenderWorld(Ff7WorldRuntime world, Rectangle bounds)
     {
-        if (!ReferenceEquals(worldPresentationOwner, world))
+        Ff7WorldResources models = world.ModelResources;
+        if (!ReferenceEquals(worldPresentationOwner, world) || !ReferenceEquals(worldModelResources, models))
         {
-            worldPresentation = new(installation, world.Resources, appearance);
+            worldPresentation = new(installation, models, appearance);
+            worldModelResources = models;
             worldPresentationOwner = world;
         }
         float fraction = PresentationFraction(PresentationPreferences.WorldFps);

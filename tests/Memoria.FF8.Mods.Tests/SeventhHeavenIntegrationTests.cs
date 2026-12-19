@@ -384,6 +384,139 @@ public sealed class SeventhHeavenIntegrationTests : IDisposable
         Assert.Equal(7, media.After.Read!()[0]);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConditionalFoldersOverrideStaticFilesAndTrackSessionState(bool archive)
+    {
+        WriteLgp("battle/battle.lgp", "ruaa", [0]);
+        const string manifest = """
+            <ModInfo>
+              <ConfigOption><Type>Bool</Type><ID>Visible</ID><Default>1</Default></ConfigOption>
+              <ModFolder Folder="base"/>
+              <Conditional Folder="base/first">
+                <ActiveWhen><and><option>Visible = 1</option><GameLanguage>EN</GameLanguage></and></ActiveWhen>
+                <And>
+                  <RuntimeVar Var="FieldID" Values="120..125"/>
+                  <RuntimeVar Var="PPV" Values="1,0x21"/>
+                  <Not><RuntimeVar Var="CloudWeapon" Values="3"/></Not>
+                </And>
+              </Conditional>
+              <Conditional Folder="alternate" ActiveWhen="Visible = 1">
+                <RuntimeVar Var="CloudWeapon" Values="3"/>
+                <Or ApplyTo="battle\RUAA">
+                  <RuntimeVar Var="BarretWeapon" Values="9"/>
+                  <RuntimeVar Var="AerisWeapon" Values="15"/>
+                  <RuntimeVar Var="CidWeapon" Values="25"/>
+                </Or>
+              </Conditional>
+            </ModInfo>
+            """;
+        string folder = Directory.CreateDirectory(Path.Combine(Mods, "SeventhHeaven")).FullName;
+        (string Name, int Flags, byte[] Bytes)[] payload =
+        [
+            ("mod.xml", 0, Encoding.UTF8.GetBytes(manifest)),
+            ("base/battle/ruaa", 0, [1]),
+            ("base/first/battle/ruaa", 0, [2]),
+            ("alternate/battle/ruaa", 0, [3])
+        ];
+        if (archive)
+        {
+            JunctionImporterTests.WriteArchive(Path.Combine(folder, "conditional.iro"), 0x10002, payload);
+        }
+        else
+        {
+            foreach ((string name, _, byte[] bytes) in payload)
+            {
+                string path = Path.Combine(folder, "conditional", name);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllBytes(path, bytes);
+            }
+        }
+        using SeventhHeavenMount mount = new();
+        Ff7Installation initial = mount.Open(Options).WithLocalizer(null);
+        static byte Model(Ff7Installation resources)
+        {
+            using LgpArchive archive = resources.OpenArchive(Ff7ResourceRole.BattleArchive);
+            return archive.ReadEntry(Assert.Single(archive.Find("ruaa")))[0];
+        }
+
+        Ff7ResourceContext state = new(120, 1, 0, 0, 0, 0);
+        Ff7Installation first = initial.ForContext(state);
+        Assert.True(initial.HasConditionalReplacements);
+        Assert.Equal(1, Model(initial));
+        Assert.Equal(2, Model(first));
+        Assert.Same(first, first.ForContext(state with { FieldId = 125, PPV = 33 }));
+        Assert.Same(initial, first.ForContext(state with { PPV = 32 }));
+        Assert.Same(initial, first.ForContext(state with { FieldId = 126 }));
+        Assert.Same(initial, first.ForContext(state with { CloudWeapon = 3 }));
+        Assert.Equal(2, Model(initial.ForContext(state with { BarretWeapon = 9 })));
+        Assert.Equal(3, Model(first.ForContext(state with { BarretWeapon = 9, PPV = 2 })));
+        Assert.Equal(3, Model(first.ForContext(state with { AerisWeapon = 15, FieldId = 119 })));
+        Assert.Equal(3, Model(first.ForContext(state with { CidWeapon = 25, CloudWeapon = 3 })));
+        Assert.Equal(2, Model(first));
+    }
+
+    [Fact]
+    public void PackagePriorityAndManifestReloadKeepOlderSelectionsIndependent()
+    {
+        WriteLgp("battle/battle.lgp", "ruaa", [0]);
+        string directory = Directory.CreateDirectory(Path.Combine(Mods, "SeventhHeaven", "A")).FullName;
+        string variant = Directory.CreateDirectory(Path.Combine(directory, "alternate", "battle")).FullName;
+        File.WriteAllBytes(Path.Combine(variant, "ruaa"), [1]);
+        void SetField(int field)
+        {
+            File.WriteAllText(Path.Combine(directory, "mod.xml"), $"""<ModInfo><Conditional Folder="alternate"><RuntimeVar Var="FieldID" Values="{field}"/></Conditional></ModInfo>""");
+        }
+        SetField(120);
+        JunctionImporterTests.WriteArchive(Path.Combine(Mods, "SeventhHeaven", "B.iro"), 0x10002, ("mod.xml", 0, Encoding.UTF8.GetBytes("<ModInfo/>")), ("battle/ruaa", 0, [2]));
+        using ModRuntime mods = new(work.FullName, watch: false, modsDirectory: Mods);
+        using SeventhHeavenMount mount = new();
+        Publish(mods);
+        Ff7Installation first = mount.Open(Options, mods.Catalog);
+        static byte Read(Ff7Installation installation, int field)
+        {
+            using LgpArchive archive = installation.ForContext(new(field, 0, 0, 0, 0, 0)).OpenArchive(Ff7ResourceRole.BattleArchive);
+            return archive.ReadEntry(Assert.Single(archive.Find("ruaa")))[0];
+        }
+        Assert.Equal(1, Read(first, 120));
+        Assert.Equal(2, Read(first, 121));
+        SetField(121);
+        mods.RequestRefresh();
+        Publish(mods);
+        Ff7Installation second = mount.Open(Options, mods.Catalog);
+        Assert.Equal(2, Read(second, 120));
+        Assert.Equal(1, Read(second, 121));
+        Assert.Equal(1, Read(first, 120));
+    }
+
+    [Fact]
+    public void OriginalImageConditionsResolveBeforeTheFirstSession()
+    {
+        string? game = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrEmpty(game), "Requires original FFVII game data.");
+        const string manifest = """
+            <ModInfo>
+              <Conditional Folder="original">
+                <And>
+                  <RuntimeVar Var="Byte:0x719C60" Values="137"/>
+                  <RuntimeVar Var="Byte:0x914B1D" Values="0"/>
+                </And>
+              </Conditional>
+              <Conditional Folder="other"><RuntimeVar Var="Byte:0x914B1A" Values="1"/></Conditional>
+            </ModInfo>
+            """;
+        string folder = Directory.CreateDirectory(Path.Combine(Mods, "SeventhHeaven")).FullName;
+        JunctionImporterTests.WriteArchive(Path.Combine(folder, "data.iro"), 0x10002, ("mod.xml", 0, Encoding.UTF8.GetBytes(manifest)), ("original/kernel/kernel2.bin", 0, [9]), ("original/kernel/kernel.bonez", 0, [3]), ("other/kernel/kernel2.bin", 0, [7]), ("kernel/kernel2.bin", 0, [5]));
+        using SeventhHeavenMount mount = new();
+        Ff7Installation selected = mount.Open(new LaunchOptions { GameDirectory = work.FullName, Ff7GameDirectory = game, Ff7ResourceLanguage = "en", ModsDirectory = Mods });
+        Assert.False(selected.HasConditionalReplacements);
+        Assert.Equal(9, File.ReadAllBytes(selected.GetRequired(Ff7ResourceRole.Kernel2).Path)[0]);
+        Assert.Equal(0, selected.ReadOriginalModMarker(0x913FAE));
+        Assert.Equal(14, selected.ReadOriginalModMarker(0x92229B));
+        Assert.Throws<NotSupportedException>(() => selected.ReadOriginalModMarker(0x400000));
+    }
+
     private static byte Track(Ff7Installation installation) => File.ReadAllBytes(Ff7MusicResources.ResolvePath(installation, "aseri"))[0];
 
     private static void Publish(ModRuntime mods)

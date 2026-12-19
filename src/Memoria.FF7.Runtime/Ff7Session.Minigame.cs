@@ -81,7 +81,7 @@ public sealed partial class Ff7Session
             }
             else
             {
-                highwayResources = Ff7HighwayResources.OpenSelection(installation);
+                highwayResources = Ff7HighwayResources.OpenSelection(CurrentResources);
                 HighwayStart = Ff7HighwayStart.Prepare(request, mode == 1, highScore, highwayResources.ReadCourse(mode == 1));
             }
             if (Highway is null)

@@ -202,7 +202,7 @@ public static partial class JunctionModImporter
             }
             bool hint = name is "ff8_use_gamepad_icons" or "internal_resolution_scale" or "enable_bilinear";
             bool recognized = seventhHeaven
-                ? name is "use_external_music" or "external_music_path" or "external_music_ext" or "use_external_sfx"
+                ? name is "use_external_music" or "external_music_path" or "external_music_ext" or "use_external_sfx" or "ff7_advanced_blinking"
                 : hint || name is "enable_ffmpeg_videos" or "ffmpeg_video_ext" or "use_external_music" or "external_music_path" or "external_music_ext" or "he_bios_path";
             if (setting.Name.Namespace != XNamespace.None || !recognized)
             {
@@ -259,9 +259,10 @@ public static partial class JunctionModImporter
             }
             if (seventhHeaven)
             {
-                // Only declarations already satisfied by the static Ogg file provider are supported.
+                // Only settings already satisfied by the built-in resource providers are supported.
                 bool supported = name switch
                 {
+                    "ff7_advanced_blinking" => flag == false || setting.Attributes().Count() == 1,
                     "use_external_music" => flag == true,
                     "external_music_path" => value.Equals("music/vgmstream", StringComparison.OrdinalIgnoreCase),
                     "external_music_ext" => value == "ogg",
@@ -281,7 +282,12 @@ public static partial class JunctionModImporter
                 continue;
             }
             selected.Add(name, value);
-            if (hint)
+            if (seventhHeaven && name == "ff7_advanced_blinking" && flag == true)
+            {
+                hints.Add(name, value);
+                diagnostics.Add($"Advanced FFNx facial animation is unsupported. Disable it with option.{setting.Attributes().Single().Name.LocalName} before enabling this package.");
+            }
+            else if (hint)
             {
                 hints.Add(name, value);
                 diagnostics.Add($"Junction FFNx setting {name}={value} is retained as a driver presentation hint. The engine uses its own renderer and input presentation; this setting does not override user preferences.");

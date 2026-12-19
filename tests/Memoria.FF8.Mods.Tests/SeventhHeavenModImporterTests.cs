@@ -265,6 +265,45 @@ public sealed class SeventhHeavenModImporterTests : IDisposable
         Assert.Contains(unsupported, Assert.Throws<NotSupportedException>(() => SeventhHeavenModImporter.Open(path)).Message);
     }
 
+    [Theory]
+    [InlineData("<RuntimeVar Var='Byte:0x400000' Values='1'/>")]
+    [InlineData("<RuntimeVar Var='Unknown' Values='1'/>")]
+    [InlineData("<Or><RuntimeVar Var='FieldID' Values='1'/><Unknown/></Or>")]
+    [InlineData("<Not/>")]
+    [InlineData("<RuntimeVar Var='FieldID' Values='2' Offset='1'/>")]
+    public void UnsupportedRuntimeBranchesAreRejectedEvenForDisabledOptions(string expression)
+    {
+        string path = Package(true, $"<ModInfo><Conditional Folder='x' ActiveWhen='0'>{expression}</Conditional></ModInfo>", ("x/char/aaaa.hrc", 1));
+        Assert.Throws<NotSupportedException>(() => SeventhHeavenModImporter.Open(path));
+    }
+
+    [Fact]
+    public void AdvancedFacialAnimationsRequireSelectingTheNativeMode()
+    {
+        string path = Package(true, """
+            <ModInfo>
+              <ConfigOption><Type>List</Type><ID>eyes</ID><Default>1</Default><Option Value="0" Name="Off"/><Option Value="1" Name="On"/></ConfigOption>
+              <FFNxConfig><ff7_advanced_blinking eyes="0">false</ff7_advanced_blinking></FFNxConfig>
+              <FFNxConfig><ff7_advanced_blinking eyes="1">true</ff7_advanced_blinking></FFNxConfig>
+            </ModInfo>
+            """, ("direct/char/aaaa.hrc", 1));
+        JunctionModPackage needsSelection = SeventhHeavenModImporter.Open(path, null, requireReplacements: true);
+        Assert.Empty(needsSelection.Files);
+        Assert.Contains("option.eyes", Assert.Single(needsSelection.Diagnostics));
+        Assert.Single(SeventhHeavenModImporter.Open(path, new Dictionary<string, int> { ["eyes"] = 0 }).Files);
+    }
+
+    [Theory]
+    [InlineData("music/vgmstream/aseri.ogg")]
+    [InlineData("movies/opening.avi")]
+    [InlineData("kernel/kernel.bin")]
+    [InlineData("flevel/maplist")]
+    public void RejectsSessionConditionsForResourcesLoadedOutsideTheSelectedScene(string file)
+    {
+        string path = Package(true, """<ModInfo><Conditional Folder="x"><RuntimeVar Var="PPV" Values="1"/></Conditional></ModInfo>""", ("x/" + file, 1));
+        Assert.Throws<NotSupportedException>(() => SeventhHeavenModImporter.Open(path));
+    }
+
     private string Package(bool archive, string manifest, params (string Path, byte Value)[] payload)
     {
         if (archive)

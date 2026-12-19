@@ -816,6 +816,7 @@ public sealed partial class Ff7WorldRuntime : IWorldHost, IDisposable
 
     public void Dispose()
     {
+        replacementModels?.Dispose();
         Resources.Dispose();
     }
 }

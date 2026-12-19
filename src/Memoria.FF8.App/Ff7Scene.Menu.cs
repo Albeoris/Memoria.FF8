@@ -15,6 +15,7 @@ internal sealed partial class Ff7Scene
     private Ff7KernelTextResources? menuText;
     private readonly Dictionary<int, int> menuPortraits = [];
     private MonoGameUiCanvas? nativePortraitCanvas;
+    private Ff7Installation? nativePortraitResources;
     private Action<ControlsProfile>? writeSharedControls;
     private Func<int, int>? previewQuickSaveRetention;
     private Func<int, int, QuickSaveCleanupResult>? commitQuickSaveRetention;
@@ -209,14 +210,16 @@ internal sealed partial class Ff7Scene
 
     private UiImageSource NativeMenuPortrait(int characterId)
     {
-        if (!ReferenceEquals(nativePortraitCanvas, dialogueCanvas))
+        Ff7Installation selected = Session?.CurrentResources ?? installation;
+        if (!ReferenceEquals(nativePortraitCanvas, dialogueCanvas) || !ReferenceEquals(nativePortraitResources, selected))
         {
             ReleaseNativeMenuPortraits();
             nativePortraitCanvas = dialogueCanvas;
+            nativePortraitResources = selected;
         }
         if (!menuPortraits.TryGetValue(characterId, out int id))
         {
-            Ff7MenuPortrait portrait = installation.GetMenuPortrait(characterId);
+            Ff7MenuPortrait portrait = selected.GetMenuPortrait(characterId);
             ReadOnlySpan<uint> pixels = portrait.Pixels.Span;
             Color[] colors = new Color[pixels.Length];
             for (int index = 0; index < colors.Length; index++)
@@ -583,5 +586,6 @@ internal sealed partial class Ff7Scene
         }
         menuPortraits.Clear();
         nativePortraitCanvas = null;
+        nativePortraitResources = null;
     }
 }

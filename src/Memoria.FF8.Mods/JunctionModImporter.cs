@@ -17,6 +17,7 @@ public sealed record JunctionModPackage(string Name, string SourcePath, IReadOnl
 
 public sealed class JunctionReplacement
 {
+    internal SeventhHeavenCondition? Ff7Condition { get; init; }
     private readonly Func<Stream> openRead;
 
     internal JunctionReplacement(string relativePath, string sourcePath, long? length, Func<Stream> openRead, ModFileSegment? fileSegment = null)
@@ -133,6 +134,11 @@ public static partial class JunctionModImporter
                 RequireLeaf(element);
                 ParseLanguages(element.Value);
             }
+            else if (seventhHeaven && tag == "Conditional")
+            {
+                RequireAttributes(element, "Folder", "ActiveWhen");
+                NormalizePath(RequiredAttribute(element, "Folder"));
+            }
             else if (tag == "ModFolder")
             {
                 RequireAttributes(element, "Folder", "ActiveWhen");
@@ -196,7 +202,7 @@ public static partial class JunctionModImporter
         foreach (XElement folder in root.Elements("ModFolder"))
         {
             string prefix = NormalizePath(RequiredAttribute(folder, "Folder"));
-            bool active = EvaluateFolder(folder, Evaluate, allowInertNativeDirectives ? metadata.ForbiddenMods : []);
+            bool active = EvaluateFolder(folder, Evaluate, allowInertNativeDirectives ? metadata.ForbiddenMods : [], seventhHeaven);
             if (active)
             {
                 folders.Add(prefix);
@@ -415,7 +421,7 @@ public static partial class JunctionModImporter
         }
     }
 
-    private static bool EvaluateFolder(XElement folder, Func<string, bool> evaluateOption, IReadOnlyList<Guid> forbiddenMods)
+    private static bool EvaluateFolder(XElement folder, Func<string, bool> evaluateOption, IReadOnlyList<Guid> forbiddenMods, bool seventhHeaven)
     {
         XAttribute? attribute = folder.Attribute("ActiveWhen");
         XElement? nested = folder.Element("ActiveWhen");
@@ -432,11 +438,13 @@ public static partial class JunctionModImporter
             return true;
         }
         RequireAttributes(nested);
-        if (nested.Elements().Count() != 1)
+        if (!nested.HasElements || !seventhHeaven && nested.Elements().Count() != 1)
         {
             throw new InvalidDataException("Junction ActiveWhen requires one expression.");
         }
-        return EvaluateExpression(nested.Elements().Single(), evaluateOption, forbiddenMods);
+        // 7th Heaven reads the first expression. Validate other siblings without changing the selection.
+        bool[] expressions = nested.Elements().Select(child => EvaluateExpression(child, evaluateOption, forbiddenMods)).ToArray();
+        return expressions[0];
     }
 
     private static bool EvaluateExpression(XElement expression, Func<string, bool> evaluateOption, IReadOnlyList<Guid> forbiddenMods)

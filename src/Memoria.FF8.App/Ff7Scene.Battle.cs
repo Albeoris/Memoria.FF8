@@ -17,6 +17,7 @@ namespace Memoria.FF8;
 internal sealed partial class Ff7Scene
 {
     private LgpArchive? battleArchive;
+    private Ff7Installation? battleModelResources;
     private Ff7BattleRenderer.ArenaResourceCache? battleArenaResources;
     private LgpArchive? battleMagicArchive;
     private PcTexture? battleCureTexture;
@@ -940,7 +941,15 @@ internal sealed partial class Ff7Scene
         {
             guardianMotion.Reset();
             exactGuardianScene = null;
-            battleArchive ??= Session!.ForkBattleArchive();
+            Ff7Installation selected = Session!.BattleResources;
+            if (!ReferenceEquals(selected, battleModelResources))
+            {
+                battleArchive?.Dispose();
+                battleArchive = null;
+                battleArenaResources = null;
+                battleModelResources = selected;
+            }
+            battleArchive ??= Session.ForkBattleArchive();
             battleArenaResources ??= new(battleArchive);
             battleMagicArchive ??= Session!.ForkBattleMagicArchive();
             battleCureTexture ??= Ff7BattleCureResources.Load(installation);
