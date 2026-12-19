@@ -497,10 +497,9 @@ public sealed partial class BattleSession
         {
             return (null, [], null);
         }
-        bool randomReflection = (reflected.TargetFlags.GetValueOrDefault() & 2) != 0;
-        BattleActionPresentation command = source with { Ability = BattleAbility.Magic, ActionId = reflected.ActionId, TargetId = redirected.Id, TargetRequest = SelectBattleTarget(redirected, source.TargetRequest.AllowsKnockedOutAllies), DrawCast = false, NativeDraw = null, DrawCastTargetId = null, NativeSequence = 0, NativeQueuedCommand = 247, NativeAction = reflected, FreeNativeMagic = true, MagicReservationId = null };
+        BattleActionPresentation command = source with { Ability = BattleAbility.Magic, ActionId = reflected.ActionId, TargetId = redirected.Id, TargetRequest = ReflectedTargetRequest(redirected, reflected), DrawCast = false, NativeDraw = null, DrawCastTargetId = null, NativeSequence = 0, NativeQueuedCommand = 247, NativeAction = reflected, FreeNativeMagic = true, MagicReservationId = null };
         RecordDiagnosticReflection(source, command, reflection, redirected, action.NativeAction!);
-        var reflectionPlan = PlanNativeHits(actor, command, reflected, () => randomReflection && ReadNativeRandomActionTarget(side) is { } randomTarget ? [randomTarget] : [redirected]);
+        var reflectionPlan = PlanNativeHits(actor, command, reflected);
         BattleActionDefinition reflectionAction = new(BattleAbility.Magic, reflected.ActionId, reflected.Name ?? action.Name, BattleActionEffect.Native, reflected.Power, actor.IsPlayer == redirected.IsPlayer) { NativeAction = reflected };
         NativeBattleActionScratch sourceScratch = nativeActionScratch;
         resolvingNativeAction = command;

@@ -9,10 +9,26 @@ public sealed partial class BattleSession
 {
     private sealed record NativeMagicReflectionReceipt(BattleActionPresentation Source, BattleCombatant Reflector, uint ReflectorStatuses);
 
+    private static BattleTargetRequest ReflectedTargetRequest(BattleCombatant selected, BattleNativeAction reflected)
+    {
+        // 485610 and 487DF0 sample a slot first. 48E830 applies the spell flags and target replacement per hit.
+        byte flags = reflected.TargetFlags.GetValueOrDefault();
+        bool random = (flags & 2) != 0;
+        bool allowsKnockedOut = (flags & 1) != 0;
+        if (selected.NativeActorIndex is int alias)
+        {
+            return NativeBattleTargetRequestAdapter.CreateOriginalRequest(new(NativeBattleTargetRequestAdapter.SelectOriginalSlot(NativeBattleSlots.Decode(alias)), Random: random), BattleTargetEligibility.SavedStatus, allowsKnockedOut);
+        }
+        if (random)
+        {
+            return new(new BattleTargetSelection.RandomOnSide(selected.Side, samplesOriginalSlots: true), BattleTargetEligibility.SavedStatus, allowsKnockedOut, BattleTargetReplacement.UseCurrentBattlePolicy);
+        }
+        return SelectBattleTarget(selected, allowsKnockedOut, replacement: BattleTargetReplacement.UseCurrentBattlePolicy);
+    }
+
     private ImmutableArray<NativeMagicReflectionCast> PrepareNativeRepeatReflections(BattleNativeAction source, List<NativeMagicReflectionReceipt> receipts)
     {
         BattleNativeAction reflected = FindInstalledNativeAction(247, unchecked((byte)source.ActionId));
-        byte flags = reflected.TargetFlags.GetValueOrDefault();
         var result = ImmutableArray.CreateBuilder<NativeMagicReflectionCast>();
         bool canPublish = true;
         //485610 samples the targets after the direct casts have produced their complete receipt list.
@@ -24,11 +40,6 @@ public sealed partial class BattleSession
                 canPublish = false;
                 continue;
             }
-            bool random = (flags & 2) != 0;
-            bool allowsKnockedOut = (flags & 1) != 0;
-            BattleTargetRequest request = redirected.NativeActorIndex is int alias
-                ? NativeBattleTargetRequestAdapter.CreateOriginalRequest(new(NativeBattleTargetRequestAdapter.SelectOriginalSlot(NativeBattleSlots.Decode(alias)), Random: random), BattleTargetEligibility.SavedStatus, allowsKnockedOut)
-                : random ? new(new BattleTargetSelection.RandomOnSide(side, samplesOriginalSlots: true), BattleTargetEligibility.SavedStatus, allowsKnockedOut, BattleTargetReplacement.None) : SelectBattleTarget(redirected, allowsKnockedOut);
             if (!canPublish)
             {
                 //485610 fills the remaining WORDs even though the secondary cast loop stops at the first zero.
@@ -40,7 +51,7 @@ public sealed partial class BattleSession
                 ActionId = reflected.ActionId,
                 NativeSlots = null,
                 TargetId = redirected.Id,
-                TargetRequest = request,
+                TargetRequest = ReflectedTargetRequest(redirected, reflected),
                 NativeSequence = 0,
                 NativeQueuedCommand = 247,
                 NativeAction = reflected,
