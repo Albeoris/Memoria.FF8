@@ -200,7 +200,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             throw new InvalidOperationException("Downloads are unavailable. Check the library error and download directory.");
         }
-        if (entry.Official is null ? !supported : !officialSupported)
+        if (entry.Official is null ? !supported && entry.SourceId != SeventhHeavenCatalog.SourceId : !officialSupported)
         {
             throw new NotSupportedException("Downloads cannot be installed for this target or mod directory.");
         }
@@ -230,9 +230,9 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             throw new InvalidOperationException("An installation already owns this mod. Review the current installation before making changes.");
         }
-        if (mods.InstalledPackages.Any(package => package.JunctionMetadata?.Id == entry.Id && HasLocalPayload(package)))
+        if (mods.InstalledPackages.Any(package => package.MatchesCatalogEntry(entry) && HasLocalPayload(package)))
         {
-            if (status is null || mods.InstalledPackages.Any(package => package.JunctionMetadata?.Id == entry.Id && package.Id != status.PackageId && HasLocalPayload(package)))
+            if (status is null || mods.InstalledPackages.Any(package => package.MatchesCatalogEntry(entry) && package.Id != status.PackageId && HasLocalPayload(package)))
             {
                 throw new InvalidOperationException("This mod is already installed manually. View its installed settings; automatic replacement is unavailable.");
             }
@@ -273,7 +273,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
 
     private void RequestInstallCatalogRefresh(RemoteModEntry entry)
     {
-        if (entry.SourceId == RemoteModCatalogAdapter.SourceId && catalog.Snapshot.IsStale && refresh is null)
+        if (catalog.Snapshot.RequiresValidation(entry) && refresh is null)
         {
             catalogRefreshRequested = true;
         }
@@ -285,7 +285,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             throw new InvalidOperationException("The selected release is no longer available. Review the current release in the catalog.");
         }
-        if (entry.SourceId == RemoteModCatalogAdapter.SourceId && catalog.Snapshot.IsStale)
+        if (catalog.Snapshot.RequiresValidation(entry))
         {
             throw new InvalidOperationException("The catalog could not validate the selected release. Retry after refreshing the catalog.");
         }
@@ -333,18 +333,9 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             return;
         }
-        foreach (string link in job.Entry.Links)
-        {
-            try
-            {
-                (Uri uri, bool _) = ModDownloadTransport.DecodeLink(link);
-                openDownloadPage(uri);
-                return;
-            }
-            catch (NotSupportedException)
-            {
-            }
-        }
+        // Earlier mirrors were exhausted before the provider requested browser interaction.
+        (Uri uri, bool _) = ModDownloadTransport.DecodeLink(job.Entry.Links[^1]);
+        openDownloadPage(uri);
     });
     public void Cancel(Guid id) => Post(() =>
     {
@@ -394,7 +385,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
             throw new InvalidOperationException("This package is managed by its language providers.");
         }
         if (LanguagePackages.IsLanguage(entry) && mods.InstalledPackages.Any(package => package.Status == ModEffectiveStatus.Active
-            && (package.JunctionMetadata?.Id == entry.Id || package.Descriptor?.Id is string id && id == entry.Official?.Id)))
+            && (package.MatchesCatalogEntry(entry) || package.Descriptor?.Id is string id && id == entry.Official?.Id)))
         {
             throw new InvalidOperationException("Choose a different language edition before removing the active provider.");
         }
@@ -435,9 +426,9 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
             replacements.Remove(id);
             throw new InvalidOperationException("The selected release is no longer available. Review the current catalog release.");
         }
-        if (job.CatalogInstall is null && entry.SourceId == RemoteModCatalogAdapter.SourceId)
+        if (job.CatalogInstall is null && entry.SourceId is RemoteModCatalogAdapter.SourceId or SeventhHeavenCatalog.SourceId)
         {
-            entry = catalog.Snapshot.Entries.FirstOrDefault(candidate => candidate.Id == entry.Id && !candidate.IsStale && candidate.Links.Count > 0) ?? entry;
+            entry = catalog.Snapshot.Entries.FirstOrDefault(candidate => candidate.SourceId == entry.SourceId && candidate.Id == entry.Id && !candidate.IsStale && candidate.Links.Count > 0) ?? entry;
         }
         if (entry.Official is not null && installer.CompatibilityError(entry) is { } reason)
         {
@@ -476,12 +467,12 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             return;
         }
-        if (state.Plan.Entry.Official is null ? !supported : !officialSupported)
+        if (state.Plan.Entry.Official is null ? !supported && state.Plan.Entry.SourceId != SeventhHeavenCatalog.SourceId : !officialSupported)
         {
             throw new InvalidOperationException("Installation is unavailable for this target or mod directory.");
         }
         StringComparison pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (mods.InstalledPackages.Any(package => package.JunctionMetadata?.Id == state.Plan.Entry.Id && HasLocalPayload(package) && (package.Id != state.Plan.PackageId || !Path.GetFullPath(package.RootDirectory).Equals(Path.GetFullPath(state.Plan.Destination), pathComparison))))
+        if (mods.InstalledPackages.Any(package => package.MatchesCatalogEntry(state.Plan.Entry) && HasLocalPayload(package) && (package.Id != state.Plan.PackageId || !Path.GetFullPath(package.RootDirectory).Equals(Path.GetFullPath(state.Plan.Destination), pathComparison))))
         {
             throw new InvalidOperationException("A manual installation or another variant already owns this mod identity. No files were replaced.");
         }
@@ -804,7 +795,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
                     Dictionary<(string Source, Guid Id), ModPackageInstallResult> statuses = [];
                     IEnumerable<RemoteModEntry> installedEntries = localPackages
                         .Where(package => package.JunctionMetadata?.Id is not null)
-                        .Select(package => new RemoteModEntry(RemoteModCatalogAdapter.SourceId, package.JunctionMetadata!.Id!.Value, package.Name, package.JunctionMetadata.Version ?? "") { IsStale = true });
+                        .Select(package => new RemoteModEntry(package.Format.CatalogSource(), package.JunctionMetadata!.Id!.Value, package.Name, package.JunctionMetadata.Version ?? "") { IsStale = true });
                     foreach (RemoteModEntry entry in reconciledCatalog.Entries.Concat(Jobs.Select(job => job.Entry with { IsStale = true })).Concat(installedEntries).DistinctBy(entry => (entry.SourceId, entry.Id)))
                     {
                         try

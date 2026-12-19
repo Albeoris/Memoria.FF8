@@ -177,7 +177,7 @@ public static partial class JunctionModImporter
         return new(string.IsNullOrWhiteSpace(myId) ? null : myId, myValue is null ? null : Parse(myValue), ParseModId(Read("ModID", true)!), theirId, require is null ? null : Parse(require), element.Elements("Forbid").Select(child => Parse(child.Value.Trim())).ToArray());
     }
 
-    private static JunctionManifestMetadata ReadResourceSettings(XElement root, IReadOnlyDictionary<string, int> options, JunctionManifestMetadata metadata, List<string> diagnostics, List<string>? inertNativeDirectives)
+    private static JunctionManifestMetadata ReadResourceSettings(XElement root, IReadOnlyDictionary<string, int> options, JunctionManifestMetadata metadata, List<string> diagnostics, List<string>? inertNativeDirectives, bool seventhHeaven)
     {
         Dictionary<string, string> selected = new(StringComparer.Ordinal);
         Dictionary<string, string> hints = new(StringComparer.Ordinal);
@@ -201,14 +201,18 @@ public static partial class JunctionModImporter
                 continue;
             }
             bool hint = name is "ff8_use_gamepad_icons" or "internal_resolution_scale" or "enable_bilinear";
-            if (setting.Name.Namespace != XNamespace.None || !hint && name is not ("enable_ffmpeg_videos" or "ffmpeg_video_ext" or "use_external_music" or "external_music_path" or "external_music_ext" or "he_bios_path"))
+            bool recognized = seventhHeaven
+                ? name is "use_external_music" or "external_music_path" or "external_music_ext" or "use_external_sfx"
+                : hint || name is "enable_ffmpeg_videos" or "ffmpeg_video_ext" or "use_external_music" or "external_music_path" or "external_music_ext" or "he_bios_path";
+            if (setting.Name.Namespace != XNamespace.None || !recognized)
             {
-                throw new NotSupportedException($"Unsupported Junction FFNx setting: {setting.Name}.");
+                throw new NotSupportedException($"Unsupported FFNx setting: {setting.Name}.");
             }
             bool active = true;
             foreach (XAttribute attribute in setting.Attributes().Where(attribute => !attribute.IsNamespaceDeclaration))
             {
-                if (attribute.Name.Namespace != XNamespace.None || !options.TryGetValue(attribute.Name.LocalName, out int actual) || !int.TryParse(attribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int expected))
+                if (attribute.Name.Namespace != XNamespace.None || seventhHeaven && !options.Keys.Contains(attribute.Name.LocalName, StringComparer.Ordinal)
+                    || !options.TryGetValue(attribute.Name.LocalName, out int actual) || !int.TryParse(attribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int expected))
                 {
                     throw Unsupported(setting);
                 }
@@ -252,6 +256,21 @@ public static partial class JunctionModImporter
             if (!active)
             {
                 continue;
+            }
+            if (seventhHeaven)
+            {
+                // Only declarations already satisfied by the static Ogg file provider are supported.
+                bool supported = name switch
+                {
+                    "use_external_music" => flag == true,
+                    "external_music_path" => value.Equals("music/vgmstream", StringComparison.OrdinalIgnoreCase),
+                    "external_music_ext" => value == "ogg",
+                    _ => false
+                };
+                if (!supported)
+                {
+                    throw new NotSupportedException($"Unsupported active 7th Heaven FFNx setting: {name}.");
+                }
             }
             if (selected.TryGetValue(name, out string? previous))
             {

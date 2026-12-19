@@ -367,7 +367,7 @@ public sealed partial class MenuController
             }
             List<string?> lines =
             [
-                string.Join(" · ", new[] { entry.Author, entry.Category, Job is { } current ? menus.LibraryJobPhase(current) : menus.CatalogStatus(entry) }.Where(value => value.Length > 0))
+                string.Join(" · ", new[] { ModCatalogSource.Label(entry.SourceId), entry.Author, entry.Category, Job is { } current ? menus.LibraryJobPhase(current) : menus.CatalogStatus(entry) }.Where(value => value.Length > 0))
             ];
             if (!string.IsNullOrWhiteSpace(entry.Description))
             {
@@ -394,6 +394,10 @@ public sealed partial class MenuController
                 lines.Add(job.VersionWarning);
                 lines.Add(job.Error);
                 lines.Add(job.Details);
+                if (job.CanOpenDownloadPage)
+                {
+                    lines.Add(menus.InteractiveDownloadHelp(entry));
+                }
             }
             if (menus.ManagedMod(entry)?.LastChangeError is { } failure && Job?.Error != failure)
             {
@@ -447,7 +451,7 @@ public sealed partial class MenuController
                     right -= 79 * owner.scale;
                 }
                 float width = Math.Max(0, right - x);
-                string name = owner.downloads ? entry!.Name : owner.entries[index].Name;
+                string name = owner.downloads ? ModCatalogSource.ListName(entry!.Name, entry) : owner.entries[index].Name;
                 if (!owner.downloads && owner.entries[index].Id == CatalogIncompatibleId)
                 {
                     name = (owner.menus.catalogIncompatibleExpanded ? "▾ " : "▸ ") + name;

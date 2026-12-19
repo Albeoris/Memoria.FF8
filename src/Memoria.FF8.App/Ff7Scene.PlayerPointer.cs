@@ -28,7 +28,7 @@ internal sealed partial class Ff7Scene
         }
         if (playerPointer is null)
         {
-            using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.FieldArchive).Path);
+            using LgpArchive archive = installation.OpenArchive(Ff7ResourceRole.FieldArchive);
             IReadOnlyList<LgpEntry> matches = archive.Find("hand.tex");
             if (matches.Count != 1)
             {

@@ -39,14 +39,6 @@ public static class Ff7SnowboardResources
     public static LgpArchive Open(Ff7Installation installation)
     {
         ArgumentNullException.ThrowIfNull(installation);
-        string name = installation.Language switch
-        {
-            "en" or "ja" => "snowboard-us.lgp",
-            "de" => "snowboard-ge.lgp",
-            "fr" => "snowboard-fr.lgp",
-            "es" => "snowboard-sp.lgp",
-            _ => throw new NotSupportedException($"FFVII snowboard archive for language '{installation.Language}' is unsupported.")
-        };
-        return LgpArchive.Open(Path.Combine(installation.DataDirectory, "minigame", name));
+        return installation.OpenArchive("snowboard");
     }
 }

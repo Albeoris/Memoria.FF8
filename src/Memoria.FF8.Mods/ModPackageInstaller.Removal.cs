@@ -125,7 +125,7 @@ public sealed partial class ModPackageInstaller
         }
         return receipt.SourceId == OfficialModCatalog.SourceId
             ? ValidNativeReceipt(receipt)
-            : receipt.Target == targetProfile && receipt.DestinationName == key + (receipt.Folder ? "" : ".iroj");
+            : receipt.Target == targetProfile && receipt.DestinationName == key + (receipt.Folder ? "" : IrosPackage.ArchiveExtension(receipt.SourceId));
     }
 
     private bool WasPublishedAndDeleted(Journal journal)
@@ -181,7 +181,7 @@ public sealed partial class ModPackageInstaller
         }
         if ((attributes & FileAttributes.Directory) == 0)
         {
-            if (package.Format != ModFormat.Junction || !path.EndsWith(".iroj", StringComparison.OrdinalIgnoreCase))
+            if (!package.Format.IsIros() || !path.EndsWith(package.Format.ArchiveExtension(), StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException("The selected mod changed on disk. Refresh the mod list and try again.");
             }
@@ -221,7 +221,7 @@ public sealed partial class ModPackageInstaller
         }
         string key = ManagedName(new(receipt.SourceId, receipt.ModId, "", receipt.Version));
         bool native = receipt.SourceId == OfficialModCatalog.SourceId;
-        bool destination = native ? ValidNativeReceipt(receipt) : receipt.Target == targetProfile && receipt.DestinationName == key + (receipt.Folder ? "" : ".iroj");
+        bool destination = native ? ValidNativeReceipt(receipt) : receipt.Target == targetProfile && receipt.DestinationName == key + (receipt.Folder ? "" : IrosPackage.ArchiveExtension(receipt.SourceId));
         if (removal.Schema != 1 || receipt.Schema != 1 || receipt.ModId == Guid.Empty || removal.TransactionId == Guid.Empty || receipt.Migrated || receipt.Version.Length == 0 || !destination || !Path.GetFullPath(path).Equals(RemovalPath(key), StringComparison.OrdinalIgnoreCase) || removal.Phase is not ("Pending" or "Removed"))
         {
             throw new InvalidDataException("This removal does not identify an owned installation. Manual and migrated originals are protected.");

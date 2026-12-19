@@ -51,10 +51,9 @@ public sealed record Ff7FontResources(TimTexture Atlas, ReadOnlyMemory<byte> Met
         Ff7FontResources resources = new(atlas, window[2].Data);
         if (installation.Language == "ja")
         {
-            string path = installation.GetRequired(Ff7ResourceRole.MenuArchive).Path;
             resources.readJapaneseAtlas = bank =>
             {
-                using LgpArchive archive = LgpArchive.Open(path);
+                using LgpArchive archive = installation.OpenArchive(Ff7ResourceRole.MenuArchive);
                 PcTexture texture = PcTexture.Read(archive.ReadEntry(archive.Find($"jafont_{bank + 1}.tex").Single()));
                 if (texture is not { Width: 1024, Height: 1024, BytesPerPixel: 4 })
                 {

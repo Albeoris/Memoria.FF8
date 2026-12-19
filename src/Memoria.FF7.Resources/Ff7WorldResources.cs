@@ -40,7 +40,7 @@ public sealed class Ff7WorldResources : IDisposable
         };
         string mapPath = installation.GetRequired(mapRole).Path;
         PcWorldMap map = PcWorldMap.Read(File.ReadAllBytes(mapPath));
-        return new(world, map, LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.WorldArchive).Path));
+        return new(world, map, installation.OpenArchive(Ff7ResourceRole.WorldArchive));
     }
 
     public Ff7WorldResources ForkReader()

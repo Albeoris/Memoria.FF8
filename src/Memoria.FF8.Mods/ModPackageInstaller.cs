@@ -30,6 +30,8 @@ public sealed class ModPackageInstallPlan
     public string PackageId { get; }
     public string Version { get; }
     public string? VersionWarning { get; internal init; }
+    public bool RequiresConfiguration { get; internal init; }
+    public IReadOnlyList<Guid> RequiredMods { get; internal init; } = [];
     public string Destination { get; }
     public long RequiredBytes { get; }
     public bool RestartRequired => true;
@@ -125,7 +127,7 @@ public sealed partial class ModPackageInstaller
                     throw new InvalidOperationException("The checked download is no longer available. Select the installed package or check the download again.");
                 }
                 EnsureNoLinks(item.Root);
-                ModFormat format = item.NativeFiles is null ? ModFormat.Junction : ModFormat.Memoria;
+                ModFormat format = item.NativeFiles is null ? IrosPackage.FormatFor(plan.Entry.SourceId) : ModFormat.Memoria;
                 return ModPreviewDocument.Open(new(plan.PackageId, plan.Entry.Name, format, null, true, ModEffectiveStatus.Active, item.Payload), cancellationToken, useInstalledOptions: false);
             }
             finally
@@ -175,7 +177,7 @@ public sealed partial class ModPackageInstaller
         {
             return InspectNative(archivePath, entry, cancellationToken);
         }
-        if (!junctionSupported)
+        if (!junctionSupported && entry.SourceId != SeventhHeavenCatalog.SourceId)
         {
             throw new NotSupportedException("Junction packages are unsupported for this target edition.");
         }
@@ -183,6 +185,8 @@ public sealed partial class ModPackageInstaller
         {
             throw new NotSupportedException("This release requires unsupported catalog directives or dependency planning.");
         }
+        ModFormat format = IrosPackage.FormatFor(entry.SourceId);
+        string extension = format.ArchiveExtension();
         Guid token = Guid.NewGuid();
         string root = StatePath("prepared", token.ToString("N"));
         FileStream owner = BeginInspection(token, root);
@@ -195,7 +199,7 @@ public sealed partial class ModPackageInstaller
                 input.ReadExactly(header);
                 if (header.SequenceEqual("IROS"u8))
                 {
-                    payload = Path.Combine(root, "package.iroj");
+                    payload = Path.Combine(root, "package" + extension);
                     CopyBounded(input, payload, cancellationToken, rewind: true);
                 }
                 else
@@ -203,11 +207,11 @@ public sealed partial class ModPackageInstaller
                     string extracted = Path.Combine(root, "outer");
                     Directory.CreateDirectory(extracted);
                     ExtractWrapper(archivePath, extracted, cancellationToken);
-                    string[] archives = Directory.GetFiles(extracted, "*", SearchOption.AllDirectories).Where(path => path.EndsWith(".iroj", StringComparison.OrdinalIgnoreCase)).ToArray();
+                    string[] archives = Directory.GetFiles(extracted, "*", SearchOption.AllDirectories).Where(path => path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)).ToArray();
                     string[] manifests = Directory.GetFiles(extracted, "*", SearchOption.AllDirectories).Where(path => Path.GetFileName(path).Equals("mod.xml", StringComparison.OrdinalIgnoreCase)).ToArray();
                     if (archives.Length + manifests.Length != 1)
                     {
-                        throw new NotSupportedException("The wrapper must contain exactly one Junction archive or unpacked mod.xml root. Multiple components require explicit mapping.");
+                        throw new NotSupportedException("The wrapper must contain exactly one matching archive or unpacked mod.xml root. Multiple components require explicit mapping.");
                     }
                     payload = archives.Length == 1 ? archives[0] : Path.GetDirectoryName(manifests[0])!;
                     foreach (string extra in SafeFiles(extracted))
@@ -216,15 +220,15 @@ public sealed partial class ModPackageInstaller
                         {
                             continue;
                         }
-                        string extension = Path.GetExtension(extra).ToLowerInvariant();
-                        if (extension is not (".txt" or ".md" or ".png" or ".jpg" or ".jpeg" or ".gif"))
+                        string extraExtension = Path.GetExtension(extra).ToLowerInvariant();
+                        if (extraExtension is not (".txt" or ".md" or ".png" or ".jpg" or ".jpeg" or ".gif"))
                         {
-                            throw new NotSupportedException("The wrapper contains additional payloads outside its Junction package; explicit component mapping is required.");
+                            throw new NotSupportedException("The wrapper contains additional payloads outside its mod package; explicit component mapping is required.");
                         }
                     }
                 }
             }
-            string stable = Path.Combine(root, Directory.Exists(payload) ? "content" : "content.iroj");
+            string stable = Path.Combine(root, Directory.Exists(payload) ? "content" : "content" + extension);
             if (Directory.Exists(payload))
             {
                 Directory.Move(payload, stable);
@@ -241,9 +245,11 @@ public sealed partial class ModPackageInstaller
             string hash = Fingerprint(stable, false, cancellationToken);
             prepared.Add(token, new(root, stable, hash, bytes, entry, owner));
             string name = ManagedName(entry);
-            string destination = Path.Combine(modsRoot, "Junction", name + (Directory.Exists(stable) ? "" : ".iroj"));
-            return new(this, token, entry, targetProfile, "Junction/" + Path.GetFileName(destination), version, destination, bytes)
+            string destination = Destination(entry.SourceId, name + (Directory.Exists(stable) ? "" : extension));
+            return new(this, token, entry, targetProfile, format + "/" + Path.GetFileName(destination), version, destination, bytes)
             {
+                RequiredMods = package.Manifest.RequiredMods,
+                RequiresConfiguration = format == ModFormat.SeventhHeaven && package.Files.Count == 0,
                 VersionWarning = entry.CompareVersion(version) == 0 ? null : $"The catalog lists version {entry.Version}, but the downloaded package contains version {version}."
             };
         }
@@ -263,11 +269,18 @@ public sealed partial class ModPackageInstaller
 
     private JunctionModPackage ValidatePackage(string path, RemoteModEntry entry, IReadOnlyDictionary<string, int>? options = null, bool allowVersionMismatch = false)
     {
-        if (!junctionSupported)
+        if (!junctionSupported && entry.SourceId != SeventhHeavenCatalog.SourceId)
         {
             throw new NotSupportedException("Junction packages are unsupported for this target edition.");
         }
-        JunctionModPackage package = JunctionModImporter.OpenForDiscovery(path, options);
+        JunctionModPackage package = entry.SourceId == SeventhHeavenCatalog.SourceId
+            ? SeventhHeavenModImporter.Open(path, options, requireReplacements: true)
+            : IrosPackage.FormatFor(entry.SourceId).Open(path, options);
+        if (entry.SourceId == SeventhHeavenCatalog.SourceId)
+        {
+            // Older IROs may leave their identity to the subscription. Never replace a declared ID or version.
+            package = package with { Manifest = WithCatalogDefaults(package.Manifest, entry.Id, entry.Version) };
+        }
         if (package.Manifest.Id != entry.Id)
         {
             throw new InvalidDataException($"Package GUID {package.Manifest.Id?.ToString() ?? "(missing)"} does not match catalog GUID {entry.Id}.");
@@ -318,8 +331,12 @@ public sealed partial class ModPackageInstaller
         Dictionary<string, string> casing = new(StringComparer.OrdinalIgnoreCase);
         long expanded = 0;
         int count = 0;
-        foreach (IArchiveEntry entry in archive.Entries)
+        // Open solid 7z folders once. Seeking to each member separately decodes every preceding member again.
+        using SharpCompress.Readers.IReader? reader = archive.Type == SharpCompress.Common.ArchiveType.SevenZip ? archive.ExtractAllEntries() : null;
+        using IEnumerator<IArchiveEntry>? entries = reader is null ? archive.Entries.GetEnumerator() : null;
+        while (reader?.MoveToNextEntry() ?? entries!.MoveNext())
         {
+            SharpCompress.Common.IEntry entry = reader?.Entry ?? entries!.Current;
             cancellationToken.ThrowIfCancellationRequested();
             string relative = SafeRelative(entry.Key ?? "");
             if (!paths.Add(relative) || ++count > limits.FileCount || entry.IsEncrypted || entry.LinkTarget is not null || ((entry.Attrib ?? 0) & 0x400) != 0 || (((entry.Attrib ?? 0) >> 16) & 0xf000) == 0xa000)
@@ -349,7 +366,7 @@ public sealed partial class ModPackageInstaller
             }
             CheckSpace(entry.Size);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            using Stream stream = entry.OpenEntryStream();
+            using Stream stream = reader is null ? entries!.Current.OpenEntryStream() : reader.OpenEntryStream();
             long actual = CopyBounded(stream, target, cancellationToken, maximum: entry.Size, expectedCrc: entry.Crc is long crc ? unchecked((uint)crc) : null);
             if (actual != entry.Size)
             {

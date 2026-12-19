@@ -76,7 +76,7 @@ internal sealed partial class Ff7Scene
         {
             return numberWindowAtlas;
         }
-        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MenuArchive).Path);
+        using LgpArchive archive = installation.OpenArchive(Ff7ResourceRole.MenuArchive);
         IReadOnlyList<LgpEntry> members = archive.Find("btl_win_b_l.tex");
         if (members.Count != 1)
         {

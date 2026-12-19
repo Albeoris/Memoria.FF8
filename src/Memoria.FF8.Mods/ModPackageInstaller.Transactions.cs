@@ -93,7 +93,7 @@ public sealed partial class ModPackageInstaller
                     return Result(previous, false, true);
                 }
                 string settingsPath = Configuration(destination, Directory.Exists(item.Payload));
-                string settings = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : plan.Entry.Official is null ? "[Mod]\nenabled=" + (autoEnableNewMods ? "1" : "0") + "\n" : "";
+                string settings = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : plan.Entry.Official is null ? "[Mod]\nenabled=" + (autoEnableNewMods && !plan.RequiresConfiguration ? "1" : "0") + "\n" : "";
                 if (previous is not null && plan.Entry.Official is null)
                 {
                     ValidatePackage(item.Payload, accepted, ModConfiguration.ReadJunctionOptions(settingsPath));
@@ -362,7 +362,7 @@ public sealed partial class ModPackageInstaller
             bool canReplace = status.Installed && receipt.Version.Length > 0;
             return status with { CanReplace = canReplace, CanUninstall = canReplace && !receipt.Migrated, LastChangeError = failure?.Message };
         }
-        if (receipt.Schema != 1 || receipt.SourceId != entry.SourceId || receipt.ModId != entry.Id || receipt.Target != targetProfile || receipt.DestinationName != key + (receipt.Folder ? "" : ".iroj"))
+        if (receipt.Schema != 1 || receipt.SourceId != entry.SourceId || receipt.ModId != entry.Id || receipt.Target != targetProfile || receipt.DestinationName != key + (receipt.Folder ? "" : IrosPackage.ArchiveExtension(receipt.SourceId)))
         {
             return Result(receipt, false, false, "The installation receipt does not match this target.");
         }
@@ -543,23 +543,24 @@ public sealed partial class ModPackageInstaller
         {
             return;
         }
-        string junction = Path.Combine(modsRoot, "Junction");
+        ModFormat format = IrosPackage.FormatFor(entry.SourceId);
+        string junction = Path.Combine(modsRoot, format.ToString());
         if (!Directory.Exists(junction))
         {
             return;
         }
         foreach (string root in Directory.EnumerateFileSystemEntries(junction))
         {
-            if (root.Equals(destination, StringComparison.OrdinalIgnoreCase) || !Directory.Exists(root) && !root.EndsWith(".iroj", StringComparison.OrdinalIgnoreCase))
+            if (root.Equals(destination, StringComparison.OrdinalIgnoreCase) || !Directory.Exists(root) && !root.EndsWith(format.ArchiveExtension(), StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
-            IEnumerable<string> candidates = Directory.Exists(root) && !Directory.GetFiles(root).Any(path => Path.GetFileName(path).Equals("mod.xml", StringComparison.OrdinalIgnoreCase)) ? Directory.GetFiles(root).Where(path => path.EndsWith(".iroj", StringComparison.OrdinalIgnoreCase)) : [root];
+            IEnumerable<string> candidates = Directory.Exists(root) && !Directory.GetFiles(root).Any(path => Path.GetFileName(path).Equals("mod.xml", StringComparison.OrdinalIgnoreCase)) ? Directory.GetFiles(root).Where(path => path.EndsWith(format.ArchiveExtension(), StringComparison.OrdinalIgnoreCase)) : [root];
             foreach (string candidate in candidates)
             {
                 try
                 {
-                    if (JunctionModImporter.Open(candidate).Manifest.Id == entry.Id)
+                    if (format.Open(candidate).Manifest.Id == entry.Id)
                     {
                         throw new InvalidDataException("A separate manual or duplicate installation has this GUID. Resolve it before installing.");
                     }
@@ -580,8 +581,8 @@ public sealed partial class ModPackageInstaller
         }
         RemoteModEntry entry = new(journal.Next.SourceId, journal.Next.ModId, "", journal.Next.Version);
         string name = ManagedName(entry);
-        bool validDestination = journal.Next.SourceId == OfficialModCatalog.SourceId ? ValidNativeReceipt(journal.Next) : journal.Next.Target == targetProfile && journal.Next.DestinationName == name + (journal.Next.Folder ? "" : ".iroj");
-        if (journal.Schema != 1 || journal.Next.Schema != 1 || !validDestination || journal.StageName != (journal.Next.Folder ? "content" : "content.iroj") || !Path.GetFullPath(path).Equals(JournalPath(name), StringComparison.OrdinalIgnoreCase))
+        bool validDestination = journal.Next.SourceId == OfficialModCatalog.SourceId ? ValidNativeReceipt(journal.Next) : journal.Next.Target == targetProfile && journal.Next.DestinationName == name + (journal.Next.Folder ? "" : IrosPackage.ArchiveExtension(journal.Next.SourceId));
+        if (journal.Schema != 1 || journal.Next.Schema != 1 || !validDestination || journal.StageName != (journal.Next.Folder ? "content" : "content" + IrosPackage.ArchiveExtension(journal.Next.SourceId)) || !Path.GetFullPath(path).Equals(JournalPath(name), StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidDataException("Unsupported journal schema, target or destination mapping.");
         }
@@ -644,7 +645,7 @@ public sealed partial class ModPackageInstaller
         {
             throw new InvalidDataException("Invalid installation destination.");
         }
-        return Path.Combine(modsRoot, source == OfficialModCatalog.SourceId ? "Memoria" : "Junction", name);
+        return Path.Combine(modsRoot, source == OfficialModCatalog.SourceId ? "Memoria" : IrosPackage.FormatFor(source).ToString(), name);
     }
 
     private string ReceiptPath(string name) => StatePath("receipts", name + ".json");
@@ -653,7 +654,7 @@ public sealed partial class ModPackageInstaller
     private static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
     private static string SettingsHash(string path) => File.Exists(path) ? TextHash(File.ReadAllText(path)) : "missing";
     private static string TextHash(string text) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
-    private static string PackageId(Receipt receipt) => receipt.Official?.RuntimePackageId ?? "Junction/" + receipt.DestinationName;
+    private static string PackageId(Receipt receipt) => receipt.Official?.RuntimePackageId ?? IrosPackage.FormatFor(receipt.SourceId) + "/" + receipt.DestinationName;
 
     private static ModPackageInstallResult Result(Receipt receipt, bool restart, bool installed, string? error = null) => new(receipt.InstallationId, PackageId(receipt), receipt.Version, restart, installed, error)
     {

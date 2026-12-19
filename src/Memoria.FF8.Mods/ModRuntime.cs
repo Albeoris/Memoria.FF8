@@ -704,6 +704,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 if (result.UsablePackageIds is not null)
                 {
                     HashSet<string> usable = new(result.UsablePackageIds.Concat(candidateLighting.PackageIds).Concat(candidateScenes3D.PackageIds).Concat(guardianForceRules.PackageIds).Concat(candidate.Files.Where(file => file.CompatibilityContract is not null).Select(file => file.PackageId)), StringComparer.OrdinalIgnoreCase);
+                    usable.UnionWith(candidate.Files.Where(file => file.Format == ModFormat.SeventhHeaven).Select(file => file.PackageId));
                     usable.UnionWith(candidate.PreparedNativeGameplayRules!.PackageIds);
                     usable.UnionWith(candidate.PreparedNativeMenuRules!.PackageIds);
                     usable.UnionWith(appearance.UsablePackageIds!);
@@ -788,7 +789,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
         }
         HashSet<string> rejected = new(result.RejectedPackageIds, StringComparer.OrdinalIgnoreCase);
         ModPackage[] packages = candidate.Packages.Where(package => rejected.Contains(package.Id)).ToArray();
-        if (packages.Length != rejected.Count || packages.Any(package => package.Status != ModEffectiveStatus.Active || package.Format == ModFormat.Junction || RequiredPackageReason(package.Id) is not null
+        if (packages.Length != rejected.Count || packages.Any(package => package.Status != ModEffectiveStatus.Active || package.Format.IsIros() || RequiredPackageReason(package.Id) is not null
             || catalog.Packages.Any(previous => previous.Status == ModEffectiveStatus.Active && previous.Id.Equals(package.Id, StringComparison.OrdinalIgnoreCase))))
         {
             return false;
@@ -967,9 +968,9 @@ public sealed partial class ModRuntime : IModService, IDisposable
         Dictionary<string, IReadOnlyDictionary<string, ModPackageInstallResult>> managed = new(ApplicationInstallation.ModPathComparer);
         foreach (ModFormat format in Enum.GetValues<ModFormat>())
         {
-            if (format == ModFormat.Junction)
+            if (format.IsIros())
             {
-                DiscoverJunction(nextAutoEnable, packages, files, notices, identities, visitedFiles, compatibilityIndex, profileAdmissions);
+                DiscoverIros(format, nextAutoEnable, packages, files, notices, identities, visitedFiles, compatibilityIndex, profileAdmissions);
                 continue;
             }
             Dictionary<string, string> packageRootsById = new(StringComparer.OrdinalIgnoreCase);
@@ -1697,7 +1698,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
             {
                 throw new IOException("The discovered package content changed. Refresh mods before changing its setting.");
             }
-            if (package.Format == ModFormat.Junction)
+            if (package.Format.IsIros())
             {
                 ValidateJunctionVersion(package.ResourceRoot, path, entry.Stamp);
             }

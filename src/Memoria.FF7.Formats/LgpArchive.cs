@@ -8,7 +8,8 @@ namespace Memoria.FF7.Formats;
 public sealed record LgpEntry(int Index, string Name, string ConflictPath, long HeaderOffset, int Length, byte Check, ushort ConflictGroup)
 {
     public string FullPath => string.IsNullOrEmpty(ConflictPath) ? Name : $"{ConflictPath}/{Name}";
-    public long DataOffset => HeaderOffset + 24;
+    public long DataOffset => HeaderOffset < 0 ? -1 : HeaderOffset + 24;
+    internal string? ReplacementPath { get; init; }
 }
 
 public sealed class LgpArchive : IDisposable
@@ -26,7 +27,7 @@ public sealed class LgpArchive : IDisposable
     {
     }
 
-    private LgpArchive(Stream source, bool leaveOpen, int maximumEntries, string? lockedPath, DirectoryCatalog? catalog)
+    private LgpArchive(Stream source, bool leaveOpen, int maximumEntries, string? lockedPath, DirectoryCatalog? catalog, LgpReplacements? replacements = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentOutOfRangeException.ThrowIfNegative(maximumEntries);
@@ -39,7 +40,7 @@ public sealed class LgpArchive : IDisposable
         this.lockedPath = lockedPath;
         try
         {
-            this.catalog = catalog ?? new DirectoryCatalog(ReadDirectory(maximumEntries));
+            this.catalog = catalog ?? new DirectoryCatalog(ReadDirectory(maximumEntries), replacements, maximumEntries);
         }
         catch
         {
@@ -53,11 +54,12 @@ public sealed class LgpArchive : IDisposable
 
     public IReadOnlyList<LgpEntry> Entries => catalog.Entries;
     public bool IsDisposed => Volatile.Read(ref disposed);
+    internal IReadOnlyDictionary<string, string>? Sidecars => catalog.Replacements?.Sidecars;
 
-    public static LgpArchive Open(string path, int maximumEntries = 1_000_000)
+    public static LgpArchive Open(string path, int maximumEntries = 1_000_000, LgpReplacements? replacements = null)
     {
         string fullPath = Path.GetFullPath(path);
-        return new LgpArchive(File.OpenRead(fullPath), false, maximumEntries, fullPath, null);
+        return new LgpArchive(File.OpenRead(fullPath), false, maximumEntries, fullPath, null, replacements);
     }
 
     /// <summary>Opens an independently owned reader within the source archive's read-locked file epoch.</summary>
@@ -72,7 +74,7 @@ public sealed class LgpArchive : IDisposable
             }
             if (!OperatingSystem.IsWindows())
             {
-                return Open(lockedPath, Entries.Count);
+                return Open(lockedPath, Entries.Count, catalog.Replacements);
             }
             FileStream reader = File.OpenRead(lockedPath);
             try
@@ -125,11 +127,19 @@ public sealed class LgpArchive : IDisposable
         return catalog.Find(fullPath.Replace('\\', '/'));
     }
 
-    private sealed class DirectoryCatalog(IReadOnlyList<LgpEntry> entries)
+    private sealed class DirectoryCatalog
     {
-        private readonly Lazy<Dictionary<string, IReadOnlyList<LgpEntry>>> byPath = new(() => IndexPaths(entries));
+        private readonly Lazy<Dictionary<string, IReadOnlyList<LgpEntry>>> byPath;
 
-        internal IReadOnlyList<LgpEntry> Entries { get; } = entries;
+        internal DirectoryCatalog(IReadOnlyList<LgpEntry> entries, LgpReplacements? replacements, int maximumEntries)
+        {
+            Replacements = replacements;
+            Entries = replacements?.Apply(entries, maximumEntries) ?? entries;
+            byPath = new(() => IndexPaths(Entries));
+        }
+
+        internal IReadOnlyList<LgpEntry> Entries { get; }
+        internal LgpReplacements? Replacements { get; }
 
         internal IReadOnlyList<LgpEntry> Find(string path) => byPath.Value.TryGetValue(path, out IReadOnlyList<LgpEntry>? matches) ? matches : NoEntries;
 
@@ -176,9 +186,8 @@ public sealed class LgpArchive : IDisposable
         lock (sync)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            source.Position = entry.DataOffset;
             byte[] data = new byte[entry.Length];
-            source.ReadExactly(data);
+            ReadBytes(entry, data);
             return data;
         }
     }
@@ -193,9 +202,24 @@ public sealed class LgpArchive : IDisposable
         lock (sync)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            source.Position = entry.DataOffset;
-            source.ReadExactly(destination);
+            ReadBytes(entry, destination);
         }
+    }
+
+    private void ReadBytes(LgpEntry entry, Span<byte> destination)
+    {
+        if (entry.ReplacementPath is { } path)
+        {
+            using FileStream file = File.OpenRead(path);
+            if (file.Length != entry.Length)
+            {
+                throw new InvalidDataException($"LGP replacement '{entry.FullPath}' changed length after selection.");
+            }
+            file.ReadExactly(destination);
+            return;
+        }
+        source.Position = entry.DataOffset;
+        source.ReadExactly(destination);
     }
 
     private void ValidateEntry(LgpEntry entry)

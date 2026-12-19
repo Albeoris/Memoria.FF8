@@ -40,6 +40,28 @@ public sealed class LauncherModFilterTests
         Assert.Equal(expected, LauncherWindow.MatchesLauncherModFilter("Audio pack", "New character voices", "Audio", search, category));
     }
     [Fact]
+    public void CatalogAndManualPackagesIdentifySeventhHeavenAcrossGameAndSourceSearches()
+    {
+        RemoteModEntry ff7 = new(SeventhHeavenCatalog.SourceId, Guid.NewGuid(), "Example", "1.0") { Links = ["iros://Url/https$example.test/file.iro"] };
+        RemoteModEntry ff8 = ff7 with { SourceId = RemoteModCatalogAdapter.SourceId };
+        ModPackage manual = new("SeventhHeaven/sample", ff7.Name, ModFormat.SeventhHeaven, null, true, ModEffectiveStatus.Active, "");
+        LauncherWindow.LauncherModRow row = new("catalog", ff7.Name, "", "Audio", null, ff7);
+        Assert.Equal("FFVII · Example", row.DisplayName);
+        foreach (string query in new[] { "ff7", "FFVII", "7th Heaven", "7th-heaven", "7H" })
+        {
+            Assert.True(LauncherWindow.MatchesLauncherModFilter(row.Name, "", row.Category, query, "Audio", ff7));
+            Assert.True(LauncherWindow.MatchesLauncherModFilter(row.Name, "", row.Category, query, "Audio", installed: manual));
+            Assert.False(LauncherWindow.MatchesLauncherModFilter(row.Name, "", row.Category, query, "Field", ff7));
+            Assert.False(LauncherWindow.MatchesLauncherModFilter(row.Name, "FFVIII", row.Category, query, null, ff8));
+        }
+        Assert.True(LauncherWindow.MatchesLauncherModFilter(row.Name, "", row.Category, "Junction VIII", null, ff8));
+        Assert.False(LauncherWindow.MatchesLauncherModFilter(row.Name, "", row.Category, "FF8", null, ff7));
+        ModLibrarySnapshot snapshot = new(0, new([ff7, ff8], null, false, false, null), [], "Remastered/en/test", false);
+        Assert.Null(LauncherWindow.LauncherModDownloadBlocker(ff7, snapshot));
+        Assert.NotNull(LauncherWindow.LauncherModDownloadBlocker(ff8, snapshot));
+    }
+
+    [Fact]
     public void CategoryCountsReflectOnlyTheProvidedTabAndSearchResults()
     {
         var categories = LauncherWindow.CreateLauncherModCategories(["Audio", "audio", "Field", ""]);

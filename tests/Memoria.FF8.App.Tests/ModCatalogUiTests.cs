@@ -857,6 +857,64 @@ public sealed class ModCatalogUiTests
     }
 
     [Fact]
+    public void InstalledSeventhHeavenPackagesCanBeFilteredByFormatAndGame()
+    {
+        ModPackage package = new("SeventhHeaven/example", "Example", ModFormat.SeventhHeaven, true, true, ModEffectiveStatus.Active, "");
+        MenuController menu = new();
+        menu.ConnectMods(new CompatibilityMods(package));
+        menu.Open("mods");
+        foreach (ModFormat format in Enum.GetValues<ModFormat>())
+        {
+            menu.Execute(new("mod-format"));
+            Assert.Equal(format == ModFormat.SeventhHeaven, menu.Entries.Any(entry => entry.Id == package.Id));
+        }
+        menu.Execute(new("mod-clear"));
+        menu.Push("mods-search");
+        foreach (char letter in "7th Heaven")
+        {
+            Assert.True(menu.EnterModSearchCharacter(letter));
+        }
+        menu.Navigate(MenuInput.Cancel);
+        Assert.Contains(menu.Entries, entry => entry.Id == package.Id);
+    }
+
+    [Fact]
+    public void SeventhHeavenAndJunctionWithTheSameIdHaveDistinctCatalogRowsAndSearchResults()
+    {
+        Library service = new();
+        RemoteModEntry ff7 = service.View.Catalog.Entries[0] with { SourceId = SeventhHeavenCatalog.SourceId };
+        RemoteModEntry ff8 = ff7 with { SourceId = RemoteModCatalogAdapter.SourceId, Description = "FFVIII" };
+        service.Publish(entries: [ff7, ff8]);
+        MenuController menu = Menu(service);
+        Assert.Equal(2, menu.Entries.Count);
+        Assert.Equal(2, menu.Entries.Select(row => row.Id).Distinct().Count());
+        menu.Push("mods-catalog-search");
+        foreach (char letter in "ffvii")
+        {
+            Assert.True(menu.EnterModSearchCharacter(letter));
+        }
+        menu.Navigate(MenuInput.Cancel);
+        MenuEntry selected = Assert.Single(menu.Entries);
+        Assert.Equal("FFVII · " + ff7.Name, selected.Label);
+        Assert.Equal(ff7.SourceId + ":" + ff7.Id, selected.Id);
+        Arrange(menu);
+        Assert.Contains(menu.CurrentScreen.Details(menu), line => line.Contains("7th Heaven", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(SeventhHeavenCatalog.SourceId, ".iro", "Mods/SeventhHeaven")]
+    [InlineData(RemoteModCatalogAdapter.SourceId, ".iroj", "Mods/Junction")]
+    public void InteractiveDownloadShowsTheSelectedGameArchiveAndFolder(string sourceId, string extension, string folder)
+    {
+        Library service = new();
+        RemoteModEntry entry = service.View.Catalog.Entries[0] with { SourceId = sourceId };
+        service.Publish(entries: [entry], jobs: [Job(Guid.NewGuid(), entry, "Provider action required") with { CanOpenDownloadPage = true }]);
+        MenuController menu = Menu(service, "mods-downloads");
+        Arrange(menu);
+        Assert.Contains(menu.CurrentScreen.Details(menu), line => line.Contains(extension + " ", StringComparison.Ordinal) && line.Contains(folder, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void SearchOwnsTextAndFiltersSavedCatalogWithoutRefresh()
     {
         Library service = new();
@@ -1248,6 +1306,10 @@ public sealed class ModCatalogUiTests
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (request.RequestUri == SeventhHeavenCatalog.QhimmFeed || request.RequestUri == SeventhHeavenCatalog.SegaFeed)
+            {
+                return new(HttpStatusCode.OK) { Content = new StringContent("<Catalog><Mods /></Catalog>") };
+            }
             if (request.RequestUri?.Host == "codeload.github.com")
             {
                 return new(HttpStatusCode.OK) { Content = new StringContent(catalog) };
@@ -1306,7 +1368,7 @@ public sealed class ModCatalogUiTests
 
     private sealed class Library : IModLibraryService
     {
-        public ModLibrarySnapshot View { get; private set; } = new(1, new(Enumerable.Range(1, 24).Select(index => new RemoteModEntry("fixture", new Guid(index, 0, 0, new byte[8]), $"Package {index:D2}", "2.4")
+        public ModLibrarySnapshot View { get; private set; } = new(1, new(Enumerable.Range(1, 24).Select(index => new RemoteModEntry(RemoteModCatalogAdapter.SourceId, new Guid(index, 0, 0, new byte[8]), $"Package {index:D2}", "2.4")
         {
             Author = $"Author {index:D2}", Category = index % 2 == 0 ? "World" : "Audio", Description = "A synthetic catalog package with a readable description and no remote artwork dependency.", Links = ["https://example.invalid/package.iroj"]
         }).ToArray(), DateTimeOffset.Parse("2026-01-01T00:00:00Z"), false, false, null), [], "Steam 2013 · English", true);

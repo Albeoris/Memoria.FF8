@@ -66,7 +66,7 @@ public sealed class ModPreviewMediaSources : IDisposable
 {
     private IResourceSource? source;
 
-    internal ModPreviewMediaSources(IResourceSource source, ModPreviewMediaInput? before, ModPreviewMediaInput after, bool video)
+    internal ModPreviewMediaSources(IResourceSource? source, ModPreviewMediaInput? before, ModPreviewMediaInput after, bool video)
     {
         this.source = source;
         Before = before;
@@ -85,7 +85,7 @@ public sealed class ModPreviewMediaSources : IDisposable
 }
 
 /// <summary>Browse a single checked package. The selected installation supplies the unmodified resources.</summary>
-public sealed class ModPreviewDocument : IDisposable
+public sealed partial class ModPreviewDocument : IDisposable
 {
     private const long MaximumSampleBytes = 64 * 1024 * 1024;
     private readonly ModCatalogSnapshot catalog;
@@ -117,6 +117,11 @@ public sealed class ModPreviewDocument : IDisposable
         HashSet<int> battleStages = [];
         foreach (ModFile file in files)
         {
+            if (file.Format == ModFormat.SeventhHeaven)
+            {
+                entries.Add(DescribeFf7File(file.RelativePath));
+                continue;
+            }
             if (FfnxTextureResolver.DescribeStagePreview(file) is { } stage)
             {
                 if (stage.IsReplacement && battleStages.Add(stage.Id))
@@ -179,7 +184,7 @@ public sealed class ModPreviewDocument : IDisposable
                 return true; // Synthetic entries have dedicated scene or gameplay presenters.
             }
             string path = file.RelativePath;
-            if (entry.IsMedia || TextureModPaths.IsImage(path) || ItemOverrideMods.IsItemDocument(file) || ModPreviewResources.DescribeGameplayPath(file) is not null)
+            if (file.Format == ModFormat.SeventhHeaven || entry.IsMedia || TextureModPaths.IsImage(path) || ItemOverrideMods.IsItemDocument(file) || ModPreviewResources.DescribeGameplayPath(file) is not null)
             {
                 return true;
             }
@@ -211,16 +216,16 @@ public sealed class ModPreviewDocument : IDisposable
         Backing = null;
     }
 
-    public static bool CanOpenInstalled(ModPackage? package) => package is { Format: ModFormat.Memoria or ModFormat.Junction or ModFormat.Demaster, IsSettingsGroup: false };
+    public static bool CanOpenInstalled(ModPackage? package) => package is { Format: ModFormat.Memoria or ModFormat.Junction or ModFormat.SeventhHeaven or ModFormat.Demaster, IsSettingsGroup: false };
 
     internal static ModPreviewDocument Open(ModPackage package, CancellationToken cancellationToken, bool useInstalledOptions = true, ModCatalogSnapshot? preferences = null)
     {
         List<ModFile> files = [];
         JunctionManifestMetadata? junction = null;
-        if (package.Format == ModFormat.Junction)
+        if (package.Format.IsIros())
         {
             string ini = Directory.Exists(package.RootDirectory) ? Path.Combine(package.RootDirectory, "mod.ini") : package.RootDirectory + ".ini";
-            JunctionModPackage imported = JunctionModImporter.OpenForDiscovery(package.ResourceRoot, useInstalledOptions ? ModConfiguration.ReadJunctionOptions(ini) : null);
+            JunctionModPackage imported = package.Format.Open(package.ResourceRoot, useInstalledOptions ? ModConfiguration.ReadJunctionOptions(ini) : null);
             junction = imported.Manifest;
             package = package with { JunctionMetadata = junction };
             bool folder = Directory.Exists(package.ResourceRoot);
@@ -330,6 +335,10 @@ public sealed class ModPreviewDocument : IDisposable
             return new(new(detail.Before), new(detail.After));
         }
         files.TryGetValue(entry.SourcePath ?? entry.Id, out ModFile? file);
+        if (file?.Format == ModFormat.SeventhHeaven)
+        {
+            return CompareFf7(file, profile, cancellationToken);
+        }
         if (ModPreviewResources.CompareGameplay(catalog, entry, file, profile, cancellationToken) is { } gameplay)
         {
             return gameplay;
@@ -461,6 +470,13 @@ public sealed class ModPreviewDocument : IDisposable
     {
         token.ThrowIfCancellationRequested();
         string name = Path.GetFileName(file.RelativePath);
+        if (file.Format == ModFormat.SeventhHeaven)
+        {
+            using Stream? original = OpenFf7Original(profile, file);
+            ModPreviewMediaInput? before = original is FileStream media ? new(Path.GetFileName(media.Name), media.Name) : null;
+            ModPreviewMediaInput after = new(name, file.AbsolutePath, file.ReadBytes) { CopyTo = file.CopyTo, Segment = file.ResolveFileSegment() };
+            return new(null, before, after, video);
+        }
         string stem = Path.GetFileNameWithoutExtension(name);
         IResourceSource source = GameDataSourceFactory.Open(profile.GameDirectory, profile.ModelSourceDirectory, profile.Language);
         try

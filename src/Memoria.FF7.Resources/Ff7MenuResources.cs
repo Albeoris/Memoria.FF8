@@ -5,25 +5,28 @@ namespace Memoria.FF7.Resources;
 public sealed record Ff7MenuResources(IReadOnlyDictionary<string, PcTexture> Textures)
 {
     private static readonly string[] PortraitNames = ["cloud.tex", "barre.tex", "tifa.tex", "earith.tex", "red.tex", "yufi.tex", "ketc.tex", "bins.tex", "cido.tex", "pcloud.tex", "pcefi.tex"];
+    private static readonly string[] PortraitTextures = [.. PortraitNames, "choco.tex"];
 
     public PcTexture GetPortrait(int characterId)
     {
-        ValidatePortraitId(characterId);
-        string name = PortraitNames[characterId];
+        string name = PortraitName(characterId);
         return Textures.TryGetValue(name, out PcTexture? texture) ? texture : throw MissingPortrait(name);
     }
 
-    internal static void ValidatePortraitId(int characterId)
+    internal static string PortraitName(int characterId)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(characterId);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(characterId, PortraitNames.Length);
+        return PortraitNames[characterId];
     }
 
-    internal static Lazy<Ff7MenuPortrait>[] PreparePortraits(Ff7Installation installation)
+    internal static bool IsPortraitTexture(string name) => PortraitTextures.Contains(name, StringComparer.OrdinalIgnoreCase);
+
+    internal static IReadOnlyDictionary<string, Lazy<Ff7MenuPortrait>> PreparePortraits(Ff7Installation installation)
     {
         // A single archive selection keeps the portrait set consistent if the file is replaced.
-        Dictionary<string, byte[]> source = LoadTextures(installation, portraitsOnly: true, static bytes => bytes);
-        return PortraitNames.Select(name => PreparePortrait(name, source.GetValueOrDefault(name))).ToArray();
+        Dictionary<string, byte[]> source = LoadTextures(installation, PortraitTextures, static bytes => bytes);
+        return PortraitTextures.ToDictionary(name => name, name => PreparePortrait(name, source.GetValueOrDefault(name)), StringComparer.OrdinalIgnoreCase);
     }
 
     private static Lazy<Ff7MenuPortrait> PreparePortrait(string name, byte[]? bytes) => new(() => Ff7MenuPortrait.Decode(PcTexture.Read(bytes ?? throw MissingPortrait(name))));
@@ -47,17 +50,17 @@ public sealed record Ff7MenuResources(IReadOnlyDictionary<string, PcTexture> Tex
 
     private static Ff7MenuResources Load(Ff7Installation installation, bool portraitsOnly)
     {
-        Dictionary<string, PcTexture> textures = LoadTextures(installation, portraitsOnly, static bytes => PcTexture.Read(bytes));
+        Dictionary<string, PcTexture> textures = LoadTextures(installation, portraitsOnly ? PortraitNames : null, static bytes => PcTexture.Read(bytes));
         return new Ff7MenuResources(new System.Collections.ObjectModel.ReadOnlyDictionary<string, PcTexture>(textures));
     }
 
-    private static Dictionary<string, T> LoadTextures<T>(Ff7Installation installation, bool portraitsOnly, Func<byte[], T> select)
+    private static Dictionary<string, T> LoadTextures<T>(Ff7Installation installation, string[]? names, Func<byte[], T> select)
     {
-        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MenuArchive).Path);
+        using LgpArchive archive = installation.OpenArchive(Ff7ResourceRole.MenuArchive);
         Dictionary<string, T> textures = new(StringComparer.OrdinalIgnoreCase);
         foreach (LgpEntry entry in archive.Entries)
         {
-            if (!entry.Name.EndsWith(".tex", StringComparison.OrdinalIgnoreCase) || portraitsOnly && !PortraitNames.Contains(entry.FullPath, StringComparer.OrdinalIgnoreCase))
+            if (!entry.Name.EndsWith(".tex", StringComparison.OrdinalIgnoreCase) || names is not null && !names.Contains(entry.FullPath, StringComparer.OrdinalIgnoreCase))
             {
                 continue;
             }

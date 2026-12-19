@@ -10,7 +10,7 @@ internal static partial class ModDownloadTransport
 
     public static (Uri Uri, bool Drive) DecodeLink(string link)
     {
-        string value = link.StartsWith("iroj://", StringComparison.Ordinal) ? link[7..] : link;
+        string value = link.StartsWith("iroj://", StringComparison.OrdinalIgnoreCase) || link.StartsWith("iros://", StringComparison.OrdinalIgnoreCase) ? link[7..] : link;
         int separator = value.IndexOf('/');
         if (separator < 0)
         {
@@ -18,17 +18,22 @@ internal static partial class ModDownloadTransport
         }
         string kind = value[..separator];
         value = value[(separator + 1)..];
-        int dollar = value.IndexOf('$');
-        if (dollar >= 0)
+        if (value.StartsWith("https$", StringComparison.OrdinalIgnoreCase) || value.StartsWith("http$", StringComparison.OrdinalIgnoreCase))
         {
+            int dollar = value.IndexOf('$');
             value = value[..dollar] + "://" + value[(dollar + 1)..];
         }
-        if (kind == "GDrive")
+        if (kind == "GDrive" && value.Length > 0)
         {
             return (new Uri("https://drive.google.com/uc?export=download&id=" + Uri.EscapeDataString(value)), true);
         }
         if (kind == "Url" && Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) && uri.Scheme is "https" or "http" && string.IsNullOrEmpty(uri.UserInfo))
         {
+            // Older 7th Heaven subscriptions still publish HTTP links to their HTTPS file hosts.
+            if (uri.Scheme == "http" && uri.IsDefaultPort && uri.Host.EndsWith(".7thheaven.rocks", StringComparison.OrdinalIgnoreCase))
+            {
+                uri = new UriBuilder(uri) { Scheme = "https", Port = -1 }.Uri;
+            }
             return (uri, false);
         }
         throw new NotSupportedException("The download provider is unsupported.");

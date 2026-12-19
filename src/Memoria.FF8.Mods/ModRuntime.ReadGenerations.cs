@@ -279,7 +279,7 @@ public sealed partial class ModRuntime
             {
                 continue;
             }
-            IEnumerable<string> packages = format == nameof(ModFormat.Junction) ? EnumerateJunctionRoots(directory) : Directory.EnumerateDirectories(directory);
+            IEnumerable<string> packages = format is nameof(ModFormat.Junction) or nameof(ModFormat.SeventhHeaven) ? EnumerateIrosRoots(directory, Enum.Parse<ModFormat>(format)) : Directory.EnumerateDirectories(directory);
             foreach (string package in packages)
             {
                 yield return package;

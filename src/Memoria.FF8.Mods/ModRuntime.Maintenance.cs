@@ -129,7 +129,7 @@ public sealed partial class ModRuntime
         return installed.Where(candidate => !ApplicationInstallation.ModPathComparer.Equals(candidate.RootDirectory, package.RootDirectory) &&
             (native is not null && (candidate.Descriptor?.Dependencies.Contains(native, StringComparer.OrdinalIgnoreCase) == true ||
                 candidate.Official?.Dependencies?.Any(dependency => dependency.Id.Equals(native, StringComparison.OrdinalIgnoreCase)) == true) ||
-             junction is Guid id && candidate.JunctionMetadata?.RequiredMods.Contains(id) == true))
+             junction is Guid id && candidate.Format == package.Format && candidate.JunctionMetadata?.RequiredMods.Contains(id) == true))
             .Select(candidate => candidate.Name).Distinct(StringComparer.OrdinalIgnoreCase);
     }
 

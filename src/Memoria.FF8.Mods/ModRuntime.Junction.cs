@@ -4,31 +4,41 @@ public sealed partial class ModRuntime
 {
     private static string ConfigurationPath(string root, ModFormat format)
     {
-        return format == ModFormat.Junction && root.EndsWith(".iroj", StringComparison.OrdinalIgnoreCase) ? root + ".ini" : Path.Combine(root, "mod.ini");
+        return format.IsIros() && root.EndsWith(format.ArchiveExtension(), StringComparison.OrdinalIgnoreCase) ? root + ".ini" : Path.Combine(root, "mod.ini");
     }
 
-    private void DiscoverJunction(bool nextAutoEnable, List<ModPackage> packages, List<ModFile> files, List<ModDiagnostic> notices, CatalogIdentity identities, HashSet<ModFileKey> visitedFiles, CompatibilityCatalogSnapshot compatibilityIndex, Dictionary<string, InstalledCompatibility[]> profileAdmissions)
+    internal ModCatalogSnapshot ReadSeventhHeaven()
+    {
+        bool auto = ModConfiguration.ReadBoolean(Path.Combine(preferenceRoot, "mods.ini"), "auto_enable_new_mods") ?? true;
+        List<ModPackage> packages = [];
+        List<ModFile> files = [];
+        List<ModDiagnostic> diagnostics = [];
+        DiscoverIros(ModFormat.SeventhHeaven, auto, packages, files, diagnostics, new CatalogIdentity(), [], new CompatibilityCatalogSnapshot(0, [], null), []);
+        return new ModCatalogSnapshot(0, packages, files, diagnostics);
+    }
+
+    private void DiscoverIros(ModFormat format, bool nextAutoEnable, List<ModPackage> packages, List<ModFile> files, List<ModDiagnostic> notices, CatalogIdentity identities, HashSet<ModFileKey> visitedFiles, CompatibilityCatalogSnapshot compatibilityIndex, Dictionary<string, InstalledCompatibility[]> profileAdmissions)
     {
         HashSet<string> packageIds = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, Func<JunctionHextAnalysis, string, JunctionManifestMetadata>> reviewedResolvers = new(StringComparer.OrdinalIgnoreCase);
         IEnumerable<(string ModRoot, string Root, string Name)> roots = ModsDirectories.SelectMany(modRoot =>
         {
-            string directory = Path.Combine(modRoot, "Junction");
-            return Directory.Exists(directory) ? EnumerateJunctionRoots(directory).Select(path => (modRoot, Root: path, Name: Path.GetRelativePath(directory, path).Replace('\\', '/'))) : [];
+            string directory = Path.Combine(modRoot, format.ToString());
+            return Directory.Exists(directory) ? EnumerateIrosRoots(directory, format).Select(path => (modRoot, Root: path, Name: Path.GetRelativePath(directory, path).Replace('\\', '/'))) : [];
         }).OrderBy(package => package.Name, StringComparer.OrdinalIgnoreCase);
         foreach ((string modRoot, string root, string relativeName) in roots)
         {
             string name = Path.GetFileName(root);
-            string id = $"Junction/{relativeName}";
+            string id = $"{format}/{relativeName}";
             if (junctionPackageAllowed is not null && !junctionPackageAllowed(root))
             {
                 identities.Add($"resource-lease-denied\0{root}");
-                notices.Add(new("package-resource-lease", "This managed Junction package is unavailable because its backing directory could not be leased safely.", id));
+                notices.Add(new("package-resource-lease", "This managed package is unavailable because its backing directory could not be leased safely.", id));
                 continue;
             }
             if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
             {
-                notices.Add(new("package-link-rejected", "Junction package roots must not be links.", id));
+                notices.Add(new("package-link-rejected", "Package roots must not be links.", id));
                 continue;
             }
             if (!packageIds.Add(id))
@@ -39,9 +49,9 @@ public sealed partial class ModRuntime
             }
             string resourceRoot = ResolveResourceRoot(modRoot, root, id, notices);
             (string ModsRoot, string Revision)? directBacking = null;
-            bool? explicitEnabled = ModConfiguration.ReadBoolean(ConfigurationPath(root, ModFormat.Junction), "enabled");
+            bool? explicitEnabled = ModConfiguration.ReadBoolean(ConfigurationPath(root, format), "enabled");
             bool requested = explicitEnabled ?? nextAutoEnable;
-            bool compatible = isCompatible(ModFormat.Junction);
+            bool compatible = isCompatible(format);
             identities.Add($"{id}\0{resourceRoot}\0{explicitEnabled}\0{requested}\0{compatible}");
             ModEffectiveStatus status = !compatible ? ModEffectiveStatus.IncompatibleEdition : !requested ? ModEffectiveStatus.Disabled : ModEffectiveStatus.Active;
             JunctionManifestMetadata? manifestMetadata = null;
@@ -57,25 +67,25 @@ public sealed partial class ModRuntime
                 string metadataPath = isFolder ? Directory.EnumerateFiles(resourceRoot).FirstOrDefault(path => Path.GetFileName(path).Equals("mod.xml", StringComparison.OrdinalIgnoreCase)) ?? Path.Combine(resourceRoot, "mod.xml") : resourceRoot;
                 FileInfo metadata = new(metadataPath);
                 FileStamp metadataStamp = new(metadata.Length, metadata.LastWriteTimeUtc.Ticks);
-                IReadOnlyDictionary<string, int> optionOverrides = ModConfiguration.ReadJunctionOptions(ConfigurationPath(root, ModFormat.Junction));
+                IReadOnlyDictionary<string, int> optionOverrides = ModConfiguration.ReadJunctionOptions(ConfigurationPath(root, format));
                 foreach ((string option, int value) in optionOverrides.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
                 {
                     identities.Add($"{id}\0option.{option}\0{value}");
                 }
-                JunctionModPackage imported = JunctionModImporter.OpenForDiscovery(resourceRoot, optionOverrides);
+                JunctionModPackage imported = format.Open(resourceRoot, optionOverrides);
                 ValidateJunctionVersion(resourceRoot, metadataPath, metadataStamp);
                 name = imported.Name;
-                manifestMetadata = imported.Manifest;
+                manifestMetadata = format == ModFormat.SeventhHeaven ? ModPackageInstaller.ResolveSeventhHeavenMetadata(modRoot, root, imported.Manifest) : imported.Manifest;
                 hextDocuments = imported.HextDocuments;
                 localHext = imported.HextAnalysis;
-                if (archive is not null && manifestMetadata.Id is not null
+                if (format == ModFormat.Junction && archive is not null && manifestMetadata.Id is not null
                     && (manifestMetadata.RequiresProfileAdmission || manifestMetadata.RequiredMods.Count > 0
                         || compatibilityIndex.Components.Any(release => release.ProfileAdmission is not null && release.Parent.Id == manifestMetadata.Id)))
                 {
                     parentArchiveSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(archive));
                     ValidateJunctionVersion(resourceRoot, metadataPath, metadataStamp);
                     identities.Add($"junction-profile\0{id}\0{parentArchiveSha256}");
-                    ModPackage candidate = new(id, name, ModFormat.Junction, explicitEnabled, requested, status, root)
+                    ModPackage candidate = new(id, name, format, explicitEnabled, requested, status, root)
                     {
                         JunctionMetadata = manifestMetadata,
                         JunctionHextDocuments = hextDocuments,
@@ -88,7 +98,7 @@ public sealed partial class ModRuntime
                         profileAdmissions.Add(id, admissions);
                     }
                 }
-                if (!compatible && CanConsiderCompatibilityDestination(manifestMetadata, hextDocuments, id, name, root))
+                if (format == ModFormat.Junction && !compatible && CanConsiderCompatibilityDestination(manifestMetadata, hextDocuments, id, name, root))
                 {
                     compatible = true;
                     status = requested ? ModEffectiveStatus.Active : ModEffectiveStatus.Disabled;
@@ -97,7 +107,7 @@ public sealed partial class ModRuntime
                 {
                     reviewedResolvers.Add(id, imported.ResolveReviewed);
                 }
-                if (explicitEnabled is null && LanguagePackages.IsLanguage(new ModPackage(id, name, ModFormat.Junction, null, requested, status, root) { JunctionMetadata = manifestMetadata }))
+                if (format == ModFormat.Junction && explicitEnabled is null && LanguagePackages.IsLanguage(new ModPackage(id, name, format, null, requested, status, root) { JunctionMetadata = manifestMetadata }))
                 {
                     requested = false;
                     if (status == ModEffectiveStatus.Active)
@@ -152,7 +162,7 @@ public sealed partial class ModRuntime
                             Copy(destination);
                             return destination.ToArray();
                         }
-                        previous = new(stamp, new ModFile(id, ModFormat.Junction, replacement.RelativePath, ++fileRevision, Read, Copy, ResolveSegment));
+                        previous = new(stamp, new ModFile(id, format, replacement.RelativePath, ++fileRevision, Read, Copy, ResolveSegment));
                         fileEntries[key] = previous;
                     }
                     identities.AddFile(previous.File.Revision);
@@ -174,7 +184,7 @@ public sealed partial class ModRuntime
                 notices.Add(new("junction-import-failed", exception.Message, id));
                 identities.Add(exception.Message);
             }
-            packages.Add(new(id, name, ModFormat.Junction, explicitEnabled, requested, status, root)
+            packages.Add(new(id, name, format, explicitEnabled, requested, status, root)
             {
                 BackingPath = resourceRoot == root ? null : resourceRoot,
                 DirectBacking = directBacking,
@@ -185,8 +195,11 @@ public sealed partial class ModRuntime
                 JunctionHextLocalIndeterminateProfiles = localHext?.IndeterminateProfiles ?? System.Collections.Frozen.FrozenSet<string>.Empty
             });
         }
-        ApplyJunctionRelationships(packages, files, notices, profileAdmissions);
-        ApplyJunctionHextAnalysis(packages, notices, reviewedResolvers);
+        ApplyIrosRelationships(format, packages, files, notices, profileAdmissions);
+        if (format == ModFormat.Junction)
+        {
+            ApplyJunctionHextAnalysis(packages, notices, reviewedResolvers);
+        }
     }
 
     private static void ApplyJunctionHextAnalysis(List<ModPackage> packages, List<ModDiagnostic> notices, Dictionary<string, Func<JunctionHextAnalysis, string, JunctionManifestMetadata>> reviewedResolvers)
@@ -229,13 +242,13 @@ public sealed partial class ModRuntime
         }
     }
 
-    private static IEnumerable<string> EnumerateJunctionRoots(string directory)
+    private static IEnumerable<string> EnumerateIrosRoots(string directory, ModFormat format)
     {
         foreach (string path in Directory.EnumerateFileSystemEntries(directory).OrderBy(path => Path.GetFileName(path), PathOrder))
         {
             if (!Directory.Exists(path))
             {
-                if (path.EndsWith(".iroj", StringComparison.OrdinalIgnoreCase))
+                if (path.EndsWith(format.ArchiveExtension(), StringComparison.OrdinalIgnoreCase))
                 {
                     yield return path;
                 }
@@ -254,7 +267,7 @@ public sealed partial class ModRuntime
                 }
                 if (files is not null && !files.Any(file => Path.GetFileName(file).Equals("mod.xml", StringComparison.OrdinalIgnoreCase)))
                 {
-                    foreach (string archive in files.Where(file => file.EndsWith(".iroj", StringComparison.OrdinalIgnoreCase)).OrderBy(file => Path.GetFileName(file), PathOrder))
+                    foreach (string archive in files.Where(file => file.EndsWith(format.ArchiveExtension(), StringComparison.OrdinalIgnoreCase)).OrderBy(file => Path.GetFileName(file), PathOrder))
                     {
                         yield return archive;
                     }
@@ -265,9 +278,9 @@ public sealed partial class ModRuntime
         }
     }
 
-    private static void ApplyJunctionRelationships(List<ModPackage> packages, List<ModFile> files, List<ModDiagnostic> notices, IReadOnlyDictionary<string, InstalledCompatibility[]> profileAdmissions)
+    private static void ApplyIrosRelationships(ModFormat format, List<ModPackage> packages, List<ModFile> files, List<ModDiagnostic> notices, IReadOnlyDictionary<string, InstalledCompatibility[]> profileAdmissions)
     {
-        List<ModPackage> junction = packages.Where(package => package.Format == ModFormat.Junction).ToList();
+        List<ModPackage> junction = packages.Where(package => package.Format == format).ToList();
         Dictionary<Guid, ModPackage[]> identities = junction.Where(package => package.JunctionMetadata?.Id is not null).GroupBy(package => package.JunctionMetadata!.Id!.Value).ToDictionary(group => group.Key, group => group.ToArray());
         HashSet<string> rejected = new(StringComparer.OrdinalIgnoreCase);
         bool IsActive(ModPackage package)
@@ -309,7 +322,7 @@ public sealed partial class ModRuntime
                         if (problem is not null)
                         {
                             rejected.Add(package.Id);
-                            notices.Add(new(substituted ? "junction-dependency-replacement-conflict" : "junction-dependency-" + problem, $"Required Junction mod {required} is {problem}.", package.Id));
+                            notices.Add(new(substituted ? "junction-dependency-replacement-conflict" : "junction-dependency-" + problem, $"Required mod {required} is {problem}.", package.Id));
                             changed = true;
                             break;
                         }
@@ -415,17 +428,17 @@ public sealed partial class ModRuntime
         ordered.AddRange(junction.Where(package => !IsActive(package)).Select(package => rejected.Contains(package.Id)
             ? package with { Status = invalidOrder.Contains(package.Id) ? ModEffectiveStatus.ReloadFailure : ModEffectiveStatus.JunctionCompatibilityBlocked }
             : package));
-        int insertion = packages.FindIndex(package => package.Format == ModFormat.Junction);
+        int insertion = packages.FindIndex(package => package.Format == format);
         if (insertion >= 0)
         {
-            packages.RemoveAll(package => package.Format == ModFormat.Junction);
+            packages.RemoveAll(package => package.Format == format);
             packages.InsertRange(insertion, ordered);
         }
-        ModFile[] original = files.Where(file => file.Format == ModFormat.Junction && !rejected.Contains(file.PackageId)).ToArray();
-        int fileInsertion = files.FindIndex(file => file.Format == ModFormat.Junction);
+        ModFile[] original = files.Where(file => file.Format == format && !rejected.Contains(file.PackageId)).ToArray();
+        int fileInsertion = files.FindIndex(file => file.Format == format);
         if (fileInsertion >= 0)
         {
-            files.RemoveAll(file => file.Format == ModFormat.Junction);
+            files.RemoveAll(file => file.Format == format);
             files.InsertRange(fileInsertion, ordered.SelectMany(package => original.Where(file => file.PackageId.Equals(package.Id, StringComparison.OrdinalIgnoreCase))));
         }
     }
@@ -438,12 +451,12 @@ public sealed partial class ModRuntime
         }
         else if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
         {
-            throw new IOException($"Junction archive became a link: {root}.");
+            throw new IOException($"Archive became a link: {root}.");
         }
         FileInfo info = new(path);
         if (!info.Exists || new FileStamp(info.Length, info.LastWriteTimeUtc.Ticks) != expected)
         {
-            throw new IOException($"Junction content changed during preparation: {path}.");
+            throw new IOException($"Package content changed during preparation: {path}.");
         }
     }
 }

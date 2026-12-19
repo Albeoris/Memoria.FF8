@@ -23,7 +23,7 @@ public sealed partial class MenuController
     private int modWheelDelta;
     private Task? localModDeletion;
     private static readonly string[] ModFilters = ["All mods", "Enabled in settings", "Disabled in settings", "Needs attention"];
-    private static readonly string[] ModFormats = ["All formats", "Tonberry", "Demaster", "Junction", "Memoria"];
+    private static readonly ModFormat[] ModFormats = Enum.GetValues<ModFormat>();
     private IEnumerable<ModPackageView> OrdinaryModViews => (modService?.View.Packages ?? []).Where(view => !IsInstalledLanguage(view.Package));
     private IEnumerable<ModPackage> OrdinaryInstalledMods => (modService?.InstalledPackages ?? []).Where(package => !IsInstalledLanguage(package));
     private bool IsInstalledLanguage(ModPackage package) => LanguagePackages.IsLanguage(package, modLibrarySnapshot?.LanguageEntries ?? []);
@@ -216,7 +216,7 @@ public sealed partial class MenuController
 
     private RemoteModEntry? InstalledCatalogEntry(ModPackage package)
     {
-        return OwnedCatalogEntry(package) ?? OrdinaryCatalogEntries.FirstOrDefault(entry => entry.Official is { } official ? MatchesOfficialComponent(package, official) : package.JunctionMetadata?.Id == entry.Id);
+        return OwnedCatalogEntry(package) ?? OrdinaryCatalogEntries.FirstOrDefault(entry => entry.Official is { } official ? MatchesOfficialComponent(package, official) : package.MatchesCatalogEntry(entry));
     }
 
     private bool HasModReview => modService!.View.Diagnostics.Any(diagnostic => diagnostic.Code == "Memoria.GuardianForceReview");
@@ -446,7 +446,7 @@ public sealed partial class MenuController
         {
             details.Add(author);
         }
-        details.Add(view.Package.Format.ToString());
+        details.Add(ModCatalogSource.FormatLabel(view.Package.Format));
         if (view.NeedsAttention || view.PresentationKind != ModPackagePresentationKind.Basic || view.Package.RequestedEnabled != (view.CommittedStatus == ModEffectiveStatus.Active))
         {
             details.Add(FormatSystemText("ui.moddetails.details.in.use.template", "In use: {0}", ModStatusText(view)));
@@ -540,7 +540,7 @@ public sealed partial class MenuController
                 RestoreModSelection(true);
                 return true;
             case "mod-format":
-                modFormat = (modFormat + 1) % ModFormats.Length;
+                modFormat = (modFormat + 1) % (ModFormats.Length + 1);
                 RestoreModSelection(true);
                 return true;
             case "mod-workshop-project":

@@ -40,18 +40,8 @@ public sealed class Ff7EndingCredits
     public static Ff7EndingCredits Load(Ff7Installation installation)
     {
         ArgumentNullException.ThrowIfNull(installation);
-        string archiveName = installation.Language switch
-        {
-            "en" => "cr_us.lgp",
-            "de" => "cr_gm.lgp",
-            "es" => "cr_sp.lgp",
-            "fr" => "cr_fr.lgp",
-            "ja" => "cr_as.lgp",
-            _ => throw new NotSupportedException($"The native credit roll does not support language '{installation.Language}'.")
-        };
-
         int[] glyphWidths = Ff7PcExecutableData.ReadEndingCreditGlyphWidths(installation);
-        using LgpArchive archive = LgpArchive.Open(Path.Combine(installation.DataDirectory, "cd", archiveName));
+        using LgpArchive archive = installation.OpenArchive("cr");
         Ff7EndingCreditRow[] rows = ReadRows(ReadMember("people.bin"), glyphWidths);
         string[] fontNames = ["font.tex", "font_ub.tex", "font_ua.tex", "font_s.tex"];
         PcTexture[] fonts = fontNames.Select(name => PcTexture.Read(ReadMember(name))).ToArray();

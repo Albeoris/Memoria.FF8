@@ -42,15 +42,15 @@ public enum Ff7ResourceRole
 
 public sealed record Ff7ResourceLocation(Ff7ResourceRole Role, string Path);
 
-public sealed class Ff7Installation
+public sealed partial class Ff7Installation
 {
     private static readonly string[] OfficialLanguages = ["en", "fr", "de", "es", "ja"];
     private readonly string? resourceCompatibilityIdentity;
     private readonly Lazy<Ff7PcExecutableImage> pcExecutableImage;
     private readonly Lazy<Ff7KernelTextCatalog> kernelText;
-    private readonly Lazy<Lazy<Ff7MenuPortrait>[]> menuPortraits;
+    private readonly Lazy<IReadOnlyDictionary<string, Lazy<Ff7MenuPortrait>>> menuPortraits;
 
-    private Ff7Installation(string root, string data, string language, Ff7InstallationLayout layout, Ff7InstallationProfile profile, List<Ff7ResourceLocation> resources)
+    private Ff7Installation(string root, string data, string language, Ff7InstallationLayout layout, Ff7InstallationProfile profile, IReadOnlyList<Ff7ResourceLocation> resources, Replacements? replacements = null)
     {
         RootDirectory = root;
         DataDirectory = data;
@@ -64,7 +64,9 @@ public sealed class Ff7Installation
             Ff7InstallationProfile.Steam2013English => "ClassicPc",
             _ => null
         };
-        Resources = resources.AsReadOnly();
+        installedResources = resources;
+        this.replacements = replacements;
+        Resources = replacements is null ? resources : Array.AsReadOnly(resources.Select(SelectResource).ToArray());
         pcExecutableImage = new(() => Ff7PcExecutableImage.Load(RootDirectory, Profile));
         kernelText = new(() => new(GetRequired(Ff7ResourceRole.Kernel2).Path, Language));
         menuPortraits = new(() => Ff7MenuResources.PreparePortraits(this));
@@ -109,11 +111,18 @@ public sealed class Ff7Installation
         }
     }
 
-    /// <summary>Returns the original portrait pixels from this installation's menu resource generation.</summary>
-    public Ff7MenuPortrait GetMenuPortrait(int characterId)
+    /// <summary>Returns the selected portrait for a playable character.</summary>
+    public Ff7MenuPortrait GetMenuPortrait(int characterId) => GetMenuPortrait(Ff7MenuResources.PortraitName(characterId));
+
+    /// <summary>Returns a portrait by its menu TEX member name, including the non-character Chocobo portrait.</summary>
+    public Ff7MenuPortrait GetMenuPortrait(string memberName)
     {
-        Ff7MenuResources.ValidatePortraitId(characterId);
-        return menuPortraits.Value[characterId].Value;
+        ArgumentException.ThrowIfNullOrWhiteSpace(memberName);
+        if (!Ff7MenuResources.IsPortraitTexture(memberName))
+        {
+            throw new ArgumentException($"FFVII menu member '{memberName}' is not a portrait.", nameof(memberName));
+        }
+        return replacements?.Portraits.GetValueOrDefault(memberName)?.Value ?? menuPortraits.Value[memberName].Value;
     }
 
     public Ff7ResourceLocation GetRequired(Ff7ResourceRole role)
@@ -162,15 +171,10 @@ public sealed class Ff7Installation
 
     private static Ff7Installation DiscoverResources(string fullRoot, string language)
     {
-        (string field, string menu, string world) = language switch
+        if (!OfficialLanguages.Contains(language))
         {
-            "en" => ("flevel.lgp", "menu_us.lgp", "world_us.lgp"),
-            "de" => ("gflevel.lgp", "menu_gm.lgp", "world_gm.lgp"),
-            "fr" => ("fflevel.lgp", "menu_fr.lgp", "world_fr.lgp"),
-            "es" => ("sflevel.lgp", "menu_sp.lgp", "world_sp.lgp"),
-            "ja" => ("jfleve.lgp", "menu_ja.lgp", "world_ja.lgp"),
-            _ => throw new NotSupportedException($"FF7 resource language '{language}' is unsupported.")
-        };
+            throw new NotSupportedException($"FF7 resource language '{language}' is unsupported.");
+        }
         string nested = Path.Combine(fullRoot, "ff7", "workingdir", "data");
         Ff7InstallationLayout layout = Directory.Exists(nested) ? Ff7InstallationLayout.SteamWorkingDirectory : Ff7InstallationLayout.ClassicPc;
         Ff7InstallationProfile profile = Ff7InstallationProfile.UnverifiedClassicPc;
@@ -184,18 +188,18 @@ public sealed class Ff7Installation
         }
         string data = layout == Ff7InstallationLayout.SteamWorkingDirectory ? nested : Path.Combine(fullRoot, "data");
         List<Ff7ResourceLocation> resources = new();
-        AddFile(Ff7ResourceRole.FieldArchive, "field", field);
-        AddFile(Ff7ResourceRole.CharacterArchive, "field", "char.lgp");
-        AddFile(Ff7ResourceRole.BattleArchive, "battle", "battle.lgp");
-        AddFile(Ff7ResourceRole.MagicArchive, "battle", "magic.lgp");
+        AddArchive(Ff7ResourceRole.FieldArchive);
+        AddArchive(Ff7ResourceRole.CharacterArchive);
+        AddArchive(Ff7ResourceRole.BattleArchive);
+        AddArchive(Ff7ResourceRole.MagicArchive);
         AddFile(Ff7ResourceRole.BattleShadow, "battle", "kage.dat");
-        AddFile(Ff7ResourceRole.WorldArchive, "wm", world);
+        AddArchive(Ff7ResourceRole.WorldArchive);
         AddFile(Ff7ResourceRole.WorldMap0, "wm", profile == Ff7InstallationProfile.Steam2013English ? "WM0.MAP" : "wm0.map");
         AddFile(Ff7ResourceRole.WorldMap2, "wm", profile == Ff7InstallationProfile.Steam2013English ? "WM2.MAP" : "wm2.map");
         AddFile(Ff7ResourceRole.WorldMap3, "wm", profile == Ff7InstallationProfile.Steam2013English ? "WM3.MAP" : "wm3.map");
-        AddFile(Ff7ResourceRole.MenuArchive, "menu", menu);
-        AddFile(Ff7ResourceRole.MovieCameraArchive, "cd", "moviecam.lgp");
-        AddFile(Ff7ResourceRole.MidiArchive, "midi", "midi.lgp");
+        AddArchive(Ff7ResourceRole.MenuArchive);
+        AddArchive(Ff7ResourceRole.MovieCameraArchive);
+        AddArchive(Ff7ResourceRole.MidiArchive);
         string localized = Path.Combine(data, $"lang-{language}");
         AddLocalized(Ff7ResourceRole.Kernel, "kernel", profile == Ff7InstallationProfile.Steam2013English ? "KERNEL.BIN" : "kernel.bin");
         AddLocalized(Ff7ResourceRole.Kernel2, "kernel", "kernel2.bin");
@@ -208,7 +212,13 @@ public sealed class Ff7Installation
         AddFile(Ff7ResourceRole.SoundIndex, "sound", "audio.fmt");
         AddDirectory(Ff7ResourceRole.Movies, Path.Combine(data, "movies"));
         AddDirectory(Ff7ResourceRole.Music, profile != Ff7InstallationProfile.UnverifiedClassicPc || Directory.Exists(Path.Combine(data, "music_ogg")) ? Path.Combine(data, "music_ogg") : Path.Combine(data, "music"));
-        return new(fullRoot, data, language, layout, profile, resources);
+        return new(fullRoot, data, language, layout, profile, resources.AsReadOnly());
+
+        void AddArchive(Ff7ResourceRole role)
+        {
+            ArchiveInfo archive = ArchivesByRole[role];
+            AddFile(role, archive.Directory, archive.Name(language) + ".lgp");
+        }
 
         void AddFile(Ff7ResourceRole role, string directory, string name)
         {

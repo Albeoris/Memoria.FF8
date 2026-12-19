@@ -16,7 +16,7 @@ internal sealed class CrossoverCardArtwork : IDisposable
 
     public CrossoverCardArtwork(Ff7Installation installation)
     {
-        archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
+        archive = installation.OpenArchive(Ff7ResourceRole.BattleArchive);
     }
 
     public PixelImage? Read(CrossoverCardKey key)

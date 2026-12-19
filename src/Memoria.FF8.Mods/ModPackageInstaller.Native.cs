@@ -278,7 +278,7 @@ public sealed partial class ModPackageInstaller
     {
         if (entry.SourceId != OfficialModCatalog.SourceId)
         {
-            return junctionSupported ? null : "Junction downloads require Classic English game data.";
+            return junctionSupported || entry.SourceId == SeventhHeavenCatalog.SourceId ? null : "Junction downloads require Classic English game data.";
         }
         if (entry.Official is not { } component)
         {

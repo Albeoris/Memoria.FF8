@@ -62,8 +62,8 @@ public sealed class FieldCharacterCatalog
     public static FieldCharacterCatalog Discover(Ff7Installation installation, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(installation);
-        using LgpArchive fields = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.FieldArchive).Path);
-        using LgpArchive characters = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
+        using LgpArchive fields = installation.OpenArchive(Ff7ResourceRole.FieldArchive);
+        using LgpArchive characters = installation.OpenArchive(Ff7ResourceRole.CharacterArchive);
         return Create(fields, characters, cancellationToken);
     }
 
@@ -94,7 +94,7 @@ public sealed class FieldCharacterCatalog
             PcFieldModels descriptorSection;
             try
             {
-                PcFieldFile field = PcFieldFile.ReadCompressed(fields.ReadEntry(fieldEntry));
+                PcFieldFile field = PcFieldFile.Read(fields, fieldEntry);
                 descriptorSection = PcFieldModels.Read(field.GetSection(PcFieldSectionKind.Models).Span);
             }
             catch (Exception exception) when (CatalogError(exception))

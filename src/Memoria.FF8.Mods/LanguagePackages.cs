@@ -41,7 +41,7 @@ public static class LanguagePackages
     {
         return package.LocalizationOnly || package.HasLocalization && package.Descriptor?.Group == "Localization"
             || IsDependency(package) || package.Descriptor?.LanguageOffers.Count > 0 || package.Official?.LanguageOffers?.Count > 0
-            || package.JunctionMetadata is { Id: Guid id, Version: string version }
+            || package.Format == ModFormat.Junction && package.JunctionMetadata is { Id: Guid id, Version: string version }
             && (package.IsLanguageProvider || FindReviewed(RemoteModCatalogAdapter.SourceId, id, version) is not null);
     }
 
@@ -85,8 +85,8 @@ public static class LanguagePackages
 
     public static bool IsLanguage(ModPackage package, IEnumerable<RemoteModEntry> entries)
     {
-        return IsLanguage(package) || package.JunctionMetadata?.Id is Guid id
-            && entries.Any(entry => entry.SourceId == RemoteModCatalogAdapter.SourceId && entry.Id == id && IsLanguage(entry));
+        return IsLanguage(package) || package.Format == ModFormat.Junction && package.JunctionMetadata?.Id is not null
+            && entries.Any(entry => package.MatchesCatalogEntry(entry) && IsLanguage(entry));
     }
 
     public static string? DisplayTag(string? identity)

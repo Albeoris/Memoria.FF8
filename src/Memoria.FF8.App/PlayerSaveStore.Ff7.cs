@@ -66,7 +66,9 @@ internal sealed partial class PlayerSaveStore
         return Path.Combine(folder, $"save{(slot - MemoriaSlotCount - 1) / 15:00}.ff7");
     }
 
-    private Ff7Installation Ff7Installation => Memoria.FF7.Resources.Ff7Installation.Discover(gameDirectory ?? throw new InvalidOperationException("Select the FINAL FANTASY VII installation first."), ff7ResourceLanguage);
+    internal Func<Ff7Installation>? ResolveFf7Installation { get; init; }
+
+    private Ff7Installation Ff7Installation => ResolveFf7Installation?.Invoke() ?? Memoria.FF7.Resources.Ff7Installation.Discover(gameDirectory ?? throw new InvalidOperationException("Select the FINAL FANTASY VII installation first."), ff7ResourceLanguage);
 
     internal CombinedSessionSave LoadFf7(int slot)
     {

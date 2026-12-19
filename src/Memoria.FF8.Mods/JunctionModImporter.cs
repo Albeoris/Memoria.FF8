@@ -58,19 +58,19 @@ public static partial class JunctionModImporter
 
     public static JunctionModPackage Open(string path, IReadOnlyDictionary<string, int>? optionOverrides = null)
     {
-        return Open(path, optionOverrides, allowInertNativeDirectives: false);
+        return Open(path, optionOverrides, ManifestMode.Junction);
     }
 
     internal static JunctionModPackage OpenForDiscovery(string path, IReadOnlyDictionary<string, int>? optionOverrides = null)
     {
-        return Open(path, optionOverrides, allowInertNativeDirectives: File.Exists(path) && path.EndsWith(".iroj", StringComparison.OrdinalIgnoreCase));
+        ManifestMode mode = File.Exists(path) && path.EndsWith(".iroj", StringComparison.OrdinalIgnoreCase) ? ManifestMode.JunctionDiscovery : ManifestMode.Junction;
+        return Open(path, optionOverrides, mode);
     }
 
-    private static JunctionModPackage Open(string path, IReadOnlyDictionary<string, int>? optionOverrides, bool allowInertNativeDirectives)
+    internal static (XElement Root, IReadOnlyList<JunctionReplacement> Files) ReadSource(string sourcePath)
     {
-        string sourcePath = Path.GetFullPath(path);
         IReadOnlyList<JunctionReplacement> sourceFiles = Directory.Exists(sourcePath) ? ReadFolder(sourcePath) : ReadArchive(sourcePath);
-        JunctionReplacement manifest = sourceFiles.SingleOrDefault(file => file.SourcePath.Equals("mod.xml", StringComparison.OrdinalIgnoreCase)) ?? throw new InvalidDataException("Junction packages require mod.xml at the package root.");
+        JunctionReplacement manifest = sourceFiles.SingleOrDefault(file => file.SourcePath.Equals("mod.xml", StringComparison.OrdinalIgnoreCase)) ?? throw new InvalidDataException("Expected mod.xml at the package root.");
         using Stream manifestStream = manifest.OpenRead();
         byte[] bytes = ReadBounded(manifestStream, ManifestLimit);
         using MemoryStream xml = new(bytes, false);
@@ -80,7 +80,22 @@ public static partial class JunctionModImporter
         {
             throw new InvalidDataException("Junction mod.xml requires an unqualified ModInfo root.");
         }
-        string name = root.Element("Name")?.Value.Trim() ?? Path.GetFileNameWithoutExtension(sourcePath);
+        return (root, sourceFiles);
+    }
+
+    internal sealed record ManifestSelection(JunctionManifestMetadata Metadata, Dictionary<string, int> Options, HashSet<string> Previews, IReadOnlyList<string> Folders, IReadOnlyList<string> Diagnostics, IReadOnlyList<JunctionReplacement> ResourceFiles);
+
+    internal enum ManifestMode
+    {
+        Junction,
+        JunctionDiscovery,
+        SeventhHeaven
+    }
+
+    internal static ManifestSelection SelectManifest(XElement root, IReadOnlyList<JunctionReplacement> sourceFiles, IReadOnlyDictionary<string, int>? optionOverrides, ManifestMode mode)
+    {
+        bool allowInertNativeDirectives = mode == ManifestMode.JunctionDiscovery;
+        bool seventhHeaven = mode == ManifestMode.SeventhHeaven;
         Dictionary<string, int> options = new(StringComparer.OrdinalIgnoreCase);
         HashSet<string> previews = new(StringComparer.OrdinalIgnoreCase);
         List<string> diagnostics = [];
@@ -94,13 +109,18 @@ public static partial class JunctionModImporter
             {
                 throw Unsupported(element);
             }
-            if (MetadataElements.Contains(tag))
+            if (MetadataElements.Contains(tag) || seventhHeaven && tag == "Readme")
             {
                 RequireAttributes(element);
                 RequireLeaf(element);
-                if (tag == "PreviewFile" && !string.IsNullOrWhiteSpace(element.Value))
+                if ((tag == "PreviewFile" || tag == "Readme") && !string.IsNullOrWhiteSpace(element.Value))
                 {
-                    previews.Add(NormalizePath(element.Value.Trim()));
+                    string path = NormalizePath(element.Value.Trim());
+                    if (tag == "Readme" && Path.GetExtension(path).ToLowerInvariant() is not (".txt" or ".md" or ".html"))
+                    {
+                        throw new InvalidDataException("A 7th Heaven readme must use .txt, .md or .html.");
+                    }
+                    previews.Add(path);
                 }
             }
             else if (tag == "ConfigOption")
@@ -125,6 +145,10 @@ public static partial class JunctionModImporter
             else if (tag == "FFNxConfig")
             {
                 RequireAttributes(element);
+                if (seventhHeaven && element.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value)))
+                {
+                    throw new NotSupportedException("Unexpected text in 7th Heaven FFNxConfig.");
+                }
             }
             else if (tag == "LoadLibrary" && inertNativeDirectives is not null)
             {
@@ -159,16 +183,20 @@ public static partial class JunctionModImporter
             OptionValues = Array.AsReadOnly(root.Elements("ConfigOption").SelectMany(option => option.Elements("Option").Select(value => new JunctionOptionValue(option.Element("ID")!.Value.Trim(), value.Attribute("Name")?.Value.Trim() ?? value.Value.Trim(), int.Parse(RequiredAttribute(value, "Value"), CultureInfo.InvariantCulture)))).ToArray()),
             GameLanguages = Array.AsReadOnly(supportedLanguages)
         };
-        metadata = ReadResourceSettings(root, options, metadata, diagnostics, inertNativeDirectives);
+        metadata = ReadResourceSettings(root, options, metadata, diagnostics, inertNativeDirectives, seventhHeaven);
         if (supportedLanguages.Length > 0 && !supportedLanguages.Any(language => language.Equals("EN", StringComparison.OrdinalIgnoreCase) || language.Equals("ANY", StringComparison.OrdinalIgnoreCase)))
         {
             throw new NotSupportedException("Junction package does not support the current English game language.");
+        }
+        bool Evaluate(string condition)
+        {
+            return EvaluateOption(condition, options, seventhHeaven);
         }
         List<string> folders = [];
         foreach (XElement folder in root.Elements("ModFolder"))
         {
             string prefix = NormalizePath(RequiredAttribute(folder, "Folder"));
-            bool active = EvaluateFolder(folder, options, allowInertNativeDirectives ? metadata.ForbiddenMods : []);
+            bool active = EvaluateFolder(folder, Evaluate, allowInertNativeDirectives ? metadata.ForbiddenMods : []);
             if (active)
             {
                 folders.Add(prefix);
@@ -177,10 +205,6 @@ public static partial class JunctionModImporter
         if (!root.Elements("ModFolder").Any())
         {
             folders.Add("");
-        }
-        bool IsSelected(JunctionReplacement file)
-        {
-            return folders.Any(folder => folder.Length == 0 || file.SourcePath.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase));
         }
         if (inertNativeDirectives is not null)
         {
@@ -192,9 +216,28 @@ public static partial class JunctionModImporter
                 RequiresProfileAdmission = nativeLibraries.Count > 0 || inertNativeDirectives.Count > 0
             };
         }
+        IReadOnlyList<JunctionReplacement> resourceFiles = nativeLibraries.Count == 0 ? sourceFiles : sourceFiles.Where(file => !nativeLibraries.Contains(file.SourcePath)).ToArray();
+        return new(metadata, options, previews, folders.AsReadOnly(), diagnostics.AsReadOnly(), resourceFiles);
+    }
+
+    internal static bool IsExecutableContent(string path)
+    {
+        return IsHextPayload(path) || CodeExtensions.Contains(Path.GetExtension(path));
+    }
+
+    private static JunctionModPackage Open(string path, IReadOnlyDictionary<string, int>? optionOverrides, ManifestMode mode)
+    {
+        string sourcePath = Path.GetFullPath(path);
+        (XElement root, IReadOnlyList<JunctionReplacement> sourceFiles) = ReadSource(sourcePath);
+        string name = root.Element("Name")?.Value.Trim() ?? Path.GetFileNameWithoutExtension(sourcePath);
+        ManifestSelection selection = SelectManifest(root, sourceFiles, optionOverrides, mode);
+        JunctionManifestMetadata metadata = selection.Metadata;
+        bool IsSelected(JunctionReplacement file)
+        {
+            return selection.Folders.Any(folder => folder.Length == 0 || file.SourcePath.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase));
+        }
         Dictionary<string, JunctionHextDocument> hext = new(StringComparer.OrdinalIgnoreCase);
-        IReadOnlyList<JunctionReplacement> safeSourceFiles = nativeLibraries.Count == 0 ? sourceFiles : sourceFiles.Where(file => !nativeLibraries.Contains(file.SourcePath)).ToArray();
-        Dictionary<string, ReviewedJunctionPayload> reviewed = ReadReviewedBehaviors(safeSourceFiles, IsSelected, hext);
+        Dictionary<string, ReviewedJunctionPayload> reviewed = ReadReviewedBehaviors(selection.ResourceFiles, IsSelected, hext);
         List<JunctionHextDiagnostic> hextDiagnostics = [];
         foreach (JunctionHextDocument document in hext.Values)
         {
@@ -208,9 +251,9 @@ public static partial class JunctionModImporter
             }
         }
         Dictionary<string, JunctionReplacement> replacements = new(StringComparer.OrdinalIgnoreCase);
-        foreach (string folder in folders)
+        foreach (string folder in selection.Folders)
         {
-            foreach (JunctionReplacement file in safeSourceFiles)
+            foreach (JunctionReplacement file in selection.ResourceFiles)
             {
                 string prefix = folder.Length == 0 ? "" : folder + "/";
                 if (!file.SourcePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
@@ -226,7 +269,7 @@ public static partial class JunctionModImporter
                 {
                     relativePath = relativePath[5..];
                 }
-                if (relativePath.Length == 0 || IsMetadata(file.SourcePath, relativePath, previews))
+                if (relativePath.Length == 0 || IsMetadata(file.SourcePath, relativePath, selection.Previews))
                 {
                     continue;
                 }
@@ -236,14 +279,14 @@ public static partial class JunctionModImporter
         }
         metadata = metadata with
         {
-            Options = ExcludeIntrinsicOptions(root, sourceFiles, reviewed, options, metadata)
+            Options = ExcludeIntrinsicOptions(root, sourceFiles, reviewed, selection.Options, metadata)
         };
         JunctionHextAnalysis analysis = JunctionHextOverlap.Analyze(hext.Values.Select(document => (sourcePath, document)));
         JunctionManifestMetadata ResolveReviewed(JunctionHextAnalysis activeAnalysis, string packageId)
         {
             return ApplyReviewedBehaviors(metadata, hext, reviewed, activeAnalysis, packageId);
         }
-        return new JunctionModPackage(name, sourcePath, Array.AsReadOnly(replacements.Values.ToArray()), diagnostics.AsReadOnly())
+        return new JunctionModPackage(name, sourcePath, Array.AsReadOnly(replacements.Values.ToArray()), selection.Diagnostics)
         {
             Manifest = ResolveReviewed(analysis, sourcePath),
             HextDocuments = Array.AsReadOnly(hext.Values.ToArray()),
@@ -372,7 +415,7 @@ public static partial class JunctionModImporter
         }
     }
 
-    private static bool EvaluateFolder(XElement folder, IReadOnlyDictionary<string, int> options, IReadOnlyList<Guid> forbiddenMods)
+    private static bool EvaluateFolder(XElement folder, Func<string, bool> evaluateOption, IReadOnlyList<Guid> forbiddenMods)
     {
         XAttribute? attribute = folder.Attribute("ActiveWhen");
         XElement? nested = folder.Element("ActiveWhen");
@@ -382,7 +425,7 @@ public static partial class JunctionModImporter
         }
         if (attribute is not null)
         {
-            return EvaluateOption(attribute.Value, options);
+            return evaluateOption(attribute.Value);
         }
         if (nested is null)
         {
@@ -393,16 +436,16 @@ public static partial class JunctionModImporter
         {
             throw new InvalidDataException("Junction ActiveWhen requires one expression.");
         }
-        return EvaluateExpression(nested.Elements().Single(), options, forbiddenMods);
+        return EvaluateExpression(nested.Elements().Single(), evaluateOption, forbiddenMods);
     }
 
-    private static bool EvaluateExpression(XElement expression, IReadOnlyDictionary<string, int> options, IReadOnlyList<Guid> forbiddenMods)
+    private static bool EvaluateExpression(XElement expression, Func<string, bool> evaluateOption, IReadOnlyList<Guid> forbiddenMods)
     {
         RequireAttributes(expression);
         if (expression.Name == "Option")
         {
             RequireLeaf(expression);
-            return EvaluateOption(expression.Value, options);
+            return evaluateOption(expression.Value);
         }
         if (expression.Name == "GameLanguage")
         {
@@ -420,7 +463,7 @@ public static partial class JunctionModImporter
             }
         }
         // Evaluate every branch so unsupported behavior is rejected even if another branch decides the result.
-        bool[] values = children.Select(child => EvaluateExpression(child, options, forbiddenMods)).ToArray();
+        bool[] values = children.Select(child => EvaluateExpression(child, evaluateOption, forbiddenMods)).ToArray();
         if (expression.Name == "And" && values.Length > 0)
         {
             return values.All(value => value);
@@ -436,29 +479,36 @@ public static partial class JunctionModImporter
         throw Unsupported(expression);
     }
 
-    private static bool EvaluateOption(string condition, IReadOnlyDictionary<string, int> options)
+    private static bool EvaluateOption(string condition, IReadOnlyDictionary<string, int> options, bool seventhHeaven)
     {
         if (condition.Trim() is "0" or "1")
         {
-            return condition.Trim() == "1";
+            // Only Junction treats a bare number as a Boolean. 7th Heaven expects a comparison.
+            return !seventhHeaven && condition.Trim() == "1";
         }
         if (string.IsNullOrWhiteSpace(condition))
         {
             return true;
         }
-        Match match = OptionCondition().Match(condition);
+        Match match = (seventhHeaven ? SeventhHeavenOptionCondition() : OptionCondition()).Match(condition);
         if (!match.Success || !int.TryParse(match.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int expected))
         {
             throw new NotSupportedException($"Unsupported Junction option condition: {condition}.");
         }
-        if (match.Groups[1].Value.StartsWith("ffnx_", StringComparison.OrdinalIgnoreCase))
+        string id = match.Groups[1].Value.Trim();
+        if (id.StartsWith("ffnx_", StringComparison.OrdinalIgnoreCase))
         {
             throw new NotSupportedException($"Junction driver configuration selectors require an unsupported live FFNx configuration source: {condition}.");
         }
-        if (!options.TryGetValue(match.Groups[1].Value, out int actual))
+        if (!options.TryGetValue(id, out int actual))
         {
             // An undeclared static option has no value; every comparison is inactive.
             return false;
+        }
+        if (seventhHeaven)
+        {
+            // 7th Heaven's IsConfigActive puts the literal on the left of the comparison.
+            (actual, expected) = (expected, actual);
         }
         return match.Groups[2].Value switch
         {
@@ -532,4 +582,7 @@ public static partial class JunctionModImporter
 
     [GeneratedRegex(@"^\s*([^\s=<>!]+)\s*(==|!=|<>|>=|<=|=|>|<)\s*(-?\d+)\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex OptionCondition();
+
+    [GeneratedRegex(@"^([^=<>!]+)(!=|>=|<=|=|>|<)\s*(-?\d+)\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex SeventhHeavenOptionCondition();
 }

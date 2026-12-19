@@ -7,7 +7,7 @@ public static class Ff7MusicResources
         ArgumentNullException.ThrowIfNull(installation);
         ArgumentNullException.ThrowIfNull(names);
         string directory = installation.GetRequired(Ff7ResourceRole.Music).Path;
-        return names.Select(name => name.ToLowerInvariant()).Distinct(StringComparer.Ordinal).Where(name => File.Exists(Path.Combine(directory, name + ".ogg"))).ToArray();
+        return names.Select(name => name.ToLowerInvariant()).Distinct(StringComparer.Ordinal).Where(name => File.Exists(installation.Replacement($"music/{name}") ?? Path.Combine(directory, name + ".ogg"))).ToArray();
     }
 
     public static string ResolvePath(Ff7Installation installation, string name)
@@ -19,6 +19,11 @@ public static class Ff7MusicResources
         {
             throw new InvalidDataException("FFVII music requires a native catalog file stem.");
         }
+        return installation.Replacement($"music/{stem}") ?? ResolveOriginalPath(installation, stem);
+    }
+
+    internal static string ResolveOriginalPath(Ff7Installation installation, string stem)
+    {
         string ogg = Path.Combine(installation.GetRequired(Ff7ResourceRole.Music).Path, stem + ".ogg");
         if (File.Exists(ogg))
         {

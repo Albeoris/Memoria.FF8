@@ -45,8 +45,8 @@ public sealed partial class ModRuntime
         }
         string path = Path.GetFullPath(package.RootDirectory);
         string? directory = Path.GetDirectoryName(path);
-        bool junction = package.Format == ModFormat.Junction;
-        bool junctionArchive = junction && path.EndsWith(".iroj", StringComparison.OrdinalIgnoreCase);
+        bool junction = package.Format.IsIros();
+        bool junctionArchive = junction && path.EndsWith(package.Format.ArchiveExtension(), StringComparison.OrdinalIgnoreCase);
         foreach (string root in ModsDirectories)
         {
             if (ApplicationInstallation.ModPathComparer.Equals(root, bundledModsRoot))

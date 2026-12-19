@@ -293,6 +293,7 @@ public sealed partial class MenuController
                     menus.FormatSystemText("mods.library.available-version", "Available version: {0}", entry.Version),
                     menus.FormatCatalogWorkspaceText("author", "Author: {0}", entry.Author),
                     menus.FormatSystemText("mods.library.category", "Category: {0}", entry.Category),
+                    menus.FormatSystemText("mods.library.source", "Source: {0}", ModCatalogSource.Label(entry.SourceId)),
                     menus.FormatSystemText("mods.library.origin-edition", "Upstream edition: {0}", entry.Edition),
                     menus.FormatSystemText("mods.library.language", "Language: {0}", entry.Language),
                     menus.CatalogStatus(entry), entry.CompatibilityError, "", entry.Description

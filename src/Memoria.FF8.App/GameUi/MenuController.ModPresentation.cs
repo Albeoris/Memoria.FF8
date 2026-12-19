@@ -49,5 +49,5 @@ public sealed partial class MenuController
 
     private string[] ModFilterLabels() => [SystemText("mods.filter.all", "All mods"), SystemText("mods.filter.enabled", "Enabled in settings"), SystemText("mods.filter.disabled", "Disabled in settings"), SystemText("mods.filter.attention", "Needs attention")];
 
-    private string[] ModFormatLabels() => [SystemText("mods.format.all", "All formats"), "Tonberry", "Demaster", "Junction", "Memoria"];
+    private string[] ModFormatLabels() => [SystemText("mods.format.all", "All formats"), .. ModFormats.Select(format => format == ModFormat.SeventhHeaven ? "7th Heaven" : format.ToString())];
 }

@@ -326,7 +326,7 @@ public sealed class ModDownloadCoordinator : IDisposable
                         TimeSpan delay = error.Data["RetryAfter"] is TimeSpan retryAfter ? retryAfter : TimeSpan.FromSeconds(Math.Pow(2, attempt) + Random.Shared.NextDouble());
                         await Task.Delay(delay, token);
                     }
-                    catch (Exception error) when (IsTransient(error) && mirror + 1 < job.Entry.Links.Count)
+                    catch (Exception error) when (!token.IsCancellationRequested && mirror + 1 < job.Entry.Links.Count && CanTryAnotherMirror(job.Entry, error))
                     {
                         break;
                     }
@@ -601,6 +601,9 @@ public sealed class ModDownloadCoordinator : IDisposable
         message = System.Text.RegularExpressions.Regex.Replace(message, @"https?://[^\s]+", "[source address]", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(100));
         return error.GetType().Name + (error is HttpRequestException { StatusCode: { } status } ? $" (HTTP {(int)status})" : "") + ": " + message;
     }
+    private static bool CanTryAnotherMirror(RemoteModEntry entry, Exception error) => IsTransient(error)
+        || entry.SourceId != OfficialModCatalog.SourceId && error is HttpRequestException or ModDownloadActionException or NotSupportedException or InvalidDataException;
+
     private static bool IsTransient(Exception error) => error is HttpRequestException request && (request.StatusCode == null || request.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable or HttpStatusCode.BadGateway or HttpStatusCode.GatewayTimeout) || error is OperationCanceledException;
     private void EnsureInitialized()
     {

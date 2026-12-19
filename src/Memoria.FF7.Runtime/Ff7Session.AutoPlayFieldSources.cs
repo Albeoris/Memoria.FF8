@@ -35,7 +35,7 @@ public sealed partial class Ff7Session
         {
             return null;
         }
-        PcFieldFile file = PcFieldFile.ReadCompressed(fields.ReadEntry(entries.Single()));
+        PcFieldFile file = PcFieldFile.Read(fields, entries.Single());
         AutoPlayFieldSource source = new(file.GetSection(PcFieldSectionKind.ScriptAndText).ToArray(), file.GetSection(PcFieldSectionKind.TriggersAndGateways).ToArray(), file.GetSection(PcFieldSectionKind.Walkmesh).ToArray());
         if (source.SourceBytes <= AutoPlayFieldSourceBudget)
         {

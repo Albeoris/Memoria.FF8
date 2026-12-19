@@ -31,7 +31,7 @@ public sealed partial class Ff7Session
         }
         if (!remoteEligibilityPrograms.TryGetValue(field, out FieldProgram? program))
         {
-            PcFieldFile file = PcFieldFile.ReadCompressed(fields.ReadEntry(fields.Find(mapList[field]).Single()));
+            PcFieldFile file = PcFieldFile.Read(fields, fields.Find(mapList[field]).Single());
             program = FieldProgram.FromPcScripts(PcFieldScripts.Read(file.GetSection(PcFieldSectionKind.ScriptAndText).Span));
             remoteEligibilityPrograms.Add(field, program);
         }

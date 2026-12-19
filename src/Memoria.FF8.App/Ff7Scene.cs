@@ -22,6 +22,31 @@ internal sealed record Ff7MovieSource(string Path, MovieInformation Information,
 
     public MovieInformation NativeInformation => new(Information.Width, Information.Height, LogicalFramesPerSecond, NativeFrameCount / LogicalFramesPerSecond, NativeFrameCount);
 
+    internal static (int Count, double Rate) ReadTimeline(MovieInformation information, bool replacement, int cameraCount)
+    {
+        if (!replacement || information.FramesPerSecond is 15 or 30)
+        {
+            return (ReadNativeFrameCount(information), 15);
+        }
+        int images = information.FrameCount;
+        double fps = information.FramesPerSecond;
+        if (images < 1 || !double.IsFinite(fps) || fps <= 0)
+        {
+            throw new NotSupportedException("A replacement movie requires a positive frame rate and an exact image count.");
+        }
+        // A retimed clip may preserve one or two encoded images for each logical camera sample.
+        // Keep those indices, including a final partial pair, when seeking or restoring a movie.
+        if (cameraCount == images)
+        {
+            return (cameraCount, fps);
+        }
+        if (cameraCount == (images - 1) / 2 + 1)
+        {
+            return (cameraCount, fps / 2);
+        }
+        return (checked((int)Math.Ceiling(images * 15d / fps)), 15);
+    }
+
     internal static int ReadNativeFrameCount(MovieInformation information)
     {
         if (information.FrameCount < 1 || information.FramesPerSecond is not (15 or 30))

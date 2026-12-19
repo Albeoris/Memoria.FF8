@@ -452,6 +452,24 @@ public sealed class ModLibraryServiceTests
     }
 
     [Fact]
+    public async Task BrowserActionOpensTheMirrorThatRequestedInteraction()
+    {
+        string root = TestResources.ArtifactFile("interactive-mirror");
+        using HttpClient client = new(new Handler(request => request.RequestUri!.Host == "drive.google.com"
+            ? new(HttpStatusCode.OK) { Content = new StringContent("<html>Sign in</html>", Encoding.UTF8, "text/html") }
+            : new(HttpStatusCode.Forbidden)));
+        using ModRuntime mods = new(root, watch: false);
+        ModPackageInstaller installer = new(Path.Combine(root, "state"), Path.Combine(root, "Mods"), "remastered", false);
+        TaskCompletionSource<Uri> opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using ModLibraryService library = new(Path.Combine(root, "cache"), installer, mods, "remastered", false, client, openDownloadPage: opened.SetResult);
+        RemoteModEntry entry = new(SeventhHeavenCatalog.SourceId, Guid.NewGuid(), "Sample", "1.0") { Links = ["iros://Url/https$example.test/unavailable", "iros://GDrive/second"] };
+        library.Queue(entry);
+        await Until(() => library.View.Jobs.Any(job => job.CanOpenDownloadPage));
+        library.OpenDownloadPage(Assert.Single(library.View.Jobs).Id);
+        Assert.Equal(new Uri("https://drive.google.com/uc?export=download&id=second"), await opened.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task UnsupportedTargetCanBrowseButCannotQueue()
     {
         string root = Path.Combine(Path.GetTempPath(), "mod-library-" + Guid.NewGuid().ToString("N"));
@@ -702,11 +720,15 @@ public sealed class ModLibraryServiceTests
 
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> handle) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(handle(request));
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => EmptySeventhHeavenCatalog(request) ?? Task.FromResult(handle(request));
     }
 
     private sealed class AsyncHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handle) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => handle(request, cancellationToken);
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => EmptySeventhHeavenCatalog(request) ?? handle(request, cancellationToken);
     }
+
+    private static Task<HttpResponseMessage>? EmptySeventhHeavenCatalog(HttpRequestMessage request) => request.RequestUri == SeventhHeavenCatalog.QhimmFeed || request.RequestUri == SeventhHeavenCatalog.SegaFeed
+        ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<Catalog><Mods /></Catalog>") })
+        : null;
 }

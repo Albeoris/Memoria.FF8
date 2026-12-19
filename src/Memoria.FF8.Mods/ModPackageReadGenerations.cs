@@ -56,11 +56,11 @@ public sealed class ModPackageReadGenerations : IDisposable
             string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(canonicalPackagePath));
             string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(modsRoot));
             string? parent = Path.GetDirectoryName(path);
-            string[] formatDirectories = ["Tonberry", "Demaster", "Demastered", "Junction", "Memoria"];
+            string[] formatDirectories = ["Tonberry", "Demaster", "Demastered", "Junction", "SeventhHeaven", "Memoria"];
             bool direct = parent is not null && ApplicationInstallation.ModPathComparer.Equals(Path.GetDirectoryName(parent), root)
                 && formatDirectories.Contains(Path.GetFileName(parent), ApplicationInstallation.ModPathComparer);
-            bool wrappedJunction = path.EndsWith(".iroj", StringComparison.OrdinalIgnoreCase) && parent is not null
-                && ApplicationInstallation.ModPathComparer.Equals(Path.GetDirectoryName(parent), Path.Combine(root, "Junction"));
+            bool wrappedJunction = IrosPackage.IsArchive(path) && parent is not null
+                && IrosPackage.IsPackageDirectory(root, Path.GetDirectoryName(parent));
             if (!direct && !wrappedJunction)
             {
                 throw new InvalidDataException("A package backing path is outside its mod directory.");
@@ -80,7 +80,7 @@ public sealed class ModPackageReadGenerations : IDisposable
             }
 
             string? managedRevision = ModPackageInstaller.ReadBackingRevision(root, path);
-            bool allowInternalLinks = folder && managedRevision is null && !ApplicationInstallation.ModPathComparer.Equals(parent, Path.Combine(root, "Junction"));
+            bool allowInternalLinks = folder && managedRevision is null && !IrosPackage.IsPackageDirectory(root, parent);
             BackingFile[] files = PayloadFiles(path, folder, allowInternalLinks, packageId ?? Path.GetFileName(path), diagnostics ?? []);
             string metadataRevision = Revision(path, files, managedRevision);
             string revision = CurrentRevision(state, path, metadataRevision);
@@ -149,7 +149,7 @@ public sealed class ModPackageReadGenerations : IDisposable
         bool folder = Directory.Exists(path);
         string? managed = ModPackageInstaller.ReadBackingRevision(modsRoot, path);
         bool allowInternalLinks = folder && managed is null &&
-            !ApplicationInstallation.ModPathComparer.Equals(Path.GetDirectoryName(path), Path.Combine(modsRoot, "Junction"));
+            !IrosPackage.IsPackageDirectory(modsRoot, Path.GetDirectoryName(path));
         return Revision(path, PayloadFiles(path, folder, allowInternalLinks, "", []), managed);
     }
 
@@ -235,7 +235,7 @@ public sealed class ModPackageReadGenerations : IDisposable
             }
             else
             {
-                CreateBackingFile(path, content, allowHardLink: path.EndsWith(".iroj", StringComparison.OrdinalIgnoreCase));
+                CreateBackingFile(path, content, allowHardLink: IrosPackage.IsArchive(path));
             }
             if (Revision(path, PayloadFiles(path, folder, allowInternalLinks, "", []), managedRevision) != revision ||
                 verifiedContent is not null && ContentFingerprint(content, PayloadFiles(content, folder, allowInternalLinks: false, "", [])) != verifiedContent)

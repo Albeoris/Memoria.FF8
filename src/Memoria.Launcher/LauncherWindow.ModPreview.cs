@@ -30,10 +30,18 @@ internal sealed partial class LauncherWindow
         {
             return null;
         }
-        ModPreviewResourcesProfile profile = CatalogPreviewPresentation.CreateProfile(game.Directory, selectedModelSourceDirectory, SelectedResourceLanguage);
         Button button = new() { Content = Ui.Get("Mods.PreviewChanges"), Margin = new Thickness(0, 0, 8, 0) };
-        button.Click += async (_, _) => await ShowLauncherModPreviewAsync(library, entry, installed?.Package, profile);
+        button.Click += async (_, _) => await ShowLauncherModPreviewAsync(library, entry, installed?.Package, CreateLauncherPreviewProfile(game.Directory));
         return button;
+    }
+
+    internal ModPreviewResourcesProfile CreateLauncherPreviewProfile(string gameDirectory)
+    {
+        return CatalogPreviewPresentation.CreateProfile(gameDirectory, selectedModelSourceDirectory, SelectedResourceLanguage) with
+        {
+            Ff7GameDirectory = selectedFf7GameDirectory,
+            Ff7ResourceLanguage = effectiveFf7ResourceLanguage
+        };
     }
 
     private async Task ShowLauncherModPreviewAsync(IModLibraryService library, RemoteModEntry? entry, ModPackage? installed, ModPreviewResourcesProfile profile)

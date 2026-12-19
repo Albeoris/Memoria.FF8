@@ -98,7 +98,7 @@ internal sealed class CrossoverCharacterCatalog(Ff7Installation installation, Ga
         }
         Discover();
         Dictionary<string, CharacterAnimationGap?> coverage = new(StringComparer.OrdinalIgnoreCase);
-        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
+        using LgpArchive archive = installation.OpenArchive(Ff7ResourceRole.CharacterArchive);
         Ff7FieldModelLoader loader = new(archive);
         var groups = (storyDescriptors.GetValueOrDefault(story) ?? []).Where(descriptor => descriptor.Animations.Count != 0)
             .GroupBy(descriptor => (Rig: MemberName(descriptor.Hrc, ".hrc"), Neutral: MemberName(descriptor.Animations[0], ".a")));
@@ -184,14 +184,14 @@ internal sealed class CrossoverCharacterCatalog(Ff7Installation installation, Ga
             return;
         }
         Dictionary<int, List<PcFieldModelDescriptor>> descriptors = [];
-        using LgpArchive fields = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.FieldArchive).Path);
+        using LgpArchive fields = installation.OpenArchive(Ff7ResourceRole.FieldArchive);
         HashSet<string> mapNames = PcFieldMapList.Read(fields.ReadEntry(fields.Find("maplist").Single())).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (LgpEntry entry in fields.Entries.Where(entry => mapNames.Contains(entry.FullPath)))
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                PcFieldFile field = PcFieldFile.ReadCompressed(fields.ReadEntry(entry));
+                PcFieldFile field = PcFieldFile.Read(fields, entry);
                 PcFieldModels models = PcFieldModels.Read(field.GetSection(PcFieldSectionKind.Models).Span);
                 ReadOnlySpan<byte> scripts = field.GetSection(PcFieldSectionKind.ScriptAndText).Span;
                 string fieldName = Path.GetFileNameWithoutExtension(entry.FullPath);

@@ -111,7 +111,7 @@ public sealed partial class MenuController
     private sealed record CatalogRow(string Id, string Name, string Status, RemoteModEntry? Entry = null);
     private bool IsCatalogMemoriaSelected => selectedCatalogId == CatalogMemoriaId;
     private RemoteModEntry? SelectedCatalog => OrdinaryCatalogEntries.FirstOrDefault(entry => CatalogIdentity(entry) == selectedCatalogId) ?? (IsCatalogMemoriaSelected || retainedCatalogEntry is null || LanguagePackages.IsLanguage(retainedCatalogEntry) ? null : retainedCatalogEntry);
-    private ModPackageView? AssociatedMod(RemoteModEntry entry) => OrdinaryModViews.FirstOrDefault(package => package.Package.JunctionMetadata?.Id == entry.Id);
+    private ModPackageView? AssociatedMod(RemoteModEntry entry) => OrdinaryModViews.FirstOrDefault(package => package.Package.MatchesCatalogEntry(entry));
     private ModLibraryInstallation? ManagedMod(RemoteModEntry entry) => modLibrarySnapshot?.Installations.FirstOrDefault(receipt => receipt.SourceId == entry.SourceId && receipt.Id == entry.Id);
     private bool ManagedRepairNeeded(RemoteModEntry entry) => ManagedMod(entry) is { Pending: false, Available: false, FailedInitialInstall: false };
     private bool CatalogUpdateAvailable(RemoteModEntry entry) => ReplacementFor(entry) == ModPackageReplacement.Update;
@@ -121,7 +121,7 @@ public sealed partial class MenuController
     private ModLibraryJob? EntryJob(RemoteModEntry entry) => OrdinaryJobs.LastOrDefault(job => SameCatalogRelease(entry, job.Entry) && !job.IsHistory);
     private ModLibraryJob? CatalogCardJob(RemoteModEntry entry) => EntryJob(entry) is { } job && !(job.Phase == "Installed" && ManagedRepairNeeded(entry)) ? job : null;
     private bool CanDownload(RemoteModEntry entry) => !entry.IsStale && entry.CompatibilityError is null && entry.Links.Count > 0
-        && (entry.Official is null ? modLibrarySnapshot?.TargetSupported == true : modLibrarySnapshot?.OfficialSupported == true);
+        && (entry.Official is null ? entry.SourceId == SeventhHeavenCatalog.SourceId || modLibrarySnapshot?.TargetSupported == true : modLibrarySnapshot?.OfficialSupported == true);
     private ModPackageReplacement? ReplacementFor(RemoteModEntry entry) => CanDownload(entry) && CatalogEntryListed(entry) ? ManagedMod(entry)?.ReplacementFor(entry) : null;
 
     private string ReplacementLabel(ModPackageReplacement replacement) => replacement is ModPackageReplacement.Update
@@ -196,7 +196,13 @@ public sealed partial class MenuController
         {
             return SystemText("mods.library.installed-manually", "Installed manually");
         }
-        return modLibrarySnapshot?.TargetSupported == true ? SystemText("mods.library.check-required", "Check required") : SystemText("mods.library.unavailable", "Unavailable for this edition");
+        return entry.SourceId == SeventhHeavenCatalog.SourceId || modLibrarySnapshot?.TargetSupported == true ? SystemText("mods.library.check-required", "Check required") : SystemText("mods.library.unavailable", "Unavailable for this edition");
+    }
+
+    private string InteractiveDownloadHelp(RemoteModEntry entry)
+    {
+        (string extension, string directory) = ModCatalogSource.ManualInstallation(entry.SourceId);
+        return FormatSystemText("mods.library.interactive-download", "Open the download page and copy the {0} file to {1}.", extension, directory);
     }
 
     private string LibraryJobPhase(ModLibraryJob job) => SystemText("mods.library.phase." + job.Phase.Replace(' ', '-').ToLowerInvariant(), job.Phase);
@@ -204,7 +210,7 @@ public sealed partial class MenuController
     private RemoteModEntry[] FilteredCatalog()
     {
         IEnumerable<RemoteModEntry> entries = OrdinaryCatalogEntries.Select(PresentCatalogEntry).Where(entry =>
-            (catalogSearch.Length == 0 || (entry.Name + " " + entry.Author + " " + entry.Category + " " + entry.Description).Contains(catalogSearch, StringComparison.OrdinalIgnoreCase)) &&
+            (catalogSearch.Length == 0 || ModCatalogSource.MatchesSearch(catalogSearch, $"{entry.Name} {entry.Author} {entry.Category} {entry.Description}", entry)) &&
             (catalogCategory == "All categories" || entry.Category.Equals(catalogCategory, StringComparison.OrdinalIgnoreCase)) &&
             (catalogFilter switch { 1 => CanDownload(entry) && EntryJob(entry) is null && AssociatedMod(entry) is null && ManagedMod(entry) is null or { FailedInitialInstall: true }, 2 => AssociatedMod(entry) is not null || ManagedMod(entry) is { Available: true }, 3 => EntryJob(entry) is not null, 4 => EntryJob(entry)?.Error is not null || ManagedMod(entry)?.LastChangeError is not null, 5 => entry.Official is not null, _ => true }));
         IOrderedEnumerable<RemoteModEntry> sorted = catalogSort switch
@@ -229,7 +235,7 @@ public sealed partial class MenuController
         List<CatalogRow> incompatible = [];
         foreach (RemoteModEntry entry in filtered.Where(entry => entry.Official is null))
         {
-            var row = new CatalogRow(CatalogIdentity(entry), entry.Name, CatalogStatus(entry), entry);
+            var row = new CatalogRow(CatalogIdentity(entry), ModCatalogSource.ListName(entry.Name, entry), CatalogStatus(entry), entry);
             if (IsCatalogIncompatible(entry) && catalogSearch.Length == 0)
             {
                 incompatible.Add(row);
@@ -256,7 +262,7 @@ public sealed partial class MenuController
         {
             return IsInstalledIncompatible(local);
         }
-        return entry.CompatibilityError is not null || modLibrarySnapshot is { TargetSupported: false };
+        return entry.CompatibilityError is not null || entry.SourceId != SeventhHeavenCatalog.SourceId && modLibrarySnapshot is { TargetSupported: false };
     }
 
     private void ToggleIncompatibleCatalogGroup()
@@ -268,7 +274,7 @@ public sealed partial class MenuController
     }
 
     private IReadOnlyList<MenuEntry> LibraryEntries() => IsDownloads
-        ? OrdinaryJobs.Select(job => new MenuEntry(job.Id.ToString(), job.Entry.Name, LibraryJobPhase(job))).ToArray()
+        ? OrdinaryJobs.Select(job => new MenuEntry(job.Id.ToString(), ModCatalogSource.ListName(job.Entry.Name, job.Entry), LibraryJobPhase(job))).ToArray()
         : CatalogRows().Select(row => new MenuEntry(row.Id, row.Name, row.Status)).ToArray();
 
     private IReadOnlyList<string> LibraryDetails()
@@ -294,7 +300,7 @@ public sealed partial class MenuController
             entry.Name, entry.Author,
             FormatSystemText("mods.library.available-version", "Available version: {0}", entry.Version),
             FormatSystemText("mods.library.category", "Category: {0}", entry.Category),
-            FormatSystemText("mods.library.source", "Source: {0}", entry.SourceId),
+            FormatSystemText("mods.library.source", "Source: {0}", ModCatalogSource.Label(entry.SourceId)),
             FormatSystemText("mods.library.origin-edition", "Upstream edition: {0}", entry.Edition),
             FormatSystemText("mods.library.language", "Language: {0}", entry.Language),
             SystemText("mods.library.engine-check", "Engine support: package check required"),
@@ -316,7 +322,7 @@ public sealed partial class MenuController
             details.Add(job.Error ?? "");
             if (job.CanOpenDownloadPage)
             {
-                details.Add(SystemText("mods.library.interactive-download", "This provider needs an interactive download. Open download page explicitly; a standalone .iroj can be installed in Mods/Junction afterward."));
+                details.Add(InteractiveDownloadHelp(entry));
             }
         }
         if (AssociatedMod(entry) is { } local)

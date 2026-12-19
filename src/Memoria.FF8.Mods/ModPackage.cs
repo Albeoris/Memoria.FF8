@@ -7,7 +7,8 @@ public enum ModFormat
     Tonberry,
     Demaster,
     Junction,
-    Memoria
+    Memoria,
+    SeventhHeaven
 }
 
 public enum ModEffectiveStatus
@@ -52,6 +53,11 @@ public sealed record ModPackage(string Id, string Name, ModFormat Format, bool? 
     internal IReadOnlyList<CompatibilityRelease> PinnedCompatibilityReleases { get; init; } = [];
     internal string? JunctionArchiveSha256 { get; init; }
     internal IReadOnlyList<string> CompatibilityReceiptRoots { get; init; } = [];
+    public bool MatchesCatalogEntry(RemoteModEntry entry)
+    {
+        return Format.IsIros() && Format.CatalogSource() == entry.SourceId && JunctionMetadata?.Id == entry.Id;
+    }
+
     public JunctionManifestMetadata? JunctionMetadata { get; init; }
     public IReadOnlyList<JunctionHextDocument> JunctionHextDocuments { get; init; } = [];
     public IReadOnlyList<JunctionHextConflict> JunctionHextConflicts { get; init; } = [];

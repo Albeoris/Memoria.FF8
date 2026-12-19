@@ -136,6 +136,10 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (request.RequestUri == SeventhHeavenCatalog.QhimmFeed || request.RequestUri == SeventhHeavenCatalog.SegaFeed)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<Catalog><Mods /></Catalog>") });
+            }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload(request)) });
         }
     }
@@ -317,6 +321,31 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
             finally
             {
                 Directory.Delete(root, true);
+            }
+            return true;
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task PreviewProfileUsesTheCurrentFf7InstallationAndLanguageWithoutReplacingFf8()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            LauncherWindow window = new();
+            try
+            {
+                Set(window, "selectedFf7GameDirectory", "first");
+                Set(window, "effectiveFf7ResourceLanguage", "en");
+                ModPreviewResourcesProfile first = window.CreateLauncherPreviewProfile("main");
+                Set(window, "selectedFf7GameDirectory", "second");
+                Set(window, "effectiveFf7ResourceLanguage", "fr");
+                ModPreviewResourcesProfile next = window.CreateLauncherPreviewProfile("main");
+                Assert.Equal(("main", "first", "en"), (first.GameDirectory, first.Ff7GameDirectory, first.Ff7ResourceLanguage));
+                Assert.Equal(("main", "second", "fr"), (next.GameDirectory, next.Ff7GameDirectory, next.Ff7ResourceLanguage));
+            }
+            finally
+            {
+                window.Close();
             }
             return true;
         }, TestContext.Current.CancellationToken);

@@ -6,7 +6,7 @@ public static class ModCompatibility
 {
     public static bool IsCompatible(GameDataEdition edition, ModFormat format) => format switch
     {
-        ModFormat.Demaster => true,
+        ModFormat.Demaster or ModFormat.SeventhHeaven => true,
         ModFormat.Tonberry => edition == GameDataEdition.Classic,
         ModFormat.Junction => edition == GameDataEdition.Classic,
         ModFormat.Memoria => edition == GameDataEdition.Classic,

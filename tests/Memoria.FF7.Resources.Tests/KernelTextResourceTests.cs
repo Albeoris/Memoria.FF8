@@ -168,8 +168,13 @@ public sealed class KernelTextResourceTests
             Ff7Installation replacement = Ff7Installation.Discover(temporary.FullName);
             Assert.Equal("B", replacement.KernelText.MateriaNames[0]);
             Assert.Equal("B", replacement.KernelText.SpellNames[0]);
+            string loose = Path.Combine(temporary.FullName, "catalog.bin");
+            WriteCatalog(0x23, loose);
+            Ff7Installation selected = original.WithReplacements(new Dictionary<string, string> { ["KERNEL/KERNEL2.BIN"] = loose });
+            Assert.Equal("C", selected.KernelText.SpellNames[0]);
+            Assert.Equal("A", original.KernelText.SpellNames[0]);
 
-            void WriteCatalog(byte letter)
+            void WriteCatalog(byte letter, string? target = null)
             {
                 byte[] names = new byte[0xB8 * 2 + 5];
                 for (int index = 0; index < 0xB8; index++)
@@ -190,7 +195,7 @@ public sealed class KernelTextResourceTests
                     archive.Write(contents.Length);
                     archive.Write(contents);
                 }
-                File.WriteAllBytes(path, LiteralFrame(data.ToArray()));
+                File.WriteAllBytes(target ?? path, LiteralFrame(data.ToArray()));
             }
         }
         finally
@@ -199,7 +204,7 @@ public sealed class KernelTextResourceTests
         }
     }
 
-    private static byte[] LiteralFrame(ReadOnlySpan<byte> decoded)
+    internal static byte[] LiteralFrame(ReadOnlySpan<byte> decoded)
     {
         List<byte> packed = new();
         for (int offset = 0; offset < decoded.Length; offset += 8)

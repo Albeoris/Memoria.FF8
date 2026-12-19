@@ -226,7 +226,7 @@ public sealed partial class Ff7Session
         lock (battleArchiveSync)
         {
             ObjectDisposedException.ThrowIf(battleArchivesDisposed, this);
-            return archive ??= LgpArchive.Open(installation.GetRequired(role).Path);
+            return archive ??= installation.OpenArchive(role);
         }
     }
 

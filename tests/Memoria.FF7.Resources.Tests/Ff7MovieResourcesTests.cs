@@ -64,6 +64,31 @@ public sealed class Ff7MovieResourcesTests
             Assert.Equal(common, Ff7MovieResources.Load(installation, 57, native, disc: 2).Path);
             File.WriteAllBytes(selected, []);
             Assert.Equal(selected, Ff7MovieResources.Load(installation, 57, native, disc: 2).Path);
+            string video = Path.Combine(root, "replacement.mp4");
+            string camera = Path.Combine(root, "replacement.cam");
+            File.WriteAllBytes(video, [1]);
+            File.WriteAllBytes(camera, new byte[40]);
+            Dictionary<string, string> replacements = new() { ["movies/LOSLAKE1.mp4"] = video, ["moviecam/loslake1.cam"] = camera };
+            Ff7Installation modded = installation.WithReplacements(replacements);
+            Ff7MovieResources movie = Ff7MovieResources.Load(modded, 57, native, disc: 2);
+            Assert.True(movie.IsVideoReplacement);
+            Assert.False(absent.IsVideoReplacement);
+            Assert.Equal(video, movie.Path);
+            Assert.Single(movie.Cameras!);
+            using (Stream? original = modded.OpenOriginal("movies/loslake1.mp4"))
+            {
+                Assert.Equal(selected, Assert.IsType<FileStream>(original).Name);
+            }
+            WriteCameraArchive(archive, Path.ChangeExtension(name, ".cam"), 1, new byte[80]);
+            byte[] interpolated = new byte[160];
+            interpolated[78] = 3;
+            File.WriteAllBytes(camera, interpolated);
+            Assert.Equal(2, Ff7MovieResources.Load(installation.WithReplacements(replacements), 57, native, disc: 2).Cameras!.Count);
+            interpolated[118] = 5;
+            File.WriteAllBytes(camera, interpolated);
+            IReadOnlyList<Memoria.FF7.Formats.PcMovieCamera> edited = Ff7MovieResources.Load(installation.WithReplacements(replacements), 57, native, disc: 2).Cameras!;
+            Assert.Equal(4, edited.Count);
+            Assert.Equal(5, edited[2].Flags);
             WriteCameraArchive(archive, Path.ChangeExtension(name, ".cam"), 2);
             Assert.Throws<InvalidDataException>(() => Ff7MovieResources.Load(installation, 57, native, disc: 2));
         }
@@ -83,7 +108,7 @@ public sealed class Ff7MovieResourcesTests
         return Ff7Installation.Discover(root);
     }
 
-    private static void WriteCameraArchive(string path, string name, int count)
+    private static void WriteCameraArchive(string path, string name, int count, byte[]? data = null)
     {
         using FileStream stream = File.Create(path);
         using BinaryWriter writer = new(stream, Encoding.ASCII);
@@ -94,7 +119,7 @@ public sealed class Ff7MovieResourcesTests
         for (int index = 0; index < count; index++)
         {
             WriteName();
-            writer.Write(dataStart + index * 24);
+            writer.Write(dataStart + index * (24 + (data?.Length ?? 0)));
             writer.Write((byte)0);
             writer.Write((ushort)0);
         }
@@ -103,7 +128,8 @@ public sealed class Ff7MovieResourcesTests
         for (int index = 0; index < count; index++)
         {
             WriteName();
-            writer.Write(0);
+            writer.Write(data?.Length ?? 0);
+            writer.Write(data ?? []);
         }
 
         void WriteName()

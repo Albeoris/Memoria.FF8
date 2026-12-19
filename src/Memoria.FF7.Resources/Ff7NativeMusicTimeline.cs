@@ -21,7 +21,7 @@ public sealed record Ff7NativeMusicTimeline(int Division, long DurationNumerator
         {
             throw new InvalidDataException("FFVII music timeline requires a nonzero original track identity.");
         }
-        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MidiArchive).Path);
+        using LgpArchive archive = installation.OpenArchive(Ff7ResourceRole.MidiArchive);
         IReadOnlyList<LgpEntry> members = archive.Find(native.MusicNames[track].ToLowerInvariant() + ".mid");
         if (members.Count == 0)
         {

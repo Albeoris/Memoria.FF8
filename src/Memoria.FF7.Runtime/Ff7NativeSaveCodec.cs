@@ -32,7 +32,7 @@ public static class Ff7NativeSaveCodec
         {
             throw new NotSupportedException("Native FFVII export requires a completed field update outside world-map and battle continuations.");
         }
-        using LgpArchive fields = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.FieldArchive).Path);
+        using LgpArchive fields = installation.OpenArchive(Ff7ResourceRole.FieldArchive);
         LgpEntry entry = fields.Find("maplist").Single();
         string[] maps = PcFieldMapList.Read(fields.ReadEntry(entry)).ToArray();
         int map = Array.IndexOf(maps, save.FieldName);

@@ -25,10 +25,10 @@ public sealed partial class Ff7Session : IDisposable
         materiaRecords = Ff7MateriaResources.ReadRecords(MenuKernel());
         materiaTypes = materiaRecords.Select(record => record.Span[13]).ToArray();
         fieldEncounterRandom = executable.NativeFieldRandomTable.ToArray();
-        fields = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.FieldArchive).Path);
+        fields = installation.OpenArchive(Ff7ResourceRole.FieldArchive);
         try
         {
-            characters = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
+            characters = installation.OpenArchive(Ff7ResourceRole.CharacterArchive);
             fieldModels = new(characters);
             IReadOnlyList<LgpEntry> entries = fields.Find("maplist");
             if (entries.Count != 1)

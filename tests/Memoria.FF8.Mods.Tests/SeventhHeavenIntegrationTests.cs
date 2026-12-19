@@ -1,0 +1,272 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Text;
+using Memoria.FF7.Resources;
+using Memoria.FF8.Runtime;
+
+namespace Memoria.FF8.Mods.Tests;
+
+public sealed class SeventhHeavenIntegrationTests : IDisposable
+{
+    private readonly DirectoryInfo work = Directory.CreateTempSubdirectory();
+    private readonly Guid id = Guid.NewGuid();
+    private string Mods => Path.Combine(work.FullName, "Mods");
+    private string Ff7 => Path.Combine(work.FullName, "VII");
+    private RemoteModEntry Entry => new(SeventhHeavenCatalog.SourceId, id, "Test", "1.0");
+    private ModPackageInstaller Installer() => new(ModPackageInstaller.StateDirectoryFor(Mods), Mods, "Classic/en", junctionSupported: false);
+    private LaunchOptions Options => new() { GameDirectory = work.FullName, Ff7GameDirectory = Ff7, Ff7ResourceLanguage = "en", ModsDirectory = Mods };
+
+    public SeventhHeavenIntegrationTests()
+    {
+        string data = Path.Combine(Ff7, "data");
+        string field = Directory.CreateDirectory(Path.Combine(data, "field")).FullName;
+        File.WriteAllBytes(Path.Combine(field, "flevel.lgp"), []);
+        File.WriteAllBytes(Path.Combine(field, "char.lgp"), []);
+        File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(Path.Combine(data, "music_ogg")).FullName, "aseri.ogg"), [5]);
+        File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(Path.Combine(data, "battle")).FullName, "kage.dat"), [4, 5]);
+    }
+
+    private string WriteArchive(string path, byte value = 7)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string manifest = $"<ModInfo><ID>{id}</ID><Name>Test</Name><Version>1.0</Version></ModInfo>";
+        JunctionImporterTests.WriteArchive(path, 0x10002, ("mod.xml", 0, Encoding.UTF8.GetBytes(manifest)), ("music/vgmstream/aseri.ogg", 0, [value]), ("battle/kage.dat", 0, [value]));
+        return path;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InstallPreviewActivateDisableAndUninstall(bool wrapped)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        string path = WriteArchive(Path.Combine(work.FullName, "package.iro"));
+        if (wrapped)
+        {
+            string outer = Path.Combine(work.FullName, "wrapper.zip");
+            using ZipArchive zip = ZipFile.Open(outer, ZipArchiveMode.Create);
+            zip.CreateEntryFromFile(path, "package.iro");
+            path = outer;
+        }
+
+        ModPackageInstaller installer = Installer();
+        ModPackageInstallPlan plan = await installer.InspectAsync(path, Entry, token);
+        Assert.EndsWith(".iro", plan.Destination);
+        Assert.StartsWith("SeventhHeaven/", plan.PackageId);
+        using (ModPreviewDocument prepared = await installer.OpenPreviewAsync(plan, token))
+        {
+            await VerifyComparison(prepared, token);
+        }
+        await installer.RequestInstallAsync(plan, cancellationToken: token);
+        Assert.True(Assert.Single(Installer().RecoverAndApply()).Installed);
+        Assert.True(Assert.Single(Installer().CompleteStartupApplications([plan.PackageId])).Installed);
+        Assert.True(Installer().GetStatus(Entry)!.CanUninstall);
+        using (ModRuntime mods = new(work.FullName, watch: false, modsDirectory: Mods))
+        {
+            Publish(mods);
+            ModPackage package = Assert.Single(mods.Catalog.Packages);
+            Assert.Equal(ModFormat.SeventhHeaven, package.Format);
+            Assert.Equal(ModEffectiveStatus.Active, package.Status);
+            Assert.True(package.MatchesCatalogEntry(Entry));
+            Assert.False(package.MatchesCatalogEntry(Entry with { SourceId = RemoteModCatalogAdapter.SourceId }));
+            using ModPreviewDocument installed = ModPreviewDocument.Open(package, token);
+            using SeventhHeavenMount mount = new();
+            Ff7Installation crossover = mount.Open(Options, mods.Catalog);
+            Assert.Equal(7, Track(crossover));
+            Assert.Equal(7, Track(mount.Open(Options)));
+            Assert.Equal(7, File.ReadAllBytes(crossover.GetRequired(Ff7ResourceRole.BattleShadow).Path)[0]);
+            Assert.True(mods.SetEnabled(plan.PackageId, false).Success);
+            Publish(mods);
+            Assert.Equal(5, Track(mount.Open(Options, mods.Catalog)));
+            Assert.Equal(5, Track(mount.Open(Options)));
+            Assert.Equal(7, Track(crossover));
+            await VerifyComparison(installed, token);
+        }
+        Installer().RequestUninstall(Entry);
+        Assert.False(Assert.Single(Installer().RecoverAndApply()).Installed);
+        Assert.False(File.Exists(plan.Destination));
+    }
+
+    [Fact]
+    public void SameIdAndSamePathInBothGamesUseIndependentResources()
+    {
+        WriteArchive(Path.Combine(Mods, "SeventhHeaven", "A.iro"));
+        WriteArchive(Path.Combine(Mods, "SeventhHeaven", "B.iro"), 8);
+        string ff8 = Directory.CreateDirectory(Path.Combine(Mods, "Junction", "A")).FullName;
+        File.WriteAllText(Path.Combine(ff8, "mod.xml"), $"<ModInfo><ID>{id}</ID><Name>VIII</Name><Version>2</Version></ModInfo>");
+        Directory.CreateDirectory(Path.Combine(ff8, "battle"));
+        File.WriteAllBytes(Path.Combine(ff8, "battle", "kage.dat"), [9]);
+        using ModRuntime mods = new(work.FullName, watch: false, modsDirectory: Mods);
+        Publish(mods);
+        using SeventhHeavenMount mount = new();
+        Assert.Equal(9, Assert.Single(mods.Catalog.FindAll(ModFormat.Junction, "battle/kage.dat")).ReadBytes()[0]);
+        Assert.Equal(7, Track(mount.Open(Options, mods.Catalog)));
+        Assert.True(mods.SetEnabled("SeventhHeaven/A.iro", false).Success);
+        Publish(mods);
+        Assert.Equal(8, Track(mount.Open(Options, mods.Catalog)));
+        Assert.Equal(9, Assert.Single(mods.Catalog.FindAll(ModFormat.Junction, "battle/kage.dat")).ReadBytes()[0]);
+    }
+
+    [Fact]
+    public async Task CharacterGeometryComparisonOpensTheOriginalArchiveAndTheSelectedMember()
+    {
+        byte[] triangle = new byte[128 + 36 + 28 + 56];
+        BinaryPrimitives.WriteInt32LittleEndian(triangle.AsSpan(12), 3);
+        BinaryPrimitives.WriteInt32LittleEndian(triangle.AsSpan(36), 1);
+        BinaryPrimitives.WriteInt32LittleEndian(triangle.AsSpan(52), 1);
+        BinaryPrimitives.WriteSingleLittleEndian(triangle.AsSpan(140), 1);
+        BinaryPrimitives.WriteSingleLittleEndian(triangle.AsSpan(156), 1);
+        triangle[172] = 1;
+        triangle[174] = 2;
+        triangle[200] = 1;
+        triangle[208] = 3;
+        byte[] lgp = new byte[3645 + 24 + triangle.Length];
+        "SQUARESOFT"u8.CopyTo(lgp.AsSpan(2));
+        lgp[12] = 1;
+        "hand.p"u8.CopyTo(lgp.AsSpan(16));
+        BinaryPrimitives.WriteInt32LittleEndian(lgp.AsSpan(36), 3645);
+        "hand.p"u8.CopyTo(lgp.AsSpan(3645));
+        BinaryPrimitives.WriteInt32LittleEndian(lgp.AsSpan(3665), triangle.Length);
+        triangle.CopyTo(lgp, 3669);
+        File.WriteAllBytes(Path.Combine(Ff7, "data", "field", "char.lgp"), lgp);
+
+        BinaryPrimitives.WriteSingleLittleEndian(triangle.AsSpan(140), 2);
+        string folder = Directory.CreateDirectory(Path.Combine(Mods, "SeventhHeaven", "Mesh")).FullName;
+        File.WriteAllText(Path.Combine(folder, "mod.xml"), "<ModInfo><Name>Model</Name></ModInfo>");
+        Directory.CreateDirectory(Path.Combine(folder, "char"));
+        File.WriteAllBytes(Path.Combine(folder, "char", "hand.p"), triangle);
+        using ModRuntime mods = new(work.FullName, watch: false, modsDirectory: Mods);
+        Publish(mods);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using ModPreviewDocument preview = ModPreviewDocument.Open(Assert.Single(mods.Catalog.Packages), token);
+        ModPreviewResourcesProfile profile = new(work.FullName) { Ff7GameDirectory = Ff7, Ff7ResourceLanguage = "en" };
+        ModPreviewComparison comparison = await preview.CompareAsync(Assert.Single(preview.Entries), profile, token);
+        Assert.Equal(1, comparison.Before.Model!.Meshes.Single().Vertices[1].Position.X);
+        Assert.Equal(2, comparison.After.Model!.Meshes.Single().Vertices[1].Position.X);
+        using SeventhHeavenMount mount = new();
+        using var archive = mount.Open(Options, mods.Catalog).OpenArchive(Ff7ResourceRole.CharacterArchive);
+        Assert.Equal(triangle, archive.ReadEntry(Assert.Single(archive.Find("hand.p"))));
+    }
+
+    [Fact]
+    public async Task OnlyMissingIdentityFieldsComeFromTheManagedCatalog()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        string path = Path.Combine(work.FullName, "anonymous.iro");
+        JunctionImporterTests.WriteArchive(path, 0x10002, ("mod.xml", 0, "<ModInfo><Name>Music</Name></ModInfo>"u8.ToArray()), ("music/vgmstream/aseri.ogg", 0, [8]));
+        ModPackageInstaller installer = Installer();
+        ModPackageInstallPlan plan = await installer.InspectAsync(path, Entry, token);
+        await installer.RequestInstallAsync(plan, cancellationToken: token);
+        Assert.True(Assert.Single(Installer().RecoverAndApply()).Installed);
+        Installer().CompleteStartupApplications([plan.PackageId]);
+        using ModRuntime mods = new(work.FullName, watch: false, modsDirectory: Mods);
+        Publish(mods);
+        ModPackage package = Assert.Single(mods.Catalog.Packages);
+        Assert.True(package.MatchesCatalogEntry(Entry));
+        Assert.Equal(Entry.Version, package.JunctionMetadata!.Version);
+        Assert.Null(SeventhHeavenModImporter.Open(path).Manifest.Id);
+        string other = WriteArchive(Path.Combine(work.FullName, "known.iro"));
+        await Assert.ThrowsAsync<InvalidDataException>(() => installer.InspectAsync(other, Entry with { Id = Guid.NewGuid() }, token));
+    }
+
+    [Fact]
+    public void MovieFoldersResolveCameraAndVideoAliasesWithoutAuthoringIndexes()
+    {
+        string path = Path.Combine(work.FullName, "movies.iro");
+        JunctionImporterTests.WriteArchive(path, 0x10002, ("mod.xml", 0, "<ModInfo><ModFolder Folder=\"common\" /></ModInfo>"u8.ToArray()),
+            ("common/cd/moviecam.lgp", 0, [1]), ("common/movies/moviecam.lgp", 0, [2]),
+            ("common/movies/BL_proxy/ending1.avi/free_run.blen_tc", 0, [3]), ("common/movies/BL_proxy/ending1.avi/proxy_100.avi", 0, [3]), ("common/bike.avi", 0, [4]));
+        JunctionModPackage package = SeventhHeavenModImporter.Open(path);
+        Assert.Equal(2, package.Files.Count);
+        Assert.Contains(package.Files, file => file.RelativePath == "movies/bike.avi");
+        using Stream camera = Assert.Single(package.Files, file => file.RelativePath == "cd/moviecam.lgp").OpenRead();
+        Assert.Equal(1, camera.ReadByte());
+    }
+
+    [Fact]
+    public void MediaFilesAreResolvedOnlyOnFirstPlayback()
+    {
+        int calls = 0;
+        string source = Path.Combine(work.FullName, "replacement.ogg");
+        File.WriteAllBytes(source, [7]);
+        Ff7Installation installation = Ff7Installation.Discover(Ff7, "en").WithReplacementSources(new Dictionary<string, Func<string>>
+        {
+            ["music/vgmstream/aseri.ogg"] = () =>
+            {
+                calls++;
+                return source;
+            },
+            ["movies/intro.avi"] = () => throw new InvalidOperationException("The movie was not requested.")
+        });
+        Assert.Equal(0, calls);
+        Assert.Equal(7, Track(installation));
+        Assert.Equal(7, Track(installation));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task OptionalOnlyReplacementWaitsForConfigurationBeforeActivation()
+    {
+        string path = Path.Combine(work.FullName, "choice.iro");
+        string manifest = $"""
+            <ModInfo>
+              <ID>{id}</ID><Version>1</Version>
+              <ConfigOption><ID>Track</ID><Type>List</Type><Default>0</Default>
+                <Option Value="0" Name="Original" />
+                <Option Value="1" Name="Alternate" />
+              </ConfigOption>
+              <ModFolder Folder="alternate" ActiveWhen="Track=1" />
+            </ModInfo>
+            """;
+        JunctionImporterTests.WriteArchive(path, 0x10002, ("mod.xml", 0, Encoding.UTF8.GetBytes(manifest)), ("alternate/music/vgmstream/aseri.ogg", 0, [8]));
+        CancellationToken token = TestContext.Current.CancellationToken;
+        ModPackageInstaller installer = Installer();
+        ModPackageInstallPlan plan = await installer.InspectAsync(path, Entry, token);
+        Assert.True(plan.RequiresConfiguration);
+        await installer.RequestInstallAsync(plan, cancellationToken: token);
+        Assert.True(Assert.Single(Installer().RecoverAndApply()).Installed);
+        Assert.True(Assert.Single(Installer().CompleteStartupApplications([plan.PackageId])).Installed);
+        using ModRuntime mods = new(work.FullName, watch: false, modsDirectory: Mods);
+        Publish(mods);
+        Assert.Equal(ModEffectiveStatus.Disabled, Assert.Single(mods.Catalog.Packages).Status);
+        ModConfiguration.WriteJunctionOption(plan.Destination + ".ini", "Track", 1);
+        Assert.True(mods.SetEnabled(plan.PackageId, true).Success);
+        Publish(mods);
+        using SeventhHeavenMount mount = new();
+        Assert.Equal(8, Track(mount.Open(Options, mods.Catalog)));
+    }
+
+    [Fact]
+    public async Task InactiveExecutablePayloadIsNeverInstalled()
+    {
+        string path = Path.Combine(work.FullName, "patch.iro");
+        string manifest = $"<ModInfo><ID>{id}</ID><Version>1</Version><ModFolder Folder=\"assets\" /></ModInfo>";
+        JunctionImporterTests.WriteArchive(path, 0x10002, ("mod.xml", 0, Encoding.UTF8.GetBytes(manifest)), ("assets/music/vgmstream/aseri.ogg", 0, [7]), ("inactive/hext/test.txt", 0, [1]));
+        await Assert.ThrowsAsync<NotSupportedException>(() => Installer().InspectAsync(path, Entry, TestContext.Current.CancellationToken));
+        Assert.False(Directory.Exists(Path.Combine(Mods, "SeventhHeaven")));
+    }
+
+    private async Task VerifyComparison(ModPreviewDocument preview, CancellationToken token)
+    {
+        ModPreviewResourcesProfile profile = new(work.FullName) { Ff7GameDirectory = Ff7, Ff7ResourceLanguage = "en" };
+        Assert.Equal(2, preview.CreateComparisonTree(profile).Branches.Count);
+        ModPreviewComparison data = await preview.CompareAsync(Assert.Single(preview.Entries, item => !item.IsMedia), profile, token);
+        Assert.NotEqual(data.Before.Text, data.After.Text);
+        using ModPreviewMediaSources media = await preview.OpenMediaAsync(Assert.Single(preview.Entries, item => item.IsMedia), profile, token);
+        Assert.Equal(5, File.ReadAllBytes(media.Before!.Path!)[0]);
+        Assert.Equal(7, media.After.Read!()[0]);
+    }
+
+    private static byte Track(Ff7Installation installation) => File.ReadAllBytes(Ff7MusicResources.ResolvePath(installation, "aseri"))[0];
+
+    private static void Publish(ModRuntime mods)
+    {
+        Assert.True(mods.PreparePending(force: true));
+        Assert.True(mods.CommitPending());
+    }
+
+    public void Dispose()
+    {
+        work.Delete(true);
+    }
+}

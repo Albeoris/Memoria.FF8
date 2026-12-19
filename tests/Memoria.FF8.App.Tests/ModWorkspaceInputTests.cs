@@ -559,6 +559,10 @@ public sealed class ModWorkspaceInputTests
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (request.RequestUri == SeventhHeavenCatalog.QhimmFeed || request.RequestUri == SeventhHeavenCatalog.SegaFeed)
+            {
+                return new(HttpStatusCode.OK) { Content = new StringContent("<Catalog><Mods /></Catalog>") };
+            }
             if (request.RequestUri!.Host == "codeload.github.com")
             {
                 string mods = string.Concat(entries.Select(entry => $"<Mod><ID>{entry.Id}</ID><Name>{entry.Name}</Name><LatestVersion><Version>{entry.Version}</Version><Link>{entry.Links[0]}</Link></LatestVersion></Mod>"));

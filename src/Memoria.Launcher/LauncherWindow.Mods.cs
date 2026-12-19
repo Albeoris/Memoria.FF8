@@ -48,6 +48,7 @@ internal sealed partial class LauncherWindow
     internal sealed record LauncherModRow(string Key, string Name, string Description, string Category, ModPackageView? Installed, RemoteModEntry? Entry)
     {
         public ModLibraryJob? Job { get; init; }
+        public string DisplayName => ModCatalogSource.ListName(Name, Entry, Installed?.Package);
         public bool IsMemoria => Entry?.Official is not null || Installed is not null && ModRuntime.SettingsGroupId(Installed.Package) == ModRuntime.MemoriaPackageId;
     }
 
@@ -570,7 +571,7 @@ internal sealed partial class LauncherWindow
             {
                 RemoteModEntry? entry = entries.FirstOrDefault(entry => FindLauncherPackage(entry, [package]) is not null)
                     ?? snapshot.Installations.FirstOrDefault(item => item.PackageId == package.Package.Id)?.Entry;
-                return new LauncherModRow("installed:" + package.Package.Id, package.Package.Name, entry?.Description ?? package.Package.Descriptor?.DescriptionForLanguage(SelectedResourceLanguage) ?? "", entry?.Category ?? package.Package.Format.ToString(), package, entry) { Job = LauncherEntryJob(entry, snapshot) };
+                return new LauncherModRow("installed:" + package.Package.Id, package.Package.Name, entry?.Description ?? package.Package.Descriptor?.DescriptionForLanguage(SelectedResourceLanguage) ?? "", entry?.Category ?? ModCatalogSource.FormatLabel(package.Package.Format), package, entry) { Job = LauncherEntryJob(entry, snapshot) };
             }).ToArray(),
             2 => jobs.OrderBy(LauncherJobGroup).ThenBy(job => job.Entry.Name, StringComparer.OrdinalIgnoreCase).ThenBy(job => job.Id).Select(job =>
                 new LauncherModRow("job:" + job.Id, job.Entry.Name, job.Entry.Description, job.Entry.Category, FindLauncherPackage(job.Entry, packages), job.Entry) { Job = job }).ToArray(),
@@ -586,7 +587,7 @@ internal sealed partial class LauncherWindow
             launcherModChangingFilter = false;
         }
         category = ((LauncherModCategory)launcherModCategory.SelectedItem!).Name;
-        LauncherModRow[] filtered = rows.Where(row => MatchesLauncherModFilter(row.Name, row.Description + " " + row.Entry?.Author + " " + row.Category + (row.IsMemoria ? " Memoria" : ""), row.Category, search, category) && MatchesLauncherModStatus(row, snapshot, launcherModFilter.SelectedIndex)).ToArray();
+        LauncherModRow[] filtered = rows.Where(row => MatchesLauncherModFilter(row.Name, row.Description + " " + row.Entry?.Author + " " + row.Category + (row.IsMemoria ? " Memoria" : ""), row.Category, search, category, row.Entry, row.Installed?.Package) && MatchesLauncherModStatus(row, snapshot, launcherModFilter.SelectedIndex)).ToArray();
         launcherMemoriaComponents = downloads ? [] : filtered.Where(row => row.IsMemoria).ToArray();
         bool expanded = launcherMemoriaExpanded;
         launcherModVisible = downloads ? filtered : GroupLauncherModRows(filtered, expanded);
@@ -635,7 +636,7 @@ internal sealed partial class LauncherWindow
                 label.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12 });
                 item.Content = label;
             }
-            ((TextBlock)label.Children[0]).Text = row.Name;
+            ((TextBlock)label.Children[0]).Text = row.DisplayName;
             TextBlock status = (TextBlock)label.Children[1];
             ModLibraryInstallation? managed = LauncherManagedMod(row.Entry, snapshot);
             string state = LauncherModStatusText(row.Installed, row.Entry, row.Job, managed, snapshot);
@@ -933,16 +934,16 @@ internal sealed partial class LauncherWindow
         RenderLauncherMods();
     }
 
-    internal static bool MatchesLauncherModFilter(string name, string description, string category, string search, string? selectedCategory)
+    internal static bool MatchesLauncherModFilter(string name, string description, string category, string search, string? selectedCategory, RemoteModEntry? entry = null, ModPackage? installed = null)
     {
-        return (selectedCategory is null || category.Equals(selectedCategory, StringComparison.OrdinalIgnoreCase)) && (search.Length == 0 || name.Contains(search, StringComparison.OrdinalIgnoreCase) || description.Contains(search, StringComparison.OrdinalIgnoreCase));
+        return (selectedCategory is null || category.Equals(selectedCategory, StringComparison.OrdinalIgnoreCase)) && (search.Length == 0 || ModCatalogSource.MatchesSearch(search, name + " " + description, entry, installed));
     }
 
     private static ModPackageView? FindLauncherPackage(RemoteModEntry entry, IReadOnlyList<ModPackageView> packages)
     {
         return packages.FirstOrDefault(view => entry.Official is { } component
             ? OfficialModCatalog.SameComponent(view.Package.Official?.Id, component.Id) || OfficialModCatalog.SameComponent(view.Package.Descriptor?.Id, component.Id) || view.Package.Id == component.RuntimePackageId
-            : view.Package.JunctionMetadata?.Id == entry.Id);
+            : view.Package.MatchesCatalogEntry(entry));
     }
 
     internal static bool IsLauncherDownloadComponent(RemoteModEntry entry)
@@ -972,7 +973,7 @@ internal sealed partial class LauncherWindow
         {
             return Ui.Get("Mods.DownloadUnpublished");
         }
-        if (entry.Official is null ? !snapshot.TargetSupported : !snapshot.OfficialSupported)
+        if (entry.Official is null ? !snapshot.TargetSupported && entry.SourceId != SeventhHeavenCatalog.SourceId : !snapshot.OfficialSupported)
         {
             return Ui.Get("Mods.DownloadsUnsupported");
         }
@@ -1137,7 +1138,7 @@ internal sealed partial class LauncherWindow
         AddDetail(null, description);
         if (entry is not null)
         {
-            AddDetail(null, Ui.Get("Mods.EntryDetails", entry.Version, entry.Category, entry.Edition, entry.Language, entry.SourceId));
+            AddDetail(null, Ui.Get("Mods.EntryDetails", entry.Version, entry.Category, entry.Edition, entry.Language, ModCatalogSource.Label(entry.SourceId)));
             AddDetail(Ui.Get("Mods.PublishedSize"), entry.PublishedSize);
             AddDetail(Ui.Get("Mods.Requirements"), entry.Requirements);
             AddDetail(Ui.Get("Mods.ReleaseNotes"), entry.ReleaseNotes);

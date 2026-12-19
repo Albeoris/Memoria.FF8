@@ -29,13 +29,13 @@ public sealed partial class MenuController
 
     private bool MatchesInstalledSearch(ModPackage package)
     {
-        if (modSearch.Length == 0 || package.Name.Contains(modSearch, StringComparison.OrdinalIgnoreCase) || package.Id.Contains(modSearch, StringComparison.OrdinalIgnoreCase))
+        if (modSearch.Length == 0)
         {
             return true;
         }
         RemoteModEntry? entry = InstalledCatalogEntry(package);
-        return InstalledDescription(package, entry).Contains(modSearch, StringComparison.OrdinalIgnoreCase)
-            || (entry?.Author ?? package.JunctionMetadata?.Author)?.Contains(modSearch, StringComparison.OrdinalIgnoreCase) == true;
+        string text = $"{package.Name} {package.Id} {InstalledDescription(package, entry)} {entry?.Author ?? package.JunctionMetadata?.Author}";
+        return ModCatalogSource.MatchesSearch(modSearch, text, entry, package);
     }
 
     private IEnumerable<ModPackageView> InstalledPackageViews => OrdinaryModViews.SelectMany(view => view.Package.IsSettingsGroup ? view.Components : [view]).Where(view => !IsInstalledLanguage(view.Package));
@@ -58,7 +58,7 @@ public sealed partial class MenuController
             2 => !view.Package.RequestedEnabled,
             3 => view.NeedsAttention,
             _ => true
-        }) && (modFormat == 0 || view.Package.Format.ToString() == ModFormats[modFormat]);
+        }) && (modFormat == 0 || view.Package.Format == ModFormats[modFormat - 1]);
     }
 
     private InstalledModRow[] InstalledModRows()

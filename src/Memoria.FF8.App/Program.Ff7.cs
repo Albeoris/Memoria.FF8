@@ -1,4 +1,5 @@
 using Memoria.FF7.Resources;
+using Memoria.FF8.Mods;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Platform;
@@ -15,7 +16,8 @@ internal static partial class Program
     private static int RunFf7(LaunchOptions options)
     {
         string directory = options.Ff7GameDirectory ?? throw new ArgumentException("Select an FFVII installation in the launcher or supply --ff7-game-dir or MEMORIA_FF7_GAME_DIR alongside the primary FFVIII installation.");
-        Ff7Installation installation = Ff7Installation.Discover(directory, options.Ff7ResourceLanguage);
+        using SeventhHeavenMount mount = new();
+        Ff7Installation installation = mount.Open(options with { Ff7GameDirectory = directory });
         options = options with { Ff7GameDirectory = installation.RootDirectory, Ff7ResourceLanguage = installation.Language };
         if (RecompLauncherEnvironment.IsActive)
         {
@@ -58,6 +60,7 @@ internal static partial class Program
 
     internal static PreparedCrossover PrepareCombined(LaunchOptions options, CombinedSessionSave envelope, bool openFf8Title = false)
     {
+        using SeventhHeavenMount mount = new();
         envelope.Validate();
         envelope = CrossoverSaveAdapter.NormalizeMappings(envelope);
         if (openFf8Title)
@@ -66,7 +69,7 @@ internal static partial class Program
             {
                 throw new InvalidDataException("Opening the FFVIII title from FFVII requires a standalone FFVII continuation.");
             }
-            Ff7Installation source = Ff7Installation.Discover(options.Ff7GameDirectory ?? throw new InvalidOperationException("Select a FINAL FANTASY VII installation before loading this world."), options.Ff7ResourceLanguage);
+            Ff7Installation source = mount.Open(options);
             using Ff7Session restored = Ff7Session.Restore(source, envelope.Ff7!);
             // The first FFVIII save or departure supplies the FFVIII payload for this in-memory continuation.
             return new PreparedCrossover(envelope with { ActiveGame = SessionGame.Ff8, Ff8Payload = null, Ff8PayloadFormat = null }, GameWorld.CreateColdProcess(options).State);
@@ -84,7 +87,7 @@ internal static partial class Program
             using GameWorld candidate = new(candidateSession, options.GameDirectory, clock, selected.Resources, readSceneMods: () => selected.SceneMods, modelOverrides: selected, readGameplayPolicy: () => selected.GameplayPolicy, applyEncounterMods: selected.ApplyEncounterMods);
             candidate.EnsureField();
         }
-        Ff7Installation installation = Ff7Installation.Discover(options.Ff7GameDirectory ?? throw new InvalidOperationException("Select a FINAL FANTASY VII installation before loading this world."), options.Ff7ResourceLanguage);
+        Ff7Installation installation = mount.Open(options, selected.Mods.Catalog);
         if (envelope.Ff7 is not null && !CrossoverSaveAdapter.HasSettledFf7GameOver(envelope))
         {
             using Ff7Session restored = Ff7Session.Restore(installation, envelope.Ff7);

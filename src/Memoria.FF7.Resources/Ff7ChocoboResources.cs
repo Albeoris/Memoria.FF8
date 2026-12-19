@@ -71,15 +71,7 @@ public sealed class Ff7ChocoboResources : IDisposable
     public static LgpArchive Open(Ff7Installation installation)
     {
         ArgumentNullException.ThrowIfNull(installation);
-        string name = installation.Language switch
-        {
-            "en" or "ja" => "chocobo.lgp",
-            "de" => "gchocobo.lgp",
-            "fr" => "fchocobo.lgp",
-            "es" => "schocobo.lgp",
-            _ => throw new NotSupportedException($"FFVII Chocobo archive for language '{installation.Language}' is unsupported.")
-        };
-        return LgpArchive.Open(Path.Combine(installation.DataDirectory, "minigame", name));
+        return installation.OpenArchive("chocobo");
     }
 }
 

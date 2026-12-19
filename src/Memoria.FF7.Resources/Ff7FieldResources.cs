@@ -10,7 +10,7 @@ public sealed record Ff7FieldResources(string Name, PcFieldFile Container, PcFie
     {
         ArgumentNullException.ThrowIfNull(installation);
         ArgumentException.ThrowIfNullOrWhiteSpace(fieldName);
-        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.FieldArchive).Path);
+        using LgpArchive archive = installation.OpenArchive(Ff7ResourceRole.FieldArchive);
         return Load(archive, fieldName, installation.Language == "ja");
     }
 
@@ -21,7 +21,7 @@ public sealed record Ff7FieldResources(string Name, PcFieldFile Container, PcFie
         {
             throw new InvalidDataException($"FF7 field '{fieldName}' resolves to {candidates.Count} archive members; exactly one is required.");
         }
-        PcFieldFile file = PcFieldFile.ReadCompressed(archive.ReadEntry(candidates[0]));
+        PcFieldFile file = PcFieldFile.Read(archive, candidates[0]);
         return new Ff7FieldResources(fieldName, file, PcFieldScripts.Read(file.GetSection(PcFieldSectionKind.ScriptAndText).Span, japaneseText), PcFieldModels.Read(file.GetSection(PcFieldSectionKind.Models).Span), PcFieldCameras.Read(file.GetSection(PcFieldSectionKind.Camera).Span), PcFieldWalkmesh.Read(file.GetSection(PcFieldSectionKind.Walkmesh).Span), PcFieldTriggers.Read(file.GetSection(PcFieldSectionKind.TriggersAndGateways).Span), PcFieldPalettes.Read(file.GetSection(PcFieldSectionKind.Palettes).Span), PcFieldBackground.Read(file.GetSection(PcFieldSectionKind.Background).Span)) { WaterSplashTextures = LoadWaterSplashTextures(archive) };
     }
 

@@ -493,7 +493,7 @@ internal sealed partial class GameResourceHost
         {
             HashSet<string> accepted = view.Packages
                 .Where(package => !package.Package.RequestedEnabled || package.CommittedStatus == ModEffectiveStatus.JunctionCompatibilityBlocked || package.CommittedStatus == ModEffectiveStatus.Active && !package.NeedsAttention)
-                .Where(package => !package.Package.Id.StartsWith("Junction/managed-", StringComparison.OrdinalIgnoreCase) || ApplicationInstallation.ModPathComparer.Equals(Path.GetFullPath(package.Package.RootDirectory), Path.GetFullPath(Path.Combine(root, package.Package.Id.Replace('/', Path.DirectorySeparatorChar)))))
+                .Where(package => !(package.Package.Format is ModFormat.Junction or ModFormat.SeventhHeaven && package.Package.Id.StartsWith(package.Package.Format + "/managed-", StringComparison.OrdinalIgnoreCase)) || ApplicationInstallation.ModPathComparer.Equals(Path.GetFullPath(package.Package.RootDirectory), Path.GetFullPath(Path.Combine(root, package.Package.Id.Replace('/', Path.DirectorySeparatorChar)))))
                 .Select(package => package.Package.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (ModPackageInstallResult application in applications.Where(result => result.Installed && result.NativeDestinationName is not null))
             {
@@ -528,7 +528,7 @@ internal sealed partial class GameResourceHost
             return true;
         }
         StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        return !unleasedModRoots.Any(root => path.StartsWith(Path.Combine(root, "Junction") + Path.DirectorySeparatorChar, comparison));
+        return !unleasedModRoots.Any(root => path.StartsWith(Path.Combine(root, "Junction") + Path.DirectorySeparatorChar, comparison) || path.StartsWith(Path.Combine(root, "SeventhHeaven") + Path.DirectorySeparatorChar, comparison));
     }
 
     private void ReportModLibraryStartupDiagnostics()

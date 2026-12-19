@@ -1,5 +1,7 @@
 # Junction file replacement packages
 
+For FFVII packages and crossover sessions, see [7th Heaven file replacements](seventh-heaven.md).
+
 Junction packages provide static resource replacements and explicitly reviewed engine behaviors for Classic game data. The application connects movie/CAM playback, external music, field dialogue voices and the native texture layouts described in [Texture mods](texture-mods.md). An importer accepting an address does not establish that every asset reader consumes that overlay.
 
 Place a standalone `.iroj` or unpacked package directory under `Mods/Junction` in the selected game directory or beside `Memoria.Launcher.exe`. Direct application starts can select a mod root with `--mods-dir <directory>`; its `Junction` subdirectory is used. Without that option, the application uses its adjacent `Mods` directory. Both roots use the [shared mod policy, ordering and reload lifecycle](texture-mods.md). The game-directory copy wins duplicate package IDs. Archives need no manual extraction; installed game files are not overwritten. A download wrapper directory may contain one or more `.iroj` files directly inside it, alongside readme or download metadata files. Each archive is discovered as an independent package, identified by its relative path under `Junction`. A directory with its own root `mod.xml` remains an unpacked package; archives inside it are not discovered separately.

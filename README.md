@@ -125,6 +125,8 @@ Mods/
   Junction/
 ```
 
+For FFVII and crossover games, open **Mods** and search for `7th Heaven`. The [FFVII package guide](docs/modding/seventh-heaven.md) covers downloads, comparison with the installed game and manual setup under `Mods/SeventhHeaven/`.
+
 Tonberry, Demaster and Junction directories are empty and ready for user-installed mods. The mod manager groups the built-in components and optional official downloads under **Memoria**. Open it to configure individual components and game rules. Game-directory and selected user mods take priority over bundled files with the same package ID and relative path. Bundled files fill missing paths and stay under `Data/` so existing launchers can install future releases. See [Memoria settings](docs/modding/behaviors.md) and [official downloads](docs/players/official-mods.md).
 
 Choose **Game resource language** in the launcher when a file replacement uses language-specific game resources. **Auto** keeps the installed source's default. The choice applies on the next launch; it changes neither the executable profile nor the interface language. A matching resource must exist in the installation or enabled mods; another language is never used as a fallback. The direct game command accepts `--resource-language en|fr|de|es|it` (or `auto`).

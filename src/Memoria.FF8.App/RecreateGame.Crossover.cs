@@ -1,4 +1,5 @@
 using Memoria.FF7.Resources;
+using Memoria.FF8.Mods;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Rendering;
@@ -9,6 +10,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
+    private readonly SeventhHeavenMount ff7Mount = new();
     private readonly Lazy<string?> ff7InstallationIssue;
     private CombinedSessionSave? crossover;
     private readonly CombinedSessionSave? initialCrossover;
@@ -110,7 +112,7 @@ internal sealed partial class RecreateGame
         {
             currentMappings = CrossoverSaveAdapter.WithoutExtendedRosterMappings(currentMappings);
         }
-        CrossoverMappingMenu menu = new(GraphicsDevice, Ff7Installation.Discover(options.Ff7GameDirectory!, options.Ff7ResourceLanguage), options.GameDirectory, currentMappings, physicalInput.ReadKeyboard(), physicalInput.ReadMouse(), text, uiCanvas!, () => CreateUiTheme(), destination, suspended?.Records ?? live?.Records, extendedRosterEnabled,
+        CrossoverMappingMenu menu = new(GraphicsDevice, ff7Mount.Open(options, ActiveResourceHost.Mods.Catalog), options.GameDirectory, currentMappings, physicalInput.ReadKeyboard(), physicalInput.ReadMouse(), text, uiCanvas!, () => CreateUiTheme(), destination, suspended?.Records ?? live?.Records, extendedRosterEnabled,
             () => uiPreferences.TextScale / 100f * uiPreferences.UiFontSize / 24f, LocalizeAuthored);
         menu.Cancelled += CloseCrossoverSetup;
         menu.Confirmed += mappings =>
@@ -172,7 +174,7 @@ internal sealed partial class RecreateGame
     private Ff7Scene PrepareFf7Scene(CombinedSessionSave state, GameResourceHost? selectedResources = null)
     {
         GameResourceHost selected = selectedResources ?? ActiveResourceHost;
-        Ff7Installation installation = Ff7Installation.Discover(options.Ff7GameDirectory ?? throw new InvalidOperationException("Select a FINAL FANTASY VII installation before loading this world."), options.Ff7ResourceLanguage);
+        Ff7Installation installation = ff7Mount.Open(options, selected.Mods.Catalog);
         Ff7PcExecutableData native = Ff7PcExecutableData.Load(installation);
         string tools = movieClock.ToolsDirectory;
         Ff7Scene scene = new(GraphicsDevice, installation, tools, new Ff7ProjectionDepth(native.FieldNearPlane, native.FieldFarPlane), null, state, audioEnabled: options.AudioEnabled, audioOutput: audioOutput, isolatedSettingsDirectory: options.SettingsDirectory);
@@ -236,7 +238,7 @@ internal sealed partial class RecreateGame
         WorldSwitch transaction = new(current);
         transaction.ToFf7(new(true), payload, CrossoverSaveAdapter.Ff8Codec, () =>
         {
-            using Ff7Session firstVisit = Ff7Session.NewGame(Ff7Installation.Discover(options.Ff7GameDirectory!, options.Ff7ResourceLanguage));
+            using Ff7Session firstVisit = Ff7Session.NewGame(ff7Mount.Open(options, ActiveResourceHost.Mods.Catalog));
             firstVisit.SetFullCombatEnabled(session.State.FullBattlePlaythrough != false);
             return firstVisit.Capture();
         }, _ =>

@@ -7,6 +7,46 @@ namespace Memoria.FF7.Resources.Tests;
 
 public sealed class ResourceReaderTests
 {
+    [Theory]
+    [InlineData(@"DATA\lang-de\kernel\kernel.bin")]
+    [InlineData("data/battle/battle.lgp")]
+    [InlineData("battle/scene.bin")]
+    [InlineData("battle.lgp/RTAA")]
+    [InlineData("char/AAAA.hrc")]
+    [InlineData("direct/magic.lgp/ff7/data/battle/limit/pose/model.p")]
+    [InlineData("flevel/md1stin")]
+    [InlineData("flevel.lgp/md1stin.chunk.3")]
+    [InlineData("high/aaaa.adr")]
+    [InlineData("chocobo/chocobo.wat")]
+    [InlineData("data/wm/WM0.MAP")]
+    [InlineData("world/wm0.ev")]
+    [InlineData("data/music_ogg/bat.ogg")]
+    [InlineData("music/vgmstream/bat.ogg")]
+    [InlineData("data/movies/opening.avi")]
+    public void RecognizesSupportedVirtualResources(string path)
+    {
+        Assert.True(Ff7Installation.SupportsReplacement(path));
+    }
+
+    [Theory]
+    [InlineData("data/../kernel/kernel.bin")]
+    [InlineData("/data/kernel/kernel.bin")]
+    [InlineData("ff7.exe")]
+    [InlineData("hext/patch.txt")]
+    [InlineData("battle.lgp/RTAA.dll")]
+    [InlineData("battle/RTAA.png")]
+    [InlineData("char.exe/aaaa.hrc")]
+    [InlineData("flevel/room.chunk.0")]
+    [InlineData("flevel.lgp/room.chunk.10")]
+    [InlineData("data/field/wrong.lgp")]
+    [InlineData("data/lang-xx/kernel/kernel.bin")]
+    [InlineData("music/vgmstream/../bat.ogg")]
+    [InlineData("movies/opening.ogg")]
+    public void RejectsUnsupportedOrUnsafeResourceNames(string path)
+    {
+        Assert.False(Ff7Installation.SupportsReplacement(path));
+    }
+
     [Fact]
     public void LzssReadsLiteralsOverlappingCopiesAndZeroDictionary()
     {
@@ -61,6 +101,41 @@ public sealed class ResourceReaderTests
         Assert.Throws<ArgumentException>(() => archive.ReadEntryPrefix(archive.Entries[0] with { }, prefix));
         Assert.Throws<ArgumentException>(() => archive.ReadEntryPrefix(archive.Entries[0], new byte[2]));
         Assert.True(source.CanRead);
+    }
+
+    [Fact]
+    public void LooseMembersKeepDirectoryIdentityAndBoundsAcrossIndependentReaders()
+    {
+        DirectoryInfo temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            string path = Path.Combine(temp.FullName, "archive.lgp");
+            string file = Path.Combine(temp.FullName, "replacement");
+            using MemoryStream source = BuildArchive();
+            File.WriteAllBytes(path, source.ToArray());
+            File.WriteAllBytes(file, [7, 8, 9]);
+            LgpReplacements replacements = new(new Dictionary<string, string> { [@"TWO\FILE"] = file, ["new/part"] = file });
+            Assert.Throws<InvalidDataException>(() => LgpArchive.Open(path, maximumEntries: 3, replacements: replacements));
+            using LgpArchive archive = LgpArchive.Open(path, replacements: replacements);
+            using LgpArchive reader = archive.ForkReader();
+            archive.Dispose();
+            LgpEntry selected = Assert.Single(reader.Find("two/file"));
+            Assert.Equal((1, 3), (selected.Index, selected.Length));
+            Assert.Equal(new byte[] { 7, 8, 9 }, reader.ReadEntry(selected));
+            byte[] prefix = new byte[2];
+            reader.ReadEntryPrefix(selected, prefix);
+            Assert.Equal(new byte[] { 7, 8 }, prefix);
+            Assert.Equal(new byte[] { 7, 8, 9 }, reader.ReadEntry(Assert.Single(reader.Find("NEW/PART"))));
+            Assert.Equal(new byte[] { 1, 3 }, reader.Find("one/file").Select(entry => reader.ReadEntry(entry).Single()));
+            Assert.Throws<InvalidDataException>(() => reader.ReadEntry(selected, maximumBytes: 2));
+            Assert.Throws<ArgumentException>(() => reader.ReadEntryPrefix(selected, new byte[4]));
+            File.WriteAllBytes(file, [0]);
+            Assert.Throws<InvalidDataException>(() => reader.ReadEntry(selected));
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
     }
 
     [Fact]
@@ -268,6 +343,21 @@ public sealed class ResourceReaderTests
             Ff7Installation installation = Ff7Installation.Discover(root, "de");
             Assert.Equal(nested ? Ff7InstallationLayout.SteamWorkingDirectory : Ff7InstallationLayout.ClassicPc, installation.Layout);
             Assert.Contains("lang-de", installation.GetRequired(Ff7ResourceRole.Kernel).Path);
+            string overrideFile = Path.Combine(root, "override.bin");
+            File.WriteAllBytes(overrideFile, [1]);
+            Ff7Installation selected = installation.WithReplacements(new Dictionary<string, string>
+            {
+                ["DATA/kernel/KERNEL.BIN"] = overrideFile,
+                ["data/lang-en/kernel/kernel.bin"] = Path.Combine(root, "other.bin")
+            });
+            Assert.Equal(overrideFile, selected.GetRequired(Ff7ResourceRole.Kernel).Path);
+            using Stream? original = selected.OpenOriginal("kernel/kernel.bin");
+            Assert.Equal(installation.GetRequired(Ff7ResourceRole.Kernel).Path, Assert.IsType<FileStream>(original).Name);
+            Assert.Null(selected.OpenOriginal("data/lang-fr/kernel/kernel.bin"));
+            Assert.Null(selected.OpenOriginal("movies/opening.avi"));
+            Assert.Null(selected.OpenOriginal("music/vgmstream/bat.ogg"));
+            Assert.Throws<InvalidDataException>(() => installation.WithReplacements(new Dictionary<string, string> { ["kernel/kernel.bin"] = "relative.bin" }));
+            Assert.Throws<NotSupportedException>(() => installation.WithReplacements(new Dictionary<string, string> { ["hext/patch.txt"] = overrideFile }));
             Assert.Throws<InvalidDataException>(() => Ff7Installation.Discover(root, "en"));
             Assert.Throws<NotSupportedException>(() => Ff7Installation.Discover(root, "unknown"));
         }

@@ -5,6 +5,62 @@ namespace Memoria.FF7.Resources.Tests;
 
 public sealed class FieldSectionBoundaryTests
 {
+    [Fact]
+    public void LooseSectionsFollowMemberSelectionAndKeepOtherFieldPayloadsIntact()
+    {
+        DirectoryInfo temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            string directory = Directory.CreateDirectory(Path.Combine(temp.FullName, "data", "field")).FullName;
+            File.WriteAllBytes(Path.Combine(directory, "char.lgp"), []);
+            byte[] original = KernelTextResourceTests.LiteralFrame(Container());
+            using (BinaryWriter archive = new(File.Create(Path.Combine(directory, "gflevel.lgp"))))
+            {
+                byte[] name = new byte[20];
+                "room"u8.CopyTo(name);
+                archive.Write((ushort)0);
+                archive.Write("SQUARESOFT"u8);
+                archive.Write(1);
+                archive.Write(name);
+                archive.Write(16 + 27 + 3602);
+                archive.Write(new byte[3 + 3602]);
+                archive.Write(name);
+                archive.Write(original.Length);
+                archive.Write(original);
+            }
+            string field = Path.Combine(temp.FullName, "field");
+            string script = Path.Combine(temp.FullName, "script");
+            string background = Path.Combine(temp.FullName, "background");
+            byte[] decoded = Container();
+            decoded[54] = 0xFE;
+            File.WriteAllBytes(field, KernelTextResourceTests.LiteralFrame(decoded));
+            File.WriteAllBytes(script, [1, 2, 3, 4, 5, 6, 7, 8]);
+            File.WriteAllBytes(background, [9]);
+            Ff7Installation installation = Ff7Installation.Discover(temp.FullName, "de").WithReplacements(new Dictionary<string, string>
+            {
+                ["flevel/ROOM"] = field,
+                [@"flevel.lgp\room.chunk.1"] = script,
+                ["data/field/gflevel.lgp/room.chunk.9"] = background
+            });
+            using LgpArchive fields = installation.OpenArchive(Ff7ResourceRole.FieldArchive);
+            using LgpArchive reader = fields.ForkReader();
+            LgpEntry member = Assert.Single(reader.Entries);
+            PcFieldFile selected = PcFieldFile.Read(reader, member);
+            Assert.Equal(File.ReadAllBytes(script), selected.GetSection(PcFieldSectionKind.ScriptAndText).ToArray());
+            Assert.Equal(new byte[] { 0xFE, 1, 1, 1 }, selected.GetSection(PcFieldSectionKind.Camera).ToArray());
+            Assert.Equal(new byte[] { 2, 2, 2, 2 }, selected.GetSection(PcFieldSectionKind.Models).ToArray());
+            Assert.Equal(new byte[] { 9 }, selected.GetSection(PcFieldSectionKind.Background).ToArray());
+            Assert.Equal(decoded.Length + 1, selected.DecodedLength);
+            Assert.Throws<InvalidDataException>(() => PcFieldFile.Read(reader, member, maximumOutputBytes: decoded.Length));
+            using Stream? section = installation.OpenOriginal("flevel/room.chunk.1");
+            Assert.Equal(new byte[4], Assert.IsType<MemoryStream>(section).ToArray());
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
