@@ -35,6 +35,11 @@ public sealed partial class MenuController
         }
         RemoteModEntry? entry = InstalledCatalogEntry(package);
         string text = $"{package.Name} {package.Id} {InstalledDescription(package, entry)} {entry?.Author ?? package.JunctionMetadata?.Author}";
+        if (package.IsSettingsGroup)
+        {
+            return text.Contains(modSearch, StringComparison.OrdinalIgnoreCase)
+                || package.Id == ModRuntime.MemoriaPackageId && OfficialEntries.Any(item => ModCatalogSource.MatchesSearch(modSearch, item.Name, item));
+        }
         return ModCatalogSource.MatchesSearch(modSearch, text, entry, package);
     }
 
@@ -107,7 +112,7 @@ public sealed partial class MenuController
         ? IsMemoriaSettingsPackage(view.Package) ? InstalledGroupSummary(view) : ModStatusText(view)
         : FormatSystemText("mods.installed.incompatible-count", "Packages: {0}", row.IncompatibleCount);
 
-    private bool CanToggleInstalled(ModPackageView view) => !IsMemoriaSettingsPackage(view.Package) && view.CanToggle && modService?.GetPackageLockReason(view.Package.Id) is null;
+    private bool CanToggleInstalled(ModPackageView view) => !IsMemoriaSettingsPackage(view.Package) && view.CanToggle && PackageLockReason(view.Package.Id) is null;
 
     private void OpenInstalledActions()
     {

@@ -1,6 +1,8 @@
 # 7th Heaven file replacements for Final Fantasy VII
 
-Select your FFVII installation and resource language in the launcher. Open **Mods** in the launcher or in the game and search for `FF7`, `FFVII`, `7H` or `7th Heaven`. The library combines the [Qhimm and Sega subscriptions](https://tsunamods-codes.github.io/7th-Heaven-Catalogs/) with [Junction VIII](file-replacements.md) and Memoria. A catalog entry can describe a package that requires features outside the current importer.
+Select FFVII, your installation and resource language in the launcher. Open **Mods** and search for `FF7`, `FFVII`, `7H` or `7th Heaven`. In FFVII's in-game Mods menu, choose **Mod library**.
+
+The FFVII view shows the [Qhimm and Sega subscriptions](https://tsunamods-codes.github.io/7th-Heaven-Catalogs/) and compatible Memoria components. The FFVIII view shows [Junction VIII](file-replacements.md), other FFVIII formats and compatible Memoria components. This selection also applies to installed packages and downloads. Switching views keeps transfers running. Only the in-game library in a cross-world session with guests shows both games together. A catalog entry can still describe a package that requires features outside the current importer.
 
 Download a package and inspect its contents before installing it. The library uses the normal download queue, version checks, installation on restart, enable switch, updates and removal. A downloaded package must pass inspection before it can be applied. Configure any required dependencies, then restart the game to use the new selection. An active scene keeps its selected files until the next FFVII scene is opened.
 
@@ -41,10 +43,15 @@ Static `ActiveWhen` expressions select folders in declaration order. The first a
 | LGP archives and members | Replace a whole archive such as `field/char.lgp` or individual members such as `char/aaaa.hrc` or `field/char.lgp/aaaa.hrc`. Supported roots include field, character, battle, magic, world, menu, movie camera, MIDI, credits and minigame archives. |
 | `flevel/<field>.chunk.1` through `.chunk.9` | Replace one section of the decompressed field. Other sections retain their selected contents. |
 | Menu portraits | Read native TEX files or matching DDS and PNG portraits, including the `_00` suffix. |
-| Music and movies | Resolve OGG or WAV tracks and AVI, MP4, MKV or WebM clips on demand. A movie pack can also replace `moviecam.lgp` or individual CAM members. Playback requires the normal media tools. |
+| External textures | Select DDS, PNG or uncompressed Windows BMP images by resource name and palette. Consumers include battle stages, enemy models, supported magic textures, the world map, minigames, western field fonts, the title background, the Coin panel, Game Over and ending credits. |
+| Music and movies | Resolve OGG or WAV tracks and AVI, MP4, MKV or WebM clips on demand. A matching `movies/opening.ogg` or WAV supplies audio for the selected movie, including after a seek. A movie pack can also replace `moviecam.lgp` or individual CAM members. Playback requires the normal media tools. |
+
+The two digits at the end of `world/dfx_01.dds` select palette 1. Other palettes continue to use their selected images or the original TEX. Battle pages use names such as `battle/STAGE01_T00_00.dds` and `battle/ENEMY166_T00_00.dds`. For western field glyphs, select the original FFVII text font to use `menu/usfont_a_l` and `menu/usfont_b_l` pages. The common interface font and Japanese character banks have separate layouts.
 
 **Compare** reads the original from the selected FFVII installation. It can show portrait images, polygon geometry, changed field dialogue, kernel text and enemy rewards, and compare supported media. Files added by a mod have no original side. Other formats and large files may show only file information. The comparison covers the selected package, independently of other enabled packages.
 
 ## Unsupported packages
 
-The importer rejects packages containing executable patches, HEXT, plugins or scripts, including payloads in disabled folders. It also rejects unsupported dynamic conditions, driver settings, external texture layouts without a matching reader and unknown selected resource paths. A missing required mod prevents activation. File replacements require no compatibility package. Support for a resource address does not guarantee that every scripted event in a custom campaign can run.
+Opening-credit artwork can be compared in the library. The current title screen does not play the original opening-credit sequence, so a package containing only those pages is preview-only. A combined package can still replace the title background and other supported resources. Each image appears only where the corresponding original resource is used. Some minigame screens and battle effects still lack a renderer.
+
+The importer rejects ReShade presets, shader programs, executable patches, HEXT, plugins and scripts. It also rejects unsupported dynamic conditions, driver settings, external texture layouts without a matching reader and unknown selected resource paths. A missing required mod prevents activation. File replacements require no compatibility package. Support for a resource address does not guarantee that every scripted event in a custom campaign can run.

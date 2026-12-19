@@ -50,12 +50,22 @@ public sealed class Ff7WorldResources : IDisposable
 
     public byte[] ReadRequired(string name)
     {
+        return archive.ReadEntry(FindRequired(name));
+    }
+
+    public PcTexture ReadTexture(string name)
+    {
+        return archive.ReadTexture(FindRequired(name), name);
+    }
+
+    private LgpEntry FindRequired(string name)
+    {
         IReadOnlyList<LgpEntry> entries = archive.Find(name);
         if (entries.Count != 1)
         {
             throw new InvalidDataException($"FF7 world resource '{name}' requires exactly one archive member.");
         }
-        return archive.ReadEntry(entries[0]);
+        return entries[0];
     }
 
     public void Dispose()

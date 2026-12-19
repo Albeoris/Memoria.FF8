@@ -74,6 +74,11 @@ public sealed partial class GpuTriangleRenderer
             }
             effect.CurrentTechnique = effect.Techniques[view.Ff7 is { Underwater: true } ? "Ff7UnderwaterTerrainTechnique" : "WorldTerrainTechnique"];
             SamplerState sampler = ApplyMaterial(material);
+            if (view.Ff7?.NativeTextureSize is { } size)
+            {
+                // World vertices address source texels even when a replacement has a different resolution.
+                effect.Parameters[TextureSizeNames[0]].SetValue(new Vector2(size.X, size.Y));
+            }
             RasterizerState rasterizer = view.Ff7 is null ? RasterizerState.CullNone : RasterizerState.CullCounterClockwise;
             if (!ReferenceEquals(device.RasterizerState, rasterizer))
             {

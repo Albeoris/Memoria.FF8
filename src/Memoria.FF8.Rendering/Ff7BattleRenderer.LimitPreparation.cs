@@ -5,13 +5,18 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff7BattleRenderer
 {
+    private static PcTexture ReadMagicTexture(LgpArchive archive, string name)
+    {
+        return archive.BindTexture(PcTexture.Read(Read(archive, name)), name);
+    }
+
     private PcPolygonModel? limitPreparationMesh;
     private PcTexture[]? limitPreparationTextures;
 
     private void DrawLimitPreparation(ITriangleRenderer renderer, Ff7BattleLimitPreparationDraw draw, CameraView view)
     {
         limitPreparationMesh ??= PcPolygonModel.Read(Read(MagicArchive(), "jo_p01.p"));
-        limitPreparationTextures ??= [PcTexture.Read(Read(MagicArchive(), "jo_b03.tex"))];
+        limitPreparationTextures ??= [ReadMagicTexture(MagicArchive(), "jo_b03.tex")];
         float transverse = draw.TransverseScale / 4096f;
         float vertical = draw.VerticalScale / 4096f;
         float opacity = Ff7BattleSearchScopeEffect.Alpha((short)draw.Transparency) / 255f;

@@ -4,6 +4,32 @@ namespace Memoria.FF7.Resources.Tests;
 
 public sealed class Ff7MovieResourcesTests
 {
+    [Theory]
+    [InlineData(0, "ogg")]
+    [InlineData(36, "wav")]
+    public void MovieAudioCanChangeWithoutReplacingVideoOrCameras(int id, string extension)
+    {
+        Ff7Installation installation = Installed();
+        Ff7PcExecutableData native = Ff7PcExecutableData.Load(installation);
+        Ff7MovieResources original = Ff7MovieResources.Load(installation, id, native);
+        Assert.Null(original.ExternalAudioPath);
+        string audio = Path.GetTempFileName();
+        try
+        {
+            string key = $"movies/{Path.GetFileNameWithoutExtension(native.MovieFiles[id]).ToUpperInvariant()}.{extension}";
+            Ff7Installation selected = installation.WithReplacements(new Dictionary<string, string> { [key] = audio });
+            Ff7MovieResources resource = Ff7MovieResources.Load(selected, id, native);
+            Assert.Equal(audio, resource.ExternalAudioPath);
+            Assert.False(resource.IsVideoReplacement);
+            Assert.Equal(original.Path, resource.Path);
+            Assert.Equal(original.Cameras, resource.Cameras);
+        }
+        finally
+        {
+            File.Delete(audio);
+        }
+    }
+
     [Fact]
     public void InstalledReachedMovieUsesSelectedLanguageVideoWithoutInventingCameraAlias()
     {

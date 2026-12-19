@@ -186,6 +186,26 @@ public sealed class Ff7BattleHudTests
     }
 
     [Fact]
+    public void CoinArtworkKeepsTheChoiceHitTargetsAndTheGameOverTilesCoverBothRows()
+    {
+        BattleUiTests.TestCanvas plain = new();
+        BattleUiTests.TestCanvas modded = new();
+        BattleHudLayout layout = new(new(0, 0, 960, 672));
+        Ff7Scene.BattleChoiceRow[] choices = [new("Decrease"), new("Spend", "100"), new("Increase")];
+        List<UiRect> original = [];
+        List<UiRect> selected = [];
+        UiImageSource image = new(UiImageKind.HostArtwork, 3);
+        Ff7Scene.DrawBattleChoices(plain, new VectorUiTheme(), layout, 1, "Coin", choices, 1, onRow: (_, bounds) => original.Add(bounds));
+        Ff7Scene.DrawBattleChoices(modded, new VectorUiTheme(), layout, 1, "Coin", choices, 1, onRow: (_, bounds) => selected.Add(bounds), background: image);
+        Assert.Equal(original, selected);
+        Assert.Single(modded.Images, draw => draw.Source == image);
+        Assert.Equal(plain.Texts, modded.Texts);
+        UiRect area = new(10, 20, 1152, 1024);
+        Assert.Equal(new UiRect(10, 20, 512, 512), Ff7Scene.GameOverTile(area, 0));
+        Assert.Equal(new UiRect(1034, 532, 128, 512), Ff7Scene.GameOverTile(area, 5));
+    }
+
+    [Fact]
     public void EmptyGuestActionPageExplainsWhyItHasNoSelectableRows()
     {
         BattleUiTests.TestCanvas canvas = new();

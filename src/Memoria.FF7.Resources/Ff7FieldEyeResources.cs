@@ -24,7 +24,7 @@ public sealed record Ff7FieldEyeResources(int Role, int HeadPart, int FirstGroup
             {
                 throw new InvalidDataException("A native alternate-eye resource has ambiguous archive ownership.");
             }
-            return entries.Count == 0 ? null : PcTexture.Read(characters.ReadEntry(entries[0]));
+            return entries.Count == 0 ? null : characters.ReadTexture(entries[0]);
         }
         return new(native.Role(descriptor.Hrc), partIndex, firstGroup, Texture(profile.ClosedLeft), Texture(profile.ClosedRight));
     }

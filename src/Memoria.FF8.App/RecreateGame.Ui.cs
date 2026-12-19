@@ -123,7 +123,7 @@ internal sealed partial class RecreateGame
         if (fieldEditor is null)
         {
             gameMenus.ConnectMods(resourceHost.Mods);
-            gameMenus.ConnectModLibrary(resourceHost.ModLibrary);
+            gameMenus.ConnectModLibrary(resourceHost.ModLibrary, () => InGameModCatalog(session.State.Scene, crossover));
             ConnectLanguagePicker();
             gameMenus.ConnectModSearchClipboard(authoringClipboard.Paste, authoringClipboard.Copy);
             ModPreviewResourcesProfile previewProfile = CatalogPreviewPresentation.CreateProfile(options.GameDirectory, options.ModelSourceDirectory, resourceHost.Resources.ResourceLanguage) with

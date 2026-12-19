@@ -29,7 +29,7 @@ public sealed partial class Ff7BattleRenderer
             return;
         }
         bubbleCloud ??= PcPolygonModel.Read(Read(MagicArchive(), BubblePath + "suna2.p"));
-        bubbleCloudTextures ??= [PcTexture.Read(Read(MagicArchive(), BubblePath + "enmaku.tex"))];
+        bubbleCloudTextures ??= [ReadMagicTexture(MagicArchive(), BubblePath + "enmaku.tex")];
         Matrix4x4 rotation = BattleRigidPose.Rotation(new(draw.Pitch, draw.Yaw, 1024));
         Matrix4x4 scale = Matrix4x4.CreateScale(draw.Width / 4096f, draw.Length / 4096f, draw.Width / 4096f);
         Matrix4x4 transform = scale * rotation * Matrix4x4.CreateTranslation(draw.Position.Position);
@@ -44,7 +44,7 @@ public sealed partial class Ff7BattleRenderer
         }
         if (bubbleRibbon is null)
         {
-            PcTexture texture = PcTexture.Read(Read(MagicArchive(), "mizu_1.tex"));
+            PcTexture texture = ReadMagicTexture(MagicArchive(), "mizu_1.tex");
             byte[] header = texture.Header.ToArray();
             BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(0xD0), (0x7908 >> 6) - BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(0xE0)));
             bubbleRibbon = Ff7TextureDecoder.Decode(texture with { Header = header });

@@ -1,7 +1,10 @@
 using System.IO.Compression;
 using System.Net;
+using Memoria.FF7.Events;
+using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Bitmap = SkiaSharp.SKBitmap;
 
@@ -857,13 +860,158 @@ public sealed class ModCatalogUiTests
     }
 
     [Fact]
+    public void GuestAssignmentsExposeBothCatalogsOnlyDuringCrossWorldPlay()
+    {
+        FieldMachine machine = new(new FieldProgram([0, 0x5F, 0x12, 1], [new ushort[32]]));
+        machine.Initialize();
+        CombinedSessionSave worlds = new()
+        {
+            ActiveGame = SessionGame.Ff8,
+            Ff8Payload = [1],
+            Ff7 = new()
+            {
+                ResourceProfile = "fixture",
+                Language = "en",
+                FieldName = "fixture",
+                Progress = new() { InitialKernelData = [1], Characters = [], Party = [0, 255, 255], Inventory = [], Materia = [], Gil = 0 },
+                Vm = machine.Capture(),
+                Process = new()
+            }
+        };
+        Assert.Equal(ModCatalogGame.Ff8, RecreateGame.InGameModCatalog(SceneKind.Field, null));
+        Assert.Equal(ModCatalogGame.Ff8, RecreateGame.InGameModCatalog(SceneKind.Field, worlds));
+        worlds = worlds with { Mappings = [new(SessionGame.Ff7, 1, SessionGame.Ff8, 0, "fixture")] };
+        Assert.Equal(ModCatalogGame.Ff8, RecreateGame.InGameModCatalog(SceneKind.Title, worlds));
+        Assert.Equal(ModCatalogGame.CrossWorld, RecreateGame.InGameModCatalog(SceneKind.Field, worlds));
+        Assert.Equal(ModCatalogGame.Ff8, RecreateGame.InGameModCatalog(SceneKind.Field, worlds with { Ff7 = null }));
+    }
+
+    [Fact]
+    public void ChangingWorldWithoutACatalogRefreshScopesInstalledCatalogAndDownloadRows()
+    {
+        Library service = new();
+        RemoteModEntry ff8 = service.View.Catalog.Entries[0] with { Name = "Eight" };
+        RemoteModEntry ff7 = ff8 with { Name = "Seven", SourceId = SeventhHeavenCatalog.SourceId };
+        ModLibraryJob seven = Job(Guid.NewGuid(), ff7, "Downloading");
+        ModLibraryJob eight = Job(Guid.NewGuid(), ff8, "Downloading");
+        service.Publish(entries: [ff7, ff8], jobs: [seven, eight]);
+        ModPackage package = new("Junction/Eight", "Eight", ModFormat.Junction, true, true, ModEffectiveStatus.Active, "");
+        ModPackage other = package with { Id = "SeventhHeaven/Seven", Name = "Seven", Format = ModFormat.SeventhHeaven };
+        MenuController menu = new();
+        ModCatalogGame game = ModCatalogGame.Ff8;
+        menu.ConnectMods(new CompatibilityMods(package, other));
+        menu.ConnectModLibrary(service, () => game);
+        menu.Open("mods-catalog");
+        Arrange(menu);
+        Assert.Equal("Eight", Assert.Single(menu.Entries).Label);
+        game = ModCatalogGame.CrossWorld;
+        menu.RefreshModView();
+        Assert.Equal(2, menu.Entries.Count);
+        game = ModCatalogGame.Ff7;
+        menu.RefreshModView();
+        Arrange(menu);
+        Assert.Equal("FFVII · Seven", Assert.Single(menu.Entries).Label);
+        Assert.DoesNotContain("Eight", menu.CurrentScreen.Details(menu));
+        menu.Open("mods-downloads");
+        Assert.Equal(seven.Id.ToString(), Assert.Single(menu.Entries).Id);
+        menu.Open("mods");
+        Assert.Contains(menu.Entries, row => row.Id == other.Id);
+        Assert.DoesNotContain(menu.Entries, row => row.Id == package.Id);
+        game = ModCatalogGame.Ff8;
+        menu.RefreshModView();
+        Assert.Contains(menu.Entries, row => row.Id == package.Id);
+        Assert.DoesNotContain(menu.Entries, row => row.Id == other.Id);
+        menu.Open("mods-downloads");
+        Assert.Equal(eight.Id.ToString(), Assert.Single(menu.Entries).Id);
+        Assert.Equal(2, service.View.Jobs.Count);
+    }
+
+    [Theory]
+    [InlineData(true, "ff7-enemy-integration")]
+    [InlineData(false, "memoria-girl-next-door")]
+    public void MemoriaSettingsOnlyOfferComponentsForTheCurrentGame(bool ff7, string expected)
+    {
+        Library service = new();
+        service.UseOfficialProfile();
+        OfficialModComponent girl = OfficialModCatalog.GirlNextDoor;
+        OfficialModComponent integration = girl with { Id = "ff7-enemy-integration", RuntimePackageId = ModRuntime.Ff7EnemyIntegrationPackageId, Name = "FFVII Enemy Integration", SettingsKey = "FF7EnemyIntegration" };
+        OfficialModComponent incompatible = girl with { Id = "unavailable", RuntimePackageId = "Memoria/Unavailable", Target = girl.Target with { Languages = ["de"] } };
+        service.Publish(entries: new[] { girl, integration, incompatible }.Select(component => new RemoteModEntry(OfficialModCatalog.SourceId, component.CatalogId, component.Name, "1") { Official = component }).ToArray());
+        MenuController menu = new() { Ff7Settings = ff7 };
+        menu.ConnectModLibrary(service);
+        menu.Open("mods-catalog");
+        Assert.Equal("Memoria", Assert.Single(menu.Entries).Label);
+        Element(Arrange(menu), "library-primary").Key(UiKey.Confirm);
+        menu.Navigate(MenuInput.Right);
+        Assert.Equal("official-" + expected, Assert.Single(menu.Entries, row => row.Id.StartsWith("official-", StringComparison.Ordinal)).Id);
+    }
+
+    [Fact]
+    public void InstalledMemoriaGroupsAndDiagnosticsFollowGamePayloadsAndGuestLocks()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "mod-game-scope-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Write("BundledMods/Memoria/Girl Next Door/GirlNextDoor.png", "art");
+            Write("BundledMods/Memoria/FF7EnemyIntegration/" + Ff7EnemyExtensionMods.GuestBalancePath, "{}");
+            Write("Mods/Memoria/FF7EnemyIntegration/mod.ini", "enabled=0");
+            Write("Mods/Memoria/Guest tuning/" + Ff7EnemyExtensionMods.GuestBalancePath, "{}");
+            Write("Mods/Memoria/Guest tuning/mod.ini", "enabled=0");
+            using ModRuntime mods = new(root, watch: false);
+            Assert.True(mods.PreparePending(force: true));
+            Assert.True(mods.CommitPending());
+            using ModRuntime guestLocks = new(root, watch: false);
+            guestLocks.SetFf7BridgeEnemyIntegration(true);
+            Assert.True(guestLocks.PreparePending(force: true));
+            Assert.True(guestLocks.CommitPending());
+            mods.ReportResourceRejection(new("settings", "FFVII details", "Memoria/Guest tuning"));
+            mods.ReportResourceRejection(new("settings", "FFVIII details", "Memoria/Girl Next Door"));
+
+            MenuController menu = new() { Ff7Settings = true };
+            menu.ConnectMods(mods, sessionLocks: guestLocks);
+            menu.Open("mods");
+            Assert.Contains(menu.Entries, row => row.Id == "Memoria/Guest tuning");
+            menu.Execute(new("mod-settings-open", ModRuntime.MemoriaPackageId));
+            menu.Execute(new("mod-settings-category", "FFVII"));
+            Assert.False(Assert.Single(menu.Entries, row => row.Label == "FFVII Enemy Integration").Enabled);
+            Assert.DoesNotContain(menu.Entries, row => row.Id == "mod-settings-category-Items");
+            menu.Open("mods-diagnostics");
+            Assert.Equal("Guest tuning", Assert.Single(menu.Entries).Label);
+            menu.DisconnectMods();
+
+            menu = new();
+            menu.ConnectMods(mods);
+            menu.Open("mods");
+            Assert.DoesNotContain(menu.Entries, row => row.Id == "Memoria/Guest tuning");
+            menu.Execute(new("mod-settings-open", ModRuntime.MemoriaPackageId));
+            menu.Execute(new("mod-settings-category", "Items"));
+            Assert.Contains(menu.Entries, row => row.Label == "Girl Next Door");
+            Assert.DoesNotContain(menu.Entries, row => row.Id == "mod-settings-category-FFVII");
+            menu.Open("mods-diagnostics");
+            Assert.Equal("Girl Next Door", Assert.Single(menu.Entries).Label);
+            menu.DisconnectMods();
+
+            void Write(string relative, string data)
+            {
+                string path = Path.Combine(root, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, data);
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public void InstalledSeventhHeavenPackagesCanBeFilteredByFormatAndGame()
     {
         ModPackage package = new("SeventhHeaven/example", "Example", ModFormat.SeventhHeaven, true, true, ModEffectiveStatus.Active, "");
-        MenuController menu = new();
+        MenuController menu = new() { Ff7Settings = true };
         menu.ConnectMods(new CompatibilityMods(package));
         menu.Open("mods");
-        foreach (ModFormat format in Enum.GetValues<ModFormat>())
+        foreach (ModFormat format in new[] { ModFormat.Memoria, ModFormat.SeventhHeaven })
         {
             menu.Execute(new("mod-format"));
             Assert.Equal(format == ModFormat.SeventhHeaven, menu.Entries.Any(entry => entry.Id == package.Id));
@@ -885,7 +1033,9 @@ public sealed class ModCatalogUiTests
         RemoteModEntry ff7 = service.View.Catalog.Entries[0] with { SourceId = SeventhHeavenCatalog.SourceId };
         RemoteModEntry ff8 = ff7 with { SourceId = RemoteModCatalogAdapter.SourceId, Description = "FFVIII" };
         service.Publish(entries: [ff7, ff8]);
-        MenuController menu = Menu(service);
+        MenuController menu = new();
+        menu.ConnectModLibrary(service, () => ModCatalogGame.CrossWorld);
+        menu.Open("mods-catalog");
         Assert.Equal(2, menu.Entries.Count);
         Assert.Equal(2, menu.Entries.Select(row => row.Id).Distinct().Count());
         menu.Push("mods-catalog-search");
@@ -909,7 +1059,9 @@ public sealed class ModCatalogUiTests
         Library service = new();
         RemoteModEntry entry = service.View.Catalog.Entries[0] with { SourceId = sourceId };
         service.Publish(entries: [entry], jobs: [Job(Guid.NewGuid(), entry, "Provider action required") with { CanOpenDownloadPage = true }]);
-        MenuController menu = Menu(service, "mods-downloads");
+        MenuController menu = new() { Ff7Settings = sourceId == SeventhHeavenCatalog.SourceId };
+        menu.ConnectModLibrary(service);
+        menu.Open("mods-downloads");
         Arrange(menu);
         Assert.Contains(menu.CurrentScreen.Details(menu), line => line.Contains(extension + " ", StringComparison.Ordinal) && line.Contains(folder, StringComparison.Ordinal));
     }
@@ -1348,9 +1500,9 @@ public sealed class ModCatalogUiTests
         public void Dispose() => canvas.Dispose();
     }
 
-    private sealed class CompatibilityMods(ModPackage package) : IModService
+    private sealed class CompatibilityMods(ModPackage package, params ModPackage[] additional) : IModService
     {
-        public ModCatalogSnapshot Catalog { get; } = new(0, [package], []);
+        public ModCatalogSnapshot Catalog { get; } = new(0, [package, .. additional], []);
         public bool AutoEnableNewMods => true;
         public bool IsReloadPending => false;
         public IReadOnlyList<ModDiagnostic> Diagnostics => [];
@@ -1366,7 +1518,7 @@ public sealed class ModCatalogUiTests
         }
     }
 
-    private sealed class Library : IModLibraryService
+    internal sealed class Library : IModLibraryService
     {
         public ModLibrarySnapshot View { get; private set; } = new(1, new(Enumerable.Range(1, 24).Select(index => new RemoteModEntry(RemoteModCatalogAdapter.SourceId, new Guid(index, 0, 0, new byte[8]), $"Package {index:D2}", "2.4")
         {

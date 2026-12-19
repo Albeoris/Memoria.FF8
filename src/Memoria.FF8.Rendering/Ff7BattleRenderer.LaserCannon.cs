@@ -61,7 +61,7 @@ public sealed partial class Ff7BattleRenderer
 
     private PixelImage ReadLaserCannonBeamTexture()
     {
-        PcTexture texture = PcTexture.Read(Read(MagicArchive(), "laser02.tex"));
+        PcTexture texture = ReadMagicTexture(MagicArchive(), "laser02.tex");
         const ushort nativeClut = 0x7808;
         int palette = (nativeClut >> 6) - BinaryPrimitives.ReadInt32LittleEndian(texture.Header.Span[0xE0..]);
         if (texture.Width != 256 || texture.Height != 256 || (uint)palette >= texture.Palettes.Count)

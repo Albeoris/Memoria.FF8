@@ -58,7 +58,7 @@ public sealed class Ff7ChocoboResources : IDisposable
         return Ff7PcExecutableData.LoadChocoboHudData(installation);
     }
 
-    internal PcTexture ReadTexture(string name) => PcTexture.Read(archive.ReadEntry(archive.Find(name).Single()));
+    internal PcTexture ReadTexture(string name) => archive.ReadTexture(archive.Find(name).Single());
 
     internal Ff7FieldModelResources ReadModel(PcFieldModelDescriptor descriptor) => models.Load(descriptor);
 

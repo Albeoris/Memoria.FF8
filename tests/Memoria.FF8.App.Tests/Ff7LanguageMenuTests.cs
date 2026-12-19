@@ -137,8 +137,11 @@ public sealed class Ff7LanguageMenuTests
         menu.SelectEntry("language", "language-ff7-catalog");
         menu.Navigate(MenuInput.Confirm);
         Assert.Equal("mods-catalog", menu.ScreenId);
+        Assert.Equal("FFVII · Seven", Assert.Single(menu.Entries).Label);
         menu.Navigate(MenuInput.Cancel);
         Assert.Equal("language", menu.ScreenId);
+        menu.Open("mods-catalog");
+        Assert.Equal("Eight", Assert.Single(menu.Entries).Label);
     }
 
     private static void Apply(MenuController menu, string id, bool succeeds = true)
@@ -201,7 +204,10 @@ public sealed class Ff7LanguageMenuTests
 
     private sealed class Library : IModLibraryService
     {
-        public ModLibrarySnapshot View { get; } = new(1, new([], DateTimeOffset.UtcNow, false, false, null), [], "Classic/en/test", true);
+        public ModLibrarySnapshot View { get; } = new(1, new([
+            new(SeventhHeavenCatalog.SourceId, Guid.NewGuid(), "Seven", "1.0"),
+            new("junction", Guid.NewGuid(), "Eight", "1.0")
+        ], DateTimeOffset.UtcNow, false, false, null), [], "Classic/en/test", true);
         public void RefreshCatalog() => throw new InvalidOperationException();
         public void Queue(RemoteModEntry entry) => throw new InvalidOperationException();
         public void Pause(Guid id) => throw new InvalidOperationException();

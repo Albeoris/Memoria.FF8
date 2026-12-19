@@ -32,7 +32,11 @@ public sealed record Ff7FieldModelResources(string HrcName, HrcHierarchy Hierarc
                 RsdDescriptor rsd = ReadMember(rsdName, static bytes => RsdDescriptor.Read(bytes)).Value;
                 string polygonName = Path.GetFileNameWithoutExtension(rsd.Polygon) + ".p";
                 PcPolygonModel polygon = ReadMember(polygonName, static bytes => PcPolygonModel.Read(bytes)).Value;
-                PcTexture[] textures = rsd.Textures.Select(name => ReadMember(Path.GetFileNameWithoutExtension(name) + ".tex", static bytes => PcTexture.Read(bytes)).Value).ToArray();
+                PcTexture[] textures = rsd.Textures.Select(name =>
+                {
+                    string member = Path.GetFileNameWithoutExtension(name) + ".tex";
+                    return ReadMember(member, bytes => characters.BindTexture(PcTexture.Read(bytes), member)).Value;
+                }).ToArray();
                 geometry.Add(new Ff7BoneGeometry(bone.Index, rsdName, rsd, polygonName, polygon, Array.AsReadOnly(textures)));
             }
         }

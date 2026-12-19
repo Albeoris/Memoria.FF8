@@ -23,6 +23,15 @@ public sealed class ResourceReaderTests
     [InlineData("data/music_ogg/bat.ogg")]
     [InlineData("music/vgmstream/bat.ogg")]
     [InlineData("data/movies/opening.avi")]
+    [InlineData("movies/opening.ogg")]
+    [InlineData("movies/opening.wav")]
+    [InlineData("cr/name1_a_00.dds")]
+    [InlineData("menu/zeni_h_00.DDS")]
+    [InlineData("disc/e_over_a_00.dds")]
+    [InlineData("world/dfx_25.png")]
+    [InlineData("magic/ff7/data/battle/special/koudan2/koudan00_01.bmp")]
+    [InlineData("chocobo/aa_00.png")]
+    [InlineData("high/nuaa_00.dds")]
     public void RecognizesSupportedVirtualResources(string path)
     {
         Assert.True(Ff7Installation.SupportsReplacement(path));
@@ -41,7 +50,10 @@ public sealed class ResourceReaderTests
     [InlineData("data/field/wrong.lgp")]
     [InlineData("data/lang-xx/kernel/kernel.bin")]
     [InlineData("music/vgmstream/../bat.ogg")]
-    [InlineData("movies/opening.ogg")]
+    [InlineData("movies/opening.flac")]
+    [InlineData("movies/../opening.ogg")]
+    [InlineData("menu/../foo_00.dds")]
+    [InlineData("ReShadePreset.ini")]
     public void RejectsUnsupportedOrUnsafeResourceNames(string path)
     {
         Assert.False(Ff7Installation.SupportsReplacement(path));

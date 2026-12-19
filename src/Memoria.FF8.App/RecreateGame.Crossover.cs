@@ -20,6 +20,13 @@ internal sealed partial class RecreateGame
     private CrossoverMappingMenu? crossoverSetup;
     private CombinedSessionSave? pendingMixedOriginResume;
     private bool InFf7 => crossover?.ActiveGame == SessionGame.Ff7;
+
+    internal static ModCatalogGame InGameModCatalog(SceneKind scene, CombinedSessionSave? worlds)
+    {
+        return scene != SceneKind.Title && worlds is { Ff7: not null } && (worlds.Mappings.Length != 0 || worlds.GetMixedCombatBindings().Count != 0)
+            ? ModCatalogGame.CrossWorld : ModCatalogGame.Ff8;
+    }
+
     protected override string WindowIconResource => InFf7 ? ApplicationWindowIcon.Meteor : base.WindowIconResource;
 
     private CombinedSessionSave? ReadInitialCrossover()

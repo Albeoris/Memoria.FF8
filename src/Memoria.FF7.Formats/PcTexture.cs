@@ -1,7 +1,14 @@
 namespace Memoria.FF7.Formats;
 
+/// <summary>Full-resolution external pixels. The underlying TEX still owns the native dimensions, palette and blend metadata.</summary>
+public sealed record PcTextureImage(int Width, int Height, ReadOnlyMemory<uint> Argb);
+
 public sealed record PcTexture(int Width, int Height, int BytesPerPixel, IReadOnlyList<IReadOnlyList<uint>> Palettes, ReadOnlyMemory<byte> Pixels, ReadOnlyMemory<byte> Header)
 {
+    public Func<int, PcTextureImage?>? ExternalImage { private get; init; }
+
+    public PcTextureImage? GetExternalImage(int palette = 0) => ExternalImage?.Invoke(palette);
+
     public PcTextureRenderInfo RenderInfo => PcTextureRenderInfo.Read(Header.Span);
     public ReadOnlyMemory<byte> TrailingData { get; init; }
     public static PcTexture Read(ReadOnlySpan<byte> source, int maximumPixels = 16 * 1024 * 1024)

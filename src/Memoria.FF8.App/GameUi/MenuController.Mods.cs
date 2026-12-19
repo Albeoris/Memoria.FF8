@@ -9,6 +9,7 @@ public sealed partial class MenuController
     private const string InstalledFiltersScreen = "mods-installed-filters";
     private const string InstalledDeleteScreen = "mods-confirm-delete";
     private IModService? modService;
+    private IModService? sessionModLocks;
     private IDisposable? modSubscription;
     private string modSearch = "";
     private int modFilter;
@@ -23,12 +24,13 @@ public sealed partial class MenuController
     private int modWheelDelta;
     private Task? localModDeletion;
     private static readonly string[] ModFilters = ["All mods", "Enabled in settings", "Disabled in settings", "Needs attention"];
-    private static readonly ModFormat[] ModFormats = Enum.GetValues<ModFormat>();
-    private IEnumerable<ModPackageView> OrdinaryModViews => (modService?.View.Packages ?? []).Where(view => !IsInstalledLanguage(view.Package));
-    private IEnumerable<ModPackage> OrdinaryInstalledMods => (modService?.InstalledPackages ?? []).Where(package => !IsInstalledLanguage(package));
+    private static readonly Dictionary<ModCatalogGame, ModFormat[]> FormatsByGame = Enum.GetValues<ModCatalogGame>().ToDictionary(game => game, game => Enum.GetValues<ModFormat>().Where(new ModCatalogScope(game, null).Includes).ToArray());
+    private ModFormat[] ModFormats => FormatsByGame[modScope.Game];
+    private IEnumerable<ModPackageView> OrdinaryModViews => modScope.VisiblePackages(modService?.View.Packages ?? []).Where(view => !IsInstalledLanguage(view.Package));
+    private IEnumerable<ModPackage> OrdinaryInstalledMods => (modService?.InstalledPackages ?? []).Where(package => modScope.Includes(package) && !IsInstalledLanguage(package));
     private bool IsInstalledLanguage(ModPackage package) => LanguagePackages.IsLanguage(package, modLibrarySnapshot?.LanguageEntries ?? []);
     private bool IsLanguagePackageId(string? id) => id is not null && modService?.InstalledPackages.Any(package => package.Id.Equals(id, StringComparison.OrdinalIgnoreCase) && IsInstalledLanguage(package)) == true;
-    private IEnumerable<ModDiagnostic> OrdinaryModDiagnostics => (modService?.View.Diagnostics ?? []).Where(diagnostic => !IsLanguagePackageId(diagnostic.PackageId));
+    private string? PackageLockReason(string id) => sessionModLocks?.GetPackageLockReason(id) ?? modService?.GetPackageLockReason(id);
 
     private bool IsInstalledCommandOverlay => ScreenId is InstalledActionsScreen or InstalledFiltersScreen or InstalledDeleteScreen;
     private string InstalledFiltersTitle => SystemText("mods.installed.filters-and-settings", "Filters & settings");
@@ -39,16 +41,20 @@ public sealed partial class MenuController
         modSubscription?.Dispose();
         modSubscription = null;
         modService = null;
+        sessionModLocks = null;
         ScreenOpened -= RefreshCatalogOnOpen;
         modLibrary = null;
         modLibrarySnapshot = null;
+        readModGame = null;
     }
 
-    internal void ConnectMods(IModService service)
+    internal void ConnectMods(IModService service, IModService? sessionLocks = null)
     {
+        modScope = new(CurrentModGame(), modLibrarySnapshot?.TargetProfile);
         RegisterModSettingsScreen();
         modSubscription?.Dispose();
         modService = service;
+        sessionModLocks = sessionLocks;
         modSubscription = service.Subscribe(_ =>
         {
             _liveData = null;
@@ -219,7 +225,7 @@ public sealed partial class MenuController
         return OwnedCatalogEntry(package) ?? OrdinaryCatalogEntries.FirstOrDefault(entry => entry.Official is { } official ? MatchesOfficialComponent(package, official) : package.MatchesCatalogEntry(entry));
     }
 
-    private bool HasModReview => modService!.View.Diagnostics.Any(diagnostic => diagnostic.Code == "Memoria.GuardianForceReview");
+    private bool HasModReview => !Ff7Settings && modService!.View.Diagnostics.Any(diagnostic => diagnostic.Code == "Memoria.GuardianForceReview");
 
     internal void RefreshModView()
     {
@@ -260,10 +266,13 @@ public sealed partial class MenuController
         List<MenuEntry> entries =
         [
             new("installed-tab", SystemText("ui.modentries.entry.label.installed.mods", "Installed Mods"), SystemText("ui.modentries.entry.help.installed.packages.and.status", "Installed packages and status."), Action: new("mod-installed-tab")),
-            new("create-tab", SystemText("ui.modentries.entry.label.create.mods", "Create Mods"), SystemText("ui.modentries.entry.help.author.a.gameplay.mod.inside.the.game", "Author a gameplay mod inside the game."), Destination: "mods-create"),
             new("mod-search", SystemText("ui.modentries.entry.label.search.mods", "Search mods"), SystemText("ui.modentries.entry.help.search.names.and.ids", "Search names and IDs."), Destination: "mods-search"),
             new("mod-filter", InstalledFiltersTitle, "", Destination: InstalledFiltersScreen)
         ];
+        if (!Ff7Settings)
+        {
+            entries.Insert(1, new("create-tab", SystemText("ui.modentries.entry.label.create.mods", "Create Mods"), SystemText("ui.modentries.entry.help.author.a.gameplay.mod.inside.the.game", "Author a gameplay mod inside the game."), Destination: "mods-create"));
+        }
         if (modLibrary is not null)
         {
             entries.Insert(1, new("catalog-tab", "Catalog", "Browse the saved catalog.", Destination: "mods-catalog"));
@@ -466,7 +475,7 @@ public sealed partial class MenuController
         {
             details.Add(SystemText("mods.extended-roster.description", "Adds Laguna, Kiros, Ward, Edea and Seifer to Switch Member when party changes are available."));
         }
-        if (modService?.GetPackageLockReason(view.Package.Id) is { } lockReason)
+        if (PackageLockReason(view.Package.Id) is { } lockReason)
         {
             details.Add(lockReason);
         }
@@ -632,7 +641,7 @@ public sealed partial class MenuController
                 ModPackageView? view = InstalledPackageViews.FirstOrDefault(view => view.Package.Id.Equals(action.SubjectId, StringComparison.OrdinalIgnoreCase));
                 if (view is null || !CanToggleInstalled(view))
                 {
-                    SetSystemMessage(() => (view is null ? null : service.GetPackageLockReason(view.Package.Id) ?? ModProblemText(view)) ?? SystemText("ui.executemodaction.message.this.package.is.unavailable.or.incompatible.with.the", "This package is unavailable or incompatible with the current edition."));
+                    SetSystemMessage(() => (view is null ? null : PackageLockReason(view.Package.Id) ?? ModProblemText(view)) ?? SystemText("ui.executemodaction.message.this.package.is.unavailable.or.incompatible.with.the", "This package is unavailable or incompatible with the current edition."));
                     _view = null;
                     return true;
                 }

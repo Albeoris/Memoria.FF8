@@ -30,8 +30,8 @@ public sealed partial class Ff7BattleRenderer
         Matrix4x4 transform = draw.Basis.Matrix * Matrix4x4.CreateTranslation(draw.Position.Position);
         IReadOnlyList<PcTexture> textures = draw.Model switch
         {
-            >= 3 and <= 5 => waveOrbTextures ??= [PcTexture.Read(Read(MagicArchive(), WavePath + "moto1.tex"))],
-            7 => waveCenterTextures ??= [PcTexture.Read(Read(MagicArchive(), WavePath + "domu1.tex"))],
+            >= 3 and <= 5 => waveOrbTextures ??= [ReadMagicTexture(MagicArchive(), WavePath + "moto1.tex")],
+            7 => waveCenterTextures ??= [ReadMagicTexture(MagicArchive(), WavePath + "domu1.tex")],
             _ => []
         };
         DrawModel(renderer, model, textures, transform, view, new() { Cull = true }, colorBlend: new ModelColorBlend(0, 0, 0, draw.Alpha));

@@ -18,7 +18,7 @@ public sealed partial class Ff7BattleRenderer
         if (effect.Charge is { } charge)
         {
             bigShotCharge ??= PcPolygonModel.Read(Read(MagicArchive(), "hs.p"));
-            bigShotChargeTextures ??= [PcTexture.Read(Read(MagicArchive(), "hvst.tex"))];
+            bigShotChargeTextures ??= [ReadMagicTexture(MagicArchive(), "hvst.tex")];
             Matrix4x4 weapon = new(charge.XAxis.X / 4096f, charge.XAxis.Y / 4096f, charge.XAxis.Z / 4096f, 0, charge.YAxis.X / 4096f, charge.YAxis.Y / 4096f, charge.YAxis.Z / 4096f, 0, charge.ZAxis.X / 4096f, charge.ZAxis.Y / 4096f, charge.ZAxis.Z / 4096f, 0, charge.Origin.X, charge.Origin.Y, charge.Origin.Z, 1);
             float scale = (512 + effect.Frame * 3584 / 22) / 4096f;
             Matrix4x4 first = BattleRigidPose.Rotation(new(0, 0, effect.ChargeRotation)) * Matrix4x4.CreateScale(scale) * weapon;
@@ -70,7 +70,7 @@ public sealed partial class Ff7BattleRenderer
         {
             frames[index] = [new(0, 0, (short)(-sizes[index] / 2), (short)(-sizes[index] / 2), u[index], v[index], 0x2C, fragment ? (ushort)0x7848 : (ushort)0x7808, sizes[index], sizes[index])];
         }
-        PcTexture texture = PcTexture.Read(Read(MagicArchive(), "hvshot.tex"));
+        PcTexture texture = ReadMagicTexture(MagicArchive(), "hvshot.tex");
         return new(frames, [texture], _ => 0, blend);
     }
 
@@ -81,7 +81,7 @@ public sealed partial class Ff7BattleRenderer
             if (beatRushHit is null)
             {
                 IReadOnlyList<IReadOnlyList<BattleBillboardQuad>> frames = BattleBillboard.Read(Read(MagicArchive(), "ff7/data/battle/limit2/tifa1/hit_1.s"));
-                PcTexture texture = PcTexture.Read(Read(MagicArchive(), "ff7/data/battle/limit2/tifa1/hit_1.tex"));
+                PcTexture texture = ReadMagicTexture(MagicArchive(), "ff7/data/battle/limit2/tifa1/hit_1.tex");
                 if (frames.Count != 8)
                 {
                     throw new InvalidDataException("FFVII Beat Rush has an unexpected native hit sprite frame count.");

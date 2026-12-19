@@ -85,7 +85,7 @@ public sealed class Ff7WorldPresentation
         bridges = new(Ff7PcExecutableData.LoadWorldBridges(installation), new Ff7WorldMath(data));
         terrain = new(textures, resources.World == 2);
         environment = Ff7WorldEnvironmentResources.Load(installation, resources);
-        environmentRenderer = new(environment, data, resources.World == 0 ? PcTexture.Read(resources.ReadRequired("midlmap2.tex")) : null);
+        environmentRenderer = new(environment, data, resources.World == 0 ? resources.ReadTexture("midlmap2.tex") : null);
         if (resources.World == 0)
         {
             textureCycles = new(installation, resources, textures.Descriptors);
@@ -248,7 +248,7 @@ public sealed class Ff7WorldPresentation
             }
             if (frame.MarshSegments.Count != 0)
             {
-                marshRenderer ??= new(PcTexture.Read(resources.ReadRequired("midg.tex")), Ff7PcExecutableData.LoadWorldPresentation(installation, resources));
+                marshRenderer ??= new(resources.ReadTexture("midg.tex"), Ff7PcExecutableData.LoadWorldPresentation(installation, resources));
                 marshRenderer.Draw(renderer, view, focus, nativeCamera.GroundHeight, curvatureThreshold, nativeChunks, frame.MarshSegments);
             }
             List<(Ff7WorldVisual Entity, Vector3 Position, int Curvature, Ff7WorldModelAdapter Model)> visible = [];
@@ -305,17 +305,17 @@ public sealed class Ff7WorldPresentation
             }
             if (frame.ApproachBubble is { } bubble)
             {
-                approachBubbleRenderer ??= new(PcTexture.Read(resources.ReadRequired("dfx.tex")));
+                approachBubbleRenderer ??= new(resources.ReadTexture("dfx.tex"));
                 approachBubbleRenderer.Draw(renderer, view, focus, bubble);
             }
             if (frame.Effects.Count != 0)
             {
-                effectsRenderer ??= new(PcTexture.Read(resources.ReadRequired("dfx.tex")), Ff7PcExecutableData.LoadWorldEffects(installation), Ff7PcExecutableData.LoadWorldPresentation(installation, resources));
+                effectsRenderer ??= new(resources.ReadTexture("dfx.tex"), Ff7PcExecutableData.LoadWorldEffects(installation), Ff7PcExecutableData.LoadWorldPresentation(installation, resources));
                 effectsRenderer.Draw(renderer, view, focus, nativeCamera.Roll, curvatureThreshold, frame.Effects);
             }
             if (frame.SnowLayers.Count != 0)
             {
-                snowRenderer ??= new(PcTexture.Read(resources.ReadRequired("snow4.tex")), PcTexture.Read(resources.ReadRequired("snow5.tex")));
+                snowRenderer ??= new(resources.ReadTexture("snow4.tex"), resources.ReadTexture("snow5.tex"));
                 snowRenderer.Draw(renderer, width, height, frame.SnowLayers);
             }
             if (resources.World != 3)

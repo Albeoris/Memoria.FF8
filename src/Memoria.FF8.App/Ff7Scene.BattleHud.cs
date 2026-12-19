@@ -238,7 +238,7 @@ internal sealed partial class Ff7Scene
         }
     }
 
-    internal static UiRect DrawBattleChoices(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, string caption, IReadOnlyList<BattleChoiceRow> choices, int selected, bool magic = false, Action<int, UiRect>? onRow = null, bool guestPages = false, Action<int, UiRect>? onPage = null, UiColor? captionColor = null, (string Label, float Progress)? revealFirst = null, Func<string, string, string>? localize = null)
+    internal static UiRect DrawBattleChoices(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, string caption, IReadOnlyList<BattleChoiceRow> choices, int selected, bool magic = false, Action<int, UiRect>? onRow = null, bool guestPages = false, Action<int, UiRect>? onPage = null, UiColor? captionColor = null, (string Label, float Progress)? revealFirst = null, Func<string, string, string>? localize = null, UiImageSource? background = null)
     {
         if (choices.Count == 0)
         {
@@ -285,6 +285,11 @@ internal sealed partial class Ff7Scene
         }
         UiRect panelBounds = layout.Rect(panel.X, panel.Y, panel.Width, panel.Height);
         theme.Panel(canvas, panelBounds, captionColor is null ? caption : null, captionSize);
+        if (background is { } image)
+        {
+            UiRect content = new(panelBounds.X + scale, panelBounds.Y + contentOffset * scale, panelBounds.Width - 2 * scale, panelBounds.Height - (contentOffset + 1) * scale);
+            canvas.ImageStretched(image, content);
+        }
         if (captionColor is { } tint)
         {
             theme.Caption(canvas, panelBounds, caption, captionSize, tint);
@@ -594,6 +599,10 @@ internal sealed partial class Ff7Scene
     private void DrawBattleResult(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Ff7BattleSession battle)
     {
         canvas.Fill(layout.Bounds, new(0, 0, 0));
+        if (battle.Outcome == Ff7BattleOutcome.Defeat && !battle.ReturnsAfterDefeat)
+        {
+            DrawGameOverArtwork(canvas, layout.Bounds);
+        }
         float fontSize = 20 * layout.Scale * textScale;
         theme.Panel(canvas, layout.ResultRect(16, 184, 352, 26));
         canvas.AlignedText(BattleUi("confirm", "Confirm"), fontSize, layout.ResultRect(26, 192, 332, 12), theme.Foreground, UiAlignment.Center);

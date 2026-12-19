@@ -51,6 +51,8 @@ public sealed record ModPackage(string Id, string Name, ModFormat Format, bool? 
     public bool UiAppearanceOnly { get; init; }
     public bool GuardianFormContentOnly { get; init; }
     public bool NativeGameplayContentOnly { get; init; }
+    internal bool HasFf7Gameplay { get; init; }
+    internal bool HasAdditionalFf8Content { get; init; }
     public int Priority { get; init; }
     public ModCompatibilityState? Compatibility { get; init; }
     internal IReadOnlyList<CompatibilityRelease> PinnedCompatibilityReleases { get; init; } = [];

@@ -25,6 +25,9 @@ public sealed class LauncherModFilterTests
         ModPackageView installed = new(package, ModEffectiveStatus.Active, "Active", null, false, true);
         LauncherWindow.LauncherModRow row = new("installed", package.Name, "", "Memoria", installed, null);
         Assert.Equal(ModRuntime.MemoriaPackageId, ModRuntime.SettingsGroupId(package));
+        Assert.True(LauncherWindow.MatchesLauncherModFilter(row.Name, "", row.Category, "FF7", null, installed: package));
+        Assert.False(LauncherWindow.MatchesLauncherModFilter(row.Name, "", row.Category, "FFVIII", null, installed: package));
+        Assert.False(LauncherWindow.MatchesLauncherModFilter(row.Name, "", row.Category, "7H", null, installed: package));
         Assert.Equal(["Memoria"], LauncherWindow.GroupLauncherModRows([row], false).Select(item => item.Name));
         Assert.False((row with { Installed = installed with { Package = package with { Id = "Memoria/unrelated", IsBundled = false } } }).IsMemoria);
     }

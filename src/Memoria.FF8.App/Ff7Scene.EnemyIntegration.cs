@@ -8,9 +8,13 @@ using Memoria.FF8.Ui;
 
 namespace Memoria.FF8;
 
+internal sealed record Ff7MenuModServices(IModService Mods, IModLibraryService Library, string ResourceLanguage, Action? Pump = null);
+
 internal sealed partial class Ff7Scene
 {
     private ModRuntime? enemyIntegrationMods;
+    internal Func<Ff7MenuModServices>? ResolveMenuModServices { get; set; }
+    private Ff7MenuModServices? menuModServices;
     private string? enemyIntegrationModsDirectory;
     private ModDirectories? enemyIntegrationModLocations;
     private Ff7EnemyExtensionCatalog enemyExtensionCatalog = Ff7EnemyExtensionCatalog.Empty;
@@ -134,12 +138,38 @@ internal sealed partial class Ff7Scene
         {
             menu.ConnectMods(enemyIntegrationMods);
         }
+        menu.ScreenOpened += screen =>
+        {
+            if (screen != "ff7-enemy-integration")
+            {
+                return;
+            }
+            Ff7MenuModServices? services = sharedOriginGameplayResources is { } shared
+                ? new(shared.Mods, shared.ModLibrary, shared.Resources.ResourceLanguage)
+                : ResolveMenuModServices?.Invoke();
+            if (services is null || ReferenceEquals(services.Library, menuModServices?.Library))
+            {
+                return;
+            }
+            menuModServices = services;
+            menu.ConnectMods(services.Mods, sessionLocks: enemyIntegrationMods);
+            menu.ConnectModLibrary(services.Library, () => !IsTitle && RequiresGuestBalance ? ModCatalogGame.CrossWorld : ModCatalogGame.Ff7);
+            if (identityFf8Directory is not null)
+            {
+                ModPreviewResourcesProfile profile = CatalogPreviewPresentation.CreateProfile(identityFf8Directory, null, services.ResourceLanguage) with
+                {
+                    Ff7GameDirectory = installation.RootDirectory,
+                    Ff7ResourceLanguage = installation.Language
+                };
+                menu.ConnectModPreview(profile, mediaToolsDirectory, audioEnabled, audioOutput);
+            }
+        };
         menu.Register(new()
         {
             Id = "ff7-enemy-integration",
             Title = "Mods · FFVII Enemy Integration",
             Help = "Campaign preference is retained through world travel. Changes apply to the next encounter.",
-            Entries = _ => Enum.GetValues<Ff7EnemyIntegrationPreference>().Select(preference => new MenuEntry(preference.ToString(), preference.ToString(), "Apply this preference to the next encounter.", Action: new("ff7-enemy-integration", Value: preference.ToString()))).Append(new("packages", "Installed packages", "Manage installed mod packages.", "mods")).ToArray(),
+            Entries = _ => Enum.GetValues<Ff7EnemyIntegrationPreference>().Select(preference => new MenuEntry(preference.ToString(), preference.ToString(), "Apply this preference to the next encounter.", Action: new("ff7-enemy-integration", Value: preference.ToString()))).Append(new("packages", "Mod library", "Manage installed mods, browse the catalog and review downloads.", "mods")).ToArray(),
             Details = _ =>
             [
                 $"Preference: {(envelope.EnemyIntegration ?? new()).Preference}",

@@ -31,6 +31,9 @@ public sealed partial class Ff7Installation
         new("cd", "moviecam", Ff7ResourceRole.MovieCameraArchive),
         new("midi", "midi", Ff7ResourceRole.MidiArchive),
         new("cd", "cr", En: "cr_us", Fr: "cr_fr", De: "cr_gm", Es: "cr_sp", Ja: "cr_as"),
+        new("cd", "disc", En: "disc_us", Fr: "disc_fr", De: "disc_gm", Es: "disc_sp"),
+        new("minigame", "coaster"),
+        new("minigame", "sub", Fr: "fsub", De: "gsub", Es: "ssub"),
         new("minigame", "chocobo", Fr: "fchocobo", De: "gchocobo", Es: "schocobo"),
         new("minigame", "condor", Ja: "condorj"),
         new("minigame", "high", En: "high-us", Fr: "high-fr", De: "high-ge", Es: "high-sp"),
@@ -42,18 +45,18 @@ public sealed partial class Ff7Installation
     private readonly Replacements? replacements;
 
     /// <summary>Returns a fresh resource generation. The caller owns the selected files for its lifetime.</summary>
-    public Ff7Installation WithReplacements(IReadOnlyDictionary<string, string> files, Func<string, Ff7MenuPortrait>? decodePortrait = null)
+    public Ff7Installation WithReplacements(IReadOnlyDictionary<string, string> files, Func<string, Ff7MenuPortrait>? decodePortrait = null, Func<string, PcTextureImage>? decodeTexture = null)
     {
         ArgumentNullException.ThrowIfNull(files);
         IEnumerable<KeyValuePair<string, Func<string>>> sources = files.Select(pair => KeyValuePair.Create<string, Func<string>>(pair.Key, () => pair.Value));
-        return new(RootDirectory, DataDirectory, Language, Layout, Profile, installedResources, new Replacements(sources, Language, decodePortrait, deferred: false)) { Localizer = Localizer };
+        return new(RootDirectory, DataDirectory, Language, Layout, Profile, installedResources, new Replacements(sources, Language, decodePortrait, decodeTexture, deferred: false)) { Localizer = Localizer };
     }
 
     /// <summary>Resolves individual files on first use so that large movie packs can remain in their archives.</summary>
-    public Ff7Installation WithReplacementSources(IReadOnlyDictionary<string, Func<string>> files, Func<string, Ff7MenuPortrait>? decodePortrait = null)
+    public Ff7Installation WithReplacementSources(IReadOnlyDictionary<string, Func<string>> files, Func<string, Ff7MenuPortrait>? decodePortrait = null, Func<string, PcTextureImage>? decodeTexture = null)
     {
         ArgumentNullException.ThrowIfNull(files);
-        return new(RootDirectory, DataDirectory, Language, Layout, Profile, installedResources, new Replacements(files, Language, decodePortrait, deferred: true)) { Localizer = Localizer };
+        return new(RootDirectory, DataDirectory, Language, Layout, Profile, installedResources, new Replacements(files, Language, decodePortrait, decodeTexture, deferred: true)) { Localizer = Localizer };
     }
 
     private static string ValidatePath(string name, string path)
@@ -113,6 +116,7 @@ public sealed partial class Ff7Installation
         string? original = file switch
         {
             _ when file.StartsWith("music/", StringComparison.Ordinal) => installedResources.Any(resource => resource.Role == Ff7ResourceRole.Music) ? Ff7MusicResources.ResolveOriginalPath(this, file["music/".Length..]) : null,
+            _ when file.StartsWith("movies/", StringComparison.Ordinal) && file.EndsWith(".ogg", StringComparison.Ordinal) => null,
             _ when file.StartsWith("movies/", StringComparison.Ordinal) => installedResources.Any(resource => resource.Role == Ff7ResourceRole.Movies) ? Ff7MovieResources.ResolveOriginalPath(this, file["movies/".Length..]) : null,
             _ => installedResources.FirstOrDefault(resource => ResourceFile(resource).Equals(file, StringComparison.OrdinalIgnoreCase))?.Path ?? Path.Combine(DataDirectory, file)
         };
@@ -142,13 +146,13 @@ public sealed partial class Ff7Installation
         return new MemoryStream(bytes, writable: false);
     }
 
-    private sealed class Replacements
+    private sealed partial class Replacements
     {
         internal readonly Dictionary<string, Lazy<string>> Files = new(StringComparer.OrdinalIgnoreCase);
         internal readonly Dictionary<string, LgpReplacements> Members = new(StringComparer.OrdinalIgnoreCase);
         internal readonly Dictionary<string, Lazy<Ff7MenuPortrait>> Portraits = new(StringComparer.OrdinalIgnoreCase);
 
-        internal Replacements(IEnumerable<KeyValuePair<string, Func<string>>> files, string language, Func<string, Ff7MenuPortrait>? decodePortrait, bool deferred)
+        internal Replacements(IEnumerable<KeyValuePair<string, Func<string>>> files, string language, Func<string, Ff7MenuPortrait>? decodePortrait, Func<string, PcTextureImage>? decodeTexture, bool deferred)
         {
             Dictionary<string, Dictionary<string, string>> members = new(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, string> chunks = new(StringComparer.OrdinalIgnoreCase);
@@ -163,6 +167,19 @@ public sealed partial class Ff7Installation
                     continue;
                 }
                 Lazy<string> source = deferred ? new(() => ValidatePath(name, resolve())) : new(ValidatePath(name, resolve()));
+                if (target.Image is { } image)
+                {
+                    if (decodeTexture is null)
+                    {
+                        throw new NotSupportedException($"FFVII texture replacement '{name}' requires an external image decoder.");
+                    }
+                    AddTexture(image, () => decodeTexture(source.Value));
+                    if (image.ArchiveKey is not null)
+                    {
+                        members.TryAdd(target.File, new(StringComparer.OrdinalIgnoreCase));
+                    }
+                    continue;
+                }
                 if (target.Member is null)
                 {
                     Files[target.File] = source;
@@ -195,12 +212,16 @@ public sealed partial class Ff7Installation
             foreach ((string file, Dictionary<string, string> archive) in members)
             {
                 bool field = chunks.Count != 0 && file == ArchivesByRole[Ff7ResourceRole.FieldArchive].File(language);
-                Members.Add(file, new LgpReplacements(archive, field ? chunks : null));
+                string prefix = Archives.Single(info => info.File(language) == file).Key + "/";
+                Members.Add(file, new LgpReplacements(archive, field ? chunks : null)
+                {
+                    TextureBinding = (texture, name) => BindTexture(texture, name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? name : prefix + name)
+                });
             }
         }
     }
 
-    private readonly record struct ReplacementTarget(string File, string? Member = null, PcFieldSectionKind? Section = null, bool ExternalPortrait = false);
+    private readonly record struct ReplacementTarget(string File, string? Member = null, PcFieldSectionKind? Section = null, bool ExternalPortrait = false, TextureAddress? Image = null);
 
     private static ReplacementTarget? ParseTarget(string path, string? language)
     {
@@ -230,8 +251,12 @@ public sealed partial class Ff7Installation
             }
             file = file[(slash + 1)..];
         }
+        if (file == "menu/window.bin")
+        {
+            file = "kernel/window.bin";
+        }
         if (file is "kernel/kernel.bin" or "kernel/kernel2.bin" or "kernel/window.bin" or "battle/scene.bin" or "battle/kage.dat"
-            or "battle/camdat0.bin" or "battle/camdat1.bin" or "battle/camdat2.bin" or "battle/seffect1.tex" or "battle/seffect3.tex"
+            or "battle/camdat0.bin" or "battle/camdat1.bin" or "battle/camdat2.bin" or "battle/seffect1.tex" or "battle/seffect2.tex" or "battle/seffect3.tex" or "battle/rain7.tex"
             or "sound/audio.fmt" or "sound/audio.dat" or "wm/wm0.map" or "wm/wm2.map" or "wm/wm3.map")
         {
             return new(file);
@@ -241,6 +266,10 @@ public sealed partial class Ff7Installation
         string directory = lastSlash < 0 ? "" : file[..lastSlash];
         string name = file[(lastSlash + 1)..];
         string extension = Path.GetExtension(name);
+        if (extension is ".dds" or ".png" or ".bmp" && directory.Length == 0)
+        {
+            return ParseLooseBattleTexture(name);
+        }
         if (directory is "music" or "music_ogg" or "music/vgmstream" or "movies")
         {
             string stem = Path.GetFileNameWithoutExtension(name);
@@ -250,6 +279,10 @@ public sealed partial class Ff7Installation
             }
             if (directory == "movies")
             {
+                if (extension is ".ogg" or ".wav")
+                {
+                    return new($"movies/{stem}.ogg");
+                }
                 return extension is ".avi" or ".mp4" or ".mkv" or ".webm" ? new($"movies/{stem}.avi") : null;
             }
             return extension is ".ogg" or ".wav" ? new($"music/{stem}") : null;
@@ -294,23 +327,17 @@ public sealed partial class Ff7Installation
             }
             return new(archiveFile, field, (PcFieldSectionKind)(number[0] - '1'));
         }
+        if (extension is ".dds" or ".png" or ".bmp")
+        {
+            return ParseExternalTexture(info, archiveFile, member, language);
+        }
         if (name.Length > 20 || member.Contains('/') && info.Key != "magic")
         {
             return null;
         }
-        if (info.Key == "menu" && extension is ".dds" or ".png")
-        {
-            string stem = Path.GetFileNameWithoutExtension(name);
-            if (stem.EndsWith("_00", StringComparison.Ordinal))
-            {
-                stem = stem[..^3];
-            }
-            string portrait = stem.EndsWith(".tex", StringComparison.Ordinal) ? stem : stem + ".tex";
-            return Ff7MenuResources.IsPortraitTexture(portrait) ? new(archiveFile, portrait, ExternalPortrait: true) : null;
-        }
         bool supported = info.Key switch
         {
-            "battle" => name.Length == 4 && extension == "",
+            "battle" => name.Length == 4 && extension == "" || extension is ".tex" or ".tac" or ".tad" or ".tam",
             "char" => extension is ".hrc" or ".rsd" or ".p" or ".tex" or ".a",
             "flevel" => extension is "" or ".tex" or ".nx" or ".xone" or ".siz" or ".tut",
             "magic" => extension is ".s" or ".rsd" or ".p" or ".tex" or ".lmd" or ".b" or ".d" or ".shp" or ".geo" or ".hrc" or ".anm" or ".script"

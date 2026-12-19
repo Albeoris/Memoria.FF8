@@ -12,7 +12,10 @@ namespace Memoria.FF8.Mods;
 public static class ModCatalogSource
 {
     public const string SeventhHeavenLabel = "7th Heaven · FFVII";
-    private static readonly HashSet<string> Ff7Aliases = new(StringComparer.OrdinalIgnoreCase) { "FF7", "FF 7", "FFVII", "FF VII", "Final Fantasy VII", "Final Fantasy 7", "7th Heaven", "7thHeaven", "Seventh Heaven", "SeventhHeaven", "7H", SeventhHeavenCatalog.SourceId };
+    private static readonly ModCatalogScope Ff7 = new(ModCatalogGame.Ff7, null);
+    private static readonly ModCatalogScope Ff8 = new(ModCatalogGame.Ff8, null);
+    private static readonly HashSet<string> Ff7Aliases = new(StringComparer.OrdinalIgnoreCase) { "FF7", "FF 7", "FFVII", "FF VII", "Final Fantasy VII", "Final Fantasy 7" };
+    private static readonly HashSet<string> SeventhHeavenAliases = new(StringComparer.OrdinalIgnoreCase) { "7th Heaven", "7thHeaven", "Seventh Heaven", "SeventhHeaven", "7H", SeventhHeavenCatalog.SourceId };
     private static readonly HashSet<string> Ff8Aliases = new(StringComparer.OrdinalIgnoreCase) { "FF8", "FF 8", "FFVIII", "FF VIII", "Final Fantasy VIII", "Final Fantasy 8" };
     private static readonly HashSet<string> JunctionAliases = new(StringComparer.OrdinalIgnoreCase) { "Junction VIII", "Junction 8", "Junction", RemoteModCatalogAdapter.SourceId };
 
@@ -30,13 +33,17 @@ public static class ModCatalogSource
 
     public static bool MatchesSearch(string query, string text, RemoteModEntry? entry, ModPackage? installed = null)
     {
-        if (Ff7Aliases.Contains(query))
+        if (SeventhHeavenAliases.Contains(query))
         {
             return IsSeventhHeaven(entry, installed);
         }
+        if (Ff7Aliases.Contains(query))
+        {
+            return installed is not null ? Ff7.Includes(installed) : entry is not null && Ff7.Includes(entry);
+        }
         if (Ff8Aliases.Contains(query))
         {
-            return !IsSeventhHeaven(entry, installed);
+            return installed is not null ? Ff8.Includes(installed) : entry is not null && Ff8.Includes(entry);
         }
         if (JunctionAliases.Contains(query))
         {

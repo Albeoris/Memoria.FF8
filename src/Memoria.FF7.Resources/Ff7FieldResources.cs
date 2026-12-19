@@ -36,6 +36,6 @@ public sealed record Ff7FieldResources(string Name, PcFieldFile Container, PcFie
         {
             throw new InvalidDataException("Native field splashes require four unambiguous original texture members.");
         }
-        return Array.AsReadOnly(entries.Select(matches => PcTexture.Read(archive.ReadEntry(matches[0]))).ToArray());
+        return Array.AsReadOnly(entries.Select(matches => archive.ReadTexture(matches[0])).ToArray());
     }
 }

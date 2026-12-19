@@ -30,12 +30,12 @@ internal sealed class MoviePresentation : IDisposable
     private bool disposed;
     private int decodedMediaFrame = -1;
 
-    public MoviePresentation(GraphicsDevice device, PcmAudioOutput audioOutput, string toolsDirectory, string path, double startSeconds, MovieInformation? information = null, bool audioEnabled = true, MovieInformation? nativeInformation = null, MovieSubtitleTrack? subtitles = null, MovieFileRead? selectedFile = null)
+    public MoviePresentation(GraphicsDevice device, PcmAudioOutput audioOutput, string toolsDirectory, string path, double startSeconds, MovieInformation? information = null, bool audioEnabled = true, MovieInformation? nativeInformation = null, MovieSubtitleTrack? subtitles = null, MovieFileRead? selectedFile = null, string? externalAudioPath = null)
     {
         this.device = device;
         this.audioOutput = audioOutput;
         this.audioEnabled = audioEnabled;
-        decoder = new FfmpegMovieDecoder(toolsDirectory, path, startSeconds, information, selectedFile);
+        decoder = new FfmpegMovieDecoder(toolsDirectory, path, startSeconds, information, selectedFile, externalAudioPath);
         try
         {
             sound = new MoviePcmPlayback(() => decoder.TryGetAudio(out byte[]? buffer) ? buffer : null, () => decoder.AudioFinished);

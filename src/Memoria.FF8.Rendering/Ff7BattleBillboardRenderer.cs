@@ -55,10 +55,11 @@ internal sealed class Ff7BattleBillboardRenderer
         foreach (Quad quad in frames[frame])
         {
             PixelImage image = Image(quad.Page, quad.Palette);
-            float u0 = (quad.U + 0.5f) / image.Width;
-            float u1 = (quad.U + quad.Width - 0.5f) / image.Width;
-            float v0 = (quad.V + 0.5f) / image.Height;
-            float v1 = (quad.V + quad.Height - 0.5f) / image.Height;
+            PcTexture page = pages[quad.Page];
+            float u0 = (quad.U + 0.5f) / page.Width;
+            float u1 = (quad.U + quad.Width - 0.5f) / page.Width;
+            float v0 = (quad.V + 0.5f) / page.Height;
+            float v1 = (quad.V + quad.Height - 0.5f) / page.Height;
             if ((quad.Flip & 1) != 0)
             {
                 (u0, u1) = (u1, u0);

@@ -202,6 +202,56 @@ public sealed class SeventhHeavenModImporterTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NestedResourceRootsAndDecimalCommaVersionsUseTheSelectedLanguageOnce(bool archive)
+    {
+        string path = Package(archive, """
+            <ModInfo>
+              <Version>1,00</Version>
+              <ConfigOption><ID>Language</ID><Type>Bool</Type><Default>1</Default></ConfigOption>
+              <ModFolder Folder="Pack" />
+              <ModFolder Folder="Pack/Base" />
+              <ModFolder Folder="Pack/Langs/E" ActiveWhen="Language=1" />
+              <ModFolder Folder="Pack/Langs/F" ActiveWhen="Language=0" />
+            </ModInfo>
+            """, ("Pack/Base/magic/spell_00.dds", 1), ("Pack/Langs/E/magic/name_1_00.dds", 2), ("Pack/Langs/F/magic/name_1_00.dds", 3));
+        JunctionModPackage package = SeventhHeavenModImporter.Open(path);
+        Assert.Equal("1.00", package.Manifest.Version);
+        Assert.Equal(2, package.Files.Count);
+        Assert.Contains(package.Files, file => file.RelativePath == "magic/name_1_00.dds" && file.SourcePath == "Pack/Langs/E/magic/name_1_00.dds");
+        Assert.Contains(package.Files, file => file.RelativePath == "magic/spell_00.dds");
+    }
+
+    [Fact]
+    public void OnlyIndexedImagesAreAddressedAndTrackPreviewsCanAlsoBeFunctionalResources()
+    {
+        string path = Package(true, """
+            <ModInfo>
+              <ConfigOption><ID>Track</ID><Type>List</Type><Default>1</Default>
+                <Option Value="1" Name="Alternate" PreviewAudio="vgmstream/nointro.ogg" />
+              </ConfigOption>
+            </ModInfo>
+            """, ("menu/red_00.dds", 1), ("menu/red_00bu.dds", 2), ("movies/opening.ogg", 3), ("vgmstream/nointro.ogg", 4));
+        JunctionModPackage package = SeventhHeavenModImporter.Open(path);
+        Assert.Equal(3, package.Files.Count);
+        Assert.Contains(package.Files, file => file.RelativePath == "music/vgmstream/nointro.ogg");
+        Assert.Contains(package.Files, file => file.RelativePath == "movies/opening.ogg");
+        Assert.Contains(package.Files, file => file.RelativePath == "menu/red_00.dds");
+    }
+
+    [Fact]
+    public void OpeningCreditsAloneArePreviewOnlyAndDoNotBlockOtherPlayableFiles()
+    {
+        string preview = Package(true, "<ModInfo />", ("cr/name1_a_00.dds", 1), ("cr/opback_a_00.dds", 2));
+        Assert.NotNull(SeventhHeavenModImporter.Open(preview).PreviewOnlyReason);
+        File.Delete(preview);
+        string combined = Package(false, "<ModInfo />", ("cr/ff7logo_00.dds", 1), ("menu/buster_00.dds", 2));
+        Assert.Null(SeventhHeavenModImporter.Open(combined).PreviewOnlyReason);
+    }
+
+    [Theory]
+    [InlineData("ReShadePreset.ini")]
     [InlineData("textures/unmapped.png")]
     [InlineData("flevel.lgp/test.chunk.10")]
     [InlineData("music/vgmstream/song.psf")]

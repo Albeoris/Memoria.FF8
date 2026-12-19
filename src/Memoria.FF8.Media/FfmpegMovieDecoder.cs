@@ -37,7 +37,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
     {
     }
 
-    internal FfmpegMovieDecoder(string toolsDirectory, string moviePath, double startSeconds, MovieInformation? information, MovieFileRead? selected)
+    internal FfmpegMovieDecoder(string toolsDirectory, string moviePath, double startSeconds, MovieInformation? information, MovieFileRead? selected, string? externalAudioPath = null)
     {
         Information = information ?? Probe(toolsDirectory, moviePath);
         using MovieFileRead? temporarySelection = OperatingSystem.IsWindows() && selected is null && Information.SourceVersion?.IsVerified == true ? new(moviePath) : null;
@@ -62,7 +62,9 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         video = Start(executable, "-v", "error", "-ss", offset, "-i", moviePath, "-an", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1");
         try
         {
-            audio = Start(executable, "-v", "error", "-ss", offset, "-i", moviePath, "-vn", "-f", "s16le", "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2", "pipe:1");
+            // External sound follows the movie seek and stops at the end of the video, even for a longer track.
+            string[] audioLimit = externalAudioPath is null ? [] : ["-t", Math.Max(0, Information.DurationSeconds - startSeconds).ToString("0.#########", CultureInfo.InvariantCulture)];
+            audio = Start(executable, ["-v", "error", "-ss", offset, "-i", externalAudioPath ?? moviePath, .. audioLimit, "-vn", "-f", "s16le", "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2", "pipe:1"]);
         }
         catch
         {
@@ -75,7 +77,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         try
         {
             videoTask = Task.Run(ReadVideo);
-            audioTask = Task.Run(ReadAudio);
+            audioTask = Task.Run(() => ReadAudio(externalAudioPath is not null));
         }
         catch
         {
@@ -261,11 +263,12 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         }
     }
 
-    private async Task ReadAudio()
+    private async Task ReadAudio(bool external)
     {
         bool confirmingInput = Volatile.Read(ref selectedRead) is not null;
         try
         {
+            Task<string> errors = audio.StandardError.ReadToEndAsync(cancellation.Token);
             while (!cancellation.IsCancellationRequested)
             {
                 byte[] buffer = new byte[17640];
@@ -289,6 +292,16 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
                     Array.Resize(ref buffer, count - count % 4);
                 }
                 await samples.Writer.WriteAsync(buffer, cancellation.Token);
+            }
+            if (!cancellation.IsCancellationRequested)
+            {
+                await audio.WaitForExitAsync(cancellation.Token);
+                string diagnostic = await errors;
+                // A video-only container is valid. An explicitly selected soundtrack must decode.
+                if (external && audio.ExitCode != 0)
+                {
+                    Error = $"Cannot decode external movie audio: {diagnostic.Trim()}";
+                }
             }
         }
         catch (OperationCanceledException)

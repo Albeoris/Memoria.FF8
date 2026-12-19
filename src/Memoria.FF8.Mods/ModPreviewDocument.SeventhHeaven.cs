@@ -17,7 +17,7 @@ public sealed partial class ModPreviewDocument
             ".ogg" or ".wav" => new(path, "Audio", "Music", name),
             ".mp4" or ".avi" or ".mkv" or ".webm" => new(path, "Video", "Movies", name),
             ".p" or ".hrc" or ".a" => new(path, "Models", folder, name),
-            ".tex" or ".dds" or ".png" => new(path, "Textures", folder, name),
+            ".tex" or ".dds" or ".png" or ".bmp" => new(path, "Textures", folder, name),
             _ => new(path, "FFVII", folder, name)
         };
     }
@@ -72,9 +72,15 @@ public sealed partial class ModPreviewDocument
         byte[]? before = original is null ? null : ReadSample(original, original.Length);
         byte[] after = file.ReadBytes();
         token.ThrowIfCancellationRequested();
-        if (Path.GetExtension(name) is ".png" or ".dds")
+        if (Path.GetExtension(name) is ".png" or ".dds" or ".bmp")
         {
-            Ff7MenuPortrait replacement = SeventhHeavenMount.DecodePortrait(ModImageDecoder.Decode(after, name).Image);
+            PixelImage decoded = ModImageDecoder.Decode(after, name).Image;
+            if (!Ff7Installation.IsPortraitReplacement(file.RelativePath))
+            {
+                ModPreviewSide baseline = before is null ? new("Absent") : Describe(before, Ff7Installation.ReplacementPalette(file.RelativePath));
+                return new(baseline, new($"{decoded.Width} × {decoded.Height}", decoded));
+            }
+            Ff7MenuPortrait replacement = SeventhHeavenMount.DecodePortrait(decoded);
             return new(before is null ? new("Absent") : Portrait(Ff7MenuPortrait.Decode(PcTexture.Read(before))), Portrait(replacement));
         }
         if (before is null)
@@ -154,7 +160,7 @@ public sealed partial class ModPreviewDocument
             return new($"{portrait.Width} × {portrait.Height}", new PixelImage(portrait.Width, portrait.Height, pixels));
         }
 
-        ModPreviewSide Describe(byte[] data)
+        ModPreviewSide Describe(byte[] data, int? selectedPalette = null)
         {
             if (name.EndsWith(".p", StringComparison.Ordinal))
             {
@@ -170,12 +176,24 @@ public sealed partial class ModPreviewDocument
                 PcFieldAnimation animation = PcFieldAnimation.Read(data, sourceName: name);
                 return new($"{animation.BoneCount} bones · {animation.Frames.Count} frames\n{Summary(data)}");
             }
-            if (name.EndsWith(".tex", StringComparison.Ordinal))
+            if (selectedPalette is not null || name.EndsWith(".tex", StringComparison.Ordinal))
             {
                 PcTexture texture = PcTexture.Read(data);
-                if (texture.BytesPerPixel == 1 && texture.RenderInfo.PaletteIndex < texture.Palettes.Count)
+                int paletteIndex = selectedPalette ?? checked((int)texture.RenderInfo.PaletteIndex);
+                if (texture.BytesPerPixel == 4)
                 {
-                    IReadOnlyList<uint> palette = texture.Palettes[(int)texture.RenderInfo.PaletteIndex];
+                    Rgba32[] pixels = new Rgba32[texture.Pixels.Length / 4];
+                    ReadOnlySpan<byte> bgra = texture.Pixels.Span;
+                    for (int i = 0; i < pixels.Length; i++)
+                    {
+                        int offset = i * 4;
+                        pixels[i] = new(bgra[offset + 2], bgra[offset + 1], bgra[offset], bgra[offset + 3]);
+                    }
+                    return new($"{texture.Width} × {texture.Height}", new PixelImage(texture.Width, texture.Height, pixels));
+                }
+                if (texture.BytesPerPixel == 1 && (uint)paletteIndex < texture.Palettes.Count)
+                {
+                    IReadOnlyList<uint> palette = texture.Palettes[paletteIndex];
                     Rgba32[] pixels = new Rgba32[texture.Pixels.Length];
                     for (int i = 0; i < pixels.Length; i++)
                     {

@@ -111,7 +111,7 @@ internal sealed partial class Ff7Scene
         StopMovie();
         Ff7MovieSource source = ResolveMovie(id, out MovieFileRead? selected);
         using MovieFileRead? selectedFile = selected;
-        movie = new MoviePresentation(device, audioOutput, mediaToolsDirectory, source.Path, 0, source.Information, audioEnabled: audioEnabled, nativeInformation: source.NativeInformation, selectedFile: selectedFile);
+        movie = new MoviePresentation(device, audioOutput, mediaToolsDirectory, source.Path, 0, source.Information, audioEnabled: audioEnabled, nativeInformation: source.NativeInformation, selectedFile: selectedFile, externalAudioPath: source.ExternalAudioPath);
         endingMovieFrame = 0;
         endingPhase = phase;
     }
@@ -228,7 +228,7 @@ internal sealed partial class Ff7Scene
                     continue;
                 }
                 Rectangle glyphBounds = new((glyph & 7) * width + (row.Style == 5 ? 128 : 0), (glyph >> 3) * height + (row.Style == 4 ? 128 : 0), width, height);
-                batch.Draw(EndingFont(credits, row), origin + new Vector2(x, y) * scale, glyphBounds, Color.White, 0, Vector2.Zero, scale, SpriteEffects.None, 0);
+                DrawCreditRegion(batch, EndingFont(credits, row), credits.Font(row.Style), origin + new Vector2(x, y) * scale, glyphBounds, scale);
                 x += credits.GlyphAdvance(row.Style, glyph);
             }
             y += row.VerticalAdvance;
@@ -239,8 +239,8 @@ internal sealed partial class Ff7Scene
     {
         (Vector2 origin, Vector2 scale) = EndingCreditViewport(bounds);
         endingAfterCredits ??= CreateTexture(endingCredits!.AfterCreditsTexture);
-        batch.Draw(endingAfterCredits, origin + new Vector2(131, 224) * scale, new Rectangle(0, 0, 200, 32), Color.White, 0, Vector2.Zero, scale, SpriteEffects.None, 0);
-        batch.Draw(endingAfterCredits, origin + new Vector2(324, 224) * scale, new Rectangle(0, 32, 187, 32), Color.White, 0, Vector2.Zero, scale, SpriteEffects.None, 0);
+        DrawCreditRegion(batch, endingAfterCredits, endingCredits!.AfterCreditsTexture, origin + new Vector2(131, 224) * scale, new Rectangle(0, 0, 200, 32), scale);
+        DrawCreditRegion(batch, endingAfterCredits, endingCredits.AfterCreditsTexture, origin + new Vector2(324, 224) * scale, new Rectangle(0, 32, 187, 32), scale);
 
         int update = (int)endingRollOutClock;
         for (int index = 0; index < 76; index++)
@@ -250,6 +250,20 @@ internal sealed partial class Ff7Scene
         }
         int fade = Math.Clamp((update - 85) * 10, 0, 255);
         batch.Draw(pixel, bounds, Color.Black * (fade / 255f));
+    }
+
+    private static void DrawCreditRegion(SpriteBatch batch, Texture2D texture, Memoria.FF7.Formats.PcTexture source, Vector2 position, Rectangle region, Vector2 scale)
+    {
+        int left = region.Left * texture.Width / source.Width;
+        int top = region.Top * texture.Height / source.Height;
+        int right = region.Right * texture.Width / source.Width;
+        int bottom = region.Bottom * texture.Height / source.Height;
+        Rectangle selected = new(left, top, right - left, bottom - top);
+        if (selected.Width > 0 && selected.Height > 0)
+        {
+            Vector2 correction = new((float)region.Width / selected.Width, (float)region.Height / selected.Height);
+            batch.Draw(texture, position, selected, Color.White, 0, Vector2.Zero, scale * correction, SpriteEffects.None, 0);
+        }
     }
 
     private static (Vector2 Origin, Vector2 Scale) EndingCreditViewport(Rectangle bounds)

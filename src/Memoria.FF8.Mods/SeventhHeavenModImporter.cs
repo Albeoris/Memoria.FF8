@@ -61,6 +61,12 @@ public static class SeventhHeavenModImporter
     {
         JunctionModImporter.ManifestSelection selection = JunctionModImporter.SelectManifest(root, files, optionOverrides, JunctionModImporter.ManifestMode.SeventhHeaven);
         JunctionManifestMetadata metadata = selection.Metadata;
+        // IRO manifests authored under a decimal-comma locale still identify one decimal release.
+        if (metadata.Version is { } version && version.Split(',') is [string major, string minor] &&
+            major.Length > 0 && minor.Length > 0 && major.All(char.IsAsciiDigit) && minor.All(char.IsAsciiDigit))
+        {
+            metadata = metadata with { Version = major + "." + minor };
+        }
         // The shared importer selects English assets. A language-dependent selection cannot be reused for another language.
         if (metadata.GameLanguages.Count == 0 || root.Elements("ModFolder").Descendants("GameLanguage").Any())
         {
@@ -70,22 +76,25 @@ public static class SeventhHeavenModImporter
         Dictionary<string, JunctionReplacement> replacements = new(StringComparer.OrdinalIgnoreCase);
 
         // 7th Heaven maps active folders in declaration order. It maps the root only when none are active.
-        string[] inactiveFolders = selection.Folders.Count == 0 ? root.Elements("ModFolder").Select(folder => JunctionModImporter.NormalizePath(folder.Attribute("Folder")!.Value) + "/").ToArray() : [];
+        string[] declaredFolders = root.Elements("ModFolder").Select(folder => JunctionModImporter.NormalizePath(folder.Attribute("Folder")!.Value) + "/").ToArray();
+        HashSet<string> sourcePaths = selection.ResourceFiles.Select(file => file.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (string folder in selection.Folders.DefaultIfEmpty(""))
         {
             string prefix = folder.Length == 0 ? "" : folder + "/";
+            string[] nestedFolders = declaredFolders.Where(candidate => candidate.Length > prefix.Length && candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToArray();
             foreach (JunctionReplacement file in selection.ResourceFiles)
             {
                 string pathInMod = file.SourcePath;
-                if (!pathInMod.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || inactiveFolders.Any(inactive => pathInMod.StartsWith(inactive, StringComparison.OrdinalIgnoreCase)))
-                {
-                    continue;
-                }
-                if (MetadataFiles.Contains(pathInMod) || selection.Previews.Contains(pathInMod) || Path.GetFileName(pathInMod).Equals("desktop.ini", StringComparison.OrdinalIgnoreCase))
+                if (!pathInMod.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || nestedFolders.Any(nested => pathInMod.StartsWith(nested, StringComparison.OrdinalIgnoreCase)))
                 {
                     continue;
                 }
                 string relativePath = pathInMod[prefix.Length..];
+                bool musicTrack = relativePath.StartsWith("vgmstream/", StringComparison.OrdinalIgnoreCase) && Ff7Installation.SupportsReplacement("music/" + relativePath);
+                if (MetadataFiles.Contains(pathInMod) || selection.Previews.Contains(pathInMod) && !musicTrack || Path.GetFileName(pathInMod).Equals("desktop.ini", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
                 // 7th Heaven monitors the game's music folder as a separate root.
                 if (relativePath.StartsWith("vgmstream/", StringComparison.OrdinalIgnoreCase))
                 {
@@ -106,15 +115,37 @@ public static class SeventhHeavenModImporter
                 }
                 if (!Ff7Installation.SupportsReplacement(relativePath))
                 {
+                    if (IsExtraTextureCopy(pathInMod, sourcePaths))
+                    {
+                        continue;
+                    }
                     throw new NotSupportedException($"Unsupported 7th Heaven replacement '{pathInMod}' for FFVII resource '{relativePath}'.");
                 }
                 replacements.TryAdd(relativePath, new JunctionReplacement(relativePath, pathInMod, file.Length, file.OpenRead, file.FileSegment));
             }
         }
+        string? previewOnly = replacements.Count > 0 && replacements.Keys.All(Ff7Installation.IsOpeningCreditArtwork)
+            ? "The FFVII opening credits can be compared, but the title screen does not play this sequence."
+            : null;
         return new JunctionModPackage(name, sourcePath, Array.AsReadOnly(replacements.Values.ToArray()), selection.Diagnostics)
         {
+            PreviewOnlyReason = previewOnly,
             Manifest = metadata
         };
+    }
+
+    private static bool IsExtraTextureCopy(string path, HashSet<string> sourcePaths)
+    {
+        string extension = Path.GetExtension(path);
+        if (extension.ToLowerInvariant() is not (".png" or ".dds"))
+        {
+            return false;
+        }
+        // Only the exact palette suffix is addressable. Some packages also contain renamed copies of that same image.
+        int separator = path.LastIndexOf('_');
+        return separator > path.LastIndexOf('/') && separator + 3 < path.Length - extension.Length
+            && char.IsAsciiDigit(path[separator + 1]) && char.IsAsciiDigit(path[separator + 2])
+            && sourcePaths.Contains(path[..(separator + 3)] + extension);
     }
 
     private static bool IsPluginOrScript(string path)

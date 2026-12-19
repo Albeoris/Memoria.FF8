@@ -32,7 +32,7 @@ public sealed class Ff7WorldEnvironmentResources
     {
         ArgumentNullException.ThrowIfNull(resources);
         Ff7WorldSkyColors colors = Ff7PcExecutableData.LoadWorldSkyColors(installation);
-        return new(PcTexture.Read(resources.ReadRequired("radar.tex")), PcTexture.Read(resources.ReadRequired("map.tex")), PcTexture.Read(resources.ReadRequired("wm_kumo.tex")), PcTexture.Read(resources.ReadRequired("meteo.tex")), PcTexture.Read(resources.ReadRequired(alternateMap ? "midlmap2.tex" : "midlmap.tex")), PcTexture.Read(resources.ReadRequired("shadow.tex")), colors.Upper, colors.Lower);
+        return new(resources.ReadTexture("radar.tex"), resources.ReadTexture("map.tex"), resources.ReadTexture("wm_kumo.tex"), resources.ReadTexture("meteo.tex"), resources.ReadTexture(alternateMap ? "midlmap2.tex" : "midlmap.tex"), resources.ReadTexture("shadow.tex"), colors.Upper, colors.Lower);
     }
 
     public Ff7WorldSkyColors SkyColorsAt(Vector3 player, IEnumerable<Ff7WorldSkyZone> zones)

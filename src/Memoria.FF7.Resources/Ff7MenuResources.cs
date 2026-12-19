@@ -25,7 +25,7 @@ public sealed record Ff7MenuResources(IReadOnlyDictionary<string, PcTexture> Tex
     internal static IReadOnlyDictionary<string, Lazy<Ff7MenuPortrait>> PreparePortraits(Ff7Installation installation)
     {
         // A single archive selection keeps the portrait set consistent if the file is replaced.
-        Dictionary<string, byte[]> source = LoadTextures(installation, PortraitTextures, static bytes => bytes);
+        Dictionary<string, byte[]> source = LoadTextures(installation, PortraitTextures, static (_, bytes) => bytes);
         return PortraitTextures.ToDictionary(name => name, name => PreparePortrait(name, source.GetValueOrDefault(name)), StringComparer.OrdinalIgnoreCase);
     }
 
@@ -50,11 +50,11 @@ public sealed record Ff7MenuResources(IReadOnlyDictionary<string, PcTexture> Tex
 
     private static Ff7MenuResources Load(Ff7Installation installation, bool portraitsOnly)
     {
-        Dictionary<string, PcTexture> textures = LoadTextures(installation, portraitsOnly ? PortraitNames : null, static bytes => PcTexture.Read(bytes));
+        Dictionary<string, PcTexture> textures = LoadTextures(installation, portraitsOnly ? PortraitNames : null, (name, bytes) => installation.BindTexture(PcTexture.Read(bytes), "menu/" + name));
         return new Ff7MenuResources(new System.Collections.ObjectModel.ReadOnlyDictionary<string, PcTexture>(textures));
     }
 
-    private static Dictionary<string, T> LoadTextures<T>(Ff7Installation installation, string[]? names, Func<byte[], T> select)
+    private static Dictionary<string, T> LoadTextures<T>(Ff7Installation installation, string[]? names, Func<string, byte[], T> select)
     {
         using LgpArchive archive = installation.OpenArchive(Ff7ResourceRole.MenuArchive);
         Dictionary<string, T> textures = new(StringComparer.OrdinalIgnoreCase);
@@ -64,7 +64,7 @@ public sealed record Ff7MenuResources(IReadOnlyDictionary<string, PcTexture> Tex
             {
                 continue;
             }
-            if (!textures.TryAdd(entry.FullPath, select(archive.ReadEntry(entry))))
+            if (!textures.TryAdd(entry.FullPath, select(entry.FullPath, archive.ReadEntry(entry))))
             {
                 throw new InvalidDataException($"FF7 menu texture '{entry.FullPath}' is ambiguous.");
             }

@@ -548,6 +548,81 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
     }
 
     [Fact]
+    public async Task GameSelectionChangesInstalledCatalogAndDownloadsWithoutChangingTheSharedLibrary()
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            string root = Path.Combine(Path.GetTempPath(), "launcher-mod-games-" + Guid.NewGuid().ToString("N"));
+            string modsRoot = Path.Combine(root, "Mods");
+            try
+            {
+                Guid id = Guid.NewGuid();
+                foreach ((string folder, string name) in new[] { ("SeventhHeaven", "Seven"), ("Junction", "Eight") })
+                {
+                    string path = Directory.CreateDirectory(Path.Combine(modsRoot, folder, name)).FullName;
+                    File.WriteAllText(Path.Combine(path, "mod.xml"), $"<ModInfo><Name>{name}</Name><ID>{id}</ID><Version>1</Version></ModInfo>");
+                }
+                using ModRuntime mods = new(root, watch: false, modsDirectory: modsRoot);
+                mods.PreparePending(force: true);
+                mods.CommitPending();
+                Assert.Equal(2, mods.InstalledPackages.Count);
+                ModPackageInstaller installer = new(Path.Combine(root, "state"), modsRoot, "Classic/en/test");
+                using ModLibraryService library = new(Path.Combine(root, "cache"), installer, mods, "Classic/en/test", true);
+                await library.StopAsync();
+                RemoteModEntry ff8 = new(RemoteModCatalogAdapter.SourceId, id, "Eight", "1") { Category = "Fields" };
+                RemoteModEntry ff7 = new(SeventhHeavenCatalog.SourceId, id, "Seven", "1") { Category = "Models" };
+                ModLibraryJob eight = new(Guid.NewGuid(), ff8, "Downloading", 0, null, 0, null, null, false, false, false, false, false);
+                ModLibraryJob seven = eight with { Id = Guid.NewGuid(), Entry = ff7 };
+                ModLibrarySnapshot snapshot = new(1, new([ff7, ff8], null, false, false, null), [seven, eight], "Classic/en/test", true, null);
+                typeof(ModLibraryService).GetField("view", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(library, snapshot);
+                LauncherWindow window = new();
+                try
+                {
+                    Set(window, "launcherMods", mods);
+                    Set(window, "launcherModLibrary", library);
+                    ComboBox game = Get<ComboBox>(window, "selectedGame");
+                    TabControl tabs = Get<TabControl>(window, "launcherModTabs");
+                    ListBox rows = Get<ListBox>(window, "launcherModRows");
+                    TextBox search = Get<TextBox>(window, "launcherModSearch");
+                    Render(window);
+                    Check("installed:Junction/Eight");
+                    tabs.SelectedIndex = 1;
+                    Check(ff8.SourceId + ":" + id);
+                    search.Text = "Eight";
+                    Render(window);
+                    game.SelectedIndex = 1;
+                    Assert.Empty(search.Text!);
+                    Check(ff7.SourceId + ":" + id);
+                    tabs.SelectedIndex = 0;
+                    Check("installed:SeventhHeaven/Seven");
+                    tabs.SelectedIndex = 2;
+                    Check("job:" + seven.Id);
+                    game.SelectedIndex = 0;
+                    Check("job:" + eight.Id);
+                    tabs.SelectedIndex = 1;
+                    Check(ff8.SourceId + ":" + id);
+                    Assert.Same(snapshot, library.View);
+
+                    void Check(string key)
+                    {
+                        Assert.Equal(key, Assert.Single(rows.Items.Cast<ListBoxItem>()).Tag);
+                        Assert.Equal(key, Assert.IsType<ListBoxItem>(rows.SelectedItem).Tag);
+                    }
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+            return true;
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task DownloadsShowExactJobAndExposeFullDiagnosticsAfterClearingFilters()
     {
         await fixture.Session.Dispatch(async () =>

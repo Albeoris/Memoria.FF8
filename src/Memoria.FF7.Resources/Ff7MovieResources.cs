@@ -6,6 +6,7 @@ namespace Memoria.FF7.Resources;
 public sealed record Ff7MovieResources(string Path, IReadOnlyList<PcMovieCamera>? Cameras)
 {
     public bool IsVideoReplacement { get; init; }
+    public string? ExternalAudioPath { get; init; }
 
     public static Ff7MovieResources Load(Ff7Installation installation, int movieId, Ff7PcExecutableData? native = null, int disc = 1)
     {
@@ -13,10 +14,11 @@ public sealed record Ff7MovieResources(string Path, IReadOnlyList<PcMovieCamera>
         native ??= Ff7PcExecutableData.Load(installation);
         (string name, string? cameraName) = native.ReadMovie(movieId, disc);
         string? video = installation.Replacement($"movies/{name}");
+        string? audio = installation.Replacement($"movies/{System.IO.Path.GetFileNameWithoutExtension(name)}.ogg");
         string path = video ?? ResolveOriginalPath(installation, name);
         if (cameraName is null)
         {
-            return new(path, null) { IsVideoReplacement = video is not null };
+            return new(path, null) { IsVideoReplacement = video is not null, ExternalAudioPath = audio };
         }
         using LgpArchive archive = installation.OpenArchive(Ff7ResourceRole.MovieCameraArchive);
         IReadOnlyList<LgpEntry> members = archive.Find(cameraName);
@@ -36,7 +38,7 @@ public sealed record Ff7MovieResources(string Path, IReadOnlyList<PcMovieCamera>
                 cameras = SelectLogicalCameras(cameras, PcMovieCameras.Read(bytes));
             }
         }
-        return new(path, cameras) { IsVideoReplacement = video is not null };
+        return new(path, cameras) { IsVideoReplacement = video is not null, ExternalAudioPath = audio };
     }
 
     // Some video packs insert camera samples between the original records. Both the scene and the field VM

@@ -17,8 +17,7 @@ public sealed partial class MenuController
 
     private bool ApplicableOfficialComponent(RemoteModEntry entry)
     {
-        string[] profile = modLibrarySnapshot!.TargetProfile.Split('/');
-        return profile.Length >= 2 && OfficialModCatalog.TargetMatches(entry.Official!.Target, profile[0], profile[1]);
+        return modScope.Includes(entry);
     }
 
     private static bool MatchesOfficialComponent(ModPackage package, OfficialModComponent component)

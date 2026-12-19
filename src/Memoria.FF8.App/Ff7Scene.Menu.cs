@@ -355,6 +355,11 @@ internal sealed partial class Ff7Scene
         {
             return false;
         }
+        if (menuModServices is { } services && ReferenceEquals(menu, playerMenu))
+        {
+            services.Pump?.Invoke();
+            menu.RefreshModView();
+        }
         menu.AdvanceClassicJunctionTransition(time.ElapsedGameTime);
         AdvancePlayerMenuClock(time.ElapsedGameTime);
         if (menu.ScreenId == "main" && !menu.IsSelectingCharacter && (sharedInput.UiCharacterPage != 0 || sharedInput.UiPaneFocus != 0) && HasActiveGuestMenu)
@@ -558,6 +563,8 @@ internal sealed partial class Ff7Scene
         nativePlayerMenuActive = false;
         storyPlayerMenuRequest = null;
         playerMenu?.Close();
+        playerMenu?.DisconnectMods();
+        menuModServices = null;
         playerMenu = null;
         storyPartyMenuRequest = null;
         guestPlayerMenu?.Close();

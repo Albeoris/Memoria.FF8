@@ -24,7 +24,7 @@ public sealed class Ff7WorldTextureResources
         string name = descriptor.AnimationFrames is { Count: > 0 } frames ? frames[animationFrame % frames.Count] : descriptor.ResourceName;
         if (!textures.TryGetValue(name, out PcTexture? texture))
         {
-            texture = PcTexture.Read(resources.ReadRequired(name));
+            texture = resources.ReadTexture(name);
             textures.Add(name, texture);
         }
         return texture;

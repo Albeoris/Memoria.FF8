@@ -109,8 +109,8 @@ public sealed class Ff7EndingCredits
             }
         }
         string[] fontNames = ["font.tex", "font_ub.tex", "font_ua.tex", "font_s.tex"];
-        PcTexture[] fonts = fontNames.Select(name => PcTexture.Read(ReadMember(archive, name))).ToArray();
-        PcTexture afterCreditsTexture = PcTexture.Read(ReadMember(archive, "after_1.tex"));
+        PcTexture[] fonts = fontNames.Select(name => archive.BindTexture(PcTexture.Read(ReadMember(archive, name)), name)).ToArray();
+        PcTexture afterCreditsTexture = archive.BindTexture(PcTexture.Read(ReadMember(archive, "after_1.tex")), "after_1.tex");
         return new Ff7EndingCredits(rows, glyphWidths, fonts, afterCreditsTexture);
     }
 

@@ -22,7 +22,9 @@ public sealed partial class MenuController
 
     private ModPackageView[] Ff7LanguagePackages()
     {
-        return InstalledPackageViews.Where(view => view.Package is { HasFf7Localization: true, HasLocalization: false })
+        // The shared language settings can change the FFVII translation from the FFVIII title screen.
+        return (modService?.View.Packages ?? []).SelectMany(view => view.Package.IsSettingsGroup ? view.Components : [view])
+            .Where(view => view.Package is { HasFf7Localization: true, HasLocalization: false })
             .OrderBy(view => view.Package.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 

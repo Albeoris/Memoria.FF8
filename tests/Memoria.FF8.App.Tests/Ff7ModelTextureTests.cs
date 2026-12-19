@@ -89,6 +89,20 @@ public sealed class Ff7ModelTextureTests
         Assert.Same(capture.Images[0], capture.Images[4]);
     }
 
+    [Fact]
+    public void LargerBillboardImageKeepsTheOriginalTextureCoordinates()
+    {
+        PcTexture texture = Indexed();
+        PcTexture modded = texture with { ExternalImage = palette => palette == 0 ? new PcTextureImage(8, 4, new uint[32]) : null };
+        BattleBillboardQuad quad = new(0, 0, 0, 0, 0, 0, 0, 0, 2, 1);
+        Capture original = new();
+        Capture selected = new();
+        new Ff7BattleBillboardRenderer([[quad]], [texture], _ => 0).Draw(original, 0, new(0, 0, 500), 320, 240, 256);
+        new Ff7BattleBillboardRenderer([[quad]], [modded], _ => 0).Draw(selected, 0, new(0, 0, 500), 320, 240, 256);
+        Assert.Equal(8, selected.Images[0].Width);
+        Assert.Equal(original.Vertices, selected.Vertices);
+    }
+
     private static PcTexture Indexed()
     {
         uint[] colors = [0xFF010203, 0x7F112233, .. new uint[14]];
@@ -108,6 +122,7 @@ public sealed class Ff7ModelTextureTests
     private sealed class Capture : ITriangleRenderer
     {
         public List<PixelImage> Images { get; } = [];
+        public List<TriangleVertex> Vertices { get; } = [];
 
         public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
         {
@@ -116,6 +131,7 @@ public sealed class Ff7ModelTextureTests
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
         {
             Images.Add(Assert.IsType<PixelImage>(material.Texture));
+            Vertices.AddRange([a, b, c]);
         }
 
         public void End()

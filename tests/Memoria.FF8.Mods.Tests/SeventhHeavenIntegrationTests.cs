@@ -1,7 +1,10 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
+using Albeoris.Games.FF8.Imaging;
+using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
+using Memoria.FF8.Assets.Localization;
 using Memoria.FF8.Mods.Localization;
 using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Runtime;
@@ -210,6 +213,43 @@ public sealed class SeventhHeavenIntegrationTests : IDisposable
         Assert.Contains(package.Files, file => file.RelativePath == "movies/bike.avi");
         using Stream camera = Assert.Single(package.Files, file => file.RelativePath == "cd/moviecam.lgp").OpenRead();
         Assert.Equal(1, camera.ReadByte());
+    }
+
+    [Fact]
+    public async Task TextureComparisonAndPlaybackUseTheSelectedPaletteWithoutCroppingOrOverwritingOtherPalettes()
+    {
+        string battle = Path.Combine(Ff7, "data", "battle");
+        byte[] tex = new byte[0xEC + 8 + 1];
+        tex[0] = 1;
+        tex[0x30] = 2;
+        tex[0x34] = 1;
+        tex[0x3C] = 1;
+        tex[0x40] = 1;
+        tex[0x58] = 2;
+        tex[0x68] = 1;
+        BinaryPrimitives.WriteUInt32LittleEndian(tex.AsSpan(0xEC), 0xFFFF0000);
+        BinaryPrimitives.WriteUInt32LittleEndian(tex.AsSpan(0xF0), 0xFF00FF00);
+        File.WriteAllBytes(Path.Combine(battle, "seffect1.tex"), tex);
+        PixelImage image = new(8, 4);
+        Array.Fill(image.Pixels, new Rgba32(12, 34, 56, 255));
+        string path = Path.Combine(Mods, "SeventhHeaven", "Textures.iro");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        JunctionImporterTests.WriteArchive(path, 0x10002, ("mod.xml", 0, "<ModInfo />"u8.ToArray()), ("SEFFECT1_01.PNG", 0, LocalizationArtworkExporter.EncodePng(image)));
+        using ModRuntime mods = new(work.FullName, watch: false, modsDirectory: Mods);
+        Publish(mods);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using ModPreviewDocument preview = ModPreviewDocument.Open(Assert.Single(mods.Catalog.Packages), token);
+        ModPreviewResourcesProfile profile = new(work.FullName) { Ff7GameDirectory = Ff7, Ff7ResourceLanguage = "en" };
+        ModPreviewComparison comparison = await preview.CompareAsync(Assert.Single(preview.Entries), profile, token);
+        Assert.Equal(new Rgba32(0, 255, 0, 255), comparison.Before.Image!.Pixels.Single());
+        Assert.Equal((8, 4), (comparison.After.Image!.Width, comparison.After.Image.Height));
+        using SeventhHeavenMount mount = new();
+        PcTexture selected = mount.Open(Options, mods.Catalog).ReadTexture("battle/seffect1.tex");
+        Assert.Null(selected.GetExternalImage(0));
+        PcTextureImage replacement = Assert.IsType<PcTextureImage>(selected.GetExternalImage(1));
+        Assert.Equal((8, 4), (replacement.Width, replacement.Height));
+        Assert.Equal(0xFF0C2238u, replacement.Argb.Span[^1]);
+        Assert.Equal(tex, File.ReadAllBytes(Path.Combine(battle, "seffect1.tex")));
     }
 
     [Fact]

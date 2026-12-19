@@ -12,7 +12,7 @@ public sealed class Ff7HighwayResources : IDisposable
 
     public PcHighwayCourse ReadCourse(bool arcade) => PcHighwayCourse.Read(ReadMember(archive, "aaaa.adr"), ReadMember(archive, "baaa.bin"), arcade);
 
-    public PcTexture ReadTexture(string name) => PcTexture.Read(archive.ReadEntry(archive.Find(name).Single()));
+    public PcTexture ReadTexture(string name) => archive.ReadTexture(archive.Find(name).Single());
 
     public Ff7FieldModelResources ReadModel(PcFieldModelDescriptor descriptor) => Ff7FieldModelResources.Load(archive, descriptor);
 

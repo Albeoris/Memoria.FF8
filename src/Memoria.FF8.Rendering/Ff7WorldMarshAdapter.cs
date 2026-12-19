@@ -34,7 +34,7 @@ public sealed class Ff7WorldMarshAdapter(PcTexture texture, Ff7WorldPresentation
             int curvature = Ff7WorldFootShadowAdapter.Curvature(position, view, groundHeight, curvatureThreshold);
             Vector3 center = position with { Y = unchecked((short)((int)position.Y - curvature * 4)) };
             Matrix4x4 rotation = math.Rotation(0, (int)MathF.Round(segment.Direction) + 2048, 0);
-            submitted += Ff7WorldFootShadowAdapter.DrawGroundQuad(renderer, image, view, center, 300, 300, rotation, new(palette * 16, 0, palette * 16 + 15, 15), new(128 / 255f), TriangleBlend.Replace);
+            submitted += Ff7WorldFootShadowAdapter.DrawGroundQuad(renderer, image, view, center, 300, 300, rotation, new(palette * 16, 0, palette * 16 + 15, 15), new(128 / 255f), TriangleBlend.Replace, new(texture.Width, texture.Height));
         }
         return submitted;
     }

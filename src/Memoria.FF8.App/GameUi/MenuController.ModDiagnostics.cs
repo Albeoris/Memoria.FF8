@@ -19,6 +19,7 @@ public sealed partial class MenuController
     private IReadOnlyList<ModDiagnostic> observedModDiagnostics = [];
     private IReadOnlyList<ModPackage> observedDiagnosticPackages = [];
     private IReadOnlyList<RemoteModEntry> observedDiagnosticLanguages = [];
+    private ModCatalogGame? observedDiagnosticGame;
     private DiagnosticGroup[] diagnosticGroups = [];
     private string? diagnosticModId;
     private string? diagnosticModName;
@@ -55,7 +56,7 @@ public sealed partial class MenuController
         IReadOnlyList<ModDiagnostic> diagnostics = modService?.PresentationDiagnostics ?? [];
         IReadOnlyList<ModPackage> packages = modService?.InstalledPackages ?? [];
         IReadOnlyList<RemoteModEntry> languages = modLibrarySnapshot?.LanguageEntries ?? [];
-        if (ReferenceEquals(packages, observedDiagnosticPackages) && ReferenceEquals(languages, observedDiagnosticLanguages)
+        if (observedDiagnosticGame == modScope.Game && ReferenceEquals(packages, observedDiagnosticPackages) && ReferenceEquals(languages, observedDiagnosticLanguages)
             && (ReferenceEquals(diagnostics, observedModDiagnostics) || diagnostics.SequenceEqual(observedModDiagnostics)))
         {
             observedModDiagnostics = diagnostics;
@@ -70,11 +71,12 @@ public sealed partial class MenuController
         observedModDiagnostics = diagnostics;
         observedDiagnosticPackages = packages;
         observedDiagnosticLanguages = languages;
+        observedDiagnosticGame = modScope.Game;
 
         var installed = packages.ToLookup(package => package.Id, StringComparer.OrdinalIgnoreCase);
         diagnosticGroups = diagnostics.Distinct()
             .GroupBy(diagnostic => diagnostic.PackageId, StringComparer.OrdinalIgnoreCase)
-            .Where(group => group.Key is null || !installed[group.Key].Any(package => LanguagePackages.IsLanguage(package, languages)))
+            .Where(group => group.Key is null || !installed[group.Key].Any(package => !modScope.Includes(package) || LanguagePackages.IsLanguage(package, languages)))
             .Select(group => new DiagnosticGroup(group.Key, group.Key is { } id ? installed[id].FirstOrDefault()?.Name ?? id : null, group.ToArray()))
             .OrderBy(group => group.PackageId is not null)
             .ThenBy(group => group.Name, StringComparer.CurrentCultureIgnoreCase)

@@ -122,6 +122,14 @@ public sealed partial class ModRuntime
                 }
                 identities.Add(System.Text.Json.JsonSerializer.Serialize(manifestMetadata));
                 identities.Add($"{metadataPath}\0{metadataStamp.Length}\0{metadataStamp.LastWriteTicks}\0{name}");
+                if (imported.PreviewOnlyReason is { } previewOnly)
+                {
+                    notices.Add(new("package-preview-only", previewOnly, id));
+                    if (status == ModEffectiveStatus.Active)
+                    {
+                        status = ModEffectiveStatus.NoUsableEntries;
+                    }
+                }
                 foreach (string diagnostic in imported.Diagnostics)
                 {
                     notices.Add(new("junction-setting-ignored", diagnostic, id));

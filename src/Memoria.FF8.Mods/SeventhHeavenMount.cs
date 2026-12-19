@@ -1,4 +1,5 @@
 using Albeoris.Games.FF8.Imaging;
+using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF8.Mods.Localization;
 using Memoria.FF8.Platform;
@@ -50,7 +51,7 @@ public sealed class SeventhHeavenMount : IDisposable
             {
                 files.Add(file.RelativePath, () => Materialize(file));
             }
-            return files.Count == 0 ? installation : installation.WithReplacementSources(files, DecodePortrait);
+            return files.Count == 0 ? installation : installation.WithReplacementSources(files, DecodePortrait, DecodeTexture);
         }
     }
 
@@ -72,6 +73,18 @@ public sealed class SeventhHeavenMount : IDisposable
             paths.Add(file, path);
             return path;
         }
+    }
+
+    private static PcTextureImage DecodeTexture(string path)
+    {
+        PixelImage image = ModImageDecoder.Decode(File.ReadAllBytes(path), path).Image;
+        uint[] pixels = new uint[image.Pixels.Length];
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            Rgba32 value = image.Pixels[i];
+            pixels[i] = (uint)value.A << 24 | (uint)value.R << 16 | (uint)value.G << 8 | value.B;
+        }
+        return new(image.Width, image.Height, pixels);
     }
 
     private static Ff7MenuPortrait DecodePortrait(string path)

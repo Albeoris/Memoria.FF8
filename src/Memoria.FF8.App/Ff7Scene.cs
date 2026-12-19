@@ -18,6 +18,7 @@ namespace Memoria.FF8;
 internal sealed record Ff7MovieSource(string Path, MovieInformation Information, int NativeFrameCount, double LogicalFramesPerSecond, Func<int, PcMovieCamera?>? CameraAtFrame = null, Action<int, long>? PublishCameraFrame = null)
 {
     public int CameraRecordCount { get; init; }
+    public string? ExternalAudioPath { get; init; }
     public Func<int, long, PcMovieCamera?>? SnapshotCameraFrame { get; init; }
 
     public MovieInformation NativeInformation => new(Information.Width, Information.Height, LogicalFramesPerSecond, NativeFrameCount / LogicalFramesPerSecond, NativeFrameCount);
@@ -439,7 +440,7 @@ internal sealed partial class Ff7Scene : IDisposable
             return;
         }
         Rectangle windowBounds = bounds;
-        if (IsTitle)
+        if (IsTitle && !DrawReplacementTitle(batch, windowBounds))
         {
             titleBackground ??= GraphicsHostReadiness.Initialize(() => new TitleSceneRenderer(device, TitleSceneStyle.FinalFantasyVII));
             titleArtwork ??= GraphicsHostReadiness.Initialize(() => new TitleArtworkRenderer(device, TitleSceneStyle.FinalFantasyVII));
@@ -610,6 +611,7 @@ internal sealed partial class Ff7Scene : IDisposable
         ReleaseSnowboardPresentation();
         ResetAutoPlay();
         DisposeNamingPresentation();
+        DisposeReplacementArtwork();
         DisposePlayerMenu();
         DisposeShopMenu();
         StopAudio();
@@ -975,6 +977,7 @@ internal sealed partial class Ff7Scene : IDisposable
         StopMovie();
         ResetEndingPresentation();
         DisposeNamingPresentation();
+        DisposeReplacementArtwork();
         DisposePlayerMenu();
         DisposeShopMenu();
         StopAudio();
@@ -1004,6 +1007,7 @@ internal sealed partial class Ff7Scene : IDisposable
         ff7FieldSideBarBlur?.Dispose();
         movieOverlayRasterizer?.Dispose();
         enemyScanRenderer?.Dispose();
+        replacementTitle?.Dispose();
         titleBackground?.Dispose();
         titleArtwork?.Dispose();
         numberWindowAtlas?.Dispose();

@@ -1294,11 +1294,24 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 {
                     discovered = Localization.Ff7Localization.Describe(discovered, notices);
                 }
+                bool hasFf7Gameplay = format == ModFormat.Memoria && selectedFiles.Any(file => IsFf7Gameplay(file.Relative));
+                if (hasFf7Gameplay || hasFf7Localization)
+                {
+                    discovered = discovered with
+                    {
+                        HasFf7Gameplay = hasFf7Gameplay,
+                        HasAdditionalFf8Content = selectedFiles.Any(file => !IsFf7Gameplay(file.Relative) && !file.Relative.StartsWith("ff7/", StringComparison.OrdinalIgnoreCase)
+                            && !file.Relative.Equals("README.md", StringComparison.OrdinalIgnoreCase) && !file.Relative.Equals("NOTICE.md", StringComparison.OrdinalIgnoreCase))
+                    };
+                }
                 if (directBacking is not null && hasLocalization)
                 {
                     discovered = discovered with { DiscoveredLanguageOffers = LanguagePackages.NativeOffers(discovered) };
                 }
                 packages.Add(discovered);
+
+                static bool IsFf7Gameplay(string path) => path.Equals(Ff7EnemyExtensionMods.GuestBalancePath, StringComparison.OrdinalIgnoreCase)
+                    || path.StartsWith(Ff7EnemyExtensionMods.PayloadDirectory, StringComparison.OrdinalIgnoreCase) && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
 
                 void TrackPackageFiles(PackageTextureLayouts textureLayouts)
                 {

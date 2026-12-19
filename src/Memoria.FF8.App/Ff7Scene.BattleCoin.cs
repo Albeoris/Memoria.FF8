@@ -71,6 +71,6 @@ internal sealed partial class Ff7Scene
         {
             int pointer = row switch { 0 => CoinDecreasePointer, 2 => CoinIncreasePointer, _ => CoinConfirmPointer };
             battlePointerRows.Add((bounds, owner, page, pointer, null));
-        });
+        }, background: ReplacementArtwork("menu/zeni_h") ?? ReplacementArtwork("menu/zeni"));
     }
 }

@@ -56,6 +56,16 @@ public sealed class LgpArchive : IDisposable
     public bool IsDisposed => Volatile.Read(ref disposed);
     internal IReadOnlyDictionary<string, string>? Sidecars => catalog.Replacements?.Sidecars;
 
+    public PcTexture BindTexture(PcTexture texture, string name)
+    {
+        return catalog.Replacements?.TextureBinding?.Invoke(texture, name) ?? texture;
+    }
+
+    public PcTexture ReadTexture(LgpEntry entry, string? name = null)
+    {
+        return BindTexture(PcTexture.Read(ReadEntry(entry)), name ?? entry.FullPath);
+    }
+
     public static LgpArchive Open(string path, int maximumEntries = 1_000_000, LgpReplacements? replacements = null)
     {
         string fullPath = Path.GetFullPath(path);

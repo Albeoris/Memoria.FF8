@@ -50,10 +50,14 @@ public sealed partial class MenuController
     private static readonly string[] CatalogFilters = ["All mods", "Check required", "Installed", "Downloads", "Needs attention", "Official mods"];
     private static string CatalogIdentity(RemoteModEntry entry) => entry.SourceId + ":" + entry.Id;
 
-    internal void ConnectModLibrary(IModLibraryService service)
+    private ModCatalogScope modScope = new(ModCatalogGame.Ff8, null);
+    private Func<ModCatalogGame>? readModGame;
+
+    internal void ConnectModLibrary(IModLibraryService service, Func<ModCatalogGame>? currentGame = null)
     {
         modLibrary = service;
-        modLibrarySnapshot = service.View;
+        readModGame = currentGame;
+        UpdateLibraryScope(service.View);
         ScreenOpened -= RefreshCatalogOnOpen;
         ScreenOpened += RefreshCatalogOnOpen;
         foreach (string id in new[] { "mods-catalog", "mods-downloads" })
@@ -90,6 +94,10 @@ public sealed partial class MenuController
 
     private void RefreshCatalogOnOpen(string screen)
     {
+        if (modScope.Game != CurrentModGame())
+        {
+            RefreshLibraryView();
+        }
         if (pendingCatalogComparison is { } pending && screen != pending.Screen)
         {
             CancelPendingCatalogComparison();
@@ -454,12 +462,18 @@ public sealed partial class MenuController
 
     private void RefreshLibraryView()
     {
-        if (modLibrary is null || modLibrarySnapshot?.Revision == modLibrary.View.Revision)
+        if (modLibrary is null)
+        {
+            return;
+        }
+        ModLibrarySnapshot shared = modLibrary.View;
+        ModCatalogGame game = CurrentModGame();
+        if (modLibrarySnapshot?.Revision == shared.Revision && modScope.Game == game)
         {
             return;
         }
         RemoteModEntry? diagnosticUpdate = ScreenId == ModDiagnosticDetailsScreen ? DiagnosticUpdateEntry() : null;
-        modLibrarySnapshot = modLibrary.View;
+        UpdateLibraryScope(shared);
         RefreshPendingCatalogComparison();
         if (ScreenId == "mod-settings")
         {
@@ -470,6 +484,44 @@ public sealed partial class MenuController
         {
             _view = null;
         }
+    }
+
+    private ModCatalogGame CurrentModGame()
+    {
+        ModCatalogGame game = readModGame?.Invoke() ?? (Ff7Settings ? ModCatalogGame.Ff7 : ModCatalogGame.Ff8);
+        // The language screen links directly to the FFVII library, including its tabs and details.
+        return game == ModCatalogGame.Ff8 && _history.Contains("language") && UsesModWorkspaceLayout ? ModCatalogGame.Ff7 : game;
+    }
+
+    private void UpdateLibraryScope(ModLibrarySnapshot shared)
+    {
+        ModCatalogGame game = CurrentModGame();
+        if (modScope.Game != game)
+        {
+            ClearPreviewIndex();
+            CancelPendingCatalogComparison();
+            selectedCatalogId = null;
+            retainedCatalogEntry = null;
+            selectedDownloadId = null;
+            selectedDownloadOrdinal = 0;
+            selectedModId = null;
+            modSelectedOrdinal = 0;
+            installedIncompatibleExpanded = null;
+            installedSearchEditing = false;
+            catalogSearchEditing = false;
+            catalogIncompatibleExpanded = false;
+            modFilter = 0;
+            modFormat = 0;
+            modSearch = "";
+            catalogSearch = "";
+            catalogCategory = "All categories";
+            catalogFilter = 0;
+            catalogCompareFirst = null;
+            catalogCompareSecond = null;
+            _view = null;
+        }
+        modScope = new(game, shared.TargetProfile);
+        modLibrarySnapshot = modScope.Filter(shared);
     }
 
     private string DownloadProgress(ModLibraryJob job)

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Memoria.FF7.Events;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Ui;
@@ -108,6 +109,64 @@ public sealed class Ff7FieldMenuActionsTests
         Assert.Contains("Old item effect", labels);
         Assert.Contains("New item effect", labels);
         Assert.Single(labels, label => label == "Shared item effect");
+    }
+
+    [Fact]
+    public void StandaloneFieldMenuShowsOnlyFf7ModsUntilGuestsJoinTheSession()
+    {
+        string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(ff7Root) && !string.IsNullOrWhiteSpace(ff8Root), "Select both original game installations.");
+        Ff7Installation installation = Ff7Installation.Discover(ff7Root!);
+        using GameAssets assets = new(ff8Root!);
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        Ff7SessionSave initial = original.Capture();
+        CombinedSessionSave standalone = new() { ActiveGame = SessionGame.Ff7, Ff7 = initial with { Progress = initial.Progress with { Party = [0, 255, 255] } } };
+        CombinedSessionSave both = CrossoverSaveAdapter.WithFf8(standalone, GameplaySaveSessionLoaderTests.Document(assets, false));
+        using GpuTestDevice device = new();
+        using SpriteBatch batch = new(device.Device);
+        ModCatalogUiTests.Library library = new();
+        RemoteModEntry ff8 = library.View.Catalog.Entries[0] with { Name = "Eight" };
+        RemoteModEntry ff7 = ff8 with { Name = "Seven", SourceId = SeventhHeavenCatalog.SourceId };
+        ModLibraryJob seven = new(Guid.NewGuid(), ff7, "Paused", 0, null, 0, null, null, false, false, false, false, false);
+        ModLibraryJob eight = seven with { Id = Guid.NewGuid(), Entry = ff8 };
+        library.Publish(entries: [ff7, ff8], jobs: [seven, eight]);
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ff7-mod-library-");
+        try
+        {
+            using ModRuntime mods = new(directory.FullName, watch: false);
+            CheckMenu(standalone, false);
+            CheckMenu(both, false);
+            CheckMenu(both with { Mappings = [new(SessionGame.Ff7, 1, SessionGame.Ff8, 0, Ff7ModelAppearance.GeneralFieldProfileVersion)] }, true);
+            CheckMenu(both with { Mappings = [new(SessionGame.Ff7, 0, SessionGame.Ff8, 0, Ff7ModelAppearance.GeneralFieldProfileVersion)], MixedCombat = new(0) }, true);
+            Assert.Empty(library.Commands);
+
+            void CheckMenu(CombinedSessionSave source, bool withGuests)
+            {
+                using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), null, audioEnabled: false);
+                scene.ResolveMenuModServices = () => new(mods, library, "en");
+                MenuController menu = Ff7ProfileTestResources.OpenFieldMenu(scene, batch, ff8Root!, source);
+                menu.SelectEntry("main", "mods");
+                menu.Navigate(MenuInput.Confirm);
+                Assert.Equal("ff7-enemy-integration", menu.ScreenId);
+                menu.SelectEntry("ff7-enemy-integration", "packages");
+                menu.Navigate(MenuInput.Confirm);
+                Assert.Equal("mods", menu.ScreenId);
+                Assert.DoesNotContain(menu.Entries, entry => entry.Id == "create-tab");
+                menu.Navigate(MenuInput.PageRight);
+                Assert.Equal("mods-catalog", menu.ScreenId);
+                Assert.Contains(menu.Entries, row => row.Id == ff7.SourceId + ":" + ff7.Id);
+                Assert.Equal(withGuests, menu.Entries.Any(row => row.Id == ff8.SourceId + ":" + ff8.Id));
+                menu.Navigate(MenuInput.PageRight);
+                Assert.Equal("mods-downloads", menu.ScreenId);
+                Assert.Contains(menu.Entries, row => row.Id == seven.Id.ToString());
+                Assert.Equal(withGuests, menu.Entries.Any(row => row.Id == eight.Id.ToString()));
+            }
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Fact]

@@ -144,7 +144,11 @@ internal sealed partial class LauncherWindow
         Add(shell, launcherPages, 2);
         Content = shell;
 
-        selectedGame.SelectionChanged += (_, _) => UpdateSelectedGamePresentation();
+        selectedGame.SelectionChanged += (_, _) =>
+        {
+            UpdateSelectedGamePresentation();
+            ResetLauncherModGame();
+        };
         UpdateSelectedGamePresentation();
         SizeChanged += (_, _) => UpdateNavigationWidth();
         Opened += (_, _) => FitLauncherToScreen();

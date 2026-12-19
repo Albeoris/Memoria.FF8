@@ -94,6 +94,15 @@ public sealed class Ff7LocalizationTests : IDisposable
         ModPackage found = Assert.Single(runtime.Catalog.Packages, package => package.HasFf7Localization);
         Assert.False(found.RequestedEnabled);
         Assert.False(found.HasLocalization);
+        ModCatalogScope seven = new(ModCatalogGame.Ff7, null);
+        ModCatalogScope eight = new(ModCatalogGame.Ff8, null);
+        Assert.True(seven.Includes(found));
+        Assert.False(eight.Includes(found));
+        Assert.True(new ModCatalogScope(ModCatalogGame.CrossWorld, null).Includes(found));
+        ModPackage mixed = found with { HasLocalization = true };
+        Assert.True(seven.Includes(mixed));
+        Assert.True(eight.Includes(mixed));
+        Assert.False(seven.Includes(mixed with { HasFf7Localization = false }));
         Assert.Equal("ru", found.Ff7TargetLanguage);
         Assert.Equal("en", found.Ff7SourceLanguage);
         Assert.True(runtime.SetEnabled(found.Id, true).Success);

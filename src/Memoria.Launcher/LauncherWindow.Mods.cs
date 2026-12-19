@@ -248,14 +248,28 @@ internal sealed partial class LauncherWindow
         }
     }
 
-    private void ClearLauncherModFilters()
+    private void ResetLauncherModGame()
+    {
+        launcherModSelectedKey = null;
+        Array.Clear(launcherModTabSelections);
+        launcherModRenderedCard = null;
+        launcherModDetailScroll.Offset = default;
+        launcherModActionStatus.IsVisible = false;
+        launcherMemoriaExpanded = false;
+        ClearLauncherModFilters(focus: false);
+    }
+
+    private void ClearLauncherModFilters(bool focus = true)
     {
         launcherModChangingFilter = true;
         launcherModSearch.Text = "";
         launcherModCategory.SelectedIndex = 0;
         launcherModFilter.SelectedIndex = 0;
         launcherModChangingFilter = false;
-        launcherModSearch.Focus();
+        if (focus)
+        {
+            launcherModSearch.Focus();
+        }
         RenderLauncherMods();
     }
 
@@ -522,7 +536,7 @@ internal sealed partial class LauncherWindow
         }
     }
 
-    private IReadOnlyList<ModPackageView> LauncherInstalledModViews()
+    private IReadOnlyList<ModPackageView> LauncherInstalledModViews(ModCatalogScope scope)
     {
         if (launcherMods is null)
         {
@@ -531,7 +545,7 @@ internal sealed partial class LauncherWindow
         ModServiceView grouped = launcherMods.View;
         IReadOnlyList<RemoteModEntry> languageEntries = launcherModLibrary?.View.LanguageEntries ?? [];
         return ModServiceView.Create(launcherMods.Catalog, launcherMods.InstalledPackages, grouped.AutoEnableNewMods, grouped.IsReloadPending, grouped.Diagnostics, grouped.Outcome).Packages
-            .Where(view => !LanguagePackages.IsLanguage(view.Package, languageEntries)).ToArray();
+            .Where(view => scope.Includes(view.Package) && !LanguagePackages.IsLanguage(view.Package, languageEntries)).ToArray();
     }
 
     private void RenderLauncherMods()
@@ -556,15 +570,16 @@ internal sealed partial class LauncherWindow
             RenderLauncherModDetails();
             return;
         }
-        ModLibrarySnapshot snapshot = launcherModLibrary.View;
+        ModLibrarySnapshot shared = launcherModLibrary.View;
+        ModCatalogScope scope = new(selectedGame.SelectedIndex == 1 ? ModCatalogGame.Ff7 : ModCatalogGame.Ff8, shared.TargetProfile);
+        ModLibrarySnapshot snapshot = scope.Filter(shared);
         string? category = (launcherModCategory.SelectedItem as LauncherModCategory)?.Name;
         string search = launcherModSearch.Text?.Trim() ?? "";
         bool downloads = launcherModTabs.SelectedIndex == 2;
         launcherModRefresh.IsEnabled = LauncherModCommandsAvailable && !snapshot.Catalog.IsRefreshing;
-        IReadOnlyList<ModPackageView> packages = LauncherInstalledModViews();
+        IReadOnlyList<ModPackageView> packages = LauncherInstalledModViews(scope);
         ModLibraryJob[] jobs = snapshot.Jobs.Where(job => !IsLauncherLanguageEntry(job.Entry, snapshot)).ToArray();
-        string[] target = snapshot.TargetProfile.Split('/');
-        RemoteModEntry[] entries = LauncherKnownModEntries(snapshot).Where(entry => entry.Official is null || OfficialModCatalog.TargetMatches(entry.Official.Target, target[0], target[1])).ToArray();
+        RemoteModEntry[] entries = LauncherKnownModEntries(snapshot).ToArray();
         LauncherModRow[] rows = launcherModTabs.SelectedIndex switch
         {
             0 => packages.Where(package => !package.Package.IsSettingsGroup).Select(package =>

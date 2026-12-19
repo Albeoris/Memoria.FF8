@@ -12,7 +12,7 @@ public static class Ff7SnowboardResources
         Dictionary<string, PcTexture> textures = new(StringComparer.OrdinalIgnoreCase);
         foreach (LgpEntry entry in archive.Entries.Where(entry => entry.Name.EndsWith(".tex", StringComparison.OrdinalIgnoreCase)))
         {
-            if (!textures.TryAdd(entry.Name, PcTexture.Read(archive.ReadEntry(entry))))
+            if (!textures.TryAdd(entry.Name, archive.ReadTexture(entry)))
             {
                 throw new InvalidDataException("The FFVII snowboard archive contains an ambiguous texture resource.");
             }

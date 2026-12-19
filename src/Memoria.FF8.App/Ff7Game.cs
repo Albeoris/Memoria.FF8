@@ -62,6 +62,11 @@ internal sealed partial class Ff7Game : GamePresentationHost
         GameResourceHost OpenOriginResources(BattleDifficulty? difficulty) => new(launchOptions?.GameDirectory ?? throw new InvalidOperationException("Select the FFVIII installation before entering mixed combat."), modsDirectory: launchOptions?.ModsDirectory, resourceLanguage: launchOptions?.ResourceLanguage, modelSourceDirectory: launchOptions?.ModelSourceDirectory, modLocations: launchOptions?.ModLocations, startupDifficulty: difficulty, waitForStartupCapture: difficulty is null);
         GameResourceHost OriginResources() => scene.OriginGameplayResources ?? (originResources ??= OpenOriginResources(null));
         scene.OpenOriginGameplayResources = difficulty => OpenOriginResources(difficulty);
+        scene.ResolveMenuModServices = () =>
+        {
+            GameResourceHost resources = originResources ??= OpenOriginResources(null);
+            return new(resources.Mods, resources.ModLibrary, resources.Resources.ResourceLanguage, () => resources.Pump(boundaryReason: scene.Session?.Battle is null ? null : GameResourceHost.BattlePublicationBoundary));
+        };
         scene.ConfigureFf7SystemTextLocalization((key, original) => OriginResources().Resources.Localize(key, original), () => OriginResources().EffectiveContentLanguage);
         scene.ConfigureCharacterIdentity(launchOptions?.GameDirectory ?? throw new InvalidOperationException("FFVII character presentation requires its primary game installation."));
         scene.RenderLimit = launchOptions?.WorldRenderLimit ?? 2048;

@@ -531,7 +531,7 @@ public sealed partial class Ff7BattleRenderer
         {
             if (braverTrail is null)
             {
-                PcTexture texture = PcTexture.Read(Read(MagicArchive(), "blaver01.tex"));
+                PcTexture texture = ReadMagicTexture(MagicArchive(), "blaver01.tex");
                 byte[] header = texture.Header.ToArray();
                 BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(0xD0), (0x7888 >> 6) - BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(0xE0)));
                 braverTrail = Ff7TextureDecoder.Decode(texture with { Header = header });
@@ -585,7 +585,7 @@ public sealed partial class Ff7BattleRenderer
     {
         const string archivePath = "ff7/data/battle/magic/thunder/";
         shockwave ??= PcPolygonModel.Read(Read(MagicArchive(), archivePath + "thund_3.p"));
-        shockwaveTextures ??= [PcTexture.Read(Read(MagicArchive(), archivePath + "sonic_1.tex"))];
+        shockwaveTextures ??= [ReadMagicTexture(MagicArchive(), archivePath + "sonic_1.tex")];
         if (frame < 9)
         {
             lightning ??= LoadBillboard("kami_1.s", [archivePath + "thunde00.tex"], 5, _ => 0);
@@ -635,7 +635,7 @@ public sealed partial class Ff7BattleRenderer
     private Ff7BattleBillboardRenderer LoadBillboard(string name, string[] textures, int frames, Func<ushort, int> selectPage, TriangleBlend blend = TriangleBlend.Replace, bool nativePageOrigin = false)
     {
         LgpArchive magic = MagicArchive();
-        PcTexture[] pages = textures.Select(texture => PcTexture.Read(Read(magic, texture))).ToArray();
+        PcTexture[] pages = textures.Select(texture => ReadMagicTexture(magic, texture)).ToArray();
         Ff7BattleBillboardRenderer renderer = new(BattleBillboard.Read(Read(magic, name)), pages, selectPage, blend, nativePageOrigin: nativePageOrigin);
         if (renderer.FrameCount != frames)
         {
@@ -717,7 +717,8 @@ public sealed partial class Ff7BattleRenderer
         PcTexture[] textures = new PcTexture[textureCount];
         for (int index = 0; index < textures.Length; index++)
         {
-            textures[index] = PcTexture.Read(ReadPart(EncodeLetters(2 + index)));
+            PcTexture texture = PcTexture.Read(ReadPart(EncodeLetters(2 + index)));
+            textures[index] = Ff7BattleTextureName.EnemyName(prefix, index) is { } key ? archive.BindTexture(texture, key) : texture;
         }
         PcPolygonModel?[] parts = new PcPolygonModel?[data.Bones.Count];
         for (int index = 0; index < parts.Length; index++)

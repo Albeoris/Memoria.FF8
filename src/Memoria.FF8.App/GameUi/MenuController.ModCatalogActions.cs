@@ -156,7 +156,7 @@ public sealed partial class MenuController
             }
             if (AssociatedMod(entry) is { } local)
             {
-                if (local.CanToggle && modService?.GetPackageLockReason(local.Package.Id) is null)
+                if (CanToggleInstalled(local))
                 {
                     string label = local.Package.RequestedEnabled ? CatalogWorkspaceText("disable", "Disable") : CatalogWorkspaceText("enable", "Enable");
                     return Mutation("library-toggle", label, () => ExecuteModAction(new("mod-toggle", local.Package.Id)));
