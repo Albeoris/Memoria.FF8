@@ -275,6 +275,12 @@ public static class GraphicsDispatcher
         return new DispatchResult(1, null);
     }
 
+    private static StreamReader OpenReceipt(string path)
+    {
+        // On Windows a renamed receipt is visible before the publisher closes its rename handle.
+        return new StreamReader(File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete));
+    }
+
     private static string? ReadReceipt(string path)
     {
         try
@@ -283,7 +289,7 @@ public static class GraphicsDispatcher
             {
                 return null;
             }
-            using StreamReader reader = File.OpenText(path);
+            using StreamReader reader = OpenReceipt(path);
             char[] buffer = new char[16385];
             int length = reader.ReadBlock(buffer, 0, buffer.Length);
             return length > 16384 ? new string(buffer, 0, 16384) + "\n[Receipt truncated at 16384 characters.]" : new string(buffer, 0, length);
@@ -302,7 +308,8 @@ public static class GraphicsDispatcher
         {
             return false;
         }
-        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+        using StreamReader reader = OpenReceipt(path);
+        using JsonDocument document = JsonDocument.Parse(reader.ReadToEnd());
         JsonElement root = document.RootElement;
         if (root.GetProperty("schemaVersion").GetInt32() != 1 || root.GetProperty("processId").GetInt32() != processId || root.GetProperty("backend").GetString() != backend.ToString())
         {
@@ -317,7 +324,8 @@ public static class GraphicsDispatcher
         {
             return false;
         }
-        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+        using StreamReader reader = OpenReceipt(path);
+        using JsonDocument document = JsonDocument.Parse(reader.ReadToEnd());
         JsonElement root = document.RootElement;
         return root.GetProperty("schemaVersion").GetInt32() == 1 && root.GetProperty("processId").GetInt32() == processId && root.GetProperty("backend").GetString() == backend.ToString() && root.GetProperty("graphicsInitialization").GetBoolean();
     }

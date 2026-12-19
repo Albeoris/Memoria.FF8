@@ -466,6 +466,31 @@ public sealed class GraphicsDispatcherTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadinessCanBeReadWhileThePublishingHandleStillHasDeleteAccess()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows file sharing during atomic rename.");
+        using StringWriter output = new();
+        using StringWriter error = new();
+        // Keep the rename handle's DELETE access observable across a dispatcher poll.
+        const string body = """
+            $path = $env:MEMORIA_FF8_HOST_READY_FILE
+            $receipt = @{schemaVersion=1; processId=$PID; backend=$Backend}
+            [IO.File]::WriteAllText($path + '.tmp', ($receipt | ConvertTo-Json -Compress))
+            $handle = [IO.FileStream]::new($path + '.tmp', 'Open', 'Read', 'Read, Delete', 4096, [IO.FileOptions]::DeleteOnClose)
+            try {
+                [IO.File]::Move($path + '.tmp', $path)
+                Start-Sleep -Milliseconds 1000
+            }
+            finally {
+                $handle.Dispose()
+            }
+            """;
+        int result = await RunAsync(GraphicsBackend.Vulkan, backend => Child(backend, body), output, error);
+        Assert.True(result == 0, error.ToString());
+        Assert.Contains("Graphics ready:", output.ToString());
+    }
+
+    [Fact]
     public async Task TimeoutBeforeReadinessStopsTheHostWithoutTryingAnotherBackend()
     {
         List<GraphicsBackend> attempts = [];
