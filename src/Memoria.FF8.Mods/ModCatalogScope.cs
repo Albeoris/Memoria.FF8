@@ -24,8 +24,8 @@ public sealed class ModCatalogScope(ModCatalogGame game, string? targetProfile)
 
     public bool Includes(OfficialModComponent component)
     {
-        // The bundled FFVII rules use the host's FFVIII installation profile.
-        if (component.RuntimePackageId == ModRuntime.Ff7EnemyIntegrationPackageId || component.Target.Game == "FFVII")
+        // Official FFVII packages use the host installation profile for compatibility.
+        if (component.RuntimePackageId == ModRuntime.Ff7EnemyIntegrationPackageId || component.Target.Game == "FFVII" || component.Category == "FFVII")
         {
             return IncludesFf7;
         }

@@ -17,6 +17,18 @@ public sealed class OfficialModDistributionTests : IDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public void Ff7TranslationUsesTheFf7LibraryWithBothHostEditions()
+    {
+        OfficialModTarget target = new("FFVIII", ["Classic", "Remastered"], ["*"]);
+        OfficialModComponent component = new("translation", "Memoria", "Memoria/translation", "translation", "Translation", "Example", "FFVII", "memoria-native", "download", true, target, null) { RequiresExplicitEnable = true };
+        Assert.True(new ModCatalogScope(ModCatalogGame.Ff7, "Classic/en").Includes(component));
+        Assert.True(new ModCatalogScope(ModCatalogGame.CrossWorld, "Remastered/fr").Includes(component));
+        Assert.False(new ModCatalogScope(ModCatalogGame.Ff8, "Classic/en").Includes(component));
+        Assert.True(OfficialModCatalog.TargetMatches(target, "Classic", "en"));
+        Assert.True(OfficialModCatalog.TargetMatches(target, "Remastered", "fr"));
+    }
+
+    [Fact]
     public async Task OptInBattlePolicyInstallsDisabledAndRetainsExplicitEnableOnUpdate()
     {
         OfficialModTarget target = new("FFVIII", ["Classic"], ["*"]);
