@@ -268,18 +268,23 @@ public sealed partial class BattleHudController
             session.CloseNativeActionMenu();
             ResetScanCommand();
         }
-        SelectingNativeLimitFamilies = false;
-        nativeLimitFamilyChosen = false;
-        selectingBlueMagicBranch = false;
-        selectingBlueMagicSpells = false;
-        nativeLimitSelectionActorId = actor?.Id;
-        nativeLimitCommandSelected = false;
-        limitCommandReveal = 0;
+        ResetNativeLimitMenu(actor?.Id);
         RestoreCommandCursor(actor);
         if (actor is not null && session.SupportsPlayerLimitSelection(actor.Id) && !ownedSelection)
         {
             session.SelectPlayerCommandActor(actor.Id);
         }
+    }
+
+    private void ResetNativeLimitMenu(string? actorId)
+    {
+        SelectingNativeLimitFamilies = false;
+        nativeLimitFamilyChosen = false;
+        selectingBlueMagicBranch = false;
+        selectingBlueMagicSpells = false;
+        nativeLimitSelectionActorId = actorId;
+        nativeLimitCommandSelected = false;
+        limitCommandReveal = 0;
     }
 
     private void AdvanceCommandRowTransition(TimeSpan elapsed)

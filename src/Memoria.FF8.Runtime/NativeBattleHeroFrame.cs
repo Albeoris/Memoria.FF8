@@ -42,24 +42,40 @@ public sealed record NativeBattleHeroStackInput(NativeBattleExecutionStack? Exec
 {
     public Func<bool, NativeBattleStackBytes?>? ResolveCurrentWord { get; init; }
 
+    private NativeBattleHeroProfile? ManagedProfile { get; init; }
+
+    internal static NativeBattleHeroStackInput ForManagedFrame(long callback, NativeBattleStackBytes frame, NativeBattleHeroProfile profile)
+    {
+        return new(null, callback, frame, null) { ManagedProfile = profile };
+    }
+
     public bool RequireScale(bool initializedChild)
     {
-        NativeBattleExecutionStack execution = Execution ?? throw new NotSupportedException("The Hero visible draw requires its actual native execution-stack owner.");
-        execution.Validate();
         ArgumentOutOfRangeException.ThrowIfNegative(Callback);
-        if (initializedChild && Crt is not null)
+        NativeBattleStackBytes? selected;
+        if (Execution is null && Crt is null && ManagedProfile is { } profile && CurrentWord is { } frame)
         {
-            Crt.Validate(execution);
-            //The ACT length argument and the imported CRT's saved frame pointer are both nonnull.
-            return true;
+            // The main ACT length is pushed at C-88. The 48 managed random draws do not call the imported CRT.
+            selected = initializedChild ? frame.StoreUInt32(NativeBattlePreRootStackObserver.HeroScaleWordOffset, NativeBattleHeroProfile.MainWorkspaceLength, profile.MainLengthPush, "Hero main ACT length") : frame;
         }
-        NativeBattleStackBytes? selected = ResolveCurrentWord is { } resolve ? resolve(initializedChild) : CurrentWord;
+        else
+        {
+            NativeBattleExecutionStack execution = Execution ?? throw new NotSupportedException("The Hero visible draw requires its current common frame or captured execution stack.");
+            execution.Validate();
+            if (initializedChild && Crt is not null)
+            {
+                Crt.Validate(execution);
+                // The ACT length argument and the imported CRT's saved frame pointer are both nonnull.
+                return true;
+            }
+            selected = ResolveCurrentWord is { } resolve ? resolve(initializedChild) : CurrentWord;
+        }
         NativeBattleStackBytes word = selected ?? throw new NotSupportedException("The Hero draw requires its current physical C-88 operand at the reached creation phase.");
         if (word.FrameOwner != $"common47CF60:{Callback}")
         {
             throw new InvalidDataException("The Hero C-88 operand belongs to another host frame.");
         }
-        return word.IsNonzero(-0x88);
+        return word.IsNonzero(NativeBattlePreRootStackObserver.HeroScaleWordOffset);
     }
 }
 

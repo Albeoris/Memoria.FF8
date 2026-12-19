@@ -525,7 +525,7 @@ public sealed partial class BattleHudController
             {
                 SelectNativeLimit(input == MenuInput.Right && (nativeCommandHeldButtons & 0x5000) == 0);
             }
-            else
+            else if (input != MenuInput.Right || SelectedCommand != BattleAbility.LimitBreak)
             {
                 string? before = SelectedActor?.Id;
                 string? next = Cycle(session.ReadyPlayerCommandOrder, before, direction);
@@ -805,9 +805,8 @@ public sealed partial class BattleHudController
             }
             session.SelectPlayerCommandActor(actorId);
             selectedActorId = actorId;
-            nativeLimitSelectionActorId = actorId;
+            ResetNativeLimitMenu(actorId);
             commandCursorSoundActorId = null;
-            nativeLimitCommandSelected = false;
             RestoreCommandCursor(SelectedActor);
         }
     }

@@ -253,7 +253,7 @@ internal sealed partial class RecreateGame
         }
         if (!options.ControlExclusive || options.IsDiagnosticGraphicalHost)
         {
-            battleHud.SetNativeCommandButtons(duelOwned ? (ushort)0 : keyboard.HeldFieldButtons);
+            battleHud.SetNativeCommandButtons(duelOwned ? (ushort)0 : keyboard.HeldBattleCommandButtons);
             active.SubmitNativeDuelInput(ReadDiagnosticDuelButtons(active, slotsOwned ? (ushort)0 : keyboard.HeldFieldButtons));
         }
         ObserveDiagnosticDuelUi(active);

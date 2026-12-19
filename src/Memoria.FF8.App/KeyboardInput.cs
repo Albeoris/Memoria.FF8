@@ -115,6 +115,15 @@ internal sealed class KeyboardInput
     public bool GuardianBoostRequested { get; private set; }
     public bool GuardianFormSkipRequested { get; private set; }
     public ushort HeldFieldButtons { get; private set; }
+    internal ushort HeldBattleCommandButtons
+    {
+        get
+        {
+            int horizontal = MenuHorizontalHeld > 0 ? 0x2000 : MenuHorizontalHeld < 0 ? 0x8000 : 0;
+            int vertical = MenuVerticalHeld > 0 ? 0x4000 : MenuVerticalHeld < 0 ? 0x1000 : 0;
+            return (ushort)((HeldFieldButtons & 0x0FFF) | horizontal | vertical);
+        }
+    }
     public ushort HeldControlButtons { get; private set; }
     internal bool JourneyControlHeld { get; private set; }
     internal bool JourneyControlCancelled { get; private set; }
