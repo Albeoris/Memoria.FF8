@@ -61,6 +61,22 @@ public sealed partial class BattleSession
 
     public IReadOnlyList<BattleCombatant> ReadyPlayerCommandOrder => allies.Where(actor => CanChoosePlayerCommand(actor.Id)).ToArray();
 
+    public BattleCombatant? FindReadyPlayerCommandActor(string? preferredActorId)
+    {
+        if (preferredActorId is not null && byId.TryGetValue(preferredActorId, out BattleCombatant? preferred) && CanChoosePlayerCommand(preferred.Id))
+        {
+            return preferred;
+        }
+        foreach (BattleCombatant actor in allies)
+        {
+            if (CanChoosePlayerCommand(actor.Id))
+            {
+                return actor;
+            }
+        }
+        return null;
+    }
+
     public void SelectPlayerCommandActor(string actorId)
     {
         if (PendingSlotsDeal is not null)

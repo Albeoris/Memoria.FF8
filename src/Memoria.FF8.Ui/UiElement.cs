@@ -245,6 +245,11 @@ public sealed class UiLabel : UiElement
                 // Renderer-neutral canvases may omit glyph measurement.
             }
         }
+        return EstimateTextSize(text, fontSize, width, wrap);
+    }
+
+    private static UiSize EstimateTextSize(string text, float fontSize, float width, bool wrap)
+    {
         string[] lines = text.Split('\n');
         float lineWidth = lines.Max(line => line.Length) * fontSize * 0.6f;
         float lineCount = lines.Length;

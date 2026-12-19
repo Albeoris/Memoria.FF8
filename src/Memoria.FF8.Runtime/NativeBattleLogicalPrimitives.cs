@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
@@ -1914,6 +1913,45 @@ public interface INativeBattleLogicalExecutionContext
     void EndBatch();
 }
 
+/// <summary>One synchronous ordering pass owns these buffers. Published command pages never alias them.</summary>
+internal sealed class NativeBattleOrderingWorkspace : IDisposable
+{
+    internal NativeBattleCommandPages<NativeBattleLogicalCommandReference>.Builder Traversal { get; } = new();
+    internal NativeBattleCommandPages<NativeBattleLogicalResolvedCommand>.Builder Deliveries { get; } = new();
+    internal NativeBattlePackedCommandDeliveries.Builder Compact { get; } = new();
+    private int[] repeatEnds = [];
+    private bool inUse;
+
+    internal NativeBattleOrderingWorkspace Begin()
+    {
+        if (inUse)
+        {
+            throw new InvalidOperationException("The battle ordering buffers are already in use.");
+        }
+        inUse = true;
+        return this;
+    }
+
+    internal Span<int> ClearRepeatEnds(int length)
+    {
+        if (repeatEnds.Length < length)
+        {
+            repeatEnds = new int[Math.Max(length, repeatEnds.Length * 2)];
+        }
+        Span<int> active = repeatEnds.AsSpan(0, length);
+        active.Clear();
+        return active;
+    }
+
+    public void Dispose()
+    {
+        Traversal.Reset();
+        Deliveries.Reset();
+        Compact.Reset();
+        inUse = false;
+    }
+}
+
 public static class NativeBattleLogicalPasses
 {
     public static (NativeBattlePrimitiveDrawMode Final, NativeBattleResolvedCommandList Commands, NativeBattlePcTextureWindowCache? Cache) Execute(NativeBattleLogicalOrdering ordering, NativeBattlePrimitiveTables tables, NativeBattlePrimitiveDrawMode initial, uint drawFlags, NativeBattlePcTextureWindowCache? cache = null, Func<NativeBattlePrimitiveReference, int, byte[]>? readPhysical = null)
@@ -1929,7 +1967,7 @@ public static class NativeBattleLogicalPasses
         return ExecuteAdmitted(ordering, tables, initial, 0, context.Cache, context, readPhysical);
     }
 
-    internal static (NativeBattlePrimitiveDrawMode Final, NativeBattleResolvedCommandList Commands, NativeBattlePcTextureWindowCache? Cache) ExecuteAdmitted(NativeBattleLogicalOrdering ordering, NativeBattlePrimitiveTables tables, NativeBattlePrimitiveDrawMode initial, uint drawFlags, NativeBattlePcTextureWindowCache? cache, INativeBattleLogicalExecutionContext? context, Func<NativeBattlePrimitiveReference, int, byte[]>? readPhysical)
+    internal static (NativeBattlePrimitiveDrawMode Final, NativeBattleResolvedCommandList Commands, NativeBattlePcTextureWindowCache? Cache) ExecuteAdmitted(NativeBattleLogicalOrdering ordering, NativeBattlePrimitiveTables tables, NativeBattlePrimitiveDrawMode initial, uint drawFlags, NativeBattlePcTextureWindowCache? cache, INativeBattleLogicalExecutionContext? context, Func<NativeBattlePrimitiveReference, int, byte[]>? readPhysical, NativeBattleOrderingWorkspace? workspace = null, NativeBattleResolvedCommandList previous = default)
     {
         if (ordering.ProxyCursor >= NativeBattlePrimitiveOrdering.ProxyCapacity)
         {
@@ -1939,16 +1977,16 @@ public static class NativeBattleLogicalPasses
                 return (initial, [], context is null ? cache : context.Cache);
             }
         }
+        using NativeBattleOrderingWorkspace buffers = (workspace ?? new()).Begin();
         context?.BeginOrdering();
         NativeBattleSoftwarePrimitiveExecution? software = context as NativeBattleSoftwarePrimitiveExecution;
         bool shareTraversal = software is { HardwareEnabled: true } && ordering.HostedProxyCursor >= NativeBattlePackedCommandDeliveries.MinimumHostedRows;
-        using NativeBattleCommandPages<NativeBattleLogicalCommandReference>.Builder traversal = new(rentPages: !shareTraversal);
+        var traversal = buffers.Traversal;
         using (NativeBattlePhaseTiming.MeasureDetail(NativeBattleTimedDetail.OrderingTraversal))
         {
             ordering.TraverseReferences(traversal, tables.WordLengths, readPhysical);
         }
-        NativeBattleCommandPages<NativeBattleLogicalCommandReference> source = shareTraversal ? traversal.Freeze() : default;
-        var commands = shareTraversal ? new NativeBattleCommandPages<NativeBattleLogicalCommandReference>.Builder.ReadOnlyRows(source) : traversal.Borrow();
+        var commands = traversal.Borrow();
         bool mayReferenceSceneSource = !shareTraversal;
         using (NativeBattlePhaseTiming.MeasureDetail(NativeBattleTimedDetail.OrderingOwnerValidation))
         {
@@ -1970,13 +2008,16 @@ public static class NativeBattleLogicalPasses
             }
         }
         NativeBattlePrimitiveDrawMode mode = context?.SynchronizeDrawMode(initial) ?? initial;
-        NativeBattlePackedCommandDeliveries.Builder? compact = shareTraversal ? new(source, mayReferenceSceneSource) : null;
-        NativeBattleCommandPages<NativeBattleLogicalResolvedCommand>.Builder? executed = compact is null ? new() : null;
-        using IMemoryOwner<int>? repeatStorage = shareTraversal ? MemoryPool<int>.Shared.Rent(commands.Length) : null;
-        Span<int> repeatEnds = repeatStorage is not null ? repeatStorage.Memory.Span[..commands.Length] : [];
-        repeatEnds.Clear();
-        ImmutableArray<uint>[] passes = [tables.PreprocessingHandlers, tables.FirstHandlers, tables.SecondHandlers];
-        for (byte pass = 0; pass < passes.Length; pass++)
+        NativeBattlePackedCommandDeliveries.Builder? compact = null;
+        if (shareTraversal)
+        {
+            var source = traversal.Publish(previous.Packed?.Source ?? default, static (a, b) => a.HasSameOwner(b));
+            compact = buffers.Compact;
+            compact.Begin(source, mayReferenceSceneSource, previous.Packed);
+        }
+        var executed = buffers.Deliveries;
+        Span<int> repeatEnds = shareTraversal ? buffers.ClearRepeatEnds(commands.Length) : [];
+        for (byte pass = 0; pass < 3; pass++)
         {
             if (pass == 1 && context?.HardwareEnabled == false)
             {
@@ -1985,7 +2026,12 @@ public static class NativeBattleLogicalPasses
             using NativeBattlePhaseTiming.DetailScope passTiming = NativeBattlePhaseTiming.MeasureDetail(NativeBattleTimedDetail.OrderingPass0 + pass);
             context?.BeginPass(pass);
             SetCache(BeginTexturePass(GetCache(), pass));
-            ImmutableArray<uint> handlers = passes[pass];
+            ImmutableArray<uint> handlers = pass switch
+            {
+                0 => tables.PreprocessingHandlers,
+                1 => tables.FirstHandlers,
+                _ => tables.SecondHandlers
+            };
             for (int commandIndex = 0; commandIndex < commands.Length; commandIndex++)
             {
                 ref readonly NativeBattleLogicalCommandReference command = ref commands[commandIndex];
@@ -2103,7 +2149,7 @@ public static class NativeBattleLogicalPasses
         using (NativeBattlePhaseTiming.MeasureDetail(NativeBattleTimedDetail.OrderingPublication))
         {
             context?.EndBatch();
-            NativeBattleResolvedCommandList deliveries = compact is not null ? new(compact.Freeze()) : new(executed!.Freeze());
+            NativeBattleResolvedCommandList deliveries = compact is not null ? new(compact.Freeze()) : new(executed.Publish(previous.Pages, static (a, b) => a.Pass == b.Pass && a.Command.HasSameOwner(b.Command) && ReferenceEquals(a.DrawMode, b.DrawMode)));
             return (mode, deliveries, GetCache());
         }
 
@@ -2115,7 +2161,7 @@ public static class NativeBattleLogicalPasses
             }
             else
             {
-                executed!.Add(delivery);
+                executed.Add(delivery);
             }
         }
 

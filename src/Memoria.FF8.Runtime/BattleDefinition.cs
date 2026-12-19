@@ -915,16 +915,16 @@ public sealed partial class BattleCombatant
     public IReadOnlyList<BattleAbility> Abilities => Array.AsReadOnly(definition.Abilities);
     public int Atb
     {
-        get => NativeAtb?.Display ?? displayAtb;
+        get => AtbGauge?.Display ?? displayAtb;
         internal set
         {
             if (value < Atb)
             {
                 LimitTurnCrisis = null;
             }
-            if (NativeAtb is { } native)
+            if (AtbGauge is { } native)
             {
-                NativeAtb = native with { Current = checked((int)((long)native.Maximum * value / BattleSession.AtbMaximum)) };
+                AtbGauge = native with { Current = checked((int)((long)native.Maximum * value / BattleSession.AtbMaximum)) };
             }
             else
             {

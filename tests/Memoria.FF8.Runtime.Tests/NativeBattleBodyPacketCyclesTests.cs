@@ -27,6 +27,37 @@ public sealed class NativeBattleBodyPacketCyclesTests
     }
 
     [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void Rigid_motion_cannot_evict_primary_frames_or_reuse_different_child_bones()
+    {
+        const int mib = 1024 * 1024;
+        // A 2 GiB host permits 32 MiB total, including the original 16 MiB for primary poses.
+        NativeBattleBodyPacketCycles cache = new(NativeBattleSlots.Count, 2048L * mib);
+        NativeBattleActionMatrix child = Matrix with { Y = 40 };
+        NativeBattleBodyPacketCycles.Frame first = new([Matrix, child], new NativeBattleModelPrimitiveBatch.Builder().Freeze(), [], 8 * mib);
+        NativeBattleBodyPacketCycles.Frame shifted = first with { Matrices = [Matrix with { Z = 27 }, child with { Z = 27 }], Bytes = 16 * mib };
+        NativeBattleBodyPacketCycles.Frame other = first with { Matrices = [Matrix with { Z = 50 }, child with { Z = 50 }] };
+        cache.Find(Actor, Source, Camera, Pose, first.Matrices, 1, out _);
+        cache.Remember(Actor, 1, first);
+        cache.Remember(Actor, 1, shifted);
+        Assert.Null(cache.Find(Actor, Source, Camera, Pose, other.Matrices, 2, out bool mayRetain));
+        Assert.False(mayRetain);
+        cache.Remember(Actor, 1, other);
+        Assert.Same(first, cache.Find(Actor, Source, Camera, Pose, first.Matrices, 3, out _));
+        Assert.Same(shifted, cache.Find(Actor, Source, Camera, Pose, shifted.Matrices, 4, out _));
+        Assert.Null(cache.Find(Actor, Source, Camera, Pose, [shifted.Matrices[0], child], 5, out _));
+        Assert.Null(cache.Find(Actor, Source, Camera, Pose, [shifted.Matrices[0], shifted.Matrices[1] with { Scale = 37 }], 6, out _));
+        Assert.Null(cache.Find(Actor, Source, Camera, Pose, other.Matrices, 7, out _));
+        cache.Remember(Actor, 2, other);
+        Assert.Same(other, cache.Find(Actor, Source, Camera, Pose with { PoseFrame114 = 2 }, other.Matrices, 8, out _));
+        cache.RetireUndrawnActors(9);
+        cache.Find(Actor, Source, Camera, Pose, first.Matrices, 10, out _);
+        cache.Remember(Actor, 1, first);
+        cache.Remember(Actor, 1, shifted);
+        Assert.Same(shifted, cache.Find(Actor, Source, Camera, Pose, shifted.Matrices, 11, out _));
+    }
+
+    [Fact]
     public void Visible_area_and_actor_retirement_release_the_current_pose_cycle()
     {
         NativeBattleBodyPacketCycles cache = new();

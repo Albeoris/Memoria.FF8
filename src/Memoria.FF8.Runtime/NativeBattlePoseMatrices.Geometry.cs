@@ -4,34 +4,77 @@ namespace Memoria.FF8.Runtime;
 
 public static partial class NativeBattlePoseMatrices
 {
+    private readonly record struct ProjectionInput(NativeBattleActionMatrix Camera, NativeBattleActionMatrix World, short? BillboardRotation, NativeBattleVector? Eye, NativeBattleLinkedModelTransform? Linked, NativeBattleVector? Contact)
+    {
+        internal static ProjectionInput Read(NativeBattleGraphicsModel model, NativeBattleActionMatrix camera, NativeBattleVector? eye, bool linked, bool useBillboard)
+        {
+            NativeBattleActionMatrix world = model.GeometryWorldMatrix ?? throw new NotSupportedException("Native502D40 requires its retained model matrix.");
+            bool billboard = useBillboard && ((model.Flags2 ?? throw new NotSupportedException("Native502D40 requires its actual model flagsWORD2.")) & 1) != 0;
+            if (billboard && eye is null)
+            {
+                throw new NotSupportedException("Native502D40 billboard geometry requires its current camera eye.");
+            }
+            short? rotation = billboard ? model.Rotation14 ?? throw new NotSupportedException("Native502D40 billboard geometry requires its signed model rotationWORD14.") : null;
+            return new(camera, world, rotation, billboard ? eye : null, linked ? model.LinkedTransform : null, linked ? model.LinkedContactOffset : null);
+        }
+
+        internal NativeBattleActionMatrix ComposeBasis()
+        {
+            NativeBattleActionMatrix basis = NativeBattleGfMatrices.Compose56C2F0(Camera, World);
+            if (BillboardRotation is not short rotation || Eye is not NativeBattleVector eye)
+            {
+                return basis;
+            }
+            int x = unchecked((short)World.X) - eye.X;
+            int z = unchecked((short)World.Z) - eye.Z;
+            int angle = NativePrecision53.RoundInteger(Math.Atan2(x, z) * (double)BitConverter.Int32BitsToSingle(0x4422F983));
+            return NativeBattleGfMatrices.RotateY56D020(basis, unchecked(angle - rotation - 1024));
+        }
+
+        internal bool Matches(in ProjectionInput other)
+        {
+            return BillboardRotation == other.BillboardRotation && Eye == other.Eye && Linked == other.Linked && Contact == other.Contact &&
+                SameMatrix(Camera, other.Camera) && SameMatrix(World, other.World);
+        }
+    }
+
+    private sealed record ProjectedPose(ProjectionInput Input, ImmutableArray<NativeBattleActionMatrix> Matrices);
+
+    internal static bool SameMatrix(NativeBattleActionMatrix? cache, NativeBattleActionMatrix? current)
+    {
+        return ReferenceEquals(cache, current) || cache is not null && current is not null &&
+            cache.X == current.X && cache.Y == current.Y && cache.Z == current.Z && cache.Scale == current.Scale &&
+            cache.Rotation.AsSpan().SequenceEqual(current.Rotation.AsSpan());
+    }
+
     /// <summary>502D40/5095B0 camera-compose each original508C90 bone matrix before509B30 publishes GTE registers.</summary>
     public static ImmutableArray<NativeBattleActionMatrix> GeometryMatrices(NativeBattleGraphicsModel model, NativeBattlePoseSource source, NativeBattleActionMatrix camera, NativeBattleVector? actualCameraEye = null)
     {
-        return NativeBattleBodyBoneMatrices.Require(ComposeGeometryMatrices502D40(model, source, camera, actualCameraEye), source);
+        ImmutableArray<NativeBattleActionMatrix> current = NativeBattleBodyBoneMatrices.Require(model, source);
+        ProjectionInput input = ProjectionInput.Read(model, camera, actualCameraEye, linked: false, useBillboard: true);
+        // A second composition without a fresh 508C90 must start from the already composed matrices.
+        if (model.SequenceState?.DecodedPose is not { } pose || !ReadRig(source).Poses.TryGetValue(pose, out LocalPose? local) || local.Matrices != current)
+        {
+            return ComposeStageCamera(current, input.ComposeBasis(), 0);
+        }
+        if (local.Body is { } previous && previous.Input.Matches(input))
+        {
+            return previous.Matrices;
+        }
+        ImmutableArray<NativeBattleActionMatrix> matrices = ComposeStageCamera(current, input.ComposeBasis(), 0);
+        local.Body = new(input, matrices);
+        return matrices;
     }
 
     public static NativeBattleGraphicsModel ComposeGeometryMatrices502D40(NativeBattleGraphicsModel model, NativeBattlePoseSource source, NativeBattleActionMatrix camera, NativeBattleVector? actualCameraEye = null)
     {
-        NativeBattleBodyBoneMatrices.Require(model, source);
-        return NativeBattleBodyBoneMatrices.Compose5095B0(model, GeometryBasis502D40(model, camera, actualCameraEye));
+        ImmutableArray<NativeBattleActionMatrix> matrices = GeometryMatrices(model, source, camera, actualCameraEye);
+        return model with { CurrentBodyBoneMatrices = model.CurrentBodyBoneMatrices! with { Matrices = matrices } };
     }
 
     internal static NativeBattleActionMatrix GeometryBasis502D40(NativeBattleGraphicsModel model, NativeBattleActionMatrix camera, NativeBattleVector? actualCameraEye)
     {
-        camera.Validate();
-        NativeBattleActionMatrix world = model.GeometryWorldMatrix ?? throw new NotSupportedException("Native502D40 requires its retained model matrix.");
-        NativeBattleActionMatrix basis = NativeBattleGfMatrices.Compose56C2F0(camera, world);
-        ushort flags2 = model.Flags2 ?? throw new NotSupportedException("Native502D40 requires its actual model flagsWORD2.");
-        if ((flags2 & 1) != 0)
-        {
-            NativeBattleVector eye = actualCameraEye ?? throw new NotSupportedException("Native502D40 billboard geometry requires its current camera eye.");
-            short rotation = model.Rotation14 ?? throw new NotSupportedException("Native502D40 billboard geometry requires its signed model rotationWORD14.");
-            int x = unchecked((short)world.X) - eye.X;
-            int z = unchecked((short)world.Z) - eye.Z;
-            int angle = NativePrecision53.RoundInteger(Math.Atan2(x, z) * (double)BitConverter.Int32BitsToSingle(0x4422F983));
-            return NativeBattleGfMatrices.RotateY56D020(basis, unchecked(angle - rotation - 1024));
-        }
-        return basis;
+        return ProjectionInput.Read(model, camera, actualCameraEye, linked: false, useBillboard: true).ComposeBasis();
     }
 
     public static ImmutableArray<NativeBattleActionMatrix> ModelGroupMatrices50F190(NativeBattleGraphicsModel model, NativeBattlePoseSource source, NativeBattleActionMatrix camera)
@@ -59,27 +102,33 @@ public static partial class NativeBattlePoseMatrices
         }
         NativeBattleModelTransform transform = model.Transform ?? throw new NotSupportedException("Native502AB0 requires its model transform WORDs.");
         NativeBattleActionMatrix root = NativeBattleBodyBoneMatrices.Require(model, source)[0];
-        Matrix matrix = ModelMatrix(model, transform, root, pointedScale);
-        return new(matrix.Rotation.ToImmutableArray(), matrix.X, matrix.Y, matrix.Z, 4096);
+        return ModelMatrix(model, transform, root, pointedScale);
     }
 
     public static ImmutableArray<NativeBattleActionMatrix> LinkedGeometryMatrices502D40(NativeBattleGraphicsModel model, NativeBattlePoseSource source, NativeBattleActionMatrix camera)
     {
-        NativeBattleActionMatrix world = model.GeometryWorldMatrix ?? throw new NotSupportedException("Native linked geometry requires its retained parent model matrix.");
-        return ComposeLinkedGeometry(model, source, NativeBattleGfMatrices.Compose56C2F0(camera, world));
+        return ComposeLinkedGeometry(model, source, camera, null, false);
     }
 
     public static ImmutableArray<NativeBattleActionMatrix> LinkedDrawGeometryMatrices502D40(NativeBattleGraphicsModel model, NativeBattlePoseSource source, NativeBattleActionMatrix camera, NativeBattleVector? actualCameraEye = null)
     {
-        return ComposeLinkedGeometry(model, source, GeometryBasis502D40(model, camera, actualCameraEye));
+        return ComposeLinkedGeometry(model, source, camera, actualCameraEye, true);
     }
 
-    private static ImmutableArray<NativeBattleActionMatrix> ComposeLinkedGeometry(NativeBattleGraphicsModel model, NativeBattlePoseSource source, NativeBattleActionMatrix basis)
+    private static ImmutableArray<NativeBattleActionMatrix> ComposeLinkedGeometry(NativeBattleGraphicsModel model, NativeBattlePoseSource source, NativeBattleActionMatrix camera, NativeBattleVector? actualCameraEye, bool useBillboard)
     {
         NativeBattleSequenceState state = model.SequenceState ?? throw new NotSupportedException("Native linked geometry requires its independent pose owner.");
         NativeBattleDecodedPose pose = ReadLinkedDecodedPose(state, source);
-        Matrix combined = LinkedBasis(model, basis);
-        return BoneMatrices(source, pose).Select(bone => Compose(combined, bone)).Select(matrix => new NativeBattleActionMatrix(matrix.Rotation.ToImmutableArray(), matrix.X, matrix.Y, matrix.Z, 4096)).ToImmutableArray();
+        LocalPose local = PrepareLocalPose(source, pose);
+        ProjectionInput input = ProjectionInput.Read(model, camera, actualCameraEye, linked: true, useBillboard);
+        if (local.Linked is { } previous && previous.Input.Matches(input))
+        {
+            return previous.Matrices;
+        }
+        NativeBattleActionMatrix basis = LinkedVisualBasis(model, input.ComposeBasis());
+        ImmutableArray<NativeBattleActionMatrix> matrices = ComposeStageCamera(local.Matrices, basis, 0);
+        local.Linked = new(input, matrices);
+        return matrices;
     }
 
     internal static NativeBattleActionMatrix LinkedVisualBasis(NativeBattleGraphicsModel model, NativeBattleActionMatrix basis)

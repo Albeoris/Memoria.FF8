@@ -60,12 +60,14 @@ internal sealed partial class BattleHudElement
         }
         IReadOnlyDictionary<string, char> letters = BattleEnemyLetters.Assign(session.Combatants.Where(candidate => !candidate.IsPlayer).Select(candidate => (candidate.Id, controller.CombatantDisplayName(candidate))));
         IReadOnlySet<string> targeted = controller.TurnOrderTargetIds;
-        BattleTurnOrderRow[] rows = turns.Take(visibleCount).Select(turn =>
+        BattleTurnOrderRow[] rows = new BattleTurnOrderRow[visibleCount];
+        for (int index = 0; index < visibleCount; index++)
         {
+            BattleTurnForecastEntry turn = turns[index];
             (string label, UiImageSource? portrait, bool guardianForce) = TurnOrderLabel(session, turn, letters);
             string fallback = letters.TryGetValue(turn.ActorId, out char letter) ? letter.ToString() : label.Length > 0 ? label[..1] : "?";
-            return new BattleTurnOrderRow(label, turn.IsPlayer, guardianForce, portrait, fallback, turn.Kind == BattleTurnForecastKind.Turn && targeted.Contains(turn.ActorId));
-        }).ToArray();
+            rows[index] = new(label, turn.IsPlayer, guardianForce, portrait, fallback, turn.Kind == BattleTurnForecastKind.Turn && targeted.Contains(turn.ActorId));
+        }
         BattleTurnOrderRenderer.Draw(canvas, theme, panel.Value, rows, controller.TurnOrderPreset, controller.TurnOrderMode, controller.TextScale, controller.SystemText("battle.hud.turn-order", "ORDER"));
     }
 

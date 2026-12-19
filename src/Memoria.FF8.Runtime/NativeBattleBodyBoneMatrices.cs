@@ -9,15 +9,20 @@ namespace Memoria.FF8.Runtime;
 public sealed record NativeBattleBodyBoneMatrices(string SkeletonSha256, ImmutableArray<NativeBattleActionMatrix> Matrices)
 {
     private static readonly ConditionalWeakTable<NativeBattlePoseSource, string> RigIdentities = new();
+    private static readonly ConditionalWeakTable<NativeBattlePoseSource, NativeBattleDecodedPose> SkeletonPoses = new();
 
     public void Validate()
     {
-        if (SkeletonSha256 is not { Length: 64 } || !SkeletonSha256.All(Uri.IsHexDigit) || Matrices.IsDefaultOrEmpty || Matrices.Length > 128 || Matrices.Any(matrix => matrix is null))
+        if (SkeletonSha256 is not { Length: 64 } || SkeletonSha256.AsSpan().ContainsAnyExcept("0123456789ABCDEFabcdef") || Matrices.IsDefaultOrEmpty || Matrices.Length > 128)
         {
             throw new InvalidDataException("Native body bone matrices require their actual rig identity and complete current publication.");
         }
         foreach (NativeBattleActionMatrix matrix in Matrices)
         {
+            if (matrix is null)
+            {
+                throw new InvalidDataException("Native body bone matrices require their actual rig identity and complete current publication.");
+            }
             matrix.Validate();
         }
     }
@@ -84,6 +89,11 @@ public sealed record NativeBattleBodyBoneMatrices(string SkeletonSha256, Immutab
         }
 
         //508C90 consumes current skeleton fields even before an animation has been selected.
+        return SkeletonPoses.GetValue(source, ReadSkeletonPose);
+    }
+
+    private static NativeBattleDecodedPose ReadSkeletonPose(NativeBattlePoseSource source)
+    {
         NativeBattleEffectArena skeleton = NativeBattleEffectArena.Clear().Write(0, source.Skeleton.AsSpan());
         if (!source.SkeletonKnownBytes.IsDefaultOrEmpty)
         {

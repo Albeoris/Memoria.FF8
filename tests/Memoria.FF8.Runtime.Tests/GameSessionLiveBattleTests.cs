@@ -84,11 +84,44 @@ public sealed class GameSessionLiveBattleTests
         BattleLiveObservation current = session.LiveBattle!;
         Assert.Equal(before, battle.NativeHostCallbacks);
         Assert.NotSame(previous, current);
+        Assert.True(previous.Items.Equals(current.Items));
+        Assert.True(previous.MaximumHitPoints.Equals(current.MaximumHitPoints));
         Assert.Equal(8, current.Vitals!.GetMagicCount(0, 1));
         Assert.Equal(2, previous.Vitals.GetMagicCount(0, 1));
         Assert.Equal(originalCard, current.Cards!.Cards[0]);
         Assert.Equal(600, current.Timer!.RequireRemaining());
         Assert.Equal(BattleAtbMode.TurnBased, session.PrepareSnapshot().Battle!.Mode);
+    }
+
+    [Fact]
+    public void LivePublicationReusesOnlyUnchangedRowsAndLeavesSnapshotsIndependent()
+    {
+        BattleSession battle = CreateBattle(guardianForces: [new(1, 100, 100)]);
+        GameSession session = GameSession.CreateColdProcess();
+        session.SetLiveBattle(battle);
+        BattleLiveObservation previous = session.LiveBattle!;
+        session.SetLiveBattle(battle);
+        BattleLiveObservation current = session.LiveBattle!;
+        Assert.NotSame(previous, current);
+        Assert.True(previous.Items.Equals(current.Items));
+        Assert.True(previous.MaximumHitPoints.Equals(current.MaximumHitPoints));
+        Assert.True(previous.GuardianForces.Equals(current.GuardianForces));
+
+        NativeItemStock[] saved = session.PrepareSnapshot().Battle!.NativeItemInventory!;
+        saved[0] = new(1, 2);
+        Assert.Equal(new NativeItemStock(0, 0), current.Items[0]);
+        BattleLiveObservation stale = current with
+        {
+            Items = current.Items.SetItem(0, saved[0]),
+            MaximumHitPoints = current.MaximumHitPoints.SetItem(0, current.MaximumHitPoints[0] with { Maximum = true }),
+            GuardianForces = current.GuardianForces.SetItem(0, current.GuardianForces[0] with { HitPoints = 1 })
+        };
+        BattleLiveObservation refreshed = battle.ObserveLiveStateForPublication(stale);
+        Assert.Equal(current.Items[0], refreshed.Items[0]);
+        Assert.Equal(current.MaximumHitPoints[0], refreshed.MaximumHitPoints[0]);
+        Assert.Equal(current.GuardianForces[0], refreshed.GuardianForces[0]);
+        Assert.Equal(saved[0], stale.Items[0]);
+        Assert.Equal(current.Items[0], session.PrepareSnapshot().Battle!.NativeItemInventory![0]);
     }
 
     [Fact]
@@ -162,7 +195,7 @@ public sealed class GameSessionLiveBattleTests
         Assert.Null(first.NativeRetainedMemory?.EffectMemory?.Arena);
     }
 
-    private static BattleSession CreateBattle(NativeCharacterVitals? vitals = null, NativeCardInventory? cards = null, NativeExamTimerState? timer = null)
+    private static BattleSession CreateBattle(NativeCharacterVitals? vitals = null, NativeCardInventory? cards = null, NativeExamTimerState? timer = null, BattleGuardianForceVital[]? guardianForces = null)
     {
         BattleDefinition definition = new()
         {
@@ -179,6 +212,7 @@ public sealed class GameSessionLiveBattleTests
             NativeExamTimerAtEntry = timer,
             MagicVitals = vitals,
             NativeCards = cards,
+            GuardianForces = guardianForces ?? [],
             Combatants =
             [
                 new() { Id = "party", IsPlayer = true, Name = "Party", MaximumHp = 1000, CurrentHp = 1000, MagicRecordId = vitals is null ? null : 0 },

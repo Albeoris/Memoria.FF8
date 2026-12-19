@@ -320,7 +320,7 @@ public sealed partial class GameSession
             exposedBattleObservation = null;
             return;
         }
-        BattleLiveObservation observation = active.ObserveLiveStateForPublication();
+        BattleLiveObservation observation = active.ObserveLiveStateForPublication(ReferenceEquals(liveBattle, active) ? acceptedBattleObservation : null);
         GameState candidate = AdvanceNativePlaytime(State with { Battle = null, ExamTimer = observation.Timer ?? State.ExamTimer, VibrationProcess = observation.Vibration ?? State.VibrationProcess, GlobalSoundProcess = observation.Sound ?? State.GlobalSoundProcess });
         if (candidate.AchievementCursor is null && State.PendingBattleEncounter is not null)
         {

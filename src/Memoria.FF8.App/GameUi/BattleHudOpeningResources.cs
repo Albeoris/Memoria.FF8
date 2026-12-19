@@ -23,7 +23,7 @@ internal sealed class BattleHudOpeningResources
             cancellation.ThrowIfCancellationRequested();
             BattleHudElement.OpeningPartyMember actor = rows[index];
             BattleHudPartyRow row = BattleHudLayout.PartyRow(actor.Index, partyCount, textScale, showHpGauges);
-            BattleHudElement.DrawPartyVitals(canvas, theme, layout, row, compact, showHpGauges, textScale, actor.Name, actor.HitPoints, actor.MaximumHitPoints, default, default);
+            BattleHudElement.DrawPartyVitals(canvas, theme, layout, row, compact, showHpGauges, textScale, actor.Name, new(actor.HitPoints, actor.MaximumHitPoints), default, default);
             if (BattleHudElement.MeasureStatusWidth(canvas, layout.Scale, badges[index], row.StatusTextScale) <= 414)
             {
                 BattleHudElement.DrawPartyStatuses(canvas, theme, layout, row, compact, showTimer: false, seconds: 0, badges[index]);

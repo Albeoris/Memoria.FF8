@@ -88,7 +88,7 @@ public sealed partial class BattleHudController
     internal Func<string, UiRect?>? TargetModelBounds { get; set; }
     public string GunbladeBindingHint { get; set; } = new KeyboardInput().BindingPrompt(ControlAction.RotateRight);
     internal string GuardianForceDisplayName(int id) => guardianForceName(id);
-    public IReadOnlyList<BattleCombatant> Party => session.Combatants.Where(actor => actor.IsPlayer).ToArray();
+    public IReadOnlyList<BattleCombatant> Party => ReadParty();
     public IReadOnlyList<BattleAbility> Commands => drawingPresentation ? presentationCommands ??= ReadCommands() : ReadCommands();
     public bool MagicAvailable => SelectedActor is { } actor && (actor.PersistentStatus & 0x10) == 0;
     public BattleAbility SelectedCommand
@@ -136,8 +136,6 @@ public sealed partial class BattleHudController
 
     // Share live command state only within one draw. Input and subsequent frames still read the session.
     public IReadOnlyList<BattleActionDefinition> ActionChoices => drawingPresentation ? presentationActionChoices ??= ReadActionChoices() : ReadActionChoices();
-
-    private IReadOnlyList<BattleAbility> ReadCommands() => PlayerCommandChoices.Select(command => command.Ability).ToArray();
 
     private IReadOnlyList<BattleActionDefinition> ReadActionChoices()
     {
@@ -207,7 +205,7 @@ public sealed partial class BattleHudController
             return actions.ElementAtOrDefault(Math.Clamp(actionIndex, 0, Math.Max(0, actions.Count - 1)));
         }
     }
-    public IReadOnlyList<string> ChoiceLabels => ShowingScanCommandPage ? [ScanCommandLabel] : SelectingNativeSlots ? [SystemText("battle.ui.choicelabels.do.over", "Do over"), SystemText("battle.ui.choicelabels.cast", "Cast")] : SelectingGuardianFormAction ? [SystemText("battle.ui.choicelabels.summon", "Summon")] : HasGuardianFormCommands ? GuardianFormChoiceLabels : NativeDuelChoiceLabels ?? (SelectingAction ? ActionChoices.Select(ChoiceLabel).ToArray() : PlayerCommandChoices.Select(CommandLabel).ToArray());
+    public IReadOnlyList<string> ChoiceLabels => ReadChoiceLabels();
     public int ChoiceIndex => ShowingScanCommandPage ? 0 : SelectingNativeSlots ? nativeSlotsChoice : SelectingGuardianFormAction ? 0 : SelectingAction ? Math.Clamp(actionIndex, 0, Math.Max(0, ActionChoices.Count - 1)) : Math.Clamp(commandIndex, 0, Math.Max(0, Commands.Count - 1));
     public int ChoiceStart => Math.Clamp(ChoiceIndex - 1, 0, Math.Max(0, ChoiceLabels.Count - 4));
     public IReadOnlyList<BattleCombatant> Targets
@@ -349,8 +347,7 @@ public sealed partial class BattleHudController
             {
                 return presentationActor;
             }
-            BattleCombatant? selected = session.Combatants.FirstOrDefault(actor => actor.IsPlayer && actor.Id == selectedActorId && CanChooseCommand(actor));
-            selected ??= session.ReadyPlayerCommandOrder.FirstOrDefault();
+            BattleCombatant? selected = session.FindReadyPlayerCommandActor(selectedActorId);
             selectedActorId = selected?.Id;
             if (drawingPresentation)
             {
@@ -392,7 +389,10 @@ public sealed partial class BattleHudController
         {
             ResetScanCommand();
         }
-        PresentNativeShot();
+        if (NativeTimedLimitActive)
+        {
+            PresentTimedLimitMessage();
+        }
         CollectBattleMessages();
         BattleEvent? notification = session.LatestScanOrTriggerNotification;
         if (notification is not null && notification != lastNotification)

@@ -22,7 +22,24 @@ public sealed record NativeBattleScriptState
     [System.Text.Json.Serialization.JsonRequired]
     public NativeBattleScriptTasks Tasks { get; init; } = NativeBattleScriptTasks.Clear();
     [System.Text.Json.Serialization.JsonIgnore]
-    public ushort[] WaitCounters => Enumerable.Range(0, 16).Where(slot => Tasks.Allocated(slot) && Tasks.Slots[slot].ReadDword(0) == 0x48ACD0).Select(slot => Tasks.Slots[slot].ReadWord(8)).ToArray();
+    public ushort[] WaitCounters => Enumerable.Range(0, 16).Where(IsWaitCounter).Select(slot => Tasks.Slots[slot].ReadWord(8)).ToArray();
+
+    private bool IsWaitCounter(int slot) => Tasks.Allocated(slot) && Tasks.Slots[slot].ReadDword(0) == 0x48ACD0;
+
+    internal bool HasWaitCounter()
+    {
+        bool waiting = false;
+        for (int slot = 0; slot < 16; slot++)
+        {
+            if (IsWaitCounter(slot))
+            {
+                _ = Tasks.Slots[slot].ReadWord(8);
+                waiting = true;
+            }
+        }
+        return waiting;
+    }
+
     public byte[] AcquiredGuardianForces { get; init; } = [];
     public byte[] Cards { get; init; } = [];
     public int[] UnlockedTutorials { get; init; } = [];

@@ -11,6 +11,10 @@ public sealed partial class BattleHudController
     private float limitCommandReveal;
     private ushort nativeCommandHeldButtons;
     private int nativeSlotsChoice;
+    private BattleCombatant? commandActor;
+    private BattleLimitFamily? commandFamily;
+    private IReadOnlyList<BattleCommandPresentation> boundCommands = [];
+    private (string Command, string Cast, string Label)? drawCastLabel;
 
     public bool SelectingNativeSlots => !SelectingNativeLimitFamilies && SelectingAction && !SelectingTarget && SelectedCommand == BattleAbility.LimitBreak && SelectedActor?.NativeLimit?.Command == 16;
     public string? NativeSlotsLabel => SelectingNativeSlots && SelectedAction is { } action ? SlotsResultLabel(ChoiceLabel(action), action.Available) : null;
@@ -52,7 +56,7 @@ public sealed partial class BattleHudController
 
     public bool CommandMenuHidden => session.Outcome == BattleOutcome.Active && PresentationUi.CommandMenuHidden;
 
-    public bool NativeLimitAvailable => !HasGuardianFormCommands && SelectedActor is { } actor && session.SupportsPlayerLimitSelection(actor.Id) && session.GetNativeLimitFamilies(actor.Id).Any(family => family.Available) && session.GetNativeLimitLevel(actor.Id) > 0;
+    public bool NativeLimitAvailable => !HasGuardianFormCommands && SelectedActor is { } actor && session.GetNativeLimitLevel(actor.Id) > 0 && session.SupportsPlayerLimitSelection(actor.Id) && session.GetNativeLimitFamilies(actor.Id).Any(family => family.Available);
     private bool NativeLimitInspectable => !HasGuardianFormCommands && (NativeLimitAvailable || SelectedActor?.NativeLimitFamilies is { Count: > 0 });
     private bool NativeLimitDirectTarget => SelectedCommand == BattleAbility.LimitBreak && SelectedActor?.NativeLimit?.Command is 5 or 11;
 
@@ -104,9 +108,14 @@ public sealed partial class BattleHudController
         }
         string original = command.Ability == BattleAbility.LimitBreak && SelectedActor is { } actor ? session.GetNativeLimitCommandName(actor.Id) : command.Name;
         string formatted = FormatCommandLabel(command.Command, original);
-        if (command.Ability == BattleAbility.Draw && !DrawStockAvailable && DrawAvailable)
+        if (command.Ability == BattleAbility.Draw && !DrawStockAvailable && MagicAvailable && DrawCastAvailable)
         {
-            return formatted + ": " + SystemText("battle.ui.choicelabels.cast", "Cast");
+            string cast = SystemText("battle.ui.choicelabels.cast", "Cast");
+            if (drawCastLabel is not { } last || last.Command != formatted || last.Cast != cast)
+            {
+                drawCastLabel = (formatted, cast, formatted + ": " + cast);
+            }
+            return drawCastLabel.Value.Label;
         }
         return formatted;
     }
@@ -143,7 +152,20 @@ public sealed partial class BattleHudController
         return string.Empty;
     }
 
-    private BattleCombatant? NativeShotActor => session.Combatants.FirstOrDefault(actor => session.GetNativeShot(actor.Id) is not null);
+    private BattleCombatant? FindLimitActor(Func<BattleSession, string, bool> active)
+    {
+        for (int index = 0; index < session.Combatants.Count; index++)
+        {
+            BattleCombatant actor = session.Combatants[index];
+            if (active(session, actor.Id))
+            {
+                return actor;
+            }
+        }
+        return null;
+    }
+
+    private BattleCombatant? NativeShotActor => FindLimitActor(static (battle, actor) => battle.GetNativeShot(actor) is not null);
     public BattleNativeShotState? NativeShotState => NativeShotActor is { } actor ? session.GetNativeShot(actor.Id) : null;
     internal IReadOnlyList<BattleCombatant> ShotTargets => NativeShotActor is { } actor ? session.GetNativeShotTargets(actor.Id) : [];
 
@@ -162,15 +184,15 @@ public sealed partial class BattleHudController
             session.TriggerNativeShot(actor.Id);
         }
     }
-    private BattleCombatant? NativeDuelActor => session.Combatants.FirstOrDefault(actor => session.GetNativeDuel(actor.Id) is { WidgetClosed: false });
+    private BattleCombatant? NativeDuelActor => FindLimitActor(static (battle, actor) => battle.GetNativeDuel(actor) is { WidgetClosed: false });
     public BattleNativeDuelState? NativeDuelState => NativeDuelActor is { } actor ? session.GetNativeDuel(actor.Id) : null;
     public IReadOnlyList<BattleNativeDuelChoice> NativeDuelChoices => NativeDuelActor is { } actor ? session.GetNativeDuelChoices(actor.Id).Where(choice => choice.Learned).ToArray() : [];
-    private BattleCombatant? NativeRenzokukenActor => session.Combatants.FirstOrDefault(actor => session.GetNativeRenzokuken(actor.Id) is not null);
+    private BattleCombatant? NativeRenzokukenActor => FindLimitActor(static (battle, actor) => battle.GetNativeRenzokuken(actor) is not null);
     private bool NativeTimedLimitActive => NativeShotActor is not null || NativeDuelActor is not null || NativeRenzokukenActor is not null;
     public Func<ushort, string> NativeButtonBindingHint { get; set; } = new KeyboardInput().NativeButtonBindingHint;
     private IReadOnlyList<string>? NativeDuelChoiceLabels => NativeDuelState is not null ? NativeDuelChoices.Select(choice => FormatBattleText(choice.Name) + "  " + string.Join(" ", choice.Buttons.Select(button => ButtonPromptText.Mark(NativeButtonBindingHint(button))))).ToArray() : null;
 
-    private void PresentNativeShot()
+    private void PresentTimedLimitMessage()
     {
         if (NativeShotActor is { } actor && session.GetNativeShot(actor.Id) is { } shot)
         {
@@ -224,20 +246,44 @@ public sealed partial class BattleHudController
         {
             return GuardianFormCommands.Select(command => new BattleCommandPresentation(command.Action.Ability, command.Id, command.Action.Name)).ToArray();
         }
-        IEnumerable<BattleCommandPresentation> choices = BattleCommandPresentation.Read(actor).Where(choice =>
-            choice.Ability is BattleAbility.Attack or BattleAbility.Magic or BattleAbility.Item or BattleAbility.Draw or BattleAbility.GuardianForce ||
-            choice.Ability == BattleAbility.NativeCommand &&
-            (choice.Command is > 0 and <= byte.MaxValue && (session.IsPlayerCommandSealed(actor.Id, (byte)choice.Command) ||
-                session.HasNativeMultiItemCommand(actor.Id, (byte)choice.Command)) ||
-                session.GetNativePlayerActionChoices(actor.Id, limits: false, command: choice.Command).Count > 0));
-        string? repeatedAttackName = session.NativeRepeatedAttackName(actor.Id);
-        BattleCommandPresentation[] commands = choices.Select(choice => choice.Ability == BattleAbility.LimitBreak ? LimitCommand(actor) :
-            choice.Command == 1 && repeatedAttackName is not null ? choice with { Name = repeatedAttackName } : choice).ToArray();
-        if (nativeLimitCommandSelected && NativeLimitInspectable && commands.Length > 0)
+        if (!ReferenceEquals(actor, commandActor) || commandFamily != actor.SelectedNativeLimitFamily)
         {
-            commands[0] = LimitCommand(actor);
+            boundCommands = BattleCommandPresentation.Read(actor);
+            commandActor = actor;
+            commandFamily = actor.SelectedNativeLimitFamily;
         }
-        return commands;
+        string? repeatedAttackName = session.NativeRepeatedAttackName(actor.Id);
+        bool showLimit = nativeLimitCommandSelected && NativeLimitInspectable;
+        commandRows.Clear();
+        for (int i = 0; i < boundCommands.Count; i++)
+        {
+            BattleCommandPresentation choice = boundCommands[i];
+            if (!IsVisibleCommand(actor, choice))
+            {
+                continue;
+            }
+            if (showLimit)
+            {
+                choice = LimitCommand(actor);
+                showLimit = false;
+            }
+            else if (choice.Command == 1 && repeatedAttackName is not null)
+            {
+                choice = choice with { Name = repeatedAttackName };
+            }
+            commandRows.Add(choice);
+        }
+        return commandRows.Publish();
+    }
+
+    private bool IsVisibleCommand(BattleCombatant actor, BattleCommandPresentation choice)
+    {
+        if (choice.Ability != BattleAbility.NativeCommand)
+        {
+            return choice.Ability is BattleAbility.Attack or BattleAbility.Magic or BattleAbility.Item or BattleAbility.Draw or BattleAbility.GuardianForce;
+        }
+        return choice.Command is > 0 and <= byte.MaxValue && (session.IsPlayerCommandSealed(actor.Id, (byte)choice.Command) || session.HasNativeMultiItemCommand(actor.Id, (byte)choice.Command)) ||
+            session.GetNativePlayerActionChoices(actor.Id, limits: false, command: choice.Command).Count > 0;
     }
 
     private void RefreshNativeLimitSelection()

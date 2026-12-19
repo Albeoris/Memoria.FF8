@@ -57,8 +57,18 @@ public sealed partial class BattleSession
         ushort action = 0;
         byte sequence = 0;
         PrepareNativeAiAbility(actor, binding.LowHpAbility, ref command, ref action, ref sequence);
-        return ActiveAction is { NativeAiCallbackStage: 1 } active && Matches(active.ActorId, active.TargetId, active.NativeQueuedCommand, active.ActionId, active.NativeSequence) ||
-            actions.Any(queued => queued.NativeAiCallbackStage == 1 && Matches(queued.ActorId, queued.TargetId, queued.NativeQueuedCommand, queued.ActionId, queued.NativeSequence));
+        if (ActiveAction is { NativeAiCallbackStage: 1 } active && Matches(active.ActorId, active.TargetId, active.NativeQueuedCommand, active.ActionId, active.NativeSequence))
+        {
+            return true;
+        }
+        foreach (BattleAttackCommand queued in actions)
+        {
+            if (queued.NativeAiCallbackStage == 1 && Matches(queued.ActorId, queued.TargetId, queued.NativeQueuedCommand, queued.ActionId, queued.NativeSequence))
+            {
+                return true;
+            }
+        }
+        return false;
 
         bool Matches(string source, string target, byte? nativeCommand, int actionId, byte? nativeSequence)
         {

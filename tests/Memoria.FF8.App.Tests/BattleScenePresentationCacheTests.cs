@@ -42,6 +42,35 @@ public sealed class BattleScenePresentationCacheTests
         AssertRendersThenReusesHeldFrame();
         Assert.Equal(unfiltered, GpuTestDevice.Read(gpu.Target!));
 
+        byte[] held = scene.Render(battle, 320, 240);
+        long cpuStart = GC.GetAllocatedBytesForCurrentThread();
+        byte[] replayed = scene.Render(battle, 320, 240);
+        long cpuBytes = GC.GetAllocatedBytesForCurrentThread() - cpuStart;
+        Assert.Same(held, replayed);
+        Assert.Equal(0, cpuBytes);
+
+        scene.SmoothCompatibleMotion = true;
+        scene.Render(battle, 320, 240, gpu, 0);
+        for (int step = 0; step < 16 && scene.PresentedNextNativeCallback is null; step++)
+        {
+            battle.Tick();
+            scene.Render(battle, 320, 240, gpu, 0.5f);
+        }
+        Assert.NotNull(scene.PresentedNextNativeCallback);
+        Assert.Equal(0.5f, scene.PresentedInterpolationAlpha);
+        long version = gpu.PresentationVersion;
+        long sampleStart = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 32; index++)
+        {
+            scene.Render(battle, 320, 240, gpu, 0.5f);
+        }
+        long sampleBytes = GC.GetAllocatedBytesForCurrentThread() - sampleStart;
+        Assert.Equal(0, sampleBytes);
+        Assert.Equal(version, gpu.PresentationVersion);
+        scene.Render(battle, 320, 240, gpu, 0.75f);
+        Assert.Equal(version + 1, gpu.PresentationVersion);
+        Assert.Equal(0.75f, scene.PresentedInterpolationAlpha);
+
         void AssertRendersThenReusesHeldFrame()
         {
             long previousVersion = gpu.PresentationVersion;
@@ -54,6 +83,15 @@ public sealed class BattleScenePresentationCacheTests
             Assert.Same(target, gpu.Target);
             Assert.Same(prepared, scene.PresentedNativeFrame);
             Assert.Same(prepared, battle.PreparedPresentation);
+
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int index = 0; index < 32; index++)
+            {
+                scene.Render(battle, 320, 240, gpu, 0);
+            }
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            Assert.Equal(previousVersion + 1, gpu.PresentationVersion);
+            Assert.Equal(0, bytes);
         }
     }
 }

@@ -1,4 +1,3 @@
-﻿using System.Buffers;
 using System.Runtime.CompilerServices;
 
 namespace Memoria.FF8.Runtime;
@@ -72,87 +71,106 @@ internal readonly record struct NativeBattleCommandPages<T> where T : struct
         internal void Reset() => index = -1;
     }
 
-    internal sealed class Builder(bool rentPages = false) : IDisposable
+    internal sealed class Builder
     {
-        private List<T[]>? pages;
+        private readonly List<T[]> pages = [];
         private int length;
         private bool frozen;
+        private int generation;
 
         internal void Add(in T command)
         {
             RequireOpen();
-            int offset = length % PageSize;
-            if (offset == 0)
+            int page = length / PageSize;
+            if (page == pages.Count)
             {
-                List<T[]> active = pages ??= [];
-                if (rentPages)
-                {
-                    active.EnsureCapacity(active.Count + 1);
-                    active.Add(ArrayPool<T>.Shared.Rent(PageSize));
-                }
-                else
-                {
-                    active.Add(new T[PageSize]);
-                }
+                pages.Add(new T[PageSize]);
             }
-            pages![^1][offset] = command;
+            pages[page][length % PageSize] = command;
             length++;
         }
 
+        // One-shot builders transfer ownership. Live traversal buffers never escape to a reader.
         internal NativeBattleCommandPages<T> Freeze()
         {
             RequireOpen();
-            if (rentPages)
-            {
-                throw new InvalidOperationException("Rented command pages cannot be published.");
-            }
             frozen = true;
-            NativeBattleCommandPages<T> result = pages is null ? Empty : new(pages.ToArray(), length);
-            pages = null;
+            NativeBattleCommandPages<T> result = length == 0 ? Empty : new(pages.ToArray(), length);
+            pages.Clear();
+            length = 0;
             return result;
+        }
+
+        internal NativeBattleCommandPages<T> Publish(NativeBattleCommandPages<T> previous, Func<T, T, bool> sameOwner)
+        {
+            if (length == 0)
+            {
+                return Empty;
+            }
+            int count = (length - 1) / PageSize + 1;
+            T[][]? result = previous.Length == length ? null : new T[count][];
+            for (int page = 0; page < count; page++)
+            {
+                int start = page * PageSize;
+                int used = Math.Min(length - start, PageSize);
+                T[] current = pages[page];
+                // A shortened final page must release the owners of the removed commands.
+                int previousUsed = Math.Min(previous.Length - start, PageSize);
+                T[]? original = previousUsed == used ? previous.pages![page] : null;
+                if (original is not null)
+                {
+                    int slot = 0;
+                    while (slot < used && sameOwner(current[slot], original[slot]))
+                    {
+                        slot++;
+                    }
+                    if (slot == used)
+                    {
+                        if (result is not null)
+                        {
+                            result[page] = original;
+                        }
+                        continue;
+                    }
+                }
+                result ??= (T[][])previous.pages!.Clone();
+                result[page] = current.AsSpan(0, used).ToArray();
+            }
+            return result is null ? previous : new(result, length);
         }
 
         internal ReadOnlyRows Borrow()
         {
             RequireOpen();
-            if (!rentPages)
-            {
-                throw new InvalidOperationException("Only temporary command pages may be borrowed.");
-            }
             frozen = true;
             return new(this, length);
         }
 
-        public void Dispose()
+        internal void Reset()
         {
-            if (rentPages && pages is not null)
+            if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
             {
-                foreach (T[] page in pages)
+                for (int start = 0; start < length; start += PageSize)
                 {
-                    ArrayPool<T>.Shared.Return(page, clearArray: RuntimeHelpers.IsReferenceOrContainsReferences<T>());
+                    Array.Clear(pages[start / PageSize], 0, Math.Min(length - start, PageSize));
                 }
-                pages = null;
             }
-            frozen = true;
+            generation++;
+            length = 0;
+            frozen = false;
         }
 
         internal ref struct ReadOnlyRows
         {
-            private readonly Builder? builder;
-            private readonly NativeBattleCommandPages<T> owned;
+            private readonly Builder builder;
+            private readonly int generation;
             private int index;
 
             internal ReadOnlyRows(Builder builder, int length)
             {
                 this.builder = builder;
+                generation = builder.generation;
                 Length = length;
-                index = -1;
-            }
-
-            internal ReadOnlyRows(NativeBattleCommandPages<T> owned)
-            {
-                this.owned = owned;
-                Length = owned.Length;
                 index = -1;
             }
 
@@ -175,12 +193,9 @@ internal readonly record struct NativeBattleCommandPages<T> where T : struct
             {
                 get
                 {
-                    if (builder is null)
-                    {
-                        return ref owned[index];
-                    }
-                    List<T[]> active = builder.pages ?? throw new ObjectDisposedException(nameof(Builder));
-                    return ref active[index / PageSize][index % PageSize];
+                    ObjectDisposedException.ThrowIf(generation != builder.generation, builder);
+                    ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)Length, nameof(index));
+                    return ref builder.pages[index / PageSize][index % PageSize];
                 }
             }
         }

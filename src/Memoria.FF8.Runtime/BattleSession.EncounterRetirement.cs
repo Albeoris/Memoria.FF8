@@ -47,7 +47,7 @@ public sealed partial class BattleSession
 
     private void CleanupDefeatedEncounterAllocations()
     {
-        if (preparingExpandedHostedAction)
+        if (preparingExpandedHostedAction || nativeAllocations.Count == 0)
         {
             return;
         }

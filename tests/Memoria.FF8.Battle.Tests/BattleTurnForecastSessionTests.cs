@@ -151,8 +151,8 @@ public sealed class BattleTurnForecastSessionTests
         Assert.Equal(0, caster.NativeAtb.Current);
         for (int poll = 0; poll < 20; poll++)
         {
-            AdvanceNativeAtbParticipant(session, caster, null);
-            AdvanceNativeAtbParticipant(session, ally, null);
+            session.AdvanceNativeAtbParticipant(caster);
+            session.AdvanceNativeAtbParticipant(ally);
         }
         Assert.Equal(ally.NativeAtb.Maximum, ally.NativeAtb.Current);
         Assert.Equal(caster.NativeAtb.Maximum / 2, caster.NativeAtb.Current);
@@ -160,9 +160,6 @@ public sealed class BattleTurnForecastSessionTests
 
     [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_ActiveAction")]
     private static extern void SetActiveAction(BattleSession session, BattleActionPresentation action);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Method)]
-    private static extern void AdvanceNativeAtbParticipant(BattleSession session, BattleCombatant actor, HashSet<string>? becameReady);
 
     [UnsafeAccessor(UnsafeAccessorKind.Method)]
     private static extern void DispatchNativeCompelledActors(BattleSession session);

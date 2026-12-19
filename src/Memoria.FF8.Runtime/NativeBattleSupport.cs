@@ -17,7 +17,21 @@ public sealed record NativeBattleSupportState([property: JsonRequired] bool Entr
 
 public sealed partial class BattleSession
 {
-    private NativeBattleSupportState? nativeSupport;
+    private sealed class NativeSupportClock
+    {
+        internal bool EntryInitialized { get; set; }
+        internal ushort Cooldown { get; set; }
+        internal byte GilgameshUsed { get; set; }
+        internal byte? SelectedAction { get; set; }
+        internal BattleTargetRequest? SelectedTargets { get; init; }
+
+        internal NativeBattleSupportState Capture()
+        {
+            return new(EntryInitialized, Cooldown, GilgameshUsed) { SelectedAction = SelectedAction, SelectedTargets = SelectedTargets };
+        }
+    }
+
+    private NativeSupportClock? nativeSupport;
 
     public bool HasNativeGilgameshSupport => nativeSupport is not null &&
         (definition.NativeSavedBattleFlagsKnownMask & NativeBattleSupportPolicy.GilgameshUnlock) != 0 &&
@@ -51,7 +65,7 @@ public sealed partial class BattleSession
 
     private void InitializeNativeSupportState()
     {
-        nativeSupport = definition.NativeSupportRules is null ? null : new(false, 0, 0);
+        nativeSupport = definition.NativeSupportRules is null ? null : new();
     }
 
     private void RestoreNativeSupport(NativeBattleSupportState? saved)
@@ -60,7 +74,14 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Native support callback state differs from its original battle-local owners.");
         }
-        nativeSupport = saved;
+        nativeSupport = saved is null ? null : new NativeSupportClock
+        {
+            EntryInitialized = saved.EntryInitialized,
+            Cooldown = saved.Cooldown,
+            GilgameshUsed = saved.GilgameshUsed,
+            SelectedAction = saved.SelectedAction,
+            SelectedTargets = saved.SelectedTargets
+        };
     }
 
     private void ValidateNativeSupportEntryOwner()
@@ -104,7 +125,9 @@ public sealed partial class BattleSession
             QueueNativeAutomaticGuardian(gilgamesh);
             gilgameshUsed = 1;
         }
-        nativeSupport = nativeSupport! with { EntryInitialized = true, Cooldown = definition.NativeSupportRules!.Cooldown, GilgameshUsed = gilgameshUsed };
+        nativeSupport.EntryInitialized = true;
+        nativeSupport.Cooldown = definition.NativeSupportRules!.Cooldown;
+        nativeSupport.GilgameshUsed = gilgameshUsed;
     }
 
     private bool NativeOdinTargetsEligible() => CheckNativeOdinTargets() ?? throw new NotSupportedException("Native Odin admission requires the monster's actual40-byte resistance bank.");
@@ -134,8 +157,8 @@ public sealed partial class BattleSession
 
     private void QueueNativeAutomaticGuardian(byte id)
     {
-        NativeBattleSupportState state = nativeSupport ?? throw new InvalidOperationException("Native automatic support lacks its battle-local selector owner.");
-        nativeSupport = state with { SelectedAction = id };
+        NativeSupportClock state = nativeSupport ?? throw new InvalidOperationException("Native automatic support lacks its battle-local selector owner.");
+        state.SelectedAction = id;
         QueueExpandedAutomaticGuardian(id);
     }
 

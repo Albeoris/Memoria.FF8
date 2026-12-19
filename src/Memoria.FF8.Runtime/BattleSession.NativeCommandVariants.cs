@@ -6,7 +6,14 @@ public sealed partial class BattleSession
 
     private NativeBattleCommandVariant? FindNativeCommandVariant(byte command, ushort actionId, NativeBattleCommandVariantKind kind)
     {
-        return definition.NativeCommandVariants?.FirstOrDefault(candidate => candidate.Command == command && candidate.ActionId == actionId && candidate.Kind == kind);
+        foreach (NativeBattleCommandVariant candidate in definition.NativeCommandVariants ?? [])
+        {
+            if (candidate.Command == command && candidate.ActionId == actionId && candidate.Kind == kind)
+            {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     private NativeBattleCommandVariant? FindNativeWeaponVariant(BattleActionPresentation command, BattleNativeAction native)
@@ -30,19 +37,29 @@ public sealed partial class BattleSession
     private (NativeBattleCommandVariant Rule, NativeGuardianForceAbilityExtension Ability)? FindNativeRepeatedAttack(BattleCombatant actor, byte command, ushort actionId)
     {
         if (actor is not { IsPlayer: true, NativeActorIndex: >= 0 and < 3, GuardianFormVitals: null, MagicRecordId: int row } ||
-            magicVitals is null || magicVitals.Definitions.AbilityExtensions.IsDefaultOrEmpty || FindNativeCommandVariant(command, actionId, NativeBattleCommandVariantKind.RepeatedWeaponAttack) is not { Sequence: byte sequence } rule ||
-            magicVitals.Definitions.AbilityExtensions.FirstOrDefault(entry => entry.Kind == NativeGuardianForceAbilityKind.Character && entry.Id == rule.RequiredAbility) is not { } ability)
+            magicVitals is null || magicVitals.Definitions.AbilityExtensions.IsDefaultOrEmpty || FindNativeCommandVariant(command, actionId, NativeBattleCommandVariantKind.RepeatedWeaponAttack) is not { Sequence: byte sequence } rule)
         {
             return null;
         }
-        uint equipped = magicVitals.Records[row].Junction.Abilities;
-        if (!Enumerable.Range(0, 4).Any(index => (byte)(equipped >> (8 * index)) == ability.Ability))
+        foreach (NativeGuardianForceAbilityExtension ability in magicVitals.Definitions.AbilityExtensions)
         {
+            if (ability.Kind != NativeGuardianForceAbilityKind.Character || ability.Id != rule.RequiredAbility)
+            {
+                continue;
+            }
+            uint equipped = magicVitals.Records[row].Junction.Abilities;
+            for (int index = 0; index < 4; index++)
+            {
+                if ((byte)(equipped >> (8 * index)) == ability.Ability)
+                {
+                    BattleModelOwner owner = CreatePresentationModelOwner(actor);
+                    bool hasSequence = expandedPresentationProcess?.HasStandingWeaponSequence(owner, sequence) ?? readHostedWeaponSequence?.Invoke(owner, sequence) ?? false;
+                    return hasSequence ? (rule, ability) : null;
+                }
+            }
             return null;
         }
-        BattleModelOwner owner = CreatePresentationModelOwner(actor);
-        bool hasSequence = expandedPresentationProcess?.HasStandingWeaponSequence(owner, sequence) ?? readHostedWeaponSequence?.Invoke(owner, sequence) ?? false;
-        return hasSequence ? (rule, ability) : null;
+        return null;
     }
 
     private bool IsRepeatedWeaponAttackHeader(NativeBattleActionHeaderPreparation header)

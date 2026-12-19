@@ -99,8 +99,8 @@ public sealed record NativeBattlePartyPresentation([property: JsonRequired] Immu
     }
 }
 
-public sealed record BattlePresentedVital(int HitPoints, int MaximumHitPoints);
-public sealed record BattleVitalAppearance(bool NameKnockedOut, bool HitPointsKnockedOut, bool Critical);
+public readonly record struct BattlePresentedVital(int HitPoints, int MaximumHitPoints);
+public readonly record struct BattleVitalAppearance(bool NameKnockedOut, bool HitPointsKnockedOut, bool Critical);
 
 public sealed partial class BattleSession
 {

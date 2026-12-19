@@ -25,6 +25,7 @@ internal sealed class NativeBattlePackedCommandDeliveries
         RequiredTextureSnapshots = requiredTextureSnapshots;
     }
 
+    internal NativeBattleCommandPages<NativeBattleLogicalCommandReference> Source => source;
     internal int Length { get; }
     internal int FirstSceneCopy { get; }
     internal bool MayReferenceSceneSource { get; }
@@ -73,17 +74,50 @@ internal sealed class NativeBattlePackedCommandDeliveries
         return ref rows[index % PageSize];
     }
 
-    internal sealed class Builder(NativeBattleCommandPages<NativeBattleLogicalCommandReference> source, bool mayReferenceSceneSource)
+    internal sealed class Builder
     {
         private readonly List<Page> pages = [];
         private readonly NativeBattlePrimitiveDrawMode[] runs = new NativeBattlePrimitiveDrawMode[PageSize];
+        private readonly uint[] sources = new uint[PageSize];
+        private readonly byte[] modeRuns = new byte[PageSize];
+        private NativeBattleCommandPages<NativeBattleLogicalCommandReference> source;
+        private NativeBattlePackedCommandDeliveries? previous;
+        private bool mayReferenceSceneSource;
         private uint firstSource;
-        private uint[]? explicitSources;
-        private byte[]? modeRuns;
+        private bool explicitSources;
         private int runCount;
         private int length;
         private int firstSceneCopy = -1;
         private int requiredTextureSnapshots;
+
+        internal Builder()
+        {
+        }
+
+        internal Builder(NativeBattleCommandPages<NativeBattleLogicalCommandReference> source, bool mayReferenceSceneSource)
+        {
+            Begin(source, mayReferenceSceneSource, null);
+        }
+
+        internal void Begin(NativeBattleCommandPages<NativeBattleLogicalCommandReference> commands, bool mayReferenceScene, NativeBattlePackedCommandDeliveries? last)
+        {
+            source = commands;
+            mayReferenceSceneSource = mayReferenceScene;
+            previous = last;
+        }
+
+        internal void Reset()
+        {
+            source = default;
+            previous = null;
+            pages.Clear();
+            Array.Clear(runs, 0, runCount);
+            explicitSources = false;
+            length = 0;
+            firstSceneCopy = -1;
+            requiredTextureSnapshots = 0;
+            runCount = 0;
+        }
 
         internal void Add(int sourceIndex, byte opcode, byte pass, NativeBattlePrimitiveDrawMode mode)
         {
@@ -91,7 +125,7 @@ internal sealed class NativeBattlePackedCommandDeliveries
             uint source = (uint)sourceIndex | (uint)pass << 30;
             byte run = BeginRun(slot, source, mode);
             StoreSources(slot, 1, source);
-            modeRuns![slot] = run;
+            modeRuns[slot] = run;
             RecordReplayFacts(opcode, pass, mode);
             length++;
         }
@@ -119,7 +153,6 @@ internal sealed class NativeBattlePackedCommandDeliveries
             {
                 CompletePage();
                 firstSource = source;
-                modeRuns = new byte[PageSize];
             }
             if (runCount == 0 || !ReferenceEquals(mode, runs[runCount - 1]))
             {
@@ -130,21 +163,20 @@ internal sealed class NativeBattlePackedCommandDeliveries
 
         private void StoreSources(int slot, int count, uint source)
         {
-            uint[]? rows = explicitSources;
-            if (rows is null)
+            if (!explicitSources)
             {
                 if (source == firstSource + (uint)slot)
                 {
                     return;
                 }
                 // A skipped source row or a pass boundary ends the implicit progression.
-                explicitSources = rows = new uint[PageSize];
+                explicitSources = true;
                 for (int prior = 0; prior < slot; prior++)
                 {
-                    rows[prior] = firstSource + (uint)prior;
+                    sources[prior] = firstSource + (uint)prior;
                 }
             }
-            Span<uint> destination = rows.AsSpan(slot, count);
+            Span<uint> destination = sources.AsSpan(slot, count);
             for (int index = 0; index < destination.Length; index++)
             {
                 destination[index] = source + (uint)index;
@@ -166,18 +198,51 @@ internal sealed class NativeBattlePackedCommandDeliveries
         internal NativeBattlePackedCommandDeliveries Freeze()
         {
             CompletePage();
+            if (previous is not null && previous.source == source && previous.Length == length && previous.FirstSceneCopy == firstSceneCopy &&
+                previous.MayReferenceSceneSource == mayReferenceSceneSource && previous.RequiredTextureSnapshots == requiredTextureSnapshots &&
+                previous.pages.AsSpan().SequenceEqual(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(pages)))
+            {
+                return previous;
+            }
             return new(source, pages.ToArray(), length, firstSceneCopy, mayReferenceSceneSource, requiredTextureSnapshots);
         }
 
         private void CompletePage()
         {
-            if (modeRuns is not null)
+            if (runCount == 0)
             {
-                pages.Add(new(firstSource, explicitSources, modeRuns, runs.AsSpan(0, runCount).ToArray()));
-                explicitSources = null;
-                modeRuns = null;
-                runCount = 0;
+                return;
             }
+            int count = length - pages.Count * PageSize;
+            Page last = previous is not null && pages.Count < previous.pages.Length ? previous.pages[pages.Count] : default;
+            uint[]? indices = explicitSources ? Publish(sources.AsSpan(0, count), last.ExplicitSources) : null;
+            byte[] modes = Publish(modeRuns.AsSpan(0, count), last.ModeRuns);
+            NativeBattlePrimitiveDrawMode[] published = SameModes(last.Modes) ? last.Modes : runs.AsSpan(0, runCount).ToArray();
+            pages.Add(new(firstSource, indices, modes, published));
+            Array.Clear(runs, 0, runCount);
+            explicitSources = false;
+            runCount = 0;
+        }
+
+        private static T[] Publish<T>(ReadOnlySpan<T> span, T[]? previous) where T : IEquatable<T>
+        {
+            return previous is not null && span.SequenceEqual(previous) ? previous : span.ToArray();
+        }
+
+        private bool SameModes(NativeBattlePrimitiveDrawMode[]? previous)
+        {
+            if (previous is null || previous.Length != runCount)
+            {
+                return false;
+            }
+            for (int index = 0; index < runCount; index++)
+            {
+                if (!ReferenceEquals(previous[index], runs[index]))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
     }
 }

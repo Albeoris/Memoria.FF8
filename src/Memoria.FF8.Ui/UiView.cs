@@ -123,7 +123,7 @@ public sealed class UiView
         IUiCanvas transformed = TransformCanvas(canvas, scale, offsetX, offsetY);
         if (theme.FontFamily is { } fontFamily)
         {
-            transformed = new UiFontCanvas(transformed, fontFamily);
+            transformed = ReferenceEquals(transformed, canvas) ? UiFontCanvas.For(canvas, fontFamily) : new UiFontCanvas(transformed, fontFamily);
         }
         if (BindTextMeasurements(Root, transformed, theme) && _viewportWidth > 0 && _viewportHeight > 0)
         {
@@ -442,6 +442,15 @@ public sealed class UiView
 
     private void EnsureFocus()
     {
+        if (Root.Children.Count == 0)
+        {
+            UiElement? candidate = Root.Visible && Root.Enabled && Root.Focusable && !Root.Bounds.IsEmpty ? Root : null;
+            if (!ReferenceEquals(_focusedElement, candidate))
+            {
+                SetFocus(candidate);
+            }
+            return;
+        }
         List<UiElement> candidates = FocusableElements().ToList();
         if (_focusedElement == null || !candidates.Contains(_focusedElement))
         {

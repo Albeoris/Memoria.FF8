@@ -2,12 +2,17 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattleSession
 {
+    private Func<NativeBattleScriptTasks, int, NativeBattleScriptTasks>? dispatchScriptTask;
+    private Action<int>? observeScriptTaskRelease;
 
     private void DispatchNativeScriptTasks()
     {
         DispatchExpandedGuardianForceCharges();
-        NativeBattleScriptTasks tasks = nativeScriptState.Tasks.Advance(Dispatch, _ => ObserveNativeUnknownStackCallback(0x482C30, "script task release"));
-        nativeScriptState = nativeScriptState with { Tasks = tasks };
+        NativeBattleScriptTasks tasks = nativeScriptState.Tasks.Advance(dispatchScriptTask ??= Dispatch, observeScriptTaskRelease ??= _ => ObserveNativeUnknownStackCallback(0x482C30, "script task release"));
+        if (!ReferenceEquals(tasks, nativeScriptState.Tasks))
+        {
+            nativeScriptState = nativeScriptState with { Tasks = tasks };
+        }
 
         NativeBattleScriptTasks Dispatch(NativeBattleScriptTasks state, int slot)
         {

@@ -1,8 +1,25 @@
+using System.Runtime.CompilerServices;
+
 namespace Memoria.FF8.Ui;
 
 /// <summary>Applies a presentation font while preserving explicit per-element font choices.</summary>
 internal sealed class UiFontCanvas(IUiCanvas canvas, string fontFamily) : IUiCanvas
 {
+    // Keep at most the last default font per live canvas, without extending the renderer's lifetime.
+    private static readonly ConditionalWeakTable<IUiCanvas, UiFontCanvas> Fonts = new();
+    private string Family => fontFamily;
+
+    internal static UiFontCanvas For(IUiCanvas canvas, string family)
+    {
+        if (Fonts.TryGetValue(canvas, out UiFontCanvas? current) && current.Family == family)
+        {
+            return current;
+        }
+        UiFontCanvas next = new(canvas, family);
+        Fonts.AddOrUpdate(canvas, next);
+        return next;
+    }
+
     public UiRect OutputBounds(UiRect bounds) => canvas.OutputBounds(bounds);
 
     public void Fill(UiRect bounds, UiColor color)

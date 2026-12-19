@@ -272,17 +272,29 @@ public sealed partial class BattleSession
         }
     }
 
-    private bool HasPendingTurn => nativeScriptState.WaitCounters.Length != 0 || actions.Any(command => !IsHeldByNativeRearFacing(command)) || ActiveAction is not null || nativeTimedAction is not null || NativeScriptAllocationPending || HasPendingExpandedDoom || HasPendingPartyReplacement;
+    private bool HasPendingTurn => nativeScriptState.HasWaitCounter() || HasUnblockedCommand() || ActiveAction is not null || nativeTimedAction is not null || NativeScriptAllocationPending || HasPendingExpandedDoom || HasPendingPartyReplacement;
+
+    private bool HasUnblockedCommand()
+    {
+        foreach (BattleAttackCommand command in actions)
+        {
+            if (!IsHeldByNativeRearFacing(command))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private bool HasExpiredGuardianForm => guardianForms?.Values.Any(form => form is { Phase: BattleGuardianFormPhase.Active, RemainingTicks: 0 }) == true;
 
-    private bool HasGuardianForceTimeBoundary => HasExpiredGuardianForm || guardianForceCasts.Values.Any(IsGuardianForceChargeDispatchable);
+    private bool HasGuardianForceTimeBoundary => HasExpiredGuardianForm || guardianForceCasts.Count != 0 && guardianForceCasts.Values.Any(IsGuardianForceChargeDispatchable);
 
     private bool ExpandedTimedLimitOwnsInput => nativeShotProcesses.Count != 0 || nativeRenzokukenProcesses.Count != 0 || nativeDuelProcesses.Count != 0;
 
-    private bool CanExplicitlyAdvanceTurn => Outcome == BattleOutcome.Active && !HasPendingExpandedTerminal && deferredExpandedTerminalOutcome is null && !HasExpandedHostedGuardianFormEntry && NativeEntryReady && !HasGuardianForceTimeBoundary && nativeScriptState.WaitCounters.Length == 0 && !NativeScriptAllocationPaused && BattleClockUi is { PauseDE9: false } && nativeBattleClock is { Active: 1 } && !ExpandedTimedLimitOwnsInput;
+    private bool CanExplicitlyAdvanceTurn => Outcome == BattleOutcome.Active && !HasPendingExpandedTerminal && deferredExpandedTerminalOutcome is null && !HasExpandedHostedGuardianFormEntry && NativeEntryReady && !HasGuardianForceTimeBoundary && !nativeScriptState.HasWaitCounter() && !NativeScriptAllocationPaused && BattleClockUi is { PauseDE9: false } && nativeBattleClock is { Active: 1 } && !ExpandedTimedLimitOwnsInput;
 
-    private bool CanAdvanceTurnBasedTime => Outcome == BattleOutcome.Active && !HasPendingExpandedTerminal && NativeEntryReady && !HasPendingTurn && !HasGuardianForceTimeBoundary && BattleClockUi is { PauseDE9: false } && nativeBattleClock is { } clock && NativeBattleClockRules.Admit(clock, true, false, NativeScriptAllocationPaused).AtbAdmitted != 0;
+    private bool CanAdvanceTurnBasedTime => Outcome == BattleOutcome.Active && !HasPendingExpandedTerminal && NativeEntryReady && !HasPendingTurn && !HasGuardianForceTimeBoundary && BattleClockUi is { PauseDE9: false } && nativeBattleClock is { } clock && NativeBattleClockRules.AllowsAtb(clock, true, false, NativeScriptAllocationPaused);
 
     private bool CanAutomaticallyAdvanceTurn => Mode == BattleAtbMode.TurnBased && CanAdvanceTurnBasedTime && nativeShotProcesses.Count == 0 && nativeDuelProcesses.Count == 0 && nativeRenzokukenProcesses.Count == 0 && HasAutomaticTurnWaiter;
 
@@ -377,8 +389,8 @@ public sealed partial class BattleSession
         return BoundedBattleAdvance.Run<BattleSession, int>(candidate, maxFrames,
             (next, count) =>
             {
-                HashSet<string> becameReady = next.AdvanceTurnBasedTime(explicitAdvance: true);
-                return !next.CanExplicitlyAdvanceTurn || becameReady.Overlaps(waiting) || next.combatants.Any(actor => waiting.Contains(actor.Id) && actor.IsReady) || next.HasGuardianForceTimeBoundary || next.HasPendingExpandedDoom ? count : null;
+                bool waiterReady = next.AdvanceTurnBasedTime(waiting);
+                return !next.CanExplicitlyAdvanceTurn || waiterReady || next.HasReadyWaiter(waiting) || next.HasGuardianForceTimeBoundary || next.HasPendingExpandedDoom ? count : null;
             },
             (next, count) =>
             {
@@ -403,6 +415,18 @@ public sealed partial class BattleSession
                 PublishCandidate(next);
             },
             $"No living unready combatant became ready within {maxFrames} dispatched battle frames.");
+    }
+
+    private bool HasReadyWaiter(HashSet<string> waiting)
+    {
+        foreach (BattleCombatant actor in combatants)
+        {
+            if (waiting.Contains(actor.Id) && actor.IsReady)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void QueueAttack(string actorId, string targetId)
@@ -494,7 +518,7 @@ public sealed partial class BattleSession
             StrategicSelfBerserk = strategicSelfBerserk,
             ScanKnowledge = scanKnowledge,
             NativeKnownMagic = nativeKnownMagic,
-            NativeSupport = nativeSupport,
+            NativeSupport = nativeSupport?.Capture(),
             PendingEnemyDraw = pendingEnemyDraw,
             NativeClock = nativeBattleClock,
             EnemyDefeats = enemyDefeats.ToArray(),
@@ -946,13 +970,40 @@ public sealed partial class BattleSession
             ReferenceEquals(ActiveAction, completed.ActivePresentation) ? null : ActiveAction;
         foreach (BattleCombatant actor in combatants)
         {
-            bool retainedSupport = ActiveAction is { } support && support.ActorId == actor.Id && IsNativeSupportInvocation(support.NativePlayerReaction) || actions.Any(command => command.ActorId == actor.Id && IsNativeSupportInvocation(command.NativePlayerReaction));
-            bool retainedDeathAction = (HasExpandedEnemyDeathAction(actor) ||
-                ActiveAction?.ExpandedAiCallback is { Stage: 3 } callback && callback.Actor == TargetActorReference(actor) ||
-                actions.Any(command => command.ExpandedAiCallback is { Stage: 3 } request && request.Actor == TargetActorReference(actor)));
             bool enteringForm = HasExpandedHostedGuardianFormEntry && GetGuardianForm(actor.Id) is { Phase: BattleGuardianFormPhase.Entering };
-            actor.IsBusy = (actor.IsAlive || retainedSupport || retainedDeathAction) && (nativeTimedAction?.Command.ActorId == actor.Id || (nativeShotProcesses.ContainsKey(actor.Id) || nativeDuelProcesses.ContainsKey(actor.Id)) || guardianForceCasts.ContainsKey(actor.Id) || enteringForm || busyAction?.ActorId == actor.Id || actions.Any(command => command.RosterOperation is null && command.ActorId == actor.Id));
+            actor.IsBusy = (actor.IsAlive || RetainsDefeatedActor(actor)) && (nativeTimedAction?.Command.ActorId == actor.Id || nativeShotProcesses.ContainsKey(actor.Id) || nativeDuelProcesses.ContainsKey(actor.Id) || guardianForceCasts.ContainsKey(actor.Id) || enteringForm || busyAction?.ActorId == actor.Id || HasQueuedActorCommand(actor.Id));
         }
+    }
+
+    private bool HasQueuedActorCommand(string actorId)
+    {
+        foreach (BattleAttackCommand command in actions)
+        {
+            if (command.RosterOperation is null && command.ActorId == actorId)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private bool RetainsDefeatedActor(BattleCombatant actor)
+    {
+        if (ActiveAction is { } support && support.ActorId == actor.Id && IsNativeSupportInvocation(support.NativePlayerReaction) ||
+            HasExpandedEnemyDeathAction(actor) ||
+            ActiveAction?.ExpandedAiCallback is { Stage: 3 } callback && callback.Actor == TargetActorReference(actor))
+        {
+            return true;
+        }
+        foreach (BattleAttackCommand command in actions)
+        {
+            if (command.ActorId == actor.Id && IsNativeSupportInvocation(command.NativePlayerReaction) ||
+                command.ExpandedAiCallback is { Stage: 3 } request && request.Actor == TargetActorReference(actor))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private bool CanRetainTargets(string actorId, string targetId, BattleAbility ability, int actionId, BattleNativeAction? native, BattleTargetRequest request, BattleNativeGraphicCommand? graphic, NativeLimitCallback? callback, bool drawCast, bool allowDrawRetarget = true)
@@ -987,8 +1038,8 @@ public sealed partial class BattleSession
         {
             return BattleOutcome.Active;
         }
-        if (!NativeEntryReady || NativeScriptAllocationPending || HasPendingPartyReplacement || nativeTimedAction is not null || IsNativeSupportInvocation(ActiveAction?.NativePlayerReaction) || IsNativeReturnDamageAction(ActiveAction?.NativeAction) || QueuedActions.Any(command => IsNativeReturnDamageAction(command.NativeAction) || IsNativeSupportInvocation(command.NativePlayerReaction)) ||
-            (expandedHostedEvent is not null || HasQueuedRosterOperations || actions.Any(command => command.ExpandedAiCallback is not null) || enemies.Any(HasExpandedEnemyDeathAction) || nativeShotProcesses.Count != 0 || nativeDuelProcesses.Count != 0 || IsShotCallback(ActiveAction?.NativeLimitCallback) || actions.Any(command => IsShotCallback(command.NativeLimitCallback))))
+        if (!NativeEntryReady || NativeScriptAllocationPending || HasPendingPartyReplacement || nativeTimedAction is not null || IsNativeSupportInvocation(ActiveAction?.NativePlayerReaction) || IsNativeReturnDamageAction(ActiveAction?.NativeAction) ||
+            expandedHostedEvent is not null || HasPendingOutcomeCommand() || nativeShotProcesses.Count != 0 || nativeDuelProcesses.Count != 0 || IsShotCallback(ActiveAction?.NativeLimitCallback))
         {
             return BattleOutcome.Active;
         }
@@ -1013,6 +1064,29 @@ public sealed partial class BattleSession
             return BattleOutcome.Defeat;
         }
         return enemies.Any(actor => IsNativeBattleCapable(actor)) ? BattleOutcome.Active : BattleOutcome.Victory;
+    }
+
+    private bool HasPendingOutcomeCommand()
+    {
+        foreach (BattleAttackCommand command in actions)
+        {
+            if (IsNativeReturnDamageAction(command.NativeAction) || IsNativeSupportInvocation(command.NativePlayerReaction) ||
+                command.RosterOperation is not null || command.ExpandedAiCallback is not null || IsShotCallback(command.NativeLimitCallback))
+            {
+                return true;
+            }
+        }
+        if (ActiveAction is not null || actions.Count != 0)
+        {
+            foreach (BattleCombatant enemy in enemies)
+            {
+                if (HasExpandedEnemyDeathAction(enemy))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private void CompleteBattleIfNeeded()
@@ -1937,7 +2011,7 @@ public sealed partial class BattleSession
         pendingSlotsDeal = candidate.pendingSlotsDeal;
         RestoreGuardianForces(candidate.GuardianForces, candidate.GuardianForceCasts, candidate.summonedGuardianForceMask, candidate.nativeScriptState, candidate.Outcome);
         RestoreGuardianForms(candidate.CaptureGuardianForms(), candidate.Outcome);
-        RestoreNativeSupport(candidate.nativeSupport);
+        RestoreNativeSupport(candidate.nativeSupport?.Capture());
         RestoreExpandedEnemyDraw(candidate.pendingEnemyDraw);
         RestoreNativeBattleClock(candidate.nativeBattleClock);
         turnAdvance = candidate.turnAdvance;

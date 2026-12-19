@@ -13,10 +13,17 @@ public sealed partial class BattleSession
         Presentation?.RefreshPreparedPresentationAtBoundary();
     }
 
-    private NativeBattlePreparedActor ReadPreparedActor(BattleModelOwner owner, NativeBattleModelTextureBinding body, NativeBattleModelTextureBinding? linked)
+    private NativeBattlePreparedActor ReadPreparedActor(BattleModelOwner owner, NativeBattleModelTextureBinding body, NativeBattleModelTextureBinding? linked, NativeBattlePreparedActor? previous)
     {
         BattleCombatant actor = GetActor(RequireCanonicalGraphicsActorId(owner));
-        return new(actor.Id, actor.Name, actor.IsPlayer, actor.ModelId, actor.Costume, actor.WeaponId, actor.SceneSlot, GetGuardianFormVisual(actor.Id), body, linked);
+        int? visual = GetGuardianFormVisual(actor.Id);
+        if (previous is not null && previous.Id == actor.Id && previous.Name == actor.Name && previous.IsPlayer == actor.IsPlayer &&
+            previous.ModelId == actor.ModelId && previous.Costume == actor.Costume && previous.WeaponId == actor.WeaponId &&
+            previous.SceneSlot == actor.SceneSlot && previous.GuardianFormVisual == visual && previous.BodyTextures == body && previous.LinkedTextures == linked)
+        {
+            return previous;
+        }
+        return new(actor.Id, actor.Name, actor.IsPlayer, actor.ModelId, actor.Costume, actor.WeaponId, actor.SceneSlot, visual, body, linked);
     }
 
     private NativeBattlePreparedScanActor? ReadPreparedScanActor(BattleModelOwner owner)

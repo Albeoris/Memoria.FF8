@@ -107,6 +107,41 @@ public sealed class NativeBattleHostedModelPacketsTests
     }
 
     [Fact]
+    public void RepeatedRawPlacementRetainsOnlyTheMatchingBankAddressAndMaterial()
+    {
+        NativeBattleGeometryPrimitive triangle = Triangle(0x80);
+        NativeBattleModelPrimitiveBatch.Builder builder = new();
+        int emission = builder.BeginEmission(new("ally", null, null, default, false, false));
+        builder.AddRaw(triangle.Bucket, triangle.Words.AsSpan(), triangle.VertexPayload4.AsSpan(), triangle.ProjectedCoordinates!.Value.AsSpan(), triangle.PhysicalWriteMask!.Value, default, emission);
+        NativeBattleModelPrimitiveBatch batch = builder.Freeze();
+        NativeBattleHostedModelPackets packets = new();
+        NativeBattlePrimitiveProcess process = Process();
+        NativeBattleLogicalCommandReference original = Draw(process, 1, "body");
+        Assert.True(original.HasSameOwner(Draw(process, 1, "body")));
+        Assert.False(original.HasSameOwner(Draw(process with { PacketBuffer = 1 }, 1, "body")));
+        Assert.True(original.HasSameOwner(Draw(process, 1, "body")));
+        Assert.False(original.HasSameOwner(Draw(process, 2, "body")));
+        Assert.False(original.HasSameOwner(Draw(process, 1, "weapon")));
+        NativeBattleLogicalCommandReference shifted = Draw(process, 1, "body", pad: true);
+        Assert.NotEqual(original.Packet.ByteOffset, shifted.Packet.ByteOffset);
+        Assert.Equal(0, original.Packet.ByteOffset);
+        Assert.Equal("body", original.TextureSourceOwner);
+        Assert.Equal(1, original.ModuleDraw);
+
+        NativeBattleLogicalCommandReference Draw(NativeBattlePrimitiveProcess input, int module, string material, bool pad = false)
+        {
+            packets.ResetFrame();
+            NativeBattleLogicalOrdering ordering = NativeBattleLogicalOrdering.Clear();
+            if (pad)
+            {
+                ordering = packets.Append(input, ordering, [triangle]);
+            }
+            ordering = packets.Append(input, ordering, batch, module, material);
+            return ordering.TraverseReferences(Lengths())[0];
+        }
+    }
+
+    [Fact]
     public void Hosted_packet_addresses_above_the_retained_prefix_keep_the_full_offset()
     {
         const int offset = 2 * 1024 * 1024 + sizeof(uint);

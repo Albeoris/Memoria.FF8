@@ -11,6 +11,38 @@ public sealed class BattleHudDrawTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void DrawCommandReadsLiveStockAndCastAvailabilityWithoutRebuildingTheInventory(bool shared)
+    {
+        BattleSession battle = CreateWithMagicPool(100, false, shared);
+        BattleHudController hud = CreateHud(battle);
+        IReadOnlyList<string> full = hud.ChoiceLabels;
+        Assert.False(hud.DrawStockAvailable);
+        Assert.Equal("Draw: Cast", Assert.Single(full));
+        AssertStableAvailability(hud);
+        Assert.Equal(1, battle.Combatants[0].RemoveMagicStock(2, 1));
+        Assert.True(hud.DrawStockAvailable);
+        Assert.True(hud.DrawCastAvailable);
+        Assert.Equal("Draw", Assert.Single(hud.ChoiceLabels));
+        Assert.Equal("Draw: Cast", Assert.Single(full));
+        AssertStableAvailability(hud);
+    }
+
+    private static void AssertStableAvailability(BattleHudController hud)
+    {
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 32; i++)
+        {
+            _ = hud.DrawStockAvailable;
+            _ = hud.DrawCastAvailable;
+            _ = hud.ChoiceLabels;
+        }
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Equal(0, bytes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void StockCapacityProjectionTracksCurrentPersonalOrSharedInventoryWithoutBorrowingSnapshot(bool shared)
     {
         BattleSession battle = CreateWithMagicPool(99, false, shared);

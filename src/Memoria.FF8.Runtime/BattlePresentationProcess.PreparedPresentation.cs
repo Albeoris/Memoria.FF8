@@ -24,7 +24,18 @@ public sealed partial class BattlePresentationProcess
         {
             primitives = PreparedPresentation.Primitives;
         }
-        ImmutableArray<NativeBattlePreparedActor>.Builder actors = ImmutableArray.CreateBuilder<NativeBattlePreparedActor>();
+        ImmutableArray<NativeBattlePreparedActor> actors = PrepareActors(graphics, host);
+        NativeBattlePreparedScan? scan = PrepareScanPresentation(graphics, host);
+        ushort? pilotEffect = graphics.OriginalEffect?.Binding.Effect is ushort effect && NativeBattleSmoothPresentation.Supports(effect) ? effect : null;
+        var (frameNumber, skippingGuardian) = host.ReadDisplayFrame();
+        PreparedPresentation = new(++preparedPresentationVersion, graphics.Callback, frameNumber, skippingGuardian, primitives, NativeEffectMemory?.Textures, NativeEffectMemory?.PrimitiveProcess?.TextureWindowCache, NativeEffectMemory?.UiImmediateFrame, EncounterPresentationCamera, graphics.Effects.TextDraws, NativeStage?.ResourceStageId, NativeStage?.TextureAnimationStartCallback, actors, scan) { PrimitiveCapabilities = this.resources.NativeGraphics?.PrimitiveCapabilities, SceneMotion = graphics.OriginalEffect is null, PilotEffect = pilotEffect, PilotGeneration = pilotEffect.HasValue && graphics.OriginalEffect?.Pools is { Length: > 0 } pilotPools ? NativeBattlePilotVisualLifetimes.EpochFor(pilotPools[0].RequireOwner()) : 0, PilotCamera = nativePilotSourceCamera, PilotStageGroups = nativePilotStageGroups, PilotStageDrawMode = nativePilotStageDrawMode, PilotProjection = nativePilotSourceProjection, ConcurrentEffects = ReadConcurrentEffectVisuals() };
+    }
+
+    private ImmutableArray<NativeBattlePreparedActor> PrepareActors(NativeBattleGraphicsState graphics, BattlePresentationServices host)
+    {
+        ImmutableArray<NativeBattlePreparedActor> previous = PreparedPresentation?.Actors ?? [];
+        ImmutableArray<NativeBattlePreparedActor>.Builder? changed = null;
+        int count = 0;
         foreach (BattleModelEntry<BattleModelOwner> entry in graphics.ActorModels.Entries)
         {
             // 502670 retains the original slot's material fields while the incoming actor's body and linked loads run.
@@ -32,12 +43,17 @@ public sealed partial class BattlePresentationProcess
             {
                 continue;
             }
-            actors.Add(host.ReadPreparedActor(entry.Owner, body, entry.State.LinkedTextureSlots));
+            NativeBattlePreparedActor? prior = count < previous.Length ? previous[count] : null;
+            NativeBattlePreparedActor actor = host.ReadPreparedActor(entry.Owner, body, entry.State.LinkedTextureSlots, prior);
+            if (changed is null && !ReferenceEquals(actor, prior))
+            {
+                changed = ImmutableArray.CreateBuilder<NativeBattlePreparedActor>(Math.Max(previous.Length, count + 1));
+                changed.AddRange(previous, count);
+            }
+            changed?.Add(actor);
+            count++;
         }
-        NativeBattlePreparedScan? scan = PrepareScanPresentation(graphics, host);
-        ushort? pilotEffect = graphics.OriginalEffect?.Binding.Effect is ushort effect && NativeBattleSmoothPresentation.Supports(effect) ? effect : null;
-        var (frameNumber, skippingGuardian) = host.ReadDisplayFrame();
-        PreparedPresentation = new(++preparedPresentationVersion, graphics.Callback, frameNumber, skippingGuardian, primitives, NativeEffectMemory?.Textures, NativeEffectMemory?.PrimitiveProcess?.TextureWindowCache, NativeEffectMemory?.UiImmediateFrame, EncounterPresentationCamera, graphics.Effects.TextDraws, NativeStage?.ResourceStageId, NativeStage?.TextureAnimationStartCallback, actors.ToImmutable(), scan) { PrimitiveCapabilities = this.resources.NativeGraphics?.PrimitiveCapabilities, SceneMotion = graphics.OriginalEffect is null, PilotEffect = pilotEffect, PilotGeneration = pilotEffect.HasValue && graphics.OriginalEffect?.Pools is { Length: > 0 } pilotPools ? NativeBattlePilotVisualLifetimes.EpochFor(pilotPools[0].RequireOwner()) : 0, PilotCamera = nativePilotSourceCamera, PilotStageGroups = nativePilotStageGroups, PilotStageDrawMode = nativePilotStageDrawMode, PilotProjection = nativePilotSourceProjection, ConcurrentEffects = ReadConcurrentEffectVisuals() };
+        return changed is not null ? changed.ToImmutable() : count == previous.Length ? previous : previous[..count];
     }
 
     private NativeBattlePreparedPrimitiveFrame PrepareNativePrimitiveFrame(NativeBattleGraphicsState graphics, NativeBattlePrimitiveFrame frame, NativeBattleModelLifecycleServices? hostedServices = null)

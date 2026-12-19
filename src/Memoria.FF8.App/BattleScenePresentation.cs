@@ -21,6 +21,10 @@ internal sealed partial class BattleScenePresentation
     private readonly Dictionary<string, int?> activeVisualModels = [];
     private readonly Dictionary<string, BattleModel?> weapons = [];
     private BattleCamera? renderedCamera;
+    private NativeBattlePreparedPresentation? renderedEarlier;
+    private NativeBattlePreparedPresentation? renderedLater;
+    private NativeBattleCameraProjection? renderedProjection;
+    private float renderedPhase;
     private BattleRenderer? renderer;
     private NativeBattlePreparedPrimitiveFrame? renderedPrimitiveFrame;
     private NativeBattlePrimitiveCapabilities? renderedPrimitiveCapabilities;
@@ -91,7 +95,7 @@ internal sealed partial class BattleScenePresentation
         int focal = projection.FocalLength ?? throw new InvalidDataException("Battle camera requires its published focal length.");
         short centerX = projection.OffsetX ?? throw new InvalidDataException("Battle camera requires its published horizontal center.");
         short centerY = projection.OffsetY ?? throw new InvalidDataException("Battle camera requires its published vertical center.");
-        return BattleCamera.FromNative(new(new(pose.Eye.X, pose.Eye.Y, pose.Eye.Z), new(pose.Target.X, pose.Target.Y, pose.Target.Z), focal), pose.Roll)
+        return BattleCamera.FromNative(new(pose.Eye.X, pose.Eye.Y, pose.Eye.Z), new(pose.Target.X, pose.Target.Y, pose.Target.Z), focal, pose.Roll)
             with { VerticalCenter = centerY / 240f, HorizontalCenter = centerX / 320f };
     }
 
@@ -231,7 +235,6 @@ internal sealed partial class BattleScenePresentation
         renderer.SceneSun = SceneSun;
         renderer.FighterSunShare = FighterSunShare;
         renderer.TextureTrace = trace?.Textures;
-        using IDisposable visibleArea = BattleSceneVisibleArea.Begin(BattleSceneVisibleArea.FromViewport(width, height, renderer.ProjectionBounds.X, renderer.ProjectionBounds.Y, renderer.ProjectionBounds.Width, renderer.ProjectionBounds.Height));
         renderer.PilotDiagnosticsEnabled = PilotDiagnosticsEnabled;
         NativeBattlePreparedPresentation? prepared = source.Prepared;
         NativeBattlePreparedPresentation? pilotNext = null;
@@ -305,8 +308,15 @@ internal sealed partial class BattleScenePresentation
             renderedPixels = null;
             renderedGpu = null;
         }
+        // The same completed interval can be presented repeatedly while the display clock is held.
+        bool sameSample = ReferenceEquals(renderedLater, pilotNext) && (pilotNext is null ||
+            !PilotDiagnosticsEnabled && ReferenceEquals(renderedEarlier, prepared) && renderedPhase == pilotAlpha && ReferenceEquals(renderedProjection, source.Projection));
         BattleCamera? selectedCamera = null;
-        if ((pilotInterval ? prepared.PilotCamera : prepared.Camera) is { FocalLength: > 0 } nativeCamera)
+        if (pilotNext is not null && sameSample)
+        {
+            selectedCamera = renderedCamera;
+        }
+        else if ((pilotInterval ? prepared.PilotCamera : prepared.Camera) is { FocalLength: > 0 } nativeCamera)
         {
             if (pilotNext?.PilotCamera is { } nextCamera)
             {
@@ -334,7 +344,7 @@ internal sealed partial class BattleScenePresentation
                 replacements = NativeModelReplacements(prepared);
             }
         }
-        bool unchanged = renderedColorGrade == ColorGrade && renderedSun == SceneSun && renderedFighterSunShare == FighterSunShare && pilotNext is null && ReferenceEquals(renderedPrimitiveFrame, frame) && renderedPrimitiveCapabilities == primitiveCapabilities && ReferenceEquals(renderedPcRenderTail, frame.LastPcRenderTail) && ReferenceEquals(renderedPcUiFrame, uiFrame) && ReferenceEquals(renderedTextures, textures) && ReferenceEquals(renderedTextureWindows, windows) && renderedConcurrentEffects == prepared.ConcurrentEffects && renderedCamera == selectedCamera && (ReferenceEquals(renderedModelReplacements, replacements) || renderedModelReplacements is not null && renderedModelReplacements.SequenceEqual(replacements)) && renderedEffectTextureGeneration == effectTextures.Generation;
+        bool unchanged = renderedColorGrade == ColorGrade && renderedSun == SceneSun && renderedFighterSunShare == FighterSunShare && sameSample && ReferenceEquals(renderedPrimitiveFrame, frame) && renderedPrimitiveCapabilities == primitiveCapabilities && ReferenceEquals(renderedPcRenderTail, frame.LastPcRenderTail) && ReferenceEquals(renderedPcUiFrame, uiFrame) && ReferenceEquals(renderedTextures, textures) && ReferenceEquals(renderedTextureWindows, windows) && renderedConcurrentEffects == prepared.ConcurrentEffects && renderedCamera == selectedCamera && (ReferenceEquals(renderedModelReplacements, replacements) || renderedModelReplacements is not null && renderedModelReplacements.SequenceEqual(replacements)) && renderedEffectTextureGeneration == effectTextures.Generation;
         if (triangleRenderer is null && renderedPixels is not null && unchanged)
         {
             RecordPath(BattleRenderTracePath.Reused);
@@ -345,29 +355,13 @@ internal sealed partial class BattleScenePresentation
             RecordPath(BattleRenderTracePath.Reused);
             return [];
         }
-        if (triangleRenderer is not null)
-        {
-            renderedPixels = null;
-            byte[] result = RenderNative();
-            renderedColorGrade = ColorGrade;
-            renderedSun = SceneSun;
-            renderedFighterSunShare = FighterSunShare;
-            renderedPrimitiveFrame = frame;
-            renderedPrimitiveCapabilities = primitiveCapabilities;
-            renderedPcRenderTail = frame.LastPcRenderTail;
-            renderedPcUiFrame = uiFrame;
-            renderedTextures = textures;
-            renderedTextureWindows = windows;
-            renderedConcurrentEffects = prepared.ConcurrentEffects;
-            renderedModelReplacements = replacements;
-            renderedEffectTextureGeneration = effectTextures.Generation;
-            renderedCamera = selectedCamera;
-            renderedGpu = triangleRenderer as GpuTriangleRenderer;
-            renderedGpuVersion = renderedGpu?.PresentationVersion ?? 0;
-            return result;
-        }
+        renderedPixels = null;
         renderedGpu = null;
-        renderedPixels = RenderNative();
+        byte[] result = RenderNative();
+        renderedEarlier = pilotNext is null ? null : prepared;
+        renderedLater = pilotNext;
+        renderedProjection = pilotNext is null ? null : source.Projection;
+        renderedPhase = pilotAlpha;
         renderedColorGrade = ColorGrade;
         renderedSun = SceneSun;
         renderedFighterSunShare = FighterSunShare;
@@ -381,10 +375,20 @@ internal sealed partial class BattleScenePresentation
         renderedModelReplacements = replacements;
         renderedEffectTextureGeneration = effectTextures.Generation;
         renderedCamera = selectedCamera;
-        return renderedPixels;
+        renderedGpu = triangleRenderer as GpuTriangleRenderer;
+        renderedGpuVersion = renderedGpu?.PresentationVersion ?? 0;
+        renderedPixels = triangleRenderer is null ? result : null;
+        return result;
+
+        IDisposable BeginProjection()
+        {
+            PixelBounds bounds = renderer.ProjectionBounds;
+            return BattleSceneVisibleArea.Begin(BattleSceneVisibleArea.FromViewport(width, height, bounds.X, bounds.Y, bounds.Width, bounds.Height));
+        }
 
         byte[] RenderNative()
         {
+            using IDisposable visibleArea = BeginProjection();
             RecordPath(pilotNext is null ? BattleRenderTracePath.Replay : BattleRenderTracePath.Interpolated);
             using BattleRenderTraceTiming.Scope timing = trace?.Measure(BattleRenderTracePhase.Replay) ?? default;
             NativeBattlePcUiIconResources? icons = uiFrame is null ? null : recordingIcons?.Invoke() ?? LiveAssets.ReadNativePcUiIcons();
@@ -395,6 +399,11 @@ internal sealed partial class BattleScenePresentation
 
         byte[] RenderBlank()
         {
+            using IDisposable visibleArea = BeginProjection();
+            renderedPrimitiveFrame = null;
+            renderedEarlier = null;
+            renderedLater = null;
+            renderedProjection = null;
             RecordPath(BattleRenderTracePath.Blank);
             using BattleRenderTraceTiming.Scope timing = trace?.Measure(BattleRenderTracePhase.Replay) ?? default;
             return renderer.RenderNativePrimitiveFrame(new NativeBattlePreparedPrimitiveFrame([], []), null);

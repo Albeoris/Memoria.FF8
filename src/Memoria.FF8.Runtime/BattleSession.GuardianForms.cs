@@ -12,7 +12,18 @@ public sealed partial class BattleSession
 
     public bool IsGuardianFormBlockingSummons(string? actorId = null)
     {
-        return guardianForms?.Values.Any(form => form.EntryCompleted && form.ActorId != actorId) == true;
+        if (guardianForms is null)
+        {
+            return false;
+        }
+        foreach (BattleGuardianFormState form in guardianForms.Values)
+        {
+            if (form.EntryCompleted && form.ActorId != actorId)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     public BattleGuardianFormState? GetGuardianForm(string actorId)

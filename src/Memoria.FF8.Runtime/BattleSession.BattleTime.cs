@@ -2,9 +2,11 @@
 
 public sealed partial class BattleSession
 {
-    private HashSet<string> AdvanceTurnBasedTime(bool explicitAdvance = false)
+    internal bool AdvanceTurnBasedTime(HashSet<string>? waiting = null)
     {
-        HashSet<string> becameReady = [];
+        bool explicitAdvance = waiting is not null;
+        bool becameReady = false;
+        bool waiterReady = false;
         Frame = checked(Frame + 1);
         AdvanceNativeHostTime();
         // The native host polls ATB/GF four times per status/support update.
@@ -13,18 +15,21 @@ public sealed partial class BattleSession
         {
             NativeBattleClockState clock = nativeBattleClock ?? throw new InvalidOperationException("Turn advance requires the current native clock.");
             // Explicit pass advances combat time during an action without releasing its presentation pause owner.
-            NativeBattleClockState admitted = NativeBattleClockRules.Admit(explicitAdvance ? clock with { ActionPause = 0 } : clock, true, false, NativeScriptAllocationPaused);
-            nativeBattleClock = clock with { AtbAdmitted = admitted.AtbAdmitted };
-            if (admitted.AtbAdmitted == 0)
+            nativeBattleClock = NativeBattleClockRules.Admit(clock, true, false, NativeScriptAllocationPaused, ignoreActionPause: explicitAdvance);
+            if (nativeBattleClock.AtbAdmitted == 0)
             {
                 break;
             }
             foreach (BattleCombatant actor in combatants)
             {
-                AdvanceNativeAtbParticipant(actor, becameReady);
+                if (AdvanceNativeAtbParticipant(actor))
+                {
+                    becameReady = true;
+                    waiterReady |= waiting?.Contains(actor.Id) == true;
+                }
             }
             DispatchGuardianForceCasts();
-            if (becameReady.Count != 0 || !explicitAdvance && HasPendingTurn || HasGuardianForceTimeBoundary)
+            if (becameReady || !explicitAdvance && HasPendingTurn || HasGuardianForceTimeBoundary)
             {
                 break;
             }
@@ -34,7 +39,7 @@ public sealed partial class BattleSession
         DispatchNativePeriodicSupport(explicitAdvance);
         CancelDeadActions();
         CompleteBattleIfNeeded();
-        return becameReady;
+        return waiterReady;
     }
 
 }

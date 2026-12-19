@@ -29,6 +29,12 @@ internal sealed partial class BattleHudElement : UiElement
     private int? requestedPartyStart;
     private bool drewExpandedParty;
     private UiRect? battleMessageBounds;
+    private readonly List<string> values = [];
+    private readonly List<bool> rightArrows = [];
+    private string? captionCommand;
+    private string commandCaption = string.Empty;
+    private string scanCaption = string.Empty;
+    private readonly BattleHudVitalText[] vitalText = new BattleHudVitalText[4];
     private float Top => Layout.Top;
 
     public BattleHudElement(BattleHudController controller)
@@ -71,6 +77,14 @@ internal sealed partial class BattleHudElement : UiElement
         }
     }
 
+    private void DrawCardSlots(IUiCanvas canvas, UiTheme theme)
+    {
+        if (controller.SlotsCards is { } cards && controller.Session.PendingSlotsDeal is { } deal)
+        {
+            SlotsCardView.Draw(canvas, theme, Bounds, cards, index => controller.SlotsCardLabel(deal.Candidates[index]), index => deal.Candidates[index].Repetitions, controller.TextScale, controller.SlotsNavigationHint, controller.SlotsConfirmHint);
+        }
+    }
+
     private void DrawPresentation(IUiCanvas canvas, UiTheme theme)
     {
         drewExpandedParty = false;
@@ -79,10 +93,7 @@ internal sealed partial class BattleHudElement : UiElement
         drewPartyHpGauges = theme is VectorUiTheme && controller.ShowBattleHpGauges;
         if (controller.CardSlotsOwnsInput)
         {
-            if (controller.SlotsCards is { } cards && controller.Session.PendingSlotsDeal is { } deal)
-            {
-                SlotsCardView.Draw(canvas, theme, Bounds, cards, index => controller.SlotsCardLabel(deal.Candidates[index]), index => deal.Candidates[index].Repetitions, controller.TextScale, controller.SlotsNavigationHint, controller.SlotsConfirmHint);
-            }
+            DrawCardSlots(canvas, theme);
             return;
         }
         BattleSession session = controller.Session;
@@ -135,15 +146,24 @@ internal sealed partial class BattleHudElement : UiElement
             return;
         }
         IReadOnlyList<string> choices = controller.SelectingTarget ? [] : controller.ChoiceLabels;
-        string command = controller.SystemText("battle.hud.command", "COMMAND");
-        string caption = session.Outcome != BattleOutcome.Active ? controller.SystemText("battle.hud.result", "RESULT") : controller.SelectingTarget ? controller.SystemText("battle.hud.target", "TARGET") : controller.SelectingGuardianFormAction ? controller.SystemText("battle.hud.guardian-action", "GF ACTION") : controller.SelectingNativeSlots ? controller.SystemText("battle.hud.slots", "SLOTS") : controller.SelectingAction ? controller.CommandLabel(controller.SelectedCommand) : controller.ShowingScanCommandPage ? $"{command}  >" : $"<  {command}";
+        string caption = CommandCaption(session);
         IReadOnlyList<BattleActionDefinition> actions = !controller.SelectingTarget && controller.SelectingAction && !controller.SelectingNativeSlots && !controller.SelectingGuardianFormAction && !controller.HasGuardianFormCommands ? controller.ActionChoices : [];
-        string[] values = actions.Select(controller.ChoiceValue).ToArray();
-        bool guardianHpColumn = controller.SelectedCommand == BattleAbility.GuardianForce && values.Any(value => value.Length > 0);
-        bool[] rightArrows = Enumerable.Range(0, choices.Count).Select(index => actions.Count > index
-            ? controller.CanOpenGuardianFormActions(actions[index])
-            : !controller.ShowingScanCommandPage && !controller.SelectingAction && !controller.HasGuardianFormCommands && controller.NativeLimitAvailable && controller.Commands.ElementAtOrDefault(index) == BattleAbility.Attack).ToArray();
-        float arrowWidth = rightArrows.Any(value => value) ? 22 : 0;
+        values.Clear();
+        bool hasValues = false;
+        for (int i = 0; i < actions.Count; i++)
+        {
+            string value = controller.ChoiceValue(actions[i]);
+            values.Add(value);
+            hasValues |= value.Length > 0;
+        }
+        bool guardianHpColumn = hasValues && controller.SelectedCommand == BattleAbility.GuardianForce;
+        rightArrows.Clear();
+        bool limitArrow = choices.Count > actions.Count && !controller.ShowingScanCommandPage && !controller.SelectingAction && !controller.HasGuardianFormCommands && controller.NativeLimitAvailable;
+        for (int index = 0; index < choices.Count; index++)
+        {
+            rightArrows.Add(index < actions.Count ? controller.CanOpenGuardianFormActions(actions[index]) : limitArrow && controller.Commands.ElementAtOrDefault(index) == BattleAbility.Attack);
+        }
+        float arrowWidth = rightArrows.Contains(true) ? 22 : 0;
         float fontSize = 20 * controller.TextScale;
         float valueWidth = 0;
         float maximumWidth = drewExpandedParty ? partyList.Panel.X - BattleHudLayout.CommandX - 12 : 440;
@@ -154,8 +174,8 @@ internal sealed partial class BattleHudElement : UiElement
         string? slotsLabel = controller.NativeSlotsLabel;
         if (actions.Count > 0)
         {
-            float nameWidth = choices.Select(value => canvas.MeasureText(value, fontSize * Scale, 4096 * Scale).Width / Scale).DefaultIfEmpty(0).Max();
-            valueWidth = values.Select(value => canvas.MeasureText(value, fontSize * Scale, 4096 * Scale).Width / Scale).DefaultIfEmpty(0).Max();
+            float nameWidth = MeasureWidest(canvas, choices, fontSize, 4096);
+            valueWidth = MeasureWidest(canvas, values, fontSize, 4096);
             if (guardianHpColumn)
             {
                 valueWidth = Math.Max(valueWidth, canvas.MeasureText("9999", fontSize * Scale, 4096 * Scale).Width / Scale);
@@ -184,8 +204,10 @@ internal sealed partial class BattleHudElement : UiElement
             float nameWidth = 0;
             if (canAttack && !controller.ShowingDrawList && !controller.ShowingMagicList)
             {
-                nameWidth = choices.Append(revealingLimit).Append(ordinaryFirstCommand).Append(slotsLabel).Max(label =>
-                    label is null ? 0 : canvas.MeasureText(label, fontSize * Scale, float.PositiveInfinity).Width / Scale);
+                nameWidth = MeasureWidest(canvas, choices, fontSize, float.PositiveInfinity);
+                nameWidth = Math.Max(nameWidth, MeasureCommand(canvas, revealingLimit, fontSize));
+                nameWidth = Math.Max(nameWidth, MeasureCommand(canvas, ordinaryFirstCommand, fontSize));
+                nameWidth = Math.Max(nameWidth, MeasureCommand(canvas, slotsLabel, fontSize));
             }
             CommandWidth = Math.Clamp(38 + arrowWidth + nameWidth, 194, Math.Clamp(maximumWidth, 194, 440));
         }
@@ -268,7 +290,7 @@ internal sealed partial class BattleHudElement : UiElement
                     int palette = (phase & 2) != 0 ? 0 : 5;
                     canvas.Image(new UiImageSource(UiImageKind.Icon, 6, palette), Rect(30 + CommandWidth - 24 - (guardianHpColumn ? 12 + valueWidth : 0), y + 1, 12, 24));
                 }
-                if (values.Length > start + row)
+                if (values.Count > start + row)
                 {
                     float width = canvas.MeasureText(values[start + row], fontSize * Scale, 4096 * Scale).Width / Scale;
                     ChoiceText(canvas, theme, values[start + row], valueLeft + Math.Max(0, valueWidth - width), y, Math.Min(valueWidth, width), fontSize / controller.TextScale, unavailable);
@@ -282,22 +304,72 @@ internal sealed partial class BattleHudElement : UiElement
         }
     }
 
+    private string CommandCaption(BattleSession session)
+    {
+        if (session.Outcome != BattleOutcome.Active)
+        {
+            return controller.SystemText("battle.hud.result", "RESULT");
+        }
+        if (controller.SelectingTarget)
+        {
+            return controller.SystemText("battle.hud.target", "TARGET");
+        }
+        if (controller.SelectingGuardianFormAction)
+        {
+            return controller.SystemText("battle.hud.guardian-action", "GF ACTION");
+        }
+        if (controller.SelectingNativeSlots)
+        {
+            return controller.SystemText("battle.hud.slots", "SLOTS");
+        }
+        if (controller.SelectingAction)
+        {
+            return controller.CommandLabel(controller.SelectedCommand);
+        }
+        string command = controller.SystemText("battle.hud.command", "COMMAND");
+        if (captionCommand != command)
+        {
+            captionCommand = command;
+            commandCaption = $"<  {command}";
+            scanCaption = $"{command}  >";
+        }
+        return controller.ShowingScanCommandPage ? scanCaption : commandCaption;
+    }
+
+    private float MeasureWidest(IUiCanvas canvas, IReadOnlyList<string> labels, float size, float width)
+    {
+        float widest = 0;
+        for (int i = 0; i < labels.Count; i++)
+        {
+            widest = Math.Max(widest, MeasureCommand(canvas, labels[i], size, width));
+        }
+        return widest;
+    }
+
+    private float MeasureCommand(IUiCanvas canvas, string? label, float size, float width = float.PositiveInfinity)
+    {
+        return label is null ? 0 : canvas.MeasureText(label, size * Scale, width * Scale).Width / Scale;
+    }
+
     private void DrawNativeParty(IUiCanvas canvas, UiTheme theme, IReadOnlyList<BattleCombatant> party, bool compactParty, BattleCombatant? selectedActor, bool canAttack)
     {
         if (party.Count <= 4)
         {
             AddTurnOrderWindow(new(500, 516, 448, 156));
-            foreach ((BattleCombatant actor, BattleHudPartyRow row) in VisiblePartyRows(party))
+            for (int index = 0; index < party.Count; index++)
             {
-                DrawPartyMember(canvas, theme, actor, row, compactParty, selectedActor, canAttack);
+                BattleCombatant actor = party[index];
+                if (VisiblePartyRow(actor, index, party.Count) is { } row)
+                {
+                    DrawPartyMember(canvas, theme, actor, row, compactParty, selectedActor, canAttack, ReadPartyMemberDisplay(actor), index);
+                }
             }
         }
     }
 
-    private void DrawPartyMember(IUiCanvas canvas, UiTheme theme, BattleCombatant actor, BattleHudPartyRow row, bool compactParty, BattleCombatant? selectedActor, bool canAttack, UiRect expandedRow = default, PartyMemberDisplay? display = null)
+    private void DrawPartyMember(IUiCanvas canvas, UiTheme theme, BattleCombatant actor, BattleHudPartyRow row, bool compactParty, BattleCombatant? selectedActor, bool canAttack, PartyMemberDisplay display, int index, UiRect expandedRow = default)
     {
         BattleSession session = controller.Session;
-        display ??= ReadPartyMemberDisplay(actor);
         BattleGuardianForceCast? cast = display.Cast;
         BattleGuardianFormState? form = display.Form;
         string label = display.Name;
@@ -324,7 +396,11 @@ internal sealed partial class BattleHudElement : UiElement
         UiRect hpBounds;
         if (expandedRow.IsEmpty)
         {
-            (atbBounds, hpBounds) = DrawPartyVitals(canvas, theme, Layout, row, compactParty, drewPartyHpGauges, controller.TextScale, label, hp, maximumHp, nameColor, hpColor);
+            if (vitalText[index].HitPoints != hp || vitalText[index].Maximum != maximumHp || vitalText[index].CurrentText is null)
+            {
+                vitalText[index] = new(hp, maximumHp);
+            }
+            (atbBounds, hpBounds) = DrawPartyVitals(canvas, theme, Layout, row, compactParty, drewPartyHpGauges, controller.TextScale, label, vitalText[index], nameColor, hpColor);
         }
         else
         {
@@ -366,20 +442,20 @@ internal sealed partial class BattleHudElement : UiElement
         }
     }
 
-    internal static (UiRect Atb, UiRect Hp) DrawPartyVitals(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, BattleHudPartyRow row, bool compactParty, bool showHpGauges, float textScale, string name, int hp, int maximumHp, UiColor nameColor, UiColor hpColor)
+    internal static (UiRect Atb, UiRect Hp) DrawPartyVitals(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, BattleHudPartyRow row, bool compactParty, bool showHpGauges, float textScale, string name, BattleHudVitalText hp, UiColor nameColor, UiColor hpColor)
     {
         float? compactHeight = compactParty ? row.VitalHeight : null;
-        BattleHudVitalColumns? columns = showHpGauges ? layout.MeasureHpGaugeColumns(canvas, textScale, compactHeight, maximumHp) : null;
+        BattleHudVitalColumns? columns = showHpGauges ? layout.MeasureHpGaugeColumns(canvas, textScale, compactHeight, hp.Maximum) : null;
         UiRect hpBounds = layout.PartyHpGauge(row, columns);
         UiRect atbBounds = columns is { } measured
             ? layout.CenterAtbOnHp(canvas, layout.AtbGauge(row.Top), hpBounds, row.Top, row.VitalHeight, measured.FontSize)
             : layout.PartyAtbGauge(canvas, theme, row, textScale, compactParty);
         float? nameCenterY = showHpGauges ? atbBounds.Y + atbBounds.Height / 2 : null;
-        layout.DrawVitals(canvas, name, hp, maximumHp, row.Top, textScale, nameColor, hpColor, compactHeight: compactHeight, columns: columns, nameCenterY: nameCenterY);
+        layout.DrawVitals(canvas, name, hp, row.Top, textScale, nameColor, hpColor, compactHeight: compactHeight, columns: columns, nameCenterY: nameCenterY);
         return (atbBounds, hpBounds);
     }
 
-    internal static void DrawPartyStatuses(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, BattleHudPartyRow row, bool compactParty, bool showTimer, double seconds, StatusBadge[] badges)
+    internal static void DrawPartyStatuses(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, BattleHudPartyRow row, bool compactParty, bool showTimer, double seconds, ReadOnlySpan<StatusBadge> badges)
     {
         if (compactParty)
         {
@@ -413,7 +489,7 @@ internal sealed partial class BattleHudElement : UiElement
         theme.ThinProgress(canvas, bounds, ratio, fromRatio, toRatio, changeColor);
     }
 
-    private sealed record PartyMemberDisplay(BattleGuardianForceCast? Cast, BattleGuardianFormState? Form, string Name, BattlePresentedVital Vital, BattleStatusPresentation Statuses);
+    private readonly record struct PartyMemberDisplay(BattleGuardianForceCast? Cast, BattleGuardianFormState? Form, string Name, BattlePresentedVital Vital, BattleStatusPresentation Statuses);
 
     internal readonly record struct OpeningPartyMember(int Index, string Id, string Name, int HitPoints, int MaximumHitPoints, BattleStatusPresentation Statuses);
 
@@ -449,7 +525,7 @@ internal sealed partial class BattleHudElement : UiElement
         StatusBadge[][] badges = new StatusBadge[rows.Length][];
         for (int index = 0; index < rows.Length; index++)
         {
-            badges[index] = ReadStatusBadges(rows[index].Statuses);
+            badges[index] = ReadStatusBadges(rows[index].Statuses).ToArray();
         }
         return badges;
     }
@@ -457,10 +533,10 @@ internal sealed partial class BattleHudElement : UiElement
     private PartyMemberDisplay ReadPartyMemberDisplay(BattleCombatant actor)
     {
         BattleSession session = controller.Session;
-        BattleGuardianForceCast? cast = session.GuardianForceCasts.FirstOrDefault(cast => cast.ActorId == actor.Id);
+        BattleGuardianForceCast? cast = session.GetGuardianForceCast(actor.Id);
         BattleGuardianFormState? form = session.GetGuardianForm(actor.Id);
         int? guardian = cast?.Command.ActionId ?? form?.GuardianForceId;
-        string name = session.ReadGuardianFormDisplayName(actor.Id) ?? (guardian is int id ? controller.GuardianForceDisplayName(id) : actor.Name);
+        string name = guardian is int id ? session.ReadGuardianFormDisplayName(actor.Id) ?? controller.GuardianForceDisplayName(id) : actor.Name;
         return new(cast, form, name, session.ReadDisplayedVital(actor.Id, cast?.Command.ActionId), session.ReadStatusPresentation(actor.Id));
     }
 
@@ -486,7 +562,7 @@ internal sealed partial class BattleHudElement : UiElement
         {
             UiRect bounds = partyList.Row(index);
             BattleHudPartyRow row = new(bounds.Y, bounds.Height, partyList.VitalHeight, partyList.VitalHeight, controller.TextScale, 5);
-            DrawPartyMember(canvas, theme, party[index], row, true, selectedActor, canAttack, bounds, displays[index]);
+            DrawPartyMember(canvas, theme, party[index], row, true, selectedActor, canAttack, displays[index], index, bounds);
         }
         if (partyList.Scrolls)
         {
@@ -595,25 +671,12 @@ internal sealed partial class BattleHudElement : UiElement
 
     private UiRect ScaleRect(UiRect rectangle) => Rect(rectangle.X, rectangle.Y, rectangle.Width, rectangle.Height);
 
-    private IEnumerable<(BattleCombatant Actor, BattleHudPartyRow Row)> VisiblePartyRows(IReadOnlyList<BattleCombatant> party)
+    private BattleHudPartyRow? VisiblePartyRow(BattleCombatant actor, int index, int count)
     {
-        if (controller.CommandMenuHidden)
-        {
-            yield break;
-        }
         BattlePresentationUiState presentation = controller.PresentationUi;
-        if (!presentation.VitalsVisible)
-        {
-            yield break;
-        }
-        for (int index = 0; index < party.Count; index++)
-        {
-            BattleCombatant actor = party[index];
-            if (presentation.AllowsVitalsRow(actor.Id))
-            {
-                yield return (actor, BattleHudLayout.PartyRow(index, party.Count, controller.TextScale, drewPartyHpGauges));
-            }
-        }
+        return !controller.CommandMenuHidden && presentation.VitalsVisible && presentation.AllowsVitalsRow(actor.Id)
+            ? BattleHudLayout.PartyRow(index, count, controller.TextScale, drewPartyHpGauges)
+            : null;
     }
 
     private void DrawTargets(IUiCanvas canvas, UiTheme theme)
@@ -1010,9 +1073,10 @@ internal sealed partial class BattleHudElement : UiElement
                 ClickExpandedParty(x, y);
                 return;
             }
-            foreach ((BattleCombatant actor, BattleHudPartyRow row) in VisiblePartyRows(party))
+            for (int index = 0; index < party.Count; index++)
             {
-                if (Layout.PartyRowBounds(row).Contains(x, y))
+                BattleCombatant actor = party[index];
+                if (VisiblePartyRow(actor, index, party.Count) is { } row && Layout.PartyRowBounds(row).Contains(x, y))
                 {
                     controller.SelectParty(actor.Id);
                     return;

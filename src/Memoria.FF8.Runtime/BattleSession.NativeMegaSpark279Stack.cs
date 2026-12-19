@@ -62,7 +62,7 @@ public sealed partial class BattleSession
 
     private void ObserveMegaSpark279SupportClockStack()
     {
-        bool preserved = ObservesClockStack && NativeBattleMegaSpark279ClockStack.SupportHasCooldown(nativeSupport);
+        bool preserved = ObservesClockStack && NativeBattleMegaSpark279ClockStack.SupportHasCooldown(nativeSupport?.Capture());
         ObserveMegaSpark279ClockStack(0x482F80, "admitted support clock", preserved ? NativeBattleMegaSpark279ClockPath.SupportCooldown : NativeBattleMegaSpark279ClockPath.Unknown);
     }
 

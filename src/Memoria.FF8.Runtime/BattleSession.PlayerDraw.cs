@@ -144,10 +144,63 @@ public sealed partial class BattleSession
         return command with { NativeDraw = result, NativeAction = native, TargetRequest = failed ? BattleTargetRequest.None : command.TargetRequest };
     }
 
+    public int ReadDrawSourceScore(BattleCombatant? actor, BattleCombatant source, int selection, bool cast, bool rank)
+    {
+        if (selection >= 64)
+        {
+            return guardianForces.GetValueOrDefault(selection - 64) is { Acquired: false } ? 1 : 0;
+        }
+        if (actor is null || installedActions.Find(BattleAbility.Magic, selection) is not { Available: true } spell)
+        {
+            return 0;
+        }
+        int capacity = cast ? 100 : GetMagicStockCapacity(actor.Id, selection);
+        if (capacity <= 0 || cast && (!SupportsExpandedAction(spell) || !HasDrawCastTarget(actor, spell)))
+        {
+            return 0;
+        }
+        if (rank)
+        {
+            return RankDrawSource(actor, source, selection, capacity, cast);
+        }
+        // The quantity rule is nondecreasing across the original 32 rolls.
+        return PreviewDrawQuantity(actor, source, selection, 31) > 0 ? 1 : 0;
+    }
+
+    private bool HasDrawCastTarget(BattleCombatant actor, BattleActionDefinition spell)
+    {
+        foreach (BattleCombatant target in combatants)
+        {
+            if (IsValidSelectedActionTarget(actor, spell, target))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int RankDrawSource(BattleCombatant actor, BattleCombatant source, int selection, int capacity, bool cast)
+    {
+        return NativeBattleDrawRules.SourceScore(capacity, cast, random => PreviewDrawQuantity(actor, source, selection, random));
+    }
+
     public int PreviewDrawQuantity(BattleCombatant actor, BattleCombatant source, int selection, int random)
     {
         BattleActionDefinition spell = FindAction(BattleAbility.Magic, selection);
-        NativeBattleDrawSlot entry = source.NativeDrawSlots.First(slot => slot.Id == selection);
+        NativeBattleDrawSlot? entry = null;
+        IReadOnlyList<NativeBattleDrawSlot> slots = source.NativeDrawSlots;
+        for (int i = 0; i < slots.Count; i++)
+        {
+            if (slots[i].Id == selection)
+            {
+                entry = slots[i];
+                break;
+            }
+        }
+        if (entry is null)
+        {
+            throw new InvalidOperationException("The selected Draw spell is absent from the source.");
+        }
         BattleDrawQuantityRule? rule = definition.DrawPolicy?.Quantity;
         bool assignedGuardianForce = rule?.AssignedGuardianForce is int gf && actor.MagicRecordId is int row
             && actor.MagicOwner?.Invoke().Records[row].Junction.GuardianForceAssignments.Contains(gf) == true;

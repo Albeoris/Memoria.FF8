@@ -62,6 +62,7 @@ public sealed partial class BattleSession
     private BattleNativeAction? nativeAffinityAction;
     public IReadOnlyList<BattleGuardianForceVital> GuardianForces => guardianForces.Values.OrderBy(gf => gf.Id).ToArray();
     public IReadOnlyList<BattleGuardianForceCast> GuardianForceCasts => guardianForceCasts.Values.ToArray();
+    public BattleGuardianForceCast? GetGuardianForceCast(string actorId) => guardianForceCasts.GetValueOrDefault(actorId);
 
     public bool HasUsedGuardianForceSummon(int guardianForceId)
     {

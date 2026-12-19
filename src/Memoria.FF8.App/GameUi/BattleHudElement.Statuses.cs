@@ -71,28 +71,31 @@ internal sealed partial class BattleHudElement
         DrawStatusBadges(canvas, theme, Layout, textScale ?? controller.TextScale, controller.BattlePresentationSeconds, ReadStatusBadges(statuses), x, y, width);
     }
 
-    private StatusBadge[] ReadStatusBadges(BattleStatusPresentation statuses)
+    // The two protection flags are independent of the named status bits.
+    private readonly StatusBadge[] statusBadges = new StatusBadge[StatusLabels.Length + 2];
+
+    private ReadOnlySpan<StatusBadge> ReadStatusBadges(BattleStatusPresentation statuses)
     {
-        List<StatusBadge>? badges = null;
+        int count = 0;
         foreach (StatusLabel status in StatusLabels)
         {
             if (((status.Saved ? statuses.Saved : statuses.Battle) & status.Mask) != 0)
             {
-                (badges ??= []).Add(new(StatusName(status), status.Icon));
+                statusBadges[count++] = new(StatusName(status), status.Icon);
             }
         }
         if ((statuses.ProtectionStatuses & 0x20000) != 0)
         {
-            (badges ??= []).Add(new(controller.SystemText("battle.status.antibody", "Antibody")));
+            statusBadges[count++] = new(controller.SystemText("battle.status.antibody", "Antibody"));
         }
         if ((statuses.ProtectionStatuses & 0x08000000) != 0)
         {
-            (badges ??= []).Add(new(controller.SystemText("battle.status.resist", "Resist")));
+            statusBadges[count++] = new(controller.SystemText("battle.status.resist", "Resist"));
         }
-        return badges is null ? [] : badges.ToArray();
+        return statusBadges.AsSpan(0, count);
     }
 
-    internal static float MeasureStatusWidth(IUiCanvas canvas, float scale, StatusBadge[] active, float textScale)
+    internal static float MeasureStatusWidth(IUiCanvas canvas, float scale, ReadOnlySpan<StatusBadge> active, float textScale)
     {
         double width = 0;
         foreach (StatusBadge status in active)
@@ -102,7 +105,7 @@ internal sealed partial class BattleHudElement
         return (float)width;
     }
 
-    internal static void DrawStatusBadges(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, double seconds, StatusBadge[] active, float x, float y, float width)
+    internal static void DrawStatusBadges(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, double seconds, ReadOnlySpan<StatusBadge> active, float x, float y, float width)
     {
         float scale = layout.Scale;
         if (active.Length == 0)
@@ -116,7 +119,7 @@ internal sealed partial class BattleHudElement
         if (totalWidth > width)
         {
             int index = (int)(seconds / 2) % active.Length;
-            active = [active[index]];
+            active = active.Slice(index, 1);
         }
         canvas.PushClip(layout.Rect(x, y, width, height));
         try

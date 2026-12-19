@@ -32,7 +32,7 @@ internal sealed record BattlePresentationServices(
     Action<ImmutableArray<NativeBattleRenzokukenWidgetStepped>, long> PublishRenzokukenUi,
     Func<(long Frame, bool GuardianSkip)> ReadDisplayFrame,
     Func<long> ReadCallback,
-    Func<BattleModelOwner, NativeBattleModelTextureBinding, NativeBattleModelTextureBinding?, NativeBattlePreparedActor> ReadPreparedActor,
+    Func<BattleModelOwner, NativeBattleModelTextureBinding, NativeBattleModelTextureBinding?, NativeBattlePreparedActor?, NativeBattlePreparedActor> ReadPreparedActor,
     Func<BattleModelOwner, NativeBattlePreparedScanActor?> ReadPreparedScanActor,
     Func<BattleModelOwner, NativeBattlePreparedScanExtra> ReadPreparedScanExtra,
     Func<bool> ObservesActionHeaders,

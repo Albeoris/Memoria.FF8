@@ -12,15 +12,18 @@ public sealed partial class BattleSession
         BattleCombatant actor = GetActor(actorId);
         if (magicVitals is not null && actor.MagicRecordId is int row)
         {
-            return MagicInventoryResolver.Resolve(magicVitals, row).Capacity(spellId);
+            return magicVitals.RemainingMagicStock(row, spellId);
         }
-        IReadOnlyList<NativeMagicStock> inventory = actor.NativeMagicSlots;
-        NativeMagicStock? entry = inventory.FirstOrDefault(stock => stock.SpellId == spellId);
-        if (entry is not null)
+        bool hasEmptySlot = false;
+        foreach (NativeMagicStock entry in actor.NativeMagicInventory)
         {
-            return Math.Max(0, 100 - entry.Count);
+            if (entry.SpellId == spellId)
+            {
+                return Math.Max(0, 100 - entry.Count);
+            }
+            hasEmptySlot |= entry.SpellId == 0;
         }
-        return inventory.Any(stock => stock.SpellId == 0) ? 100 : 0;
+        return hasEmptySlot ? 100 : 0;
     }
 
     public int? GetSharedMagicJunctionOwnerCharacterId(string actorId, int spellId)

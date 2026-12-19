@@ -7,9 +7,19 @@ public sealed record NativeBattleClockRules([property: JsonRequired] byte AtbSpe
 {
     public static NativeBattleClockState Admit(NativeBattleClockState state, bool uiAllowsAtb, bool scriptWaitHeld, bool allocationPaused)
     {
+        return Admit(state, uiAllowsAtb, scriptWaitHeld, allocationPaused, ignoreActionPause: false);
+    }
+
+    internal static NativeBattleClockState Admit(NativeBattleClockState state, bool uiAllowsAtb, bool scriptWaitHeld, bool allocationPaused, bool ignoreActionPause)
+    {
+        byte admitted = AllowsAtb(state, uiAllowsAtb, scriptWaitHeld, allocationPaused, ignoreActionPause) ? (byte)1 : (byte)0;
+        return state.AtbAdmitted == admitted ? state : state with { AtbAdmitted = admitted };
+    }
+
+    internal static bool AllowsAtb(NativeBattleClockState state, bool uiAllowsAtb, bool scriptWaitHeld, bool allocationPaused, bool ignoreActionPause = false)
+    {
         state.Validate();
-        bool admitted = state.Active != 0 && uiAllowsAtb && !scriptWaitHeld && !allocationPaused && state.ActionPause == 0;
-        return state with { AtbAdmitted = admitted ? (byte)1 : (byte)0 };
+        return state.Active != 0 && uiAllowsAtb && !scriptWaitHeld && !allocationPaused && (ignoreActionPause || state.ActionPause == 0);
     }
 }
 

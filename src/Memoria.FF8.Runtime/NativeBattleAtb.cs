@@ -6,15 +6,10 @@ namespace Memoria.FF8.Runtime;
 public sealed record NativeBattleAtbState([property: JsonRequired] int Maximum, [property: JsonRequired] int Current)
 {
     public static bool CanAdvance(uint actorFlags, ushort savedStatuses, uint battleStatuses) => (actorFlags & 0x81) == 1 && (savedStatuses & 5) == 0 && (battleStatuses & 9) == 0;
-    public int Display => checked((int)((long)Current * BattleSession.AtbMaximum / Maximum));
+    internal NativeAtbGauge Gauge => new(Maximum, Current);
+    public int Display => Gauge.Display;
 
-    public void Validate()
-    {
-        if (Maximum is < 4000 or > 1_084_000 || Maximum % 4000 != 0 || Current < 0 || Current > Maximum)
-        {
-            throw new InvalidDataException("Native ATB requires its original bounded DWORD maximum/current owners.");
-        }
-    }
+    public void Validate() => Gauge.Validate();
 
     public NativeBattleAtbState Advance(byte speed, byte multiplier, uint actorFlags, ushort savedStatuses, uint battleStatuses, int speedBias = 30)
     {
@@ -34,24 +29,56 @@ public sealed record NativeBattleAtbState([property: JsonRequired] int Maximum, 
     }
 }
 
+internal readonly record struct NativeAtbGauge(int Maximum, int Current)
+{
+    internal int Display => checked((int)((long)Current * BattleSession.AtbMaximum / Maximum));
+
+    internal void Validate()
+    {
+        if (Maximum is < 4000 or > 1_084_000 || Maximum % 4000 != 0 || Current < 0 || Current > Maximum)
+        {
+            throw new InvalidDataException("Native ATB requires its original bounded DWORD maximum/current owners.");
+        }
+    }
+}
+
 public sealed partial class BattleCombatant
 {
     private int displayAtb;
     private byte? nativePlayerAtbSpeed;
-    private NativeBattleAtbState? nativeAtb;
+    private NativeAtbGauge? nativeGauge;
+    private NativeBattleAtbState? publishedAtb;
     internal byte? LimitTurnCrisis { get; set; }
-    public NativeBattleAtbState? NativeAtb
+    internal NativeAtbGauge? AtbGauge
     {
-        get => nativeAtb;
-        internal set
+        get => nativeGauge;
+        set
         {
-            if (nativeAtb is { } previous && value is { } next && next.Current < previous.Current)
+            if (nativeGauge == value)
+            {
+                return;
+            }
+            if (nativeGauge is { } previous && value is { } next && next.Current < previous.Current)
             {
                 LimitTurnCrisis = null;
             }
-            nativeAtb = value;
+            nativeGauge = value;
+            publishedAtb = null;
         }
     }
+
+    // Callers can hold the immutable snapshot across subsequent polls.
+    public NativeBattleAtbState? NativeAtb
+    {
+        get => nativeGauge is { } gauge ? publishedAtb ??= new(gauge.Maximum, gauge.Current) : null;
+        internal set
+        {
+            AtbGauge = value?.Gauge;
+            publishedAtb = value;
+        }
+    }
+
+    public float AtbFraction => nativeGauge is { } gauge ? gauge.Current / (float)gauge.Maximum : Atb / (float)BattleSession.AtbMaximum;
 
     internal byte NativeAtbSpeed
     {
@@ -81,7 +108,15 @@ public sealed partial class BattleSession
 
     private bool AllowsBattleUiClock(NativeBattleUiServices ui)
     {
-        bool hasReadyActor = allies.Any(actor => CanChoosePlayerCommand(actor.Id));
+        bool hasReadyActor = false;
+        foreach (BattleCombatant actor in allies)
+        {
+            if (CanChoosePlayerCommand(actor.Id))
+            {
+                hasReadyActor = true;
+                break;
+            }
+        }
         return ui.AllowsAtb(definition.NativeSavedOptions is uint options ? unchecked((ushort)options) : null, hasReadyActor, definition.StatusTimingPolicy?.Wait, nativeEscape.Held);
     }
 
@@ -93,7 +128,7 @@ public sealed partial class BattleSession
         }
         bool uiAllows = AllowsBattleUiClock(ui);
         bool stepAllows = UsesRealTimeBattleClock;
-        if (!stepAllows && NativeBattleClockRules.Admit(nativeBattleClock!, uiAllows, false, NativeScriptAllocationPaused).AtbAdmitted != 0)
+        if (!stepAllows && NativeBattleClockRules.AllowsAtb(nativeBattleClock!, uiAllows, false, NativeScriptAllocationPaused))
         {
             //The host decision hold freezes gauge/GF growth, not registration of an already-full native gauge.
             foreach (BattleCombatant actor in combatants)
@@ -106,30 +141,31 @@ public sealed partial class BattleSession
             return;
         }
         ObserveMegaSpark279AtbClockStack();
-        foreach (BattleCombatant actor in combatants.ToArray())
+        foreach (BattleCombatant actor in combatants)
         {
-            AdvanceNativeAtbParticipant(actor, null);
+            AdvanceNativeAtbParticipant(actor);
         }
         DispatchGuardianForceCasts();
     }
 
-    private void AdvanceNativeAtbParticipant(BattleCombatant actor, HashSet<string>? becameReady)
+    internal bool AdvanceNativeAtbParticipant(BattleCombatant actor)
     {
-        if (actor.NativeAtb is not { } nativeGauge || !NativeBattleAtbState.CanAdvance(actor.NativeCombatantFlags, NativeSavedStatusBits(actor), NativeBattleStatusBits(actor)))
+        if (actor.AtbGauge is not { } nativeGauge || !NativeBattleAtbState.CanAdvance(actor.NativeCombatantFlags, NativeSavedStatusBits(actor), NativeBattleStatusBits(actor)))
         {
-            return;
+            return false;
         }
         nativeGauge.Validate();
         bool wasReady = actor.IsReady;
         int gain = NativeBattleAtbState.FrameGain(actor.NativeAtbSpeed, definition.NativeClockRules!.AtbSpeedMultiplier, NativeBattleStatusBits(actor), definition.StatusTimingPolicy?.Atb?.ParticipantSpeedBias ?? 30);
         gain = ConsumeNativeRearFacingFreeze(actor, gain);
-        actor.NativeAtb = nativeGauge with { Current = Math.Min(nativeGauge.Maximum, nativeGauge.Current + gain) };
+        actor.AtbGauge = nativeGauge with { Current = Math.Min(nativeGauge.Maximum, nativeGauge.Current + gain) };
         PublishNativeFullGaugeRegistration(actor);
         if (!wasReady && actor.IsReady)
         {
-            becameReady?.Add(actor.Id);
             Log("Ready", actor.Id, null, 0, $"{actor.Name} is ready.");
+            return true;
         }
+        return false;
     }
 
     private void InitializeNativeAtb(BattleCombatant actor)

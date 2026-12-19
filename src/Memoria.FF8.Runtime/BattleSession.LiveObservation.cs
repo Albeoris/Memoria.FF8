@@ -80,7 +80,7 @@ public sealed partial class BattleSession
     public BattleLiveObservation ObserveLiveState() => ReadLiveState(detachInventory: true);
 
     // The battle owns these inventory versions. Mutations publish new versions, as in its private battle forks.
-    internal BattleLiveObservation ObserveLiveStateForPublication() => ReadLiveState(detachInventory: false);
+    internal BattleLiveObservation ObserveLiveStateForPublication(BattleLiveObservation? previous = null) => ReadLiveState(detachInventory: false, previous);
 
     internal bool MatchesLivePublication(BattleLiveObservation accepted)
     {
@@ -90,21 +90,39 @@ public sealed partial class BattleSession
             !ReferenceEquals(accepted.Vibration, NativeVibrationProcess) || !ReferenceEquals(accepted.Sound, NativeGlobalSoundProcess) || !ReferenceEquals(accepted.Music, NativeMusicProcess) ||
             !ReferenceEquals(accepted.Vitals, magicVitals) || !ReferenceEquals(accepted.Cards, nativeCards) || accepted.OmegaProof != nativeScriptState.UnlockedTutorials.Contains(127) ||
             !accepted.EnemyDefeats.AsSpan().SequenceEqual(CollectionsMarshal.AsSpan(enemyDefeats)) || !accepted.StockDraws.AsSpan().SequenceEqual(CollectionsMarshal.AsSpan(originalStockDrawOperations)) ||
-            !accepted.Items.AsSpan().SequenceEqual(nativeItems) || accepted.MaximumHitPoints.Length != combatants.Count || accepted.GuardianForces.Length != guardianForces.Count)
+            !accepted.Items.AsSpan().SequenceEqual(nativeItems))
+        {
+            return false;
+        }
+        return MatchesMaximumHitPoints(accepted.MaximumHitPoints) && MatchesGuardianForces(accepted.GuardianForces);
+    }
+
+    private bool MatchesMaximumHitPoints(ImmutableArray<BattleLiveMaximumHp> previous)
+    {
+        if (previous.Length != combatants.Count)
         {
             return false;
         }
         for (int index = 0; index < combatants.Count; index++)
         {
             BattleCombatant actor = combatants[index];
-            BattleLiveMaximumHp remembered = accepted.MaximumHitPoints[index];
+            BattleLiveMaximumHp remembered = previous[index];
             (bool maximum, bool eligible) = ReadMaximumHitPointEligibility(actor);
             if (remembered.Id != actor.Id || remembered.MagicRecordId != actor.MagicRecordId || remembered.Maximum != maximum || remembered.Eligible != eligible)
             {
                 return false;
             }
         }
-        foreach (BattleGuardianForceVital force in accepted.GuardianForces)
+        return true;
+    }
+
+    private bool MatchesGuardianForces(ImmutableArray<BattleGuardianForceVital> previous)
+    {
+        if (previous.Length != guardianForces.Count)
+        {
+            return false;
+        }
+        foreach (BattleGuardianForceVital force in previous)
         {
             if (!guardianForces.TryGetValue(force.Id, out BattleGuardianForceVital? current) || force != current)
             {
@@ -114,7 +132,12 @@ public sealed partial class BattleSession
         return true;
     }
 
-    private BattleLiveObservation ReadLiveState(bool detachInventory)
+    private static ImmutableArray<T> PublishRows<T>(ReadOnlySpan<T> values, ImmutableArray<T> previous) where T : IEquatable<T>
+    {
+        return !previous.IsDefault && previous.AsSpan().SequenceEqual(values) ? previous : [.. values];
+    }
+
+    private BattleLiveObservation ReadLiveState(bool detachInventory, BattleLiveObservation? previous = null)
     {
         return new()
         {
@@ -126,13 +149,13 @@ public sealed partial class BattleSession
             Vibration = NativeVibrationProcess,
             Sound = NativeGlobalSoundProcess,
             Music = NativeMusicProcess,
-            EnemyDefeats = [.. enemyDefeats],
-            StockDraws = [.. originalStockDrawOperations],
-            MaximumHitPoints = [.. combatants.Select(ObserveMaximumHitPoints)],
+            EnemyDefeats = PublishRows(CollectionsMarshal.AsSpan(enemyDefeats), previous?.EnemyDefeats ?? default),
+            StockDraws = PublishRows(CollectionsMarshal.AsSpan(originalStockDrawOperations), previous?.StockDraws ?? default),
+            MaximumHitPoints = previous is not null && MatchesMaximumHitPoints(previous.MaximumHitPoints) ? previous.MaximumHitPoints : [.. combatants.Select(ObserveMaximumHitPoints)],
             Vitals = detachInventory ? magicVitals?.DeepCopy() : magicVitals,
             Cards = detachInventory ? nativeCards?.DeepCopy() : nativeCards,
-            Items = [.. nativeItems],
-            GuardianForces = [.. GuardianForces],
+            Items = PublishRows(nativeItems, previous?.Items ?? default),
+            GuardianForces = previous is not null && MatchesGuardianForces(previous.GuardianForces) ? previous.GuardianForces : [.. GuardianForces],
             OmegaProof = nativeScriptState.UnlockedTutorials.Contains(127)
         };
     }

@@ -37,7 +37,7 @@ public sealed partial class BattleSession
         {
             return false;
         }
-        if (Mode != BattleAtbMode.TurnBased || Outcome != BattleOutcome.Active || HasGuardianForceTimeBoundary || combatants.Any(actor => actor.IsPlayer && actor.IsReady && !request.ReadyPlayerIds.Contains(actor.Id)))
+        if (Mode != BattleAtbMode.TurnBased || Outcome != BattleOutcome.Active || HasGuardianForceTimeBoundary || HasNewlyReadyPlayer(request))
         {
             StopTurnAdvance();
             return false;
@@ -58,6 +58,18 @@ public sealed partial class BattleSession
             StopTurnAdvance();
         }
         return advanced != 0;
+    }
+
+    private bool HasNewlyReadyPlayer(BattleTurnAdvanceRequest request)
+    {
+        foreach (BattleCombatant actor in allies)
+        {
+            if (actor.IsReady && !request.ReadyPlayerIds.Contains(actor.Id))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void RestoreTurnAdvance(BattleTurnAdvanceRequest? request)

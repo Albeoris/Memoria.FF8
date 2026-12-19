@@ -25,14 +25,19 @@ public readonly record struct BattleCamera(Vector3 Eye, Vector3 Target, float Fi
 
     public static BattleCamera FromNative(BattleStageCamera camera, short roll = 0)
     {
-        if (camera.FocalLength <= 0)
+        return FromNative(camera.NativeEye, camera.NativeTarget, camera.FocalLength, roll);
+    }
+
+    public static BattleCamera FromNative(Vector3 eye, Vector3 target, int focalLength, short roll)
+    {
+        if (focalLength <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(camera));
+            throw new ArgumentOutOfRangeException(nameof(focalLength));
         }
         // Native50CBA0/50F900 use positive-down Y and positive-forward Z. A half-turn about X
         // reconciles that camera basis with CreateLookAt without reversing projected winding.
         Vector3 World(Vector3 native) => new Vector3(native.X, -native.Y, -native.Z) / 100f;
-        return new BattleCamera(World(camera.NativeEye), World(camera.NativeTarget), 2 * MathF.Atan(120f / camera.FocalLength), 108f / 240) { NativeRoll = roll };
+        return new BattleCamera(World(eye), World(target), 2 * MathF.Atan(120f / focalLength), 108f / 240) { NativeRoll = roll };
     }
 }
 

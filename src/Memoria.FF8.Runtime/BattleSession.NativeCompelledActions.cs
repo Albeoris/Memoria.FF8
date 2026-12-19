@@ -19,19 +19,23 @@ public sealed partial class BattleSession
 
     private void DispatchNativeCompelledActors()
     {
-            if (!ExpandedTimedLimitOwnsInput)
-            {
-                DispatchExpandedAngelWingActors();
-                foreach (BattleCombatant actor in allies.Where(actor => actor.IsReady && CanNativeBattleActorAct(actor) && RequiresNativeCompelledCommand(actor) && !HasNativeAngelWing(actor) && GetGuardianForm(actor.Id) is not { Phase: BattleGuardianFormPhase.Active }))
-                {
-                    BattleAttackCommand? command = PrepareExpandedCompelledCommand(actor);
-                    if (command is not null)
-                    {
-                        actions.Enqueue(command);
-                    }
-                }
-            }
+        if (ExpandedTimedLimitOwnsInput)
+        {
             return;
+        }
+        DispatchExpandedAngelWingActors();
+        foreach (BattleCombatant actor in allies)
+        {
+            if (!actor.IsReady || !CanNativeBattleActorAct(actor) || !RequiresNativeCompelledCommand(actor) || HasNativeAngelWing(actor) || GetGuardianForm(actor.Id) is { Phase: BattleGuardianFormPhase.Active })
+            {
+                continue;
+            }
+            BattleAttackCommand? command = PrepareExpandedCompelledCommand(actor);
+            if (command is not null)
+            {
+                actions.Enqueue(command);
+            }
+        }
     }
 
     private BattleAttackCommand PrepareNativeQueuedCommand(BattleCombatant actor, BattleAttackCommand original)

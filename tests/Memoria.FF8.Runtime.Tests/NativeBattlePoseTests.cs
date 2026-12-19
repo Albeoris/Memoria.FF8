@@ -8,6 +8,56 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattlePoseTests
 {
     [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void Revisited_body_and_linked_pose_preserve_publications_without_allocating()
+    {
+        NativeBattlePoseSource source = Source();
+        NativeBattleDecodedPose first = source.Sample(0, 1, 0);
+        NativeBattleDecodedPose second = source.Sample(0, 2, 0);
+        NativeBattleDecodedPose half = source.Sample(0, 2, 1);
+        NativeBattleActionMatrix camera = new([4096, 0, 0, 0, 4096, 0, 0, 0, 4096], 17, -31, 40000, 4096);
+        NativeBattleGraphicsModel model = new(3)
+        {
+            Flags2 = 0,
+            ScaleVectorAddress48 = 0,
+            Rotation12 = 0,
+            Rotation14 = 1024,
+            Rotation16 = 0,
+            Transform = new(new(0, 0, 0), new(10, 20, 30), 0, 0, 4096),
+            LinkedTransform = new(new(0, 0, 0), new(12, 0, 0)),
+            SequenceState = new() { DecodedPose = second, LinkedPose = new(0, 1, 2, 0), LinkedDecodedPose = first }
+        };
+        model = NativeBattleBodyBoneMatrices.Publish508F60(model, source, source);
+        model = model with { GeometryWorldMatrix = NativeBattlePoseMatrices.PublishGeometryWorldMatrix502AB0(model, source) };
+        ImmutableArray<NativeBattleActionMatrix> body = NativeBattlePoseMatrices.GeometryMatrices(model, source, camera);
+        ImmutableArray<NativeBattleActionMatrix> linked = NativeBattlePoseMatrices.LinkedDrawGeometryMatrices502D40(model, source, camera);
+        NativeBattleActionMatrix retained = body[0];
+        NativeBattleActionMatrix equivalent = camera with { Rotation = [.. camera.Rotation] };
+        bool matches = true;
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int pass = 0; pass < 64; pass++)
+        {
+            matches &= ReferenceEquals(first, source.Sample(0, 1, 0));
+            matches &= ReferenceEquals(second, source.Sample(0, 2, 0));
+            matches &= ReferenceEquals(half, source.Sample(0, 2, 1));
+            matches &= ReferenceEquals(model.GeometryWorldMatrix, NativeBattlePoseMatrices.PublishGeometryWorldMatrix502AB0(model, source));
+            matches &= body == NativeBattlePoseMatrices.GeometryMatrices(model, source, equivalent);
+            matches &= linked == NativeBattlePoseMatrices.LinkedDrawGeometryMatrices502D40(model, source, equivalent);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.True(matches);
+        Assert.Equal(0, allocated);
+
+        NativeBattleActionMatrix moved = camera with { X = camera.X + 70 };
+        Assert.Equal(retained.X + 70, NativeBattlePoseMatrices.GeometryMatrices(model, source, moved)[0].X);
+        NativeBattleGraphicsModel changed = model with { LinkedContactOffset = new(4, 0, 0) };
+        Assert.NotEqual(linked[0].Z, NativeBattlePoseMatrices.LinkedDrawGeometryMatrices502D40(changed, source, camera)[0].Z);
+        Assert.Same(retained, body[0]);
+        Assert.Equal(retained.X, NativeBattlePoseMatrices.GeometryMatrices(model, source, camera)[0].X);
+        Assert.Equal(linked[0].Z, NativeBattlePoseMatrices.LinkedDrawGeometryMatrices502D40(model, source, camera)[0].Z);
+    }
+
+    [Fact]
     public void Model_scale_pointer_compounds_two_word_truncations_and_requires_its_live_vector()
     {
         NativeBattleGraphicsModel model = new(3)

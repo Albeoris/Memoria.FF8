@@ -15,18 +15,20 @@ public sealed partial class BattleSession
         ObserveMegaSpark279SupportClockStack();
         if (nativeSupport.Cooldown != 0)
         {
-            nativeSupport = nativeSupport with { Cooldown = (ushort)(nativeSupport.Cooldown - 1) };
+            nativeSupport.Cooldown--;
             return;
         }
         byte flags = NativeSupportFlags((byte)8);
         if (NativeBattleSupportPolicy.RollGilgamesh(flags, HasAcquiredGuardianForce, IsGuardianSummonOccupied, nativeSupport.GilgameshUsed != 0, false, NextRandomByte) is byte gilgamesh)
         {
             QueueNativeAutomaticGuardian(gilgamesh);
-            nativeSupport = nativeSupport with { GilgameshUsed = 1, Cooldown = definition.NativeSupportRules!.Cooldown };
-            return;
+            nativeSupport.GilgameshUsed = 1;
         }
+        else
+        {
             RunExpandedPeriodicAngelo();
-        nativeSupport = nativeSupport with { Cooldown = definition.NativeSupportRules!.Cooldown };
+        }
+        nativeSupport.Cooldown = definition.NativeSupportRules!.Cooldown;
     }
 
 }

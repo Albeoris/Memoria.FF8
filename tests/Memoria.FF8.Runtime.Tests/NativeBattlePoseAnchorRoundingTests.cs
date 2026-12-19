@@ -5,6 +5,29 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattlePoseAnchorRoundingTests
 {
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void Bone_queries_and_camera_points_use_only_local_scratch()
+    {
+        var (model, source) = Fixture(3072, 5);
+        NativeBattleActionMatrix world = model.GeometryWorldMatrix!;
+        NativeBattleVector local = new(7, -9, 12);
+        NativeBattleVector bone = NativeBattlePoseMatrices.ReadBone(model, source, 1, 2048);
+        NativeBattleVector relative = NativeBattlePoseMatrices.TransformCameraPoint(model, source, 0, local, true);
+        NativeBattleVector absolute = NativeBattlePoseMatrices.TransformCameraPoint(world, local, false);
+        bool matches = true;
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 64; index++)
+        {
+            matches &= bone == NativeBattlePoseMatrices.ReadBone(model, source, 1, 2048);
+            matches &= relative == NativeBattlePoseMatrices.TransformCameraPoint(model, source, 0, local, true);
+            matches &= absolute == NativeBattlePoseMatrices.TransformCameraPoint(world, local, false);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.True(matches);
+        Assert.Equal(0, allocated);
+    }
+
     [Theory]
     [InlineData(3072, 1)]
     [InlineData(-3072, -1)]
