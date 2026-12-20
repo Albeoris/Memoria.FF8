@@ -32,7 +32,8 @@ public sealed class SeventhHeavenMount : IDisposable
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             HashSet<string> enabled = new(StringComparer.OrdinalIgnoreCase);
-            foreach (ModPackage package in catalog.Packages.Where(package => package.Format == ModFormat.SeventhHeaven && package.Status == ModEffectiveStatus.Active))
+            Ff7ModOptions settings = installation.ModOptions;
+            foreach (ModPackage package in catalog.Packages.Where(package => package.Format == ModFormat.SeventhHeaven && package.Status == ModEffectiveStatus.Active).Reverse())
             {
                 if (package.JunctionMetadata?.GameLanguages is { Count: > 0 } languages && !languages.Contains("ANY", StringComparer.OrdinalIgnoreCase) && !languages.Contains(installation.Language, StringComparer.OrdinalIgnoreCase))
                 {
@@ -41,6 +42,17 @@ public sealed class SeventhHeavenMount : IDisposable
                 if (package.BackingPath is { } backing)
                 {
                     backings.RetainBacking(backing);
+                }
+                if (package.JunctionMetadata is { } metadata)
+                {
+                    settings = settings with
+                    {
+                        AdvancedBlinking = metadata.AdvancedBlinking ?? settings.AdvancedBlinking,
+                        ExternalOpeningMusic = metadata.ExternalOpeningMusic || settings.ExternalOpeningMusic,
+                        ExternalSfx = metadata.ExternalSfx ?? settings.ExternalSfx,
+                        CenterExternalSfx = metadata.CenterExternalSfx ?? settings.CenterExternalSfx,
+                        Footsteps = metadata.Footsteps ?? settings.Footsteps
+                    };
                 }
                 enabled.Add(package.Id);
             }
@@ -65,6 +77,10 @@ public sealed class SeventhHeavenMount : IDisposable
                     test = null;
                 }
                 files.Add(new(file.RelativePath, () => Materialize(file), test));
+            }
+            if (settings != installation.ModOptions)
+            {
+                installation = installation.WithModOptions(settings);
             }
             return files.Count == 0 ? installation : installation.WithConditionalReplacements(files, DecodePortrait, DecodeTexture);
         }

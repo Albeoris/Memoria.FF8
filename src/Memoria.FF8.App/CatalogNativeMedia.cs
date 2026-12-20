@@ -107,7 +107,7 @@ internal static class CatalogNativeMedia
     {
         if (input.ExternalMusic is not { BiosFile: { } bios } track)
         {
-            throw new NotSupportedException("PSF preview requires a Junction music selection and its configured BIOS resource.");
+            throw new NotSupportedException("PSF preview requires a music selection and its configured BIOS resource.");
         }
         string executable = HostPlatforms.Current.ExecutableName("Memoria.PsfDecoder");
         string packaged = Path.Combine(AppContext.BaseDirectory, "Data", "Game", "vulkan", executable);

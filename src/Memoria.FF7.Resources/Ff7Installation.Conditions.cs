@@ -18,9 +18,13 @@ public sealed partial class Ff7Installation
     /// <summary>Only these archives are reselected by the session at their resource load boundaries.</summary>
     public static bool SupportsConditionalReplacement(string path)
     {
-        if (ParseTarget(path, null) is not { } target || target.Member is null && target.Image is null)
+        if (ParseTarget(path, null) is not { } target)
         {
             return false;
+        }
+        if (target.Member is null && target.Image is null)
+        {
+            return target.File.StartsWith("movies/", StringComparison.Ordinal) && target.File.EndsWith(".ogg", StringComparison.Ordinal);
         }
         return target.File switch
         {
@@ -31,16 +35,24 @@ public sealed partial class Ff7Installation
         };
     }
 
-    public static bool SupportsOriginalModMarker(uint address) => address is 0x719C60 or 0x914B1A or 0x914B1D or 0x913FAE or 0x92229B;
+    // Values common to both verified releases allow inspection before an installation is selected.
+    public static byte? OriginalModMarker(uint address) => address switch
+    {
+        0x719C60 => 137,
+        0x914B1A or 0x914B1D or 0x914B20 or 0x913FAE => 0,
+        0x92229B => 14,
+        _ => null
+    };
 
     /// <summary>Reads only known, unmodified compatibility markers from the verified original PC image.</summary>
     public byte ReadOriginalModMarker(uint address)
     {
-        if (!SupportsOriginalModMarker(address))
+        if (OriginalModMarker(address) is not { } expected)
         {
             throw new NotSupportedException("Unknown FFVII compatibility marker.");
         }
-        return PcExecutableImage.ReadVirtual(address, 1)[0];
+        byte actual = PcExecutableImage.ReadVirtual(address, 1)[0];
+        return actual == expected ? actual : throw new InvalidDataException("Unexpected FFVII original compatibility marker.");
     }
 
     public bool HasConditionalReplacements => SourceTable is not null;
@@ -100,6 +112,7 @@ public sealed partial class Ff7Installation
         return new Ff7Installation(RootDirectory, DataDirectory, Language, Layout, Profile, installedResources, selectedFiles, pcExecutableImage)
         {
             Localizer = Localizer,
+            ModOptions = ModOptions,
             SourceTable = table.Conditions.Length == 0 ? null : table,
             ActiveConditions = matches,
             BaseSelection = matches is null ? null : BaseSelection ?? this

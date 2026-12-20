@@ -18,7 +18,7 @@ public sealed partial class Ff7FieldHost
     {
         int current = ReadNativeMusicPlaybackTrack();
         int requested = Process.NextFieldMusicTrack < 0 ? Process.NativeMusicRequest ?? current : ResolveNativeMusicTrack(Process.NextFieldMusicTrack);
-        int target = Process.NextFieldMusicTrack < 0 ? current : requested is >= 0 and <= 98 ? NormalizeNativeMusicTrack(requested) : current;
+        int target = Process.NextFieldMusicTrack < 0 ? current : requested is >= 0 and <= 98 ? NormalizeNativeMusicTrack(requested, ExternalOpeningMusic) : current;
         int? saved = Process.SavedNativeMusicTrack ?? (Process.SavedMusicTrack < 0 ? null : ResolveNativeMusicTrack(Process.SavedMusicTrack));
         return new Ff7FieldProcess
         {

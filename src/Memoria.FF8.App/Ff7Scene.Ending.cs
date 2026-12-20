@@ -149,7 +149,7 @@ internal sealed partial class Ff7Scene
         PcmMusicRepeat repeat = timeline.Loops ? PcmMusicRepeat.WholeTrackIfUntagged : PcmMusicRepeat.None;
         BeginMusicDecode(audioNative.MusicNames[EndingCreditMusicTrack], repeat, (prepared, _) =>
         {
-            musicPlayback = prepared.Start(audioOutput, 0, false, EndingMusicGain(127), 100, audioPaused);
+            musicPlayback = prepared.Start(audioOutput, EndingMusicGain(127), audioPaused);
         });
     }
 

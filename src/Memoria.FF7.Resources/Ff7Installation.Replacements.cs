@@ -49,14 +49,14 @@ public sealed partial class Ff7Installation
     {
         ArgumentNullException.ThrowIfNull(files);
         IEnumerable<KeyValuePair<string, Func<string>>> sources = files.Select(pair => KeyValuePair.Create<string, Func<string>>(pair.Key, () => pair.Value));
-        return new(RootDirectory, DataDirectory, Language, Layout, Profile, installedResources, new Replacements(sources, Language, decodePortrait, decodeTexture, deferred: false)) { Localizer = Localizer };
+        return new(RootDirectory, DataDirectory, Language, Layout, Profile, installedResources, new Replacements(sources, Language, decodePortrait, decodeTexture, deferred: false)) { Localizer = Localizer, ModOptions = ModOptions };
     }
 
     /// <summary>Resolves individual files on first use so that large movie packs can remain in their archives.</summary>
     public Ff7Installation WithReplacementSources(IReadOnlyDictionary<string, Func<string>> files, Func<string, Ff7MenuPortrait>? decodePortrait = null, Func<string, PcTextureImage>? decodeTexture = null)
     {
         ArgumentNullException.ThrowIfNull(files);
-        return new(RootDirectory, DataDirectory, Language, Layout, Profile, installedResources, new Replacements(files, Language, decodePortrait, decodeTexture, deferred: true)) { Localizer = Localizer };
+        return new(RootDirectory, DataDirectory, Language, Layout, Profile, installedResources, new Replacements(files, Language, decodePortrait, decodeTexture, deferred: true)) { Localizer = Localizer, ModOptions = ModOptions };
     }
 
     private static string ValidatePath(string name, string path)
@@ -117,6 +117,8 @@ public sealed partial class Ff7Installation
         string file = target.File;
         string? original = file switch
         {
+            "music/hebios.bin" => null,
+            _ when file.StartsWith("music/psf/", StringComparison.Ordinal) => null,
             _ when file.StartsWith("music/", StringComparison.Ordinal) => installedResources.Any(resource => resource.Role == Ff7ResourceRole.Music) ? Ff7MusicResources.ResolveOriginalPath(this, file["music/".Length..]) : null,
             _ when file.StartsWith("movies/", StringComparison.Ordinal) && file.EndsWith(".ogg", StringComparison.Ordinal) => null,
             _ when file.StartsWith("movies/", StringComparison.Ordinal) => installedResources.Any(resource => resource.Role == Ff7ResourceRole.Movies) ? Ff7MovieResources.ResolveOriginalPath(this, file["movies/".Length..]) : null,
@@ -225,6 +227,7 @@ public sealed partial class Ff7Installation
                 string prefix = Archives.Single(info => info.File(language) == file).Key + "/";
                 Members.Add(file, new LgpReplacements(archive, field ? chunks : null)
                 {
+                    FieldTextures = prefix == "flevel/" ? BuildFieldTextures() : null,
                     TextureBinding = (texture, name) => BindTexture(texture, name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? name : prefix + name)
                 });
             }
@@ -261,6 +264,10 @@ public sealed partial class Ff7Installation
             }
             file = file[(slash + 1)..];
         }
+        if (IsExternalSound(file))
+        {
+            return new(file);
+        }
         if (file == "menu/window.bin")
         {
             file = "kernel/window.bin";
@@ -276,6 +283,19 @@ public sealed partial class Ff7Installation
         string directory = lastSlash < 0 ? "" : file[..lastSlash];
         string name = file[(lastSlash + 1)..];
         string extension = Path.GetExtension(name);
+        if (file is "music/hebios.bin" or "music/psf/config.toml" || directory == "music/psf" && extension == ".psflib" && name.Length > extension.Length)
+        {
+            return new(file);
+        }
+        if (directory == "music/psf" && extension is ".psf" or ".minipsf" or ".ogg")
+        {
+            string stem = Path.GetFileNameWithoutExtension(name);
+            return stem.Length > 0 && stem.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') ? new($"music/{stem}") : null;
+        }
+        if (directory.StartsWith("field/", StringComparison.Ordinal) && extension is ".dds" or ".png" && ParseExternalFieldTexture(directory, name, language) is { } fieldTexture)
+        {
+            return fieldTexture;
+        }
         if (extension is ".dds" or ".png" or ".bmp" && directory.Length == 0)
         {
             return ParseLooseBattleTexture(name);

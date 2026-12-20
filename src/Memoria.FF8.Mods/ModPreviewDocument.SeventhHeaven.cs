@@ -32,11 +32,26 @@ public sealed partial class ModPreviewDocument
         string folder = path[..^name.Length].TrimEnd('/');
         return Path.GetExtension(path).ToLowerInvariant() switch
         {
-            ".ogg" or ".wav" => new(path, "Audio", "Music", name),
+            ".ogg" or ".wav" when Ff7Installation.IsExternalSound(path) => new(path, "Audio", folder, name),
+            ".ogg" or ".wav" or ".psf" or ".minipsf" => new(path, "Audio", "Music", name),
             ".mp4" or ".avi" or ".mkv" or ".webm" => new(path, "Video", "Movies", name),
             ".p" or ".hrc" or ".a" => new(path, "Models", folder, name),
             ".tex" or ".dds" or ".png" or ".bmp" => new(path, "Textures", folder, name),
             _ => new(path, "FFVII", folder, name)
+        };
+    }
+
+    private ExternalMusicSelection? SelectFf7PreviewMusic(ModFile file)
+    {
+        if (Path.GetExtension(file.RelativePath).ToLowerInvariant() is not (".psf" or ".minipsf"))
+        {
+            return null;
+        }
+        ModFile Require(string path) => files.GetValueOrDefault(path) ?? throw new InvalidDataException($"Missing FFVII PSF preview resource '{path}'.");
+        return new(file, 0, 100)
+        {
+            BiosFile = Require("music/hebios.bin"),
+            DependencyResolver = (_, name) => Require(Ff7MusicResources.LibraryPath(name))
         };
     }
 
@@ -95,6 +110,11 @@ public sealed partial class ModPreviewDocument
             PixelImage decoded = ModImageDecoder.Decode(after, name).Image;
             if (!Ff7Installation.IsPortraitReplacement(file.RelativePath))
             {
+                if (Ff7Installation.IsFieldTexture(file.RelativePath))
+                {
+                    PcTextureImage? page = before is null ? null : Ff7Installation.ReadOriginalFieldTexture(file.RelativePath, before);
+                    return new(page is null ? new("Absent") : Portrait(new(page.Width, page.Height, page.Argb)), new($"{decoded.Width} × {decoded.Height}", decoded));
+                }
                 ModPreviewSide baseline = before is null ? new("Absent") : Describe(before, Ff7Installation.ReplacementPalette(file.RelativePath));
                 return new(baseline, new($"{decoded.Width} × {decoded.Height}", decoded));
             }

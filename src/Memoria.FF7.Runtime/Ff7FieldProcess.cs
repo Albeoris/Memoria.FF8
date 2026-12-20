@@ -1,4 +1,5 @@
 ﻿using Memoria.FF7.Events;
+using Memoria.FF7.Resources;
 using System.Text.Json.Serialization;
 
 namespace Memoria.FF7.Runtime;
@@ -37,6 +38,8 @@ public sealed record Ff7Actor
     public bool AutomaticBlinkDisabled { get; init; }
     public byte NativeEyeLeft { get; init; }
     public byte NativeEyeRight { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7FieldExpression Expression { get; init; }
     public bool NativeEyeControlPending { get; init; }
     public ushort BlinkCountdown { get; init; }
     public Ff7LadderProcess? Ladder { get; init; }
@@ -394,6 +397,10 @@ public sealed record Ff7FieldProcess
             if (actor.NativeEyeLeft > 2 || actor.NativeEyeRight > 2)
             {
                 throw new InvalidDataException("FFVII native eye state has an unsupported applied mode.");
+            }
+            if (actor.Expression is not ({ Left: 0, Right: 0 } or { Left: > 2, Right: > 2 }))
+            {
+                throw new InvalidDataException("FFVII extended eye expressions require a pair of indices above 2.");
             }
             if (actor.Jump is Ff7JumpProcess jump && (actor.Ladder is not null || jump.RequestId < 1 || jump.TargetTriangle < 0 || jump.Duration is < 1 or > short.MaxValue || jump.Step < 0 || jump.Step > jump.Duration))
             {

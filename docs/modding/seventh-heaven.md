@@ -55,8 +55,19 @@ Put the models in `Base/char/aaaa.hrc` and `Alternate/char/aaaa.hrc`. **Compare*
 
 * `FieldID`, `PPV` (story progress), `CloudWeapon`, `BarretWeapon`, `AerisWeapon` and `CidWeapon` accept integers, comma-separated lists and inclusive ranges. Expressions can use `And`, `Or` and `Not`. An expression with `ApplyTo="char/aaaa.hrc"` takes precedence over the folder-wide expression for that file.
 * The session selects field sections on entry. A save retains the selection that loaded the running field script. Older saves use their recorded field, story progress and equipment. Models and portraits can change while the field is active. The battle model archive stays fixed through the current battle.
-* State-dependent sources include field, character, battle, world model, Chocobo, Highway and portrait assets. Checks for known original compatibility markers use the verified installation image. The importer never reads arbitrary process memory or applies executable patches.
-* A mod that requires FFNx advanced facial animation needs a basic option. For Universal Blink Fix, set `option.advancedBlink=0` under `[Mod]` and enable the package. This uses the original eye selection rules. Extra expressions and FFNx-specific NPC eye assignments are unavailable. For cmh175 Battle Models, choose a model such as `option.Cloud=1`.
+* State-dependent sources include field, character, battle, world model, Chocobo, Highway and portrait assets and OGG movie soundtracks. Checks for known original compatibility markers use the verified installation image. The importer never reads arbitrary process memory or applies executable patches.
+* Some mods need an option selection before they supply any resources. For cmh175 Battle Models, choose a model such as `option.Cloud=1`. For Cosmos Limit Break, use `option.UNCROP=0` under `[Mod]` and enable the package.
+
+## FFNx package settings
+
+The importer reads supported settings from the active package. Each FFVII installation has its own selection. You do not need a separate FFNx installation or a compatibility mod for these features.
+
+* **Field backgrounds.** Static PNG and DDS pages use names such as `field/md1stin/md1stin_00_00.dds`. Animated variants append a hexadecimal frame identifier. The renderer keeps field geometry, animation and palette changes from the selected field data. Compare shows the original page for the base palette. The viewport uses the original 4:3 framing. Widescreen camera files and uncropping are unavailable.
+* **Expressions.** Universal Blink Fix can use its advanced setting. Compatible FFVII field models can display separate eyes and mouth textures, including during movies with field actors. FFVIII guests retain their own expressions. To visit The Test Room, import slot 1 of the supplied `save09.ff7` separately. Installing the mod leaves your saves untouched.
+* **Music.** A PSF package supplies its own `music/hebios.bin`, tracks and sibling libraries under `music/psf/`. The importer checks the configured PSF, miniPSF and OGG priority, library names and optional per-track `relative_speed`. An external opening soundtrack follows the field script's music cue. Manual skip remains available. A changed decoder or soundtrack, or a long seek that times out, can restart the music on load.
+* **Sounds.** With `use_external_sfx`, the engine reads numbered OGG samples and `sequential` lists from `sfx/config.toml`. Rules can select sounds by field, triangle, menu, world or battle actor. Footsteps can use the current surface. Field and battle ambience uses `ambient/config.toml`, with optional `fade_in` and `fade_out` in seconds. Missing SFX replacements keep the installed sound. Playing SFX retain their selected sample across saves. Ambience and sequence order restart when the scene is reloaded.
+
+External world meshes, FFNx shader programs, global display presets and voice plugins require other engine features. A package that relies on them may be unavailable even if its archive contains textures or sound files.
 
 ## Resource coverage
 

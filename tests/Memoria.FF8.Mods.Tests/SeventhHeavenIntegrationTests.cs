@@ -512,6 +512,8 @@ public sealed class SeventhHeavenIntegrationTests : IDisposable
         Ff7Installation selected = mount.Open(new LaunchOptions { GameDirectory = work.FullName, Ff7GameDirectory = game, Ff7ResourceLanguage = "en", ModsDirectory = Mods });
         Assert.False(selected.HasConditionalReplacements);
         Assert.Equal(9, File.ReadAllBytes(selected.GetRequired(Ff7ResourceRole.Kernel2).Path)[0]);
+        Assert.Equal(0, selected.ReadOriginalModMarker(0x914B20));
+        Assert.Equal(0, selected.ReadOriginalModMarker(0x914B1A));
         Assert.Equal(0, selected.ReadOriginalModMarker(0x913FAE));
         Assert.Equal(14, selected.ReadOriginalModMarker(0x92229B));
         Assert.Throws<NotSupportedException>(() => selected.ReadOriginalModMarker(0x400000));

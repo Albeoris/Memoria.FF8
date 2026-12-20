@@ -14,12 +14,12 @@ public sealed record Ff7FieldModelResources(string HrcName, HrcHierarchy Hierarc
         return AppearanceReference ?? Animations[Path.ChangeExtension(Path.GetFileName(model.Animations[0]), ".a")];
     }
 
-    public static Ff7FieldModelResources Load(LgpArchive characters, PcFieldModelDescriptor model, Ff7PcExecutableData? executable = null, LgpArchive? nativeEyeArchive = null)
+    public static Ff7FieldModelResources Load(LgpArchive characters, PcFieldModelDescriptor model, Ff7PcExecutableData? executable = null, LgpArchive? nativeEyeArchive = null, bool advancedBlinking = false)
     {
-        return LoadCore(characters, model, executable, nativeEyeArchive, null);
+        return LoadCore(characters, model, executable, nativeEyeArchive, null, advancedBlinking);
     }
 
-    internal static Ff7FieldModelResources LoadCore(LgpArchive characters, PcFieldModelDescriptor model, Ff7PcExecutableData? executable, LgpArchive? nativeEyeArchive, Ff7FieldModelLoader? loader)
+    internal static Ff7FieldModelResources LoadCore(LgpArchive characters, PcFieldModelDescriptor model, Ff7PcExecutableData? executable, LgpArchive? nativeEyeArchive, Ff7FieldModelLoader? loader, bool advancedBlinking)
     {
         string hrcName = Path.GetFileNameWithoutExtension(model.Hrc) + ".hrc";
         (HrcHierarchy hierarchy, byte[] hierarchyBytes) = ReadMember(hrcName, static bytes => HrcHierarchy.Read(bytes), keepEncoded: true);
@@ -87,7 +87,7 @@ public sealed record Ff7FieldModelResources(string HrcName, HrcHierarchy Hierarc
             KnownPoseBinding = poseBinding,
             // An alternate first clip can start in a scripted pose, including Cloud's inverted training animation.
             AppearanceReference = hrcName.Equals("aaaa.hrc", StringComparison.OrdinalIgnoreCase) && model.Animations.Count > 0 && !Path.GetFileNameWithoutExtension(model.Animations[0]).Equals("acfe", StringComparison.OrdinalIgnoreCase) ? Ff7KnownFieldPoseBinding.ReadCloudAppearanceReference(characters, hierarchyBytes) : null,
-            Eyes = executable is null ? null : Ff7FieldEyeResources.Load(nativeEyeArchive ?? throw new NotSupportedException("Native model eyes require the selected field texture archive."), model, hierarchy, geometry, executable.NativePresentation)
+            Eyes = executable is null ? null : Ff7FieldEyeResources.Load(nativeEyeArchive ?? throw new NotSupportedException("Native model eyes require the selected field texture archive."), model, hierarchy, geometry, executable.NativePresentation, advancedBlinking)
         };
 
         (T Value, byte[] Bytes) ReadMember<T>(string name, Func<byte[], T> decode, bool keepEncoded = false) where T : class

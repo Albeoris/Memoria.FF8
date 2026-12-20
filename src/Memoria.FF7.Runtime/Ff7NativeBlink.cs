@@ -51,6 +51,10 @@ public static class Ff7NativeBlink
             {
                 continue;
             }
+            if (actor.Expression.Left != 0)
+            {
+                actor = actor with { Expression = new(0, 0, actor.Expression.Mouth) };
+            }
             if (actor.BlinkCountdown == 0)
             {
                 actors[position] = actor with { NativeEyeLeft = 2, NativeEyeRight = 2, BlinkCountdown = (ushort)((random[index] & 31) + 64) };

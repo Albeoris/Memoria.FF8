@@ -83,6 +83,7 @@ public static class SeventhHeavenModImporter
         // 7th Heaven maps active folders in declaration order. It maps the root only when none are active.
         string[] declaredFolders = root.Elements().Where(IsFolder).Select(folder => JunctionModImporter.NormalizePath(folder.Attribute("Folder")!.Value) + "/").ToArray();
         HashSet<string> sourcePaths = selection.ResourceFiles.Select(file => file.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> disabledAnimations = new(metadata.DisabledAnimatedFields, StringComparer.OrdinalIgnoreCase);
         HashSet<string> looseModels = sourcePaths.Where(path => path.EndsWith(".hrc", StringComparison.OrdinalIgnoreCase)).Select(path => path[..(path.LastIndexOf('/') + 1)]).ToHashSet(StringComparer.OrdinalIgnoreCase);
         bool activeConditional = false;
         foreach (XElement conditional in root.Elements("Conditional"))
@@ -122,6 +123,47 @@ public static class SeventhHeavenModImporter
                 if (rules is not null && !rules.TryGetValue(relativePath, out condition) && !rules.TryGetValue("", out condition))
                 {
                     continue;
+                }
+                if (SeventhHeavenMusic.MapPath(relativePath, metadata) is not { } mapped)
+                {
+                    continue;
+                }
+                relativePath = mapped;
+                bool fieldPage = relativePath.StartsWith("field/", StringComparison.OrdinalIgnoreCase);
+                if (fieldPage && Ff7Installation.IsMisplacedFieldTexture(relativePath))
+                {
+                    diagnostics.Add($"Field texture '{pathInMod}' is outside its named field directory.");
+                    continue;
+                }
+                if (fieldPage && (metadata.AnimatedFieldTextures == false || disabledAnimations.Contains(Path.GetFileName(Path.GetDirectoryName(relativePath))!)) && Ff7Installation.IsAnimatedFieldTexture(relativePath))
+                {
+                    continue;
+                }
+                if (relativePath.ToLowerInvariant() is "widescreen/config.toml" or "widescreen/movie_config.toml")
+                {
+                    diagnostics.Add($"The 4:3 viewport does not use widescreen framing data from '{pathInMod}'.");
+                    continue;
+                }
+                if (relativePath.StartsWith("save/", StringComparison.OrdinalIgnoreCase) && relativePath.EndsWith(".ff7", StringComparison.OrdinalIgnoreCase))
+                {
+                    diagnostics.Add($"Optional save '{pathInMod}' must be imported separately. No saves were replaced.");
+                    continue;
+                }
+                if (relativePath.EndsWith(".ogg.xmp", StringComparison.OrdinalIgnoreCase) && sourcePaths.Contains(pathInMod[..^4]))
+                {
+                    continue;
+                }
+                if (relativePath.StartsWith("sfx/", StringComparison.OrdinalIgnoreCase) || relativePath.StartsWith("ambient/", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (metadata.ExternalSfx != true || !Ff7Installation.IsExternalSound(relativePath))
+                    {
+                        throw new NotSupportedException($"Invalid use_external_sfx replacement '{pathInMod}'.");
+                    }
+                    if (relativePath.EndsWith("/config.toml", StringComparison.OrdinalIgnoreCase))
+                    {
+                        using Stream stream = file.OpenRead();
+                        Ff7SoundMap.Read(stream, relativePath.StartsWith("ambient/", StringComparison.OrdinalIgnoreCase));
+                    }
                 }
                 // 7th Heaven monitors the game's music folder as a separate root.
                 if (relativePath.StartsWith("vgmstream/", StringComparison.OrdinalIgnoreCase))
@@ -184,7 +226,12 @@ public static class SeventhHeavenModImporter
                 }
             }
         }
-        bool needsConfiguration = metadata.PresentationHints.ContainsKey("ff7_advanced_blinking");
+        SeventhHeavenMusic.ValidateAndSelect(metadata, replacements);
+        if (metadata.ExternalSfx == true && !replacements.Keys.Any(key => key.StartsWith("sfx/", StringComparison.OrdinalIgnoreCase) && key.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new NotSupportedException("use_external_sfx requires an external sample bank.");
+        }
+        bool needsConfiguration = metadata.PresentationHints.ContainsKey("enable_uncrop");
         return new JunctionModPackage(name, sourcePath, needsConfiguration ? [] : Array.AsReadOnly(variants.Concat(replacements.Values).ToArray()), diagnostics.AsReadOnly())
         {
             Manifest = metadata

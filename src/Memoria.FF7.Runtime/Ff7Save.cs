@@ -21,11 +21,17 @@ public sealed record Ff7MixedCombatBinding(int StoryCharacter, int OriginCharact
 
 public sealed record Ff7SoundVoicePosition(int Channel, int SoundId, string Fingerprint, int SampleRate, int Channels, long PositionFrames, bool Loop, int LoopStartFrames, int LoopEndFrames, bool LoopStarted, int Pan, int Gain, int NativeVolume = 127, int NativeSampleRate = 0, int PrimaryFrequency = 0, int SecondaryFrequency = 0, double? LoopHandoffRemainingSeconds = null, long NativePanVersion = 0, int? SecondaryPan = null, long NativeFrequencyVersion = 0, long NativeGainVersion = 0)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExternalSample { get; init; }
     public double FractionalFrame { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Cached { get; init; }
 }
-public sealed record Ff7MusicVoicePosition(int Track, string Fingerprint, int SampleRate, int Channels, long PositionFrames, int LoopStartFrames, int LoopEndFrames, bool LoopStarted);
+public sealed record Ff7MusicVoicePosition(int Track, string Fingerprint, int SampleRate, int Channels, long PositionFrames, int LoopStartFrames, int LoopEndFrames, bool LoopStarted)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsStreaming { get; init; }
+}
 
 public sealed record Ff7AudioPresentationState
 {
@@ -58,7 +64,17 @@ public sealed record Ff7AudioPresentationState
         }
         if (Music is Ff7MusicVoicePosition music)
         {
-            ValidatePosition(music.Fingerprint, music.SampleRate, music.Channels, music.PositionFrames, music.LoopStartFrames, music.LoopEndFrames, music.LoopStarted);
+            if (music.IsStreaming)
+            {
+                if (music.Fingerprint is not { Length: 64 } || !music.Fingerprint.All(Uri.IsHexDigit) || music.SampleRate != 44100 || music.Channels != 2 || music.PositionFrames is < 0 or > long.MaxValue / 4 || music.LoopStartFrames != 0 || music.LoopEndFrames != 0 || music.LoopStarted)
+                {
+                    throw new InvalidDataException("FFVII saved streaming music cursor is corrupt.");
+                }
+            }
+            else
+            {
+                ValidatePosition(music.Fingerprint, music.SampleRate, music.Channels, music.PositionFrames, music.LoopStartFrames, music.LoopEndFrames, music.LoopStarted);
+            }
             if (music.Track is < 1 or > 98)
             {
                 throw new InvalidDataException("FFVII saved music presentation has an invalid track.");

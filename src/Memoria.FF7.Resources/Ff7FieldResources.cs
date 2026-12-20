@@ -5,6 +5,7 @@ namespace Memoria.FF7.Resources;
 public sealed record Ff7FieldResources(string Name, PcFieldFile Container, PcFieldScripts Scripts, PcFieldModels Models, IReadOnlyList<PcFieldCamera> Cameras, IReadOnlyList<PcWalkmeshTriangle> Walkmesh, PcFieldTriggers Triggers, PcFieldPalettes Palettes, PcFieldBackground Background)
 {
     public IReadOnlyList<PcTexture> WaterSplashTextures { get; init; } = [];
+    public PcFieldTextureSet? ExternalTextures { get; init; }
 
     public static Ff7FieldResources Load(Ff7Installation installation, string fieldName)
     {
@@ -22,7 +23,11 @@ public sealed record Ff7FieldResources(string Name, PcFieldFile Container, PcFie
             throw new InvalidDataException($"FF7 field '{fieldName}' resolves to {candidates.Count} archive members; exactly one is required.");
         }
         PcFieldFile file = PcFieldFile.Read(archive, candidates[0]);
-        return new Ff7FieldResources(fieldName, file, PcFieldScripts.ReadLocalized(file.GetSection(PcFieldSectionKind.ScriptAndText).Span, japaneseText, fieldName, localizer), PcFieldModels.Read(file.GetSection(PcFieldSectionKind.Models).Span), PcFieldCameras.Read(file.GetSection(PcFieldSectionKind.Camera).Span), PcFieldWalkmesh.Read(file.GetSection(PcFieldSectionKind.Walkmesh).Span), PcFieldTriggers.Read(file.GetSection(PcFieldSectionKind.TriggersAndGateways).Span), PcFieldPalettes.Read(file.GetSection(PcFieldSectionKind.Palettes).Span), PcFieldBackground.Read(file.GetSection(PcFieldSectionKind.Background).Span)) { WaterSplashTextures = LoadWaterSplashTextures(archive) };
+        return new Ff7FieldResources(fieldName, file, PcFieldScripts.ReadLocalized(file.GetSection(PcFieldSectionKind.ScriptAndText).Span, japaneseText, fieldName, localizer), PcFieldModels.Read(file.GetSection(PcFieldSectionKind.Models).Span), PcFieldCameras.Read(file.GetSection(PcFieldSectionKind.Camera).Span), PcFieldWalkmesh.Read(file.GetSection(PcFieldSectionKind.Walkmesh).Span), PcFieldTriggers.Read(file.GetSection(PcFieldSectionKind.TriggersAndGateways).Span), PcFieldPalettes.Read(file.GetSection(PcFieldSectionKind.Palettes).Span), PcFieldBackground.Read(file.GetSection(PcFieldSectionKind.Background).Span))
+        {
+            WaterSplashTextures = LoadWaterSplashTextures(archive),
+            ExternalTextures = archive.GetFieldTextures(fieldName)
+        };
     }
 
     private static IReadOnlyList<PcTexture> LoadWaterSplashTextures(LgpArchive archive)

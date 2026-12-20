@@ -489,7 +489,7 @@ public sealed partial class ModPreviewDocument : IDisposable
         {
             using Stream? original = OpenFf7Original(profile, file);
             ModPreviewMediaInput? before = original is FileStream media ? new(Path.GetFileName(media.Name), media.Name) : null;
-            ModPreviewMediaInput after = new(name, file.AbsolutePath, file.ReadBytes) { CopyTo = file.CopyTo, Segment = file.ResolveFileSegment() };
+            ModPreviewMediaInput after = new(name, file.AbsolutePath, file.ReadBytes) { CopyTo = file.CopyTo, Segment = file.ResolveFileSegment(), ExternalMusic = SelectFf7PreviewMusic(file) };
             return new(null, before, after, video);
         }
         string stem = Path.GetFileNameWithoutExtension(name);

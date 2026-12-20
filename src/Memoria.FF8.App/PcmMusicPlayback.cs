@@ -10,7 +10,12 @@ internal interface IExternalMusicOutput : IDisposable
     void Pause(bool paused);
 }
 
-internal sealed class PcmMusicPlayback(PcmAudioOutput.Buffer voice, int volume) : IExternalMusicOutput
+internal interface IMusicPlayback : IExternalMusicOutput
+{
+    (double PositionFrames, bool Repeating) CaptureFramePosition(int queuedFrames);
+}
+
+internal sealed class PcmMusicPlayback(PcmAudioOutput.Buffer voice, int volume) : IMusicPlayback
 {
     public int Volume { get; } = volume;
 

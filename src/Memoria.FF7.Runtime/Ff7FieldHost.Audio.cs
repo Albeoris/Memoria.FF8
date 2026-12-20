@@ -4,7 +4,8 @@ namespace Memoria.FF7.Runtime;
 
 public sealed partial class Ff7FieldHost
 {
-    private bool IsOpeningField => fieldId == 116;
+    public bool ExternalOpeningMusic { get; init; }
+    private bool UseMovieMusic => fieldId == 116 && !ExternalOpeningMusic;
 
     private Func<int, Ff7NativeSoundDescription>? nativeSoundDescription;
     public Func<int, int, bool>? NativeSoundLoopAlreadyPlaying { get; set; }
@@ -90,21 +91,21 @@ public sealed partial class Ff7FieldHost
     private int ReadNativeMusicPlaybackTrack()
     {
         int track = Process.NativeMusicTrack ?? (Process.Music is null || Process.Music.Track < 0 ? 0 : ResolveNativeMusicTrack(Process.Music.Track));
-        return track is >= 0 and <= 98 ? NormalizeNativeMusicTrack(track) : 0;
+        return track is >= 0 and <= 98 ? NormalizeNativeMusicTrack(track, ExternalOpeningMusic) : 0;
     }
 
-    public static int NormalizeNativeMusicTrack(int track)
+    public static int NormalizeNativeMusicTrack(int track, bool externalOpeningMusic = false)
     {
         if (track is < 0 or > 98)
         {
             throw new InvalidDataException("FFVII native music index exceeds the admitted table.");
         }
-        return track == 1 ? 2 : track;
+        return track == 1 && !externalOpeningMusic ? 2 : track;
     }
 
     public void PlayNativeMusic(int track)
     {
-        track = NormalizeNativeMusicTrack(track);
+        track = NormalizeNativeMusicTrack(track, ExternalOpeningMusic);
         if (Process.NativeMusicTrack == track && (track == 0 || NativeMusicTimeline is null || ReadNativeMusicPlaying()))
         {
             return;
@@ -127,7 +128,7 @@ public sealed partial class Ff7FieldHost
 
     internal void AdvanceFieldMusic()
     {
-        if (IsOpeningField && Process.Movie is { Frame: 1760 })
+        if (UseMovieMusic && Process.Movie is { Frame: 1760 })
         {
             // NG-021: The opening field loop starts track 2 and records its native request.
             PlayNativeMusic(2);
@@ -168,7 +169,7 @@ public sealed partial class Ff7FieldHost
             Process = Process with { NextBattleMusicTrack = music.Track };
             return;
         }
-        if (IsOpeningField)
+        if (UseMovieMusic)
         {
             RecordOpeningFieldMusicRequest(ResolveNativeMusicTrack(music.Track), music);
             return;
@@ -200,7 +201,7 @@ public sealed partial class Ff7FieldHost
             return;
         }
         int track = ResolveNativeMusicTrack(change.Track);
-        if (IsOpeningField)
+        if (UseMovieMusic)
         {
             RecordOpeningFieldMusicRequest(track);
             return;

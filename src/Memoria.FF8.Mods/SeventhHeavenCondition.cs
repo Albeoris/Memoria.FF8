@@ -21,7 +21,14 @@ public static partial class JunctionModImporter
             string path = expression.Attribute("ApplyTo")?.Value ?? "";
             string key = expression.ToString(SaveOptions.DisableFormatting);
             bool needsState = expression.DescendantsAndSelf("RuntimeVar").Any(node => node.Attribute("Var")?.Value.StartsWith("Byte:", StringComparison.OrdinalIgnoreCase) != true);
-            rules[path.Length == 0 ? "" : NormalizePath(path)] = new(key, needsState, ParseRule(expression, 0));
+            var bind = ParseRule(expression, 0);
+            if (expression.Name == "RuntimeVar" && path.Length == 0 && folder.Elements().Count(child => child.Name != "ActiveWhen") == 1
+                && TryOriginalMarker(RequiredAttribute(expression, "Var"), out uint address) && !ParseValues(RequiredAttribute(expression, "Values"))(Ff7Installation.OriginalModMarker(address)!.Value))
+            {
+                // A folder for a different executable profile has no selectable files in either installation.
+                return active ? rules : null;
+            }
+            rules[path.Length == 0 ? "" : NormalizePath(path)] = new(key, needsState, bind);
         }
         if (rules.Count == 0)
         {
@@ -42,7 +49,7 @@ public static partial class JunctionModImporter
             RequireLeaf(expression);
             string variable = RequiredAttribute(expression, "Var");
             Func<int, bool> matches = ParseValues(RequiredAttribute(expression, "Values"));
-            if (variable.StartsWith("Byte:0x", StringComparison.OrdinalIgnoreCase) && uint.TryParse(variable.AsSpan(7), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint address) && Ff7Installation.SupportsOriginalModMarker(address))
+            if (TryOriginalMarker(variable, out uint address))
             {
                 return installation =>
                 {
@@ -93,6 +100,14 @@ public static partial class JunctionModImporter
                 return and;
             };
         };
+    }
+
+    private static bool TryOriginalMarker(string variable, out uint address)
+    {
+        address = 0;
+        return variable.StartsWith("Byte:0x", StringComparison.OrdinalIgnoreCase)
+            && uint.TryParse(variable.AsSpan(7), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out address)
+            && Ff7Installation.OriginalModMarker(address).HasValue;
     }
 
     private static Func<int, bool> ParseValues(string values)

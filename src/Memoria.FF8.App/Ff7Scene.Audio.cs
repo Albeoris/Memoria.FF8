@@ -10,7 +10,7 @@ namespace Memoria.FF8;
 internal sealed partial class Ff7Scene
 {
     private static readonly object MusicDecodeOwner = new();
-    private PcmMusicPlayback? musicPlayback;
+    private IMusicPlayback? musicPlayback;
     private readonly Ff7SoundChannels soundChannels = new();
     private readonly Dictionary<int, (PcmAudio Pcm, bool Streamed, bool Loop, int LoopStart, int LoopEnd, string Fingerprint, int NativeRate, double? LoopDelay)> soundCache = [];
     private Ff7PcExecutableData? audioNative;
@@ -42,6 +42,7 @@ internal sealed partial class Ff7Scene
             DeliverGuestBattleSounds();
             return;
         }
+        UpdateExternalSounds(session);
         ApplyNativeResidentStops();
         RefreshNativeGains();
         if (session.Battle is null)
@@ -70,7 +71,7 @@ internal sealed partial class Ff7Scene
             }
         }
         int track = session.Battle?.MusicTrack ?? state.NativeMusicTrack ?? (state.Music is null || state.Music.Track < 0 ? 0 : session.Host.ResolveNativeMusicTrack(state.Music.Track));
-        track = Ff7FieldHost.NormalizeNativeMusicTrack(track);
+        track = Ff7FieldHost.NormalizeNativeMusicTrack(track, session.Host.ExternalOpeningMusic);
         if (track == 0)
         {
             pendingMusic = null;
@@ -88,7 +89,7 @@ internal sealed partial class Ff7Scene
                 }
                 Ff7NativeMusicTimeline timeline = session.Host.DescribeNativeMusic(track);
                 PcmMusicRepeat repeat = timeline.Loops ? PcmMusicRepeat.WholeTrackIfUntagged : PcmMusicRepeat.None;
-                BeginMusicDecode(audioNative.MusicNames[track], repeat, (prepared, fingerprint) => StartFieldMusic(track, timeline, prepared, fingerprint));
+                BeginMusicDecode(audioNative.MusicNames[track], repeat, (prepared, fingerprint) => StartFieldMusic(track, timeline, prepared, fingerprint), pendingMusic?.Track == track ? pendingMusic : null);
                 Console.WriteLine($"ff7-music={audioNative.MusicNames[track]} nativeTrack={track}");
             }
         }
@@ -103,9 +104,19 @@ internal sealed partial class Ff7Scene
         return NativeGain(ApplyRelativeMusicGain(state.MusicVolume, mixedCombat?.ActiveGuest?.CurrentRelativeMusicGain), dialoguePreferences?.Invoke().MusicVolume ?? 100);
     }
 
-    private void StartFieldMusic(int track, Ff7NativeMusicTimeline timeline, PreparedPcmMusic prepared, string fingerprint)
+    private void StartFieldMusic(int track, Ff7NativeMusicTimeline timeline, IPreparedMusic music, string fingerprint)
     {
         Ff7FieldProcess state = Session!.Host.Process;
+        if (music is Ff7PsfMusic stream)
+        {
+            musicPlayback = stream.Start(audioOutput, FieldMusicGain(state), audioPaused);
+            pendingMusic = null;
+            legacyMusicPosition = false;
+            musicRepeats = false;
+            musicSource = new(track, fingerprint, 44100, 2, 0, 0, 0, false) { IsStreaming = true };
+            return;
+        }
+        PreparedPcmMusic prepared = (PreparedPcmMusic)music;
         PcmAudio pcm = prepared.Pcm;
         Ff7MusicVoicePosition? savedPosition = ResumeMusicPosition(track, fingerprint, prepared);
         long resumeFrames = ResolveNativeMusicResumeFrames(savedPosition, timeline, state.MusicTicks, pcm.SampleRate, prepared.EndFrames, legacyMusicPosition, prepared.Repeats);
@@ -119,11 +130,21 @@ internal sealed partial class Ff7Scene
         musicSource = new(track, fingerprint, pcm.SampleRate, pcm.Channels, 0, prepared.LoopStartFrames, prepared.EndFrames, false);
     }
 
-    private void BeginMusicDecode(string name, PcmMusicRepeat repeat, Action<PreparedPcmMusic, string> start)
+    private void BeginMusicDecode(string name, PcmMusicRepeat repeat, Action<IPreparedMusic, string> start, Ff7MusicVoicePosition? saved = null)
     {
         musicDecoder ??= new AudioDecodeQueue(ExceptionDispatchInfo.Throw);
         Ff7MusicCache cache = musicCache ??= new();
-        musicDecoder.Queue(MusicDecodeOwner, token => cache.PrepareAsync(mediaToolsDirectory, installation, name, repeat, token), result => start(result.Music, result.Fingerprint));
+        async Task<(IPreparedMusic Music, string Fingerprint)> Prepare(CancellationToken token)
+        {
+            string path = Ff7MusicResources.ResolvePath(installation, name);
+            if (Path.GetExtension(path).ToLowerInvariant() is ".psf" or ".minipsf")
+            {
+                Ff7PsfMusic stream = await Ff7PsfMusic.PrepareAsync(installation, name, path, repeat == PcmMusicRepeat.WholeTrackIfUntagged, saved, token).ConfigureAwait(false);
+                return (stream, stream.Fingerprint);
+            }
+            return await cache.PrepareAsync(mediaToolsDirectory, installation, name, repeat, token).ConfigureAwait(false);
+        }
+        musicDecoder.Queue(MusicDecodeOwner, Prepare, result => start(result.Music, result.Fingerprint), discard: result => (result.Music as IDisposable)?.Dispose());
     }
 
     private void RefreshNativeGains()
@@ -156,7 +177,10 @@ internal sealed partial class Ff7Scene
         }
         audioNative ??= Ff7PcExecutableData.Load(installation);
         Ff7FieldProcess state = Session.Host.Process;
-        soundChannels.RefreshPans(state.SoundChannelPans, state.SoundChannelPanVersions, audioNative.NativeSoundPan);
+        if (!installation.ModOptions.CenterExternalSfx)
+        {
+            soundChannels.RefreshPans(state.SoundChannelPans, state.SoundChannelPanVersions, audioNative.NativeSoundPan);
+        }
     }
 
     private void ApplyNativeResidentStops()
@@ -289,7 +313,7 @@ internal sealed partial class Ff7Scene
         int control = decoded.Streamed ? 0 : request.Channel - 1;
         Ff7FieldProcess state = host.Process;
         int soundIntensity = state.SoundChannelVolumes[control];
-        soundChannels.Play(audioOutput, decoded.Pcm.Bytes, decoded.Pcm.SampleRate, decoded.Pcm.Channels, decoded.Streamed, audioNative.NativeSoundPan[pan], NativeGain(soundIntensity, dialoguePreferences?.Invoke().SoundVolume ?? 100), request.Sound, decoded.Loop, decoded.LoopStart, decoded.LoopEnd, decoded.Fingerprint, channel: request.Channel, stopStream: request.StopStream, nativeVolume: soundIntensity, nativeSampleRate: decoded.NativeRate, nativePitch: state.SoundChannelPitches[control], nativeLoopDelaySeconds: decoded.LoopDelay, nativePanVersion: state.SoundChannelPanVersions[control], nativeFrequencyVersion: state.SoundChannelFrequencyVersions[control], nativeGainVersion: state.SoundChannelGainVersions[control]);
+        soundChannels.Play(audioOutput, decoded.Pcm.Bytes, decoded.Pcm.SampleRate, decoded.Pcm.Channels, decoded.Streamed, installation.ModOptions.CenterExternalSfx ? 0 : audioNative.NativeSoundPan[pan], NativeGain(soundIntensity, dialoguePreferences?.Invoke().SoundVolume ?? 100), request.Sound, decoded.Loop, decoded.LoopStart, decoded.LoopEnd, decoded.Fingerprint, channel: request.Channel, stopStream: request.StopStream, nativeVolume: soundIntensity, nativeSampleRate: decoded.NativeRate, nativePitch: state.SoundChannelPitches[control], nativeLoopDelaySeconds: decoded.LoopDelay, nativePanVersion: state.SoundChannelPanVersions[control], nativeFrequencyVersion: state.SoundChannelFrequencyVersions[control], nativeGainVersion: state.SoundChannelGainVersions[control]);
         soundChannels.Pause(audioPaused);
     }
 
@@ -340,7 +364,7 @@ internal sealed partial class Ff7Scene
         {
             pan = request.Pan;
         }
-        soundChannels.Play(audioOutput, decoded.Pcm.Bytes, decoded.Pcm.SampleRate, decoded.Pcm.Channels, decoded.Streamed, audioNative.NativeSoundPan[pan], NativeGain(nativeVolume, dialoguePreferences?.Invoke().SoundVolume ?? 100), request.Sound, decoded.Loop, decoded.LoopStart, decoded.LoopEnd, decoded.Fingerprint, channel: request.Channel, nativeVolume: nativeVolume, nativeSampleRate: decoded.NativeRate, nativeLoopDelaySeconds: decoded.LoopDelay, nativeGainVersion: gainVersion);
+        soundChannels.Play(audioOutput, decoded.Pcm.Bytes, decoded.Pcm.SampleRate, decoded.Pcm.Channels, decoded.Streamed, installation.ModOptions.CenterExternalSfx ? 0 : audioNative.NativeSoundPan[pan], NativeGain(nativeVolume, dialoguePreferences?.Invoke().SoundVolume ?? 100), request.Sound, decoded.Loop, decoded.LoopStart, decoded.LoopEnd, decoded.Fingerprint, channel: request.Channel, nativeVolume: nativeVolume, nativeSampleRate: decoded.NativeRate, nativeLoopDelaySeconds: decoded.LoopDelay, nativeGainVersion: gainVersion);
         soundChannels.Pause(audioPaused);
     }
 
@@ -352,7 +376,7 @@ internal sealed partial class Ff7Scene
         }
         var decoded = DecodeSound(sound);
         audioNative ??= Ff7PcExecutableData.Load(installation);
-        soundChannels.PlayCached(audioOutput, decoded.Pcm.Bytes, decoded.Pcm.SampleRate, decoded.Pcm.Channels, audioNative.NativeSoundPan[pan], NativeGain(127, dialoguePreferences?.Invoke().SoundVolume ?? 100), sound, decoded.Loop, decoded.LoopStart, decoded.LoopEnd, decoded.Fingerprint, nativeSampleRate: decoded.NativeRate, nativeLoopDelaySeconds: decoded.LoopDelay);
+        soundChannels.PlayCached(audioOutput, decoded.Pcm.Bytes, decoded.Pcm.SampleRate, decoded.Pcm.Channels, installation.ModOptions.CenterExternalSfx ? 0 : audioNative.NativeSoundPan[pan], NativeGain(127, dialoguePreferences?.Invoke().SoundVolume ?? 100), sound, decoded.Loop, decoded.LoopStart, decoded.LoopEnd, decoded.Fingerprint, nativeSampleRate: decoded.NativeRate, nativeLoopDelaySeconds: decoded.LoopDelay);
         soundChannels.Pause(audioPaused);
     }
 
@@ -386,6 +410,7 @@ internal sealed partial class Ff7Scene
         audioPaused = paused;
         musicPlayback?.Pause(paused);
         soundChannels.Pause(paused);
+        PauseExternalSounds(paused);
         guestSoundOutput?.SetFocusPaused(paused);
     }
 
@@ -394,6 +419,7 @@ internal sealed partial class Ff7Scene
         musicDecoder?.Cancel(MusicDecodeOwner);
         musicPlayback?.Dispose();
         musicPlayback = null;
+        (preludeMusic as IDisposable)?.Dispose();
         preludeMusic = null;
         musicSource = null;
     }
@@ -409,6 +435,7 @@ internal sealed partial class Ff7Scene
         }
         StopMusicAudio();
         soundChannels.Dispose();
+        StopExternalSounds();
         guestSoundOutput?.Dispose();
         guestSoundOutput = null;
         musicDecoder?.Dispose();

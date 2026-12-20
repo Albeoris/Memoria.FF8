@@ -3181,6 +3181,7 @@ if (args.Contains("--eyes-only", StringComparer.Ordinal))
 {
     NativeEyeControlTests.Run();
     NativeFixedEyeControlTests.Run();
+    AdvancedEyeControlTests.Run();
     NativeBlinkTests.Run();
     return 0;
 }
@@ -3227,6 +3228,7 @@ var tests = new (string Name, Action Run)[]
     ("native preload request and cold continuation", NativePreloadTests.Run),
     ("native previous map and cold continuation", NativePreviousMapTests.Run),
     ("native eye disable owner and cold continuation", NativeEyeControlTests.Run),
+    ("advanced field eye and mouth control", AdvancedEyeControlTests.Run),
     ("native automatic blink eligibility and cold continuation", NativeBlinkTests.Run),
     ("native materia acquisition and cold continuation", NativeMateriaTests.Run),
     ("native equipment removal and cold continuation", NativeEquipmentRemovalTests.Run),

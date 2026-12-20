@@ -56,6 +56,8 @@ public sealed class LgpArchive : IDisposable
     public bool IsDisposed => Volatile.Read(ref disposed);
     internal IReadOnlyDictionary<string, string>? Sidecars => catalog.Replacements?.Sidecars;
 
+    public PcFieldTextureSet? GetFieldTextures(string field) => catalog.Replacements?.FieldTextures?.GetValueOrDefault(field);
+
     public PcTexture BindTexture(PcTexture texture, string name)
     {
         return catalog.Replacements?.TextureBinding?.Invoke(texture, name) ?? texture;

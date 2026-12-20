@@ -23,6 +23,7 @@ public sealed class LgpReplacements
 
     internal IReadOnlyDictionary<string, string>? Sidecars { get; }
     public Func<PcTexture, string, PcTexture>? TextureBinding { get; init; }
+    public IReadOnlyDictionary<string, PcFieldTextureSet>? FieldTextures { get; init; }
 
     internal IReadOnlyList<LgpEntry> Apply(IReadOnlyList<LgpEntry> entries, int maximumEntries)
     {

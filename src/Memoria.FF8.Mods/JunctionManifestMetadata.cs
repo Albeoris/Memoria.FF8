@@ -34,6 +34,13 @@ public sealed record JunctionManifestMetadata
     public bool? EnableFfmpegVideos { get; init; }
     public string? VideoExtension { get; init; }
     public bool? UseExternalMusic { get; init; }
+    public bool ExternalOpeningMusic { get; init; }
+    public bool? AdvancedBlinking { get; init; }
+    public bool? ExternalSfx { get; init; }
+    public bool? CenterExternalSfx { get; init; }
+    public bool? Footsteps { get; init; }
+    public bool? AnimatedFieldTextures { get; init; }
+    public IReadOnlyList<string> DisabledAnimatedFields { get; init; } = [];
     public string? ExternalMusicPath { get; init; }
     public string? ExternalMusicExtension { get; init; }
     public string? PsfBiosPath { get; init; }
@@ -179,12 +186,20 @@ public static partial class JunctionModImporter
 
     private static JunctionManifestMetadata ReadResourceSettings(XElement root, IReadOnlyDictionary<string, int> options, JunctionManifestMetadata metadata, List<string> diagnostics, List<string>? inertNativeDirectives, bool seventhHeaven)
     {
+        if (seventhHeaven && SeventhHeavenMusic.TryReadConfiguration(root, options, ref metadata))
+        {
+            return metadata;
+        }
         Dictionary<string, string> selected = new(StringComparer.Ordinal);
         Dictionary<string, string> hints = new(StringComparer.Ordinal);
         foreach (XElement setting in root.Elements("FFNxConfig").Elements())
         {
-            RequireLeaf(setting);
             string name = setting.Name.LocalName;
+            bool fieldList = seventhHeaven && setting.Name == "disable_animated_textures_on_field";
+            if (!fieldList)
+            {
+                RequireLeaf(setting);
+            }
             if (inertNativeDirectives is not null && setting.Name.Namespace == XNamespace.None && name is "ff8_fps_limiter" or "use_external_sfx")
             {
                 RequireAttributes(setting);
@@ -202,7 +217,7 @@ public static partial class JunctionModImporter
             }
             bool hint = name is "ff8_use_gamepad_icons" or "internal_resolution_scale" or "enable_bilinear";
             bool recognized = seventhHeaven
-                ? name is "use_external_music" or "external_music_path" or "external_music_ext" or "use_external_sfx" or "ff7_advanced_blinking"
+                ? name is "use_external_music" or "external_music_path" or "external_music_ext" or "use_external_sfx" or "ff7_advanced_blinking" or "external_audio_number_of_channels" or "external_sfx_always_centered" or "ff7_footsteps" or "enable_animated_textures" or "use_animated_textures_v2" or "disable_animated_textures_on_field" or "enable_uncrop"
                 : hint || name is "enable_ffmpeg_videos" or "ffmpeg_video_ext" or "use_external_music" or "external_music_path" or "external_music_ext" or "he_bios_path";
             if (setting.Name.Namespace != XNamespace.None || !recognized)
             {
@@ -220,7 +235,22 @@ public static partial class JunctionModImporter
             }
             string value = setting.Value.Trim();
             bool? flag = null;
-            if (name is "external_music_path" or "he_bios_path")
+            if (fieldList)
+            {
+                if (setting.Elements().Any(child => child.Name != "item" || child.HasElements || child.HasAttributes || !ValidFieldName(child.Value.Trim())) || setting.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value)))
+                {
+                    throw Unsupported(setting);
+                }
+                value = string.Join(",", setting.Elements().Select(item => item.Value.Trim()));
+            }
+            else if (name == "external_audio_number_of_channels")
+            {
+                if (value is not ("1" or "2"))
+                {
+                    throw Unsupported(setting);
+                }
+            }
+            else if (name is "external_music_path" or "he_bios_path")
             {
                 value = NormalizePath(value);
                 if (value.StartsWith("data/", StringComparison.OrdinalIgnoreCase))
@@ -262,7 +292,10 @@ public static partial class JunctionModImporter
                 // Only settings already satisfied by the built-in resource providers are supported.
                 bool supported = name switch
                 {
-                    "ff7_advanced_blinking" => flag == false || setting.Attributes().Count() == 1,
+                    "enable_uncrop" => flag == false || setting.Attributes().Count() == 1,
+                    "use_external_sfx" => flag == true,
+                    "external_audio_number_of_channels" => value == "2",
+                    "ff7_advanced_blinking" or "ff7_footsteps" or "external_sfx_always_centered" or "enable_animated_textures" or "use_animated_textures_v2" or "disable_animated_textures_on_field" => true,
                     "use_external_music" => flag == true,
                     "external_music_path" => value.Equals("music/vgmstream", StringComparison.OrdinalIgnoreCase),
                     "external_music_ext" => value == "ogg",
@@ -282,10 +315,23 @@ public static partial class JunctionModImporter
                 continue;
             }
             selected.Add(name, value);
-            if (seventhHeaven && name == "ff7_advanced_blinking" && flag == true)
+            if (seventhHeaven && name is not ("use_external_music" or "external_music_path" or "external_music_ext"))
             {
-                hints.Add(name, value);
-                diagnostics.Add($"Advanced FFNx facial animation is unsupported. Disable it with option.{setting.Attributes().Single().Name.LocalName} before enabling this package.");
+                if (name == "enable_uncrop" && flag == true)
+                {
+                    hints.Add(name, value);
+                    diagnostics.Add($"FFVII uses the original 4:3 viewport. Disable uncropping with option.{setting.Attributes().Single().Name.LocalName} before enabling this package.");
+                }
+                metadata = name switch
+                {
+                    "ff7_advanced_blinking" => metadata with { AdvancedBlinking = flag },
+                    "use_external_sfx" => metadata with { ExternalSfx = flag },
+                    "external_sfx_always_centered" => metadata with { CenterExternalSfx = flag },
+                    "ff7_footsteps" => metadata with { Footsteps = flag },
+                    "enable_animated_textures" => metadata with { AnimatedFieldTextures = flag },
+                    "disable_animated_textures_on_field" => metadata with { DisabledAnimatedFields = value.Split(',', StringSplitOptions.RemoveEmptyEntries) },
+                    _ => metadata
+                };
             }
             else if (hint)
             {
@@ -321,7 +367,16 @@ public static partial class JunctionModImporter
                 }
             }
         }
+        if (seventhHeaven && selected.TryGetValue("use_animated_textures_v2", out string? v2) && v2 != selected.GetValueOrDefault("enable_animated_textures"))
+        {
+            throw new NotSupportedException("Inconsistent FFVII field animation settings.");
+        }
         return metadata with { PresentationHints = hints };
+    }
+
+    private static bool ValidFieldName(string value)
+    {
+        return value.Length is > 0 and <= 20 && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
     }
 
     private static Guid ParseModId(string value)

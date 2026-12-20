@@ -39,6 +39,58 @@ public sealed class Ff7FixedEyeMaterialTests
         Assert.Contains(closed.Materials, material => material.Texture is not null && material.Texture.Pixels.SequenceEqual(right.Pixels));
     }
 
+    [Fact]
+    public void AdvancedFieldExpressionReplacesBothEyesAndMouthDuringMoviePlayback()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Select original FFVII resources for the field expression material check.");
+        DirectoryInfo work = Directory.CreateTempSubdirectory();
+        try
+        {
+            string Texture(string name, byte blue)
+            {
+                string path = Path.Combine(work.FullName, name);
+                byte[] tex = new byte[0xEC + 4];
+                tex[0] = 1;
+                tex[0x3C] = 1;
+                tex[0x40] = 1;
+                tex[0x68] = 4;
+                tex[0xEC] = blue;
+                tex[0xEF] = 255;
+                File.WriteAllBytes(path, tex);
+                return path;
+            }
+            Ff7Installation installation = Ff7Installation.Discover(root).WithAdvancedBlinking(true).WithReplacements(new Dictionary<string, string>
+            {
+                ["direct/flevel/eye_AAAA_3.tex"] = Texture("left.tex", 17),
+                ["direct/flevel/c_eye2r_4.tex"] = Texture("right.tex", 23),
+                ["direct/flevel/c_mouth_2.tex"] = Texture("mouth.tex", 39)
+            });
+            Ff7FieldResources field = Ff7FieldResources.Load(installation, "ealin_2");
+            using LgpArchive characters = installation.OpenArchive(Ff7ResourceRole.CharacterArchive);
+            using LgpArchive fields = installation.OpenArchive(Ff7ResourceRole.FieldArchive);
+            Ff7FieldModelResources model = new Ff7FieldModelLoader(characters).Load(field.Models.Models[0], Ff7PcExecutableData.Load(installation), fields, installation.AdvancedBlinking);
+            Ff7FieldRenderer renderer = new(field, new Dictionary<int, Ff7FieldModelResources> { [0] = model }, new(50, 32000));
+            Ff7ActorVisual actor = new(1, 0, -288 * 4096, 48 * 4096, 383 * 4096, 0, 0, 0) { AutomaticBlinkDisabled = true, NativeEyeLeft = 1, NativeEyeRight = 1 };
+            Capture expression = new();
+            Capture neutral = new();
+            renderer.Render(expression, 320, 240, new(0, Vector2.Zero, [actor with { Expression = new(3, 4, 2) }], new ushort[256], MovieActive: true));
+            renderer.Render(neutral, 320, 240, new(0, Vector2.Zero, [actor], new ushort[256], MovieActive: true));
+            Assert.Equal(neutral.Positions, expression.Positions);
+            Assert.Equal(neutral.Uvs, expression.Uvs);
+            foreach (byte value in new byte[] { 17, 23, 39 })
+            {
+                bool Matches(TriangleMaterial material) => material.Texture is { Width: 1, Height: 1 } texture && texture.Pixels[0].B == value;
+                Assert.Contains(expression.Materials, Matches);
+                Assert.DoesNotContain(neutral.Materials, Matches);
+            }
+        }
+        finally
+        {
+            work.Delete(recursive: true);
+        }
+    }
+
     private sealed class Capture : ITriangleRenderer
     {
         public List<Vector2> Positions { get; } = [];

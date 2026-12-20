@@ -61,9 +61,10 @@ public sealed class Ff7PcFieldPresentationData(Ff7NativeModelPresentation[][] fi
     }
 
     public int Role(string hrc) => roles.TryGetValue(Path.GetFileNameWithoutExtension(hrc), out int role) ? role : 9;
-    public Ff7NativeEyeProfile Eyes(string hrc)
+    public Ff7NativeEyeProfile Eyes(string hrc) => Eyes(Role(hrc));
+
+    internal Ff7NativeEyeProfile Eyes(int role)
     {
-        int role = Role(hrc);
         return eyes[role == 9 ? 0 : role];
     }
 }

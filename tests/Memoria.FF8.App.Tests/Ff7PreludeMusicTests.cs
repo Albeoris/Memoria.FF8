@@ -125,7 +125,7 @@ public sealed class Ff7PreludeMusicTests
         }
     }
 
-    private sealed class AudioScene : IDisposable
+    internal sealed class AudioScene : IDisposable
     {
         private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
         private readonly Ff7Scene scene = (Ff7Scene)RuntimeHelpers.GetUninitializedObject(typeof(Ff7Scene));

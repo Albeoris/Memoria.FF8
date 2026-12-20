@@ -6,12 +6,25 @@ public sealed record Ff7FieldEyeResources(int Role, int HeadPart, int FirstGroup
 {
     public static PcRenderState AlternateMaterial { get; } = new(0x2820E, 0x20002, 1, uint.MaxValue, 2, 1, 0, 4, 0, 255, ReadOnlyMemory<byte>.Empty);
 
-    public static Ff7FieldEyeResources Load(LgpArchive characters, PcFieldModelDescriptor descriptor, HrcHierarchy hierarchy, IReadOnlyList<Ff7BoneGeometry> geometry, Ff7PcFieldPresentationData native)
+    internal Ff7FieldExpressionTextures? Expressions { get; init; }
+
+    public static Ff7FieldEyeResources Load(LgpArchive characters, PcFieldModelDescriptor descriptor, HrcHierarchy hierarchy, IReadOnlyList<Ff7BoneGeometry> geometry, Ff7PcFieldPresentationData native, bool advancedBlinking = false)
     {
         int head = hierarchy.Bones.FirstOrDefault(bone => bone.Name.Equals("head", StringComparison.OrdinalIgnoreCase))?.Index ?? -1;
         int partIndex = Enumerable.Range(0, geometry.Count).FirstOrDefault(index => geometry[index].BoneIndex == head, -1);
         int firstGroup = partIndex < 0 ? -1 : Enumerable.Range(0, geometry[partIndex].Polygon.Groups.Count).FirstOrDefault(index => geometry[partIndex].Polygon.Groups[index].TexturesUsed != 0, -1);
-        Ff7NativeEyeProfile profile = native.Eyes(descriptor.Hrc);
+        string model = Path.GetFileNameWithoutExtension(descriptor.Hrc);
+        int role = native.Role(descriptor.Hrc);
+        if (advancedBlinking)
+        {
+            role = Ff7FieldExpressionTextures.Role(model, role);
+        }
+        Ff7NativeEyeProfile profile = native.Eyes(role);
+        // A single textured eye consumes the first slot even if the native table declares only the right eye.
+        if (advancedBlinking && firstGroup >= 0 && geometry[partIndex].Polygon.Groups.Count == firstGroup + 1 && string.IsNullOrEmpty(profile.ClosedLeft))
+        {
+            profile = profile with { ClosedLeft = profile.ClosedRight };
+        }
         PcTexture? Texture(string? name)
         {
             if (!profile.Enabled || name is null)
@@ -26,12 +39,33 @@ public sealed record Ff7FieldEyeResources(int Role, int HeadPart, int FirstGroup
             }
             return entries.Count == 0 ? null : characters.ReadTexture(entries[0]);
         }
-        return new(native.Role(descriptor.Hrc), partIndex, firstGroup, Texture(profile.ClosedLeft), Texture(profile.ClosedRight));
+        return new(role, partIndex, firstGroup, Texture(profile.ClosedLeft), Texture(profile.ClosedRight))
+        {
+            Expressions = advancedBlinking && partIndex >= 0 ? new(characters, model, role, profile) : null
+        };
     }
 
-    public PcTexture? Alternate(int part, int group, byte left, byte right)
+    public PcTexture? Alternate(int part, int group, byte left, byte right, Ff7FieldExpression expression = default)
     {
-        if (part != HeadPart || FirstGroup < 0 || left is not (1 or 2))
+        if (part != HeadPart || FirstGroup < 0)
+        {
+            return null;
+        }
+        if (Expressions is not null)
+        {
+            // FFNx uses the fourth head material for the independently addressable mouth.
+            if (group == 3 && Expressions.Mouth(expression.Mouth) is { } mouth)
+            {
+                return mouth;
+            }
+            if (group == FirstGroup || group == FirstGroup + 1)
+            {
+                var eyes = Expressions.Eyes(left, right, expression, ClosedLeft, ClosedRight);
+                return group == FirstGroup ? eyes.Left : eyes.Right;
+            }
+            return null;
+        }
+        if (left is not (1 or 2))
         {
             return null;
         }

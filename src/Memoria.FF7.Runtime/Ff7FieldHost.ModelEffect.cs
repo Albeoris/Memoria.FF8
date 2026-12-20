@@ -162,7 +162,12 @@ public sealed partial class Ff7FieldHost
             {
                 SetActor(entity, current => current with { AutomaticBlinkDisabled = true, NativeEyeControlPending = true });
             }
-            SetActor(entity, current => current with { NativeColorOffset = current.NativeColorOffset is null ? null : current.NativeColorOffset with { Pending = false } });
+            // EYETX supplies the mouth independently of fixed eyes and the automatic blink timer.
+            SetActor(entity, current => current with
+            {
+                Expression = AdvancedBlinking ? Ff7FieldExpression.FromCommand(payload[0], payload[1], payload[2]) : default,
+                NativeColorOffset = current.NativeColorOffset is null ? null : current.NativeColorOffset with { Pending = false }
+            });
             return new(true);
         }
         if (command.Operation == 6)

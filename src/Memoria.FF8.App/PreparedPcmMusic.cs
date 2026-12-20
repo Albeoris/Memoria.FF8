@@ -10,8 +10,13 @@ internal enum PcmMusicRepeat
     WholeTrackIfUntagged
 }
 
+internal interface IPreparedMusic
+{
+    IMusicPlayback Start(PcmAudioOutput output, int gain, bool paused);
+}
+
 /// <summary>Preserves source PCM coordinates through the authored music loop.</summary>
-internal sealed class PreparedPcmMusic
+internal sealed class PreparedPcmMusic : IPreparedMusic
 {
     private readonly int alignment;
 
@@ -84,6 +89,8 @@ internal sealed class PreparedPcmMusic
         bool repeats = repeat == PcmMusicRepeat.WholeTrackIfUntagged || repeat == PcmMusicRepeat.OnlyTagged && loopStart.HasValue;
         return new(pcm, new(startByte, endByte), repeats);
     }
+
+    IMusicPlayback IPreparedMusic.Start(PcmAudioOutput output, int gain, bool paused) => Start(output, 0, false, gain, 100, paused);
 
     public PcmMusicPlayback Start(PcmAudioOutput output, double positionFrames, bool loopStarted, int gain, int volume, bool paused)
     {

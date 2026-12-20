@@ -8,6 +8,12 @@ internal static class SeventhHeavenManifest
     internal static void Normalize(XElement root, IReadOnlyList<JunctionReplacement> files)
     {
         SeventhHeavenManifestLayout.Normalize(root, files);
+        SeventhHeavenMusic.Normalize(root);
+        foreach (XElement setting in root.Elements("Setting").ToArray())
+        {
+            setting.Remove();
+            root.Add(new XElement("Compatibility", setting));
+        }
         // The 7th Heaven expression registry compares element names case-insensitively.
         foreach (XElement element in root.Elements().Where(node => node.Name == "ModFolder" || node.Name == "Conditional").Descendants())
         {

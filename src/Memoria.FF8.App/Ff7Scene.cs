@@ -778,6 +778,7 @@ internal sealed partial class Ff7Scene : IDisposable
             AutomaticBlinkDisabled = actor.AutomaticBlinkDisabled,
             NativeEyeLeft = actor.NativeEyeLeft,
             NativeEyeRight = actor.NativeEyeRight,
+            Expression = actor.Expression,
             FirstAnimationFrame = actor.FirstAnimationFrame,
             LastAnimationFrame = actor.LastAnimationFrame,
             AnimationLoop = actor.AnimationLoop && !actor.HoldAnimation && !actor.AnimationStopped,

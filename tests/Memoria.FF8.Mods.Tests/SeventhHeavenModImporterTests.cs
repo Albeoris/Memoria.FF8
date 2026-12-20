@@ -278,7 +278,7 @@ public sealed class SeventhHeavenModImporterTests : IDisposable
     }
 
     [Fact]
-    public void AdvancedFacialAnimationsRequireSelectingTheNativeMode()
+    public void AdvancedFacialAnimationsFollowTheSelectedMode()
     {
         string path = Package(true, """
             <ModInfo>
@@ -287,10 +287,10 @@ public sealed class SeventhHeavenModImporterTests : IDisposable
               <FFNxConfig><ff7_advanced_blinking eyes="1">true</ff7_advanced_blinking></FFNxConfig>
             </ModInfo>
             """, ("direct/char/aaaa.hrc", 1));
-        JunctionModPackage needsSelection = SeventhHeavenModImporter.Open(path, null, requireReplacements: true);
-        Assert.Empty(needsSelection.Files);
-        Assert.Contains("option.eyes", Assert.Single(needsSelection.Diagnostics));
-        Assert.Single(SeventhHeavenModImporter.Open(path, new Dictionary<string, int> { ["eyes"] = 0 }).Files);
+        JunctionModPackage advanced = SeventhHeavenModImporter.Open(path, null, requireReplacements: true);
+        Assert.Single(advanced.Files);
+        Assert.True(advanced.Manifest.AdvancedBlinking);
+        Assert.False(SeventhHeavenModImporter.Open(path, new Dictionary<string, int> { ["eyes"] = 0 }).Manifest.AdvancedBlinking);
     }
 
     [Theory]

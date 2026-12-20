@@ -107,6 +107,7 @@ public sealed partial class Ff7WorldRuntime : IWorldHost, IDisposable
     public IReadOnlyList<ReadOnlyMemory<byte>> Texts { get; }
     internal int EntrySelector => entrySelector;
     public int ControlledModel => controlledModel;
+    public Ff7WorldEntity? ControlledEntity => entities.GetValueOrDefault(controlledModel);
     public int PresentationArea => ResolveAudioArea(Resources.World, entrySelector, persistent);
     public bool MovementEnabled => movementEnabled;
 

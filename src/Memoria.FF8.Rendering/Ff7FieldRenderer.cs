@@ -40,6 +40,7 @@ public sealed record Ff7ActorVisual(int EntityId, int ModelIndex, int X4096, int
     public bool AutomaticBlinkDisabled { get; init; }
     public byte NativeEyeLeft { get; init; }
     public byte NativeEyeRight { get; init; }
+    public Ff7FieldExpression Expression { get; init; }
     public Ff7ModelRenderOverrides? ModelEffects { get; init; }
 }
 public sealed record Ff7ModelRenderOverrides(Func<int, bool> PartVisible, Func<Vector3, Vector3, uint, uint>? VertexColor, bool SuppressNativeLighting, bool RequiresOriginalTopology = true)
@@ -355,7 +356,7 @@ public sealed partial class Ff7FieldRenderer
                 {
                     throw new NotSupportedException("FF7 P groups require their corresponding original render-state records.");
                 }
-                PcTexture? alternate = resources.Eyes?.Alternate(partIndex, groupIndex, actor.NativeEyeLeft, actor.NativeEyeRight);
+                PcTexture? alternate = resources.Eyes?.Alternate(partIndex, groupIndex, actor.NativeEyeLeft, actor.NativeEyeRight, actor.Expression);
                 if ((actor.NativeEyeLeft == 2 || actor.NativeEyeRight == 2) && resources.Eyes is null)
                 {
                     throw new NotSupportedException("Native closed eyes require the original model eye-resource binding.");

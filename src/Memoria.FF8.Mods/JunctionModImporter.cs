@@ -504,11 +504,17 @@ public static partial class JunctionModImporter
             throw new NotSupportedException($"Unsupported Junction option condition: {condition}.");
         }
         string id = match.Groups[1].Value.Trim();
-        if (id.StartsWith("ffnx_", StringComparison.OrdinalIgnoreCase))
+        int actual;
+        if (seventhHeaven && id.Equals("ffnx_aspect_ratio", StringComparison.OrdinalIgnoreCase))
+        {
+            // The FFVII scene fits its native 320 x 240 canvas into the output viewport.
+            actual = 0;
+        }
+        else if (id.StartsWith("ffnx_", StringComparison.OrdinalIgnoreCase))
         {
             throw new NotSupportedException($"Junction driver configuration selectors require an unsupported live FFNx configuration source: {condition}.");
         }
-        if (!options.TryGetValue(id, out int actual))
+        else if (!options.TryGetValue(id, out actual))
         {
             // An undeclared static option has no value; every comparison is inactive.
             return false;

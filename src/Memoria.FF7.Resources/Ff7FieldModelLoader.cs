@@ -22,10 +22,10 @@ public sealed class Ff7FieldModelLoader
         this.maximumSourceBytes = maximumSourceBytes;
     }
 
-    public Ff7FieldModelResources Load(PcFieldModelDescriptor model, Ff7PcExecutableData? executable = null, LgpArchive? nativeEyeArchive = null)
+    public Ff7FieldModelResources Load(PcFieldModelDescriptor model, Ff7PcExecutableData? executable = null, LgpArchive? nativeEyeArchive = null, bool advancedBlinking = false)
     {
         ObjectDisposedException.ThrowIf(archive.IsDisposed, archive);
-        return Ff7FieldModelResources.LoadCore(archive, model, executable, nativeEyeArchive, this);
+        return Ff7FieldModelResources.LoadCore(archive, model, executable, nativeEyeArchive, this, advancedBlinking);
     }
 
     internal (T Value, byte[] Bytes) Read<T>(LgpEntry entry, Func<byte[], T> decode, bool keepEncoded) where T : class

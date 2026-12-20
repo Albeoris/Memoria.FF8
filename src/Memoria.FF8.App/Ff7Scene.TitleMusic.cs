@@ -43,11 +43,20 @@ internal sealed partial class Ff7Scene
             return;
         }
         audioNative ??= Ff7PcExecutableData.Load(installation);
-        string track = TitleMusicTrack.ResolveFf7(titleMusicSelection, titleMusicSelection == TitleMusicTrack.Default ? [] : ReadTitleMusicTracks(), audioNative.MusicNames);
+        string track = titleMusicSelection == TitleMusicTrack.Default && Ff7MusicResources.HasMainMenuTrack(installation)
+            ? "main_menu"
+            : TitleMusicTrack.ResolveFf7(titleMusicSelection, titleMusicSelection == TitleMusicTrack.Default ? [] : ReadTitleMusicTracks(), audioNative.MusicNames);
         BeginMusicDecode(track, PcmMusicRepeat.WholeTrackIfUntagged, (prepared, _) =>
         {
-            StartTitleMusic(prepared);
-            Console.WriteLine($"ff7-title-music=Playing track={track} loopStart={prepared.Loop.StartByte} loopEnd={prepared.Loop.EndByte}");
+            if (prepared is PreparedPcmMusic pcm)
+            {
+                StartTitleMusic(pcm);
+                Console.WriteLine($"ff7-title-music=Playing track={track} loopStart={pcm.Loop.StartByte} loopEnd={pcm.Loop.EndByte}");
+                return;
+            }
+            int volume = dialoguePreferences?.Invoke().MusicVolume ?? 100;
+            musicPlayback = prepared.Start(audioOutput, FieldAudioPresentation.OutputGain(0, volume), audioPaused);
+            Console.WriteLine($"ff7-title-music=Playing track={track} format=PSF");
         });
     }
 

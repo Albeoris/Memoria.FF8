@@ -5,7 +5,7 @@ namespace Memoria.FF8;
 internal sealed partial class Ff7Scene
 {
     private const int PreludeMusicTrack = 0x5F;
-    private PreparedPcmMusic? preludeMusic;
+    private IPreparedMusic? preludeMusic;
 
     private void UpdatePreludeAudio(bool play, int volume = 127)
     {
@@ -34,7 +34,7 @@ internal sealed partial class Ff7Scene
         if (play)
         {
             int gain = NativeGain(volume, dialoguePreferences?.Invoke().MusicVolume ?? 100);
-            musicPlayback ??= preludeMusic.Start(audioOutput, 0, false, gain, 100, audioPaused);
+            musicPlayback ??= preludeMusic.Start(audioOutput, gain, audioPaused);
             musicPlayback.SetGain(gain);
         }
         audioOutput.ThrowIfFailed();
@@ -42,6 +42,12 @@ internal sealed partial class Ff7Scene
 
     private void RestartPreludeAudio()
     {
+        if (preludeMusic is Ff7PsfMusic)
+        {
+            // A live PSF stream cannot be rewound. Prefetch a fresh voice during the next logo.
+            StopMusicAudio();
+            return;
+        }
         musicPlayback?.Dispose();
         musicPlayback = null;
     }
@@ -55,7 +61,9 @@ internal sealed partial class Ff7Scene
         }
         else
         {
-            RestartPreludeAudio();
+            musicPlayback?.Dispose();
+            musicPlayback = null;
+            (preludeMusic as IDisposable)?.Dispose();
             preludeMusic = null;
         }
         UpdateTitleAudio();

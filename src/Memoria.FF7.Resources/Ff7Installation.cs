@@ -45,6 +45,8 @@ public enum Ff7ResourceRole
 
 public sealed record Ff7ResourceLocation(Ff7ResourceRole Role, string Path);
 
+public sealed record Ff7ModOptions(bool AdvancedBlinking = false, bool ExternalOpeningMusic = false, bool ExternalSfx = false, bool CenterExternalSfx = false, bool Footsteps = false);
+
 public sealed partial class Ff7Installation
 {
     private static readonly string[] OfficialLanguages = ["en", "fr", "de", "es", "ja"];
@@ -85,14 +87,27 @@ public sealed partial class Ff7Installation
 
     public IFf7TextLocalizer? Localizer { get; private init; }
 
-    public Ff7Installation WithLocalizer(IFf7TextLocalizer? localizer)
+    public Ff7ModOptions ModOptions { get; private init; } = new();
+
+    public bool AdvancedBlinking => ModOptions.AdvancedBlinking;
+    public bool ExternalOpeningMusic => ModOptions.ExternalOpeningMusic;
+
+    public Ff7Installation WithAdvancedBlinking(bool enabled) => WithModOptions(ModOptions with { AdvancedBlinking = enabled });
+
+    public Ff7Installation WithModOptions(Ff7ModOptions options) => WithOptions(Localizer, options);
+
+    public Ff7Installation WithLocalizer(IFf7TextLocalizer? localizer) => WithOptions(localizer, ModOptions);
+
+    private Ff7Installation WithOptions(IFf7TextLocalizer? localizer, Ff7ModOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
         return new Ff7Installation(RootDirectory, DataDirectory, Language, Layout, Profile, installedResources, replacements, pcExecutableImage)
         {
             Localizer = localizer,
+            ModOptions = options,
             SourceTable = SourceTable,
             ActiveConditions = ActiveConditions,
-            BaseSelection = BaseSelection?.WithLocalizer(localizer)
+            BaseSelection = BaseSelection?.WithOptions(localizer, options)
         };
     }
 

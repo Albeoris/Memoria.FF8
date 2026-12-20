@@ -101,6 +101,6 @@ public sealed partial class Ff7Session
     {
         using LgpArchive? overrides = ReferenceEquals(selected, installation) ? null : selected.OpenArchive(Ff7ResourceRole.CharacterArchive);
         Ff7FieldModelLoader loader = overrides is null ? fieldModels : new(overrides);
-        return field.Models.Models.Select(model => loader.Load(model, executable, selectedFields)).ToArray();
+        return field.Models.Models.Select(model => loader.Load(model, executable, selectedFields, selected.AdvancedBlinking)).ToArray();
     }
 }

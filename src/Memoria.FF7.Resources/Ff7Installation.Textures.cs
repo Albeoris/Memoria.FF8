@@ -5,7 +5,7 @@ namespace Memoria.FF7.Resources;
 
 public sealed partial class Ff7Installation
 {
-    private readonly record struct TextureAddress(string? ArchiveKey, string Name, int Palette);
+    private readonly record struct TextureAddress(string? ArchiveKey, string Name, int Palette, PcFieldTextureKey? Field = null);
 
     public PcTextureImage? GetExternalImage(string name, int palette = 0)
     {
@@ -23,6 +23,10 @@ public sealed partial class Ff7Installation
         if (ParseTarget(path, Language) is not { } target)
         {
             throw new NotSupportedException($"Unsupported FFVII texture '{path}'.");
+        }
+        if (target.Image?.Field is not null)
+        {
+            throw new NotSupportedException("Field pages require the selected field background and palette.");
         }
         if (target.Member is null)
         {
@@ -51,6 +55,11 @@ public sealed partial class Ff7Installation
 
         private void AddTexture(TextureAddress address, Func<PcTextureImage> decode)
         {
+            if (address.Field is { } field)
+            {
+                AddFieldTexture(address.Name, field, decode);
+                return;
+            }
             if (!textures.TryGetValue(address.Name, out Dictionary<int, Func<PcTextureImage>>? palettes))
             {
                 palettes = [];
@@ -148,7 +157,8 @@ public sealed partial class Ff7Installation
                 return null;
             }
         }
-        if (key is "moviecam" or "midi" || key == "flevel" && !stem.StartsWith("hand_", StringComparison.Ordinal))
+        bool splash = (stem is "sibuki1" or "sibuki2" or "sibuki3" or "sibuki4") && palette is null or 0;
+        if (key is "moviecam" or "midi" || key == "flevel" && !splash && !stem.StartsWith("hand_", StringComparison.Ordinal))
         {
             return null;
         }
