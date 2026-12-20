@@ -15,17 +15,23 @@ public sealed class NativeBattlePoseAnchorRoundingTests
         NativeBattleVector bone = NativeBattlePoseMatrices.ReadBone(model, source, 1, 2048);
         NativeBattleVector relative = NativeBattlePoseMatrices.TransformCameraPoint(model, source, 0, local, true);
         NativeBattleVector absolute = NativeBattlePoseMatrices.TransformCameraPoint(world, local, false);
-        bool matches = true;
+        // Warm the vector comparisons too. Their first use initializes the component comparer.
+        bool matches = QueriesMatch();
         long start = GC.GetAllocatedBytesForCurrentThread();
         for (int index = 0; index < 64; index++)
         {
-            matches &= bone == NativeBattlePoseMatrices.ReadBone(model, source, 1, 2048);
-            matches &= relative == NativeBattlePoseMatrices.TransformCameraPoint(model, source, 0, local, true);
-            matches &= absolute == NativeBattlePoseMatrices.TransformCameraPoint(world, local, false);
+            matches &= QueriesMatch();
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
         Assert.True(matches);
         Assert.Equal(0, allocated);
+
+        bool QueriesMatch()
+        {
+            return bone == NativeBattlePoseMatrices.ReadBone(model, source, 1, 2048) &&
+                relative == NativeBattlePoseMatrices.TransformCameraPoint(model, source, 0, local, true) &&
+                absolute == NativeBattlePoseMatrices.TransformCameraPoint(world, local, false);
+        }
     }
 
     [Theory]
