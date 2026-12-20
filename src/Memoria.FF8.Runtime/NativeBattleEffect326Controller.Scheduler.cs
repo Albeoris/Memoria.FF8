@@ -54,7 +54,7 @@ public static partial class NativeBattleEffect326Controller
                 0x62C8F0 => AdvanceEmbeddedAttachment62C8F0(current, address, resources, selectedInputs),
                 0x62CA80 or 0x62CC00 => AdvanceFinalOwnedModel(current, address, resources, selectedInputs),
                 0x62CD40 => AdvanceFinalTint62CD40(current, address, selectedInputs),
-                0x62CEA0 => AdvanceTextureRelease62CEA0(current, address, selectedInputs),
+                0x62CEA0 => AdvanceTextureRelease62CEA0(current, address, resources.TextureArenaOffset, selectedInputs),
                 0x62CEE0 => AdvanceModel62CEE0(current, address, resources, selectedInputs),
                 0x62E4F0 => AdvanceRadial62E4F0(current, address, resources, selectedInputs),
                 0x62E8C0 or 0x62EA10 => AdvanceRingMesh(current, address, resources, selectedInputs),

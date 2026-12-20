@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Collections.Immutable;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets.Tests;
@@ -6,13 +8,36 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeBattleEffect326ResourcesTests
 {
     [Fact]
+    public void OversizedFilesAreRejectedBeforeTheyCanOverwriteAnotherArenaRegion()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        NativeBattleEffect326Resources resources = game.ReadNativeEffect326Resources();
+        bool remastered = game.Resources.Source.Edition == GameDataEdition.Remastered;
+        int textureCapacity = remastered ? NativeBattleEffectArena.Length - 0x60000 : 0x30800 - 0x14800;
+        RejectOversize(738, remastered ? 0x30800 : 0x14800);
+        RejectOversize(737, textureCapacity);
+        RejectOversize(740, textureCapacity);
+        RejectOversize(742, textureCapacity);
+
+        void RejectOversize(short id, int capacity)
+        {
+            NativeBattleEffectFileAsset file = resources.File(id) with { Data = new byte[capacity + 1].ToImmutableArray() };
+            NativeBattleEffect326Resources oversized = resources with { Files = resources.Files.SetItem(id - 737, file) };
+            InvalidDataException failure = Assert.Throws<InvalidDataException>(oversized.Validate);
+            Assert.Contains($"file {id}", failure.Message);
+        }
+    }
+
+    [Fact]
     public void ActualResourcesRetainThreeDistinctModelsAndTheEntireModifiedCameraProgramme()
     {
         using GameAssets game = new(TestResources.GameDirectory);
         NativeBattleEffect326Resources resources = game.ReadNativeEffect326Resources();
         resources.Validate();
         Assert.Same(resources, game.ReadNativeEffect326Resources());
-        Assert.Equal(new[] { 100896, 83680, 4, 101056, 4, 19488, 4, 13084 }, resources.Files.Select(file => file.Data.Length));
+        bool remastered = game.Resources.Source.Edition == GameDataEdition.Remastered;
+        Assert.Equal(remastered ? 0x60000 : 0x14800, resources.TextureArenaOffset);
+        Assert.Equal(new[] { 100896, remastered ? 159968 : 83680, 4, 101056, 4, 19488, 4, remastered ? 19392 : 13084 }, resources.Files.Select(file => file.Data.Length));
         Assert.Equal(Enumerable.Range(737, 8), resources.Files.Select(file => (int)file.FileId));
         Assert.Equal(60, resources.MainModel.PoseSource.BoneCount);
         Assert.Equal(2, resources.EmbeddedModel.PoseSource.BoneCount);

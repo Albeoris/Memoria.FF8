@@ -27,7 +27,11 @@ public enum NativeBattleEffect326SourceBase
 }
 
 public sealed record NativeBattleEffect326DirectorOperation(NativeBattleEffect326DirectorService Service, int First = 0, int Second = 0, int Third = 0, int Fourth = 0, NativeBattleEffect326SourceBase SourceBase = NativeBattleEffect326SourceBase.Literal);
-public sealed record NativeBattleEffect326DirectorInputs(uint GraphicsFlags, Action PublishWorldView, Func<int> Pending508500, Action<NativeBattleEffect326DirectorOperation> Execute);
+public sealed record NativeBattleEffect326DirectorInputs(uint GraphicsFlags, Action PublishWorldView, Func<int> Pending508500, Action<NativeBattleEffect326DirectorOperation> Execute)
+{
+    internal int TextureArenaOffset { get; init; } = NativeBattleEffect326Profile.ClassicTextureArenaOffset;
+}
+
 public sealed record NativeBattleEffect326DirectorStep(NativeBattleModulePoolTask Task, int Result);
 
 public static class NativeBattleEffect326Director
@@ -53,7 +57,7 @@ public static class NativeBattleEffect326Director
                 break;
             case 1:
                 Sound(0xE1964C);
-                File(737, 0x14800, NativeBattleEffect326SourceBase.Common);
+                File(737, inputs.TextureArenaOffset, NativeBattleEffect326SourceBase.Common);
                 break;
             case 6:
                 Initialize(0x62B010);
@@ -62,7 +66,7 @@ public static class NativeBattleEffect326Director
                 Append(0x62B630);
                 break;
             case 13:
-                Emit(NativeBattleEffect326DirectorService.Upload, 0x14800);
+                Emit(NativeBattleEffect326DirectorService.Upload, inputs.TextureArenaOffset);
                 File(738, 0, NativeBattleEffect326SourceBase.Common);
                 break;
             case 22:
@@ -83,10 +87,10 @@ public static class NativeBattleEffect326Director
                 Sound(0xE19650);
                 break;
             case 117:
-                File(740, 0x14800, NativeBattleEffect326SourceBase.Common);
+                File(740, inputs.TextureArenaOffset, NativeBattleEffect326SourceBase.Common);
                 break;
             case 127:
-                Emit(NativeBattleEffect326DirectorService.Upload, 0x14800);
+                Emit(NativeBattleEffect326DirectorService.Upload, inputs.TextureArenaOffset);
                 break;
             case 133:
                 Stream(0xEECC2C, NativeBattleEffect326SourceBase.Literal);
@@ -104,7 +108,7 @@ public static class NativeBattleEffect326Director
                 Sound(0xE19654);
                 break;
             case 195:
-                File(742, 0x14800, NativeBattleEffect326SourceBase.Common);
+                File(742, inputs.TextureArenaOffset, NativeBattleEffect326SourceBase.Common);
                 break;
             case 218:
                 Emit(NativeBattleEffect326DirectorService.ActorAnimation, 53);
@@ -125,7 +129,7 @@ public static class NativeBattleEffect326Director
                 break;
             case 322:
                 Sound(0xE1965C);
-                Emit(NativeBattleEffect326DirectorService.Upload, 0x14800);
+                Emit(NativeBattleEffect326DirectorService.Upload, inputs.TextureArenaOffset);
                 Emit(NativeBattleEffect326DirectorService.ActorAnimation, 1);
                 Initialize(0x62BED0);
                 break;

@@ -15,6 +15,9 @@ public static class NativeBattleEffect326Profile
     public const uint ChildDescriptor = 0x24F1320;
     public const uint ChildBank = 0x24F1330;
     public const uint ArenaGlobal = 0x24F22DC;
+    internal const int ClassicTextureArenaOffset = 0x14800;
+    internal const int RemasteredTextureArenaOffset = 0x60000;
+    internal const int ParticleBankOffset = 0x30800;
     public const uint BaseMatrix = 0x24F2248;
     public const uint ViewMatrix = 0x24F2268;
     public const uint CameraAddress = 0xE197D0;

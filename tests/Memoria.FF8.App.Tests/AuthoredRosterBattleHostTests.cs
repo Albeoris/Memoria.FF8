@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -624,6 +625,8 @@ public sealed class AuthoredRosterBattleHostTests
         bool entered = false;
         bool retired = false;
         HashSet<BattleActionHeaderReference> deathCallbacks = [];
+        int textureOffset = game.Resources.Source.Edition == GameDataEdition.Remastered ? 0x60000 : 0x14800;
+        bool checkedOpening = false;
         for (int frame = 0; frame < 1500 && !retired && world.Battle is not null; frame++)
         {
             world.ApplyBattleInput(new(BattleInputKind.Tick));
@@ -650,6 +653,11 @@ public sealed class AuthoredRosterBattleHostTests
             {
                 trace.Add($"effect {native.RequestedEffect}/{packets.ReadHeader(parameters.Header).Action}");
                 entered |= actionHeader == parameters.Header && native.RequestedEffect == effect;
+                if (firstTurn && !checkedOpening && native.RequestedEffect == effect && native.Pools.SelectMany(pool => pool.Slots).Any(task => task.Callback == NativeBattleEffect326Profile.MainCallback && (task.Flags & 1) != 0 && task.ReadWord(12) == 13))
+                {
+                    CheckSeiferOpeningUpload(battle, game.ReadNativeEffect326Resources(), textureOffset);
+                    checkedOpening = true;
+                }
             }
             retired = entered && (firstTurn || deathCallbacks.Count != 0) && Completed(battle, eventStart, seifer.Id) &&
                 battle.ActiveAction is null && !process.HasActiveAction;
@@ -657,6 +665,9 @@ public sealed class AuthoredRosterBattleHostTests
         Assert.True(retired, $"Seifer turn {seifer.AiTurnCount}: {string.Join(", ", trace)}");
         if (firstTurn)
         {
+            Assert.True(checkedOpening);
+            ImmutableArray<byte> sharedTexture = game.ReadNativeCommonEffectTexture().Data;
+            AssertUploadedTim(process.Memory, textureOffset, sharedTexture);
             Assert.True(seifer.IsAlive);
         }
         else
@@ -665,6 +676,34 @@ public sealed class AuthoredRosterBattleHostTests
             Assert.Single(battle.EnemyDefeats, defeat => defeat.AllocationId == seifer.Id);
         }
         return (contacts!, battle.Capture().Random!.Indexes.ToArray(), seifer.CurrentHp, seifer.NativeStatus0);
+    }
+
+    private static void CheckSeiferOpeningUpload(BattleSession battle, NativeBattleEffect326Resources resources, int textureOffset)
+    {
+        BattleSession continuation = battle.ForkForContinuation();
+        BattlePresentationProcess process = continuation.Presentation!;
+        ImmutableArray<byte> tim = resources.File(737).Data;
+        Assert.Equal(tim.AsSpan(), process.Memory.Arena!.Read(textureOffset, tim.Length));
+        continuation.Tick();
+        NativeBattleEffectMemory memory = process.Memory;
+        Assert.Equal(resources.MainModel.Bytes.AsSpan(), memory.Arena!.Read(0, resources.MainModel.Bytes.Length));
+        AssertUploadedTim(memory, textureOffset, tim);
+    }
+
+    private static void AssertUploadedTim(NativeBattleEffectMemory memory, int offset, ImmutableArray<byte> tim)
+    {
+        Assert.Equal(tim.AsSpan(), memory.Arena!.Read(offset, tim.Length));
+        NativeBattleEffectTextureDrain expected = NativeBattleEffectTextureState.FromColdProcess().EnqueueTim505E30(new("expected", tim)).State.Drain505D20();
+        Assert.Equal(2, expected.Uploads.Length);
+        foreach (NativeBattleEffectVramUpload upload in expected.Uploads)
+        {
+            byte[] row = new byte[upload.Width * 2];
+            for (int y = 0; y < upload.Height; y++)
+            {
+                memory.Textures!.ReadVramInto(2 * ((upload.Y + y) * 1024 + upload.X), row);
+                Assert.Equal(upload.Bytes.AsSpan(y * row.Length, row.Length), row);
+            }
+        }
     }
 
     [Theory]
