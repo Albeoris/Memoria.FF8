@@ -63,6 +63,32 @@ public sealed partial class NativeBattlePandemona291EntryTests
     }
 
     [Theory]
+    [InlineData(NativeFieldRuntimeProfile.FF8EnExecutableHash, 1236, 0x151D4, 0x71D4)]
+    [InlineData(NativeFieldRuntimeProfile.RemasteredEnImageHash, 2555, 0xA0000, 0x80000)]
+    public void BodyProjectionPreservesBothPacketBanksSelectedByTheMaster(string imageHash, int vertexCount, int firstBank, int secondBank)
+    {
+        var fixture = BodyRenderFixture(vertexCount, imageHash);
+        NativeBattlePandemona291Frame frame = fixture.Frame;
+        NativeBattleCameraProjection projection = new(BodyIdentity, 100, 160, 100);
+        NativeBattleSummonColors colors = new(0, 0, 1f / 4096f, 4503601774854144d);
+        byte[] packet = Enumerable.Repeat((byte)0xA5, 32).ToArray();
+        List<int> banks = [];
+        for (int index = 0; index < 2; index++)
+        {
+            frame = NativeBattlePandemona291Controller.Advance6ED350(frame, (_, _) => { });
+            int offset = checked((int)(frame.Memory.Pandemona291!.PacketCursor25562DC!.Value - NativeBattleEffectNodeMemory.ArenaAddress));
+            banks.Add(offset);
+            NativeBattleEffectArena arena = frame.Memory.Arena!.Write(offset, packet);
+            NativeBattlePandemona291BodyBounds bounds = NativeBattlePandemona291BodyDrawing.Prepare6F0AE0(frame with { Memory = frame.Memory with { Arena = arena } }, fixture.Address, 8192);
+            NativeBattlePandemona291Frame composed = NativeBattlePandemona291BodyDrawing.Compose5095B0(bounds, BodyIdentity);
+            NativeBattlePandemona291BodyDraw drawn = NativeBattlePandemona291BodyDrawing.Render5099D0(composed, fixture.Address, projection, colors);
+            Assert.Equal(packet, drawn.Frame.Memory.Arena!.Read(offset, packet.Length));
+            frame = NativeBattlePandemona291BodyDrawing.Restore508C90(drawn.Frame, bounds.SkeletonOffset, bounds.BoneCount);
+        }
+        Assert.Equal(new[] { firstBank, secondBank }, banks);
+    }
+
+    [Theory]
     [InlineData(100)]
     [InlineData(107)]
     public void Rising_draws_trails_then_body_before_camera_and_stream_playback(int age)
@@ -103,10 +129,12 @@ public sealed partial class NativeBattlePandemona291EntryTests
 
     private static NativeBattleActionMatrix BodyIdentity => new([4096, 0, 0, 0, 4096, 0, 0, 0, 4096], 0, 0, 0, 4096);
 
-    private static (NativeBattlePandemona291Frame Frame, uint Address) BodyRenderFixture()
+    private static (NativeBattlePandemona291Frame Frame, uint Address) BodyRenderFixture(int vertexCount = 3, string imageHash = NativeFieldRuntimeProfile.FF8EnExecutableHash)
     {
         var fixture = Fixture();
-        NativeBattlePandemona291Frame frame = NativeBattlePandemona291Entry.Initialize6ED250(fixture.Frame, fixture.Resources, fixture.Packets, ReadModel);
+        NativeBattlePandemona291Resources resources = fixture.Resources with { Vibration = new(imageHash, [0], [0, 0, 0, 0]) };
+        NativeBattleOriginalEffectState effect = fixture.Frame.Effect with { Binding = fixture.Frame.Effect.Binding with { Pandemona291Resources = resources } };
+        NativeBattlePandemona291Frame frame = NativeBattlePandemona291Entry.Initialize6ED250(fixture.Frame with { Effect = effect }, resources, fixture.Packets, ReadModel);
         uint address = 0x20DFAB8u + 0x21A4;
         int model = 0x21A4 + 0x154;
         NativeBattleEffectArena arena = frame.Memory.Arena!.Write(model + 0x64, BitConverter.GetBytes(address + 0x41C));
@@ -116,21 +144,22 @@ public sealed partial class NativeBattlePandemona291EntryTests
         arena = NativeBattleArenaPose.WriteMatrix(arena, 0x40020, BodyIdentity, false);
         arena = NativeBattleArenaPose.WriteMatrix(arena, model + 0x40, BodyIdentity with { Z = 1000 }, false);
         arena = arena.Write(model + 0x28, BitConverter.GetBytes(0x808080u)).Write(model + 0x2C, BitConverter.GetBytes(0x32808080u)).Write(model + 0x7C, BitConverter.GetBytes(1u));
-        byte[] geometry = new byte[60];
+        int faces = (14 + vertexCount * 6 + 3) & ~3;
+        byte[] geometry = new byte[faces + 28];
         BinaryPrimitives.WriteInt32LittleEndian(geometry, 1);
         BinaryPrimitives.WriteInt32LittleEndian(geometry.AsSpan(4), 8);
         BinaryPrimitives.WriteUInt16LittleEndian(geometry.AsSpan(8), 1);
-        BinaryPrimitives.WriteUInt16LittleEndian(geometry.AsSpan(12), 3);
+        BinaryPrimitives.WriteUInt16LittleEndian(geometry.AsSpan(12), checked((ushort)vertexCount));
         NativeBattleVector[] vertices = [new(-100, -100, 0), new(100, -100, 0), new(-100, 100, 0)];
         for (int index = 0; index < vertices.Length; index++)
         {
             BinaryPrimitives.WriteInt16LittleEndian(geometry.AsSpan(14 + index * 6), vertices[index].X);
             BinaryPrimitives.WriteInt16LittleEndian(geometry.AsSpan(16 + index * 6), vertices[index].Y);
         }
-        BinaryPrimitives.WriteUInt16LittleEndian(geometry.AsSpan(32), 1);
-        BinaryPrimitives.WriteUInt16LittleEndian(geometry.AsSpan(44), 0x8000);
-        BinaryPrimitives.WriteUInt16LittleEndian(geometry.AsSpan(46), 1);
-        BinaryPrimitives.WriteUInt16LittleEndian(geometry.AsSpan(48), 2);
+        BinaryPrimitives.WriteUInt16LittleEndian(geometry.AsSpan(faces), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(geometry.AsSpan(faces + 12), 0x8000);
+        BinaryPrimitives.WriteUInt16LittleEndian(geometry.AsSpan(faces + 14), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(geometry.AsSpan(faces + 16), 2);
         arena = arena.Write(0x41000, geometry).MarkUnknown(0x31D4, 48);
         return (frame with { Memory = frame.Memory with { Arena = arena } }, address);
     }

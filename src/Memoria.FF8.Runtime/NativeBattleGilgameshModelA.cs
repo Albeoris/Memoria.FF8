@@ -9,12 +9,12 @@ public sealed record NativeBattleGilgameshModelAStep(NativeBattleGilgameshModelM
 /// <summary>595EE0's modelA controller and596010/5960A0's separate saturated world-short skinning before radial view projection.</summary>
 public static class NativeBattleGilgameshModelA
 {
-    public static NativeBattleGilgameshModelAStep Step595EE0(NativeBattleGilgameshModelMemory modelMemory, NativeBattleEffectArena arena, NativeBattleModulePoolTask task, NativeBattleEffectOwnedModelResource resource, NativeBattleActionMatrix worldView, NativeBattleCameraProjection projection, NativeBattleScriptedGraphicsMemory? registers, uint graphicsFlags)
+    public static NativeBattleGilgameshModelAStep Step595EE0(NativeBattleGilgameshModelMemory modelMemory, NativeBattleEffectArena arena, NativeBattleModulePoolTask task, NativeBattleEffectOwnedModelResource resource, NativeBattleActionMatrix worldView, NativeBattleCameraProjection projection, NativeBattleScriptedGraphicsMemory? registers, uint graphicsFlags, NativeBattleGilgameshWorkspaceLayout workspace = default)
     {
-        return Step595EE0WithPresentation(modelMemory, arena, task, resource, worldView, projection, registers, graphicsFlags, null);
+        return Step595EE0WithPresentation(modelMemory, arena, task, resource, worldView, projection, registers, graphicsFlags, null, workspace);
     }
 
-    public static NativeBattleGilgameshModelAStep Step595EE0WithPresentation(NativeBattleGilgameshModelMemory modelMemory, NativeBattleEffectArena arena, NativeBattleModulePoolTask task, NativeBattleEffectOwnedModelResource resource, NativeBattleActionMatrix worldView, NativeBattleCameraProjection projection, NativeBattleScriptedGraphicsMemory? registers, uint graphicsFlags, NativeBattlePilotVisualIdentity? pilotIdentity = null)
+    public static NativeBattleGilgameshModelAStep Step595EE0WithPresentation(NativeBattleGilgameshModelMemory modelMemory, NativeBattleEffectArena arena, NativeBattleModulePoolTask task, NativeBattleEffectOwnedModelResource resource, NativeBattleActionMatrix worldView, NativeBattleCameraProjection projection, NativeBattleScriptedGraphicsMemory? registers, uint graphicsFlags, NativeBattlePilotVisualIdentity? pilotIdentity = null, NativeBattleGilgameshWorkspaceLayout workspace = default)
     {
         if (task.PayloadLength != 24)
         {
@@ -53,9 +53,9 @@ public static class NativeBattleGilgameshModelA
                 {
                     BinaryPrimitives.WriteUInt32LittleEndian(labels.AsSpan(offset), 0x40004000);
                 }
-                arena = arena.Write(0x22000, labels);
+                arena = arena.Write(workspace.Stream749Offset, labels);
             }
-            NativeBattleGilgameshModelADraw drawn = Draw596010WithPresentation(model, resource, arena, worldView, projection, registers, counter - 25, pilotIdentity);
+            NativeBattleGilgameshModelADraw drawn = Draw596010WithPresentation(model, resource, arena, worldView, projection, registers, counter - 25, pilotIdentity, workspace);
             model = drawn.State;
             arena = drawn.Arena;
             packets = drawn.Packets;
@@ -77,12 +77,12 @@ public static class NativeBattleGilgameshModelA
         return new(modelMemory, arena, task, packets, labelEnd, unchecked((short)task.ReadWord(12)) >= 60 ? 2 : 0);
     }
 
-    public static NativeBattleGilgameshModelADraw Draw596010(NativeBattleCactuarRawModelState state, NativeBattleEffectOwnedModelResource resource, NativeBattleEffectArena arena, NativeBattleActionMatrix worldView, NativeBattleCameraProjection projection, NativeBattleScriptedGraphicsMemory? registers, int relativePhase)
+    public static NativeBattleGilgameshModelADraw Draw596010(NativeBattleCactuarRawModelState state, NativeBattleEffectOwnedModelResource resource, NativeBattleEffectArena arena, NativeBattleActionMatrix worldView, NativeBattleCameraProjection projection, NativeBattleScriptedGraphicsMemory? registers, int relativePhase, NativeBattleGilgameshWorkspaceLayout workspace = default)
     {
-        return Draw596010WithPresentation(state, resource, arena, worldView, projection, registers, relativePhase, null);
+        return Draw596010WithPresentation(state, resource, arena, worldView, projection, registers, relativePhase, null, workspace);
     }
 
-    public static NativeBattleGilgameshModelADraw Draw596010WithPresentation(NativeBattleCactuarRawModelState state, NativeBattleEffectOwnedModelResource resource, NativeBattleEffectArena arena, NativeBattleActionMatrix worldView, NativeBattleCameraProjection projection, NativeBattleScriptedGraphicsMemory? registers, int relativePhase, NativeBattlePilotVisualIdentity? pilotIdentity = null)
+    public static NativeBattleGilgameshModelADraw Draw596010WithPresentation(NativeBattleCactuarRawModelState state, NativeBattleEffectOwnedModelResource resource, NativeBattleEffectArena arena, NativeBattleActionMatrix worldView, NativeBattleCameraProjection projection, NativeBattleScriptedGraphicsMemory? registers, int relativePhase, NativeBattlePilotVisualIdentity? pilotIdentity = null, NativeBattleGilgameshWorkspaceLayout workspace = default)
     {
         RequireModelA(resource);
         NativeBattleCactuarRawModel.Validate(state, resource, new(0x21FF4B8, 4));
@@ -92,7 +92,7 @@ public static class NativeBattleGilgameshModelA
         ImmutableArray<NativeBattleActionMatrix> bones = NativeBattlePoseMatrices.ComposeCurrentPose(resource.PoseSource, pose, local);
         if ((unchecked((uint)Int(bytes, 0x7C)) & 1) == 0)
         {
-            return new(state, arena, new([], 0), 0x22000);
+            return new(state, arena, new([], 0), workspace.Stream749Offset);
         }
         if (bytes[7] != 0)
         {
@@ -102,10 +102,10 @@ public static class NativeBattleGilgameshModelA
         arena = SkinWorld5960A0(mesh, bones, arena, 0x31800);
         if (relativePhase == 0)
         {
-            NativeBattleGilgameshModelALabels labels = NativeBattleGilgameshModelAPackets.SetupLabels5964B0(mesh, arena, 0x31800, 0x22000);
+            NativeBattleGilgameshModelALabels labels = NativeBattleGilgameshModelAPackets.SetupLabels5964B0(mesh, arena, 0x31800, workspace.Stream749Offset);
             return new(state, labels.Arena, new([], 0), labels.LabelEndOffset);
         }
-        NativeBattleGilgameshModelAReveal reveal = NativeBattleGilgameshModelAPackets.Emit596220WithPresentation(mesh, arena, 0x31800, 0x22000, relativePhase, worldView, projection, unchecked((uint)Int(bytes, 0x28)), registers, NativeBattleGilgameshVisuals.Resource(pilotIdentity, resource, resource.Address, 0x21FF760));
+        NativeBattleGilgameshModelAReveal reveal = NativeBattleGilgameshModelAPackets.Emit596220WithPresentation(mesh, arena, 0x31800, workspace.Stream749Offset, relativePhase, worldView, projection, unchecked((uint)Int(bytes, 0x28)), registers, NativeBattleGilgameshVisuals.Resource(pilotIdentity, resource, resource.Address, 0x21FF760));
         return new(state, arena, reveal.Packets, reveal.LabelEndOffset);
     }
 

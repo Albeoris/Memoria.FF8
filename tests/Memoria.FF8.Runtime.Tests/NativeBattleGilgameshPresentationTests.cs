@@ -181,7 +181,9 @@ public sealed class NativeBattleGilgameshPresentationTests
         BattlePresentationProcess session = (BattlePresentationProcess)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(BattlePresentationProcess));
         typeof(BattlePresentationProcess).GetField("nativeEffectMemory", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(session, memory);
         NativeBattleGraphicsState graphics = new(new BattleActorModels([]), NativeBattleModelBoundary.FromRetainedMemory(null), 0, 1, OriginalEffects()) { OriginalEffect = finished, ModuleEffects = advanced.State, ModuleDraws = advanced.Draws };
-        NativeBattleGraphicsState polled = (NativeBattleGraphicsState)typeof(BattlePresentationProcess).GetMethod("AdvanceNativeOriginalEffect", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(session, [graphics])!;
+        object?[] arguments = [graphics, null];
+        NativeBattleGraphicsState polled = (NativeBattleGraphicsState)typeof(BattlePresentationProcess).GetMethod("AdvanceNativeOriginalEffect", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(session, arguments)!;
+        Assert.Null(arguments[1]);
         Assert.Empty(polled.OriginalEffect!.PresentationPackets);
         Assert.Contains(obsolete, finished.PresentationPackets);
         NativeBattleModulePacketBatch batch = NativeBattleFlashPackets.Emit(draw);

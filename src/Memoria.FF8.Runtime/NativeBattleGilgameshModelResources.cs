@@ -20,7 +20,8 @@ public sealed record NativeBattleGilgameshModelResources([property: JsonRequired
         }
         Model(StreamModel746, 0x20DFAB8, [0x18, 0x478, 0x4E34, 0x77E0], 23, [70]);
         bool remastered = StreamModel751?.Bytes.Length == 0x1620C;
-        Model(StreamModel751, 0x20DFAB8, remastered ? [0x18, 0xD18, 0x14B08, 0x1620C] : [0x18, 0xD18, 0xAE9C, 0xC5A0], 69, [50]);
+        NativeBattleGilgameshWorkspaceLayout workspace = new(remastered);
+        Model(StreamModel751, workspace.Stream751Address, remastered ? [0x18, 0xD18, 0x14B08, 0x1620C] : [0x18, 0xD18, 0xAE9C, 0xC5A0], 69, [50]);
         if (Stream749Models.IsDefault || Stream749Models.Length != 5 || StaticModels.IsDefault || StaticModels.Length != 4)
         {
             throw new InvalidDataException("Native Gilgamesh requires all five streamed submodels and four selected static models.");
@@ -28,7 +29,7 @@ public sealed record NativeBattleGilgameshModelResources([property: JsonRequired
         int[] offsets = [0, 6044, 12284, 18524, 24764];
         for (int index = 0; index < Stream749Models.Length; index++)
         {
-            uint address = checked(0x2101AB8u + (uint)offsets[index]);
+            uint address = checked(workspace.Stream749Address + (uint)offsets[index]);
             if (index == 0)
             {
                 Model(Stream749Models[0], address, remastered ? [0x18, 0x791C, 0x1648, 0x179C] : [0x18, 0xB8, 0x1648, 0x179C], 3, [60], skeletonEnd: 0xB8, fileEnd: remastered ? 0xAD64 : 0x179C);

@@ -29,6 +29,7 @@ public sealed record NativeBattleGilgameshDirectorOperation(NativeBattleGilgames
 public sealed record NativeBattleGilgameshDirectorInputs(uint GraphicsFlags, Action PublishWorldView, Func<int> Pending508500, Action<NativeBattleGilgameshDirectorOperation> Execute)
 {
     public ushort Effect { get; init; } = 330;
+    public NativeBattleGilgameshWorkspaceLayout Workspace { get; init; }
     public bool CapturePresentation { get; init; }
 }
 public sealed record NativeBattleGilgameshDirectorStep(NativeBattleModulePoolTask Task, int Result);
@@ -118,7 +119,7 @@ public static class NativeBattleGilgameshDirector
                 break;
             case 136:
                 Upload(0x8000);
-                File(749, 0x22000);
+                File(749, inputs.Workspace.Stream749Offset);
                 break;
             case 151:
                 File(750, 0, true);
@@ -131,7 +132,7 @@ public static class NativeBattleGilgameshDirector
             case 181:
                 Sound(0xCD0380);
                 Volume();
-                File(751, 0);
+                File(751, inputs.Workspace.Stream751Offset);
                 Particle(0x596800);
                 Child(0x596710);
                 Emit(NativeBattleGilgameshDirectorService.FadeTask, 1, 92);

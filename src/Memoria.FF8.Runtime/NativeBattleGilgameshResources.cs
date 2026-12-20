@@ -4,11 +4,23 @@ using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
 
+public readonly record struct NativeBattleGilgameshWorkspaceLayout(bool Remastered)
+{
+    // The opening model's reveal labels occupy the bank later reused by file 749.
+    public int Stream749Offset => Remastered ? 0x80000 : 0x22000;
+    public int Stream751Offset => Remastered ? 0x60000 : 0;
+    public uint Stream749Address => NativeBattleEffectNodeMemory.ArenaAddress + (uint)Stream749Offset;
+    public uint Stream751Address => NativeBattleEffectNodeMemory.ArenaAddress + (uint)Stream751Offset;
+}
+
 /// <summary>The complete external files selected by the Gilgamesh attack, independent of their live stream destinations.</summary>
 public sealed record NativeBattleGilgameshResources([property: JsonRequired] ImmutableArray<NativeBattleArchiveFile> Files)
 {
     public ushort Effect { get; init; } = 330;
     public string? SourceHash { get; init; }
+
+    [JsonIgnore]
+    public NativeBattleGilgameshWorkspaceLayout Workspace => new(SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash);
 
     public static ImmutableArray<ushort> FileIds { get; } = [745, 746, 747, 748, 749, 750, 751, 752, 753, 755, 757];
 
@@ -23,7 +35,7 @@ public sealed record NativeBattleGilgameshResources([property: JsonRequired] Imm
         ImmutableArray<ushort> ids = FileIdsForEffect(Effect);
         NativeBattleGilgameshProfile profile = NativeBattleGilgameshProfile.ForEffect(Effect);
         string[] names = ["mag326_a.dat", "mag326_b.dat", "mag326_c.dat", "mag326_d.dat", "mag326_e.dat", "mag326_f.dat", "mag326_g.dat", "mag326_h.dat", "mag326_k.dat", "mag328_i.dat"];
-        bool remastered = SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash;
+        bool remastered = Workspace.Remastered;
         if (SourceHash is not null && !NativeFieldRuntimeProfile.IsSupportedImage(SourceHash))
         {
             throw new InvalidDataException("Native Gilgamesh archive files require an authenticated source image.");

@@ -142,7 +142,7 @@ public static partial class NativeBattleGilgameshController
             switch (task.Callback)
             {
                 case 0x592300:
-                    NativeBattleGilgameshDirectorStep director = NativeBattleGilgameshDirector.Advance592300(task, new(inputs.GraphicsFlags, () => SetShared(Shared with { WorldView = NativeBattleGfMatrices.Compose56C2F0(Projection.View ?? throw new NotSupportedException("Native Gilgamesh requires its current camera view."), World) }), inputs.Pending508500, operation => Director(inputs.CapturePresentation && operation.Service == NativeBattleGilgameshDirectorService.QueueColor ? operation with { PresentationSource = new(address, task.Callback) } : operation)) { Effect = Frame.Effect.Binding.Effect, CapturePresentation = inputs.CapturePresentation });
+                    NativeBattleGilgameshDirectorStep director = NativeBattleGilgameshDirector.Advance592300(task, new(inputs.GraphicsFlags, () => SetShared(Shared with { WorldView = NativeBattleGfMatrices.Compose56C2F0(Projection.View ?? throw new NotSupportedException("Native Gilgamesh requires its current camera view."), World) }), inputs.Pending508500, operation => Director(inputs.CapturePresentation && operation.Service == NativeBattleGilgameshDirectorService.QueueColor ? operation with { PresentationSource = new(address, task.Callback) } : operation)) { Effect = Frame.Effect.Binding.Effect, Workspace = resources.Files.Workspace, CapturePresentation = inputs.CapturePresentation });
                     Write(address, director.Task);
                     return director.Result;
                 case 0x63E9C0:
@@ -318,7 +318,7 @@ public static partial class NativeBattleGilgameshController
                     return swords.Result;
                 case 0x595EE0:
                     NativeBattleCameraProjection modelAProjection = Projection;
-                    NativeBattleGilgameshModelAStep modelA = NativeBattleGilgameshModelA.Step595EE0WithPresentation(Shared.Models, Arena, task, resources.Models.StreamModel746, WorldView, modelAProjection, Frame.Memory.ScriptedGraphics, inputs.GraphicsFlags, WorldIdentity(modelAProjection));
+                    NativeBattleGilgameshModelAStep modelA = NativeBattleGilgameshModelA.Step595EE0WithPresentation(Shared.Models, Arena, task, resources.Models.StreamModel746, WorldView, modelAProjection, Frame.Memory.ScriptedGraphics, inputs.GraphicsFlags, WorldIdentity(modelAProjection), resources.Files.Workspace);
                     Frame = Frame with { Memory = Frame.Memory with { Arena = modelA.Arena, Gilgamesh = Shared with { Models = modelA.ModelMemory } } };
                     Write(address, modelA.UpdatedTask);
                     Emit(new NativeBattleGilgameshPackets(modelA.Packets));

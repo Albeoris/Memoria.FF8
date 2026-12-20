@@ -33,5 +33,14 @@ public sealed class NativeBattlePandemona291ResourcesTests
             Assert.NotEmpty(file.Name);
             Assert.NotEmpty(file.Data);
         });
+        bool remastered = game.Resources.Source.Edition == GameDataEdition.Remastered;
+        Assert.Equal(remastered, resources.UsesRemasteredWorkspace);
+        NativeBattleEffectFileAsset model = resources.Files.Single(file => file.FileId == 722);
+        Assert.Equal(remastered ? 0x1DD3C : 0x12B48, model.Data.Length);
+        int skeleton = NativeBattleDatDirectory.Section(model.Data.AsSpan(), 0);
+        int geometry = NativeBattleDatDirectory.Section(model.Data.AsSpan(), 1);
+        int animations = NativeBattleDatDirectory.Section(model.Data.AsSpan(), 2);
+        NativeBattleRawMesh mesh = Assert.Single(NativeBattleRawGeometryReader.Read(model.Data.AsSpan().Slice(geometry, animations - geometry).ToArray(), model.Data[skeleton]));
+        Assert.Equal(remastered ? 2555 : 1236, mesh.Vertices.Length);
     }
 }

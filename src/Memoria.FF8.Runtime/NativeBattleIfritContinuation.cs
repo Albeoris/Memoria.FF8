@@ -55,7 +55,7 @@ public static class NativeBattleIfritContinuation
         [0x19B6] = 0x0039
     };
 
-    public static NativeBattleWaterExecutionFrame Initialize(NativeBattleWaterExecutionFrame frame, NativeBattleWaterInitializationResource resource0, NativeBattleWaterInitializationResource resource1, uint magicTextureBufferAddress, NativeBattleCinematicModelServices modelServices, Func<NativeBattleWaterExecutionFrame, int, NativeBattleWaterExecutionFrame> initializeResourceInstruction)
+    public static NativeBattleWaterExecutionFrame Initialize(NativeBattleWaterExecutionFrame frame, NativeBattleWaterInitializationResource resource0, NativeBattleWaterInitializationResource resource1, uint magicTextureBufferAddress, bool doubleWorkOffsets, NativeBattleCinematicModelServices modelServices, Func<NativeBattleWaterExecutionFrame, int, NativeBattleWaterExecutionFrame> initializeResourceInstruction)
     {
         ArgumentNullException.ThrowIfNull(initializeResourceInstruction);
         foreach (int offset in ResourceInitializationInstructions.Keys)
@@ -63,7 +63,7 @@ public static class NativeBattleIfritContinuation
             RequireResourceInstruction(offset);
         }
         NativeCrtRandomState random = frame.Random;
-        frame = InitializeSceneDependencies(frame, resource0, resource1, magicTextureBufferAddress);
+        frame = InitializeSceneDependencies(frame, resource0, resource1, magicTextureBufferAddress, doubleWorkOffsets);
         NativeBattleWaterSlotBank bank = NativeBattleWaterInstructionDispatcher.CurrentBank(frame, resource1.Length);
         Select(0);
         foreach (int offset in new[] { 0x112, 0x114, 0x118 })
@@ -163,7 +163,7 @@ public static class NativeBattleIfritContinuation
         ushort ReadWord(int offset) => BinaryPrimitives.ReadUInt16LittleEndian(frame.Arena.Read(resource0.ArenaOffset + offset, 2));
     }
 
-    public static NativeBattleWaterExecutionFrame InitializeSceneDependencies(NativeBattleWaterExecutionFrame frame, NativeBattleWaterInitializationResource resource0, NativeBattleWaterInitializationResource resource1, uint magicTextureBufferAddress)
+    public static NativeBattleWaterExecutionFrame InitializeSceneDependencies(NativeBattleWaterExecutionFrame frame, NativeBattleWaterInitializationResource resource0, NativeBattleWaterInitializationResource resource1, uint magicTextureBufferAddress, bool doubleWorkOffsets)
     {
         NativeBattleWaterScriptProgram program = new(resource0.ArenaOffset, resource0.Length, resource0.Address);
         uint header = CoreDword(frame, 0x279744C);
@@ -172,7 +172,7 @@ public static class NativeBattleIfritContinuation
         {
             frame = WriteCoreDword(frame, 0x2797450, checked(resource0.Address + (uint)offset));
             frame = frame.WriteTemporaryWord(0x14A, ReadWord(offset));
-            frame = NativeBattleWaterWorkCommands.Execute(frame, program, magicTextureBufferAddress);
+            frame = NativeBattleWaterWorkCommands.Execute(frame, program, magicTextureBufferAddress, doubleWorkOffsets);
         }
         NativeBattleWaterSlotBank bank = NativeBattleWaterInstructionDispatcher.CurrentBank(frame, resource1.Length);
         frame = WriteCoreDword(frame, 0x2797450, checked(resource0.Address + 0x10E));
