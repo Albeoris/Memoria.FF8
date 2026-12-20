@@ -319,18 +319,31 @@ internal sealed partial class EditorWindow
     {
         EnsureVisualEdit();
         FieldScriptActorEvent[] kinds = Enum.GetValues<FieldScriptActorEvent>();
-        ComboBox entry = new() { ItemsSource = kinds.Select(kind => kind switch { FieldScriptActorEvent.Initialize => T("On entry", "При входе"), FieldScriptActorEvent.Update => T("Update", "Во время посещения"), FieldScriptActorEvent.Talk => T("Talk", "При разговоре"), _ => T("Contact", "При контакте") }).Prepend(T("Named request", "Именованный запрос")).ToArray(), SelectedIndex = trigger is { } target ? Array.IndexOf(kinds, target) + 1 : 0, IsEnabled = original is null && trigger is null };
-        TextBox name = new() { Text = original?.Name ?? trigger?.ToString().ToLowerInvariant() ?? "", IsReadOnly = original is not null };
-        CheckBox subroutine = new() { Content = T("Shared subroutine (runs for caller)", "Общий обработчик в контексте вызывающего актёра"), IsChecked = original?.Subroutine ?? false };
+        ComboBox entry = new() { Name = "NpcTrigger", ItemsSource = kinds.Select(kind => kind switch { FieldScriptActorEvent.Initialize => T("On entry", "При входе"), FieldScriptActorEvent.Update => T("Update", "Во время посещения"), FieldScriptActorEvent.Talk => T("Talk", "При разговоре"), _ => T("Contact", "При контакте") }).Prepend(T("Named request", "Именованный запрос")).ToArray(), SelectedIndex = trigger is { } target ? Array.IndexOf(kinds, target) + 1 : 0, IsEnabled = original is null && trigger is null };
+        TextBox name = new() { Name = "NpcHandlerName", Text = original?.Name ?? trigger?.ToString().ToLowerInvariant() ?? "", IsReadOnly = original is not null };
+        CheckBox subroutine = new() { Name = "NpcSubroutine", Content = T("Shared subroutine (runs for caller)", "Общий обработчик в контексте вызывающего актёра"), IsChecked = original?.Subroutine ?? false };
+        TextBlock restriction = Copy(T("Only a named request can run for its caller. Events run for this NPC.", "Только именованный запрос может выполняться от лица вызывающего актёра. События выполняет сам NPC."));
+        entry.SelectionChanged += (_, _) => RefreshSubroutine();
+        RefreshSubroutine();
         TextBox body = ActionTextEditor(original is null ? "" : EditorSceneActions.Format(original.Actions, original.AuthoringSource));
         body.Name = "NpcHandlerActions";
         FocusDialogueUse(body, focus);
         TextBlock failure = Copy("");
-        StackPanel form = EditorDialogs.FormColumn(Labeled(T("Trigger", "Вход"), entry), Labeled(T("Handler name", "Имя обработчика"), name), subroutine, BuildActionPalette(selected, body), body, failure);
+        StackPanel form = EditorDialogs.FormColumn(Labeled(T("Trigger", "Вход"), entry), Labeled(T("Handler name", "Имя обработчика"), name), subroutine, restriction, BuildActionPalette(selected, body), body, failure);
         form.Children.Add(new Expander { Header = T("Scene command reference", "Справочник команд сцены"), Content = Copy(EditorSceneActions.Reference) });
         if (await selected.EditFormAsync(() => EditorDialogs.FormAsync(this, text, T("NPC scene", "Сцена NPC"), form, Commit)))
         {
             await DraftChangedAsync();
+        }
+
+        void RefreshSubroutine()
+        {
+            subroutine.IsEnabled = entry.SelectedIndex == 0;
+            restriction.IsVisible = !subroutine.IsEnabled;
+            if (!subroutine.IsEnabled)
+            {
+                subroutine.IsChecked = false;
+            }
         }
 
         bool Commit()
@@ -344,7 +357,7 @@ internal sealed partial class EditorWindow
                     throw new InvalidDataException("Choose a distinct stable handler name and entry.");
                 }
                 string source = body.Text ?? "";
-                selected.SetNpcHandler(npc.Name, new() { Name = stable, Event = eventKind, Subroutine = eventKind is null && subroutine.IsChecked == true, Actions = EditorSceneActions.Parse(source), AuthoringSource = source });
+                selected.SetNpcHandler(npc.Name, new() { Name = stable, Event = eventKind, Subroutine = subroutine.IsChecked == true, Actions = EditorSceneActions.Parse(source), AuthoringSource = source });
                 return true;
             }
             catch (Exception exception) when (exception is InvalidDataException or ArgumentException or NotSupportedException)

@@ -80,9 +80,8 @@ internal sealed partial class EditorWindow
         }
         FormationOption[] formations = await Task.Run(() => ReadFormations(directory, game), lifetime.Token);
         TextBox filter = new() { Name = "FormationSearch", Watermark = T("Enemy names, #model or formation number", "Имена врагов, #модель или номер формации") };
-        ListBox encounters = new() { Name = "Formation", Height = 122 };
-        filter.TextChanged += (_, _) => Search();
-        Search();
+        ListBox encounters = new() { Name = "Formation", Height = 122, ItemsSource = formations, SelectedIndex = 0 };
+        filter.TextChanging += (_, _) => Search();
         TextBox flags = IntegerBox(0);
         flags.Name = "BattleFlags";
         TextBlock escapeHint = Copy("");
@@ -117,10 +116,10 @@ internal sealed partial class EditorWindow
         {
             string query = filter.Text?.Trim() ?? "";
             string[] words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            encounters.ItemsSource = int.TryParse(query, NumberStyles.None, CultureInfo.InvariantCulture, out int id)
+            FormationOption[] matches = int.TryParse(query, NumberStyles.None, CultureInfo.InvariantCulture, out int id)
                 ? formations.Where(option => option.Id == id).ToArray()
                 : formations.Where(option => words.All(word => option.Composition.Contains(word, StringComparison.OrdinalIgnoreCase))).ToArray();
-            encounters.SelectedIndex = 0;
+            EditorSelection.ShowMatches(encounters, matches, (encounters.SelectedItem as FormationOption)?.Id, option => option.Id);
         }
 
         string Compose()
@@ -139,7 +138,9 @@ internal sealed partial class EditorWindow
         IReadOnlyList<string> names = SourceCardNames();
         ComboBox card = new() { Name = "RewardCard", ItemsSource = Enumerable.Range(0, NativeCardInventory.CardCount).Select(id => $"{id} · {names.ElementAtOrDefault(id)}").ToArray(), SelectedIndex = 0 };
         CheckBox once = new() { Name = "RewardOnce", Content = T("Give only once", "Выдать один раз") };
-        TextBox key = new() { Name = "RewardFlag" };
+        TextBox key = new() { Name = "RewardFlag", Text = $"card{card.SelectedIndex}Received" };
+        bool useSuggestion = true;
+        key.TextChanging += (_, _) => useSuggestion = false;
         EditorQuest[] package = VariableDocuments(selected);
         TextBlock preview = Copy("", Accent);
         preview.Name = "RewardFlagPreview";
@@ -157,10 +158,13 @@ internal sealed partial class EditorWindow
         card.SelectionChanged += (_, _) =>
         {
             confirm.IsChecked = false;
-            key.Text = $"card{card.SelectedIndex}Received";
+            if (useSuggestion && card.SelectedIndex >= 0)
+            {
+                key.Text = $"card{card.SelectedIndex}Received";
+                useSuggestion = true;
+            }
         };
         key.TextChanged += (_, _) => ReviewFlag();
-        key.Text = $"card{card.SelectedIndex}Received";
         TextBox success = ActionTextEditor("");
         success.Name = "RewardSuccess";
         TextBox failure = ActionTextEditor("");

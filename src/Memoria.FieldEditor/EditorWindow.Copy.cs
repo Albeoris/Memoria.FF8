@@ -25,7 +25,7 @@ internal sealed partial class EditorWindow
         }
         EditorDocument[] open = documents.Values.ToArray();
         (EditorMod copy, int saved) = await Task.Run(() => EditorDocument.CopyPackage(current, root, open, includeDrafts), lifetime.Token);
-        mod = copy;
+        await ChangePackageAsync(copy, keepDrafts: true);
         RefreshDocument();
         SetStatus(T($"Mod copied to {copy.Directory}. Fields saved from drafts: {saved}.", $"Мод скопирован в {copy.Directory}. Сохранено полей из черновиков: {saved}."));
     }

@@ -89,9 +89,7 @@ internal sealed partial class EditorDocument
 
     public async Task<bool> EditFormAsync(Func<Task<bool>> show)
     {
-        HistoryStep form = new();
-        form.Before.Add(this, Snapshot());
-        forms.Push(form);
+        BeginEdit();
         bool accepted = false;
         try
         {
@@ -100,18 +98,46 @@ internal sealed partial class EditorDocument
         }
         finally
         {
-            forms.Pop();
-            if (!accepted)
+            EndEdit(accepted);
+        }
+    }
+
+    // A failed submission must roll back before the open form can retry.
+    public void ApplyAtomically(Action apply)
+    {
+        BeginEdit();
+        bool accepted = false;
+        try
+        {
+            apply();
+            accepted = true;
+        }
+        finally
+        {
+            EndEdit(accepted);
+        }
+    }
+
+    private void BeginEdit()
+    {
+        HistoryStep form = new();
+        form.Before.Add(this, Snapshot());
+        forms.Push(form);
+    }
+
+    private void EndEdit(bool accepted)
+    {
+        HistoryStep form = forms.Pop();
+        if (!accepted)
+        {
+            foreach ((EditorDocument document, Draft draft) in form.Before)
             {
-                foreach ((EditorDocument document, Draft draft) in form.Before)
-                {
-                    document.Restore(draft);
-                }
+                document.Restore(draft);
             }
-            else if (form.Before.Any(item => !ReferenceEquals(item.Value.Script, item.Key.Patch) || !JsonNode.DeepEquals(item.Value.Presentation, item.Key.Presentation.Snapshot())))
-            {
-                PushUndo(form);
-            }
+        }
+        else if (form.Before.Any(item => !ReferenceEquals(item.Value.Script, item.Key.Patch) || !JsonNode.DeepEquals(item.Value.Presentation, item.Key.Presentation.Snapshot())))
+        {
+            PushUndo(form);
         }
     }
 

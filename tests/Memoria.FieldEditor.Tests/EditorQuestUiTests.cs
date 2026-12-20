@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -154,7 +155,7 @@ public sealed partial class EditorAuthoredRescueTests
         try
         {
             using HeadlessUnitTestSession session = HeadlessUnitTestSession.StartNew(typeof(EditorDesktopTests));
-            await session.Dispatch<bool>(async () =>
+            ExceptionDispatchInfo? failure = await session.Dispatch<ExceptionDispatchInfo?>(async () =>
             {
                 EditorWindow window = new(new(install, engine, "en", null, GraphicsBackend.Auto, null, temp.FullName, "en"), new EditorProfiles(temp.FullName));
                 window.Show();
@@ -171,7 +172,11 @@ public sealed partial class EditorAuthoredRescueTests
                         await SelectFieldFromMenu(window, 226, deadline.Token);
                         await test(window, Member<EditorDocument>(window, "document")!, deadline.Token);
                     }
-                    return true;
+                    return null;
+                }
+                catch (Exception exception)
+                {
+                    return ExceptionDispatchInfo.Capture(exception);
                 }
                 finally
                 {
@@ -182,6 +187,7 @@ public sealed partial class EditorAuthoredRescueTests
                     window.Close();
                 }
             }, deadline.Token);
+            failure?.Throw();
         }
         finally
         {

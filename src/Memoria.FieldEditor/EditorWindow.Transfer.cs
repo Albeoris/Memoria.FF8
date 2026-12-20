@@ -111,7 +111,7 @@ internal sealed partial class EditorWindow
             {
                 if (staging is not null)
                 {
-                    RemoveStaging(staging);
+                    EditorStaging.Remove(staging);
                 }
             }
         }

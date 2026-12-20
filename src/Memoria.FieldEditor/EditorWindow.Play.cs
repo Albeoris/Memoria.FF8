@@ -7,11 +7,8 @@ namespace Memoria.FieldEditor;
 
 internal sealed partial class EditorWindow
 {
-    private const string StagingPrefix = "memoria-field-editor-draft-";
     private readonly Dictionary<int, EditorViewportCamera> fieldCameras = [];
-    private TestStart? lastStart;
-    private string? testBaselineRoot;
-    private TestInputs? approvedInputs;
+    private readonly EditorTestSession testSession = new();
     private bool testStartedFullScreen;
     private SourceView? testSourceView;
     private bool projectionDirty;
@@ -25,9 +22,6 @@ internal sealed partial class EditorWindow
     private (string Package, string Name)? authoredSelection;
     private IReadOnlyList<FieldScriptActor> previewNpcs = [];
     private HashSet<int>? connectedMoveTriangles;
-
-    private sealed record TestStart(int FieldId, EditorTestProfile? Profile, string? SnapshotPath, string? ContentLanguage);
-    private sealed record TestInputs(int FieldId, EditorTestProfile? Profile, IReadOnlySet<EditorDependency> Needs);
 
     private Task PlayAsync() => LaunchTestAsync(repeat: false);
 
@@ -53,13 +47,13 @@ internal sealed partial class EditorWindow
             return;
         }
         EditorDocument selected = document;
-        TestStart? previous = repeat && lastStart?.FieldId == selected.Field.Id ? lastStart : null;
+        EditorTestStart? previous = repeat ? testSession.Repeat(selected.Field.Id) : null;
         EditorTestProfile? profile = previous is null ? ActiveProfile : previous.Profile;
         IReadOnlyList<EditorDependency> dependencies = await Task.Run(() => selected.Field.ExecutionDependencies(selected.HasPayload ? selected.Compile() : null, selected.ActiveEdits.Select(edit => edit.ScriptPointer).ToHashSet()), lifetime.Token);
         while (true)
         {
             IReadOnlyList<EditorDependency> missing = EditorTestProfile.Unspecified(dependencies, profile);
-            bool approved = approvedInputs is { } approval && approval.FieldId == selected.Field.Id && approval.Profile == profile && approval.Needs.IsSupersetOf(missing);
+            bool approved = testSession.Approved(selected.Field.Id, profile, missing);
             if (approved || !missing.Any(dependency => dependency.Source is "memory" or "party"))
             {
                 break;
@@ -94,10 +88,10 @@ internal sealed partial class EditorWindow
                 }
                 return;
             }
-            approvedInputs = new(selected.Field.Id, profile, missing.ToHashSet());
+            testSession.Approve(selected.Field.Id, profile, missing);
             break;
         }
-        TestStart launch = previous ?? await CaptureTestStartAsync(selected.Field.Id, profile, testContentLanguage);
+        EditorTestStart launch = previous ?? await testSession.CaptureAsync(selected.Field.Id, profile, testContentLanguage, lifetime.Token);
         if (!playing)
         {
             testStartedFullScreen = maximizedView;
@@ -112,30 +106,14 @@ internal sealed partial class EditorWindow
             await ReportExactStartAsync(launch, exception);
             return;
         }
-        lastStart = launch;
-        viewport.Focus();
+        if (playing)
+        {
+            testSession.Remember(launch);
+            viewport.Focus();
+        }
     }
 
-    private async Task<TestStart> CaptureTestStartAsync(int field, EditorTestProfile? profile, string? contentLanguage)
-    {
-        if (testBaselineRoot is { } previous)
-        {
-            testBaselineRoot = null;
-            lastStart = null;
-            await Task.Run(() => RemoveStaging(previous), lifetime.Token);
-        }
-        if (profile?.SnapshotPath is not { } snapshot)
-        {
-            return new(field, profile, null, contentLanguage);
-        }
-        string folder = Directory.CreateTempSubdirectory(StagingPrefix).FullName;
-        string copy = Path.Combine(folder, Path.GetFileName(snapshot));
-        testBaselineRoot = folder;
-        await Task.Run(() => File.Copy(snapshot, copy), lifetime.Token);
-        return new(field, profile, copy, contentLanguage);
-    }
-
-    private async Task ReportExactStartAsync(TestStart launch, InvalidDataException failure)
+    private async Task ReportExactStartAsync(EditorTestStart launch, InvalidDataException failure)
     {
         string message = failure.Message + Environment.NewLine + T("You can keep this save and enter the field afresh with its progress.", "Можно сохранить этот снимок и войти в поле заново с его прогрессом.");
         if (await EditorDialogs.ConfirmAsync(this, text, T("Exact continuation", "Точное продолжение"), message, T("Enter field afresh…", "Войти в поле заново…")) && await EditProfileAsync(launch.Profile! with { FreshEntry = true }, clone: true) is { } profile)
@@ -189,7 +167,7 @@ internal sealed partial class EditorWindow
         await StartHostAsync(testPlay: false);
     }
 
-    private async Task StartHostAsync(bool testPlay, TestStart? launch = null)
+    private async Task StartHostAsync(bool testPlay, EditorTestStart? launch = null)
     {
         ShowLoading(T("Closing the previous viewport…", "Закрываем предыдущий игровой кадр…"), 1);
         await StopHostAsync();
@@ -218,7 +196,7 @@ internal sealed partial class EditorWindow
             }
             else if (!testPlay && previewMode.SelectedIndex == 1)
             {
-                stagedRoot = Directory.CreateTempSubdirectory(StagingPrefix).FullName;
+                stagedRoot = EditorStaging.Create();
                 modsDirectory = Directory.CreateDirectory(DraftModsDirectory(stagedRoot)).FullName;
             }
             FieldEditorSaveMode mode = profile?.FreshEntry == true ? FieldEditorSaveMode.FreshFieldEntry : FieldEditorSaveMode.ExactContinuation;
@@ -321,7 +299,7 @@ internal sealed partial class EditorWindow
         {
             _ = item.Compile();
         }
-        string root = Directory.CreateTempSubdirectory(StagingPrefix).FullName;
+        string root = EditorStaging.Create();
         try
         {
             string id = mod?.Id ?? "editor-draft";
@@ -357,24 +335,12 @@ internal sealed partial class EditorWindow
         }
         catch
         {
-            RemoveStaging(root);
+            EditorStaging.Remove(root);
             throw;
         }
     }
 
     private static string DraftModsDirectory(string root) => Path.Combine(root, "Mods");
-
-    private static void RemoveStaging(string path)
-    {
-        string resolved = Path.GetFullPath(path);
-        string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
-        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (string.Equals(Path.GetDirectoryName(resolved), temp, comparison) && Path.GetFileName(resolved).StartsWith(StagingPrefix, StringComparison.Ordinal) && Directory.Exists(resolved))
-        {
-            EditorFile.RequireRegularDirectory(resolved);
-            Directory.Delete(resolved, recursive: true);
-        }
-    }
 
     private async Task StopHostAsync()
     {
@@ -399,7 +365,7 @@ internal sealed partial class EditorWindow
             if (stagedRoot is { } staged)
             {
                 stagedRoot = null;
-                await Task.Run(() => RemoveStaging(staged));
+                await Task.Run(() => EditorStaging.Remove(staged));
             }
         }
     }

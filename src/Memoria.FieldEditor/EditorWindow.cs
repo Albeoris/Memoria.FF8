@@ -364,6 +364,16 @@ internal sealed partial class EditorWindow : Window
             WhenReady(shift ? StopPlayAsync : control ? RepeatPlayAsync : PlayAsync);
             arguments.Handled = true;
         }
+        else if (!playing && showingCode && arguments.Key == Key.F3 && arguments.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+        {
+            WhenReady(() => SearchSourceAsync(shift));
+            arguments.Handled = true;
+        }
+        else if (!playing && showingCode && searchBar.IsVisible && arguments.Key == Key.Escape)
+        {
+            WhenReady(CloseSearchAsync);
+            arguments.Handled = true;
+        }
         else if (arguments.Key == Key.F11)
         {
             WhenReady(ToggleFullScreen);

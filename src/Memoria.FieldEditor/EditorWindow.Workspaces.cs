@@ -23,8 +23,9 @@ internal sealed partial class EditorWindow
     private readonly TextBlock recentFieldHeading = new() { Foreground = Secondary, IsVisible = false };
     private readonly Flyout objectChooser = new();
     private readonly MenuFlyout testProfilesMenu = new();
-    private readonly TextBox codeSearch = new() { MinWidth = 180 };
-    private readonly Flyout codeSearchMenu = new();
+    private readonly TextBox codeSearch = new() { Width = 200 };
+    private readonly TextBlock codeSearchResult = new() { Name = "SourceSearchResult", VerticalAlignment = VerticalAlignment.Center };
+    private Control searchBar = null!;
     private readonly Flyout changesMenu = new();
     private readonly Flyout handlersMenu = new();
     private readonly Dictionary<MenuItem, Func<bool>> menuAvailability = [];
@@ -356,16 +357,24 @@ internal sealed partial class EditorWindow
         Grid textAndLines = new() { ColumnDefinitions = new("49,*"), Background = PanelBackground };
         AddToGrid(textAndLines, new EditorSourceGutter(sourceEditor, Secondary), 0, 0);
         AddToGrid(textAndLines, sourceEditor, 1, 0);
-        codeView.Children.Add(textAndLines);
-        Button next = Action(T("Next", "Далее"), FindNextAsync);
+        codeView.RowDefinitions = new("Auto,*");
+        AddToGrid(codeView, textAndLines, 0, 1);
         codeSearch.Watermark = T("Find in source", "Найти в коде");
-        codeSearchMenu.Content = Row(codeSearch, next);
-        codeSearchMenu.Opened += (_, _) => Dispatcher.UIThread.Post(() => codeSearch.Focus(), DispatcherPriority.Input);
+        Button previous = Action(T("Previous", "Назад"), () => SearchSourceAsync(true));
+        Button next = Action(T("Next", "Далее"), () => SearchSourceAsync(false));
+        ToolTip.SetTip(previous, "Shift+F3");
+        ToolTip.SetTip(next, "F3");
+        searchBar = Row(codeSearch, previous, next, Action(T("Close", "Закрыть"), CloseSearchAsync), codeSearchResult);
+        searchBar.Margin = new Thickness(6);
+        searchBar.IsVisible = false;
+        AddToGrid(codeView, searchBar, 0, 0);
+        codeSearch.TextChanging += (_, _) => codeSearchResult.Text = "";
+        sourceEditor.TextChanging += (_, _) => codeSearchResult.Text = "";
         codeSearch.KeyDown += (_, arguments) =>
         {
-            if (arguments.Key == Key.Enter)
+            if (arguments.Key == Key.Enter && arguments.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
             {
-                WhenReady(FindNextAsync);
+                WhenReady(() => SearchSourceAsync(arguments.KeyModifiers == KeyModifiers.Shift));
                 arguments.Handled = true;
             }
         };
@@ -377,30 +386,41 @@ internal sealed partial class EditorWindow
         {
             await NavigateWorkspaceAsync(EditorWorkspaceMode.Code);
         }
-        Dispatcher.UIThread.Post(() => codeSearchMenu.ShowAt(sourceMode), DispatcherPriority.Background);
+        searchBar.IsVisible = true;
+        codeSearch.Focus();
+        codeSearch.SelectAll();
+    }
+
+    private Task CloseSearchAsync()
+    {
+        searchBar.IsVisible = false;
+        sourceEditor.Focus();
+        return Task.CompletedTask;
     }
 
     private bool CanApplySource() => showingCode && sourceMode.SelectedIndex == 0 && pendingSource is not null && pendingFor == document;
 
-    private Task FindNextAsync()
+    private Task SearchSourceAsync(bool backwards)
     {
-        string value = codeSearch.Text?.Trim() ?? "";
-        string code = sourceEditor.Text ?? "";
-        if (value.Length != 0)
+        string query = codeSearch.Text ?? "";
+        if (query.Length == 0)
         {
-            int hit = code.IndexOf(value, Math.Max(sourceEditor.SelectionStart, sourceEditor.SelectionEnd), StringComparison.OrdinalIgnoreCase);
-            hit = hit < 0 ? code.IndexOf(value, StringComparison.OrdinalIgnoreCase) : hit;
-            if (hit >= 0)
-            {
-                codeSearchMenu.Hide();
-                SelectSourceRange(hit, hit + value.Length);
-                sourceEditor.Focus();
-            }
-            else
-            {
-                SetStatus(T("No matches", "Совпадений нет"));
-            }
+            return ShowCodeSearchAsync();
         }
+        searchBar.IsVisible = true;
+        int from = backwards ? Math.Min(sourceEditor.SelectionStart, sourceEditor.SelectionEnd) : Math.Max(sourceEditor.SelectionStart, sourceEditor.SelectionEnd);
+        if (EditorSourceMatch.Find(sourceEditor.Text ?? "", query, from, backwards) is not { } match)
+        {
+            codeSearchResult.Text = T("No matches", "Совпадений нет");
+            return Task.CompletedTask;
+        }
+        SelectSourceRange(match.Offset, match.Offset + query.Length);
+        string label = $"{match.Number} / {match.Count}";
+        if (match.Wrapped)
+        {
+            label += backwards ? T(" · Wrapped to end", " · С конца") : T(" · Wrapped to start", " · С начала");
+        }
+        codeSearchResult.Text = label;
         return Task.CompletedTask;
     }
 }

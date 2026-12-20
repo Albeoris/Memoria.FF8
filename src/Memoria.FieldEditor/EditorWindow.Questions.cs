@@ -225,8 +225,11 @@ internal sealed partial class EditorWindow
                 }
                 string language = selected.Field.Language == "jp" ? "ja" : selected.Field.Language;
                 translations[language] = question.Message;
-                selected.SetDialogueBank(question.Key, translations);
-                apply(source);
+                selected.ApplyAtomically(() =>
+                {
+                    selected.SetDialogueBank(question.Key, translations);
+                    apply(source);
+                });
                 return true;
             }
             catch (Exception exception) when (exception is InvalidDataException or ArgumentException or OverflowException)

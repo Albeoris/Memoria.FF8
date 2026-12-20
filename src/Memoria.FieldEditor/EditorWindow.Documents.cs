@@ -108,8 +108,7 @@ internal sealed partial class EditorWindow
         assets = selectedAssets;
         gameDirectory = path;
         fieldCatalog = catalog;
-        mod = null;
-        ResetDocuments();
+        await ChangePackageAsync(null, keepDrafts: false);
         FrameMessage(T("Choose a field by its name or number.", "Выберите поле по имени или номеру."));
         refreshing = true;
         fields.ItemsSource = fieldCatalog;
@@ -368,9 +367,46 @@ internal sealed partial class EditorWindow
         };
     }
 
+    private async Task ChangePackageAsync(EditorMod? target, bool keepDrafts)
+    {
+        // Copies and newly attached drafts keep the editing context, never the previous test.
+        if (!keepDrafts && (host is not null || stagedRoot is not null))
+        {
+            await StopHostAsync();
+        }
+        mod = target;
+        testSourceView = null;
+        if (!keepDrafts)
+        {
+            ResetDocuments();
+        }
+        try
+        {
+            await testSession.ResetAsync();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The start is already invalidated. Keep the new package usable and retry cleanup on the next launch.
+            ReportError(T("Could not remove the previous test copy. ", "Не удалось удалить копию предыдущего теста. ") + exception.Message);
+        }
+    }
+
     private void ResetDocuments()
     {
+        testContentLanguage = null;
+        RefreshProfiles();
         ClearError();
+        alternateFields.Clear();
+        fieldCameras.Clear();
+        lastScene.Clear();
+        sceneBranches.Clear();
+        selectedQuestionLines.Clear();
+        selectedSceneSteps.Clear();
+        pendingNpcReply = null;
+        selectedScene = null;
+        pendingPick = null;
+        lastPick = null;
+        previewNpcs = [];
         sourceMap = null;
         documents.Clear();
         ClearDecorationSelection();
@@ -382,7 +418,22 @@ internal sealed partial class EditorWindow
         site = null;
         pendingSource = null;
         pendingFor = null;
+        sourceBase = null;
+        loadedSource = "";
+        sourceEditor.Text = "";
+        codeSearch.Text = "";
+        searchBar.IsVisible = false;
         RefreshDocument();
+    }
+
+    private async Task OpenPackageAsync(EditorMod target)
+    {
+        int? field = document?.Field.Id;
+        await ChangePackageAsync(target, keepDrafts: false);
+        if (field.HasValue)
+        {
+            await SwitchFieldAsync(field.Value);
+        }
     }
 
     private EditorDocument[] UnsavedDocuments()
@@ -437,9 +488,7 @@ internal sealed partial class EditorWindow
             return;
         }
         EditorMod target = EditorMod.Open(directory);
-        mod = target;
-        ResetDocuments();
-        await ChooseFieldAsync();
+        await OpenPackageAsync(target);
     }
 
     private async Task NewModAsync()
@@ -480,14 +529,12 @@ internal sealed partial class EditorWindow
             {
                 item.Attach(created);
             }
-            mod = created;
+            await ChangePackageAsync(created, keepDrafts: true);
             await DraftPackageChangedAsync();
         }
         else
         {
-            mod = created;
-            ResetDocuments();
-            await ChooseFieldAsync();
+            await OpenPackageAsync(created);
         }
         RefreshToolbar();
     }
@@ -520,7 +567,7 @@ internal sealed partial class EditorWindow
             {
                 EditorMod target = EditorMod.Open(folder);
                 EditorDocument[] merged = await Task.Run(() => documents.Values.Select(item => item.MergeInto(target)).ToArray(), lifetime.Token);
-                mod = target;
+                await ChangePackageAsync(target, keepDrafts: true);
                 foreach (EditorDocument item in merged)
                 {
                     if (alternateFields.Remove(documents[item.Field.Id]))
@@ -861,11 +908,7 @@ internal sealed partial class EditorWindow
             try
             {
                 await StopHostAsync();
-                if (testBaselineRoot is { } baseline)
-                {
-                    testBaselineRoot = null;
-                    await Task.Run(() => RemoveStaging(baseline));
-                }
+                await testSession.ResetAsync();
             }
             finally
             {
