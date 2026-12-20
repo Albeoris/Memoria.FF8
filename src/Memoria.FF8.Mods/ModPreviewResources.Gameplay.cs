@@ -362,6 +362,12 @@ public static partial class ModPreviewResources
         {
             changes.Add($"Guest level limit  ·  Host level +{allowance}");
         }
+        if (document.SpecifiesExperienceCurve)
+        {
+            changes.Add(document.ExperienceCurve is { } curve
+                ? $"Guest EXP  ·  FFVII curve for character {curve.CharacterId}, level offset +{curve.LevelOffset}"
+                : "Guest EXP  ·  FFVII experience curve disabled.");
+        }
         if (document.ScaleWeaponUpgrade is bool scale)
         {
             changes.Add(scale ? "Armor rank scales weapon upgrades." : "Weapon upgrades retain full strength.");

@@ -168,6 +168,17 @@ public sealed class Ff7NativeGrowth
         return ReadThreshold(character, level);
     }
 
+    public uint LevelCost(int character, int level)
+    {
+        uint current = ReadThreshold(character, level - 1);
+        uint next = ReadThreshold(character, level);
+        if (next <= current)
+        {
+            throw new InvalidDataException($"The FFVII experience curve for character {character} does not advance at level {level}.");
+        }
+        return next - current;
+    }
+
     internal uint ReadThreshold(int character, int level)
     {
         if ((uint)level >= Ff7EnemyLevelRules.HighestLevel)

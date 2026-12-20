@@ -62,6 +62,20 @@ public sealed class ModPreviewGameplayTests
         Assert.Contains("HP  ·  Junction maximum 3500", result.After.Text);
         Assert.Contains("STR  ·  Rank exponent 1.25", result.After.Text);
         Assert.DoesNotContain("MAG", result.After.Text);
+        Assert.DoesNotContain("Guest EXP", result.After.Text);
+    }
+
+    [Theory]
+    [InlineData("""{"schemaVersion":1,"experienceCurve":{"characterId":0,"levelOffset":1}}""", "FFVII curve for character 0, level offset +1")]
+    [InlineData("""{"schemaVersion":1,"experienceCurve":null}""", "FFVII experience curve disabled.")]
+    public async Task Ff7GuestPreviewDescribesExperienceCurveOverride(string json, string expected)
+    {
+        await using PreviewFixture fixture = new();
+        fixture.Write(Ff7EnemyExtensionMods.GuestBalancePath, json);
+        ModPackage package = new("Memoria/fixture", "Fixture", ModFormat.Memoria, false, false, ModEffectiveStatus.Disabled, fixture.PackagePath);
+        ModPreviewDocument document = await fixture.Open(package);
+        ModPreviewComparison result = await fixture.Compare(document, Assert.Single(document.Entries));
+        Assert.Contains("Guest EXP  ·  " + expected, result.After.Text);
     }
 
     [Fact]

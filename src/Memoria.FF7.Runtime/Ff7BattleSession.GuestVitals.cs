@@ -84,6 +84,9 @@ public readonly record struct Ff7BattleGuestSlotState(Ff7BattleGuestVitalsBindin
 
 public sealed partial class Ff7BattleSession
 {
+    private Ff7NativeGrowth? characterGrowth;
+    public Ff7NativeGrowth CharacterGrowth => characterGrowth ??= new(KernelGrowthTables.Read(kernel[2].Data.Span));
+
     public Ff7BattleGuestVitalsBinding? GuestVitals => state.GuestVitals;
     public Ff7BattleGuestProjection? GuestProjection => GuestVitals is { } binding ? GetGuestProjection(binding.HostSlot) : null;
     public IReadOnlyList<Ff7BattleGuestVitalsBinding> GuestVitalsBindings => state.GetGuestSlotStates().Select(guest => guest.Binding).ToArray();

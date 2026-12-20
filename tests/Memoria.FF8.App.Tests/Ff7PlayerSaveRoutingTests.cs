@@ -404,6 +404,7 @@ public sealed class Ff7PlayerSaveRoutingTests
         Set(scene, "sharedInput", new KeyboardInput { Profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Confirm, ControlDevice.Keyboard, new([Keys.J], []), replaceConflicts: true) });
         Set(scene, "sharedClock", new GameplayClock());
         Set(scene, "soundChannels", new Ff7SoundChannels());
+        Set(scene, "samples", new Ff7ExternalSampleCache());
         Set(scene, "movieSkipGesture", new MovieSkipGesture());
         Set(scene, "noticeWindow", new NoticeWindow());
         Set(scene, "envelope", envelope);

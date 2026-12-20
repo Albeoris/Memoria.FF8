@@ -28,8 +28,10 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Assert.NotEqual(original, CrossoverBattleVitalsSettlement.ExpectedCharacterHash(dormant, battleRow));
     }
 
-    [Fact]
-    public void Mixed_reward_preview_uses_guest_junction_edits_admitted_to_the_battle()
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 5)]
+    public void Mixed_reward_preview_uses_guest_junction_edits_admitted_to_the_battle(bool convert, int shown)
     {
         string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
@@ -56,14 +58,19 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         guests.Commit(guests.Revision, guests.Read() with { Characters = GameplaySaveCharacters.Capture(edited) });
         Assert.Equal(0, CrossoverSaveAdapter.ReadFf8(envelope).Characters.Records[row].Junction.GuardianForces);
 
-        CombinedSessionSave admitted = guests.Capture(envelope);
-        using CrossoverMixedBattle mixed = new(ff8Root!, admitted, host, originDocument: guests.Read());
+        CombinedSessionSave admitted = guests.Capture(envelope) with { GuestExperienceRemainders = ImmutableDictionary<int, decimal>.Empty.Add(0, 0.95m) };
+        using CrossoverMixedBattleResources resources = new(ff8Root!, null, null);
+        using CrossoverMixedBattle mixed = new(resources.Acquire(), admitted, host, originDocument: guests.Read(), experienceCurve: convert ? new(0, 1) : null);
         Ff7BattleReward reward = new(0, 1, 8, []);
         string before = JsonSerializer.Serialize(guests.Read());
         byte[] mixedBefore = mixed.Capture();
         CrossoverGuestBattleRewardPreview preview = mixed.PreviewRewards(reward);
         Assert.Equal(4, preview.GuardianAbilityPoints);
-        Assert.Equal("Semantic   +1 EXP", Assert.Single(preview.CharacterRows));
+        Assert.Equal($"Semantic   +{shown} EXP", Assert.Single(preview.CharacterRows));
+        if (convert)
+        {
+            Assert.Equal("Semantic   +500 EXP   Lv 7 → 8", Assert.Single(mixed.PreviewRewards(reward with { Experience = 122 }).CharacterRows));
+        }
         Ff7GuardianResultRow guardian = Assert.Single(preview.Guardians);
         Assert.Equal(game.ReadNameDefault(GameNames.GuardianForceSubject(0)), guardian.Name);
         Assert.Equal(nextLevel, guardian.Level);
@@ -75,7 +82,7 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
 
         CombinedSessionSave saved = admitted with { Ff7 = session.Capture(), MixedBattlePayload = mixed.Capture() };
         using Ff7Session reopened = Ff7Session.Restore(installation, saved.Ff7!);
-        using CrossoverMixedBattle cold = new(ff8Root!, saved, reopened.Battle!);
+        using CrossoverMixedBattle cold = new(resources.Acquire(), saved, reopened.Battle!, experienceCurve: convert ? null : new(0, 1));
         CrossoverGuestBattleRewardPreview restored = cold.PreviewRewards(reward);
         Assert.Equal(JsonSerializer.Serialize(preview), JsonSerializer.Serialize(restored));
     }
@@ -608,6 +615,21 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         GameplaySaveCharacters expectedCharacters = GameplaySaveCharacters.Capture(expectedProgress);
         Assert.Equal(JsonSerializer.Serialize(expectedCharacters.GuardianForces), JsonSerializer.Serialize(updated.Characters.GuardianForces));
         NativeCharacterVitals rewarded = updated.Characters.Restore(installed);
+        CrossoverBattleVitalsSettlementResult converted = CrossoverBattleVitalsSettlement.PrepareResult(terminal, installation, game, [gunblade.Capture()], profile: new CrossoverMixedBattleProfile { ExperienceCurve = new(0, 1) });
+        GameplaySaveCharacters convertedCharacters = CrossoverSaveAdapter.ReadFf8(converted.Save).Characters;
+        decimal convertedGain = expectedReward.Experience * 1000m / 244;
+        Assert.Equal(original.Experience + (uint)convertedGain, convertedCharacters.Records[rewardRow].Experience);
+        Assert.Equal(convertedGain % 1, converted.Save.GuestExperienceRemainders![binding.OriginCharacter], 12);
+        Assert.Equal(JsonSerializer.Serialize(updated.Characters.GuardianForces), JsonSerializer.Serialize(convertedCharacters.GuardianForces));
+        Assert.Equal(expectedReward.Experience, Assert.Single(converted.Save.Ff7!.Progress.CompletedBattles).Reward.Experience);
+        using MemoryStream convertedStream = new();
+        CombinedSessionCodec.Write(convertedStream, converted.Save);
+        convertedStream.Position = 0;
+        CombinedSessionSave loaded = CombinedSessionCodec.Read(convertedStream);
+        Assert.Equal(converted.Save.GuestExperienceRemainders, loaded.GuestExperienceRemainders);
+        Assert.Same(loaded, CrossoverBattleVitalsSettlement.PrepareVictory(loaded, installation, game, converted.Receipt).Save);
+        Assert.Throws<InvalidDataException>(() => (loaded with { GuestExperienceRemainders = loaded.GuestExperienceRemainders!.SetItem(0, 1m) }).Validate());
+        Assert.Throws<InvalidDataException>(() => (loaded with { GuestExperienceRemainders = loaded.GuestExperienceRemainders!.SetItem(11, 0.1m) }).Validate());
         Assert.True(rewarded.GuardianForceAbilities(0).Single(ability => ability.Ability == learning.Ability).Learned);
         Assert.NotEqual(learning.Ability, rewarded.GuardianForces[0].Learning);
         Assert.Equal((int)expectedReward.Ff8AbilityPoints, rewarded.GuardianForceAbilities(1).Single(ability => ability.Ability == secondLearning.Ability).Progress);

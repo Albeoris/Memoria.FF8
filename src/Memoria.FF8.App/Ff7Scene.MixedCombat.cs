@@ -297,7 +297,7 @@ internal sealed partial class Ff7Scene
             string directory = identityFf8Directory ?? throw new InvalidOperationException("Select the FFVIII installation before entering mixed combat.");
             GameplaySaveComponentDocument document = suspendedGuests.Read();
             mixedBattleResources ??= new(directory, sharedOriginGameplayResources?.CaptureOriginalClassicReader(directory), OriginGameplayResources);
-            mixed = new(opening?.Resources ?? mixedBattleResources.Acquire(), source, battle, ReadOriginStatusStatModifiers, previousFormation, tuning => OriginGameplayResources?.GameplayPolicy.Apply(tuning) ?? tuning, originDocument: document, publishTargetScan: session.RecordTargetScan, preparedOpeningGuests: opening?.Guests, statPolicies: guestStatProjection!.Resolve(source.GetMixedCombatBindings()));
+            mixed = new(opening?.Resources ?? mixedBattleResources.Acquire(), source, battle, ReadOriginStatusStatModifiers, previousFormation, tuning => OriginGameplayResources?.GameplayPolicy.Apply(tuning) ?? tuning, originDocument: document, publishTargetScan: session.RecordTargetScan, preparedOpeningGuests: opening?.Guests, statPolicies: guestStatProjection!.Resolve(source.GetMixedCombatBindings()), experienceCurve: guestBalance!.ExperienceCurve);
             mixed.BindForeignGeometry(slot =>
             {
                 if (mixed.GuestAt(slot) is { } guest)

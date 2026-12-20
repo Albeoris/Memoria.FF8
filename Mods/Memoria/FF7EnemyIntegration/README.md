@@ -6,6 +6,8 @@ The campaign preference controls enemy extensions. Automatic requires the compon
 
 Mapped FFVIII guests always require this component, even when enemy extensions are Disabled. The package lock preserves your setting for ordinary FFVII play. A guest uses the mapped character's FFVII armor as a bracelet. Its rank determines Junction strength, weapon upgrade bonuses and the available elemental and status defense slots. The guest receives no native FFVII armor bonuses. The guest's effective level is limited to the FFVII reference level plus one. These limits leave the guest's earned level, stock and Junction assignments intact.
 
+Each guest earns personal EXP at Cloud's pace. The bundled `experienceCurve` uses the guest's earned level minus one, with a minimum of level 1, and the same fraction of the EXP bar. The game adds the FFVII victory EXP on Cloud's curve and converts the progress back to FFVIII EXP. Personal bonuses and New Game+ multipliers apply to the converted gain. Each character keeps fractional EXP between battles, even when changing party slots. The slot's reference level, GF EXP and AP follow their usual rules.
+
 Choose **Equip → guest → Bracelet** to see how an armor change affects HP, stats and defense slots. The reference level follows the mapped resident's FFVII EXP curve and includes victories survived by a guest in that slot. The [guest balance profile](ff7/gameplay/guest-balance.json) lists all 32 armor ranks. The bundled values give the following maximum contributions from a single stat Junction at full stock, before passive abilities.
 
 | Bracelet | Rank | HP | Str | Vit | Mag | Spr | Spd | Eva | Hit | Luck | Element / status defense slots |

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -261,6 +262,8 @@ public sealed record CombinedSessionSave
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Ff7GuestBattleSettlementReceipt[]? GuestBattleSettlements { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableDictionary<int, decimal>? GuestExperienceRemainders { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Ff7MixedCombatBinding? MixedCombat { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Ff7MixedCombatBinding[]? MixedCombatBindings { get; init; }
@@ -296,6 +299,10 @@ public sealed record CombinedSessionSave
             throw new NotSupportedException("The appearance mapping requires a supported character identity and explicit rig profile.");
         }
         ValidateCharacterNameOverrides();
+        if (GuestExperienceRemainders?.Any(pair => pair.Key is < 0 or > 10 || pair.Value is <= 0 or >= 1) == true)
+        {
+            throw new InvalidDataException("A guest experience remainder must be a fraction of one point for an FFVIII character.");
+        }
         IReadOnlyList<Ff7MixedCombatBinding> mixed = GetMixedCombatBindings();
         if (MixedCombatBindings is not null && (MixedCombat is not null || MixedCombatBindings.Length is < 2 or > 3)
             || mixed.Count > 0 && (Ff8Payload is not { Length: > 0 } || mixed.Any(binding => binding is not { StoryCharacter: >= 0 and <= 8, OriginCharacter: >= 0 and <= 10, RulesVersion: 1 })

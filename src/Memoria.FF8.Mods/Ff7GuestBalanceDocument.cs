@@ -31,6 +31,18 @@ internal sealed class Ff7GuestBalanceDocument
     public Dictionary<string, decimal> RankExponents { get; init; } = [];
     public Ff7GuestDefenseTier[]? DefenseTiers { get; init; }
 
+    // Explicit null disables conversion. Omission inherits the next package's curve.
+    internal bool SpecifiesExperienceCurve { get; private init; }
+    public Ff7GuestExperienceCurve? ExperienceCurve
+    {
+        get;
+        init
+        {
+            field = value;
+            SpecifiesExperienceCurve = true;
+        }
+    }
+
     public static Ff7GuestBalanceDocument Read(ModFile file)
     {
         byte[] bytes = VerifiedModTable.ReadBounded(file, 32 * 1024);
@@ -44,6 +56,7 @@ internal sealed class Ff7GuestBalanceDocument
         {
             throw new InvalidDataException($"Guest levelAllowance must be between 0 and {Ff7EnemyLevelRules.HighestLevel}.");
         }
+        document.ExperienceCurve?.Validate();
         if (document.OffensiveBonusPercent is < 0 or > 100)
         {
             throw new InvalidDataException("Guest offensiveBonusPercent must be between 0 and 100.");
@@ -115,7 +128,8 @@ internal sealed class Ff7GuestBalanceDocument
         }
         return new(allowance, Resolve("armorRanks", ArmorIds, d => d.ArmorRanks), maxima, source, Array.AsReadOnly(tiers), scaleWeapon, baseOnly, Resolve("rankExponents", Stats, d => d.RankExponents))
         {
-            OffensiveBonusPercent = offensiveBonusPercent
+            OffensiveBonusPercent = offensiveBonusPercent,
+            ExperienceCurve = documents.FirstOrDefault(d => d.SpecifiesExperienceCurve)?.ExperienceCurve
         };
     }
 }
