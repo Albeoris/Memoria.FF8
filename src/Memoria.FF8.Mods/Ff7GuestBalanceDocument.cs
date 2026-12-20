@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -23,10 +24,11 @@ internal sealed class Ff7GuestBalanceDocument
     public int? LevelAllowance { get; init; }
     public bool? ScaleWeaponUpgrade { get; init; }
     public bool? BaseOnlyOffensivePercent { get; init; }
+    public int? OffensiveBonusPercent { get; init; }
     public Dictionary<string, int> ArmorRanks { get; init; } = [];
     public Dictionary<string, int> JunctionMaxima { get; init; } = [];
     public Dictionary<string, int> SourceMaxima { get; init; } = [];
-    public Dictionary<string, int> RankExponents { get; init; } = [];
+    public Dictionary<string, decimal> RankExponents { get; init; } = [];
     public Ff7GuestDefenseTier[]? DefenseTiers { get; init; }
 
     public static Ff7GuestBalanceDocument Read(ModFile file)
@@ -42,10 +44,14 @@ internal sealed class Ff7GuestBalanceDocument
         {
             throw new InvalidDataException($"Guest levelAllowance must be between 0 and {Ff7EnemyLevelRules.HighestLevel}.");
         }
+        if (document.OffensiveBonusPercent is < 0 or > 100)
+        {
+            throw new InvalidDataException("Guest offensiveBonusPercent must be between 0 and 100.");
+        }
         Validate(document.ArmorRanks, "armorRanks", ArmorIds, 0, 100);
         Validate(document.JunctionMaxima, "junctionMaxima", Stats, 0, 255, 9999);
         Validate(document.SourceMaxima, "sourceMaxima", Stats, 1, 255, 9999);
-        Validate(document.RankExponents, "rankExponents", Stats, 1, 2);
+        Validate(document.RankExponents, "rankExponents", Stats, 1m, 2m);
         if (document.DefenseTiers is { } tiers)
         {
             if (tiers.Length == 0 || tiers[0]?.Rank != 0)
@@ -65,9 +71,9 @@ internal sealed class Ff7GuestBalanceDocument
         return document;
     }
 
-    private static void Validate(Dictionary<string, int> values, string property, string[] keys, int minimum, int maximum, int? hpMaximum = null)
+    private static void Validate<T>(Dictionary<string, T> values, string property, string[] keys, T minimum, T maximum, T? hpMaximum = null) where T : struct, INumber<T>
     {
-        foreach ((string key, int value) in values)
+        foreach ((string key, T value) in values)
         {
             if (!keys.Contains(key) || value < minimum || value > (key == "hp" ? hpMaximum ?? maximum : maximum))
             {
@@ -81,13 +87,13 @@ internal sealed class Ff7GuestBalanceDocument
         // Catalog order is highest priority first. Each armor ID and statistic has its own owner.
         static InvalidDataException Missing(string property) => new($"The combined FFVIII guest balance is missing {property}.");
 
-        IReadOnlyList<int> Resolve(string property, string[] keys, Func<Ff7GuestBalanceDocument, Dictionary<string, int>> select)
+        IReadOnlyList<T> Resolve<T>(string property, string[] keys, Func<Ff7GuestBalanceDocument, Dictionary<string, T>> select) where T : struct
         {
-            int[] values = new int[keys.Length];
+            T[] values = new T[keys.Length];
             for (int i = 0; i < keys.Length; i++)
             {
                 string key = keys[i];
-                Dictionary<string, int>? row = documents.Select(select).FirstOrDefault(map => map.ContainsKey(key));
+                Dictionary<string, T>? row = documents.Select(select).FirstOrDefault(map => map.ContainsKey(key));
                 values[i] = row?[key] ?? throw Missing($"{property}.{key}");
             }
             return Array.AsReadOnly(values);
@@ -96,6 +102,7 @@ internal sealed class Ff7GuestBalanceDocument
         int allowance = documents.Select(d => d.LevelAllowance).FirstOrDefault(value => value.HasValue) ?? throw Missing("levelAllowance");
         bool scaleWeapon = documents.Select(d => d.ScaleWeaponUpgrade).FirstOrDefault(value => value.HasValue) ?? throw Missing("scaleWeaponUpgrade");
         bool baseOnly = documents.Select(d => d.BaseOnlyOffensivePercent).FirstOrDefault(value => value.HasValue) ?? throw Missing("baseOnlyOffensivePercent");
+        int offensiveBonusPercent = documents.Select(d => d.OffensiveBonusPercent).FirstOrDefault(value => value.HasValue) ?? Ff7GuestBalance.DefaultOffensiveBonusPercent;
         Ff7GuestDefenseTier[] tiers = documents.Select(d => d.DefenseTiers).FirstOrDefault(value => value is not null) ?? throw Missing("defenseTiers");
         IReadOnlyList<int> maxima = Resolve("junctionMaxima", Stats, d => d.JunctionMaxima);
         IReadOnlyList<int> source = Resolve("sourceMaxima", Stats, d => d.SourceMaxima);
@@ -106,6 +113,9 @@ internal sealed class Ff7GuestBalanceDocument
                 throw new InvalidDataException($"The combined guest junctionMaxima.{Stats[i]} exceeds sourceMaxima.{Stats[i]}.");
             }
         }
-        return new(allowance, Resolve("armorRanks", ArmorIds, d => d.ArmorRanks), maxima, source, Array.AsReadOnly(tiers), scaleWeapon, baseOnly, Resolve("rankExponents", Stats, d => d.RankExponents));
+        return new(allowance, Resolve("armorRanks", ArmorIds, d => d.ArmorRanks), maxima, source, Array.AsReadOnly(tiers), scaleWeapon, baseOnly, Resolve("rankExponents", Stats, d => d.RankExponents))
+        {
+            OffensiveBonusPercent = offensiveBonusPercent
+        };
     }
 }

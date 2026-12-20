@@ -59,6 +59,8 @@ public sealed class CrossoverFieldHitPointSubtractionTests(ITestOutputHelper out
         Assert.Equal((ushort)32769, updated.Characters.Records[0].HitPoints.Minimum);
         rows[0] = rows[0] with { HitPoints = new(32769, 32769) };
         Assert.Equal(JsonSerializer.Serialize(document), JsonSerializer.Serialize(updated));
+        guest.SubtractHitPoints(0, 1);
+        Assert.Equal((ushort)0, guest.Read().Hp);
     }
 
     [Fact]

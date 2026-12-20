@@ -3,11 +3,11 @@ using System.Collections.Immutable;
 namespace Memoria.FF8.Runtime;
 
 /// <summary>Scale applied after calculating the stock contribution in native stat units.</summary>
-public readonly record struct NativeJunctionScale(int Numerator, int Denominator)
+public readonly record struct NativeJunctionScale(decimal Numerator, int Denominator)
 {
     internal int Apply(int bonus)
     {
-        return checked((int)((long)bonus * Numerator / Denominator));
+        return checked((int)(bonus * Numerator / Denominator));
     }
 }
 
@@ -15,6 +15,9 @@ public readonly record struct NativeJunctionScale(int Numerator, int Denominator
 public sealed record NativeCharacterStatPolicy(int CharacterId, int LevelCap, ImmutableArray<NativeJunctionScale> JunctionScales, int WeaponUpgradePercent, int ElementDefenseSlots, int StatusDefenseSlots, bool BaseOnlyOffensivePercent = true)
 {
     public int? JunctionRank { get; init; }
+
+    /// <summary>Percentage of the equipped level-based Str Bonus and Mag Bonus contributions.</summary>
+    public int OffensiveBonusPercent { get; init; } = 100;
 
     public static byte InitialWeaponId(int characterId)
     {
@@ -48,9 +51,9 @@ public sealed record NativeCharacterStatPolicy(int CharacterId, int LevelCap, Im
                 throw new InvalidDataException("Stat policies require distinct character identities and supported level caps.");
             }
             seen |= 1 << policy.CharacterId;
-            if (policy.JunctionRank is < 0 or > 100 || policy.WeaponUpgradePercent is < 0 or > 100 || policy.ElementDefenseSlots is < 0 or > 4 || policy.StatusDefenseSlots is < 0 or > 4)
+            if (policy.JunctionRank is < 0 or > 100 || policy.WeaponUpgradePercent is < 0 or > 100 || policy.OffensiveBonusPercent is < 0 or > 100 || policy.ElementDefenseSlots is < 0 or > 4 || policy.StatusDefenseSlots is < 0 or > 4)
             {
-                throw new InvalidDataException("Stat policies require a junction rank and weapon upgrade percentage from 0 to 100 and defense slot limits from 0 to 4.");
+                throw new InvalidDataException("Stat policies require a junction rank, weapon upgrade percentage and offensive bonus percentage from 0 to 100 and defense slot limits from 0 to 4.");
             }
             if (policy.JunctionScales.IsDefault || policy.JunctionScales.Length != 9)
             {

@@ -1,5 +1,6 @@
 using Memoria.FF7.Runtime;
 using System.Text;
+using System.Text.Json.Nodes;
 
 namespace Memoria.FF8.Mods.Tests;
 
@@ -19,13 +20,14 @@ public sealed class Ff7EnemyExtensionModsTests
         Assert.True(Ff7EnemyExtensionMods.TryPrepare(new(1, [], [file, GuestDocument()]), out Ff7EnemyExtensionCatalog catalog, out Ff7GuestBalance? balance, out var diagnostics));
         Assert.Empty(diagnostics);
         Assert.NotNull(balance);
-        Assert.Equal(3, balance.LevelAllowance);
+        Assert.Equal(1, balance.LevelAllowance);
         Assert.True(balance.ScaleWeaponUpgrade);
         Assert.True(balance.BaseOnlyOffensivePercent);
+        Assert.Equal(50, balance.OffensiveBonusPercent);
         Assert.Equal([0, 5, 5, 10, 15, 25, 35, 45, 70, 25, 45, 35, 55, 45, 55, 70, 85, 70, 70, 25, 70, 15, 70, 55, 55, 55, 85, 85, 100, 85, 70, 70], balance.ArmorRanks);
         Assert.Equal([4800, 100, 82, 100, 80, 50, 15, 30, 30], balance.JunctionMaxima);
         Assert.Equal([6000, 100, 82, 100, 95, 70, 60, 150, 60], balance.SourceMaxima);
-        Assert.Equal([2, 1, 1, 1, 1, 1, 1, 1, 1], balance.RankExponents);
+        Assert.Equal([2m, 1.25m, 1m, 1.25m, 1m, 1m, 1m, 1m, 1m], balance.RankExponents);
         Assert.Equal([new(0, 0, 0), new(15, 1, 1), new(35, 2, 1), new(55, 2, 2), new(85, 3, 3), new(100, 4, 4)], balance.DefenseTiers);
         Assert.Equal(352, catalog.Count);
         Assert.StartsWith("A small, furious ember", catalog.Find(105)!.ScanDescription);
@@ -56,6 +58,24 @@ public sealed class Ff7EnemyExtensionModsTests
         Assert.Equal(catalog.Find(105)!.Devour, monsterOnly.Find(105)!.Devour);
     }
 
+    [Theory]
+    [InlineData(false, 100)]
+    [InlineData(true, 50)]
+    public void GuestProfileWithoutOffensiveBonusSettingInheritsOrKeepsFullPercentageBonuses(bool includeBundled, int expectedPercent)
+    {
+        JsonObject profile = JsonNode.Parse(GuestDocument().ReadBytes())!.AsObject();
+        profile.Remove("offensiveBonusPercent");
+        profile["rankExponents"]!["str"] = 1;
+        profile["rankExponents"]!["mag"] = 1;
+        ModFile original = GuestDocument(profile.ToJsonString());
+        ModFile[] files = includeBundled ? [original, GuestDocument()] : [original];
+        Assert.True(Ff7EnemyExtensionMods.TryPrepare(new(1, [], files), out _, out var balance, out var diagnostics));
+        Assert.Empty(diagnostics);
+        Assert.NotNull(balance);
+        Assert.Equal(expectedPercent, balance.OffensiveBonusPercent);
+        Assert.Equal([2m, 1m, 1m, 1m, 1m, 1m, 1m, 1m, 1m], balance.RankExponents);
+    }
+
     [Fact]
     public void GuestOverridesComposeByPropertyAndSelectorInCatalogPriorityOrder()
     {
@@ -65,14 +85,15 @@ public sealed class Ff7EnemyExtensionModsTests
               "levelAllowance": 0,
               "scaleWeaponUpgrade": false,
               "baseOnlyOffensivePercent": false,
+              "offensiveBonusPercent": 0,
               "armorRanks": { "4": 42 },
               "junctionMaxima": { "hit": 0 },
               "sourceMaxima": { "eva": 75 },
-              "rankExponents": { "hp": 1 },
+              "rankExponents": { "hp": 1, "str": 1.5 },
               "defenseTiers": [{ "rank": 0, "elementalSlots": 2, "statusSlots": 3 }]
             }
             """);
-        ModFile lower = GuestDocument("""{"schemaVersion":1,"levelAllowance":7,"armorRanks":{"4":60,"8":88}}""");
+        ModFile lower = GuestDocument("""{"schemaVersion":1,"levelAllowance":7,"offensiveBonusPercent":100,"armorRanks":{"4":60,"8":88},"rankExponents":{"str":1,"vit":1.375}}""");
         Assert.True(Ff7EnemyExtensionMods.TryPrepare(new(1, [], [highest, lower, GuestDocument()]), out var enemies, out var balance, out var diagnostics));
         Assert.Empty(diagnostics);
         Assert.Equal(0, enemies.Count);
@@ -80,12 +101,13 @@ public sealed class Ff7EnemyExtensionModsTests
         Assert.Equal(0, balance.LevelAllowance);
         Assert.False(balance.ScaleWeaponUpgrade);
         Assert.False(balance.BaseOnlyOffensivePercent);
+        Assert.Equal(0, balance.OffensiveBonusPercent);
         Assert.Equal(42, balance.ArmorRanks[4]);
         Assert.Equal(88, balance.ArmorRanks[8]);
         Assert.Equal(100, balance.ArmorRanks[28]);
         Assert.Equal(0, balance.JunctionMaxima[7]);
         Assert.Equal(75, balance.SourceMaxima[6]);
-        Assert.Equal(1, balance.RankExponents[0]);
+        Assert.Equal([1m, 1.5m, 1.375m, 1.25m, 1m, 1m, 1m, 1m, 1m], balance.RankExponents);
         Assert.Equal(new Ff7GuestDefenseTier(0, 2, 3), Assert.Single(balance.DefenseTiers));
     }
 
@@ -93,6 +115,9 @@ public sealed class Ff7EnemyExtensionModsTests
     [InlineData("""{"schemaVersion":2}""")]
     [InlineData("""{"schemaVersion":1,"unknown":true}""")]
     [InlineData("""{"schemaVersion":1,"levelAllowance":-1}""")]
+    [InlineData("""{"schemaVersion":1,"offensiveBonusPercent":-1}""")]
+    [InlineData("""{"schemaVersion":1,"offensiveBonusPercent":101}""")]
+    [InlineData("""{"schemaVersion":1,"offensiveBonusPercent":50.5}""")]
     [InlineData("""{"schemaVersion":1,"armorRanks":{"32":20}}""")]
     [InlineData("""{"schemaVersion":1,"armorRanks":{"1":25,"1":40}}""")]
     [InlineData("""{"schemaVersion":1,"armorRanks":{"0":101}}""")]
@@ -101,6 +126,8 @@ public sealed class Ff7EnemyExtensionModsTests
     [InlineData("""{"schemaVersion":1,"junctionMaxima":{"vit":256}}""")]
     [InlineData("""{"schemaVersion":1,"junctionMaxima":{"vit":83}}""")]
     [InlineData("""{"schemaVersion":1,"rankExponents":{"hp":3}}""")]
+    [InlineData("""{"schemaVersion":1,"rankExponents":{"str":0.99}}""")]
+    [InlineData("""{"schemaVersion":1,"rankExponents":{"mag":2.01}}""")]
     [InlineData("""{"schemaVersion":1,"defenseTiers":[{"rank":15,"elementalSlots":1,"statusSlots":1}]}""")]
     [InlineData("""{"schemaVersion":1,"defenseTiers":[{"rank":0,"elementalSlots":5,"statusSlots":4}]}""")]
     [InlineData("""{"schemaVersion":1,"defenseTiers":[{"rank":0,"elementalSlots":0}]}""")]

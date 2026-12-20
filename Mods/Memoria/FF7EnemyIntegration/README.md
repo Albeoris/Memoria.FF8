@@ -4,19 +4,23 @@ This bundled Memoria package enriches original Final Fantasy VII encounters for 
 
 The campaign preference controls enemy extensions. Automatic requires the component after travel from FFVIII. An ordinary FFVII campaign starts with enemy extensions inactive in Automatic mode. Enabled uses the installed component and Disabled turns off enemy extensions. Changes apply to the next encounter.
 
-Mapped FFVIII guests always require this component, even when enemy extensions are Disabled. The package lock preserves your setting for ordinary FFVII play. A guest uses the mapped character's FFVII armor as a bracelet. Its rank determines Junction strength, weapon upgrade bonuses and the available elemental and status defense slots. The guest receives no native FFVII armor bonuses. The guest's effective level is limited to the FFVII reference level plus three. These limits leave the guest's earned level, stock and Junction assignments intact.
+Mapped FFVIII guests always require this component, even when enemy extensions are Disabled. The package lock preserves your setting for ordinary FFVII play. A guest uses the mapped character's FFVII armor as a bracelet. Its rank determines Junction strength, weapon upgrade bonuses and the available elemental and status defense slots. The guest receives no native FFVII armor bonuses. The guest's effective level is limited to the FFVII reference level plus one. These limits leave the guest's earned level, stock and Junction assignments intact.
 
 Choose **Equip → guest → Bracelet** to see how an armor change affects HP, stats and defense slots. The reference level follows the mapped resident's FFVII EXP curve and includes victories survived by a guest in that slot. The [guest balance profile](ff7/gameplay/guest-balance.json) lists all 32 armor ranks. The bundled values give the following maximum contributions from a single stat Junction at full stock, before passive abilities.
 
 | Bracelet | Rank | HP | Str | Vit | Mag | Spr | Spd | Eva | Hit | Luck | Element / status defense slots |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Bronze Bangle | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 / 0 |
-| Carbon Bangle | 15 | 108 | 15 | 12 | 15 | 12 | 7 | 2 | 4 | 4 | 1 / 1 |
-| Diamond Bangle | 45 | 972 | 45 | 36 | 45 | 36 | 22 | 6 | 13 | 13 | 2 / 1 |
-| Ziedrich | 85 | 3468 | 85 | 69 | 85 | 68 | 42 | 12 | 25 | 25 | 3 / 3 |
+| Carbon Bangle | 15 | 108 | 9 | 12 | 9 | 12 | 7 | 2 | 4 | 4 | 1 / 1 |
+| Silver Armlet | 25 | 300 | 17 | 20 | 17 | 20 | 12 | 3 | 7 | 7 | 1 / 1 |
+| Gold Armlet | 35 | 588 | 26 | 28 | 26 | 28 | 17 | 5 | 10 | 10 | 2 / 1 |
+| Diamond Bangle | 45 | 972 | 36 | 36 | 36 | 36 | 22 | 6 | 13 | 13 | 2 / 1 |
+| Dragon Armlet | 55 | 1452 | 47 | 45 | 47 | 44 | 27 | 8 | 16 | 16 | 2 / 2 |
+| Fire Armlet | 70 | 2352 | 64 | 57 | 64 | 56 | 35 | 10 | 21 | 21 | 2 / 2 |
+| Ziedrich | 85 | 3468 | 81 | 69 | 81 | 68 | 42 | 12 | 25 | 25 | 3 / 3 |
 | Mystile | 100 | 4800 | 100 | 82 | 100 | 80 | 50 | 15 | 30 | 30 | 4 / 4 |
 
-Each column assumes the strongest spell for that stat. The same spell cannot occupy several slots at once. Strength and Magic percentage abilities multiply only the level curve. The initial weapon keeps its full contribution. Elemental and status defense still require the appropriate GF abilities. Assignments beyond the current limits become active again when the bracelet and abilities allow them.
+Each column assumes the strongest spell for that stat. The same spell cannot occupy several slots at once. Strength and Magic use the same Junction curve. Their percentage abilities multiply only the level curve. When level-based bonuses are enabled, Str Bonus and Mag Bonus each add one point per two effective levels gained after level 1 while equipped. The initial weapon keeps its full contribution. Elemental and status defense still require the appropriate GF abilities. Assignments beyond the current limits become active again when the bracelet and abilities allow them.
 
 Open the FFVII menu and choose **Mods** to change the campaign preference. To set the component preference, open **Installed packages > Memoria > FFVII**.
 

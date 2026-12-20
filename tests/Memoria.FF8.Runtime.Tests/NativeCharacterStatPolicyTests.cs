@@ -88,6 +88,55 @@ public sealed partial class NativePlayerJunctionStatTests
     }
 
     [Theory]
+    [InlineData(0, 0)]
+    [InlineData(50, 4)]
+    [InlineData(67, 6)]
+    [InlineData(100, 9)]
+    public void OffensiveBonusScalesOnlyEquippedStrengthAndMagicAtTheEffectiveLevel(int percent, int bonus)
+    {
+        BattleNativePlayerStatRules native = Rules(0);
+        NativeCharacterStatPolicy policy = StatPolicy() with { OffensiveBonusPercent = percent };
+        NativeStatDefinitions definitions = native.SavedDefinitions with { StatPolicies = [policy] };
+        NativeCharacterVitals party = MagicSystemFixture.Create() with { Definitions = definitions, LevelBasedStatBonuses = true };
+        NativeStatBonusSources sources = new([
+            new(NativeStatBonusSources.LevelUp, 600, [20, 21, 22, 23, 0, 0]),
+            new(NativeStatBonusSources.Items, 10, [3, 2, 0, 0, 5, 6]),
+            new(NativeStatBonusSources.Devour, 20, [0, 0, 5, 4, 0, 0])
+        ]);
+        uint abilities = 66 | 67u << 8 | 68u << 16 | 69u << 24;
+        NativeCharacterVital character = party.Records[0].WithBonusSources(sources) with
+        {
+            Experience = NativeStatDefinitions.ExperienceForLevel(40, definitions.Characters[0]),
+            Junction = party.Records[0].Junction with { Abilities = abilities }
+        };
+        BattleNativePlayerStatRules rules = native with { Level = 40, SavedDefinitions = definitions, Abilities = abilities, LevelBasedStatBonuses = true };
+        BattleNativeCharacterGrowth expected = new(30, [(byte)(3 + bonus), 11, (byte)(5 + bonus), 13, 5, 6]);
+        Assert.Equal(expected.StatBonuses.AsSpan(), party.EffectiveGrowth(character).StatBonuses.AsSpan());
+        Assert.Equal(Values(native.Project([], expected)), Values(rules.Project([], character.Growth)));
+        Assert.Equal(Values(native.Project([], sources.Total())), Values((rules with { LevelBasedStatBonuses = false }).Project([], character.Growth)));
+        Assert.Equal(sources.Total().StatBonuses.AsSpan(), (party with { LevelBasedStatBonuses = false }).EffectiveGrowth(character).StatBonuses.AsSpan());
+        foreach (int ability in new[] { 66, 68 })
+        {
+            Assert.Equal(percent / 100m, BattleNativeCharacterGrowth.LevelBonusPerLevel(ability, policy));
+            Assert.Equal(bonus, BattleNativeCharacterGrowth.LevelBonus(ability, rules.EffectiveLevel, policy));
+        }
+        Assert.Equal(270, BattleNativeCharacterGrowth.LevelBonus(65, rules.EffectiveLevel, policy));
+    }
+
+    [Fact]
+    public void OffensiveBonusDefaultsToFullAndRejectsOutOfRangePercentages()
+    {
+        BattleNativePlayerStatRules native = Rules(0) with { LevelBasedStatBonuses = true, Abilities = 66 | 68u << 8 };
+        NativeCharacterStatPolicy policy = StatPolicy();
+        BattleNativePlayerStatRules rules = native with { SavedDefinitions = native.SavedDefinitions with { StatPolicies = [policy] } };
+        BattleNativeCharacterGrowth growth = new(0, [0, 0, 0, 0, 0, 0]);
+        Assert.Equal(100, policy.OffensiveBonusPercent);
+        Assert.Equal(Values(native.Project([], growth)), Values(rules.Project([], growth)));
+        Assert.Throws<InvalidDataException>(() => (native.SavedDefinitions with { StatPolicies = [policy with { OffensiveBonusPercent = -1 }] }).Validate());
+        Assert.Throws<InvalidDataException>(() => (native.SavedDefinitions with { StatPolicies = [policy with { OffensiveBonusPercent = 101 }] }).Validate());
+    }
+
+    [Theory]
     [InlineData(true, 41, 33)]
     [InlineData(false, 59, 45)]
     public void OffensivePercentageCanTargetOnlyTheCurveAndOnlyPositiveWeaponUpgradesAreScaled(bool baseOnly, int strength, int magic)

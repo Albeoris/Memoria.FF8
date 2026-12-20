@@ -54,13 +54,26 @@ public sealed class ModPreviewGameplayTests
     public async Task Ff7GuestPreviewDescribesPartialOverridesWithoutOtherPackages()
     {
         await using PreviewFixture fixture = new();
-        fixture.Write(Ff7EnemyExtensionMods.GuestBalancePath, """{"schemaVersion":1,"armorRanks":{"4":22},"junctionMaxima":{"hp":3500}}""");
+        fixture.Write(Ff7EnemyExtensionMods.GuestBalancePath, """{"schemaVersion":1,"armorRanks":{"4":22},"junctionMaxima":{"hp":3500},"rankExponents":{"str":1.25}}""");
         ModPackage package = new("Memoria/fixture", "Fixture", ModFormat.Memoria, false, false, ModEffectiveStatus.Disabled, fixture.PackagePath);
         ModPreviewDocument document = await fixture.Open(package);
         ModPreviewComparison result = await fixture.Compare(document, Assert.Single(document.Entries));
         Assert.Contains("Armor 4  ·  Rank 22", result.After.Text);
         Assert.Contains("HP  ·  Junction maximum 3500", result.After.Text);
+        Assert.Contains("STR  ·  Rank exponent 1.25", result.After.Text);
         Assert.DoesNotContain("MAG", result.After.Text);
+    }
+
+    [Fact]
+    public async Task Ff7GuestPreviewDescribesOffensivePercentageBonusScalingOnItsOwn()
+    {
+        await using PreviewFixture fixture = new();
+        fixture.Write(Ff7EnemyExtensionMods.GuestBalancePath, """{"schemaVersion":1,"offensiveBonusPercent":50}""");
+        ModPackage package = new("Memoria/fixture", "Fixture", ModFormat.Memoria, false, false, ModEffectiveStatus.Disabled, fixture.PackagePath);
+        ModPreviewDocument document = await fixture.Open(package);
+        ModPreviewComparison result = await fixture.Compare(document, Assert.Single(document.Entries));
+        Assert.Contains("Str Bonus and Mag Bonus grant 50% of their usual level-based increase.", result.After.Text);
+        Assert.DoesNotContain("base stats", result.After.Text);
     }
 
     [Fact]

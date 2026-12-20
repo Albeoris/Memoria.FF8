@@ -131,6 +131,17 @@ public sealed class LevelBasedStatBonusModTests : IDisposable
         Assert.Equal("Increases Vit by 0 (+1 per level).", catalog.ReadBonusAbilityDescription(67, true, 1));
         Assert.Equal("Increases Vit by 19 (+1 per level).", catalog.ReadBonusAbilityDescription(67, true, 20));
         Assert.Equal("Increases HP by 2970 (+30 per level).", catalog.ReadBonusAbilityDescription(65, true, 100));
+        NativeCharacterStatPolicy policy = new(0, 16, [.. Enumerable.Repeat(new NativeJunctionScale(1, 1), 9)], 100, 4, 4) { OffensiveBonusPercent = 50 };
+        NativeCharacterVitals guests = vitals with { Definitions = vitals.Definitions with { StatPolicies = [policy] } };
+        MenuData guestMenu = LiveMenuData.Build(state with { CharacterVitals = guests }, catalog: catalog, includeJunctionPlanner: false);
+        MenuCharacter owner = Assert.Single(guestMenu.Characters, entry => entry.Id == "character-0");
+        MenuGuardianForce assigned = Assert.Single(guestMenu.GuardianForces, entry => entry.Id == "gf-0");
+        foreach ((string id, string stat) in new[] { ("66", "Str"), ("68", "Mag") })
+        {
+            string expected = $"Increases {stat} by 7 (+{0.5m} per level).";
+            Assert.Equal(expected, Assert.Single(owner.AvailableAbilities, choice => choice.Id == id).Description);
+            Assert.Equal(expected, Assert.Single(assigned.LearningChoices, choice => choice.Id == id).Description);
+        }
         NativeCharacterVitals unassigned = vitals.ToggleGuardianForceJunction(0, 0);
         MenuGuardianForce unassignedGuardian = Assert.Single(LiveMenuData.Build(state with { CharacterVitals = unassigned }, catalog: catalog, includeJunctionPlanner: false).GuardianForces, entry => entry.Id == "gf-0");
         Assert.Equal("Increases Vit by 1 per level.", Assert.Single(unassignedGuardian.LearningChoices, choice => choice.Id == "67").Description);

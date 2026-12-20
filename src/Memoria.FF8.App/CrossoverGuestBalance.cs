@@ -84,14 +84,23 @@ internal sealed class CrossoverGuestBalance(Ff7Session session, Func<Ff7GuestBal
         int rank = Ff7Session.BraceletRank(balance, armorItemId);
         Ff7GuestDefenseTier defense = balance.DefenseTiers.Last(tier => tier.Rank <= rank);
         ImmutableArray<NativeJunctionScale>.Builder scales = ImmutableArray.CreateBuilder<NativeJunctionScale>(9);
+        decimal fraction = rank / 100m;
         for (int slot = 0; slot < 9; slot++)
         {
-            bool quadratic = balance.RankExponents[slot] == 2;
-            int numerator = checked(balance.JunctionMaxima[slot] * (quadratic ? rank * rank : rank));
-            int denominator = checked(balance.SourceMaxima[slot] * (quadratic ? 10000 : 100));
-            scales.Add(new(numerator, denominator));
+            // Keep the fractional contribution until the actual spell stock is applied.
+            decimal factor = balance.RankExponents[slot] switch
+            {
+                1 => fraction,
+                2 => fraction * fraction,
+                decimal exponent => (decimal)Math.Pow((double)fraction, (double)exponent)
+            };
+            scales.Add(new(balance.JunctionMaxima[slot] * factor, balance.SourceMaxima[slot]));
         }
         int cap = Math.Min(GameplayLevelRules.HighestLevel, level + balance.LevelAllowance);
-        return new(character, cap, scales.MoveToImmutable(), balance.ScaleWeaponUpgrade ? rank : 100, defense.ElementalSlots, defense.StatusSlots, balance.BaseOnlyOffensivePercent) { JunctionRank = rank };
+        return new(character, cap, scales.MoveToImmutable(), balance.ScaleWeaponUpgrade ? rank : 100, defense.ElementalSlots, defense.StatusSlots, balance.BaseOnlyOffensivePercent)
+        {
+            JunctionRank = rank,
+            OffensiveBonusPercent = balance.OffensiveBonusPercent
+        };
     }
 }

@@ -79,17 +79,20 @@ To adjust a single bracelet, give a separate native Memoria package a higher `pr
 }
 ```
 
-Documents can be up to 32 KiB. For each scalar, armor index and stat key, the first writer in catalog order wins. The highest-priority writer of `defenseTiers` supplies the entire list. Each document must declare `schemaVersion` 1. Omitted settings inherit from lower-priority packages. The combined profile must provide every setting, armor index and stat. Unknown properties, duplicate keys, invalid ranges or incomplete profiles reject the pending publication together with its enemy changes. A failed refresh keeps the last accepted rules.
+Documents can be up to 32 KiB. For each scalar, armor index and stat key, the first writer in catalog order wins. The highest-priority writer of `defenseTiers` supplies the entire list. Each document must declare `schemaVersion` 1. Omitted settings inherit from lower-priority packages. The combined profile must provide every required setting, armor index and stat. Unknown properties, duplicate keys, invalid ranges or incomplete profiles reject the pending publication together with its enemy changes. A failed refresh keeps the last accepted rules.
 
 | Property | Meaning |
 | --- | --- |
 | `armorRanks` | Map the FFVII armor record index, a decimal string from `"0"` to `"31"` (inventory item ID minus 256), to an integer rank from 0 to 100. Only rank passes to the guest. The armor's native bonuses still belong to ordinary FFVII characters. |
-| `levelAllowance` | Integer from 0 to 300 added to the FFVII reference level to cap the effective guest level. The bundled value is 3. Earned levels are preserved. |
+| `levelAllowance` | Integer from 0 to 300 added to the FFVII reference level to cap the effective guest level. The bundled value is 1. Earned levels are preserved. |
 | `sourceMaxima` | Reference Junction bonus for each stat in native units, from 1 to 9999 for HP and 1 to 255 for other stats. |
 | `junctionMaxima` | Full-rank target for each reference bonus, from 0 through the matching `sourceMaxima` value. |
-| `rankExponents` | Per-stat power of the rank fraction. Use 1 for linear scaling or 2 for quadratic scaling. |
+| `rankExponents` | Per-stat power of the rank fraction. Decimal values from 1 through 2 are supported. The bundled profile uses 2 for HP, 1.25 for Strength and Magic, and 1 for other stats. |
+| `offensiveBonusPercent` | Optional integer from 0 to 100. Scales the equipped level-based Str Bonus and Mag Bonus abilities. The bundled profile uses 50. If no package specifies this field, it defaults to 100. |
 | `scaleWeaponUpgrade` | When true, multiply the Strength gain above the guest's initial weapon by the rank fraction. The initial weapon contribution is preserved. |
 | `baseOnlyOffensivePercent` | When true, Strength and Magic percentage abilities affect only the stat from the level curve. When false, they apply after adding other bonuses. |
 | `defenseTiers` | List of objects with strictly increasing integer `rank` thresholds from 0 to 100, starting at 0. The last reached row limits `elementalSlots` and `statusSlots` to the declared counts of 0–4 each. Existing assignments outside these limits stay saved. |
 
-The three stat maps use `hp`, `str`, `vit`, `mag`, `spr`, `spd`, `eva`, `hit` and `luck`. For each stat, multiply the stock-derived FFVIII Junction bonus by `junctionMaxima / sourceMaxima × (rank / 100)^rankExponents`, then round down once. For example, the bundled HP curve turns a 6000-point Junction into 1200 HP at rank 50 and 4800 HP at rank 100. The remaining stats use linear scaling. Defense slot limits apply separately from stat scaling and do not grant Junction abilities.
+The three stat maps use `hp`, `str`, `vit`, `mag`, `spr`, `spd`, `eva`, `hit` and `luck`. For each stat, multiply the stock-derived FFVIII Junction bonus by `junctionMaxima / sourceMaxima × (rank / 100)^rankExponents`, then round down once. The bundled HP curve turns a 6000-point Junction into 1200 HP at rank 50 and 4800 HP at rank 100. A 100-point Strength or Magic Junction gives 17 points at rank 25, 47 at rank 55 and 100 at rank 100. Defense slot limits apply separately from stat scaling and do not grant Junction abilities.
+
+When level-based bonuses are enabled, each equipped offensive Bonus ability grants `floor((effective level − 1) × offensiveBonusPercent / 100)` points. At the bundled rate this gives +7 at effective level 16 and +8 at level 17. This setting leaves permanent gains, other Bonus abilities and the percentage passives unchanged.

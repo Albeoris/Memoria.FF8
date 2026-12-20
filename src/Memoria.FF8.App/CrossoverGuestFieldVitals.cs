@@ -234,7 +234,7 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery, IFf7Gu
             ushort hp = selectedHp ?? maximum;
             if (amount is short delta)
             {
-                ushort current = Math.Min(saved.HitPoints.Minimum, maximum);
+                ushort current = CurrentHitPoints(vitals, saved, maximum);
                 hp = subtract ? Ff7NativePartyRecovery.SubtractHitPointWord(current, delta) : checked((ushort)Math.Clamp((int)current + delta, 0, maximum));
             }
             ushort statuses = (ushort)(saved.Status & ~(clearStatuses ? Ff7GuestBattleStatuses.SupportedOrigin : 1));
@@ -262,7 +262,13 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery, IFf7Gu
         NativeCharacterVital saved = vitals.Records[row];
         int level = NativeStatDefinitions.Level(saved.Experience, vitals.Definitions.Characters[binding.OriginCharacter], vitals.MaximumCharacterLevel);
         ushort maximum = MaximumHitPoints(document, vitals, row, binding.OriginCharacter);
-        return new(binding.StoryCharacter, ReadGuestName(document, binding.OriginCharacter), vitals.Definitions.EffectiveStatLevel(binding.OriginCharacter, level), Math.Min(saved.HitPoints.Minimum, maximum), maximum) { Experience = saved.Experience };
+        return new(binding.StoryCharacter, ReadGuestName(document, binding.OriginCharacter), vitals.Definitions.EffectiveStatLevel(binding.OriginCharacter, level), CurrentHitPoints(vitals, saved, maximum), maximum) { Experience = saved.Experience };
+    }
+
+    private static ushort CurrentHitPoints(NativeCharacterVitals vitals, NativeCharacterVital saved, ushort maximum)
+    {
+        // Native signed field subtraction can leave an HP word above the current maximum.
+        return vitals.Definitions.FindStatPolicy(saved.CharacterId) is null ? saved.HitPoints.Minimum : Math.Min(saved.HitPoints.Minimum, maximum);
     }
 
     private static ushort MaximumHitPoints(GameplaySaveComponentDocument document, NativeCharacterVitals vitals, int row, int character)

@@ -29,15 +29,21 @@ public sealed record BattleNativeCharacterGrowth(ushort HitPointBonus, Immutable
 
     public static uint LevelUpAbilityBonusFlag(int ability) => ability is >= 65 and <= 69 ? 0x80u << (ability - 65) : 0;
 
-    public BattleNativeCharacterGrowth Effective(bool levelBased, int level, uint abilities, uint suppressedLevelBonusFlags = 0)
+    public BattleNativeCharacterGrowth Effective(bool levelBased, int level, uint abilities, uint suppressedLevelBonusFlags = 0, NativeCharacterStatPolicy? policy = null)
     {
         if (!levelBased)
         {
             return BonusSources?.Total() ?? this;
         }
         BattleNativeCharacterGrowth permanent = Sources.Total(true);
-        bool Equipped(int id) => (suppressedLevelBonusFlags & LevelUpAbilityBonusFlag(id)) == 0 && Enumerable.Range(0, 4).Any(slot => (byte)(abilities >> (8 * slot)) == id);
-        return new((ushort)Math.Min(9999, permanent.HitPointBonus + (Equipped(65) ? LevelBonus(65, level) : 0)), Enumerable.Range(0, 6).Select(index => (byte)Math.Min(255, permanent.StatBonuses[index] + (index < 4 && Equipped(66 + index) ? LevelBonus(66 + index, level) : 0))).ToImmutableArray());
+        int EquippedBonus(int id)
+        {
+            bool equipped = (suppressedLevelBonusFlags & LevelUpAbilityBonusFlag(id)) == 0 && Enumerable.Range(0, 4).Any(slot => (byte)(abilities >> (8 * slot)) == id);
+            return equipped ? LevelBonus(id, level, policy) : 0;
+        }
+        ushort hp = (ushort)Math.Min(9999, permanent.HitPointBonus + EquippedBonus(65));
+        ImmutableArray<byte> stats = Enumerable.Range(0, 6).Select(index => (byte)Math.Min(255, permanent.StatBonuses[index] + (index < 4 ? EquippedBonus(66 + index) : 0))).ToImmutableArray();
+        return new(hp, stats);
     }
 
     public static int LevelBonusPerLevel(int ability) => ability switch
@@ -47,7 +53,22 @@ public sealed record BattleNativeCharacterGrowth(ushort HitPointBonus, Immutable
         _ => 0
     };
 
-    public static int LevelBonus(int ability, int level) => Math.Clamp(level - 1, 0, GameplayLevelRules.HighestLevel - 1) * LevelBonusPerLevel(ability);
+    private static int LevelBonusHundredths(int ability, NativeCharacterStatPolicy? policy)
+    {
+        int percent = ability is 66 or 68 && policy is not null ? policy.OffensiveBonusPercent : 100;
+        return LevelBonusPerLevel(ability) * percent;
+    }
+
+    public static decimal LevelBonusPerLevel(int ability, NativeCharacterStatPolicy? policy)
+    {
+        return LevelBonusHundredths(ability, policy) / 100m;
+    }
+
+    public static int LevelBonus(int ability, int level, NativeCharacterStatPolicy? policy = null)
+    {
+        int levelsGained = Math.Clamp(level - 1, 0, GameplayLevelRules.HighestLevel - 1);
+        return levelsGained * LevelBonusHundredths(ability, policy) / 100;
+    }
 
     public void Validate()
     {

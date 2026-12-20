@@ -39,12 +39,15 @@ public sealed class Ff7GuestBraceletMenuTests
         NativeCharacterVitals vitals = document.RestoreCharacterVitals(assets.ReadNewGameCharacterVitals());
         const int cure = 21;
         const int fire = 1;
+        const int ultima = 19;
         vitals = vitals.ChangeMagicStock(0, cure, 100 - vitals.GetMagicCount(0, cure), MagicOperationReason.ScriptReward, out _);
         vitals = vitals.ChangeMagicStock(0, fire, 100 - vitals.GetMagicCount(0, fire), MagicOperationReason.ScriptReward, out _);
+        vitals = vitals.ChangeMagicStock(0, ultima, 100 - vitals.GetMagicCount(0, ultima), MagicOperationReason.ScriptReward, out _);
         NativeCharacterVital guest = vitals.Records[0] with { Weapon = 3 };
         byte[] junctions = guest.Junction.MagicJunctions.ToArray();
         junctions[0] = cure;
         junctions[1] = fire;
+        junctions[3] = ultima;
         vitals.Records[0] = guest with { Junction = guest.Junction with { MagicJunctions = junctions } };
         CombinedSessionSave source = CrossoverSaveAdapter.WithFf8(new()
         {
@@ -77,8 +80,9 @@ public sealed class Ff7GuestBraceletMenuTests
         Choose("ff7-equip", "ff7-character/0");
         UiElement equipped = menu.BuildView().Root;
         Assert.Equal("100", Assert.Single(Row(equipped, "Bracelet rank")));
-        Assert.Equal((host.Level + 3).ToString(CultureInfo.CurrentCulture), Assert.Single(Row(equipped, "Effective level")));
+        Assert.Equal((host.Level + 1).ToString(CultureInfo.CurrentCulture), Assert.Single(Row(equipped, "Effective level")));
         string originalStrength = Assert.Single(Row(equipped, "Strength"));
+        string originalMagic = Assert.Single(Row(equipped, "Magic"));
         Choose("ff7-equip-character", "Armor");
         Assert.Equal("256", Assert.Single(menu.Entries).Id);
         Assert.StartsWith("Bracelet rank 0.", menu.Entries[0].Help);
@@ -96,6 +100,10 @@ public sealed class Ff7GuestBraceletMenuTests
         Assert.Equal(originalStrength, strength[0]);
         int nextStrength = int.Parse(strength[1], CultureInfo.CurrentCulture);
         Assert.True(nextStrength < int.Parse(strength[0], CultureInfo.CurrentCulture));
+        string[] magic = Row(review, "Magic");
+        Assert.Equal(originalMagic, magic[0]);
+        int nextMagic = int.Parse(magic[1], CultureInfo.CurrentCulture);
+        Assert.Equal(100, int.Parse(originalMagic, CultureInfo.CurrentCulture) - nextMagic);
         Assert.Contains(Descendants(review).OfType<UiLabel>(), label => label.Text.Contains("Returns ", StringComparison.Ordinal));
         menu.Navigate(MenuInput.Cancel);
         Assert.Same(unchanged, session.Progress);
@@ -124,6 +132,7 @@ public sealed class Ff7GuestBraceletMenuTests
         Assert.Equal(hp[1], Assert.Single(Row(status, "Max HP")));
         Assert.Equal(hp[1], Assert.Single(Row(status, "Current HP")));
         Assert.Equal(strength[1], Assert.Single(Row(status, "Strength")));
+        Assert.Equal(magic[1], Assert.Single(Row(status, "Magic")));
         Assert.DoesNotContain(Descendants(status).OfType<UiLabel>(), label => label.Text is "Equipment effects" or "Materia grants");
         CombinedSessionSave saved = scene.Capture();
         NativeCharacterVital savedGuest = CrossoverSaveAdapter.ReadFf8(saved).Characters.Records[0];
@@ -140,6 +149,7 @@ public sealed class Ff7GuestBraceletMenuTests
         Assert.Equal(nextMaximum, selected.MaximumHp);
         Assert.Equal(nextMaximum, selected.Stats["HP"]);
         Assert.Equal(nextStrength, selected.Stats["Str"]);
+        Assert.Equal(nextMagic, selected.Stats["Mag"]);
         Assert.Equal(after.Level, selected.Level);
         Assert.Equal(0, selected.JunctionRank);
         MenuController junction = new(() => guestMenu.Data, _ => throw new InvalidOperationException()) { Presentation = MenuPresentation.Classic };
@@ -161,6 +171,7 @@ public sealed class Ff7GuestBraceletMenuTests
         Assert.Equal(after.Hp, guests.Read().Hp);
         Assert.Equal(before.MaximumHp, guests.Read().MaximumHp);
         Assert.Equal(originalStrength, Assert.Single(Row(menu.BuildView().Root, "Strength")));
+        Assert.Equal(originalMagic, Assert.Single(Row(menu.BuildView().Root, "Magic")));
         Assert.Equal(new Ff7MateriaState(0x35, 0x123456, 0), Assert.Single(session.Progress.Materia));
 
         // Simulate arriving in Bronze with more saved HP than the bracelet allows.
@@ -172,6 +183,11 @@ public sealed class Ff7GuestBraceletMenuTests
         Assert.True(restored.TryEquipMenuItem(0, Ff7EquipmentSlot.Armor, 284));
         Assert.Equal(before.MaximumHp, restored.GuestFieldVitals.Read().MaximumHp);
         Assert.Equal(after.Hp, restored.GuestFieldVitals.Read().Hp);
+
+        scene.Continue(CrossoverSaveAdapter.WithFf8(saved, carried));
+        IFf7GuestFieldVitals capped = scene.Session!.GuestFieldVitals!;
+        capped.SubtractHitPoints(0, 1);
+        Assert.Equal(after.Hp - 1, capped.Read().Hp);
 
         void Choose(string screen, string id)
         {

@@ -45,7 +45,7 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
         growth.Validate();
         NativeCharacterStatPolicy? policy = SavedDefinitions.FindStatPolicy(CharacterId);
         int level = EffectiveLevel;
-        growth = growth.Effective(LevelBasedStatBonuses, level, Abilities, SavedDefinitions.SuppressedLevelUpBonusFlags);
+        growth = growth.Effective(LevelBasedStatBonuses, level, Abilities, SavedDefinitions.SuppressedLevelUpBonusFlags, policy);
         int Quantity(int spell) => JunctionQuantity(stocks, spell);
         int JunctionBonus(int slot)
         {

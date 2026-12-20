@@ -370,6 +370,10 @@ public static partial class ModPreviewResources
         {
             changes.Add(baseOnly ? "STR and MAG percentages apply to base stats only." : "STR and MAG percentages include Junctions.");
         }
+        if (document.OffensiveBonusPercent is int bonusPercent)
+        {
+            changes.Add($"Str Bonus and Mag Bonus grant {bonusPercent}% of their usual level-based increase.");
+        }
         foreach ((string id, int rank) in document.ArmorRanks)
         {
             changes.Add($"Armor {id}  ·  Rank {rank}");
@@ -383,11 +387,11 @@ public static partial class ModPreviewResources
         }
         return CompareLines(["Other packages supply any omitted guest settings."], changes);
 
-        void AddStats(string label, Dictionary<string, int> values)
+        void AddStats<T>(string label, Dictionary<string, T> values)
         {
-            foreach ((string stat, int value) in values)
+            foreach ((string stat, T value) in values)
             {
-                changes.Add($"{stat.ToUpperInvariant()}  ·  {label} {value}");
+                changes.Add(FormattableString.Invariant($"{stat.ToUpperInvariant()}  ·  {label} {value}"));
             }
         }
     }
