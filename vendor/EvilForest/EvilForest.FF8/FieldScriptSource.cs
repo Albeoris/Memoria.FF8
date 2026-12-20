@@ -5,6 +5,8 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace EvilForest.FF8;
 
+public readonly record struct FieldSourceLocation(int Start, int End, int FirstOperation, int EndOperation);
+
 /// <summary>Converts Classic PC field JSM into editable C# and rebuilds the native script from that source.</summary>
 public static class FieldScriptSource
 {
@@ -17,6 +19,13 @@ public static class FieldScriptSource
     public static byte[] Compile(string source)
     {
         return CSharpFieldReader.Compile(source);
+    }
+
+    public static IReadOnlyList<FieldSourceLocation> ReadLocations(string source)
+    {
+        List<FieldSourceLocation> locations = [];
+        CSharpFieldReader.Compile(source, locations);
+        return locations;
     }
 
     public static IReadOnlyList<CutsceneCandidate> Discover(ReadOnlySpan<byte> jsm, string fieldName)

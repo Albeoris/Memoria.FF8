@@ -145,7 +145,7 @@ internal sealed partial class EditorWindow
         }
         else
         {
-            SetStatus(failure.Message);
+            ReportError(failure.Message);
         }
     }
 
@@ -442,7 +442,7 @@ internal sealed partial class EditorWindow
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException)
         {
-            SetStatus(exception.Message);
+            ReportError(exception.Message);
         }
     }
 
@@ -455,7 +455,7 @@ internal sealed partial class EditorWindow
             FieldEditorPlayStatus game = await current.GetStatusAsync(lifetime.Token);
             if (current == host && playing && game.Error is { Length: > 0 } error)
             {
-                SetStatus(error);
+                ReportError(error);
             }
         }
         catch (OperationCanceledException) when (closing)
@@ -465,7 +465,7 @@ internal sealed partial class EditorWindow
         {
             if (current == host)
             {
-                SetStatus(exception.Message);
+                ReportError(exception.Message);
             }
         }
         finally
@@ -515,6 +515,11 @@ internal sealed partial class EditorWindow
             return;
         }
         FieldEditorPick? pick = await current.PickAsync(x, y, lifetime.Token);
+        await SelectHitAsync(selected, pick);
+    }
+
+    private async Task SelectHitAsync(EditorDocument selected, FieldEditorPick? pick)
+    {
         if (pick?.ActorId is not int id)
         {
             return;
@@ -524,10 +529,12 @@ internal sealed partial class EditorWindow
             int previous = Array.IndexOf(pick.Actors, CurrentActorId ?? -1);
             id = pick.Actors[(previous + 1) % pick.Actors.Length];
         }
+        await SelectPickedActorAsync(selected, id);
+    }
+
+    private async Task SelectPickedActorAsync(EditorDocument selected, int id)
+    {
         SelectActor(selected, id);
-        questionAfter = false;
-        sourceNavigationPending = true;
-        sourceOperation = null;
         RefreshDocument();
         await ProjectSiteAsync();
     }
@@ -538,6 +545,11 @@ internal sealed partial class EditorWindow
 
     private void SelectActor(EditorDocument selected, int id)
     {
+        questionAfter = false;
+        sourceNavigationPending = true;
+        sourceOperation = null;
+        selectedScene = null;
+        browsingScenes = false;
         ClearDecorationSelection();
         if (inspected?.Actors.FirstOrDefault(actor => actor.ObjectId == id) is { Package: { } package, Name: { } name })
         {
@@ -563,10 +575,19 @@ internal sealed partial class EditorWindow
         browsingScenes = false;
         selectedScene = null;
         questionAfter = false;
+        sourceNavigationPending = true;
+        sourceOperation = null;
         authoredSelection = (package, name);
         handler = null;
         site = null;
         await NavigateWorkspaceAsync(EditorWorkspaceMode.Field);
+    }
+
+    internal MenuItem ActorMenuItem(EditorDocument selected, int id)
+    {
+        MenuItem actor = new() { Header = inspected?.Actors.FirstOrDefault(item => item.ObjectId == id)?.DisplayName ?? selected.Field.ObjectName(id, text) };
+        actor.Click += (_, _) => WhenReady(() => SelectPickedActorAsync(selected, id));
+        return actor;
     }
 
     private async Task ShowFieldContextAsync(int x, int y, Point location)
@@ -583,14 +604,7 @@ internal sealed partial class EditorWindow
         ContextMenu menu = new();
         foreach (int id in pick.Actors)
         {
-            MenuItem actor = new() { Header = inspected.Actors.FirstOrDefault(item => item.ObjectId == id)?.DisplayName ?? selected.Field.ObjectName(id, text) };
-            actor.Click += (_, _) => WhenReady(async () =>
-            {
-                SelectActor(selected, id);
-                RefreshDocument();
-                await ProjectSiteAsync();
-            });
-            menu.Items.Add(actor);
+            menu.Items.Add(ActorMenuItem(selected, id));
         }
         FieldEditorGroundHit[] levels = pick.Ground.Where(hit => inspected.Triangles.FirstOrDefault(triangle => triangle.Id == hit.Triangle) is { Locked: false }).DistinctBy(hit => Math.Round(hit.Position.Z)).ToArray();
         if (levels.Length > 1)
@@ -653,7 +667,7 @@ internal sealed partial class EditorWindow
         }
         catch (Exception exception)
         {
-            SetStatus(exception.Message);
+            ReportError(exception.Message);
         }
     }
 
@@ -829,7 +843,7 @@ internal sealed partial class EditorWindow
         }
         catch (Exception exception)
         {
-            SetStatus(exception.Message);
+            ReportError(exception.Message);
         }
     }
 

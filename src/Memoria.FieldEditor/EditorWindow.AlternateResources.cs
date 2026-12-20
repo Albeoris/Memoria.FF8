@@ -71,6 +71,7 @@ internal sealed partial class EditorWindow
                 await EditorDialogs.MessageWindow(T("Select the new anchor explicitly", "Выберите новую привязку вручную"), exception.Message).ShowDialog(this);
             }
         }
+        previous.DiscardHistory();
         alternateFields.Remove(previous);
         if (resource.Length != 0)
         {

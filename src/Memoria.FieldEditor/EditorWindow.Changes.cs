@@ -55,15 +55,7 @@ internal sealed partial class EditorWindow
                 changesMenu.Hide();
                 inspectorVisible = true;
                 await SelectAuthoredActorAsync(selected.Mod?.Id ?? "editor-draft", actor.Name);
-            }), Action(T("Remove NPC", "Удалить NPC"), async () =>
-            {
-                EnsureVisualEdit();
-                if (await EditorDialogs.ConfirmAsync(this, text, T("Remove NPC", "Удалить NPC"), label, T("Remove", "Удалить")))
-                {
-                    selected.RemoveNpc(actor.Name);
-                    await DraftChangedAsync();
-                }
-            })));
+            }), Action(T("Remove NPC", "Удалить NPC"), () => RemoveNpcAsync(selected, actor))));
             changesBody.Children.Add(new Expander { Header = label, Content = details });
         }
         foreach (FieldScriptVariableDeclaration variable in selected.Patch.Variables)
@@ -78,6 +70,7 @@ internal sealed partial class EditorWindow
         if (selected.Patch.Dialogue.Count > 0)
         {
             StackPanel bank = new() { Spacing = 4 };
+            ILookup<string, string> uses = EditorDocument.DialogueUses(selected.Patch);
             foreach (var (key, translations) in selected.Patch.Dialogue.OrderBy(pair => pair.Key))
             {
                 string sample = ShortLine(AuthoredMessage(selected, key), 45);
@@ -86,7 +79,7 @@ internal sealed partial class EditorWindow
                     await ShowDialogueBankAsync(selected, key, this);
                     await DraftChangedAsync();
                 }));
-                bank.Children.Add(Copy(string.Join(" · ", translations.Keys)));
+                bank.Children.Add(Copy($"{string.Join(" · ", translations.Keys)} · {UsageCount(uses[key].Count())}"));
             }
             changesBody.Children.Add(new Expander { Header = T("Mod dialogue", "Реплики мода") + $" ({selected.Patch.Dialogue.Count})", Content = bank });
         }
@@ -148,7 +141,12 @@ internal sealed partial class EditorWindow
         Button remove = Action(T("Revert change", "Вернуть исходное"), async () =>
         {
             EnsureVisualEdit();
-            selected.Remove(change);
+            string description = string.Join(Environment.NewLine, change.Edits.Select(edit => $"{edit.ScriptPointer}:{edit.Operation} · {edit.Title ?? ChangeName(change)}"));
+            if (await ConfirmRemovalAsync(selected, T("Revert change", "Вернуть исходное"), description, selected.PreviewRemoval(change)) is not bool removeUnused)
+            {
+                return;
+            }
+            selected.Remove(change, removeUnused);
             if (site == change.Site && after)
             {
                 questionAfter = false;
@@ -167,6 +165,35 @@ internal sealed partial class EditorWindow
             }
         }
         return new Expander { Header = Copy($"{change.Operation} · {name}"), Content = details, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    }
+
+    private async Task RemoveNpcAsync(EditorDocument selected, FieldScriptActor actor)
+    {
+        EnsureVisualEdit();
+        if (await ConfirmRemovalAsync(selected, T("Remove NPC", "Удалить NPC"), actor.DisplayName ?? actor.Name, selected.PreviewNpcRemoval(actor.Name)) is bool removeUnused)
+        {
+            selected.RemoveNpc(actor.Name, removeUnused);
+            await DraftChangedAsync();
+        }
+    }
+
+    private async Task<bool?> ConfirmRemovalAsync(EditorDocument selected, string title, string description, IReadOnlyList<EditorDialogueImpact> impact)
+    {
+        if (impact.Count == 0)
+        {
+            return await EditorDialogs.ConfirmAsync(this, text, title, description, title) ? false : null;
+        }
+        StackPanel form = EditorDialogs.FormColumn(Copy(description), Heading(T("Linked dialogue after removal", "Связанные реплики после удаления")));
+        form.MaxWidth = 580;
+        foreach (EditorDialogueImpact entry in impact)
+        {
+            string languages = string.Join(", ", selected.Patch.Dialogue[entry.Key].Keys);
+            form.Children.Add(Copy($"{entry.Key} · {languages} · {ShortLine(AuthoredMessage(selected, entry.Key), 100)}", Accent));
+            form.Children.Add(Copy(entry.RemainingUses.Count == 0 ? T("Will be unused", "Больше не используется") : string.Join(Environment.NewLine, entry.RemainingUses)));
+        }
+        CheckBox keep = new() { Name = "KeepUnusedDialogue", Content = T("Keep unused replies and translations in the mod", "Оставить неиспользуемые реплики и переводы в словаре мода"), IsChecked = true, IsVisible = impact.Any(entry => entry.RemainingUses.Count == 0) };
+        form.Children.Add(keep);
+        return await EditorDialogs.FormAsync(this, text, title, form, () => true) ? keep.IsChecked == false : null;
     }
 
     private void AddOtherFields(EditorDocument current)

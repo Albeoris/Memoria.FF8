@@ -54,6 +54,12 @@ public sealed class EditorChoiceTests
             EditorDocument opened = new(field, mod);
             Assert.Equal(new EditorChoiceExtension(label, reply, 2), opened.ExtendedChoice(choice));
             Assert.Equal(linked.Program, opened.Compile().Program);
+            string preserved = edit.Actions[0].Text!;
+            opened.Remove(Assert.Single(opened.ReadChanges()));
+            opened.ExtendChoice(choice, "Ask again", "Yes.");
+            Assert.NotEqual(preserved, Assert.Single(opened.ActiveEdits).Actions[0].Text);
+            Assert.Equal(document.Patch.Dialogue[preserved]["en"], opened.Patch.Dialogue[preserved]["en"]);
+            Assert.Equal(new EditorChoiceExtension("Ask again", "Yes.", 2), opened.ExtendedChoice(choice));
         }
         finally
         {

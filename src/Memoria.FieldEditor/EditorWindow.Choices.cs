@@ -44,7 +44,7 @@ internal sealed partial class EditorWindow
             body.Name = "AdditionalAnswerActions";
             string[] endings = ChoiceEndings(selected, step);
             ComboBox ending = new() { Name = "AdditionalAnswerEnding", ItemsSource = endings, SelectedIndex = (int)(existing?.Ending ?? EditorChoiceEnding.FinishConversation), MaxWidth = 610 };
-            Button transfer = Action(T("Choose destination…", "Выбрать место назначения…"), () => ComposeTransferAsync(selected, body));
+            Button transfer = Action(T("Choose destination…", "Выбрать место назначения…"), () => ChooseAnswerDestinationAsync(selected, body));
             transfer.IsVisible = ending.SelectedIndex == (int)EditorChoiceEnding.Transfer;
             ending.SelectionChanged += (_, _) => transfer.IsVisible = ending.SelectedIndex == (int)EditorChoiceEnding.Transfer;
             body.TextChanged += (_, _) =>
@@ -56,7 +56,7 @@ internal sealed partial class EditorWindow
             };
             TextBlock failure = Copy("");
             StackPanel form = EditorDialogs.FormColumn(Labeled(T("Option text", "Текст варианта"), label), Labeled(T("Opening reply (optional)", "Первая реплика (необязательно)"), reply),
-                BranchActions(selected, body), Labeled(T("After these actions", "После этих действий"), ending), transfer, failure);
+                BranchActions(selected, body, additionalAnswer: true), Labeled(T("After these actions", "После этих действий"), ending), transfer, failure);
             form.Width = 640;
             if (await selected.EditFormAsync(() => EditorDialogs.FormAsync(this, text, T("Additional answer", "Дополнительный ответ"), form, Commit)))
             {

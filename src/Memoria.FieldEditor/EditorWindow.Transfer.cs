@@ -26,7 +26,21 @@ internal sealed partial class EditorWindow
         static System.Numerics.Vector3 Point(FieldEditorPoint point) => new(point.X, point.Y, point.Z);
     }
 
-    private async Task ComposeTransferAsync(EditorDocument selected, TextBox body)
+    private Task ComposeTransferAsync(EditorDocument selected, TextBox body)
+    {
+        return ChooseTransferAsync(selected, body, transfer => InsertSceneBlock(body, transfer));
+    }
+
+    private Task ChooseAnswerDestinationAsync(EditorDocument selected, TextBox body)
+    {
+        return ChooseTransferAsync(selected, body, transfer =>
+        {
+            body.Text = EditorChoiceExtension.SetDestination(body.Text ?? "", transfer);
+            body.CaretIndex = body.Text.Length;
+        });
+    }
+
+    private async Task ChooseTransferAsync(EditorDocument selected, TextBox body, Action<string> apply)
     {
         Window owner = (Window?)TopLevel.GetTopLevel(body) ?? this;
         if (gameDirectory is not { } installation || ResolveEngine() is not { } executable)
@@ -229,8 +243,17 @@ internal sealed partial class EditorWindow
                 return false;
             }
             FieldEditorPoint p = spawn.Position;
-            InsertSceneBlock(body, FormattableString.Invariant($"transfer {destination.Id} {spawn.Triangle} {(int)p.X} {(int)p.Y} {(int)p.Z} {facing}"));
-            return true;
+            string transfer = FormattableString.Invariant($"transfer {destination.Id} {spawn.Triangle} {(int)p.X} {(int)p.Y} {(int)p.Z} {facing}");
+            try
+            {
+                apply(transfer);
+                return true;
+            }
+            catch (InvalidDataException exception)
+            {
+                error.Text = exception.Message;
+                return false;
+            }
         }
     }
 

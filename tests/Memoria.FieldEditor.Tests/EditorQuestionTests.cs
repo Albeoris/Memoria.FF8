@@ -131,6 +131,9 @@ public sealed class EditorQuestionTests
             Assert.Equal("PSHI_L", linked[stock].Opcode);
             Assert.Throws<InvalidDataException>(() => reopened.ExtendChoice(choice, "Transfer", "", "wait 1", EditorChoiceEnding.Transfer));
             const string transfer = "transfer 219 98 -197 -1445 0 64";
+            Assert.Throws<InvalidDataException>(() => reopened.ExtendChoice(choice, "Transfer", "", transfer + "\nwait 4", EditorChoiceEnding.FinishConversation));
+            Assert.Throws<InvalidDataException>(() => reopened.ExtendChoice(choice, "Transfer", "", transfer + "\n" + transfer, EditorChoiceEnding.Transfer));
+            Assert.Equal(EditorChoiceEnding.ContinueOriginal, reopened.ExtendedChoice(choice)?.Ending);
             reopened.ExtendChoice(choice, "Transfer", "Off we go.", transfer, EditorChoiceEnding.Transfer);
             Assert.Equal(new EditorChoiceExtension("Transfer", "Off we go.", 2, transfer, EditorChoiceEnding.Transfer), reopened.ExtendedChoice(choice));
             Assert.Single(reopened.ActiveEdits);

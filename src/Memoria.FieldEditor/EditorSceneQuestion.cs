@@ -52,13 +52,13 @@ internal sealed record EditorQuestionBlock(EditorSceneQuestion Question, string 
 {
     public string Replace(EditorSceneQuestion updated) => Before + updated.Compose(LabelPrefix) + After;
 
-    public static EditorQuestionBlock? Read(string source, string key, string message)
+    public static EditorQuestionBlock? Read(string source, string key, string message, int? sourceLine = null)
     {
         string[] text = message.ReplaceLineEndings("\n").Split('\n');
         string[] lines = source.Split('\n');
-        int start = Array.FindIndex(lines, line => line.TrimEnd('\r').StartsWith($"ask {key} ", StringComparison.Ordinal));
+        int start = sourceLine ?? Array.FindIndex(lines, line => line.TrimEnd('\r').StartsWith($"ask {key} ", StringComparison.Ordinal));
         if (start < 0 || start + 1 >= lines.Length || text.Length < 3 || text.Length > byte.MaxValue + 1
-            || lines[start].TrimEnd('\r').Split(' ') is not ["ask", _, "1", var count, var first, var back]
+            || lines[start].TrimEnd('\r').Split(' ') is not ["ask", var actualKey, "1", var count, var first, var back] || key != actualKey
             || !int.TryParse(count, out int total) || total != text.Length - 1
             || !int.TryParse(first, out int initial) || initial < 1 || initial > total
             || !int.TryParse(back, out int cancel) || cancel < 1 || cancel > total

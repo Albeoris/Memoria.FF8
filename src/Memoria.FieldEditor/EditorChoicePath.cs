@@ -4,11 +4,13 @@ namespace Memoria.FieldEditor;
 
 internal sealed record EditorChoicePath(IReadOnlySet<int> Visible, IReadOnlySet<int> Decisions, IReadOnlySet<int> Uncertain)
 {
-    public static string[][] Lines(string source)
+    public static (int Line, string[] Words)[] Commands(string source)
     {
-        return source.ReplaceLineEndings("\n").Split('\n').Select(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-            .Where(words => words.Length > 0 && !words[0].StartsWith('#')).ToArray();
+        return source.ReplaceLineEndings("\n").Split('\n').Select((line, index) => (Line: index, Words: line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))
+            .Where(command => command.Words.Length > 0 && !command.Words[0].StartsWith('#')).ToArray();
     }
+
+    public static string[][] Lines(string source) => Commands(source).Select(command => command.Words).ToArray();
 
     public static EditorChoicePath Trace(string[][] lines, int question, int? result)
     {
@@ -28,7 +30,7 @@ internal sealed record EditorChoicePath(IReadOnlySet<int> Visible, IReadOnlySet<
             visible.Add(index);
             string[] words = lines[index];
             string command = words[0];
-            if (command is "return" or "stop" or "transfer" || words is ["native", "RET" or "HALT" or "MAPJUMP" or "MAPJUMP3", ..])
+            if (command is "return" or "stop" or "transfer" || command == "native" && words[1].ToUpperInvariant() is "RET" or "HALT" or "MAPJUMP" or "MAPJUMP3")
             {
                 continue;
             }
@@ -47,7 +49,7 @@ internal sealed record EditorChoicePath(IReadOnlySet<int> Visible, IReadOnlySet<
             {
                 uncertain.Add(index);
             }
-            if ((command == "jump" || conditional && success != true) && labels.TryGetValue(command is "jump" or "branch" ? words[1] : words[^1], out int target))
+            if ((command is "jump" or "shared" || conditional && success != true) && labels.TryGetValue(command is "jump" or "branch" or "shared" ? words[1] : words[^1], out int target))
             {
                 remaining.Enqueue((target, answer));
             }

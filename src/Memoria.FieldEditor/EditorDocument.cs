@@ -14,8 +14,7 @@ internal sealed record EditorChange(EditorSite? Site, int ScriptPointer, int Ope
 
 internal sealed partial class EditorDocument
 {
-    private readonly Stack<Draft> undo = new();
-    private readonly Stack<Draft> redo = new();
+    private IReadOnlyList<FieldScriptVariableDeclaration> savedVariables;
     private byte[] saved;
     private string? loadedRevision;
 
@@ -41,14 +40,15 @@ internal sealed partial class EditorDocument
             Patch = new() { SchemaVersion = 1, FieldId = field.Id, FieldName = field.Name, BaseProgramSha256 = field.Hash, Languages = [field.Language] };
         }
         saved = Serialize(Patch);
+        savedVariables = Patch.Variables;
     }
 
     public EditorField Field { get; }
     public EditorMod? Mod { get; private set; }
     public FieldScriptPatch Patch { get; private set; }
     public EditorPresentationDocument Presentation { get; }
-    public bool CanUndo => undo.Count != 0;
-    public bool CanRedo => redo.Count != 0;
+    public bool CanUndo => CanMove(undo, true);
+    public bool CanRedo => CanMove(redo, false);
     public bool IsDirty => Presentation.IsDirty || !saved.AsSpan().SequenceEqual(Serialize(Patch));
     public bool HasPayload => HasContent(Patch);
     public IReadOnlyList<FieldScriptEdit> ActiveEdits => ActiveVariant is { } variant ? Patch.Variants[variant].Edits : Patch.Variants.Count == 0 && MatchesBase(Patch) ? Patch.Edits : [];
@@ -194,7 +194,8 @@ internal sealed partial class EditorDocument
 
     public string Line(EditorSite site, string language)
     {
-        if (Patch.Dialogue.TryGetValue(SiteTextKey(site), out Dictionary<string, string>? translations) && translations.TryGetValue(language, out string? text))
+        string key = SiteTextKey(site);
+        if (UsesSiteText(site, key, after: false) && Patch.Dialogue.TryGetValue(key, out Dictionary<string, string>? translations) && translations.TryGetValue(language, out string? text))
         {
             return WithoutEnd(text);
         }
@@ -213,10 +214,16 @@ internal sealed partial class EditorDocument
         Change(Patch with { Dialogue = dialogue });
     }
 
+    private bool UsesSiteText(EditorSite site, string key, bool after)
+    {
+        int operation = after ? site.Operation + 1 : site.Start;
+        return ActiveEdits.Any(edit => edit.ScriptPointer == site.ScriptPointer && edit.Operation == operation && edit.Actions.Any(action => action.Text == key));
+    }
+
     public EditorQuestion? Question(EditorSite site, string language, bool after = false)
     {
         string key = SiteTextKey(site, after);
-        if (!Patch.Dialogue.TryGetValue(key + "-ask", out Dictionary<string, string>? prompts))
+        if (!UsesSiteText(site, key + "-ask", after) || !Patch.Dialogue.TryGetValue(key + "-ask", out Dictionary<string, string>? prompts))
         {
             return null;
         }
@@ -251,7 +258,6 @@ internal sealed partial class EditorDocument
         {
             throw new InvalidDataException($"Author this question in the field's base language ({Field.Language}) before adding translations.");
         }
-        dialogue.Remove(key);
         SetText(dialogue, key + "-ask", language, End(string.Join("{Line}", question.Prompt, question.First, question.Second)));
         SetText(dialogue, key + "-first", language, End(question.FirstReply));
         SetText(dialogue, key + "-second", language, End(question.SecondReply));
@@ -284,7 +290,7 @@ internal sealed partial class EditorDocument
 
     public void Declare(FieldScriptVariableDeclaration declaration)
     {
-        Change(Patch with { Variables = Patch.Variables.Where(item => item.Scope != declaration.Scope || item.Name != declaration.Name).Append(declaration).ToArray() });
+        Change(WithDeclaration(declaration));
     }
 
     public void RemoveVariable(FieldScriptVariableDeclaration declaration)
@@ -340,9 +346,11 @@ internal sealed partial class EditorDocument
         Change(candidate);
     }
 
-    public string Source(bool original)
+    public string Source(bool original) => Source(original, out _);
+
+    internal string Source(bool original, out FieldScriptCompilation? current)
     {
-        FieldScriptCompilation? current = original || !HasPayload || !HasCurrentVariant ? null : Compile();
+        current = original || !HasPayload || !HasCurrentVariant ? null : Compile();
         if (current is not { Actors.Count: > 0 })
         {
             return FieldScriptCompiler.ExportSource(current?.Program ?? Field.Program, Field.Name, Field.Hints);
@@ -368,38 +376,14 @@ internal sealed partial class EditorDocument
 
     private static bool HasContent(FieldScriptPatch patch) => patch.Edits.Count != 0 || patch.Variants.Count != 0 || patch.Variables.Count != 0 || patch.Dialogue.Count != 0 || patch.Actors.Count != 0;
 
-    public void Remove(EditorChange change)
+    public void Remove(EditorChange change, bool removeUnusedDialogue = false)
     {
-        HashSet<FieldScriptEdit> removed = change.Edits.ToHashSet();
-        FieldScriptEdit[] remaining = ActiveEdits.Where(edit => !removed.Contains(edit)).ToArray();
-        Dictionary<string, Dictionary<string, string>> dialogue = CopyDialogue();
-        foreach (string key in change.Edits.SelectMany(edit => edit.Actions).Select(action => action.Text).OfType<string>().Distinct(StringComparer.Ordinal))
+        FieldScriptPatch candidate = WithoutChange(change);
+        if (removeUnusedDialogue)
         {
-            if (!remaining.SelectMany(edit => edit.Actions).Any(action => action.Text == key) && !Patch.Variants.Where((_, index) => index != ActiveVariant).SelectMany(variant => variant.Edits).SelectMany(edit => edit.Actions).Any(action => action.Text == key)
-                && !Patch.Actors.SelectMany(actor => actor.Handlers).SelectMany(handler => handler.Actions).Any(action => action.Text == key))
-            {
-                dialogue.Remove(key);
-            }
+            candidate = RemoveOrphans(candidate, change.Edits.SelectMany(edit => edit.Actions));
         }
-        Change(WithEdits(remaining) with { Dialogue = dialogue });
-    }
-
-    public void Undo()
-    {
-        if (undo.TryPop(out Draft? previous))
-        {
-            redo.Push(Snapshot());
-            Restore(previous);
-        }
-    }
-
-    public void Redo()
-    {
-        if (redo.TryPop(out Draft? next))
-        {
-            undo.Push(Snapshot());
-            Restore(next);
-        }
+        Change(AfterRemoval(candidate));
     }
 
     public void SetPresentation(int objectId, FieldActorPatch? patch)
@@ -524,7 +508,7 @@ internal sealed partial class EditorDocument
         return existing;
     }
 
-    public void Save() => SaveAll([this]);
+    public void Save() => SaveAll(FieldsToSave(this, linkedDocuments));
 
     public static void SaveAll(IReadOnlyList<EditorDocument> fields)
     {
@@ -555,6 +539,7 @@ internal sealed partial class EditorDocument
                 {
                     field.loadedRevision = EditorFile.Revision(script.Content);
                     field.saved = content;
+                    field.savedVariables = field.Patch.Variables;
                 });
             }
             if (field.Presentation.PrepareSave(target) is { } presentation)
@@ -664,42 +649,6 @@ internal sealed partial class EditorDocument
     {
         Patch = draft.Script;
         Presentation.Restore(draft.Presentation);
-    }
-
-    private int editDepth;
-
-    public async Task<bool> EditFormAsync(Func<Task<bool>> show)
-    {
-        Draft before = Snapshot();
-        bool accepted = false;
-        editDepth++;
-        try
-        {
-            accepted = await show();
-            return accepted;
-        }
-        finally
-        {
-            editDepth--;
-            if (!accepted)
-            {
-                Restore(before);
-            }
-            else if (!ReferenceEquals(before.Script, Patch) || !JsonNode.DeepEquals(before.Presentation, Presentation.Snapshot()))
-            {
-                PushUndo(before);
-            }
-        }
-    }
-
-    private void PushUndo(Draft previous)
-    {
-        if (editDepth > 0)
-        {
-            return;
-        }
-        undo.Push(previous);
-        redo.Clear();
     }
 
     private sealed record Draft(FieldScriptPatch Script, JsonObject? Presentation);

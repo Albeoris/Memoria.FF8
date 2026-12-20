@@ -13,6 +13,7 @@ internal sealed class CSharpFieldReader
         .ToDictionary(method => method.Name, StringComparer.Ordinal);
 
     private readonly FieldWriter _field = new();
+    private List<FieldSourceLocation>? _locations;
     private readonly Dictionary<string, Group> _groups = new(StringComparer.Ordinal);
     private readonly Dictionary<string, MethodDeclarationSyntax> _helpers = new(StringComparer.Ordinal);
     private readonly HashSet<string> _usedHelpers = new(StringComparer.Ordinal);
@@ -24,7 +25,7 @@ internal sealed class CSharpFieldReader
         _receiver = receiver;
     }
 
-    public static byte[] Compile(string source)
+    public static byte[] Compile(string source, List<FieldSourceLocation>? locations = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         CompilationUnitSyntax root = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12)).GetCompilationUnitRoot();
@@ -50,7 +51,7 @@ internal sealed class CSharpFieldReader
             throw Error(root, "Expected the generated C# field class and its public static void Define(FieldWriter field) declaration.");
         }
 
-        var compiler = new CSharpFieldReader(parameter.Identifier.ValueText);
+        var compiler = new CSharpFieldReader(parameter.Identifier.ValueText) { _locations = locations };
         foreach (MemberDeclarationSyntax member in declaration.Members.Where(member => member != method))
         {
             compiler.RegisterHelper(member);
@@ -140,7 +141,10 @@ internal sealed class CSharpFieldReader
             }
             else if (statement is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax operation })
             {
+                int first = _field.OperationCount;
                 Call(operation, topLevel);
+                // Inner commands are recorded before their enclosing script or cutscene.
+                _locations?.Add(new(statement.SpanStart, statement.Span.End, first, _field.OperationCount));
             }
             else
             {

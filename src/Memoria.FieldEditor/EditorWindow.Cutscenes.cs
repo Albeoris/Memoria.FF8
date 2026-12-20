@@ -19,6 +19,7 @@ internal sealed partial class EditorWindow
     private readonly StackPanel sceneInspector = new() { Spacing = 8, Margin = new Thickness(12) };
     private readonly Dictionary<int, string> lastScene = [];
     private readonly Dictionary<(int Field, string Scene), int?> sceneBranches = [];
+    private readonly Dictionary<(int Field, string Scene), int> selectedQuestionLines = [];
     private readonly Dictionary<(int Field, string Scene), (int Script, int Operation)> selectedSceneSteps = [];
     private EditorDocument? sceneDocument;
     private EditorHandler? sceneNavigationOwner;
@@ -28,14 +29,17 @@ internal sealed partial class EditorWindow
     private Control BuildCutsceneWorkspace()
     {
         sceneSearch.Watermark = T("Find a scene, actor or text", "Найти сцену, актёра или реплику");
-        sceneSearch.TextChanged += (_, _) => FillSceneEntries();
+        sceneSearch.TextChanged += (_, _) => ChangeSceneSelection(FillSceneEntries);
         sceneEntries.SelectionChanged += (_, _) =>
         {
             if (!fillingSceneEntries && document is { } selected && sceneEntries.SelectedItem is SceneChoice choice)
             {
-                lastScene[selected.Field.Id] = choice.Scene.Key;
-                sceneMenu.Hide();
-                ShowSceneMatch(selected, choice);
+                ChangeSceneSelection(() =>
+                {
+                    lastScene[selected.Field.Id] = choice.Scene.Key;
+                    sceneMenu.Hide();
+                    ShowSceneMatch(selected, choice);
+                });
             }
         };
         sceneMenu.Content = EditorDialogs.FormColumn(sceneSearch, sceneEntries);
@@ -63,6 +67,20 @@ internal sealed partial class EditorWindow
         Grid.SetRow(inspector, 1);
         split.Children.Add(inspector);
         return split;
+    }
+
+    private void ChangeSceneSelection(Action change)
+    {
+        if (!HasPendingNpcReply)
+        {
+            change();
+            return;
+        }
+        WhenReady(() =>
+        {
+            change();
+            return Task.CompletedTask;
+        });
     }
 
     private void RefreshCutsceneWorkspace()
@@ -101,7 +119,7 @@ internal sealed partial class EditorWindow
             IEnumerable<SceneChoice> authored = selected.ActiveEdits.Where(edit => edit.Title is not null).Select(edit => new SceneChoice(edit.Title!,
                 new(AuthoredSceneKey(edit.ScriptPointer, edit.Operation), selected.Field.Handlers[edit.ScriptPointer], edit.Operation, [edit.Operation], [], false), edit));
             SceneChoice[] choices = selected.Field.ReadScenes().Select(scene => new SceneChoice(SceneTitle(selected, scene), scene)).Concat(authored)
-                .Select(choice => MatchScene(selected, choice, query)).OfType<SceneChoice>().ToArray();
+                .SelectMany(choice => SceneMatches(selected, choice, query)).ToArray();
             sceneEntries.ItemsSource = choices;
             SceneChoice? active = choices.FirstOrDefault(choice => choice.Scene.Key == lastScene.GetValueOrDefault(selected.Field.Id)) ?? choices.FirstOrDefault();
             sceneEntries.SelectedItem = active;
@@ -131,38 +149,39 @@ internal sealed partial class EditorWindow
         {
             sceneBranches.Remove((selected.Field.Id, choice.Scene.Key));
         }
-        DrawScene(choice.Scene, choice.Edit);
-        if (choice.Line is int line && choice.Edit is { } edit)
-        {
-            FocusAuthoredAction(selected, choice.Scene, edit, line);
-        }
-        else if (choice.Npc is { } actor)
+        DrawScene(choice.Scene, choice.Edit, choice.Line);
+        if (choice.Npc is { } actor)
         {
             sceneInspector.Children.Clear();
             sceneInspector.Children.Add(BuildNpcInspector(actor));
         }
     }
 
-    internal static SceneChoice? MatchScene(EditorDocument selected, SceneChoice choice, string query)
+    internal static SceneChoice? MatchScene(EditorDocument selected, SceneChoice choice, string query) => SceneMatches(selected, choice, query).FirstOrDefault();
+
+    private static IReadOnlyList<SceneChoice> SceneMatches(EditorDocument selected, SceneChoice choice, string query)
     {
         if (query.Length == 0)
         {
-            return choice;
+            return [choice];
         }
         bool Matches(string? value) => value?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
         bool MatchesDialogue(string key) => selected.Patch.Dialogue.TryGetValue(key, out var variants) && variants.Values.Any(value => Matches(SceneMessagePreview(value.Replace("{Line}", "\n", StringComparison.Ordinal))));
         EditorScene scene = choice.Scene;
         if (choice.Edit is { } edit)
         {
-            string[] lines = EditorSceneActions.Format(edit.Actions, edit.AuthoringSource).Split('\n');
-            for (int line = 0; line < lines.Length; line++)
+            List<SceneChoice> matches = [];
+            foreach ((int line, string[] words) in EditorChoicePath.Commands(EditorSceneActions.Format(edit.Actions, edit.AuthoringSource)))
             {
-                string[] words = lines[line].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
                 if (words is ["say" or "ask" or "text", var key, ..] && (Matches(key) || MatchesDialogue(key))
                     || words is ["request-actor", _, var name, ..] && Matches(name))
                 {
-                    return choice with { Line = line };
+                    matches.Add(choice with { Line = line });
                 }
+            }
+            if (matches.Count > 0)
+            {
+                return matches.Count == 1 ? matches : matches.Select(match => match with { SearchLabel = $"{choice.SearchLabel} · #{match.Line + 1}" }).ToArray();
             }
         }
         else
@@ -179,7 +198,7 @@ internal sealed partial class EditorWindow
                 {
                     if (step.Message is int id && Matches(SceneMessagePreview(ReadOriginalMessage(selected, id))))
                     {
-                        return choice with { Step = step };
+                        return [choice with { Step = step }];
                     }
                     if (Matches(step.Recipient?.ObjectName))
                     {
@@ -189,20 +208,20 @@ internal sealed partial class EditorWindow
             }
             if (actorStep is not null)
             {
-                return choice with { Step = actorStep };
+                return [choice with { Step = actorStep }];
             }
         }
         foreach (FieldScriptActor actor in selected.SceneNpcs(scene, scene.Participants.ToHashSet(), null))
         {
             if (Matches(actor.Name) || Matches(actor.DisplayName) || actor.Handlers.SelectMany(handler => handler.Actions).Any(action => action.Text is { } key && MatchesDialogue(key)))
             {
-                return choice with { Npc = actor };
+                return [choice with { Npc = actor }];
             }
         }
-        return Matches(choice.SearchLabel) || Matches(scene.Key) || Matches(scene.Entry.ObjectName) ? choice : null;
+        return Matches(choice.SearchLabel) || Matches(scene.Key) || Matches(scene.Entry.ObjectName) ? [choice] : [];
     }
 
-    private void DrawScene(EditorScene scene, FieldScriptEdit? edit = null)
+    private void DrawScene(EditorScene scene, FieldScriptEdit? edit = null, int? focusLine = null)
     {
         if (document is not { } selected)
         {
@@ -215,7 +234,7 @@ internal sealed partial class EditorWindow
         sceneBody.Children.Add(Copy($"{TriggerName(scene.Entry)}   ·   {selected.Field.Name}   ·   {scene.Entry.Pointer.Index}:{scene.Start}"));
         if (edit is not null)
         {
-            DrawAuthoredScene(selected, scene, edit);
+            DrawAuthoredScene(selected, scene, edit, focusLine);
             return;
         }
         if (!selected.HasCurrentVariant)
@@ -236,11 +255,11 @@ internal sealed partial class EditorWindow
         if (question?.Choice is { } choices && choices[1] >= choices[0] && choices[1] - choices[0] < 8 && selected.Field.ReadChoiceOutcome(scene, question, choices[0]) is not null)
         {
             ComboBox branch = new() { ItemsSource = Enumerable.Range(choices[0], choices[1] - choices[0] + 1).Select(value => ChoiceText(selected, question, value)).Prepend(T("All branches", "Все ветки")).ToArray(), SelectedIndex = currentBranch is int selectedBranch ? selectedBranch - choices[0] + 1 : 0 };
-            branch.SelectionChanged += (_, _) =>
+            branch.SelectionChanged += (_, _) => ChangeSceneSelection(() =>
             {
                 sceneBranches[branchKey] = branch.SelectedIndex > 0 ? choices[0] + branch.SelectedIndex - 1 : null;
                 DrawScene(scene);
-            };
+            });
             sceneBody.Children.Add(Labeled(T("Choice path", "Ветка ответа"), branch));
             if (currentBranch is int value)
             {

@@ -62,8 +62,8 @@ internal sealed partial class EditorWindow
             MenuCommand(T("Mod dialogue…", "Реплики мода…"), EditAuthoredDialogueAsync, () => document is not null)));
         mainMenu.Items.Add(MenuSection(T("View", "Вид"),
             MenuCommand(T("Find in source…", "Найти в коде…"), ShowCodeSearchAsync, () => document is not null, new(Key.F, KeyModifiers.Control)),
-            MenuCommand(T("Show selection on field", "Показать выбранное на поле"), () => NavigateWorkspaceAsync(EditorWorkspaceMode.Field), () => showingCode),
-            MenuCommand(T("Show selection in cutscene", "Показать выбранное в катсцене"), () => NavigateWorkspaceAsync(EditorWorkspaceMode.Cutscene), () => showingCode),
+            MenuCommand(T("Show selection on field", "Показать выбранное на поле"), () => NavigateFromSourceAsync(EditorWorkspaceMode.Field, requireSelection: true), () => showingCode),
+            MenuCommand(T("Show selection in cutscene", "Показать выбранное в катсцене"), () => NavigateFromSourceAsync(EditorWorkspaceMode.Cutscene, requireSelection: true), () => showingCode),
             MenuCommand(T("Compare with original scene", "Сравнить с исходной сценой"), ToggleSceneComparisonAsync, () => document is not null),
             MenuCommand(T("Show or hide properties", "Показать или скрыть свойства"), ToggleInspectorAsync, () => document is not null),
             MenuCommand(T("Show or hide walkmesh", "Показать или скрыть навигационную сетку"), ToggleWalkmeshAsync, () => document is not null && host is not null),
@@ -99,6 +99,9 @@ internal sealed partial class EditorWindow
         DockPanel shell = new() { LastChildFill = true };
         DockPanel.SetDock(chrome, Dock.Top);
         shell.Children.Add(chrome);
+        Control errors = BuildErrorPanel();
+        DockPanel.SetDock(errors, Dock.Bottom);
+        shell.Children.Add(errors);
         shell.Children.Add(workView);
         return shell;
     }
@@ -370,7 +373,10 @@ internal sealed partial class EditorWindow
 
     private async Task ShowCodeSearchAsync()
     {
-        await NavigateWorkspaceAsync(EditorWorkspaceMode.Code);
+        if (!showingCode)
+        {
+            await NavigateWorkspaceAsync(EditorWorkspaceMode.Code);
+        }
         Dispatcher.UIThread.Post(() => codeSearchMenu.ShowAt(sourceMode), DispatcherPriority.Background);
     }
 

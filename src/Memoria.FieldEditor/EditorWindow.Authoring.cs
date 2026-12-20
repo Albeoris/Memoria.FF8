@@ -319,33 +319,11 @@ internal sealed partial class EditorWindow
 
     private Task EditAuthoredDialogueAsync() => document is { } selected ? OpenDialogueBankAsync(selected) : Task.CompletedTask;
 
-    private async Task EditAuthoredDialogueAsync(string? key)
+    private async Task EditAuthoredDialogueAsync(string key)
     {
-        EnsureVisualEdit();
-        if (document is not { } selected || selected.Patch.Dialogue.Count == 0)
+        if (document is { } selected)
         {
-            SetStatus(T("This field has no authored dialogue keys yet.", "В этом поле ещё нет авторских реплик."));
-            return;
-        }
-        string[] keys = selected.Patch.Dialogue.Keys.Order(StringComparer.Ordinal).ToArray();
-        ComboBox keyPicker = new() { ItemsSource = keys, SelectedIndex = key is null ? 0 : Array.IndexOf(keys, key), HorizontalAlignment = HorizontalAlignment.Stretch };
-        TextBox language = new() { Text = selected.Field.Language };
-        TextBox value = new() { AcceptsReturn = true, TextWrapping = Avalonia.Media.TextWrapping.Wrap, MinHeight = 100 };
-        void ReadCurrent()
-        {
-            if (keyPicker.SelectedItem is string chosen)
-            {
-                Dictionary<string, string> translations = selected.Patch.Dialogue[chosen];
-                value.Text = translations.GetValueOrDefault(language.Text?.Trim() ?? "") ?? "";
-            }
-        }
-        keyPicker.SelectionChanged += (_, _) => ReadCurrent();
-        language.LostFocus += (_, _) => ReadCurrent();
-        ReadCurrent();
-        StackPanel form = EditorDialogs.FormColumn(Labeled(T("Dialogue key", "Ключ реплики"), keyPicker), Labeled(T("Language", "Язык"), language), Labeled(T("Text and native controls", "Текст и управляющие теги"), value));
-        if (await EditorDialogs.FormAsync(this, text, T("Mod dialogue", "Реплики мода"), form, () => keyPicker.SelectedItem is string && !string.IsNullOrWhiteSpace(value.Text) && !string.IsNullOrWhiteSpace(language.Text)))
-        {
-            selected.SetAuthoredText((string)keyPicker.SelectedItem!, language.Text!.Trim(), value.Text!.Trim().ReplaceLineEndings("{Line}"));
+            await ShowDialogueBankAsync(selected, key, this);
             await DraftChangedAsync();
         }
     }

@@ -42,6 +42,10 @@ public sealed class EditorSceneAuthoringTests
         EditorWindow.SceneChoice? choice = EditorWindow.MatchScene(selected, new("Magic", magic), query);
         Assert.Equal(target.Operation, choice?.Step?.Operation);
         Assert.Equal(target.Owner, choice?.Step?.Owner);
+        EditorSourceMap map = EditorSourceMap.Read(selected, true, out _);
+        EditorSourceTarget? role = map.Target(map.Offset(target.Operation)!.Value);
+        Assert.Equal(target.Owner.Pointer.Index, role?.Script);
+        Assert.Equal(target.Operation, role?.Operation);
 
         selected.SetDialogueBank("line", new Dictionary<string, string> { ["en"] = "Hello", ["ru"] = "Добро пожаловать!" });
         const string source = "# Greeting\nwait 4\nsay line";
@@ -96,7 +100,11 @@ public sealed class EditorSceneAuthoringTests
         string commands = "request-actor try duty talk 4";
         document.SetEpisode(original, 558, 0, "Ask the monitor", EditorSceneActions.Parse(commands), authoringSource: commands);
         document.Save();
-        string source = document.Source(false);
+        EditorSourceMap map = EditorSourceMap.Read(document, false, out string source);
+        int start = map.ActorOffset("duty")!.Value;
+        Assert.Equal("duty", map.ActorName(map.Target(start)!.Script));
+        Assert.Equal("Ask the monitor", map.Target(map.Offset(558, true)!.Value)?.Edit?.Title);
+        Assert.Equal(558, map.Target(map.Offset(558)!.Value)?.Operation);
         document.ReplaceCode(source);
         Assert.False(document.IsDirty);
         const string route = "MoveTo(x: Negate(231), y: Negate(27), z: Negate(242), stopDistance: 0)";

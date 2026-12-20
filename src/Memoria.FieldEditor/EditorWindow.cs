@@ -111,8 +111,8 @@ internal sealed partial class EditorWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         play = Action(T("▶ Test", "▶ Тест"), () => playing ? StopPlayAsync() : PlayAsync());
-        fieldTab = Action(T("Field", "Поле"), () => NavigateWorkspaceAsync(EditorWorkspaceMode.Field));
-        sceneTab = Action(T("Cutscene", "Катсцена"), () => NavigateWorkspaceAsync(EditorWorkspaceMode.Cutscene));
+        fieldTab = Action(T("Field", "Поле"), () => NavigateFromSourceAsync(EditorWorkspaceMode.Field));
+        sceneTab = Action(T("Cutscene", "Катсцена"), () => NavigateFromSourceAsync(EditorWorkspaceMode.Cutscene));
         codeTab = Action(T("Code", "Код"), () => NavigateWorkspaceAsync(EditorWorkspaceMode.Code));
         fieldTab.Name = "FieldWorkspace";
         sceneTab.Name = "CutsceneWorkspace";
@@ -123,7 +123,13 @@ internal sealed partial class EditorWindow : Window
         fieldSearch.TextChanged += (_, _) => FilterFields();
         navigation.SelectionChanged += (_, _) => WhenReady(ChooseHandlerAsync);
         sitePicker.SelectionChanged += (_, _) => WhenReady(ChooseSiteAsync);
-        sourceEditor.TextChanged += (_, _) => SourceChanged();
+        sourceEditor.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == TextBox.TextProperty)
+            {
+                SourceChanged();
+            }
+        };
         sourceMode.SelectionChanged += (_, _) => WhenReady(LoadCodeAsync);
         previewMode.SelectionChanged += (_, _) => WhenReady(StartPreviewAsync);
         frameTimer.Tick += (_, _) => StepViewport();
@@ -279,14 +285,23 @@ internal sealed partial class EditorWindow : Window
         RefreshToolbar();
         try
         {
+            EditorDocument? pendingReply = HasPendingNpcReply ? document : null;
+            if (pendingReply is not null && action != CloseEditorAsync && !await FlushNpcReplyAsync())
+            {
+                return;
+            }
             await action();
+            if (pendingReply is not null && document == pendingReply && !playing && !closing)
+            {
+                await RefreshNpcPreviewAsync();
+            }
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
         {
         }
         catch (Exception exception)
         {
-            SetStatus(exception.Message);
+            ReportError(exception.Message);
         }
         finally
         {
@@ -326,6 +341,8 @@ internal sealed partial class EditorWindow : Window
         objectButton.IsEnabled = ready && !playing && document is not null;
         previewMode.IsEnabled = ready && !playing && document is not null;
         sourceMode.IsEnabled = ready && !playing;
+        sourceEditor.IsReadOnly = !ready || playing || sourceMode.SelectedIndex == 1;
+        errorTarget.IsEnabled = ready && !playing && errorLocation is not null;
         modTitle.Text = mod is null ? (document?.IsDirty == true ? T("Draft *", "Черновик *") : "") : mod.Name + (document?.IsDirty == true ? " *" : "");
         EditorDocument[] dirty = UnsavedDocuments();
         unsavedFields.IsVisible = dirty.Length > 0;

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -125,11 +124,23 @@ internal sealed partial class EditorWindow
         {
             return;
         }
-        if (!await ConfirmSourceBufferAsync())
+        bool proceed = false;
+        try
         {
-            refreshing = true;
-            fields.SelectedItem = fieldCatalog.FirstOrDefault(field => field.Id == document?.Field.Id);
-            refreshing = false;
+            proceed = await ConfirmSourceBufferAsync();
+        }
+        finally
+        {
+            if (!proceed)
+            {
+                refreshing = true;
+                fields.ItemsSource = fieldCatalog;
+                fields.SelectedItem = fieldCatalog.FirstOrDefault(field => field.Id == document?.Field.Id);
+                refreshing = false;
+            }
+        }
+        if (!proceed)
+        {
             return;
         }
         if (!documents.TryGetValue(entry.Id, out EditorDocument? opened))
@@ -230,7 +241,6 @@ internal sealed partial class EditorWindow
         if (chosen.ObjectId is int id)
         {
             SelectActor(selected, id);
-            questionAfter = false;
         }
         sourceNavigationPending = true;
         sourceOperation = null;
@@ -342,6 +352,8 @@ internal sealed partial class EditorWindow
 
     private void ResetDocuments()
     {
+        ClearError();
+        sourceMap = null;
         documents.Clear();
         ClearDecorationSelection();
         sourceViews.Clear();
@@ -357,7 +369,7 @@ internal sealed partial class EditorWindow
 
     private EditorDocument[] UnsavedDocuments()
     {
-        return documents.Values.Where(item => item.IsDirty || pendingSource is not null && pendingFor == item).OrderBy(item => item.Field.Id).ToArray();
+        return documents.Values.Where(item => item.IsDirty || pendingSource is not null && pendingFor == item || item == document && HasPendingNpcReply).OrderBy(item => item.Field.Id).ToArray();
     }
 
     private async Task<bool> ConfirmDiscardAsync()
@@ -387,13 +399,16 @@ internal sealed partial class EditorWindow
         {
             return true;
         }
-        bool discard = await EditorDialogs.ConfirmAsync(this, text, T("Unapplied source", "Неприменённый исходник"), T("Apply the source to the current field or discard the text before leaving it.", "Примените исходник к текущему полю или сбросьте текст перед переходом."), T("Discard text", "Сбросить текст"));
-        if (discard)
+        bool? apply = await EditorDialogs.PendingSourceAsync(this, text);
+        if (apply == true)
         {
-            pendingSource = null;
-            pendingFor = null;
+            await ApplySourceAsync();
         }
-        return discard;
+        else if (apply == false)
+        {
+            await RestoreSourceAsync();
+        }
+        return apply.HasValue;
     }
 
     private async Task OpenModAsync()
@@ -508,7 +523,7 @@ internal sealed partial class EditorWindow
         {
             return;
         }
-        EditorDocument[] fieldsToWrite = all ? UnsavedDocuments() : [selected];
+        EditorDocument[] fieldsToWrite = all ? UnsavedDocuments() : EditorDocument.FieldsToSave(selected, documents.Values);
         bool restartPreview = stagedRoot is null && host is not null;
         if (restartPreview)
         {
@@ -526,7 +541,7 @@ internal sealed partial class EditorWindow
             }
         }
         RefreshDocument();
-        SetStatus(all ? T($"Saved fields: {fieldsToWrite.Length}.", $"Сохранено полей: {fieldsToWrite.Length}.") : T("Field changes saved to the mod package.", "Правки поля сохранены в пакете мода."));
+        SetStatus(all || fieldsToWrite.Length > 1 ? T($"Saved fields: {fieldsToWrite.Length}.", $"Сохранено полей: {fieldsToWrite.Length}.") : T("Field changes saved to the mod package.", "Правки поля сохранены в пакете мода."));
     }
 
     private async Task CopyModAsync()
@@ -598,11 +613,24 @@ internal sealed partial class EditorWindow
         }
         bool original = sourceMode.SelectedIndex == 1;
         string? pending = !original && pendingFor == selected ? pendingSource : null;
-        string code = pending ?? await Task.Run(() => selected.Source(original), lifetime.Token);
+        string code;
+        if (pending is null)
+        {
+            (sourceMap, code) = await Task.Run(() =>
+            {
+                EditorSourceMap map = EditorSourceMap.Read(selected, original, out string exported);
+                return (map, exported);
+            }, lifetime.Token);
+        }
+        else
+        {
+            code = pending;
+            sourceMap = null;
+        }
         RememberSourceView();
         var key = (selected, original);
         refreshing = true;
-        sourceEditor.IsReadOnly = original || playing;
+        sourceEditor.IsReadOnly = operationRunning || original || playing;
         if (!StringComparer.Ordinal.Equals(sourceEditor.Text, code))
         {
             sourceEditor.Text = code;
@@ -626,85 +654,35 @@ internal sealed partial class EditorWindow
 
     private void HighlightHandler()
     {
-        if (handler is null || sourceEditor.Text is not { } code || pendingSource is not null)
+        if (document is not { } selected || sourceEditor.Text is not { } code || sourceMap is null)
         {
             return;
         }
-        MatchCollection declarations = Regex.Matches(code, @"(?m)^[\t ]*field\.(?:Script|RawScript)\(", RegexOptions.CultureInvariant);
-        int ordinal = handler.Pointer.Index;
-        int position = ordinal < declarations.Count ? declarations[ordinal].Index : -1;
-        int bodyEnd = ordinal + 1 < declarations.Count ? declarations[ordinal + 1].Index : code.IndexOf("    private static void Cutscene_", Math.Max(0, position), StringComparison.Ordinal);
-        bodyEnd = bodyEnd < 0 ? code.Length : bodyEnd;
-        if (selectedScene is { } scene)
+        int? operation = sourceOperation ?? site?.Operation ?? handler?.Script.Start;
+        if (questionAfter && site is { } anchor)
         {
-            int scenePosition = code.IndexOf($"private static void Cutscene_{scene}(", StringComparison.Ordinal);
-            position = scenePosition >= 0 ? scenePosition : position;
+            operation = anchor.Operation + 1;
         }
-        else if (position >= 0)
+        if (selectedScene is { } scene && selected.Field.ReadScenes().FirstOrDefault(candidate => candidate.Key == scene) is { } target && sourceOperation is null)
         {
-            Match role = Regex.Match(code[position..bodyEnd], @"field\.CutsceneRole\(""(?<id>[^""]+)"", \(\) => (?<method>\w+)\(", RegexOptions.CultureInvariant);
-            if (role.Success && code.IndexOf($"private static void {role.Groups["method"].Value}(", bodyEnd, StringComparison.Ordinal) is int rolePosition && rolePosition >= 0)
-            {
-                position = rolePosition;
-                int next = code.IndexOf("    private static void ", rolePosition + 1, StringComparison.Ordinal);
-                bodyEnd = next < 0 ? code.Length : next;
-            }
+            operation = target.Start;
         }
-        if (position >= 0 && bodyEnd > position)
+        int? offset = operation is int op ? sourceMap.Offset(op, questionAfter || authoredCodeLine.HasValue, authoredCodeLine) : null;
+        if (SelectedNpc is { } npc)
         {
-            if (sourceOperation is int operation && (sourceMode.SelectedIndex == 1 || document?.HasPayload != true) && FindSourceOperation(code[position..bodyEnd], ordinal, operation) is int anchor)
-            {
-                position += anchor;
-            }
-            else if (questionAfter && sourceMode.SelectedIndex == 0 && code.IndexOf("field.Ask(", position, bodyEnd - position, StringComparison.Ordinal) is int ask && ask >= 0)
-            {
-                position = ask;
-            }
-            else if (site is { } selected && FindSourceSite(code[position..bodyEnd], selected) is int relative)
-            {
-                position += relative;
-            }
+            offset = sourceMap.ActorOffset(npc.Name);
         }
-        if (position >= 0)
+        if (offset is int position)
         {
-            int line = code.LastIndexOf('\n', position) + 1;
+            int line = code.AsSpan(0, position).LastIndexOf('\n') + 1;
             SelectSourceRange(line, code.IndexOf('\n', position) is int end && end >= 0 ? end : code.Length);
+        }
+        else if (operation.HasValue || SelectedNpc is not null)
+        {
+            SetStatus(T("This selection has no command in this source version.", "В этой версии кода нет команды для выбранного объекта."));
         }
         sourceNavigationPending = false;
         sourceOperation = null;
-    }
-
-    private static int? FindSourceOperation(string body, int script, int operation)
-    {
-        int position = body.IndexOf($"field.Label(\"L{operation}\")", StringComparison.Ordinal);
-        if (position < 0)
-        {
-            position = body.IndexOf($"field.Cutscene(\"Control_{script}_{operation}\"", StringComparison.Ordinal);
-        }
-        return position >= 0 ? position : null;
-    }
-
-    private int? FindSourceSite(string body, EditorSite selected)
-    {
-        string? command = selected.Kind switch
-        {
-            EditorSiteKind.Place => "SetPosition",
-            EditorSiteKind.Move => "MoveTo|RunTo|FieldMoveTo",
-            EditorSiteKind.Direction => "SetDirection",
-            EditorSiteKind.Dialogue => "ShowMessage",
-            EditorSiteKind.Model => "SetModel",
-            EditorSiteKind.Animation => "PlayAnimation",
-            EditorSiteKind.Turn => "TurnToPlayer|TurnLeft|TurnRight",
-            _ => null
-        };
-        if (command is null || document is not { } selectedDocument)
-        {
-            return null;
-        }
-        MatchCollection lines = Regex.Matches(body, $@"\bfield\.(?:{command})\(", RegexOptions.CultureInvariant);
-        EditorSite[] peers = selectedDocument.Field.Sites.Where(item => item.ScriptPointer == selected.ScriptPointer && item.Kind == selected.Kind).OrderBy(item => item.Operation).ToArray();
-        int index = Array.IndexOf(peers, selected);
-        return index >= 0 && lines.Count == peers.Length ? lines[index].Index : null;
     }
 
     private void SelectSourceRange(int start, int end)
@@ -789,20 +767,9 @@ internal sealed partial class EditorWindow
         {
             sourceMode.SelectedIndex = 0;
             await NavigateWorkspaceAsync(EditorWorkspaceMode.Code);
-            Match lineNumber = Regex.Match(exception.Message, @"(?:\((?<line>\d+),\d+\)|\bline (?<line>\d+)\b)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-            if (lineNumber.Success && int.TryParse(lineNumber.Groups["line"].Value, CultureInfo.InvariantCulture, out int line) && line > 0)
+            if (SourceErrorLine(exception.Message) is int line)
             {
-                int index = 0;
-                for (int current = 1; current < line && index >= 0; current++)
-                {
-                    int newline = code.IndexOf('\n', index);
-                    index = newline < 0 ? -1 : newline + 1;
-                }
-                if (index >= 0)
-                {
-                    int end = code.IndexOf('\n', index);
-                    SelectSourceRange(index, end < 0 ? code.Length : end);
-                }
+                SelectSourceLine(line);
             }
             sourceEditor.Focus();
             throw;
@@ -849,7 +816,7 @@ internal sealed partial class EditorWindow
     {
         try
         {
-            if (!await ConfirmDiscardAsync())
+            if (!await FlushNpcReplyAsync() || !await ConfirmDiscardAsync())
             {
                 return;
             }

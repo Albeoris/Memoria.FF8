@@ -8,7 +8,52 @@ internal enum EditorChoiceEnding
     FinishConversation, ContinueOriginal, Transfer
 }
 
-internal sealed record EditorChoiceExtension(string Label, string Reply, int Index, string Actions = "", EditorChoiceEnding Ending = EditorChoiceEnding.FinishConversation);
+internal sealed record EditorChoiceExtension(string Label, string Reply, int Index, string Actions = "", EditorChoiceEnding Ending = EditorChoiceEnding.FinishConversation)
+{
+    public static string SetDestination(string source, string destination)
+    {
+        var commands = EditorChoicePath.Commands(source);
+        string[]? last = commands.LastOrDefault().Words;
+        bool native = last is ["native", var opcode, ..] && opcode.Equals("MAPJUMP3", StringComparison.OrdinalIgnoreCase);
+        if (last is ["transfer", ..] || native)
+        {
+            string newline = source.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+            List<string> lines = source.ReplaceLineEndings("\n").Split('\n').ToList();
+            int line = commands[^1].Line;
+            string previous = lines[line];
+            lines[line] = previous[..(previous.Length - previous.TrimStart().Length)] + destination;
+            if (native)
+            {
+                // Formatting an edit without its authored source expands transfer to five pushes and MAPJUMP3.
+                for (int operand = 2; operand <= 6; operand++)
+                {
+                    if (commands.Length < operand || commands[^operand].Words is not ["push", _])
+                    {
+                        throw new InvalidDataException("This transfer computes its destination. Edit the commands to replace it.");
+                    }
+                    lines.RemoveAt(commands[^operand].Line);
+                }
+            }
+            return string.Join(newline, lines);
+        }
+        string separator = source.Length == 0 || source.EndsWith('\n') ? "" : Environment.NewLine;
+        return source + separator + destination + Environment.NewLine;
+    }
+
+    public static void ValidateActions(string source)
+    {
+        var commands = EditorChoicePath.Commands(source);
+        EditorChoicePath path = EditorChoicePath.Trace(commands.Select(command => command.Words).ToArray(), -1, null);
+        for (int index = 0; index < commands.Length; index++)
+        {
+            // Generated answer blocks include a jump to the common end even when that branch transfers.
+            if (!path.Visible.Contains(index) && commands[index].Words[0] is not ("label" or "jump"))
+            {
+                throw new InvalidDataException($"Line {commands[index].Line + 1} ({commands[index].Words[0]}) is unreachable. Move the action before the exit or remove it.");
+            }
+        }
+    }
+}
 
 internal sealed partial class EditorDocument
 {
@@ -49,14 +94,16 @@ internal sealed partial class EditorDocument
         {
             throw new InvalidDataException("This question has a different or already edited control flow. Open its code to change the branches.");
         }
-        string key = ChoiceKey(step);
         FieldScriptEdit? previous = ReadExtension(step, shape).Edit;
         Dictionary<string, Dictionary<string, string>> dialogue = CopyDialogue();
-        if (previous is null && (dialogue.ContainsKey(key) || dialogue.ContainsKey(key + "_reply")))
+        string stem = ChoiceKey(step);
+        string key = previous?.Actions[0].Text ?? stem;
+        for (int suffix = 2; previous is null && (dialogue.ContainsKey(key) || dialogue.ContainsKey(key + "_reply")); suffix++)
         {
-            throw new InvalidDataException("This question's generated dialogue keys are already used.");
+            key = FormattableString.Invariant($"{stem}_{suffix}");
         }
         IReadOnlyList<FieldScriptAction> body = EditorSceneActions.Parse(actions);
+        EditorChoiceExtension.ValidateActions(actions);
         bool transfers = body.LastOrDefault()?.Opcode == "MAPJUMP3";
         if (ending == EditorChoiceEnding.Transfer && !transfers)
         {
@@ -122,9 +169,10 @@ internal sealed partial class EditorDocument
 
     private (FieldScriptEdit? Edit, EditorChoiceExtension? Extension) ReadExtension(EditorSceneStep step, ChoiceShape shape)
     {
-        string key = ChoiceKey(step);
+        string stem = ChoiceKey(step);
         FieldScriptEdit? edit = ActiveEdits.FirstOrDefault(edit => edit.Operation == shape.Start && edit.ScriptPointer == step.Owner.Pointer.Index && edit.Expect.Count == step.Operation - shape.Start + 1);
-        if (edit is null || Patch.Dialogue.GetValueOrDefault(key)?.GetValueOrDefault(Field.Language) is not { } options)
+        if (edit?.Actions.FirstOrDefault()?.Text is not { } key || key != stem && !key.StartsWith(stem + "_", StringComparison.Ordinal)
+            || Patch.Dialogue.GetValueOrDefault(key)?.GetValueOrDefault(Field.Language) is not { } options)
         {
             return default;
         }

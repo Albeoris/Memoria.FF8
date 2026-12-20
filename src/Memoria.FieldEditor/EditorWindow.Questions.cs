@@ -18,6 +18,11 @@ internal sealed partial class EditorWindow
         if (await QuestionFormAsync(selected, this, block, Apply))
         {
             sceneBranches.Remove((selected.Field.Id, scene.Key));
+            if (CurrentWorkspace == EditorWorkspaceMode.Cutscene)
+            {
+                lastScene[selected.Field.Id] = scene.Key;
+                sceneSearch.Text = "";
+            }
             await DraftChangedAsync();
         }
 
@@ -125,7 +130,16 @@ internal sealed partial class EditorWindow
                     key = NextKey();
                 }
                 EditorSceneQuestion question = new(key, prompt.Text ?? "", answers, initial.SelectedIndex, cancel.SelectedIndex);
+                if (previous is not null && question.Message != previous.Question.Message && EditorDocument.DialogueUses(selected.Patch)[key].Skip(1).Any())
+                {
+                    question = question with { Key = NextKey() };
+                }
                 string source = previous is null ? question.Compose() : previous.Replace(question);
+                if (previous is not null && question.Message == previous.Question.Message)
+                {
+                    apply(source);
+                    return true;
+                }
                 Dictionary<string, string> translations = new(StringComparer.OrdinalIgnoreCase);
                 if (previous is null && selected.Patch.Dialogue.ContainsKey(question.Key))
                 {
@@ -133,7 +147,7 @@ internal sealed partial class EditorWindow
                 }
                 if (previous is not null)
                 {
-                    translations = new(selected.Patch.Dialogue[question.Key], StringComparer.OrdinalIgnoreCase);
+                    translations = new(selected.Patch.Dialogue[previous.Question.Key], StringComparer.OrdinalIgnoreCase);
                     if (responses.Count != previous.Question.Answers.Count || responses.Any(item => item.OriginalLine is null))
                     {
                         foreach ((string locale, string value) in translations.ToArray())
@@ -169,7 +183,7 @@ internal sealed partial class EditorWindow
         return lines.Select((words, index) => AuthoredActionTitle(selected, words, index, path, options)).ToArray();
     }
 
-    private Control BranchActions(EditorDocument selected, TextBox body)
+    private Control BranchActions(EditorDocument selected, TextBox body, bool additionalAnswer = false)
     {
         StackPanel preview = new() { Spacing = 3 };
         body.IsVisible = false;
@@ -177,7 +191,7 @@ internal sealed partial class EditorWindow
         code.IsCheckedChanged += (_, _) => body.IsVisible = code.IsChecked == true;
         body.TextChanged += (_, _) => Refresh();
         Refresh();
-        return EditorDialogs.FormColumn(preview, BuildActionPalette(selected, body), code, body);
+        return EditorDialogs.FormColumn(preview, BuildActionPalette(selected, body, additionalAnswer), code, body);
 
         void Refresh()
         {
@@ -186,6 +200,10 @@ internal sealed partial class EditorWindow
             try
             {
                 _ = EditorSceneActions.Parse(source);
+                if (additionalAnswer)
+                {
+                    EditorChoiceExtension.ValidateActions(source);
+                }
                 string[] titles = BranchTitles(selected, source);
                 foreach (string title in titles)
                 {

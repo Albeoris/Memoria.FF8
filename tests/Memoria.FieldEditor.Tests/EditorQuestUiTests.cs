@@ -75,10 +75,21 @@ public sealed partial class EditorAuthoredRescueTests
     [Fact]
     public async Task TransferDialogSearchesDestinationPlacesPointAndTurnsTheArrivalArrow()
     {
+        await PickTransfer("ComposeTransferAsync", "");
+    }
+
+    [Fact]
+    public async Task AdditionalAnswerDestinationPickerReplacesExistingTransfer()
+    {
+        await PickTransfer("ChooseAnswerDestinationAsync", "wait 7\ntransfer 226 92 -22 14 0 32\n");
+    }
+
+    private static async Task PickTransfer(string command, string source)
+    {
         await QuestDialogSession(true, async (window, document, token) =>
         {
-            TextBox body = new();
-            Task completion = Invoke(window, "ComposeTransferAsync", [document, body]);
+            TextBox body = new() { Text = source, CaretIndex = 0 };
+            Task completion = Invoke(window, command, [document, body]);
             await Until(() => window.OwnedWindows.Count == 1, token, "destination picker");
             Window chooser = Assert.Single(window.OwnedWindows);
             ControlIn<TextBox>(chooser, "TransferSearch").Text = "bgmon_6";
@@ -118,8 +129,9 @@ public sealed partial class EditorAuthoredRescueTests
             Assert.NotEqual("0", angle.Text);
             await Accept(preview, token);
             await completion;
-            Assert.StartsWith("transfer 219 ", body.Text, StringComparison.Ordinal);
+            Assert.StartsWith(source.Length > 0 ? "wait 7\ntransfer 219 " : "transfer 219 ", body.Text!.ReplaceLineEndings("\n"), StringComparison.Ordinal);
             Assert.EndsWith(" " + angle.Text, body.Text!.TrimEnd(), StringComparison.Ordinal);
+            Assert.Single(EditorSceneActions.Parse(body.Text!), action => action.Opcode == "MAPJUMP3");
             Assert.Equal("MAPJUMP3", EditorSceneActions.Parse(body.Text!)[^1].Opcode);
         });
     }

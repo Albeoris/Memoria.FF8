@@ -142,7 +142,7 @@ public sealed class EditorWorkspaceTests
         Assert.Equal(authored, reopened.Question(route, field.Language, after: true));
         reopened.SetQuestion(route, field.Language, authored with { SecondReply = "Please hurry." }, after: true);
         Assert.Equal("Please hurry.", reopened.Question(route, field.Language, after: true)?.SecondReply);
-        reopened.Remove(Assert.Single(reopened.ReadChanges()));
+        reopened.Remove(Assert.Single(reopened.ReadChanges()), removeUnusedDialogue: true);
         Assert.Equal(field.Program, reopened.Compile().Program);
         Assert.Empty(reopened.Patch.Dialogue);
         reopened.Save();
