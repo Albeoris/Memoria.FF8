@@ -31,7 +31,12 @@ internal sealed partial class EditorWindow
         };
     }
 
-    private async Task ComposeEpisodeAsync(EditorDocument selected, EditorHandler owner, EditorSceneStep? seed, FieldScriptEdit? previous = null)
+    private Task ComposeEpisodeAsync(EditorDocument selected, EditorHandler owner, EditorSceneStep? seed, FieldScriptEdit? previous = null)
+    {
+        return ShowEpisodeAsync(selected, owner, seed, previous, null);
+    }
+
+    private async Task ShowEpisodeAsync(EditorDocument selected, EditorHandler owner, EditorSceneStep? seed, FieldScriptEdit? previous, EditorDialogueUse? focus)
     {
         EnsureVisualEdit();
         TextBox title = new() { Name = "SceneTitle", Text = previous?.Title ?? "" };
@@ -74,6 +79,7 @@ internal sealed partial class EditorWindow
         RefreshTarget();
         TextBox body = ActionTextEditor(previous is null ? "" : EditorSceneActions.Format(previous.Actions, previous.AuthoringSource));
         body.Name = "SceneActions";
+        FocusDialogueUse(body, focus);
         TextBlock failure = Copy("");
         int committedAnchor = 0;
         StackPanel form = EditorDialogs.FormColumn(Labeled(T("Scene name", "Название сцены"), title), Labeled(T("Native anchor", "Действие-привязка"), anchor), mode, address, preview, BuildActionPalette(selected, body), body, failure);
@@ -154,7 +160,35 @@ internal sealed partial class EditorWindow
         Add(T("Transfer…", "Переход…"), () => additionalAnswer ? ChooseAnswerDestinationAsync(selected, body) : ComposeTransferAsync(selected, body));
         Add(T("Battle…", "Бой…"), () => ComposeBattleAsync(selected, body));
         Add(T("Give card…", "Выдать карту…"), () => ComposeCardAsync(selected, body));
-        return palette;
+        TextBlock hint = Copy("", Accent);
+        hint.Name = "NextActionPosition";
+        body.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == TextBox.TextProperty || change.Property == TextBox.CaretIndexProperty)
+            {
+                RefreshInsertionHint();
+            }
+        };
+        RefreshInsertionHint();
+        return EditorDialogs.FormColumn(palette, hint);
+
+        void RefreshInsertionHint()
+        {
+            try
+            {
+                var point = ActionInsertion(body.Text ?? "", body.CaretIndex);
+                hint.IsVisible = point.BeforeTransfer;
+                if (point.BeforeTransfer)
+                {
+                    hint.Text = T($"New actions go before the transfer on line {point.Line}. Transfer… changes its destination.", $"Новые действия вставляются перед переходом на строке {point.Line}. Кнопка «Переход…» меняет его назначение.");
+                }
+            }
+            catch (InvalidDataException exception)
+            {
+                hint.Text = exception.Message;
+                hint.IsVisible = true;
+            }
+        }
 
         void Add(string title, Func<Task> command)
         {
@@ -164,15 +198,37 @@ internal sealed partial class EditorWindow
         }
     }
 
-    private static void InsertSceneBlock(TextBox body, string block)
+    private static (int Offset, int Line, bool BeforeTransfer) ActionInsertion(string source, int caret)
+    {
+        int newline = caret < source.Length ? source.IndexOf('\n', caret) : -1;
+        int offset = newline < 0 ? source.Length : newline + 1;
+        if (EditorChoiceExtension.TerminalTransferLines(source) is [int first, ..])
+        {
+            int start = 0;
+            for (int line = 0; line < first; line++)
+            {
+                start = source.IndexOfAny(['\r', '\n'], start) + 1;
+                if (start < source.Length && source[start - 1] == '\r' && source[start] == '\n')
+                {
+                    start++;
+                }
+            }
+            if (offset >= start)
+            {
+                return (start, first + 1, true);
+            }
+        }
+        return (offset, 0, false);
+    }
+
+    internal static void InsertSceneBlock(TextBox body, string block)
     {
         string before = body.Text ?? "";
-        int cursor = body.CaretIndex;
-        int newline = cursor < before.Length ? before.IndexOf('\n', cursor) : -1;
-        int at = newline < 0 ? before.Length : newline + 1;
-        string entry = (at > 0 && before[at - 1] != '\n' ? Environment.NewLine : "") + block.TrimEnd() + Environment.NewLine;
+        int at = ActionInsertion(before, body.CaretIndex).Offset;
+        string newline = before.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : before.Contains('\n') ? "\n" : Environment.NewLine;
+        string entry = (at > 0 && before[at - 1] != '\n' ? newline : "") + block.TrimEnd().ReplaceLineEndings(newline) + newline;
         body.Text = before.Insert(at, entry);
-        body.CaretIndex = at + entry.Length;
+        body.CaretIndex = at + entry.Length - newline.Length;
     }
 
     private async Task AppendSceneActionAsync(EditorDocument selected, TextBox body)
@@ -270,47 +326,57 @@ internal sealed partial class EditorWindow
 
     private async Task OpenDialogueBankAsync(EditorDocument selected)
     {
-        string[] keys = selected.Patch.Dialogue.Keys.Order(StringComparer.Ordinal).ToArray();
-        if (keys.Length == 0)
+        EnsureVisualEdit();
+        if (selected.Patch.Dialogue.Count == 0)
         {
             await ShowDialogueBankAsync(selected, null, this);
             await DraftChangedAsync();
             return;
         }
-        ILookup<string, string> uses = EditorDocument.DialogueUses(selected.Patch);
-        TextBox search = new() { Name = "DialogueSearch", Watermark = T("Search by key, translation, scene or NPC", "Поиск по ключу, переводу, сцене или NPC") };
-        CheckBox unused = new() { Name = "UnusedDialogue", Content = T("Unused only", "Только неиспользуемые") };
-        ListBox picker = new() { Name = "DialogueKeys", Height = 290, Width = 560 };
-        string[] visible = [];
-        search.TextChanged += (_, _) => Filter();
-        unused.IsCheckedChanged += (_, _) => Filter();
-        Filter();
-        if (await EditorDialogs.FormAsync(this, text, T("Mod dialogue", "Реплики мода"), EditorDialogs.FormColumn(search, unused, picker), () => picker.SelectedIndex >= 0))
+        string? query = null;
+        bool unusedOnly = false;
+        string? selectedKey = null;
+        while (true)
         {
-            await ShowDialogueBankAsync(selected, picker.SelectedIndex == 0 ? null : visible[picker.SelectedIndex - 1], this);
-            await DraftChangedAsync();
-        }
+            string[] keys = selected.Patch.Dialogue.Keys.Order(StringComparer.Ordinal).ToArray();
+            ILookup<string, string> uses = EditorDocument.DialogueUses(selected.Patch);
+            TextBox search = new() { Name = "DialogueSearch", Text = query, Watermark = T("Search by key, translation, scene or NPC", "Поиск по ключу, переводу, сцене или NPC") };
+            CheckBox unused = new() { Name = "UnusedDialogue", IsChecked = unusedOnly, Content = T("Unused only", "Только неиспользуемые") };
+            ListBox picker = new() { Name = "DialogueKeys", Height = 290, Width = 560 };
+            string[] visible = [];
+            search.TextChanged += (_, _) => Filter();
+            unused.IsCheckedChanged += (_, _) => Filter();
+            Filter();
+            if (!await EditorDialogs.FormAsync(this, text, T("Mod dialogue", "Реплики мода"), EditorDialogs.FormColumn(search, unused, picker), () => picker.SelectedIndex >= 0))
+            {
+                return;
+            }
+            query = search.Text;
+            unusedOnly = unused.IsChecked == true;
+            selectedKey = picker.SelectedIndex == 0 ? null : visible[picker.SelectedIndex - 1];
+            if (!await EditDialogueBankAsync(selected, selectedKey, this, null))
+            {
+                await DraftChangedAsync();
+                return;
+            }
 
-        void Filter()
-        {
-            string query = search.Text?.Trim() ?? "";
-            bool Matches(string value) => value.Contains(query, StringComparison.CurrentCultureIgnoreCase);
-            visible = keys.Where(key => (unused.IsChecked != true || !uses.Contains(key)) && (Matches(key) || selected.Patch.Dialogue[key].Values.Any(Matches) || uses[key].Any(Matches))).ToArray();
-            picker.ItemsSource = visible.Select(key => $"{key} · {UsageCount(uses[key].Count())} · {ShortLine(AuthoredMessage(selected, key), 45)}").Prepend(T("New key", "Новый ключ")).ToArray();
-            picker.SelectedIndex = query.Length == 0 && unused.IsChecked != true ? 0 : visible.Length > 0 ? 1 : -1;
+            void Filter()
+            {
+                string term = search.Text?.Trim() ?? "";
+                bool Matches(string value) => value.Contains(term, StringComparison.CurrentCultureIgnoreCase);
+                visible = keys.Where(key => (unused.IsChecked != true || !uses.Contains(key)) && (Matches(key) || selected.Patch.Dialogue[key].Values.Any(Matches) || uses[key].Any(Matches))).ToArray();
+                picker.ItemsSource = visible.Select(key => $"{key} · {UsageCount(uses[key].Count())} · {ShortLine(AuthoredMessage(selected, key), 45)}").Prepend(T("New key", "Новый ключ")).ToArray();
+                int restored = Array.IndexOf(visible, selectedKey);
+                picker.SelectedIndex = restored >= 0 ? restored + 1 : term.Length == 0 && unused.IsChecked != true ? 0 : visible.Length > 0 ? 1 : -1;
+            }
         }
     }
 
     private string UsageCount(int count) => T(count == 1 ? "1 use" : $"{count} uses", $"Использований {count}");
 
-    private Control DialogueReferences(string key, IReadOnlyList<string> uses)
-    {
-        return EditorDialogs.FormColumn(Copy($"{key} · {UsageCount(uses.Count)}", Accent), new ScrollViewer { MaxHeight = 130, Content = Copy(string.Join(Environment.NewLine, uses)) });
-    }
-
     private Task ShowDialogueBankAsync(EditorDocument selected, string? key, Window owner) => EditDialogueBankAsync(selected, key, owner, null);
 
-    private async Task EditDialogueBankAsync(EditorDocument selected, string? key, Window owner, string? actor)
+    private async Task<bool> EditDialogueBankAsync(EditorDocument selected, string? key, Window owner, string? actor)
     {
         EnsureVisualEdit();
         TextBox name = new() { Name = "DialogueKey", Text = key ?? "", IsReadOnly = key is not null };
@@ -330,10 +396,11 @@ internal sealed partial class EditorWindow
         StackPanel form = EditorDialogs.FormColumn(Labeled(T("Stable text key", "Постоянный ключ текста"), name), Copy(T("Use one line per option for a question. The question command links an explicit range of answer lines.", "Для вопроса пишите каждый ответ на отдельной строке. Команда вопроса связывает выбранные строки ответов.")));
         ComboBox? scope = null;
         CheckBox? remove = null;
+        EditorDialogueUse? destination = null;
         if (key is not null)
         {
-            string[] uses = EditorDocument.DialogueUses(selected.Patch)[key].ToArray();
-            form.Children.Add(DialogueReferences(key, uses));
+            EditorDialogueUse[] uses = EditorDocument.DialogueTargets(selected.Patch).Where(use => use.Key == key).ToArray();
+            form.Children.Add(DialogueReferences(key, uses, FollowAsync));
             if (uses.Length > 1 && actor is not null)
             {
                 scope = ReplyScope(actor);
@@ -393,6 +460,24 @@ internal sealed partial class EditorWindow
                 return false;
             }
         });
+        if (destination is null)
+        {
+            return false;
+        }
+        await OpenDialogueUseAsync(selected, destination);
+        return true;
+
+        Task FollowAsync(Window dialog, EditorDialogueUse use)
+        {
+            bool pendingTranslation = editors.Any(pair => (pair.Value.Text ?? "") != Value(pair.Key)) || !string.IsNullOrEmpty(extraLanguage.Text) || !string.IsNullOrEmpty(extraText.Text);
+            if (owner != this || pendingTranslation || scope is { SelectedIndex: not 0 })
+            {
+                return PreviewDialogueUseAsync(dialog, use);
+            }
+            destination = use;
+            dialog.Close(false);
+            return Task.CompletedTask;
+        }
     }
 
     private IReadOnlyList<string> SourceCardNames()

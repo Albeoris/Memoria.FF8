@@ -118,41 +118,59 @@ internal sealed partial class EditorWindow
         SetStatus(T("Original game resources are ready.", "Ресурсы оригинальной игры загружены."));
     }
 
-    private async Task ChooseFieldAsync()
+    private Task ChooseFieldAsync() => OpenSelectedFieldAsync(null);
+
+    private Task SwitchFieldAsync(int fieldId, Guid? profileId = null)
+    {
+        FieldChoice next = fieldCatalog.FirstOrDefault(field => field.Id == fieldId)
+            ?? throw new InvalidOperationException(T($"Field {fieldId} is unavailable in this installation.", $"В этой установке нет поля {fieldId}."));
+        SetFieldSelection(next);
+        return OpenSelectedFieldAsync(profileId);
+    }
+
+    private void SetFieldSelection(FieldChoice? choice)
+    {
+        refreshing = true;
+        fields.ItemsSource = fieldCatalog;
+        fields.SelectedItem = choice;
+        refreshing = false;
+    }
+
+    private async Task OpenSelectedFieldAsync(Guid? profileId)
     {
         if (fields.SelectedItem is not FieldChoice entry || assets is not { } selected || document?.Field.Id == entry.Id)
         {
             return;
         }
-        bool proceed = false;
+        EditorDocument? opened = null;
         try
         {
-            proceed = await ConfirmSourceBufferAsync();
+            if (!await ConfirmSourceBufferAsync())
+            {
+                return;
+            }
+            if (!documents.TryGetValue(entry.Id, out opened))
+            {
+                ShowLoading(T("Reading the field scripts…", "Читаем сценарии поля…"), 0);
+                EditorMod? target = mod;
+                opened = await Task.Run(() => new EditorDocument(new EditorField(selected, entry.Id), target), lifetime.Token);
+                documents.Add(entry.Id, opened);
+            }
         }
         finally
         {
-            if (!proceed)
+            if (opened is null)
             {
-                refreshing = true;
-                fields.ItemsSource = fieldCatalog;
-                fields.SelectedItem = fieldCatalog.FirstOrDefault(field => field.Id == document?.Field.Id);
-                refreshing = false;
+                SetFieldSelection(fieldCatalog.FirstOrDefault(field => field.Id == document?.Field.Id));
             }
-        }
-        if (!proceed)
-        {
-            return;
-        }
-        if (!documents.TryGetValue(entry.Id, out EditorDocument? opened))
-        {
-            ShowLoading(T("Reading the field scripts…", "Читаем сценарии поля…"), 0);
-            EditorMod? target = mod;
-            opened = await Task.Run(() => new EditorDocument(new EditorField(selected, entry.Id), target), lifetime.Token);
-            documents.Add(entry.Id, opened);
         }
         RememberSourceView();
         RememberFieldCamera();
         document = opened;
+        if (profileId is Guid id)
+        {
+            RefreshProfiles(id);
+        }
         if (gameDirectory is { } installation)
         {
             try
@@ -555,27 +573,43 @@ internal sealed partial class EditorWindow
         {
             return;
         }
-        EditorMod copy = await Task.Run(() => current.CopyTo(root), lifetime.Token);
-        foreach (EditorDocument item in documents.Values)
+        await CopyModToAsync(current, root);
+    }
+
+    private Task UndoAsync() => MoveHistoryAsync(backwards: true);
+
+    private Task RedoAsync() => MoveHistoryAsync(backwards: false);
+
+    private async Task MoveHistoryAsync(bool backwards)
+    {
+        EnsureVisualEdit();
+        if (document is not { } selected || !selected.HasHistory(backwards))
         {
-            item.RedirectCopy(copy);
+            return;
         }
-        mod = copy;
-        RefreshToolbar();
-        SetStatus(T("Editable mod copy selected.", "Выбрана редактируемая копия мода."));
-    }
-
-    private async Task UndoAsync()
-    {
-        EnsureVisualEdit();
-        document?.Undo();
-        await DraftChangedAsync();
-    }
-
-    private async Task RedoAsync()
-    {
-        EnsureVisualEdit();
-        document?.Redo();
+        EditorDocument[] blockers = selected.BlockingFields(backwards);
+        if (blockers.Length > 0)
+        {
+            string explanation = backwards
+                ? T("Undo newer edits on these fields before undoing the shared change.", "Сначала отмените более поздние правки на этих полях. Затем можно отменить общее изменение.")
+                : T("Redo earlier edits on these fields before redoing the shared change.", "Сначала повторите предыдущие правки на этих полях. Затем можно повторить общее изменение.");
+            ComboBox blocked = new() { Name = "HistoryFields", ItemsSource = blockers.Select(item => $"{item.Field.Name} · {item.Field.Id}").ToArray(), SelectedIndex = 0 };
+            StackPanel form = EditorDialogs.FormColumn(Copy(explanation), blocked);
+            form.MaxWidth = 440;
+            if (await EditorDialogs.FormAsync(this, text, T("Shared change", "Общее изменение"), form, () => blocked.SelectedIndex >= 0, T("Open field", "Открыть поле")))
+            {
+                await SwitchFieldAsync(blockers[blocked.SelectedIndex].Field.Id);
+            }
+            return;
+        }
+        if (backwards)
+        {
+            selected.Undo();
+        }
+        else
+        {
+            selected.Redo();
+        }
         await DraftChangedAsync();
     }
 

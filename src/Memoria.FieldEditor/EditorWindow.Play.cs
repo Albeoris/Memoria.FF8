@@ -140,8 +140,7 @@ internal sealed partial class EditorWindow
         string message = failure.Message + Environment.NewLine + T("You can keep this save and enter the field afresh with its progress.", "Можно сохранить этот снимок и войти в поле заново с его прогрессом.");
         if (await EditorDialogs.ConfirmAsync(this, text, T("Exact continuation", "Точное продолжение"), message, T("Enter field afresh…", "Войти в поле заново…")) && await EditProfileAsync(launch.Profile! with { FreshEntry = true }, clone: true) is { } profile)
         {
-            RefreshProfiles(profile.Id);
-            await ProfileChangedAsync();
+            await SelectProfileAsync(profile);
         }
         else
         {

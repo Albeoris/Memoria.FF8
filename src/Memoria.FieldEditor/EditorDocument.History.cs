@@ -20,6 +20,14 @@ internal sealed partial class EditorDocument
 
     private List<HistoryStep> History(bool backwards) => backwards ? undo : redo;
 
+    public bool HasHistory(bool backwards) => History(backwards).Count > 0;
+
+    public EditorDocument[] BlockingFields(bool backwards)
+    {
+        HistoryStep? step = History(backwards).LastOrDefault();
+        return step is null ? [] : step.Before.Keys.Where(document => document.History(backwards).LastOrDefault() != step).OrderBy(document => document.Field.Id).ToArray();
+    }
+
     // A later edit to any participant must be undone before restoring the shared snapshot.
     private static bool CanMove(List<HistoryStep> source, bool backwards)
     {

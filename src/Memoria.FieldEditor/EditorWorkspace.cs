@@ -102,10 +102,12 @@ internal sealed record EditorMod(string Directory, string Id, string Name)
         return Path.Combine(Directory, "field-scripts", fieldName + ".json");
     }
 
-    public EditorMod CopyTo(string modsRoot)
+    public string CopyDestination(string modsRoot) => DistributionPaths.GetFullPath(Path.Combine(modsRoot, "Memoria", Id));
+
+    public EditorMod CopyTo(string modsRoot, Action<EditorMod>? prepare = null)
     {
         string source = DistributionPaths.GetFullPath(Directory);
-        string destination = DistributionPaths.GetFullPath(Path.Combine(modsRoot, "Memoria", Id));
+        string destination = CopyDestination(modsRoot);
         string relative = Path.GetRelativePath(source, destination);
         bool outsidePackage = Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
         if (!outsidePackage)
@@ -124,9 +126,14 @@ internal sealed record EditorMod(string Directory, string Id, string Name)
         try
         {
             EditorFile.CopyTree(source, staging);
-            _ = Open(staging);
+            EditorMod staged = Open(staging);
+            if (staged.Id != Id)
+            {
+                throw new IOException("The package ID changed on disk. Reopen the package before copying.");
+            }
+            prepare?.Invoke(staged);
             System.IO.Directory.Move(staging, destination);
-            return Open(destination);
+            return staged with { Directory = destination };
         }
         finally
         {

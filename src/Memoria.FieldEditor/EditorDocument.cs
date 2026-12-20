@@ -405,18 +405,25 @@ internal sealed partial class EditorDocument
         Mod = mod;
     }
 
-    public void RedirectCopy(EditorMod target)
+    public static (EditorMod Copy, int SavedFields) CopyPackage(EditorMod source, string modsRoot, IReadOnlyList<EditorDocument> open, bool includeDrafts)
     {
-        if (Mod is null)
+        CheckPackage(source, open);
+        EditorDocument[] drafts = includeDrafts ? open.Where(field => field.IsDirty).ToArray() : [];
+        Action? accept = null;
+        EditorMod copy = source.CopyTo(modsRoot, staged =>
         {
-            return;
-        }
-        if (target.Id != Mod.Id || !StringComparer.Ordinal.Equals(loadedRevision, EditorFile.ReadRevision(target.DocumentPath(Field.Name))))
+            foreach (EditorDocument field in open)
+            {
+                field.CheckSource(staged);
+            }
+            accept = WriteFields(staged, drafts);
+        });
+        accept?.Invoke();
+        foreach (EditorDocument field in open)
         {
-            throw new IOException("Reopen the original package before redirecting the field to its copy.");
+            field.Mod = copy;
         }
-        Presentation.CheckSource(target);
-        Mod = target;
+        return (copy, drafts.Length);
     }
 
     public EditorDocument MergeInto(EditorMod target)
@@ -517,13 +524,32 @@ internal sealed partial class EditorDocument
             return;
         }
         EditorMod target = fields[0].Mod ?? throw new InvalidOperationException("Select a mod package before saving the field.");
+        CheckPackage(target, fields);
+        Action? accept = WriteFields(target, fields);
+        accept?.Invoke();
+    }
+
+    private static void CheckPackage(EditorMod target, IReadOnlyList<EditorDocument> fields)
+    {
         if (fields.Any(field => field.Mod != target) || fields.Select(field => field.Field.Id).Distinct().Count() != fields.Count)
         {
             throw new InvalidOperationException("Save distinct fields of one package together.");
         }
+    }
 
+    private void CheckSource(EditorMod target)
+    {
+        if (!StringComparer.Ordinal.Equals(loadedRevision, EditorFile.ReadRevision(target.DocumentPath(Field.Name))))
+        {
+            throw new IOException($"The field script {Field.Name} changed on disk. Reopen the package before saving.");
+        }
+        Presentation.CheckSource(target);
+    }
+
+    private static Action? WriteFields(EditorMod target, IReadOnlyList<EditorDocument> fields)
+    {
         List<EditorFileUpdate> updates = [];
-        List<Action> accept = [];
+        Action? accept = null;
         foreach (EditorDocument field in fields)
         {
             byte[] content = field.Payload();
@@ -535,38 +561,31 @@ internal sealed partial class EditorDocument
                 }
                 EditorFileUpdate script = new(target.DocumentPath(field.Field.Name), field.loadedRevision, field.HasPayload ? content : null);
                 updates.Add(script);
-                accept.Add(() =>
+                accept += () =>
                 {
                     field.loadedRevision = EditorFile.Revision(script.Content);
                     field.saved = content;
                     field.savedVariables = field.Patch.Variables;
-                });
+                };
             }
             if (field.Presentation.PrepareSave(target) is { } presentation)
             {
                 updates.Add(presentation);
-                accept.Add(() => field.Presentation.AcceptSave(presentation));
+                accept += () => field.Presentation.AcceptSave(presentation);
             }
         }
         if (updates.Count == 0)
         {
-            return;
+            return null;
         }
         EditorFile.Commit(target, updates, () =>
         {
             foreach (EditorDocument field in fields)
             {
-                if (!StringComparer.Ordinal.Equals(field.loadedRevision, EditorFile.ReadRevision(target.DocumentPath(field.Field.Name))))
-                {
-                    throw new IOException($"The field script {field.Field.Name} changed on disk. Reopen the package before saving.");
-                }
-                field.Presentation.CheckSource(target);
+                field.CheckSource(target);
             }
         });
-        foreach (Action acknowledge in accept)
-        {
-            acknowledge();
-        }
+        return accept;
     }
 
     public byte[] Payload() => Serialize(Patch);

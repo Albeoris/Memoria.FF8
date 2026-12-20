@@ -52,9 +52,9 @@ internal static class EditorDialogs
         return await window.ShowDialog<bool?>(owner);
     }
 
-    public static async Task<bool> FormAsync(Window owner, EditorText text, string title, Control fields, Func<bool> validate)
+    public static async Task<bool> FormAsync(Window owner, EditorText text, string title, Control fields, Func<bool> validate, string? action = null)
     {
-        Button confirm = new() { Content = text.Get("OK", "OK"), IsDefault = true };
+        Button confirm = new() { Content = action ?? text.Get("OK", "OK"), IsDefault = true };
         Button cancel = new() { Content = text.Get("Cancel", "Отмена"), IsCancel = true };
         Window window = Create(title, fields, confirm, cancel);
         confirm.Click += (_, _) =>

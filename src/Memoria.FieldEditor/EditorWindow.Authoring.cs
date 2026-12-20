@@ -573,8 +573,7 @@ internal sealed partial class EditorWindow
         string description = dependencies.Count == 0 ? T("No external inputs were found in this handler's statically reachable code.", "В статически достижимом коде этого обработчика внешние данные не найдены.") : DependencyLabel(dependencies);
         if (await EditorDialogs.ConfirmAsync(this, text, T("Test inputs", "Входные данные теста"), description, T("Configure a test profile", "Настроить профиль теста")) && await EditProfileAsync(ActiveProfile, dependencies: dependencies) is { } profile)
         {
-            RefreshProfiles(profile.Id);
-            await ProfileChangedAsync();
+            await SelectProfileAsync(profile);
         }
     }
 

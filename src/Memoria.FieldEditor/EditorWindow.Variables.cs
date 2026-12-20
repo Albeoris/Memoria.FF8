@@ -41,16 +41,22 @@ internal sealed partial class EditorWindow
 
     private Control VariableUses(EditorDocument selected, EditorQuest[] package, FieldScriptVariableDeclaration variable)
     {
+        (string summary, string locations) = DescribeUses(selected, package, variable);
+        return new Expander
+        {
+            Header = summary,
+            Content = Copy(locations),
+            IsEnabled = locations.Length > 0,
+            MaxWidth = 580
+        };
+    }
+
+    private (string Summary, string Locations) DescribeUses(EditorDocument selected, EditorQuest[] package, FieldScriptVariableDeclaration variable)
+    {
         EditorVariableReference[] sites = package.Where(item => variable.Scope == FieldScriptVariableScope.Global || item.Patch.FieldId == selected.Field.Id).SelectMany(item => item.References(variable)).ToArray();
         int reads = sites.Count(site => !site.Write);
         string locations = string.Join(Environment.NewLine, sites.Select(site => $"{(site.Write ? T("Write", "Запись") : T("Read", "Чтение"))} · {site.Field} · {site.Location}"));
-        return new Expander
-        {
-            Header = T($"Reads {reads} · writes {sites.Length - reads}", $"Чтение {reads} · запись {sites.Length - reads}"),
-            Content = Copy(locations),
-            IsEnabled = sites.Length > 0,
-            MaxWidth = 580
-        };
+        return (T($"Reads {reads} · writes {sites.Length - reads}", $"Чтение {reads} · запись {sites.Length - reads}"), locations);
     }
 
     private async Task<bool> EditDeclarationAsync(Window owner, EditorDocument selected, FieldScriptVariableDeclaration? existing)

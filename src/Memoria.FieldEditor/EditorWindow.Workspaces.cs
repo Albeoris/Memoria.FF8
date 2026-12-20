@@ -54,8 +54,8 @@ internal sealed partial class EditorWindow
             MenuCommand(T("Save field", "Сохранить поле"), SaveCurrentAsync, () => document is not null, new(Key.S, KeyModifiers.Control)),
             MenuCommand(T("Save all", "Сохранить всё"), SaveAllAsync, () => unsavedFields.IsVisible, new(Key.S, KeyModifiers.Control | KeyModifiers.Shift))));
         mainMenu.Items.Add(MenuSection(T("Edit", "Правка"),
-            MenuCommand(T("Undo", "Отменить"), UndoAsync, () => document?.CanUndo == true, new(Key.Z, KeyModifiers.Control)),
-            MenuCommand(T("Redo", "Повторить"), RedoAsync, () => document?.CanRedo == true, new(Key.Y, KeyModifiers.Control)),
+            MenuCommand(T("Undo", "Отменить"), UndoAsync, () => document?.HasHistory(backwards: true) == true, new(Key.Z, KeyModifiers.Control)),
+            MenuCommand(T("Redo", "Повторить"), RedoAsync, () => document?.HasHistory(backwards: false) == true, new(Key.Y, KeyModifiers.Control)),
             MenuCommand(T("Apply source", "Применить код"), ApplySourceAsync, CanApplySource, new(Key.Enter, KeyModifiers.Control)),
             MenuCommand(T("Revert text", "Вернуть текст"), RestoreSourceAsync, CanApplySource),
             MenuCommand(T("Mod changes…", "Изменения мода…"), ShowChangesAsync, () => document is not null),

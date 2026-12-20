@@ -28,6 +28,10 @@ internal sealed partial class EditorWindow
 
     private Task ComposeTransferAsync(EditorDocument selected, TextBox body)
     {
+        if (ActionInsertion(body.Text ?? "", body.CaretIndex).BeforeTransfer)
+        {
+            return ChooseAnswerDestinationAsync(selected, body);
+        }
         return ChooseTransferAsync(selected, body, transfer => InsertSceneBlock(body, transfer));
     }
 

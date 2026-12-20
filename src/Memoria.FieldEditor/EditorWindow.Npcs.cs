@@ -23,10 +23,10 @@ internal sealed partial class EditorWindow
         EditorDocument selected = pending.Document;
         FieldScriptActor actor = selected.Npcs.Single(item => item.Name == pending.Actor);
         bool? copy = null;
-        if (selected.QuickTalk(actor)?.Key is { } key && EditorDocument.DialogueUses(selected.Patch)[key].ToArray() is { Length: > 1 } uses)
+        if (selected.QuickTalk(actor)?.Key is { } key && EditorDocument.DialogueTargets(selected.Patch).Where(use => use.Key == key).ToArray() is { Length: > 1 } uses)
         {
             ComboBox choice = ReplyScope(actor.Name);
-            StackPanel form = EditorDialogs.FormColumn(DialogueReferences(key, uses), choice);
+            StackPanel form = EditorDialogs.FormColumn(DialogueReferences(key, uses, PreviewDialogueUseAsync), choice);
             if (!await EditorDialogs.FormAsync(this, text, T("Shared reply", "Общая реплика"), form, () => choice.SelectedIndex >= 0))
             {
                 return false;
@@ -310,7 +310,12 @@ internal sealed partial class EditorWindow
         }
     }
 
-    private async Task EditNpcHandlerAsync(EditorDocument selected, FieldScriptActor npc, FieldScriptActorHandler? original, FieldScriptActorEvent? trigger)
+    private Task EditNpcHandlerAsync(EditorDocument selected, FieldScriptActor npc, FieldScriptActorHandler? original, FieldScriptActorEvent? trigger)
+    {
+        return ShowNpcHandlerAsync(selected, npc, original, trigger, null);
+    }
+
+    private async Task ShowNpcHandlerAsync(EditorDocument selected, FieldScriptActor npc, FieldScriptActorHandler? original, FieldScriptActorEvent? trigger, EditorDialogueUse? focus)
     {
         EnsureVisualEdit();
         FieldScriptActorEvent[] kinds = Enum.GetValues<FieldScriptActorEvent>();
@@ -319,6 +324,7 @@ internal sealed partial class EditorWindow
         CheckBox subroutine = new() { Content = T("Shared subroutine (runs for caller)", "Общий обработчик в контексте вызывающего актёра"), IsChecked = original?.Subroutine ?? false };
         TextBox body = ActionTextEditor(original is null ? "" : EditorSceneActions.Format(original.Actions, original.AuthoringSource));
         body.Name = "NpcHandlerActions";
+        FocusDialogueUse(body, focus);
         TextBlock failure = Copy("");
         StackPanel form = EditorDialogs.FormColumn(Labeled(T("Trigger", "Вход"), entry), Labeled(T("Handler name", "Имя обработчика"), name), subroutine, BuildActionPalette(selected, body), body, failure);
         form.Children.Add(new Expander { Header = T("Scene command reference", "Справочник команд сцены"), Content = Copy(EditorSceneActions.Reference) });

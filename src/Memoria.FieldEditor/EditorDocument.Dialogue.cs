@@ -1,44 +1,70 @@
+using System.Text.RegularExpressions;
 using Memoria.FF8.Mods;
 
 namespace Memoria.FieldEditor;
 
 internal sealed record EditorDialogueImpact(string Key, IReadOnlyList<string> RemainingUses);
 
+internal sealed record EditorDialogueUse(string Key, string Source, int TextOrdinal, FieldScriptEdit? Edit, int? Variant, FieldScriptActor? Actor, FieldScriptActorHandler? Handler)
+{
+    public (int Start, int End) CommandRange(string source)
+    {
+        // A single command can expand to several actions. Count only text operands in the formatted source.
+        int ordinal = 0;
+        foreach (Match line in Regex.Matches(source, @"[^\r\n]+"))
+        {
+            if (EditorSceneActions.Parse(line.Value).Any(action => action.Text is not null) && ordinal++ == TextOrdinal)
+            {
+                return (line.Index, line.Index + line.Length);
+            }
+        }
+        throw new InvalidDataException($"Cannot locate {Source} in the command list.");
+    }
+}
+
 internal sealed partial class EditorDocument
 {
     public static ILookup<string, string> DialogueUses(FieldScriptPatch patch)
     {
-        List<(string Key, string Source)> references = [];
-        AddScripts(patch.Edits, string.Join("/", patch.Languages));
+        return DialogueTargets(patch).ToLookup(item => item.Key, item => item.Source, StringComparer.Ordinal);
+    }
+
+    public bool CanEditUse(EditorDialogueUse use) => HasCurrentVariant && (use.Actor is not null || use.Variant == ActiveVariant);
+
+    public static IReadOnlyList<EditorDialogueUse> DialogueTargets(FieldScriptPatch patch)
+    {
+        List<EditorDialogueUse> references = [];
+        AddScripts(patch.Edits, string.Join("/", patch.Languages), null);
         for (int index = 0; index < patch.Variants.Count; index++)
         {
             FieldScriptVariant variant = patch.Variants[index];
-            AddScripts(variant.Edits, $"#{index + 1} {string.Join("/", variant.Languages)}");
+            AddScripts(variant.Edits, $"#{index + 1} {string.Join("/", variant.Languages)}", index);
         }
         foreach (FieldScriptActor actor in patch.Actors)
         {
             foreach (FieldScriptActorHandler handler in actor.Handlers)
             {
-                AddActions(handler.Actions, $"NPC {actor.Name}/{handler.Name}");
+                AddActions(handler.Actions, $"NPC {actor.Name}/{handler.Name}", null, null, actor, handler);
             }
         }
-        return references.ToLookup(item => item.Key, item => item.Source, StringComparer.Ordinal);
+        return references;
 
-        void AddScripts(IEnumerable<FieldScriptEdit> edits, string profile)
+        void AddScripts(IEnumerable<FieldScriptEdit> edits, string profile, int? variant)
         {
             foreach (FieldScriptEdit edit in edits)
             {
-                AddActions(edit.Actions, $"{profile} {edit.ScriptPointer}:{edit.Operation} {edit.Title}".Trim());
+                AddActions(edit.Actions, $"{profile} {edit.ScriptPointer}:{edit.Operation} {edit.Title}".Trim(), edit, variant, null, null);
             }
         }
 
-        void AddActions(IReadOnlyList<FieldScriptAction> actions, string source)
+        void AddActions(IReadOnlyList<FieldScriptAction> actions, string source, FieldScriptEdit? edit, int? variant, FieldScriptActor? actor, FieldScriptActorHandler? handler)
         {
+            int ordinal = 0;
             for (int index = 0; index < actions.Count; index++)
             {
                 if (actions[index].Text is { } key)
                 {
-                    references.Add((key, $"{source} [{index + 1}]"));
+                    references.Add(new(key, $"{source} [{index + 1}]", ordinal++, edit, variant, actor, handler));
                 }
             }
         }

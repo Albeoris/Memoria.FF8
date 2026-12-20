@@ -231,11 +231,7 @@ internal sealed partial class EditorWindow
             changesBody.Children.Add(Action(label, async () =>
             {
                 changesMenu.Hide();
-                refreshing = true;
-                fields.ItemsSource = fieldCatalog;
-                fields.SelectedItem = field;
-                refreshing = false;
-                await ChooseFieldAsync();
+                await SwitchFieldAsync(field.Id);
                 await ShowChangesAsync();
             }));
         }

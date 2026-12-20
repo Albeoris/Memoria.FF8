@@ -140,11 +140,26 @@ internal sealed partial class EditorWindow
         ComboBox card = new() { Name = "RewardCard", ItemsSource = Enumerable.Range(0, NativeCardInventory.CardCount).Select(id => $"{id} · {names.ElementAtOrDefault(id)}").ToArray(), SelectedIndex = 0 };
         CheckBox once = new() { Name = "RewardOnce", Content = T("Give only once", "Выдать один раз") };
         TextBox key = new() { Name = "RewardFlag" };
+        EditorQuest[] package = VariableDocuments(selected);
+        TextBlock preview = Copy("", Accent);
+        preview.Name = "RewardFlagPreview";
+        CheckBox confirm = new() { Name = "ConfirmRewardFlag", Content = T("Reuse this world variable for the reward", "Использовать эту переменную мира для награды") };
         StackPanel flag = Labeled(T("World flag (0 pending, 1 received)", "Переменная мира (0 — ожидает, 1 — получено)"), key);
         flag.Children.Add(Copy(T("Use the same flag for a retry on another field. The editor declares it if needed. A failed handover leaves it at zero.", "Для повторной попытки на другом поле используйте то же имя. Редактор объявит переменную при необходимости. При неудаче останется 0.")));
+        flag.Children.Add(preview);
+        flag.Children.Add(confirm);
         flag.IsVisible = false;
-        once.IsCheckedChanged += (_, _) => flag.IsVisible = once.IsChecked == true;
-        card.SelectionChanged += (_, _) => key.Text = $"card{card.SelectedIndex}Received";
+        once.IsCheckedChanged += (_, _) =>
+        {
+            flag.IsVisible = once.IsChecked == true;
+            ReviewFlag();
+        };
+        card.SelectionChanged += (_, _) =>
+        {
+            confirm.IsChecked = false;
+            key.Text = $"card{card.SelectedIndex}Received";
+        };
+        key.TextChanged += (_, _) => ReviewFlag();
         key.Text = $"card{card.SelectedIndex}Received";
         TextBox success = ActionTextEditor("");
         success.Name = "RewardSuccess";
@@ -156,6 +171,37 @@ internal sealed partial class EditorWindow
             Heading(T("Cannot receive (collection full or unavailable)", "Получение невозможно (нет места или карта недоступна)")), BranchActions(selected, failure), error);
         form.Width = 640;
         await selected.EditFormAsync(() => EditorDialogs.FormAsync(owner, text, T("Give card", "Выдать карту"), form, () => AddBlock(body, error, Compose)));
+
+        (FieldScriptVariableDeclaration? Existing, bool Nonzero) ReviewFlag()
+        {
+            string name = key.Text?.Trim() ?? "";
+            string description = "";
+            FieldScriptVariableDeclaration? existing = null;
+            bool nonzero = false;
+            if (once.IsChecked == true && FieldScriptVariableState.ValidName(name))
+            {
+                var declarations = EditorQuest.WorldDeclarations(package, name);
+                existing = declarations.FirstOrDefault().Variable;
+                nonzero = declarations.Any(item => item.Variable.Initial != 0);
+                (string summary, string locations) = DescribeUses(selected, package, existing ?? new(name, FieldScriptVariableScope.Global));
+                if (existing is not null || locations.Length > 0)
+                {
+                    string warning = nonzero
+                        ? T($"{name} cannot be used for this reward. Its initial value must be 0 on every field.", $"{name} нельзя использовать для этой награды. Начальное значение на каждом поле должно быть равно 0.")
+                        : T($"{name} is already in use. A nonzero value skips this reward. Receiving the card sets {name} to 1.", $"{name} уже используется. При ненулевом значении награда пропускается. Получение карты запишет 1 в {name}.");
+                    string fields = string.Join(Environment.NewLine, declarations.Select(item => T($"{item.Field} · initial value {item.Variable.Initial}", $"{item.Field} · начальное значение {item.Variable.Initial}")));
+                    description = string.Join(Environment.NewLine, new[] { warning, fields, summary, locations }.Where(line => line.Length > 0));
+                }
+            }
+            if (description != preview.Text)
+            {
+                preview.Text = description;
+                confirm.IsChecked = false;
+            }
+            preview.IsVisible = description.Length > 0;
+            confirm.IsVisible = preview.IsVisible && !nonzero;
+            return (existing, nonzero);
+        }
 
         string Compose()
         {
@@ -172,12 +218,21 @@ internal sealed partial class EditorWindow
                 {
                     throw new ArgumentException(T("Supply a valid world flag name.", "Укажите допустимое имя переменной мира."));
                 }
-                receipt = selected.Patch.Variables.FirstOrDefault(IsReceipt);
-                declare = receipt is null;
-                receipt ??= VariableDocuments(selected).SelectMany(item => item.Patch.Variables).FirstOrDefault(IsReceipt)
-                    ?? new(name, FieldScriptVariableScope.Global) { States = new Dictionary<int, string> { [0] = T("Pending", "Ожидает"), [1] = T("Received", "Получено") } };
-
-                bool IsReceipt(FieldScriptVariableDeclaration variable) => variable.Scope == FieldScriptVariableScope.Global && variable.Name == name;
+                // Nested action forms can declare variables while the reward form is open.
+                package = VariableDocuments(selected);
+                var review = ReviewFlag();
+                if (review.Nonzero)
+                {
+                    key.BringIntoView();
+                    throw new ArgumentException(T("Choose a flag initially set to zero.", "Выберите переменную с начальным значением 0."));
+                }
+                if (confirm.IsVisible && confirm.IsChecked != true)
+                {
+                    confirm.BringIntoView();
+                    throw new ArgumentException(T("Confirm reuse or enter a new flag name.", "Подтвердите повторное использование или укажите новое имя."));
+                }
+                receipt = review.Existing ?? new(name, FieldScriptVariableScope.Global) { States = new Dictionary<int, string> { [0] = T("Pending", "Ожидает"), [1] = T("Received", "Получено") } };
+                declare = !selected.Patch.Variables.Contains(receipt);
             }
             string block = EditorQuest.Card(card.SelectedIndex, receipt, success.Text ?? "", failure.Text ?? "");
             if (declare)

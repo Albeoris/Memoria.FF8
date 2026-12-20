@@ -22,11 +22,7 @@ internal sealed partial class EditorWindow
         foreach (EditorTestProfile profile in known)
         {
             MenuItem choice = new() { Header = profile == (ActiveProfile ?? known[0]) ? $"✓ {profile.Name}" : profile.Name };
-            choice.Click += (_, _) => WhenReady(async () =>
-            {
-                RefreshProfiles(profile.Id);
-                await ProfileChangedAsync();
-            });
+            choice.Click += (_, _) => WhenReady(() => SelectProfileAsync(profile));
             testProfilesMenu.Items.Add(choice);
         }
         testProfilesMenu.Items.Add(new Separator());
@@ -53,17 +49,15 @@ internal sealed partial class EditorWindow
         ToolTip.SetTip(testOptions, ActiveProfile?.Name ?? known[0].Name);
     }
 
-    private async Task ProfileChangedAsync()
+    private async Task SelectProfileAsync(EditorTestProfile profile)
     {
-        if (ActiveProfile?.FieldId is int target && document?.Field.Id != target && fieldCatalog.FirstOrDefault(field => field.Id == target) is { } known)
+        if (profile.FieldId is int target && document?.Field.Id != target)
         {
-            refreshing = true;
-            fields.ItemsSource = fieldCatalog;
-            fields.SelectedItem = known;
-            refreshing = false;
-            await ChooseFieldAsync();
+            await SwitchFieldAsync(target, profile.Id);
+            return;
         }
-        else if (document is not null)
+        RefreshProfiles(profile.Id);
+        if (document is not null)
         {
             await StartPreviewAsync();
         }
@@ -82,8 +76,7 @@ internal sealed partial class EditorWindow
         EditorTestProfile? saved = await EditProfileAsync(basis, clone);
         if (saved is not null)
         {
-            RefreshProfiles(saved.Id);
-            await ProfileChangedAsync();
+            await SelectProfileAsync(saved);
         }
     }
 

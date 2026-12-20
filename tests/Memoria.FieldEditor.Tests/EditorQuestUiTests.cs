@@ -79,6 +79,13 @@ public sealed partial class EditorAuthoredRescueTests
     }
 
     [Fact]
+    public async Task SceneDestinationPickerReplacesExpandedTransferAtInsertionPoint()
+    {
+        string expanded = EditorSceneActions.Format(EditorSceneActions.Parse("transfer 226 92 -22 14 0 32"));
+        await PickTransfer("ComposeTransferAsync", "wait 7\n" + expanded);
+    }
+
+    [Fact]
     public async Task AdditionalAnswerDestinationPickerReplacesExistingTransfer()
     {
         await PickTransfer("ChooseAnswerDestinationAsync", "wait 7\ntransfer 226 92 -22 14 0 32\n");

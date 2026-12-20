@@ -10,29 +10,39 @@ internal enum EditorChoiceEnding
 
 internal sealed record EditorChoiceExtension(string Label, string Reply, int Index, string Actions = "", EditorChoiceEnding Ending = EditorChoiceEnding.FinishConversation)
 {
-    public static string SetDestination(string source, string destination)
+    // The exported low-level form has five pushes followed by MAPJUMP3. Keep the operands together.
+    public static int[] TerminalTransferLines(string source)
     {
         var commands = EditorChoicePath.Commands(source);
         string[]? last = commands.LastOrDefault().Words;
-        bool native = last is ["native", var opcode, ..] && opcode.Equals("MAPJUMP3", StringComparison.OrdinalIgnoreCase);
-        if (last is ["transfer", ..] || native)
+        if (last is ["transfer", ..])
+        {
+            return [commands[^1].Line];
+        }
+        if (last is not ["native", var opcode, ..] || !opcode.Equals("MAPJUMP3", StringComparison.OrdinalIgnoreCase))
+        {
+            return [];
+        }
+        if (commands.Length < 6 || commands[^6..^1].Any(command => command.Words is not ["push", _]))
+        {
+            throw new InvalidDataException("This transfer computes its destination. Edit the commands to change it.");
+        }
+        return commands[^6..].Select(command => command.Line).ToArray();
+    }
+
+    public static string SetDestination(string source, string destination)
+    {
+        int[] transfer = TerminalTransferLines(source);
+        if (transfer.Length > 0)
         {
             string newline = source.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
             List<string> lines = source.ReplaceLineEndings("\n").Split('\n').ToList();
-            int line = commands[^1].Line;
+            int line = transfer[^1];
             string previous = lines[line];
             lines[line] = previous[..(previous.Length - previous.TrimStart().Length)] + destination;
-            if (native)
+            for (int index = transfer.Length - 2; index >= 0; index--)
             {
-                // Formatting an edit without its authored source expands transfer to five pushes and MAPJUMP3.
-                for (int operand = 2; operand <= 6; operand++)
-                {
-                    if (commands.Length < operand || commands[^operand].Words is not ["push", _])
-                    {
-                        throw new InvalidDataException("This transfer computes its destination. Edit the commands to replace it.");
-                    }
-                    lines.RemoveAt(commands[^operand].Line);
-                }
+                lines.RemoveAt(transfer[index]);
             }
             return string.Join(newline, lines);
         }

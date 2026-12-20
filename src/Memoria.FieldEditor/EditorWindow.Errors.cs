@@ -71,11 +71,7 @@ internal sealed partial class EditorWindow
         }
         if (document != saved)
         {
-            refreshing = true;
-            fields.ItemsSource = fieldCatalog;
-            fields.SelectedItem = fieldCatalog.First(field => field.Id == saved.Field.Id);
-            refreshing = false;
-            await ChooseFieldAsync();
+            await SwitchFieldAsync(saved.Field.Id);
             if (document != saved)
             {
                 return;

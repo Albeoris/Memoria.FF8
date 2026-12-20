@@ -55,6 +55,14 @@ internal sealed record EditorQuest(FieldScriptPatch Patch, IReadOnlyList<FieldAc
         }
     }
 
+    public static (string Field, FieldScriptVariableDeclaration Variable)[] WorldDeclarations(IEnumerable<EditorQuest> package, string name)
+    {
+        return (from field in package
+                from variable in field.Patch.Variables
+                where variable.Scope == FieldScriptVariableScope.Global && variable.Name == name
+                select (field.Patch.FieldName, variable)).ToArray();
+    }
+
     public IEnumerable<EditorVariableReference> References(FieldScriptVariableDeclaration declaration)
     {
         FieldScriptVariableRef variable = new(declaration.Scope, declaration.Name);

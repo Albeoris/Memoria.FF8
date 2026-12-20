@@ -39,6 +39,14 @@ internal sealed partial class EditorWindow
         TextBox name = new() { Name = "QuestionKey", Text = suggestedKey, IsReadOnly = previous is not null };
         ComboBox initial = new() { Name = "QuestionInitial", Width = 270 };
         ComboBox cancel = new() { Name = "QuestionCancel", Width = 270 };
+        TextBlock reassigned = Copy("", Accent);
+        reassigned.Name = "QuestionReassigned";
+        CheckBox confirm = new() { Name = "ConfirmQuestionAssignments", Content = T("I checked the new assignments", "Я проверил новые назначения"), IsVisible = false };
+        string? removedInitial = null;
+        string? removedCancel = null;
+        bool updatingOptions = false;
+        initial.SelectionChanged += (_, _) => ReviewAssignments();
+        cancel.SelectionChanged += (_, _) => ReviewAssignments();
         TextBlock failure = Copy("");
         StackPanel choices = new() { Spacing = 12 };
         List<(TextBox Label, TextBox Body, int? OriginalLine)> responses = [];
@@ -64,7 +72,7 @@ internal sealed partial class EditorWindow
         });
         StackPanel form = EditorDialogs.FormColumn(Labeled(T("Question", "Вопрос"), prompt), choices, add,
             Row(Labeled(T("Initially selected", "Выбран по умолчанию"), initial), Labeled(T("On cancel", "При отмене"), cancel)),
-            new Expander { Header = T("Dialogue key", "Ключ реплики"), Content = name }, failure);
+            reassigned, confirm, new Expander { Header = T("Dialogue key", "Ключ реплики"), Content = name }, failure);
         form.Width = 640;
         return await selected.EditFormAsync(() => EditorDialogs.FormAsync(owner, text, T("Question and answers", "Вопрос и ответы"), form, Commit));
 
@@ -84,13 +92,49 @@ internal sealed partial class EditorWindow
         {
             int first = initial.SelectedIndex;
             int back = cancel.SelectedIndex;
-            string[] names = responses.Select(item => string.IsNullOrWhiteSpace(item.Label.Text) ? T("Untitled answer", "Ответ без названия") : item.Label.Text.Trim()).ToArray();
+            string[] names = responses.Select(item => AnswerName(item.Label)).ToArray();
+            for (int index = 0; index < names.Length; index++)
+            {
+                if (responses.Count(item => AnswerName(item.Label) == names[index]) > 1)
+                {
+                    names[index] = $"{index + 1}. {names[index]}";
+                }
+            }
+            updatingOptions = true;
             initial.ItemsSource = names;
             cancel.ItemsSource = names;
             initial.SelectedIndex = Adjust(first, 0);
             cancel.SelectedIndex = Adjust(back, responses.Count - 1);
+            updatingOptions = false;
+            ReviewAssignments();
 
             int Adjust(int index, int fallback) => index < 0 || index == removed ? fallback : removed >= 0 && removed < index ? index - 1 : index;
+        }
+
+        string AnswerName(TextBox label) => string.IsNullOrWhiteSpace(label.Text) ? T("Untitled answer", "Ответ без названия") : label.Text.Trim();
+
+        void ReviewAssignments()
+        {
+            if (updatingOptions)
+            {
+                return;
+            }
+            List<string> changes = [];
+            if (removedInitial is not null)
+            {
+                changes.Add(T($"Initially selected: {removedInitial} → {initial.SelectedItem}", $"Выбран по умолчанию: {removedInitial} → {initial.SelectedItem}"));
+            }
+            if (removedCancel is not null)
+            {
+                changes.Add(T($"On cancel: {removedCancel} → {cancel.SelectedItem}", $"При отмене: {removedCancel} → {cancel.SelectedItem}"));
+            }
+            string description = string.Join(Environment.NewLine, changes);
+            if (reassigned.Text != description)
+            {
+                reassigned.Text = description;
+                confirm.IsChecked = false;
+            }
+            reassigned.IsVisible = confirm.IsVisible = changes.Count > 0;
         }
 
         void AddAnswer(EditorAnswer? answer = null)
@@ -109,6 +153,18 @@ internal sealed partial class EditorWindow
                     return Task.CompletedTask;
                 }
                 int index = responses.FindIndex(item => item.Label == label);
+                if (index == initial.SelectedIndex || index == cancel.SelectedIndex)
+                {
+                    confirm.IsChecked = false;
+                }
+                if (index == initial.SelectedIndex)
+                {
+                    removedInitial = AnswerName(label);
+                }
+                if (index == cancel.SelectedIndex)
+                {
+                    removedCancel = AnswerName(label);
+                }
                 responses.RemoveAt(index);
                 choices.Children.RemoveAt(index);
                 RefreshOptions(index);
@@ -121,6 +177,13 @@ internal sealed partial class EditorWindow
 
         bool Commit()
         {
+            RefreshOptions();
+            if (confirm.IsVisible && confirm.IsChecked != true)
+            {
+                failure.Text = T("Check and confirm the assignments after removing an answer.", "Проверьте и подтвердите назначения после удаления ответа.");
+                confirm.BringIntoView();
+                return false;
+            }
             try
             {
                 EditorAnswer[] answers = responses.Select(item => new EditorAnswer(item.Label.Text ?? "", item.Body.Text ?? "")).ToArray();
