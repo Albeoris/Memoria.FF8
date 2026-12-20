@@ -271,6 +271,13 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         using BattleAssets battleAssets = new(ff8Root!);
         NativeCharacterVitals origin = game.ReadNewGameCharacterVitals();
         int originRow = origin.FindPhysicalRow((byte)characterId);
+        bool withGuardian = !useWorldSwitch && !useLimit;
+        if (withGuardian)
+        {
+            origin = origin.AcquireGuardianForce(0);
+            origin.GuardianForces[0] = origin.GuardianForces[0] with { Experience = 2500 };
+            origin.Records[originRow] = origin.Records[originRow] with { Junction = origin.Records[originRow].Junction with { GuardianForces = 1 } };
+        }
         if (useLimit)
         {
             origin = origin.WithSavedHitPoints(originRow, 60);
@@ -298,6 +305,10 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         GameplaySaveCodec.Write(payload, document);
         using Ff7Session initial = Ff7Session.NewGame(installation);
         CombinedSessionSave source = new() { ActiveGame = SessionGame.Ff7, Ff7 = initial.Capture(), Ff8Payload = payload.ToArray(), Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec };
+        if (withGuardian)
+        {
+            source = source with { GuardianExperienceRemainders = System.Collections.Immutable.ImmutableDictionary<int, decimal>.Empty.Add(0, 0.5m) };
+        }
         using GpuTestDevice device = new();
         using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), Movie, source, audioEnabled: false);
         Ff7ProfileTestResources.Configure(scene, ff8Root!);
@@ -391,6 +402,7 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
             Assert.Equal(characterId, active.Ff7!.Battle!.GuestVitals?.OriginCharacter);
             CrossoverMixedBattleSnapshot mixed = JsonSerializer.Deserialize<CrossoverMixedBattleSnapshot>(active.MixedBattlePayload!)!;
             Assert.Equal(new Ff7GuestExperienceCurve(0, 1), mixed.ExperienceCurve);
+            Assert.Equal(new Ff7GuardianExperienceCurve(0, 500), mixed.GuardianExperienceCurve);
             Assert.Equal((byte)characterId, mixed.Attack.Presentation!.Model.ModelId4);
             Assert.Equal((byte)battleAssets.WeaponDefinitions[origin.Records[originRow].Weapon].Tier, mixed.Attack.Presentation.Model.FileSelector128);
             CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(origin, battleAssets, characterId);
@@ -543,7 +555,16 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         Assert.Equal(startingVitals.Experience + (uint)converted, settledVitals.Experience);
         Assert.Equal(converted % 1, committed.GuestExperienceRemainders![characterId], 12);
         Assert.Equal(committed.GuestExperienceRemainders, scene.Capture().GuestExperienceRemainders);
-        Assert.Equal(committed.GuestExperienceRemainders, scene.RetainDormantWorld(new() { ActiveGame = SessionGame.Ff7, Ff7 = committed.Ff7 }).GuestExperienceRemainders);
+        CombinedSessionSave retained = scene.RetainDormantWorld(new() { ActiveGame = SessionGame.Ff7, Ff7 = committed.Ff7 });
+        Assert.Equal(committed.GuestExperienceRemainders, retained.GuestExperienceRemainders);
+        if (withGuardian)
+        {
+            decimal guardianGain = 0.5m + rawExperience * 500m / 244;
+            Assert.Equal(2500u + (uint)guardianGain, CrossoverSaveAdapter.ReadFf8(committed).Characters.GuardianForces[0].Experience);
+            Assert.Equal(guardianGain % 1, committed.GuardianExperienceRemainders![0], 12);
+            Assert.Equal(committed.GuardianExperienceRemainders, scene.Capture().GuardianExperienceRemainders);
+            Assert.Equal(committed.GuardianExperienceRemainders, retained.GuardianExperienceRemainders);
+        }
         Assert.Equal(unchecked((ushort)(startingVitals.KillCount + observed.KillsObserved)), settledVitals.KillCount);
         Assert.Equal(startingVitals.DeathCount is ushort startingDeaths ? unchecked((ushort)(startingDeaths + observed.DeathsObserved)) : (ushort?)null, settledVitals.DeathCount);
         Assert.Null(committed.MixedBattlePayload);

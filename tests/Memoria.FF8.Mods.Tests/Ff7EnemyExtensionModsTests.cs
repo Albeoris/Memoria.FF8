@@ -22,6 +22,7 @@ public sealed class Ff7EnemyExtensionModsTests
         Assert.NotNull(balance);
         Assert.Equal(1, balance.LevelAllowance);
         Assert.Equal(new Ff7GuestExperienceCurve(0, 1), balance.ExperienceCurve);
+        Assert.Equal(new Ff7GuardianExperienceCurve(0, 500), balance.GuardianExperienceCurve);
         Assert.True(balance.ScaleWeaponUpgrade);
         Assert.True(balance.BaseOnlyOffensivePercent);
         Assert.Equal(50, balance.OffensiveBonusPercent);
@@ -78,14 +79,16 @@ public sealed class Ff7EnemyExtensionModsTests
     }
 
     [Fact]
-    public void GuestProfileWithoutExperienceCurveKeepsExperienceConversionDisabled()
+    public void GuestProfileWithoutExperienceCurvesKeepsExperienceConversionDisabled()
     {
         JsonObject profile = JsonNode.Parse(GuestDocument().ReadBytes())!.AsObject();
         profile.Remove("experienceCurve");
+        profile.Remove("guardianExperienceCurve");
         Assert.True(Ff7EnemyExtensionMods.TryPrepare(new(1, [], [GuestDocument(profile.ToJsonString())]), out _, out var balance, out var diagnostics));
         Assert.Empty(diagnostics);
         Assert.NotNull(balance);
         Assert.Null(balance.ExperienceCurve);
+        Assert.Null(balance.GuardianExperienceCurve);
     }
 
     [Theory]
@@ -98,6 +101,21 @@ public sealed class Ff7EnemyExtensionModsTests
         Assert.Empty(diagnostics);
         Assert.NotNull(balance);
         Assert.Equal(inherit ? new Ff7GuestExperienceCurve(8, 0) : null, balance.ExperienceCurve);
+        Assert.Equal(new Ff7GuardianExperienceCurve(0, 500), balance.GuardianExperienceCurve);
+    }
+
+    [Theory]
+    [InlineData("""{"schemaVersion":1}""", 65535)]
+    [InlineData("""{"schemaVersion":1,"guardianExperienceCurve":null}""", null)]
+    [InlineData("""{"schemaVersion":1,"guardianExperienceCurve":{"characterId":8,"baseExperience":1}}""", 1)]
+    public void GuardianExperienceCurveInheritsDisablesOrReplacesIndependently(string json, int? expectedBase)
+    {
+        ModFile lower = GuestDocument("""{"schemaVersion":1,"guardianExperienceCurve":{"characterId":8,"baseExperience":65535}}""");
+        Assert.True(Ff7EnemyExtensionMods.TryPrepare(new(1, [], [GuestDocument(json), lower, GuestDocument()]), out _, out var balance, out var diagnostics));
+        Assert.Empty(diagnostics);
+        Assert.NotNull(balance);
+        Assert.Equal(new Ff7GuestExperienceCurve(0, 1), balance.ExperienceCurve);
+        Assert.Equal(expectedBase is int value ? new Ff7GuardianExperienceCurve(8, value) : null, balance.GuardianExperienceCurve);
     }
 
     [Fact]
@@ -147,6 +165,15 @@ public sealed class Ff7EnemyExtensionModsTests
     [InlineData("""{"schemaVersion":1,"experienceCurve":{"levelOffset":1}}""")]
     [InlineData("""{"schemaVersion":1,"experienceCurve":{"characterId":0,"levelOffset":1,"unknown":true}}""")]
     [InlineData("""{"schemaVersion":1,"experienceCurve":null,"experienceCurve":{"characterId":0,"levelOffset":1}}""")]
+    [InlineData("""{"schemaVersion":1,"guardianExperienceCurve":{"characterId":-1,"baseExperience":500}}""")]
+    [InlineData("""{"schemaVersion":1,"guardianExperienceCurve":{"characterId":9,"baseExperience":500}}""")]
+    [InlineData("""{"schemaVersion":1,"guardianExperienceCurve":{"characterId":0,"baseExperience":0}}""")]
+    [InlineData("""{"schemaVersion":1,"guardianExperienceCurve":{"characterId":0,"baseExperience":65536}}""")]
+    [InlineData("""{"schemaVersion":1,"guardianExperienceCurve":{"characterId":0,"baseExperience":1.5}}""")]
+    [InlineData("""{"schemaVersion":1,"guardianExperienceCurve":{"characterId":0}}""")]
+    [InlineData("""{"schemaVersion":1,"guardianExperienceCurve":{"baseExperience":500}}""")]
+    [InlineData("""{"schemaVersion":1,"guardianExperienceCurve":{"characterId":0,"baseExperience":500,"levelOffset":1}}""")]
+    [InlineData("""{"schemaVersion":1,"guardianExperienceCurve":null,"guardianExperienceCurve":{"characterId":0,"baseExperience":500}}""")]
     [InlineData("""{"schemaVersion":1,"offensiveBonusPercent":-1}""")]
     [InlineData("""{"schemaVersion":1,"offensiveBonusPercent":101}""")]
     [InlineData("""{"schemaVersion":1,"offensiveBonusPercent":50.5}""")]

@@ -123,15 +123,20 @@ public sealed class CrossoverGuestExperienceTests
         return vitals with { Definitions = vitals.Definitions with { Characters = Enumerable.Repeat(curve, 11).ToImmutableArray() } };
     }
 
-    private static CrossoverGuestExperience Conversion()
+    internal static Ff7NativeGrowth SquareCostGrowth()
     {
         byte[] section = new byte[3988];
         for (int band = 0; band < 8; band++)
         {
             section[0x21C + band * 2] = 10;
         }
+        return new(KernelGrowthTables.Read(section));
+    }
+
+    private static CrossoverGuestExperience Conversion()
+    {
         Ff7BattleGuestVitalsBinding first = new(Guid.NewGuid(), new string('0', 64), 0, 0, 0, 0, 100, 100, 7, 1, 1, 1);
         Ff7BattleGuestVitalsBinding second = first with { HostSlot = 1, StoryCharacter = 1, OriginCharacter = 1, OriginRow = 1 };
-        return new(new(0, 1), new(KernelGrowthTables.Read(section)), [first, second], ImmutableDictionary<int, decimal>.Empty);
+        return new(new(0, 1), SquareCostGrowth(), [first, second], ImmutableDictionary<int, decimal>.Empty);
     }
 }

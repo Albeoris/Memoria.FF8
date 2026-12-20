@@ -63,11 +63,14 @@ public sealed class ModPreviewGameplayTests
         Assert.Contains("STR  ·  Rank exponent 1.25", result.After.Text);
         Assert.DoesNotContain("MAG", result.After.Text);
         Assert.DoesNotContain("Guest EXP", result.After.Text);
+        Assert.DoesNotContain("GF EXP", result.After.Text);
     }
 
     [Theory]
-    [InlineData("""{"schemaVersion":1,"experienceCurve":{"characterId":0,"levelOffset":1}}""", "FFVII curve for character 0, level offset +1")]
-    [InlineData("""{"schemaVersion":1,"experienceCurve":null}""", "FFVII experience curve disabled.")]
+    [InlineData("""{"schemaVersion":1,"experienceCurve":{"characterId":0,"levelOffset":1}}""", "Guest EXP  ·  FFVII curve for character 0, level offset +1")]
+    [InlineData("""{"schemaVersion":1,"experienceCurve":null}""", "Guest EXP  ·  FFVII experience curve disabled.")]
+    [InlineData("""{"schemaVersion":1,"guardianExperienceCurve":{"characterId":0,"baseExperience":500}}""", "GF EXP  ·  FFVII curve for character 0, base EXP 500")]
+    [InlineData("""{"schemaVersion":1,"guardianExperienceCurve":null}""", "GF EXP  ·  FFVII experience curve disabled.")]
     public async Task Ff7GuestPreviewDescribesExperienceCurveOverride(string json, string expected)
     {
         await using PreviewFixture fixture = new();
@@ -75,7 +78,7 @@ public sealed class ModPreviewGameplayTests
         ModPackage package = new("Memoria/fixture", "Fixture", ModFormat.Memoria, false, false, ModEffectiveStatus.Disabled, fixture.PackagePath);
         ModPreviewDocument document = await fixture.Open(package);
         ModPreviewComparison result = await fixture.Compare(document, Assert.Single(document.Entries));
-        Assert.Contains("Guest EXP  ·  " + expected, result.After.Text);
+        Assert.Contains(expected, result.After.Text);
     }
 
     [Fact]

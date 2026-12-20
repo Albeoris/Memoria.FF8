@@ -43,6 +43,17 @@ internal sealed class Ff7GuestBalanceDocument
         }
     }
 
+    internal bool SpecifiesGuardianExperienceCurve { get; private init; }
+    public Ff7GuardianExperienceCurve? GuardianExperienceCurve
+    {
+        get;
+        init
+        {
+            field = value;
+            SpecifiesGuardianExperienceCurve = true;
+        }
+    }
+
     public static Ff7GuestBalanceDocument Read(ModFile file)
     {
         byte[] bytes = VerifiedModTable.ReadBounded(file, 32 * 1024);
@@ -57,6 +68,7 @@ internal sealed class Ff7GuestBalanceDocument
             throw new InvalidDataException($"Guest levelAllowance must be between 0 and {Ff7EnemyLevelRules.HighestLevel}.");
         }
         document.ExperienceCurve?.Validate();
+        document.GuardianExperienceCurve?.Validate();
         if (document.OffensiveBonusPercent is < 0 or > 100)
         {
             throw new InvalidDataException("Guest offensiveBonusPercent must be between 0 and 100.");
@@ -129,7 +141,8 @@ internal sealed class Ff7GuestBalanceDocument
         return new(allowance, Resolve("armorRanks", ArmorIds, d => d.ArmorRanks), maxima, source, Array.AsReadOnly(tiers), scaleWeapon, baseOnly, Resolve("rankExponents", Stats, d => d.RankExponents))
         {
             OffensiveBonusPercent = offensiveBonusPercent,
-            ExperienceCurve = documents.FirstOrDefault(d => d.SpecifiesExperienceCurve)?.ExperienceCurve
+            ExperienceCurve = documents.FirstOrDefault(d => d.SpecifiesExperienceCurve)?.ExperienceCurve,
+            GuardianExperienceCurve = documents.FirstOrDefault(d => d.SpecifiesGuardianExperienceCurve)?.GuardianExperienceCurve
         };
     }
 }

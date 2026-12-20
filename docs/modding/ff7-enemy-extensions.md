@@ -71,6 +71,8 @@ The reference level starts at the mapped resident's level. The engine adds the F
 
 The optional `experienceCurve` controls personal character EXP independently of the slot's reference level, GF EXP and AP. The engine starts at `max(1, earned FFVIII level − levelOffset)` on the selected FFVII curve, preserving the fraction of the guest's current EXP bar. It adds the FFVII victory EXP there and converts the resulting progress back into native FFVIII EXP. Personal bonuses and the applicable campaign or New Game+ multiplier apply to the converted gain. Each FFVIII character carries their own fractional remainder across battles.
 
+The optional `guardianExperienceCurve` places each living GF on the selected FFVII curve at its own FFVIII level and fraction of the EXP bar, with no level offset. Advance that curve by `FFVII victory EXP / assigned GF count × baseExperience / native GF EXP per level`, retaining fractions. Knocked-out GFs count toward the divisor. The engine converts the progress back to FFVIII GF EXP before applying GF bonuses and the campaign or New Game+ multiplier. Each GF carries its own fractional remainder. The guest's level and personal bonuses do not affect the calculation. AP is unchanged.
+
 To adjust a single bracelet, give a separate native Memoria package a higher `priority` in `mod.ini` than the bundled default of 0. Put the following UTF-8 document at the same relative path in that package. It changes armor index 4 to rank 22 and lowers the full-rank HP Junction target.
 
 ```json
@@ -81,13 +83,14 @@ To adjust a single bracelet, give a separate native Memoria package a higher `pr
 }
 ```
 
-Documents can be up to 32 KiB. For each scalar, armor index and stat key, the first writer in catalog order wins. The highest-priority writer of `defenseTiers` supplies the entire list. Each document must declare `schemaVersion` 1. Omitted settings inherit from lower-priority packages. The combined profile must provide every required setting, armor index and stat. Unknown properties, duplicate keys, invalid ranges or incomplete profiles reject the pending publication together with its enemy changes. A failed refresh keeps the last accepted rules.
+Documents can be up to 32 KiB. For each scalar, armor index and stat key, the first writer in catalog order wins. The highest-priority writer of `defenseTiers` supplies the entire list. Each EXP curve also resolves as a whole, independently of the other. An explicit `null` disables that conversion, as does omission by every package. Each document must declare `schemaVersion` 1. Omitted settings inherit from lower-priority packages. The combined profile must provide every required setting, armor index and stat. Unknown properties, duplicate keys, invalid ranges or incomplete profiles reject the pending publication together with its enemy changes. A failed refresh keeps the last accepted rules.
 
 | Property | Meaning |
 | --- | --- |
 | `armorRanks` | Map the FFVII armor record index, a decimal string from `"0"` to `"31"` (inventory item ID minus 256), to an integer rank from 0 to 100. Only rank passes to the guest. The armor's native bonuses still belong to ordinary FFVII characters. |
 | `levelAllowance` | Integer from 0 to 300 added to the FFVII reference level to cap the effective guest level. The bundled value is 1. Earned levels are preserved. |
-| `experienceCurve` | Optional object requiring an FFVII `characterId` from 0 to 8 and a `levelOffset` of 0 or 1, both integers. The bundled value is `{ "characterId": 0, "levelOffset": 1 }` for Cloud. The first package to specify the property supplies the whole value. An explicit `null` or omission by every package uses the unconverted FFVII EXP subtotal before multipliers. |
+| `experienceCurve` | Optional object requiring an FFVII `characterId` from 0 to 8 and a `levelOffset` of 0 or 1, both integers. The bundled value is `{ "characterId": 0, "levelOffset": 1 }` for Cloud. With conversion disabled, the guest receives the original FFVII EXP subtotal before multipliers. |
+| `guardianExperienceCurve` | Optional object requiring an FFVII `characterId` from 0 to 8 and a `baseExperience` from 1 to 65535, both integers. The bundled value is `{ "characterId": 0, "baseExperience": 500 }` for Cloud. With conversion disabled, each living GF receives its original share rounded down before multipliers. |
 | `sourceMaxima` | Reference Junction bonus for each stat in native units, from 1 to 9999 for HP and 1 to 255 for other stats. |
 | `junctionMaxima` | Full-rank target for each reference bonus, from 0 through the matching `sourceMaxima` value. |
 | `rankExponents` | Per-stat power of the rank fraction. Decimal values from 1 through 2 are supported. The bundled profile uses 2 for HP, 1.25 for Strength and Magic, and 1 for other stats. |

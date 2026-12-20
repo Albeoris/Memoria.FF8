@@ -368,6 +368,12 @@ public static partial class ModPreviewResources
                 ? $"Guest EXP  ·  FFVII curve for character {curve.CharacterId}, level offset +{curve.LevelOffset}"
                 : "Guest EXP  ·  FFVII experience curve disabled.");
         }
+        if (document.SpecifiesGuardianExperienceCurve)
+        {
+            changes.Add(document.GuardianExperienceCurve is { } curve
+                ? $"GF EXP  ·  FFVII curve for character {curve.CharacterId}, base EXP {curve.BaseExperience}"
+                : "GF EXP  ·  FFVII experience curve disabled.");
+        }
         if (document.ScaleWeaponUpgrade is bool scale)
         {
             changes.Add(scale ? "Armor rank scales weapon upgrades." : "Weapon upgrades retain full strength.");

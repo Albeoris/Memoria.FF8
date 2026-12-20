@@ -34,6 +34,8 @@ internal record CrossoverMixedBattleProfile
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Ff7GuestExperienceCurve? ExperienceCurve { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7GuardianExperienceCurve? GuardianExperienceCurve { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CrossoverAngelWingRules? AngelWingRules { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BattleSummonTimingRule? GuardianTiming { get; init; }

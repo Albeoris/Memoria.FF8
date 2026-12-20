@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "levelAllowance": 1,
   "experienceCurve": { "characterId": 0, "levelOffset": 1 },
+  "guardianExperienceCurve": { "characterId": 0, "baseExperience": 500 },
   "scaleWeaponUpgrade": true,
   "baseOnlyOffensivePercent": true,
   "offensiveBonusPercent": 50,

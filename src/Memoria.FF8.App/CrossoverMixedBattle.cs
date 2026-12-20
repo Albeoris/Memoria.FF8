@@ -22,6 +22,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
     private readonly GameplaySaveComponentDocument originDocument;
     private readonly CrossoverMixedBattleProfile profile;
     private readonly ImmutableDictionary<int, decimal>? experienceRemainders;
+    private readonly ImmutableDictionary<int, decimal>? guardianExperienceRemainders;
     private CrossoverGuestCapabilityPreparation? capabilityPreparation;
     private bool ownsCapabilityPreparation;
 
@@ -43,7 +44,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
     {
     }
 
-    internal CrossoverMixedBattle(CrossoverMixedBattleResources.Lease resources, CombinedSessionSave source, Ff7BattleSession host, Func<BattleDifficulty, ImmutableArray<StatusStatModifier>>? readStatusStatModifiers = null, CrossoverMixedBattle? previousFormation = null, Func<GameplayTuning, GameplayTuning>? applyGameplayTuning = null, GameplaySaveComponentDocument? originDocument = null, Action<Ff7TargetScan>? publishTargetScan = null, (Ff7BattleGuestVitalsBinding Binding, CrossoverFf8BattleKit Kit)[]? preparedOpeningGuests = null, ImmutableArray<NativeCharacterStatPolicy> statPolicies = default, Ff7GuestExperienceCurve? experienceCurve = null)
+    internal CrossoverMixedBattle(CrossoverMixedBattleResources.Lease resources, CombinedSessionSave source, Ff7BattleSession host, Func<BattleDifficulty, ImmutableArray<StatusStatModifier>>? readStatusStatModifiers = null, CrossoverMixedBattle? previousFormation = null, Func<GameplayTuning, GameplayTuning>? applyGameplayTuning = null, GameplaySaveComponentDocument? originDocument = null, Action<Ff7TargetScan>? publishTargetScan = null, (Ff7BattleGuestVitalsBinding Binding, CrossoverFf8BattleKit Kit)[]? preparedOpeningGuests = null, ImmutableArray<NativeCharacterStatPolicy> statPolicies = default, Ff7GuestExperienceCurve? experienceCurve = null, Ff7GuardianExperienceCurve? guardianExperienceCurve = null)
     {
         this.resources = resources;
         try
@@ -52,6 +53,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
             assets = resources.Battle;
             Host = host;
             experienceRemainders = source.GuestExperienceRemainders;
+            guardianExperienceRemainders = source.GuardianExperienceRemainders;
             IReadOnlyList<Ff7MixedCombatBinding> bindings = source.GetMixedCombatBindings();
             if (bindings.Count == 0)
             {
@@ -71,6 +73,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
                 StatusStatModifiers = openingStatus,
                 StatPolicies = statPolicies,
                 ExperienceCurve = experienceCurve,
+                GuardianExperienceCurve = guardianExperienceCurve,
                 EquipmentStatBonuses = sourcePolicy?.EquipmentStatBonuses,
                 GuardianTiming = sourcePolicy?.StatusTimingPolicy?.Summon,
                 CardImmunityMask = sourcePolicy?.StatusTimingPolicy?.CardImmunityMask,
@@ -97,6 +100,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
             rewardTuning.Validate();
             rewardGrowth.Rule?.Validate();
             profile.ExperienceCurve?.Validate();
+            profile.GuardianExperienceCurve?.Validate();
             profile.AngelWingRules?.Validate();
             GuestScan = savedSnapshot?.GuestScan;
             NativeCharacterVitals origin = document.RestoreCharacterVitals(profile.ReadInstalled(game));
@@ -377,7 +381,8 @@ internal sealed class CrossoverMixedBattle : IDisposable
         byte[] guestRows = vitals.Select(guest => checked((byte)guest.OriginRow)).ToArray();
         GameplayTuning tuning = profile.RewardTuning!;
         CrossoverGuestExperience? conversion = CrossoverGuestExperience.Create(profile.ExperienceCurve, Host, experienceRemainders);
-        CrossoverGuestBattleRewards projected = CrossoverGuestBattleRewards.Project(reward, Host.RewardsSuppressed, originDocument, tuning, before, guestRows, profile.RewardGrowth!.Rule, conversion);
+        CrossoverGuardianExperience? guardians = CrossoverGuardianExperience.Create(profile.GuardianExperienceCurve, Host, guardianExperienceRemainders);
+        CrossoverGuestBattleRewards projected = CrossoverGuestBattleRewards.Project(reward, Host.RewardsSuppressed, originDocument, tuning, before, guestRows, profile.RewardGrowth!.Rule, conversion, guardians);
         NativeCharacterVitals after = projected.Apply(before, game, guestRows, tuning.PermanentStatIncrement);
         CrossoverGuestBattleRewardPreview result = projected.Preview(before, after, vitals, ReadGuardianName);
         if (encounter.OriginCards is { } inventory && (reward.CapturedCardEnemyIds is { Length: > 0 } || reward.DroppedMonsterCards is { Length: > 0 }))
