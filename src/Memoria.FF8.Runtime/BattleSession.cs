@@ -1204,7 +1204,7 @@ public sealed partial class BattleSession
         return actor;
     }
 
-    private void Log(string kind, string? actorId, string? targetId, int amount, string message, BattleActionPresentation? actionContext = null, bool deferredImpact = false)
+    private void Log(string kind, string? actorId, string? targetId, int amount, string message, BattleActionPresentation? actionContext = null, bool deferredImpact = false, int? drawnMagicId = null, int? stolenItemId = null, int? devourEffectId = null)
     {
         BattleActionPresentation? presented = actionContext ?? resolvingNativeAction ?? ActiveAction;
         BattleAbility ability = presented is not null && presented.ActorId == actorId ? presented.Ability : BattleAbility.Attack;
@@ -1212,6 +1212,9 @@ public sealed partial class BattleSession
         {
             NativeSequence = presented is not null && presented.ActorId == actorId ? presented.NativeSequence : null,
             NativeGraphicMagicId = presented?.NativeGraphic?.MagicId,
+            DrawnMagicId = drawnMagicId,
+            StolenItemId = stolenItemId,
+            DevourEffectId = devourEffectId,
             DeferredImpact = deferredImpact || deferringExpandedImpacts && (kind is "Damage" or "Healing"),
             ProtectMitigatesDamage = kind == "Damage" && amount > 0 && nativeContactWorking is { ProtectMitigatesDamage: true, CommittingSecondary: false },
             ShellMitigatesDamage = kind == "Damage" && amount > 0 && nativeContactWorking is { ShellMitigatesDamage: true, CommittingSecondary: false }

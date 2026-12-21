@@ -161,6 +161,7 @@ public sealed partial class MenuController
             "Scan hints" => preferences.BattleScanHints.ToString(),
             "Turn order" => preferences.BattleTurnOrder.ToString(),
             "Turn order position" => preferences.BattleTurnOrderPosition.ToString(),
+            "Bestiary list" => preferences.BestiaryList.ToString(),
             "ATB gauges" => preferences.BattleAtbGauges.ToString(),
             "Quick saves" => preferences.QuickSaveCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "Autosaves" => preferences.AutoSaveEnabled ? "On" : "Off",

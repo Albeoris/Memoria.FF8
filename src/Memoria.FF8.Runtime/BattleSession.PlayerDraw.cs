@@ -216,7 +216,7 @@ public sealed partial class BattleSession
             int duration = 8 * (definition.NativeMessageSpeed ?? throw new NotSupportedException("Native Draw text requires its saved message-speed byte.")) + 8;
             QueueNativeDescriptorMessage(new BattleEvent(Frame, "NativeText", actor.Id, source.Id, duration, text) { NativeMessageMode = 3 });
         }
-        Log("Draw", actor.Id, source.Id, result.Added, text);
+        Log("Draw", actor.Id, source.Id, result.Added, text, drawnMagicId: !result.Failed && result.Selection is > 0 and < 64 ? result.Selection : null);
     }
 
     private string NativeDrawResultText(BattleCombatant actor, BattleNativeDrawContext result, bool cast)

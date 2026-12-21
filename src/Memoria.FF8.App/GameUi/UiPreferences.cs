@@ -39,6 +39,7 @@ internal sealed partial record UiPreferences
     public double? BattleTurnOrderY { get; init; }
     public BattleTurnOrderPosition BattleTurnOrderPosition { get; init; } = BattleTurnOrderPosition.TopLeft;
     public BattleAtbGaugeMode BattleAtbGauges { get; init; } = BattleAtbGaugeMode.On;
+    public BestiaryListMode BestiaryList { get; init; } = BestiaryListMode.All;
     public int FieldFps { get; init; } = 60;
     public int WorldFps { get; init; } = 60;
     public int BattleFps { get; init; } = 60;
@@ -315,6 +316,10 @@ internal sealed partial record UiPreferences
                 _ => throw new ArgumentException("Turn order position requires TopLeft, TopRight, BottomLeft or BottomRight.")
             };
             return this with { BattleTurnOrderPosition = position, BattleTurnOrderX = null, BattleTurnOrderY = null };
+        }
+        if (key == "Bestiary list")
+        {
+            return this with { BestiaryList = Enum.Parse<BestiaryListMode>(value) };
         }
         if (key == "ATB gauges")
         {
@@ -746,6 +751,10 @@ internal sealed partial record UiPreferences
         if (!Enum.IsDefined(BattleAtbGauges))
         {
             throw new InvalidDataException("Invalid ATB gauge mode.");
+        }
+        if (!Enum.IsDefined(BestiaryList))
+        {
+            throw new InvalidDataException("Invalid Bestiary list mode.");
         }
         if (WorldMovementSpeedPercent is < 50 or > 300 || FieldMovementSpeedPercent is < 50 or > 300 || BattleSpeedPercent is < 50 or > 300 || FastForwardMultiplier is < 2 or > 10)
         {

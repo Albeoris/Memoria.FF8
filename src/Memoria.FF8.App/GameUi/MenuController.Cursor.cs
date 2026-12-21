@@ -14,6 +14,16 @@ public sealed partial class MenuController
             return;
         }
         _selections[screenId] = 0;
+        if (screenId == BestiaryListScreen)
+        {
+            _selections[screenId] = BestiaryStartIndex();
+            return;
+        }
+        if (screenId == "bestiary")
+        {
+            _selections[screenId] = BestiaryRegionStartIndex();
+            return;
+        }
         if (screenId == "language")
         {
             SelectActiveLanguageGroup();

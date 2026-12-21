@@ -121,6 +121,8 @@ public sealed partial class MenuController
             ("Turn order position", nameof(BattleTurnOrderPosition.BottomLeft)) => "Bottom left",
             ("Turn order position", nameof(BattleTurnOrderPosition.BottomRight)) => "Bottom right",
             ("ATB gauges", nameof(BattleAtbGaugeMode.HiddenInTurnBased)) => "Hidden in Turn-Based",
+            ("Bestiary list", nameof(BestiaryListMode.All)) => "All enemies",
+            ("Bestiary list", nameof(BestiaryListMode.Found)) => "Found only",
             _ => original
         };
         return identity is null || index < 0 ? fallback : SystemText("setting." + identity + ".option." + index.ToString(System.Globalization.CultureInfo.InvariantCulture), fallback);

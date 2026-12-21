@@ -247,6 +247,7 @@ internal sealed partial class RecreateGame
         {
             achievementsDisposed = true;
             session.CaptureAchievementOwner = null;
+            DisposeBestiary();
             try
             {
                 achievements?.Dispose();
