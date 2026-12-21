@@ -858,6 +858,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     private void ConfigureWorldPresentation(GameWorld next)
     {
+        next.BestiaryObserved = RecordBestiary;
         next.DeferFieldDepartureCapture = true;
         next.HostPhaseTiming = diagnosticHostPhaseTiming;
         next.ConfigureMovementSpeeds(uiPreferences.FieldMovementSpeedPercent, uiPreferences.WorldMovementSpeedPercent);

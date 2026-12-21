@@ -66,6 +66,7 @@ internal sealed partial class GameWorld
         PublishBattleSnapshot(active);
         BattleSnapshot completed = session.CompleteLiveBattle();
         BattleResult result = CaptureBattleOutcome(active, occurrence, completed);
+        PublishBestiaryObservation(active);
         if (occurrence.SourceScene == SceneKind.Field && (active.NativeResult is 2 or 4 || active.NativeResult == 1 && Events.ReadNativeDefeatReturnBranch4706B0().ResumePreviousScene) && Events.NativeRuntimeProfile?.ExecutableHash != assets.NativeRuntimeProfile?.ExecutableHash)
         {
             CompleteBattleProfileHandoff(active, occurrence, result, guardianForceLearning);
@@ -176,6 +177,29 @@ internal sealed partial class GameWorld
             session.SetRandomEncounters(encounters with { Pending = null });
             //Release the encounter owner before the resumed callback checks for a pending battle.
             Events.Step();
+        }
+    }
+
+    /// <summary>Receives what each finished battle revealed for the Bestiary; it must not affect the battle return.</summary>
+    internal Action<BestiaryBattleObservation>? BestiaryObserved { get; set; }
+
+    private void PublishBestiaryObservation(BattleSession active)
+    {
+        if (BestiaryObserved is not { } observed)
+        {
+            return;
+        }
+        try
+        {
+            BestiaryBattleObservation observation = active.ObserveBestiary();
+            if (!observation.IsEmpty)
+            {
+                observed(observation);
+            }
+        }
+        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException or IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"bestiary observation skipped: {exception.Message}");
         }
     }
 
