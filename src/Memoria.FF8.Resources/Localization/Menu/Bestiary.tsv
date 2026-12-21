@@ -1,0 +1,73 @@
+id	en	fr	de	it	es	ja	ru
+screen.bestiary.title	Bestiary	Bestiaire	Bestiarium	Bestiario	Bestiario	モンスター図鑑	Бестиарий
+screen.bestiary.help	Enemies you have met and what you have learned about them.	Les ennemis rencontrés et ce que vous savez d’eux.	Getroffene Gegner und was du über sie weißt.	I nemici incontrati e ciò che hai scoperto su di loro.	Los enemigos que has encontrado y lo que sabes de ellos.	出会った敵と、その敵について分かったこと。	Встреченные враги и всё, что вы о них узнали.
+screen.bestiary-list.title	Bestiary · Enemies	Bestiaire · Ennemis	Bestiarium · Gegner	Bestiario · Nemici	Bestiario · Enemigos	モンスター図鑑・敵	Бестиарий · Враги
+screen.bestiary-list.help	Choose an enemy to see what you have learned about it.	Choisissez un ennemi pour voir ce que vous savez de lui.	Wähle einen Gegner, um zu sehen, was du über ihn weißt.	Scegli un nemico per vedere ciò che hai scoperto su di lui.	Elige un enemigo para ver lo que sabes de él.	敵を選ぶと、分かったことを確認できます。	Выберите врага, чтобы увидеть, что вы о нём узнали.
+screen.bestiary-entry.title	Bestiary	Bestiaire	Bestiarium	Bestiario	Bestiario	モンスター図鑑	Бестиарий
+screen.bestiary-entry.help	Left and Right change the level, the shoulder buttons turn the page and Up and Down show another enemy.	Gauche et Droite changent le niveau, les gâchettes tournent la page et Haut et Bas affichent un autre ennemi.	Links und Rechts ändern die Stufe, die Schultertasten blättern um und Hoch und Runter zeigen einen anderen Gegner.	Sinistra e Destra cambiano il livello, i tasti dorsali girano pagina e Su e Giù mostrano un altro nemico.	Izquierda y Derecha cambian el nivel, los botones superiores pasan de página y Arriba y Abajo muestran otro enemigo.	左右でレベル、L1・R1でページ、上下でほかの敵を表示します。	Влево и вправо меняют уровень, плечевые кнопки листают страницы, вверх и вниз показывают другого врага.
+bestiary.empty	No enemies are available.	Aucun ennemi n’est disponible.	Keine Gegner verfügbar.	Nessun nemico disponibile.	No hay enemigos disponibles.	表示できる敵がいません。	Нет доступных врагов.
+bestiary.empty.help	The Bestiary needs the installed battle data.	Le Bestiaire a besoin des données de combat installées.	Das Bestiarium benötigt die installierten Kampfdaten.	Il Bestiario richiede i dati di battaglia installati.	El Bestiario necesita los datos de combate instalados.	モンスター図鑑にはインストール済みのバトルデータが必要です。	Для бестиария нужны установленные боевые данные.
+bestiary.entry.help	Defeated {0}	Vaincu {0} fois	{0}-mal besiegt	Sconfitto {0} volte	Derrotado {0} veces	撃破 {0}回	Побеждён: {0}
+bestiary.unknown.name	???	???	???	???	???	？？？	???
+bestiary.unknown.help	Not yet encountered.	Pas encore rencontré.	Noch nicht getroffen.	Non ancora incontrato.	Aún no encontrado.	まだ出会っていません。	Ещё не встречен.
+bestiary.unknown.detail	Encounter this enemy to add it to the Bestiary.	Rencontrez cet ennemi pour l’ajouter au Bestiaire.	Triff diesen Gegner, um ihn ins Bestiarium aufzunehmen.	Incontra questo nemico per aggiungerlo al Bestiario.	Encuentra a este enemigo para añadirlo al Bestiario.	この敵に出会うと図鑑に登録されます。	Встретьте этого врага, чтобы добавить его в бестиарий.
+bestiary.select	Select an enemy.	Choisissez un ennemi.	Wähle einen Gegner.	Seleziona un nemico.	Selecciona un enemigo.	敵を選んでください。	Выберите врага.
+bestiary.none	None	Aucun	Keine	Nessuno	Ninguno	なし	Нет
+bestiary.detail.defeated	Defeated: {0}	Vaincu : {0}	Besiegt: {0}	Sconfitto: {0}	Derrotado: {0}	撃破：{0}	Побеждён: {0}
+bestiary.detail.card	Card: {0}	Carte : {0}	Karte: {0}	Carta: {0}	Carta: {0}	カード：{0}	Карта: {0}
+bestiary.detail.card.locked	Card: ??? (use Card on it to reveal)	Carte : ??? (utilisez Carte pour la révéler)	Karte: ??? (setze Karte ein, um sie aufzudecken)	Carta: ??? (usa Carta per scoprirla)	Carta: ??? (usa Carta para descubrirla)	カード：？？？（カードを使うと判明）	Карта: ??? (примените Карту, чтобы узнать)
+bestiary.detail.card.none	Card: Cannot be turned into a card	Carte : ne peut pas devenir une carte	Karte: Kann nicht in eine Karte verwandelt werden	Carta: Non può diventare una carta	Carta: No puede convertirse en carta	カード：カードにできません	Карта: нельзя превратить в карту
+bestiary.detail.card.rare	Card: {0} · Rare: {1}	Carte : {0} · Rare : {1}	Karte: {0} · Selten: {1}	Carta: {0} · Rara: {1}	Carta: {0} · Rara: {1}	カード：{0}・レア：{1}	Карта: {0} · Редкая: {1}
+bestiary.detail.draw	Draw: {0}	Voler : {0}	Ziehen: {0}	Assimila: {0}	Extraer: {0}	ドロー：{0}	Извлечь: {0}
+bestiary.detail.items	Drops: {0} · Mug: {1}	Butin : {0} · Dépouiller : {1}	Beute: {0} · Plündern: {1}	Bottino: {0} · Ruba: {1}	Botín: {0} · Robar: {1}	ドロップ：{0}・ぶんどる：{1}	Добыча: {0} · Грабёж: {1}
+bestiary.detail.devour	Devour: {0}	Dévorer : {0}	Fressen: {0}	Divora: {0}	Devorar: {0}	たべる：{0}	Пожирание: {0}
+bestiary.detail.tier	Lv {0}–{1}	Nv {0}–{1}	Lv {0}–{1}	Lv {0}–{1}	Nv {0}–{1}	Lv {0}～{1}	Ур {0}–{1}
+bestiary.detail.found.items	Drops found: {0} / {1} · Mug items found: {2} / {3}	Butin trouvé : {0} / {1} · Objets dépouillés : {2} / {3}	Beute gefunden: {0} / {1} · Geplündert: {2} / {3}	Bottino trovato: {0} / {1} · Oggetti rubati: {2} / {3}	Botín hallado: {0} / {1} · Objetos robados: {2} / {3}	ドロップ発見：{0} / {1}・ぶんどる発見：{2} / {3}	Найдено добычи: {0} / {1} · Награблено: {2} / {3}
+bestiary.detail.scan.done	Scan: Done	Scan : effectué	Analyse: erledigt	Scan: effettuato	Libra: hecho	ライブラ：済み	Сканирование: выполнено
+bestiary.detail.scan.locked	Scan: Not yet (reveals the 3D model)	Scan : pas encore (révèle le modèle 3D)	Analyse: noch nicht (zeigt das 3D-Modell)	Scan: non ancora (mostra il modello 3D)	Libra: aún no (muestra el modelo 3D)	ライブラ：未（3Dモデルが表示されます）	Сканирование: ещё нет (показывает 3D-модель)
+bestiary.found	Found {0} / {1}	Découverts {0} / {1}	Gefunden {0} / {1}	Scoperti {0} / {1}	Descubiertos {0} / {1}	発見 {0} / {1}	Найдено {0} / {1}
+bestiary.none-found	No enemies found yet.	Aucun ennemi découvert pour l’instant.	Noch keine Gegner gefunden.	Nessun nemico ancora scoperto.	Aún no has descubierto enemigos.	まだ発見した敵はいません。	Пока не найдено ни одного врага.
+bestiary.entry.number	No. {0}	N° {0}	Nr. {0}	N. {0}	N.º {0}	No.{0}	№ {0}
+bestiary.scan.locked	Use Scan on this enemy to learn its stats, elements and status resistances.	Utilisez Scan sur cet ennemi pour connaître ses statistiques, ses éléments et ses résistances.	Setze Analyse auf diesen Gegner ein, um seine Werte, Elemente und Statusresistenzen zu erfahren.	Usa Scan su questo nemico per scoprire parametri, elementi e resistenze agli status.	Usa Libra con este enemigo para conocer sus atributos, elementos y resistencias a estados.	ライブラを使うと、ステータス・属性・状態異常耐性が分かります。	Примените Сканирование, чтобы узнать характеристики, стихии и устойчивость к состояниям.
+bestiary.scan.model.locked	Scan this enemy to see it here.	Utilisez Scan pour le voir ici.	Analysiere diesen Gegner, um ihn hier zu sehen.	Usa Scan per vederlo qui.	Usa Libra para verlo aquí.	ライブラを使うとここに表示されます。	Просканируйте врага, чтобы увидеть его здесь.
+bestiary.page	{0} {1}/{2}	{0} {1}/{2}	{0} {1}/{2}	{0} {1}/{2}	{0} {1}/{2}	{0} {1}/{2}	{0} {1}/{2}
+bestiary.page.record	Record	Bilan	Bilanz	Resoconto	Registro	記録	Сводка
+bestiary.page.drops	Drops	Butin	Beute	Bottino	Botín	ドロップ	Добыча
+bestiary.page.mug	Mug	Dépouiller	Plündern	Ruba	Robar	ぶんどる	Грабёж
+bestiary.page.draw	Draw	Voler	Ziehen	Assimila	Extraer	ドロー	Извлечение
+bestiary.page.devour	Devour	Dévorer	Fressen	Divora	Devorar	たべる	Пожирание
+bestiary.count	{0}/{1}	{0}/{1}	{0}/{1}	{0}/{1}	{0}/{1}	{0}/{1}	{0}/{1}
+bestiary.hint.level	Left / Right: Level	Gauche / Droite : niveau	Links / Rechts: Stufe	Sinistra / Destra: livello	Izquierda / Derecha: nivel	左右：レベル	Влево / вправо: уровень
+bestiary.hint.page	L1 / R1: Page · Up / Down: Enemy	L1 / R1 : page · Haut / Bas : ennemi	L1 / R1: Seite · Hoch / Runter: Gegner	L1 / R1: pagina · Su / Giù: nemico	L1 / R1: página · Arriba / Abajo: enemigo	L1・R1：ページ　上下：敵	L1 / R1: страница · вверх / вниз: враг
+bestiary.hint.party	Showing your party's level	Niveau de votre équipe	Stufe deiner Gruppe	Livello del tuo gruppo	Nivel de tu grupo	パーティーのレベルを表示中	Показан уровень вашего отряда
+bestiary.hint.reset	Card: Back to your party's level	Carte : revenir au niveau de l’équipe	Karte: zurück zur Gruppenstufe	Carta: torna al livello del gruppo	Carta: volver al nivel del grupo	カード：パーティーのレベルに戻す	Карта: вернуть уровень отряда
+bestiary.yes	Yes	Oui	Ja	Sì	Sí	済み	Да
+bestiary.no	No	Non	Nein	No	No	未	Нет
+bestiary.record.progress	Progress	Progression	Fortschritt	Progressi	Progreso	進行状況	Прогресс
+bestiary.record.defeated	Defeated	Vaincus	Besiegt	Sconfitti	Derrotados	撃破	Побед
+bestiary.record.drops	Drops	Butin	Beute	Bottino	Botín	ドロップ	Добыча
+bestiary.record.mug	Mug items	Dépouillés	Geplündert	Rubati	Robados	ぶんどる	Награблено
+bestiary.record.scanned	Scanned	Scanné	Analysiert	Scansionato	Libra	ライブラ	Сканирован
+bestiary.record.card	Card	Carte	Karte	Carta	Carta	カード	Карта
+bestiary.record.devour	Devoured	Dévorés	Gefressen	Divorati	Devorados	たべた	Пожрано
+bestiary.record.found	Found	Découverts	Gefunden	Scoperti	Descubiertos	発見	Найдено
+bestiary.record.complete	Complete ★	Complets ★	Vollständig ★	Completi ★	Completos ★	コンプリート ★	Завершено ★
+bestiary.record.total	Total defeated	Total vaincus	Insgesamt besiegt	Totale sconfitti	Total derrotados	撃破数合計	Всего побед
+bestiary.card.none	Cannot become a card	Ne peut pas devenir une carte	Nicht als Karte	Non diventa una carta	No se convierte en carta	カードにできない	Нельзя в карту
+bestiary.card.locked	Use Card on it to reveal	Utilisez Carte pour révéler	Mit Karte aufdecken	Usa Carta per scoprirla	Usa Carta para descubrirla	カードで判明	Примените Карту
+bestiary.card.rare.label	Rare	Rare	Selten	Rara	Rara	レア	Редкая
+bestiary.devour.none	N/A	N/D	—	N/D	N/D	不可	Нет
+bestiary.region.all	All enemies	Tous les ennemis	Alle Gegner	Tutti i nemici	Todos los enemigos	すべての敵	Все враги
+bestiary.region.other	Other	Autres	Sonstige	Altri	Otros	その他	Прочие
+bestiary.region.locked	Not yet revealed.	Pas encore révélé.	Noch nicht enthüllt.	Non ancora rivelato.	Aún no revelado.	まだ明かされていません。	Пока не открыто.
+bestiary.region.balamb	Balamb	Balamb	Balamb	Balamb	Balamb	バラム	Баламб
+bestiary.region.centra	Centra	Centra	Centra	Centra	Centra	セントラ	Центра
+bestiary.region.deep-sea-deposit	Deep Sea Deposit	Gisement des abysses	Tiefsee-Lagerstätte	Giacimento degli abissi	Depósito abisal	深海の鉱床	Глубоководное месторождение
+bestiary.region.dollet	Dollet	Dollet	Dollet	Dollet	Dollet	ドール	Доллет
+bestiary.region.esthar	Esthar	Esthar	Esthar	Esthar	Esthar	エスタ	Эстар
+bestiary.region.fishermans-horizon	Fisherman's Horizon	Fisherman's Horizon	Fisherman's Horizon	Fisherman's Horizon	Fisherman's Horizon	フィッシャーマンズ・ホライズン	Фишерманс Хорайзон
+bestiary.region.galbadia	Galbadia	Galbadia	Galbadia	Galbadia	Galbadia	ガルバディア	Галбадия
+bestiary.region.timber	Timber	Timber	Timber	Timber	Timber	ティンバー	Тимбер
+bestiary.region.trabia	Trabia	Trabia	Trabia	Trabia	Trabia	トラビア	Трабия
+bestiary.region.winhill	Winhill	Winhill	Winhill	Winhill	Winhill	ウィンヒル	Уинхилл
+bestiary.region.ultimecia-castle	Ultimecia Castle	Château d’Ultimecia	Ultimecias Schloss	Castello di Artemisia	Castillo de Artemisa	アルティミシア城	Замок Ультимеции
