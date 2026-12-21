@@ -55,6 +55,24 @@ public sealed class BestiaryEntryTests
     }
 
     [Fact]
+    public void ConfirmStopsAndRestartsTheModelTurningAndAScannedPageSaysSo()
+    {
+        BestiaryProfile progress = new();
+        progress.Record(new() { Encountered = [28] });
+        MenuController menu = Open(progress, out _);
+        Assert.Equal(3, menu.BestiaryScanData()!.Side!.Hints.Count);
+
+        progress.Record(new() { Scanned = [28] });
+        Assert.Equal("Confirm: Stop / start turning", menu.BestiaryScanData()!.Side!.Hints[^1]);
+        Assert.True(menu.BestiaryModelTurning);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.False(menu.BestiaryModelTurning);
+        Assert.Equal(MenuController.BestiaryEntryScreen, menu.ScreenId);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.True(menu.BestiaryModelTurning);
+    }
+
+    [Fact]
     public void LeftAndRightChangeTheLevelAndCardReturnsToTheParty()
     {
         BestiaryProfile progress = new();

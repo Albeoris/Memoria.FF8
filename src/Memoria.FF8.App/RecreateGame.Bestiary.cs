@@ -72,6 +72,7 @@ internal sealed partial class RecreateGame
 
     // c0m000-c0m143 are the original monster battle files.
     private const int BestiaryModelCount = 144;
+    private const int NativeEnemyModelOffset = 16;
     private static readonly IReadOnlyDictionary<int, string> BestiaryNoNames = new Dictionary<int, string>();
     private IReadOnlyList<BestiaryMenuEnemy>? bestiaryCatalog;
     // What each enemy's Scan screen is built from, kept from the catalog read so the battle files can be released.
@@ -88,6 +89,26 @@ internal sealed partial class RecreateGame
         menu.ReadBestiaryScan = ReadBestiaryScan;
         menu.BestiaryPortraitAvailable = model => FindEnemyPortrait(model) is not null;
         menu.ReadCurrentDisc = () => session.State.DiscProcess?.SavedDisc204 ?? 0;
+        menu.PrepareBestiaryModel = PrepareBestiaryModelAsync;
+    }
+
+    /// <summary>
+    /// Loads an enemy's battle model (with any model mod applied) for the Bestiary's software preview. It shares the
+    /// battle loadout preview's background queue, so model files are never read by two previews at once.
+    /// </summary>
+    private Task<EditableModel> PrepareBestiaryModelAsync(int model, CancellationToken token)
+    {
+        BattleAssets resources = world?.BattleResources ?? PresentationBattleResources;
+        return RunBattleLoadoutPreparationAsync(() =>
+        {
+            BattleModel enemy = resources.LoadEnemy(model);
+            // Copy the textures now: the preview draws them later, after the shared resources may have moved on.
+            if (enemy.Textures is ResourceTextureList textures)
+            {
+                enemy = enemy with { Textures = textures.Snapshot() };
+            }
+            return ModelExchange.FromBattle(enemy);
+        }, token);
     }
 
     /// <summary>The enemy's Scan screen at a level, as the battle Scan would show it for a fresh enemy at that level.</summary>
@@ -100,16 +121,19 @@ internal sealed partial class RecreateGame
         try
         {
             BattleEnemyNativeProjection stats = source.Stats.Project(level);
+            // The battle numbers enemies after the 16 party slots, and both the Scan description table and the
+            // hidden-HP rule use that number, not the c0m file number.
+            int nativeModel = model + NativeEnemyModelOffset;
             // Enemies that hide their affinities in battle hide them here too.
-            NativeBattleScanTargetData target = new(model, level, stats.MaximumHp, stats.MaximumHp, stats.Strength, stats.Vitality, stats.Speed, stats.Magic, stats.Spirit, stats.Evasion,
+            NativeBattleScanTargetData target = new(nativeModel, level, stats.MaximumHp, stats.MaximumHp, stats.Strength, stats.Vitality, stats.Speed, stats.Magic, stats.Spirit, stats.Evasion,
                 source.Hidden ? [] : [.. stats.ElementDefenses.Select(value => (int)value)], source.Hidden || source.Resistances.Length != 40 ? [] : source.Resistances);
             NativeBattleScanTextResources text = bestiaryScanText ??= world?.ReadNativeScanTextResources() ??
                 (practiceBattleGameAssets ??= new GameAssets(options.GameDirectory, resources: resourceHost.Resources, modelOverrides: resourceHost)).ReadNativeScanTextResources();
             LocalizationBattlePresentation localization = new(resourceHost.Resources, id => liveMenuCatalog?.CharacterName(id));
-            var (name, description) = localization.TargetScanText(text, new NativeBattlePreparedScanActor(model, source.Name, false, false), model, BestiaryNoNames);
+            var (name, description) = localization.TargetScanText(text, new NativeBattlePreparedScanActor(model, source.Name, false, false), nativeModel, BestiaryNoNames);
             TargetScanData scan = bestiaryScanProjection.Read(text, target, name, description, resourceHost.Resources, EffectiveUiLanguage());
             // The battle Scan hides HP for the same enemies, unless a gameplay rule names a different one.
-            bool hiddenHp = session.State.GameplayPreferences.Tuning.ScanHiddenHpModel is byte hiddenModel ? model == hiddenModel : source.Hidden;
+            bool hiddenHp = session.State.GameplayPreferences.Tuning.ScanHiddenHpModel is byte hiddenModel ? nativeModel == hiddenModel : source.Hidden;
             return hiddenHp ? scan with { Hp = null, MaximumHp = null } : scan;
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or NotSupportedException or ArgumentException)

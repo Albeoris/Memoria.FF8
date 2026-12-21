@@ -47,7 +47,7 @@ internal static partial class TargetScanScreen
         }
 
         float bottom = 664;
-        int hints = Math.Min(side.Hints.Count, 3);
+        int hints = Math.Min(side.Hints.Count, 4);
         if (hints > 0)
         {
             float height = 10 + hints * hintLine;

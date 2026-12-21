@@ -40,6 +40,7 @@ bestiary.count	{0}/{1}	{0}/{1}	{0}/{1}	{0}/{1}	{0}/{1}	{0}/{1}	{0}/{1}
 bestiary.hint.level	Left / Right: Level	Gauche / Droite : niveau	Links / Rechts: Stufe	Sinistra / Destra: livello	Izquierda / Derecha: nivel	左右：レベル	Влево / вправо: уровень
 bestiary.hint.page	L1 / R1: Page · Up / Down: Enemy	L1 / R1 : page · Haut / Bas : ennemi	L1 / R1: Seite · Hoch / Runter: Gegner	L1 / R1: pagina · Su / Giù: nemico	L1 / R1: página · Arriba / Abajo: enemigo	L1・R1：ページ　上下：敵	L1 / R1: страница · вверх / вниз: враг
 bestiary.hint.party	Showing your party's level	Niveau de votre équipe	Stufe deiner Gruppe	Livello del tuo gruppo	Nivel de tu grupo	パーティーのレベルを表示中	Показан уровень вашего отряда
+bestiary.hint.turn	Confirm: Stop / start turning	Confirmer : arrêter / tourner	Bestätigen: Drehen an / aus	Conferma: ferma / ruota	Confirmar: detener / girar	決定：回転の停止／再開	Подтвердить: стоп / вращение
 bestiary.hint.reset	Card: Back to your party's level	Carte : revenir au niveau de l’équipe	Karte: zurück zur Gruppenstufe	Carta: torna al livello del gruppo	Carta: volver al nivel del grupo	カード：パーティーのレベルに戻す	Карта: вернуть уровень отряда
 bestiary.yes	Yes	Oui	Ja	Sì	Sí	済み	Да
 bestiary.no	No	Non	Nein	No	No	未	Нет

@@ -87,6 +87,7 @@ public sealed partial class MenuController
         switch (input)
         {
             case MenuInput.Cancel:
+                ReleaseBestiaryModels();
                 Back();
                 if (ScreenId == BestiaryListScreen && lastBestiaryEntryId is { } id && Entries.ToList().FindIndex(entry => entry.Id == id) is >= 0 and int index)
                 {
@@ -103,6 +104,13 @@ public sealed partial class MenuController
                 return true;
             case MenuInput.Up or MenuInput.Down:
                 ShowNextBestiaryEnemy(input == MenuInput.Up ? -1 : 1);
+                return true;
+            case MenuInput.PageUp or MenuInput.PageDown:
+                TurnBestiaryModel(input == MenuInput.PageUp ? -1 : 1);
+                return true;
+            case MenuInput.Confirm:
+                ToggleBestiaryModelTurning();
+                BestiaryChanged();
                 return true;
             case MenuInput.Alternate:
                 if (bestiaryLevel is not null)
@@ -152,11 +160,17 @@ public sealed partial class MenuController
         TargetScanData? data = BestiaryScanData();
         float textScale = FontPreferences.TextScale / 100f * FontPreferences.UiFontSize / 24f;
         int model = bestiaryEntryModel;
-        bool portrait = data is not null && (ReadBestiaryProgress?.Invoke() ?? new()).Find(model) is { Scanned: true } && BestiaryPortraitAvailable?.Invoke(model) == true;
+        bool scanned = data is not null && (ReadBestiaryProgress?.Invoke() ?? new()).Find(model) is { Scanned: true };
+        bool portrait = scanned && BestiaryPortraitAvailable?.Invoke(model) == true;
         string unscanned = SystemText("bestiary.scan.model.locked", "Scan this enemy to see it here.");
         string empty = SystemText("bestiary.select", "Select an enemy.");
-        return new BestiaryEntryElement(data, textScale, localizeInterface, empty, (canvas, bounds) =>
+        return new BestiaryEntryElement(data, textScale, localizeInterface, empty, (canvas, theme, bounds) =>
         {
+            // Scanned enemies show their battle model; the portrait stands in only when the model cannot be shown.
+            if (scanned && DrawBestiaryModel(canvas, theme, bounds, model))
+            {
+                return;
+            }
             if (portrait)
             {
                 // Portraits are 32 × 48; keep that shape at the largest size that fits.
@@ -262,7 +276,8 @@ public sealed partial class MenuController
             [
                 SystemText("bestiary.hint.level", "Left / Right: Level"),
                 SystemText("bestiary.hint.page", "L1 / R1: Page · Up / Down: Enemy"),
-                bestiaryLevel is null ? SystemText("bestiary.hint.party", "Showing your party's level") : SystemText("bestiary.hint.reset", "Card: Back to your party's level")
+                bestiaryLevel is null ? SystemText("bestiary.hint.party", "Showing your party's level") : SystemText("bestiary.hint.reset", "Card: Back to your party's level"),
+                .. progress.Scanned ? [SystemText("bestiary.hint.turn", "Confirm: Stop / start turning")] : Array.Empty<string>()
             ]
         };
 
@@ -310,7 +325,7 @@ public sealed partial class MenuController
     }
 
     /// <summary>Draws the Scan screen across the whole menu.</summary>
-    private sealed class BestiaryEntryElement(TargetScanData? data, float textScale, Func<string, string, string>? localize, string empty, Action<IUiCanvas, UiRect> drawModel) : UiElement
+    private sealed class BestiaryEntryElement(TargetScanData? data, float textScale, Func<string, string, string>? localize, string empty, Action<IUiCanvas, UiTheme, UiRect> drawModel) : UiElement
     {
         internal TargetScanData? Data => data;
 
@@ -323,7 +338,7 @@ public sealed partial class MenuController
                 Centered(canvas, empty, Math.Max(12, Bounds.Height * 0.04f), Bounds, theme.Foreground);
                 return;
             }
-            TargetScanScreen.Draw(canvas, theme, new BattleHudLayout(Bounds), textScale, data, localize, bounds => drawModel(canvas, bounds));
+            TargetScanScreen.Draw(canvas, theme, new BattleHudLayout(Bounds), textScale, data, localize, bounds => drawModel(canvas, theme, bounds));
         }
 
         internal static void Centered(IUiCanvas canvas, string text, float size, UiRect bounds, UiColor color)
