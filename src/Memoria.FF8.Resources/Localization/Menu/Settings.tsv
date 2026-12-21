@@ -43,6 +43,11 @@ setting.atb-gauges	ATB gauges	Jauges ATB	ATB-Balken	Barre ATB	Barras ATB	ATBゲ�
 setting.atb-gauges.option.0	On	Oui	Ein	Sì	Sí	オン	Вкл.
 setting.atb-gauges.option.1	Hidden in Turn-Based	Masquées au tour par tour	Rundenbasiert ausgeblendet	Nascoste a turni	Ocultas por turnos	ターン制では非表示	Скрыты в пошаговом
 setting.atb-gauges.option.2	Off	Non	Aus	No	No	オフ	Выкл.
+setting.bestiary-reveal	Bestiary item reveal	Objets du Bestiaire	Bestiarium-Gegenstände	Oggetti del Bestiario	Objetos del Bestiario	モンスター図鑑のアイテム	Предметы бестиария
+setting.bestiary-reveal.option.0	1 defeat	1 victoire	1 Sieg	1 vittoria	1 victoria	1回撃破	1 победа
+setting.bestiary-reveal.option.1	5 defeats	5 victoires	5 Siege	5 vittorie	5 victorias	5回撃破	5 побед
+setting.bestiary-reveal.option.2	10 defeats	10 victoires	10 Siege	10 vittorie	10 victorias	10回撃破	10 побед
+setting.bestiary-reveal.option.3	20 defeats	20 victoires	20 Siege	20 vittorie	20 victorias	20回撃破	20 побед
 battle.hud.turn-order	ORDER	ORDRE	REIHENFOLGE	ORDINE	ORDEN	行動順	ПОРЯДОК
 setting.text-font-source	Font source	Source des polices	Schriftquelle	Origine dei caratteri	Origen de las fuentes	フォントの種類	Источник шрифтов
 setting.text-layout	Text layout	Mise en page du texte	Textlayout	Impaginazione del testo	Distribución del texto	テキストのレイアウト	Компоновка текста

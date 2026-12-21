@@ -111,6 +111,7 @@ public static class MenuDemoData
         data.Settings["Scan hints"] = nameof(BattleScanHintMode.Targets);
         data.Settings["Turn order"] = nameof(BattleTurnOrderMode.Off);
         data.Settings["Turn order position"] = nameof(BattleTurnOrderPosition.TopLeft);
+        data.Settings["Bestiary item reveal"] = "10";
         data.Settings["ATB gauges"] = nameof(BattleAtbGaugeMode.On);
         data.Settings["Achievement progress"] = nameof(AchievementNotificationMode.Unlocks);
         data.Settings["Triple Triad width"] = "3";
@@ -216,6 +217,7 @@ public static class MenuSettings
         new("Scan hints", SystemTextCatalog.Defaults["setting.scan-hints.help"], ["Off", "Targets", "Full"]),
         new("Turn order", SystemTextCatalog.Defaults["setting.turn-order.help"], ["Off", "Names", "Portraits"]),
         new("Turn order position", SystemTextCatalog.Defaults["setting.turn-order-position.help"], ["TopLeft", "TopRight", "BottomLeft", "BottomRight"]),
+        new("Bestiary item reveal", SystemTextCatalog.Defaults["setting.bestiary-reveal.help"], ["1", "5", "10", "20"]),
         new("Achievement progress", "Choose which achievement notifications appear during play. Achievements are tracked in all modes.", Enum.GetNames<AchievementNotificationMode>()),
         new("Window mode", "Choose a resizable window or borderless full-screen display. Alt+Enter toggles the mode. Shared across saves and retained across launches.", ["Windowed", "Borderless"]),
         new("On focus loss", SystemTextCatalog.Defaults["setting.focus-loss.help"], ["Pause", "Keep running"]),

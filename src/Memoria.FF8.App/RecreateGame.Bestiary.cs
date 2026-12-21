@@ -1,3 +1,6 @@
+using System.Collections.Immutable;
+using Memoria.FF8.Assets;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -65,6 +68,61 @@ internal sealed partial class RecreateGame
         {
             Console.Error.WriteLine($"bestiary not saved: {exception.Message}");
         }
+    }
+
+    // c0m000-c0m143 are the original monster battle files.
+    private const int BestiaryModelCount = 144;
+    private IReadOnlyList<BestiaryMenuEnemy>? bestiaryCatalog;
+
+    private void ConnectBestiaryMenu(MenuController menu)
+    {
+        menu.ReadBestiaryCatalog = ReadBestiaryCatalog;
+        menu.ReadBestiaryProgress = () => Bestiary;
+    }
+
+    /// <summary>Reads each enemy's name, Draw spells, drops and Mug items once; the battle files are released afterwards.</summary>
+    private IReadOnlyList<BestiaryMenuEnemy> ReadBestiaryCatalog()
+    {
+        if (bestiaryCatalog is not null)
+        {
+            return bestiaryCatalog;
+        }
+        EnsureLiveMenuCatalog();
+        LiveMenuCatalog names = liveMenuCatalog!;
+        List<BestiaryMenuEnemy> enemies = [];
+        try
+        {
+            using BattleAssets battle = new(options.GameDirectory, resourceHost?.Resources, modelOverrides: resourceHost);
+            for (int model = 0; model < BestiaryModelCount; model++)
+            {
+                try
+                {
+                    string name = battle.ReadEnemyName(model).Trim();
+                    if (name.Length == 0)
+                    {
+                        continue;
+                    }
+                    BattleEnemyRewardDefinition rewards = battle.ReadEnemyRewards(model);
+                    NativeBattleMugDefinition mug = battle.ReadEnemyNativeMugData(model);
+                    // One level from each of the three level bands covers every Draw list.
+                    int[] levels = [1, Math.Max(1, (int)rewards.MediumLevel), Math.Max(1, (int)rewards.HighLevel), 100];
+                    ImmutableArray<BestiaryMenuSpell> spells = [.. levels.SelectMany(level => battle.ReadEnemyDrawSpells(model, level)).Select(spell => spell.Id).Distinct().Order()
+                        .Select(id => new BestiaryMenuSpell(id, names.MagicName(id) ?? $"Magic {id}"))];
+                    enemies.Add(new(model, name, spells, ItemNames(rewards.Drops), ItemNames(mug.Items)));
+                }
+                catch (Exception exception) when (exception is IOException or InvalidDataException or NotSupportedException or KeyNotFoundException or ArgumentException)
+                {
+                    Console.Error.WriteLine($"bestiary skipped c0m{model:000}: {exception.Message}");
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"bestiary catalog unavailable: {exception.Message}");
+        }
+        return bestiaryCatalog = enemies;
+
+        ImmutableArray<string> ItemNames(ImmutableArray<BattleStock> stocks) => [.. stocks.Where(stock => stock.Id != 0 && stock.Count != 0).Select(stock => stock.Id).Distinct().Select(id => names.ItemName(id) ?? $"Item {id}")];
     }
 
     private void DisposeBestiary()

@@ -152,6 +152,7 @@ internal sealed partial class RecreateGame
             world.EditGameplayTuning(tuning);
         }, field => world?.GameplayTuningUnavailableReason(field) ?? resourceHost.GameplayPolicy.UnavailableReason(field), () => world?.GameplayTuningStatus ?? "Changes apply to this playthrough.");
         gameMenus.ConnectPreferences(ReadCurrentUiPreferences, ApplyLiveMenuAction);
+        ConnectBestiaryMenu(gameMenus);
         gameMenus.ConnectTitleMusic(ReadTitleMusicTracks, ApplyTitleMusicSetting);
         gameMenus.HasNewGamePlusLevelRules = () => session.State.NewGamePlus is not null;
         gameMenus.ConnectQuickSaveRetention(count => playerSaves.PreviewQuickSaveCount(count), CommitQuickSaveRetention);
@@ -240,6 +241,8 @@ internal sealed partial class RecreateGame
         data.SupportedActions.Add("config:Turn order position");
         data.Settings["ATB gauges"] = uiPreferences.BattleAtbGauges.ToString();
         data.SupportedActions.Add("config:ATB gauges");
+        data.Settings["Bestiary item reveal"] = uiPreferences.BestiaryRevealDefeats.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        data.SupportedActions.Add("config:Bestiary item reveal");
         data.Settings["Quick saves"] = uiPreferences.QuickSaveCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
         data.Settings["Achievement progress"] = uiPreferences.AchievementNotifications.ToString();
         data.SupportedActions.Add("config:Achievement progress");
