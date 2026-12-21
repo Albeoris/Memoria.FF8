@@ -6,8 +6,13 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class BestiaryMenuTests
 {
-    private static readonly BestiaryMenuEnemy BiteBug = new(28, "Bite Bug", [new(1, "Fire"), new(4, "Blizzard")], ["Potion", "M-Stone Piece"], ["Phoenix Down"]);
-    private static readonly BestiaryMenuEnemy GlacialEye = new(40, "Glacial Eye", [new(4, "Blizzard")], [], ["Potion"]);
+    private static readonly BestiaryMenuEnemy BiteBug = new(28, "Bite Bug",
+    [
+        new(1, 19, [new(1, "Fire"), new(4, "Blizzard")], [new(1, "Potion")], [new(9, "Phoenix Down")]),
+        new(20, 29, [new(1, "Fire"), new(5, "Blizzara")], [new(1, "Potion"), new(40, "M-Stone Piece")], []),
+        new(30, 100, [new(2, "Fira")], [], [new(2, "Hi-Potion")])
+    ]) { Card = "Bite Bug", RareCard = "Buel" };
+    private static readonly BestiaryMenuEnemy GlacialEye = new(40, "Glacial Eye", [new(1, 100, [new(4, "Blizzard")], [], [new(1, "Potion")])]);
 
     [Fact]
     public void BestiarySitsBetweenSwitchAndCard()
@@ -23,58 +28,126 @@ public sealed class BestiaryMenuTests
     }
 
     [Fact]
-    public void UnmetEnemiesStayHiddenAndProgressRevealsDetails()
+    public void EntriesAreNumberedCountFoundEnemiesAndOpenOnTheFirstFound()
     {
         BestiaryProfile progress = new();
-        progress.Record(new() { Encountered = [28], Defeated = [28, 28, 28], Draws = [new(28, 1)] });
+        progress.Record(new() { Encountered = [40], Defeated = [40, 40] });
         UiPreferences preferences = new();
         MenuController menu = Create(progress, () => preferences);
-        menu.Open("bestiary");
+        menu.Push(MenuController.BestiaryListScreen);
 
-        Assert.Equal(["Bite Bug", "???"], menu.Entries.Select(entry => entry.Label));
-        Assert.Equal("Defeated 3", menu.Entries[0].Help);
-
-        menu.SelectEntry("bestiary", MenuController.BestiaryEntryId(28));
-        Assert.Equal(
-        [
-            "Bite Bug",
-            "Defeated: 3 / 10",
-            "Draw: Fire, ???",
-            "Drops: ??? (defeat 7 more)",
-            "Mug: ??? (Mug this enemy to reveal)",
-            "Scan: Not yet (reveals the 3D model)"
-        ], menu.CurrentScreen.Details(menu));
-
-        menu.SelectEntry("bestiary", MenuController.BestiaryEntryId(40));
-        Assert.Equal(["???", "Encounter this enemy to add it to the Bestiary."], menu.CurrentScreen.Details(menu));
+        Assert.Equal(["028 ???", "040 Glacial Eye"], menu.Entries.Select(entry => entry.Label));
+        Assert.Equal("Found 1 / 2 · Not yet encountered.", menu.Entries[0].Help);
+        Assert.Equal("Found 1 / 2 · Defeated 2", menu.Entries[1].Help);
+        Assert.Equal(1, menu.SelectedIndex);
     }
 
     [Fact]
-    public void DefeatsMugsAndScansUnlockTheirLines()
+    public void FoundOnlyHidesUnmetEnemiesAndTheLastViewedEnemyIsRemembered()
     {
         BestiaryProfile progress = new();
-        progress.Record(new() { Encountered = [28, 40], Scanned = [28], Defeated = [28, 28, 28, 28, 28, 40], Mugged = [28, 40], Draws = [new(28, 1), new(28, 4)] });
-        UiPreferences preferences = new UiPreferences().WithSetting("Bestiary item reveal", "5");
+        progress.Record(new() { Encountered = [28, 40] });
+        UiPreferences preferences = new UiPreferences().WithSetting("Bestiary list", "Found");
         MenuController menu = Create(progress, () => preferences);
-        menu.Open("bestiary");
+        menu.Push(MenuController.BestiaryListScreen);
+        Assert.Equal(["028 Bite Bug", "040 Glacial Eye"], menu.Entries.Select(entry => entry.Label));
 
-        menu.SelectEntry("bestiary", MenuController.BestiaryEntryId(28));
+        menu.SelectEntry(MenuController.BestiaryListScreen, MenuController.BestiaryEntryId(40));
+        _ = menu.CurrentScreen.Details(menu);
+        menu.Back();
+        menu.Push(MenuController.BestiaryListScreen);
+        Assert.Equal(1, menu.SelectedIndex);
+
+        MenuController empty = Create(new(), () => preferences);
+        empty.Push(MenuController.BestiaryListScreen);
+        MenuEntry none = Assert.Single(empty.Entries);
+        Assert.Equal("No enemies found yet.", none.Label);
+        Assert.False(none.Enabled);
+    }
+
+    [Fact]
+    public void DetailsNameOnlyTheItemsAndSpellsActuallyReceived()
+    {
+        BestiaryProfile progress = new();
+        progress.Record(new() { Encountered = [28], Defeated = [28, 28, 28], Draws = [new(28, 1)], Drops = [new(28, 1)] });
+        UiPreferences preferences = new();
+        MenuController menu = Create(progress, () => preferences);
+        menu.Push(MenuController.BestiaryListScreen);
+        menu.SelectEntry(MenuController.BestiaryListScreen, MenuController.BestiaryEntryId(28));
         Assert.Equal(
         [
-            "Bite Bug",
-            "Defeated: 5",
-            "Draw: Fire, Blizzard",
-            "Drops: Potion, M-Stone Piece",
-            "Mug: Phoenix Down",
-            "Scan: Done"
+            "028 Bite Bug",
+            "Defeated: 3",
+            "Drops found: 1 / 2 · Mug items found: 0 / 2",
+            "Card: ??? (use Card on it to reveal)",
+            "Scan: Not yet (reveals the 3D model)",
+            "Lv 1–19",
+            "Draw: Fire, ???",
+            "Drops: Potion · Mug: ???",
+            "Lv 20–29",
+            "Draw: Fire, ???",
+            "Drops: Potion, ??? · Mug: None",
+            "Lv 30–100",
+            "Draw: ???",
+            "Drops: None · Mug: ???"
         ], menu.CurrentScreen.Details(menu));
 
-        menu.SelectEntry("bestiary", MenuController.BestiaryEntryId(40));
-        IReadOnlyList<string> eye = menu.CurrentScreen.Details(menu);
-        Assert.Equal("Defeated: 1 / 5", eye[1]);
-        Assert.Equal("Draw: ???", eye[2]);
-        Assert.Equal("Drops: ??? (defeat 4 more)", eye[3]);
-        Assert.Equal("Mug: Potion", eye[4]);
+        menu.SelectEntry(MenuController.BestiaryListScreen, MenuController.BestiaryEntryId(40));
+        Assert.Equal(["040 ???", "Encounter this enemy to add it to the Bestiary."], menu.CurrentScreen.Details(menu));
+    }
+
+    [Fact]
+    public void LearningEverythingEarnsAStar()
+    {
+        BestiaryProfile progress = new();
+        progress.Record(new() { Encountered = [28], Scanned = [28], Defeated = [28], Carded = [28], Draws = [new(28, 1), new(28, 2), new(28, 4), new(28, 5)], Drops = [new(28, 1), new(28, 40)], Steals = [new(28, 9)] });
+        UiPreferences preferences = new();
+        MenuController menu = Create(progress, () => preferences);
+        menu.Push(MenuController.BestiaryListScreen);
+        Assert.Equal("028 Bite Bug", menu.Entries[0].Label);
+
+        progress.Record(new() { Steals = [new(28, 2)] });
+        Assert.Equal("028 Bite Bug ★", menu.Entries[0].Label);
+        menu.SelectEntry(MenuController.BestiaryListScreen, MenuController.BestiaryEntryId(28));
+        Assert.Equal(
+        [
+            "028 Bite Bug ★",
+            "Defeated: 1",
+            "Drops found: 2 / 2 · Mug items found: 2 / 2",
+            "Card: Bite Bug · Rare: Buel",
+            "Scan: Done",
+            "Lv 1–19",
+            "Draw: Fire, Blizzard",
+            "Drops: Potion · Mug: Phoenix Down",
+            "Lv 20–29",
+            "Draw: Fire, Blizzara",
+            "Drops: Potion, M-Stone Piece · Mug: None",
+            "Lv 30–100",
+            "Draw: Fira",
+            "Drops: None · Mug: Hi-Potion"
+        ], menu.CurrentScreen.Details(menu));
+    }
+
+    [Fact]
+    public void EnemiesWithoutACardSayTheyCannotBecomeOne()
+    {
+        BestiaryProfile progress = new();
+        progress.Record(new() { Encountered = [40] });
+        UiPreferences preferences = new();
+        MenuController menu = Create(progress, () => preferences);
+        menu.Push(MenuController.BestiaryListScreen);
+        menu.SelectEntry(MenuController.BestiaryListScreen, MenuController.BestiaryEntryId(40));
+        Assert.Contains("Card: Cannot be turned into a card", menu.CurrentScreen.Details(menu));
+    }
+
+    [Theory]
+    [InlineData(20, 30, "1-19,20-29,30-100")]
+    [InlineData(1, 30, "1-29,30-100")]
+    [InlineData(20, 10, "1-19,20-100")]
+    [InlineData(1, 1, "1-100")]
+    public void TierLevelsFollowTheEnemyFile(int medium, int high, string expected)
+    {
+        Assert.Equal(expected, string.Join(",", RecreateGame.BestiaryTierLevels(medium, high).Select(tier => $"{tier.First}-{tier.Last}")));
     }
 
     [Fact]
@@ -88,42 +161,11 @@ public sealed class BestiaryMenuTests
     }
 
     [Fact]
-    public void RevealSettingDefaultsToTenAndOnlyAcceptsItsChoices()
+    public void TheDefeatCountSettingIsGoneButTheListSettingStays()
     {
-        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
-        try
-        {
-            Assert.Equal(10, UiPreferences.Load(path).BestiaryRevealDefeats);
-            File.WriteAllText(path, """{"MusicVolume":75}""");
-            UiPreferences preferences = UiPreferences.Load(path);
-            Assert.Equal(10, preferences.BestiaryRevealDefeats);
-            MenuData data = new();
-            MenuController menu = new(() => data, action =>
-            {
-                preferences = preferences.WithInstallationSetting(action.SubjectId, action.Value, activeGame: false);
-                preferences.Save(path);
-                data.Settings[action.SubjectId] = action.Value;
-            });
-            menu.ConnectPreferences(() => preferences);
-            menu.PopulateHostSettingValues(data, ["Bestiary item reveal"]);
-            menu.Open("config-interface");
-            MenuSetting setting = Assert.Single(MenuSettings.Definitions, item => item.Id == "Bestiary item reveal");
-            UiChoiceRow row = Assert.Single(Descendants(menu.BuildView().Root).OfType<UiChoiceRow>(), item => item.Id == setting.Id);
-            Assert.Equal(["1 defeat", "5 defeats", "10 defeats", "20 defeats"], row.Items);
-            Assert.Equal(2, row.SelectedIndex);
-            foreach (int expected in new[] { 20, 1, 5, 10 })
-            {
-                menu.Execute(menu.Entries.Single(item => item.Id == setting.Id).Action!);
-                UiPreferences saved = UiPreferences.Load(path);
-                Assert.Equal(expected, saved.BestiaryRevealDefeats);
-                Assert.Equal(75, saved.MusicVolume);
-            }
-            Assert.Throws<ArgumentException>(() => preferences.WithSetting(setting.Id, "3"));
-        }
-        finally
-        {
-            File.Delete(path);
-        }
+        Assert.DoesNotContain(MenuSettings.Definitions, item => item.Id == "Bestiary item reveal");
+        Assert.Contains(MenuSettings.Definitions, item => item.Id == "Bestiary list");
+        Assert.Equal(BestiaryListMode.Found, new UiPreferences().WithSetting("Bestiary list", "Found").BestiaryList);
     }
 
     private static MenuController Create(BestiaryProfile progress, Func<UiPreferences> preferences)
@@ -131,6 +173,7 @@ public sealed class BestiaryMenuTests
         MenuData data = new();
         MenuController menu = new(() => data) { ReadBestiaryCatalog = () => [BiteBug, GlacialEye], ReadBestiaryProgress = () => progress };
         menu.ConnectPreferences(preferences);
+        menu.Open();
         return menu;
     }
 

@@ -42,6 +42,10 @@ public sealed partial class BattleSession
         AddNativeBattleItem(stolen.Id, stolen.Count);
         //48FE20 formats the stolen item through 47EA30, which also names field items.
         string name = stolen.Id == 0 ? "" : NativeSpecialName(definition.NativeItemNames, stolen.Id, "item");
+        if (stolen.Id != 0 && stolen.Count != 0)
+        {
+            Log("MugItem", actor.Id, recipient.Id, stolen.Count, name, stolenItemId: stolen.Id);
+        }
         string digits = NativeBattleGlobalText(11);
         if (digits.Length < 11)
         {

@@ -71,10 +71,18 @@ public sealed partial class BattleSession
 
     private double[] DropProbabilities(BattleEnemyRewardDefinition rewards, BattleEnemyVariantWeights? weights)
     {
+        return ForecastDropChances(rewards, definition.Tuning.UseCrtBattleRandom, sample => SelectEnemyItemSlot(weights, sample));
+    }
+
+    /// <summary>The chance of each of the four drop slots after a defeat, as Scan shows it. Also used outside battle by the Bestiary.</summary>
+    public static double[] ForecastDropChances(BattleEnemyRewardDefinition rewards, bool crtRandom, Func<byte, sbyte> selectSlot)
+    {
+        ArgumentNullException.ThrowIfNull(rewards);
+        ArgumentNullException.ThrowIfNull(selectSlot);
         // The rate check and the slot selection use consecutive draws. Never sample the live cursor.
         Span<int> counts = stackalloc int[256];
         counts.Clear();
-        if (definition.Tuning.UseCrtBattleRandom)
+        if (crtRandom)
         {
             NativeCrtRandomState.CountFollowingBytes(rewards.DropRate, counts);
         }
@@ -90,10 +98,10 @@ public sealed partial class BattleSession
             }
         }
         double[] result = new double[4];
-        double total = definition.Tuning.UseCrtBattleRandom ? 1 << 24 : 256;
+        double total = crtRandom ? 1 << 24 : 256;
         for (int sample = 0; sample < counts.Length; sample++)
         {
-            result[SelectEnemyItemSlot(weights, (byte)sample)] += counts[sample] / total;
+            result[selectSlot((byte)sample)] += counts[sample] / total;
         }
         return result;
     }

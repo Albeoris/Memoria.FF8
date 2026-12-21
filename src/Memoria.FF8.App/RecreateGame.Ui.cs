@@ -241,8 +241,8 @@ internal sealed partial class RecreateGame
         data.SupportedActions.Add("config:Turn order position");
         data.Settings["ATB gauges"] = uiPreferences.BattleAtbGauges.ToString();
         data.SupportedActions.Add("config:ATB gauges");
-        data.Settings["Bestiary item reveal"] = uiPreferences.BestiaryRevealDefeats.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        data.SupportedActions.Add("config:Bestiary item reveal");
+        data.Settings["Bestiary list"] = uiPreferences.BestiaryList.ToString();
+        data.SupportedActions.Add("config:Bestiary list");
         data.Settings["Quick saves"] = uiPreferences.QuickSaveCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
         data.Settings["Achievement progress"] = uiPreferences.AchievementNotifications.ToString();
         data.SupportedActions.Add("config:Achievement progress");

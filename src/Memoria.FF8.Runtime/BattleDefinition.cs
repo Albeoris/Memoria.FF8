@@ -411,6 +411,12 @@ public sealed record BattleEvent(long Frame, string Kind, string? ActorId, strin
     /// <summary>The magic a successful party Draw stocked or cast, for the Bestiary.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? DrawnMagicId { get; init; }
+    /// <summary>The item a successful Mug stole, for the Bestiary.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? StolenItemId { get; init; }
+    /// <summary>The kernel Devour effect a successful Devour applied, for the Bestiary.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? DevourEffectId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool DeferredImpact { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]

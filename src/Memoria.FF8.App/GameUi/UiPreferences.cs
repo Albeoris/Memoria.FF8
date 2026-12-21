@@ -39,10 +39,7 @@ internal sealed partial record UiPreferences
     public double? BattleTurnOrderY { get; init; }
     public BattleTurnOrderPosition BattleTurnOrderPosition { get; init; } = BattleTurnOrderPosition.TopLeft;
     public BattleAtbGaugeMode BattleAtbGauges { get; init; } = BattleAtbGaugeMode.On;
-    /// <summary>Defeats of one enemy that reveal its dropped items in the Bestiary.</summary>
-    public int BestiaryRevealDefeats { get; init; } = DefaultBestiaryRevealDefeats;
-    public const int DefaultBestiaryRevealDefeats = 10;
-    public static readonly int[] BestiaryRevealDefeatChoices = [1, 5, 10, 20];
+    public BestiaryListMode BestiaryList { get; init; } = BestiaryListMode.All;
     public int FieldFps { get; init; } = 60;
     public int WorldFps { get; init; } = 60;
     public int BattleFps { get; init; } = 60;
@@ -320,13 +317,9 @@ internal sealed partial record UiPreferences
             };
             return this with { BattleTurnOrderPosition = position, BattleTurnOrderX = null, BattleTurnOrderY = null };
         }
-        if (key == "Bestiary item reveal")
+        if (key == "Bestiary list")
         {
-            if (!int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int defeats) || !BestiaryRevealDefeatChoices.Contains(defeats))
-            {
-                throw new ArgumentException("Bestiary item reveal requires 1, 5, 10 or 20 defeats.");
-            }
-            return this with { BestiaryRevealDefeats = defeats };
+            return this with { BestiaryList = Enum.Parse<BestiaryListMode>(value) };
         }
         if (key == "ATB gauges")
         {
@@ -759,9 +752,9 @@ internal sealed partial record UiPreferences
         {
             throw new InvalidDataException("Invalid ATB gauge mode.");
         }
-        if (!BestiaryRevealDefeatChoices.Contains(BestiaryRevealDefeats))
+        if (!Enum.IsDefined(BestiaryList))
         {
-            throw new InvalidDataException("Invalid Bestiary item reveal count.");
+            throw new InvalidDataException("Invalid Bestiary list mode.");
         }
         if (WorldMovementSpeedPercent is < 50 or > 300 || FieldMovementSpeedPercent is < 50 or > 300 || BattleSpeedPercent is < 50 or > 300 || FastForwardMultiplier is < 2 or > 10)
         {

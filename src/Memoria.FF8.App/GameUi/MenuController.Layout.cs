@@ -53,12 +53,12 @@ public sealed partial class MenuController
         }
         bool modWorkspace = UsesModWorkspaceLayout;
         bool classicJunction = IsClassicJunctionScreen;
-        var root = new UiPanel { Id = "menu-root", DrawBackground = false, Padding = IsItemImageOpen || IsTurnOrderEditor || classicJunction ? 0 : modWorkspace ? 8 : IsJunctionDashboard || IsBattleLoadoutEditor ? 16 : PresentationProvider.Padding(this), CaptionHeight = 0 };
+        var root = new UiPanel { Id = "menu-root", DrawBackground = false, Padding = IsItemImageOpen || IsTurnOrderEditor || IsBestiaryEntry || classicJunction ? 0 : modWorkspace ? 8 : IsJunctionDashboard || IsBattleLoadoutEditor ? 16 : PresentationProvider.Padding(this), CaptionHeight = 0 };
         var anchored = new UiAnchorPanel { Padding = classicJunction ? new UiThickness(60, 45) : default };
         root.Children.Add(anchored);
         if (ScreenId != NativeTutorialNotice.Screen)
         {
-            anchored.Children.Add(IsTurnOrderEditor ? BuildTurnOrderEditor() : classicJunction ? BuildClassicJunctionStage() : IsJunctionDashboard ? BuildJunctionDashboard() : IsBattleLoadoutEditor ? BuildBattleLoadoutView() : IsPlayerWorkspaceScreen ? BuildPlayerSettingsWorkspace() : IsDebugWorkspaceScreen ? BuildDebugWorkspacePage() : IsDebugDrilldownScreen ? BuildDebugDrilldownWorkspace() : IsResponsiveSpecializedSettingsScreen ? BuildResponsiveSpecializedSettingsScreen() : PresentationProvider is IMenuViewComposition composition ? composition.Compose(this, viewInputs) : PresentationProvider.Compose(this));
+            anchored.Children.Add(IsTurnOrderEditor ? BuildTurnOrderEditor() : IsBestiaryEntry ? BuildBestiaryEntry() : classicJunction ? BuildClassicJunctionStage() : IsJunctionDashboard ? BuildJunctionDashboard() : IsBattleLoadoutEditor ? BuildBattleLoadoutView() : IsPlayerWorkspaceScreen ? BuildPlayerSettingsWorkspace() : IsDebugWorkspaceScreen ? BuildDebugWorkspacePage() : IsDebugDrilldownScreen ? BuildDebugDrilldownWorkspace() : IsResponsiveSpecializedSettingsScreen ? BuildResponsiveSpecializedSettingsScreen() : PresentationProvider is IMenuViewComposition composition ? composition.Compose(this, viewInputs) : PresentationProvider.Compose(this));
         }
         if (IsJunctionDashboard && BuildJunctionTransferModal() is { } junctionModal)
         {
@@ -68,7 +68,7 @@ public sealed partial class MenuController
         {
             anchored.Children.Add(tutorialMessage);
         }
-        bool useModViewport = UsesSettingsWorkspace || modWorkspace || IsTurnOrderEditor;
+        bool useModViewport = UsesSettingsWorkspace || modWorkspace || IsTurnOrderEditor || IsBestiaryEntry;
         UiViewportMode viewportMode = IsItemImageOpen || IsGuardianAbilityEditor || useModViewport ? UiViewportMode.Expand : classicJunction || IsBattleLoadoutEditor || ScreenId == "magazine" ? UiViewportMode.Fit : PresentationProvider.ViewportMode;
         _view = new UiView(root) { ViewportMode = viewportMode, DesignWidth = classicJunction ? ClassicJunctionDesignWidth : modWorkspace ? Math.Min(1280, junctionViewportWidth) : useModViewport || IsBattleLoadoutEditor ? 1280 : PresentationProvider.DesignWidth(this), DesignHeight = classicJunction ? ClassicJunctionDesignHeight : modWorkspace ? Math.Min(720, junctionViewportHeight) : useModViewport || IsBattleLoadoutEditor ? 720 : PresentationProvider.DesignHeight(this), Cancel = Back };
         _view.Resize(useModViewport ? junctionViewportWidth : _view.DesignWidth, useModViewport ? junctionViewportHeight : _view.DesignHeight);
@@ -250,7 +250,9 @@ public sealed partial class MenuController
         }
         var panes = Grid([1], [0.95f, 1.05f]);
         Place(content, panes, showSummary ? 1 : 0);
-        Place(panes, Panel(null, IsHostSettingsScreen ? BuildBattleSettingsRows() : Commands(30, 19)), 0, 0);
+        // Portraits are taller than wide, so the Bestiary list uses taller rows when it shows them.
+        bool portraitRows = ScreenId == BestiaryListScreen && Entries.Any(entry => EntryImage(entry) is not null);
+        Place(panes, Panel(null, IsHostSettingsScreen ? BuildBattleSettingsRows() : Commands(portraitRows ? 46 : 30, 19)), 0, 0);
         bool showFontPreviews = ScreenId is "config-text" or "font-picker";
         UiElement details = LanguageChangeInProgress ? Panel(null, BuildLanguageChangeDetails())
             : Panel(ScreenId == "debug-room" ? SystemText("ui.buildstandard.panel.selected.preview", "Selected preview") : CurrentScreen.Title, showFontPreviews ? BuildFontPreviews() : Details());
@@ -477,6 +479,11 @@ public sealed partial class MenuController
         if (action is null)
         {
             return null;
+        }
+        // Enemies already met show their turn order portrait, when a portrait pack has one.
+        if (action.Kind == BestiaryOpenAction && int.TryParse(action.Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int bestiaryModel))
+        {
+            return BestiaryPortraitAvailable?.Invoke(bestiaryModel) == true ? new UiImageSource(UiImageKind.EnemyPortrait, bestiaryModel) : null;
         }
         if (action.Kind is "select-magic" or "junction-magic" or "junction-magic-reassign")
         {

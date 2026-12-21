@@ -103,6 +103,8 @@ public sealed partial class BattleSession
                 }
                 QueueNativeSpecialText(actor, recipient, NativeBattleGlobalText(9) + separator[0] + NativeBattleGlobalText(71) + cardName + separator[0] + NativeBattleGlobalText(16));
                 MarkNativeContactFlags(1, 0);
+                // The Bestiary records which enemies became cards.
+                Log("CardTransform", actor.Id, recipient.Id, card.Card.Value, cardName);
                 CommitNativeSpecialContact(actor, recipient, "Card", 0, true);
                 return true;
             case 19:
@@ -131,6 +133,7 @@ public sealed partial class BattleSession
                 QueueNativeSpecialText(actor, recipient, effect.Description ?? "");
                 MarkNativeContactFlags(1, 0);
                 CommitNativeSpecialContact(actor, recipient, "Devour", devour.DevourOutcome ?? throw new InvalidDataException("Devour lacks its original outcome BYTE."), true);
+                Log("DevourEffect", actor.Id, recipient.Id, effectIndex, effect.Description ?? "", devourEffectId: effectIndex);
                 if (enemyRule is { RewardItem: > 0, RewardQuantity: > 0 } && nativeRewardItems.Count < 24)
                 {
                     nativeVictoryOnlyRewardItemPositions.Add(nativeRewardItems.Count);
