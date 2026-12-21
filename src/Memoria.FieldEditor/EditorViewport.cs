@@ -166,6 +166,10 @@ internal sealed class EditorViewport : Control, IDisposable
         bitmap = null;
         FrameSequence = 0;
         Target = null;
+        CanDragTarget = false;
+        CanRotateTarget = false;
+        Facing = null;
+        FacingBasis = null;
         Walkmesh = [];
         RoutePoints = [];
         CancelGesture();

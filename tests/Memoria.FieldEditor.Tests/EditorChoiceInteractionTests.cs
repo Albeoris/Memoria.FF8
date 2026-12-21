@@ -42,7 +42,8 @@ public sealed partial class EditorAuthoredRescueTests
             EditorSceneQuestion third = first with { Answers = [new("West", "wait 31"), new("East", "wait 32")], Initial = 1 };
             document.SetDialogueBank(first.Key, new Dictionary<string, string> { ["en"] = first.Message, ["fr"] = "Quelle porte ?{Line}Ouest{Line}Est" });
             document.SetDialogueBank(second.Key, new Dictionary<string, string> { ["en"] = second.Message });
-            string source = first.Compose() + "\n\n# Another question\n" + second.Compose() + "\n" + third.Compose();
+            string indented = third.Compose().Replace("ask gate", "\task  gate", StringComparison.Ordinal).Replace("if-result ", "# branch\n   if-result\t ", StringComparison.Ordinal);
+            string source = (first.Compose() + "\n\n# Another question\n" + second.Compose() + "\n" + indented).ReplaceLineEndings("\r\n");
             await OpenComposerFromScene(window, owner, composer =>
             {
                 ControlIn<TextBox>(composer, "SceneTitle").Text = "Ticket booth";
@@ -88,12 +89,13 @@ public sealed partial class EditorAuthoredRescueTests
             }, token);
             string updated = Assert.Single(document.ActiveEdits).AuthoringSource!.ReplaceLineEndings("\n");
             string original = source.ReplaceLineEndings("\n");
-            int offset = original.LastIndexOf("ask gate", StringComparison.Ordinal);
+            int offset = original.LastIndexOf("ask  gate", StringComparison.Ordinal);
             Assert.StartsWith(original[..offset], updated, StringComparison.Ordinal);
             Assert.Contains("wait 33", updated, StringComparison.Ordinal);
             Assert.DoesNotContain("wait 31", updated, StringComparison.Ordinal);
             Assert.Equal(first.Message + "{End}", document.Patch.Dialogue[first.Key]["en"]);
-            string newKey = EditorChoicePath.Lines(updated).Last(words => words[0] == "ask")[1];
+            string newKey = EditorSceneSyntax.Read(updated).Commands.Last(command => command.Words[0] == "ask").Words[1];
+            Assert.Equal(original.Replace("ask  gate", "ask  " + newKey, StringComparison.Ordinal).Replace("wait 31", "wait 33", StringComparison.Ordinal), updated);
             Assert.StartsWith("Which exit?", document.Patch.Dialogue[newKey]["en"], StringComparison.Ordinal);
             Assert.Equal(document.Patch.Dialogue[first.Key]["fr"], document.Patch.Dialogue[newKey]["fr"]);
             Assert.Equal(2, Picker("SceneQuestion").SelectedIndex);

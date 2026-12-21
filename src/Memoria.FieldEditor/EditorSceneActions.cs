@@ -30,45 +30,15 @@ internal static class EditorSceneActions
         Lines starting with # are notes.
         """;
 
-    public static IReadOnlyList<FieldScriptAction> Parse(string source)
-    {
-        List<FieldScriptAction> actions = [];
-        string[] lines = source.ReplaceLineEndings("\n").Split('\n');
-        for (int line = 0; line < lines.Length; line++)
-        {
-            string[] words = lines[line].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (words.Length == 0 || words[0].StartsWith('#'))
-            {
-                continue;
-            }
-            try
-            {
-                ParseLine(words, actions);
-            }
-            catch (Exception exception) when (exception is FormatException or ArgumentException or OverflowException or IndexOutOfRangeException)
-            {
-                throw new InvalidDataException($"Line {line + 1} ({words[0]}): {exception.Message}", exception);
-            }
-        }
-        return actions.AsReadOnly();
-    }
+    public static IReadOnlyList<FieldScriptAction> Parse(string source) => EditorSceneSyntax.Read(source).Actions;
 
     public static string Format(IReadOnlyList<FieldScriptAction> actions, string? authoringSource = null)
     {
-        if (authoringSource is not null)
-        {
-            try
-            {
-                if (Parse(authoringSource).SequenceEqual(actions))
-                {
-                    return authoringSource;
-                }
-            }
-            catch (InvalidDataException)
-            {
-                // The effective actions own the semantics of an imported contribution.
-            }
-        }
+        return EditorSceneSyntax.Matching(actions, authoringSource)?.Source ?? FormatActions(actions);
+    }
+
+    internal static string FormatActions(IReadOnlyList<FieldScriptAction> actions)
+    {
         List<string> lines = [];
         foreach (FieldScriptAction action in actions)
         {
@@ -113,7 +83,7 @@ internal static class EditorSceneActions
         static string Optional(int? value) => value is int operand ? " " + operand.ToString(CultureInfo.InvariantCulture) : "";
     }
 
-    private static void ParseLine(string[] words, List<FieldScriptAction> actions)
+    internal static void ParseLine(string[] words, List<FieldScriptAction> actions)
     {
         int operands = words.Length - 1;
 

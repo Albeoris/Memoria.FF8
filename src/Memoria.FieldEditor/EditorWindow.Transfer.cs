@@ -53,6 +53,15 @@ internal sealed partial class EditorWindow
         }
         TextBox filter = new() { Name = "TransferSearch", Watermark = T("Location name or field number", "Название локации или номер поля") };
         ListBox destinations = new() { Name = "TransferFields", Height = 220 };
+        int? chosenField = null;
+        bool filtering = false;
+        destinations.SelectionChanged += (_, _) =>
+        {
+            if (!filtering && destinations.SelectedItem is FieldChoice choice)
+            {
+                chosenField = choice.Id;
+            }
+        };
         filter.TextChanged += (_, _) => Search();
         Search();
         if (!await EditorDialogs.FormAsync(owner, text, T("Choose a destination to preview", "Выберите поле для предпросмотра"), EditorDialogs.FormColumn(filter, destinations), () => destinations.SelectedItem is FieldChoice) || destinations.SelectedItem is not FieldChoice destination)
@@ -75,7 +84,7 @@ internal sealed partial class EditorWindow
         TextBlock error = Copy("", Accent);
         StackPanel form = EditorDialogs.FormColumn(Heading(destination.ToString()), map, hint, details, Row(Labeled(T("Floor and coordinates", "Уровень и координаты"), levels), Labeled(T("Facing (0–255)", "Направление (0–255)"), direction)), error);
         form.Width = 650;
-        string? staging = null;
+        EditorViewportSession? destinationSession = null;
         int revision = 0;
         map.InspectPointer += (x, y) => _ = PickAsync(x, y);
         levels.SelectionChanged += (_, _) => _ = ProjectAsync();
@@ -100,64 +109,41 @@ internal sealed partial class EditorWindow
         {
             cancellation.Cancel();
             await loading;
-            try
+            if (destinationSession is not null)
             {
-                if (preview is not null)
-                {
-                    await preview.DisposeAsync();
-                }
-            }
-            finally
-            {
-                if (staging is not null)
-                {
-                    EditorStaging.Remove(staging);
-                }
+                await destinationSession.DisposeAsync();
             }
         }
 
         void Search()
         {
             string query = filter.Text?.Trim() ?? "";
-            destinations.ItemsSource = fieldCatalog.Where(field => field.Matches(query)).OrderByDescending(field => field.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) == query).ToArray();
-            destinations.SelectedIndex = 0;
+            FieldChoice[] matches = fieldCatalog.Where(field => field.Matches(query)).OrderByDescending(field => field.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) == query).ToArray();
+            filtering = true;
+            EditorSelection.ShowMatches(destinations, matches, chosenField ?? matches.FirstOrDefault()?.Id, field => field.Id);
+            filtering = false;
         }
 
         async Task OpenAsync()
         {
             try
             {
-                staging = await Task.Run(StageDraft, token);
-                FieldEditorPlayStart start = new(executable, installation, destination.Id, null, selected.Field.Language, options.ModelSourceDirectory, options.GraphicsBackend, options.MediaToolsDirectory, DraftModsDirectory(staging)) { IsAuthoringPreview = true };
-                preview = await Task.Run(() => FieldEditorPlayHost.StartAsync(start, token), token);
-                for (int attempt = 0; attempt < 75; attempt++)
+                FieldEditorPlayStart start = new(executable, installation, destination.Id, null, selected.Field.Language, options.ModelSourceDirectory, options.GraphicsBackend, options.MediaToolsDirectory) { IsAuthoringPreview = true };
+                destinationSession = await EditorViewportSession.StartAsync(start, selected, Project, EditorPreviewSource.Transfer, null, token);
+                preview = destinationSession.Host;
+                var (loaded, layoutReason) = await destinationSession.InspectAsync(T("The destination did not become available.", "Поле назначения не открылось вовремя."), token);
+                if (loaded.FieldId != destination.Id || preview.ReadFrame() is not { } frame)
                 {
-                    FieldEditorPlayStatus status = await preview.GetStatusAsync(token);
-                    if (status.Error is { Length: > 0 } failure)
-                    {
-                        throw new InvalidDataException(failure);
-                    }
-                    if (status.ReadyForInitialPreview || attempt == 74 && status.CanInspect)
-                    {
-                        preview.SetPaused(true);
-                        FieldEditorScene? loaded = await preview.InspectAsync(token);
-                        if (loaded?.FieldId != destination.Id || preview.ReadFrame() is not { } frame)
-                        {
-                            throw new InvalidDataException(T("The preview did not open the chosen field.", "Не удалось показать выбранное поле."));
-                        }
-                        map.Show(frame);
-                        map.Walkmesh = await ProjectMeshAsync(preview, loaded, token);
-                        map.InvalidateVisual();
-                        scene = loaded;
-                        hint.Text = T("Click an open triangle. Choose the floor if several overlap. Drag the ring to turn the arrow.", "Щёлкните по доступному треугольнику. При наложении выберите уровень. Потяните кольцо, чтобы повернуть стрелку.");
-                        details.Text = status.SourceLayoutReason is null
-                            ? T("Checks the walkmesh and locks in this preview. Events can change access.", "Проверяются сетка и блокировки в предпросмотре. События могут менять доступ.")
-                            : T("Layout preview. Only geometry is available. Event locks must be checked in play.", "Предпросмотр макета. Доступна только геометрия. Проверьте блокировки событий в игре.");
-                        return;
-                    }
-                    await Task.Delay(80, token);
+                    throw new InvalidDataException(T("The preview did not open the chosen field.", "Не удалось показать выбранное поле."));
                 }
-                throw new TimeoutException(T("The destination did not become available.", "Поле назначения не открылось вовремя."));
+                map.Show(frame);
+                map.Walkmesh = await ProjectMeshAsync(preview, loaded, token);
+                map.InvalidateVisual();
+                scene = loaded;
+                hint.Text = T("Click an open triangle. Choose the floor if several overlap. Drag the ring to turn the arrow.", "Щёлкните по доступному треугольнику. При наложении выберите уровень. Потяните кольцо, чтобы повернуть стрелку.");
+                details.Text = layoutReason is null
+                    ? T("Checks the walkmesh and locks in this preview. Events can change access.", "Проверяются сетка и блокировки в предпросмотре. События могут менять доступ.")
+                    : T("Layout preview. Only geometry is available. Event locks must be checked in play.", "Предпросмотр макета. Доступна только геометрия. Проверьте блокировки событий в игре.");
             }
             catch (Exception exception)
             {

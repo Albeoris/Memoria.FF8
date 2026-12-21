@@ -66,10 +66,10 @@ internal sealed partial class EditorWindow
             authoredSelection = (target.Id, selection.Name);
         }
         RefreshDocument();
-        await RefreshNpcPreviewAsync(packageChanged: true);
+        await ProjectSiteAsync();
     }
 
-    private async Task RefreshNpcPreviewAsync(bool packageChanged = false)
+    private async Task RefreshNpcPreviewAsync()
     {
         if (document is not { } selected || host is null || playing || inspected?.FieldId != selected.Field.Id)
         {
@@ -77,7 +77,7 @@ internal sealed partial class EditorWindow
         }
         IReadOnlyList<FieldScriptActor> next = selected.Npcs;
         bool structureChanged = !ReferenceEquals(previewNpcs, next) && (next.Count != previewNpcs.Count || next.Zip(previewNpcs).Any(pair => pair.First with { Placement = null } != pair.Second with { Placement = null }));
-        if (structureChanged || packageChanged && next.Count > 0 && previewMode.SelectedIndex == 0)
+        if (structureChanged)
         {
             RememberFieldCamera();
             refreshing = true;

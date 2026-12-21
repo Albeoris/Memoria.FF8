@@ -7,10 +7,10 @@ namespace Memoria.FieldEditor;
 
 internal sealed partial class EditorWindow
 {
-    private readonly HashSet<EditorDocument> alternateFields = [];
+    private IReadOnlySet<EditorDocument> alternateFields => Project.AlternateFields;
     private string? alternateResourceDirectory;
 
-    private bool UsesAlternateFieldResource => document is { } selected && alternateFields.Contains(selected);
+    private bool UsesAlternateFieldResource => Project.UsesAlternateResource;
 
     private async Task ChooseAlternateResourcesAsync()
     {
@@ -32,10 +32,11 @@ internal sealed partial class EditorWindow
         if (previous.IsDirty)
         {
             await SaveCurrentAsync();
-            if (previous.IsDirty)
+            if (document is not { IsDirty: false } saved)
             {
                 return;
             }
+            previous = saved;
         }
         string resource = languageIds[language.SelectedIndex];
         EditorField target;
@@ -71,18 +72,48 @@ internal sealed partial class EditorWindow
                 await EditorDialogs.MessageWindow(T("Select the new anchor explicitly", "Выберите новую привязку вручную"), exception.Message).ShowDialog(this);
             }
         }
-        previous.DiscardHistory();
-        alternateFields.Remove(previous);
-        if (resource.Length != 0)
+        await testSession.ResetAsync();
+        await StopHostAsync();
+        ReplaceDocument(previous, next, resource.Length != 0);
+        await NavigateWorkspaceAsync(EditorWorkspaceMode.Cutscene, handler);
+        await StartPreviewAsync();
+    }
+
+    private void ReplaceDocument(EditorDocument previous, EditorDocument next, bool alternate)
+    {
+        Project.Replace(previous, next, alternate);
+        EditorField target = next.Field;
+        sourceViews.Remove((previous, false));
+        sourceViews.Remove((previous, true));
+        lastScene.Remove(target.Id);
+        foreach (var key in sceneBranches.Keys.Where(item => item.Field == target.Id).ToArray())
         {
-            alternateFields.Add(next);
+            sceneBranches.Remove(key);
         }
-        document = next;
-        documents[target.Id] = next;
+        foreach (var key in selectedSceneSteps.Keys.Where(item => item.Field == target.Id).ToArray())
+        {
+            selectedSceneSteps.Remove(key);
+        }
+        foreach (var key in selectedQuestionLines.Keys.Where(item => item.Field == target.Id).ToArray())
+        {
+            selectedQuestionLines.Remove(key);
+        }
+        if (next != document)
+        {
+            return;
+        }
+        ClearError();
+        ClearDecorationSelection();
+        shownSource = null;
+        sourceMap = null;
+        sourceNavigationPending = true;
+        sourceOperation = null;
+        selectedScene = null;
+        waypointOperation = -1;
+        questionAfter = false;
         EditorHandler? previousHandler = handler;
         handler = (previousHandler is null ? null : target.Handlers.FirstOrDefault(candidate => candidate.ObjectName == previousHandler.ObjectName && candidate.Slot == previousHandler.Slot)) ?? target.Handlers.FirstOrDefault();
         site = null;
         authoredSelection = null;
-        await NavigateWorkspaceAsync(EditorWorkspaceMode.Cutscene, handler);
     }
 }

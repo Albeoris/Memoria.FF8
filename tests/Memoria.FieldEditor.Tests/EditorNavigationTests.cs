@@ -74,7 +74,7 @@ public sealed partial class EditorAuthoredRescueTests
             await Switch("Cancel");
             Assert.EndsWith("BAD_CODE", source.Text, StringComparison.Ordinal);
             await Switch("Apply and continue");
-            Assert.Same(document, Member<EditorDocument>(window, "document"));
+            Assert.Same(document, window.Project.Current);
             Assert.EndsWith("BAD_CODE", source.Text, StringComparison.Ordinal);
             Border errors = Member<Border>(window, "errorPanel")!;
             Assert.True(errors.IsVisible);
@@ -87,13 +87,13 @@ public sealed partial class EditorAuthoredRescueTests
             ClickQuestButton(window, "Dismiss");
             Assert.False(errors.IsVisible);
             await Switch("Discard text");
-            Assert.Equal(219, Member<EditorDocument>(window, "document")!.Field.Id);
+            Assert.Equal(219, window.Project.Current!.Field.Id);
             await SelectFieldFromMenu(window, 226, token);
             Assert.Equal(valid, source.Text);
             source.Text = valid.Replace("MoveTo(x: Negate(", "MoveTo(x: Negate(1", StringComparison.Ordinal);
             Assert.NotEqual(valid, source.Text);
             await Switch("Apply and continue");
-            Assert.Equal(219, Member<EditorDocument>(window, "document")!.Field.Id);
+            Assert.Equal(219, window.Project.Current!.Field.Id);
             Assert.True(document.IsDirty);
             document.Save();
 

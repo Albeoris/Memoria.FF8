@@ -128,8 +128,17 @@ internal static partial class Program
                 using FieldEditorBridge bridge = new(editor);
                 bridge.ReportLoadStage(FieldEditorLoadStage.PreparingSession);
                 options = options with { MediaToolsDirectory = MediaToolsInstallation.ResolveDirectory(options.MediaToolsDirectory) };
-                GameSession preview = FieldEditorStartup.CreateSession(options, editor.TestState, out var startupScene, isAuthoringPreview: editor.IsAuthoringPreview);
-                bridge.StartupScene = startupScene;
+                GameSession preview;
+                try
+                {
+                    preview = FieldEditorStartup.CreateSession(options, editor.TestState, out var startupScene, isAuthoringPreview: editor.IsAuthoringPreview);
+                    bridge.StartupScene = startupScene;
+                }
+                catch (FieldEditorSaveException exception)
+                {
+                    Console.WriteLine(FieldEditorWire.EncodeSaveFailure(editor.PipeName, exception));
+                    throw;
+                }
                 using var viewport = new RecreateGame(options, preview, fieldEditor: bridge);
                 viewport.RunWithErrorCapture();
                 return 0;

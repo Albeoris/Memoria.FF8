@@ -28,14 +28,8 @@ public sealed class FieldEditorDecorationInstalledTests
             Assert.Null(status.Error);
         }
         while (!status.ReadyForInitialPreview);
-        host.SetPaused(true);
-        do
-        {
-            status = await host.GetStatusAsync(token);
-            Assert.Null(status.Error);
-        }
-        while (!status.IsPaused);
-        FieldEditorScene scene = Assert.IsType<FieldEditorScene>(await host.InspectAsync(token));
+        FieldEditorScene scene = await host.PauseAndInspectAsync(token);
+        Assert.True((await host.GetStatusAsync(token)).IsPaused);
         Assert.Equal("bg2f_22", scene.FieldName);
         using GameAssets assets = new(game);
         JsmProgram program = JsmProgram.Read(assets.ReadFieldProgram(fieldId));

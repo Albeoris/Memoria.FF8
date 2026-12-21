@@ -30,7 +30,8 @@ internal sealed partial class EditorWindow : Window
     private readonly EditorOptions options;
     private readonly EditorText text;
     private readonly EditorProfiles profileStore;
-    private readonly Dictionary<int, EditorDocument> documents = [];
+    internal EditorDocumentSet Project { get; } = new();
+    private IReadOnlyDictionary<int, EditorDocument> documents => Project.Fields;
     private readonly CancellationTokenSource lifetime = new();
     private readonly DispatcherTimer frameTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private readonly DispatcherTimer statusTimer = new() { Interval = TimeSpan.FromSeconds(6) };
@@ -70,14 +71,14 @@ internal sealed partial class EditorWindow : Window
     private IResourceSource? source;
     private GameAssets? assets;
     private string? gameDirectory;
-    private EditorMod? mod;
-    private EditorDocument? document;
+    private EditorMod? mod => Project.Package;
+    private EditorDocument? document => Project.Current;
     private EditorHandler? handler;
     private EditorSite? site;
     private bool questionAfter;
-    private FieldEditorPlayHost? host;
+    private EditorViewportSession? session;
+    private FieldEditorPlayHost? host => session is { } current && current.Matches(Project, gameDirectory) ? current.Host : null;
     private FieldEditorScene? inspected;
-    private string? stagedRoot;
     private bool refreshing;
     private bool operationRunning;
     private bool closeRequested;
@@ -85,7 +86,7 @@ internal sealed partial class EditorWindow : Window
     private bool closeAllowed;
     private EditorWorkspaceMode CurrentWorkspace { get; set; }
     private bool showingCode => CurrentWorkspace == EditorWorkspaceMode.Code;
-    private bool playing;
+    private bool playing => session?.Playing == true;
     private bool maximizedView;
     private string loadedSource = "";
     private byte[]? sourceBase;
@@ -110,7 +111,8 @@ internal sealed partial class EditorWindow : Window
         Background = ShellBackground;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        play = Action(T("▶ Test", "▶ Тест"), () => playing ? StopPlayAsync() : PlayAsync());
+        play = new Button { VerticalAlignment = VerticalAlignment.Center };
+        play.Click += (_, _) => WhenReady(PlayCommand);
         fieldTab = Action(T("Field", "Поле"), () => NavigateFromSourceAsync(EditorWorkspaceMode.Field));
         sceneTab = Action(T("Cutscene", "Катсцена"), () => NavigateFromSourceAsync(EditorWorkspaceMode.Cutscene));
         codeTab = Action(T("Code", "Код"), () => NavigateWorkspaceAsync(EditorWorkspaceMode.Code));
@@ -154,6 +156,7 @@ internal sealed partial class EditorWindow : Window
         Opened += (_, _) => WhenReady(OpenInitialAsync);
         Closing += OnClosingEditor;
         AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
+        AddHandler(GotFocusEvent, TrackEditingFocus, RoutingStrategies.Bubble, handledEventsToo: true);
 
         inspectorPanel = Panel(BuildInspector());
         statusOverlay = Panel(status);
@@ -215,7 +218,7 @@ internal sealed partial class EditorWindow : Window
     private Control BuildChanges()
     {
         StackPanel panel = new() { Spacing = 8, Margin = new Thickness(10), Width = 480 };
-        panel.Children.Add(Row(Action(T("Add", "Добавить"), AddChangeAsync), Action(T("Mod dialogue", "Реплики мода"), EditAuthoredDialogueAsync), Action(T("Undo", "Отменить"), UndoAsync), Action(T("Redo", "Повторить"), RedoAsync)));
+        panel.Children.Add(Row(Action(T("Add", "Добавить"), AddChangeAsync), CommandButton(T("Mod dialogue", "Реплики мода"), EditAuthoredDialogueAsync), CommandButton(T("Undo", "Отменить"), UndoAsync), CommandButton(T("Redo", "Повторить"), RedoAsync)));
         panel.Children.Add(new ScrollViewer { Content = changesBody, MaxHeight = 460 });
         return panel;
     }
@@ -242,6 +245,55 @@ internal sealed partial class EditorWindow : Window
 
     private static TextBlock Heading(string title) => new() { Text = title, FontSize = 15, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
     private static TextBlock Copy(string value, IBrush? colour = null) => new() { Text = value, Foreground = colour ?? Secondary, TextWrapping = TextWrapping.Wrap };
+
+    private bool Ready => !operationRunning && !closeRequested && !closing;
+    private bool CanTest => document is not null && gameDirectory is not null && !UsesAlternateFieldResource;
+    private Func<Task> PlayCommand => playing ? StopPlayAsync : PlayAsync;
+    private TextBox? editingFocus;
+    private TextBox? HistoryEditor => editingFocus is { IsReadOnly: false, IsEffectivelyVisible: true, IsEffectivelyEnabled: true } editor && GetTopLevel(editor) == this ? editor : null;
+
+    private bool CanChangeHistory(bool backwards)
+    {
+        if (HistoryEditor is { } editor)
+        {
+            return backwards ? editor.CanUndo : editor.CanRedo;
+        }
+        return document?.HasHistory(backwards) == true;
+    }
+
+    private void TrackEditingFocus(object? sender, GotFocusEventArgs args)
+    {
+        if (args.Source is MenuItem or Menu || args.Source == editingFocus)
+        {
+            return;
+        }
+        if (editingFocus is not null)
+        {
+            editingFocus.PropertyChanged -= HistoryChanged;
+        }
+        editingFocus = args.Source as TextBox;
+        if (editingFocus is not null)
+        {
+            editingFocus.PropertyChanged += HistoryChanged;
+        }
+        commandRouter.Refresh(Ready, playing);
+    }
+
+    private void HistoryChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
+    {
+        if (args.Property == TextBox.CanUndoProperty || args.Property == TextBox.CanRedoProperty)
+        {
+            commandRouter.Refresh(Ready, playing);
+        }
+    }
+
+    private Button CommandButton(string title, Func<Task> command)
+    {
+        Button button = Action(title, command);
+        button.Focusable = command != UndoAsync && command != RedoAsync;
+        commandRouter.Bind(button, command);
+        return button;
+    }
 
     private Button Action(string title, Func<Task> command)
     {
@@ -273,10 +325,23 @@ internal sealed partial class EditorWindow : Window
 
     private void WhenReady(Func<Task> action)
     {
-        if (!refreshing && !operationRunning && !closeRequested && !closing)
+        if (refreshing || !commandRouter.CanExecute(action, Ready, playing))
         {
-            _ = RunAsync(action);
+            return;
         }
+        if (HistoryEditor is { } editor && (action == UndoAsync || action == RedoAsync))
+        {
+            if (action == UndoAsync)
+            {
+                editor.Undo();
+            }
+            else
+            {
+                editor.Redo();
+            }
+            return;
+        }
+        _ = RunAsync(action);
     }
 
     private async Task RunAsync(Func<Task> action)
@@ -331,8 +396,13 @@ internal sealed partial class EditorWindow : Window
 
     private void RefreshToolbar()
     {
-        bool ready = !operationRunning && !closeRequested && !closing;
-        play.IsEnabled = ready && document is not null;
+        bool ready = Ready;
+        play.IsEnabled = commandRouter.CanExecute(PlayCommand, ready, playing);
+        navigation.IsEnabled = sitePicker.IsEnabled = objectPicker.IsEnabled = fields.IsEnabled = ready && !playing;
+        inspectorBody.IsEnabled = changesBody.IsEnabled = ready && !playing;
+        sceneEntries.IsEnabled = sceneSearch.IsEnabled = cutsceneView.IsEnabled = ready && !playing;
+        fieldTools.IsEnabled = ready && !playing;
+        viewport.IsHitTestVisible = ready;
         play.Content = playing ? T("■ Stop", "■ Стоп") : T("▶ Test", "▶ Тест");
         fieldTab.IsEnabled = ready && !playing;
         sceneTab.IsEnabled = ready && !playing && document is not null;
@@ -346,22 +416,17 @@ internal sealed partial class EditorWindow : Window
         modTitle.Text = mod is null ? (document?.IsDirty == true ? T("Draft *", "Черновик *") : "") : mod.Name + (document?.IsDirty == true ? " *" : "");
         EditorDocument[] dirty = UnsavedDocuments();
         unsavedFields.IsVisible = dirty.Length > 0;
-        unsavedFields.IsEnabled = ready && !playing;
         unsavedFields.Content = T($"Save all ({dirty.Length})", $"Сохранить всё ({dirty.Length})");
         ToolTip.SetTip(unsavedFields, string.Join(Environment.NewLine, dirty.Select(item => item.Field.Name)));
-        foreach (var (item, available) in menuAvailability)
-        {
-            item.IsEnabled = ready && available();
-        }
+        commandRouter.Refresh(ready, playing);
     }
 
     private void OnKey(object? sender, KeyEventArgs arguments)
     {
-        bool control = arguments.KeyModifiers.HasFlag(KeyModifiers.Control);
         bool shift = arguments.KeyModifiers.HasFlag(KeyModifiers.Shift);
-        if (arguments.Key == Key.F5)
+        if (commandRouter.Shortcut(arguments.Key, arguments.KeyModifiers) is { } command)
         {
-            WhenReady(shift ? StopPlayAsync : control ? RepeatPlayAsync : PlayAsync);
+            WhenReady(command);
             arguments.Handled = true;
         }
         else if (!playing && showingCode && arguments.Key == Key.F3 && arguments.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
@@ -374,16 +439,11 @@ internal sealed partial class EditorWindow : Window
             WhenReady(CloseSearchAsync);
             arguments.Handled = true;
         }
-        else if (arguments.Key == Key.F11)
-        {
-            WhenReady(ToggleFullScreen);
-            arguments.Handled = true;
-        }
         else if (arguments.Key == Key.Escape && viewport.CancelGesture())
         {
             arguments.Handled = true;
         }
-        else if (!playing && viewport.IsFocused && arguments.KeyModifiers == KeyModifiers.None && arguments.Key is Key.W or Key.E or Key.F)
+        else if (Ready && !playing && viewport.IsFocused && arguments.KeyModifiers == KeyModifiers.None && arguments.Key is Key.W or Key.E or Key.F)
         {
             if (arguments.Key == Key.F)
             {
@@ -394,24 +454,6 @@ internal sealed partial class EditorWindow : Window
                 SelectTool(arguments.Key == Key.W ? EditorViewportTool.Move : EditorViewportTool.Rotate);
             }
             arguments.Handled = true;
-        }
-        else if (!playing && control)
-        {
-            Func<Task>? action = arguments.Key switch
-            {
-                Key.S => shift ? SaveAllAsync : SaveCurrentAsync,
-                Key.O when assets is not null => OpenFieldPickerAsync,
-                Key.F when showingCode => ShowCodeSearchAsync,
-                Key.Enter when CanApplySource() => ApplySourceAsync,
-                Key.Z when arguments.Source is not TextBox => shift ? RedoAsync : UndoAsync,
-                Key.Y when arguments.Source is not TextBox => RedoAsync,
-                _ => null
-            };
-            if (action is not null)
-            {
-                WhenReady(action);
-                arguments.Handled = true;
-            }
         }
     }
 

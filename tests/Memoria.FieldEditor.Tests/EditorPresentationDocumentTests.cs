@@ -36,7 +36,7 @@ public sealed class EditorPresentationDocumentTests
         DirectoryInfo temp = Directory.CreateTempSubdirectory("memoria-field-decorations-");
         try
         {
-            EditorMod mod = EditorMod.Create(temp.FullName, "decorations-test", "Decorations Test");
+            EditorMod mod = EditorMod.Create(Path.Combine(temp.FullName, "mods"), "decorations-test", "Decorations Test");
             string path = Path.Combine(mod.Directory, "fields", "bg2f_22.json");
             byte[] baseline = """
                 {
@@ -59,10 +59,9 @@ public sealed class EditorPresentationDocumentTests
             Assert.Equal(2, draft.Backgrounds.Count);
             Assert.False(draft.Background(selected)!.Visible);
             Assert.True(draft.Background(selected with { Depth = 11 })!.Visible);
-            string staging = Path.Combine(temp.FullName, "stage");
-            draft.WriteToStage(staging);
+            EditorMod staging = Stage(draft, mod, temp);
             Assert.Equal(baseline, File.ReadAllBytes(path));
-            EditorPresentationDocument staged = new(142, "bg2f_22", new(staging, mod.Id, mod.Name));
+            EditorPresentationDocument staged = new(142, "bg2f_22", staging);
             Assert.False(staged.Background(selected)!.Visible);
             Assert.True(JsonNode.DeepEquals(before!["actors"], staged.Snapshot()!["actors"]));
             Assert.True(JsonNode.DeepEquals(before["movement"], staged.Snapshot()!["movement"]));
@@ -89,7 +88,7 @@ public sealed class EditorPresentationDocumentTests
         DirectoryInfo temp = Directory.CreateTempSubdirectory("memoria-field-presentation-");
         try
         {
-            EditorMod mod = EditorMod.Create(temp.FullName, "presentation-test", "Presentation Test");
+            EditorMod mod = EditorMod.Create(Path.Combine(temp.FullName, "mods"), "presentation-test", "Presentation Test");
             string path = Path.Combine(mod.Directory, "fields", "bgmon_6.json");
             byte[] baseline = """
                 {
@@ -112,10 +111,9 @@ public sealed class EditorPresentationDocumentTests
             Assert.False(draft.SetActor(5, selected));
             Assert.True(draft.IsDirty);
             JsonObject? edited = draft.Snapshot();
-            string staging = Path.Combine(temp.FullName, "stage");
-            draft.WriteToStage(staging);
-            string stagedFile = Path.Combine(staging, "fields", "bgmon_6.json");
-            EditorPresentationDocument staged = new(219, "bgmon_6", new(staging, mod.Id, mod.Name));
+            EditorMod staging = Stage(draft, mod, temp);
+            string stagedFile = Path.Combine(staging.Directory, "fields", "bgmon_6.json");
+            EditorPresentationDocument staged = new(219, "bgmon_6", staging);
             Assert.Equal(51, staged.Actor(5)!.BattleEnemyId);
             Assert.Equal(23f, staged.Actor(5)!.Direction);
             Assert.Equal(1, staged.Actor(5)!.When!.ModuleId);
@@ -127,11 +125,11 @@ public sealed class EditorPresentationDocumentTests
             }
             Assert.Equal(baseline, File.ReadAllBytes(path));
             Assert.True(draft.SetActor(5, null));
-            draft.WriteToStage(staging);
-            Assert.Null(new EditorPresentationDocument(219, "bgmon_6", new(staging, mod.Id, mod.Name)).Actor(5));
+            staging = Stage(draft, mod, temp);
+            Assert.Null(new EditorPresentationDocument(219, "bgmon_6", staging).Actor(5));
             draft.Restore(edited);
-            draft.WriteToStage(staging);
-            Assert.Equal(selected, new EditorPresentationDocument(219, "bgmon_6", new(staging, mod.Id, mod.Name)).Actor(5));
+            staging = Stage(draft, mod, temp);
+            Assert.Equal(selected, new EditorPresentationDocument(219, "bgmon_6", staging).Actor(5));
             draft.Restore(before);
             Assert.False(draft.IsDirty);
             Assert.True(File.Exists(stagedFile));
@@ -152,17 +150,15 @@ public sealed class EditorPresentationDocumentTests
         DirectoryInfo temp = Directory.CreateTempSubdirectory("memoria-field-presentation-delete-");
         try
         {
-            EditorMod mod = EditorMod.Create(temp.FullName, "presentation-test", "Presentation Test");
+            EditorMod mod = EditorMod.Create(Path.Combine(temp.FullName, "mods"), "presentation-test", "Presentation Test");
             EditorPresentationDocument draft = new(226, "bgroad_3", mod);
             FieldActorPatch actor = new() { ObjectId = 11, Model = new() { FieldId = 226, ModelId = 1 } };
             Assert.True(draft.SetActor(actor.ObjectId, actor));
             Commit(draft, mod);
             string sourceFile = Path.Combine(mod.Directory, "fields", "bgroad_3.json");
-            string stage = Path.Combine(temp.FullName, "stage");
-            string stagedFile = Path.Combine(stage, "fields", "bgroad_3.json");
-            EditorFile.Write(stagedFile, File.ReadAllBytes(sourceFile), overwrite: false);
             Assert.True(draft.SetActor(actor.ObjectId, null));
-            draft.WriteToStage(stage);
+            EditorMod stage = Stage(draft, mod, temp);
+            string stagedFile = Path.Combine(stage.Directory, "fields", "bgroad_3.json");
             Assert.False(File.Exists(stagedFile));
             Assert.True(File.Exists(sourceFile));
             EditorFileUpdate pending = Assert.IsType<EditorFileUpdate>(draft.PrepareSave(mod));
@@ -175,6 +171,15 @@ public sealed class EditorPresentationDocumentTests
         {
             temp.Delete(recursive: true);
         }
+    }
+
+    private static EditorMod Stage(EditorPresentationDocument draft, EditorMod mod, DirectoryInfo temp)
+    {
+        return mod.CopyTo(Path.Combine(temp.FullName, Guid.NewGuid().ToString("N")), staged =>
+        {
+            EditorFileUpdate update = Assert.IsType<EditorFileUpdate>(draft.PrepareSave(staged));
+            EditorFile.Commit(staged, update);
+        });
     }
 
     private static void Commit(EditorPresentationDocument draft, EditorMod mod)

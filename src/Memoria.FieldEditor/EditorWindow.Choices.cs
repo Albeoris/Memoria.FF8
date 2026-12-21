@@ -29,7 +29,7 @@ internal sealed partial class EditorWindow
             {
                 controls.Children.Add(Copy(existing.Reply));
             }
-            foreach (string phrase in BranchTitles(selected, existing.Actions))
+            foreach (string phrase in BranchTitles(selected, EditorSceneSyntax.Read(existing.Actions)))
             {
                 controls.Children.Add(Copy(phrase));
             }
@@ -49,7 +49,7 @@ internal sealed partial class EditorWindow
             ending.SelectionChanged += (_, _) => transfer.IsVisible = ending.SelectedIndex == (int)EditorChoiceEnding.Transfer;
             body.TextChanged += (_, _) =>
             {
-                if (EditorChoicePath.Lines(body.Text ?? "").LastOrDefault() is ["transfer", ..])
+                if (EditorSceneSyntax.TryRead(body.Text ?? "")?.Commands.LastOrDefault()?.Words is ["transfer", ..])
                 {
                     ending.SelectedIndex = (int)EditorChoiceEnding.Transfer;
                 }

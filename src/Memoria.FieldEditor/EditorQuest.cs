@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Runtime;
 
@@ -6,54 +5,10 @@ namespace Memoria.FieldEditor;
 
 internal sealed record EditorVariableReference(string Field, string Location, bool Write);
 
-internal sealed record EditorQuest(FieldScriptPatch Patch, IReadOnlyList<FieldActorPatch> Presentation)
+internal sealed class EditorQuest(FieldScriptPatch patch, IReadOnlyList<FieldActorPatch> presentation)
 {
-    public static IEnumerable<EditorQuest> ReadPackage(EditorMod? package, IEnumerable<EditorDocument> drafts)
-    {
-        HashSet<string> opened = new(StringComparer.OrdinalIgnoreCase);
-        foreach (EditorDocument draft in drafts)
-        {
-            if (opened.Add(draft.Field.Name))
-            {
-                yield return new(draft.Patch, draft.Presentation.Actors);
-            }
-        }
-        if (package is null)
-        {
-            yield break;
-        }
-        foreach (string file in UnopenedFiles("field-scripts"))
-        {
-            using FileStream stream = File.OpenRead(file);
-            FieldScriptPatch patch = JsonSerializer.Deserialize<FieldScriptPatch>(stream, FieldScriptMods.JsonOptions) ?? throw new InvalidDataException($"Empty field script: {file}");
-            yield return new(patch, new EditorPresentationDocument(patch.FieldId, patch.FieldName, package).Actors);
-        }
-        // A world variable can also drive an appearance on a field without a script contribution.
-        foreach (string file in UnopenedFiles("fields"))
-        {
-            using FileStream stream = File.OpenRead(file);
-            FieldScenePatch scene = JsonSerializer.Deserialize<FieldScenePatch>(stream, FieldScriptMods.JsonOptions) ?? throw new InvalidDataException($"Empty field presentation: {file}");
-            yield return new(new() { SchemaVersion = 1, FieldId = scene.FieldId, FieldName = scene.FieldName }, scene.Actors);
-        }
-
-        IEnumerable<string> UnopenedFiles(string directory)
-        {
-            string root = Path.Combine(package.Directory, directory);
-            if (!Directory.Exists(root))
-            {
-                yield break;
-            }
-            EditorFile.RequireRegularDirectory(root);
-            foreach (string file in Directory.EnumerateFiles(root, "*.json").Order(StringComparer.Ordinal))
-            {
-                if (opened.Add(Path.GetFileNameWithoutExtension(file)))
-                {
-                    EditorFile.RequireRegularFile(file);
-                    yield return file;
-                }
-            }
-        }
-    }
+    public FieldScriptPatch Patch { get; } = patch;
+    private readonly Dictionary<FieldScriptVariableRef, List<EditorVariableReference>> references = IndexReferences(patch, presentation);
 
     public static (string Field, FieldScriptVariableDeclaration Variable)[] WorldDeclarations(IEnumerable<EditorQuest> package, string name)
     {
@@ -63,61 +18,76 @@ internal sealed record EditorQuest(FieldScriptPatch Patch, IReadOnlyList<FieldAc
                 select (field.Patch.FieldName, variable)).ToArray();
     }
 
-    public IEnumerable<EditorVariableReference> References(FieldScriptVariableDeclaration declaration)
+    public IReadOnlyList<EditorVariableReference> References(FieldScriptVariableDeclaration declaration)
     {
-        FieldScriptVariableRef variable = new(declaration.Scope, declaration.Name);
-        foreach (FieldScriptEdit edit in Patch.Edits)
+        return references.TryGetValue(new(declaration.Scope, declaration.Name), out var sites) ? sites : [];
+    }
+
+    private static Dictionary<FieldScriptVariableRef, List<EditorVariableReference>> IndexReferences(FieldScriptPatch patch, IReadOnlyList<FieldActorPatch> presentation)
+    {
+        Dictionary<FieldScriptVariableRef, List<EditorVariableReference>> result = [];
+        foreach (FieldScriptEdit edit in patch.Edits)
         {
-            foreach (EditorVariableReference item in EditReferences(edit, ""))
-            {
-                yield return item;
-            }
+            EditReferences(edit, "");
         }
-        for (int i = 0; i < Patch.Variants.Count; i++)
+        for (int i = 0; i < patch.Variants.Count; i++)
         {
-            FieldScriptVariant variant = Patch.Variants[i];
+            FieldScriptVariant variant = patch.Variants[i];
             foreach (FieldScriptEdit edit in variant.Edits)
             {
-                foreach (EditorVariableReference item in EditReferences(edit, $"v{i + 1} {string.Join("/", variant.Languages)} · "))
-                {
-                    yield return item;
-                }
+                EditReferences(edit, $"v{i + 1} {string.Join("/", variant.Languages)} · ");
             }
         }
-        foreach (FieldScriptActor actor in Patch.Actors)
+        foreach (FieldScriptActor actor in patch.Actors)
         {
-            if (declaration.Scope == FieldScriptVariableScope.Global && actor.Visibility?.Variable == variable.Name)
+            if (actor.Visibility?.Variable is { } name)
             {
-                yield return new(Patch.FieldName, $"{actor.Name} · visibility", false);
+                Add(new(FieldScriptVariableScope.Global, name), $"{actor.Name} · visibility", false);
             }
             foreach (var handler in actor.Handlers)
             {
-                foreach (EditorVariableReference item in Actions(handler.Actions, $"{actor.Name}.{handler.Name}"))
+                Actions(handler.Actions, handler.AuthoringSource, $"{actor.Name}.{handler.Name}");
+            }
+        }
+        foreach (FieldActorPatch actor in presentation)
+        {
+            if (actor.WhenVariable is { } condition)
+            {
+                Add(new(FieldScriptVariableScope.Global, condition.Name), $"#{actor.ObjectId} · presentation", false);
+            }
+        }
+        return result;
+
+        void Add(FieldScriptVariableRef variable, string location, bool write)
+        {
+            if (!result.TryGetValue(variable, out var sites))
+            {
+                result.Add(variable, sites = []);
+            }
+            sites.Add(new(patch.FieldName, location, write));
+        }
+
+        void EditReferences(FieldScriptEdit edit, string version)
+        {
+            Actions(edit.Actions, edit.AuthoringSource, $"{version}{edit.Title} #{edit.ScriptPointer} @{edit.Operation}");
+        }
+
+        void Actions(IReadOnlyList<FieldScriptAction> actions, string? authoringSource, string owner)
+        {
+            if (!actions.Any(action => action.Read is not null || action.Write is not null))
+            {
+                return;
+            }
+            EditorSceneSyntax syntax = EditorSceneSyntax.ForActions(actions, authoringSource);
+            foreach (var (command, action) in syntax.LocatedActions())
+            {
+                if (action.Read is { } read)
                 {
-                    yield return item;
+                    Add(read, $"{owner} · {command.Line + 1}", false);
                 }
-            }
-        }
-        if (declaration.Scope == FieldScriptVariableScope.Global)
-        {
-            foreach (FieldActorPatch actor in Presentation.Where(item => item.WhenVariable?.Name == variable.Name))
-            {
-                yield return new(Patch.FieldName, $"#{actor.ObjectId} · presentation", false);
-            }
-        }
-
-        IEnumerable<EditorVariableReference> EditReferences(FieldScriptEdit edit, string version)
-        {
-            return Actions(edit.Actions, $"{version}{edit.Title} #{edit.ScriptPointer} @{edit.Operation}");
-        }
-
-        IEnumerable<EditorVariableReference> Actions(IReadOnlyList<FieldScriptAction> actions, string owner)
-        {
-            for (int i = 0; i < actions.Count; i++)
-            {
-                if (actions[i].Read == variable || actions[i].Write == variable)
+                if (action.Write is { } write)
                 {
-                    yield return new(Patch.FieldName, $"{owner} · {i + 1}", actions[i].Write == variable);
+                    Add(write, $"{owner} · {command.Line + 1}", true);
                 }
             }
         }

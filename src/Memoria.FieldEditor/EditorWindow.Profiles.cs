@@ -14,6 +14,24 @@ internal sealed partial class EditorWindow
 
     private EditorTestProfile? ActiveProfile { get; set; }
 
+    private string? profileLoadError;
+    private bool CanEditProfiles => profileLoadError is null;
+
+    private void LoadProfiles()
+    {
+        try
+        {
+            profiles = profileStore.Load();
+            profileLoadError = null;
+        }
+        catch (InvalidDataException exception)
+        {
+            profiles = [];
+            profileLoadError = T("Test profile editing is disabled. Repair the file and reopen the editor. ", "Изменение тестовых профилей отключено. Исправьте файл и откройте редактор заново. ") + exception.Message;
+        }
+        RefreshProfiles();
+    }
+
     private void RefreshProfiles(Guid? selected = null)
     {
         EditorTestProfile[] known = [new(Guid.Empty, T("Default field entry", "Обычный вход в поле")), .. profiles];
@@ -43,10 +61,14 @@ internal sealed partial class EditorWindow
             languageMenu.Items.Add(option);
         }
         testProfilesMenu.Items.Add(languageMenu);
-        MenuItem profilesAction = new() { Header = T("Manage profiles…", "Управление профилями…") };
+        MenuItem profilesAction = new() { Header = T("Manage profiles…", "Управление профилями…"), IsEnabled = CanEditProfiles };
         profilesAction.Click += (_, _) => WhenReady(ProfileMenuAsync);
         testProfilesMenu.Items.Add(profilesAction);
-        ToolTip.SetTip(testOptions, ActiveProfile?.Name ?? known[0].Name);
+        ToolTip.SetTip(testOptions, profileLoadError ?? ActiveProfile?.Name ?? known[0].Name);
+        if (profileLoadError is not null)
+        {
+            ReportError(profileLoadError);
+        }
     }
 
     private async Task SelectProfileAsync(EditorTestProfile profile)
@@ -65,6 +87,11 @@ internal sealed partial class EditorWindow
 
     private async Task ProfileMenuAsync()
     {
+        if (profileLoadError is not null)
+        {
+            ReportError(profileLoadError);
+            return;
+        }
         EditorTestProfile? current = ActiveProfile;
         ComboBox action = new() { ItemsSource = current is null ? new[] { T("New profile", "Новый профиль") } : new[] { T("New profile", "Новый профиль"), T("Edit selected profile", "Изменить текущий профиль"), T("Clone selected profile", "Копировать текущий профиль") }, SelectedIndex = 0 };
         if (!await EditorDialogs.FormAsync(this, text, T("Test profiles", "Тестовые профили"), EditorDialogs.FormColumn(action), () => true))
@@ -82,6 +109,11 @@ internal sealed partial class EditorWindow
 
     private async Task<EditorTestProfile?> EditProfileAsync(EditorTestProfile? existing, bool clone = false, IReadOnlyList<EditorDependency>? dependencies = null)
     {
+        if (profileLoadError is not null)
+        {
+            ReportError(profileLoadError);
+            return null;
+        }
         FieldEditorTestState? initial = existing?.State;
         TextBox name = new() { Text = existing is null ? "" : clone ? existing.Name + T(" copy", " — копия") : existing.Name };
         string? snapshotPath = existing?.SnapshotPath;
@@ -160,22 +192,16 @@ internal sealed partial class EditorWindow
                     throw new ArgumentException(T("Choose fresh field entry to change the starting conditions of a saved world.", "Выберите вход в поле заново, чтобы изменить начальные условия сохранённого мира."));
                 }
                 result = new(existing is null || clone ? Guid.NewGuid() : existing.Id, label, targetField, file, edited ? state : null, fresh.IsChecked == true);
+                profiles = profileStore.Save(result, clone ? null : existing);
                 return true;
             }
-            catch (Exception exception) when (exception is ArgumentException or IOException or FormatException or OverflowException)
+            catch (Exception exception) when (exception is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or FormatException or OverflowException)
             {
                 error.Text = exception.Message;
                 return false;
             }
         });
-        if (!accepted || result is null)
-        {
-            return null;
-        }
-        EditorTestProfile[] updated = profiles.Where(profile => profile.Id != result.Id).Append(result).OrderBy(profile => profile.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
-        profileStore.Save(updated);
-        profiles = updated;
-        return result;
+        return accepted ? result : null;
 
         string StartingSaveLabel() => selectedSave is { } save ? DescribeSave(save) : snapshotPath is null ? T("No starting save", "Без начального сохранения") : Path.GetFileName(snapshotPath);
 

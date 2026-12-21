@@ -12,10 +12,10 @@ public sealed class EditorQuestionTests
         Assert.Equal("Will you come?{Line}Help{Line}Decline{Line}Ask why", question.Message);
         string source = question.Compose();
         Assert.StartsWith("ask request 1 3 3 2", source, StringComparison.Ordinal);
-        string[][] lines = EditorChoicePath.Lines(source);
-        Assert.Equal(["wait 5", "wait 5", "say yes"], Actions(lines, 0));
-        Assert.Equal(["say no"], Actions(lines, 1));
-        Assert.Equal(["say explain"], Actions(lines, 2));
+        EditorSceneSyntax syntax = EditorSceneSyntax.Read(source);
+        Assert.Equal(["wait 5", "wait 5", "say yes"], Actions(syntax, 0));
+        Assert.Equal(["say no"], Actions(syntax, 1));
+        Assert.Equal(["say explain"], Actions(syntax, 2));
         IReadOnlyList<FieldScriptAction> actions = EditorSceneActions.Parse(source);
         Assert.Equal(new int?[] { 1, 3, 3, 2 }, actions.Skip(2).Take(4).Select(action => action.Parameter));
         Assert.Equal("AASK", actions[8].Opcode);
@@ -50,7 +50,7 @@ public sealed class EditorQuestionTests
     [Fact]
     public void InvitationExampleReturnsZeroForHelpAndOneForDeclineOrCancel()
     {
-        string[][] lines = EditorChoicePath.Lines("""
+        EditorSceneSyntax syntax = EditorSceneSyntax.Read("""
             say invitation
             ask question 1 2 1 2
             if-result eq 0 decline
@@ -62,14 +62,14 @@ public sealed class EditorQuestionTests
             set global rescueStage 1
             label endChoice
             """);
-        Assert.Equal(["say invitation", "say agree", "set global rescueStage 2"], Actions(lines, 0));
-        Assert.Equal(["say invitation", "say refuse", "set global rescueStage 1"], Actions(lines, 1));
+        Assert.Equal(["say invitation", "say agree", "set global rescueStage 2"], Actions(syntax, 0));
+        Assert.Equal(["say invitation", "say refuse", "set global rescueStage 1"], Actions(syntax, 1));
     }
 
     [Fact]
     public void TracesMultipleComparisonsAndDoesNotAssumeGameStateOrAResultAfterAnotherOperation()
     {
-        string[][] lines = EditorChoicePath.Lines("""
+        EditorSceneSyntax syntax = EditorSceneSyntax.Read("""
             ask query 2 4 2 3
             if-result lt 2 last
             if-result ne 1 middle
@@ -95,10 +95,10 @@ public sealed class EditorQuestionTests
             say full
             label end
             """);
-        Assert.Equal(["say first", "say ready", "say busy", "say reward", "say full"], Actions(lines, 0));
-        Assert.Equal(["say middle", "say ready", "say busy", "say reward", "say full"], Actions(lines, 1));
-        Assert.Equal(["say third", "say ready", "say busy", "say reward", "say full"], Actions(lines, 2));
-        EditorChoicePath path = EditorChoicePath.Trace(lines, 0, 1);
+        Assert.Equal(["say first", "say ready", "say busy", "say reward", "say full"], Actions(syntax, 0));
+        Assert.Equal(["say middle", "say ready", "say busy", "say reward", "say full"], Actions(syntax, 1));
+        Assert.Equal(["say third", "say ready", "say busy", "say reward", "say full"], Actions(syntax, 2));
+        EditorChoicePath path = EditorChoicePath.Trace(syntax, 0, 1);
         Assert.Equal([1, 2], path.Decisions.Order());
         Assert.Equal([11, 18], path.Uncertain.Order());
     }
@@ -129,6 +129,14 @@ public sealed class EditorQuestionTests
             Assert.Equal(0, linked[stock - 2].Parameter);
             Assert.Equal(0, linked[stock - 1].Parameter);
             Assert.Equal("PSHI_L", linked[stock].Opcode);
+            FieldScriptEdit edit = Assert.Single(reopened.ActiveEdits);
+            string decorated = edit.AuthoringSource!.Replace("text ", "# header\n text \t", StringComparison.Ordinal)
+                .Replace("label ", "# final label\n  label  ", StringComparison.Ordinal)
+                .ReplaceLineEndings("\r\n");
+            reopened.SetEpisode(choice.Owner, edit.Operation, edit.Expect.Count, edit.Title!, edit.Actions, edit, decorated);
+            Assert.Equal("wait 2\r\nwait 2", reopened.ExtendedChoice(choice)?.Actions);
+            reopened.ExtendChoice(choice, "Continue", "", "wait 2\nwait 3", EditorChoiceEnding.ContinueOriginal);
+            Assert.Equal(decorated.Replace("wait 2\r\nwait 2", "wait 2\r\nwait 3", StringComparison.Ordinal), Assert.Single(reopened.ActiveEdits).AuthoringSource);
             Assert.Throws<InvalidDataException>(() => reopened.ExtendChoice(choice, "Transfer", "", "wait 1", EditorChoiceEnding.Transfer));
             const string transfer = "transfer 219 98 -197 -1445 0 64";
             Assert.Throws<InvalidDataException>(() => reopened.ExtendChoice(choice, "Transfer", "", transfer + "\nwait 4", EditorChoiceEnding.FinishConversation));
@@ -150,10 +158,10 @@ public sealed class EditorQuestionTests
         }
     }
 
-    private static string[] Actions(string[][] lines, int result)
+    private static string[] Actions(EditorSceneSyntax syntax, int result)
     {
-        int question = Array.FindIndex(lines, words => words[0] == "ask");
-        EditorChoicePath path = EditorChoicePath.Trace(lines, question, result);
-        return lines.Where((words, index) => path.Visible.Contains(index) && words[0] is "wait" or "say" or "set").Select(words => string.Join(" ", words)).ToArray();
+        int question = Array.FindIndex(syntax.Commands, command => command.Words[0] == "ask");
+        EditorChoicePath path = EditorChoicePath.Trace(syntax, question, result);
+        return syntax.Commands.Where((command, index) => path.Visible.Contains(index) && command.Words[0] is "wait" or "say" or "set").Select(command => string.Join(" ", command.Words)).ToArray();
     }
 }

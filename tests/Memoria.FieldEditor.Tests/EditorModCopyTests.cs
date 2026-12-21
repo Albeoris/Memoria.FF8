@@ -40,7 +40,7 @@ public sealed partial class EditorAuthoredRescueTests
             EditorMod original = current.Mod!;
             string root = Path.Combine(Directory.GetParent(original.Directory)!.FullName, "copy");
             EditorDocument other = SeedSharedVariable(window, current);
-            Member<Dictionary<int, EditorDocument>>(window, "documents")!.Add(other.Field.Id, other);
+            window.Project.Track(other);
             other.Declare(new("copyLocal", FieldScriptVariableScope.Field, 3));
             await Invoke(window, "OpenCodeAsync", [current.Field.Handlers[60], 549, null]);
             TextBox source = Member<TextBox>(window, "sourceEditor")!;
@@ -56,7 +56,7 @@ public sealed partial class EditorAuthoredRescueTests
                 drafts.IsChecked = include;
                 return Task.CompletedTask;
             }, token);
-            EditorMod copy = Member<EditorMod>(window, "mod")!;
+            EditorMod copy = window.Project.Package!;
             Assert.Equal(original.CopyDestination(root), copy.Directory);
             Assert.Same(copy, current.Mod);
             Assert.Same(copy, other.Mod);
@@ -83,7 +83,7 @@ public sealed partial class EditorAuthoredRescueTests
             EditorMod original = current.Mod!;
             string root = Path.Combine(Directory.GetParent(original.Directory)!.FullName, "copy");
             EditorDocument other = SeedSharedVariable(window, current);
-            Member<Dictionary<int, EditorDocument>>(window, "documents")!.Add(other.Field.Id, other);
+            window.Project.Track(other);
             current.Declare(new("copyLocal", FieldScriptVariableScope.Field, 3));
             await Invoke(window, "OpenCodeAsync", [current.Field.Handlers[60], 549, null]);
             TextBox source = Member<TextBox>(window, "sourceEditor")!;
@@ -91,7 +91,7 @@ public sealed partial class EditorAuthoredRescueTests
             Exception? failure = await Record.ExceptionAsync(CopyDrafts);
             Assert.True(failure is InvalidDataException or ArgumentException or FormatException);
             Assert.EndsWith("BAD_CODE", Member<string>(window, "pendingSource"), StringComparison.Ordinal);
-            Assert.Same(original, Member<EditorMod>(window, "mod"));
+            Assert.Same(original, window.Project.Package);
             Assert.False(Directory.Exists(original.CopyDestination(root)));
             await Invoke(window, "RestoreSourceAsync", []);
             File.AppendAllText(original.DocumentPath(other.Field.Name), " ");

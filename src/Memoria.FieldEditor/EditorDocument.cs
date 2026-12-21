@@ -16,6 +16,7 @@ internal sealed partial class EditorDocument
 {
     private IReadOnlyList<FieldScriptVariableDeclaration> savedVariables;
     private byte[] saved;
+    private bool? scriptDirty;
     private string? loadedRevision;
 
     public EditorDocument(EditorField field, EditorMod? mod)
@@ -40,16 +41,29 @@ internal sealed partial class EditorDocument
             Patch = new() { SchemaVersion = 1, FieldId = field.Id, FieldName = field.Name, BaseProgramSha256 = field.Hash, Languages = [field.Language] };
         }
         saved = Serialize(Patch);
+        scriptDirty = false;
         savedVariables = Patch.Variables;
     }
 
     public EditorField Field { get; }
     public EditorMod? Mod { get; private set; }
-    public FieldScriptPatch Patch { get; private set; }
+    public FieldScriptPatch Patch
+    {
+        get;
+        private set
+        {
+            field = value;
+            scriptDirty = null;
+            Revision++;
+        }
+    }
+
+    public long Revision { get; private set; }
+    public (long Script, long Presentation) Version => (Revision, Presentation.Revision);
     public EditorPresentationDocument Presentation { get; }
     public bool CanUndo => CanMove(undo, true);
     public bool CanRedo => CanMove(redo, false);
-    public bool IsDirty => Presentation.IsDirty || !saved.AsSpan().SequenceEqual(Serialize(Patch));
+    public bool IsDirty => Presentation.IsDirty || (scriptDirty ??= !saved.AsSpan().SequenceEqual(Serialize(Patch)));
     public bool HasPayload => HasContent(Patch);
     public IReadOnlyList<FieldScriptEdit> ActiveEdits => ActiveVariant is { } variant ? Patch.Variants[variant].Edits : Patch.Variants.Count == 0 && MatchesBase(Patch) ? Patch.Edits : [];
 
@@ -407,23 +421,12 @@ internal sealed partial class EditorDocument
 
     public static (EditorMod Copy, int SavedFields) CopyPackage(EditorMod source, string modsRoot, IReadOnlyList<EditorDocument> open, bool includeDrafts)
     {
-        CheckPackage(source, open);
-        EditorDocument[] drafts = includeDrafts ? open.Where(field => field.IsDirty).ToArray() : [];
-        Action? accept = null;
-        EditorMod copy = source.CopyTo(modsRoot, staged =>
-        {
-            foreach (EditorDocument field in open)
-            {
-                field.CheckSource(staged);
-            }
-            accept = WriteFields(staged, drafts);
-        });
-        accept?.Invoke();
+        (EditorMod copy, int savedFields) = EditorPackageSnapshot.Copy(source, modsRoot, open, includeDrafts);
         foreach (EditorDocument field in open)
         {
             field.Mod = copy;
         }
-        return (copy, drafts.Length);
+        return (copy, savedFields);
     }
 
     public EditorDocument MergeInto(EditorMod target)
@@ -524,67 +527,37 @@ internal sealed partial class EditorDocument
             return;
         }
         EditorMod target = fields[0].Mod ?? throw new InvalidOperationException("Select a mod package before saving the field.");
-        CheckPackage(target, fields);
-        Action? accept = WriteFields(target, fields);
-        accept?.Invoke();
+        EditorPackageSnapshot.Save(target, fields);
     }
 
-    private static void CheckPackage(EditorMod target, IReadOnlyList<EditorDocument> fields)
-    {
-        if (fields.Any(field => field.Mod != target) || fields.Select(field => field.Field.Id).Distinct().Count() != fields.Count)
-        {
-            throw new InvalidOperationException("Save distinct fields of one package together.");
-        }
-    }
+    internal EditorFieldRevision SourceRevision => new(Field.Name, loadedRevision, Presentation.LoadedRevision);
 
-    private void CheckSource(EditorMod target)
+    internal Action? PrepareSave(EditorMod target, List<EditorFileUpdate> updates, bool compileAll)
     {
-        if (!StringComparer.Ordinal.Equals(loadedRevision, EditorFile.ReadRevision(target.DocumentPath(Field.Name))))
-        {
-            throw new IOException($"The field script {Field.Name} changed on disk. Reopen the package before saving.");
-        }
-        Presentation.CheckSource(target);
-    }
-
-    private static Action? WriteFields(EditorMod target, IReadOnlyList<EditorDocument> fields)
-    {
-        List<EditorFileUpdate> updates = [];
         Action? accept = null;
-        foreach (EditorDocument field in fields)
+        byte[] content = Payload();
+        bool changed = !saved.AsSpan().SequenceEqual(content);
+        if ((changed || compileAll) && HasPayload)
         {
-            byte[] content = field.Payload();
-            if (!field.saved.AsSpan().SequenceEqual(content))
-            {
-                if (field.HasPayload)
-                {
-                    _ = field.Compile();
-                }
-                EditorFileUpdate script = new(target.DocumentPath(field.Field.Name), field.loadedRevision, field.HasPayload ? content : null);
-                updates.Add(script);
-                accept += () =>
-                {
-                    field.loadedRevision = EditorFile.Revision(script.Content);
-                    field.saved = content;
-                    field.savedVariables = field.Patch.Variables;
-                };
-            }
-            if (field.Presentation.PrepareSave(target) is { } presentation)
-            {
-                updates.Add(presentation);
-                accept += () => field.Presentation.AcceptSave(presentation);
-            }
+            _ = Compile();
         }
-        if (updates.Count == 0)
+        if (changed)
         {
-            return null;
-        }
-        EditorFile.Commit(target, updates, () =>
-        {
-            foreach (EditorDocument field in fields)
+            EditorFileUpdate script = new(target.DocumentPath(Field.Name), loadedRevision, HasPayload ? content : null);
+            updates.Add(script);
+            accept += () =>
             {
-                field.CheckSource(target);
-            }
-        });
+                loadedRevision = EditorFile.Revision(script.Content);
+                saved = content;
+                scriptDirty = false;
+                savedVariables = Patch.Variables;
+            };
+        }
+        if (Presentation.PrepareSave(target) is { } presentation)
+        {
+            updates.Add(presentation);
+            accept += () => Presentation.AcceptSave(presentation);
+        }
         return accept;
     }
 

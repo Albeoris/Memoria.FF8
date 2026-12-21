@@ -141,7 +141,7 @@ internal sealed partial class EditorWindow
         TextBox key = new() { Name = "RewardFlag", Text = $"card{card.SelectedIndex}Received" };
         bool useSuggestion = true;
         key.TextChanging += (_, _) => useSuggestion = false;
-        EditorQuest[] package = VariableDocuments(selected);
+        EditorQuest[] package = await VariableDocumentsAsync(selected);
         TextBlock preview = Copy("", Accent);
         preview.Name = "RewardFlagPreview";
         CheckBox confirm = new() { Name = "ConfirmRewardFlag", Content = T("Reuse this world variable for the reward", "Использовать эту переменную мира для награды") };
@@ -223,7 +223,7 @@ internal sealed partial class EditorWindow
                     throw new ArgumentException(T("Supply a valid world flag name.", "Укажите допустимое имя переменной мира."));
                 }
                 // Nested action forms can declare variables while the reward form is open.
-                package = VariableDocuments(selected);
+                package = Project.Quests.WithDrafts(documents.Values.Prepend(selected));
                 var review = ReviewFlag();
                 if (review.Nonzero)
                 {

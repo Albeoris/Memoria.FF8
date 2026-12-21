@@ -30,13 +30,13 @@ public sealed partial class EditorAuthoredRescueTests
                 await Until(() => !Member<bool>(window, "operationRunning"), token, command);
                 if (command != "Discard text")
                 {
-                    Assert.Same(current, Member<EditorDocument>(window, "document"));
+                    Assert.Same(current, window.Project.Current);
                     Assert.EndsWith("BAD_CODE", source.Text, StringComparison.Ordinal);
                     Assert.Contains(profiles.Items.OfType<MenuItem>(), item => Equals(item.Header, "✓ Corridor"));
                     Assert.Equal(first.Name, ToolTip.GetTip(Member<Button>(window, "testOptions")!));
                 }
             }
-            Assert.Equal(219, Member<EditorDocument>(window, "document")!.Field.Id);
+            Assert.Equal(219, window.Project.Current!.Field.Id);
             Assert.Contains(profiles.Items.OfType<MenuItem>(), item => Equals(item.Header, "✓ Clearing"));
             Assert.Equal(next.Name, ToolTip.GetTip(Member<Button>(window, "testOptions")!));
         });
@@ -48,13 +48,13 @@ public sealed partial class EditorAuthoredRescueTests
         await QuestDialogSession(false, async (window, current, token) =>
         {
             EditorDocument other = SeedSharedVariable(window, current);
-            Member<Dictionary<int, EditorDocument>>(window, "documents")!.Add(other.Field.Id, other);
+            window.Project.Track(other);
             current.DeclareShared(WorldStage(current) with { Initial = 4 }, [other]);
             other.Declare(new("local", FieldScriptVariableScope.Field));
             await Invoke(window, "DraftChangedAsync", []);
             Assert.False(current.CanUndo);
             await Request("Undo", other, "Cancel");
-            Assert.Same(current, Member<EditorDocument>(window, "document"));
+            Assert.Same(current, window.Project.Current);
             await Request("Undo", other, "Open field");
             Assert.Equal(4, WorldStage(current).Initial);
             await Invoke(window, "UndoAsync", []);
@@ -79,7 +79,7 @@ public sealed partial class EditorAuthoredRescueTests
                 await Until(() => !Member<bool>(window, "operationRunning"), token, "history navigation");
                 if (choice == "Open field")
                 {
-                    Assert.Same(expected, Member<EditorDocument>(window, "document"));
+                    Assert.Same(expected, window.Project.Current);
                 }
             }
         });

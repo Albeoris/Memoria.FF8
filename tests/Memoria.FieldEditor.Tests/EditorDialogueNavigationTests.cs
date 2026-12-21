@@ -49,6 +49,11 @@ public sealed partial class EditorAuthoredRescueTests
             ListBox keys = ControlIn<ListBox>(bank, "DialogueKeys");
             await Until(() => keys.SelectedIndex == 1, token, "filter by shared translation");
             keys.SelectedIndex = 2;
+            ControlIn<TextBox>(bank, "DialogueSearch").Text = "another";
+            await Until(() => keys.Items.Count == 2, token, "filter out chosen key");
+            Assert.Null(keys.SelectedItem);
+            ControlIn<TextBox>(bank, "DialogueSearch").Text = "Shared";
+            await Until(() => keys.SelectedIndex == 2, token, "restore chosen key");
             ClickQuestButton(bank, "OK");
             Window translations = await Modal("Dialogue translations");
             TextBox greeting = ControlIn<TextBox>(translations, "Dialogue_en");

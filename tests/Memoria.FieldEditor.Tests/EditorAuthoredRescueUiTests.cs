@@ -54,7 +54,7 @@ public sealed partial class EditorAuthoredRescueTests
                                     return Task.CompletedTask;
                                 }, deadline.Token);
                             }
-                            EditorDocument current = Member<EditorDocument>(window, "document")!;
+                            EditorDocument current = window.Project.Current!;
                             Trace($"authoring field {current.Field.Id}/{current.Field.Language}");
                             EditorDocument example = new(current.Field, null);
                             if (id == 226)
@@ -114,7 +114,7 @@ public sealed partial class EditorAuthoredRescueTests
                     await SelectFieldFromMenu(window, 226, deadline.Token);
                     await Dialog(window, "ChooseAlternateResourcesAsync", [], _ => Task.CompletedTask, deadline.Token);
                     EditorMod npcMod = await NewModFromMenu(window, "workshop-monitor", "Workshop monitor", deadline.Token);
-                    EditorDocument npcDocument = Member<EditorDocument>(window, "document")!;
+                    EditorDocument npcDocument = window.Project.Current!;
                     Assert.Equal(226, npcDocument.Field.Id);
                     await Dialog(window, "CreateNpcAsync", [new FieldEditorPick(null, 186, new(1234, 76, -242))], form =>
                     {
@@ -186,7 +186,7 @@ public sealed partial class EditorAuthoredRescueTests
                 try
                 {
                     await Until(() => !Member<bool>(window, "operationRunning"), deadline.Token, "editor loaded");
-                    Field("mod").SetValue(window, mod);
+                    window.Project.Open(mod);
                     typeof(EditorWindow).GetMethod("RefreshToolbar", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(window, []);
                     await DescribeRescueFromMenu(window, mod, deadline.Token);
                     return null;
@@ -231,14 +231,14 @@ public sealed partial class EditorAuthoredRescueTests
                 {
                     await Until(() => Member<object>(window, "assets") is not null && !Member<bool>(window, "operationRunning"), deadline.Token, "installed field catalog");
                     Trace("reopen: loaded catalog");
-                    Field("mod").SetValue(window, mod);
+                    window.Project.Open(mod);
                     await SelectFieldFromMenu(window, 226, deadline.Token);
                     Trace("reopen: selected corridor");
                     Button workspace = Assert.Single(window.GetLogicalDescendants().OfType<Button>(), button => Equals(button.Content, "Cutscene"));
                     workspace.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     await Until(() => !Member<bool>(window, "operationRunning"), deadline.Token, "open Cutscene");
                     Trace("reopen: switched to Cutscene");
-                    EditorDocument current = Member<EditorDocument>(window, "document")!;
+                    EditorDocument current = window.Project.Current!;
                     Assert.Contains(current.ActiveEdits, edit => edit.Title == "Ask for help and escort the player");
                     Button picker = Member<Button>(window, "scenePicker")!;
                     Flyout chooser = Assert.IsType<Flyout>(picker.Flyout);
@@ -337,14 +337,14 @@ public sealed partial class EditorAuthoredRescueTests
         await Dialog(window, "New mod", () =>
         {
             MenuClick(window, "New mod…");
-            return Until(() => Member<EditorMod>(window, "mod")?.Id == id && !Member<bool>(window, "operationRunning"), token, "install new empty package");
+            return Until(() => window.Project.Package?.Id == id && !Member<bool>(window, "operationRunning"), token, "install new empty package");
         }, form =>
         {
             ControlIn<TextBox>(form, "NewModName").Text = name;
             ControlIn<TextBox>(form, "NewModId").Text = id;
             return Task.CompletedTask;
         }, token);
-        return Member<EditorMod>(window, "mod")!;
+        return window.Project.Package!;
     }
 
     private static async Task SelectFieldFromMenu(EditorWindow window, int id, CancellationToken token)
@@ -354,7 +354,7 @@ public sealed partial class EditorAuthoredRescueTests
         await Until(() => fields.IsEffectivelyVisible && !Member<bool>(window, "operationRunning"), token, "open field picker");
         fields.SelectedItem = ItemWithId(fields.Items, id);
         fields.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-        await Until(() => Member<EditorDocument>(window, "document")?.Field.Id == id && !Member<bool>(window, "operationRunning"), token, $"open field {id}");
+        await Until(() => window.Project.Current?.Field.Id == id && !Member<bool>(window, "operationRunning"), token, $"open field {id}");
     }
 
     private static async Task OpenComposerFromScene(EditorWindow window, EditorHandler owner, Func<Window, Task> fill, CancellationToken token)

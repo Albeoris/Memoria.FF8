@@ -12,7 +12,7 @@ public sealed partial class EditorAuthoredRescueTests
         await QuestDialogSession(false, async (window, current, token) =>
         {
             EditorDocument unopened = SeedSharedVariable(window, current);
-            Dictionary<int, EditorDocument> drafts = Member<Dictionary<int, EditorDocument>>(window, "documents")!;
+            IReadOnlyDictionary<int, EditorDocument> drafts = window.Project.Fields;
             Assert.DoesNotContain(unopened.Field.Id, drafts.Keys);
             await Dialog(window, "EditVariableAsync", [WorldStage(current)], async form =>
             {
@@ -44,7 +44,7 @@ public sealed partial class EditorAuthoredRescueTests
             Assert.Equal(6, WorldStage(new(current.Field, current.Mod)).Initial);
             Assert.Equal(6, WorldStage(new(other.Field, current.Mod)).Initial);
             await SelectFieldFromMenu(window, other.Field.Id, token);
-            Assert.Same(other, Member<EditorDocument>(window, "document"));
+            Assert.Same(other, window.Project.Current);
             await Invoke(window, "UndoAsync", []);
             Assert.Equal(1, WorldStage(current).Initial);
             Assert.Equal(1, WorldStage(other).Initial);
@@ -65,7 +65,7 @@ public sealed partial class EditorAuthoredRescueTests
         await QuestDialogSession(false, async (window, current, token) =>
         {
             EditorDocument other = SeedSharedVariable(window, current);
-            Member<Dictionary<int, EditorDocument>>(window, "documents")!.Add(other.Field.Id, other);
+            window.Project.Track(other);
             current.DeclareShared(WorldStage(current) with { Initial = 4 }, [other]);
             other.Undo();
             Task completion = Invoke(window, "OpenSceneVariablesAsync", [current]);

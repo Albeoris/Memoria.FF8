@@ -67,7 +67,7 @@ public sealed partial class EditorAuthoredRescueTests
             EditorDocument reopened = new(document.Field, document.Mod);
             var stage = reopened.Patch.Variables.Single(variable => variable.Name == "questStage");
             Assert.Equal("Quest complete", stage.States![4]);
-            EditorQuest index = Assert.Single(EditorQuest.ReadPackage(document.Mod, []));
+            EditorQuest index = Assert.Single(new EditorQuestIndex().Read(document.Mod, [], token));
             Assert.Equal([true, false], index.References(stage).Select(item => item.Write));
             Assert.Equal(document.Compile().Program, reopened.Compile().Program);
         });
@@ -154,40 +154,52 @@ public sealed partial class EditorAuthoredRescueTests
         DirectoryInfo temp = Directory.CreateTempSubdirectory("memoria-editor-quest-");
         try
         {
-            using HeadlessUnitTestSession session = HeadlessUnitTestSession.StartNew(typeof(EditorDesktopTests));
-            ExceptionDispatchInfo? failure = await session.Dispatch<ExceptionDispatchInfo?>(async () =>
+            HeadlessUnitTestSession session = HeadlessUnitTestSession.StartNew(typeof(EditorDesktopTests));
+            try
             {
-                EditorWindow window = new(new(install, engine, "en", null, GraphicsBackend.Auto, null, temp.FullName, "en"), new EditorProfiles(temp.FullName));
-                window.Show();
-                try
+                ExceptionDispatchInfo? failure = await session.Dispatch<ExceptionDispatchInfo?>(async () =>
                 {
-                    await Until(() => Member<GameAssets>(window, "assets") is not null && !Member<bool>(window, "operationRunning"), deadline.Token, "field catalog");
-                    if (withViewport)
+                    EditorWindow window = new(new(install, engine, "en", null, GraphicsBackend.Auto, null, temp.FullName, "en"), new EditorProfiles(temp.FullName));
+                    window.Show();
+                    try
                     {
-                        await test(window, new EditorDocument(new(Member<GameAssets>(window, "assets")!, 226), null), deadline.Token);
+                        await Until(() => Member<GameAssets>(window, "assets") is not null && !Member<bool>(window, "operationRunning"), deadline.Token, "field catalog");
+                        if (withViewport)
+                        {
+                            await test(window, new EditorDocument(new(Member<GameAssets>(window, "assets")!, 226), null), deadline.Token);
+                        }
+                        else
+                        {
+                            await NewModFromMenu(window, "quest-ui", "Quest UI", deadline.Token);
+                            await SelectFieldFromMenu(window, 226, deadline.Token);
+                            await test(window, window.Project.Current!, deadline.Token);
+                        }
+                        return null;
                     }
-                    else
+                    catch (Exception exception)
                     {
-                        await NewModFromMenu(window, "quest-ui", "Quest UI", deadline.Token);
-                        await SelectFieldFromMenu(window, 226, deadline.Token);
-                        await test(window, Member<EditorDocument>(window, "document")!, deadline.Token);
+                        return ExceptionDispatchInfo.Capture(exception);
                     }
-                    return null;
-                }
-                catch (Exception exception)
-                {
-                    return ExceptionDispatchInfo.Capture(exception);
-                }
-                finally
-                {
-                    foreach (Window dialog in window.OwnedWindows.ToArray())
+                    finally
                     {
-                        dialog.Close(false);
+                        foreach (Window dialog in window.OwnedWindows.ToArray())
+                        {
+                            dialog.Close(false);
+                        }
+                        if (window.IsVisible)
+                        {
+                            await window.DisposeSessionsAsync();
+                            window.Close();
+                        }
                     }
-                    window.Close();
-                }
-            }, deadline.Token);
-            failure?.Throw();
+                }, deadline.Token);
+                failure?.Throw();
+            }
+            finally
+            {
+                // A failed dispatch may resume on the headless thread. Dispose joins that thread.
+                await Task.Run(session.Dispose);
+            }
         }
         finally
         {

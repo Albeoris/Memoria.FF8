@@ -15,7 +15,8 @@ public sealed class EditorWorkspaceTests
         EditorProfiles profiles = new(folder.Path);
         var source = new EditorTestProfile(Guid.NewGuid(), "Corridor entry", 226, "entry.ff8save", new(17, [0, 3], new Dictionary<int, int> { [434] = 0 }, NamedVariables: [new("workshop", "Encounter", 1)]), true);
         EditorTestProfile clone = source with { Id = Guid.NewGuid(), Name = "Other entrance", FieldId = 215, State = source.State! with { Party = [0, 5], NamedVariables = [new("workshop", "Encounter", 2)] } };
-        profiles.Save([source, clone]);
+        profiles.Save(source);
+        profiles.Save(clone);
         IReadOnlyList<EditorTestProfile> restored = profiles.Load();
         Assert.Equal(17, restored[0].State!.Story);
         Assert.Equal(new[] { 0, 3 }, restored[0].State!.Party);

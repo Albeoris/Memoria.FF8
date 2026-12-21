@@ -49,6 +49,7 @@ public sealed class FieldEditorPlayHost : IAsyncDisposable
         string directory = Directory.CreateTempSubdirectory("memoria-field-editor-").FullName;
         string pipeName = "memoria-field-editor-" + Guid.NewGuid().ToString("N");
         string lastError = "";
+        FieldEditorSaveException? saveFailure = null;
         FieldEditorFrames? frames = null;
         NamedPipeClientStream? pipe = null;
         Process? process = null;
@@ -61,6 +62,10 @@ public sealed class FieldEditorPlayHost : IAsyncDisposable
             process = Process.Start(launch) ?? throw new InvalidOperationException("Could not start the game viewport.");
             process.OutputDataReceived += (_, line) =>
             {
+                if (start.SourceStatePath is not null && FieldEditorWire.DecodeSaveFailure(pipeName, line.Data) is { } failure)
+                {
+                    Volatile.Write(ref saveFailure, failure);
+                }
                 if (progress is not null && FieldEditorWire.TryDecodeLoadStage(line.Data, out FieldEditorLoadStage stage))
                 {
                     progress.Report(stage);
@@ -81,6 +86,12 @@ public sealed class FieldEditorPlayHost : IAsyncDisposable
             Task exit = process.WaitForExitAsync(startup.Token);
             if (await Task.WhenAny(connection, exit).ConfigureAwait(false) == exit && process.HasExited)
             {
+                await exit.ConfigureAwait(false);
+                startup.Cancel();
+                if (Volatile.Read(ref saveFailure) is { } failure)
+                {
+                    throw failure;
+                }
                 throw new InvalidOperationException($"The game viewport exited while starting ({process.ExitCode}). {Volatile.Read(ref lastError)}");
             }
             await connection.ConfigureAwait(false);
@@ -152,7 +163,14 @@ public sealed class FieldEditorPlayHost : IAsyncDisposable
             string original = Path.GetFullPath(source);
             string baseline = Directory.CreateDirectory(Path.Combine(directory, FieldEditorWire.BaselineDirectoryName)).FullName;
             string copy = Path.Combine(baseline, Path.GetFileName(original));
-            File.Copy(original, copy);
+            try
+            {
+                File.Copy(original, copy);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                throw new FieldEditorSaveException($"Could not copy the selected save. {exception.Message}", exception);
+            }
             Add("--state", copy);
         }
         if (start.TestState is { } state)
@@ -189,7 +207,16 @@ public sealed class FieldEditorPlayHost : IAsyncDisposable
 
     public void SetViewport(int width, int height) => SendControl("viewport", FieldEditorViewport.Fit(width, height));
 
-    public void SetPaused(bool paused) => SendControl("pause", paused);
+    /// <summary>Freezes the simulation and captures the scene in the same game-thread update.</summary>
+    public async Task<FieldEditorScene> PauseAndInspectAsync(CancellationToken token = default)
+    {
+        return await RequestAsync<FieldEditorScene>(FieldEditorWire.PauseAndInspect, null, token).ConfigureAwait(false) ?? throw new InvalidDataException("The viewport did not return the paused scene.");
+    }
+
+    public Task ResumeAsync(CancellationToken token = default)
+    {
+        return RequestAsync<bool>(FieldEditorWire.Resume, null, token);
+    }
 
     public async Task<FieldEditorPlayStatus> GetStatusAsync(CancellationToken token = default) => await RequestAsync<FieldEditorPlayStatus>("status", null, token).ConfigureAwait(false) ?? throw new InvalidDataException("The viewport did not return status.");
 

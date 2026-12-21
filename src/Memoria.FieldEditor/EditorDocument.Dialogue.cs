@@ -1,22 +1,22 @@
-using System.Text.RegularExpressions;
 using Memoria.FF8.Mods;
 
 namespace Memoria.FieldEditor;
 
 internal sealed record EditorDialogueImpact(string Key, IReadOnlyList<string> RemainingUses);
 
-internal sealed record EditorDialogueUse(string Key, string Source, int TextOrdinal, FieldScriptEdit? Edit, int? Variant, FieldScriptActor? Actor, FieldScriptActorHandler? Handler)
+internal sealed record EditorDialogueUse(string Key, string Source, string SceneSource, EditorSceneCommand Command, FieldScriptEdit? Edit, int? Variant, FieldScriptActor? Actor, FieldScriptActorHandler? Handler)
 {
     public (int Start, int End) CommandRange(string source)
     {
-        // A single command can expand to several actions. Count only text operands in the formatted source.
-        int ordinal = 0;
-        foreach (Match line in Regex.Matches(source, @"[^\r\n]+"))
+        if (source == SceneSource)
         {
-            if (EditorSceneActions.Parse(line.Value).Any(action => action.Text is not null) && ordinal++ == TextOrdinal)
-            {
-                return (line.Index, line.Index + line.Length);
-            }
+            return (Command.Start, Command.End);
+        }
+        // Text boxes may normalize line endings. Resolve the same physical line in the displayed buffer.
+        EditorSceneCommand? command = EditorSceneSyntax.Read(source).Commands.FirstOrDefault(item => item.Line == Command.Line);
+        if (command is not null && command.Words.SequenceEqual(Command.Words))
+        {
+            return (command.Start, command.End);
         }
         throw new InvalidDataException($"Cannot locate {Source} in the command list.");
     }
@@ -59,12 +59,16 @@ internal sealed partial class EditorDocument
 
         void AddActions(IReadOnlyList<FieldScriptAction> actions, string source, FieldScriptEdit? edit, int? variant, FieldScriptActor? actor, FieldScriptActorHandler? handler)
         {
-            int ordinal = 0;
-            for (int index = 0; index < actions.Count; index++)
+            if (!actions.Any(action => action.Text is not null))
             {
-                if (actions[index].Text is { } key)
+                return;
+            }
+            EditorSceneSyntax syntax = EditorSceneSyntax.ForActions(actions, edit?.AuthoringSource ?? handler?.AuthoringSource);
+            foreach (var (command, action) in syntax.LocatedActions())
+            {
+                if (action.Text is { } key)
                 {
-                    references.Add(new(key, $"{source} [{index + 1}]", ordinal++, edit, variant, actor, handler));
+                    references.Add(new(key, $"{source} [{command.Line + 1}]", syntax.Source, command, edit, variant, actor, handler));
                 }
             }
         }

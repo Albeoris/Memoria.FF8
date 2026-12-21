@@ -27,7 +27,7 @@ public sealed partial class EditorAuthoredRescueTests
                     await Until(() => Member<GameAssets>(window, "assets") is not null && !Member<bool>(window, "operationRunning"), deadline.Token, "open field catalog");
                     EditorMod mod = await NewModFromMenu(window, "choice-ui", "Choice UI", deadline.Token);
                     await SelectFieldFromMenu(window, 226, deadline.Token);
-                    EditorDocument document = Member<EditorDocument>(window, "document")!;
+                    EditorDocument document = window.Project.Current!;
                     EditorHandler owner = document.Field.Handlers.Single(handler => handler.Pointer.Index == 60);
                     await Dialog(window, "ComposeEpisodeAsync", [document, owner, null, null], async composer =>
                     {
@@ -62,9 +62,9 @@ public sealed partial class EditorAuthoredRescueTests
                         await Until(() => !question.IsVisible, deadline.Token, "commit question");
                         string source = ControlIn<TextBox>(composer, "SceneActions").Text!;
                         Assert.Contains("ask question_1 1 3 3 2", source, StringComparison.Ordinal);
-                        string[][] lines = EditorChoicePath.Lines(source);
-                        Assert.Equal(2, EditorChoicePath.Trace(lines, 0, 2).Visible.Count(index => lines[index][0] == "wait"));
-                        Assert.DoesNotContain(EditorChoicePath.Trace(lines, 0, 2).Visible, index => lines[index][0] == "restore-input");
+                        EditorSceneSyntax syntax = EditorSceneSyntax.Read(source);
+                        Assert.Equal(2, EditorChoicePath.Trace(syntax, 0, 2).Visible.Count(index => syntax.Commands[index].Words[0] == "wait"));
+                        Assert.DoesNotContain(EditorChoicePath.Trace(syntax, 0, 2).Visible, index => syntax.Commands[index].Words[0] == "restore-input");
                     }, deadline.Token);
                     Assert.Equal("What now?{Line}Wait{Line}Leave{Line}Wait again{End}", document.Patch.Dialogue["question_1"]["en"]);
                     Assert.Single(document.ActiveEdits);

@@ -113,10 +113,11 @@ public sealed class FieldEditorPlayHostTests
         Assert.True(status.Frame >= 0);
         FieldEditorFrame frame = await WaitForFrame(host, 800, 600, token);
         AssertVisibleCorridor(frame);
-        host.SetPaused(true);
-        status = await WaitForPause(host, token);
-        long pausedFrame = status.Frame;
-        FieldEditorScene scene = Assert.IsType<FieldEditorScene>(await host.InspectAsync(token));
+        FieldEditorScene scene = await host.PauseAndInspectAsync(token);
+        status = await host.GetStatusAsync(token);
+        Assert.True(status.IsPaused);
+        long pausedFrame = scene.Frame;
+        Assert.Equal(pausedFrame, status.Frame);
         Assert.Equal("bgroad_3", scene.FieldName);
         Assert.NotEmpty(scene.Models);
         Assert.NotEmpty(scene.Triangles);
@@ -133,7 +134,7 @@ public sealed class FieldEditorPlayHostTests
         await host.ClearPreviewAsync(token);
         int leader = Assert.IsType<int>(scene.LeaderObjectId);
         FieldEditorPoint before = scene.Actors.Single(actor => actor.ObjectId == leader).Position;
-        host.SetPaused(false);
+        await host.ResumeAsync(token);
         host.SetInput(new(false, ["Up"]));
         await Task.Delay(150, token);
         Assert.Equal(before, (await host.InspectAsync(token))!.Actors.Single(actor => actor.ObjectId == leader).Position);
@@ -148,8 +149,24 @@ public sealed class FieldEditorPlayHostTests
                 break;
             }
         }
-        host.SetInput(FieldEditorInput.Unfocused);
         Assert.NotEqual(before, after);
+        Task<FieldEditorPlayStatus>[] pending = Enumerable.Range(0, 20).Select(_ => host.GetStatusAsync(token)).ToArray();
+        Task<FieldEditorScene> freezing = host.PauseAndInspectAsync(token);
+        for (int i = 0; i < 512; i++)
+        {
+            host.SetViewport(640 + i % 100, 480);
+        }
+        host.SetViewport(640, 480);
+        FieldEditorScene frozen = await freezing;
+        await Task.WhenAll(pending);
+        await WaitForFrame(host, 640, 480, token);
+        FieldEditorPlayStatus stopped = await host.GetStatusAsync(token);
+        Assert.True(stopped.IsPaused);
+        Assert.Equal(frozen.Frame, stopped.Frame);
+        FieldEditorScene resized = Assert.IsType<FieldEditorScene>(await host.InspectAsync(token));
+        Assert.Equal(frozen.Actors.Single(actor => actor.ObjectId == leader), resized.Actors.Single(actor => actor.ObjectId == leader));
+        host.SetInput(FieldEditorInput.Unfocused);
+        await host.ResumeAsync(token);
         await host.RestartAsync(test with { Story = 155 }, token);
         await WaitForField(host, 226, token);
         Assert.False((await host.InspectAsync(token))!.Actors.Single(actor => actor.ObjectId == student.ObjectId).Active);
@@ -220,7 +237,10 @@ public sealed class FieldEditorPlayHostTests
         if (Environment.GetEnvironmentVariable("MEMORIA_FF8_FIELD_EDITOR_GRAPHICS_TEST") == "1" && File.Exists(executable))
         {
             using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(60));
-            await using FieldEditorPlayHost host = await FieldEditorPlayHost.StartAsync(new(executable!, installation, FieldId: fixture.FieldId, SourceStatePath: path, ResourceLanguage: "en"), deadline.Token);
+            FieldEditorPlayStart profile = new(executable!, installation, FieldId: fixture.FieldId, SourceStatePath: path, ResourceLanguage: "en");
+            FieldEditorPlayStart changedSlot = profile with { FieldId = fixture.FieldId + 1 };
+            await Assert.ThrowsAsync<FieldEditorContinuationException>(() => FieldEditorPlayHost.StartAsync(changedSlot, deadline.Token));
+            await using FieldEditorPlayHost host = await FieldEditorPlayHost.StartAsync(profile, deadline.Token);
             await WaitForField(host, fixture.FieldId, deadline.Token);
         }
         Assert.Equal(source, File.ReadAllBytes(path));
@@ -354,19 +374,6 @@ public sealed class FieldEditorPlayHostTests
                 {
                     return frame;
                 }
-            }
-            await Task.Delay(25, token);
-        }
-    }
-
-    private static async Task<FieldEditorPlayStatus> WaitForPause(FieldEditorPlayHost host, CancellationToken token)
-    {
-        while (true)
-        {
-            FieldEditorPlayStatus status = await host.GetStatusAsync(token);
-            if (status.IsPaused)
-            {
-                return status;
             }
             await Task.Delay(25, token);
         }

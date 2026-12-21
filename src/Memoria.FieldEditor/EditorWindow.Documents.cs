@@ -48,8 +48,7 @@ internal sealed partial class EditorWindow
 
     private async Task OpenInitialAsync()
     {
-        profiles = profileStore.Load();
-        RefreshProfiles();
+        LoadProfiles();
         frameTimer.Start();
         if (options.GameDirectory is { Length: > 0 } directory)
         {
@@ -153,7 +152,6 @@ internal sealed partial class EditorWindow
                 ShowLoading(T("Reading the field scripts…", "Читаем сценарии поля…"), 0);
                 EditorMod? target = mod;
                 opened = await Task.Run(() => new EditorDocument(new EditorField(selected, entry.Id), target), lifetime.Token);
-                documents.Add(entry.Id, opened);
             }
         }
         finally
@@ -165,7 +163,7 @@ internal sealed partial class EditorWindow
         }
         RememberSourceView();
         RememberFieldCamera();
-        document = opened;
+        Project.Select(opened);
         if (profileId is Guid id)
         {
             RefreshProfiles(id);
@@ -370,14 +368,19 @@ internal sealed partial class EditorWindow
     private async Task ChangePackageAsync(EditorMod? target, bool keepDrafts)
     {
         // Copies and newly attached drafts keep the editing context, never the previous test.
-        if (!keepDrafts && (host is not null || stagedRoot is not null))
+        bool restartPreview = keepDrafts && session is not null;
+        if (session is not null)
         {
             await StopHostAsync();
         }
-        mod = target;
         testSourceView = null;
-        if (!keepDrafts)
+        if (keepDrafts)
         {
+            Project.Attach(target ?? throw new InvalidOperationException("Choose a package for these drafts."));
+        }
+        else
+        {
+            Project.Open(target);
             ResetDocuments();
         }
         try
@@ -389,14 +392,17 @@ internal sealed partial class EditorWindow
             // The start is already invalidated. Keep the new package usable and retry cleanup on the next launch.
             ReportError(T("Could not remove the previous test copy. ", "Не удалось удалить копию предыдущего теста. ") + exception.Message);
         }
+        if (restartPreview)
+        {
+            await StartPreviewAsync();
+        }
     }
 
     private void ResetDocuments()
     {
         testContentLanguage = null;
-        RefreshProfiles();
         ClearError();
-        alternateFields.Clear();
+        RefreshProfiles();
         fieldCameras.Clear();
         lastScene.Clear();
         sceneBranches.Clear();
@@ -408,12 +414,10 @@ internal sealed partial class EditorWindow
         lastPick = null;
         previewNpcs = [];
         sourceMap = null;
-        documents.Clear();
         ClearDecorationSelection();
         sourceViews.Clear();
         shownSource = null;
         authoredSelection = null;
-        document = null;
         handler = null;
         site = null;
         pendingSource = null;
@@ -438,7 +442,7 @@ internal sealed partial class EditorWindow
 
     private EditorDocument[] UnsavedDocuments()
     {
-        return documents.Values.Where(item => item.IsDirty || pendingSource is not null && pendingFor == item || item == document && HasPendingNpcReply).OrderBy(item => item.Field.Id).ToArray();
+        return Project.Unsaved(pendingSource is null ? null : pendingFor, HasPendingNpcReply);
     }
 
     private async Task<bool> ConfirmDiscardAsync()
@@ -563,20 +567,14 @@ internal sealed partial class EditorWindow
             {
                 await NewModAsync();
             }
-            else if (await EditorDialogs.PickFolderAsync(this, T("Choose the target package folder", "Выберите папку целевого пакета")) is { } folder && document is { } draft)
+            else if (await EditorDialogs.PickFolderAsync(this, T("Choose the target package folder", "Выберите папку целевого пакета")) is { } folder && document is not null)
             {
                 EditorMod target = EditorMod.Open(folder);
                 EditorDocument[] merged = await Task.Run(() => documents.Values.Select(item => item.MergeInto(target)).ToArray(), lifetime.Token);
+                Project.Adopt(target, merged);
+                sourceViews.Clear();
+                shownSource = null;
                 await ChangePackageAsync(target, keepDrafts: true);
-                foreach (EditorDocument item in merged)
-                {
-                    if (alternateFields.Remove(documents[item.Field.Id]))
-                    {
-                        alternateFields.Add(item);
-                    }
-                    documents[item.Field.Id] = item;
-                }
-                document = documents[draft.Field.Id];
                 await DraftPackageChangedAsync();
                 if (showingCode)
                 {
@@ -589,7 +587,7 @@ internal sealed partial class EditorWindow
             return;
         }
         EditorDocument[] fieldsToWrite = all ? UnsavedDocuments() : EditorDocument.FieldsToSave(selected, documents.Values);
-        bool restartPreview = stagedRoot is null && host is not null;
+        bool restartPreview = session is { IsStaged: false };
         if (restartPreview)
         {
             await StopHostAsync();
@@ -825,9 +823,13 @@ internal sealed partial class EditorWindow
             RefreshToolbar();
             return;
         }
+        bool newlyPending = pendingSource is null || pendingFor != document;
         pendingSource = working;
         pendingFor = document;
-        RefreshToolbar();
+        if (newlyPending)
+        {
+            RefreshToolbar();
+        }
     }
 
     private async Task ApplySourceAsync()
@@ -893,6 +895,18 @@ internal sealed partial class EditorWindow
         }
     }
 
+    internal async Task DisposeSessionsAsync()
+    {
+        try
+        {
+            await StopHostAsync();
+        }
+        finally
+        {
+            await testSession.ResetAsync();
+        }
+    }
+
     private async Task CloseEditorAsync()
     {
         try
@@ -907,8 +921,7 @@ internal sealed partial class EditorWindow
             lifetime.Cancel();
             try
             {
-                await StopHostAsync();
-                await testSession.ResetAsync();
+                await DisposeSessionsAsync();
             }
             finally
             {

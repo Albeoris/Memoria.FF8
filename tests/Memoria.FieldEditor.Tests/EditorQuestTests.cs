@@ -127,7 +127,7 @@ public sealed class EditorQuestTests
 
         string[] Trace(int outcome, int cardResult, bool received, bool suppressed = false)
         {
-            string[][] lines = EditorChoicePath.Lines(source);
+            string[][] lines = EditorSceneSyntax.Read(source).Commands.Select(command => command.Words).ToArray();
             int result = outcome;
             List<string> observed = [];
             for (int i = 0; i < lines.Length; i++)

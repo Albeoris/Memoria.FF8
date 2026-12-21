@@ -6,14 +6,20 @@ namespace Memoria.FieldEditor;
 
 internal sealed partial class EditorWindow
 {
-    private EditorQuest[] VariableDocuments(EditorDocument selected) => EditorQuest.ReadPackage(selected.Mod ?? mod, documents.Values.Prepend(selected)).ToArray();
+    private Task<EditorQuest[]> VariableDocumentsAsync(EditorDocument selected)
+    {
+        EditorDocument[] open = documents.Values.Prepend(selected).Distinct().ToArray();
+        EditorMod? package = selected.Mod ?? mod;
+        EditorQuestIndex index = Project.Quests;
+        return Task.Run(() => index.Read(package, open, lifetime.Token), lifetime.Token);
+    }
 
     private async Task OpenSceneVariablesAsync(EditorDocument selected)
     {
         EnsureVisualEdit();
         StackPanel entries = new() { Spacing = 6 };
         Button add = Action(T("New variable…", "Новая переменная…"), () => Edit(null));
-        Refresh();
+        await RefreshAsync();
         if (await selected.EditFormAsync(() => EditorDialogs.FormAsync(this, text, T("Variables", "Переменные"), EditorDialogs.FormColumn(add, entries), () => true)))
         {
             await DraftChangedAsync();
@@ -23,14 +29,14 @@ internal sealed partial class EditorWindow
         {
             if (await EditDeclarationAsync((Window)TopLevel.GetTopLevel(entries)!, selected, variable))
             {
-                Refresh();
+                await RefreshAsync();
             }
         }
 
-        void Refresh()
+        async Task RefreshAsync()
         {
+            EditorQuest[] package = await VariableDocumentsAsync(selected);
             entries.Children.Clear();
-            EditorQuest[] package = VariableDocuments(selected);
             foreach (FieldScriptVariableDeclaration variable in selected.Patch.Variables)
             {
                 entries.Children.Add(Action($"{VariableName(variable)} = {variable.Initial}", () => Edit(variable)));
@@ -61,7 +67,7 @@ internal sealed partial class EditorWindow
 
     private async Task<bool> EditDeclarationAsync(Window owner, EditorDocument selected, FieldScriptVariableDeclaration? existing)
     {
-        EditorQuest[] package = VariableDocuments(selected);
+        EditorQuest[] package = await VariableDocumentsAsync(selected);
         TextBox name = new() { Name = "VariableName", Text = existing?.Name ?? "", IsReadOnly = existing is not null };
         ComboBox scope = new() { Name = "VariableScope", ItemsSource = new[] { T("Field instance", "Экземпляр поля"), T("World", "Мир") }, SelectedIndex = existing?.Scope == FieldScriptVariableScope.Global ? 1 : 0, IsEnabled = existing is null };
         TextBox initial = IntegerBox(existing?.Initial ?? 0);
@@ -244,7 +250,7 @@ internal sealed partial class EditorWindow
                 selected.DeclareShared(variable, others);
                 foreach (EditorDocument peer in others)
                 {
-                    documents.TryAdd(peer.Field.Id, peer);
+                    Project.Track(peer);
                 }
                 return true;
             }

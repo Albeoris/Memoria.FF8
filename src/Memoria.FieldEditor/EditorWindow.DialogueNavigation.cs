@@ -38,8 +38,7 @@ internal sealed partial class EditorWindow
 
     private Task PreviewDialogueUseAsync(Window owner, EditorDialogueUse use)
     {
-        string source = use.Edit is { } edit ? EditorSceneActions.Format(edit.Actions, edit.AuthoringSource) : EditorSceneActions.Format(use.Handler!.Actions, use.Handler.AuthoringSource);
-        TextBox body = ActionTextEditor(source);
+        TextBox body = ActionTextEditor(use.SceneSource);
         body.IsReadOnly = true;
         body.Name = "DialogueUsePreview";
         FocusDialogueUse(body, use);

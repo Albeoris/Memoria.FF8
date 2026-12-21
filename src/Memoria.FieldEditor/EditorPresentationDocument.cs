@@ -20,7 +20,18 @@ internal sealed partial class EditorPresentationDocument
     private readonly string fieldName;
     private string? loadedRevision;
     private JsonObject? saved;
-    private JsonObject? draft;
+    private JsonObject? draft
+    {
+        get;
+        set
+        {
+            field = value;
+            IsDirty = !JsonNode.DeepEquals(saved, value);
+            Revision++;
+        }
+    }
+
+    public long Revision { get; private set; }
 
     public EditorPresentationDocument(int fieldId, string fieldName, EditorMod? mod)
     {
@@ -40,9 +51,10 @@ internal sealed partial class EditorPresentationDocument
             CheckDocument(draft);
         }
         saved = Snapshot();
+        IsDirty = false;
     }
 
-    public bool IsDirty => !JsonNode.DeepEquals(saved, draft);
+    public bool IsDirty { get; private set; }
 
     public IReadOnlyList<FieldActorPatch> Actors => ReadActors(draft).Select(ReadActor).ToArray();
 
@@ -147,17 +159,10 @@ internal sealed partial class EditorPresentationDocument
         }
     }
 
-    public void CheckSource(EditorMod target)
-    {
-        if (!StringComparer.Ordinal.Equals(loadedRevision, EditorFile.ReadRevision(PathIn(target.Directory))))
-        {
-            throw new IOException("The field presentation changed on disk. Reopen the package before saving.");
-        }
-    }
+    internal string? LoadedRevision => loadedRevision;
 
     public EditorFileUpdate? PrepareSave(EditorMod target)
     {
-        CheckSource(target);
         return IsDirty ? new(PathIn(target.Directory), loadedRevision, Content()) : null;
     }
 
@@ -165,35 +170,14 @@ internal sealed partial class EditorPresentationDocument
     {
         loadedRevision = update.Content is { } content ? Convert.ToHexString(SHA256.HashData(content)) : null;
         saved = Snapshot();
-    }
-
-    public void WriteToStage(string stagedPackage)
-    {
-        if (IsDirty)
-        {
-            Write(stagedPackage);
-        }
-    }
-
-    private void Write(string package)
-    {
-        string path = PathIn(package);
-        if (Content() is not { } content)
-        {
-            if (File.Exists(path))
-            {
-                EditorFile.RequireRegularDirectory(Path.GetDirectoryName(path)!);
-                EditorFile.RequireRegularFile(path);
-                File.Delete(path);
-            }
-            return;
-        }
-        EditorFile.Write(path, content, overwrite: true);
+        IsDirty = false;
     }
 
     private byte[]? Content() => draft is null ? null : JsonSerializer.SerializeToUtf8Bytes(draft, JsonOptions);
 
-    private string PathIn(string package) => Path.Combine(package, "fields", fieldName + ".json");
+    private string PathIn(string package) => PathIn(package, fieldName);
+
+    internal static string PathIn(string package, string name) => Path.Combine(package, "fields", name + ".json");
 
     private void CheckDocument(JsonObject body)
     {

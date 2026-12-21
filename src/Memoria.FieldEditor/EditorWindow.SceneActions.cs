@@ -202,21 +202,9 @@ internal sealed partial class EditorWindow
     {
         int newline = caret < source.Length ? source.IndexOf('\n', caret) : -1;
         int offset = newline < 0 ? source.Length : newline + 1;
-        if (EditorChoiceExtension.TerminalTransferLines(source) is [int first, ..])
+        if (EditorChoiceExtension.TerminalTransfer(source) is [var first, ..] && offset >= first.LineStart)
         {
-            int start = 0;
-            for (int line = 0; line < first; line++)
-            {
-                start = source.IndexOfAny(['\r', '\n'], start) + 1;
-                if (start < source.Length && source[start - 1] == '\r' && source[start] == '\n')
-                {
-                    start++;
-                }
-            }
-            if (offset >= start)
-            {
-                return (start, first + 1, true);
-            }
+            return (first.LineStart, first.Line + 1, true);
         }
         return (offset, 0, false);
     }
@@ -344,6 +332,14 @@ internal sealed partial class EditorWindow
             CheckBox unused = new() { Name = "UnusedDialogue", IsChecked = unusedOnly, Content = T("Unused only", "Только неиспользуемые") };
             ListBox picker = new() { Name = "DialogueKeys", Height = 290, Width = 560 };
             string[] visible = [];
+            bool filtering = false;
+            picker.SelectionChanged += (_, _) =>
+            {
+                if (!filtering && picker.SelectedIndex >= 0)
+                {
+                    selectedKey = picker.SelectedIndex == 0 ? null : visible[picker.SelectedIndex - 1];
+                }
+            };
             search.TextChanged += (_, _) => Filter();
             unused.IsCheckedChanged += (_, _) => Filter();
             Filter();
@@ -365,9 +361,11 @@ internal sealed partial class EditorWindow
                 string term = search.Text?.Trim() ?? "";
                 bool Matches(string value) => value.Contains(term, StringComparison.CurrentCultureIgnoreCase);
                 visible = keys.Where(key => (unused.IsChecked != true || !uses.Contains(key)) && (Matches(key) || selected.Patch.Dialogue[key].Values.Any(Matches) || uses[key].Any(Matches))).ToArray();
+                filtering = true;
                 picker.ItemsSource = visible.Select(key => $"{key} · {UsageCount(uses[key].Count())} · {ShortLine(AuthoredMessage(selected, key), 45)}").Prepend(T("New key", "Новый ключ")).ToArray();
                 int restored = Array.IndexOf(visible, selectedKey);
-                picker.SelectedIndex = restored >= 0 ? restored + 1 : term.Length == 0 && unused.IsChecked != true ? 0 : visible.Length > 0 ? 1 : -1;
+                picker.SelectedIndex = selectedKey is not null ? (restored >= 0 ? restored + 1 : -1) : term.Length == 0 && unused.IsChecked != true ? 0 : visible.Length > 0 ? 1 : -1;
+                filtering = false;
             }
         }
     }

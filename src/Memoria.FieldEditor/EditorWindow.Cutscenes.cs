@@ -171,12 +171,13 @@ internal sealed partial class EditorWindow
         if (choice.Edit is { } edit)
         {
             List<SceneChoice> matches = [];
-            foreach ((int line, string[] words) in EditorChoicePath.Commands(EditorSceneActions.Format(edit.Actions, edit.AuthoringSource)))
+            foreach (EditorSceneCommand command in EditorSceneSyntax.ForActions(edit.Actions, edit.AuthoringSource).Commands)
             {
+                string[] words = command.Words;
                 if (words is ["say" or "ask" or "text", var key, ..] && (Matches(key) || MatchesDialogue(key))
                     || words is ["request-actor", _, var name, ..] && Matches(name))
                 {
-                    matches.Add(choice with { Line = line });
+                    matches.Add(choice with { Line = command.Line });
                 }
             }
             if (matches.Count > 0)

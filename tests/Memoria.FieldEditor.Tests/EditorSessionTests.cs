@@ -83,7 +83,7 @@ public sealed partial class EditorAuthoredRescueTests
                 Assert.Null(Member<string>(window, "testContentLanguage"));
                 Assert.Equal("Default field entry", ToolTip.GetTip(Member<Button>(window, "testOptions")!));
             }
-            Assert.Equal(current.Field.Id, Member<EditorDocument>(window, "document")!.Field.Id);
+            Assert.Equal(current.Field.Id, window.Project.Current!.Field.Id);
             Assert.Null(session.Repeat(current.Field.Id));
             Assert.False(session.Approved(current.Field.Id, profile, inputs));
             Assert.False(File.Exists(start.SnapshotPath));

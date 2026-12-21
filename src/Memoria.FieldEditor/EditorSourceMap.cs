@@ -8,6 +8,7 @@ internal sealed record EditorSourceTarget(int Script, int Operation, FieldScript
 internal sealed class EditorSourceMap
 {
     private readonly string code;
+    private readonly Dictionary<FieldScriptEdit, EditorSceneSyntax> authoredScenes = [];
     private readonly Dictionary<int, string> actorScripts = [];
     private readonly IReadOnlyList<FieldSourceLocation> locations;
     private readonly IReadOnlyList<FieldEditLocation> changes;
@@ -69,13 +70,9 @@ internal sealed class EditorSourceMap
                     return null;
                 }
                 effective = change.Start + Math.Min(relative, change.End - change.Start - 1);
-                if (line is int selectedLine)
+                if (line is int selectedLine && Scene(change.Edit).Commands.FirstOrDefault(command => command.Line >= selectedLine) is { } selected && selected.FirstAction < change.ActionStarts.Count)
                 {
-                    int action = SourceLines(change.Edit).Take(selectedLine).Sum(ActionCount);
-                    if (action < change.ActionStarts.Count)
-                    {
-                        effective = change.ActionStarts[action];
-                    }
+                    effective = change.ActionStarts[selected.FirstAction];
                 }
                 break;
             }
@@ -144,23 +141,26 @@ internal sealed class EditorSourceMap
         return new(script, original);
     }
 
-    private static int? AuthoredLine(FieldEditLocation change, int operation)
+    private int? AuthoredLine(FieldEditLocation change, int operation)
     {
-        int index = 0;
-        int action = 0;
-        foreach (string line in SourceLines(change.Edit))
+        foreach (EditorSceneCommand command in Scene(change.Edit).Commands)
         {
-            action += ActionCount(line);
-            if (action >= change.ActionStarts.Count || change.ActionStarts[action] > operation)
+            int end = command.FirstAction + command.ActionCount;
+            if (end >= change.ActionStarts.Count || change.ActionStarts[end] > operation)
             {
-                return index;
+                return command.Line;
             }
-            index++;
         }
         return null;
     }
 
-    private static string[] SourceLines(FieldScriptEdit edit) => EditorSceneActions.Format(edit.Actions, edit.AuthoringSource).ReplaceLineEndings("\n").Split('\n');
-
-    private static int ActionCount(string line) => EditorSceneActions.Parse(line).Count;
+    private EditorSceneSyntax Scene(FieldScriptEdit edit)
+    {
+        if (!authoredScenes.TryGetValue(edit, out EditorSceneSyntax? syntax))
+        {
+            syntax = EditorSceneSyntax.ForActions(edit.Actions, edit.AuthoringSource);
+            authoredScenes.Add(edit, syntax);
+        }
+        return syntax;
+    }
 }

@@ -28,7 +28,7 @@ internal sealed partial class EditorWindow
     private Control searchBar = null!;
     private readonly Flyout changesMenu = new();
     private readonly Flyout handlersMenu = new();
-    private readonly Dictionary<MenuItem, Func<bool>> menuAvailability = [];
+    private readonly EditorCommands commandRouter = new();
     private Grid fieldSplit = null!;
     private Control fieldTools = null!;
     private Control chrome = null!;
@@ -50,13 +50,14 @@ internal sealed partial class EditorWindow
             new Separator(),
             MenuCommand(T("Open mod…", "Открыть мод…"), OpenModAsync),
             MenuCommand(T("New mod…", "Создать мод…"), NewModAsync),
+            MenuCommand(T("Reload clean fields", "Перечитать неизменённые поля"), ReloadCleanFieldsAsync, () => mod is not null && documents.Count != 0),
             MenuCommand(T("Copy mod…", "Копировать мод…"), CopyModAsync, () => mod is not null),
             MenuCommand(T("Mod properties…", "Свойства мода…"), EditModPropertiesAsync, () => mod is not null),
             MenuCommand(T("Save field", "Сохранить поле"), SaveCurrentAsync, () => document is not null, new(Key.S, KeyModifiers.Control)),
             MenuCommand(T("Save all", "Сохранить всё"), SaveAllAsync, () => unsavedFields.IsVisible, new(Key.S, KeyModifiers.Control | KeyModifiers.Shift))));
         mainMenu.Items.Add(MenuSection(T("Edit", "Правка"),
-            MenuCommand(T("Undo", "Отменить"), UndoAsync, () => document?.HasHistory(backwards: true) == true, new(Key.Z, KeyModifiers.Control)),
-            MenuCommand(T("Redo", "Повторить"), RedoAsync, () => document?.HasHistory(backwards: false) == true, new(Key.Y, KeyModifiers.Control)),
+            MenuCommand(T("Undo", "Отменить"), UndoAsync, () => CanChangeHistory(true), new(Key.Z, KeyModifiers.Control)),
+            MenuCommand(T("Redo", "Повторить"), RedoAsync, () => CanChangeHistory(false), new(Key.Y, KeyModifiers.Control)),
             MenuCommand(T("Apply source", "Применить код"), ApplySourceAsync, CanApplySource, new(Key.Enter, KeyModifiers.Control)),
             MenuCommand(T("Revert text", "Вернуть текст"), RestoreSourceAsync, CanApplySource),
             MenuCommand(T("Mod changes…", "Изменения мода…"), ShowChangesAsync, () => document is not null),
@@ -72,10 +73,10 @@ internal sealed partial class EditorWindow
             MenuCommand(T("Full screen", "На весь экран"), ToggleFullScreen, null, new(Key.F11)),
             MenuCommand(T("Reload scene", "Обновить сцену"), StartPreviewAsync, () => document is not null)));
         mainMenu.Items.Add(MenuSection(T("Run", "Запуск"),
-            MenuCommand(T("Test", "Тест"), PlayAsync, () => document is not null && !playing, new(Key.F5), duringPlay: true),
-            MenuCommand(T("Repeat from the same start", "Повторить с того же старта"), RepeatPlayAsync, () => document is not null, new(Key.F5, KeyModifiers.Control), duringPlay: true),
+            MenuCommand(T("Test", "Тест"), PlayAsync, () => CanTest && !playing, new(Key.F5), duringPlay: true),
+            MenuCommand(T("Repeat from the same start", "Повторить с того же старта"), RepeatPlayAsync, () => CanTest, new(Key.F5, KeyModifiers.Control), duringPlay: true),
             MenuCommand(T("Stop", "Остановить"), StopPlayAsync, () => playing, new(Key.F5, KeyModifiers.Shift), duringPlay: true),
-            MenuCommand(T("Test profiles…", "Тестовые профили…"), ProfileMenuAsync)));
+            MenuCommand(T("Test profiles…", "Тестовые профили…"), ProfileMenuAsync, () => CanEditProfiles)));
         commands.Items.Add(mainMenu);
         AddToGrid(strip, commands, 0, 0);
 
@@ -83,6 +84,7 @@ internal sealed partial class EditorWindow
         AddToGrid(strip, tabs, 1, 0);
         testOptions.Flyout = testProfilesMenu;
         Avalonia.Automation.AutomationProperties.SetName(testOptions, T("Test profiles", "Варианты теста"));
+        commandRouter.Bind(unsavedFields, SaveAllAsync);
         unsavedFields.Click += (_, _) => WhenReady(SaveAllAsync);
         AddToGrid(strip, Row(unsavedFields, play, testOptions), 2, 0);
         chrome = new Border { Child = strip, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1) };
@@ -129,7 +131,8 @@ internal sealed partial class EditorWindow
     {
         MenuItem item = new() { Header = title, InputGesture = gesture };
         item.Click += (_, _) => WhenReady(command);
-        menuAvailability.Add(item, () => (duringPlay || !playing) && (available?.Invoke() ?? true));
+        commandRouter.Register(command, available, duringPlay, gesture);
+        commandRouter.Bind(item, command);
         return item;
     }
 
@@ -192,11 +195,12 @@ internal sealed partial class EditorWindow
         objectButton.Content = T("Objects", "Объекты");
         objectButton.Flyout = objectChooser;
         inspectorButton.Content = T("Properties", "Свойства");
+        commandRouter.Bind(inspectorButton, ToggleInspectorAsync);
         inspectorButton.Click += (_, _) => WhenReady(ToggleInspectorAsync);
         HookTool(moveTool, "W", T("Move", "Перемещение"), EditorViewportTool.Move);
         HookTool(rotateTool, "E", T("Rotate", "Поворот"), EditorViewportTool.Rotate);
         HookTool(viewTool, "↔", T("Pan (middle mouse or Space)", "Панорама (средняя кнопка или пробел)"), EditorViewportTool.Pan);
-        Button focus = Action("F", FrameSelectionAsync);
+        Button focus = CommandButton("F", FrameSelectionAsync);
         ToolTip.SetTip(focus, T("Frame selection", "Кадрировать выбранное"));
         Button zoomOut = Action("−", () => ZoomAsync(1 / 1.2));
         Button zoomIn = Action("+", () => ZoomAsync(1.2));

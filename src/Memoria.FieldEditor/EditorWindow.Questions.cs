@@ -186,7 +186,7 @@ internal sealed partial class EditorWindow
             }
             try
             {
-                EditorAnswer[] answers = responses.Select(item => new EditorAnswer(item.Label.Text ?? "", item.Body.Text ?? "")).ToArray();
+                EditorAnswer[] answers = responses.Select(item => new EditorAnswer(item.Label.Text ?? "", item.Body.Text ?? "", item.OriginalLine - 1 ?? -1)).ToArray();
                 string key = name.Text?.Trim() ?? "";
                 if (previous is null && key == suggestedKey && selected.Patch.Dialogue.ContainsKey(key))
                 {
@@ -240,13 +240,12 @@ internal sealed partial class EditorWindow
         }
     }
 
-    private string[] BranchTitles(EditorDocument selected, string source)
+    private string[] BranchTitles(EditorDocument selected, EditorSceneSyntax syntax)
     {
-        string[][] lines = EditorChoicePath.Lines(source);
-        int ask = Array.FindIndex(lines, words => words[0] == "ask");
-        string[] options = ask >= 0 ? AuthoredOptions(selected, lines[ask]).ToArray() : [];
-        EditorChoicePath path = EditorChoicePath.Trace(lines, ask, null);
-        return lines.Select((words, index) => AuthoredActionTitle(selected, words, index, path, options)).ToArray();
+        int ask = Array.FindIndex(syntax.Commands, command => command.Words[0] == "ask");
+        string[] options = ask >= 0 ? AuthoredOptions(selected, syntax.Commands[ask].Words).ToArray() : [];
+        EditorChoicePath path = EditorChoicePath.Trace(syntax, ask, null);
+        return syntax.Commands.Select((command, index) => AuthoredActionTitle(selected, command.Words, index, path, options)).ToArray();
     }
 
     private Control BranchActions(EditorDocument selected, TextBox body, bool additionalAnswer = false)
@@ -265,12 +264,12 @@ internal sealed partial class EditorWindow
             string source = body.Text ?? "";
             try
             {
-                _ = EditorSceneActions.Parse(source);
+                EditorSceneSyntax syntax = EditorSceneSyntax.Read(source);
                 if (additionalAnswer)
                 {
-                    EditorChoiceExtension.ValidateActions(source);
+                    EditorChoiceExtension.ValidateActions(syntax);
                 }
-                string[] titles = BranchTitles(selected, source);
+                string[] titles = BranchTitles(selected, syntax);
                 foreach (string title in titles)
                 {
                     preview.Children.Add(Copy("• " + title));

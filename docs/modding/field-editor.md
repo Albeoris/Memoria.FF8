@@ -10,6 +10,18 @@ Open **Tools → Field editor** in the launcher with a Classic installation sele
 | **Cutscene** | Open the scene picker and search by an actor or a line of dialogue. Select an action to inspect its participants, conditions or source. Follow a choice to see what the selected answer runs. |
 | **Code** | Work with the field source across the window. Use **Ctrl+F** to find a reference and **F5** to compile and play the current draft. |
 
+While typing in a text box, **Undo** and **Redo** use that box’s history, including in the quick NPC reply. Click the map to return to field history. **Ctrl+Z** undoes a change. **Ctrl+Y** or **Ctrl+Shift+Z** redoes it.
+
+## Work with external edits
+
+Before saving, the editor checks that the folder still belongs to the same mod and that the files it is about to update match the versions you opened. Copy, Test and the destination preview also check the other open fields. A conflict leaves your drafts open.
+
+* If a collaborator changed an unedited field, choose **Menu → File → Reload clean fields**. Review the warning if a reload would clear undo history. This command leaves fields with pending edits alone.
+* If you edited the same field, keep the editor open while you preserve the edits and reconcile the versions. Restore a missing or replaced package before trying to save to its original location.
+* Profiles are shared between editor instances. If someone changed the same profile, reopen the editor before trying again. A damaged profile file disables profile changes. You can still edit fields and use the default test entry.
+
+Selecting an alternate field script closes the Classic preview. Return to the primary Classic script to restore the map and its editing tools. When a saved start opens on another field, you can choose a fresh entry. Fix errors in other fields or unreadable saves before trying the test again.
+
 ## Add a character with a conversation
 
 1. Open a field and right-click a walkable spot on the **Field** tab. Choose **Add NPC here**. You can start in a draft and choose the package later, when saving.

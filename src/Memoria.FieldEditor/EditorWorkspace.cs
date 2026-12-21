@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -42,7 +43,7 @@ internal sealed class EditorProfiles
 
     public EditorProfiles(string root)
     {
-        path = Path.Combine(root, "field-editor", "test-profiles.json");
+        path = DistributionPaths.GetFullPath(Path.Combine(root, "field-editor", "test-profiles.json"));
         RecentFields = new(root);
     }
 
@@ -50,19 +51,71 @@ internal sealed class EditorProfiles
 
     public IReadOnlyList<EditorTestProfile> Load()
     {
-        if (!File.Exists(path))
+        try
+        {
+            EditorFile.RequireRegularAncestors(Path.GetDirectoryName(path)!);
+            EditorFile.RequireRegularFile(path);
+            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            EditorTestProfile[] profiles = JsonSerializer.Deserialize<EditorTestProfile[]>(stream, JsonOptions) ?? throw new InvalidDataException("The field editor profiles file is empty.");
+            Validate(profiles);
+            return profiles;
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
             return [];
         }
-        EditorTestProfile[] profiles = JsonSerializer.Deserialize<EditorTestProfile[]>(File.ReadAllBytes(path), JsonOptions) ?? throw new InvalidDataException("The field editor profiles file is empty.");
-        if (profiles.Any(profile => profile.Id == Guid.Empty || string.IsNullOrWhiteSpace(profile.Name)) || profiles.Select(profile => profile.Id).Distinct().Count() != profiles.Length)
+        catch (Exception exception) when (exception is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidDataException($"Unable to read test profiles at '{path}'. {exception.Message}", exception);
+        }
+    }
+
+    public IReadOnlyList<EditorTestProfile> Save(EditorTestProfile profile, EditorTestProfile? expected = null)
+    {
+        Validate([profile]);
+        using FileStream lease = LockProfiles();
+        IReadOnlyList<EditorTestProfile> current = Load();
+        EditorTestProfile? previous = current.SingleOrDefault(item => item.Id == profile.Id);
+        if (!JsonSerializer.SerializeToUtf8Bytes(previous, JsonOptions).AsSpan().SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(expected, JsonOptions)))
+        {
+            throw new IOException($"Test profile '{expected?.Name ?? profile.Name}' changed on disk. Reopen the editor before editing this profile. No changes were written to '{path}'.");
+        }
+        EditorTestProfile[] updated = current.Where(item => item.Id != profile.Id).Append(profile).OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        EditorFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(updated, JsonOptions), overwrite: true);
+        return updated;
+    }
+
+    private FileStream LockProfiles()
+    {
+        string directory = Path.GetDirectoryName(path)!;
+        EditorFile.RequireRegularAncestors(directory);
+        Directory.CreateDirectory(directory);
+        string lockPath = path + ".lock";
+        if (File.Exists(lockPath))
+        {
+            EditorFile.RequireRegularFile(lockPath);
+        }
+        Stopwatch elapsed = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException) when (elapsed.Elapsed < TimeSpan.FromSeconds(2))
+            {
+                Thread.Sleep(20);
+            }
+        }
+    }
+
+    private static void Validate(IReadOnlyList<EditorTestProfile> profiles)
+    {
+        if (profiles.Any(profile => profile is null || profile.Id == Guid.Empty || string.IsNullOrWhiteSpace(profile.Name)) || profiles.Select(profile => profile.Id).Distinct().Count() != profiles.Count)
         {
             throw new InvalidDataException("Field editor profiles must have unique identities and nonempty names.");
         }
-        return profiles;
     }
-
-    public void Save(IReadOnlyList<EditorTestProfile> profiles) => EditorFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(profiles, JsonOptions), overwrite: true);
 }
 
 internal sealed record EditorMod(string Directory, string Id, string Name)
@@ -102,12 +155,68 @@ internal sealed record EditorMod(string Directory, string Id, string Name)
         return Path.Combine(Directory, "field-scripts", fieldName + ".json");
     }
 
+    public ModDirectoryResourceLease Acquire(bool writer)
+    {
+        DirectoryInfo package = new(DistributionPaths.GetFullPath(Directory));
+        EditorFile.RequireRegularAncestors(package.FullName);
+        if (!package.Exists)
+        {
+            throw new IOException($"The mod package is missing at '{package.FullName}'. Restore it or reopen the package.");
+        }
+        string mods = package.Parent is { } source && source.Name.Equals("Memoria", StringComparison.OrdinalIgnoreCase) && source.Parent is { } root ? root.FullName : package.FullName;
+        ModDirectoryResourceLease lease = ModDirectoryResourceLease.Acquire(mods, requestWriter: writer);
+        try
+        {
+            if (writer && !lease.IsWriter)
+            {
+                throw new IOException("The mod directory is in use. Close the active game before saving this package.");
+            }
+            RequireIdentity();
+            return lease;
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
+    }
+
+    private void RequireIdentity()
+    {
+        EditorFile.RequireRegularAncestors(Directory);
+        EditorMod current;
+        try
+        {
+            current = Open(Directory);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            throw new IOException($"Cannot verify package '{Id}' at '{Directory}'. Restore its descriptor or reopen the package.", exception);
+        }
+        if (current.Id != Id || current.Directory != Directory)
+        {
+            throw new IOException($"Expected package '{Id}' at '{Directory}', found '{current.Id}' at '{current.Directory}'. Restore the original package or reopen it.");
+        }
+    }
+
+    public EditorMod CopyTreeTo(string staging)
+    {
+        CheckDestination(staging);
+        using ModDirectoryResourceLease lease = Acquire(writer: false);
+        EditorFile.CopyTree(Directory, staging);
+        EditorMod staged = Open(staging);
+        if (staged.Id != Id)
+        {
+            throw new IOException($"The package ID changed while copying '{Directory}'. Reopen the package.");
+        }
+        return staged;
+    }
+
     public string CopyDestination(string modsRoot) => DistributionPaths.GetFullPath(Path.Combine(modsRoot, "Memoria", Id));
 
-    public EditorMod CopyTo(string modsRoot, Action<EditorMod>? prepare = null)
+    private void CheckDestination(string destination)
     {
         string source = DistributionPaths.GetFullPath(Directory);
-        string destination = CopyDestination(modsRoot);
         string relative = Path.GetRelativePath(source, destination);
         bool outsidePackage = Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
         if (!outsidePackage)
@@ -121,16 +230,18 @@ internal sealed record EditorMod(string Directory, string Id, string Name)
         {
             throw new IOException($"A package already exists at {destination}.");
         }
+    }
+
+    public EditorMod CopyTo(string modsRoot, Action<EditorMod>? prepare = null)
+    {
+        string destination = CopyDestination(modsRoot);
+        CheckDestination(destination);
+        string parent = Path.GetDirectoryName(destination)!;
         System.IO.Directory.CreateDirectory(parent);
         string staging = Path.Combine(parent, $".field-editor-copy-{Guid.NewGuid():N}");
         try
         {
-            EditorFile.CopyTree(source, staging);
-            EditorMod staged = Open(staging);
-            if (staged.Id != Id)
-            {
-                throw new IOException("The package ID changed on disk. Reopen the package before copying.");
-            }
+            EditorMod staged = CopyTreeTo(staging);
             prepare?.Invoke(staged);
             System.IO.Directory.Move(staging, destination);
             return staged with { Directory = destination };
@@ -153,12 +264,8 @@ internal static class EditorFile
 {
     public static string? ReadRevision(string path)
     {
-        if (!File.Exists(path))
-        {
-            return null;
-        }
-        RequireRegularFile(path);
-        return Revision(File.ReadAllBytes(path));
+        RequireRegularAncestors(Path.GetDirectoryName(path)!);
+        return Revision(ReadContent(path));
     }
 
     public static string? Revision(byte[]? bytes) => bytes is null ? null : Convert.ToHexString(SHA256.HashData(bytes));
@@ -167,14 +274,8 @@ internal static class EditorFile
 
     public static void Commit(EditorMod target, IReadOnlyList<EditorFileUpdate> updates, Action? check)
     {
-        DirectoryInfo package = new(DistributionPaths.GetFullPath(target.Directory));
-        RequireRegularAncestors(package.FullName);
-        string mods = package.Parent is { } source && source.Name.Equals("Memoria", StringComparison.OrdinalIgnoreCase) && source.Parent is { } root ? root.FullName : package.FullName;
-        using ModDirectoryResourceLease lease = ModDirectoryResourceLease.Acquire(mods, requestWriter: true);
-        if (!lease.IsWriter)
-        {
-            throw new IOException("The mod directory is in use. Close the active game before saving this package.");
-        }
+        using ModDirectoryResourceLease lease = target.Acquire(writer: true);
+        DirectoryInfo package = new(target.Directory);
         check?.Invoke();
         List<PreparedUpdate> prepared = [];
         int published = 0;
