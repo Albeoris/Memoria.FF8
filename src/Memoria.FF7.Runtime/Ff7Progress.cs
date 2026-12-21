@@ -12,8 +12,8 @@ public sealed record Ff7BattleReward(uint Gil, uint Experience, uint AbilityPoin
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7MonsterCardReward[]? DroppedMonsterCards { get; init; }
 
-    [System.Text.Json.Serialization.JsonIgnore]
-    public uint Ff8AbilityPoints => Math.Max(1u, AbilityPoints / 2);
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public uint Ff8AbilityPoints { get; init; }
 }
 public sealed record Ff7VictoryCharacterGrowth(int CharacterId, string Name, uint PreviousExperience, uint Experience, int PreviousLevel, int Level);
 public sealed record Ff7VictoryMateriaGrowth(int CharacterId, string CharacterName, int Slot, int MateriaId, uint PreviousAp, uint Ap, uint EarnedAp, int LearnedLevels, bool Mastered, bool OffspringAdded);

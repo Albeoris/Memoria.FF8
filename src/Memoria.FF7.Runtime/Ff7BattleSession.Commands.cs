@@ -1387,7 +1387,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattleRng candidate = new(kernel[2].Data.Span, random.Capture());
         bool completed = progress.CompletedBattles.Any(receipt => receipt.FieldGeneration == fieldGeneration && receipt.RequestId == RequestId);
         Ff7Progress resultProgress = completed ? progress : PublishVitals(progress);
-        return Ff7DebugVictory.Project(resultProgress, Formation, kernel, fieldGeneration, RequestId, candidate, IsDefeated, guestStoryCharacters: guestStoryCharacters, suppressRewards: RewardsSuppressed, experienceReward: ReadActorExperienceReward, gilReward: ReadActorGilReward, maximumCharacterLevel: state.MaximumCharacterLevel, suppressItemDrop: HasConsumedEnemyDrop, occurrenceReward: ReadRewardForOccurrence, activePetrified: id => state.Actors.Any(actor => actor.Actor.Slot < 3 && actor.Identity == id && (actor.Actor.Statuses & 0x4000) != 0), capturedCardEnemyIds: CapturedCardEnemyIds(), droppedMonsterCards: DropMonsterCards());
+        return Ff7DebugVictory.Project(resultProgress, Formation, kernel, fieldGeneration, RequestId, candidate, IsDefeated, guestStoryCharacters: guestStoryCharacters, suppressRewards: RewardsSuppressed, experienceReward: ReadActorExperienceReward, gilReward: ReadActorGilReward, maximumCharacterLevel: state.MaximumCharacterLevel, suppressItemDrop: HasConsumedEnemyDrop, occurrenceReward: ReadRewardForOccurrence, activePetrified: id => state.Actors.Any(actor => actor.Actor.Slot < 3 && actor.Identity == id && (actor.Actor.Statuses & 0x4000) != 0), capturedCardEnemyIds: CapturedCardEnemyIds(), droppedMonsterCards: DropMonsterCards(), ff8AbilityPoints: ReadFf8AbilityPoints);
     }
 
     public Ff7BattleReward PreviewVictory()
@@ -1401,7 +1401,7 @@ public sealed partial class Ff7BattleSession
             return new(0, 0, 0, []);
         }
         Ff7BattleRng preview = new(kernel[2].Data.Span, random.Capture());
-        Ff7BattleReward reward = Ff7DebugVictory.ResolveRewards(Formation, preview, IsDefeated, ReadActorExperienceReward, ReadActorGilReward, HasConsumedEnemyDrop, ReadRewardForOccurrence);
+        Ff7BattleReward reward = Ff7DebugVictory.ResolveRewards(Formation, preview, IsDefeated, ReadActorExperienceReward, ReadActorGilReward, HasConsumedEnemyDrop, ReadRewardForOccurrence, ReadFf8AbilityPoints);
         int gilBonus = state.Actors.Where(actor => actor.Actor.Slot < 3).Sum(actor => ResidentEquipment(actor.Actor.Slot).Passives.GilBonusUnits);
         return Ff7DebugVictory.ApplyGilBonus(reward with { CapturedCardEnemyIds = CapturedCardEnemyIds(), DroppedMonsterCards = DropMonsterCards() }, gilBonus);
     }
@@ -1429,6 +1429,12 @@ public sealed partial class Ff7BattleSession
     private SceneEnemyReward ReadRewardForOccurrence(SceneEnemyInstance instance)
     {
         return Data.Enemies.Single(candidate => ReferenceEquals(candidate.Placement, instance)).Rewards;
+    }
+
+    private byte ReadFf8AbilityPoints(SceneEnemyInstance instance)
+    {
+        SceneBattleEnemy enemy = Data.Enemies.Single(candidate => ReferenceEquals(candidate.Placement, instance));
+        return state.EnemyExtensions?.SingleOrDefault(extension => extension.ActorSlot == enemy.FormationSlot + 4)?.Ff8AbilityPoints ?? 0;
     }
 
     private bool IsDefeated(SceneEnemyInstance instance)

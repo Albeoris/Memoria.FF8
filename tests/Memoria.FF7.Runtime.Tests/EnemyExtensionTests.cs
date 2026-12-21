@@ -10,6 +10,12 @@ internal static class EnemyExtensionTests
         Ff7EnemyExtensionDocument scan = Ff7EnemyExtensionDocument.Parse("""{"schemaVersion":1,"documentId":"scan","enemies":[{"enemyId":22,"scanDescription":"An iron sentinel watches the reactor's heart."}]}""");
         Ff7EnemyExtensionDocument growth = Ff7EnemyExtensionDocument.Parse("""{"schemaVersion":1,"documentId":"growth","enemies":[{"enemyId":22,"growth":{"hp":[1000000,1000000,0,0]},"drawTiers":[{"minimumDelta":0,"slots":[{"magicId":7,"resistance":0}]}]}]}""");
         Ff7EnemyExtensionCatalog catalog = new([scan, growth]);
+        Ff7EnemyExtensionDocument rewards = Ff7EnemyExtensionDocument.Parse("""{"schemaVersion":1,"documentId":"rewards","enemies":[{"enemyId":22,"ff8AbilityPoints":8},{"enemyId":23,"ff8AbilityPoints":0}]}""");
+        Ff7EnemyExtensionCatalog combined = new([scan, growth, rewards]);
+        foreach (Ff7EnemyExtensionCatalog reduced in new[] { combined.GuestRewardsOnly(), combined.MonsterActionsOnly() })
+        {
+            Check(reduced.Find(22) is { Ff8AbilityPoints: 8, Growth: null, DrawTiers: null, ScanDescription: null } && reduced.Find(23)?.Ff8AbilityPoints == 0, "Both guest modes must retain authored GF AP, including zero, independently of scaling, Scan and Draw.");
+        }
         Ff7EnemyExtensionDocument level = Ff7EnemyExtensionDocument.Parse("""{"schemaVersion":1,"documentId":"level","enemies":[{"enemyId":22,"scaleLevel":false}]}""");
         Check(new Ff7EnemyExtensionCatalog([scan, growth, level]).Find(22)!.ScaleLevel == false, "Explicit level policy must compose independently of growth and Draw.");
         Throws(() => new Ff7EnemyExtensionCatalog([level, level with { DocumentId = "other-level" }]), "Competing level policies must reject.");
@@ -67,10 +73,28 @@ internal static class EnemyExtensionTests
         Check(disabledTravel.State.EnemyIntegration is { Preference: Ff7EnemyIntegrationPreference.Disabled, Effective: false }, "An explicit disable must persist across round-trip travel.");
         IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
         Ff7PcExecutableData executable = Ff7PcExecutableData.Load(installation);
-        SceneFormation native = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path))[300];
+        var formations = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path));
+        Ff7EnemyExtensionDocument bundled = Ff7EnemyExtensionDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "enemy-extensions.json")));
+        Ff7EnemyExtensionCatalog guestRewards = new Ff7EnemyExtensionCatalog([bundled]).GuestRewardsOnly();
+        foreach ((int id, uint materia, uint guardian) in new (int, uint, uint)[] { (300, 4, 2), (303, 4, 5), (324, 10, 50), (885, 1000, 0), (890, 2400, 15) })
+        {
+            Ff7BattleRng random = new(kernel[2].Data.Span, Ff7BattleRng.BeginBattle());
+            Ff7BattleReward reward = Ff7DebugVictory.ResolveRewards(formations[id], random, ff8AbilityPoints: enemy => guestRewards.Find(enemy.EnemyId)!.Ff8AbilityPoints!.Value);
+            Check(reward.AbilityPoints == materia && reward.Ff8AbilityPoints == guardian, $"Formation {id} must retain its own materia and GF AP totals.");
+        }
+        SceneFormation native = formations[300];
         uint originalExperience = native.EnemyRewards[0].Experience;
         SceneFormation formation = native with { EnemyRewards = native.EnemyRewards.Select(r => r with { Experience = 17, Gil = 23, AbilityPoints = 3, Items = [new(0, 63)] }).ToArray() };
-        Ff7EnemyExtensionDelta[] deltas = formation.EnemyRewards.Where(e => e.EnemyId >= 0).Select(r => new Ff7EnemyExtensionDelta { EnemyId = r.EnemyId, ScanDescription = "A watchman in the city's iron veins.", Growth = new() { ["hp"] = [1000000, 1000000, 0, 0] }, RewardGrowth = new() { ["exp"] = [1000000, 1000000, 0, 0] }, DrawTiers = [new(0, [new(1, 0)]), new(1, [new(2, 0)])], ItemReplacements = [new(1, "drop", 0, 1), new(10, "drop", 0, 2)] }).ToArray();
+        Ff7EnemyExtensionDelta[] deltas = formation.EnemyRewards.Where(e => e.EnemyId >= 0).Select(r => new Ff7EnemyExtensionDelta
+        {
+            EnemyId = r.EnemyId,
+            ScanDescription = "A watchman in the city's iron veins.",
+            Growth = new() { ["hp"] = [1000000, 1000000, 0, 0] },
+            RewardGrowth = new() { ["exp"] = [1000000, 1000000, 0, 0], ["ap"] = [1000000, 1000000, 0, 0] },
+            Ff8AbilityPoints = 7,
+            DrawTiers = [new(0, [new(1, 0)]), new(1, [new(2, 0)])],
+            ItemReplacements = [new(1, "drop", 0, 1), new(10, "drop", 0, 2)]
+        }).ToArray();
         Ff7EnemyExtensionCatalog catalog = new([new(1, "test", deltas)]);
         Ff7BattleSession disabled = new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1);
         int baseLevel = disabled.Data.Enemies[0].Level;
@@ -83,6 +107,21 @@ internal static class EnemyExtensionTests
         Ff7BattleSnapshot snapshot = JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(high.Capture()))!;
         Ff7BattleSession restored = new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: snapshot, enemyExtensions: Ff7EnemyExtensionCatalog.Empty, enemyExtensionPartyLevels: [1]);
         Check(JsonSerializer.Serialize(restored.Capture()) == JsonSerializer.Serialize(high.Capture()) && restored.Data.Enemies[0].MaxHitPoints == high.Data.Enemies[0].MaxHitPoints && restored.Data.Enemies[0].Rewards.Items[0].ItemId == 2, "Restoration must preserve resolved generation and RNG without consulting the changed catalog or party.");
+        Check(baseline.EnemyExtension(4) is { AbilityPoints: 3, Ff8AbilityPoints: 7 } && restored.EnemyExtension(4) is { AbilityPoints: > 3, Ff8AbilityPoints: 7 }, "Level growth must scale only the authored materia AP channel and preserve the original GF AP award across restore.");
+        Ff7BattleSnapshot terminal = snapshot with
+        {
+            Outcome = Ff7BattleOutcome.Victory,
+            TerminalFrames = 45,
+            WithdrawnMask = 1 << 4,
+            Actors = snapshot.Actors.Select(actor => actor.Actor.Slot < 4 ? actor : actor with { Actor = actor.Actor with { HitPoints = 0, Statuses = actor.Actor.Statuses | Ff7NativeBattleActionResolver.Death } }).ToArray()
+        };
+        Ff7BattleSession victory = new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: terminal);
+        Ff7BattleReward preview = victory.PreviewVictory();
+        Ff7VictoryProjection result = victory.ProjectVictory(original.Progress, 0);
+        Check(preview.Ff8AbilityPoints == 7 && result.Reward.Ff8AbilityPoints == 7 && result.Reward.AbilityPoints == restored.EnemyExtension(5)!.AbilityPoints, "The restored opening battle must preview and settle both AP channels for the remaining guard after the first withdraws.");
+        Ff7Progress saved = JsonSerializer.Deserialize<Ff7Progress>(JsonSerializer.Serialize(result.Progress))!;
+        Ff7VictoryProjection replay = victory.ProjectVictory(saved, 0);
+        Check(replay.Reward.Ff8AbilityPoints == 7 && ReferenceEquals(saved, replay.Progress), "Reloading the victory receipt must preserve GF AP without repeating settlement.");
         Ff7BattleSession extended = new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, enemyExtensions: catalog, enemyExtensionPartyLevels: [200, 220], enemyLevelRules: new(300, 150, 150));
         Check(extended.Data.Enemies[0].Level == 300 && extended.Actors.First(actor => actor.Actor.Slot == 4).Actor.Level == 300 && extended.Capture().MaximumCharacterLevel == 150, "The enemy cap, party bonus and character cap must reach the allocated battle.");
         Ff7BattleSnapshot extendedSnapshot = JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(extended.Capture()))!;

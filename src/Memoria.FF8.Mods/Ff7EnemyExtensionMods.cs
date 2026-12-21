@@ -43,12 +43,27 @@ public static class Ff7EnemyExtensionMods
     public static bool TryPrepare(ModCatalogSnapshot catalog, out Ff7EnemyExtensionCatalog result, out IReadOnlyList<ModDiagnostic> diagnostics)
     {
         List<Ff7EnemyExtensionDocument> documents = [];
+        Dictionary<string, Dictionary<short, string>> guestApWriters = new(StringComparer.OrdinalIgnoreCase);
         List<ModDiagnostic> errors = [];
         foreach (ModFile file in catalog.Files.Where(f => f.Format == ModFormat.Memoria && f.RelativePath.StartsWith(PayloadDirectory, StringComparison.OrdinalIgnoreCase) && f.RelativePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)))
         {
             try
             {
-                documents.Add(Ff7EnemyExtensionDocument.Parse(new System.Text.UTF8Encoding(false, true).GetString(file.ReadBytes()).TrimStart('\uFEFF')));
+                Ff7EnemyExtensionDocument document = Ff7EnemyExtensionDocument.Parse(new System.Text.UTF8Encoding(false, true).GetString(file.ReadBytes()).TrimStart('\uFEFF'));
+                // Guest AP follows package priority, but files in one package have equal priority.
+                if (!guestApWriters.TryGetValue(file.PackageId, out var writers))
+                {
+                    writers = [];
+                    guestApWriters.Add(file.PackageId, writers);
+                }
+                foreach (Ff7EnemyExtensionDelta enemy in document.Enemies)
+                {
+                    if (enemy.Ff8AbilityPoints is not null && !writers.TryAdd(enemy.EnemyId, document.DocumentId))
+                    {
+                        errors.Add(new("Memoria.ConflictingFf7EnemyExtension", $"Conflicting ff8AbilityPoints for enemy {enemy.EnemyId}: {writers[enemy.EnemyId]} and {document.DocumentId}.", file.PackageId, file.RelativePath));
+                    }
+                }
+                documents.Add(document);
             }
             catch (Exception exception) when (exception is System.Text.Json.JsonException or InvalidDataException or IOException or ArgumentException)
             {

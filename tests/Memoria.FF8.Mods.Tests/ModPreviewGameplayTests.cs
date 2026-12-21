@@ -94,7 +94,7 @@ public sealed class ModPreviewGameplayTests
     }
 
     [Fact]
-    public async Task Ff7EnemyExtensionsUseTypedGrowthAndDrawWithoutAnInstallation()
+    public async Task Ff7EnemyExtensionsShowGrowthDrawAndSeparateGuardianApWithoutAnInstallation()
     {
         await using PreviewFixture fixture = new();
         fixture.Write("ff7/gameplay/enemy-extensions/fixture.json", """
@@ -106,6 +106,8 @@ public sealed class ModPreviewGameplayTests
                   "enemyId": 12,
                   "scanDescription": "A fixture enemy.",
                   "growth": { "hp": [1000000, 1000000, 0, 0] },
+                  "rewardGrowth": { "ap": [1000000, 1000000, 0, 0] },
+                  "ff8AbilityPoints": 0,
                   "drawTiers": [{ "minimumDelta": 5, "slots": [{ "magicId": 1, "resistance": 15 }, { "magicId": 66, "resistance": 0 }] }]
                 }
               ]
@@ -119,6 +121,8 @@ public sealed class ModPreviewGameplayTests
         ModPreviewComparison result = await fixture.Compare(document, entry);
         Assert.Contains("Enemy 12", result.Before.Text);
         Assert.Contains("HP  ·  200% of base", result.After.Text);
+        Assert.Contains("AP  ·  200% of base", result.After.Text);
+        Assert.Contains("GF AP  ·  0", result.After.Text);
         Assert.Contains("Draw at +5 levels  ·  Magic 1 (15 resistance), Guardian Force 2", result.After.Text);
     }
 

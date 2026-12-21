@@ -12,6 +12,92 @@ public sealed class Ff7EnemyExtensionModsTests
             () => json is null ? File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Ff7GuestBalance.json")) : Encoding.UTF8.GetBytes(json));
     }
 
+    private static ModFile EnemyDocument(string packageId, string documentId, string enemies)
+    {
+        string json = $$"""{"schemaVersion":1,"documentId":"{{documentId}}","enemies":[{{enemies}}]}""";
+        return new(packageId, ModFormat.Memoria, Ff7EnemyExtensionMods.PayloadDirectory + documentId + ".json", 1, () => Encoding.UTF8.GetBytes(json));
+    }
+
+    [Fact]
+    public void GuardianApUsesTheFirstExplicitValuePerEnemyWithoutChangingNativeRewards()
+    {
+        ModFile higher = EnemyDocument("Memoria/Override", "override", """
+            {"enemyId":1,"ff8AbilityPoints":0},
+            {"enemyId":2,"scanDescription":"A test."}
+            """);
+        ModFile lower = EnemyDocument("Memoria/Base", "base", """
+            {"enemyId":1,"ff8AbilityPoints":9,"scaleLevel":true,"rewardGrowth":{"ap":[1000000,1000000,0,0]}},
+            {"enemyId":2,"ff8AbilityPoints":255},
+            {"enemyId":3,"scanDescription":"No reward specified."}
+            """);
+        Assert.True(Ff7EnemyExtensionMods.TryPrepare(new(1, [], [higher, lower]), out var catalog, out var diagnostics));
+        Assert.Empty(diagnostics);
+        Ff7EnemyExtensionDelta first = catalog.Find(1)!;
+        Assert.Equal((byte)0, first.Ff8AbilityPoints);
+        Assert.True(first.ScaleLevel);
+        Assert.Equal([1000000, 1000000, 0, 0], first.RewardGrowth!["ap"]);
+        Assert.Equal(byte.MaxValue, catalog.Find(2)!.Ff8AbilityPoints);
+        Assert.Equal("A test.", catalog.Find(2)!.ScanDescription);
+        Assert.Null(catalog.Find(3)!.Ff8AbilityPoints);
+    }
+
+    [Fact]
+    public void GuestCatalogsKeepGuardianApWithoutEnablingOtherEnemyChannels()
+    {
+        ModFile file = EnemyDocument("Memoria/Guests", "guests", """
+            {"enemyId":1,"ff8AbilityPoints":0,"scaleLevel":true,"scanDescription":"A test.","removal":{"disposition":"ordinary"},"devour":{"mediumLevel":20,"highLevel":30,"low":0,"medium":1,"high":2}},
+            {"enemyId":2,"ff8AbilityPoints":7},
+            {"enemyId":3,"removal":{"disposition":"protected"}}
+            """);
+        Assert.True(Ff7EnemyExtensionMods.TryPrepare(new(1, [], [file]), out var catalog, out var diagnostics));
+        Assert.Empty(diagnostics);
+        Ff7EnemyExtensionCatalog rewards = catalog.GuestRewardsOnly();
+        Assert.Equal(2, rewards.Count);
+        Assert.False(rewards.HasMonsterActions);
+        Assert.Equal(new Ff7EnemyExtensionDelta { EnemyId = 1, Ff8AbilityPoints = 0 }, rewards.Find(1));
+        Assert.Equal(new Ff7EnemyExtensionDelta { EnemyId = 2, Ff8AbilityPoints = 7 }, rewards.Find(2));
+        Ff7EnemyExtensionCatalog actions = catalog.MonsterActionsOnly();
+        Assert.True(actions.HasMonsterActions);
+        Assert.Equal((byte)0, actions.Find(1)!.Ff8AbilityPoints);
+        Assert.Null(actions.Find(1)!.ScaleLevel);
+        Assert.Null(actions.Find(1)!.ScanDescription);
+        Assert.Equal(rewards.Find(2), actions.Find(2));
+        Assert.Equal(catalog.Find(3), actions.Find(3));
+    }
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("256")]
+    [InlineData("1.5")]
+    [InlineData("\"7\"")]
+    [InlineData("null")]
+    public void InvalidGuardianApRejectsEvenAnOverriddenDocument(string value)
+    {
+        ModFile higher = EnemyDocument("Memoria/Override", "override", """{"enemyId":1,"ff8AbilityPoints":0}""");
+        ModFile lower = EnemyDocument("Memoria/Base", "base", $$"""{"enemyId":1,"ff8AbilityPoints":{{value}}}""");
+        Assert.False(Ff7EnemyExtensionMods.TryPrepare(new(1, [], [higher, lower]), out var catalog, out var diagnostics));
+        Assert.Equal(0, catalog.Count);
+        ModDiagnostic failure = Assert.Single(diagnostics);
+        Assert.Equal("Memoria.InvalidFf7EnemyExtension", failure.Code);
+        Assert.Equal(lower.PackageId, failure.PackageId);
+        Assert.Equal(lower.RelativePath, failure.RelativePath);
+        Assert.Contains("ff8AbilityPoints", failure.Message);
+    }
+
+    [Fact]
+    public void ConflictingGuardianApInTheSamePackageIdentifiesBothWriters()
+    {
+        ModFile first = EnemyDocument("Memoria/Guests", "first", """{"enemyId":12,"ff8AbilityPoints":0}""");
+        ModFile second = EnemyDocument("Memoria/Guests", "second", """{"enemyId":12,"ff8AbilityPoints":7}""");
+        Assert.False(Ff7EnemyExtensionMods.TryPrepare(new(1, [], [first, second]), out var catalog, out var diagnostics));
+        Assert.Equal(0, catalog.Count);
+        ModDiagnostic failure = Assert.Single(diagnostics);
+        Assert.Equal("Memoria.ConflictingFf7EnemyExtension", failure.Code);
+        Assert.Contains("first", failure.Message);
+        Assert.Contains("second", failure.Message);
+        Assert.Contains("12", failure.Message);
+    }
+
     [Fact]
     public void ShippedContentPreparesAllIdentitiesWithoutNativeReplacementFields()
     {
@@ -32,6 +118,13 @@ public sealed class Ff7EnemyExtensionModsTests
         Assert.Equal([2m, 1.25m, 1m, 1.25m, 1m, 1m, 1m, 1m, 1m], balance.RankExponents);
         Assert.Equal([new(0, 0, 0), new(15, 1, 1), new(35, 2, 1), new(55, 2, 2), new(85, 3, 3), new(100, 4, 4)], balance.DefenseTiers);
         Assert.Equal(352, catalog.Count);
+        Assert.Equal(catalog.Count, catalog.GuestRewardsOnly().Count);
+        Assert.Equal((byte)1, catalog.Find(16)!.Ff8AbilityPoints);
+        Assert.Equal((byte)4, catalog.Find(17)!.Ff8AbilityPoints);
+        Assert.Equal((byte)50, catalog.Find(22)!.Ff8AbilityPoints);
+        Assert.Equal((byte)250, catalog.Find(11)!.Ff8AbilityPoints);
+        Assert.Equal((byte)0, catalog.Find(333)!.Ff8AbilityPoints);
+        Assert.Equal((byte)100, catalog.Find(336)!.Ff8AbilityPoints);
         Assert.StartsWith("A small, furious ember", catalog.Find(105)!.ScanDescription);
         Assert.NotEmpty(catalog.Find(0)!.Growth!);
         Assert.True(catalog.Find(0)!.ScaleLevel);

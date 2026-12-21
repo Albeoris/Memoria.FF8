@@ -11,11 +11,11 @@ internal sealed class Ff7EventProgressWitnessMemo
         }
     }
 
-    private sealed record Battle(long Generation, long Request, ushort Formation, uint Gil, uint Experience, uint AbilityPoints, Ff7RewardItem[] Items)
+    private sealed record Battle(long Generation, long Request, ushort Formation, uint Gil, uint Experience, uint AbilityPoints, uint Ff8AbilityPoints, Ff7RewardItem[] Items)
     {
         internal bool Matches(Ff7BattleReceipt? current)
         {
-            return current?.Reward is { Items: not null } reward && Generation == current.FieldGeneration && Request == current.RequestId && Formation == current.Formation && Gil == reward.Gil && Experience == reward.Experience && AbilityPoints == reward.AbilityPoints && Items.AsSpan().SequenceEqual(reward.Items);
+            return current?.Reward is { Items: not null } reward && Generation == current.FieldGeneration && Request == current.RequestId && Formation == current.Formation && Gil == reward.Gil && Experience == reward.Experience && AbilityPoints == reward.AbilityPoints && Ff8AbilityPoints == reward.Ff8AbilityPoints && Items.AsSpan().SequenceEqual(reward.Items);
         }
     }
 
@@ -68,7 +68,7 @@ internal sealed class Ff7EventProgressWitnessMemo
         materia = progress.Materia.ToArray();
         characters = progress.Characters.Select(character => new Character(character.Id, character.Level, character.Experience, character.HitPoints, character.MagicPoints)).ToArray();
         party = progress.Party.ToArray();
-        battles = progress.CompletedBattles.Select(battle => new Battle(battle.FieldGeneration, battle.RequestId, battle.Formation, battle.Reward.Gil, battle.Reward.Experience, battle.Reward.AbilityPoints, battle.Reward.Items.ToArray())).ToArray();
+        battles = progress.CompletedBattles.Select(battle => new Battle(battle.FieldGeneration, battle.RequestId, battle.Formation, battle.Reward.Gil, battle.Reward.Experience, battle.Reward.AbilityPoints, battle.Reward.Ff8AbilityPoints, battle.Reward.Items.ToArray())).ToArray();
         gil = progress.Gil;
         availableCharacters = progress.AvailableCharacters;
         lockedCharacters = progress.LockedCharacters;

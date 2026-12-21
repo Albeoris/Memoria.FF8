@@ -61,7 +61,7 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         CombinedSessionSave admitted = guests.Capture(envelope) with { GuestExperienceRemainders = ImmutableDictionary<int, decimal>.Empty.Add(0, 0.95m) };
         using CrossoverMixedBattleResources resources = new(ff8Root!, null, null);
         using CrossoverMixedBattle mixed = new(resources.Acquire(), admitted, host, originDocument: guests.Read(), experienceCurve: convert ? new(0, 1) : null, guardianExperienceCurve: convert ? new(0, 500) : null);
-        Ff7BattleReward reward = new(0, 1, 8, []);
+        Ff7BattleReward reward = new(0, 1, 19, []) { Ff8AbilityPoints = 4 };
         string before = JsonSerializer.Serialize(guests.Read());
         byte[] mixedBefore = mixed.Capture();
         CrossoverGuestBattleRewardPreview preview = mixed.PreviewRewards(reward);
@@ -287,13 +287,17 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         NativeInputConfiguration input = game.ReadNewGameInputConfiguration();
         GameplaySaveInputOptions options = new(input.WithExperienceDisabled(false).Options, input.ButtonMap, null, null, null, null);
         document = document with { Progression = progression with { Rules = progression.Rules with { Input = options } } };
-        Ff7BattleReward victory = new(25, 7, 7, []);
+        Ff7BattleReward victory = new(25, 7, 71, []) { Ff8AbilityPoints = 3 };
         CrossoverGuestBattleRewards allowed = CrossoverGuestBattleRewards.Project(victory, false, document, tuning, vitals, [squall, zell]);
         Assert.Equal((ushort)11, allowed.Experience.Characters[squall]);
         Assert.DoesNotContain(zell, allowed.Experience.Characters.Keys);
         Assert.DoesNotContain(quistis, allowed.Experience.Characters.Keys);
         Assert.Equal(new ushort[] { 5, 5 }, allowed.Experience.GuardianForces.Values);
         Assert.Equal((ushort)5, allowed.AbilityPoints);
+        Assert.Equal(new ushort[] { 5, 5 }, allowed.GuardianAbilityPoints.Values);
+        CrossoverGuestBattleRewards noAp = CrossoverGuestBattleRewards.Project(victory with { Ff8AbilityPoints = 0 }, false, document, tuning, vitals, [squall, zell]);
+        Assert.Empty(noAp.GuardianAbilityPoints);
+        Assert.Equal(allowed.Experience.Characters[squall], noAp.Experience.Characters[squall]);
 
         NativeCharacterVitals withoutLearning = vitals.DeepCopy();
         for (int id = 0; id < 2; id++)
@@ -431,6 +435,8 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         GameplaySaveCodec.Write(originalPayload, document);
         byte[] sourcePayload = originalPayload.ToArray();
         using Ff7Session host = Ff7Session.NewGame(installation);
+        Ff7EnemyExtensionCatalog catalog = new([new(1, "test.guardian-rewards", [new() { EnemyId = 16, Ff8AbilityPoints = 7 }])]);
+        host.ConfigureEnemyExtensions(catalog.GuestRewardsOnly(), enabled: true);
         host.SetRandomEncountersEnabled(false);
         host.SetFullCombatEnabled(true);
         for (int tick = 0; tick < 4500 && host.Battle is null; tick++)
@@ -585,7 +591,8 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Assert.Equal(new[] { 4, 5 }, creditedEnemySlots.Order());
         ushort expectedKills = unchecked((ushort)(original.KillCount + creditedEnemySlots.Count));
         Ff7BattleReward expectedReward = battle.PreviewVictory();
-        Assert.True(expectedReward.Ff8AbilityPoints > 0);
+        Assert.Equal(14u, expectedReward.Ff8AbilityPoints);
+        Assert.Equal(4u, expectedReward.AbilityPoints);
         int potionDrops = expectedReward.Items.Where(item => item.ItemId == 0).Sum(item => item.Quantity);
         Assert.False(cold.ConfirmBattleVictory());
         ushort expectedHp = checked((ushort)GuestHp(battle));

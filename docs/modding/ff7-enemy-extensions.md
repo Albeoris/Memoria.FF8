@@ -27,6 +27,7 @@ This Scan-only contribution does not promote the target's level or alter its sta
 | `scaleLevel` | Independent level scaling. With `true`, take the higher of the source enemy level and the active party’s rounded-down mean level plus the campaign bonus, then apply the campaign enemy cap. With `false`, preserve the source level. Other channels remain independent. |
 | `growth` | Changed multiplier rows for `hp`, `attack`, `magic`, or `mp`; omit unchanged statistics. |
 | `rewardGrowth` | Separate native-unit FFVII multiplier rows for `exp`, `ap`, and `gil`. These are not FFVIII EXP or GF AP amounts. |
+| `ff8AbilityPoints` | Fixed base AP for each eligible Guardian Force per defeated instance. Supply an integer from 0 to 255. Zero disables the award for this enemy. |
 | `drawTiers` | Increasing `minimumDelta` boundaries, each with at most four distinct `{magicId,resistance}` slots. IDs 1–56 are stocked FFVIII spells. IDs 64–79 select FFVIII Guardian Force IDs 0–15. |
 | `itemReplacements` | Explicit `{minimumDelta,channel,fromItemId,toItemId}` replacements; the bundled content uses only native `drop` and `steal` channels. |
 | `removal` | `{disposition,excludedFormations?}` with `ordinary`, `protected`, or `uncatalogued` and optional distinct formation IDs from 0 to 1023. Only `ordinary` can offer Card or Devour. Native instant-death immunity, active protection, the target's boss death kind and actor availability still apply. |
@@ -49,9 +50,15 @@ An enemy extension can explicitly offer a Guardian Force through Stock. For exam
 
 An item replacement starts only at a positive level delta. It selects an existing native item identity in the stated channel and retains the native slot's rate and ordering. Where several tiers replace the same source item, the highest eligible threshold is resolved against the original selected slot. It is not a chain of repeated inventory grants. The bundled package does not add Morph commands or replace protected progression items.
 
+## Guardian Force AP
+
+For example, `{"enemyId":16,"ff8AbilityPoints":1}` gives each eligible GF 2 AP for defeating two MPs before multipliers. Enemy level, Draw tiers, FFVII materia AP and the number of junctioned GFs have no effect on the base amount. The game sums the defeated slots in the rewarding formation, including successful Card and Devour targets. Withdrawn enemies and battles with suppressed rewards give no points. The existing campaign or New Game+ multiplier applies to the sum, followed by any individual GF bonus.
+
+The highest-priority package declaring `ff8AbilityPoints` for the enemy wins, including an explicit zero. Omission inherits a lower-priority value or gives zero if none exists. Two declarations for the same enemy within a package or an explicit `null` fail preparation. A reward-only entry does not enable level scaling.
+
 ## Composition
 
-The catalog composes disjoint changes to the same enemy ID. A Scan contribution can coexist with a separate HP contribution. Different growth or reward row keys can coexist. Two writers of the same description, level policy, Draw table, removal policy, card, meal, growth row, reward row, or item selector/threshold fail with a diagnostic identifying the documents. Package order does not silently choose a winner.
+The catalog composes disjoint changes to the same enemy ID. A Scan contribution can coexist with a separate HP contribution. Different growth or reward row keys can coexist. Two writers of the same description, level policy, Draw table, removal policy, card, meal, growth row, reward row, or item selector/threshold fail with a diagnostic identifying the documents. Only the guest AP field follows the package priority rule above.
 
 Level, statistic growth, Draw, rewards and item replacements are separate channels. Omitting Draw never disables another channel. A preserved level leaves level-delta tiers at their baseline. For compatibility with earlier documents, an omitted `scaleLevel` promotes level when statistic growth is declared; otherwise it preserves level. New documents should declare their intended level policy explicitly.
 
@@ -61,7 +68,7 @@ Unknown executable properties, duplicate JSON properties, duplicate document or 
 
 The built-in [FFVII Enemy Integration package](../../Mods/Memoria/FF7EnemyIntegration/README.md) is a complete example of the declaration structure. Its activation preference and the existing source-data compatibility checks remain host responsibilities.
 
-Automatic mode loads the active package's monster actions in mapped FFVII combat with a suspended FFVIII party. Entering FFVII from FFVIII also activates the package's wider integration rules. Disabled turns off the enemy channels. The current encounter retains its allocated profiles when the package changes.
+Mapped guests retain their GF AP under every enemy preference. Automatic also loads monster actions for a suspended FFVIII party. Entering FFVII from FFVIII activates the wider integration rules in Automatic. Disabled turns off the optional enemy changes. The current encounter retains its allocated profiles when the package changes.
 
 ## FFVIII guest balance
 
@@ -71,7 +78,7 @@ The reference level starts at the mapped resident's level. The engine adds the F
 
 The optional `experienceCurve` controls personal character EXP independently of the slot's reference level, GF EXP and AP. The engine starts at `max(1, earned FFVIII level − levelOffset)` on the selected FFVII curve, preserving the fraction of the guest's current EXP bar. It adds the FFVII victory EXP there and converts the resulting progress back into native FFVIII EXP. Personal bonuses and the applicable campaign or New Game+ multiplier apply to the converted gain. Each FFVIII character carries their own fractional remainder across battles.
 
-The optional `guardianExperienceCurve` places each living GF on the selected FFVII curve at its own FFVIII level and fraction of the EXP bar, with no level offset. Advance that curve by `FFVII victory EXP / assigned GF count × baseExperience / native GF EXP per level`, retaining fractions. Knocked-out GFs count toward the divisor. The engine converts the progress back to FFVIII GF EXP before applying GF bonuses and the campaign or New Game+ multiplier. Each GF carries its own fractional remainder. The guest's level and personal bonuses do not affect the calculation. AP is unchanged.
+The optional `guardianExperienceCurve` places each living GF on the selected FFVII curve at its own FFVIII level and fraction of the EXP bar, with no level offset. Advance that curve by `FFVII victory EXP / assigned GF count × baseExperience / native GF EXP per level`, retaining fractions. Knocked-out GFs count toward the divisor. The engine converts the progress back to FFVIII GF EXP before applying GF bonuses and the campaign or New Game+ multiplier. Each GF carries its own fractional remainder. The guest's level and personal bonuses do not affect the calculation. GF AP uses the separate [per-enemy award](#guardian-force-ap).
 
 To adjust a single bracelet, give a separate native Memoria package a higher `priority` in `mod.ini` than the bundled default of 0. Put the following UTF-8 document at the same relative path in that package. It changes armor index 4 to rank 22 and lowers the full-rank HP Junction target.
 

@@ -95,8 +95,15 @@ internal sealed partial class Ff7Scene
     {
         Ff7EnemyIntegrationContext integration = envelope.EnemyIntegration ?? new();
         bool enabled = integration.Effective && enemyExtensionCatalog.Count > 0;
-        Ff7EnemyExtensionCatalog active = enabled ? enemyExtensionCatalog :
-            integration.Preference == Ff7EnemyIntegrationPreference.Automatic && MixedCombatEnabled ? enemyExtensionCatalog.MonsterActionsOnly() : Ff7EnemyExtensionCatalog.Empty;
+        Ff7EnemyExtensionCatalog active = Ff7EnemyExtensionCatalog.Empty;
+        if (enabled)
+        {
+            active = enemyExtensionCatalog;
+        }
+        else if (MixedCombatEnabled)
+        {
+            active = integration.Preference == Ff7EnemyIntegrationPreference.Automatic ? enemyExtensionCatalog.MonsterActionsOnly() : enemyExtensionCatalog.GuestRewardsOnly();
+        }
         Session?.ConfigureEnemyExtensions(active, active.Count > 0, ReadEnemyIntegrationPartyLevels, () => ReadEnemyIntegrationLevelRules(enabled));
     }
 

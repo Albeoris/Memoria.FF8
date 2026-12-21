@@ -28,7 +28,7 @@ public sealed class CrossoverMonsterActionsTests
         const short soldier = 16;
         Ff7EnemyCollectibleCard card = new("Guard Hound", 2, 4, 5, 2, 3, "none", new("ff7", 0, 1, 1));
         Ff7EnemyExtensionCatalog catalog = new([new(1, "test.monster-actions", [
-            new() { EnemyId = guardHound, Card = card, Devour = new(20, 30, 15, 15, 15), Removal = new("ordinary") },
+            new() { EnemyId = guardHound, Ff8AbilityPoints = 4, Card = card, Devour = new(20, 30, 15, 15, 15), Removal = new("ordinary") },
             new() { EnemyId = soldier, Card = card with { Name = "MP" }, Devour = new(20, 30, 9, 9, 9), Removal = new("protected") }
         ])]);
         original.SetFullCombatEnabled(true);
@@ -95,6 +95,7 @@ public sealed class CrossoverMonsterActionsTests
             Ff7BattleReward preview = victory.Battle!.PreviewVictory();
             Assert.Equal(0u, preview.Experience);
             Assert.True(preview.AbilityPoints > 0);
+            Assert.Equal(4u, preview.Ff8AbilityPoints);
             Assert.Equal(command == 29 ? new[] { guardHound } : [], preview.CapturedCardEnemyIds ?? []);
         }
         using Ff7Session copy = Ff7Session.Restore(installation, checkpoint.Ff7!);

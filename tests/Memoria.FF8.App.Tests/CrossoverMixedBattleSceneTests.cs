@@ -345,7 +345,7 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         }
         else
         {
-            scene.Continue(source with { Mappings = mappings });
+            scene.Continue(source with { Mappings = mappings, EnemyIntegration = useLimit ? new(Ff7EnemyIntegrationPreference.Disabled) : new() });
         }
         Assert.True(scene.MixedCombatEnabled);
         Ff7Session session = scene.Session!;
@@ -548,6 +548,7 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         Assert.Null(scene.Session!.Battle);
         Assert.True(committed.GuestBattleSettlements is { Length: > 0 }, $"Mixed settlement published a field continuation without a guest receipt. Host complete count {committed.Ff7?.Progress.CompletedBattles.Length}, mixed active payload {committed.MixedBattlePayload?.Length}.");
         Assert.Equal(expectedAbilityPoints, Assert.Single(committed.Ff7!.Progress.CompletedBattles).Reward.AbilityPoints);
+        Assert.Equal(2u, Assert.Single(committed.Ff7.Progress.CompletedBattles).Reward.Ff8AbilityPoints);
         NativeCharacterVital startingVitals = document.Characters.Records[originRow];
         NativeCharacterVital settledVitals = CrossoverSaveAdapter.ReadFf8(committed).Characters.Records[originRow];
         uint rawExperience = Assert.Single(committed.Ff7.Progress.CompletedBattles).Reward.Experience;

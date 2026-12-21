@@ -16,7 +16,7 @@ public static class Ff7DebugVictory
         return Project(progress, formation, kernel, fieldGeneration, requestId, random, dormantGuestStoryCharacter: dormantGuestStoryCharacter, guestStoryCharacters: guestStoryCharacters).Progress;
     }
 
-    internal static Ff7VictoryProjection Project(Ff7Progress progress, SceneFormation formation, IReadOnlyList<KernelSection> kernel, long fieldGeneration, long requestId, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, int? dormantGuestStoryCharacter = null, IReadOnlyCollection<int>? guestStoryCharacters = null, bool suppressRewards = false, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, int? maximumCharacterLevel = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null, Func<int, bool>? activePetrified = null, short[]? capturedCardEnemyIds = null, Ff7MonsterCardReward[]? droppedMonsterCards = null)
+    internal static Ff7VictoryProjection Project(Ff7Progress progress, SceneFormation formation, IReadOnlyList<KernelSection> kernel, long fieldGeneration, long requestId, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, int? dormantGuestStoryCharacter = null, IReadOnlyCollection<int>? guestStoryCharacters = null, bool suppressRewards = false, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, int? maximumCharacterLevel = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null, Func<int, bool>? activePetrified = null, short[]? capturedCardEnemyIds = null, Ff7MonsterCardReward[]? droppedMonsterCards = null, Func<SceneEnemyInstance, byte>? ff8AbilityPoints = null)
     {
         ArgumentNullException.ThrowIfNull(progress);
         ArgumentNullException.ThrowIfNull(formation);
@@ -41,7 +41,7 @@ public static class Ff7DebugVictory
         {
             throw new InvalidDataException("FFVII victory requires its original growth and equipment kernel sections.");
         }
-        Ff7BattleReward reward = ResolveRewards(formation, random, defeated, experienceReward, gilReward, suppressItemDrop, occurrenceReward) with { CapturedCardEnemyIds = capturedCardEnemyIds, DroppedMonsterCards = droppedMonsterCards };
+        Ff7BattleReward reward = ResolveRewards(formation, random, defeated, experienceReward, gilReward, suppressItemDrop, occurrenceReward, ff8AbilityPoints) with { CapturedCardEnemyIds = capturedCardEnemyIds, DroppedMonsterCards = droppedMonsterCards };
         Dictionary<int, Ff7EquipmentPassives> activePassives = [];
         foreach (int id in progress.Party)
         {
@@ -122,11 +122,12 @@ public static class Ff7DebugVictory
 
     private static uint ScaleReward(uint reward, int units) => (uint)Math.Min(uint.MaxValue, (ulong)reward * (uint)units / 16);
 
-    public static Ff7BattleReward ResolveRewards(SceneFormation formation, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null)
+    public static Ff7BattleReward ResolveRewards(SceneFormation formation, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null, Func<SceneEnemyInstance, byte>? ff8AbilityPoints = null)
     {
         ulong experience = 0;
         ulong gil = 0;
         uint ap = 0;
+        uint guardianAp = 0;
         List<Ff7RewardItem> items = [];
         foreach (SceneEnemyInstance instance in formation.Enemies.Where(enemy => enemy.EnemyId != -1 && (defeated is null || defeated(enemy))))
         {
@@ -134,6 +135,7 @@ public static class Ff7DebugVictory
             experience += experienceReward?.Invoke(instance) ?? enemy.Experience;
             gil += gilReward?.Invoke(instance) ?? enemy.Gil;
             ap = unchecked(ap + enemy.AbilityPoints);
+            guardianAp += ff8AbilityPoints?.Invoke(instance) ?? 0;
             if (suppressItemDrop?.Invoke(instance) == true)
             {
                 continue;
@@ -167,7 +169,7 @@ public static class Ff7DebugVictory
                 break;
             }
         }
-        return new((uint)Math.Min(gil, uint.MaxValue), (uint)Math.Min(experience, uint.MaxValue), ap, items.ToArray());
+        return new((uint)Math.Min(gil, uint.MaxValue), (uint)Math.Min(experience, uint.MaxValue), ap, items.ToArray()) { Ff8AbilityPoints = guardianAp };
     }
 
     private static void ApplyMateria(Ff7CharacterState character, byte[] record, uint ap, IReadOnlyList<KernelSection> kernel, List<Ff7MateriaState> inventory, List<Ff7VictoryMateriaGrowth> changes)

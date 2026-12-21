@@ -18,7 +18,7 @@ internal static class NativeElixirActionTests
         Check(healed.NativeResultMarker == -3 && healed.Damage == new Ff7BattleDamageResult(false, false, 0), "Full recovery must retain its explicit native result marker instead of a fabricated numeric heal.");
         Check(JsonSerializer.Serialize(random.Capture()) == beforeRandom, "Formula08 must not consume accuracy, variance or status RNG.");
         Ff7BattleActionReceipt immune = Ff7NativeBattleActionResolver.Resolve(default, source, default(Ff7BattleDamageActor) with { NativeConditions = 0x300 }, target, action with { Affinity = Ff7BattleDamageAffinity.Nullify }, record, random);
-        Check(immune.Target == healed.Target && immune.NativeResultMarker == -3, "Native full recovery is a direct vital write before numerical immunity and replaces the prior non-absorb affinity.");
+        Check(immune.Target == target && immune.Source == source && immune.NativeResultMarker is null && immune.Damage == new Ff7BattleDamageResult(false, false, 0), "Condition immunity must suppress full recovery at publication while retaining the successful item contact.");
         Ff7BattleActionReceipt self = Ff7NativeBattleActionResolver.Resolve(default, target, default, target, action, record, random, sameActor: true);
         Check(self.Source == self.Target && self.Target.Hp == target.MaxHp && self.Target.Mp == target.MaxMp, "Self recovery must publish the same dual-pool state for source and target.");
         Ff7BattleActionReceipt absorbed = Ff7NativeBattleActionResolver.Resolve(default, source, default, target with { StatusImmunities = 1 }, action with { Affinity = Ff7BattleDamageAffinity.Absorb }, record, random);

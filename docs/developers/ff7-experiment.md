@@ -79,7 +79,7 @@ For each eligible guest, the bundled [`experienceCurve`](../modding/ff7-enemy-ex
 
 For each guest, divide the original FFVII victory EXP by the number of junctioned Guardian Forces, including knocked-out GFs. Only living GFs receive EXP. The bundled `guardianExperienceCurve` advances Cloud's curve from each GF's own FFVIII level and fractional progress, with no offset. Scale the unrounded share by `500 / native GF EXP per level` before advancing the curve. Convert the gain back to FFVIII GF EXP, apply GF bonuses and the campaign or New Game+ multiplier, then carry each GF's fractional remainder into the next battle. The guest's level and personal EXP bonuses have no effect on this calculation.
 
-FFVIII AP still starts at half of the FFVII AP, rounded down with a minimum of 1 in an encounter that grants rewards. The New Game+ AP multiplier rounds to the nearest point with halves rounded up. The saved Experience gains setting can suppress character EXP independently of Guardian Force EXP and AP. Native FFVII rewards remain in their own progression records.
+Each defeated enemy contributes the fixed `ff8AbilityPoints` captured in its [enemy extension](../modding/ff7-enemy-extensions.md). Preview and settlement use the same total. Each eligible GF receives that total independently, including when multiple GFs share a character. The New Game+ AP multiplier rounds to the nearest point with halves rounded up. The saved Experience gains setting can suppress character EXP independently of Guardian Force EXP and AP. FFVII materia still receives the native FFVII AP reward with its own growth rules.
 
 ### Mixed damage and statuses
 

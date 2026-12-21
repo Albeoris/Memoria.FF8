@@ -453,6 +453,10 @@ public static partial class ModPreviewResources
                 originals.Add("No extension Scan description.");
                 changes.Add(scan);
             }
+            if (enemy.Ff8AbilityPoints is byte gfAp)
+            {
+                changes.Add($"GF AP  ·  {gfAp}");
+            }
             bool levelsScale = enemy.ScaleLevel ?? enemy.Growth is { Count: > 0 };
             if (levelsScale)
             {
