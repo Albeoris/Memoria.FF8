@@ -36,12 +36,14 @@ public sealed class Ff7EquipmentEffectsMenuTests
         MenuController menu = Ff7ProfileTestResources.OpenFieldMenu(scene, batch, ff8Root!, source);
         Choose("main", "materia");
         Choose("ff7-materia", "ff7-character/0");
-        Assert.EndsWith("0/24", menu.Entries.Single(entry => entry.Id == "2").Help);
+        Assert.EndsWith("0/24", Assert.Single(menu.Entries, entry => entry.Id == "2").Help);
         Choose("ff7-materia-slots", "2");
-        Assert.EndsWith("1/24", menu.Entries.Single(entry => entry.Id == "7").Help);
-        Assert.Equal("AP 100", menu.Entries.Single(entry => entry.Id == "8").Help);
+        Assert.EndsWith("1/24", Assert.Single(menu.Entries, entry => entry.Id == "7").Help);
+        Assert.Equal("AP 100", Assert.Single(menu.Entries, entry => entry.Id == "8").Help);
         Choose("ff7-materia-stock", "7");
-        Assert.EndsWith("1/24", menu.Entries.Single(entry => entry.Id == "2").Help);
+        Assert.Equal("ff7-materia-slots", menu.ScreenId);
+        Assert.Equal(0x400u, Assert.Single(scene.Session!.EquippedMateria(0), slot => slot.Slot == 2).AbilityPoints);
+        Assert.EndsWith("1/24", Assert.Single(menu.Entries, entry => entry.Id == "2").Help);
         menu.Back();
         menu.Back();
         Choose("main", "status");

@@ -182,7 +182,8 @@ public sealed class CrossoverBattleAbilityRulesTests
     }
 
     [Theory]
-    [InlineData(0, 0x200u)]
+    [InlineData(0x80, 0u)]
+    [InlineData(0, 0x10000u)]
     public void OriginOnlyStatusesReportMissingCounterpartsWithoutInventingHostAliases(ushort saved, uint battle)
     {
         BattleNativeAction action = Action(2) with { Statuses0 = saved, Statuses1 = battle };
@@ -193,10 +194,12 @@ public sealed class CrossoverBattleAbilityRulesTests
 
     [Theory]
     [InlineData(0x100u)]
+    [InlineData(Ff7GuestBattleStatuses.OriginCurse)]
     [InlineData(0x2000u)]
     [InlineData(0x20000u)]
     [InlineData(0x40000u)]
     [InlineData(0x60000u)]
+    [InlineData(Ff7GuestBattleStatuses.OriginDefend)]
     public void SupportedOriginStatusesUseTheSourceBankWithoutHostStatusCollisions(uint mask)
     {
         BattleNativeAction action = Action(2) with { Power = 0, Element = 0, Statuses1 = mask, StatusAttack = 255 };
@@ -250,7 +253,7 @@ public sealed class CrossoverBattleAbilityRulesTests
         Assert.Null(CrossoverBattleAbilityRules.UnsupportedReason(Action(2) with { HitCount = 2 }));
         for (byte type = 0; type <= 36; type++)
         {
-            if (type is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 11 or 15 or 20 or 21 or 22 or 25 or 26 or 27 or 28 or 29 or 32 or 35 or 36))
+            if (type is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 11 or 13 or 15 or 16 or 18 or 20 or 21 or 22 or 25 or 26 or 27 or 28 or 29 or 32 or 35 or 36))
             {
                 unsupported.Add(Action(type));
             }
@@ -260,6 +263,35 @@ public sealed class CrossoverBattleAbilityRulesTests
             Assert.False(string.IsNullOrWhiteSpace(CrossoverBattleAbilityRules.UnsupportedReason(action)));
             Assert.Throws<NotSupportedException>(() => CrossoverBattleAbilityRules.Describe(Kit(), action));
         }
+    }
+
+    [Theory]
+    [InlineData(13, 4)]
+    [InlineData(16, 16)]
+    public void LevelCommandsCarryTheSourcePowerAndStatusRoll(byte type, byte power)
+    {
+        BattleNativeAction action = Action(type) with { Power = power, StatusAttack = 255 };
+        Ff7BattleGuestPhysicalHit hit = CrossoverBattleAbilityRules.Describe(Kit(), action);
+        Assert.Equal(power, hit.Attack.GuestTargetLevelPower);
+        Ff7BattleActionVitals vitals = new(100, 100, 0, 0, 0);
+        Ff7BattleActionReceipt receipt = Resolve(hit, vitals, vitals);
+        Assert.False(receipt.Damage.Missed);
+        Assert.True(receipt.SuppressNumericPopup);
+        Assert.Equal(vitals, receipt.Target);
+        Ff7BattleGuestPhysicalHit blocked = CrossoverBattleAbilityRules.Describe(Kit(), action with { StatusAttack = 0 });
+        Assert.True(Resolve(blocked, vitals, vitals).Damage.Missed);
+    }
+
+    [Fact]
+    public void KamikazeUsesSourceMaximumHpIndependentOfRecordPower()
+    {
+        Ff7BattleGuestPhysicalHit hit = CrossoverBattleAbilityRules.Describe(Kit(), Action(18) with { Power = 0 });
+        Assert.Equal(NativeBattleOrdinaryCommandRules.KamikazeMultiplier, hit.Attack.SourceMaximumHitPointMultiplier);
+        Ff7BattleActionReceipt receipt = Resolve(hit, new(37, 400, 0, 0, 0), new(5000, 5000, 0, 0, 0));
+        Assert.False(receipt.Damage.Missed);
+        Assert.False(receipt.SuppressNumericPopup);
+        Assert.Equal(2000, receipt.Damage.Damage);
+        Assert.Equal(3000u, receipt.Target.Hp);
     }
 
     [Fact]
@@ -441,10 +473,10 @@ public sealed class CrossoverBattleAbilityRulesTests
         uint removable = Ff7NativeBattleStatuses.BeneficialDispelMask & ~Ff7NativeBattleStatuses.Resist;
         Ff7BattleActionVitals target = new(100, 100, 0, 0, removable | Ff7NativeBattleActionResolver.Poison);
         Ff7BattleRng random = new(new byte[3988], new(new byte[8]));
-        Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ResolveGuestContact(hit.Source, new(100, 100, 0, 0, 0), new(10, 10, 10, 0, 0, 0, 0, 0, 0), target, hit.Attack, hit.StatusRecord, random, originBattleStatuses: Ff7GuestBattleStatuses.SupportedOwnedOriginBattle | Ff7GuestBattleStatuses.OriginCurse);
+        Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ResolveGuestContact(hit.Source, new(100, 100, 0, 0, 0), new(10, 10, 10, 0, 0, 0, 0, 0, 0), target, hit.Attack, hit.StatusRecord, random, originBattleStatuses: Ff7GuestBattleStatuses.SupportedOwnedOriginBattle);
         Assert.False(receipt.Damage.Missed);
         Assert.Equal(Ff7NativeBattleActionResolver.Poison, receipt.Target.Statuses);
-        Assert.Equal(Ff7GuestBattleStatuses.SupportedOwnedOriginBattle, receipt.RemovedOriginBattleStatuses);
+        Assert.Equal(Ff7GuestBattleStatuses.OriginAura | Ff7GuestBattleStatuses.OriginFloat | Ff7GuestBattleStatuses.OriginMulticast, receipt.RemovedOriginBattleStatuses);
         Ff7BattleGuestPhysicalHit narrow = CrossoverBattleAbilityRules.Describe(Kit(), action with { Statuses1 = 0x20 });
         Assert.Equal(Ff7NativeBattleStatuses.Barrier, narrow.StatusRecord!.StatusMask);
     }

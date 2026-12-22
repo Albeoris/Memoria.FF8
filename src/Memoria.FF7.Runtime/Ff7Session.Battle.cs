@@ -215,7 +215,7 @@ public sealed partial class Ff7Session
         battleSystemMessages ??= Ff7BattleSystemMessages.Load(installation);
         battleCommandResources ??= Ff7BattleCommandResources.Load(installation);
         battleLimits ??= Ff7PcExecutableData.LoadBattleLimits(installation);
-        beatRushSymbols ??= Ff7PcExecutableData.LoadBeatRushReel(installation);
+        beatRushSymbols ??= Ff7PcExecutableData.LoadTifaReels(installation);
     }
 
     /// <summary>Acquires a battle model reader that can be disposed independently of the session.</summary>

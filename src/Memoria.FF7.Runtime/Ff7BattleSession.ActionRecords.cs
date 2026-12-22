@@ -19,12 +19,14 @@ public sealed partial class Ff7BattleSession
         if (UsesWeaponDamage((byte)option.Command) && party[slot] is not null)
         {
             Ff7EquipmentEffects equipment = ResidentEquipment(slot);
-            return (equipment.AttackElements, equipment.AttackStatuses & ~Ff7NativeBattleStatuses.BeneficialDispelMask);
+            return (equipment.AttackElements, WeaponStatuses(option.Command, equipment) & ~Ff7NativeBattleStatuses.BeneficialDispelMask);
         }
         Ff7BattleAttack? record = option.Command switch
         {
             Ff7BattleCommand.Magic or Ff7BattleCommand.Summon => ReadKernelAttack(option.Argument),
             Ff7BattleCommand.EnemySkill => ReadKernelAttack(0x48 + option.Argument),
+            Ff7BattleCommand.Item => ReadBattleItem(option.Argument),
+            Ff7BattleCommand.Limit when (uint)(option.Argument - 0x80) < limits.Count => limits[option.Argument - 0x80],
             Ff7BattleCommand.ControlledEnemy when ControlledEnemySlot(slot) is int enemy => ReadControlledEnemyAttacks(enemy).FirstOrDefault(attack => attack.Argument == option.Argument).Scene?.Data,
             _ => null
         };
@@ -37,7 +39,7 @@ public sealed partial class Ff7BattleSession
         {
             return default;
         }
-        uint statuses = Ff7NativeBattleStatuses.ReadRecordMode(record) == 0 ? Ff7NativeBattleStatuses.ReadRecordMask(record) : 0;
+        uint statuses = Ff7NativeBattleStatuses.ReadRecordMode(record) is 0 or 2 ? Ff7NativeBattleStatuses.ReadRecordMask(record) : 0;
         return (action.IgnoreNativeAffinity ? (ushort)0 : action.NativeElements, statuses & ~Ff7NativeBattleStatuses.BeneficialDispelMask);
     }
 

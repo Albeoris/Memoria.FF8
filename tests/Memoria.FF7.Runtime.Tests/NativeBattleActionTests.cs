@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Collections.Immutable;
 using System.Text.Json;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
@@ -326,6 +328,64 @@ internal static class NativeBattleActionTests
         Ff7BattleAttack hit = Ff7NativeBattleLimits.ReadBeatRush(kernel, Ff7BeatRushSlot.Hit)!;
         Ff7BattleAttack yeah = Ff7NativeBattleLimits.ReadBeatRush(kernel, Ff7BeatRushSlot.Yeah)!;
         Check(hit.DamageCalculation == 0xB1 && (hit.SpecialFlags ^ yeah.SpecialFlags) == 0x2000 && Ff7NativeBattleLimits.ReadBeatRush(kernel, Ff7BeatRushSlot.Miss) is null, "Original Beat Rush result must map to the secondary hit, force-critical hit, or no action.");
+        TifaReels(installation, kernel, party[2], attacks, symbols);
+    }
+
+    private static void TifaReels(Ff7Installation installation, IReadOnlyList<KernelSection> kernel, Ff7CharacterState tifa, IReadOnlyList<Ff7BattleAttack> drivers, IReadOnlyList<byte> first)
+    {
+        IReadOnlyList<byte> symbols = Ff7PcExecutableData.LoadTifaReels(installation);
+        Check(symbols.Count == 160 && symbols.Take(16).SequenceEqual(first), "The complete Tifa bank must retain the original first reel.");
+        byte[] record = tifa.NativeRecord.ToArray();
+        tifa = tifa with { NativeRecord = record };
+        byte[] techniques = [0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0x9B];
+        BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(34), 0x2DB);
+        for (byte level = 1; level <= 4; level++)
+        {
+            record[14] = level;
+            Check(Ff7NativeBattleLimits.ReadTifaTechniques(tifa, kernel).SequenceEqual(techniques.Take(level * 2)), "The active Limit level must include the earlier learned Tifa techniques.");
+            Check(Ff7NativeBattleLimits.ReadLearnedIds(tifa, kernel)[0] == techniques[(level - 1) * 2], "The menu driver must remain the first technique of the current level.");
+        }
+
+        Ff7BeatRushReel spinning = Ff7BeatRushReel.Start(techniques);
+        for (int tick = 1; tick <= 9; tick++)
+        {
+            spinning = spinning.Advance(true);
+        }
+        Check(spinning.CanCancel && spinning.Rows.All(row => row is { Position: 9, Stopped: false }), "The initial lockout must cover all spinning reels.");
+        spinning = spinning.Advance(true);
+        Check(!spinning.CanCancel && !spinning.Stopped && spinning.Rows.Count(row => row.Stopped) == 1, "The first stop must lock cancellation without completing the chain.");
+        Ff7BeatRushReel restored = JsonSerializer.Deserialize<Ff7BeatRushReel>(JsonSerializer.Serialize(spinning));
+        restored = restored.Advance(true).Advance(false).Advance(false);
+        Check(restored.Positions.SequenceEqual(new short[] { 12, 12, 13, 13, 13, 13, 13 }) && restored.Rows.Count(row => row.Stopped) == 2, "A restored stop must align to the next four-unit boundary while other reels keep moving.");
+        Ff7BeatRushReel reopened = Ff7BeatRushReel.Start(techniques, restored.Position, restored.Positions);
+        Check(reopened.CanCancel && reopened.InputDelay == 10 && reopened.Positions.SequenceEqual(restored.Positions), "Reopening Tifa's reel menu must preserve each position and reset the input lockout.");
+
+        int[] columns = [1, 1, 2, 3, 5, 6, 7];
+        ImmutableArray<short> starts = columns.Select((column, index) => (short)(((2 - column) * 4 - 10 - index * 4) & 63)).ToImmutableArray();
+        Ff7BeatRushReel selected = Ff7BeatRushReel.Start(techniques, previousPositions: starts);
+        for (int tick = 1; tick <= 34; tick++)
+        {
+            selected = selected.Advance(tick >= 10 && (tick - 10) % 4 == 0);
+        }
+        Ff7BeatRushSlot[] expected = [Ff7BeatRushSlot.Yeah, Ff7BeatRushSlot.Miss, Ff7BeatRushSlot.Miss, Ff7BeatRushSlot.Miss, Ff7BeatRushSlot.Yeah, Ff7BeatRushSlot.Yeah, Ff7BeatRushSlot.Yeah];
+        IReadOnlyList<Ff7TifaReelResult> results = selected.ReadResults(symbols);
+        Check(results.Select(result => result.Symbol).SequenceEqual(expected), "The seven native techniques must read rows 0, 1, 3, 4, 6, 7 and 9 of the executable reel bank.");
+        for (int index = 0; index < results.Count; index++)
+        {
+            Ff7TifaReelResult result = results[index];
+            Check(result.Technique == techniques[index] && result.SecondaryAttackId == 0x62 + index && Ff7NativeBattleLimits.ReadActionAnimation(tifa, kernel, result.Technique) == 0x3C + index, "A Tifa reel lost its native technique, secondary attack or animation.");
+            Ff7BattleAttack action = Ff7NativeBattleLimits.ReadBeatRush(kernel, result with { Symbol = Ff7BeatRushSlot.Hit })!;
+            Ff7BattleAttack critical = Ff7NativeBattleLimits.ReadBeatRush(kernel, result with { Symbol = Ff7BeatRushSlot.Yeah })!;
+            Ff7BattleAttack driver = drivers[result.Technique - 0x80];
+            Check(driver.AdditionalEffect == 0x13 && action == (driver with { AdditionalEffect = byte.MaxValue }) && (critical.SpecialFlags ^ action.SpecialFlags) == 0x2000, "A Tifa hit must replace its driver with the corresponding secondary attack and only Yeah may force a critical.");
+            Check((Ff7NativeBattleLimits.ReadBeatRush(kernel, result) is null) == (expected[index] == Ff7BeatRushSlot.Miss), "A Miss must skip only its corresponding secondary attack.");
+        }
+
+        BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(34), 0x249);
+        IReadOnlyList<byte> sparse = Ff7NativeBattleLimits.ReadTifaTechniques(tifa, kernel);
+        Check(sparse.SequenceEqual(new byte[] { 0x95, 0x97, 0x99, 0x9B }), "A missing technique must not shift later learned Limit identities.");
+        Ff7BeatRushReel sparseReel = Ff7BeatRushReel.Start(sparse);
+        Check(sparseReel.ReadVisibleSymbols(symbols).Select(result => result.Symbol).SequenceEqual(new[] { Ff7BeatRushSlot.Yeah, Ff7BeatRushSlot.Miss, Ff7BeatRushSlot.Hit, Ff7BeatRushSlot.Hit }), "Sparse learning must retain the original row for each visible technique.");
     }
 
     private static void Check(bool condition, string message)

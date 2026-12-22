@@ -119,19 +119,33 @@ public sealed partial class Ff7BattleSession
         state = state with { ReleasedDamagePopups = [.. earlier.Where(popup => (popup.Staggered || (replaceUnstaggeredTargets & (1 << popup.Hit.Target)) == 0) && (!popup.HasExpired(Tick) || Tick - popup.Hit.Tick < LogicUpdatesPerSecond)).Concat(released).TakeLast(MaximumContactBatch * 2)] };
     }
 
-    private static void ValidateDamagePopupSnapshot(Ff7BattleSnapshot snapshot)
+    private void ValidateDamagePopupSnapshot(Ff7BattleSnapshot snapshot)
     {
-        if (snapshot.Action is { RemainingWeaponHits: { } strikes } sequence)
+        if (snapshot.Action is { RemainingStrikes: { } strikes } sequence)
         {
-            int lastAnimation = (Ff7BattleCommand)sequence.Command.CommandId switch
+            bool validSeries = (Ff7BattleCommand)sequence.Command.CommandId switch
             {
-                Ff7BattleCommand.DoubleCut when sequence.Animation == 0x16 => 0x17,
-                Ff7BattleCommand.FourCut when sequence.Animation is >= 0x18 and < 0x1B => 0x1B,
-                _ => -1
+                Ff7BattleCommand.DoubleCut => sequence.Animation == 0x16 && strikes is { IsDefault: false, Length: 1 },
+                Ff7BattleCommand.FourCut => sequence.Animation is >= 0x18 and < 0x1B && !strikes.IsDefaultOrEmpty && strikes.Length <= 0x1B - sequence.Animation,
+                Ff7BattleCommand.Limit when IsTifaStrike(sequence.Command) => !strikes.IsDefaultOrEmpty && strikes.Length <= 6,
+                _ => false
             };
-            if (!sequence.Applied || strikes.IsDefaultOrEmpty || strikes.Length > lastAnimation - sequence.Animation || lastAnimation < 0 || strikes.Any(hit => !ValidHit(hit) || hit.Source != sequence.Command.ActorSlot))
+            if (!sequence.Applied || !validSeries || strikes.Any(hit => !ValidHit(hit) || hit.Source != sequence.Command.ActorSlot))
             {
-                throw new InvalidDataException("FFVII battle snapshot contains invalid follow-up weapon strikes.");
+                throw new InvalidDataException("FFVII battle snapshot contains invalid follow-up strikes.");
+            }
+            if (IsTifaStrike(sequence.Command))
+            {
+                IReadOnlyList<byte> learned = Ff7NativeBattleLimits.ReadTifaTechniques(characters[sequence.Command.ActorSlot]!, kernel);
+                int previous = sequence.Command.Argument;
+                foreach (Ff7BattleHit strike in strikes)
+                {
+                    if (strike.AttackId <= previous || strike.AttackId > 0x9B || !learned.Contains((byte)strike.AttackId))
+                    {
+                        throw new InvalidDataException("Invalid follow-up technique in Tifa's Limit.");
+                    }
+                    previous = strike.AttackId;
+                }
             }
         }
         if (snapshot.Action is { PendingDamagePopups: { } pending } action && (pending.IsDefaultOrEmpty || pending.Length > MaximumContactBatch || pending.Any(hit => !ValidHit(hit) || hit.Source != action.Command.ActorSlot) || pending.GroupBy(hit => hit.Target).Any(group => group.Count() > MaximumContactsPerTarget)) ||

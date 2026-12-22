@@ -6,7 +6,7 @@ public sealed partial class Ff7BattleSession
     {
         uint current = actor.Actor.Statuses;
         bool dead = (current & Ff7NativeBattleActionResolver.Death) != 0;
-        if (previous.Actor.Statuses == current && !dead)
+        if (previous.Actor.Statuses == current && !dead && (actor.ReflectionCount is null || (current & Ff7NativeBattleStatuses.Reflect) != 0))
         {
             return actor;
         }

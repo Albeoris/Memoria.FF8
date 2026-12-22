@@ -269,6 +269,7 @@ public static class Ff7NativeBattleActionResolver
     {
         source = source with { OriginSavedStatuses = (ushort)(source.OriginSavedStatuses | sourceStats.OriginSavedStatuses) };
         target = target with { OriginSavedStatuses = (ushort)(target.OriginSavedStatuses | targetStats.OriginSavedStatuses) };
+        action = Ff7NativeBattleDamage.BindSourceVitals(action, source.Hp, source.MaxHp);
         Ff7BattleActionReceipt receipt = ResolveCoreTransaction(sourceStats, source, targetStats, target, action, record, random, sameActor, guestContact, originStatusResistances, originBattleStatuses);
         receipt = CompletePhase4(receipt, record, action);
         if (requestPlayerTheft && !receipt.Damage.Missed)
@@ -284,7 +285,7 @@ public static class Ff7NativeBattleActionResolver
             WithdrawTarget = !receipt.Damage.Missed && (record is { AdditionalEffect: 0x1B } || record is { AdditionalEffect: 0x23 } && (receipt.AddedStatuses & Death) != 0),
             ToggleTargetRow = !receipt.Damage.Missed && record is { AdditionalEffect: 0x19 },
             TheftEffect = !receipt.Damage.Missed && record is { AdditionalEffect: 0x06 or 0x07 } ? record.AdditionalEffect : null,
-            SuppressNumericPopup = action.Formula == 0xB0 || record is { AdditionalEffect: 0x06 or 0x07, Power: 0 } || (record is { Power: 0 } || action.Formula == 0x83) && action.Power == 0 && action.BaseDamage is null && action.FixedDamage is null && !action.SourceMissingHitPoints && action.FractionDenominator == 0
+            SuppressNumericPopup = action.Formula == 0xB0 || record is { AdditionalEffect: 0x06 or 0x07, Power: 0 } || (record is { Power: 0 } || action.Formula == 0x83) && action.Power == 0 && action.BaseDamage is null && action.FixedDamage is null && action.FractionDenominator == 0
         };
 
     private static Ff7BattleActionReceipt ApplyConditionImmunity(Ff7BattleActionVitals source, Ff7BattleDamageActor targetStats, Ff7BattleActionVitals target, Ff7BattleDamageAction action, Ff7BattleActionReceipt receipt)
@@ -319,6 +320,14 @@ public static class Ff7NativeBattleActionResolver
         }
         int mode = Ff7NativeBattleStatuses.ReadRecordMode(record);
         uint mask = ReadStatusMask(record);
+        if ((mask & targetStats.WeakStatuses) != 0)
+        {
+            action = action with { Affinity = action.Affinity | Ff7BattleDamageAffinity.Double };
+        }
+        if ((mask & targetStats.AbsorbedStatuses) != 0)
+        {
+            action = action with { Affinity = action.Affinity | Ff7BattleDamageAffinity.Absorb };
+        }
         uint supportedStatuses = guestContact ? Ff7GuestBattleStatuses.SupportedHost | Ff7GuestBattleStatuses.SupportedNativeOnly | Ff7NativeBattleStatuses.SupportedRecordStatuses : SupportedRecordStatuses;
         action = ApplyFacingEffect(action, record, targetStats.NativeConditions);
         if (!SupportsRecordEffects(record, supportedStatuses))
@@ -328,7 +337,7 @@ public static class Ff7NativeBattleActionResolver
         bool admittedStatus = mask != 0 && RollStatus(record!, action, target.Statuses, targetStats.IsEnemy, random);
         bool targetEffect = record is { AdditionalEffect: 0x15 or 0x16 or 0x17 or 0x19 or 0x1C };
         bool originOperation = action.GuestProcessBattleStatuses != 0 || action.GuestOriginBattleStatuses != 0 || action.ParameterOperation is not null || action.GuestOriginSavedStatuses != 0;
-        if (!admittedStatus && !originOperation && !targetEffect && action.Power == 0 && action.BaseDamage is null && action.FixedDamage is null && !action.SourceMissingHitPoints && action.FractionDenominator == 0 && action.Formula is not (0x00 or 0x50))
+        if (!admittedStatus && !originOperation && !targetEffect && action.Power == 0 && action.BaseDamage is null && action.FixedDamage is null && action.FractionDenominator == 0 && action.Formula is not (0x00 or 0x50))
         {
             return new(source, target, new(true, false, 0), 0, 0);
         }
@@ -465,11 +474,11 @@ public static class Ff7NativeBattleActionResolver
         return new(nextSource, nextTarget, damage, nextTarget.Statuses & ~target.Statuses, target.Statuses & ~nextTarget.Statuses)
         {
             NativePendingStatuses = pendingStatuses,
-            NativeResultMarker = record is { AdditionalEffect: 0x1D } ? (sbyte)0x33 : marker,
+            NativeResultMarker = marker,
             GuestDrainDamageBeforeRandomScale = action.GuestDrainStatusAttack != 0 ? damageBeforeRandomScale : null,
             RemovedOriginSavedStatuses = (ushort)(target.OriginSavedStatuses & ~nextTarget.OriginSavedStatuses & Ff7OriginSavedStatusRules.Supported),
             OffensiveRevival = offensiveRevival,
-            RemovedOriginBattleStatuses = admittedStatus && mode == 1 && Ff7NativeBattleStatuses.RemovesBeneficialStatuses(record) && ((target.Statuses & Peerless) == 0 && (action.IsItem || (target.Statuses & Resist) == 0) || record is { SpecialFlags: var dispelFlags } && (dispelFlags & 0x80) == 0) ? originBattleStatuses & Ff7GuestBattleStatuses.SupportedOwnedOriginBattle : 0
+            RemovedOriginBattleStatuses = admittedStatus && mode == 1 && Ff7NativeBattleStatuses.RemovesBeneficialStatuses(record) && ((target.Statuses & Peerless) == 0 && (action.IsItem || (target.Statuses & Resist) == 0) || record is { SpecialFlags: var dispelFlags } && (dispelFlags & 0x80) == 0) ? originBattleStatuses & Ff7GuestBattleStatuses.SupportedOwnedOriginBattle & Ff7GuestBattleStatuses.DispellableOriginBattle : 0
         };
     }
 

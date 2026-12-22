@@ -9,6 +9,10 @@ public readonly record struct Ff7BattleDamageActor(ushort Level, byte Attack, by
     public byte EquippedMateriaCount { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ushort Kills { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public uint WeakStatuses { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public uint AbsorbedStatuses { get; init; }
     public Ff7BattleParameterOperation? ParameterStatus { get; init; }
     public ushort OriginSavedStatuses { get; init; }
     public uint OriginBattleStatuses { get; init; }
@@ -197,7 +201,26 @@ public static class Ff7NativeBattleDamage
     public static Ff7BattleDamageActor FromEnemy(SceneBattleEnemy enemy)
     {
         ArgumentNullException.ThrowIfNull(enemy);
-        return new(enemy.Level, enemy.Strength, enemy.Magic, enemy.Speed, enemy.Luck, enemy.Evasion, 0, (ushort)(enemy.Defense * 2), (ushort)(enemy.MagicDefense * 2), IsEnemy: true);
+        uint weak = 0;
+        uint absorbed = 0;
+        for (int index = 0; index < enemy.Affinities.Count; index++)
+        {
+            SceneEnemyAffinity affinity = enemy.Affinities[index];
+            if (affinity.Type is < 32 or >= 64)
+            {
+                continue;
+            }
+            uint bit = 1u << (affinity.Type - 32);
+            if (affinity.Rate == 2)
+            {
+                weak |= bit;
+            }
+            else if (affinity.Rate == 6)
+            {
+                absorbed |= bit;
+            }
+        }
+        return new(enemy.Level, enemy.Strength, enemy.Magic, enemy.Speed, enemy.Luck, enemy.Evasion, 0, (ushort)(enemy.Defense * 2), (ushort)(enemy.MagicDefense * 2), IsEnemy: true) { WeakStatuses = weak, AbsorbedStatuses = absorbed };
     }
 
     public static Ff7BattleDamageAffinity ResolveEnemyAffinity(SceneBattleEnemy target, ushort elements)
@@ -426,6 +449,10 @@ public static class Ff7NativeBattleDamage
         if (guestBounds)
         {
             result = Math.Clamp(result, -(action.GuestHitPointRecoveryLimit ?? limit), action.GuestHitPointDamageLimit!.Value);
+        }
+        if (result != 0 && action.GuestHitPointDamageLimit is null && attacker.CurrentHitPoints is uint hp && unchecked((ushort)hp) == 7777)
+        {
+            result = Math.Sign(result) * 7777;
         }
         return new(false, critical && !nullified, result);
     }

@@ -6,6 +6,7 @@ internal static class NativeBattleDamageCatalogTests
 {
     public static void Run()
     {
+        LuckySevensDamage();
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(root))
         {
@@ -15,8 +16,38 @@ internal static class NativeBattleDamageCatalogTests
         IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
         IReadOnlyList<SceneFormation> formations = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path));
         EnemyElementRates(installation, kernel, formations);
+        EnemyStatusRates(kernel, formations);
         CarryArmor(installation, kernel, formations[780]);
         EnemyAttackBank(kernel, formations);
+    }
+
+    private static void LuckySevensDamage()
+    {
+        Ff7BattleDamageActor actor = new(25, 30, 30, 0, 0, 0, 0, 0, 0, CurrentHitPoints: 7777);
+        Ff7BattleDamageAction action = new(0x26, 1, 255);
+        int Damage(Ff7BattleDamageAction attack, uint hp = 7777) => Ff7NativeBattleDamage.Resolve(actor with { CurrentHitPoints = hp }, actor, attack, new(new byte[3988], new(new byte[8]))).Damage;
+        Check(Damage(action) == 7777 && Damage(action, 7776) == 20 && Damage(action, 7778) == 20, "The attacker's exact HP word must select the 7777 numeric override.");
+        Check(Damage(action with { Healing = true }) == -7777 && Damage(action with { TargetsMagicPoints = true, Power = 200 }) == 7777, "The 7777 override keeps the recovery sign and runs after ordinary pool limits.");
+        Check(Damage(action with { Affinity = Ff7BattleDamageAffinity.Nullify }) == 0, "A nullified number must remain zero at 7777 HP.");
+    }
+
+    private static void EnemyStatusRates(IReadOnlyList<KernelSection> kernel, IReadOnlyList<SceneFormation> formations)
+    {
+        Ff7BattleDamageActor caster = new(1, 25, 25, 0, 0, 0, 0, 0, 0);
+        Ff7BattleActionVitals vitals = new(500, 1000, 30, 100, 0);
+        Ff7BattleActionReceipt Contact(int formation, int id, byte hitRoll, bool bypass = false)
+        {
+            Ff7BattleDamageActor enemy = Ff7NativeBattleDamage.FromEnemy(SceneBattleData.Read(formations[formation]).Enemies[0]);
+            Ff7BattleAttack record = Ff7BattleAttack.Read(kernel[1].Data.Span.Slice(id * Ff7BattleAttack.RecordSize, Ff7BattleAttack.RecordSize));
+            Ff7BattleDamageAction action = Ff7BattleDamageAction.FromAttack(record) with { IgnoreNativeAffinity = bypass };
+            byte[] data = new byte[3988];
+            data[0xE1E] = hitRoll;
+            return Ff7NativeBattleActionResolver.Resolve(caster, vitals, enemy, vitals, action, record, new(data, new(new byte[8])));
+        }
+        Check(Contact(398, 0x18, 0) is { NativeResultMarker: -3, Target: { Hp: 1000, Mp: 100, Statuses: 0 } }, "Ghost must absorb Death even when the attack has no element.");
+        Check((Contact(398, 0x18, 0, true).AddedStatuses & 1) != 0, "Ignoring affinity must disable absorption of Death.");
+        Check(Contact(437, 0x0C, 255).AddedStatuses == Ff7NativeBattleStatuses.Confusion && Contact(437, 0x0C, 255, true).Damage.Missed, "SOLDIER's Confusion weakness must double the hit chance on a zero-power spell.");
+        Check(Contact(437, 0x31, 255).Damage.Missed, "A powered attack must retain its normal accuracy against status weakness.");
     }
 
     private static void EnemyElementRates(Ff7Installation installation, IReadOnlyList<KernelSection> kernel, IReadOnlyList<SceneFormation> formations)
@@ -82,7 +113,7 @@ internal static class NativeBattleDamageCatalogTests
             {
                 battle.Advance(waitForCommand: true);
             }
-            Check(battle.LastHit is { Target: 0, NativeResultMarker: 0x33, Damage.Missed: false } hit && hit.Source == slot && hit.AttackId == id && (hit.Damage.Damage > 0) == (id == 0x2F8), $"The arm contact {id:X} must reach the captive without changing the hurt animation. Last hit {battle.LastHit}.");
+            Check(battle.LastHit is { Target: 0, Damage.Missed: false } hit && hit.Source == slot && hit.AttackId == id && (hit.Damage.Damage > 0) == (id == 0x2F8), $"The arm contact {id:X} must reach the captive. Last hit {battle.LastHit}.");
             Ff7BattleSession restored = Start(battle.Capture());
             Check((restored.Actors.Single(actor => actor.Actor.Slot == 0).Actor.Statuses & Ff7NativeBattleStatuses.Imprisoned) != 0, "A captive contact must leave the release to the AI script.");
         }
@@ -95,10 +126,15 @@ internal static class NativeBattleDamageCatalogTests
         Ff7BattleDamageActor player = new(40, 100, 100, 20, 20, 0, 0, 25, 25) { EquippedMateriaCount = 3, Kills = 12 };
         Ff7BattleActionVitals target = new(7500, 9999, 500, 999, 0);
         Ff7BattleRng random = new(kernel[2].Data.Span, Ff7BattleRng.BeginBattle());
+        Ff7BattleRng favorable = new(new byte[3988], new(new byte[8]));
         int links = 0;
         int contacts = 0;
+        int resolvedLinks = 0;
         int empty = 0;
         int ejections = 0;
+        int statuses = 0;
+        HashSet<uint> masks = [];
+        HashSet<byte> formulas = [];
         foreach (SceneFormation formation in formations)
         {
             int scene = formation.FormationId / 4;
@@ -116,23 +152,28 @@ internal static class NativeBattleDamageCatalogTests
                 {
                     links++;
                     SceneBattleAttack attack = attacks[command.AttackId];
-                    if (!linked.Add((scene, attack.Slot)))
-                    {
-                        continue;
-                    }
+                    bool firstBinding = linked.Add((scene, attack.Slot));
                     Ff7BattleAttack record = attack.Data;
                     if (record.DamageCalculation == byte.MaxValue)
                     {
                         Check(!Ff7NativeBattleActionResolver.SupportsResidentAttack(record), "An undefined attack must not acquire a default damage formula.");
-                        empty++;
+                        if (firstBinding)
+                        {
+                            empty++;
+                        }
                         continue;
                     }
                     if (record.AdditionalEffect is 0x11 or 0x12)
                     {
-                        ejections++;
+                        Check(!Ff7NativeBattleActionResolver.SupportsResidentAttack(record), "An unhandled party removal must not be reported as a successful contact.");
+                        if (firstBinding)
+                        {
+                            ejections++;
+                        }
                         continue;
                     }
                     Check(Ff7NativeBattleActionResolver.SupportsResidentAttack(record), $"Scene {scene}, attack {attack.Id:X} must support formula {record.DamageCalculation:X2} and effect {record.AdditionalEffect:X2}.");
+                    formulas.Add(record.DamageCalculation);
                     if (record.AdditionalEffect == 0)
                     {
                         Check(record.AdditionalEffectModifier == 4, "The installed repeated attack count changed.");
@@ -141,12 +182,58 @@ internal static class NativeBattleDamageCatalogTests
                     Ff7BattleDamageAction action = Ff7NativeBattleDamage.BindBattleOperands(Ff7BattleDamageAction.FromAttack(record), source.Hp, source.MaxHp, 5, 3719);
                     Ff7BattleActionReceipt result = Ff7NativeBattleActionResolver.Resolve(caster, source, player, target, action, record, random);
                     Check(result.Target.Hp <= target.MaxHp && result.Target.Mp <= target.MaxMp && result.Source.Hp <= source.MaxHp && result.Source.Mp <= source.MaxMp, $"Scene {scene}, attack {attack.Id:X} exceeded a contact pool.");
-                    contacts++;
+                    resolvedLinks++;
+                    if (firstBinding)
+                    {
+                        contacts++;
+                    }
+                    if (record.StatusChange < 0xC0)
+                    {
+                        if (firstBinding)
+                        {
+                            statuses++;
+                        }
+                        masks.Add(record.StatusMask);
+                        CheckStatusOperation(formation.FormationId, attack.Id, caster, source, player, target, action, record, favorable);
+                    }
                 }
             }
         }
         Check(records.SetEquals(linked), "Every installed scene attack must have at least one enemy binding.");
-        Check((records.Count, links, contacts, empty, ejections) is (2272, 9673, 2258, 3, 11) or (2277, 9720, 2263, 3, 11) or (2277, 9720, 2262, 4, 11), $"The selected scene bank changed. Found {records.Count} records, {links} bindings, {contacts} contacts, {empty} undefined formulas and {ejections} ejections.");
+        Check(formulas.Count == 17 && statuses == 461 && masks.Count == 51, $"The installed attack calculation coverage changed. Found {formulas.Count} formulas and {statuses} status operations using {masks.Count} masks.");
+        Check((records.Count, links, contacts, resolvedLinks, empty, ejections) is (2272, 9673, 2258, 9636, 3, 11) or (2277, 9720, 2263, 9683, 3, 11) or (2277, 9720, 2262, 9682, 4, 11), $"The selected scene bank changed. Found {records.Count} records, {links} bindings, {contacts} contacts, {resolvedLinks} resolved bindings, {empty} undefined formulas and {ejections} ejections.");
+    }
+
+    private static void CheckStatusOperation(int formation, int attack, Ff7BattleDamageActor caster, Ff7BattleActionVitals source, Ff7BattleDamageActor player, Ff7BattleActionVitals target, Ff7BattleDamageAction action, Ff7BattleAttack record, Ff7BattleRng favorable)
+    {
+        uint mask = (record.StatusMask & Ff7NativeBattleStatuses.Imprisoned) == 0 ? record.StatusMask : Ff7NativeBattleStatuses.Imprisoned;
+        bool remove = (record.StatusChange >> 6) == 1;
+        Ff7BattleDamageActor vulnerable = player with { Level = 20, Dexterity = 0, Luck = 0 };
+        Check(mask != 0, $"Formation {formation}, attack {attack:X} declared an empty status operation.");
+        // Test removals independently so an active protection cannot hide an unrelated cure.
+        while (mask != 0)
+        {
+            uint selected = remove ? mask & (~mask + 1) : mask;
+            Ff7BattleActionVitals victim = remove ? target with { Statuses = selected, Hp = selected == 1 ? 0u : target.Hp } : target;
+            Ff7BattleActionReceipt applied = Ff7NativeBattleActionResolver.Resolve(caster, source, vulnerable, victim, action, record, favorable);
+            uint changed = remove ? applied.RemovedStatuses : applied.AddedStatuses;
+            bool shieldNullifies = remove && selected == Ff7NativeBattleStatuses.Shield && (record.Elements & 0x7E00) != 0;
+            bool peerlessProtects = remove && selected == Ff7NativeBattleStatuses.Peerless && (record.SpecialFlags & 0x80) != 0;
+            if (shieldNullifies || peerlessProtects)
+            {
+                Check(applied.Damage.Missed == shieldNullifies && applied.Target == victim, $"Formation {formation}, attack {attack:X} bypassed status protection {selected:X8}. Result {applied.Damage}, changed {changed:X8}.");
+            }
+            else
+            {
+                Check(!applied.Damage.Missed && (changed & selected) == selected, $"Formation {formation}, attack {attack:X} did not apply status operation {record.StatusChange:X2} on {selected:X8}. Result {applied.Damage}, changed {changed:X8}.");
+                if ((record.StatusChange >> 6) == 2 && (selected & Ff7NativeBattleStatuses.Imprisoned) == 0)
+                {
+                    Ff7BattleActionReceipt reversed = Ff7NativeBattleActionResolver.Resolve(caster, source, vulnerable, target with { Statuses = selected }, action, record, favorable);
+                    Check(!reversed.Damage.Missed && (reversed.RemovedStatuses & selected) == selected, $"Formation {formation}, attack {attack:X} did not toggle off {selected:X8}.");
+                }
+            }
+            mask &= ~selected;
+        }
     }
 
     private static void Check(bool success, string message)

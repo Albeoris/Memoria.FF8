@@ -48,7 +48,7 @@ public sealed partial class Ff7Session
 
     public bool EquipMateria(int characterId, int equippedSlot, int? inventorySlot)
     {
-        if (Battle is not null || Host.Process.GlobalCommand != Ff7GlobalCommand.None || GuestFieldVitals?.StoryCharacters.Contains(characterId) == true)
+        if (!CanUsePlayerMenu || GuestFieldVitals?.StoryCharacters.Contains(characterId) == true)
         {
             return false;
         }

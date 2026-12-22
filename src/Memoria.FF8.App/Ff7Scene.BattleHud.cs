@@ -69,7 +69,9 @@ internal sealed partial class Ff7Scene
         }
         else if (battle.BeatRushSelecting)
         {
-            DrawBattleChoices(canvas, theme, layout, textScale, BattleLimitName(0x95).ToUpperInvariant(), [new(battle.BeatRushVisible!.Value.ToString()), new(BattleUi("stop", "Confirm to stop"))], 0);
+            IReadOnlyList<Ff7TifaReelResult> reels = battle.TifaReels;
+            BattleChoiceRow[] choices = reels.Select(row => new BattleChoiceRow(BattleLimitName(row.Technique), row.Symbol.ToString())).ToArray();
+            DrawBattleChoices(canvas, theme, layout, textScale, BattleUi("stop", "Confirm to stop"), choices, reels.Count(row => row.Stopped));
         }
         else if (battle.ReadyPlayer is int ready)
         {

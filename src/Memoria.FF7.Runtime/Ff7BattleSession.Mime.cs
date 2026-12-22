@@ -48,7 +48,7 @@ public sealed partial class Ff7BattleSession
     {
         return (Ff7BattleCommand)action.Command switch
         {
-            Ff7BattleCommand.Limit => action.SourceSlot == slot && action.Argument != 0x95 && CanUseLimit(Actor(slot), action.Argument),
+            Ff7BattleCommand.Limit => action.SourceSlot == slot && action.Argument is not (>= 0x95 and <= 0x9B) && CanUseLimit(Actor(slot), action.Argument),
             Ff7BattleCommand.Item => ReadBattleItem(action.Argument) is not null,
             Ff7BattleCommand.EnemySkill => action.Argument < 24 && Ff7NativeBattleActionResolver.SupportsResidentAttack(ReadKernelAttack(0x48 + action.Argument)),
             Ff7BattleCommand.Summon => action.Argument is >= 0x38 and < 0x48 && HasSummonResources((byte)action.Argument),

@@ -14,11 +14,88 @@ public sealed partial class Ff7BattleSession
         Ff7BattleAttack record = limits[index];
         return record.AdditionalEffect switch
         {
-            0x13 => attack == 0x95 && beatRushSymbols.Count != 0,
+            0x13 => CanUseTifaReels(actor, attack),
             0x14 => true,
             0x18 or 0x1A => Ff7NativeBattleActionResolver.SupportsResidentAttack(ReadKernelAttack(record.AdditionalEffectModifier)),
             _ => Ff7NativeBattleActionResolver.SupportsResidentAttack(record)
         };
+    }
+
+    private static bool IsTifaStrike(Ff7BattleQueuedCommand command)
+    {
+        return command is { CommandId: (byte)Ff7BattleCommand.Limit, Argument: >= 0x95 and <= 0x9B, ActorSlot: < 3, GuestAttack: false };
+    }
+
+    private bool CanUseTifaReels(Ff7BattleActorState actor, ushort attack)
+    {
+        Ff7CharacterState character = characters[actor.Actor.Slot]!;
+        if (character.Id != 2 || Ff7NativeBattleLimits.ReadLearnedIds(character, kernel).FirstOrDefault() != attack)
+        {
+            return false;
+        }
+        IReadOnlyList<byte> techniques = Ff7NativeBattleLimits.ReadTifaTechniques(character, kernel);
+        return techniques.Count > 0 && (beatRushSymbols.Count == 160 || beatRushSymbols.Count == 16 && techniques is [0x95]) && (animations is null || techniques.All(id => animations.HasLimitAnimation(id, actor.Identity)));
+    }
+
+    private void ValidateTifaSelection(Ff7BattleSnapshot snapshot)
+    {
+        if (!snapshot.BeatRushPositions.IsDefault && snapshot.BeatRushPositions.Length > 7)
+        {
+            throw new InvalidDataException("Too many stored Limit reel positions.");
+        }
+        if (snapshot.BeatRush is not { } choice)
+        {
+            return;
+        }
+        Ff7BeatRushReel reel = choice.Reel;
+        if (choice.Slot is < 0 or >= 3 || characters[choice.Slot] is not { Id: 2 } character || reel.InputDelay > 10 || choice.Targets == 0)
+        {
+            throw new InvalidDataException("The selected Limit reels have no valid owner or targets.");
+        }
+        if (reel.Rows.IsDefault)
+        {
+            return;
+        }
+        if (reel.Rows.IsEmpty || !reel.Rows.Select(row => row.Technique).SequenceEqual(Ff7NativeBattleLimits.ReadTifaTechniques(character, kernel)) || reel.Rows[0].Position != reel.Position || reel.Rows[^1].Stopped != reel.Stopped || reel.Rows.SkipWhile(row => row.Stopped).Any(row => row.Stopped))
+        {
+            throw new InvalidDataException("The stored Limit reels do not match the learned technique sequence.");
+        }
+    }
+
+    private void ResolveTifaStrikes(Ff7BattleQueuedCommand command, Ff7BattleActorState source)
+    {
+        if (state.BeatRush is not { Reel.Stopped: true } choice || choice.Slot != command.ActorSlot)
+        {
+            throw new InvalidDataException("Tifa's Limit requires a completed reel selection.");
+        }
+        IReadOnlyList<Ff7TifaReelResult> results = choice.Reel.ReadResults(beatRushSymbols);
+        Replace(source with { Defending = false, LimitGauge = Ff7NativeBattleLimits.Consume(source.LimitGauge) });
+        state = state with { BeatRush = null };
+        bool first = true;
+        foreach (Ff7TifaReelResult result in results)
+        {
+            if (Ff7NativeBattleLimits.ReadBeatRush(kernel, result) is not { } record)
+            {
+                continue;
+            }
+            Ff7BattleQueuedCommand strike = command with { Argument = result.Technique };
+            if (!first)
+            {
+                strike = strike with { TargetMask = ResolveQueuedTargets(strike with { TargetMask = choice.Targets }) };
+            }
+            first = false;
+            if (strike.TargetMask == 0)
+            {
+                break;
+            }
+            int target = System.Numerics.BitOperations.TrailingZeroCount((uint)strike.TargetMask);
+            ApplyHit(strike, target, Ff7BattleDamageAction.FromAttack(record), record, record.Elements);
+        }
+        if (first && command.TargetMask != 0)
+        {
+            int target = System.Numerics.BitOperations.TrailingZeroCount((uint)command.TargetMask);
+            state = state with { LastHit = new(source.Actor.Slot, target, command.Argument, new(true, false, 0), Tick) };
+        }
     }
 
     private void ResolveSecondaryAttack(Ff7BattleQueuedCommand command, byte effect, byte secondary)

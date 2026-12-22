@@ -138,13 +138,14 @@ internal static class NativeMultiHitMagicTests
         Ff7BattleHit hit = Cast(battle, Remove, target.Actor.Slot);
         bool removed = (battle.Capture().WithdrawnMask.GetValueOrDefault() & 1 << target.Actor.Slot) != 0;
         Ff7BattleActorState after = battle.Actors.Single(actor => actor.Actor.Slot == target.Actor.Slot);
-        Check(hit.Damage.Damage == 0 && after.Actor.HitPoints == target.Actor.HitPoints && removed != immune,
-            $"Remove must withdraw only when its Death status is admitted. Protected={immune}, received={hit.Damage}, withdrawn={removed}.");
+        Check(hit.Damage.Damage == 0 && removed != immune && after.Actor.HitPoints == (immune ? target.Actor.HitPoints : 0),
+            $"Remove must settle Death without numeric damage only when admitted. Protected={immune}, received={hit.Damage}, HP={after.Actor.HitPoints}, withdrawn={removed}.");
         if (immune)
         {
             Check((after.Actor.Statuses & Ff7NativeBattleActionResolver.Death) == 0 && battle.Outcome == Ff7BattleOutcome.Fighting, "An immune target survives without a withdrawal or a death fact.");
             return;
         }
+        Check((after.Actor.Statuses & Ff7NativeBattleActionResolver.Death) != 0, "A removed enemy must retain the admitted Death status.");
         for (int tick = 0; tick < 2000 && battle.Outcome == Ff7BattleOutcome.Fighting; tick++)
         {
             battle.Advance(waitForCommand: true);

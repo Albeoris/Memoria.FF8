@@ -69,7 +69,7 @@ public sealed record Ff7BattleActionState(Ff7BattleQueuedCommand Command, long S
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ImmutableArray<Ff7BattleHit>? PendingDamagePopups { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public ImmutableArray<Ff7BattleHit>? RemainingWeaponHits { get; init; }
+    public ImmutableArray<Ff7BattleHit>? RemainingStrikes { get; init; }
     public Ff7BattleGrenadeState? Grenade { get; init; }
     public bool GrenadeStarted { get; init; }
     public Ff7BattleGuestLimitState? GuestLimit { get; init; }
@@ -117,6 +117,8 @@ public sealed record Ff7BattleSnapshot(long RequestId, int FormationId, byte Lay
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool EscapeSpellPending { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<short> BeatRushPositions { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ushort GuestObservedEnemyDefeats { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -536,6 +538,7 @@ public sealed partial class Ff7BattleSession
     }
     public bool BeatRushSelecting => Outcome == Ff7BattleOutcome.Fighting && state.BeatRush is { Reel.Stopped: false };
     public Ff7BeatRushSlot? BeatRushVisible => state.BeatRush?.Reel.ReadVisibleSymbol(beatRushSymbols);
+    public IReadOnlyList<Ff7TifaReelResult> TifaReels => state.BeatRush?.Reel.ReadVisibleSymbols(beatRushSymbols) ?? [];
     public long RequestId => state.RequestId;
 
     private bool CelebrateVictory => Formation.NextBattleId == -1 && (Formation.BattleFlags & 8) != 0 && (state.RequestFlags & 0x100) == 0;
@@ -1198,6 +1201,7 @@ public sealed partial class Ff7BattleSession
         ValidateGuestVitalsSnapshot(snapshot);
         ValidateSoundSnapshot(snapshot);
         ValidateDamagePopupSnapshot(snapshot);
+        ValidateTifaSelection(snapshot);
         ValidateSecondaryEffects(snapshot);
         ValidatePrimaryEffects(snapshot);
         ValidateSummonSnapshot(snapshot);

@@ -534,9 +534,10 @@ public sealed partial class Ff7BattleSession
             return false;
         }
         Ff7BattleActorState actor = Actor(slot);
-        if (command == Ff7BattleCommand.Limit && argument == 0x95)
+        if (command == Ff7BattleCommand.Limit && argument is >= 0x95 and <= 0x9B)
         {
-            state = state with { BeatRush = new(slot, targets, Ff7BeatRushReel.Start(state.BeatRushPosition)) };
+            IReadOnlyList<byte> techniques = Ff7NativeBattleLimits.ReadTifaTechniques(characters[slot]!, kernel);
+            state = state with { BeatRush = new(slot, targets, Ff7BeatRushReel.Start(techniques, state.BeatRushPosition, state.BeatRushPositions)) };
         }
         else
         {
@@ -548,7 +549,7 @@ public sealed partial class Ff7BattleSession
 
     public void CancelBeatRush()
     {
-        if (state.BeatRush is { Reel.Stopped: false } selection)
+        if (state.BeatRush is { Reel.CanCancel: true } selection)
         {
             Ff7BattleActorState actor = Actor(selection.Slot);
             Replace(actor with { AwaitingTurn = true });
@@ -565,10 +566,12 @@ public sealed partial class Ff7BattleSession
             return;
         }
         Ff7BeatRushReel reel = selection.Reel.Advance(confirm);
-        state = state with { BeatRush = selection with { Reel = reel }, BeatRushPosition = reel.Position };
+        state = state with { BeatRush = selection with { Reel = reel }, BeatRushPosition = reel.Position, BeatRushPositions = reel.Positions };
         if (reel.Stopped)
         {
-            state = state with { Queue = Ff7BattleCommandQueue.StageReady(state.Queue, selection.Slot, (byte)Ff7BattleCommand.Limit, 0x95, selection.Targets) };
+            Ff7TifaReelResult first = reel.ReadResults(beatRushSymbols).FirstOrDefault(result => result.Symbol != Ff7BeatRushSlot.Miss);
+            ushort attack = first.Technique == 0 ? (ushort)0x95 : first.Technique;
+            state = state with { Queue = Ff7BattleCommandQueue.StageReady(state.Queue, selection.Slot, (byte)Ff7BattleCommand.Limit, attack, selection.Targets) };
         }
     }
 
@@ -626,7 +629,7 @@ public sealed partial class Ff7BattleSession
             (byte)Ff7BattleCommand.Item => (command.TargetMask & 15) != 0 ? 0x20 : 0x21,
             (byte)Ff7BattleCommand.Coin or (byte)Ff7BattleCommand.Throw => 0x21,
             (byte)Ff7BattleCommand.Change => (Actor(command.ActorSlot).Actor.Conditions & 0x40) != 0 ? 3 : 4,
-            (byte)Ff7BattleCommand.Limit => command.Argument == 0x95 && BeatRushVisible == Ff7BeatRushSlot.Miss ? -1 : Ff7NativeBattleLimits.ReadActionAnimation(characters[command.ActorSlot]!, kernel, command.Argument),
+            (byte)Ff7BattleCommand.Limit => IsTifaStrike(command) && TifaReels.All(row => row.Symbol == Ff7BeatRushSlot.Miss) ? -1 : Ff7NativeBattleLimits.ReadActionAnimation(characters[command.ActorSlot]!, kernel, command.Argument),
             _ => -1
         };
     }
@@ -711,15 +714,15 @@ public sealed partial class Ff7BattleSession
                 ApplyAction(ref command);
             }
             RememberMimeAction(command);
-            if (animations is not null && command.CommandId is (byte)Ff7BattleCommand.DoubleCut or (byte)Ff7BattleCommand.FourCut && capturedDamageContacts is { Count: > 1 } strikes)
+            if (animations is not null && (command.CommandId is (byte)Ff7BattleCommand.DoubleCut or (byte)Ff7BattleCommand.FourCut || IsTifaStrike(command)) && capturedDamageContacts is { Count: > 1 } strikes)
             {
-                active = active with { RemainingWeaponHits = [.. strikes.Skip(1)] };
+                active = active with { RemainingStrikes = [.. strikes.Skip(1)] };
                 cameraTargetRows = [strikes[0].Target];
                 strikes.RemoveRange(1, strikes.Count - 1);
             }
             command = command with { TargetMask = BeginCameraAction(command) };
             active = active with { Command = command };
-            Ff7BattleHit? hit = active.RemainingWeaponHits is not null ? capturedDamageContacts![0] : state.LastHit is { } current && current.Tick == Tick ? current : null;
+            Ff7BattleHit? hit = active.RemainingStrikes is not null ? capturedDamageContacts![0] : state.LastHit is { } current && current.Tick == Tick ? current : null;
             active = active with { Applied = true, PendingDisplayHit = hit, PendingDamagePopups = FinishDamagePopupCapture(), ResourceProjectilePending = hit is not null && command.CommandId is (byte)Ff7BattleCommand.Coin or (byte)Ff7BattleCommand.Throw };
         }
         Ff7BattleAnimationResources? presentation = active.Animation >= 0 ? animations : null;
@@ -980,14 +983,21 @@ public sealed partial class Ff7BattleSession
             return;
         }
         active = ReleaseDamagePopups(active);
-        if (active.RemainingWeaponHits is { } remaining)
+        if (active.RemainingStrikes is { } remaining)
         {
             Ff7BattleHit nextHit = remaining[0];
             ushort targets = (ushort)(1 << nextHit.Target);
-            Ff7BattleActionState next = new(command with { TargetMask = targets }, Tick, active.Animation + 1, Applied: true)
+            Ff7BattleQueuedCommand followup = command with { TargetMask = targets };
+            int animation = active.Animation + 1;
+            if (IsTifaStrike(command))
+            {
+                followup = followup with { Argument = nextHit.AttackId };
+                animation = Ff7NativeBattleLimits.ReadActionAnimation(characters[command.ActorSlot]!, kernel, nextHit.AttackId);
+            }
+            Ff7BattleActionState next = new(followup, Tick, animation, Applied: true)
             {
                 PendingDisplayHit = nextHit,
-                RemainingWeaponHits = remaining.Length == 1 ? null : remaining.RemoveAt(0)
+                RemainingStrikes = remaining.Length == 1 ? null : remaining.RemoveAt(0)
             };
             BeginSourceModel(next);
             BeginSoundAction();
@@ -1122,14 +1132,17 @@ public sealed partial class Ff7BattleSession
         }
         int slot = command.ActorSlot;
         Ff7BattleActorState source = Actor(slot);
-        bool beatRush = command.CommandId == (byte)Ff7BattleCommand.Limit && command.Argument == 0x95;
+        if (IsTifaStrike(command))
+        {
+            ResolveTifaStrikes(command, source);
+            return;
+        }
         Ff7BattleSpell? spell = slot < 3 && command.CommandId == (byte)Ff7BattleCommand.Magic
             ? NativeBattleSpells(slot).SingleOrDefault(spell => spell.AttackId == command.Argument)
             : null;
         Ff7BattleAttack? record = command.CommandId switch
         {
             (byte)Ff7BattleCommand.Magic when spell is not null => spell.Attack,
-            (byte)Ff7BattleCommand.Limit when beatRush => Ff7NativeBattleLimits.ReadBeatRush(kernel, state.BeatRush!.Reel.ReadResult(beatRushSymbols)),
             _ => ReadCommandAttack(command, AttackRecordSelection.Damage)
         };
         byte additional = record?.AdditionalEffect ?? byte.MaxValue;
@@ -1222,16 +1235,6 @@ public sealed partial class Ff7BattleSession
             return;
         }
         Replace(source with { Defending = (command.IsMateriaAction || command.HostAutoPotionInventorySlot.HasValue) && source.Defending, LimitGauge = limitGauge, AllUses = allUses, QuadraMagicUses = SpendQuadraMagicUse(command, source), Actor = source.Actor with { MagicPoints = sourceVitals.Mp } });
-        if (beatRush)
-        {
-            state = state with { BeatRush = null };
-            if (record is null)
-            {
-                int target = System.Numerics.BitOperations.TrailingZeroCount((uint)command.TargetMask);
-                state = state with { LastHit = new(slot, target, 0x95, new(true, false, 0), Tick) };
-                return;
-            }
-        }
         if (additional == 5)
         {
             bool escapeAllowed = Ff7NativeBattleEscape.IsAllowed(Formation, (state.RequestFlags & 8) != 0);

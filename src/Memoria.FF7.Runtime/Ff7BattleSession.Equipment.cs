@@ -51,18 +51,19 @@ public sealed partial class Ff7BattleSession
         return fallback | ReadActorElementAffinity(Actor(slot).Actor, elements);
     }
 
+    private static uint WeaponStatuses(Ff7BattleCommand command, Ff7EquipmentEffects equipment)
+    {
+        return command == Ff7BattleCommand.Flash ? equipment.AttackStatuses | Ff7NativeBattleActionResolver.Death : equipment.AttackStatuses;
+    }
+
     private Ff7BattleAttack? ReadWeaponStatusAttack(Ff7BattleQueuedCommand command, Ff7BattleDamageAction action, ushort flags, ushort elements)
     {
-        uint statuses = UsesWeaponDamage(command.CommandId) ? ResidentEquipment(command.ActorSlot).AttackStatuses : 0;
-        if (command.CommandId == (byte)Ff7BattleCommand.Flash)
-        {
-            return new(action.Accuracy, 0, 0, 0, 0, 0, 0, 0, 0, action.Formula, action.Power, 0, 63, byte.MaxValue, 0, statuses | Ff7NativeBattleActionResolver.Death, elements, (ushort)(flags | 0x10));
-        }
+        uint statuses = UsesWeaponDamage(command.CommandId) ? WeaponStatuses((Ff7BattleCommand)command.CommandId, ResidentEquipment(command.ActorSlot)) : 0;
         if (statuses == 0)
         {
             return null;
         }
-        // The native weapon descriptor stages its status mask with a 5-step add chance.
-        return new(action.Accuracy, 0, 0, 0, 0, 0, 0, 0, 0, action.Formula, action.Power, 0, 5, byte.MaxValue, 0, statuses, elements, (ushort)(flags | 0x10));
+        byte chance = command.CommandId == (byte)Ff7BattleCommand.Flash ? (byte)63 : (byte)5;
+        return new(action.Accuracy, 0, 0, 0, 0, 0, 0, 0, 0, action.Formula, action.Power, 0, chance, byte.MaxValue, 0, statuses, elements, (ushort)(flags | 0x10));
     }
 }
