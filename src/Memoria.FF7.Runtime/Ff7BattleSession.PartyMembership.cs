@@ -115,6 +115,21 @@ public sealed partial class Ff7BattleSession
         }
     }
 
+    public static Ff7BattleActorState SettledActor(Ff7BattleSnapshot snapshot, Ff7BattleActorState actor)
+    {
+        // The origin save must receive KO and HP from the same post-battle projection.
+        // Departure clears battle statuses even when a guest already had zero HP.
+        if (TrySplitTransform(snapshot, actor, out Ff7BattleAiActor native))
+        {
+            return actor with { Actor = native };
+        }
+        if (actor.RemovedFromParty && native.HitPoints == 0)
+        {
+            return actor with { Actor = native with { Statuses = Ff7NativeBattleActionResolver.Death } };
+        }
+        return actor;
+    }
+
     private static void ValidatePartyMembership(Ff7BattleSnapshot snapshot)
     {
         int activeParty = 0;

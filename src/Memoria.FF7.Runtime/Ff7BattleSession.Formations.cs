@@ -25,6 +25,7 @@ public sealed partial class Ff7BattleSession
         state = state with
         {
             InitialFormationId = previous.InitialFormationId ?? previous.FormationId,
+            LuckySevensStrikes = previous.LuckySevensStrikes,
             Queue = queue with { Slots = slots },
             Inventory = previous.Inventory.ToArray(),
             Economy = previous.Economy is null ? null : Ff7BattleEconomy.Copy(previous.Economy) with { TerminalPasses = 0 },

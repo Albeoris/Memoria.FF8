@@ -356,19 +356,7 @@ public sealed partial class Ff7BattleSession
             {
                 continue;
             }
-            Ff7BattleQueueEntry?[] slots = state.Queue.Slots.Select(entry => entry is not null && MatchesMagicSequence(sequence, entry.Command) ? null : entry).ToArray();
-            Ff7BattleQueuedCommand?[] ready = new Ff7BattleQueuedCommand?[state.Queue.Ready.Length];
-            int write = state.Queue.ReadyRead;
-            for (int read = state.Queue.ReadyRead; read != state.Queue.ReadyWrite; read = (read + 1) % ready.Length)
-            {
-                Ff7BattleQueuedCommand command = state.Queue.Ready[read]!;
-                if (!MatchesMagicSequence(sequence, command))
-                {
-                    ready[write] = command;
-                    write = (write + 1) % ready.Length;
-                }
-            }
-            state = state with { Queue = state.Queue with { Slots = slots, Ready = ready, ReadyWrite = write } };
+            state = state with { Queue = Ff7BattleCommandQueue.CancelWhere(state.Queue, sequence, MatchesMagicSequence) };
             FinishTurn(sequence.ActorSlot);
         }
     }

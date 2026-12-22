@@ -32,6 +32,7 @@ public sealed partial class Ff7BattleSession
                 0x4B when action.SearchScope is null => StartSearchScope(action),
                 0x58 when !action.BigBomberStarted => StartBigBomber(action),
                 0x5A when action.Destroyed is null => StartPrimaryDestroyed(action),
+                0x94 when action.Cure is null => StartPrimaryCure(action, Ff7BattleCureKind.Elixir),
                 _ => action
             };
         }
@@ -92,6 +93,18 @@ public sealed partial class Ff7BattleSession
     private Ff7BattleActionState StartItemEffect(Ff7BattleActionState action)
     {
         byte? effect = ReadBattleItem(action.Command.Argument)?.AttackEffect;
+        // These item selectors share their native effect routines with scene attacks or magic.
+        switch (effect)
+        {
+            case 0x09 when action.SmokeShot is null:
+                return StartPrimarySmokeShot(action);
+            case 0x0D when action.Destroyed is null:
+                return StartPrimaryDestroyed(action);
+            case 0x35 when action.Fire is null:
+                return StartPrimaryFire(action);
+            case 0x3A when action.Smog is null:
+                return StartPrimarySmog(action);
+        }
         if (effect == 20 && !action.GrenadeStarted)
         {
             ushort targets = action.Command.TargetMask;

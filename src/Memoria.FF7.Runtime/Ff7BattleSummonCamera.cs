@@ -17,9 +17,9 @@ public readonly record struct Ff7BattleSummonCameraContext(byte Attack, Ff7Battl
     public Ff7BattleCameraPoint Anchor(int bone) => bone < 0 ? Root : Joint;
 }
 
-public readonly record struct Ff7BattleChocoMogCameraTrack(Ff7BattleCameraPoint Point = default, Ff7BattleCameraPoint Step = default, int Remaining = 0, int Actor = -1, int Bone = -1)
+public readonly record struct Ff7BattleSummonCameraTrack(Ff7BattleCameraPoint Point = default, Ff7BattleCameraPoint Step = default, int Remaining = 0, int Actor = -1, int Bone = -1)
 {
-    public Ff7BattleChocoMogCameraTrack() : this(default, default, 0, -1, -1)
+    public Ff7BattleSummonCameraTrack() : this(default, default, 0, -1, -1)
     {
     }
 
@@ -31,18 +31,18 @@ public readonly record struct Ff7BattleChocoMogCameraTrack(Ff7BattleCameraPoint 
     public short Bend { get; init; }
 }
 
-public sealed record Ff7BattleChocoMogCameraState(Ff7BattleChocoMogCameraTrack Position, Ff7BattleChocoMogCameraTrack Focus, int ProgramCounter = 0, bool Retired = false)
+public sealed record Ff7BattleSummonCameraState(Ff7BattleSummonCameraTrack Position, Ff7BattleSummonCameraTrack Focus, int ProgramCounter = 0, bool Retired = false)
 {
-    public Ff7BattleChocoMogCameraState() : this(new(), new())
+    public Ff7BattleSummonCameraState() : this(new(), new())
     {
     }
 
     public ushort? FocalLength { get; init; }
 }
 
-public static partial class Ff7BattleChocoMogCamera
+public static partial class Ff7BattleSummonCamera
 {
-    public static Ff7BattleChocoMogCameraState Advance(Ff7BattleChocoMogCameraState state, IReadOnlyList<short> script, Ff7BattleSummonCameraContext context = default)
+    public static Ff7BattleSummonCameraState Advance(Ff7BattleSummonCameraState state, IReadOnlyList<short> script, Ff7BattleSummonCameraContext context = default)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(script);
@@ -52,8 +52,8 @@ public static partial class Ff7BattleChocoMogCamera
         }
 
         int pc = state.ProgramCounter;
-        Ff7BattleChocoMogCameraTrack position = state.Position;
-        Ff7BattleChocoMogCameraTrack focus = state.Focus;
+        Ff7BattleSummonCameraTrack position = state.Position;
+        Ff7BattleSummonCameraTrack focus = state.Focus;
         ushort? focalLength = state.FocalLength;
         bool knights = context.Attack == 0x47;
         bool relativeAnchor = context.Attack is 0x46 or 0x47;
@@ -71,7 +71,7 @@ public static partial class Ff7BattleChocoMogCamera
                 throw new NotSupportedException($"FFVII summon camera instruction {instruction:X4} is unsupported.");
             }
             bool eye = (instruction & 0x40) != 0;
-            Ff7BattleChocoMogCameraTrack track = eye ? position : focus;
+            Ff7BattleSummonCameraTrack track = eye ? position : focus;
             int opcode = instruction & 15;
             if (knights && opcode >= 8)
             {
@@ -185,11 +185,11 @@ public static partial class Ff7BattleChocoMogCamera
         Ff7BattleCameraPoint Point() => new(Read(), Read(), Read());
     }
 
-    public static Ff7BattleCameraView View(Ff7BattleChocoMogCameraState state, int source, Func<int, int, Ff7BattleCameraPoint> joint)
+    public static Ff7BattleCameraView View(Ff7BattleSummonCameraState state, int source, Func<int, int, Ff7BattleCameraPoint> joint)
     {
         return new(World(state.Position), World(state.Focus)) { FocalLength = state.FocalLength };
 
-        Ff7BattleCameraPoint World(Ff7BattleChocoMogCameraTrack track) => track.Actor >= 0 ? Add(track.Point, joint(track.Actor == 0 ? source : track.Actor, track.Bone)) : track.Point;
+        Ff7BattleCameraPoint World(Ff7BattleSummonCameraTrack track) => track.Actor >= 0 ? Add(track.Point, joint(track.Actor == 0 ? source : track.Actor, track.Bone)) : track.Point;
     }
 
     private static Ff7BattleCameraPoint Add(Ff7BattleCameraPoint left, Ff7BattleCameraPoint right) => new(unchecked((short)(left.X + right.X)), unchecked((short)(left.Y + right.Y)), unchecked((short)(left.Z + right.Z)));

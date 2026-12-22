@@ -101,12 +101,25 @@ internal static class NativeBattleSummonTests
             bool sawModel = false;
             bool sawContact = false;
             bool sawCold = false;
+            List<ushort> cached = [];
+            List<ushort> released = [];
             try
             {
                 for (int callback = 0; callback < 2800 && !battle.ResultReady; callback++)
                 {
                     battle.Advance(waitForCommand: true);
                     Ff7BattleSoundReceipt[] audio = battle.DrainSoundRequests();
+                    foreach (Ff7BattleSoundReceipt request in audio)
+                    {
+                        if (request.PlayCached)
+                        {
+                            cached.Add(request.Sound);
+                        }
+                        if (request.ReleaseQueueBank == 15)
+                        {
+                            released.Add(request.Sound);
+                        }
+                    }
                     if (cold is not null)
                     {
                         cold.Battle!.Advance(waitForCommand: true);
@@ -139,25 +152,27 @@ internal static class NativeBattleSummonTests
             Check(sawFade && sawModel && sawContact && sawCold && battle.ResultReady && battle.Outcome == Ff7BattleOutcome.Victory, $"Original summon {attack:X2} did not reach both fades, cinematic model and group victory. Fade={sawFade}, Model={sawModel}, contact={sawContact}, cold={sawCold}, outcome={battle.Outcome}.");
             Ff7VictoryProjection preview = battleHost.PreviewBattleVictory();
             Check(preview.Progress.Characters[0].MagicPoints == 14 && battleHost.ConfirmBattleVictory() && !battleHost.ConfirmBattleVictory() && battleHost.Battle is null, "Choco/Mog did not settle its MP and victory exactly once.");
+            ushort[] sounds = attack == 0x60 ? [507, 508, 509] : [589, 590, 591, 592, 593, 594];
+            Check(cached.SequenceEqual(sounds) && released.SequenceEqual(sounds), $"The summon must play and release every cached sound once. Played={string.Join(",", cached)}, released={string.Join(",", released)}.");
             battleHost.Host.ResumeEncounter();
         }
 
         void CheckCamera(bool first, string expected, bool fat = false)
         {
             IReadOnlyList<short> script = Ff7PcExecutableData.LoadChocoMogCamera(installation, first, fat);
-            Ff7BattleChocoMogCameraState camera = new();
+            Ff7BattleSummonCameraState camera = new();
             using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             byte[] packet = new byte[15];
             for (int frame = 0; frame < (fat ? 106 : 150); frame++)
             {
-                Ff7BattleChocoMogCameraState next = Ff7BattleChocoMogCamera.Advance(camera, script);
+                Ff7BattleSummonCameraState next = Ff7BattleSummonCamera.Advance(camera, script);
                 if (frame is 0 or 24 or 43 or 148)
                 {
-                    Ff7BattleChocoMogCameraState cold = JsonSerializer.Deserialize<Ff7BattleChocoMogCameraState>(JsonSerializer.Serialize(camera))!;
-                    Check(Ff7BattleChocoMogCamera.Advance(cold, script) == next, "Original Choco/Mog camera changed its next callback after JSON restoration.");
+                    Ff7BattleSummonCameraState cold = JsonSerializer.Deserialize<Ff7BattleSummonCameraState>(JsonSerializer.Serialize(camera))!;
+                    Check(Ff7BattleSummonCamera.Advance(cold, script) == next, "Original Choco/Mog camera changed its next callback after JSON restoration.");
                 }
                 camera = next;
-                Ff7BattleCameraView view = Ff7BattleChocoMogCamera.View(camera, 3, (actor, bone) => new((short)(actor * 100 + bone), (short)(-bone * 10), (short)(actor * -200)));
+                Ff7BattleCameraView view = Ff7BattleSummonCamera.View(camera, 3, (actor, bone) => new((short)(actor * 100 + bone), (short)(-bone * 10), (short)(actor * -200)));
                 short[] coordinates = [view.Position.X, view.Position.Y, view.Position.Z, view.Focus.X, view.Focus.Y, view.Focus.Z];
                 for (int index = 0; index < coordinates.Length; index++)
                 {

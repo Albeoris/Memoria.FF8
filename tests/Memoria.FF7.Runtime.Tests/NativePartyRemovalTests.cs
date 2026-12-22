@@ -93,13 +93,23 @@ internal static class NativePartyRemovalTests
                 battle.Advance(waitForCommand: true);
                 if (!attached && battle.Action?.AttachedTargetBone is not null)
                 {
-                    battle = Restore(battle.Capture());
-                    Check(battle.RenderActorAttachment(0) is not null && battle.ActorModelOutput(0).Visible, "A removed actor must follow the attacking bone until the authored hide event.");
+                    Ff7BattleSnapshot held = battle.Capture();
+                    battle = Restore(held);
+                    try
+                    {
+                        Open(held with { Action = held.Action! with { AttachedTargetBone = byte.MaxValue } });
+                        throw new InvalidOperationException("An invalid attachment bone survived restoration.");
+                    }
+                    catch (InvalidDataException)
+                    {
+                        // Corrupt parent indices must fail before the first pose query.
+                    }
+                    Check(battle.RenderActorAttachment(0) is not null && battle.ActorModelOutput(0).Visible && battle.IsActorPresentationReady(0), "A removed actor must follow the attacking bone until the authored hide event.");
                     attached = true;
                 }
                 moved |= Math.Abs(battle.VisualPlacement(0).Position.Z - startZ) >= 400;
             }
-            Check(battle.Action is null && !battle.ActorModelOutput(0).Visible, "The original action did not finish with the actor hidden.");
+            Check(battle.Action is null && !battle.ActorModelOutput(0).Visible && !battle.IsActorPresentationReady(0), "The original action did not finish with the actor hidden.");
             Check(attack.Data.HurtAction != 4 || attached, "The selected attack did not attach its victim.");
             Check(attack.Data.HurtAction != 3 || moved, "The departing actor did not move.");
             if (lastMember)

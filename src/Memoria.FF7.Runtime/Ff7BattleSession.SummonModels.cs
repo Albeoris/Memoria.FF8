@@ -11,6 +11,8 @@ public sealed record Ff7BattleModelSummonPresentation(int BankIndex = 0, int Seq
 
 public sealed partial class Ff7BattleSession
 {
+    public Ff7BattleSummonAnimation? RenderSummonAnimation => state.Action?.Summon?.Model is { } model ? animations?.GetSummonAnimation(model.ArchivePrefix) : null;
+
     // TODO(TD-028) Stage changes and secondary geometry still belong to individual summon controllers.
     private static ReadOnlySpan<int> KnightModelEntries => [115, 169, 228, 272, 336, 387, 429, 493, 536, 652, 718, 779, 895];
 
@@ -62,8 +64,9 @@ public sealed partial class Ff7BattleSession
                 ? AdvanceKnightsModels(summon, ref visual, banks, cinematicAge)
                 : AdvanceSummonClip(summon, ref visual, banks[0], attack, cinematicAge - timing.Show);
         }
-        Ff7BattleChocoMogCameraState camera = AdvanceSummonCamera(summon, attack, model, out Ff7BattleCameraView? view);
-        bool completed = visual.Returning && camera.Retired && cinematicAge >= timing.Hide && NativeActorModelsReady;
+        Ff7BattleSummonCameraState camera = AdvanceSummonCamera(summon, attack, model, out Ff7BattleCameraView? view);
+        bool soundsFinished = EmitSummonFrame(attack, cinematicAge, visual.VariableDelay);
+        bool completed = visual.Returning && camera.Retired && cinematicAge >= timing.Hide && soundsFinished && NativeActorModelsReady;
         if (!visual.Returning && cinematicAge >= timing.Contact)
         {
             if (attack == 0x3D)
@@ -108,8 +111,8 @@ public sealed partial class Ff7BattleSession
 
     private Ff7BattleSummonModelDraw AdvanceSummonClip(Ff7BattleSummonPresentation summon, ref Ff7BattleModelSummonPresentation visual, string bank, byte attack, int frame)
     {
-        var resource = animations!.GetSummonModel(bank);
-        var sequence = resource.Sequence!;
+        var resource = animations!.GetSummonAnimation(bank);
+        var sequence = resource.Sequence;
         int clip = sequence.Clips[visual.SequenceIndex];
         Ff7BattleSummonModelDraw model = PlaceSummonModel(summon, bank, clip, visual.Frame, attack, frame);
         if (visual.Frame + 1 < resource.Model.BodyClips[clip].FrameCount)
@@ -137,8 +140,8 @@ public sealed partial class Ff7BattleSession
         }
         int localFrame = cinematicAge - entries[bankIndex];
         string bank = banks[bankIndex];
-        var resource = animations!.GetSummonModel(bank);
-        int clip = resource.Sequence!.Clips[0];
+        var resource = animations!.GetSummonAnimation(bank);
+        int clip = resource.Sequence.Clips[0];
         Ff7BattleSummonModelDraw? model = localFrame >= 0 && localFrame < resource.Model.BodyClips[clip].FrameCount ? PlaceSummonModel(summon, bank, clip, localFrame, 0x47, localFrame) : null;
         if (visual.BankIndex != bankIndex || visual.Frame != (model?.Frame ?? 0))
         {
@@ -166,8 +169,8 @@ public sealed partial class Ff7BattleSession
         {
             return false;
         }
-        var resource = animations.GetSummonModel(banks[visual.BankIndex]);
-        var sequence = resource.Sequence!;
+        var resource = animations.GetSummonAnimation(banks[visual.BankIndex]);
+        var sequence = resource.Sequence;
         if ((uint)visual.SequenceIndex >= sequence.Clips.Count || visual.Frame >= resource.Model.BodyClips[sequence.Clips[visual.SequenceIndex]].FrameCount)
         {
             return false;
@@ -180,7 +183,7 @@ public sealed partial class Ff7BattleSession
         {
             return false;
         }
-        var displayed = animations.GetSummonModel(bank);
+        var displayed = animations.GetSummonAnimation(bank);
         return (uint)model.Clip < displayed.Model.BodyClips.Count && model.Frame < displayed.Model.BodyClips[model.Clip].FrameCount;
     }
 }

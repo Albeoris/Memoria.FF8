@@ -67,6 +67,8 @@ public sealed record Ff7BattleActionState(Ff7BattleQueuedCommand Command, long S
     public bool GuestPlayerTheft { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool ResourceProjectilePending { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool InsufficientMpMessagePending { get; init; }
 
     public ushort GuestAppliedTargets { get; init; }
     public int? FacingYaw { get; init; }
@@ -131,6 +133,10 @@ public sealed record Ff7BattleSnapshot(long RequestId, int FormationId, byte Lay
     public Ff7CaitSlotsState CaitSlots { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public byte PendingPartyRemoval { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public byte LuckySevensStrikes { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public long LuckySevensMessageUntil { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ushort GuestObservedEnemyDefeats { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -468,7 +474,7 @@ public sealed partial class Ff7BattleSession
     public Ff7BattleHit? LastHit => state.LastHit;
     public Ff7BattleHit? DisplayedHit => state.DisplayedHit;
     public Ff7BattleReaction? Reaction => state.Reaction;
-    public string? Message => state.Messages?.Visible;
+    public string? Message => Tick < state.LuckySevensMessageUntil ? systemMessages?.ReadPlainMessage(Ff7BattleSystemMessages.LuckySevens) : state.Messages?.Visible;
     public Ff7BattleActionTitle? ActionTitle => state.PrimaryEffects?.ActionTitle;
 
     public string SceneAttackName(int slot) => attackNames.GetOrAdd(slot, static (key, battle) =>
@@ -664,6 +670,7 @@ public sealed partial class Ff7BattleSession
         }
         if (!(state.EquipmentOpeningProcessed ?? Tick != 0))
         {
+            QueueLuckySevens();
             QueueOpeningEquipmentReactions();
         }
         state = state with { Tick = checked(state.Tick + 1) };
@@ -807,9 +814,22 @@ public sealed partial class Ff7BattleSession
         }
     }
 
-    private bool HasLivingEnemy() => state.Actors.Any(actor => actor.Actor.Slot >= 4 && IsAlive(actor) && Ff7NativeBattleStatuses.IsBattleParticipant(actor.Actor.Statuses, NativeImprisonedType) && (actor.Actor.Conditions & 0x18) != 0);
+    private bool HasLivingEnemy() => HasLivingParticipant(enemy: true);
 
-    private bool HasLivingParty() => state.Actors.Any(actor => actor.Actor.Slot < 3 && IsAlive(actor) && Ff7NativeBattleStatuses.IsBattleParticipant(actor.Actor.Statuses, NativeImprisonedType));
+    private bool HasLivingParty() => HasLivingParticipant(enemy: false);
+
+    private bool HasLivingParticipant(bool enemy)
+    {
+        foreach (Ff7BattleActorState actor in state.Actors)
+        {
+            bool onSide = enemy ? actor.Actor.Slot >= 4 && (actor.Actor.Conditions & 0x18) != 0 : actor.Actor.Slot < 3;
+            if (onSide && IsAlive(actor) && Ff7NativeBattleStatuses.IsBattleParticipant(actor.Actor.Statuses, NativeImprisonedType))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private bool AdvanceGauges(List<Action>? guestReadinessPublications = null, Ff7BattleRng? supportRandom = null)
     {
@@ -895,7 +915,7 @@ public sealed partial class Ff7BattleSession
 
     private void Dispatch(Ff7BattleQueuedCommand command)
     {
-        if (!command.IsMateriaAction && command.GuestReaction is null && command.MimeSource is null && DeferMagicSequenceCommand(command))
+        if (!command.IsAutomaticAction && command.GuestReaction is null && command.MimeSource is null && DeferMagicSequenceCommand(command))
         {
             return;
         }
@@ -973,7 +993,7 @@ public sealed partial class Ff7BattleSession
         if (!CanAct(source) && command.Priority != 0 && command.CommandId != 0x23 && !command.StatusCountdown && !IsGuestProcessCleanup(command) && !CanDispatchAngeloWhileKnockedOut(command) && !IsIndependentGuestSupport(command))
         {
             CancelGuestItem(command);
-            if (!command.IsMateriaAction && command.GuestReaction is null)
+            if (!command.IsAutomaticAction && command.GuestReaction is null)
             {
                 ResetGauge(command.ManipulationController ?? command.ActorSlot);
             }
@@ -988,7 +1008,7 @@ public sealed partial class Ff7BattleSession
             return;
         }
         command = ResolveEnemyCommand(command);
-        if (!command.IsMateriaAction && command.MimeSource is null && !AdmitNativeMagicSequence(ref command))
+        if (!command.IsAutomaticAction && command.MimeSource is null && !AdmitNativeMagicSequence(ref command))
         {
             return;
         }
@@ -1245,10 +1265,12 @@ public sealed partial class Ff7BattleSession
         ValidateDamagePopupSnapshot(snapshot);
         ValidateTifaSelection(snapshot);
         ValidatePartyMembership(snapshot);
+        ValidateLuckySevens(snapshot);
         ValidateCaitSlots(snapshot);
         ValidateSecondaryEffects(snapshot);
         ValidatePrimaryEffects(snapshot);
         ValidateSummonSnapshot(snapshot);
+        ValidateCastingSnapshot(snapshot);
         ValidateQuadraMagic(snapshot);
         ValidateCamera(snapshot);
         ValidateActorModels(snapshot);

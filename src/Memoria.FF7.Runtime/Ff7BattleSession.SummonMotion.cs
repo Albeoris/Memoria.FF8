@@ -124,7 +124,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattleSummonPosition position = new(summon.NativeModel!.TargetX + x * sign, y, summon.TargetZ + z * sign);
         return new(false, clip, clipFrame, position, yaw) { ModelBank = bank, Scale = scale, Transparency = transparency, Pitch = pitch };
 
-        int Ease(int age, int duration, int curve) => Ff7BattleChocoMogCamera.Ease(age * 4096 / duration, curve, context);
+        int Ease(int age, int duration, int curve) => Ff7BattleSummonCamera.Ease(age * 4096 / duration, curve, context);
 
         int SineTwice(int value) => context.Angles.Sine(context.Angles.Sine(value / 4) / 4);
     }

@@ -86,7 +86,10 @@ public sealed partial class Ff7BattleSession
             bool held = process.ProcessActive;
             if (Outcome != Ff7BattleOutcome.Fighting || Actor(guest.ActorSlot).RemovedFromParty)
             {
-                process.CancelProcess();
+                if (held)
+                {
+                    process.CancelProcess();
+                }
                 continue;
             }
             if (!CanAct(Actor(guest.ActorSlot)) && guest is not IFf7BattleGuestGuardian { ChargingGuardianForce: true })

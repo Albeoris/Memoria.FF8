@@ -9,6 +9,7 @@ internal static class NativeBattleMemoryTests
     public static void Run()
     {
         CheckQueueAndMasks();
+        CheckIdlePresentation();
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(root))
         {
@@ -76,6 +77,25 @@ internal static class NativeBattleMemoryTests
             battle.DrainSoundRequests();
         }
         return ((GC.GetAllocatedBytesForCurrentThread() - bytes) / ticks, Stopwatch.GetElapsedTime(start).TotalMicroseconds / ticks);
+    }
+
+    private static void CheckIdlePresentation()
+    {
+        Ff7BattlePrimaryState previous = new()
+        {
+            Tick = 15,
+            Hitmarks = [new(1, 0)],
+            TargetReactions = [new(1, false)],
+            SoundIds = [12],
+            SoundReleases = [new(12, 0)],
+            CameraFocusYDelta = 3,
+            ImpactTargets = 2,
+            StageRed = 7,
+            SearchScopeCounter = 45
+        };
+        Ff7BattlePrimaryState idle = Ff7BattlePrimaryEffects.Advance(previous);
+        Check(idle.Tick == 16 && idle.StageRed == 7 && idle.SearchScopeCounter == 45 && ReferenceEquals(previous.Slots, idle.Slots), "An idle pass must advance the clock and preserve persistent state without copying the empty callback array.");
+        Check(idle.Hitmarks.Count == 0 && idle.TargetReactions.Count == 0 && idle.SoundIds.Count == 0 && idle.SoundReleases.Count == 0 && idle.CameraFocusYDelta == 0 && idle.ImpactTargets == 0, "A finished callback must not repeat visual or audio receipts on the next empty pass.");
     }
 
     private static void CheckQueueAndMasks()

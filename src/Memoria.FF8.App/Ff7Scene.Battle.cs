@@ -1010,7 +1010,7 @@ internal sealed partial class Ff7Scene
         string model = battle.ActorModelPrefix(slot);
         int? weapon = model == "rs" || actor.VincentForm is { PendingModel: false } ? null : slot < 3 ? battle.WeaponModel(slot) : actor.Identity == 16 ? 0 : null;
         (int clip, int frame) = battle.RenderActorPose(slot);
-        return new(model, placement.Position, placement.Yaw * MathF.Tau / 4096, clip, frame, weapon, battle.RenderActorLimit(slot)) { ModelModifiers = battle.ActorModelOutput(slot) };
+        return new(model, placement.Position, placement.Yaw * MathF.Tau / 4096, clip, frame, weapon, battle.RenderActorLimit(slot)) { Slot = slot, ModelModifiers = battle.ActorModelOutput(slot) };
     }
 
     private readonly Ff7BattleActorMotionTimeline battleActorMotion = new();
@@ -1078,11 +1078,13 @@ internal sealed partial class Ff7Scene
 
     private Ff7BattleRenderFrame BuildBattleRenderFrame(Ff7BattleSession battle, SceneCameraPlacement camera, bool captureActorBounds)
     {
-        List<Ff7BattleActorVisual> visuals = [];
-        foreach (Ff7BattleActorState actor in battle.Actors)
+        IReadOnlyList<Ff7BattleActorState> actors = battle.Actors;
+        List<Ff7BattleActorVisual> visuals = new(actors.Count);
+        for (int index = 0; index < actors.Count; index++)
         {
+            Ff7BattleActorState actor = actors[index];
             int slot = actor.Actor.Slot;
-            if (!battle.IsActorPresentationReady(slot) || actor.RemovedFromParty && !battle.ActorModelOutput(slot).Visible || IsMixedBattleSlot(slot) || mixedCombat?.ActiveGuest?.SuppressForeignActor(slot) == true)
+            if (!battle.IsActorPresentationReady(slot) || IsMixedBattleSlot(slot) || mixedCombat?.ActiveGuest?.SuppressForeignActor(slot) == true)
             {
                 continue;
             }
@@ -1098,9 +1100,13 @@ internal sealed partial class Ff7Scene
             var transform = battle.RenderActorAttachment(slot) ?? mixedCombat?.ActiveGuest?.ReadForeignPlacement(slot);
             bool attached = transform.HasValue || battle.Action is { AttachedTargetBone: not null } action && action.Command.ActorSlot == slot;
             var pose = battleActorMotion.Sample(slot, visual, attached, battleRenderer);
+            if (transform is null && mixedCombat?.ActiveGuest is null && pose.Blend is null && pose.Position == visual.Position && pose.Facing == visual.FacingRadians)
+            {
+                visuals.Add(visual);
+                continue;
+            }
             visuals.Add(visual with
             {
-                Slot = slot,
                 Position = pose.Position,
                 FacingRadians = pose.Facing,
                 PoseBlend = pose.Blend,
@@ -1110,9 +1116,14 @@ internal sealed partial class Ff7Scene
             });
         }
         CrossoverNativeEffectVisual[] guestEffects = mixedCombat?.Guests.Select(guest => guest.EffectVisual).OfType<CrossoverNativeEffectVisual>().ToArray() ?? [];
-        HashSet<NativeBattleArenaPrimitiveId> replacedArena = mixedCombat?.Guests.SelectMany(guest => guest.ArenaReplacements).SelectMany(replacement => replacement.Geometry.Faces).Select(face => face.Id).ToHashSet() ?? [];
-        replacedArena.UnionWith(mixedCombat?.Guests.SelectMany(guest => guest.SuppressedArenaPrimitives) ?? []);
-        return new(camera, visuals, battle.Action?.Fire, battle.Action?.Ice, battle.Action?.Bolt, Cure: battle.Action?.Cure, Braver: battle.Action?.Braver) { CaptureActorBounds = captureActorBounds, BeatRush = battle.Action?.BeatRushEffect, BigShot = battle.Action?.BigShot, Hitmarks = battle.Hitmarks, SecondaryEffects = battle.SecondaryEffects, PrimaryEffects = battle.PrimaryEffects, SummonModel = battle.Action?.Summon?.Model, SmokeShot = battle.Action?.SmokeShot, Smog = battle.Action?.Smog, Destroyed = battle.Action?.Destroyed, SearchScope = battle.Action?.SearchScope, Rockets = battle.Action?.Rockets, StageFade = battle.RenderStageFade, Guests = MixedBattleVisuals(battle), GuestEffectLayers = guestEffects, SuppressArenaPrimitives = replacedArena };
+        IReadOnlySet<NativeBattleArenaPrimitiveId> replacedArena = ImmutableHashSet<NativeBattleArenaPrimitiveId>.Empty;
+        if (mixedCombat is { } mixed)
+        {
+            HashSet<NativeBattleArenaPrimitiveId> suppressed = mixed.Guests.SelectMany(guest => guest.ArenaReplacements).SelectMany(replacement => replacement.Geometry.Faces).Select(face => face.Id).ToHashSet();
+            suppressed.UnionWith(mixed.Guests.SelectMany(guest => guest.SuppressedArenaPrimitives));
+            replacedArena = suppressed;
+        }
+        return new(camera, visuals, battle.Action?.Fire, battle.Action?.Ice, battle.Action?.Bolt, Cure: battle.Action?.Cure, Braver: battle.Action?.Braver) { CaptureActorBounds = captureActorBounds, BeatRush = battle.Action?.BeatRushEffect, BigShot = battle.Action?.BigShot, Hitmarks = battle.Hitmarks, SecondaryEffects = battle.SecondaryEffects, PrimaryEffects = battle.PrimaryEffects, SummonModel = battle.Action?.Summon?.Model, SummonAnimation = battle.RenderSummonAnimation, SmokeShot = battle.Action?.SmokeShot, Smog = battle.Action?.Smog, Destroyed = battle.Action?.Destroyed, SearchScope = battle.Action?.SearchScope, Rockets = battle.Action?.Rockets, StageFade = battle.RenderStageFade, Guests = MixedBattleVisuals(battle), GuestEffectLayers = guestEffects, SuppressArenaPrimitives = replacedArena };
     }
 
     private void PrepareBattleEffectMaterials(Ff7BattleRenderFrame frame)

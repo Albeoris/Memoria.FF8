@@ -38,7 +38,8 @@ public sealed record Ff7BattleRenderFrame(SceneCameraPlacement Camera, IReadOnly
     public Ff7BattleRocketState? Rockets { get; init; }
     public Ff7BattlePrimaryState? PrimaryEffects { get; init; }
     public Ff7BattleSummonModelDraw? SummonModel { get; init; }
-    public IReadOnlySet<NativeBattleArenaPrimitiveId> SuppressArenaPrimitives { get; init; } = new HashSet<NativeBattleArenaPrimitiveId>();
+    public Ff7BattleSummonAnimation? SummonAnimation { get; init; }
+    public IReadOnlySet<NativeBattleArenaPrimitiveId> SuppressArenaPrimitives { get; init; } = ImmutableHashSet<NativeBattleArenaPrimitiveId>.Empty;
 }
 
 /// <summary>Submits original FFVII stage and rigid actor geometry without advancing the battle.</summary>
@@ -248,7 +249,7 @@ public sealed partial class Ff7BattleRenderer
                 {
                     PcPolygonModel model = arena.Geometry[partIndex].Polygon;
                     ReadOnlyMemory<Vector3> positions = arenaCameraPositions.AsMemory(offsets[partIndex], model.Vertices.Count);
-                    DrawModel(world, model, arenaTextures, Matrix4x4.Identity, view, material, colorBlend: stageTint, guestStageColor: guestStageColor, arenaPart: partIndex, suppressedArenaPrimitives: frame.SuppressArenaPrimitives, cameraPositions: positions);
+                    DrawModel(world, model, arenaTextures, Matrix4x4.Identity, view, material, colorBlend: stageTint, guestStageColor: guestStageColor, arenaPart: partIndex, suppressedArenaPrimitives: frame.SuppressArenaPrimitives.Count == 0 ? null : frame.SuppressArenaPrimitives, cameraPositions: positions);
                 }
             }
             foreach (Ff7BattleActorVisual actor in frame.Actors)
@@ -356,7 +357,7 @@ public sealed partial class Ff7BattleRenderer
             }
             if (frame.SummonModel is { } summon)
             {
-                DrawSummonModel(renderer, summon, view);
+                DrawSummonModel(renderer, summon, view, frame.SummonAnimation);
             }
             foreach (CrossoverNativeEffectVisual guestEffect in guestEffects)
             {

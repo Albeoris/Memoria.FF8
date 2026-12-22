@@ -826,7 +826,7 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Ff7SessionSave host = terminal.Ff7!;
         Ff7BattleSnapshot battle = host.Battle!;
         Ff7BattleActorState guest = battle.Actors.Single(actor => actor.Actor.Slot == binding.HostSlot);
-        uint statuses = Ff7NativeBattleActionResolver.Poison | Ff7NativeBattleStatuses.Sadness | Ff7NativeBattleStatuses.Paralysis;
+        uint statuses = Ff7NativeBattleActionResolver.Poison | Ff7NativeBattleStatuses.Sadness | Ff7NativeBattleStatuses.Paralysis | Ff7NativeBattleStatuses.LuckyGirl;
         CombinedSessionSave WithActor(Ff7BattleAiActor actor, ushort? originSavedStatuses = null)
         {
             return terminal with { Ff7 = host with { Battle = battle with { Actors = battle.Actors.Select(candidate => candidate.Actor.Slot == binding.HostSlot ? candidate with { Actor = actor, OriginSavedStatuses = originSavedStatuses } : candidate).ToArray() } } };
@@ -847,9 +847,26 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         Assert.Single(settled.Save.GuestBattleSettlements!);
         Assert.Same(settled.Save, CrossoverBattleVitalsSettlement.PrepareVictory(settled.Save, installation, game).Save);
         Assert.Single(settled.Save.Ff7.Progress.CompletedBattles);
+        Ff7BattleActorState absent = guest with
+        {
+            Actor = guest.Actor with { HitPoints = 0, Statuses = 0, Conditions = 0 },
+            RemovedFromParty = true,
+            AwaitingTurn = false,
+            Gauge = 0,
+            Timers = default
+        };
+        Ff7BattleSnapshot retired = battle with { Actors = battle.Actors.Select(actor => actor == guest ? absent : actor).ToArray(), AiMasks = null };
+        foreach (Ff7BattleOutcome outcome in new[] { Ff7BattleOutcome.Victory, Ff7BattleOutcome.Escaped })
+        {
+            CombinedSessionSave result = terminal with { Ff7 = host with { Battle = retired with { Outcome = outcome } } };
+            CombinedSessionSave returned = CrossoverBattleVitalsSettlement.PrepareResult(result, installation, game, presentation: presentation).Save;
+            NativeCharacterVital removed = CrossoverSaveAdapter.ReadFf8(returned).Characters.Records[binding.OriginRow];
+            Assert.Equal(1, removed.Status & 1);
+            Assert.Equal(new NativeHpWord(0, 0), removed.HitPoints);
+        }
         foreach (Ff7BattleAiActor invalid in new[]
         {
-            guest.Actor with { Statuses = statuses | 0x40000000 },
+            guest.Actor with { Statuses = statuses | Ff7NativeBattleStatuses.Manipulate },
             guest.Actor with { Statuses = statuses | 1 },
             guest.Actor with { Statuses = statuses, HitPoints = 0 },
             guest.Actor with { Statuses = statuses, MaxHitPoints = guest.Actor.MaxHitPoints + 1 }

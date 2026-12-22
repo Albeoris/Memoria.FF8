@@ -11,6 +11,7 @@ public sealed class Ff7BattleSystemMessages
     public const int PlayerStealFailed = 0x30;
     public const int PlayerNothingToSteal = 0x31;
     public const int EscapeSpellBlocked = 0x36;
+    public const int LuckySevens = 0x51;
     public const int ItemReceived = 0x52;
     public const int ItemStolen = 0x53;
     public const int GilReceived = 0x54;
@@ -20,9 +21,11 @@ public sealed class Ff7BattleSystemMessages
     private const int MimeNothing = 0x58;
     public const int ManipulateFailed = 0x59;
     public const int ManipulateSucceeded = 0x5A;
+    public const int InsufficientMp = 0x5B;
+    public const int EnemyInsufficientMp = 0x5C;
     public const int EnemySkillLearned = 0x73;
 
-    private sealed record Template(string Prefix, string Suffix, string? AfterSecondArgument = null);
+    private sealed record Template(string Prefix, string? Suffix = null, string? AfterSecondArgument = null);
 
     private readonly Dictionary<int, Template> templates;
     private readonly Dictionary<int, string> itemNames;
@@ -54,11 +57,14 @@ public sealed class Ff7BattleSystemMessages
             [PlayerStealFailed] = Read(PlayerStealFailed, null),
             [PlayerNothingToSteal] = Read(PlayerNothingToSteal, null),
             [EscapeSpellBlocked] = Read(EscapeSpellBlocked, null),
+            [LuckySevens] = Read(LuckySevens, null),
             [MorphSucceeded] = Read(MorphSucceeded, 0xEB),
             [MimeWrongLimit] = Read(MimeWrongLimit, 0xED, secondToken: 0xEE),
             [MimeNothing] = Read(MimeNothing, 0xED),
             [ManipulateFailed] = Read(ManipulateFailed, null),
             [ManipulateSucceeded] = Read(ManipulateSucceeded, 0xED, enemyOccurrence: true),
+            [InsufficientMp] = Read(InsufficientMp, null),
+            [EnemyInsufficientMp] = Read(EnemyInsufficientMp, 0xED, enemyOccurrence: true, allowPlain: true),
             [EnemySkillLearned] = Read(EnemySkillLearned, 0xEE)
         };
         for (int index = ItemReceived; index <= GilStolen; index++)
@@ -67,20 +73,24 @@ public sealed class Ff7BattleSystemMessages
         }
         return new(templates, itemNames);
 
-        Template Read(int index, byte? token, bool enemyOccurrence = false, byte? secondToken = null)
+        Template Read(int index, byte? token, bool enemyOccurrence = false, byte? secondToken = null, bool allowPlain = false)
         {
-            Template original = ReadTemplate(strings[index].Span, token, japanese, enemyOccurrence, secondToken);
+            Template original = ReadTemplate(strings[index].Span, token, japanese, enemyOccurrence, secondToken, allowPlain);
             string key = Ff7TextKeys.Kernel(16, index);
             if (localizer?.Find(key) is not { } translated)
             {
                 return original;
             }
             string text = Ff7BattleText.Plain(translated);
-            string prefix = token is byte first ? TakeArgument(Ff7BattleText.Parameter(first) + (enemyOccurrence ? Ff7BattleText.Parameter(0xEF) : "")) : "";
+            string prefix = original.Suffix is not null && token is byte first ? TakeArgument(Ff7BattleText.Parameter(first) + (enemyOccurrence ? Ff7BattleText.Parameter(0xEF) : "")) : "";
             string? middle = secondToken is byte second ? TakeArgument(Ff7BattleText.Parameter(second)) : null;
             if (text.Contains('{') || text.Contains('}'))
             {
                 throw new InvalidDataException($"The translated FFVII message '{key}' has an unexpected argument.");
+            }
+            if (original.Suffix is null)
+            {
+                return new(text);
             }
             return middle is null ? new(prefix, text) : new(prefix, middle, text);
 
@@ -115,7 +125,7 @@ public sealed class Ff7BattleSystemMessages
 
     public string ReadPlainMessage(int index)
     {
-        if (index is not (PlayerStealFailed or PlayerNothingToSteal or EscapeSpellBlocked or ManipulateFailed))
+        if (index is not (PlayerStealFailed or PlayerNothingToSteal or EscapeSpellBlocked or LuckySevens or ManipulateFailed or InsufficientMp))
         {
             throw new NotSupportedException($"Battle system message {index} is not a supported plain message.");
         }
@@ -134,6 +144,8 @@ public sealed class Ff7BattleSystemMessages
 
     public string FormatManipulateMessage(string enemyName) => Format(ManipulateSucceeded, enemyName);
 
+    public string FormatEnemyInsufficientMp(string enemyName) => Format(EnemyInsufficientMp, enemyName);
+
     public string FormatEnemySkillLearned(string skillName) => Format(EnemySkillLearned, skillName);
 
     public string FormatNumberMessage(int index, ushort number)
@@ -148,10 +160,10 @@ public sealed class Ff7BattleSystemMessages
     private string Format(int index, string argument)
     {
         Template template = templates[index];
-        return string.Concat(template.Prefix, argument, template.Suffix);
+        return template.Suffix is null ? template.Prefix : string.Concat(template.Prefix, argument, template.Suffix);
     }
 
-    private static Template ReadTemplate(ReadOnlySpan<byte> source, byte? expectedToken, bool japanese, bool enemyOccurrence, byte? secondToken)
+    private static Template ReadTemplate(ReadOnlySpan<byte> source, byte? expectedToken, bool japanese, bool enemyOccurrence, byte? secondToken, bool allowPlain)
     {
         StringBuilder text = new();
         string? prefix = null;
@@ -161,9 +173,9 @@ public sealed class Ff7BattleSystemMessages
             byte code = source[position];
             if (code == 0xFF)
             {
-                if (expectedToken is null)
+                if (expectedToken is null || allowPlain && prefix is null)
                 {
-                    return new(text.ToString(), "");
+                    return new(text.ToString());
                 }
                 if (prefix is null || secondToken.HasValue && middle is null)
                 {

@@ -136,6 +136,7 @@ public readonly record struct Ff7BattleDamageResult(bool Missed, bool Critical, 
 /// <summary>Resolves the supported native per-target damage calculations against the battle random stream.</summary>
 public static class Ff7NativeBattleDamage
 {
+    internal const ushort LuckySevensHitPoints = 7777;
     internal const byte EnemyLevelWeaponFormula = 0xA3;
 
     public static bool IsConditionImmune(Ff7BattleDamageActor target, Ff7BattleDamageAction action)
@@ -449,9 +450,9 @@ public static class Ff7NativeBattleDamage
         {
             result = Math.Clamp(result, -(action.GuestHitPointRecoveryLimit ?? limit), action.GuestHitPointDamageLimit!.Value);
         }
-        if (result != 0 && action.GuestHitPointDamageLimit is null && attacker.CurrentHitPoints is uint hp && unchecked((ushort)hp) == 7777)
+        if (result != 0 && action.GuestHitPointDamageLimit is null && attacker.CurrentHitPoints is uint hp && unchecked((ushort)hp) == LuckySevensHitPoints)
         {
-            result = Math.Sign(result) * 7777;
+            result = Math.Sign(result) * LuckySevensHitPoints;
         }
         return new(false, critical && !nullified, result);
     }

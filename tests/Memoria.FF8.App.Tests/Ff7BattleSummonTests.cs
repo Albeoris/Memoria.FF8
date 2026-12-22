@@ -42,6 +42,9 @@ public sealed class Ff7BattleSummonTests
             string bank = models.Banks(attack).Single();
             Ff7BattleSummonModelDraw draw = new(false, clip, clipFrame, new(0, 0, 0), 0) { ModelBank = bank };
             Color[] pixels = Render(draw);
+            Ff7BattleSummonAnimation animation = Ff7BattleSummonAnimation.Load(magic, bank);
+            renderer.Render(gpu, 320, 240, frame with { SummonModel = draw, SummonAnimation = animation });
+            Assert.True(pixels.SequenceEqual(GpuTestDevice.Read(gpu.Target)), "The shared encounter clip bank changed the rendered pose.");
             Assert.True(baseline.Zip(pixels).Count(pair => pair.First != pair.Second) > 20, $"Summon 0x{attack:X2} must draw visible geometry from its installed model bank.");
             Assert.True(chocoMog.Zip(pixels).Count(pair => pair.First != pair.Second) > 20, $"Summon 0x{attack:X2} must draw a distinct installed model.");
             Assert.True(pixels.Zip(Render(draw with { Scale = 2048 })).Count(pair => pair.First != pair.Second) > 20, $"Scale must change the rendered silhouette of summon 0x{attack:X2}.");

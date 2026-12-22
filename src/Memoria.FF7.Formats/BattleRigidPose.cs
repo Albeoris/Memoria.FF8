@@ -13,8 +13,13 @@ public static class BattleRigidPose
 
     public static Vector3 BonePoint(BattleModelData model, BattleClipFrame frame, Vector3 actorPosition, float facingRadians, int bone, Vector3 localPoint, BattleActorPoseTransform? extra = null)
     {
-        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)bone, (uint)model.Bones.Count);
         Matrix4x4 world = WorldTransform(actorPosition, facingRadians, extra);
+        return BonePoint(model, frame, world, bone, localPoint, extra);
+    }
+
+    public static Vector3 BonePoint(BattleModelData model, BattleClipFrame frame, Matrix4x4 world, int bone, Vector3 localPoint, BattleActorPoseTransform? extra = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)bone, (uint)model.Bones.Count);
         if (bone == 0)
         {
             return Vector3.Transform(localPoint, FrameTransform(frame, extra) * world);
@@ -72,12 +77,16 @@ public static class BattleRigidPose
 
     public static Vector3 WeaponPosition(BattleClipFrame frame, Vector3 actorPosition, float facingRadians, Vector3 point, BattleActorPoseTransform? extra = null)
     {
-        Matrix4x4 world = Matrix4x4.CreateScale(extra?.Scale ?? 1) * Matrix4x4.CreateRotationY(facingRadians) * Matrix4x4.CreateTranslation(actorPosition);
+        Matrix4x4 world = WorldTransform(actorPosition, facingRadians, extra);
         return Vector3.Transform(point, FrameTransform(frame, extra) * world);
     }
 
     public static Matrix4x4 FrameTransform(BattleClipFrame frame, BattleActorPoseTransform? extra = null)
     {
+        if (frame.Rotations.Count == 0)
+        {
+            throw new InvalidDataException("A battle pose requires a root rotation.");
+        }
         return Rotation(frame.Rotations[0], extra) * Matrix4x4.CreateTranslation(frame.X + (extra?.X ?? 0), frame.Y + (extra?.Y ?? 0), frame.Z + (extra?.Z ?? 0));
     }
 
@@ -87,7 +96,7 @@ public static class BattleRigidPose
         {
             return FrameTransform(frame, extra);
         }
-        if (frame.Rotations.Count != previous.Rotations.Count || !float.IsFinite(fraction) || fraction is < 0 or > 1)
+        if (frame.Rotations.Count == 0 || frame.Rotations.Count != previous.Rotations.Count || !float.IsFinite(fraction) || fraction is < 0 or > 1)
         {
             throw new InvalidDataException("A battle pose blend requires matching joints and a finite fraction between zero and one.");
         }

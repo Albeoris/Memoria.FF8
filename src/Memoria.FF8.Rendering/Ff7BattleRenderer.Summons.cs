@@ -9,20 +9,25 @@ public sealed partial class Ff7BattleRenderer
     private readonly Dictionary<string, Ff7BattleSummonModel> summonModels = new(StringComparer.OrdinalIgnoreCase);
     private Matrix4x4[] summonTransforms = [];
 
-    private void DrawSummonModel(ITriangleRenderer renderer, Ff7BattleSummonModelDraw draw, CameraView view)
+    private void DrawSummonModel(ITriangleRenderer renderer, Ff7BattleSummonModelDraw draw, CameraView view, Ff7BattleSummonAnimation? animation)
     {
         if (draw.Transparency == 4096)
         {
             return;
         }
         string bank = draw.ArchivePrefix;
-        if (!summonModels.TryGetValue(bank, out Ff7BattleSummonModel? resource))
+        if (animation is not null && !string.Equals(animation.Bank, bank, StringComparison.OrdinalIgnoreCase))
         {
-            resource = Ff7BattleSummonModel.Load(MagicArchive(), bank);
-            summonModels.Add(bank, resource);
+            throw new InvalidDataException("The selected summon animation belongs to another model.");
+        }
+        if (!summonModels.TryGetValue(bank, out Ff7BattleSummonModel? resource) || animation is not null && !ReferenceEquals(resource.Animation, animation))
+        {
+            LgpArchive archive = MagicArchive();
+            resource = (animation ?? Ff7BattleSummonAnimation.Load(archive, bank)).LoadModel(archive);
+            summonModels[bank] = resource;
         }
         BattleClipFrame frame = resource.Frame(draw.Clip, draw.Frame);
-        Matrix4x4 world = Matrix4x4.CreateRotationX(draw.Pitch * (MathF.Tau / 4096)) * BattleRigidPose.WorldTransform(draw.Position.ToVector(), draw.Yaw * (MathF.Tau / 4096), new(Scale: draw.Scale / 4096f));
+        Matrix4x4 world = draw.WorldTransform();
         if (summonTransforms.Length < resource.Model.Bones.Count)
         {
             summonTransforms = new Matrix4x4[resource.Model.Bones.Count];

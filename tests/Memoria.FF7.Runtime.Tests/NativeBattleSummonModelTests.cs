@@ -26,7 +26,9 @@ internal static class NativeBattleSummonModelTests
         Check(installedBanks.Length == 30 && installedBanks.Distinct(StringComparer.Ordinal).Count() == 30, "The model catalog must preserve the native selectors, both alternates, and all thirteen Knights.");
         foreach (string bank in installedBanks)
         {
-            Ff7BattleSummonModel model = Ff7BattleSummonModel.Load(archive, bank);
+            Ff7BattleSummonAnimation animation = Ff7BattleSummonAnimation.Load(archive, bank);
+            Ff7BattleSummonModel model = animation.LoadModel(archive);
+            Check(ReferenceEquals(animation.Model, model.Model) && ReferenceEquals(animation.Frame(0, 0).Rotations, model.Frame(0, 0).Rotations), $"The camera and renderer must share the same clip buffer for {bank}.");
             Check(model.Model.Bones.Count != 0 && model.Parts.Any(part => part is not null) && model.Sequence is { Clips.Count: > 0 }, $"The native summon bank {bank} must bind its authored actor and clip order.");
             for (int clip = 0; clip < model.Model.BodyClips.Count; clip++)
             {
@@ -49,7 +51,7 @@ internal static class NativeBattleSummonModelTests
 
     private static void VerifyCameras(Ff7BattleSummonCameraResources cameras, Ff7BattleCameraMath angles)
     {
-        Ff7BattleChocoMogCameraState next = Ff7BattleChocoMogCamera.Advance(new(), cameras.Script(0x39, true));
+        Ff7BattleSummonCameraState next = Ff7BattleSummonCamera.Advance(new(), cameras.Script(0x39, true));
         Check(next.ProgramCounter == 4 && next.Position.Remaining == 3, "Shiva must reserve four callbacks before replacing the battle camera.");
         List<string> failures = [];
         Verify(0x39, 254, 0xA25C610E68DE6E8F, 0x002148383C74BDE0);
@@ -83,16 +85,16 @@ internal static class NativeBattleSummonModelTests
             void CheckVariant(bool variant, ulong expected)
             {
                 IReadOnlyList<short> script = cameras.Script(attack, variant);
-                Ff7BattleChocoMogCameraState camera = new();
+                Ff7BattleSummonCameraState camera = new();
                 using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 Span<byte> packet = stackalloc byte[14];
                 for (int frame = 0; frame < frames; frame++)
                 {
                     if (frame == frames / 2)
                     {
-                        camera = JsonSerializer.Deserialize<Ff7BattleChocoMogCameraState>(JsonSerializer.Serialize(camera))!;
+                        camera = JsonSerializer.Deserialize<Ff7BattleSummonCameraState>(JsonSerializer.Serialize(camera))!;
                     }
-                    camera = Ff7BattleChocoMogCamera.Advance(camera, script, context);
+                    camera = Ff7BattleSummonCamera.Advance(camera, script, context);
                     Check(!camera.Retired, $"Summon {attack:X2} camera retired on callback {frame}.");
                     Ff7BattleCameraPoint eye = camera.Position.Point;
                     Ff7BattleCameraPoint focus = camera.Focus.Point;
@@ -105,7 +107,7 @@ internal static class NativeBattleSummonModelTests
                     BinaryPrimitives.WriteUInt16LittleEndian(packet[12..], checked((ushort)camera.ProgramCounter));
                     hash.AppendData(packet);
                 }
-                camera = Ff7BattleChocoMogCamera.Advance(camera, script, context);
+                camera = Ff7BattleSummonCamera.Advance(camera, script, context);
                 ulong actual = BinaryPrimitives.ReadUInt64BigEndian(hash.GetHashAndReset());
                 if (!camera.Retired || camera.ProgramCounter != script.Count || actual != expected)
                 {
@@ -118,17 +120,17 @@ internal static class NativeBattleSummonModelTests
     private static void MeasureCameraCallbacks(IReadOnlyList<short> script, Ff7BattleCameraMath angles)
     {
         Ff7BattleSummonCameraContext context = new(0x47, angles);
-        Ff7BattleChocoMogCameraState camera = new();
+        Ff7BattleSummonCameraState camera = new();
         long start = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 1115; i++)
         {
-            camera = Ff7BattleChocoMogCamera.Advance(camera, script, context);
+            camera = Ff7BattleSummonCamera.Advance(camera, script, context);
         }
         long active = GC.GetAllocatedBytesForCurrentThread() - start;
         start = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 1115; i++)
         {
-            camera = Ff7BattleChocoMogCamera.Advance(camera, script, context);
+            camera = Ff7BattleSummonCamera.Advance(camera, script, context);
         }
         long retired = GC.GetAllocatedBytesForCurrentThread() - start;
         Check(camera.Retired && retired == 0 && active <= 1115 * 192, "A summon camera must allocate only its new immutable cursor until retirement.");
@@ -183,6 +185,10 @@ internal static class NativeBattleSummonModelTests
         bool sawCamera = false;
         bool sawFocalChange = false;
         bool cameraFinished = false;
+        List<ushort> cached = [];
+        List<ushort> soundReleases = [];
+        List<(ushort Sound, int Channel)> channels = [];
+        int restoredCues = 0;
         int? firstDraw = null;
         int? releasedAt = null;
         bool released = false;
@@ -193,9 +199,26 @@ internal static class NativeBattleSummonModelTests
             for (int update = 0; update < 6400; update++)
             {
                 battle.Advance(waitForCommand: true);
+                Ff7BattleSoundReceipt[] requests = battle.DrainSoundRequests();
+                foreach (Ff7BattleSoundReceipt request in requests)
+                {
+                    if (request.PlayCached)
+                    {
+                        cached.Add(request.Sound);
+                    }
+                    else if (request.ReleaseQueueBank is not null)
+                    {
+                        soundReleases.Add(request.Sound);
+                    }
+                    else if (selected == 0x3E && request.Sound is 14 or 17 or 19)
+                    {
+                        channels.Add((request.Sound, request.Channel));
+                    }
+                }
                 if (restored is not null)
                 {
                     restored.Battle!.Advance(waitForCommand: true);
+                    Check(requests.SequenceEqual(restored.Battle.DrainSoundRequests()), $"Summon 0x{selected:X2} replayed or lost sound after restoration.");
                     string actual = JsonSerializer.Serialize(restored.Battle.Capture());
                     string expected = JsonSerializer.Serialize(battle.Capture());
                     if (actual != expected)
@@ -203,11 +226,19 @@ internal static class NativeBattleSummonModelTests
                         int start = Math.Max(0, actual.AsSpan().CommonPrefixLength(expected) - 48);
                         throw new InvalidOperationException($"Summon 0x{selected:X2} diverged after restoring its live cursor. Expected {expected.Substring(start, Math.Min(120, expected.Length - start))} but got {actual.Substring(start, Math.Min(120, actual.Length - start))}.");
                     }
-                    restored.Dispose();
-                    restored = null;
+                    if (attack != 0x39 || restoredCues == 0 || battle.Action?.Summon?.Age >= 100 + restoredCues)
+                    {
+                        restored.Dispose();
+                        restored = null;
+                    }
                 }
                 if (battle.Action is { Summon.NativeModel: { } state } action)
                 {
+                    if (attack == 0x39 && restoredCues < 2 && action.Summon.Age == 100 + restoredCues)
+                    {
+                        restored = Ff7Session.Restore(installation, JsonSerializer.Deserialize<Ff7SessionSave>(JsonSerializer.Serialize(host.Capture()))!);
+                        restoredCues++;
+                    }
                     if (action.Summon.CameraView is { } view)
                     {
                         Check(battle.RenderCameraOutput == view.ToPlacement() && view.Position != view.Focus, $"Summon 0x{selected:X2} must own a nondegenerate render camera.");
@@ -270,6 +301,16 @@ internal static class NativeBattleSummonModelTests
             restored?.Dispose();
         }
         Check(sawCamera && cameraFinished, $"Summon 0x{selected:X2} must reach the camera's terminal instruction. Camera={sawCamera}, finished={cameraFinished}, first draw={firstDraw}, release={releasedAt}.");
+        if (selected == 0x3E)
+        {
+            Check(channels.SequenceEqual(new (ushort, int)[] { (19, 3), (14, 1), (17, 2) }) && cached.Count == 0 && soundReleases.SequenceEqual(new ushort[] { 14, 17, 19 }), "Leviathan must use the three physical channels in order.");
+        }
+        else
+        {
+            Check(cached.Count > 0 && cached.Distinct().Order().SequenceEqual(soundReleases.Where(id => id != 419).Order()), $"Summon 0x{selected:X2} must release every played voice. Played={string.Join(",", cached)}, released={string.Join(",", soundReleases)}.");
+        }
+        Check(selected != 0x39 || restoredCues == 2 && cached.SequenceEqual(Enumerable.Range(612, 11).Select(id => (ushort)id)), $"Shiva must preserve the two-voice cached row across restores on both sides of its dispatch. Restores={restoredCues}, played={string.Join(",", cached)}.");
+        Check(selected != 0x3D || cached.Count(id => id == 583) == 3, "Odin's repeated charge must restart its cached sound three times.");
         Check(sawFocalChange == (selected is 0x3F or 0x43 or 0x46 or 0x47), $"Summon 0x{selected:X2} must apply the original lens changes.");
         Check(attack != 0x39 || firstDraw == 50 && releasedAt == 251, "Shiva must enter on her actor callback and strike after the actor has left.");
         Check(attack != 0x42 || firstDraw == 90, "Phoenix body playback must wait for the original entrance.");

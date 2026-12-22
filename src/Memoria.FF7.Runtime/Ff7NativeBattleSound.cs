@@ -1,5 +1,6 @@
 using System.Numerics;
 using Memoria.FF7.Formats;
+using Memoria.FF7.Resources;
 
 namespace Memoria.FF7.Runtime;
 
@@ -77,6 +78,21 @@ public static class Ff7NativeBattleSound
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(pan, (byte)127);
         return EmitCore(state, sound, pan, channel, false, playCached);
+    }
+
+    internal static Ff7BattleSoundUpdate Emit(Ff7BattleSoundState state, ReadOnlySpan<Ff7BattleSummonSound> frame)
+    {
+        Ff7BattleSoundReceipt[] requests = new Ff7BattleSoundReceipt[frame.Length];
+        long sequence = state.Sequence;
+        for (int i = 0; i < frame.Length; i++)
+        {
+            Ff7BattleSummonSound cue = frame[i];
+            sequence = checked(sequence + 1);
+            requests[i] = cue.ReleaseBank is int bank
+                ? new(sequence, cue.Sound, 64) { ReleaseQueueBank = bank }
+                : new(sequence, cue.Sound, 64, Math.Max(1, cue.Channel)) { PlayCached = cue.Channel == 0 };
+        }
+        return new(state with { Sequence = sequence }, requests);
     }
 
     public static Ff7BattleSoundUpdate EmitRawPan(Ff7BattleSoundState state, ushort sound, byte pan, int channel, bool playCached = false) => EmitCore(state, sound, pan, channel, true, playCached);

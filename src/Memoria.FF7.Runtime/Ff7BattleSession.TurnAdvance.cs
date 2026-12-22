@@ -42,8 +42,9 @@ public sealed partial class Ff7BattleSession
         List<Action> guestReadinessPublications = [];
         Ff7BattleRng? supportRandom = automaticSupport is null ? null : new(kernel[2].Data.Span, random.Capture());
         Ff7BattleSession candidate = (Ff7BattleSession)MemberwiseClone();
-        // The clock replaces queue and guest state and writes only the physical actor array in place.
-        candidate.state = state with { Actors = (Ff7BattleActorState[])state.Actors.Clone() };
+        // A status tick can end a transformation and replace its model. The clock never
+        // resamples an existing joint buffer, so the two physical arrays suffice.
+        candidate.state = state with { Actors = (Ff7BattleActorState[])state.Actors.Clone(), ActorModels = (Ff7BattleActorModelState[])state.ActorModels.Clone() };
         return BoundedBattleAdvance.Run<Ff7BattleSession, Ff7BattleTurnAdvanceResult>(candidate, maxSteps,
             (next, step) =>
             {

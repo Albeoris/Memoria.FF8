@@ -6,6 +6,7 @@ namespace Memoria.FF7.Resources;
 public sealed record Ff7BattleActorModelResources(Ff7BattleActorDeathResources Death, IReadOnlyList<byte> PlayerHurtActions, Ff7BattleSummonCameraResources? SummonCameras = null)
 {
     public Ff7BattleSummonModelResources? SummonModels { get; init; }
+    public Ff7BattleSummonSounds? SummonSounds { get; init; }
     public Ff7BattleLimitAnimationResources? LimitAnimations { get; init; }
 }
 
@@ -24,6 +25,7 @@ public sealed partial class Ff7PcExecutableData
         return new(death, Array.AsReadOnly(image.ReadVirtual(0x7B76C0, 5)), ReadSummonCameras(image))
         {
             SummonModels = LoadSummonModels(installation),
+            SummonSounds = ReadSummonSounds(image),
             LimitAnimations = LoadBattleLimitAnimations(installation)
         };
     }

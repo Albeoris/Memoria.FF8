@@ -354,9 +354,9 @@ internal sealed partial class Ff7Scene
             ? mixed.Guests.Where(guest => battle.IsActorPresentationReady(guest.ActorSlot) && mixed.ActiveGuest?.SuppressForeignActor(guest.ActorSlot) != true).Select(guest =>
             {
                 CrossoverFf8BattleActorVisual? visual = guest.Visual;
-                if (visual is not null && mixed.ActiveGuest?.ReadForeignPlacement(guest.ActorSlot) is { } placement)
+                if (visual is not null && (battle.RenderActorAttachment(guest.ActorSlot) ?? mixed.ActiveGuest?.ReadForeignPlacement(guest.ActorSlot)) is { } placement)
                 {
-                    visual = visual with { OriginToHost = visual.OriginToHost * placement, ShadowSuppressed = mixed.ActiveGuest.SuppressForeignShadow(guest.ActorSlot), NativeColor = mixed.ActiveGuest.ReadForeignColor(guest.ActorSlot) };
+                    visual = visual with { OriginToHost = visual.OriginToHost * placement, ShadowSuppressed = mixed.ActiveGuest?.SuppressForeignShadow(guest.ActorSlot) == true, NativeColor = mixed.ActiveGuest?.ReadForeignColor(guest.ActorSlot) };
                 }
                 return visual is null ? null : visual with { HostSlot = guest.ActorSlot };
             }).OfType<CrossoverFf8BattleActorVisual>().ToArray()

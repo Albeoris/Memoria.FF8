@@ -1,10 +1,9 @@
-using System.Numerics;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 
 namespace Memoria.FF7.Runtime;
 
-public sealed record Ff7BattleSummonPresentation(int Age = 0, bool FatChocobo = false, bool FirstCameraVariant = false, int TargetZ = 0, int Yaw = 0, ushort PartyVisible = 0, Ff7BattleChocoMogCameraState? Camera = null, Ff7BattleCameraView? CameraView = null, Ff7BattleSummonModelDraw? Model = null, bool Completed = false)
+public sealed record Ff7BattleSummonPresentation(int Age = 0, bool FatChocobo = false, bool FirstCameraVariant = false, int TargetZ = 0, int Yaw = 0, ushort PartyVisible = 0, Ff7BattleSummonCameraState? Camera = null, Ff7BattleCameraView? CameraView = null, Ff7BattleSummonModelDraw? Model = null, bool Completed = false)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7BattleModelSummonPresentation? NativeModel { get; init; }
@@ -24,12 +23,12 @@ public sealed partial class Ff7BattleSession
 
     internal bool HasSummonResources(byte argument) => argument is >= 0x38 and < 0x48 && (argument == 0x38 ? HasChocoMogResources : animations?.ActorResources?.SummonModels?.Banks(argument).Count is > 0);
 
-    private byte? ResolveSummon(ref Ff7BattleQueuedCommand activeCommand, bool fromSlots = false)
+    private byte? ResolveSummon(ref Ff7BattleQueuedCommand activeCommand, bool fromSlots = false, PreparedCast cast = default)
     {
         Ff7BattleQueuedCommand command = activeCommand;
         int slot = command.ActorSlot;
         Ff7BattleActorState source = Actor(slot);
-        Ff7BattleSummon? summon = fromSlots ? null : NativeBattleSummons(slot).SingleOrDefault(candidate => candidate.AttackId == command.Argument);
+        Ff7BattleSummon? summon = cast.Summon;
         if (summon is null && (fromSlots || command.MimeSource is not null) && command.Argument is >= 0x38 and < 0x48)
         {
             summon = new((byte)command.Argument, ReadKernelAttack(command.Argument), 0, 0);
@@ -45,9 +44,13 @@ public sealed partial class Ff7BattleSession
         }
         int uses = SummonUses(source, summon);
         Ff7BattleActionVitals vitals = BattleContactVitals(source);
-        if (spendResources && (uses <= 0 && command.QuadraMagic is null || command.QuadraMagic is not { Followup: true } && !Ff7NativeBattleActionResolver.TrySpendCastingCost(vitals, summon.Attack, out vitals, source.Actor.Conditions)))
+        if (spendResources && uses <= 0 && command.QuadraMagic is null)
         {
             return null;
+        }
+        if (!fromSlots)
+        {
+            vitals = vitals with { Mp = cast.RemainingMp };
         }
 
         Ff7BattleRng transaction = new(kernel[2].Data.Span, random.Capture());
@@ -175,24 +178,36 @@ public sealed partial class Ff7BattleSession
         {
             action = PublishTargetReactions(action, SummonTargets(action.Command.TargetMask));
         }
-        if (cinematicAge == (summon.FatChocobo ? 1 : 5))
-        {
-            AppendSounds(Ff7NativeBattleSound.Emit(state.Sounds ?? Ff7BattleSoundState.Empty, summon.FatChocobo ? (ushort)507 : (ushort)589, 64, 1));
-        }
-        if (!summon.FatChocobo && cinematicAge == 65)
-        {
-            AppendSounds(Ff7NativeBattleSound.Emit(state.Sounds ?? Ff7BattleSoundState.Empty, 590, 64, 2));
-        }
+        bool soundsFinished = EmitSummonFrame(action.ResolvedSummonAttack!.Value, cinematicAge, 0);
 
         Ff7BattleSummonModelDraw? model = SummonModel(summon, cinematicAge);
-        Ff7BattleChocoMogCameraState camera = AdvanceSummonCamera(summon, action.ResolvedSummonAttack!.Value, model, out Ff7BattleCameraView? cameraView);
+        Ff7BattleSummonCameraState camera = AdvanceSummonCamera(summon, action.ResolvedSummonAttack!.Value, model, out Ff7BattleCameraView? cameraView);
         if (camera.Retired && !summon.Camera!.Retired)
         {
             RestoreSummonParty(summon.PartyVisible);
         }
 
-        bool completed = camera.Retired && NativeActorModelsReady;
+        bool completed = camera.Retired && soundsFinished && NativeActorModelsReady;
         return action with { Summon = summon with { Age = age + 1, Camera = camera, CameraView = camera.Retired ? null : cameraView, Model = model, Completed = completed } };
+    }
+
+    private bool EmitSummonFrame(byte attack, int age, int delay)
+    {
+        if (attack == 0x3D && age >= 259)
+        {
+            age -= delay;
+            if (age < 259)
+            {
+                return false;
+            }
+        }
+        Ff7BattleSummonSounds sounds = animations!.ActorResources!.SummonSounds ?? throw new InvalidDataException("FFVII summon has no sound bank.");
+        ReadOnlySpan<Ff7BattleSummonSound> frame = sounds.At(attack, age);
+        if (!frame.IsEmpty)
+        {
+            AppendSounds(Ff7NativeBattleSound.Emit(state.Sounds ?? Ff7BattleSoundState.Empty, frame));
+        }
+        return age >= sounds.LastFrame(attack);
     }
 
     // TODO(TD-028) Consume the remaining stage, smoke, and summoned model script callbacks.

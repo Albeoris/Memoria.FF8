@@ -5,7 +5,7 @@ public static class Ff7NativeBattleModelReaction
     public static short? RowChangeSelector(int slot, byte battleType, uint conditions, bool toggle)
         => toggle && slot is >= 0 and < 3 && battleType <= 2 ? (short)(0x31 + ((conditions >> 6) & 1)) : null;
 
-    public static short Select(bool player, byte hurtAction, byte playerHurtIndex, IReadOnlyList<byte>? playerHurtActions, byte power, uint previousStatuses, bool missed, int numericalDamage, bool magicPoints, bool revived, bool newlyKnockedOut)
+    public static short Select(bool player, byte hurtAction, byte playerHurtIndex, IReadOnlyList<byte>? playerHurtActions, byte power, uint previousStatuses, bool missed, int numericalDamage, bool magicPoints, bool revived, bool newlyKnockedOut, bool removePartyTarget = false)
     {
         short selected = power == 0 ? (short)0x33 : player ? (short)8 : (short)2;
         if (revived)
@@ -15,6 +15,10 @@ public static class Ff7NativeBattleModelReaction
         if (missed)
         {
             return player ? (short)10 : selected;
+        }
+        if (player && removePartyTarget)
+        {
+            return SelectPlayerHurtAction(playerHurtIndex, playerHurtActions);
         }
         if (numericalDamage < 0)
         {
@@ -32,10 +36,11 @@ public static class Ff7NativeBattleModelReaction
         {
             return 5;
         }
-        if (!player)
-        {
-            return hurtAction;
-        }
+        return player ? SelectPlayerHurtAction(playerHurtIndex, playerHurtActions) : hurtAction;
+    }
+
+    private static byte SelectPlayerHurtAction(byte playerHurtIndex, IReadOnlyList<byte>? playerHurtActions)
+    {
         if (playerHurtActions is null || playerHurtIndex >= playerHurtActions.Count)
         {
             throw new NotSupportedException("FFVII reaction requires its original player hurt-action selector table.");

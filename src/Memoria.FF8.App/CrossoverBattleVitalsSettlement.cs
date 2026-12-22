@@ -194,8 +194,9 @@ internal static class CrossoverBattleVitalsSettlement
         {
             Ff7BattleGuestVitalsBinding binding = slot.Binding;
             int row = binding.OriginRow;
-            Ff7BattleActorState actor = battle.Actors.Single(actor => actor.Actor.Slot == binding.HostSlot && actor.Identity == binding.StoryCharacter);
-            Ff7BattleAiActor projected = Ff7BattleSession.SettledActor(battle, actor);
+            Ff7BattleActorState participant = battle.Actors.Single(actor => actor.Actor.Slot == binding.HostSlot && actor.Identity == binding.StoryCharacter);
+            Ff7BattleActorState actor = Ff7BattleSession.SettledActor(battle, participant);
+            Ff7BattleAiActor projected = actor.Actor;
             ushort maximumHp = CrossoverGuestRecord.MaximumHitPoints(finalStock, row, binding.OriginCharacter, binding.MaximumHpWeapon);
             ushort hp = checked((ushort)projected.HitPoints);
             if (maximumHp != (slot.Projection?.MaximumHp ?? binding.MaximumHp) || projected.MaxHitPoints != maximumHp || hp > maximumHp || (projected.Statuses & ~Ff7GuestBattleStatuses.SupportedBattleStatuses) != 0 || (hp == 0) != ((projected.Statuses & 1) != 0))

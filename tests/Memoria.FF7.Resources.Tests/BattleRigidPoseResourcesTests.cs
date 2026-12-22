@@ -68,6 +68,8 @@ public sealed class BattleRigidPoseResourcesTests
         {
             BattleClipFrame malformed = new(0, 0, 0, rotations);
             Assert.Throws<InvalidDataException>(() => BattleRigidPose.WriteTransforms(model, malformed, Matrix4x4.Identity, new Matrix4x4[3]));
+            Assert.Throws<InvalidDataException>(() => BattleRigidPose.WriteTransforms(model, malformed, Matrix4x4.Identity, new Matrix4x4[3], null, malformed, 0.5f));
+            Assert.Throws<InvalidDataException>(() => BattleRigidPose.WriteJointTransforms(model, malformed, Matrix4x4.Identity, new Matrix4x4[4], null));
         }
         BattleClipFrame rootOnly = new(0, 0, 0, [default]);
         foreach (int length in new[] { 0, 2, 4 })

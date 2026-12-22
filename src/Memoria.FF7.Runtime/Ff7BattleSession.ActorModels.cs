@@ -58,7 +58,14 @@ public sealed partial class Ff7BattleSession
 
     private Ff7BattleActorModelModifiers LiveActorModelOutput(int slot) => LiveActorModelOutput(ActorModelState(slot));
 
-    private Ff7BattleActorModelModifiers LiveActorModelOutput(Ff7BattleActorModelState model) => model.Modifiers! with { NativeScale = GetActorScale(model.Slot), NativeUvOffset = model.NativeUvOffset };
+    private Ff7BattleActorModelModifiers LiveActorModelOutput(Ff7BattleActorModelState model)
+    {
+        Ff7BattleActorModelModifiers modifiers = model.Modifiers!;
+        short scale = GetActorScale(model.Slot);
+        return modifiers.NativeScale == scale && modifiers.NativeUvOffset == model.NativeUvOffset
+            ? modifiers
+            : modifiers with { NativeScale = scale, NativeUvOffset = model.NativeUvOffset };
+    }
 
     private void InitializeActorModels(bool fresh = false)
     {
@@ -135,7 +142,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattleActorModelState model = ActorModelState(action.Command.ActorSlot);
         ObserveModelClip(model, pose);
         model = ActorModelState(model.Slot);
-        if (pose is { Completed: true, TerminalOpcode: 0xEE or 0xFF })
+        if (pose is { Completed: true, TerminalOpcode: 0xEE or 0xFE or 0xFF })
         {
             ReplaceActorModel(model with { Action = Actor(model.Slot).Actor.IdleAction, Pose = null, Ready = true, Limit = null, IdleStarted = model.IdleStarted ?? PresentationTick, Reaction = false });
         }
@@ -637,6 +644,22 @@ public sealed partial class Ff7BattleSession
                 {
                     throw new InvalidDataException("FFVII saved actor model joint cache is invalid.");
                 }
+            }
+        }
+        if (snapshot.Action is { AttachedTargetBone: byte bone } action)
+        {
+            int source = action.Command.ActorSlot;
+            int target = snapshot.ModelPrimaryTarget;
+            int index = ActorIndex(source);
+            if (animations is null || source == target || (uint)index >= snapshot.ActorModels.Length || ActorIndex(target) < 0 || (action.Command.TargetMask & 1 << target) == 0)
+            {
+                throw new InvalidDataException("A saved attachment requires distinct source and target models.");
+            }
+            Ff7BattleActorState actor = snapshot.Actors[index];
+            string prefix = ActorModelPrefix(actor, snapshot.ActorModels[index].PresentedFrog ?? (actor.Actor.Statuses & 0x800) != 0);
+            if (bone + 1 >= animations.BoneCount(prefix))
+            {
+                throw new InvalidDataException("The saved attachment bone is outside the source model.");
             }
         }
         ValidateActorMotion(snapshot);

@@ -18,6 +18,10 @@ public sealed partial class Ff7BattleSession
     {
         if (UsesWeaponDamage((byte)option.Command) && party[slot] is not null)
         {
+            if (Actor(slot).Actor.HitPoints == Ff7NativeBattleDamage.LuckySevensHitPoints)
+            {
+                return (0, 0);
+            }
             Ff7EquipmentEffects equipment = ResidentEquipment(slot);
             return (equipment.AttackElements, WeaponStatuses(option.Command, equipment) & ~Ff7NativeBattleStatuses.BeneficialDispelMask);
         }

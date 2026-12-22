@@ -219,15 +219,6 @@ public sealed partial class Ff7BattleSession
         }
     }
 
-    public static Ff7BattleAiActor SettledActor(Ff7BattleSnapshot snapshot, Ff7BattleActorState actor)
-    {
-        if (!TrySplitTransform(snapshot, actor, out Ff7BattleAiActor native) && actor.RemovedFromParty && native.HitPoints == 0)
-        {
-            return native with { Statuses = Ff7NativeBattleActionResolver.Death };
-        }
-        return native;
-    }
-
     private static bool TrySplitTransform(Ff7BattleSnapshot snapshot, Ff7BattleActorState actor, out Ff7BattleAiActor native)
     {
         native = actor.Actor;

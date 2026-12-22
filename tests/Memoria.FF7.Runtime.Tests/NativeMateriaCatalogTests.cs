@@ -20,6 +20,9 @@ internal static class NativeMateriaCatalogTests
         IReadOnlyList<string> names = installation.KernelText.MateriaNames;
         int named = 0;
         int levels = 0;
+        long allocated = 0;
+        long peak = 0;
+        (byte Materia, int Rank) largest = default;
         for (byte id = 0; id < 96; id++)
         {
             if (string.IsNullOrWhiteSpace(names[id]))
@@ -60,6 +63,7 @@ internal static class NativeMateriaCatalogTests
         var effects = Ff7NativeBattlePlayerStats.Create(members[0], kernel, modifiers).LinkedCommandEffects;
         Check(effects.Any(link => link is { Command: (byte)Ff7BattleCommand.DoubleCut, Effects: Ff7MateriaCommandEffect.AbsorbHp }) && !effects.Any(link => link.Command is (byte)Ff7BattleCommand.Attack or (byte)Ff7BattleCommand.EnemySkill), "Master Command support must follow the actual weapon command and leave learned Enemy Skills independent.");
         Console.WriteLine($"PASS FFVII materia catalogue, {named} named records and {levels} ranks");
+        Console.WriteLine($"Materia equipment and command projection averaged {allocated / levels} B per rank. Peak {peak} B for materia {largest.Materia:X2} rank {largest.Rank}.");
 
         void VerifyRank(byte id, uint ap, int rank)
         {
@@ -67,7 +71,19 @@ internal static class NativeMateriaCatalogTests
             ReadOnlySpan<byte> materia = kernel[8].Data.Span.Slice(id * 20, 20);
             BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(64), (ap << 8) | id);
             Ff7CharacterState owner = members[0];
+            long before = GC.GetAllocatedBytesForCurrentThread();
             Ff7BattlePlayerStats stats = Ff7NativeBattlePlayerStats.Create(owner, kernel, modifiers);
+            var grantedSpells = Ff7NativeBattleSpells.Read(owner, kernel);
+            IReadOnlyList<Ff7BattleSummon> summons = Ff7NativeBattleSummons.Read(owner, kernel);
+            var grants = Ff7NativeBattleCommandGrants.Read(owner, kernel);
+            Ff7BattleCommand? weaponCommand = Ff7NativeBattleCommandGrants.ReadAttackReplacement(owner, kernel);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            allocated += bytes;
+            if (bytes > peak)
+            {
+                peak = bytes;
+                largest = (id, rank);
+            }
             Check(Ff7NativeMateriaInventory.ReadLevel(materia, ap) == rank && stats.Actor.EquippedMateriaCount == 1, $"Materia {id} failed battle equipment admission at rank {rank}.");
             int kind = materia[13] & 15;
             byte[] entries = materia.Slice(14, rank).ToArray().Where(value => value != byte.MaxValue).ToArray();
@@ -77,8 +93,7 @@ internal static class NativeMateriaCatalogTests
                 10 => Enumerable.Range(0, 54).Select(value => (byte)value).ToArray(),
                 _ => []
             };
-            Check(Ff7NativeBattleSpells.Read(owner, kernel).Select(spell => spell.AttackId).SequenceEqual(spells), $"Materia {id} published the wrong spells at rank {rank}.");
-            IReadOnlyList<Ff7BattleSummon> summons = Ff7NativeBattleSummons.Read(owner, kernel);
+            Check(grantedSpells.Select(spell => spell.AttackId).SequenceEqual(spells), $"Materia {id} published the wrong spells at rank {rank}.");
             bool validSummons = kind switch
             {
                 11 => summons.Count == 1 && summons[0].AttackId == materia[14] && summons[0].InitialUses == rank,
@@ -93,14 +108,14 @@ internal static class NativeMateriaCatalogTests
                 8 => [5, 6, 7, 9, 10, 11, 12],
                 _ => []
             };
-            Check(Ff7NativeBattleCommandGrants.Read(owner, kernel).Select(grant => grant.Command).SequenceEqual(expected), $"Materia {id} published the wrong commands at rank {rank}.");
+            Check(grants.Select(grant => grant.Command).SequenceEqual(expected), $"Materia {id} published the wrong commands at rank {rank}.");
             Ff7BattleCommand? replacement = kind switch
             {
                 2 => (Ff7BattleCommand)entries[^1],
                 4 => Ff7BattleCommand.SlashAll,
                 _ => null
             };
-            Check(Ff7NativeBattleCommandGrants.ReadAttackReplacement(owner, kernel) == replacement, $"Materia {id} published the wrong weapon command at rank {rank}.");
+            Check(weaponCommand == replacement, $"Materia {id} published the wrong weapon command at rank {rank}.");
             Check(kind == 3 ? stats.DoubleCommands.Single() == materia[14] : stats.DoubleCommands.Count == 0, $"Materia {id} published the wrong double command at rank {rank}.");
         }
     }

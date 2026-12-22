@@ -58,7 +58,11 @@ public sealed partial class Ff7BattleSession
 
     private Ff7BattleAttack? ReadWeaponStatusAttack(Ff7BattleQueuedCommand command, Ff7BattleDamageAction action, ushort flags, ushort elements)
     {
-        uint statuses = UsesWeaponDamage(command.CommandId) ? WeaponStatuses((Ff7BattleCommand)command.CommandId, ResidentEquipment(command.ActorSlot)) : 0;
+        if (!UsesWeaponDamage(command.CommandId) || Actor(command.ActorSlot).Actor.HitPoints == Ff7NativeBattleDamage.LuckySevensHitPoints)
+        {
+            return null;
+        }
+        uint statuses = WeaponStatuses((Ff7BattleCommand)command.CommandId, ResidentEquipment(command.ActorSlot));
         if (statuses == 0)
         {
             return null;

@@ -128,12 +128,14 @@ internal static class NativeCaitSlotsTests
                     break;
                 case 0x6C:
                     Check(battle.Actors.Where(actor => actor.Actor.Slot < 3).All(actor => (actor.Actor.Statuses & Ff7NativeBattleStatuses.LuckyGirl) != 0), "Lucky Girl must cover the entire party.");
+                    CheckCriticalRoll(kernel[2].Data.Span, caster.Actor.Statuses);
                     break;
                 case 0x6D:
                     Check(battle.Actors.Where(actor => actor.Actor.Slot < 3).All(actor => actor.Actor.HitPoints == 1000 && actor.Actor.MagicPoints == actor.Actor.MaxMagicPoints), "Full recovery must include HP and MP.");
                     break;
                 case 0x6E:
                     Check(caster.CaitTransform is not null && caster.Actor.HitPoints == (guestKo ? 1000 : 1500) && caster.Actor.MaxHitPoints == 3000 && battle.Actors.Where(actor => actor.Actor.Slot is 1 or 2).All(actor => actor.RemovedFromParty), "Transform must aggregate the party and retire the other members.");
+                    Check(!battle.IsActorPresentationReady(1) && !battle.IsActorPresentationReady(2), "The guest and resident renderers still see the actors consumed by Transform.");
                     break;
                 case 0x6F:
                     Check(battle.Actors.Count(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints < 500) == 1, "Toy Box must strike one random enemy.");
@@ -202,6 +204,18 @@ internal static class NativeCaitSlotsTests
             Check(result.Progress.Characters[1].Experience - source.Characters[1].Experience == (mixed ? 0 : result.Reward.Experience / 2), "The dormant guest record cannot earn EXP.");
             Check(BinaryPrimitives.ReadUInt32LittleEndian(result.Progress.Characters[6].NativeRecord.AsSpan(64)) > 0x34 && result.Progress.Characters[0].NativeRecord.AsSpan(64, 64).SequenceEqual(source.Characters[0].NativeRecord.AsSpan(64, 64)), "Only the participating character earns AP.");
         }
+    }
+
+    private static void CheckCriticalRoll(ReadOnlySpan<byte> kernel, uint statuses)
+    {
+        Ff7BattleDamageActor attacker = new(1, 100, 0, 100, 0, 0, 0, 0, 0);
+        Ff7BattleDamageActor target = attacker with { Level = 99, IsEnemy = true };
+        Ff7BattleDamageAction action = new(0x11, 16, 255);
+        Ff7BattleRng normal = new(kernel, Ff7BattleRng.BeginBattle());
+        Ff7BattleRng lucky = new(kernel, normal.Capture());
+        Ff7BattleDamageResult baseline = Ff7NativeBattleDamage.Resolve(attacker, target, action, normal);
+        Ff7BattleDamageResult boosted = Ff7NativeBattleDamage.Resolve(attacker with { Statuses = statuses }, target, action, lucky);
+        Check(!baseline.Critical && boosted.Critical && boosted.Damage > baseline.Damage && normal.Capture().Indices.SequenceEqual(lucky.Capture().Indices), "Lucky Girl must guarantee the next eligible critical hit without skipping the native critical roll.");
     }
 
     private static void CompareBattleUpdates(Ff7BattleSession waiting, Ff7BattleSession selecting)

@@ -15,6 +15,11 @@ public sealed partial class Ff7BattleSession
 
     public bool IsActorPresentationReady(int slot)
     {
+        int index = ActorIndex(slot);
+        if (index < 0 || state.Actors[index].RemovedFromParty && (state.ActorModels.Length == 0 || !ActorModelOutput(slot).Visible))
+        {
+            return false;
+        }
         return state.Intro is not { } intro || intro.FormationSuccessor || intro.Callbacks >= (slot >= 4 ? 6 : PartyModelFirstCallback);
     }
 

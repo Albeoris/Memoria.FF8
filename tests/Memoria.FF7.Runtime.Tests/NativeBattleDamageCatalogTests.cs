@@ -130,6 +130,9 @@ internal static class NativeBattleDamageCatalogTests
         int links = 0;
         int contacts = 0;
         int resolvedLinks = 0;
+        long totalBytes = 0;
+        long largestContact = 0;
+        ushort largestAttack = 0;
         int empty = 0;
         int ejections = 0;
         int statuses = 0;
@@ -157,6 +160,8 @@ internal static class NativeBattleDamageCatalogTests
                     if (record.DamageCalculation == byte.MaxValue)
                     {
                         Check(!Ff7NativeBattleActionResolver.SupportsResidentAttack(record), "An undefined attack must not acquire a default damage formula.");
+                        Check(record.CastingCost == ushort.MaxValue && command.ActionAnimation != 0x34 && !Ff7NativeBattleActionResolver.TrySpendCastingCost(source, record, out Ff7BattleActionVitals remaining) && remaining == source, $"Scene {scene}, attack {attack.Id:X} must reject the entire casting cost before a contact.");
+                        Check((scene, attack.Id) is (45 or 57, 0x271) or (193, 0x2E8) or (201, 0x373), $"Scene {scene} has an unexpected undefined attack {attack.Id:X}.");
                         if (firstBinding)
                         {
                             empty++;
@@ -177,8 +182,16 @@ internal static class NativeBattleDamageCatalogTests
                         Check(record.AdditionalEffectModifier == 4, "The installed repeated attack count changed.");
                         record = record with { AdditionalEffect = byte.MaxValue };
                     }
+                    long before = GC.GetAllocatedBytesForCurrentThread();
                     Ff7BattleDamageAction action = Ff7NativeBattleDamage.BindBattleOperands(Ff7BattleDamageAction.FromAttack(record), source.Hp, source.MaxHp, 5, 3719);
                     Ff7BattleActionReceipt result = Ff7NativeBattleActionResolver.Resolve(caster, source, player, target, action, record, random);
+                    long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                    totalBytes += bytes;
+                    if (bytes > largestContact)
+                    {
+                        largestContact = bytes;
+                        largestAttack = attack.Id;
+                    }
                     Check(result.Target.Hp <= target.MaxHp && result.Target.Mp <= target.MaxMp && result.Source.Hp <= source.MaxHp && result.Source.Mp <= source.MaxMp, $"Scene {scene}, attack {attack.Id:X} exceeded a contact pool.");
                     resolvedLinks++;
                     if (record.AdditionalEffect is 0x11 or 0x12)
@@ -202,6 +215,11 @@ internal static class NativeBattleDamageCatalogTests
             }
         }
         Check(records.SetEquals(linked), "Every installed scene attack must have at least one enemy binding.");
+        Console.WriteLine($"Enemy contacts, {contacts} records, {resolvedLinks} bindings, {totalBytes} B total.");
+        if (largestContact != 0)
+        {
+            Console.WriteLine($"Largest allocation of {largestContact} B at attack {largestAttack:X3}.");
+        }
         Check(formulas.Count == 17 && statuses == 461 && masks.Count == 51, $"The installed attack calculation coverage changed. Found {formulas.Count} formulas and {statuses} status operations using {masks.Count} masks.");
         Check((records.Count, links, contacts, resolvedLinks, empty, ejections) is (2272, 9673, 2269, 9664, 3, 11) or (2277, 9720, 2274, 9711, 3, 11) or (2277, 9720, 2273, 9710, 4, 11), $"The selected scene bank changed. Found {records.Count} records, {links} bindings, {contacts} contacts, {resolvedLinks} resolved bindings, {empty} undefined formulas and {ejections} ejections.");
     }

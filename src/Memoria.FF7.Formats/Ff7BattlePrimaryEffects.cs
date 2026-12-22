@@ -227,7 +227,17 @@ public sealed record Ff7BattlePrimaryState
     [JsonIgnore]
     public int OccupiedSlotCount => Slots.Count(slot => slot is not null);
 
-    public bool HasOwner(int owner) => Slots.Any(slot => slot?.Owner == owner);
+    public bool HasOwner(int owner)
+    {
+        for (int index = 0; index < Slots.Count; index++)
+        {
+            if (Slots[index]?.Owner == owner)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 }
 
 public static partial class Ff7BattlePrimaryEffects

@@ -1,8 +1,8 @@
 namespace Memoria.FF7.Runtime;
 
-public static partial class Ff7BattleChocoMogCamera
+public static partial class Ff7BattleSummonCamera
 {
-    private static Ff7BattleChocoMogCameraTrack BeginOrbit(Ff7BattleChocoMogCameraTrack track, Ff7BattleChocoMogCameraTrack other, int duration, Ff7BattleCameraPoint destination)
+    private static Ff7BattleSummonCameraTrack BeginOrbit(Ff7BattleSummonCameraTrack track, Ff7BattleSummonCameraTrack other, int duration, Ff7BattleCameraPoint destination)
     {
         int radius = Distance(track.Point, other.Point);
         Ff7BattleCameraPoint center = other.Motion == Ff7BattleSummonCameraMotion.Linear ? Translate(other.Point, other.Step, other.Remaining) : other.Point;
@@ -17,7 +17,7 @@ public static partial class Ff7BattleChocoMogCamera
         };
     }
 
-    private static Ff7BattleChocoMogCameraTrack Step(Ff7BattleChocoMogCameraTrack track, Ff7BattleCameraPoint center, Ff7BattleSummonCameraContext context)
+    private static Ff7BattleSummonCameraTrack Step(Ff7BattleSummonCameraTrack track, Ff7BattleCameraPoint center, Ff7BattleSummonCameraContext context)
     {
         track = track with { Remaining = track.Remaining - 1 };
         switch (track.Motion)

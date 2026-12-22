@@ -32,7 +32,7 @@ public sealed partial class Ff7BattleSession
         };
         int distance = SummonController(attack, delay).Distance;
         int z = center.Z + (reverse ^ (attack == 0x44) ? distance : -distance);
-        // A live save from before model cameras has already advanced the presentation RNG.
+        // Avoid drawing another camera variant when resuming an older in-flight presentation.
         bool resume = cinematicAge > 0;
         bool first = !resume && attack is not (0x44 or 0x45 or 0x47) && (random.NextCrt() & 0x100) != 0;
         return summon with
@@ -45,9 +45,9 @@ public sealed partial class Ff7BattleSession
         };
     }
 
-    private Ff7BattleChocoMogCameraState AdvanceSummonCamera(Ff7BattleSummonPresentation summon, byte attack, Ff7BattleSummonModelDraw? model, out Ff7BattleCameraView? view)
+    private Ff7BattleSummonCameraState AdvanceSummonCamera(Ff7BattleSummonPresentation summon, byte attack, Ff7BattleSummonModelDraw? model, out Ff7BattleCameraView? view)
     {
-        Ff7BattleChocoMogCameraState camera = summon.Camera!;
+        Ff7BattleSummonCameraState camera = summon.Camera!;
         view = null;
         if (camera.Retired)
         {
@@ -64,16 +64,18 @@ public sealed partial class Ff7BattleSession
         }
         Ff7BattleSummonCameraContext context = new(attack, animations!.Placement.Angles, summon.NativeModel?.VariableDelay ?? 0, root, joint);
         IReadOnlyList<short> script = animations.ActorResources!.SummonCameras!.Script(attack, summon.FirstCameraVariant);
-        camera = Ff7BattleChocoMogCamera.Advance(camera, script, context);
-        if (!camera.Retired && camera.Position.Motion != Ff7BattleSummonCameraMotion.Preserve)
+        camera = Ff7BattleSummonCamera.Advance(camera, script, context);
+        if (!camera.Retired)
         {
-            view = new Ff7BattleCameraView(World(camera.Position), World(camera.Focus)) { FocalLength = camera.FocalLength };
+            view = camera.Position.Motion == Ff7BattleSummonCameraMotion.Preserve
+                ? summon.CameraView
+                : new Ff7BattleCameraView(World(camera.Position), World(camera.Focus)) { FocalLength = camera.FocalLength };
         }
         return camera;
 
         Ff7BattleCameraPoint Local(Ff7BattleCameraPoint point) => new(unchecked((short)((point.X - x) * sign)), point.Y, unchecked((short)((point.Z - summon.TargetZ) * sign)));
 
-        Ff7BattleCameraPoint World(Ff7BattleChocoMogCameraTrack track)
+        Ff7BattleCameraPoint World(Ff7BattleSummonCameraTrack track)
         {
             Ff7BattleCameraPoint point = track.Point;
             Ff7BattleCameraPoint origin = track.Actor < 0 ? new((short)x, 0, (short)summon.TargetZ) : SummonJoint(track.Bone);
@@ -91,8 +93,8 @@ public sealed partial class Ff7BattleSession
             {
                 return CameraPoint(live.Position.ToVector());
             }
-            Ff7BattleSummonModel resource = animations!.GetSummonModel(live.ArchivePrefix);
-            Vector3 position = BattleRigidPose.BonePosition(resource.Model, resource.Frame(live.Clip, live.Frame), live.Position.ToVector(), live.Yaw * (MathF.Tau / 4096), bone, new(Scale: live.Scale / 4096f));
+            Ff7BattleSummonAnimation resource = animations!.GetSummonAnimation(live.ArchivePrefix);
+            Vector3 position = BattleRigidPose.BonePoint(resource.Model, resource.Frame(live.Clip, live.Frame), live.WorldTransform(), bone, Vector3.Zero);
             return CameraPoint(position);
         }
     }
@@ -111,7 +113,7 @@ public sealed partial class Ff7BattleSession
         return camera.ProgramCounter >= 0 && (camera.Retired ? camera.ProgramCounter <= script.Count && summon.CameraView is null : camera.ProgramCounter < script.Count)
             && camera.FocalLength != 0 && ValidTrack(camera.Position) && ValidTrack(camera.Focus);
 
-        static bool ValidTrack(Ff7BattleChocoMogCameraTrack track) =>
+        static bool ValidTrack(Ff7BattleSummonCameraTrack track) =>
             track.Remaining is >= 0 and <= short.MaxValue && track.Actor is >= -1 and <= 9 && track.Bone is >= -1 and <= byte.MaxValue
             && track.Motion is >= Ff7BattleSummonCameraMotion.Linear and <= Ff7BattleSummonCameraMotion.Preserve;
     }
