@@ -66,13 +66,8 @@ public sealed partial class Ff7BattleAnimationResources(LgpArchive archive, Ff7B
 
     public Vector3 BaseBonePoint(string prefix, int clip, int frame, Ff7BattlePlacement placement, int bone, Vector3 localPoint, BattleActorPoseTransform? extra = null)
     {
-        BattleModelData model = GetModel(prefix).Model;
-        if (!clips.TryGetValue((prefix, clip), out IReadOnlyList<BattleClipFrame>? frames))
-        {
-            frames = BattleClipDecoder.Decode(model.BodyClips[clip]);
-            clips.Add((prefix, clip), frames);
-        }
-        return BattleRigidPose.BonePoint(model, frames[frame % frames.Count], placement.Position, placement.Yaw * MathF.Tau / 4096, bone, localPoint, extra);
+        (BattleModelData model, BattleClipFrame pose) = ReadBodyPose(prefix, clip, frame, null);
+        return BattleRigidPose.BonePoint(model, pose, placement.Position, placement.Yaw * MathF.Tau / 4096, bone, localPoint, extra);
     }
 
     public Vector3 BaseWeaponPosition(string prefix, int clip, int frame, Ff7BattlePlacement placement, Vector3 localPoint, BattleActorPoseTransform? extra = null)
@@ -118,14 +113,34 @@ public sealed partial class Ff7BattleAnimationResources(LgpArchive archive, Ff7B
 
     public Vector3 LimitBonePosition(string prefix, int clip, int frame, Ff7BattlePlacement placement, ushort limit, int bone, Vector3 localPoint, BattleActorPoseTransform? extra = null)
     {
+        (BattleModelData model, BattleClipFrame pose) = ReadBodyPose(prefix, clip, frame, limit);
+        return BattleRigidPose.BonePoint(model, pose, placement.Position, placement.Yaw * MathF.Tau / 4096, bone, localPoint, extra);
+    }
+
+    public void WriteJointTransforms(string prefix, int clip, int frame, ushort? limit, Matrix4x4 world, Span<Matrix4x4> joints, BattleActorPoseTransform? extra)
+    {
+        (BattleModelData model, BattleClipFrame pose) = ReadBodyPose(prefix, clip, frame, limit);
+        BattleRigidPose.WriteJointTransforms(model, pose, world, joints, extra);
+    }
+
+    private (BattleModelData Model, BattleClipFrame Frame) ReadBodyPose(string prefix, int clip, int frame, ushort? limit)
+    {
         BattleModelData model = GetModel(prefix).Model;
-        if (!limitBodyClips.TryGetValue((prefix, clip, limit), out IReadOnlyList<BattleClipFrame>? frames))
+        IReadOnlyList<BattleClipFrame>? frames;
+        if (limit is ushort id && clip >= BattleLimitAnimation.FirstClip)
         {
-            BattlePackedClip packed = clip >= BattleLimitAnimation.FirstClip ? GetLimit(limit).Body[clip - BattleLimitAnimation.FirstClip] : model.BodyClips[clip];
-            frames = BattleClipDecoder.Decode(packed);
-            limitBodyClips.Add((prefix, clip, limit), frames);
+            if (!limitBodyClips.TryGetValue((prefix, clip, id), out frames))
+            {
+                frames = BattleClipDecoder.Decode(GetLimit(id).Body[clip - BattleLimitAnimation.FirstClip]);
+                limitBodyClips.Add((prefix, clip, id), frames);
+            }
         }
-        return BattleRigidPose.BonePoint(model, frames[frame % frames.Count], placement.Position, placement.Yaw * MathF.Tau / 4096, bone, localPoint, extra);
+        else if (!clips.TryGetValue((prefix, clip), out frames))
+        {
+            frames = BattleClipDecoder.Decode(model.BodyClips[clip]);
+            clips.Add((prefix, clip), frames);
+        }
+        return (model, frames[frame % frames.Count]);
     }
 
     private (BattleActionBank Bank, BattleModelData Model) GetModel(string prefix)
@@ -138,12 +153,14 @@ public sealed partial class Ff7BattleAnimationResources(LgpArchive archive, Ff7B
         return model;
     }
 
+    private static readonly string?[] enemyPrefixes = new string?[26 * 26];
+
     public static string ModelPrefix(int identity, bool enemy)
     {
         if (enemy)
         {
             ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)identity, 675u);
-            return new string([(char)('a' + identity / 26), (char)('a' + identity % 26)]);
+            return enemyPrefixes[identity] ??= new string([(char)('a' + identity / 26), (char)('a' + identity % 26)]);
         }
         return identity switch
         {

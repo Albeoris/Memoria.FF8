@@ -71,7 +71,7 @@ public sealed partial class Ff7BattleSession
             RefreshNativeAiMasks();
         }
         Ff7BattleAiMasks masks = state.AiMasks!.Value;
-        ushort allocated = Ff7BattleAiCallbacks.ProjectMasks(state.Actors.Select(actor => actor.Actor).ToArray(), NativeImprisonedType).Allocated;
+        ushort allocated = Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType).Allocated;
         state = state with { WithdrawnMask = state.WithdrawnMask ?? 0 };
         if ((state.WithdrawnMask.GetValueOrDefault() & ~0x3FF) != 0)
         {
@@ -85,7 +85,11 @@ public sealed partial class Ff7BattleSession
 
     private void RefreshNativeAiMasks()
     {
-        state = state with { AiMasks = Ff7BattleAiCallbacks.ProjectMasks(state.Actors.Select(actor => actor.Actor).ToArray(), NativeImprisonedType) };
+        Ff7BattleAiMasks masks = Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType);
+        if (state.AiMasks != masks)
+        {
+            state = state with { AiMasks = masks };
+        }
     }
 
     private void FlushFormationAi()
@@ -102,7 +106,7 @@ public sealed partial class Ff7BattleSession
             {
                 continue;
             }
-            Ff7BattleAiActor[] actors = state.Actors.Select(actor => actor.Actor).ToArray();
+            Ff7BattleAiActor[] actors = ActiveAiActors();
             Ff7BattleAiMasks masks = state.AiMasks!.Value;
             Ff7BattleAiResult result = Ff7BattleAi.Run(Data.FormationScripts[callback].Span, new(3, actors, masks.Targetable, masks.KnockedOut, masks.ExcludedOpponents, callback, QueuePriority: 0, GlobalMemory: state.AiGlobalMemory, SaveBank1: state.AiSaveBank1), state.FormationAiMemory ?? [], Data, random, kernel[1].Data);
             state = state with { FormationAiMemory = result.LocalMemory, AiGlobalMemory = result.GlobalMemory.ToArray() };

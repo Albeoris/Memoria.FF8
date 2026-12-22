@@ -52,7 +52,7 @@ public sealed record Ff7BattleQueuedCommand(byte Priority, int ActorSlot, byte C
 }
 
 public sealed record Ff7BattleQueueEntry(int PhysicalSlot, byte Sequence, Ff7BattleQueuedCommand Command);
-public sealed record Ff7BattleQueueSelection(Ff7BattleCommandQueueState State, Ff7BattleQueueEntry? Entry);
+public readonly record struct Ff7BattleQueueSelection(Ff7BattleCommandQueueState State, Ff7BattleQueueEntry? Entry);
 
 public sealed record Ff7BattleCommandQueueState(Ff7BattleQueueEntry?[] Slots, byte[] ReadSequences, byte[] WriteSequences, Ff7BattleQueuedCommand?[] Ready, int ReadyRead = 0, int ReadyWrite = 0, byte LastEnqueuedPriority = 0)
 {
@@ -68,7 +68,8 @@ public sealed record Ff7BattleCommandQueueState(Ff7BattleQueueEntry?[] Slots, by
             throw new InvalidDataException("FFVII battle command queue state has invalid bounds.");
         }
 
-        HashSet<(byte Priority, byte Sequence)> sequences = new();
+        Span<ulong> sequences = stackalloc ulong[Ff7BattleCommandQueue.PriorityCount];
+        sequences.Clear();
         for (int priority = 0; priority < ReadSequences.Length; priority++)
         {
             if (unchecked((byte)(WriteSequences[priority] - ReadSequences[priority])) > Slots.Length)
@@ -86,10 +87,11 @@ public sealed record Ff7BattleCommandQueueState(Ff7BattleQueueEntry?[] Slots, by
             byte priority = entry.Command.Priority;
             int distance = unchecked((byte)(entry.Sequence - ReadSequences[priority]));
             int window = unchecked((byte)(WriteSequences[priority] - ReadSequences[priority]));
-            if (entry.PhysicalSlot != slot || distance >= window || !sequences.Add((priority, entry.Sequence)))
+            if (entry.PhysicalSlot != slot || distance >= window || (sequences[priority] & (1UL << distance)) != 0)
             {
                 throw new InvalidDataException("FFVII battle command queue entry is outside its native sequence window.");
             }
+            sequences[priority] |= 1UL << distance;
         }
         int readyCount = (ReadyWrite - ReadyRead + Ready.Length) % Ready.Length;
         for (int offset = 0; offset < Ready.Length; offset++)
@@ -180,16 +182,57 @@ public static class Ff7BattleCommandQueue
             }
             read ??= (byte[])state.ReadSequences.Clone();
             read[priority] = unchecked((byte)(sequence + 1));
-            int slot = Array.FindIndex(state.Slots, entry => entry?.Command.Priority == priority && entry.Sequence == sequence);
-            if (slot >= 0)
+            for (int slot = 0; slot < state.Slots.Length; slot++)
             {
+                if (state.Slots[slot] is not { } entry || entry.Command.Priority != priority || entry.Sequence != sequence)
+                {
+                    continue;
+                }
                 Ff7BattleQueueEntry?[] slots = (Ff7BattleQueueEntry?[])state.Slots.Clone();
-                Ff7BattleQueueEntry entry = slots[slot]!;
                 slots[slot] = null;
                 return new(state with { ReadSequences = read, Slots = slots }, entry);
             }
         }
         return new(read is null ? state : state with { ReadSequences = read }, null);
+    }
+
+    internal static Ff7BattleCommandQueueState CancelActor(Ff7BattleCommandQueueState state, int slot, bool guestProcessOnly = false)
+    {
+        bool Owned(Ff7BattleQueuedCommand command) => command.ActorSlot == slot && (!guestProcessOnly || command.GuestAttack && !command.StatusCountdown);
+
+        // Queued commands retain their sequence numbers. The readiness ring must stay contiguous.
+        Ff7BattleQueueEntry?[]? slots = null;
+        for (int index = 0; index < state.Slots.Length; index++)
+        {
+            if (state.Slots[index] is { } entry && Owned(entry.Command))
+            {
+                slots ??= (Ff7BattleQueueEntry?[])state.Slots.Clone();
+                slots[index] = null;
+            }
+        }
+        Ff7BattleQueuedCommand?[]? ready = null;
+        int write = state.ReadyRead;
+        for (int read = state.ReadyRead; read != state.ReadyWrite; read = (read + 1) % ReadyRingLength)
+        {
+            Ff7BattleQueuedCommand command = state.Ready[read]!;
+            if (Owned(command))
+            {
+                ready ??= (Ff7BattleQueuedCommand?[])state.Ready.Clone();
+            }
+            else
+            {
+                if (ready is not null)
+                {
+                    ready[write] = command;
+                }
+                write = (write + 1) % ReadyRingLength;
+            }
+            if (ready is not null)
+            {
+                ready[read] = null;
+            }
+        }
+        return slots is null && ready is null ? state : state with { Slots = slots ?? state.Slots, Ready = ready ?? state.Ready, ReadyWrite = write };
     }
 
     public static uint ActorConditionsAfterEnqueue(Ff7BattleQueuedCommand command, uint actorConditions)

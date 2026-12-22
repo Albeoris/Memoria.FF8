@@ -6,7 +6,10 @@ namespace Memoria.FF7.Runtime;
 
 public readonly record struct Ff7BattleCameraView(Ff7BattleCameraPoint Position, Ff7BattleCameraPoint Focus)
 {
-    public SceneCameraPlacement ToPlacement() => new(Position.ToVector(), Focus.ToVector());
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ushort? FocalLength { get; init; }
+
+    public SceneCameraPlacement ToPlacement() => new(Position.ToVector(), Focus.ToVector()) { FocalLength = FocalLength };
 }
 
 public sealed record Ff7BattleCameraPresentation(Ff7BattleCameraScriptState Scripts, Ff7BattleCameraView Output, Ff7BattleCameraView RenderOutput, int Attacker = 0, int Target = 0, ushort TargetMask = 0, ushort Options = 0, short MenuPhase = -1, sbyte PrimaryQueueState = 0, Ff7BattleOutcome? TerminalOutcome = null)
@@ -44,7 +47,7 @@ public sealed partial class Ff7BattleSession
 
     public void SetCameraMenuPhase(short phase)
     {
-        if (state.Camera is { } camera)
+        if (state.Camera is { } camera && camera.MenuPhase != phase)
         {
             state = state with { Camera = camera with { MenuPhase = phase } };
         }

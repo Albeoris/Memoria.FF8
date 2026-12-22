@@ -165,12 +165,10 @@ internal static class NativeBattleDamageCatalogTests
                     }
                     if (record.AdditionalEffect is 0x11 or 0x12)
                     {
-                        Check(!Ff7NativeBattleActionResolver.SupportsResidentAttack(record), "An unhandled party removal must not be reported as a successful contact.");
                         if (firstBinding)
                         {
                             ejections++;
                         }
-                        continue;
                     }
                     Check(Ff7NativeBattleActionResolver.SupportsResidentAttack(record), $"Scene {scene}, attack {attack.Id:X} must support formula {record.DamageCalculation:X2} and effect {record.AdditionalEffect:X2}.");
                     formulas.Add(record.DamageCalculation);
@@ -183,6 +181,10 @@ internal static class NativeBattleDamageCatalogTests
                     Ff7BattleActionReceipt result = Ff7NativeBattleActionResolver.Resolve(caster, source, player, target, action, record, random);
                     Check(result.Target.Hp <= target.MaxHp && result.Target.Mp <= target.MaxMp && result.Source.Hp <= source.MaxHp && result.Source.Mp <= source.MaxMp, $"Scene {scene}, attack {attack.Id:X} exceeded a contact pool.");
                     resolvedLinks++;
+                    if (record.AdditionalEffect is 0x11 or 0x12)
+                    {
+                        Check(result.RemovePartyTarget && result.WithdrawTarget == (record.AdditionalEffect == 0x12) && result.Target == target, $"Scene {scene}, attack {attack.Id:X} must remove a party member without KO damage.");
+                    }
                     if (firstBinding)
                     {
                         contacts++;
@@ -201,7 +203,7 @@ internal static class NativeBattleDamageCatalogTests
         }
         Check(records.SetEquals(linked), "Every installed scene attack must have at least one enemy binding.");
         Check(formulas.Count == 17 && statuses == 461 && masks.Count == 51, $"The installed attack calculation coverage changed. Found {formulas.Count} formulas and {statuses} status operations using {masks.Count} masks.");
-        Check((records.Count, links, contacts, resolvedLinks, empty, ejections) is (2272, 9673, 2258, 9636, 3, 11) or (2277, 9720, 2263, 9683, 3, 11) or (2277, 9720, 2262, 9682, 4, 11), $"The selected scene bank changed. Found {records.Count} records, {links} bindings, {contacts} contacts, {resolvedLinks} resolved bindings, {empty} undefined formulas and {ejections} ejections.");
+        Check((records.Count, links, contacts, resolvedLinks, empty, ejections) is (2272, 9673, 2269, 9664, 3, 11) or (2277, 9720, 2274, 9711, 3, 11) or (2277, 9720, 2273, 9710, 4, 11), $"The selected scene bank changed. Found {records.Count} records, {links} bindings, {contacts} contacts, {resolvedLinks} resolved bindings, {empty} undefined formulas and {ejections} ejections.");
     }
 
     private static void CheckStatusOperation(int formation, int attack, Ff7BattleDamageActor caster, Ff7BattleActionVitals source, Ff7BattleDamageActor player, Ff7BattleActionVitals target, Ff7BattleDamageAction action, Ff7BattleAttack record, Ff7BattleRng favorable)

@@ -88,7 +88,7 @@ internal sealed partial class Ff7Scene
         {
             PrepareAutoPlayCapabilities(null);
         }
-        pendingLimitConfirm = battle.BeatRushSelecting;
+        pendingLimitConfirm = battle.BeatRushSelecting || battle.CaitSlotsSelecting;
         AdvanceBattleTime(gameTime, battle, escapeHeld);
         return true;
     }
@@ -141,7 +141,7 @@ internal sealed partial class Ff7Scene
     internal static bool ShouldAutoPlayBattleRetreat(Ff7BattleSession battle, (Ff7BattleCommandOption Command, int TargetSlot)? choice)
     {
         bool recovery = choice is { Command.Command: Ff7BattleCommand.Item or Ff7BattleCommand.Magic };
-        AutoPlayBattleRecoveryTarget[] targets = battle.Actors.Where(actor => actor.Actor.Slot < 3).Select(actor => new AutoPlayBattleRecoveryTarget(actor.Actor.HitPoints, actor.Actor.MaxHitPoints, actor.Actor.HitPoints == 0 || (actor.Actor.Statuses & Ff7NativeBattleActionResolver.Death) != 0)).ToArray();
+        AutoPlayBattleRecoveryTarget[] targets = battle.Actors.Where(actor => actor.Actor.Slot < 3 && !actor.RemovedFromParty).Select(actor => new AutoPlayBattleRecoveryTarget(actor.Actor.HitPoints, actor.Actor.MaxHitPoints, actor.Actor.HitPoints == 0 || (actor.Actor.Statuses & Ff7NativeBattleActionResolver.Death) != 0)).ToArray();
         return AutoPlayBattlePolicy.ShouldRetreat(battle.CanAttemptEscape, recovery, targets);
     }
 

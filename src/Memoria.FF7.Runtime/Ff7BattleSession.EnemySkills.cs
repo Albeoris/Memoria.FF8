@@ -37,7 +37,7 @@ public sealed partial class Ff7BattleSession
     private void ValidateLearnedEnemySkills(Ff7BattleActorState actor, ushort requestFlags)
     {
         int slot = actor.Actor.Slot;
-        if (actor.LearnedEnemySkills == 0)
+        if (actor.RemovedFromParty || actor.LearnedEnemySkills == 0)
         {
             return;
         }
@@ -56,7 +56,7 @@ public sealed partial class Ff7BattleSession
         Ff7CharacterState[]? characters = null;
         foreach (Ff7BattleActorState actor in state.Actors)
         {
-            if (actor.LearnedEnemySkills == 0)
+            if (actor.RemovedFromParty || actor.LearnedEnemySkills == 0)
             {
                 continue;
             }

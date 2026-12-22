@@ -24,13 +24,13 @@ public sealed partial class Ff7BattleSession
 
     internal bool HasSummonResources(byte argument) => argument is >= 0x38 and < 0x48 && (argument == 0x38 ? HasChocoMogResources : animations?.ActorResources?.SummonModels?.Banks(argument).Count is > 0);
 
-    private byte? ResolveSummon(ref Ff7BattleQueuedCommand activeCommand)
+    private byte? ResolveSummon(ref Ff7BattleQueuedCommand activeCommand, bool fromSlots = false)
     {
         Ff7BattleQueuedCommand command = activeCommand;
         int slot = command.ActorSlot;
         Ff7BattleActorState source = Actor(slot);
-        Ff7BattleSummon? summon = NativeBattleSummons(slot).SingleOrDefault(candidate => candidate.AttackId == command.Argument);
-        if (summon is null && command.MimeSource is not null && command.Argument is >= 0x38 and < 0x48)
+        Ff7BattleSummon? summon = fromSlots ? null : NativeBattleSummons(slot).SingleOrDefault(candidate => candidate.AttackId == command.Argument);
+        if (summon is null && (fromSlots || command.MimeSource is not null) && command.Argument is >= 0x38 and < 0x48)
         {
             summon = new((byte)command.Argument, ReadKernelAttack(command.Argument), 0, 0);
         }
@@ -38,13 +38,14 @@ public sealed partial class Ff7BattleSession
         {
             return null;
         }
-        if (command.MimeSource is null)
+        bool spendResources = !fromSlots && command.MimeSource is null;
+        if (spendResources)
         {
             command = PrepareQuadraMagic(command, source);
         }
         int uses = SummonUses(source, summon);
         Ff7BattleActionVitals vitals = BattleContactVitals(source);
-        if (command.MimeSource is null && (uses <= 0 && command.QuadraMagic is null || command.QuadraMagic is not { Followup: true } && !Ff7NativeBattleActionResolver.TrySpendCastingCost(vitals, summon.Attack, out vitals, source.Actor.Conditions)))
+        if (spendResources && (uses <= 0 && command.QuadraMagic is null || command.QuadraMagic is not { Followup: true } && !Ff7NativeBattleActionResolver.TrySpendCastingCost(vitals, summon.Attack, out vitals, source.Actor.Conditions)))
         {
             return null;
         }
@@ -58,7 +59,7 @@ public sealed partial class Ff7BattleSession
         bool odin = record.AdditionalEffect == 1;
         bool phoenix = record.AdditionalEffect == 14;
         record = record with { AdditionalEffect = byte.MaxValue };
-        Ff7MateriaCommandEffect linked = MimeCommandEffects(command);
+        Ff7MateriaCommandEffect linked = fromSlots ? default : MimeCommandEffects(command);
         if (RequestsPlayerTheft(command, linked))
         {
             ValidatePlayerTheftTargets(odin ? Mask(state.Actors.Where(IsAlive)) : command.TargetMask);
@@ -72,7 +73,7 @@ public sealed partial class Ff7BattleSession
         }
 
         Dictionary<byte, int>? remaining = source.SummonUses;
-        if (command.MimeSource is null && command.QuadraMagic is null)
+        if (spendResources && command.QuadraMagic is null)
         {
             remaining = remaining is null ? [] : new(remaining);
             remaining[summon.AttackId] = uses == byte.MaxValue ? uses : uses - 1;
@@ -172,7 +173,7 @@ public sealed partial class Ff7BattleSession
         int impactAge = summon.FatChocobo ? 91 : 135;
         if (cinematicAge == impactAge)
         {
-            action = PublishTargetReactions(action, state.Actors.Where(actor => (action.Command.TargetMask & (1 << actor.Actor.Slot)) != 0).Select(actor => actor.Actor.Slot));
+            action = PublishTargetReactions(action, SummonTargets(action.Command.TargetMask));
         }
         if (cinematicAge == (summon.FatChocobo ? 1 : 5))
         {
@@ -184,25 +185,7 @@ public sealed partial class Ff7BattleSession
         }
 
         Ff7BattleSummonModelDraw? model = SummonModel(summon, cinematicAge);
-        Ff7BattleChocoMogCameraState camera = summon.Camera!;
-        Ff7BattleCameraView? cameraView = null;
-        if (!camera.Retired)
-        {
-            Ff7BattleSummonCameraResources resources = animations!.ActorResources!.SummonCameras!;
-            IReadOnlyList<short> script = resources.Script(summon.FatChocobo, summon.FirstCameraVariant);
-            camera = Ff7BattleChocoMogCamera.Advance(camera, script);
-            cameraView = Ff7BattleChocoMogCamera.View(camera, action.Command.ActorSlot, (slot, bone) =>
-            {
-                if (slot != 3)
-                {
-                    return bone < 0 ? CameraPoint(VisualPlacement(slot).Position) : CameraJoint(slot, bone);
-                }
-                Ff7BattleSummonModelDraw live = model ?? new(summon.FatChocobo, 0, 0, new(0, 0, summon.TargetZ), summon.Yaw);
-                Ff7BattleSummonModel resource = animations.GetSummonModel(summon.FatChocobo);
-                Vector3 joint = BattleRigidPose.BonePosition(resource.Model, resource.Frame(live.Clip, live.Frame), live.Position.ToVector(), live.Yaw * (MathF.Tau / 4096), bone);
-                return CameraPoint(joint);
-            });
-        }
+        Ff7BattleChocoMogCameraState camera = AdvanceSummonCamera(summon, action.ResolvedSummonAttack!.Value, model, out Ff7BattleCameraView? cameraView);
         if (camera.Retired && !summon.Camera!.Retired)
         {
             RestoreSummonParty(summon.PartyVisible);
@@ -263,14 +246,9 @@ public sealed partial class Ff7BattleSession
         }
         if (action.Summon is { } effect && ((effect.PartyVisible & ~7) != 0 || (effect.NativeModel is not null
             ? !IsValidModelSummon(action.ResolvedSummonAttack, effect)
-            : action.ResolvedSummonAttack is not (0x38 or 0x60) || effect.FatChocobo != (action.ResolvedSummonAttack == 0x60) || effect.Age is < 0 or > 200 || effect.Yaw is not (0 or 0x800) || effect.Camera is { ProgramCounter: < 0 or > 80 } || effect.Model is { Clip: < 0 or > 1 } || effect.Model is { Frame: < 0 })))
+            : action.ResolvedSummonAttack is not (0x38 or 0x60) || effect.FatChocobo != (action.ResolvedSummonAttack == 0x60) || effect.Age is < 0 or > 200 || effect.Yaw is not (0 or 0x800) || !IsValidSummonCamera(action.ResolvedSummonAttack.Value, effect) || effect.Model is { Clip: < 0 or > 1 } || effect.Model is { Frame: < 0 })))
         {
             throw new InvalidDataException("FFVII battle snapshot has an invalid summon presentation cursor.");
         }
-    }
-
-    private void EmitCastingSound(ushort sound, int actor)
-    {
-        AppendSounds(Ff7NativeBattleSound.Emit(state.Sounds ?? Ff7BattleSoundState.Empty, sound, Ff7NativeBattleSound.ActorPan(SoundScreenX(actor))));
     }
 }

@@ -35,7 +35,7 @@ public sealed partial class Ff7BattleSession
             return ~Enemy(slot).NativeStatusMask | actor.StatusProtection;
         }
         Ff7EquipmentEffects equipment = ResidentEquipment(slot);
-        return equipment.ImmuneStatuses | equipment.PermanentStatuses | actor.StatusProtection;
+        return equipment.ImmuneStatuses | equipment.PermanentStatuses | actor.StatusProtection | (actor.VincentForm.HasValue ? Ff7VincentBattleForm.ProtectedStatuses : 0);
     }
 
     private Ff7BattleDamageAffinity ResolveBattleAffinity(int slot, ushort elements, Ff7BattleDamageAffinity fallback)

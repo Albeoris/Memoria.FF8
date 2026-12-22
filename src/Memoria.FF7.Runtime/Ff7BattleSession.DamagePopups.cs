@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Runtime;
 
@@ -60,6 +61,30 @@ public sealed partial class Ff7BattleSession
         List<Ff7BattleHit>? contacts = capturedDamageContacts;
         capturedDamageContacts = null;
         return contacts is { Count: > 1 } ? [.. contacts] : null;
+    }
+
+    private Ff7BattleActionState ScheduleIndexedReactions(Ff7BattleActionState action, ReadOnlySpan<byte> operands)
+    {
+        ImmutableArray<byte> targets;
+        if (action.PendingDamagePopups is { } contacts)
+        {
+            ImmutableArray<byte>.Builder rows = ImmutableArray.CreateBuilder<byte>(contacts.Length);
+            foreach (Ff7BattleHit hit in contacts)
+            {
+                rows.Add(checked((byte)hit.Target));
+            }
+            targets = rows.MoveToImmutable();
+        }
+        else if (action.PendingDisplayHit is { } hit)
+        {
+            targets = [checked((byte)hit.Target)];
+        }
+        else
+        {
+            return action;
+        }
+        state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleIndexedReactions(EnsurePrimaryEffects(), targets, operands[0], operands[1]) };
+        return action with { PrimaryCallbacksRunning = true };
     }
 
     private void PublishGuestDamagePopups()

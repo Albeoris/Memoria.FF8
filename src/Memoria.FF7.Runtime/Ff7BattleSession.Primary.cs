@@ -20,9 +20,11 @@ public sealed partial class Ff7BattleSession
         return action with { ElectromagStarted = true, PrimaryCallbacksRunning = true };
     }
 
+    private Ff7BattlePrimaryContext? primaryContext;
+
     private Ff7BattlePrimaryContext PrimaryContext()
     {
-        return new(SecondaryActorPoint, slot => new(0, (short)VisualPlacement(slot).Yaw, 0), CollisionRadius, random.NextCrt, slot => animations!.BoneCount(ActorModel(slot)), JointPoint, (slot, selector) => animations!.JointSelector(ActorModel(slot), selector), PrimaryWeaponPoint, LiveActorModelOutput, slot => (short)VisualPlacement(slot).Position.Z, slot => (short)HomePlacement(slot).Position.Z) { ActorDeathResources = animations?.ActorResources?.Death };
+        return primaryContext ??= new(SecondaryActorPoint, slot => new(0, (short)VisualPlacement(slot).Yaw, 0), CollisionRadius, random.NextCrt, slot => animations!.BoneCount(ActorModel(slot)), JointPoint, (slot, selector) => animations!.JointSelector(ActorModel(slot), selector), PrimaryWeaponPoint, LiveActorModelOutput, slot => (short)VisualPlacement(slot).Position.Z, slot => (short)HomePlacement(slot).Position.Z) { ActorDeathResources = animations?.ActorResources?.Death };
     }
 
     private System.Numerics.Vector3 PrimaryWeaponPoint(int slot, System.Numerics.Vector3 point)
@@ -196,7 +198,11 @@ public sealed partial class Ff7BattleSession
             action = AdvanceSummonPresentation(action);
         }
         EffectCallbackSounds(before, action);
-        action = PublishTargetReactions(action, primary.TargetReactions.Select(reaction => reaction.Target));
+        for (int index = 0; index < primary.TargetReactions.Count; index++)
+        {
+            Ff7BattlePrimaryReactionReceipt reaction = primary.TargetReactions[index];
+            action = PublishTargetReaction(action, reaction.Target, reaction.Row);
+        }
         state = state with { Action = action };
         action = action with { PrimaryCallbacksRunning = primary.HasOwner(0) };
         FinishActionPresentation(action);
@@ -332,6 +338,14 @@ public sealed partial class Ff7BattleSession
         if (primary.Slots.OfType<Ff7BattlePrimaryResourceProjectile>().Any(projectile => projectile.Owner != 0 || projectile.Age > Ff7BattlePrimaryEffects.ResourceProjectileMaximumAge + 1 || projectile.Source is null || projectile.Target is null))
         {
             throw new InvalidDataException("A saved FFVII resource projectile requires its action owner, anchors and presentation age.");
+        }
+        foreach (Ff7BattlePrimaryIndexedReaction series in primary.Slots.OfType<Ff7BattlePrimaryIndexedReaction>())
+        {
+            series.Validate();
+            if (snapshot.Action is not { Applied: true } action || series.Targets.Any(target => (action.Command.TargetMask & 1 << target) == 0))
+            {
+                throw new InvalidDataException("An indexed impact requires an active attack on its targets.");
+            }
         }
         ValidateTailLaserPrimary(primary, snapshot);
     }

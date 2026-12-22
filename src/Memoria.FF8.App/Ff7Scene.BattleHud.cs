@@ -67,6 +67,10 @@ internal sealed partial class Ff7Scene
         if (DrawGuestLimitProcess(canvas, theme, layout, textScale))
         {
         }
+        else if (battle.CaitSlotsSelecting)
+        {
+            caitSlotBounds = DrawCaitSlots(canvas, theme, layout, textScale, battle, CaitSlotImages(), BattleLimitName(0xAC), BattleUi("stop", "Confirm to stop"));
+        }
         else if (battle.BeatRushSelecting)
         {
             IReadOnlyList<Ff7TifaReelResult> reels = battle.TifaReels;
@@ -189,7 +193,7 @@ internal sealed partial class Ff7Scene
         {
             Ff7BattleActorState actor = actors[index];
             int slot = actor.Actor.Slot;
-            if (slot >= 3)
+            if (slot >= 3 || actor.RemovedFromParty)
             {
                 continue;
             }

@@ -8,8 +8,11 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Rendering;
 
+public readonly record struct Ff7BattlePoseBlend(int PreviousFrame, float Fraction);
+
 public sealed record Ff7BattleActorVisual(string ModelPrefix, Vector3 Position, float FacingRadians, int ClipIndex, int ClipFrame, int? WeaponIndex = null, BattleLimitAnimation? Limit = null)
 {
+    public Ff7BattlePoseBlend? PoseBlend { get; init; }
     public int? Slot { get; init; }
     public Ff7BattleActorModelModifiers? ModelModifiers { get; init; }
     public bool ShadowSuppressed { get; init; }

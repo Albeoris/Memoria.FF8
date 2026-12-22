@@ -100,7 +100,7 @@ public sealed partial class Ff7BattleSession
         foreach (Ff7BattleActorState actor in state.Actors)
         {
             int slot = actor.Actor.Slot;
-            if (!IsGuestVitalsSlot(slot) && (actor.Actor.Statuses & Ff7NativeBattleStatuses.Small) != 0)
+            if (!IsGuestVitalsSlot(slot) && (actor.Actor.Statuses & Ff7NativeBattleStatuses.Small) != 0 && !HasPendingSmallImpact(slot))
             {
                 mask |= (ushort)(1 << slot);
                 size ??= Ff7NativeBattleActorSize.Create();
@@ -112,6 +112,22 @@ public sealed partial class Ff7BattleSession
             state = state with { ActorSizePresentation = size with { PresentedSmallMask = mask } };
         }
         return mask;
+    }
+
+    private bool HasPendingSmallImpact(int slot)
+    {
+        if (state.Action is not { Applied: true } action || state.Sounds is not { } sounds)
+        {
+            return false;
+        }
+        foreach (Ff7BattleImpactPresentation impact in sounds.PreparedImpacts)
+        {
+            if (impact.Source == action.Command.ActorSlot && impact.Target == slot && impact.PostActionSmall == true)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void PresentActorSmallSize(int slot, bool small)

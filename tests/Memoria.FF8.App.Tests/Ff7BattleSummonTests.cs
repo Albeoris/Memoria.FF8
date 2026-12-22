@@ -40,9 +40,12 @@ public sealed class Ff7BattleSummonTests
         foreach ((byte attack, int clip, int clipFrame) in new (byte, int, int)[] { (0x39, 0, 40), (0x42, 2, 10) })
         {
             string bank = models.Banks(attack).Single();
-            Color[] pixels = Render(new(false, clip, clipFrame, new(0, 0, 0), 0) { ModelBank = bank });
+            Ff7BattleSummonModelDraw draw = new(false, clip, clipFrame, new(0, 0, 0), 0) { ModelBank = bank };
+            Color[] pixels = Render(draw);
             Assert.True(baseline.Zip(pixels).Count(pair => pair.First != pair.Second) > 20, $"Summon 0x{attack:X2} must draw visible geometry from its installed model bank.");
             Assert.True(chocoMog.Zip(pixels).Count(pair => pair.First != pair.Second) > 20, $"Summon 0x{attack:X2} must draw a distinct installed model.");
+            Assert.True(pixels.Zip(Render(draw with { Scale = 2048 })).Count(pair => pair.First != pair.Second) > 20, $"Scale must change the rendered silhouette of summon 0x{attack:X2}.");
+            Assert.True(baseline.SequenceEqual(Render(draw with { Transparency = 4096 })), $"A fully faded summon 0x{attack:X2} must leave the arena unchanged.");
         }
 
         Color[] Render(Ff7BattleSummonModelDraw summon)

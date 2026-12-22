@@ -837,7 +837,8 @@ public static class Ff7BattleAi
             {
                 throw new InvalidDataException("FFVII battle AI callback command has an invalid callback index.");
             }
-            if (command is 0x01 or 0x22 or 0x24 || command == 2 && slot < 3 && id < 0x38 && kernelAttacks.Length >= (id + 1) * Ff7BattleAttack.RecordSize)
+            bool kernelAction = command == 2 && id < 0x38 || command == (byte)Ff7BattleCommand.Limit && context.ScriptIdentity == 7 && context.Callback == 1 && slot == context.ActorSlot && id is >= 0x70 and <= 0x77 && (id - 0x70) / 2 == global[7];
+            if (command is 0x01 or 0x22 or 0x24 || kernelAction && slot < 3 && kernelAttacks.Length >= (id + 1) * Ff7BattleAttack.RecordSize)
             {
                 commands.Add(new(slot, (byte)command, id, -1, target, Callback: context.Callback, Priority: priority));
                 return;

@@ -5,6 +5,7 @@ namespace Memoria.FF7.Formats;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Callback")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryTargetReaction), "TargetReaction")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryIndexedReaction), "IndexedReaction")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryElectromagController), "ElectromagController")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryElectromagCore), "ElectromagCore")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryElectromagSmoke), "ElectromagSmoke")]
@@ -172,7 +173,11 @@ public sealed record Ff7BattlePrimaryContext(Func<int, int, Vector3, Vector3> Ac
 }
 public sealed record Ff7BattlePrimarySoundRelease(ushort Sound, int QueueBank);
 public sealed record Ff7BattlePrimaryHitmark(int Target, int Style);
-public sealed record Ff7BattlePrimaryReactionReceipt(int Target, bool RespectDeathMask);
+public sealed record Ff7BattlePrimaryReactionReceipt(int Target, bool RespectDeathMask)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte? Row { get; init; }
+}
 
 public sealed record Ff7BattlePrimaryState
 {
@@ -205,7 +210,20 @@ public sealed record Ff7BattlePrimaryState
     [JsonIgnore]
     public Ff7BattleStageFadeState StageFade => new(StageRed, StageGreen, StageBlue, StageTransparency, Slots.OfType<Ff7BattlePrimaryStageFade>().FirstOrDefault()?.Ramp);
     [JsonIgnore]
-    public bool HasCallbacks => Slots.Any(slot => slot is not null);
+    public bool HasCallbacks
+    {
+        get
+        {
+            for (int index = 0; index < Slots.Count; index++)
+            {
+                if (Slots[index] is not null)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
     [JsonIgnore]
     public int OccupiedSlotCount => Slots.Count(slot => slot is not null);
 
@@ -285,6 +303,29 @@ public static partial class Ff7BattlePrimaryEffects
 
     public static Ff7BattlePrimaryState Advance(Ff7BattlePrimaryState state, Ff7BattlePrimaryContext? context = null)
     {
+        ArgumentNullException.ThrowIfNull(state);
+        if (state.Slots.Count == Capacity && !state.HasCallbacks)
+        {
+            // The clock still runs on an empty pass. Receipts belong to one presentation callback.
+            return state with
+            {
+                Tick = state.Tick + 1,
+                Draws = [],
+                SoundIds = [],
+                SoundReleases = [],
+                Hitmarks = [],
+                TargetReactions = [],
+                PositionedSounds = [],
+                WaveSparks = [],
+                TailLaserSecondaries = [],
+                CameraFocusYDelta = 0,
+                ActorWrites = [],
+                ActorSounds = [],
+                BossDeathShakes = [],
+                ActionTitle = null,
+                ImpactTargets = 0
+            };
+        }
         PrimaryPass pass = new(state, context);
         for (int index = 0; index < Capacity; index++)
         {
@@ -399,6 +440,8 @@ public static partial class Ff7BattlePrimaryEffects
                 return ExecuteActionTitle(title, pass);
             case Ff7BattlePrimaryTargetReaction reaction:
                 return ExecuteTargetReaction(reaction, pass);
+            case Ff7BattlePrimaryIndexedReaction reaction:
+                return ExecuteIndexedReaction(reaction, pass);
             case Ff7BattlePrimaryStageFade fade:
                 Ff7BattleStageFadeState updated = Ff7BattleStageFade.Advance(new(pass.StageRed, pass.StageGreen, pass.StageBlue, pass.StageTransparency, fade.Ramp));
                 pass.StageTransparency = updated.Transparency;

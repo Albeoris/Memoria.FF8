@@ -195,7 +195,7 @@ internal static class CrossoverBattleVitalsSettlement
             Ff7BattleGuestVitalsBinding binding = slot.Binding;
             int row = binding.OriginRow;
             Ff7BattleActorState actor = battle.Actors.Single(actor => actor.Actor.Slot == binding.HostSlot && actor.Identity == binding.StoryCharacter);
-            Ff7BattleAiActor projected = actor.Actor;
+            Ff7BattleAiActor projected = Ff7BattleSession.SettledActor(battle, actor);
             ushort maximumHp = CrossoverGuestRecord.MaximumHitPoints(finalStock, row, binding.OriginCharacter, binding.MaximumHpWeapon);
             ushort hp = checked((ushort)projected.HitPoints);
             if (maximumHp != (slot.Projection?.MaximumHp ?? binding.MaximumHp) || projected.MaxHitPoints != maximumHp || hp > maximumHp || (projected.Statuses & ~Ff7GuestBattleStatuses.SupportedBattleStatuses) != 0 || (hp == 0) != ((projected.Statuses & 1) != 0))
@@ -211,7 +211,7 @@ internal static class CrossoverBattleVitalsSettlement
                 DeathCount = character.DeathCount is ushort deaths ? unchecked((ushort)(deaths + slot.DeathsObserved)) : null
             };
             Ff7CharacterState storyCharacter = host.Progress.Characters.Single(character => character.Id == binding.StoryCharacter);
-            string dormantHash = ExpectedCharacterHash(storyCharacter, projected, publishHostVitals: battle.Outcome != Ff7BattleOutcome.Defeat || battle.RequestMode != 0);
+            string dormantHash = ExpectedCharacterHash(storyCharacter, projected, publishHostVitals: !actor.RemovedFromParty && (battle.Outcome != Ff7BattleOutcome.Defeat || battle.RequestMode != 0));
             guests.Add(new(binding.StoryCharacter, row, hp, dormantHash));
         }
         GameplaySaveComponentDocument updated = ApplyDrawDiscoveries(document with { Characters = characters with { Records = rows } }, knownDrawMagic);

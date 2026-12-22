@@ -184,7 +184,11 @@ public sealed partial class Ff7BattleSession
     private void AdvanceEconomyLogic()
     {
         Ff7BattleEconomyState economy = state.Economy!;
-        while (true)
+        if (!HasQueuedCommand(economy, 0) && economy.AcquisitionRead == economy.AcquisitionWrite)
+        {
+            return;
+        }
+        while (HasQueuedCommand(economy, 0))
         {
             economy = Ff7BattleEconomy.Dequeue(economy, 0, out Ff7BattleEconomyCommand? command);
             if (command is null)
@@ -209,7 +213,7 @@ public sealed partial class Ff7BattleSession
                 throw new NotSupportedException($"FFVII economy queue0 command {command.Command:X2} is unsupported.");
             }
         }
-        while (true)
+        while (economy.AcquisitionRead != economy.AcquisitionWrite)
         {
             economy = Ff7BattleEconomy.TakeAcquisition(economy, out ushort? item);
             if (item is null)
@@ -221,10 +225,20 @@ public sealed partial class Ff7BattleSession
         state = state with { Economy = economy, Inventory = Ff7NativeBattleInventory.Project(economy.Inventory) };
     }
 
+    private static bool HasQueuedCommand(Ff7BattleEconomyState economy, int index)
+    {
+        Ff7BattleEconomyQueue queue = economy.Queues[index];
+        return queue.Read != queue.Write;
+    }
+
     private void PublishEconomyHeldItems()
     {
         Ff7BattleEconomyState economy = state.Economy!;
-        while (true)
+        if (!HasQueuedCommand(economy, 1))
+        {
+            return;
+        }
+        while (HasQueuedCommand(economy, 1))
         {
             economy = Ff7BattleEconomy.Dequeue(economy, 1, out Ff7BattleEconomyCommand? command);
             if (command is null)
@@ -245,7 +259,7 @@ public sealed partial class Ff7BattleSession
     private void CompleteEconomyStatusPhase()
     {
         Ff7BattleEconomyState economy = state.Economy!;
-        while (true)
+        while (HasQueuedCommand(economy, 2))
         {
             economy = Ff7BattleEconomy.Dequeue(economy, 2, out Ff7BattleEconomyCommand? command);
             if (command is null)
@@ -278,9 +292,12 @@ public sealed partial class Ff7BattleSession
                 PublishEconomyItemMessage(Ff7BattleSystemMessages.ItemReceived, assets.Item);
             }
         }
-        foreach (Ff7BattleActorState actor in state.Actors.ToArray())
+        foreach (Ff7BattleActorState actor in state.Actors)
         {
-            Replace(actor with { Actor = actor.Actor with { PreviousStatuses = actor.Actor.Statuses } });
+            if (actor.Actor.PreviousStatuses != actor.Actor.Statuses)
+            {
+                Replace(actor with { Actor = actor.Actor with { PreviousStatuses = actor.Actor.Statuses } });
+            }
         }
         state = state with { Economy = Ff7BattleEconomy.FlushReturns(economy) };
     }

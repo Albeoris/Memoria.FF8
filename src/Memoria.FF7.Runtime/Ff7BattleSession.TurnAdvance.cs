@@ -109,11 +109,11 @@ public sealed partial class Ff7BattleSession
         {
             return Ff7BattleTurnAdvanceBoundary.LimitSelection;
         }
-        if (BeatRushSelecting)
+        if (BeatRushSelecting || CaitSlotsSelecting)
         {
             return Ff7BattleTurnAdvanceBoundary.LimitSelection;
         }
-        if (state.Action is not null || HasReservedGuestDispatch)
+        if (state.Action is not null || state.PendingPartyRemoval != 0 || HasReservedGuestDispatch)
         {
             return Ff7BattleTurnAdvanceBoundary.ActiveAction;
         }

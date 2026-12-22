@@ -539,6 +539,10 @@ public sealed partial class Ff7BattleSession
             IReadOnlyList<byte> techniques = Ff7NativeBattleLimits.ReadTifaTechniques(characters[slot]!, kernel);
             state = state with { BeatRush = new(slot, targets, Ff7BeatRushReel.Start(techniques, state.BeatRushPosition, state.BeatRushPositions)) };
         }
+        else if (command == Ff7BattleCommand.Limit && argument == 0xAC)
+        {
+            StartCaitSlots(slot, targets);
+        }
         else
         {
             state = state with { Queue = Ff7BattleCommandQueue.StageReady(state.Queue, slot, (byte)command, argument, targets, group) };
@@ -629,6 +633,7 @@ public sealed partial class Ff7BattleSession
             (byte)Ff7BattleCommand.Item => (command.TargetMask & 15) != 0 ? 0x20 : 0x21,
             (byte)Ff7BattleCommand.Coin or (byte)Ff7BattleCommand.Throw => 0x21,
             (byte)Ff7BattleCommand.Change => (Actor(command.ActorSlot).Actor.Conditions & 0x40) != 0 ? 3 : 4,
+            (byte)Ff7BattleCommand.Limit when IsVincentStrike(command) => 0x40 + command.Argument - 0x70,
             (byte)Ff7BattleCommand.Limit => IsTifaStrike(command) && TifaReels.All(row => row.Symbol == Ff7BeatRushSlot.Miss) ? -1 : Ff7NativeBattleLimits.ReadActionAnimation(characters[command.ActorSlot]!, kernel, command.Argument),
             _ => -1
         };
@@ -652,7 +657,7 @@ public sealed partial class Ff7BattleSession
         }
         bool groupCast = command.GroupTarget && (!megaAllGroup || AdmitsMegaAllGroup(command));
         ushort special = record?.SpecialFlags ?? ushort.MaxValue;
-        Ff7BattleAiMasks masks = Ff7BattleAiCallbacks.ProjectMasks(state.Actors.Select(actor => actor.Actor).ToArray(), NativeImprisonedType);
+        Ff7BattleAiMasks masks = Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType);
         ushort group0 = Mask(state.Actors.Where(actor => FacingGroup(actor.Actor) == 0));
         ushort group2 = Mask(state.Actors.Where(actor => FacingGroup(actor.Actor) == 2));
         Ff7BattleTargetMasks selection = new(masks.TurnEligible, masks.Targetable, masks.KnockedOut, masks.Targetable, group0, group2, state.WithdrawnMask.GetValueOrDefault());
@@ -661,7 +666,7 @@ public sealed partial class Ff7BattleSession
             ushort candidates = (ushort)(masks.TurnEligible | masks.KnockedOut);
             selection = selection with { Available = candidates, Targetable = candidates };
         }
-        if (slot < 3 && command.CommandId is (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.EnemySkill or (byte)Ff7BattleCommand.Limit && (state.GuestVitals is not null || state.GuestSlots is not null) && !SupportsResidentCommandOnGuest((Ff7BattleCommand)command.CommandId, command.Argument))
+        if (slot < 3 && command.CommandId is (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.EnemySkill or (byte)Ff7BattleCommand.Limit && (state.GuestVitals is not null || state.GuestSlots is not null) && !SupportsResidentCommandOnGuest((Ff7BattleCommand)command.CommandId, command.Argument, record))
         {
             // Random and group selection can expand the submitted mask. Preserve the menu's mixed-party target scope.
             ushort guests = Mask(state.Actors.Where(actor => IsGuestVitalsSlot(actor.Actor.Slot)));
@@ -712,8 +717,12 @@ public sealed partial class Ff7BattleSession
             else
             {
                 ApplyAction(ref command);
+                if (IsCaitSlots(active.Command) && command.CommandId == (byte)Ff7BattleCommand.Summon)
+                {
+                    active = active with { Animation = Animation(command), ResolvedSummonAttack = checked((byte?)command.AttackId) };
+                }
             }
-            RememberMimeAction(command);
+            RememberMimeAction(IsCaitSlots(active.Command) ? active.Command : command);
             if (animations is not null && (command.CommandId is (byte)Ff7BattleCommand.DoubleCut or (byte)Ff7BattleCommand.FourCut || IsTifaStrike(command)) && capturedDamageContacts is { Count: > 1 } strikes)
             {
                 active = active with { RemainingStrikes = [.. strikes.Skip(1)] };
@@ -735,7 +744,7 @@ public sealed partial class Ff7BattleSession
             active = active with { Motion = active.Motion?.Advance() };
             Ff7BattleActorState actor = Actor(command.ActorSlot);
             string model = ActorModel(command.ActorSlot);
-            ushort? limit = command.CommandId == (byte)Ff7BattleCommand.Limit ? command.Argument : null;
+            ushort? limit = LimitOverlay(command);
             BattleActionSequence sequence = presentation.Get(model, active.Animation, limit);
             // TODO(TD-024) Bind the remaining original effect callbacks after native asset readiness.
             AdvanceActorReactionModels(actorModelCursor, command.ActorSlot);
@@ -752,6 +761,10 @@ public sealed partial class Ff7BattleSession
                     {
                         active = ScheduleTargetReactions(active, command.TargetMask, instruction.Operands.Span[0]);
                     }
+                }
+                else if (instruction.Opcode == 0xA1 && command.TargetMask != 0)
+                {
+                    active = ScheduleIndexedReactions(active, instruction.Operands.Span);
                 }
                 else if (instruction.Opcode == 0xF8)
                 {
@@ -885,14 +898,17 @@ public sealed partial class Ff7BattleSession
                 {
                     active = active with { DelayedEffectFrames = instruction.Operands.Span[0] };
                 }
-                else if (instruction.Opcode == 0xA4)
+                else if (instruction.Opcode is 0xA4 or 0xA5 or 0xE0 or 0xE6)
                 {
-                    // TODO(TD-024) Render the casting particles alongside the actor's casting sound.
-                    EmitCastingSound(496, command.ActorSlot);
-                }
-                else if (instruction.Opcode == 0xA5 && command.CommandId == (byte)Ff7BattleCommand.Summon)
-                {
-                    EmitCastingSound(489, command.ActorSlot);
+                    Ff7BattleCastingKind kind = instruction.Opcode switch
+                    {
+                        0xA4 => Ff7BattleCastingKind.EnemySkill,
+                        0xA5 => Ff7BattleCastingKind.Summon,
+                        0xE0 => Ff7BattleCastingKind.Limit,
+                        _ => Ff7BattleCastingKind.Magic
+                    };
+                    Ff7BattleSecondaryState secondary = EnsureSecondaryEffects();
+                    state = state with { SecondaryEffects = Ff7BattleSecondaryEffects.ScheduleCasting(secondary, command.ActorSlot, presentation.JointSelector(model, 0), kind) };
                 }
                 else if (instruction.Opcode is 0x98 or 0xEA)
                 {
@@ -924,14 +940,24 @@ public sealed partial class Ff7BattleSession
                 {
                     AppendSounds(Ff7NativeBattleSound.SetChannelGain(state.Sounds ?? Ff7BattleSoundState.Empty, 1, 0, instruction.Operands.Span[0]));
                 }
+                else if (instruction.Opcode == 0xAF)
+                {
+                    if (command.TargetMask != 0)
+                    {
+                        active = active with { AttachedTargetBone = instruction.Operands.Span[0] };
+                    }
+                }
+                else if (instruction.Opcode == 0xAE)
+                {
+                    active = active with { AttachedTargetBone = null };
+                }
                 else if (instruction.Opcode == 0xAD)
                 {
                     ScheduleActorGun(command.ActorSlot, instruction.Operands.Span);
                 }
-                else if (instruction.Opcode == 0xE0)
+                else if (instruction.Opcode is 0xAC or 0xA2)
                 {
-                    Ff7BattleSecondaryState secondary = EnsureSecondaryEffects();
-                    state = state with { SecondaryEffects = Ff7BattleSecondaryEffects.ScheduleE0(secondary, command.ActorSlot, presentation.JointSelector(model, 0)) };
+                    active = AdvanceVincentModel(active, instruction.Opcode, instruction.Operands.Span[0]);
                 }
                 else if (instruction.Opcode == 0x9D && command is { CommandId: (byte)Ff7BattleCommand.Limit, Argument: 0x95, TargetMask: not 0 } && instruction.Operands.Span[0] == 0 && active.BeatRushEffect is null)
                 {
@@ -1030,6 +1056,7 @@ public sealed partial class Ff7BattleSession
             Ff7BattleActorModelState model = ActorModelState(command.ActorSlot);
             ReplaceActorModel(model with { Motion = motion });
         }
+        FinishPartyRemovalPresentation(command.TargetMask);
         state = state with { Action = null, DisplayedHit = active.PendingDisplayHit is { } undisplayed ? undisplayed with { Tick = Tick } : state.DisplayedHit };
         if (state.EscapeSpellPending)
         {
@@ -1043,18 +1070,39 @@ public sealed partial class Ff7BattleSession
     {
         foreach (int slot in targets)
         {
-            QueueImpactPresentation(active.Command, slot);
+            active = PublishTargetReaction(active, slot);
+        }
+        return active;
+    }
+
+    private Ff7BattleActionState PublishTargetReaction(Ff7BattleActionState active, int slot, byte? row = null)
+    {
+        Ff7BattleHit? hit = active.PendingDisplayHit;
+        if (row is byte index && active.PendingDamagePopups is { } contacts)
+        {
+            if (index >= contacts.Length || contacts[index].Target != slot)
+            {
+                throw new InvalidDataException("Indexed FFVII impact differs from its ordered attack contacts.");
+            }
+            hit = contacts[index];
+            if (index + 1 == contacts.Length)
+            {
+                active = active with { PendingDamagePopups = null };
+            }
+        }
+        else
+        {
             active = ReleaseDamagePopups(active, slot);
-            Ff7BattleHit? hit = active.PendingDisplayHit;
-            if (hit is not null && hit.Target == slot)
-            {
-                state = state with { DisplayedHit = hit with { Tick = Tick } };
-                active = active with { PendingDisplayHit = null };
-            }
-            if (hit is null || hit.Target != slot || !hit.Damage.Missed && hit.Damage.Damage > 0)
-            {
-                state = state with { Reaction = new(slot, Tick) };
-            }
+        }
+        QueueImpactPresentation(active.Command, slot);
+        if (hit is not null && hit.Target == slot)
+        {
+            state = state with { DisplayedHit = hit with { Tick = Tick } };
+            active = active with { PendingDisplayHit = null };
+        }
+        if (hit is null || hit.Target != slot || !hit.Damage.Missed && hit.Damage.Damage > 0)
+        {
+            state = state with { Reaction = new(slot, Tick) };
         }
         return active;
     }
@@ -1132,6 +1180,11 @@ public sealed partial class Ff7BattleSession
         }
         int slot = command.ActorSlot;
         Ff7BattleActorState source = Actor(slot);
+        if (IsCaitSlots(command))
+        {
+            ResolveCaitSlots(command, source, out resolved);
+            return;
+        }
         if (IsTifaStrike(command))
         {
             ResolveTifaStrikes(command, source);
@@ -1146,6 +1199,11 @@ public sealed partial class Ff7BattleSession
             _ => ReadCommandAttack(command, AttackRecordSelection.Damage)
         };
         byte additional = record?.AdditionalEffect ?? byte.MaxValue;
+        if (command.CommandId == (byte)Ff7BattleCommand.Limit && additional == 0x03)
+        {
+            EnterVincentForm(command, source, record!.AdditionalEffectModifier);
+            return;
+        }
         int contacts = (Ff7BattleCommand)command.CommandId switch
         {
             Ff7BattleCommand.DoubleCut => 2,
@@ -1229,7 +1287,7 @@ public sealed partial class Ff7BattleSession
                 : Ff7NativeBattleInventory.Spend(state.Economy!.Inventory, command.Argument);
             state = state with { Economy = state.Economy with { Inventory = working }, Inventory = Ff7NativeBattleInventory.Project(working) };
         }
-        byte limitGauge = command.CommandId == (byte)Ff7BattleCommand.Limit && command.MimeSource is null ? Ff7NativeBattleLimits.Consume(source.LimitGauge) : source.LimitGauge;
+        byte limitGauge = command.CommandId == (byte)Ff7BattleCommand.Limit && command.MimeSource is null && !IsVincentStrike(command) ? Ff7NativeBattleLimits.Consume(source.LimitGauge) : source.LimitGauge;
         if (!TrySpendAllUse(source, command, out Dictionary<byte, int>? allUses))
         {
             return;
@@ -1249,7 +1307,7 @@ public sealed partial class Ff7BattleSession
         random.Adopt(candidateRandom);
         if (additional == 0x14)
         {
-            foreach (Ff7BattleActorState ally in state.Actors.Where(actor => actor.Actor.Slot < 3 && actor.Actor.Slot != slot && !IsGuestVitalsSlot(actor.Actor.Slot)).ToArray())
+            foreach (Ff7BattleActorState ally in state.Actors.Where(actor => actor.Actor.Slot < 3 && !actor.RemovedFromParty && actor.Actor.Slot != slot && !IsGuestVitalsSlot(actor.Actor.Slot)).ToArray())
             {
                 Replace(ally with { LimitGauge = byte.MaxValue });
             }
@@ -1364,7 +1422,7 @@ public sealed partial class Ff7BattleSession
         if (!result.Damage.Missed && record is { AdditionalEffect: 0x15 or 0x1C })
         {
             int change = record.AdditionalEffectModifier - 100;
-            target = target with { DefensiveModifier = (sbyte)Math.Clamp(target.DefensiveModifier + change, -100, 100) };
+            target = target with { DefensiveModifier = (sbyte)Math.Clamp(target.DefensiveModifier + change, -100, 100), VincentForm = target.VincentForm?.WithDefenseChange(change) };
             if (record.AdditionalEffect == 0x15)
             {
                 target = target with { AttackModifier = (sbyte)Math.Clamp(target.AttackModifier + change, -100, 100), MagicModifier = (sbyte)Math.Clamp(target.MagicModifier + change, -100, 100) };
@@ -1393,7 +1451,11 @@ public sealed partial class Ff7BattleSession
         {
             return false;
         }
-        if (result.WithdrawTarget && targetSlot >= 4)
+        if (result.RemovePartyTarget && targetSlot < 3)
+        {
+            state = state with { PendingPartyRemoval = (byte)(state.PendingPartyRemoval | 1 << targetSlot) };
+        }
+        if (result.WithdrawTarget && (targetSlot >= 4 || result.RemovePartyTarget))
         {
             state = state with { WithdrawnMask = (ushort)(state.WithdrawnMask.GetValueOrDefault() | 1 << targetSlot) };
         }
@@ -1426,7 +1488,7 @@ public sealed partial class Ff7BattleSession
         {
             gauge = 0;
         }
-        else if (targetSlot < 3 && !IsGuestVitalsSlot(targetSlot) && command.ActorSlot >= 4 && !action.TargetsMagicPoints && result.Damage.Damage > 0)
+        else if (targetSlot < 3 && target.VincentForm is null && !IsGuestVitalsSlot(targetSlot) && command.ActorSlot >= 4 && !action.TargetsMagicPoints && result.Damage.Damage > 0)
         {
             gauge = Ff7NativeBattleLimits.GainFromEnemyDamage(gauge, result.Damage.Damage, native.MaxHitPoints, native.Statuses, limitDivisors[targetSlot], (GetOriginBattleStatuses(targetSlot) & Ff7GuestBattleStatuses.OriginAura) != 0);
         }
@@ -1448,7 +1510,7 @@ public sealed partial class Ff7BattleSession
         Replace(target with { Actor = native, Timers = timers, LimitGauge = gauge, ParameterStatus = parameter, ParameterStatusInitialized = true, OriginSavedStatuses = originSaved, ReceivedGuestInvincibility = receivedInvincibility }, command, preview);
         ReleaseInvalidManipulations();
         ApplyGuestOriginContact(targetSlot, result);
-        return native;
+        return Actor(targetSlot).Actor;
     }
 
     private bool TryAbsorbGuestGuardianDamage(Ff7BattleQueuedCommand command, Ff7BattleActorState target, Ff7BattleDamageAction action, Ff7BattleActionReceipt result)
@@ -1518,12 +1580,24 @@ public sealed partial class Ff7BattleSession
     internal Ff7Progress PublishVitals(Ff7Progress progress)
     {
         Ff7CharacterState[] updated = (Ff7CharacterState[])progress.Characters.Clone();
-        foreach (Ff7BattleActorState actor in state.Actors.Where(actor => actor.Actor.Slot < 3))
+        foreach (Ff7BattleActorState actor in state.Actors)
         {
-            Ff7BattleAiActor native = actor.Actor;
+            if (actor.Actor.Slot >= 3)
+            {
+                continue;
+            }
+            bool transformed = TrySplitTransform(state, actor, out Ff7BattleAiActor native);
+            if (actor.RemovedFromParty && (!transformed || IsGuestVitalsSlot(actor.Actor.Slot)))
+            {
+                continue;
+            }
+            if (actor.VincentForm is { } form)
+            {
+                native = form.RestoreVitals(native);
+            }
             int index = Array.FindIndex(updated, character => character.Id == Ff7NativeCharacterIdentity.RecordId(actor.Identity));
             Ff7CharacterState original = updated[index];
-            Ff7CharacterState projected = Ff7NativeBattlePartyRecord.ProjectStatusesAndRow(original, native);
+            Ff7CharacterState projected = actor.RemovedFromParty ? original with { NativeRecord = original.NativeRecord.ToArray() } : Ff7NativeBattlePartyRecord.ProjectStatusesAndRow(original, native);
             byte[] record = projected.NativeRecord;
             if (IsGuestVitalsSlot(actor.Actor.Slot))
             {
@@ -1531,9 +1605,20 @@ public sealed partial class Ff7BattleSession
                 continue;
             }
             record[15] = actor.LimitGauge;
-            BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(44), checked((ushort)native.HitPoints));
-            BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(48), native.MagicPoints);
-            updated[index] = original with { NativeRecord = record, HitPoints = (int)native.HitPoints, MagicPoints = native.MagicPoints };
+            uint hp = native.HitPoints;
+            ushort mp = native.MagicPoints;
+            if (transformed)
+            {
+                hp = Math.Min(hp, BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(56)));
+                mp = Math.Min(mp, BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(58)));
+            }
+            if (hp == 7777)
+            {
+                hp = 1;
+            }
+            BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(44), checked((ushort)hp));
+            BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(48), mp);
+            updated[index] = original with { NativeRecord = record, HitPoints = (int)hp, MagicPoints = mp };
         }
         return progress with { Characters = updated, Inventory = (Ff7InventorySlot[])state.Inventory.Clone(), Gil = BattleGil, BattleRng = random.Capture(), PartyAiAliases = state.PartyAiAliases?.ToArray() };
     }
@@ -1548,7 +1633,15 @@ public sealed partial class Ff7BattleSession
         Ff7BattleRng candidate = new(kernel[2].Data.Span, random.Capture());
         bool completed = progress.CompletedBattles.Any(receipt => receipt.FieldGeneration == fieldGeneration && receipt.RequestId == RequestId);
         Ff7Progress resultProgress = completed ? progress : PublishEnemySkills(PublishVitals(progress));
-        return Ff7DebugVictory.Project(resultProgress, Formation, kernel, fieldGeneration, RequestId, candidate, IsDefeated, guestStoryCharacters: guestStoryCharacters, suppressRewards: RewardsSuppressed, experienceReward: ReadActorExperienceReward, gilReward: ReadActorGilReward, maximumCharacterLevel: state.MaximumCharacterLevel, suppressItemDrop: HasConsumedEnemyDrop, occurrenceReward: ReadRewardForOccurrence, activePetrified: id => state.Actors.Any(actor => actor.Actor.Slot < 3 && actor.Identity == id && (actor.Actor.Statuses & 0x4000) != 0), capturedCardEnemyIds: CapturedCardEnemyIds(), droppedMonsterCards: DropMonsterCards(), ff8AbilityPoints: ReadFf8AbilityPoints);
+        int removedCharacterMask = 0;
+        foreach (Ff7BattleActorState actor in state.Actors)
+        {
+            if (actor.RemovedFromParty)
+            {
+                removedCharacterMask |= 1 << actor.Identity;
+            }
+        }
+        return Ff7DebugVictory.Project(resultProgress, Formation, kernel, fieldGeneration, RequestId, candidate, IsDefeated, guestStoryCharacters: guestStoryCharacters, suppressRewards: RewardsSuppressed, experienceReward: ReadActorExperienceReward, gilReward: ReadActorGilReward, maximumCharacterLevel: state.MaximumCharacterLevel, suppressItemDrop: HasConsumedEnemyDrop, occurrenceReward: ReadRewardForOccurrence, activePetrified: id => state.Actors.Any(actor => actor.Actor.Slot < 3 && actor.Identity == id && (actor.Actor.Statuses & 0x4000) != 0), capturedCardEnemyIds: CapturedCardEnemyIds(), droppedMonsterCards: DropMonsterCards(), ff8AbilityPoints: ReadFf8AbilityPoints, removedCharacterMask: removedCharacterMask);
     }
 
     public Ff7BattleReward PreviewVictory()
@@ -1563,7 +1656,7 @@ public sealed partial class Ff7BattleSession
         }
         Ff7BattleRng preview = new(kernel[2].Data.Span, random.Capture());
         Ff7BattleReward reward = Ff7DebugVictory.ResolveRewards(Formation, preview, IsDefeated, ReadActorExperienceReward, ReadActorGilReward, HasConsumedEnemyDrop, ReadRewardForOccurrence, ReadFf8AbilityPoints);
-        int gilBonus = state.Actors.Where(actor => actor.Actor.Slot < 3).Sum(actor => ResidentEquipment(actor.Actor.Slot).Passives.GilBonusUnits);
+        int gilBonus = state.Actors.Where(actor => actor.Actor.Slot < 3 && !actor.RemovedFromParty).Sum(actor => ResidentEquipment(actor.Actor.Slot).Passives.GilBonusUnits);
         return Ff7DebugVictory.ApplyGilBonus(reward with { CapturedCardEnemyIds = CapturedCardEnemyIds(), DroppedMonsterCards = DropMonsterCards() }, gilBonus);
     }
 

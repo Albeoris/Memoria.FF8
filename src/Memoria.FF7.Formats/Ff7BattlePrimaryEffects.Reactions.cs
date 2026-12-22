@@ -1,14 +1,56 @@
+using System.Collections.Immutable;
 using System.Numerics;
 
 namespace Memoria.FF7.Formats;
 
 public sealed record Ff7BattlePrimaryTargetReaction(ushort RemainingTargets, byte Delay) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryIndexedReaction(ImmutableArray<byte> Targets, byte Delay, byte Interval) : Ff7BattlePrimaryCallback
+{
+    public void Validate()
+    {
+        if (Interval == 0 || Targets.IsDefaultOrEmpty || Targets.Length > 78 || Age < 0 || Age > Delay + (Targets.Length - 1) * Interval)
+        {
+            throw new InvalidDataException("Invalid FFVII indexed impact schedule.");
+        }
+        foreach (byte target in Targets)
+        {
+            if (target is 3 or >= 10)
+            {
+                throw new InvalidDataException("Invalid FFVII indexed impact actor.");
+            }
+        }
+    }
+}
 
 public static partial class Ff7BattlePrimaryEffects
 {
     public static Ff7BattlePrimaryState ScheduleTargetReactions(Ff7BattlePrimaryState state, ushort targets, byte delay, int owner = 0)
     {
         return ImportTargetReaction(state, new(targets, delay) { Owner = owner });
+    }
+
+    public static Ff7BattlePrimaryState ScheduleIndexedReactions(Ff7BattlePrimaryState state, ImmutableArray<byte> targets, byte delay, byte interval)
+    {
+        Ff7BattlePrimaryIndexedReaction callback = new(targets, delay, interval);
+        callback.Validate();
+        PrimaryPass pass = new(state, null);
+        pass.Allocate(callback);
+        return pass.Finish(state.Tick, preserveReceipts: true);
+    }
+
+    private static Ff7BattlePrimaryCallback? ExecuteIndexedReaction(Ff7BattlePrimaryIndexedReaction callback, PrimaryPass pass)
+    {
+        int elapsed = callback.Age - callback.Delay;
+        if (elapsed >= 0 && elapsed % callback.Interval == 0)
+        {
+            int row = elapsed / callback.Interval;
+            pass.TargetReactions.Add(new(callback.Targets[row], false) { Row = checked((byte)row) });
+            if (row + 1 == callback.Targets.Length)
+            {
+                return null;
+            }
+        }
+        return callback with { Age = callback.Age + 1 };
     }
 
     public static Ff7BattlePrimaryState ImportTargetReaction(Ff7BattlePrimaryState state, Ff7BattlePrimaryTargetReaction callback)

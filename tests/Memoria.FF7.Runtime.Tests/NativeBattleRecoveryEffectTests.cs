@@ -123,6 +123,7 @@ internal static class NativeBattleRecoveryEffectTests
         int contact = Ff7BattleCureEffect.ImpactFrame(kind);
         List<ushort> sounds = [];
         bool started = false;
+        bool casting = false;
         bool restored = false;
         bool released = false;
         for (int tick = 0; tick < 800; tick++)
@@ -130,6 +131,7 @@ internal static class NativeBattleRecoveryEffectTests
             battle.Advance(waitForCommand: true);
             sounds.AddRange(battle.DrainSoundRequests().Select(request => request.Sound));
             started |= battle.Action?.Command.CommandId == (byte)command;
+            casting |= battle.SecondaryEffects?.LimitPreparations.Count > 0;
             if (battle.Action?.Cure is { } effect)
             {
                 Check(effect.Kind == kind, $"Unexpected particle type for {command} {argument}.");
@@ -157,6 +159,7 @@ internal static class NativeBattleRecoveryEffectTests
             }
         }
         Check(restored && released && battle.Action is null && sounds.Count(id => id == sound) == 1, $"{command} {argument} must play sound {sound} once and complete its particle impact. Restored={restored}, released={released}, sounds={string.Join(",", sounds)}.");
+        Check(command != Ff7BattleCommand.Magic || casting && sounds.Count(id => id == 13) == 1, "Magic must schedule one casting sound and the native preparation mesh.");
         return battle;
     }
 

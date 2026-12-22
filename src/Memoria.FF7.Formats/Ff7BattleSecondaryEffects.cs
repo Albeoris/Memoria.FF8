@@ -20,6 +20,8 @@ namespace Memoria.FF7.Formats;
 [JsonDerivedType(typeof(Ff7BattleLimitPreparationEntry), "LimitPreparationEntry")]
 [JsonDerivedType(typeof(Ff7BattleLimitPreparationEmitter), "LimitPreparationEmitter")]
 [JsonDerivedType(typeof(Ff7BattleLimitPreparationMesh), "LimitPreparationMesh")]
+[JsonDerivedType(typeof(Ff7BattleSummonSparkEmitter), "SummonSparkEmitter")]
+[JsonDerivedType(typeof(Ff7BattleSummonSpark), "SummonSpark")]
 [JsonDerivedType(typeof(Ff7BattleWaveSpark), "WaveSpark")]
 [JsonDerivedType(typeof(Ff7BattleElectromagFragment), "ElectromagFragment")]
 [JsonDerivedType(typeof(Ff7BattleElectromagSpinningFragment), "ElectromagSpinningFragment")]
@@ -61,7 +63,8 @@ public enum Ff7BattleSecondaryDrawKind
     WaveSpark,
     TailLaser,
     Electromag,
-    Trail
+    Trail,
+    SummonSpark
 }
 public sealed record Ff7BattleSecondaryDraw(Ff7BattleSecondaryDrawKind Kind, int Index);
 
@@ -79,17 +82,45 @@ public sealed record Ff7BattleSecondaryState
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte? ScreenFadeOpacity { get; init; }
     public IReadOnlyList<Ff7BattleLimitPreparationDraw> LimitPreparations { get; init; } = [];
+    public IReadOnlyList<Ff7BattleSummonSpark> SummonSparks { get; init; } = [];
     public IReadOnlyList<Ff7BattleWaveSparkDraw> WaveSparks { get; init; } = [];
     public IReadOnlyList<Ff7BattleTailLaserSprite> TailLaserDraws { get; init; } = [];
     public IReadOnlyList<Ff7BattleElectromagSpriteDraw> ElectromagSprites { get; init; } = [];
     public IReadOnlyList<Ff7BattleTrailDraw> Trails { get; init; } = [];
     public IReadOnlyList<Ff7BattleSecondaryDraw> DrawOrder { get; init; } = [];
     [JsonIgnore]
-    public bool HasCallbacks => Slots.Any(slot => slot is not null);
+    public bool HasCallbacks
+    {
+        get
+        {
+            for (int i = 0; i < Slots.Count; i++)
+            {
+                if (Slots[i] is not null)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    public bool IsIdle => Slots.Count == Ff7BattleSecondaryEffects.Capacity && DrawOrder.Count == 0 && SoundIds.Count == 0 && ActorWrites.Count == 0 && !HasCallbacks;
 }
 
 public static partial class Ff7BattleSecondaryEffects
 {
+    private struct OutputBuffer<T>
+    {
+        private List<T>? items;
+        public readonly int Count => items?.Count ?? 0;
+        public readonly IReadOnlyList<T> Values => items is null ? [] : items;
+
+        public void Add(T value)
+        {
+            (items ??= []).Add(value);
+        }
+    }
+
     public static Ff7BattleSecondaryState ScheduleCallback(Ff7BattleSecondaryState state, Ff7BattleSecondaryCallback callback)
     {
         ArgumentNullException.ThrowIfNull(callback);
@@ -153,28 +184,37 @@ public static partial class Ff7BattleSecondaryEffects
         ArgumentNullException.ThrowIfNull(actorPoint);
         ArgumentNullException.ThrowIfNull(actorRotation);
         ArgumentNullException.ThrowIfNull(nextCrt);
+        ArgumentNullException.ThrowIfNull(state);
+        return state.IsIdle ? state : AdvanceCallbacks(state, actorPoint, actorRotation, nextCrt, actorHitmark, actorUv);
+    }
+
+    private static Ff7BattleSecondaryState AdvanceCallbacks(Ff7BattleSecondaryState state, Func<int, int, Vector3, Vector3> actorPoint, Func<int, BattleRotationWords> actorRotation, Func<int> nextCrt, Func<int, (Vector3 Position, int CollisionRadius)>? actorHitmark, Func<Ff7BattleActorUvAnimationCallback, (byte Generation, ReadOnlyMemory<byte> Allocation, int Offset)>? actorUv)
+    {
         Ff7BattleSecondaryCallback?[] slots = CopySlots(state);
-        List<Ff7BattleGunMuzzle> muzzles = [];
-        List<Ff7BattleGunCasing> casings = [];
-        List<Ff7BattleGunSpark> sparks = [];
-        List<Ff7BattleGunDust> dust = [];
-        List<Ff7BattleHitmarkState> hitmarks = [];
-        List<ushort> sounds = [];
-        List<Ff7BattleSecondaryDraw> drawOrder = [];
-        List<Ff7BattleActorModelWrite> actorWrites = [];
-        List<Ff7BattleActorScreenPulse> screenPulses = [];
+        OutputBuffer<Ff7BattleGunMuzzle> muzzles = default;
+        OutputBuffer<Ff7BattleGunCasing> casings = default;
+        OutputBuffer<Ff7BattleGunSpark> sparks = default;
+        OutputBuffer<Ff7BattleGunDust> dust = default;
+        OutputBuffer<Ff7BattleHitmarkState> hitmarks = default;
+        OutputBuffer<ushort> sounds = default;
+        OutputBuffer<Ff7BattleSecondaryDraw> drawOrder = default;
+        OutputBuffer<Ff7BattleActorModelWrite> actorWrites = default;
+        OutputBuffer<Ff7BattleActorScreenPulse> screenPulses = default;
         byte? screenFadeOpacity = state.ScreenFadeOpacity;
-        List<Ff7BattleLimitPreparationDraw> limitPreparations = [];
-        List<Ff7BattleWaveSparkDraw> waveSparks = [];
-        List<Ff7BattleTailLaserSprite> tailLaserDraws = [];
-        List<Ff7BattleElectromagSpriteDraw> electromagSprites = [];
-        List<Ff7BattleTrailDraw> trails = [];
+        OutputBuffer<Ff7BattleLimitPreparationDraw> limitPreparations = default;
+        OutputBuffer<Ff7BattleWaveSparkDraw> waveSparks = default;
+        OutputBuffer<Ff7BattleTailLaserSprite> tailLaserDraws = default;
+        OutputBuffer<Ff7BattleElectromagSpriteDraw> electromagSprites = default;
+        OutputBuffer<Ff7BattleTrailDraw> trails = default;
+        OutputBuffer<Ff7BattleSummonSpark> summonSparks = default;
         for (int cursor = 0; cursor < Capacity; cursor++)
         {
+            if (slots[cursor] is null)
+            {
+                continue;
+            }
             switch (slots[cursor])
             {
-                case null:
-                    continue;
                 case Ff7BattleActorUvAnimationCallback uv:
                     var uvSource = actorUv?.Invoke(uv) ?? throw new NotSupportedException("FFVII actor UV animation requires its original allocation and current actor generation.");
                     BattleActorUvAnimationUpdate uvUpdate = BattleActorUvAnimation.Advance(uv.State, uvSource.Generation, uvSource.Allocation, uvSource.Offset);
@@ -238,15 +278,35 @@ public static partial class Ff7BattleSecondaryEffects
                     slots[cursor] = ExecuteWaveSpark(waveSpark, EmitWaveSpark);
                     break;
                 case Ff7BattleLimitPreparationEntry preparationEntry:
-                    sounds.Add(0x24);
-                    Allocate(new Ff7BattleLimitPreparationEmitter(Ff7BattleBraverPoint.At(actorPoint(preparationEntry.Actor, preparationEntry.Bone, Vector3.Zero))));
+                    sounds.Add(CastingSound(preparationEntry.Kind));
+                    Ff7BattleBraverPoint source = Ff7BattleBraverPoint.At(actorPoint(preparationEntry.Actor, preparationEntry.Bone, Vector3.Zero));
+                    Allocate(new Ff7BattleLimitPreparationEmitter(source, preparationEntry.Kind));
+                    if (preparationEntry.Kind == Ff7BattleCastingKind.Summon)
+                    {
+                        Allocate(new Ff7BattleSummonSparkEmitter(source));
+                    }
                     slots[cursor] = null;
                     break;
                 case Ff7BattleLimitPreparationEmitter preparationEmitter:
-                    slots[cursor] = ExecuteLimitPreparation(preparationEmitter, Allocate, EmitPreparation);
+                    if ((preparationEmitter.Age & 3) == 0)
+                    {
+                        Allocate(new Ff7BattleLimitPreparationMesh(preparationEmitter.Position, preparationEmitter.Kind));
+                    }
+                    slots[cursor] = preparationEmitter.Age == 12 ? null : preparationEmitter with { Age = preparationEmitter.Age + 1 };
                     break;
                 case Ff7BattleLimitPreparationMesh preparationMesh:
-                    slots[cursor] = ExecuteLimitPreparation(preparationMesh, Allocate, EmitPreparation);
+                    drawOrder.Add(new(Ff7BattleSecondaryDrawKind.LimitPreparation, limitPreparations.Count));
+                    limitPreparations.Add(new(preparationMesh.Position, preparationMesh.Age, preparationMesh.Kind));
+                    slots[cursor] = preparationMesh.Age == 15 ? null : preparationMesh with { Age = preparationMesh.Age + 1 };
+                    break;
+                case Ff7BattleSummonSparkEmitter sparkEmitter:
+                    Allocate(CreateSummonSpark(sparkEmitter, nextCrt()));
+                    slots[cursor] = sparkEmitter.Age == 22 ? null : sparkEmitter with { Age = sparkEmitter.Age + 1 };
+                    break;
+                case Ff7BattleSummonSpark summonSpark:
+                    drawOrder.Add(new(Ff7BattleSecondaryDrawKind.SummonSpark, summonSparks.Count));
+                    summonSparks.Add(summonSpark);
+                    slots[cursor] = summonSpark.Age == 7 ? null : summonSpark with { Age = summonSpark.Age + 1 };
                     break;
                 case Ff7BattleTrailEmitter trail:
                     slots[cursor] = AdvanceTrail(slots, cursor, trail, actorPoint);
@@ -380,15 +440,9 @@ public static partial class Ff7BattleSecondaryEffects
                 waveSparks.Add(draw);
             }
 
-            void EmitPreparation(Ff7BattleLimitPreparationDraw draw)
-            {
-                drawOrder.Add(new(Ff7BattleSecondaryDrawKind.LimitPreparation, limitPreparations.Count));
-                limitPreparations.Add(draw);
-            }
-
             void Allocate(Ff7BattleSecondaryCallback callback) => Insert(slots, cursor, callback);
         }
-        return new() { Slots = slots, Muzzles = muzzles, Casings = casings, Sparks = sparks, Dust = dust, Hitmarks = hitmarks, SoundIds = sounds, ActorWrites = actorWrites, ScreenPulses = screenPulses, ScreenFadeOpacity = screenFadeOpacity, LimitPreparations = limitPreparations, WaveSparks = waveSparks, TailLaserDraws = tailLaserDraws, ElectromagSprites = electromagSprites, Trails = trails, DrawOrder = drawOrder };
+        return state with { Slots = slots, Muzzles = muzzles.Values, Casings = casings.Values, Sparks = sparks.Values, Dust = dust.Values, Hitmarks = hitmarks.Values, SoundIds = sounds.Values, ActorWrites = actorWrites.Values, ScreenPulses = screenPulses.Values, ScreenFadeOpacity = screenFadeOpacity, LimitPreparations = limitPreparations.Values, WaveSparks = waveSparks.Values, TailLaserDraws = tailLaserDraws.Values, ElectromagSprites = electromagSprites.Values, Trails = trails.Values, SummonSparks = summonSparks.Values, DrawOrder = drawOrder.Values };
 
         void EmitWhitePulse() => EmitScreenPulse(new(250, 250, 250));
 

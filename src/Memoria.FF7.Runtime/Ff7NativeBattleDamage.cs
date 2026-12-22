@@ -152,7 +152,6 @@ public static class Ff7NativeBattleDamage
     private const uint MagicBarrier = 0x20000;
     private const uint Berserk = 0x800000;
     private const uint Darkness = 0x4000000;
-    private const uint LuckyGirl = 0x40000000;
     private const uint GuaranteedPhysicalHit = 0x02404445;
     private const uint GuaranteedStatusMagicHit = 0x02004445;
 
@@ -559,7 +558,7 @@ public static class Ff7NativeBattleDamage
         {
             criticalRate += attacker.CriticalBonus;
         }
-        return RollPercent(random) <= ((attacker.Statuses & LuckyGirl) != 0 ? 255 : criticalRate);
+        return RollPercent(random) <= ((attacker.Statuses & Ff7NativeBattleStatuses.LuckyGirl) != 0 ? 255 : criticalRate);
     }
 
     private static bool MagicHit(Ff7BattleDamageActor attacker, Ff7BattleDamageActor target, Ff7BattleDamageAction action, int accuracy, Ff7BattleRng random)

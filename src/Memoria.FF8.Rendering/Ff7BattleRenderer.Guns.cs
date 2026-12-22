@@ -34,6 +34,9 @@ public sealed partial class Ff7BattleRenderer
                 case Ff7BattleSecondaryDrawKind.LimitPreparation:
                     DrawLimitPreparation(renderer, state.LimitPreparations[draw.Index], view);
                     break;
+                case Ff7BattleSecondaryDrawKind.SummonSpark:
+                    DrawSummonSpark(renderer, state.SummonSparks[draw.Index], view);
+                    break;
                 case Ff7BattleSecondaryDrawKind.ScreenPulse:
                     Ff7BattleActorScreenPulse pulse = state.ScreenPulses[draw.Index];
                     DrawScreenPulse(renderer, pulse.Red, pulse.Green, pulse.Blue, view, pulse.Opacity);

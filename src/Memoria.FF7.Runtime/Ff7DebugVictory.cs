@@ -16,7 +16,7 @@ public static class Ff7DebugVictory
         return Project(progress, formation, kernel, fieldGeneration, requestId, random, dormantGuestStoryCharacter: dormantGuestStoryCharacter, guestStoryCharacters: guestStoryCharacters).Progress;
     }
 
-    internal static Ff7VictoryProjection Project(Ff7Progress progress, SceneFormation formation, IReadOnlyList<KernelSection> kernel, long fieldGeneration, long requestId, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, int? dormantGuestStoryCharacter = null, IReadOnlyCollection<int>? guestStoryCharacters = null, bool suppressRewards = false, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, int? maximumCharacterLevel = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null, Func<int, bool>? activePetrified = null, short[]? capturedCardEnemyIds = null, Ff7MonsterCardReward[]? droppedMonsterCards = null, Func<SceneEnemyInstance, byte>? ff8AbilityPoints = null)
+    internal static Ff7VictoryProjection Project(Ff7Progress progress, SceneFormation formation, IReadOnlyList<KernelSection> kernel, long fieldGeneration, long requestId, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, int? dormantGuestStoryCharacter = null, IReadOnlyCollection<int>? guestStoryCharacters = null, bool suppressRewards = false, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, int? maximumCharacterLevel = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null, Func<int, bool>? activePetrified = null, short[]? capturedCardEnemyIds = null, Ff7MonsterCardReward[]? droppedMonsterCards = null, Func<SceneEnemyInstance, byte>? ff8AbilityPoints = null, int removedCharacterMask = 0)
     {
         ArgumentNullException.ThrowIfNull(progress);
         ArgumentNullException.ThrowIfNull(formation);
@@ -45,7 +45,7 @@ public static class Ff7DebugVictory
         Dictionary<int, Ff7EquipmentPassives> activePassives = [];
         foreach (int id in progress.Party)
         {
-            if (id == dormantGuestStoryCharacter || guestStoryCharacters?.Contains(id) == true || Ff7NativeCharacterIdentity.ActiveRecord(progress, id) is not { } resident)
+            if ((removedCharacterMask & (1 << id)) != 0 || id == dormantGuestStoryCharacter || guestStoryCharacters?.Contains(id) == true || Ff7NativeCharacterIdentity.ActiveRecord(progress, id) is not { } resident)
             {
                 continue;
             }
@@ -57,7 +57,8 @@ public static class Ff7DebugVictory
         Dictionary<int, Ff7CharacterState> changed = [];
         List<Ff7VictoryCharacterGrowth> characterGrowth = [];
         List<Ff7VictoryMateriaGrowth> materiaGrowth = [];
-        IEnumerable<int> ordered = progress.Party.Where(id => id != 255).Concat(progress.Characters.Where(character => !progress.Party.Contains(character.Id) && (progress.AvailableCharacters & 1 << character.Id) != 0).Select(character => character.Id));
+        bool IsActive(int id) => progress.Party.Contains(id) && (removedCharacterMask & (1 << id)) == 0;
+        IEnumerable<int> ordered = progress.Party.Where(id => id != 255 && IsActive(id)).Concat(progress.Characters.Where(character => !IsActive(character.Id) && (progress.AvailableCharacters & 1 << character.Id) != 0).Select(character => character.Id));
         foreach (int id in ordered)
         {
             if (id == dormantGuestStoryCharacter || guestStoryCharacters?.Contains(id) == true)
@@ -65,7 +66,7 @@ public static class Ff7DebugVictory
                 continue;
             }
             Ff7CharacterState character = progress.Characters.Single(character => character.Id == id);
-            bool active = progress.Party.Contains(id);
+            bool active = IsActive(id);
             if (active && (character.HitPoints == 0 || activePetrified?.Invoke(id) == true))
             {
                 continue;

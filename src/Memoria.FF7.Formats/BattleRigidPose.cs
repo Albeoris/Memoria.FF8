@@ -14,17 +14,44 @@ public static class BattleRigidPose
     public static Vector3 BonePoint(BattleModelData model, BattleClipFrame frame, Vector3 actorPosition, float facingRadians, int bone, Vector3 localPoint, BattleActorPoseTransform? extra = null)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)bone, (uint)model.Bones.Count);
-        Span<Matrix4x4> transforms = stackalloc Matrix4x4[model.Bones.Count];
-        Matrix4x4 world = Matrix4x4.CreateScale(extra?.Scale ?? 1) * Matrix4x4.CreateRotationY(facingRadians) * Matrix4x4.CreateTranslation(actorPosition);
+        Matrix4x4 world = WorldTransform(actorPosition, facingRadians, extra);
         if (bone == 0)
         {
             return Vector3.Transform(localPoint, FrameTransform(frame, extra) * world);
         }
+        Span<Matrix4x4> transforms = model.Bones.Count <= 64 ? stackalloc Matrix4x4[model.Bones.Count] : new Matrix4x4[model.Bones.Count];
         WriteTransforms(model, frame, world, transforms, extra);
         return Vector3.Transform(localPoint, transforms[bone - 1]);
     }
 
+    public static Matrix4x4 WorldTransform(Vector3 position, float facingRadians, BattleActorPoseTransform? extra)
+    {
+        return Matrix4x4.CreateScale(extra?.Scale ?? 1) * Matrix4x4.CreateRotationY(facingRadians) * Matrix4x4.CreateTranslation(position);
+    }
+
     public static void WriteTransforms(BattleModelData model, BattleClipFrame frame, Matrix4x4 world, Span<Matrix4x4> transforms, BattleActorPoseTransform? extra = null)
+    {
+        WriteBoneTransforms(model, frame, FrameTransform(frame, extra) * world, transforms, extra);
+    }
+
+    public static Matrix4x4 WriteTransforms(BattleModelData model, BattleClipFrame frame, Matrix4x4 world, Span<Matrix4x4> transforms, BattleActorPoseTransform? extra, BattleClipFrame? previous, float fraction)
+    {
+        Matrix4x4 root = FrameTransform(frame, extra, previous, fraction) * world;
+        WriteBoneTransforms(model, frame, root, transforms, extra, previous, fraction);
+        return root;
+    }
+
+    public static void WriteJointTransforms(BattleModelData model, BattleClipFrame frame, Matrix4x4 world, Span<Matrix4x4> joints, BattleActorPoseTransform? extra)
+    {
+        if (joints.Length != model.Bones.Count + 1)
+        {
+            throw new ArgumentException("The joint buffer must include the root and all bones.", nameof(joints));
+        }
+        joints[0] = FrameTransform(frame, extra) * world;
+        WriteBoneTransforms(model, frame, joints[0], joints[1..], extra);
+    }
+
+    private static void WriteBoneTransforms(BattleModelData model, BattleClipFrame frame, Matrix4x4 root, Span<Matrix4x4> transforms, BattleActorPoseTransform? extra, BattleClipFrame? previous = null, float fraction = 1)
     {
         IReadOnlyList<BattleBone> bones = model.Bones;
         bool rootOnly = frame.Rotations.Count == 1;
@@ -33,13 +60,13 @@ public static class BattleRigidPose
             throw new InvalidDataException("FFVII battle clip has a different joint count from its skeleton.");
         }
 
-        Matrix4x4 root = FrameTransform(frame, extra) * world;
         for (int index = 0; index < bones.Count; index++)
         {
             int parent = bones[index].Parent;
             Matrix4x4 attachment = parent < 0 ? root : Matrix4x4.CreateTranslation(extra?.X ?? 0, extra?.Y ?? 0, bones[parent].Length + (extra?.Z ?? 0)) * transforms[parent];
             BattleRotationWords local = rootOnly ? default : frame.Rotations[index + 1];
-            transforms[index] = Rotation(local, extra) * attachment;
+            Matrix4x4 rotation = rootOnly || previous is null ? Rotation(local, extra) : BlendRotation(previous.Rotations[index + 1], local, fraction, extra);
+            transforms[index] = rotation * attachment;
         }
     }
 
@@ -52,6 +79,40 @@ public static class BattleRigidPose
     public static Matrix4x4 FrameTransform(BattleClipFrame frame, BattleActorPoseTransform? extra = null)
     {
         return Rotation(frame.Rotations[0], extra) * Matrix4x4.CreateTranslation(frame.X + (extra?.X ?? 0), frame.Y + (extra?.Y ?? 0), frame.Z + (extra?.Z ?? 0));
+    }
+
+    public static Matrix4x4 FrameTransform(BattleClipFrame frame, BattleActorPoseTransform? extra, BattleClipFrame? previous, float fraction)
+    {
+        if (previous is null)
+        {
+            return FrameTransform(frame, extra);
+        }
+        if (frame.Rotations.Count != previous.Rotations.Count || !float.IsFinite(fraction) || fraction is < 0 or > 1)
+        {
+            throw new InvalidDataException("A battle pose blend requires matching joints and a finite fraction between zero and one.");
+        }
+        if (fraction is 0 or 1)
+        {
+            return FrameTransform(fraction == 0 ? previous : frame, extra);
+        }
+        Vector3 position = Vector3.Lerp(new(previous.X, previous.Y, previous.Z), new(frame.X, frame.Y, frame.Z), fraction);
+        Matrix4x4 rotation = BlendRotation(previous.Rotations[0], frame.Rotations[0], fraction, extra);
+        return rotation * Matrix4x4.CreateTranslation(position.X + (extra?.X ?? 0), position.Y + (extra?.Y ?? 0), position.Z + (extra?.Z ?? 0));
+    }
+
+    private static Matrix4x4 BlendRotation(BattleRotationWords previous, BattleRotationWords current, float fraction, BattleActorPoseTransform? extra)
+    {
+        if (previous == current || fraction == 1)
+        {
+            return Rotation(current, extra);
+        }
+        if (fraction == 0)
+        {
+            return Rotation(previous, extra);
+        }
+        Quaternion from = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(Rotation(previous, extra)));
+        Quaternion to = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(Rotation(current, extra)));
+        return Matrix4x4.CreateFromQuaternion(Quaternion.Slerp(from, to, fraction));
     }
 
     public static Matrix4x4 Rotation(BattleRotationWords words, BattleActorPoseTransform? extra = null)

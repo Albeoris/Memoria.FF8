@@ -6,6 +6,10 @@ public sealed partial class Ff7BattleSession
     {
         uint current = actor.Actor.Statuses;
         bool dead = (current & Ff7NativeBattleActionResolver.Death) != 0;
+        if ((dead || actor.RemovedFromParty) && actor.VincentForm is { } form)
+        {
+            actor = form.Restore(actor);
+        }
         if (previous.Actor.Statuses == current && !dead && (actor.ReflectionCount is null || (current & Ff7NativeBattleStatuses.Reflect) != 0))
         {
             return actor;
@@ -68,7 +72,7 @@ public sealed partial class Ff7BattleSession
 
     private Ff7BattleTargetMasks CompelledTargetMasks()
     {
-        Ff7BattleAiMasks masks = Ff7BattleAiCallbacks.ProjectMasks(state.Actors.Select(actor => actor.Actor).ToArray(), NativeImprisonedType);
+        Ff7BattleAiMasks masks = Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType);
         return new(masks.TurnEligible, masks.Targetable, masks.KnockedOut, masks.Targetable, Mask(state.Actors.Where(actor => FacingGroup(actor.Actor) == 0)), Mask(state.Actors.Where(actor => FacingGroup(actor.Actor) == 2)));
     }
 }

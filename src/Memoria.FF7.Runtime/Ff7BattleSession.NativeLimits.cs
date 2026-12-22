@@ -6,12 +6,24 @@ public sealed partial class Ff7BattleSession
 {
     private bool CanUseLimit(Ff7BattleActorState actor, ushort attack)
     {
+        if (attack == 0xAC)
+        {
+            return CanUseCaitSlots(actor);
+        }
         int index = attack - 0x80;
-        if ((uint)index >= limits.Count || animations is not null && !animations.HasLimitAnimation(attack, actor.Identity))
+        if ((uint)index >= limits.Count)
         {
             return false;
         }
         Ff7BattleAttack record = limits[index];
+        if (record.AdditionalEffect == 0x03)
+        {
+            return actor.Identity == 7 && actor.VincentForm is null && attack is >= 0xAD and <= 0xB0 && record.AdditionalEffectModifier < 4;
+        }
+        if (animations is not null && !animations.HasLimitAnimation(attack, actor.Identity))
+        {
+            return false;
+        }
         return record.AdditionalEffect switch
         {
             0x13 => CanUseTifaReels(actor, attack),
@@ -19,6 +31,11 @@ public sealed partial class Ff7BattleSession
             0x18 or 0x1A => Ff7NativeBattleActionResolver.SupportsResidentAttack(ReadKernelAttack(record.AdditionalEffectModifier)),
             _ => Ff7NativeBattleActionResolver.SupportsResidentAttack(record)
         };
+    }
+
+    private static ushort? LimitOverlay(Ff7BattleQueuedCommand command)
+    {
+        return command is { CommandId: (byte)Ff7BattleCommand.Limit, Argument: >= 0x80 and < 0xAC } ? command.Argument : null;
     }
 
     private static bool IsTifaStrike(Ff7BattleQueuedCommand command)

@@ -8,6 +8,10 @@ public sealed record Ff7BattleSummonModelDraw(bool FatChocobo, int Clip, int Fra
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ModelBank { get; init; }
 
+    public int Pitch { get; init; }
+    public int Scale { get; init; } = 4096;
+    public int Transparency { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public string ArchivePrefix => ModelBank ?? Ff7BattleSummonModel.ChocoMogBank(FatChocobo);
 }

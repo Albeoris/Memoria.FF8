@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using Memoria.FF7.Events;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
@@ -13,6 +14,9 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class Ff7BattleTransitionTests
 {
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "animations")]
+    private static extern ref readonly Ff7BattleAnimationResources? Animations(Ff7BattleSession battle);
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -38,6 +42,8 @@ public sealed class Ff7BattleTransitionTests
         int heldFrames = 0;
         long sourceTick = -1;
         long initialBattleTick = -1;
+        WeakReference? releasedBattle = null;
+        WeakReference? releasedAnimations = null;
         bool encounterRequested = false;
         bool exitDarkened = false;
         bool resultFadeDarkened = false;
@@ -75,6 +81,8 @@ public sealed class Ff7BattleTransitionTests
             }
             if (session.Battle is { } battle)
             {
+                releasedBattle ??= new WeakReference(battle);
+                releasedAnimations ??= new WeakReference(Assert.IsType<Ff7BattleAnimationResources>(Animations(battle)));
                 long tick = session.World?.PresentationTick ?? session.Host.Process.Tick;
                 if (initialBattleTick < 0)
                 {
@@ -130,6 +138,13 @@ public sealed class Ff7BattleTransitionTests
                 return;
             }
             Assert.True(returnedBlack);
+            Assert.NotNull(releasedBattle);
+            Assert.NotNull(releasedAnimations);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            Assert.False(releasedBattle.IsAlive, "The active scene still retains the previous battle after field or world return.");
+            Assert.False(releasedAnimations.IsAlive, "Decoded models and animation clips survived the return to exploration.");
             Assert.Equal(victory, resultFadeDarkened);
             Assert.Equal(victory, resultFadeBlack);
             Assert.Equal(saved.Ff7.Progress.BattleEscapes + (victory ? 0 : 1), session.Progress.BattleEscapes);

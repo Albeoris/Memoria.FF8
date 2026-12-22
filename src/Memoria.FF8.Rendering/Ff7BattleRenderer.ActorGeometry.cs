@@ -135,14 +135,18 @@ public sealed partial class Ff7BattleRenderer
         {
             world *= presentation;
         }
-        BattleClipFrame frame = Frame(resource.GetClip(actor.ClipIndex, false, actor.Limit), actor.ClipFrame);
-        Span<Matrix4x4> transforms = stackalloc Matrix4x4[resource.Data.Bones.Count];
-        BattleRigidPose.WriteTransforms(resource.Data, frame, world, transforms, actor.ModelModifiers?.PoseTransform);
+        IReadOnlyList<BattleClipFrame> clip = resource.GetClip(actor.ClipIndex, false, actor.Limit);
+        BattleClipFrame frame = Frame(clip, actor.ClipFrame);
+        BattleClipFrame? previous = actor.PoseBlend is { } blend ? Frame(clip, blend.PreviousFrame) : null;
+        float fraction = actor.PoseBlend?.Fraction ?? 1;
+        int count = resource.Data.Bones.Count;
+        Span<Matrix4x4> transforms = count <= 64 ? stackalloc Matrix4x4[count] : new Matrix4x4[count];
+        Matrix4x4 root = BattleRigidPose.WriteTransforms(resource.Data, frame, world, transforms, actor.ModelModifiers?.PoseTransform, previous, fraction);
         captureBones?.Invoke(ImmutableArray.Create((ReadOnlySpan<Matrix4x4>)transforms));
         if (captureSkeleton is not null)
         {
             ImmutableArray<Vector3>.Builder points = ImmutableArray.CreateBuilder<Vector3>();
-            points.Add(Vector3.Transform(Vector3.Zero, BattleRigidPose.FrameTransform(frame, actor.ModelModifiers?.PoseTransform) * world));
+            points.Add(root.Translation);
             for (int bone = 0; bone < transforms.Length; bone++)
             {
                 points.Add(Vector3.Transform(Vector3.Zero, transforms[bone]));
@@ -159,12 +163,14 @@ public sealed partial class Ff7BattleRenderer
         }
         if (actor.WeaponIndex is int weaponIndex && resource.HasWeaponClip(actor.ClipIndex, actor.Limit))
         {
-            BattleClipFrame weaponFrame = Frame(resource.GetClip(actor.ClipIndex, true, actor.Limit), actor.ClipFrame);
+            IReadOnlyList<BattleClipFrame> weapon = resource.GetClip(actor.ClipIndex, true, actor.Limit);
+            BattleClipFrame weaponFrame = Frame(weapon, actor.ClipFrame);
+            BattleClipFrame? priorWeapon = actor.PoseBlend is { } weaponBlend ? Frame(weapon, weaponBlend.PreviousFrame) : null;
             if (weaponFrame.Rotations.Count != 1)
             {
                 throw new NotSupportedException($"FFVII battle model '{actor.ModelPrefix}' weapon requires a separate multi-joint skeleton.");
             }
-            visit(resource.GetWeapon(archive, actor.ModelPrefix, weaponIndex), resource.Textures, BattleRigidPose.FrameTransform(weaponFrame, actor.ModelModifiers?.PoseTransform) * world);
+            visit(resource.GetWeapon(archive, actor.ModelPrefix, weaponIndex), resource.Textures, BattleRigidPose.FrameTransform(weaponFrame, actor.ModelModifiers?.PoseTransform, priorWeapon, fraction) * world);
         }
     }
 }

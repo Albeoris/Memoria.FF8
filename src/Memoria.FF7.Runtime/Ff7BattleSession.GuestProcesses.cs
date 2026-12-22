@@ -77,14 +77,14 @@ public sealed partial class Ff7BattleSession
 
     private void AdvanceGuestProcesses()
     {
-        foreach (IFf7BattleGuestAttack guest in guestAttacks.OfType<IFf7BattleGuestAttack>())
+        foreach (IFf7BattleGuestAttack? guest in guestAttacks)
         {
             if (guest is not IFf7BattleGuestProcess process)
             {
                 continue;
             }
             bool held = process.ProcessActive;
-            if (Outcome != Ff7BattleOutcome.Fighting)
+            if (Outcome != Ff7BattleOutcome.Fighting || Actor(guest.ActorSlot).RemovedFromParty)
             {
                 process.CancelProcess();
                 continue;
@@ -97,7 +97,7 @@ public sealed partial class Ff7BattleSession
                 }
                 if (!process.ProcessCancelling)
                 {
-                    RemoveQueuedGuestProcessActions(guest.ActorSlot);
+                    state = state with { Queue = Ff7BattleCommandQueue.CancelActor(state.Queue, guest.ActorSlot, guestProcessOnly: true) };
                     CancelGuestMagicSequence(guest.ActorSlot);
                     process.RequestProcessCancellation();
                 }
@@ -140,24 +140,6 @@ public sealed partial class Ff7BattleSession
     }
 
     private bool IsGuestProcessCleanup(Ff7BattleQueuedCommand command) => command.GuestAttack && GetGuestAttack(command.ActorSlot) is IFf7BattleGuestProcess { ProcessCancelling: true } && GetGuestAttack(command.ActorSlot) is IFf7BattleGuestPresentationOnly presentation && presentation.IsPresentationOnly(command.GuestAbility);
-
-    private void RemoveQueuedGuestProcessActions(int slot)
-    {
-        bool Owned(Ff7BattleQueuedCommand command) => command.GuestAttack && command.ActorSlot == slot && !command.StatusCountdown;
-        Ff7BattleQueueEntry?[] slots = state.Queue.Slots.Select(entry => entry is not null && Owned(entry.Command) ? null : entry).ToArray();
-        Ff7BattleQueuedCommand?[] ready = new Ff7BattleQueuedCommand?[state.Queue.Ready.Length];
-        int write = state.Queue.ReadyRead;
-        for (int read = state.Queue.ReadyRead; read != state.Queue.ReadyWrite; read = (read + 1) % ready.Length)
-        {
-            Ff7BattleQueuedCommand command = state.Queue.Ready[read]!;
-            if (!Owned(command))
-            {
-                ready[write] = command;
-                write = (write + 1) % ready.Length;
-            }
-        }
-        state = state with { Queue = state.Queue with { Slots = slots, Ready = ready, ReadyWrite = write } };
-    }
 
     private bool CompleteGuestProcess(Ff7BattleQueuedCommand command)
     {

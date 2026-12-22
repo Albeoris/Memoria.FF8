@@ -263,11 +263,15 @@ public sealed partial class Ff7BattleSession
             : stats;
     }
 
-    private bool SupportsResidentCommandOnGuest(Ff7BattleCommand command, ushort argument)
+    private bool SupportsResidentCommandOnGuest(Ff7BattleCommand command, ushort argument, Ff7BattleAttack? resolved = null)
     {
         if (command == Ff7BattleCommand.Magic && argument < 0x36 || command == Ff7BattleCommand.EnemySkill && argument < 24 || command == Ff7BattleCommand.Limit && (uint)(argument - 0x80) < limits.Count)
         {
             Ff7BattleAttack record = command == Ff7BattleCommand.Limit ? limits[argument - 0x80] : ReadKernelAttack(command == Ff7BattleCommand.EnemySkill ? 0x48 + argument : argument);
+            if (record.AdditionalEffect == 0x0F && resolved is not null)
+            {
+                record = resolved;
+            }
             // Repeat attacks consume the raw effect marker before applying ordinary damage contacts.
             bool ordinaryContacts = SupportsGuestIncomingRecord(record) || record is { AdditionalEffect: 0, AdditionalEffectModifier: > 0 };
             return ordinaryContacts && Ff7NativeBattleActionResolver.SupportsResidentAttack(record) && (Ff7NativeBattleStatuses.ReadRecordMask(record) & ~Ff7GuestBattleStatuses.SupportedBattleStatuses) == 0;
@@ -281,7 +285,7 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        bool residentCommand = command.ActorSlot < 3 && SupportsResidentCommandOnGuest((Ff7BattleCommand)command.CommandId, command.Argument);
+        bool residentCommand = command.ActorSlot < 3 && SupportsResidentCommandOnGuest((Ff7BattleCommand)command.CommandId, command.Argument, record);
         bool enemy = command.ActorSlot >= 4 && (command.CommandId is 0x20 or 2 or (byte)Ff7BattleCommand.EnemySkill) || command.CommandId == 0x23;
         bool countdown = command.StatusCountdown && command.ActorSlot == targetSlot;
         bool nativePhysical = command.ActorSlot is >= 0 and < 3 && command.CommandId == (byte)Ff7BattleCommand.Attack && !command.GuestAttack && record is null;
@@ -292,7 +296,7 @@ public sealed partial class Ff7BattleSession
     }
 
     private static bool SupportsGuestIncomingRecord(Ff7BattleAttack? record)
-        => record is null or { AdditionalEffect: byte.MaxValue or 0x06 or 0x07 or 0x09 or 0x15 or 0x16 or 0x17 or 0x19 or 0x1C };
+        => record is null or { AdditionalEffect: byte.MaxValue or 0x06 or 0x07 or 0x09 or 0x11 or 0x12 or 0x15 or 0x16 or 0x17 or 0x19 or 0x1C };
 
     internal static void ValidateGuestVitalsSnapshot(Ff7BattleSnapshot snapshot)
     {
@@ -352,7 +356,10 @@ public sealed partial class Ff7BattleSession
         Ff7BattleActorState actor = snapshot.Actors.SingleOrDefault(candidate => candidate.Actor.Slot == binding.HostSlot && candidate.Identity == binding.StoryCharacter)
             ?? throw new InvalidDataException("Saved guest vitals do not identify the occupied story slot.");
         Ff7BattleAiActor native = actor.Actor;
-        if (native.HitPoints > projection.MaximumHp || native.MaxHitPoints != projection.MaximumHp || native.Defense != projection.Defense || native.MagicDefense != projection.MagicDefense || native.MagicPoints != 0 || native.MaxMagicPoints != 0 || (native.Statuses & ~Ff7GuestBattleStatuses.SupportedBattleStatuses) != 0 || (native.HitPoints == 0) != ((native.Statuses & 1) != 0) || actor.LimitGauge != 0 || actor.AllUses is not null)
+        bool invalidStatuses = actor.RemovedFromParty
+            ? native.Statuses != 0
+            : (native.Statuses & ~Ff7GuestBattleStatuses.SupportedBattleStatuses) != 0 || (native.HitPoints == 0) != ((native.Statuses & 1) != 0);
+        if (native.HitPoints > projection.MaximumHp || native.MaxHitPoints != projection.MaximumHp || native.Defense != projection.Defense || native.MagicDefense != projection.MagicDefense || native.MagicPoints != 0 || native.MaxMagicPoints != 0 || invalidStatuses || actor.LimitGauge != 0 || actor.AllUses is not null)
         {
             throw new InvalidDataException("Saved guest vitals contain an unsupported host projection.");
         }

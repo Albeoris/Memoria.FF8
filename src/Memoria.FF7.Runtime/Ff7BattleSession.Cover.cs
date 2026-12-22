@@ -31,7 +31,7 @@ public sealed partial class Ff7BattleSession
                 continue;
             }
             Ff7BattleActorState resident = Actor(slot);
-            if (IsAlive(resident) && FacingGroup(resident.Actor) == group)
+            if (resident.VincentForm is null && IsAlive(resident) && FacingGroup(resident.Actor) == group)
             {
                 candidates[count++] = new(slot, chance, resident.Actor.Statuses);
             }

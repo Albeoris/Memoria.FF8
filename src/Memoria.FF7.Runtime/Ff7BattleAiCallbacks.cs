@@ -11,14 +11,38 @@ public static class Ff7BattleAiCallbacks
     public static Ff7BattleAiMasks ProjectMasks(IReadOnlyList<Ff7BattleAiActor> actors, ushort specialMode)
     {
         ArgumentNullException.ThrowIfNull(actors);
-        ushort allocated = 0;
-        ushort targetable = 0;
-        ushort active = 0;
-        ushort knockedOut = 0;
-        ushort excluded = 0;
-        uint knockoutStatuses = specialMode is 0 or 3 ? 0x80000001U : 1U;
-        foreach (Ff7BattleAiActor actor in actors)
+        MaskBuilder masks = new();
+        for (int index = 0; index < actors.Count; index++)
         {
+            masks.Add(actors[index], specialMode);
+        }
+        return masks.Build();
+    }
+
+    internal static Ff7BattleAiMasks ProjectActiveMasks(Ff7BattleActorState[] actors, ushort specialMode)
+    {
+        MaskBuilder masks = new();
+        foreach (Ff7BattleActorState member in actors)
+        {
+            if (!member.RemovedFromParty)
+            {
+                masks.Add(member.Actor, specialMode);
+            }
+        }
+        return masks.Build();
+    }
+
+    private struct MaskBuilder
+    {
+        private ushort allocated;
+        private ushort targetable;
+        private ushort active;
+        private ushort knockedOut;
+        private ushort excluded;
+
+        public void Add(Ff7BattleAiActor actor, ushort specialMode)
+        {
+            uint knockoutStatuses = specialMode is 0 or 3 ? 0x80000001U : 1U;
             ushort bit = SlotBit(actor.Slot);
             if ((allocated & bit) != 0)
             {
@@ -42,8 +66,12 @@ public static class Ff7BattleAiCallbacks
                 excluded |= bit;
             }
         }
-        ushort turnEligible = (ushort)(allocated & ((~knockedOut & 0x00F) | ((active | targetable) & 0x3F0)));
-        return new(allocated, targetable, active, knockedOut, excluded, turnEligible);
+
+        public readonly Ff7BattleAiMasks Build()
+        {
+            ushort turnEligible = (ushort)(allocated & ((~knockedOut & 0x00F) | ((active | targetable) & 0x3F0)));
+            return new(allocated, targetable, active, knockedOut, excluded, turnEligible);
+        }
     }
 
     /// <summary>Selects the callbacks for one physical recipient of a completed native attack.</summary>

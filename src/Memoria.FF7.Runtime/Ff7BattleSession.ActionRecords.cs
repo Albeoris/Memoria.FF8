@@ -53,6 +53,8 @@ public sealed partial class Ff7BattleSession
             (byte)Ff7BattleCommand.EnemySkill => ReadKernelAttack(0x48 + command.Argument),
             (byte)Ff7BattleCommand.Coin or (byte)Ff7BattleCommand.Throw => ReadNativeResourceAttack(command),
             (byte)Ff7BattleCommand.Item => ReadBattleItem(command.Argument) ?? (selection == AttackRecordSelection.Damage ? throw new InvalidDataException("FFVII action references a non-battle item.") : null),
+            (byte)Ff7BattleCommand.Limit when IsCaitSlots(command) && command.AttackId is >= 0x69 and <= 0x6F => ReadKernelAttack(command.AttackId.Value),
+            (byte)Ff7BattleCommand.Limit when command.Argument is >= 0x70 and <= 0x77 => ReadKernelAttack(command.Argument),
             (byte)Ff7BattleCommand.Limit => limits[command.Argument - 0x80],
             _ when UsesWeaponDamage(command.CommandId) || IsPlayerTheftCommand(command.CommandId) => null,
             _ when selection != AttackRecordSelection.Damage => null,

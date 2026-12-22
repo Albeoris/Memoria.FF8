@@ -21,7 +21,7 @@ public sealed partial class Ff7PcExecutableData
             lift[index] = BinaryPrimitives.ReadInt16LittleEndian(values.AsSpan(index * sizeof(short)));
         }
         Ff7BattleActorDeathResources death = new(BitConverter.ToSingle(image.ReadVirtual(0x7B7680, sizeof(float))), Array.AsReadOnly(lift));
-        return new(death, Array.AsReadOnly(image.ReadVirtual(0x7B76C0, 5)), new(ReadSummonCamera(image, 0x898738, 160), ReadSummonCamera(image, 0x8987D8, 160), ReadSummonCamera(image, 0x8981F0, 128), ReadSummonCamera(image, 0x898270, 128)))
+        return new(death, Array.AsReadOnly(image.ReadVirtual(0x7B76C0, 5)), ReadSummonCameras(image))
         {
             SummonModels = LoadSummonModels(installation),
             LimitAnimations = LoadBattleLimitAnimations(installation)

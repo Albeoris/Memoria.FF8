@@ -49,6 +49,7 @@ internal static class InstalledBattleCatalogTests
         Ff7BattleSession Restore(Ff7BattleSession battle) => Create(JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.SerializeToUtf8Bytes(battle.Capture()))!);
         Ff7BattleSnapshot entry = Create().Capture() with { Intro = null };
         List<string> errors = [];
+        List<(Ff7BattleCommand Command, ushort Id, int Ticks, long Bytes, long Peak)> samples = [];
         if (techniques)
         {
             CheckTechniques();
@@ -68,12 +69,18 @@ internal static class InstalledBattleCatalogTests
         {
             throw new InvalidOperationException(string.Join(Environment.NewLine, errors));
         }
+        foreach (var group in samples.GroupBy(sample => sample.Command))
+        {
+            long total = group.Sum(sample => sample.Bytes);
+            int ticks = group.Sum(sample => sample.Ticks);
+            var peak = group.MaxBy(sample => sample.Peak);
+            Console.WriteLine($"Allocation {group.Key}, {group.Count()} actions, {ticks} ticks, {total / ticks} B/tick, largest tick {peak.Peak} B at {peak.Id:X2}.");
+        }
 
         void CheckTechniques()
         {
             byte[] weapons = [0, 32, 16, 62, 48, 87, 64, 96, 73];
             int completed = 0;
-            List<string> unavailable = [];
             foreach (Ff7CharacterState character in original.Progress.Characters.Where(character => character.Id < weapons.Length))
             {
                 for (byte level = 1; level <= 4; level++)
@@ -97,19 +104,14 @@ internal static class InstalledBattleCatalogTests
                         {
                             continue;
                         }
-                        if (limits[attack - 0x80].AdditionalEffect is 3 or 15)
-                        {
-                            unavailable.Add(attack.ToString("X2"));
-                            continue;
-                        }
                         entry = Create().Capture() with { Intro = null };
                         CheckBank(Ff7BattleCommand.Limit, attack, 1);
                         completed++;
                     }
                 }
             }
-            Console.WriteLine($"Checked {completed} Limit selections including four reel levels. Separate processes: {string.Join(", ", unavailable)}.");
-            if (completed != 47 || !unavailable.SequenceEqual(new[] { "AC", "AD", "AE", "AF", "B0" }))
+            Console.WriteLine($"Checked {completed} Limit selections including both reel processes and four transformations.");
+            if (completed != 52)
             {
                 throw new InvalidOperationException("The installed Limit roster changed.");
             }
@@ -203,9 +205,15 @@ internal static class InstalledBattleCatalogTests
             bool reels = command == Ff7BattleCommand.Limit && id is >= 0x95 and <= 0x9B;
             int strikes = 0;
             int previousAnimation = -1;
+            long allocated = 0;
+            long peak = 0;
             for (int tick = 0; tick < 6400; tick++)
             {
-                battle.Advance(waitForCommand: true, confirmLimit: reels && battle.BeatRushSelecting);
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                battle.Advance(waitForCommand: true, confirmLimit: battle.BeatRushSelecting || battle.CaitSlotsSelecting);
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                allocated += bytes;
+                peak = Math.Max(peak, bytes);
                 denied |= battle.EscapeBlocked;
                 if (reels && battle.BeatRushSelecting && battle.TifaReels.Count(row => row.Stopped) == 1)
                 {
@@ -303,6 +311,7 @@ internal static class InstalledBattleCatalogTests
                 {
                     throw new InvalidOperationException($"Unexpected result. HP={caster.Actor.HitPoints}, status={caster.Actor.Statuses:X8}, damage={battle.LastHit?.Damage.Damage}, result={battle.Outcome}.");
                 }
+                samples.Add((command, id, tick + 1, allocated, peak));
                 return;
             }
             throw new InvalidOperationException($"Command did not finish. Last pose was {battle.Action?.Pose}.");

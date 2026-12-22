@@ -9,7 +9,10 @@ public sealed partial class Ff7BattleSession
     public Ff7BattleSoundReceipt[] DrainSoundRequests()
     {
         Ff7BattleSoundReceipt[] requests = state.SoundRequests;
-        state = state with { SoundRequests = [] };
+        if (requests.Length > 0)
+        {
+            state = state with { SoundRequests = [] };
+        }
         return requests;
     }
 
@@ -38,7 +41,7 @@ public sealed partial class Ff7BattleSession
             ReplaceActorModel(ActorModelState(target) with { PresentedKnockedOut = (previous.Actor.Statuses & 1) != 0 });
         }
         bool revived = (previous.Actor.Statuses & 1) != 0 && (receipt.Target.Statuses & 1) == 0;
-        short modelAction = Ff7NativeBattleModelReaction.RowChangeSelector(target, Ff7NativeAtb.BattleTypeForLayout(Layout), previous.Actor.Conditions, receipt.ToggleTargetRow) ?? Ff7NativeBattleModelReaction.Select(target < 3, previous.Actor.HurtAction, hurtIndex, animations.ActorResources?.PlayerHurtActions, damageAction.Power, previous.Actor.Statuses, receipt.Damage.Missed, receipt.Damage.Damage, damageAction.TargetsMagicPoints, revived, (receipt.AddedStatuses & 1) != 0);
+        short modelAction = receipt.RemovePartyTarget && target < 3 ? ReadPartyHurtAction(hurtIndex) : Ff7NativeBattleModelReaction.RowChangeSelector(target, Ff7NativeAtb.BattleTypeForLayout(Layout), previous.Actor.Conditions, receipt.ToggleTargetRow) ?? Ff7NativeBattleModelReaction.Select(target < 3, previous.Actor.HurtAction, hurtIndex, animations.ActorResources?.PlayerHurtActions, damageAction.Power, previous.Actor.Statuses, receipt.Damage.Missed, receipt.Damage.Damage, damageAction.TargetsMagicPoints, revived, (receipt.AddedStatuses & 1) != 0);
         Ff7BattleImpactPresentation impact = ReadImpactPresentation(command, target, source, receipt.Damage, record) with { ModelAction = modelAction, PostActionKnockedOut = (receipt.Target.Statuses & 1) != 0, PostActionFrog = (receipt.Target.Statuses & 0x800) != 0, PostActionSmall = (receipt.Target.Statuses & Ff7NativeBattleStatuses.Small) != 0 };
         Ff7BattleSoundState sounds = state.Sounds ?? Ff7BattleSoundState.Empty;
         state = state with { Sounds = sounds with { PreparedImpacts = [.. sounds.PreparedImpacts.Where(previous => previous.Target != target), impact] } };
@@ -62,6 +65,16 @@ public sealed partial class Ff7BattleSession
             hitmark = record?.ImpactEffect ?? 255;
         }
         return new(command.ActorSlot, target, sound, result.Missed ? -1 : 0, result.Missed || hitmark == 255 ? -1 : hitmark);
+    }
+
+    private byte ReadPartyHurtAction(byte index)
+    {
+        IReadOnlyList<byte>? selectors = animations?.ActorResources?.PlayerHurtActions;
+        if (selectors is null || index >= selectors.Count)
+        {
+            throw new InvalidDataException("Party departure requires an installed reaction selector.");
+        }
+        return selectors[index];
     }
 
     private void QueueImpactPresentation(Ff7BattleQueuedCommand command, int target)
@@ -90,6 +103,10 @@ public sealed partial class Ff7BattleSession
         }
         EnsureSecondaryEffects();
         Ff7BattleSoundState before = state.Sounds ?? Ff7BattleSoundState.Empty;
+        if (before.PendingHitmarks.Length == 0 && before.DueImpacts.Length == 0 && before.DueEffects.Length == 0 && state.SecondaryEffects!.IsIdle)
+        {
+            return;
+        }
         foreach (Ff7BattleImpactPresentation impact in before.PendingHitmarks.Concat(before.DueImpacts))
         {
             int style = impact.Hitmark;
@@ -129,13 +146,16 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        short[] projected = new short[Ff7NativeAtb.SlotCount];
+        short[] projected = state.SoundProjectedX ?? new short[Ff7NativeAtb.SlotCount];
         foreach (Ff7BattleActorState actor in state.Actors)
         {
             int slot = actor.Actor.Slot;
             projected[slot] = ActorProjectedScreenX(slot);
         }
-        state = state with { SoundProjectedX = projected };
+        if (state.SoundProjectedX is null)
+        {
+            state = state with { SoundProjectedX = projected };
+        }
     }
 
     private void EffectEntrySound(Ff7BattleActionState before, Ff7BattleActionState after)
