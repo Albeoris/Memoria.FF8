@@ -9,9 +9,11 @@ public static class Ff7NativeBattleStatuses
     public const uint Confusion = 0x40;
     public const uint Silence = 0x80;
     public const uint Haste = 0x100;
+    internal const uint Stop = 0x400;
     public const uint Frog = 0x800;
     public const uint Small = 0x1000;
     public const uint SlowNumb = 0x2000;
+    internal const uint Petrify = 0x4000;
     public const uint Regen = 0x8000;
     public const uint Barrier = 0x10000;
     public const uint MagicBarrier = 0x20000;
@@ -22,10 +24,32 @@ public static class Ff7NativeBattleStatuses
     public const uint Berserk = 0x800000;
     public const uint Peerless = 0x1000000;
     public const uint Paralysis = 0x2000000;
+    internal const uint DualDrain = 0x8000000;
     public const uint DeathForce = 0x10000000;
     public const uint Resist = 0x20000000;
     public const uint Imprisoned = 0x80000000;
     public const uint BeneficialDispelMask = 0x30178700;
+
+    internal static uint ApplyTransitions(uint previous, uint statuses, uint immunities)
+    {
+        const uint death = Ff7NativeBattleActionResolver.Death;
+        const uint sleep = Ff7NativeBattleActionResolver.Sleep;
+        if ((statuses & death) != 0)
+        {
+            statuses &= immunities | Imprisoned | Small | Frog | death;
+        }
+        uint added = statuses & ~previous;
+        if ((added & (sleep | Stop | Petrify | Paralysis)) != 0)
+        {
+            statuses &= ~Manipulate;
+            // These statuses share a callback. Only the lowest newly set bit dispatches it.
+            if ((added & (sleep | Stop | Petrify)) == Petrify)
+            {
+                statuses &= ~(sleep | Ff7NativeBattleActionResolver.Poison | Confusion | Regen | DualDrain);
+            }
+        }
+        return statuses;
+    }
 
     public static bool CanUseCommand(uint statuses, byte command, ushort argument, int castingCost = 0, uint conditions = 0)
     {

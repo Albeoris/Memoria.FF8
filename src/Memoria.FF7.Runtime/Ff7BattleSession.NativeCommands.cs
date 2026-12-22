@@ -7,13 +7,24 @@ namespace Memoria.FF7.Runtime;
 
 public sealed partial class Ff7BattleSession
 {
+    private byte WeaponTargetFlags(Ff7BattleCommand command, Ff7BattlePlayerStats stats)
+    {
+        if (command is not (Ff7BattleCommand.SlashAll or Ff7BattleCommand.DoubleCut or Ff7BattleCommand.Flash or Ff7BattleCommand.FourCut))
+        {
+            return stats.AttackTargetFlags;
+        }
+        byte flags = NativeResourceTargetFlags(command);
+        return flags == byte.MaxValue ? stats.AttackTargetFlags : flags;
+    }
+
     private static Ff7BattleDamageAction ReadWeaponCommandDamage(Ff7BattleQueuedCommand command, Ff7BattleDamageAction weapon)
     {
         return (Ff7BattleCommand)command.CommandId switch
         {
             Ff7BattleCommand.Morph => weapon with { Power = 2 },
             Ff7BattleCommand.Deathblow => weapon with { Accuracy = (byte)(weapon.Accuracy / 3), ForceCritical = true },
-            Ff7BattleCommand.SlashAll => weapon with { LongRange = true },
+            Ff7BattleCommand.SlashAll or Ff7BattleCommand.FourCut => weapon with { LongRange = true },
+            Ff7BattleCommand.Flash => weapon with { LongRange = true, Formula = 0xB0, Accuracy = (byte)(weapon.Accuracy / 2) },
             _ => weapon
         };
     }

@@ -25,6 +25,8 @@ namespace Memoria.FF7.Formats;
 [JsonDerivedType(typeof(Ff7BattleElectromagSpinningFragment), "ElectromagSpinningFragment")]
 [JsonDerivedType(typeof(Ff7BattleTailLaserSecondarySprite), "TailLaserSprite")]
 [JsonDerivedType(typeof(Ff7BattleTailLaserSecondarySpark), "TailLaserSpark")]
+[JsonDerivedType(typeof(Ff7BattleTrailEmitter), "TrailEmitter")]
+[JsonDerivedType(typeof(Ff7BattleTrailSegment), "TrailSegment")]
 public abstract record Ff7BattleSecondaryCallback
 {
     public int Age { get; init; }
@@ -58,7 +60,8 @@ public enum Ff7BattleSecondaryDrawKind
     LimitPreparation,
     WaveSpark,
     TailLaser,
-    Electromag
+    Electromag,
+    Trail
 }
 public sealed record Ff7BattleSecondaryDraw(Ff7BattleSecondaryDrawKind Kind, int Index);
 
@@ -79,6 +82,7 @@ public sealed record Ff7BattleSecondaryState
     public IReadOnlyList<Ff7BattleWaveSparkDraw> WaveSparks { get; init; } = [];
     public IReadOnlyList<Ff7BattleTailLaserSprite> TailLaserDraws { get; init; } = [];
     public IReadOnlyList<Ff7BattleElectromagSpriteDraw> ElectromagSprites { get; init; } = [];
+    public IReadOnlyList<Ff7BattleTrailDraw> Trails { get; init; } = [];
     public IReadOnlyList<Ff7BattleSecondaryDraw> DrawOrder { get; init; } = [];
     [JsonIgnore]
     public bool HasCallbacks => Slots.Any(slot => slot is not null);
@@ -164,6 +168,7 @@ public static partial class Ff7BattleSecondaryEffects
         List<Ff7BattleWaveSparkDraw> waveSparks = [];
         List<Ff7BattleTailLaserSprite> tailLaserDraws = [];
         List<Ff7BattleElectromagSpriteDraw> electromagSprites = [];
+        List<Ff7BattleTrailDraw> trails = [];
         for (int cursor = 0; cursor < Capacity; cursor++)
         {
             switch (slots[cursor])
@@ -242,6 +247,18 @@ public static partial class Ff7BattleSecondaryEffects
                     break;
                 case Ff7BattleLimitPreparationMesh preparationMesh:
                     slots[cursor] = ExecuteLimitPreparation(preparationMesh, Allocate, EmitPreparation);
+                    break;
+                case Ff7BattleTrailEmitter trail:
+                    slots[cursor] = AdvanceTrail(slots, cursor, trail, actorPoint);
+                    break;
+                case Ff7BattleTrailSegment segment:
+                    if (segment.Next is int next)
+                    {
+                        Ff7BattleTrailSegment endpoint = slots[next] as Ff7BattleTrailSegment ?? throw new InvalidDataException("A battle trail lost its next segment.");
+                        drawOrder.Add(new(Ff7BattleSecondaryDrawKind.Trail, trails.Count));
+                        trails.Add(new(segment.Edge, segment.Color, endpoint.Edge, endpoint.Color));
+                    }
+                    slots[cursor] = FadeTrail(segment);
                     break;
                 case Ff7BattleGunEmitter emitter:
                     int age = emitter.Age - emitter.Delay;
@@ -364,14 +381,14 @@ public static partial class Ff7BattleSecondaryEffects
             }
 
             void EmitPreparation(Ff7BattleLimitPreparationDraw draw)
-        {
-            drawOrder.Add(new(Ff7BattleSecondaryDrawKind.LimitPreparation, limitPreparations.Count));
-            limitPreparations.Add(draw);
-        }
+            {
+                drawOrder.Add(new(Ff7BattleSecondaryDrawKind.LimitPreparation, limitPreparations.Count));
+                limitPreparations.Add(draw);
+            }
 
-        void Allocate(Ff7BattleSecondaryCallback callback) => Insert(slots, cursor, callback);
+            void Allocate(Ff7BattleSecondaryCallback callback) => Insert(slots, cursor, callback);
         }
-        return new() { Slots = slots, Muzzles = muzzles, Casings = casings, Sparks = sparks, Dust = dust, Hitmarks = hitmarks, SoundIds = sounds, ActorWrites = actorWrites, ScreenPulses = screenPulses, ScreenFadeOpacity = screenFadeOpacity, LimitPreparations = limitPreparations, WaveSparks = waveSparks, TailLaserDraws = tailLaserDraws, ElectromagSprites = electromagSprites, DrawOrder = drawOrder };
+        return new() { Slots = slots, Muzzles = muzzles, Casings = casings, Sparks = sparks, Dust = dust, Hitmarks = hitmarks, SoundIds = sounds, ActorWrites = actorWrites, ScreenPulses = screenPulses, ScreenFadeOpacity = screenFadeOpacity, LimitPreparations = limitPreparations, WaveSparks = waveSparks, TailLaserDraws = tailLaserDraws, ElectromagSprites = electromagSprites, Trails = trails, DrawOrder = drawOrder };
 
         void EmitWhitePulse() => EmitScreenPulse(new(250, 250, 250));
 
@@ -401,14 +418,14 @@ public static partial class Ff7BattleSecondaryEffects
         return state.Slots.ToArray();
     }
 
-    private static void Insert(Ff7BattleSecondaryCallback?[] slots, int cursor, Ff7BattleSecondaryCallback callback)
+    private static int Insert(Ff7BattleSecondaryCallback?[] slots, int cursor, Ff7BattleSecondaryCallback callback)
     {
         for (int index = cursor; index < Capacity; index++)
         {
             if (slots[index] is null)
             {
                 slots[index] = callback;
-                return;
+                return index;
             }
         }
         throw new InvalidOperationException("FFVII secondary callback pool exhausted its remaining native slots.");

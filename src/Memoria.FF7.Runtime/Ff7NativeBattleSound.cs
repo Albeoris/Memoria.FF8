@@ -34,6 +34,23 @@ public sealed record Ff7BattleSoundReceipt(long Sequence, ushort Sound, byte Pan
     public int? ReleaseQueueBank { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool PlayCached { get; init; }
+
+    internal bool IsValidRequest()
+    {
+        if (Channel is < 1 or > 5 || !RawPan && Pan > 127)
+        {
+            return false;
+        }
+        if (ChannelGain is byte gain)
+        {
+            return gain <= 127 && Sound == 0 && Pan == 64 && !RawPan && !PlayCached && ReleaseQueueBank is null;
+        }
+        if (ChannelGainDuration != 0)
+        {
+            return false;
+        }
+        return ReleaseQueueBank is null || ReleaseQueueBank is >= 0 and <= 15 && Channel == 1 && Pan == 64 && !RawPan && !PlayCached;
+    }
 }
 
 public sealed record Ff7BattleSoundUpdate(Ff7BattleSoundState State, IReadOnlyList<Ff7BattleSoundReceipt> Sounds);
@@ -74,16 +91,22 @@ public static class Ff7NativeBattleSound
 
     public static Ff7BattleSoundUpdate SetChannelGain(Ff7BattleSoundState state, int channel, byte gain, byte duration = 0)
     {
+        ValidateChannel(channel);
         long sequence = checked(state.Sequence + 1);
         return new(state with { Sequence = sequence }, [new(sequence, 0, 64, channel) { ChannelGain = Math.Min(gain, (byte)127), ChannelGainDuration = duration }]);
     }
 
     private static Ff7BattleSoundUpdate EmitCore(Ff7BattleSoundState state, ushort sound, byte pan, int channel, bool rawPan, bool playCached)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(channel, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(channel, 5);
+        ValidateChannel(channel);
         long sequence = checked(state.Sequence + 1);
         return new(state with { Sequence = sequence }, [new(sequence, sound, pan, channel, rawPan) { PlayCached = playCached }]);
+    }
+
+    private static void ValidateChannel(int channel)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(channel, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(channel, 5);
     }
 
     public static int WeaponImpactSound(ReadOnlySpan<byte> weapon, bool critical, bool missed, bool berserk)

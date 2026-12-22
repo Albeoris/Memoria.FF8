@@ -127,6 +127,7 @@ public sealed class Ff7BattleHudTests
 
     [Theory]
     [InlineData(Ff7BattleCommand.Magic, false, 8, "8 MP")]
+    [InlineData(Ff7BattleCommand.EnemySkill, false, 8, "8 MP")]
     [InlineData(Ff7BattleCommand.Magic, false, 0, "")]
     [InlineData(Ff7BattleCommand.Magic, true, 8, "8")]
     [InlineData(Ff7BattleCommand.Item, false, 8, "8")]
@@ -136,6 +137,19 @@ public sealed class Ff7BattleHudTests
     {
         Ff7BattleCommandOption option = new(command, 1, 0x10, true, true, cost);
         Assert.Equal(expected, Ff7Scene.BattleCommandValue(option, guest));
+    }
+
+    [Fact]
+    public void LearnedSkillAndDoubleCommandsKeepTheirChoicePageWithOneEntry()
+    {
+        foreach (Ff7BattleCommand command in new[] { Ff7BattleCommand.EnemySkill, Ff7BattleCommand.Magic, Ff7BattleCommand.Summon, Ff7BattleCommand.Item })
+        {
+            Ff7BattleCommandOption option = new(command, 1, 0x10, true, true) { Category = "Command", DisplayName = "Action" };
+            Ff7Scene.BattleMenuGroup page = Ff7Scene.HostBattleMenuGroup((command, option.Category), [option]);
+            Assert.True(page.OpensSubmenu);
+            Assert.Equal(option.Category, page.Name);
+            Assert.Same(option, Assert.Single(page.Options));
+        }
     }
 
     [Fact]

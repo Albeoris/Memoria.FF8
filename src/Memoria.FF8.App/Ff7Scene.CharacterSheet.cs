@@ -43,6 +43,11 @@ internal sealed partial class Ff7Scene
         {
             combat.Add(SheetValue("attack-range", "Attack range", SheetText("long-range", "Long range")) with { AbsentValue = SheetText("normal-range", "Normal range") });
         }
+        if (stats.AttackReplacement is { } replacement)
+        {
+            Ff7BattleCommandResources commands = Ff7BattleCommandResources.Load(installation);
+            combat.Add(SheetValue("attack-replacement", "Attack replacement", commands.Name((byte)replacement)) with { AbsentValue = commands.Name((byte)Ff7BattleCommand.Attack) });
+        }
         List<Ff7CharacterSheetSection> sections =
         [
             SheetSection("attributes", "Attributes", [SheetStat("str", "Strength", stats.Strength), SheetStat("vit", "Vitality", stats.Vitality), SheetStat("mag", "Magic", stats.Magic), SheetStat("spr", "Spirit", stats.Spirit), SheetStat("dex", "Dexterity", stats.Dexterity), SheetStat("luck", "Luck", stats.Luck)]),
@@ -62,7 +67,7 @@ internal sealed partial class Ff7Scene
         {
             sections.Add(SheetSection("linked-command-effects", "Linked command effects", ReadLinkedCommandEffectRows(stats.LinkedCommandEffects)));
         }
-        if (stats.GroupTargeting.Count != 0)
+        if (stats.GroupTargeting.Any(entry => entry.Uses.HasValue))
         {
             sections.Add(SheetSection("group-targeting", "Group targeting", ReadGroupTargetingRows(stats.GroupTargeting)));
         }
@@ -86,7 +91,15 @@ internal sealed partial class Ff7Scene
         if (stats.GrantedCommands.Count != 0)
         {
             Ff7BattleCommandResources commands = Ff7BattleCommandResources.Load(installation);
-            grants.Add(SheetValue("commands", "Commands", string.Join(", ", stats.GrantedCommands.Select(commands.Name))));
+            string[] ordinary = stats.GrantedCommands.Where(command => command != (byte)Ff7BattleCommand.EnemySkill).Select(commands.Name).ToArray();
+            if (ordinary.Length != 0)
+            {
+                grants.Add(SheetValue("commands", "Commands", string.Join(", ", ordinary)));
+            }
+            if (stats.GrantedEnemySkills.Count != 0)
+            {
+                grants.Add(new("enemy-skills", commands.Name((byte)Ff7BattleCommand.EnemySkill), string.Join(", ", stats.GrantedEnemySkills.Select(id => installation.KernelText.SpellNames[0x48 + id]))));
+            }
         }
         if (grants.Count != 0)
         {
@@ -139,7 +152,9 @@ internal sealed partial class Ff7Scene
 
     private List<string> ReturnedMateriaNotes(IReadOnlyList<Ff7MateriaState>? returned)
     {
-        return returned?.Select(materia => playerMenu!.FormatSystemText("ff7.equip.preview.returned-materia", "Returns {0} to stock ({1} AP).", MateriaName(materia.MateriaId), materia.AbilityPoints)).ToList() ?? [];
+        return returned?.Select(materia => Session!.EnemySkillCount(materia.MateriaId, materia.AbilityPoints) is int learned
+            ? playerMenu!.FormatSystemText("ff7.equip.preview.returned-skills", "Returns {0} to stock ({1}/24).", MateriaName(materia.MateriaId), learned)
+            : playerMenu!.FormatSystemText("ff7.equip.preview.returned-materia", "Returns {0} to stock ({1} AP).", MateriaName(materia.MateriaId), materia.AbilityPoints)).ToList() ?? [];
     }
 
     private IReadOnlyList<Ff7CharacterSheetRow> ReadEquipmentEffectRows(Ff7EquipmentEffects effects)
@@ -261,10 +276,6 @@ internal sealed partial class Ff7Scene
     {
         Ff7BattleCommandResources commands = Ff7BattleCommandResources.Load(installation);
         List<Ff7CharacterSheetRow> rows = [];
-        if (entries.Any(entry => entry.Command == Ff7BattleCommand.SlashAll))
-        {
-            rows.Add(SheetValue("attack-replacement", "Attack replacement", commands.Name((byte)Ff7BattleCommand.SlashAll)) with { AbsentValue = commands.Name((byte)Ff7BattleCommand.Attack) });
-        }
         foreach (Ff7GroupTargeting entry in entries)
         {
             if (entry.Uses is not int uses)
@@ -387,7 +398,9 @@ internal sealed partial class Ff7Scene
         foreach (Ff7EquippedMateriaSlot materia in slots.Where(value => value.MateriaId != byte.MaxValue))
         {
             string label = playerMenu!.FormatSystemText(weapon ? "ff7.sheet.weapon-slot" : "ff7.sheet.armor-slot", weapon ? "Weapon slot {0}" : "Armor slot {0}", materia.Slot % 8 + 1);
-            rows.Add(new(slot + "-slot-" + materia.Slot, label, MateriaName(materia.MateriaId)));
+            string name = MateriaName(materia.MateriaId);
+            string value = Session!.EnemySkillCount(materia.MateriaId, materia.AbilityPoints) is int learned ? $"{name}   {learned}/24" : name;
+            rows.Add(new(slot + "-slot-" + materia.Slot, label, value));
         }
     }
 

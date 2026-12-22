@@ -22,6 +22,16 @@ public sealed record Ff7BattleActorState(int Identity, Ff7BattleAiActor Actor, u
     public bool PlayerTheftConsumed { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Morphed { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public sbyte AttackModifier { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public sbyte MagicModifier { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public sbyte EvasionModifier { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public sbyte DefensiveModifier { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public uint LearnedEnemySkills { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<byte, int>? SummonUses { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -58,6 +68,8 @@ public sealed record Ff7BattleActionState(Ff7BattleQueuedCommand Command, long S
     public Ff7BattleHit? PendingDisplayHit { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ImmutableArray<Ff7BattleHit>? PendingDamagePopups { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableArray<Ff7BattleHit>? RemainingWeaponHits { get; init; }
     public Ff7BattleGrenadeState? Grenade { get; init; }
     public bool GrenadeStarted { get; init; }
     public Ff7BattleGuestLimitState? GuestLimit { get; init; }
@@ -219,6 +231,8 @@ public sealed partial class Ff7BattleSession
     private readonly bool japaneseText;
     private readonly IFf7TextLocalizer? localizer;
     private readonly Ff7Installation? installation;
+    private readonly ushort battleEscapes;
+    internal uint ElapsedSeconds { get; set; }
     private readonly IReadOnlyList<Ff7CharacterState> storyCharacters;
     private readonly Ff7BattleAnimationResources? animations;
     private readonly IReadOnlyList<Ff7BattleAttack> limits;
@@ -265,6 +279,8 @@ public sealed partial class Ff7BattleSession
         this.commandResources = commandResources;
         this.japaneseText = japaneseText;
         this.installation = installation;
+        battleEscapes = progress.BattleEscapes;
+        ElapsedSeconds = progress.Clock?.ElapsedSeconds ?? 0;
         localizer = installation?.Localizer;
         storyCharacters = progress.Characters;
         this.animations = animations;
@@ -797,7 +813,7 @@ public sealed partial class Ff7BattleSession
             uint statuses = hp == 0 ? status.Statuses | Ff7NativeBattleActionResolver.Death : status.Statuses;
             Ff7BattleActorState beforeStatusTick = actor;
             actor = actor with { Timers = status.Timers, Actor = actor.Actor with { Statuses = statuses, HitPoints = hp }, OriginSavedStatuses = hp == 0 ? (ushort)0 : actor.OriginSavedStatuses };
-            actor = NormalizeOriginKnockout(actor);
+            actor = ApplyStatusTransitions(beforeStatusTick, actor);
             state.Actors[index] = actor;
             ObserveMixedKnockout(beforeStatusTick, actor);
             if (status.PoisonDue)
@@ -946,6 +962,7 @@ public sealed partial class Ff7BattleSession
         }
         if (!command.HostAutoPotionInventorySlot.HasValue)
         {
+            command = ResolveDoubleCommandGroup(command);
             command = command with { TargetMask = ResolveQueuedTargets(command) };
         }
         if (command.GroupTarget && Ff7NativeBattleAll.SupportsMegaAllGrouping((Ff7BattleCommand)command.CommandId) && !AdmitsMegaAllGroup(command))
@@ -1015,8 +1032,13 @@ public sealed partial class Ff7BattleSession
     {
         Ff7BattleAiActor native = actor.Actor;
         Ff7BattleDamageActor stats = native.Slot < 3 ? party[native.Slot]!.Value.Actor : Ff7NativeBattleDamage.FromEnemy(Enemy(native.Slot));
+        if (native.Slot < 3 && !IsGuestVitalsSlot(native.Slot))
+        {
+            stats = stats with { Kills = BinaryPrimitives.ReadUInt16LittleEndian(characters[native.Slot]!.NativeRecord.AsSpan(0x24)) };
+        }
         stats = stats with { Level = native.Level ?? stats.Level, Attack = native.Strength ?? stats.Attack, Magic = native.Magic ?? stats.Magic, Dexterity = native.Speed ?? stats.Dexterity, Evade = native.PhysicalEvasion ?? stats.Evade };
         stats = ProjectGuestDefense(actor, stats with { NativeConditions = native.Conditions, Statuses = native.Statuses, Defense = native.Defense, MagicDefense = native.MagicDefense, BackRow = (native.Conditions & 0x40) != 0, Defending = actor.Defending, CurrentHitPoints = native.HitPoints });
+        stats = stats with { AttackModifier = actor.AttackModifier, MagicModifier = actor.MagicModifier, DefenseModifier = actor.DefensiveModifier, MagicDefenseModifier = actor.DefensiveModifier, EvadeModifier = actor.EvasionModifier };
         Ff7BattleParameterOperation? parameter = projectedParameter ?? actor.ParameterStatus;
         stats = stats with { OriginSavedStatuses = GetOriginSavedStatuses(native.Slot), OriginBattleStatuses = GetOriginBattleStatuses(native.Slot) | (projectedParameter?.SourceStatusMask ?? 0) };
         return originStatusStats is null ? parameter?.Project(stats) ?? stats : originStatusStats(stats with { ParameterStatus = parameter });
@@ -1048,16 +1070,8 @@ public sealed partial class Ff7BattleSession
     private void Replace(Ff7BattleActorState actor, Ff7BattleQueuedCommand? knockoutSource = null, bool preview = false)
     {
         int index = ActorIndex(actor.Actor.Slot);
-        actor = NormalizeOriginKnockout(actor);
-        if ((actor.Actor.Statuses & Ff7NativeBattleStatuses.Reflect) == 0)
-        {
-            actor = actor with { ReflectionCount = null };
-        }
-        else if ((state.Actors[index].Actor.Statuses & Ff7NativeBattleStatuses.Reflect) == 0)
-        {
-            actor = actor with { ReflectionCount = 3 };
-        }
         Ff7BattleActorState previous = state.Actors[index];
+        actor = ApplyStatusTransitions(previous, actor);
         state.Actors[index] = actor;
         if (!preview)
         {
@@ -1152,6 +1166,7 @@ public sealed partial class Ff7BattleSession
         foreach (Ff7BattleActorState actor in snapshot.Actors)
         {
             actor.ParameterStatus?.Validate();
+            ValidateLearnedEnemySkills(actor, snapshot.RequestFlags);
         }
         ValidateEconomySnapshot(snapshot);
         if (snapshot.TerminalFrames is < 0 or > 49 || snapshot.Messages is { } messages && (messages.Pending is null || messages.Pending.Length > 64 || messages.Pending.Any(entry => entry?.Text is null || entry.Delay > 1 || entry.Remaining > 67)) || snapshot.Action is { } action && (action.Command is null || action.StartedAt < 0 || action.StartedAt > snapshot.Tick || snapshot.Actors.All(actor => actor.Actor.Slot != action.Command.ActorSlot)))
@@ -1176,6 +1191,7 @@ public sealed partial class Ff7BattleSession
         }
         snapshot.Queue.Validate();
         ValidateEquipmentReactions(snapshot);
+        ValidateDoubleCommands(snapshot);
         ValidateMimeSnapshot(snapshot);
         ValidatePendingGuestDispatch(snapshot);
         ValidateGuestMagicSequences(snapshot);

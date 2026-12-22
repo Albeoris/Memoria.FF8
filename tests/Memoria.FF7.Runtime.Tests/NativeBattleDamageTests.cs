@@ -8,11 +8,261 @@ internal static class NativeBattleDamageTests
     public static void Run()
     {
         PhysicalRolls();
+        PhysicalStatusOnly();
+        WardAccuracy();
+        SpecialPhysicalFormulas();
+        InstalledSpecialPhysicalFormulas();
+        NativeBattleDamageCatalogTests.Run();
+        StatusAffinities();
+        StatusChance();
+        DiceRolls();
+        InstalledLimitContacts();
         InstalledOpeningAttacks();
         InstalledAireTamStorm();
         InstalledLevelDeath();
         GuestDamageBounds();
         GuestPartialElementDefense();
+    }
+
+    private static void DiceRolls()
+    {
+        byte[] kernel = new byte[3988];
+        byte[] indices = [0, 16, 32, 48, 64, 80, 96, 112];
+        byte[] rolls = [0, 43, 86, 86, 86, 255];
+        for (int i = 0; i < rolls.Length; i++)
+        {
+            kernel[0xE1C + indices[i + 1] + (i == 0 ? 1 : 0)] = rolls[i];
+        }
+        Ff7BattleDamageAction action = new(0x68, 255, 255);
+        foreach ((ushort level, int dice, int damage) in new (ushort, int, int)[] { (1, 2, 300), (29, 2, 300), (30, 3, 600), (40, 4, 1800), (50, 5, 3600), (60, 6, 5400), (99, 6, 5400) })
+        {
+            Ff7BattleRng random = new(kernel, new(indices));
+            Ff7BattleDamageActor stats = new(level, 10, 10, 0, 0, 0, 0, 0, 0);
+            Ff7BattleDamageResult hit = Ff7NativeBattleDamage.Resolve(stats, stats, action, random);
+            Check(hit == new Ff7BattleDamageResult(false, false, damage), $"Dice must multiply the face sum by the largest multiplicity at level {level}.");
+            Ff7BattleRngState after = random.Capture();
+            Check(after.WordCounter == 2 && after.Stream == dice + 1 && after.Indices[0] == 4 && after.Indices[1] == 18 && Enumerable.Range(2, 6).All(index => after.Indices[index] == indices[index] + (index <= dice ? 1 : 0)), "Dice must rotate the RNG stream once per face after physical accuracy and critical.");
+        }
+    }
+
+    private static void InstalledLimitContacts()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return;
+        }
+        Ff7Installation installation = Ff7Installation.Discover(root);
+        IReadOnlyList<Ff7BattleAttack> limits = Ff7PcExecutableData.LoadBattleLimits(installation);
+        Ff7BattleDamageActor stats = new(30, 100, 100, 0, 0, 0, 0, 0, 0);
+        Ff7BattleActionVitals source = new(100, 1000, 10, 100, 0);
+        Ff7BattleActionVitals target = new(100, 1000, 30, 100, 0);
+        Ff7BattleActionReceipt Contact(int id, Ff7BattleActionVitals victim)
+        {
+            Ff7BattleAttack record = limits[id - 0x80];
+            return Ff7NativeBattleActionResolver.Resolve(stats, source, stats, victim, Ff7BattleDamageAction.FromAttack(record), record, new(new byte[3988], new(new byte[8])));
+        }
+        Check(Contact(0x93, target with { Hp = 0, Statuses = 1 }) is { NativeResultMarker: -3, RemovedStatuses: 1, Target: { Hp: 1000, Mp: 100, Statuses: 0 } }, "Pulse of Life must revive and restore both pools in a single contact.");
+        Check(Contact(0x94, target) is { NativeResultMarker: -3, AddedStatuses: Ff7NativeBattleStatuses.Peerless, Target: { Hp: 1000, Mp: 100 } }, "Great Gospel must combine full recovery and Peerless.");
+        Check(Contact(0x94, target with { StatusImmunities = Ff7NativeBattleStatuses.Peerless }) is { NativeResultMarker: -3, AddedStatuses: 0, Target: { Hp: 1000, Mp: 100 } }, "Status immunity must not suppress the recovery component.");
+        foreach (int id in new[] { 0x9D, 0xA5 })
+        {
+            Check(Contact(id, target) is { Source: { Hp: 130, Mp: 40 }, Target: { Hp: 0, Mp: 30 } }, "Dual absorption must credit MP first and cap the HP credit by that same amount.");
+            Check(Contact(id, target with { Hp = 8 }) is { Source: { Hp: 108, Mp: 40 } }, "Dual absorption must apply the old HP limit only to HP.");
+            Check(Contact(id, target with { Mp = 0 }).Source == source, "A victim without MP cannot supply either dual-absorption credit.");
+        }
+        Check(Contact(0xAA, target).Damage.Damage == 900, "The original Dice record must use three dice at level 30.");
+    }
+
+    private static void PhysicalStatusOnly()
+    {
+        Ff7BattleDamageActor stats = new(20, 32, 32, 0, 0, 0, 0, 0, 0);
+        Ff7BattleActionVitals vitals = new(200, 200, 50, 50, 0);
+        Ff7BattleAttack record = new(48, 0, 0, 0, 0, 0, 0, 7, 0, 0xB0, 16, 0, 63, byte.MaxValue, 0, 1, 0, 0xFFFB);
+        Ff7BattleDamageAction action = Ff7BattleDamageAction.FromAttack(record);
+        byte[] kernel = new byte[3988];
+        foreach (byte high in new byte[] { 121, 122 })
+        {
+            kernel[0xE1E] = high;
+            Ff7BattleRng random = new(kernel, new(new byte[8]));
+            Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.Resolve(stats, vitals, stats, vitals, action, record, random);
+            bool missed = high == 122;
+            Check(receipt.Damage == new Ff7BattleDamageResult(missed, false, 0) && receipt.AddedStatuses == (missed ? 0u : 1u) && receipt.SuppressNumericPopup, "A physical status-only contact must use strict weapon accuracy without producing numeric damage.");
+            Check(random.Capture() is { Stream: 0, WordCounter: 1 } && random.Capture().Indices[0] == 3, "Physical status-only contact consumes luck and accuracy but neither critical nor variance.");
+        }
+        Ff7BattleActionReceipt immune = Ff7NativeBattleActionResolver.Resolve(stats, vitals, stats, vitals with { StatusImmunities = 1, Statuses = 4 }, action, record, new(kernel, new(new byte[8])));
+        Check(immune.AddedStatuses == 0 && immune.RemovedStatuses == 4 && !immune.Damage.Missed, "A sleeping target must still wake on a successful physical contact protected from Death.");
+        Ff7BattleRng randomHit = new(kernel, new(new byte[8]));
+        Ff7BattleAttack ordinary = record with { Accuracy = 255, DamageCalculation = 0x11, Power = 0 };
+        Ff7BattleActionReceipt zeroPower = Ff7NativeBattleActionResolver.Resolve(stats, vitals, stats, vitals, Ff7BattleDamageAction.FromAttack(ordinary), ordinary, randomHit);
+        Check(zeroPower.AddedStatuses == 1 && zeroPower.Damage.Damage == 0 && randomHit.Capture() is { WordCounter: 2, Stream: 1 } && randomHit.Capture().Indices[1] == 1, "A zero-power physical attack retains the critical callback and skips damage variance.");
+    }
+
+    private static void StatusChance()
+    {
+        Ff7BattleDamageActor stats = new(20, 32, 32, 0, 0, 0, 0, 0, 0);
+        Ff7BattleActionVitals vitals = new(100, 100, 50, 50, 0);
+        Ff7BattleAttack record = new(255, 0, 0, 0, 0, 0, 0, 3, 0, 0x50, 0, 0, 10, byte.MaxValue, 0, Ff7NativeBattleActionResolver.Sleep, 0, ushort.MaxValue);
+        Ff7BattleDamageAction action = Ff7BattleDamageAction.FromAttack(record);
+        byte[] kernel = new byte[3988];
+        kernel[0xE1C] = 100;
+        Ff7BattleRng Random() => new(kernel, new(new byte[8]));
+        Ff7BattleActionReceipt Contact(Ff7BattleDamageAction attack, Ff7BattleAttack status, Ff7BattleRng random, bool enemy = false, uint statuses = 0)
+        {
+            return Ff7NativeBattleActionResolver.Resolve(stats, vitals, stats with { IsEnemy = enemy }, vitals with { Statuses = statuses }, attack, status, random);
+        }
+        Check(Contact(action, record, Random()).AddedStatuses == 0 && Contact(action with { MpTurboLevel = 1 }, record, Random()).AddedStatuses != 0, "MP Turbo must raise status chance before the strict status roll.");
+        kernel[0xE1C] = 75;
+        Check(Contact(action with { QuadraMagic = true }, record, Random()).AddedStatuses == 0, "Quadra Magic must halve non-guaranteed status chance.");
+        Check(Contact(action with { Split = true }, record, Random()).AddedStatuses == 0 && Contact(action with { Split = true }, record with { TargetFlags = 7 }, Random()).AddedStatuses != 0, "Only a selectable group incurs the status chance split penalty.");
+        kernel[0xE1C] = 255;
+        foreach (uint mask in new[] { Ff7NativeBattleStatuses.Haste, Ff7NativeBattleStatuses.Shield, Ff7NativeBattleStatuses.Berserk })
+        {
+            Ff7BattleRng random = Random();
+            Ff7BattleAttack special = record with { StatusMask = mask };
+            Check(Contact(action, special, random).AddedStatuses == mask && random.Capture().Indices[0] == 0, "A guaranteed party status must skip the chance byte.");
+            Check(Contact(action, special, random, enemy: true).AddedStatuses == 0 && random.Capture().Indices[0] == 1, "The same status against an enemy must roll its recorded chance.");
+        }
+        Ff7BattleAttack small = record with { StatusChange = 0x8A, StatusMask = Ff7NativeBattleStatuses.Small };
+        Ff7BattleRng toggle = Random();
+        Check(Contact(action, small, toggle, statuses: Ff7NativeBattleStatuses.Small).RemovedStatuses == Ff7NativeBattleStatuses.Small && toggle.Capture().Indices[0] == 0, "Toggling away Small must skip the status chance byte.");
+    }
+
+    private static void StatusAffinities()
+    {
+        const uint poison = Ff7NativeBattleActionResolver.Poison;
+        const uint sleep = Ff7NativeBattleActionResolver.Sleep;
+        Ff7BattleDamageActor stats = new(20, 32, 32, 0, 0, 0, 0, 0, 0);
+        Ff7BattleActionVitals source = new(200, 200, 100, 100, 0);
+        Ff7BattleActionVitals target = new(100, 200, 10, 100, poison);
+        Ff7BattleAttack record = new(255, 0, 0, 0, 0, 0, 0, 3, 0, 0x26, 1, 0, 63, byte.MaxValue, 0, poison, 0x10, ushort.MaxValue);
+        Ff7BattleActionReceipt Contact(Ff7BattleAttack attack, Ff7BattleDamageAffinity affinity, Ff7BattleActionVitals victim, byte roll = 0)
+        {
+            byte[] kernel = new byte[3988];
+            kernel[0xE1C] = roll;
+            Ff7BattleDamageAction action = Ff7BattleDamageAction.FromAttack(attack) with { Affinity = affinity };
+            return Ff7NativeBattleActionResolver.Resolve(stats, source, stats, victim, action, attack, new(kernel, new(new byte[8])));
+        }
+        Ff7BattleActionReceipt absorbed = Contact(record, Ff7BattleDamageAffinity.Absorb, target);
+        Check(absorbed.Target is { Hp: 120, Statuses: 0 } && absorbed.RemovedStatuses == poison, "Absorbing a Poison attack must reverse both the damage sign and the pending add operation.");
+        Ff7BattleActionReceipt nullified = Contact(record, Ff7BattleDamageAffinity.Nullify, target with { Statuses = 0 });
+        Check(nullified.Damage.Missed && nullified.Target is { Hp: 100, Statuses: 0 }, "A nullified elemental action must discard any pending status.");
+        Ff7BattleActionReceipt ignored = Contact(record with { SpecialFlags = 0xFF7F }, Ff7BattleDamageAffinity.Nullify, target with { Statuses = 0 });
+        Check(!ignored.Damage.Missed && ignored.Target is { Hp: 80, Statuses: poison }, "An ignore-affinity action must retain its status and damage.");
+        Ff7BattleActionReceipt wake = Contact(record with { DamageCalculation = 0x11, StatusChange = 255 }, Ff7BattleDamageAffinity.Nullify, target with { Statuses = sleep });
+        Check(!wake.Damage.Missed && wake.Damage.Damage == 0 && wake.Target.Statuses == sleep, "Nullified physical contact must clear a staged wake without creating a status miss.");
+        Ff7BattleActionReceipt earth = Contact(record with { Elements = 8, StatusChange = 255 }, Ff7BattleDamageAffinity.Nullify, target);
+        Check(earth.Damage.Missed && earth.Target == target, "A nullified Earth contact is a miss even without pending statuses.");
+        Ff7BattleAttack revive = record with { DamageCalculation = 0x24, Elements = 0x200, StatusChange = 127, StatusMask = 1, Power = 8, SpecialFlags = 0xFCFD };
+        Ff7BattleActionReceipt killed = Contact(revive, Ff7BattleDamageAffinity.Absorb, target with { StatusImmunities = 1 }, 63);
+        Check(killed.NativeResultMarker == -2 && (killed.AddedStatuses & 1) != 0, "An absorbed revival must turn into a forced Death below the power threshold.");
+        Ff7BattleActionReceipt survived = Contact(revive, Ff7BattleDamageAffinity.Absorb, target, 64);
+        Check(survived.Damage.Missed && survived.Target == target, "A roll equal to absorbed revival power must cancel the entire contact.");
+        Ff7BattleActionReceipt restored = Contact(record with { StatusMask = 1, DamageCalculation = 0x22, Power = 0 }, Ff7BattleDamageAffinity.Absorb, target);
+        Check(restored.NativeResultMarker == -3 && restored.Target is { Hp: 200, Mp: 100, Statuses: poison }, "An absorbed Death proposal must restore both pools.");
+    }
+
+    private static void SpecialPhysicalFormulas()
+    {
+        Ff7BattleDamageActor source = new(20, 32, 32, 0, 0, 0, 0, 0, 0) { CurrentHitPoints = 420, MaximumHitPoints = 1000 };
+        Ff7BattleDamageActor target = source with { Kills = 48, EquippedMateriaCount = 3, CurrentHitPoints = 100 };
+        Ff7BattleRng Random() => new(new byte[3988], new(new byte[8]));
+        foreach ((byte formula, int expected) in new (byte, int)[] { (0x60, 420), (0x61, 580), (0x69, 300), (0x6A, 99), (0x6B, 212), (0x6C, 480), (0x6D, 3333) })
+        {
+            Ff7BattleDamageAction action = Ff7NativeBattleDamage.BindBattleOperands(new(formula, 255, 100), 420, 1000, 300, 2 * 3600 + 12 * 60 + 59);
+            Ff7BattleRng random = Random();
+            Ff7BattleDamageResult hit = Ff7NativeBattleDamage.Resolve(source with { CurrentHitPoints = 840 }, target, action, random);
+            Check(hit == new Ff7BattleDamageResult(false, false, expected), $"Special physical formula {formula:X2} lost its original source or target operands.");
+            Check(random.Capture() is { WordCounter: 2, Stream: 1 } && random.Capture().Indices.SequenceEqual(new byte[] { 4, 1, 0, 0, 0, 0, 0, 0 }), $"Formula {formula:X2} must use physical accuracy and critical without variance.");
+            random = Random();
+            Ff7BattleDamageResult miss = Ff7NativeBattleDamage.Resolve(source with { IsEnemy = true }, target with { Luck = 255 }, action, random);
+            Check(miss.Missed && random.Capture() is { WordCounter: 1, Stream: 0 } && random.Capture().Indices[0] == 3, $"A physical miss for formula {formula:X2} must skip the critical roll.");
+        }
+        Check(Ff7NativeBattleDamage.Resolve(source with { CurrentHitPoints = 65537, MaximumHitPoints = 65537 }, target, new(0x60, 255, 255), Random()).Damage == 1, "The source HP operand must read the low word.");
+        Check(Ff7NativeBattleDamage.Resolve(source, target with { IsEnemy = true }, new(0x6C, 255, 255), Random()).Damage == 0, "A target outside the party has no player kill count.");
+        Check(Ff7NativeBattleDamage.Resolve(source, target with { Kills = 1000 }, new(0x6C, 255, 255), Random()).Damage == 9999, "Damage from the kill counter must respect the native HP cap.");
+        foreach (byte formula in new byte[] { 0x04, 0x23, 0x24, 0x83 })
+        {
+            Ff7BattleDamageAction fraction = new(formula, 16, formula == 0x83 ? (byte)4 : byte.MaxValue, Split: true);
+            int amount = formula is 0x04 or 0x24 ? 500 : 50;
+            Check(Ff7NativeBattleDamage.Resolve(source, target, fraction, Random()).Damage == amount, "An ordinary group must retain the current or maximum HP fraction.");
+            Check(Ff7NativeBattleDamage.Resolve(source, target, fraction with { QuadraMagic = true }, Random()).Damage == amount / 2, "The native repeat counter must halve each fraction before affinity.");
+        }
+    }
+
+    private static void InstalledSpecialPhysicalFormulas()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return;
+        }
+        Ff7Installation installation = Ff7Installation.Discover(root);
+        IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
+        Ff7BattleAttack Read(int id) => Ff7BattleAttack.Read(kernel[1].Data.Span.Slice(id * Ff7BattleAttack.RecordSize, Ff7BattleAttack.RecordSize));
+        Ff7BattleAttack wind = Read(0x4B);
+        Ff7BattleAttack missing = Read(0x58);
+        Ff7BattleAttack punch = Read(0x59);
+        Ff7BattleAttack escapes = Read(0x5A);
+        Check(wind.DamageCalculation == 0x60 && missing.DamageCalculation == 0x61 && punch.AdditionalEffect == 9 && escapes.DamageCalculation == 0x69, "Original Enemy Skill operands changed.");
+        Ff7BattleDamageActor stats = new(20, 32, 32, 0, 0, 0, 0, 0, 0);
+        Ff7BattleActionVitals source = new(420, 1000, 120, 120, 0);
+        Ff7BattleActionVitals target = new(100, 1000, 100, 100, Ff7NativeBattleActionResolver.Poison | Ff7NativeBattleActionResolver.Sleep);
+        Ff7BattleActionReceipt Contact(Ff7BattleAttack record, Ff7BattleDamageActor recipient)
+        {
+            Ff7BattleDamageAction action = Ff7NativeBattleDamage.BindBattleOperands(Ff7BattleDamageAction.FromAttack(record), source.Hp, source.MaxHp, 300, 0);
+            return Ff7NativeBattleActionResolver.Resolve(stats, source, recipient, target, action, record, new(kernel[2].Data.Span, Ff7BattleRng.BeginBattle()));
+        }
+        Check(Contact(wind, stats).Target is { Hp: 520, Statuses: 0 }, "White Wind must heal by the caster's HP and clear the original status mask.");
+        Check(Contact(missing, stats).Damage.Damage == 580 && Contact(escapes, stats).Damage.Damage == 300, "The native HP deficit and escape count must reach their contact.");
+        int ordinary = Contact(punch with { AdditionalEffect = byte.MaxValue }, stats).Damage.Damage;
+        Check(ordinary > 0 && Contact(punch, stats).Damage.Damage == ordinary * 8 && Contact(punch, stats with { Level = 21 }).Damage.Damage == ordinary, "The equal-level bonus must multiply the rolled physical damage only on a level match.");
+        IReadOnlyList<SceneFormation> scenes = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path));
+        using Ff7Session basis = Ff7Session.NewGame(installation);
+        Ff7CharacterState[] members = basis.Progress.Characters.ToArray();
+        members[0] = members[0] with { NativeRecord = members[0].NativeRecord.ToArray() };
+        members[0].NativeRecord[0x24] = 15;
+        members[0].NativeRecord[0x25] = 0;
+        Ff7Progress progress = basis.Progress with { Party = [0, 255, 255], Characters = members, Clock = new(3719) };
+        IReadOnlyList<short> modifiers = Ff7PcExecutableData.Load(installation).NativeMateriaStatModifiers;
+        foreach ((int formation, int id, int expected) in new[] { (738, 726, 101), (872, 830, 150) })
+        {
+            Ff7BattleSession Start(Ff7BattleSnapshot? snapshot = null) => new(scenes[formation], progress, kernel, modifiers, 1, snapshot: snapshot, installation: installation);
+            Ff7BattleSession original = Start();
+            SceneBattleEnemy caster = original.Data.Enemies.Single(enemy => enemy.Attacks.Any(attack => attack.AttackId == id));
+            SceneBattleAttack attack = original.Data.Attacks.Single(attack => attack.Id == id);
+            Ff7BattleQueuedCommand command = new(2, caster.FormationSlot + 4, 0x20, checked((ushort)attack.Slot), 1, attack.Id);
+            Ff7BattleSnapshot opening = original.Capture();
+            Ff7BattleSession battle = Start(opening with { Queue = Ff7BattleCommandQueue.Enqueue(opening.Queue, command) });
+            for (int tick = 0; tick < 120 && battle.LastHit is null; tick++)
+            {
+                battle.Advance(waitForCommand: true);
+            }
+            Check(battle.LastHit is { Source: >= 4, Target: 0 } hit && hit.AttackId == id && hit.Damage.Damage == expected, $"Installed formation {formation} failed to use the clock or target's kill counter after queue restoration. Last contact {battle.LastHit}.");
+        }
+    }
+
+    private static void WardAccuracy()
+    {
+        Ff7BattleDamageActor source = new(20, 30, 30, 0, 0, 0, 0, 0, 0);
+        Ff7BattleDamageActor target = source with { MagicEvade = 100, Evade = 100, Statuses = Ff7NativeBattleStatuses.Shield };
+        Ff7BattleDamageAction spell = new(0x22, 16, 50) { NativeElements = 1 };
+        Ff7BattleRng Random() => new(new byte[3988], new(new byte[8]));
+        Ff7BattleRng random = Random();
+        Check(Ff7NativeBattleDamage.Resolve(source, target, spell, random) is { Missed: false, Damage: < 0 }, "Shield absorption must guarantee a spell hit before magic evasion.");
+        Check(random.Capture().Indices[0] == 3, "Guaranteed magic hits still consume evasion, accuracy and variance bytes.");
+        Check(Ff7NativeBattleDamage.Resolve(source, target, spell with { IsItem = true }, Random()).Missed, "Shield does not guarantee a hit for an item.");
+        Check(Ff7NativeBattleDamage.Resolve(source, target, spell with { IgnoreNativeAffinity = true, Affinity = Ff7BattleDamageAffinity.Absorb }, Random()).Missed, "Ignoring affinity must also bypass the hit guarantee.");
+        Ff7BattleDamageAction physical = new(0x11, 16, 50) { NativeElements = 0x800 };
+        Check(Ff7NativeBattleDamage.Resolve(source, target, physical, Random()) is { Missed: false, Damage: 0 }, "Shield nullification must precede physical accuracy.");
+        Check(Ff7NativeBattleDamage.Resolve(source, target, physical with { NativeElements = 0 }, Random()).Missed, "An unrelated element must retain ordinary physical accuracy.");
+
+        target = target with { Statuses = Ff7NativeBattleStatuses.Reflect };
+        Ff7BattleAttack record = new(50, 0, 0, 0, 0, 0, 0, 3, 0, 0x22, 16, 0, byte.MaxValue, byte.MaxValue, 0, 0, 1, 0xFDFF);
+        spell = Ff7BattleDamageAction.FromAttack(record);
+        random = Random();
+        Check(!Ff7NativeBattleDamage.Resolve(source, target, spell, random).Missed && random.Capture().Indices[0] == 3, "Reflectable magic must reach the reflector even at full magic evasion and still consume all preliminary rolls.");
+        Check(Ff7NativeBattleDamage.Resolve(source, target, Ff7BattleDamageAction.FromAttack(record with { SpecialFlags = ushort.MaxValue }), Random()).Missed, "Unreflectable magic must retain ordinary evasion.");
     }
 
     public static void InstalledAdrenaline()
@@ -201,16 +451,23 @@ internal static class NativeBattleDamageTests
         Ff7BattleDamageActor attacker = Ff7NativeBattleDamage.FromEnemy(data.Enemies[0]);
         const uint dispelled = 0x10178700;
         const uint poison = 8;
-        Ff7BattleDamageActor player = new(99, 255, 255, 255, 255, 0, 0, 255, 255);
+        Ff7BattleDamageActor player = new(99, 255, 255, 255, 0, 0, 0, 255, 255);
         Ff7BattleActionVitals source = new(1_000_000, 1_000_000, 100, 100, 0);
         foreach ((byte count, int damage) in new (byte, int)[] { (0, 0), (1, 1111), (8, 8888), (9, 9999), (16, 9999) })
         {
             Ff7BattleRngState seed = Ff7BattleRng.BeginBattle();
             Ff7BattleRng random = new(kernel[2].Data.Span, seed);
+            Ff7BattleRng expected = new(kernel[2].Data.Span, seed);
+            expected.NextByte();
+            expected.NextWord();
+            expected.NextWord();
             Ff7BattleActionReceipt hit = Ff7NativeBattleActionResolver.Resolve(attacker, source, player with { EquippedMateriaCount = count }, new(9999, 9999, 999, 999, dispelled | poison), action, record, random);
             Check(hit.Damage == new Ff7BattleDamageResult(false, false, damage) && hit.RemovedStatuses == dispelled && (hit.Target.Statuses & poison) != 0 && hit.Target.Hp == 9999 - damage &&
-                JsonSerializer.Serialize(random.Capture()) == JsonSerializer.Serialize(seed), $"Original Aire Tam Storm failed materia count {count}, dispel, damage cap or RNG ownership. {hit} rng={JsonSerializer.Serialize(random.Capture())}");
+                JsonSerializer.Serialize(random.Capture()) == JsonSerializer.Serialize(expected.Capture()), $"Original Aire Tam Storm failed materia count {count}, dispel, damage cap or RNG ownership. {hit} rng={JsonSerializer.Serialize(random.Capture())}");
         }
+        Ff7BattleActionVitals evasive = new(9999, 9999, 999, 999, dispelled);
+        Ff7BattleActionReceipt evaded = Ff7NativeBattleActionResolver.Resolve(attacker, source, player with { Luck = 255, EquippedMateriaCount = 1 }, evasive, action, record, new(kernel[2].Data.Span, Ff7BattleRng.BeginBattle()));
+        Check(evaded.Damage.Missed && evaded.Target == evasive, "Physical luck evasion must discard both Aire Tam Storm damage and the staged dispel.");
         Ff7BattleRng resistRandom = new(kernel[2].Data.Span, Ff7BattleRng.BeginBattle());
         Ff7BattleActionReceipt resisted = Ff7NativeBattleActionResolver.Resolve(attacker, source, player, new(9999, 9999, 999, 999, dispelled | 0x20000000), action, record, resistRandom);
         Check(resisted.RemovedStatuses == 0x20000000 && resisted.Target.Statuses == dispelled, "Native Resist protects the other statuses from the same dispel contact.");
@@ -252,8 +509,8 @@ internal static class NativeBattleDamageTests
         Ff7BattleActionReceipt nullified = Ff7NativeBattleActionResolver.Resolve(attacker, source, player, shielded, action, record, random);
         Check(nullified.Damage.Missed && nullified.Target == shielded && nullified.AddedStatuses == 0, "Nullification must clear the pending status transaction.");
 
-        Ff7BattleDamageAction fractional = action with { Power = 12, Split = true, Affinity = Ff7BattleDamageAffinity.Half };
-        Check(Ff7NativeBattleDamage.Resolve(attacker, player with { CurrentHitPoints = target.Hp }, fractional, random) == new Ff7BattleDamageResult(false, false, 9), "A powered level formula must scale current HP, split, then apply affinity.");
+        Ff7BattleDamageAction fractional = action with { Power = 12, QuadraMagic = true, Affinity = Ff7BattleDamageAffinity.Half };
+        Check(Ff7NativeBattleDamage.Resolve(attacker, player with { CurrentHitPoints = target.Hp }, fractional, random) == new Ff7BattleDamageResult(false, false, 9), "A powered level formula must scale current HP, halve for repeated casts, then apply affinity.");
         Check(Ff7NativeBattleDamage.Resolve(attacker, player with { Level = 41, CurrentMagicPoints = target.Mp }, fractional with { Accuracy = 0, TargetsMagicPoints = true }, random) == new Ff7BattleDamageResult(false, false, 8), "A zero divisor skips the level check, and the MP variant must use current MP.");
         Check(JsonSerializer.Serialize(random.Capture()) == JsonSerializer.Serialize(seed), "The level predicate, fraction, and guaranteed status must not advance native RNG.");
     }

@@ -35,10 +35,24 @@ public sealed partial class Ff7BattleSession
                 _ => action
             };
         }
+        if (command.CommandId == (byte)Ff7BattleCommand.Magic && action.Cure is null)
+        {
+            Ff7BattleCureKind? kind = ReadKernelAttack(command.Argument).AttackEffect switch
+            {
+                0x00 => Ff7BattleCureKind.Cure,
+                0x01 => Ff7BattleCureKind.XPotion,
+                0x02 => Ff7BattleCureKind.Elixir,
+                0x04 => Ff7BattleCureKind.Antidote,
+                _ => null
+            };
+            if (kind is Ff7BattleCureKind recovery)
+            {
+                return StartPrimaryCure(action, recovery);
+            }
+        }
         ushort? spell = command.CommandId is (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Limit ? command.Argument : null;
         return spell switch
         {
-            0x00 when action.Cure is null => StartPrimaryCure(action, Ff7BattleCureKind.Cure),
             0x1B when action.Fire is null => StartPrimaryFire(action),
             0x1E when action.Ice is null => StartPrimaryIce(action),
             0x21 when action.Bolt is null => StartPrimaryBolt(action),
@@ -77,17 +91,22 @@ public sealed partial class Ff7BattleSession
 
     private Ff7BattleActionState StartItemEffect(Ff7BattleActionState action)
     {
-        if (action.Command.Argument == 20 && !action.GrenadeStarted)
+        byte? effect = ReadBattleItem(action.Command.Argument)?.AttackEffect;
+        if (effect == 20 && !action.GrenadeStarted)
         {
             ushort targets = action.Command.TargetMask;
             int target = BitOperations.TrailingZeroCount(targets);
             StartHitmark(target, 0x2C);
             return ScheduleTargetReactions(action with { GrenadeStarted = true }, targets, 1);
         }
-        Ff7BattleCureKind? kind = action.Command.Argument switch
+        Ff7BattleCureKind? kind = effect switch
         {
             0 => Ff7BattleCureKind.Cure,
+            1 => Ff7BattleCureKind.HiPotion,
+            2 => Ff7BattleCureKind.XPotion,
             3 => Ff7BattleCureKind.Ether,
+            4 => Ff7BattleCureKind.TurboEther,
+            5 or 6 => Ff7BattleCureKind.Elixir,
             7 => Ff7BattleCureKind.PhoenixDown,
             8 => Ff7BattleCureKind.Antidote,
             _ => null

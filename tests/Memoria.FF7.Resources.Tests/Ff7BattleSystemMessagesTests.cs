@@ -20,6 +20,7 @@ public sealed class Ff7BattleSystemMessagesTests
             [Ff7TextKeys.Kernel(16, GilReceived)] = "Получено {number} гил.",
             [Ff7TextKeys.Kernel(16, 0x57)] = "{actor} не может повторить за {target}.",
             [Ff7TextKeys.Kernel(16, ManipulateSucceeded)] = "Цель — {actor}{occurrence}.",
+            [Ff7TextKeys.Kernel(16, EnemySkillLearned)] = "Изучен навык «{target}».",
             [Ff7TextKeys.Kernel(16, PlayerStealFailed)] = "Неудача!"
         };
         Localizer localizer = new(values);
@@ -29,6 +30,7 @@ public sealed class Ff7BattleSystemMessagesTests
         Assert.Equal("Получено 65535 гил.", messages.FormatNumberMessage(GilReceived, ushort.MaxValue));
         Assert.Equal("А не может повторить за Б.", messages.FormatMimeFailure("А", "Б"));
         Assert.Equal("Цель — Волк A.", messages.FormatManipulateMessage("Волк A"));
+        Assert.Equal("Изучен навык «Белый ветер».", messages.FormatEnemySkillLearned("Белый ветер"));
         Assert.Equal("Неудача!", messages.ReadPlainMessage(PlayerStealFailed));
         Assert.Equal("GЗельеH", messages.FormatItemMessage(MorphSucceeded, 0));
         values[Ff7TextKeys.Kernel(16, ItemReceived)] = "Получено {number}.";
@@ -50,6 +52,7 @@ public sealed class Ff7BattleSystemMessagesTests
         Assert.Equal("CloudITifaJ", messages.FormatMimeFailure("Cloud", "Tifa"));
         Assert.Equal("CloudK", messages.FormatMimeFailure("Cloud", null));
         Assert.Equal("LGuard HoundM", messages.FormatManipulateMessage("Guard Hound"));
+        Assert.Equal("NWhite WindO", messages.FormatEnemySkillLearned("White Wind"));
         Assert.Equal(new byte[] { 0x21, 0xEB, 0xFF, 0xFF, 0x23, 0xFF }, KernelTextArchive.ReadExpandedStrings(section, 128)[ItemStolen].ToArray());
         Assert.Throws<NotSupportedException>(() => messages.FormatItemMessage(52, 0));
         Assert.Throws<NotSupportedException>(() => messages.FormatNumberMessage(55, 0));
@@ -113,6 +116,7 @@ public sealed class Ff7BattleSystemMessagesTests
         Assert.Equal("Cloud cannot mimic Tifa.", messages.FormatMimeFailure("Cloud", "Tifa"));
         Assert.Equal("Cloud made a useless imitation.", messages.FormatMimeFailure("Cloud", null));
         Assert.Contains("Guard Hound", messages.FormatManipulateMessage("Guard Hound"));
+        Assert.Contains("Matra Magic", messages.FormatEnemySkillLearned("Matra Magic"));
     }
 
     private static byte[] Section(byte[]? itemReceived = null, byte[]? itemStolen = null, byte[]? numberReturned = null, byte[]? numberStolen = null, byte[]? mimeWrongLimit = null, byte[]? manipulate = null)
@@ -131,6 +135,7 @@ public sealed class Ff7BattleSystemMessagesTests
                 0x57 => mimeWrongLimit ?? [0xED, 0xFF, 0xFF, 0x29, 0xEE, 0xFF, 0xFF, 0x2A, 0xFF],
                 0x58 => [0xED, 0xFF, 0xFF, 0x2B, 0xFF],
                 ManipulateSucceeded => manipulate ?? [0x2C, 0xED, 0xFF, 0xFF, 0xEF, 0xFF, 0xFF, 0x2D, 0xFF],
+                EnemySkillLearned => [0x2E, 0xEE, 0xFF, 0xFF, 0x2F, 0xFF],
                 _ => [0xFF]
             };
             ushort offset = checked((ushort)data.Count);

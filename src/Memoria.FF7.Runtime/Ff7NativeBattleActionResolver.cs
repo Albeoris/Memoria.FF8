@@ -72,7 +72,7 @@ public static class Ff7NativeBattleActionResolver
         }
         ReadOnlySpan<byte> item = items.Slice(itemId * Ff7BattleAttack.RecordSize, Ff7BattleAttack.RecordSize);
         Ff7BattleAttack record = Ff7BattleAttack.Read(item);
-        if ((item[10] & 1) != 0 || record.DamageCalculation is not (0x08 or 0x24 or 0x26 or 0x37 or 0x47) || (ReadStatusMask(record) & ~SupportedRecordStatuses) != 0 || record.AdditionalEffect != byte.MaxValue)
+        if ((item[10] & 1) != 0 || !SupportsResidentAttack(record))
         {
             return null;
         }
@@ -84,7 +84,7 @@ public static class Ff7NativeBattleActionResolver
     public static bool CanTarget(Ff7BattleActionVitals target, Ff7BattleAttack? record)
     {
         bool dead = (target.Statuses & Death) != 0;
-        return !dead || record is { SpecialFlags: var flags } && (flags & 0x900) != 0x900;
+        return !dead || record is { AdditionalEffect: 0x1D } || record is { SpecialFlags: var flags } && (flags & 0x900) != 0x900;
     }
 
     public static bool TrySpendCastingCost(Ff7BattleActionVitals source, Ff7BattleAttack record, out Ff7BattleActionVitals remaining, uint sourceConditions = 0)
@@ -284,7 +284,7 @@ public static class Ff7NativeBattleActionResolver
             WithdrawTarget = !receipt.Damage.Missed && (record is { AdditionalEffect: 0x1B } || record is { AdditionalEffect: 0x23 } && (receipt.AddedStatuses & Death) != 0),
             ToggleTargetRow = !receipt.Damage.Missed && record is { AdditionalEffect: 0x19 },
             TheftEffect = !receipt.Damage.Missed && record is { AdditionalEffect: 0x06 or 0x07 } ? record.AdditionalEffect : null,
-            SuppressNumericPopup = record is { AdditionalEffect: 0x06 or 0x07, Power: 0 } || (record is { Power: 0 } || action.Formula == 0x83) && action.Power == 0 && action.BaseDamage is null && action.FixedDamage is null && !action.SourceMissingHitPoints && action.FractionDenominator == 0
+            SuppressNumericPopup = action.Formula == 0xB0 || record is { AdditionalEffect: 0x06 or 0x07, Power: 0 } || (record is { Power: 0 } || action.Formula == 0x83) && action.Power == 0 && action.BaseDamage is null && action.FixedDamage is null && !action.SourceMissingHitPoints && action.FractionDenominator == 0
         };
 
     private static Ff7BattleActionReceipt ApplyConditionImmunity(Ff7BattleActionVitals source, Ff7BattleDamageActor targetStats, Ff7BattleActionVitals target, Ff7BattleDamageAction action, Ff7BattleActionReceipt receipt)
@@ -325,49 +325,69 @@ public static class Ff7NativeBattleActionResolver
         {
             throw new NotSupportedException($"FFVII attack has unsupported additional effect 0x{record?.AdditionalEffect ?? byte.MaxValue:X2} (modifier 0x{record?.AdditionalEffectModifier ?? byte.MaxValue:X2}, formula 0x{action.Formula:X2}) or status mask 0x{mask:X8}.");
         }
-        bool admittedStatus = mask != 0 && RollStatus(record!, action, target.Statuses, random);
-        bool targetEffect = record is { AdditionalEffect: 0x19 };
+        bool admittedStatus = mask != 0 && RollStatus(record!, action, target.Statuses, targetStats.IsEnemy, random);
+        bool targetEffect = record is { AdditionalEffect: 0x15 or 0x16 or 0x17 or 0x19 or 0x1C };
         bool originOperation = action.GuestProcessBattleStatuses != 0 || action.GuestOriginBattleStatuses != 0 || action.ParameterOperation is not null || action.GuestOriginSavedStatuses != 0;
         if (!admittedStatus && !originOperation && !targetEffect && action.Power == 0 && action.BaseDamage is null && action.FixedDamage is null && !action.SourceMissingHitPoints && action.FractionDenominator == 0 && action.Formula is not (0x00 or 0x50))
         {
             return new(source, target, new(true, false, 0), 0, 0);
         }
+        Ff7BattleDamageActor projectedTarget = targetStats with { Statuses = target.Statuses, CurrentHitPoints = target.Hp, MaximumHitPoints = target.MaxHp, CurrentMagicPoints = target.Mp, MaximumMagicPoints = target.MaxMp };
+        Ff7BattleDamageAffinity affinity = action.GuestElementPercent is null or 100 ? Ff7NativeBattleDamage.TargetAffinity(projectedTarget, action) : Ff7BattleDamageAffinity.Normal;
+        Ff7BattleDamageAction projectedAction = action with { HasStatusOperation = admittedStatus || originOperation, AddsStatuses = mode == 0 && (mask != 0 || originOperation), HasNativeTargetEffect = targetEffect };
+        uint stagedMask = admittedStatus && (mode != 0 || (target.Statuses & Petrify) == 0) ? mask : 0;
+        uint admittedMask = stagedMask;
+        bool nullified = (affinity & Ff7BattleDamageAffinity.Nullify) != 0;
+        bool instantDeath = (affinity & Ff7BattleDamageAffinity.InstantDeath) != 0;
+        sbyte? marker = null;
+        if ((affinity & Ff7BattleDamageAffinity.Absorb) != 0 && stagedMask != 0 && mode is 0 or 1)
+        {
+            mode ^= 1;
+            if ((stagedMask & Death) != 0)
+            {
+                admittedMask &= ~Death;
+                instantDeath = mode == 0;
+                nullified = false;
+                marker = instantDeath ? null : (sbyte)-3;
+                projectedAction = projectedAction with { IgnoreNativeAffinity = true, AlwaysHits = instantDeath || action.AlwaysHits, Healing = !instantDeath };
+            }
+        }
+        if (instantDeath)
+        {
+            bool fractional = action.Formula is 0x04 or 0x23 or 0x24 or 0x83;
+            nullified = fractional && (random.NextByte() >> 3) >= action.Power;
+            if (!nullified)
+            {
+                marker = -2;
+                projectedAction = projectedAction with { Healing = false };
+            }
+        }
+        Ff7BattleDamageResult damage;
+        int? damageBeforeRandomScale = null;
         if (action.Formula == 0x08)
         {
-            if (mask != 0)
-            {
-                throw new NotSupportedException("FFVII full recovery with a separate status operation has no admitted native contract.");
-            }
-            if (!CanTarget(target, record))
-            {
-                return new(source, target, new(true, false, 0), 0, 0);
-            }
-            if ((action.Affinity & Ff7BattleDamageAffinity.Absorb) != 0 || zombie)
-            {
-                if ((target.Statuses & Death) != 0)
-                {
-                    return new(source, target, new(true, false, 0), 0, 0);
-                }
-                Ff7BattleActionVitals killed = target with { Hp = 0, Statuses = target.Statuses | Death };
-                return new(sameActor ? killed : source, killed, new(false, false, 0), Death, 0) { NativeResultMarker = -2 };
-            }
-            Ff7BattleActionVitals recovered = target with { Hp = target.MaxHp, Mp = target.MaxMp };
-            return new(sameActor ? recovered : source, recovered, new(false, false, 0), 0, 0) { NativeResultMarker = -3 };
+            bool absorbed = marker is null && (affinity & Ff7BattleDamageAffinity.Absorb) != 0;
+            marker = absorbed || zombie ? (sbyte)-2 : (sbyte)-3;
+            nullified = false;
+            damage = default;
         }
-
-        Ff7BattleDamageActor projectedTarget = targetStats with { Statuses = target.Statuses, CurrentHitPoints = target.Hp, MaximumHitPoints = target.MaxHp, CurrentMagicPoints = target.Mp, MaximumMagicPoints = target.MaxMp };
-        Ff7BattleDamageAction projectedAction = action with { HasStatusOperation = admittedStatus || originOperation, AddsStatuses = mode == 0 && (mask != 0 || originOperation), HasNativeTargetEffect = targetEffect };
-        Ff7BattleDamageResult damage = Ff7NativeBattleDamage.Resolve(sourceStats with { Statuses = source.Statuses, CurrentHitPoints = source.Hp, MaximumHitPoints = source.MaxHp, CurrentMagicPoints = source.Mp, MaximumMagicPoints = source.MaxMp }, projectedTarget, projectedAction, random, out int? damageBeforeRandomScale);
-        if (targetEffect && action.Power == 0 && action.BaseDamage is null && action.FixedDamage is null && action.FractionDenominator == 0 && !admittedStatus && !originOperation && (record!.SpecialFlags & 0x100) == 0 && !action.NativeReflectPending && (target.Statuses & Death) == 0)
+        else
+        {
+            damage = Ff7NativeBattleDamage.Resolve(sourceStats with { Statuses = source.Statuses, CurrentHitPoints = source.Hp, MaximumHitPoints = source.MaxHp, CurrentMagicPoints = source.Mp, MaximumMagicPoints = source.MaxMp }, projectedTarget, projectedAction, random, out damageBeforeRandomScale);
+        }
+        if (record is { AdditionalEffect: 0x19 } && action.Power == 0 && action.BaseDamage is null && action.FixedDamage is null && action.FractionDenominator == 0 && !admittedStatus && !originOperation && (record.SpecialFlags & 0x100) == 0 && !action.NativeReflectPending && (target.Statuses & Death) == 0)
         {
             damage = damage with { Missed = true };
         }
-        if (damage.Missed || !CanTarget(target, record))
+        if (damage.Missed || !CanTarget(target, record) || marker == -2 && (target.Statuses & Death) != 0)
         {
             return new(source, target, new(true, false, 0), 0, 0);
         }
-
-        uint admittedMask = admittedStatus ? mask : 0;
+        if (nullified)
+        {
+            bool miss = stagedMask != 0 || (action.NativeElements & 8) != 0;
+            return new(source, target, new(miss, false, 0), 0, 0);
+        }
         if (zombie && mode == 0)
         {
             admittedMask &= ~(Ff7NativeBattleStatuses.DeathSentence | (offensiveRevival ? 0u : Death));
@@ -377,38 +397,47 @@ public static class Ff7NativeBattleActionResolver
             admittedMask = Ff7GuestBattleStatuses.ResistIncoming(admittedMask, target.Statuses, originStatusResistances, random);
         }
         uint statuses = ApplyStatuses(target, targetStats.IsEnemy, targetStats.NativeConditions, record, action.Formula, admittedMask, mode, action.IsItem, out uint pendingStatuses);
-        if (action.Formula == 0x83 && !action.IgnoreNativeAffinity && (pendingStatuses != 0 || (action.NativeElements & 8) != 0))
+        if (marker == -2)
         {
-            Ff7BattleDamageAffinity affinity = Ff7NativeBattleStatuses.ShieldAffinity(target.Statuses, action.NativeElements, action.IsItem, action.Affinity);
-            if ((affinity & Ff7BattleDamageAffinity.Nullify) != 0 || (targetStats.OriginBattleStatuses & Ff7GuestBattleStatuses.OriginFloat) != 0 && (action.NativeElements & 8) != 0)
-            {
-                return new(source, target, new(true, false, 0), 0, 0);
-            }
+            statuses |= Death;
         }
         if (!action.RequiresKnockedOutTarget && (target.Statuses & (Petrify | Peerless)) != 0)
         {
             damage = damage with { Damage = 0 };
             damageBeforeRandomScale = null;
         }
-        Ff7BattleActionVitals nextTarget = ApplyDamage(target with { Hp = action.RequiresKnockedOutTarget ? 0 : target.Hp, Statuses = statuses }, damage.Damage, action.TargetsMagicPoints);
-        if ((guestContact || offensiveRevival) && (target.Statuses & Death) == 0 && (nextTarget.Statuses & Death) != 0)
+        Ff7BattleActionVitals initialTarget = marker == -3 ? target with { Hp = target.MaxHp, Mp = target.MaxMp } : target;
+        Ff7BattleActionVitals nextTarget = ApplyDamage(initialTarget with { Hp = action.RequiresKnockedOutTarget ? 0 : initialTarget.Hp, Statuses = statuses }, damage.Damage, action.TargetsMagicPoints);
+        if ((guestContact || offensiveRevival || marker == -2) && (target.Statuses & Death) == 0 && (nextTarget.Statuses & Death) != 0)
         {
             nextTarget = nextTarget with { Hp = 0 };
         }
         Ff7BattleActionVitals nextSource = sameActor ? nextTarget : source;
         if (record is { SpecialFlags: var drainFlags } && (drainFlags & 0x10) == 0 && damage.Damage != 0)
         {
-            uint oldPool = action.TargetsMagicPoints ? target.Mp : target.Hp;
-            int drain = (int)Math.Min(Math.Abs((long)damage.Damage), oldPool);
-            if (damage.Damage < 0)
-            {
-                drain = -drain;
-            }
+            int sign = Math.Sign(damage.Damage);
             if (((sourceStats.OriginSavedStatuses ^ targetStats.OriginSavedStatuses) & Ff7OriginSavedStatusRules.Zombie) != 0)
             {
-                drain = -drain;
+                sign = -sign;
             }
-            nextSource = ApplyDamage(nextSource, -drain, action.TargetsMagicPoints);
+            bool bothPools = (drainFlags & 0x20) == 0;
+            long amount = Math.Abs((long)damage.Damage);
+            int mpCredit = 0;
+            if (bothPools || action.TargetsMagicPoints)
+            {
+                // Dual drain uses the MP-capped operand for the subsequent HP calculation.
+                amount = Math.Min(amount, target.Mp);
+                mpCredit = sign * (int)amount;
+            }
+            if (bothPools || !action.TargetsMagicPoints)
+            {
+                int hpCredit = sign * checked((int)Math.Min(amount, target.Hp));
+                nextSource = ApplyDamage(nextSource, -hpCredit, false);
+            }
+            if (mpCredit != 0)
+            {
+                nextSource = ApplyDamage(nextSource, -mpCredit, true);
+            }
             if (sameActor)
             {
                 nextTarget = nextSource;
@@ -436,10 +465,11 @@ public static class Ff7NativeBattleActionResolver
         return new(nextSource, nextTarget, damage, nextTarget.Statuses & ~target.Statuses, target.Statuses & ~nextTarget.Statuses)
         {
             NativePendingStatuses = pendingStatuses,
+            NativeResultMarker = record is { AdditionalEffect: 0x1D } ? (sbyte)0x33 : marker,
             GuestDrainDamageBeforeRandomScale = action.GuestDrainStatusAttack != 0 ? damageBeforeRandomScale : null,
             RemovedOriginSavedStatuses = (ushort)(target.OriginSavedStatuses & ~nextTarget.OriginSavedStatuses & Ff7OriginSavedStatusRules.Supported),
             OffensiveRevival = offensiveRevival,
-            RemovedOriginBattleStatuses = admittedStatus && Ff7NativeBattleStatuses.RemovesBeneficialStatuses(record) && ((target.Statuses & Peerless) == 0 && (action.IsItem || (target.Statuses & Resist) == 0) || record is { SpecialFlags: var dispelFlags } && (dispelFlags & 0x80) == 0) ? originBattleStatuses & Ff7GuestBattleStatuses.SupportedOwnedOriginBattle : 0
+            RemovedOriginBattleStatuses = admittedStatus && mode == 1 && Ff7NativeBattleStatuses.RemovesBeneficialStatuses(record) && ((target.Statuses & Peerless) == 0 && (action.IsItem || (target.Statuses & Resist) == 0) || record is { SpecialFlags: var dispelFlags } && (dispelFlags & 0x80) == 0) ? originBattleStatuses & Ff7GuestBattleStatuses.SupportedOwnedOriginBattle : 0
         };
     }
 
@@ -454,13 +484,13 @@ public static class Ff7NativeBattleActionResolver
 
     internal static bool SupportsResidentAttack(Ff7BattleAttack record)
     {
-        return (record.DamageCalculation == 8 || Ff7NativeBattleDamage.SupportsFormula(record.DamageCalculation)) && (record.AdditionalEffect is 0 or 5 || SupportsRecordEffects(record, SupportedRecordStatuses));
+        return (record.DamageCalculation == 8 || Ff7NativeBattleDamage.SupportsFormula(record.DamageCalculation)) && SupportsRecordEffects(record.AdditionalEffect is 0 or 5 ? record with { AdditionalEffect = byte.MaxValue } : record, SupportedRecordStatuses);
     }
 
     private static bool SupportsRecordEffects(Ff7BattleAttack? record, uint supportedStatuses)
     {
         // The original 0x87 entry has no handler in any native damage-resolution phase.
-        return (ReadStatusMask(record) & ~supportedStatuses) == 0 && record is null or { AdditionalEffect: byte.MaxValue } or { DamageCalculation: 0x6D, AdditionalEffect: 0x87 } or { AdditionalEffect: 4, AdditionalEffectModifier: <= 1 } or { AdditionalEffect: 0x06 or 0x07 or 0x19 or 0x1B or 0x23 };
+        return (ReadStatusMask(record) & ~supportedStatuses) == 0 && record is null or { AdditionalEffect: byte.MaxValue } or { DamageCalculation: 0x6D, AdditionalEffect: 0x87 } or { AdditionalEffect: 4, AdditionalEffectModifier: <= 1 } or { AdditionalEffect: 0x06 or 0x07 or 0x09 or 0x15 or 0x16 or 0x17 or 0x19 or 0x1B or 0x1C or 0x1D or 0x23 };
     }
 
     private static uint ReadStatusMask(Ff7BattleAttack? record) => Ff7NativeBattleStatuses.ReadRecordMask(record);
@@ -541,20 +571,31 @@ public static class Ff7NativeBattleActionResolver
         };
     }
 
-    private static bool RollStatus(Ff7BattleAttack record, Ff7BattleDamageAction action, uint targetStatuses, Ff7BattleRng random)
+    private static bool RollStatus(Ff7BattleAttack record, Ff7BattleDamageAction action, uint targetStatuses, bool enemy, Ff7BattleRng random)
     {
         if (Ff7NativeBattleStatuses.ReadImprisonedType(record) is not null)
         {
             return true;
         }
-        int threshold = ReadStatusMask(record) == (targetStatuses & Ff7NativeBattleStatuses.Frog) ? 252 : (record.StatusChange & 0x3F) * 4;
+        uint mask = ReadStatusMask(record);
+        const uint guaranteedPartyStatuses = Ff7NativeBattleStatuses.Haste | Ff7NativeBattleStatuses.Shield | Ff7NativeBattleStatuses.Berserk;
+        if (mask == (targetStatuses & Ff7NativeBattleStatuses.Frog) || mask == (targetStatuses & Ff7NativeBattleStatuses.Small) || !enemy && (mask & guaranteedPartyStatuses) != 0)
+        {
+            return true;
+        }
+        int threshold = (record.StatusChange & 0x3F) * 4;
         if (threshold >= 252)
         {
             return true;
         }
-        if (action.Split)
+        threshold += threshold * action.MpTurboLevel / 10;
+        if (action.Split && (record.TargetFlags & 0xC) != 4)
         {
             threshold = threshold * 2 / 3;
+        }
+        if (action.QuadraMagic)
+        {
+            threshold >>= 1;
         }
         int roll = (random.NextByte() * 100 >> 8) + 1;
         return roll < threshold;

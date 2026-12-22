@@ -11,7 +11,7 @@ public sealed partial class Ff7BattleSession
             return;
         }
 
-        Ff7BattleMimeAction entry = new(command.ActorSlot, command.CommandId, command.Argument, command.TargetMask, command.GroupTarget, CommandEquipmentEffects(command), command.MagicSequenceId);
+        Ff7BattleMimeAction entry = new(command.ActorSlot, command.CommandId, command.Argument, command.TargetMask, command.GroupTarget, CommandEquipmentEffects(command), command.DoubleCommandId ?? command.MagicSequenceId);
         Ff7BattleMimeAction? previous = state.MimeHistory?.FirstOrDefault();
         state = state with { MimeHistory = previous is not null && entry.SequenceId is not null && entry.SequenceId == previous.SequenceId && entry.SourceSlot == previous.SourceSlot ? [previous, entry] : [entry] };
     }
@@ -32,7 +32,8 @@ public sealed partial class Ff7BattleSession
                 continue;
             }
             byte priority = invocation.Priority == 1 ? (byte)1 : (byte)4;
-            Ff7BattleQueuedCommand repeat = new(priority, slot, entry.Command, entry.Argument, entry.TargetMask, GroupTarget: entry.GroupTarget) { MimeSource = entry };
+            ushort? attackId = entry.Command == (byte)Ff7BattleCommand.EnemySkill ? (ushort)(0x48 + entry.Argument) : null;
+            Ff7BattleQueuedCommand repeat = new(priority, slot, entry.Command, entry.Argument, entry.TargetMask, attackId, GroupTarget: entry.GroupTarget) { MimeSource = entry };
             state = state with { Queue = Ff7BattleCommandQueue.Enqueue(state.Queue, repeat) };
             copied = true;
         }
@@ -47,13 +48,15 @@ public sealed partial class Ff7BattleSession
     {
         return (Ff7BattleCommand)action.Command switch
         {
-            Ff7BattleCommand.Limit => action.SourceSlot == slot && action.Argument is 0x80 or 0x81 or 0x87 or 0x89,
+            Ff7BattleCommand.Limit => action.SourceSlot == slot && action.Argument != 0x95 && CanUseLimit(Actor(slot), action.Argument),
             Ff7BattleCommand.Item => ReadBattleItem(action.Argument) is not null,
+            Ff7BattleCommand.EnemySkill => action.Argument < 24 && Ff7NativeBattleActionResolver.SupportsResidentAttack(ReadKernelAttack(0x48 + action.Argument)),
             Ff7BattleCommand.Summon => action.Argument is >= 0x38 and < 0x48 && HasSummonResources((byte)action.Argument),
             Ff7BattleCommand.Magic => action.Argument < 0x36 && Ff7NativeEquipmentReactions.SupportsAction(action.Command, (byte)action.Argument, kernel),
             Ff7BattleCommand.Coin => action.Argument is > 0 and <= 60000,
             Ff7BattleCommand.Throw => action.Argument is >= 128 and < 256,
-            Ff7BattleCommand.Attack or Ff7BattleCommand.SlashAll or Ff7BattleCommand.Steal or Ff7BattleCommand.Sense or Ff7BattleCommand.Morph or Ff7BattleCommand.Deathblow or Ff7BattleCommand.Manipulate or Ff7BattleCommand.Mug or Ff7BattleCommand.Defend or Ff7BattleCommand.Change => true,
+            _ when UsesWeaponDamage(action.Command) => true,
+            Ff7BattleCommand.Steal or Ff7BattleCommand.Sense or Ff7BattleCommand.Manipulate or Ff7BattleCommand.Defend or Ff7BattleCommand.Change => true,
             _ => false
         };
     }

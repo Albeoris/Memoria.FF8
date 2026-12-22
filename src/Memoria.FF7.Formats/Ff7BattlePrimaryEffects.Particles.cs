@@ -160,11 +160,15 @@ public static partial class Ff7BattlePrimaryEffects
                     byte atlasY = cure.Kind switch
                     {
                         Ff7BattleCureKind.Antidote => (byte)(0x20 + (context.NextCrt() & 1) * 0x60),
-                        Ff7BattleCureKind.PhoenixDown => 0x20,
+                        Ff7BattleCureKind.PhoenixDown or Ff7BattleCureKind.HiPotion or Ff7BattleCureKind.TurboEther => 0x20,
+                        Ff7BattleCureKind.XPotion => 0x40,
+                        Ff7BattleCureKind.Elixir => (byte)(context.NextCrt() % 3 * 0x20),
                         _ => 0
                     };
+                    byte paletteIndex = cure.Kind == Ff7BattleCureKind.Elixir ? (byte)(context.NextCrt() % Ff7BattleCureEffect.ElixirPalettes.Length) : (byte)0;
                     int scale = (context.NextCrt() & 4095) + 4096;
-                    pass.Allocate(new Ff7BattlePrimaryCureParticle(cure.Kind, new(x, y, z, scale, AtlasY: atlasY)) { Owner = cure.Owner });
+                    Ff7BattleCureParticle particle = new(x, y, z, scale, AtlasY: atlasY) { PaletteIndex = paletteIndex };
+                    pass.Allocate(new Ff7BattlePrimaryCureParticle(cure.Kind, particle) { Owner = cure.Owner });
                 }
                 if (cure.Age == Ff7BattleCureEffect.ImpactFrame(cure.Kind))
                 {

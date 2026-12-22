@@ -95,7 +95,6 @@ public sealed partial class Ff7BattleRenderer
             }
         }
 
-        TriangleMaterial material = new(null, TriangleBlend.Add, TriangleDepthComparison.GreaterEqual, false);
         foreach (Ff7BattleBeatRushTrail trail in effect.Trails ?? [])
         {
             int segments = trail.Samples.Count - 1;
@@ -107,19 +106,9 @@ public sealed partial class Ff7BattleRenderer
                 Vector4 currentOuter = Color(0x201010, 0x060000, index + 1, segments);
                 Vector4 previousInner = Color(0x785858, 0x280202, index, segments);
                 Vector4 currentInner = Color(0x785858, 0x280202, index + 1, segments);
-                DrawQuad(previous.Left, previous.Center, current.Left, current.Center, previousOuter, previousInner, currentOuter, currentInner);
-                DrawQuad(previous.Center, previous.Right, current.Center, current.Right, previousInner, previousOuter, currentInner, currentOuter);
+                DrawTrailQuad(renderer, view, previous.Left, previous.Center, current.Left, current.Center, previousOuter, previousInner, currentOuter, currentInner);
+                DrawTrailQuad(renderer, view, previous.Center, previous.Right, current.Center, current.Right, previousInner, previousOuter, currentInner, currentOuter);
             }
-        }
-
-        void DrawQuad(Ff7BattleBraverPoint a, Ff7BattleBraverPoint b, Ff7BattleBraverPoint c, Ff7BattleBraverPoint d, Vector4 ca, Vector4 cb, Vector4 cc, Vector4 cd)
-        {
-            CameraSpaceVertex va = new(view.Transform(a.Position), Vector2.Zero, ca);
-            CameraSpaceVertex vb = new(view.Transform(b.Position), Vector2.Zero, cb);
-            CameraSpaceVertex vc = new(view.Transform(c.Position), Vector2.Zero, cc);
-            CameraSpaceVertex vd = new(view.Transform(d.Position), Vector2.Zero, cd);
-            CameraSpaceTriangleSubmission.Draw(renderer, va, vb, vc, view.Width, view.Height, view.Focal, material);
-            CameraSpaceTriangleSubmission.Draw(renderer, vb, vd, vc, view.Width, view.Height, view.Focal, material);
         }
 
         static Vector4 Color(int start, int end, int index, int segments)
@@ -130,5 +119,16 @@ public sealed partial class Ff7BattleRenderer
             Vector4 color = Vector4.Lerp(last, first, fraction / 4096f) * 255;
             return new(MathF.Round(color.X) / 255, MathF.Round(color.Y) / 255, MathF.Round(color.Z) / 255, 1);
         }
+    }
+
+    private static void DrawTrailQuad(ITriangleRenderer renderer, CameraView view, Ff7BattleBraverPoint a, Ff7BattleBraverPoint b, Ff7BattleBraverPoint c, Ff7BattleBraverPoint d, Vector4 ca, Vector4 cb, Vector4 cc, Vector4 cd)
+    {
+        TriangleMaterial material = new(null, TriangleBlend.Add, TriangleDepthComparison.GreaterEqual, false);
+        CameraSpaceVertex va = new(view.Transform(a.Position), Vector2.Zero, ca);
+        CameraSpaceVertex vb = new(view.Transform(b.Position), Vector2.Zero, cb);
+        CameraSpaceVertex vc = new(view.Transform(c.Position), Vector2.Zero, cc);
+        CameraSpaceVertex vd = new(view.Transform(d.Position), Vector2.Zero, cd);
+        CameraSpaceTriangleSubmission.Draw(renderer, va, vb, vc, view.Width, view.Height, view.Focal, material);
+        CameraSpaceTriangleSubmission.Draw(renderer, vb, vd, vc, view.Width, view.Height, view.Focal, material);
     }
 }

@@ -7,13 +7,33 @@ public enum Ff7BattleCureKind
     Cure,
     Ether,
     Antidote,
-    PhoenixDown
+    PhoenixDown,
+    HiPotion,
+    XPotion,
+    TurboEther,
+    Elixir
 }
 
 public sealed record Ff7BattleCureTarget(int Slot, int PreviousBone = 0);
 public sealed record Ff7BattleCureParticle(short X, short Y, short Z, int Scale, int Frame = 0, byte AtlasY = 0)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public byte PaletteIndex { get; init; }
+
     public int FrameCount => AtlasY == 0x80 ? 8 : 9;
+
+    public ushort Clut(Ff7BattleCureKind kind) => kind switch
+    {
+        Ff7BattleCureKind.Cure => 0x7807,
+        Ff7BattleCureKind.HiPotion => 0x7847,
+        Ff7BattleCureKind.XPotion => 0x7947,
+        Ff7BattleCureKind.Ether => 0x7A47,
+        Ff7BattleCureKind.TurboEther => 0x7907,
+        Ff7BattleCureKind.Antidote => 0x7887,
+        Ff7BattleCureKind.PhoenixDown => 0x78C7,
+        Ff7BattleCureKind.Elixir => Ff7BattleCureEffect.ElixirPalettes[PaletteIndex],
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
 }
 public sealed record Ff7BattleCureState(int Frame, IReadOnlyList<Ff7BattleCureTarget> Targets, IReadOnlyList<Ff7BattleCureParticle> Particles, Ff7BattleCureKind Kind = Ff7BattleCureKind.Cure)
 {
@@ -25,6 +45,8 @@ public sealed record Ff7BattleCureUpdate(Ff7BattleCureState State, ushort Impact
 
 public static class Ff7BattleCureEffect
 {
+    internal static ReadOnlySpan<ushort> ElixirPalettes => [0x7807, 0x7847, 0x7947, 0x7887, 0x78C7];
+
     public static Ff7BattleCureState Start(ushort targetMask, Ff7BattleCureKind kind = Ff7BattleCureKind.Cure)
     {
         if (targetMask == 0 || (targetMask & ~0x03F7) != 0)

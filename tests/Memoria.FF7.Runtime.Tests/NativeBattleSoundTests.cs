@@ -9,8 +9,27 @@ internal static class NativeBattleSoundTests
     {
         DelayedScriptSound();
         ImpactAndEscape();
+        ChannelGain();
         InstalledInputs();
         ReactionCallbacks();
+    }
+
+    private static void ChannelGain()
+    {
+        Ff7BattleSoundUpdate gain = Ff7NativeBattleSound.SetChannelGain(Ff7BattleSoundState.Empty, 5, byte.MaxValue, 6);
+        Check(gain.Sounds.Single() is { Channel: 5, ChannelGain: 127, ChannelGainDuration: 6 }, "The final resident channel must keep its gain ramp.");
+        foreach (int channel in new[] { 0, 6 })
+        {
+            try
+            {
+                Ff7NativeBattleSound.SetChannelGain(gain.State, channel, 0);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                continue;
+            }
+            throw new InvalidOperationException($"Battle sound gain must reject channel {channel} before publishing a receipt.");
+        }
     }
 
     private static void DelayedScriptSound()
@@ -144,6 +163,13 @@ internal static class NativeBattleSoundTests
                 ExpectInvalid(() => new Ff7BattleSession(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: invalid, animations: animations));
                 invalid = snapshot with { Sounds = new([], 1), SoundRequests = [new(1, 26, 64), new(1, 18, 64)] };
                 ExpectInvalid(() => new Ff7BattleSession(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: invalid, animations: animations));
+                Ff7BattleSoundReceipt release = Ff7NativeBattleSound.Release(Ff7BattleSoundState.Empty, 26, 15).Sounds.Single();
+                Ff7BattleSoundReceipt gain = Ff7NativeBattleSound.SetChannelGain(Ff7BattleSoundState.Empty, 1, 32).Sounds.Single();
+                foreach (Ff7BattleSoundReceipt corrupt in new[] { release with { ReleaseQueueBank = -1 }, release with { ReleaseQueueBank = 16 }, release with { PlayCached = true }, gain with { PlayCached = true }, gain with { ReleaseQueueBank = 1 } })
+                {
+                    invalid = snapshot with { Sounds = new([], 1), SoundRequests = [corrupt] };
+                    ExpectInvalid(() => new Ff7BattleSession(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: invalid, animations: animations));
+                }
                 invalid = snapshot with { SoundProjectedX = [160] };
                 ExpectInvalid(() => new Ff7BattleSession(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: invalid, animations: animations));
             }

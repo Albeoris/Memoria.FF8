@@ -57,7 +57,7 @@ public sealed partial class Ff7BattleRenderer
     private readonly LgpArchive? magicArchive;
     private readonly PcTexture? cureTexture;
     private readonly PcTexture? grenadeTexture;
-    private readonly Dictionary<(Ff7BattleCureKind Kind, byte AtlasY), Ff7BattleBillboardRenderer> cure = [];
+    private readonly Dictionary<(ushort Clut, byte AtlasY), Ff7BattleBillboardRenderer> cure = [];
     private Ff7BattleBillboardRenderer? braverShine;
     private Ff7BattleBillboardRenderer? braverImpact;
     private PixelImage? braverTrail;
@@ -606,10 +606,11 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawCureParticle(ITriangleRenderer renderer, Ff7BattleCureKind kind, Ff7BattleCureParticle particle, CameraView view)
     {
-        if (!cure.TryGetValue((kind, particle.AtlasY), out Ff7BattleBillboardRenderer? particles))
+        ushort clut = particle.Clut(kind);
+        if (!cure.TryGetValue((clut, particle.AtlasY), out Ff7BattleBillboardRenderer? particles))
         {
-            particles = LoadCure(kind, particle.AtlasY);
-            cure.Add((kind, particle.AtlasY), particles);
+            particles = LoadCure(clut, particle.AtlasY);
+            cure.Add((clut, particle.AtlasY), particles);
         }
         particles.Draw(renderer, particle.Frame, SpriteAnchor(particle.X, particle.Y, particle.Z, 500, view), view.Width, view.Height, view.Focal, particle.Scale / 4096f);
     }
@@ -669,16 +670,9 @@ public sealed partial class Ff7BattleRenderer
         return magicArchive ?? throw new InvalidOperationException("FFVII battle effect presentation requires its original magic archive.");
     }
 
-    private Ff7BattleBillboardRenderer LoadCure(Ff7BattleCureKind kind, byte atlasY)
+    private Ff7BattleBillboardRenderer LoadCure(ushort clut, byte atlasY)
     {
         PcTexture texture = cureTexture ?? throw new InvalidOperationException("FFVII Cure presentation requires its original battle effect texture.");
-        ushort clut = kind switch
-        {
-            Ff7BattleCureKind.Ether => 0x7A47,
-            Ff7BattleCureKind.Antidote => 0x7887,
-            Ff7BattleCureKind.PhoenixDown => 0x78C7,
-            _ => 0x7807
-        };
         IReadOnlyList<BattleBillboardQuad>[] frames = new IReadOnlyList<BattleBillboardQuad>[atlasY == 0x80 ? 8 : 9];
         for (int frame = 0; frame < frames.Length; frame++)
         {

@@ -19,8 +19,15 @@ public sealed record Ff7BattleMotion(Ff7BattlePosition Position, Ff7BattlePositi
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool WrapHorizontalPosition { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public byte Delay { get; init; }
+
     public Ff7BattleMotion Advance()
     {
+        if (Delay != 0)
+        {
+            return this with { Delay = (byte)(Delay - 1) };
+        }
         if (Remaining == 0)
         {
             return this;
@@ -213,7 +220,7 @@ public sealed partial class Ff7BattleSession
         return animations!.Placement.Party(Layout, partyActorCount, slot, index, backRow);
     }
 
-    private Ff7BattleMotion? BeginApproach(Ff7BattleActionState action, int standoff, int steps, short[]? verticalSteps = null, int? actor = null)
+    private Ff7BattleMotion? BeginApproach(Ff7BattleActionState action, int standoff, int steps, short[]? verticalSteps = null, int? actor = null, byte delay = 0, bool doubleCenter = false)
     {
         Ff7BattleQueuedCommand command = action.Command;
         Ff7BattleActorState[] targets = state.Actors.Where(target => (command.TargetMask & 1 << target.Actor.Slot) != 0).ToArray();
@@ -227,25 +234,63 @@ public sealed partial class Ff7BattleSession
         {
             origin = motion.Position;
         }
-        Ff7BattlePosition center = default;
-        int angle = 0;
-        int radii = 0;
-        foreach (Ff7BattleActorState target in targets)
+        bool multiple = targets.Length > 1 || state.ModelPrimaryTarget == 15;
+        int target = targets[0].Actor.Slot;
+        Ff7BattleCameraPoint center = TargetRootCenter(command.TargetMask);
+        if (doubleCenter)
         {
-            Ff7BattlePlacement placement = HomePlacement(target.Actor.Slot);
-            center += Ff7BattlePosition.FromVector(placement.Position);
-            double direction = Math.Atan2(placement.Position.X - origin.X, placement.Position.Z - origin.Z);
-            angle += (int)Math.Round(direction * 4096 / Math.Tau);
-            radii += CollisionRadius(target.Actor.Slot);
+            center = center with { X = unchecked((short)(center.X * 2)), Z = unchecked((short)(center.Z * 2)) };
         }
-        center /= targets.Length;
-        int distance = standoff + radii / targets.Length;
-        int yaw = (0x800 - angle / targets.Length) & 0xFFF;
-        double radians = yaw * Math.Tau / 4096;
-        int sine = (int)Math.Round(Math.Sin(radians) * 4096);
-        int cosine = (int)Math.Round(Math.Cos(radians) * 4096);
-        Ff7BattlePosition destination = new(center.X - (sine * distance >> 12), targets.Length == 1 && source >= 4 ? center.Y : origin.Y, center.Z + (cosine * distance >> 12));
-        return new(origin, (destination - origin) / steps, steps, verticalSteps);
+        Ff7BattleCameraMath angles = animations!.Placement.Angles;
+        int sourceScale = GetActorScale(source);
+        int distance = standoff * sourceScale >> 12;
+        int angle;
+        int height = 0;
+        if (multiple)
+        {
+            short radii = 0;
+            short scales = 0;
+            int yawSum = 0;
+            foreach (Ff7BattleActorState recipient in targets)
+            {
+                int slot = recipient.Actor.Slot;
+                yawSum += HomePlacement(slot).Yaw;
+                radii = unchecked((short)(radii + animations.CollisionRadius(ActorModel(slot))));
+                scales = unchecked((short)(scales + GetActorScale(slot)));
+            }
+            angle = yawSum / targets.Length;
+            distance += radii / targets.Length * (scales / targets.Length) >> 12;
+        }
+        else
+        {
+            Ff7BattlePosition point = Ff7BattlePosition.FromVector(VisualPlacement(target).Position);
+            int? facing = actor is null ? action.FacingYaw : ActorModelState(source).FacingYaw;
+            angle = facing is int saved ? saved - 0x800 : angles.Angle(point.X - origin.X, point.Z - origin.Z);
+            distance += CollisionRadius(target);
+            if (source >= 4)
+            {
+                height = (point.Y * GetActorScale(target) >> 12) - (origin.Y * sourceScale >> 12);
+            }
+        }
+        int yaw = unchecked((short)(0x800 - angle));
+        distance = unchecked((short)distance);
+        int x = unchecked((short)(center.X - (angles.Sine(yaw) * distance >> 12)));
+        int z = unchecked((short)(center.Z + (angles.Cosine(yaw) * distance >> 12)));
+        Ff7BattlePosition step = !multiple && source == target ? default : new(unchecked((short)((x - origin.X) / steps)), unchecked((short)(height / steps)), unchecked((short)((z - origin.Z) / steps)));
+        return new(origin, step, steps, verticalSteps) { Delay = delay, WrapHorizontalPosition = true };
+    }
+
+    private Ff7BattleMotion BeginReturnMotion(Ff7BattleActionState action, byte delay, byte steps)
+    {
+        if (steps == 0)
+        {
+            throw new InvalidDataException("A native FFVII return motion requires a nonzero duration.");
+        }
+        int source = action.Command.ActorSlot;
+        Ff7BattlePosition origin = action.Motion?.Position ?? Ff7BattlePosition.FromVector(VisualPlacement(source).Position);
+        Ff7BattlePosition destination = Ff7BattlePosition.FromVector(HomePlacement(source).Position);
+        Ff7BattlePosition step = source == state.ModelPrimaryTarget ? default : (destination - origin) / steps;
+        return new(origin, step, steps) { Delay = delay };
     }
 
     private Ff7BattleMotion BeginFixedActorMotion(int slot, Ff7BattleMotion? previous, ReadOnlySpan<byte> operands)
@@ -254,6 +299,24 @@ public sealed partial class Ff7BattleSession
         Ff7BattlePosition position = previous?.Position ?? Ff7BattlePosition.FromVector(VisualPlacement(slot).Position);
         Ff7BattlePosition step = new(BinaryPrimitives.ReadInt16LittleEndian(operands), 0, BinaryPrimitives.ReadInt16LittleEndian(operands[2..]));
         return new Ff7BattleMotion(position, step, operands[4]) { WrapHorizontalPosition = true }.Advance();
+    }
+
+    private Ff7BattleActionState PositionForStrike(Ff7BattleActionState action, ReadOnlySpan<byte> operands)
+    {
+        int target = state.ModelPrimaryTarget;
+        if (target >= Ff7NativeAtb.SlotCount)
+        {
+            throw new InvalidDataException("A direct battle strike requires a physical target.");
+        }
+        Ff7BattlePosition center = Ff7BattlePosition.FromVector(VisualPlacement(target).Position);
+        int yaw = 0x800 - HomePlacement(target).Yaw;
+        int offset = BinaryPrimitives.ReadInt16LittleEndian(operands);
+        int distance = (offset * GetActorScale(action.Command.ActorSlot) >> 12) + CollisionRadius(target);
+        Ff7BattleCameraMath angles = animations!.Placement.Angles;
+        int x = unchecked((short)(center.X - (angles.Sine(yaw) * distance >> 12)));
+        int z = unchecked((short)(center.Z + (angles.Cosine(yaw) * distance >> 12)));
+        Ff7BattlePosition position = new(x, BinaryPrimitives.ReadInt16LittleEndian(operands[2..]), z);
+        return action with { Motion = new(position, default, 0), FacingYaw = yaw };
     }
 
     private Ff7BattlePosition PositionBesidePrimaryTarget(ReadOnlySpan<byte> operands)
@@ -269,17 +332,31 @@ public sealed partial class Ff7BattleSession
         return new(unchecked((short)(position.X - (sine * distance >> 12))), BinaryPrimitives.ReadInt16LittleEndian(operands[2..]), unchecked((short)(position.Z + (cosine * distance >> 12))));
     }
 
-    private int? TurnTowardTarget(Ff7BattleActionState action, int? actor = null)
+    private int? TurnTowardTarget(Ff7BattleActionState action, int? actor = null, bool groupCenter = false)
     {
         int source = actor ?? action.Command.ActorSlot;
         int target = BitOperations.TrailingZeroCount((uint)action.Command.TargetMask);
-        if (target >= Ff7NativeAtb.SlotCount || target == source)
+        if (target >= Ff7NativeAtb.SlotCount || !groupCenter && target == source)
         {
             return actor is null ? action.FacingYaw : ActorModelState(source).FacingYaw;
         }
-        Vector3 start = actor is null ? action.Motion?.Position.ToVector() ?? HomePlacement(source).Position : VisualPlacement(source).Position;
-        Vector3 end = HomePlacement(target).Position;
-        double direction = Math.Atan2(end.X - start.X, end.Z - start.Z);
-        return ((int)Math.Round(direction * 4096 / Math.Tau) + 2048) & 4095;
+        if (!groupCenter && state.ModelPrimaryTarget == 15)
+        {
+            if (Layout == 4)
+            {
+                if (state.Actors.Any(candidate => (action.Command.TargetMask & 1 << candidate.Actor.Slot) != 0 && FacingGroup(candidate.Actor) == 2))
+                {
+                    return 0x800;
+                }
+                if (state.Actors.Any(candidate => (action.Command.TargetMask & 1 << candidate.Actor.Slot) != 0 && FacingGroup(candidate.Actor) == 0))
+                {
+                    return 0;
+                }
+            }
+            return actor is null ? action.FacingYaw : ActorModelState(source).FacingYaw;
+        }
+        Vector3 start = actor is null && action.Motion is { } motion ? motion.Position.ToVector() : VisualPlacement(source).Position;
+        Vector3 end = groupCenter ? TargetRootCenter(action.Command.TargetMask).ToVector() : VisualPlacement(target).Position;
+        return animations!.Placement.Facing(start, end);
     }
 }

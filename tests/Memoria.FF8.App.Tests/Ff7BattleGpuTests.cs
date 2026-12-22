@@ -606,7 +606,7 @@ public sealed class Ff7BattleGpuTests
         Ff7BattleRenderer renderer = new(battle, formation.LocationId, magic);
         SceneCameraPlacement camera = scene.Cameras[0];
         var anchor = scene.Enemies[0].Placement.Position + new System.Numerics.Vector3(0, -700, 0);
-        IReadOnlyList<BattleClipFrame> frames = BattleClipDecoder.Decode(Ff7BattleLimitAnimationResources.Load(magic, 0x87).Weapon[0]);
+        IReadOnlyList<BattleClipFrame> frames = BattleClipDecoder.Decode(Ff7PcExecutableData.LoadBattleLimitAnimations(installation).Load(magic, 0x87).Weapon[0]);
         renderer.Render(gpu, 320, 240, new(camera, []));
         Color[] baseline = GpuTestDevice.Read(gpu.Target);
         Ff7BattleBigShotState state = Ff7BattleBigShotEffect.Start(0x10);
@@ -669,7 +669,7 @@ public sealed class Ff7BattleGpuTests
         SceneCameraPlacement camera = scene.Cameras[0];
         var anchor = scene.Enemies[0].Placement.Position + new System.Numerics.Vector3(0, -400, 0);
         BattleModelData model = BattleModelData.Read(battle.ReadEntry(battle.Find("ruaa")[0]), battle.ReadEntry(battle.Find("ruda")[0]));
-        IReadOnlyList<BattleClipFrame> frames = BattleClipDecoder.Decode(Ff7BattleLimitAnimationResources.Load(magic, 0x95).Body[0]);
+        IReadOnlyList<BattleClipFrame> frames = BattleClipDecoder.Decode(Ff7PcExecutableData.LoadBattleLimitAnimations(installation).Load(magic, 0x95).Body[0]);
         renderer.Render(gpu, 320, 240, new(camera, []));
         Color[] baseline = GpuTestDevice.Read(gpu.Target);
         Ff7BattleBeatRushState state = Ff7BattleBeatRushEffect.Start(0x10);
@@ -717,7 +717,7 @@ public sealed class Ff7BattleGpuTests
         Ff7BattleRenderer renderer = new(battle, formations[300].LocationId, magic);
         SceneCameraPlacement camera = scene.Cameras[0];
         var anchor = scene.Enemies[0].Placement.Position + new System.Numerics.Vector3(0, -320, 0);
-        IReadOnlyList<BattleClipFrame> frames = BattleClipDecoder.Decode(Ff7BattleLimitAnimationResources.Load(magic, 0x80).Weapon[2]);
+        IReadOnlyList<BattleClipFrame> frames = BattleClipDecoder.Decode(Ff7PcExecutableData.LoadBattleLimitAnimations(installation).Load(magic, 0x80).Weapon[2]);
         renderer.Render(gpu, 320, 240, new(camera, []));
         Color[] baseline = GpuTestDevice.Read(gpu.Target);
 

@@ -78,7 +78,7 @@ internal static class Ff7NativeEquipmentReactions
             switch (partner[13] & 15)
             {
                 case 6 when selector != 0x55:
-                    commands ??= Ff7NativeBattleCommandGrants.Read(character, kernel).Select(grant => grant.Command).ToHashSet();
+                    commands ??= Ff7NativeBattleCommandGrants.ReadGrants(character, kernel, beforeUpgrades: true).Select(grant => grant.Command).ToHashSet();
                     if (partner[14] is 5 or 6 or >= 8 and <= 12 && commands.Contains(partner[14]))
                     {
                         reactions.Add(entry with { Command = partner[14] });

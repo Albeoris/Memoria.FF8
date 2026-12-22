@@ -265,11 +265,11 @@ public sealed partial class Ff7BattleSession
 
     private bool SupportsResidentCommandOnGuest(Ff7BattleCommand command, ushort argument)
     {
-        if (command == Ff7BattleCommand.Magic && argument < 0x36)
+        if (command == Ff7BattleCommand.Magic && argument < 0x36 || command == Ff7BattleCommand.EnemySkill && argument < 24 || command == Ff7BattleCommand.Limit && (uint)(argument - 0x80) < limits.Count)
         {
-            Ff7BattleAttack record = ReadKernelAttack(argument);
+            Ff7BattleAttack record = command == Ff7BattleCommand.Limit ? limits[argument - 0x80] : ReadKernelAttack(command == Ff7BattleCommand.EnemySkill ? 0x48 + argument : argument);
             // Repeat attacks consume the raw effect marker before applying ordinary damage contacts.
-            bool ordinaryContacts = record is { AdditionalEffect: byte.MaxValue } or { AdditionalEffect: 0, AdditionalEffectModifier: > 0 };
+            bool ordinaryContacts = SupportsGuestIncomingRecord(record) || record is { AdditionalEffect: 0, AdditionalEffectModifier: > 0 };
             return ordinaryContacts && Ff7NativeBattleActionResolver.SupportsResidentAttack(record) && (Ff7NativeBattleStatuses.ReadRecordMask(record) & ~Ff7GuestBattleStatuses.SupportedBattleStatuses) == 0;
         }
         return command == Ff7BattleCommand.Item && ReadBattleItem(argument) is not null;
@@ -292,7 +292,7 @@ public sealed partial class Ff7BattleSession
     }
 
     private static bool SupportsGuestIncomingRecord(Ff7BattleAttack? record)
-        => record is null or { AdditionalEffect: byte.MaxValue or 0x06 or 0x07 or 0x19 };
+        => record is null or { AdditionalEffect: byte.MaxValue or 0x06 or 0x07 or 0x09 or 0x15 or 0x16 or 0x17 or 0x19 or 0x1C };
 
     internal static void ValidateGuestVitalsSnapshot(Ff7BattleSnapshot snapshot)
     {

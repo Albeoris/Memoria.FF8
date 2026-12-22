@@ -45,11 +45,12 @@ internal static class Ff7ShopMenuProjection
         }
         foreach (Ff7ShopMateriaEntry materia in session.ShopMateriaInventory)
         {
+            string progress = session.EnemySkillCount(materia.MateriaId, materia.AbilityPoints) is int learned ? $"{learned}/24" : "AP " + materia.AbilityPoints.ToString(CultureInfo.InvariantCulture);
             data.Items.Add(new()
             {
                 Id = MateriaId(materia.MateriaId, materia.NativeSlot),
                 Name = materia.Name,
-                Description = materia.Description + "  AP " + materia.AbilityPoints.ToString(CultureInfo.InvariantCulture),
+                Description = materia.Description + "  " + progress,
                 Quantity = 1,
                 SalePrice = checked((int)materia.SalePrice),
                 MaximumQuantity = 1

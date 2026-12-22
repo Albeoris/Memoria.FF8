@@ -8,6 +8,7 @@ internal static class NativeLinkedEquipmentCommandTests
 {
     internal static void Run()
     {
+        MasterMpTurbo();
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(directory))
         {
@@ -40,6 +41,7 @@ internal static class NativeLinkedEquipmentCommandTests
 
         Array.Fill(record, byte.MaxValue, 64, 64);
         Put(0, 0x5A);
+        Put(1, 0x1A);
         Ff7CharacterState[] characters = initial.Progress.Characters.ToArray();
         characters[0] = cloud with { NativeRecord = record };
         Ff7Progress progress = initial.Progress with { Party = [0, 1, 255], Characters = characters, FullCombatEnabled = true };
@@ -56,7 +58,7 @@ internal static class NativeLinkedEquipmentCommandTests
             using Ff7Session run = Ff7Session.Restore(installation, entry with { Battle = ready });
             Ff7BattleSession battle = run.Battle!;
             Ff7BattleCommandOption option = battle.Commands(0).Single(candidate => candidate.Command == Ff7BattleCommand.Summon && candidate.Argument == summon);
-            Check(option.Cost > 0 && option.RemainingUses == byte.MaxValue && option.ValidTargets != 0 && battle.Submit(0, option.Command, option.Argument, option.ValidTargets), $"Installed summon {summon:X2} must enter through its public battle menu.");
+            Check(option.Cost == BoostedCost(summon) && option.RemainingUses == byte.MaxValue && option.ValidTargets != 0 && battle.Submit(0, option.Command, option.Argument, option.ValidTargets), $"Installed summon {summon:X2} must enter through its public battle menu with the linked Master Summon cost.");
             for (int tick = 0; tick < 220 && battle.Actors[0].Actor.MagicPoints == 999; tick++)
             {
                 battle.Advance(waitForCommand: true);
@@ -81,7 +83,7 @@ internal static class NativeLinkedEquipmentCommandTests
             using Ff7Session run = WithEquipment(escapeReady with { RequestFlags = (ushort)(blocked ? 8 : 0) }, escapeEntry);
             Ff7BattleSession battle = run.Battle!;
             Ff7BattleCommandOption escape = battle.Commands(0).Single(candidate => candidate.Command == Ff7BattleCommand.Magic && candidate.Argument == 0x19);
-            Check(escape.ValidTargets == 1 && !escape.SelectSingle && battle.Submit(0, escape.Command, escape.Argument, 1), "Escape must target the caster automatically.");
+            Check(escape.Cost == BoostedCost(0x19) && escape.ValidTargets == 1 && !escape.SelectSingle && battle.Submit(0, escape.Command, escape.Argument, 1), "Escape must charge the linked Master Magic cost and target the caster automatically.");
             bool denied = false;
             for (int tick = 0; tick < 650 && battle.Outcome == Ff7BattleOutcome.Fighting; tick++)
             {
@@ -112,6 +114,12 @@ internal static class NativeLinkedEquipmentCommandTests
         }
         Console.WriteLine("PASS installed absorption, Added Cut, Escape permissions and all sixteen equipped summon commands.");
 
+        int BoostedCost(byte id)
+        {
+            int cost = Ff7BattleAttack.Read(kernel[1].Data.Span.Slice(id * Ff7BattleAttack.RecordSize, Ff7BattleAttack.RecordSize)).CastingCost;
+            return Math.Min(255, cost + cost / 10 + 1);
+        }
+
         Ff7Session WithEquipment(Ff7BattleSnapshot snapshot, Ff7SessionSave? source = null)
         {
             source ??= entry;
@@ -123,6 +131,38 @@ internal static class NativeLinkedEquipmentCommandTests
         {
             BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(64 + slot * 4), id);
         }
+    }
+
+    private static void MasterMpTurbo()
+    {
+        byte[] materia = new byte[96 * 20];
+        materia.AsSpan(0, 8).Fill(byte.MaxValue);
+        BinaryPrimitives.WriteUInt16LittleEndian(materia, 1);
+        materia[13] = 5;
+        materia[14] = 0x58;
+        materia[20 + 13] = 10;
+        materia[40 + 13] = 12;
+        byte[] weapon = new byte[128 * 44];
+        byte[] armor = new byte[32 * 36];
+        new byte[] { 6, 7, 6, 7 }.CopyTo(weapon, 28);
+        new byte[] { 2, 3 }.CopyTo(armor, 9);
+        byte[] attacks = new byte[128 * Ff7BattleAttack.RecordSize];
+        for (int id = 0; id < 128; id++)
+        {
+            attacks[id * Ff7BattleAttack.RecordSize + 4] = 10;
+        }
+        KernelSection[] kernel = [new(1, attacks), new(5, weapon), new(6, armor), new(8, materia)];
+        byte[] record = new byte[132];
+        record.AsSpan(64, 64).Fill(byte.MaxValue);
+        Ff7CharacterState actor = new(0, "", 1, 0, 1, 1, record);
+        BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(64), 100u << 8);
+        BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(68), 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(96), 2);
+        BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(100), 0);
+        var spells = Ff7NativeBattleSpells.Read(actor, kernel);
+        var summons = Ff7NativeBattleSummons.Read(actor, kernel);
+        Check(spells.Count == 54 && spells.All(spell => spell is { MpTurboLevel: 2, Attack.CastingCost: 13 }), "Master Magic must apply its linked MP Turbo rank to every learned spell.");
+        Check(summons.Count == 16 && summons.All(summon => summon is { MpTurboLevel: 1, Attack.CastingCost: 12, InitialUses: byte.MaxValue }), "Master Summon must boost every summon independently of Master Magic and preserve unlimited stock.");
     }
 
     private static void Check(bool success, string message)

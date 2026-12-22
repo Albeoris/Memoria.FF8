@@ -18,7 +18,7 @@ public sealed partial class Ff7BattleSession
         }
     }
 
-    private static bool UsesWeaponDamage(byte command) => command is (byte)Ff7BattleCommand.Attack or (byte)Ff7BattleCommand.Mug or (byte)Ff7BattleCommand.Morph or (byte)Ff7BattleCommand.Deathblow or (byte)Ff7BattleCommand.SlashAll;
+    private static bool UsesWeaponDamage(byte command) => command is (byte)Ff7BattleCommand.Attack or (byte)Ff7BattleCommand.Mug or (byte)Ff7BattleCommand.Morph or (byte)Ff7BattleCommand.Deathblow or (byte)Ff7BattleCommand.SlashAll or (byte)Ff7BattleCommand.DoubleCut or (byte)Ff7BattleCommand.Flash or (byte)Ff7BattleCommand.FourCut;
 
     private string? PlayerTheftUnavailableReason(int targetSlot)
     {

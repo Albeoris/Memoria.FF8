@@ -22,10 +22,15 @@ public sealed record BattleLimitAnimation(IReadOnlyList<BattlePackedClip> Body, 
         return new(body, weapon);
     }
 
-    public BattleModelData ApplyTo(BattleModelData model)
+    public bool Matches(BattleModelData model)
     {
         ArgumentNullException.ThrowIfNull(model);
-        if (model.BodyClips.Count < FirstClip + ClipsPerBank || Body.Any(clip => clip.RotationCount != model.Bones.Count + 1) || Weapon.Any(clip => clip.RotationCount != 1))
+        return model.BodyClips.Count >= FirstClip + ClipsPerBank && Body.All(clip => clip.RotationCount == model.Bones.Count + 1) && Weapon.All(clip => clip.RotationCount == 1);
+    }
+
+    public BattleModelData ApplyTo(BattleModelData model)
+    {
+        if (!Matches(model))
         {
             throw new InvalidDataException("FFVII Limit animation does not match its original actor body and weapon banks.");
         }

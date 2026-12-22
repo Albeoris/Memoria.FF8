@@ -102,6 +102,15 @@ internal sealed partial class Ff7Scene
                     scans is { Count: > 0 } ? Ff7MagicHintTone(BattleResistanceProfile(battle, ready, option), option.ValidTargets, scans) : BattleResistanceTone.Normal)).ToArray();
                 BattleMenuGroup pageGroup = menu.Groups.FirstOrDefault(group => group.Category == page);
                 string caption = pageGroup.Name is null ? page.Name : BattleGroupName(installation, pageGroup, guest);
+                if (battle.CanUseDoubleCommand(ready, page.Command))
+                {
+                    caption += firstBattleSelection is null ? " 1/2" : " 2/2";
+                    if (actions.Length == 0)
+                    {
+                        DrawBattleChoices(canvas, theme, layout, textScale, caption.ToUpperInvariant(), [], 0, guestPages: true, localize: localizeSystemText);
+                        return;
+                    }
+                }
                 UiRect commandPanel = DrawBattleChoices(canvas, theme, layout, textScale, caption.ToUpperInvariant(), actions, index, menu.Guest is null && page.Command == Ff7BattleCommand.Magic, (row, bounds) => battlePointerRows.Add((bounds, ready, page, options[row].Argument, null)), guestPages: menu.Guest is not null, onPage: (direction, bounds) => battlePointerRows.Add((bounds, ready, page, direction < 0 ? PreviousGuestBattlePagePointer : NextGuestBattlePagePointer, null)), localize: localizeSystemText);
                 if (scans is { Count: > 0 } && options.Length > 0)
                 {
@@ -151,7 +160,7 @@ internal sealed partial class Ff7Scene
         string value = option.Command switch
         {
             Ff7BattleCommand.Summon => $"{option.Cost} MP  ×{option.RemainingUses}",
-            Ff7BattleCommand.Magic when !guest => option.Cost > 0 ? $"{option.Cost} MP" : "",
+            Ff7BattleCommand.Magic or Ff7BattleCommand.EnemySkill when !guest => option.Cost > 0 ? $"{option.Cost} MP" : "",
             Ff7BattleCommand.Magic when option.Category is "GF" => $"{option.Cost} HP",
             Ff7BattleCommand.Magic when option.Category is not (null or "Magic") => "",
             Ff7BattleCommand.Magic when option.Cost == int.MaxValue => "∞",

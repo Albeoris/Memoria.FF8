@@ -146,7 +146,10 @@ public sealed partial class Ff7BattleSession
             ({ Ice: null }, { Ice: not null }) => 24,
             ({ SmokeShot: null }, { SmokeShot: not null }) => 31,
             ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Cure }) => 6,
-            ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Ether }) => 31,
+            ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.HiPotion }) => 7,
+            ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.XPotion }) => 8,
+            ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Ether or Ff7BattleCureKind.TurboEther }) => 31,
+            ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Elixir }) => 69,
             ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.PhoenixDown }) => 382,
             ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Antidote }) => 92,
             _ => null
@@ -270,9 +273,9 @@ public sealed partial class Ff7BattleSession
         long sequence = 0;
         foreach (Ff7BattleSoundReceipt sound in snapshot.SoundRequests)
         {
-            if (sound is null || sound.Sequence <= sequence || sound.Sequence > (snapshot.Sounds?.Sequence ?? 0) || (!sound.RawPan && sound.Pan > 127) || sound.Channel is < 1 or > 5 || sound.ChannelGain is > 127 || sound.ChannelGainDuration != 0 && sound.ChannelGain is null || sound.ChannelGain.HasValue && sound is not { Sound: 0, Pan: 64, RawPan: false })
+            if (sound is null || sound.Sequence <= sequence || sound.Sequence > (snapshot.Sounds?.Sequence ?? 0) || !sound.IsValidRequest())
             {
-                throw new InvalidDataException("FFVII battle snapshot has invalid sound receipt ordering.");
+                throw new InvalidDataException("FFVII battle snapshot has an invalid or out-of-order sound request.");
             }
             sequence = sound.Sequence;
         }

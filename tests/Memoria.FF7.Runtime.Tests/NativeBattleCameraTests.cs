@@ -10,6 +10,7 @@ internal static class NativeBattleCameraTests
     public static void Run()
     {
         MotionCallbacks();
+        IndexedTargetMotion();
         OutputSelection();
         Check(Ff7NativeBattleCamera.SelectTrack(1, 3) == 1 && Ff7NativeBattleCamera.SelectTrack(3, 2) == 3 && Ff7NativeBattleCamera.SelectTrack(0, 1) == 1 && Ff7NativeBattleCamera.SelectTrack(2, 255) == 2, "Native camera track selection must use counter low bits and preserve either special value three.");
         Ff7BattleAttack attack = Ff7BattleAttack.Read(new byte[Ff7BattleAttack.RecordSize]) with { SingleTargetCamera = 12, MultipleTargetCamera = 36 };
@@ -235,6 +236,25 @@ internal static class NativeBattleCameraTests
             Check(actual == expected, "A model reaction differs from the executed original numerical queue selector.");
         }
         Check(Ff7NativeBattleModelReaction.Select(true, 5, 0, table, 0, 0, false, 0, false, false, false) == 0x33, "Zero-power status actions must retain the no-model reaction sentinel.");
+    }
+
+    private static void IndexedTargetMotion()
+    {
+        SceneCameraPlacement idle = new(default, default);
+        SceneCameraPlacement[] placements = [idle, idle, idle];
+        Ff7BattleCameraMath math = new(360f / 4096, Math.PI / 180, 180 / Math.PI, 4096f / 360);
+        Ff7BattleCameraActors actors = new(0, 15, (_, selector) => selector, (actor, bone) => new((short)(actor * 100 + bone), 300, 400), _ => new(new(256, 256, 256, 500), 0x1000, 0, 1024, 0), () => throw new InvalidOperationException("Indexed camera motion used the group center."), math);
+        byte[] source = [0xD8, 2, 3, 0xEC, 0xFF, 11, 0, 30, 0, 1, 0xFF];
+        ReadOnlyMemory<byte> Script(short camera, byte entry, int track, Ff7BattleCameraComponent component) => source;
+        Ff7BattleCameraScriptState state = Ff7NativeBattleCameraScripts.Create(88, 0, idle) with { TargetRows = [5, 5, 4] };
+        Ff7BattleCameraScriptState cold = JsonSerializer.Deserialize<Ff7BattleCameraScriptState>(JsonSerializer.Serialize(state))!;
+        Ff7NativeBattleCameraScripts.Validate(cold, Script);
+        Ff7BattleCameraScriptUpdate update = Ff7NativeBattleCameraScripts.Advance(cold, true, false, Script, placements, idle, math.Cosine, actors);
+        Check(update.TargetWrite is null && update.State.Tracks[0].Point == new Ff7BattleCameraPoint(383, 311, 430) && update.State.Tracks[4].Point == new Ff7BattleCameraPoint(383, 0, 430), "Indexed camera motion must preserve repeated hit order, signed offsets and ground-level focus without changing the shared group selector.");
+        Check(update.State.Tracks[4].Pc == 10 && update.State.Callbacks.All(callback => callback is null), "Indexed camera motion lost its one-byte duration or retained completed callbacks.");
+        Check(!ReferenceEquals(Ff7NativeBattleCameraScripts.Copy(state).TargetRows, state.TargetRows) && Ff7NativeBattleCameraScripts.Start(state, 1).TargetRows is null, "Indexed camera target rows were shared or carried into a new camera.");
+        Throws<InvalidDataException>(() => Ff7NativeBattleCameraScripts.Advance(state with { TargetRows = [5, 4] }, true, false, Script, placements, idle, math.Cosine, actors));
+        Throws<InvalidDataException>(() => Ff7NativeBattleCameraScripts.Validate(state with { TargetRows = [15] }, Script));
     }
 
     private static void MotionCallbacks()

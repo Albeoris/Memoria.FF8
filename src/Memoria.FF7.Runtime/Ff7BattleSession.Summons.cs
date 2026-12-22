@@ -87,6 +87,10 @@ public sealed partial class Ff7BattleSession
         }
         if (odin && !applied)
         {
+            // The alternate replaces all presentation contacts from the unsuccessful pass.
+            cameraTargetRows?.Clear();
+            capturedDamageContacts?.Clear();
+            BeginSoundAction();
             selected = 0x61;
             Ff7BattleAttack lance = ReadKernelAttack(selected);
             ushort targets = ResolveQueuedTargets(command with { Argument = selected });
@@ -98,8 +102,8 @@ public sealed partial class Ff7BattleSession
             {
                 Ff7BattleActionVitals before = BattleContactVitals(member);
                 Ff7BattleActionVitals after = before with { Hp = before.MaxHp, Statuses = before.Statuses & ~Ff7NativeBattleActionResolver.Death };
-                Ff7BattleActionReceipt revival = new(vitals, after, new(false, false, 0), 0, Ff7NativeBattleActionResolver.Death) { SuppressNumericPopup = true };
-                PublishHit(command with { AttackId = selected }, member, default, revival, runCounters: false);
+                Ff7BattleActionReceipt revival = new(vitals, after, new(false, false, 0), 0, Ff7NativeBattleActionResolver.Death);
+                ApplyTargetVitals(command with { AttackId = selected }, member, member.Actor, default, revival, preview: false);
             }
         }
         QueueAddedCut(command, linked);
@@ -265,7 +269,7 @@ public sealed partial class Ff7BattleSession
         }
     }
 
-    private void EmitSummonSound(ushort sound, int actor)
+    private void EmitCastingSound(ushort sound, int actor)
     {
         AppendSounds(Ff7NativeBattleSound.Emit(state.Sounds ?? Ff7BattleSoundState.Empty, sound, Ff7NativeBattleSound.ActorPan(SoundScreenX(actor))));
     }

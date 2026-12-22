@@ -85,11 +85,21 @@ public sealed partial class Ff7BattleAnimationResources(LgpArchive archive, Ff7B
         return BattleRigidPose.WeaponPosition(frames[frame % frames.Count], placement.Position, placement.Yaw * MathF.Tau / 4096, localPoint, extra);
     }
 
+    public bool HasLimitAnimation(ushort attack, int? actorIdentity = null)
+    {
+        if (ActorResources?.LimitAnimations?.Member(attack) is not string member || magicArchive.Find(member).Count != 1)
+        {
+            return false;
+        }
+        return actorIdentity is not int identity || GetLimit(attack).Matches(GetModel(ModelPrefix(identity, enemy: false)).Model);
+    }
+
     public BattleLimitAnimation GetLimit(ushort attack)
     {
         if (!limits.TryGetValue(attack, out BattleLimitAnimation? animation))
         {
-            animation = Ff7BattleLimitAnimationResources.Load(magicArchive, attack);
+            Ff7BattleLimitAnimationResources resources = ActorResources?.LimitAnimations ?? throw new NotSupportedException("FFVII Limit animation requires its native bank directory.");
+            animation = resources.Load(magicArchive, attack);
             limits.Add(attack, animation);
         }
         return animation;

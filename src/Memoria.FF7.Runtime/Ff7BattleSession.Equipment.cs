@@ -54,6 +54,10 @@ public sealed partial class Ff7BattleSession
     private Ff7BattleAttack? ReadWeaponStatusAttack(Ff7BattleQueuedCommand command, Ff7BattleDamageAction action, ushort flags, ushort elements)
     {
         uint statuses = UsesWeaponDamage(command.CommandId) ? ResidentEquipment(command.ActorSlot).AttackStatuses : 0;
+        if (command.CommandId == (byte)Ff7BattleCommand.Flash)
+        {
+            return new(action.Accuracy, 0, 0, 0, 0, 0, 0, 0, 0, action.Formula, action.Power, 0, 63, byte.MaxValue, 0, statuses | Ff7NativeBattleActionResolver.Death, elements, (ushort)(flags | 0x10));
+        }
         if (statuses == 0)
         {
             return null;

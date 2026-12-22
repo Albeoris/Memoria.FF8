@@ -120,6 +120,7 @@ public sealed partial class Ff7Session
     private void AdvanceBattle(bool waitForCommand, bool confirmLimit, bool escapeHeld, bool turnBased)
     {
         Ff7BattleSession battle = Battle!;
+        battle.ElapsedSeconds = Clock.ElapsedSeconds;
         battle.Advance(waitForCommand, confirmLimit, escapeHeld, turnBased);
         if (!battle.FormationTransitionReady)
         {

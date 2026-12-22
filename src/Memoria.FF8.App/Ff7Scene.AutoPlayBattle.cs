@@ -59,10 +59,24 @@ internal sealed partial class Ff7Scene
             else if (choice is { } action)
             {
                 selectedBattleCommand = null;
+                firstBattleSelection = null;
                 battleCommandPage = null;
                 BattleSmartAttackPreview? preview = action.Command.Command == Ff7BattleCommand.Attack ? mixedCombat?.GuestAt(owner)?.PreviewSmartAttack(action.TargetSlot, forcePhysical: false) : null;
                 ushort mask = AutoPlayBattleTargetMask(action.Command, action.TargetSlot);
-                bool submitted = preview is not null ? mixedCombat!.GuestAt(owner)!.SubmitSmartAttack(preview) : battle.Submit(owner, action.Command.Command, action.Command.Argument, mask);
+                bool submitted;
+                if (preview is not null)
+                {
+                    submitted = mixedCombat!.GuestAt(owner)!.SubmitSmartAttack(preview);
+                }
+                else if (battle.CanUseDoubleCommand(owner, action.Command.Command))
+                {
+                    Ff7BattleSelection selection = new(action.Command.Argument, mask);
+                    submitted = battle.SubmitDoubleCommand(owner, action.Command.Command, selection, selection);
+                }
+                else
+                {
+                    submitted = battle.Submit(owner, action.Command.Command, action.Command.Argument, mask);
+                }
                 if (!submitted)
                 {
                     throw new InvalidOperationException("The native battle rejected the selected automatic command.");
@@ -88,6 +102,10 @@ internal sealed partial class Ff7Scene
     internal static ((Ff7BattleCommandOption Command, int TargetSlot)? Choice, CrossoverMenuInterest? PendingRecovery) ReadAutoPlayBattleTurn(Ff7BattleSession battle, int owner)
     {
         IReadOnlyList<Ff7BattleCommandOption> commands = battle.AutoPlayCommands(owner);
+        if (battle.CanUseDoubleCommand(owner, Ff7BattleCommand.Item))
+        {
+            commands = commands.Where(command => command.Command != Ff7BattleCommand.Item || command.Cost >= 2).ToArray();
+        }
         var choice = PlanAutoPlayBattleCommand(commands, battle.Actors, (command, target) => battle.GuestAbilityTargetUnsupportedReason(owner, command.Command, command.Argument, target) is null,
             (command, target) => battle.DescribeRecovery(owner, command, target, includePendingPresentation: true),
             (command, target) => battle.DescribeRestorativeDamage(owner, command, target), RecoveryTargets);
@@ -197,11 +215,11 @@ internal sealed partial class Ff7Scene
         {
             return maintenance;
         }
-        Ff7BattleCommandOption? command = commands.FirstOrDefault(option => (option.Command is Ff7BattleCommand.Attack or Ff7BattleCommand.SlashAll) && option.UnsupportedReason is null)
+        Ff7BattleCommandOption? command = commands.FirstOrDefault(option => (option.Command is Ff7BattleCommand.Attack or Ff7BattleCommand.SlashAll or Ff7BattleCommand.DoubleCut or Ff7BattleCommand.Flash or Ff7BattleCommand.FourCut) && option.UnsupportedReason is null)
             ?? commands.FirstOrDefault(option => option.Command == Ff7BattleCommand.Limit && option.UnsupportedReason is null);
         if (command is null)
         {
-            throw new NotSupportedException("Automatic combat requires an available native Attack, Slash-All or Limit command.");
+            throw new NotSupportedException("Automatic combat requires an available native attack or Limit command.");
         }
         AutoPlayBattleDecision decision = AutoPlayBattlePolicy.Choose(false, true, "Fighting", true, false,
             [new(true, true, true, false, true)],

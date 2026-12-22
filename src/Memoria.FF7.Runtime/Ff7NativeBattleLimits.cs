@@ -10,7 +10,7 @@ public enum Ff7BeatRushSlot : byte
     Yeah
 }
 
-/// <summary>Projects learned Limit selections and the first Tifa slot result into native attack records.</summary>
+/// <summary>Projects learned Limit selections and Tifa's reel results into native attack records.</summary>
 public static class Ff7NativeBattleLimits
 {
     public static bool IsReady(byte gauge) => gauge == byte.MaxValue;
@@ -66,7 +66,8 @@ public static class Ff7NativeBattleLimits
     {
         ReadOnlySpan<byte> data = ReadBattleKernel(character, kernel);
         int level = character.NativeRecord[14];
-        if (!ReadLearnedIds(character, data, level).Contains((byte)attack))
+        IReadOnlyList<byte> learned = character.Id == 2 ? ReadTifaTechniques(character, kernel) : ReadLearnedIds(character, data, level);
+        if (!learned.Contains((byte)attack))
         {
             throw new InvalidDataException("FFVII Limit action requires a learned technique at the active Limit level.");
         }
@@ -83,6 +84,32 @@ public static class Ff7NativeBattleLimits
             }
         }
         throw new InvalidDataException("FFVII Limit action has no original animation selector.");
+    }
+
+    public static IReadOnlyList<byte> ReadTifaTechniques(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel)
+    {
+        ReadOnlySpan<byte> data = ReadBattleKernel(character, kernel);
+        if (character.Id != 2)
+        {
+            return [];
+        }
+        int count = Math.Min(10, character.NativeRecord[14] * 3);
+        ushort learned = BinaryPrimitives.ReadUInt16LittleEndian(character.NativeRecord.AsSpan(34));
+        ReadOnlySpan<byte> techniques = data.Slice(12 + character.Id * 56, count);
+        List<byte> result = new(7);
+        for (int row = 0; row < techniques.Length; row++)
+        {
+            if ((learned & (1 << row)) == 0 || techniques[row] == byte.MaxValue)
+            {
+                continue;
+            }
+            if (Ff7BeatRushReel.SymbolRow(techniques[row]) != row)
+            {
+                throw new InvalidDataException("A learned Tifa technique has no matching native reel row.");
+            }
+            result.Add(techniques[row]);
+        }
+        return result.AsReadOnly();
     }
 
     public static int ReadLearnedMask(Ff7CharacterState character, int level)
@@ -130,12 +157,17 @@ public static class Ff7NativeBattleLimits
 
     public static Ff7BattleAttack? ReadBeatRush(IReadOnlyList<KernelSection> kernel, Ff7BeatRushSlot result)
     {
+        return ReadBeatRush(kernel, new Ff7TifaReelResult(0x95, result, true));
+    }
+
+    public static Ff7BattleAttack? ReadBeatRush(IReadOnlyList<KernelSection> kernel, Ff7TifaReelResult result)
+    {
         ArgumentNullException.ThrowIfNull(kernel);
-        if (!Enum.IsDefined(result))
+        if (!result.Stopped || result.Technique is < 0x95 or > 0x9B || !Enum.IsDefined(result.Symbol))
         {
             throw new ArgumentOutOfRangeException(nameof(result));
         }
-        if (result == Ff7BeatRushSlot.Miss)
+        if (result.Symbol == Ff7BeatRushSlot.Miss)
         {
             return null;
         }
@@ -145,7 +177,7 @@ public static class Ff7NativeBattleLimits
         {
             throw new InvalidDataException("FFVII Beat Rush requires its original secondary attack record.");
         }
-        Ff7BattleAttack attack = Ff7BattleAttack.Read(attacks.Slice(0x62 * Ff7BattleAttack.RecordSize, Ff7BattleAttack.RecordSize));
-        return result == Ff7BeatRushSlot.Yeah ? attack with { SpecialFlags = (ushort)(attack.SpecialFlags & ~0x2000) } : attack;
+        Ff7BattleAttack attack = Ff7BattleAttack.Read(attacks.Slice(result.SecondaryAttackId * Ff7BattleAttack.RecordSize, Ff7BattleAttack.RecordSize));
+        return result.Symbol == Ff7BeatRushSlot.Yeah ? attack with { SpecialFlags = (ushort)(attack.SpecialFlags & ~0x2000) } : attack;
     }
 }

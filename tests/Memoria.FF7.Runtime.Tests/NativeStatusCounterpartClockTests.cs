@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
@@ -9,6 +10,7 @@ internal static class NativeStatusCounterpartClockTests
     {
         NativeStopClockTests.Run();
         OriginZombieStatusTests.Run();
+        StatusTransitions();
         const uint regen = Ff7NativeBattleStatuses.Regen;
         const uint doom = Ff7NativeBattleStatuses.DeathSentence;
         const uint gradual = Ff7NativeBattleStatuses.SlowNumb;
@@ -48,6 +50,24 @@ internal static class NativeStatusCounterpartClockTests
         Console.WriteLine("PASS native status counterpart clocks, Regen recovery, expiry, countdown ownership and JSON continuation.");
     }
 
+    private static void StatusTransitions()
+    {
+        const uint sleep = Ff7NativeBattleActionResolver.Sleep;
+        const uint petrify = Ff7NativeBattleStatuses.Petrify;
+        const uint manipulate = Ff7NativeBattleStatuses.Manipulate;
+        foreach (uint status in new[] { sleep, Ff7NativeBattleStatuses.Stop, petrify, Ff7NativeBattleStatuses.Paralysis })
+        {
+            Check(Ff7NativeBattleStatuses.ApplyTransitions(manipulate, manipulate | status, 0) == status, "Incapacitating status additions must immediately clear Manipulate.");
+            Check(Ff7NativeBattleStatuses.ApplyTransitions(manipulate | status, manipulate | status, 0) == (manipulate | status), "An unchanged status must not dispatch the addition callback again.");
+        }
+        const uint removed = sleep | Ff7NativeBattleActionResolver.Poison | Ff7NativeBattleStatuses.Confusion | Ff7NativeBattleStatuses.Regen | Ff7NativeBattleStatuses.DualDrain;
+        Check(Ff7NativeBattleStatuses.ApplyTransitions(removed, removed | petrify, 0) == petrify, "A new Petrify must remove all five incompatible conditions.");
+        Check(Ff7NativeBattleStatuses.ApplyTransitions(0, sleep | petrify, 0) == (sleep | petrify), "Simultaneous Sleep and Petrify must dispatch the shared callback for Sleep only.");
+        const uint death = Ff7NativeBattleActionResolver.Death;
+        const uint retained = Ff7NativeBattleStatuses.Frog | Ff7NativeBattleStatuses.Small | Ff7NativeBattleStatuses.Imprisoned | Ff7NativeBattleStatuses.Barrier;
+        Check(Ff7NativeBattleStatuses.ApplyTransitions(retained | removed, retained | removed | death, Ff7NativeBattleStatuses.Barrier) == (death | retained), "KO retains protected statuses, Frog, Small and Imprisoned.");
+    }
+
     private static void InstalledCountdown(bool guest)
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -65,6 +85,10 @@ internal static class NativeStatusCounterpartClockTests
         Check(death.TargetFlags == 0 && death.CastingCost == 0 && death.StatusMask == 1, "The original countdown must use its cost-free self-targeted Death record.");
         Ff7BattleSession Create(Ff7BattleSnapshot? snapshot = null) => new(formation, original.Progress, kernel, modifiers, 1, snapshot: snapshot);
         Ff7BattleSession seeded = Create();
+        if (!guest)
+        {
+            InstalledStatusTransitions(Create);
+        }
         if (guest)
         {
             seeded.BindGuestVitals(new(Guid.NewGuid(), new('A', 64), 0, 0, 0, 0, 486, 486, 6, 14, 24, 17) { OriginBattleStatuses = 0x400 });
@@ -83,12 +107,55 @@ internal static class NativeStatusCounterpartClockTests
             cold.Advance();
             Check(JsonSerializer.Serialize(battle.Capture()) == JsonSerializer.Serialize(cold.Capture()), "A queued countdown must continue identically after a real snapshot round-trip.");
         }
-        Ff7BattleAiActor target = battle.Capture().Actors.Single(actor => actor.Actor.Slot == 0).Actor;
-        Check((target.Statuses & 1) != 0 && (target.Statuses & Ff7NativeBattleStatuses.DeathSentence) == 0 && target.MagicPoints == setup.Actors.Single(actor => actor.Actor.Slot == 0).Actor.MagicPoints, "A sleeping actor's countdown must execute Death, clear Doom and spend no MP.");
+        Ff7BattleActorState settled = battle.Capture().Actors.Single(actor => actor.Actor.Slot == 0);
+        Ff7BattleAiActor target = settled.Actor;
+        Check(target is { HitPoints: 0, Statuses: 1 } && settled.Timers.Sleep == 0 && target.MagicPoints == setup.Actors.Single(actor => actor.Actor.Slot == 0).Actor.MagicPoints, "Death must clear both Sleep and Doom, zero HP and discard the sleep counter without spending MP.");
         if (guest)
         {
             Check((battle.GetGuestOriginBattleStatuses(0) & 0x400) == 0 && battle.GetGuestOriginSavedStatuses(0) == 1, "The countdown must settle the mapped FFVIII guest's Doom and KO through its current source status projection.");
         }
+    }
+
+    private static void InstalledStatusTransitions(Func<Ff7BattleSnapshot?, Ff7BattleSession> create)
+    {
+        const uint death = Ff7NativeBattleActionResolver.Death;
+        const uint poison = Ff7NativeBattleActionResolver.Poison;
+        const uint sleep = Ff7NativeBattleActionResolver.Sleep;
+        const uint barrier = Ff7NativeBattleStatuses.Barrier;
+        const uint small = Ff7NativeBattleStatuses.Small;
+        const uint gradual = Ff7NativeBattleStatuses.SlowNumb;
+        const uint removable = poison | sleep | Ff7NativeBattleStatuses.Regen | Ff7NativeBattleStatuses.Confusion;
+        Ff7BattleSnapshot opening = create(null).Capture();
+        Ff7BattleActorState player = opening.Actors.Single(actor => actor.Actor.Slot == 0);
+        Ff7BattleSnapshot Prepare(uint statuses, Ff7BattleStatusTimers timers)
+        {
+            Ff7BattleActorState changed = player with { Actor = player.Actor with { Statuses = statuses }, StatusProtection = barrier, Timers = timers, LimitGauge = 80 };
+            return opening with { Actors = opening.Actors.Select(actor => actor.Actor.Slot == 0 ? changed : actor).ToArray() };
+        }
+        Ff7BattleStatusTimers gradualTimers = new(0, 40, 6) { Regen = 80, Barrier = 70, FixedRemainder = 4095, SlowPetrify = 1 };
+        Ff7BattleSession petrifying = create(Prepare(gradual | removable | barrier, gradualTimers));
+        petrifying.Advance();
+        Ff7BattleActorState stone = petrifying.Actors.Single(actor => actor.Actor.Slot == 0);
+        Check(stone.Actor.Statuses == (0x4000 | barrier) && stone.Timers is { Sleep: 0, Poison: 0, Regen: 0, Barrier: 70 }, "Slow-numb expiry must publish Petrify's removals and keep unrelated timers.");
+
+        Ff7BattleStatusTimers active = new(241, 40, 6) { Regen = 80, Barrier = 70 };
+        Ff7BattleSession battle = create(Prepare(removable | barrier | small, active));
+        Ff7BattleAiActor[] before = battle.Actors.Select(actor => actor.Actor).ToArray();
+        Ff7BattleAiActor source = before.Single(actor => actor.Slot == 0);
+        Ff7BattleAiActor enemy = before.Single(actor => actor.Slot == 4);
+        Ff7BattleAiResult result = new([], [], [enemy with { Statuses = sleep | Ff7NativeBattleStatuses.Manipulate }, source with { Statuses = source.Statuses | death }])
+        {
+            TransferUpdates = [new(0, 4)]
+        };
+        MethodInfo publish = typeof(Ff7BattleSession).GetMethod("PublishNativeAiResult", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        publish.Invoke(battle, [before, result, null]);
+        Ff7BattleActorState killed = battle.Actors.Single(actor => actor.Actor.Slot == 0);
+        Ff7BattleActorState transferred = battle.Actors.Single(actor => actor.Actor.Slot == 4);
+        Check(killed.Actor.Statuses == (death | small | barrier) && killed.Actor.HitPoints == 0 && killed.LimitGauge == 0 && killed.Timers is { Sleep: 0, Poison: 0, Regen: 0, Barrier: 0 }, "AI-applied KO must retain protected statuses and Small while clearing HP, Limit and all durations.");
+        Check(transferred.Actor.Statuses == sleep && transferred.Timers is { Remainder: 241, Sleep: 100 }, "A transfer must precede the KO reset, and Sleep must release Manipulate.");
+        Ff7BattleSession restored = create(battle.Capture());
+        restored.Advance();
+        Check(restored.Actors.Single(actor => actor.Actor.Slot == 0).Timers.Barrier == 0, "A KO-protected status must not restart its counter after restoration.");
     }
 
     private static T RoundTrip<T>(T value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value))!;

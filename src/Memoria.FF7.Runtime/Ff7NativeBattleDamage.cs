@@ -7,6 +7,8 @@ public readonly record struct Ff7BattleDamageActor(ushort Level, byte Attack, by
 {
     public uint NativeConditions { get; init; }
     public byte EquippedMateriaCount { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ushort Kills { get; init; }
     public Ff7BattleParameterOperation? ParameterStatus { get; init; }
     public ushort OriginSavedStatuses { get; init; }
     public uint OriginBattleStatuses { get; init; }
@@ -16,6 +18,8 @@ public readonly record struct Ff7BattleDamageActor(ushort Level, byte Attack, by
 public enum Ff7BattleDamageAffinity : byte
 {
     Normal = 0,
+    InstantDeath = 1,
+    AlwaysHit = 2,
     Double = 4,
     Half = 16,
     Nullify = 32,
@@ -99,6 +103,7 @@ public readonly record struct Ff7BattleDamageAction(byte Formula, byte Power, by
     internal byte? GuestElementPercent { get; init; }
     internal int? ThrowAttackStat { get; init; }
     internal int? EnemyTargetLevelPower { get; init; }
+    internal bool MultiplyAtEqualLevel { get; init; }
     internal byte MpTurboLevel { get; init; }
     internal bool QuadraMagic { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -110,7 +115,14 @@ public readonly record struct Ff7BattleDamageAction(byte Formula, byte Power, by
         int statusOperation = attack.StatusChange >> 6;
         bool hasStatus = statusOperation < 3 && attack.StatusMask != 0;
         bool physicalFamily = (attack.DamageCalculation >> 4) is 1 or 3 or 6 or 10 or 11;
-        return new(attack.DamageCalculation, attack.Power, attack.Accuracy, LongRange: (attack.TargetFlags & 0x20) == 0, ForceCritical: (attack.SpecialFlags & 0x2000) == 0, Healing: attack.Elements != ushort.MaxValue && (attack.Elements & 0x200) != 0, CanBeBlinded: (attack.SpecialFlags & 4) == 0, UsePhysicalStats: physicalFamily || (attack.SpecialFlags & 4) == 0, IgnoreDefense: (attack.SpecialFlags & 0x400) == 0, HasStatusOperation: hasStatus, AddsStatuses: hasStatus && statusOperation == 0, TargetsMagicPoints: (attack.SpecialFlags & 1) == 0) { NativePhysicalCategory = physicalFamily || (attack.SpecialFlags & 4) == 0, NativeElements = attack.Elements == ushort.MaxValue ? (ushort)0 : attack.Elements, IgnoreNativeAffinity = (attack.SpecialFlags & 0x80) == 0 };
+        return new(attack.DamageCalculation, attack.Power, attack.Accuracy, LongRange: (attack.TargetFlags & 0x20) == 0, ForceCritical: (attack.SpecialFlags & 0x2000) == 0, Healing: attack.Elements != ushort.MaxValue && (attack.Elements & 0x200) != 0, CanBeBlinded: (attack.SpecialFlags & 4) == 0, UsePhysicalStats: physicalFamily || (attack.SpecialFlags & 4) == 0, IgnoreDefense: (attack.SpecialFlags & 0x400) == 0, HasStatusOperation: hasStatus, AddsStatuses: hasStatus && statusOperation == 0, TargetsMagicPoints: (attack.SpecialFlags & 1) == 0)
+        {
+            NativePhysicalCategory = physicalFamily || (attack.SpecialFlags & 4) == 0,
+            NativeElements = attack.Elements == ushort.MaxValue ? (ushort)0 : attack.Elements,
+            IgnoreNativeAffinity = (attack.SpecialFlags & 0x80) == 0,
+            Reflectable = (attack.SpecialFlags & 0x200) == 0,
+            MultiplyAtEqualLevel = attack.AdditionalEffect == 9
+        };
     }
 }
 
@@ -140,9 +152,29 @@ public static class Ff7NativeBattleDamage
     private const uint GuaranteedPhysicalHit = 0x02404445;
     private const uint GuaranteedStatusMagicHit = 0x02004445;
 
+    internal static Ff7BattleDamageAction BindBattleOperands(Ff7BattleDamageAction action, uint sourceHitPoints, uint sourceMaximumHitPoints, ushort battleEscapes, uint elapsedSeconds)
+    {
+        return action.Formula switch
+        {
+            0x60 or 0x61 => BindSourceVitals(action, sourceHitPoints, sourceMaximumHitPoints),
+            0x69 => action with { FixedDamage = battleEscapes },
+            0x6B => action with { FixedDamage = checked((int)(elapsedSeconds / 3600 * 100 + elapsedSeconds / 60 % 60)) },
+            _ => action
+        };
+    }
+
     /// <summary>Captures source-dependent operands before a command prepares its target contacts.</summary>
     public static Ff7BattleDamageAction BindSourceVitals(Ff7BattleDamageAction action, uint? sourceHitPoints, uint? sourceMaximumHitPoints)
     {
+        if (action.Formula is 0x60 or 0x61 && action.FixedDamage is null)
+        {
+            if (sourceHitPoints is not uint hp || action.Formula == 0x61 && (sourceMaximumHitPoints is null || hp > sourceMaximumHitPoints))
+            {
+                throw new InvalidDataException("FFVII source HP damage requires valid source vitals.");
+            }
+            int currentWord = unchecked((ushort)hp);
+            return action with { FixedDamage = action.Formula == 0x60 ? currentWord : checked((int)sourceMaximumHitPoints!.Value - currentWord) };
+        }
         if (action.SourceMaximumHitPointMultiplier != 0)
         {
             if (action.Formula != 0x26 || action.FixedDamage is not null || sourceMaximumHitPoints is not uint sourceMaximum || action.SourceMaximumHitPointMultiplier < 0)
@@ -184,6 +216,8 @@ public static class Ff7NativeBattleDamage
             }
             result |= affinity.Rate switch
             {
+                0 => Ff7BattleDamageAffinity.InstantDeath,
+                1 => Ff7BattleDamageAffinity.AlwaysHit,
                 2 => Ff7BattleDamageAffinity.Double,
                 4 => Ff7BattleDamageAffinity.Half,
                 5 => Ff7BattleDamageAffinity.Nullify,
@@ -194,7 +228,7 @@ public static class Ff7NativeBattleDamage
         return result;
     }
 
-    internal static bool SupportsFormula(byte formula) => formula is 0x00 or 0x04 or 0x09 or 0x0A or 0x11 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x37 or 0x47 or 0x50 or 0x6A or 0x6D or 0x83 or EnemyLevelWeaponFormula or 0xB1;
+    internal static bool SupportsFormula(byte formula) => formula is 0x00 or 0x04 or 0x09 or 0x0A or 0x11 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x37 or 0x47 or 0x50 or 0x60 or 0x61 or >= 0x68 and <= 0x6D or 0x83 or EnemyLevelWeaponFormula or 0xB0 or 0xB1;
 
     public static Ff7BattleDamageResult Resolve(Ff7BattleDamageActor attacker, Ff7BattleDamageActor target, Ff7BattleDamageAction action, Ff7BattleRng random)
     {
@@ -205,7 +239,7 @@ public static class Ff7NativeBattleDamage
     {
         ArgumentNullException.ThrowIfNull(random);
         damageBeforeRandomScale = null;
-        const Ff7BattleDamageAffinity supportedAffinities = Ff7BattleDamageAffinity.Double | Ff7BattleDamageAffinity.Half | Ff7BattleDamageAffinity.Nullify | Ff7BattleDamageAffinity.Absorb;
+        const Ff7BattleDamageAffinity supportedAffinities = Ff7BattleDamageAffinity.InstantDeath | Ff7BattleDamageAffinity.AlwaysHit | Ff7BattleDamageAffinity.Double | Ff7BattleDamageAffinity.Half | Ff7BattleDamageAffinity.Nullify | Ff7BattleDamageAffinity.Absorb;
         if (!SupportsFormula(action.Formula) || (action.Affinity & ~supportedAffinities) != 0)
         {
             throw new NotSupportedException($"FFVII battle HP damage formula 0x{action.Formula:X2} or affinity 0x{(byte)action.Affinity:X2} is unsupported.");
@@ -249,30 +283,43 @@ public static class Ff7NativeBattleDamage
             throw new InvalidDataException("FFVII fractional damage requires the target's native vitals.");
         }
 
+        action = action with { Affinity = TargetAffinity(target, action) };
         int accuracy = action.Accuracy;
+        if (!hasDamage)
+        {
+            if ((action.Affinity & Ff7BattleDamageAffinity.Double) != 0)
+            {
+                accuracy *= 2;
+            }
+            if ((action.Affinity & Ff7BattleDamageAffinity.Half) != 0)
+            {
+                accuracy >>= 1;
+            }
+        }
         if (action.CanBeBlinded && (attacker.Statuses & Darkness) != 0)
         {
             accuracy /= 2;
         }
 
         bool physical = action.Formula is 0x09 or 0x11 or EnemyLevelWeaponFormula or 0xB1;
+        bool specialPhysical = action.Formula >> 4 == 6;
         bool hit = action.Formula switch
         {
-            0x11 or 0x6A or EnemyLevelWeaponFormula or 0xB1 => PhysicalHit(attacker, target, action, accuracy, random),
-            0x83 => accuracy == 0 || target.Level % accuracy == 0,
+            0x11 or EnemyLevelWeaponFormula or 0xB0 or 0xB1 or >= 0x60 and < 0x70 => PhysicalHit(attacker, target, action, accuracy, random),
+            0x83 => action.Accuracy == 0 || target.Level % action.Accuracy == 0,
             _ => (action.Formula >> 4) != 2 || MagicHit(attacker, target, action, accuracy, random)
         };
-        if (!hasDamage)
+        bool critical = (specialPhysical || action.Formula is 0x11 or EnemyLevelWeaponFormula) && hit && !action.SuppressCritical && CriticalHit(attacker, target, random);
+        if (!hasDamage || action.Formula == 0xB0)
         {
             if (hit && action.RandomScale is { } statusScale)
             {
                 statusScale.Scale(0, random);
             }
-            return new(!hit, false, 0);
+            return new(!hit, critical, 0);
         }
 
-        bool critical = (action.Formula is 0x11 or 0x6A or EnemyLevelWeaponFormula) && hit && !action.SuppressCritical && CriticalHit(attacker, target, random);
-        critical |= (physical || action.Formula == 0x6A) && action.ForceCritical;
+        critical |= physical && action.ForceCritical;
         int damage;
         if (physical)
         {
@@ -282,10 +329,22 @@ public static class Ff7NativeBattleDamage
         {
             damage = action.FixedDamage ?? 0;
         }
+        else if (action.Formula is 0x60 or 0x61 or 0x69 or 0x6B)
+        {
+            damage = action.FixedDamage ?? throw new InvalidDataException("FFVII damage requires the action's original battle operands.");
+        }
+        else if (action.Formula == 0x68)
+        {
+            damage = RollDice(attacker.Level, random);
+        }
         else if (action.Formula == 0x6A)
         {
             uint currentHp = target.CurrentHitPoints ?? throw new InvalidDataException("FFVII remaining-HP damage requires the target's native HP.");
             damage = checked((int)Math.Max(0L, (long)currentHp - 1));
+        }
+        else if (action.Formula == 0x6C)
+        {
+            damage = target.IsEnemy ? 0 : target.Kills * 10;
         }
         else if (action.Formula == 0x6D)
         {
@@ -294,7 +353,7 @@ public static class Ff7NativeBattleDamage
         else
         {
             damage = action.Formula is 0x04 or 0x23 or 0x24 or 0x83 ? action.FractionDenominator == 0 ? unchecked((int)fractionBasis.Value * action.Power) / 32 : checked((int)((long)fractionBasis.Value * action.FractionNumerator / action.FractionDenominator)) : MagicDamage(attacker, target, action);
-            if (action.Formula == 0x83 && action.Split)
+            if (action.Formula is 0x04 or 0x23 or 0x24 or 0x83 && action.QuadraMagic)
             {
                 damage >>= 1;
             }
@@ -304,7 +363,7 @@ public static class Ff7NativeBattleDamage
         {
             damage = Math.Max(action.MinimumDamage, damage);
         }
-        if (action.Formula is not (0x04 or 0x0A or 0x23 or 0x24 or 0x26 or 0x6A or 0x6D or 0x83) && !(physical && action.FractionDenominator != 0))
+        if (!specialPhysical && action.Formula is not (0x04 or 0x0A or 0x23 or 0x24 or 0x26 or 0x83) && !(physical && action.FractionDenominator != 0))
         {
             damage = Math.Max(1, damage * (3841 + random.NextByte()) >> 12);
         }
@@ -312,12 +371,10 @@ public static class Ff7NativeBattleDamage
         {
             return new(true, false, 0);
         }
-        Ff7BattleDamageAffinity affinity = action.Affinity;
-        if ((target.OriginBattleStatuses & Ff7GuestBattleStatuses.OriginFloat) != 0 && (action.NativeElements & 0x08) != 0)
+        if (action.MultiplyAtEqualLevel && attacker.Level == target.Level)
         {
-            affinity |= Ff7BattleDamageAffinity.Nullify;
+            damage <<= 3;
         }
-        action = action with { Affinity = action.IgnoreNativeAffinity ? Ff7BattleDamageAffinity.Normal : Ff7NativeBattleStatuses.ShieldAffinity(target.Statuses, action.NativeElements, action.IsItem, affinity) };
         bool immune = IsConditionImmune(target, action);
         if (!physical && !action.Healing && (target.OriginBattleStatuses & Ff7GuestBattleStatuses.OriginDefend) != 0)
         {
@@ -373,6 +430,20 @@ public static class Ff7NativeBattleDamage
         return new(false, critical && !nullified, result);
     }
 
+    internal static Ff7BattleDamageAffinity TargetAffinity(Ff7BattleDamageActor target, Ff7BattleDamageAction action)
+    {
+        if (action.IgnoreNativeAffinity)
+        {
+            return Ff7BattleDamageAffinity.Normal;
+        }
+        Ff7BattleDamageAffinity affinity = Ff7NativeBattleStatuses.ShieldAffinity(target.Statuses, action.NativeElements, action.IsItem, action.Affinity);
+        if ((target.OriginBattleStatuses & Ff7GuestBattleStatuses.OriginFloat) != 0 && (action.NativeElements & 8) != 0)
+        {
+            affinity |= Ff7BattleDamageAffinity.Nullify;
+        }
+        return affinity;
+    }
+
     internal static Ff7BattleDamageAffinity ElementFlags(ushort elements, uint weak, uint half, uint nullify, uint absorb)
     {
         if (elements == ushort.MaxValue)
@@ -412,6 +483,24 @@ public static class Ff7NativeBattleDamage
         _ => damage
     };
 
+    private static int RollDice(ushort level, Ff7BattleRng random)
+    {
+        int count = Math.Clamp(level / 10, 2, 6);
+        Span<int> frequencies = stackalloc int[6];
+        frequencies.Clear();
+        int sum = 0;
+        int largest = 0;
+        for (int i = 0; i < count; i++)
+        {
+            int face = random.NextByte() * 6 >> 8;
+            random.AdvanceStream();
+            sum += face + 1;
+            frequencies[face]++;
+            largest = Math.Max(largest, frequencies[face]);
+        }
+        return sum * largest * 100;
+    }
+
     private static bool PhysicalHit(Ff7BattleDamageActor attacker, Ff7BattleDamageActor target, Ff7BattleDamageAction action, int accuracy, Ff7BattleRng random)
     {
         int hitRate = 255;
@@ -450,7 +539,7 @@ public static class Ff7NativeBattleDamage
     {
         int evadeRoll = ScaleByteToPercent(random.NextByte());
         int hitRoll = ScaleByteToPercent(random.NextByte()) + 1;
-        if (action.AlwaysHits || accuracy >= 255 || GuaranteesHit(action) || (!action.AddsStatuses && (target.Statuses & GuaranteedStatusMagicHit) != 0))
+        if (action.AlwaysHits || accuracy >= 255 || GuaranteesHit(action) || (action.Reflectable && (target.Statuses & Ff7NativeBattleStatuses.Reflect) != 0) || (!action.AddsStatuses && (target.Statuses & GuaranteedStatusMagicHit) != 0))
         {
             return true;
         }
@@ -542,7 +631,7 @@ public static class Ff7NativeBattleDamage
     private static int ApplyFury(int value, uint statuses) => value < 255 && (statuses & Fury) != 0 ? value - value * 3 / 10 : value;
 
     private static bool GuaranteesHit(Ff7BattleDamageAction action)
-        => action.GuestElementPercent is null or 100 && (action.Affinity & (Ff7BattleDamageAffinity.Absorb | Ff7BattleDamageAffinity.Nullify)) != 0;
+        => action.GuestElementPercent is null or 100 && (action.Affinity & (Ff7BattleDamageAffinity.InstantDeath | Ff7BattleDamageAffinity.AlwaysHit | Ff7BattleDamageAffinity.Absorb | Ff7BattleDamageAffinity.Nullify)) != 0;
 
     private static int RollPercent(Ff7BattleRng random) => 1 + random.NextWord() * 99 / 65535;
 

@@ -3391,6 +3391,7 @@ var tests = new (string Name, Action Run)[]
     ("native Mindblow action and settlement", NativeBattleMindblowTests.Run),
     ("native Choco/Mog materia and camera", NativeBattleSummonTests.Run),
     ("native Hell House transformation fade", NativeBattleHellHouseTests.Run),
+    ("native recovery item and magic effects", NativeBattleRecoveryEffectTests.Run),
     ("native battle sound dispatch and cold continuation", NativeBattleSoundTests.Run),
     ("native battle actor model callbacks", NativeBattleActorModelTests.Run),
     ("native Guard Scorpion Rifle volleys", NativeGuardScorpionRifleTests.Run),
@@ -3434,6 +3435,10 @@ var tests = new (string Name, Action Run)[]
     ("installed opening guest instant victory", InstalledOpeningTests.RunGuestInstantVictory),
     ("installed opening deferred battle handoff", InstalledOpeningTests.RunDeferredBattle),
     ("installed opening playable battle handoff", InstalledOpeningTests.RunPlayableBattle),
+    ("installed battle command catalog", InstalledBattleCatalogTests.Run),
+    ("installed limit overlays", NativeBattleLimitOverlayTests.Run),
+    ("native battle weapon trail", NativeBattleTrailTests.Run),
+    ("installed limit and attack commands", InstalledBattleCatalogTests.RunTechniques),
     ("installed opening full combat matrix", InstalledOpeningCombatMatrixTests.Run),
     ("installed opening and cold process continuation", InstalledOpeningTests.Run)
 };

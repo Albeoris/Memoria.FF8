@@ -61,7 +61,6 @@ public static class Ff7NativeBattleAll
             }
             if (includeCommands)
             {
-                uses[GroupUseKey(Ff7BattleCommand.SlashAll, 0)] = megaAllRank;
                 foreach (Ff7NativeBattleCommandGrant grant in Ff7NativeBattleCommandGrants.Read(character, kernel))
                 {
                     Ff7BattleCommand command = (Ff7BattleCommand)grant.Command;
@@ -83,17 +82,20 @@ public static class Ff7NativeBattleAll
     internal static byte GroupUseKey(Ff7BattleCommand command, ushort argument)
         => command == Ff7BattleCommand.Magic ? checked((byte)argument) : (byte)(CommandStockMask | (byte)command);
 
-    internal static IReadOnlyList<Ff7GroupTargeting> Describe(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel)
+    internal static IReadOnlyList<Ff7GroupTargeting> Describe(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel, Ff7BattleCommand? replacement)
     {
-        return Array.AsReadOnly(ReadActions(character, kernel).OrderBy(row => row.Key).Select(row =>
+        List<Ff7GroupTargeting> entries = [];
+        foreach (var row in ReadActions(character, kernel).OrderBy(row => row.Key))
         {
-            if ((row.Key & CommandStockMask) == 0)
-            {
-                return new Ff7GroupTargeting(Ff7BattleCommand.Magic, row.Key, row.Value);
-            }
-            Ff7BattleCommand command = (Ff7BattleCommand)(row.Key & ~CommandStockMask);
-            return new Ff7GroupTargeting(command, 0, command == Ff7BattleCommand.SlashAll ? null : row.Value);
-        }).ToArray());
+            entries.Add((row.Key & CommandStockMask) == 0
+                ? new(Ff7BattleCommand.Magic, row.Key, row.Value)
+                : new((Ff7BattleCommand)(row.Key & ~CommandStockMask), 0, row.Value));
+        }
+        if (replacement is Ff7BattleCommand.SlashAll or Ff7BattleCommand.Flash)
+        {
+            entries.Add(new(replacement.Value, 0, null));
+        }
+        return entries.AsReadOnly();
     }
 
     private static void AddPair(ReadOnlySpan<byte> support, uint supportAp, ReadOnlySpan<byte> magic, uint magicAp, ReadOnlySpan<byte> attacks, Dictionary<byte, int> uses)

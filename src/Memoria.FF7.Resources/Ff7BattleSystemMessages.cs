@@ -20,6 +20,7 @@ public sealed class Ff7BattleSystemMessages
     private const int MimeNothing = 0x58;
     public const int ManipulateFailed = 0x59;
     public const int ManipulateSucceeded = 0x5A;
+    public const int EnemySkillLearned = 0x73;
 
     private sealed record Template(string Prefix, string Suffix, string? AfterSecondArgument = null);
 
@@ -57,7 +58,8 @@ public sealed class Ff7BattleSystemMessages
             [MimeWrongLimit] = Read(MimeWrongLimit, 0xED, secondToken: 0xEE),
             [MimeNothing] = Read(MimeNothing, 0xED),
             [ManipulateFailed] = Read(ManipulateFailed, null),
-            [ManipulateSucceeded] = Read(ManipulateSucceeded, 0xED, enemyOccurrence: true)
+            [ManipulateSucceeded] = Read(ManipulateSucceeded, 0xED, enemyOccurrence: true),
+            [EnemySkillLearned] = Read(EnemySkillLearned, 0xEE)
         };
         for (int index = ItemReceived; index <= GilStolen; index++)
         {
@@ -131,6 +133,8 @@ public sealed class Ff7BattleSystemMessages
     }
 
     public string FormatManipulateMessage(string enemyName) => Format(ManipulateSucceeded, enemyName);
+
+    public string FormatEnemySkillLearned(string skillName) => Format(EnemySkillLearned, skillName);
 
     public string FormatNumberMessage(int index, ushort number)
     {

@@ -49,7 +49,7 @@ public sealed partial class Ff7BattleSession
 
     private bool SupportsMagicSequence(int slot, ushort ability)
     {
-        return GetGuestAttack(slot) is IFf7BattleGuestMagic magic ? magic.SupportsMagicSequence(ability) : slot < 3 && NativeBattleSpells(slot).Any(spell => spell.AttackId == ability);
+        return GetGuestAttack(slot) is IFf7BattleGuestMagic magic ? magic.SupportsMagicSequence(ability) : slot < 3 && MenuCommandId(slot, Ff7BattleCommand.Magic) == (byte)Ff7BattleCommand.Magic && NativeBattleSpells(slot).Any(spell => spell.AttackId == ability);
     }
 
     public bool GuestMagicCastIsFree(int slot)
@@ -87,7 +87,7 @@ public sealed partial class Ff7BattleSession
             return false;
         }
         Ff7BattleCommandOption? option = ReadAvailableCommand(slot, Ff7BattleCommand.Magic, ability);
-        if (option is null || option.UnsupportedReason is not null || targets.Where((mask, index) => !ValidGuestMagicSelection(option, mask, groups?[index] ?? false)).Any())
+        if (option is null || option.UnsupportedReason is not null || targets.Where((mask, index) => !ValidSequenceSelection(option, mask, groups?[index] ?? false)).Any())
         {
             return false;
         }
@@ -144,7 +144,7 @@ public sealed partial class Ff7BattleSession
         return true;
     }
 
-    private static bool ValidGuestMagicSelection(Ff7BattleCommandOption option, ushort targets, bool group)
+    private static bool ValidSequenceSelection(Ff7BattleCommandOption option, ushort targets, bool group)
     {
         if (targets == 0 || (targets & ~option.ValidTargets) != 0)
         {
@@ -160,7 +160,7 @@ public sealed partial class Ff7BattleSession
 
     private bool NativeMagicCanRepeat(Ff7BattleQueuedCommand command)
     {
-        if (command.GuestAttack || command.Priority < 2 || command.StatusCountdown || command.Reflected || command.MagicSelectionConfirmed)
+        if (command.GuestAttack || command.Priority < 2 || command.StatusCountdown || command.Reflected || command.MagicSelectionConfirmed || command.DoubleCommandId.HasValue)
         {
             return false;
         }

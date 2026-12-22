@@ -219,7 +219,8 @@ public sealed partial class Ff7BattleSession
         }
         Ff7BattleActionCameras pair = CameraSelection(command, rows.Length > 1);
         short selected = unchecked((short)(rows.Length > 1 ? pair.MultipleTargets : pair.SingleTarget));
-        state = state with { Camera = camera with { Scripts = Ff7NativeBattleCameraScripts.Start(camera.Scripts, selected), Attacker = command.ActorSlot, Target = Ff7NativeBattleCamera.InitialTarget(rows) ?? camera.Target, TargetMask = mask } };
+        Ff7BattleCameraScriptState scripts = Ff7NativeBattleCameraScripts.Start(camera.Scripts, selected) with { TargetRows = rows };
+        state = state with { Camera = camera with { Scripts = scripts, Attacker = command.ActorSlot, Target = Ff7NativeBattleCamera.InitialTarget(rows) ?? camera.Target, TargetMask = mask } };
         return mask;
     }
 

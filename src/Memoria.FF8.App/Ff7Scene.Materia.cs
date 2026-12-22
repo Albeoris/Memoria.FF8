@@ -58,7 +58,7 @@ internal sealed partial class Ff7Scene
             string id = slot.Slot.ToString(CultureInfo.InvariantCulture);
             string gear = slot.Slot < 8 ? menu.SystemText("ff7.sheet.weapon", "Weapon") : menu.SystemText("ff7.sheet.armor", "Armor");
             string link = slot.Linked ? " " + menu.SystemText("ff7.materia.linked", "[linked]") : "";
-            string help = slot.MateriaId == byte.MaxValue ? menu.SystemText("ff7.materia.equip", "Choose materia to equip.") : menu.FormatSystemText("ff7.materia.ap", "AP {0}", slot.AbilityPoints);
+            string help = slot.MateriaId == byte.MaxValue ? menu.SystemText("ff7.materia.equip", "Choose materia to equip.") : MateriaProgress(menu, slot.MateriaId, slot.AbilityPoints);
             return new MenuEntry(id, $"{gear} {slot.Slot % 8 + 1}{link}   {MateriaName(slot.MateriaId)}", help, Action: new("ff7-materia-slot", id));
         }).ToArray();
     }
@@ -83,9 +83,16 @@ internal sealed partial class Ff7Scene
         foreach (Ff7MateriaState materia in stock)
         {
             string id = materia.NativeSlot!.Value.ToString(CultureInfo.InvariantCulture);
-            entries.Add(new(id, MateriaName(materia.MateriaId), menu.FormatSystemText("ff7.materia.ap", "AP {0}", materia.AbilityPoints), Action: new("ff7-materia-equip", id)));
+            entries.Add(new(id, MateriaName(materia.MateriaId), MateriaProgress(menu, materia.MateriaId, materia.AbilityPoints), Action: new("ff7-materia-equip", id)));
         }
         return entries;
+    }
+
+    private string MateriaProgress(MenuController menu, int id, uint abilityPoints)
+    {
+        return Session!.EnemySkillCount(id, abilityPoints) is int learned
+            ? $"{MateriaName(id)}   {learned}/24"
+            : menu.FormatSystemText("ff7.materia.ap", "AP {0}", abilityPoints);
     }
 
     private bool ApplyMateriaMenuAction(MenuAction action)

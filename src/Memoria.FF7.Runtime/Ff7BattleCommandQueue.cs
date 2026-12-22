@@ -5,6 +5,8 @@ public sealed record Ff7BattleQueuedCommand(byte Priority, int ActorSlot, byte C
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? MagicSequenceId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? DoubleCommandId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? MessageOffset { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7QuadraMagicCast? QuadraMagic { get; init; }
@@ -126,7 +128,8 @@ public static class Ff7BattleCommandQueue
 
     public static Ff7BattleCommandQueueState StageReady(Ff7BattleCommandQueueState state, int actorSlot, byte commandId, ushort argument = 0, ushort targetMask = 0, bool groupTarget = false, bool guestAttack = false, ushort guestAbility = 0, bool compelledAttack = false, long? magicSequenceId = null, int magicDamageScalePercent = 100)
     {
-        Ff7BattleQueuedCommand command = new(ReadyPriority(commandId), actorSlot, commandId, argument, targetMask, GroupTarget: groupTarget) { GuestAttack = guestAttack, GuestAbility = guestAbility, CompelledAttack = compelledAttack, MagicSequenceId = magicSequenceId, MagicDamageScalePercent = magicDamageScalePercent };
+        ushort? attackId = commandId == (byte)Ff7BattleCommand.EnemySkill ? checked((ushort)(0x48 + argument)) : null;
+        Ff7BattleQueuedCommand command = new(ReadyPriority(commandId), actorSlot, commandId, argument, targetMask, attackId, GroupTarget: groupTarget) { GuestAttack = guestAttack, GuestAbility = guestAbility, CompelledAttack = compelledAttack, MagicSequenceId = magicSequenceId, MagicDamageScalePercent = magicDamageScalePercent };
         return StageReady(state, command);
     }
 
@@ -207,6 +210,10 @@ public static class Ff7BattleCommandQueue
         {
             throw new InvalidDataException("FFVII battle command has invalid native fields.");
         }
+        if (command.DoubleCommandId is long pair && (pair <= 0 || command.Priority != ReadyPriority(command.CommandId) || command is not { ActorSlot: >= 0 and < 3, CommandId: 2 or 3 or 4, GuestAttack: false, StatusCountdown: false, CompelledAttack: false, MagicSequenceId: null, MimeSource: null, Message: null, Callback: null } || command.GroupTarget && command.CommandId != (byte)Ff7BattleCommand.Magic))
+        {
+            throw new InvalidDataException("A FFVII double command requires a resident magic, summon or item selection.");
+        }
         if (command.EquipmentReaction is { } trigger && (!Enum.IsDefined(trigger) || command.Priority != (trigger == Ff7EquipmentReactionTrigger.OnDeath ? 0 : 1) || command is not { ActorSlot: >= 0 and < 3, GuestAttack: false, GroupTarget: false, StatusCountdown: false, MagicSequenceId: null, Message: null, Callback: null } || command.CommandId is not (1 or 2 or 3 or 5 or 6 or 7 or 8 or 9 or 0x0A or 0x0B or 0x0C or 0x11)))
         {
             throw new InvalidDataException("A FFVII equipment reaction requires a native actor and its automatic command class.");
@@ -243,7 +250,7 @@ public static class Ff7BattleCommandQueue
         {
             throw new InvalidDataException("A controlled command requires its resident controller and physical enemy actor.");
         }
-        if (command.CommandId == (byte)Ff7BattleCommand.EnemySkill && (command.ActorSlot < 4 || command.Argument >= 0x18 || command.AttackId != 0x48 + command.Argument))
+        if (command.CommandId == (byte)Ff7BattleCommand.EnemySkill && (command.ActorSlot is < 0 or 3 || command.ActorSlot < 3 && command.Priority != ReadyPriority(command.CommandId) && command.MimeSource is null || command.Argument >= 0x18 || command.AttackId != 0x48 + command.Argument))
         {
             throw new InvalidDataException("An enemy skill requires its matching global attack and native bank argument.");
         }

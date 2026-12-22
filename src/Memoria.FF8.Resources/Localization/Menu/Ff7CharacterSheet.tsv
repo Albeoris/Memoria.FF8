@@ -72,6 +72,7 @@ ff7.equip.preview.help	Review the changes before equipping.	Vérifiez les change
 ff7.equip.preview.unavailable	No comparison available for this choice.	Aucune comparaison n’est disponible pour ce choix.	Für diese Auswahl ist kein Vergleich verfügbar.	Non è disponibile un confronto per questa scelta.	No hay una comparación disponible para esta opción.	この選択肢は比較できません。	Для этого варианта сравнение недоступно.
 ff7.equip.preview.no-changes	No displayed values change.	Aucune valeur affichée ne change.	Keine angezeigten Werte ändern sich.	Nessun valore visualizzato cambia.	No cambia ningún valor mostrado.	表示される数値に変更はありません。	Отображаемые значения не изменятся.
 ff7.equip.preview.returned-materia	Returns {0} to stock ({1} AP).	Remet {0} dans la réserve ({1} PA).	Legt {0} zurück in den Vorrat ({1} AP).	Riporta {0} nella riserva ({1} AP).	Devuelve {0} a la reserva ({1} AP).	{0}をストックに戻します（{1} AP）。	Возвращает {0} в запас ({1} AP).
+ff7.equip.preview.returned-skills	Returns {0} to stock ({1}/24).	Remet {0} dans la réserve ({1}/24).	Legt {0} zurück in den Vorrat ({1}/24).	Riporta {0} nella riserva ({1}/24).	Devuelve {0} a la reserva ({1}/24).	{0}をストックに戻します（{1}/24）。	Возвращает {0} в запас ({1}/24).
 ff7.equip.before	Before	Avant	Vorher	Prima	Antes	変更前	До
 ff7.equip.after	After	Après	Nachher	Dopo	Después	変更後	После
 ff7.equip.confirm	Equip	Équiper	Anlegen	Equipaggia	Equipar	装備する	Экипировать

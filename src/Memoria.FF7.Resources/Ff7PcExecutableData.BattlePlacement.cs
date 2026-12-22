@@ -11,13 +11,24 @@ public sealed class Ff7BattlePlacementTables
     private readonly byte[] twoPositions;
     private readonly byte[] threeAngles;
     private readonly byte[] twoAngles;
+    private readonly Ff7BattleCameraMath angles;
 
-    internal Ff7BattlePlacementTables(byte[] threePositions, byte[] twoPositions, byte[] threeAngles, byte[] twoAngles)
+    internal Ff7BattlePlacementTables(byte[] threePositions, byte[] twoPositions, byte[] threeAngles, byte[] twoAngles, Ff7BattleCameraMath angles)
     {
         this.threePositions = threePositions;
         this.twoPositions = twoPositions;
         this.threeAngles = threeAngles;
         this.twoAngles = twoAngles;
+        this.angles = angles;
+    }
+
+    public Ff7BattleCameraMath Angles => angles;
+
+    public int Facing(Vector3 origin, Vector3 target)
+    {
+        int x = (short)target.X - (short)origin.X;
+        int z = (short)target.Z - (short)origin.Z;
+        return (angles.Angle(x, z) + 0x800) & 0xFFF;
     }
 
     public Ff7BattlePlacement Party(int layout, int count, int physicalSlot, int compactSlot, bool backRow)
@@ -56,6 +67,6 @@ public sealed partial class Ff7PcExecutableData
     public static Ff7BattlePlacementTables LoadBattlePlacement(Ff7Installation installation)
     {
         Ff7PcExecutableImage image = GetNativeImage(installation);
-        return new(image.ReadVirtual(0x7C21F0, 9 * 18), image.ReadVirtual(0x7C2340, 9 * 12), image.ReadVirtual(0x7C2420, 9 * 6), image.ReadVirtual(0x7C2490, 9 * 4));
+        return new(image.ReadVirtual(0x7C21F0, 9 * 18), image.ReadVirtual(0x7C2340, 9 * 12), image.ReadVirtual(0x7C2420, 9 * 6), image.ReadVirtual(0x7C2490, 9 * 4), LoadBattleCameraMath(installation));
     }
 }

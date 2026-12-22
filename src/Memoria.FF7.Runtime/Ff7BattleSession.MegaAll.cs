@@ -2,8 +2,6 @@ namespace Memoria.FF7.Runtime;
 
 public sealed partial class Ff7BattleSession
 {
-    private const byte SlashAllTargetFlags = 0x17;
-
     private static int GroupUses(Ff7BattleActorState actor, Ff7BattleCommand command, ushort argument = 0)
     {
         return actor.AllUses?.GetValueOrDefault(Ff7NativeBattleAll.GroupUseKey(command, argument)) ?? 0;

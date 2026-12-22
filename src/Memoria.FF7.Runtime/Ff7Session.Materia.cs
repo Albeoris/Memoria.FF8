@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Numerics;
 using Memoria.FF7.Events;
 
 namespace Memoria.FF7.Runtime;
@@ -7,6 +8,15 @@ public sealed record Ff7EquippedMateriaSlot(int Slot, bool Linked, int MateriaId
 
 public sealed partial class Ff7Session
 {
+    public int? EnemySkillCount(int materiaId, uint abilityPoints)
+    {
+        if ((uint)materiaId >= materiaTypes.Length || abilityPoints > 0xFFFFFF)
+        {
+            throw new InvalidDataException("A materia progress display requires a valid record and its 24-bit value.");
+        }
+        return (materiaTypes[materiaId] & 15) == 7 ? BitOperations.PopCount(abilityPoints) : null;
+    }
+
     public IReadOnlyList<Ff7EquippedMateriaSlot> EquippedMateria(int characterId)
     {
         if (Ff7NativeCharacterIdentity.ActiveRecord(Progress, characterId) is not { } character)

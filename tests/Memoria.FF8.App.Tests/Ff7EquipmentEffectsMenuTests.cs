@@ -13,6 +13,57 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class Ff7EquipmentEffectsMenuTests
 {
+    [Fact]
+    public void EnemySkillCountsFollowEachCopyThroughMateriaStatusAndEquip()
+    {
+        string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(ff7Root) && !string.IsNullOrWhiteSpace(ff8Root), "Select both original game installations.");
+        Ff7Installation installation = Ff7Installation.Discover(ff7Root!);
+        Ff7SessionSave initial = ReadFieldSave(installation);
+        Ff7CharacterState[] members = initial.Progress.Characters.ToArray();
+        byte[] record = members[0].NativeRecord.ToArray();
+        record[28] = 3;
+        record.AsSpan(64, 64).Fill(byte.MaxValue);
+        BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(64), 0xFFFFFF0E);
+        BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(72), 44);
+        members[0] = members[0] with { NativeRecord = record };
+        Ff7Progress progress = initial.Progress with { Party = [0, 255, 255], Inventory = [new(128, 1)], Characters = members, Materia = [new(44, 0x400, 7), new(49, 100, 8)] };
+        CombinedSessionSave source = new() { ActiveGame = SessionGame.Ff7, Ff7 = initial with { Progress = progress } };
+        using GpuTestDevice device = new();
+        using SpriteBatch batch = new(device.Device);
+        using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), null, audioEnabled: false);
+        MenuController menu = Ff7ProfileTestResources.OpenFieldMenu(scene, batch, ff8Root!, source);
+        Choose("main", "materia");
+        Choose("ff7-materia", "ff7-character/0");
+        Assert.EndsWith("0/24", menu.Entries.Single(entry => entry.Id == "2").Help);
+        Choose("ff7-materia-slots", "2");
+        Assert.EndsWith("1/24", menu.Entries.Single(entry => entry.Id == "7").Help);
+        Assert.Equal("AP 100", menu.Entries.Single(entry => entry.Id == "8").Help);
+        Choose("ff7-materia-stock", "7");
+        Assert.EndsWith("1/24", menu.Entries.Single(entry => entry.Id == "2").Help);
+        menu.Back();
+        menu.Back();
+        Choose("main", "status");
+        menu.SelectEntry("ff7-status", "ff7-character/0");
+        string[] status = Labels(menu.BuildView().Root).ToArray();
+        Assert.Contains(installation.KernelText.SpellNames[0x52], status);
+        Assert.Contains(Ff7BattleCommandResources.Load(installation).Name((byte)Ff7BattleCommand.Flash), status);
+        menu.Back();
+        Choose("main", "equip");
+        Choose("ff7-equip", "ff7-character/0");
+        Choose("ff7-equip-character", "Weapon");
+        Choose("ff7-equip-choice", "128");
+        Assert.Contains(Labels(menu.BuildView().Root), text => text.Contains("1/24", StringComparison.Ordinal));
+
+        void Choose(string screen, string id)
+        {
+            menu.SelectEntry(screen, id);
+            menu.Navigate(MenuInput.Confirm);
+            Assert.Null(scene.Error);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

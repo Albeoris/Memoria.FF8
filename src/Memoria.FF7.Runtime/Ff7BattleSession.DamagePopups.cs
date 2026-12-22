@@ -18,7 +18,7 @@ public readonly record struct Ff7BattleDamagePopup(Ff7BattleHit Hit, int Sequenc
 
 public sealed partial class Ff7BattleSession
 {
-    private const int MaximumContactsPerTarget = 13;
+    private const int MaximumContactsPerTarget = 18;
     private const int MaximumContactBatch = MaximumContactsPerTarget * 10;
     private List<Ff7BattleHit>? capturedDamageContacts;
 
@@ -121,6 +121,19 @@ public sealed partial class Ff7BattleSession
 
     private static void ValidateDamagePopupSnapshot(Ff7BattleSnapshot snapshot)
     {
+        if (snapshot.Action is { RemainingWeaponHits: { } strikes } sequence)
+        {
+            int lastAnimation = (Ff7BattleCommand)sequence.Command.CommandId switch
+            {
+                Ff7BattleCommand.DoubleCut when sequence.Animation == 0x16 => 0x17,
+                Ff7BattleCommand.FourCut when sequence.Animation is >= 0x18 and < 0x1B => 0x1B,
+                _ => -1
+            };
+            if (!sequence.Applied || strikes.IsDefaultOrEmpty || strikes.Length > lastAnimation - sequence.Animation || lastAnimation < 0 || strikes.Any(hit => !ValidHit(hit) || hit.Source != sequence.Command.ActorSlot))
+            {
+                throw new InvalidDataException("FFVII battle snapshot contains invalid follow-up weapon strikes.");
+            }
+        }
         if (snapshot.Action is { PendingDamagePopups: { } pending } action && (pending.IsDefaultOrEmpty || pending.Length > MaximumContactBatch || pending.Any(hit => !ValidHit(hit) || hit.Source != action.Command.ActorSlot) || pending.GroupBy(hit => hit.Target).Any(group => group.Count() > MaximumContactsPerTarget)) ||
             snapshot.ReleasedDamagePopups is { } released && (released.IsDefaultOrEmpty || released.Length > MaximumContactBatch * 2 || released.Any(popup => !ValidHit(popup.Hit) || popup.Sequence is < 0 or >= MaximumContactsPerTarget || !popup.Staggered && popup.Sequence != 0)))
         {

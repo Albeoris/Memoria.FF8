@@ -90,12 +90,27 @@ public static class Ff7NativeBattleSpells
     {
         ReadOnlySpan<byte> supportRecord = materia.Slice((byte)support * 20, 20);
         ReadOnlySpan<byte> targetRecord = materia.Slice((byte)target * 20, 20);
-        if ((supportRecord[13] & 15) != 5 || supportRecord[14] != 0x58 || (targetRecord[13] & 15) != materiaClass)
+        if ((supportRecord[13] & 15) != 5 || supportRecord[14] != 0x58)
         {
             return;
         }
 
+        int targetClass = targetRecord[13] & 15;
         int supportLevel = Ff7NativeMateriaInventory.ReadLevel(supportRecord, support >> 8);
+        if (targetClass == materiaClass + 1)
+        {
+            Span<byte> masterLevels = materiaClass == 11 ? levels.Slice(0x38, 16) : levels;
+            for (int index = 0; index < masterLevels.Length; index++)
+            {
+                masterLevels[index] = (byte)Math.Min(5, masterLevels[index] + supportLevel);
+            }
+            return;
+        }
+        if (targetClass != materiaClass)
+        {
+            return;
+        }
+
         int targetCount = materiaClass == 11 ? 1 : Ff7NativeMateriaInventory.ReadLevel(targetRecord, target >> 8);
         foreach (byte spell in targetRecord.Slice(14, targetCount))
         {

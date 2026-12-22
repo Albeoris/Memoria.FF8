@@ -1,3 +1,4 @@
+using Memoria.FF7.Events;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
@@ -6,6 +7,21 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class Ff7ShopMenuTests
 {
+    [Fact]
+    public void ShopShowsEnemySkillCountsAndNormalAp()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Select original FFVII resources.");
+        Ff7Installation installation = Ff7Installation.Discover(root!);
+        using Ff7Session initial = Ff7Session.NewGame(installation);
+        Ff7Progress progress = initial.Progress with { Materia = [new(44, 0x800400, 1), new(49, 1024, 2)] };
+        using Ff7Session session = Ff7Session.Restore(installation, initial.Capture() with { Progress = progress });
+        session.Host.Execute(new FieldHostRequest(1L << 40, session.Host.Process.Actors.First().Entity, 6, 0, new FieldMenuCommand(8, 8)));
+        MenuData menu = Ff7ShopMenuProjection.Create(session, "");
+        Assert.EndsWith("2/24", menu.Items.Single(item => item.Id == "ff7-shop/materia/44/1").Description);
+        Assert.EndsWith("AP 1024", menu.Items.Single(item => item.Id == "ff7-shop/materia/49/2").Description);
+    }
+
     [Fact]
     public void SharedShopUsesOwnerCapacityAndSalePermissionWithoutChangingFf8Defaults()
     {

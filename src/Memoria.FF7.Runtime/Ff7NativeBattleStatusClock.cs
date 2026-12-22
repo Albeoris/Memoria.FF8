@@ -50,19 +50,34 @@ public static class Ff7NativeBattleStatusClock
     private const uint DeathSentence = 0x200000;
     private const uint SlowPetrify = 0x2000;
     private const uint Peerless = 0x1000000;
-    private const uint Stop = 0x400;
+    private const uint Stop = Ff7NativeBattleStatuses.Stop;
     private const byte StopDuration = 30;
     private const byte ParalysisDuration = 20;
 
     public static Ff7BattleStatusTimers Apply(Ff7BattleStatusTimers timers, uint previousStatuses, uint statuses)
     {
+        if ((statuses & Ff7NativeBattleActionResolver.Death) != 0)
+        {
+            statuses = 0;
+        }
         uint added = statuses & ~previousStatuses;
         byte sleep = (statuses & Sleep) == 0 ? (byte)0 : (added & Sleep) != 0 ? SleepDuration : timers.Sleep;
         byte poison = (statuses & Poison) == 0 ? (byte)0 : (added & Poison) != 0 ? PoisonInterval : timers.Poison;
-        byte? Duration(uint mask, byte? saved, byte duration) => (statuses & mask) == 0 ? saved is null ? null : (byte)0 : (added & mask) != 0 || saved is null or 0 ? duration : saved.Value;
-        byte? doom = (statuses & DeathSentence) == 0 ? timers.DeathSentence is null ? null : (byte)0 : (added & DeathSentence) != 0 || timers.DeathSentence is null ? (byte)60 : timers.DeathSentence;
-        byte? stop = (statuses & Stop) == 0 || (statuses & Ff7NativeBattleActionResolver.Death) != 0 ? timers.Stop is null ? null : (byte)0 : (added & Stop) != 0 || timers.Stop is null ? StopDuration : timers.Stop;
-        return timers with { Sleep = sleep, Poison = poison, Barrier = Duration(Ff7NativeBattleStatuses.Barrier, timers.Barrier, 127), MagicBarrier = Duration(Ff7NativeBattleStatuses.MagicBarrier, timers.MagicBarrier, 127), Shield = Duration(Ff7NativeBattleStatuses.Shield, timers.Shield, 64), Regen = Duration(Regen, timers.Regen, 127), DeathSentence = doom, SlowPetrify = Duration(SlowPetrify, timers.SlowPetrify, 30), Peerless = Duration(Peerless, timers.Peerless, 64), Stop = stop, Paralysis = Duration(Ff7NativeBattleStatuses.Paralysis, timers.Paralysis, ParalysisDuration) };
+        byte? Duration(uint mask, byte? saved, byte duration) => (statuses & mask) == 0 ? saved is null ? null : (byte)0 : (added & mask) != 0 || saved is null ? duration : saved.Value;
+        return timers with
+        {
+            Sleep = sleep,
+            Poison = poison,
+            Barrier = Duration(Ff7NativeBattleStatuses.Barrier, timers.Barrier, 127),
+            MagicBarrier = Duration(Ff7NativeBattleStatuses.MagicBarrier, timers.MagicBarrier, 127),
+            Shield = Duration(Ff7NativeBattleStatuses.Shield, timers.Shield, 64),
+            Regen = Duration(Regen, timers.Regen, 127),
+            DeathSentence = Duration(DeathSentence, timers.DeathSentence, 60),
+            SlowPetrify = Duration(SlowPetrify, timers.SlowPetrify, 30),
+            Peerless = Duration(Peerless, timers.Peerless, 64),
+            Stop = Duration(Stop, timers.Stop, StopDuration),
+            Paralysis = Duration(Ff7NativeBattleStatuses.Paralysis, timers.Paralysis, ParalysisDuration)
+        };
     }
 
     public static bool AdvanceGlobalClock(ref Ff7BattleGlobalStatusClock clock, byte battleSpeed)
@@ -108,7 +123,7 @@ public static class Ff7NativeBattleStatusClock
         {
             hpRate = -hpRate;
         }
-        if ((statuses & 0x8000000) != 0 || (statuses & Ff7NativeBattleStatuses.Imprisoned) != 0 && imprisonedType == 1)
+        if ((statuses & Ff7NativeBattleStatuses.DualDrain) != 0 || (statuses & Ff7NativeBattleStatuses.Imprisoned) != 0 && imprisonedType == 1)
         {
             hpRate--;
         }
@@ -133,7 +148,7 @@ public static class Ff7NativeBattleStatusClock
                 timers = timers with { SlowPetrify = (byte)(timers.SlowPetrify.Value - 1) };
                 if (timers.SlowPetrify == 0)
                 {
-                    statuses = (statuses & ~SlowPetrify) | 0x4000;
+                    statuses = (statuses & ~SlowPetrify) | Ff7NativeBattleStatuses.Petrify;
                 }
             }
         }

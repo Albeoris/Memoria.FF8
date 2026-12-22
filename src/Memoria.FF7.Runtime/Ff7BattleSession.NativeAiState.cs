@@ -175,18 +175,9 @@ public sealed partial class Ff7BattleSession
 
     private Ff7BattleDamageAffinity ResolveNativeEnemyAffinity(int slot, ushort elements)
     {
-        if (elements == ushort.MaxValue)
-        {
-            return Ff7BattleDamageAffinity.Normal;
-        }
-        foreach (SceneEnemyAffinity affinity in Enemy(slot).Affinities)
-        {
-            if (affinity.Type < 16 && (elements & 1 << affinity.Type) != 0 && affinity.Rate is not (2 or 4 or 5 or 6))
-            {
-                throw new NotSupportedException($"FFVII enemy {Enemy(slot).Placement.EnemyId} has unsupported elemental affinity rate {affinity.Rate}.");
-            }
-        }
-        return ReadActorElementAffinity(Actor(slot).Actor, elements);
+        // The script can replace the four ordinary resistance masks during combat.
+        Ff7BattleDamageAffinity innate = Ff7NativeBattleDamage.ResolveEnemyAffinity(Enemy(slot), elements) & (Ff7BattleDamageAffinity.InstantDeath | Ff7BattleDamageAffinity.AlwaysHit);
+        return innate | ReadActorElementAffinity(Actor(slot).Actor, elements);
     }
 
     private static Ff7BattleDamageAffinity ReadActorElementAffinity(Ff7BattleAiActor actor, ushort elements)

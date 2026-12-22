@@ -35,7 +35,8 @@ internal static class NativeBattleSummonModelTests
         Check(Ff7BattleSummonModel.Load(archive, models.Banks(0x3E).Single()).Textures.Count == 12, "Leviathan must load every authored texture from the model header.");
         using Ff7Session original = Ff7Session.NewGame(installation);
         RunCast(installation, original, models, 0x39, coldRestore: true);
-        RunCast(installation, original, models, 0x42, coldRestore: false);
+        RunCast(installation, original, models, 0x42, coldRestore: true);
+        RunCast(installation, original, models, 0x3D, coldRestore: true);
         RunCast(installation, original, models, 0x47, coldRestore: true);
         Console.WriteLine("PASS installed FFVII summon actors, clip sequences, and shared presentation");
     }
@@ -49,16 +50,26 @@ internal static class NativeBattleSummonModelTests
         BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(64), (uint)(0x4A + attack - 0x38));
         Ff7Progress progress = source.Progress with
         {
-            Party = [0, 255, 255],
+            Party = attack == 0x42 ? [0, 1, 255] : [0, 255, 255],
             FullCombatEnabled = true,
             Characters = source.Progress.Characters.Select(character => character.Id == 0 ? cloud with { NativeRecord = record } : character).ToArray()
         };
         using Ff7Session entry = Ff7Session.Restore(installation, source with { Progress = progress });
-        entry.Host.StartEncounter(new FieldHostRequest(1L << 40, entry.Host.Process.Actors[0].Entity, 7, 0, new FieldBattleCommand(300)), 0);
+        ushort formation = attack == 0x42 ? (ushort)324 : (ushort)300;
+        entry.Host.StartEncounter(new FieldHostRequest(1L << 40, entry.Host.Process.Actors[0].Entity, 7, 0, new FieldBattleCommand(formation)), 0);
         Ff7SessionSave captured = entry.Capture();
         Ff7BattleSnapshot snapshot = captured.Battle! with { Intro = null };
         Ff7BattleActorState caster = snapshot.Actors[0];
         snapshot.Actors[0] = caster with { AwaitingTurn = true, Gauge = ushort.MaxValue, Actor = caster.Actor with { MagicPoints = 999, MaxMagicPoints = 999 } };
+        if (attack == 0x3D)
+        {
+            snapshot = snapshot with { Actors = snapshot.Actors.Select(actor => actor.Actor.Slot >= 4 ? actor with { StatusProtection = Ff7NativeBattleActionResolver.Death } : actor).ToArray() };
+        }
+        if (attack == 0x42)
+        {
+            Ff7BattleActorState ally = snapshot.Actors[1];
+            snapshot.Actors[1] = ally with { Actor = ally.Actor with { HitPoints = 0, Statuses = Ff7NativeBattleActionResolver.Death } };
+        }
         if (attack == 0x47)
         {
             for (int index = 1; index < snapshot.Actors.Length; index++)
@@ -94,6 +105,11 @@ internal static class NativeBattleSummonModelTests
                     if (action.Summon?.Model is { ModelBank: string bank } && (shown.Count == 0 || shown[^1] != bank))
                     {
                         shown.Add(bank);
+                        if (attack == 0x3D)
+                        {
+                            Ff7BattleSnapshot live = battle.Capture();
+                            Check(action.ResolvedSummonAttack == 0x61 && live.LastHit is { AttackId: 0x61 } lance && action.Command.TargetMask == 1 << lance.Target && live.ModelPrimaryTarget == lance.Target && live.Sounds?.PreparedImpacts is [var impact] && impact.Target == lance.Target, $"Odin's lance must replace the failed group attack with one target for the camera and reaction. Mask={action.Command.TargetMask:X}, impacts={live.Sounds?.PreparedImpacts.Length}.");
+                        }
                         if (coldRestore)
                         {
                             restored = Ff7Session.Restore(installation, JsonSerializer.Deserialize<Ff7SessionSave>(JsonSerializer.Serialize(host.Capture()))!);
@@ -107,6 +123,16 @@ internal static class NativeBattleSummonModelTests
                     }
                     if (state.Returning)
                     {
+                        if (attack == 0x42 && releasedAt is null)
+                        {
+                            Ff7BattleAiActor ally = battle.Actors[1].Actor;
+                            Check(ally.HitPoints == ally.MaxHitPoints && (ally.Statuses & Ff7NativeBattleActionResolver.Death) == 0, "Phoenix must revive the fallen ally.");
+                            Check(battle.DisplayedHit is { AttackId: 0x42, Target: 4 } && battle.DamagePopups().Single().Hit.Target == 4, "Phoenix revival must preserve the single enemy's damage at the summon release.");
+                        }
+                        if (attack == 0x3D && releasedAt is null)
+                        {
+                            Check(battle.DisplayedHit is { AttackId: 0x61 } lance && battle.DamagePopups().Single().Hit.Target == lance.Target, "Odin's lance must release only the selected target's damage.");
+                        }
                         releasedAt ??= action.Summon!.Age;
                     }
                 }
@@ -121,7 +147,8 @@ internal static class NativeBattleSummonModelTests
         {
             restored?.Dispose();
         }
-        Check(shown.SequenceEqual(models.Banks(attack)) && complete && !coldRestore, $"Summon 0x{attack:X2} must show each original bank, release the party, and complete its action. Banks={string.Join(", ", shown)}; released={releasedAt}; complete={complete}.");
+        byte selected = attack == 0x3D ? (byte)0x61 : attack;
+        Check(shown.SequenceEqual(models.Banks(selected)) && complete && !coldRestore, $"Summon 0x{selected:X2} must show each original bank, release the party, and complete its action. Banks={string.Join(", ", shown)}; released={releasedAt}; complete={complete}.");
         Check(attack != 0x42 || releasedAt == 231, "Phoenix must release at its original controller boundary after the common fade.");
         Check(attack != 0x47 || releasedAt == 1146, "Knights must release at the original final controller boundary after the common fade.");
         if (attack == 0x47)

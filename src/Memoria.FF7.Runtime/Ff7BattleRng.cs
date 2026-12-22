@@ -72,9 +72,14 @@ public sealed class Ff7BattleRng
         uint previous = wordCounter++;
         if ((previous & 7) != 0)
         {
-            stream = (stream + 1) & 7;
+            AdvanceStream();
         }
         return (ushort)(low | NextByte() << 8);
+    }
+
+    internal void AdvanceStream()
+    {
+        stream = (stream + 1) & 7;
     }
 
     public int NextCrt()

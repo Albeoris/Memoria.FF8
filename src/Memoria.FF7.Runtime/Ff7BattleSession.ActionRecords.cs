@@ -24,6 +24,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattleAttack? record = option.Command switch
         {
             Ff7BattleCommand.Magic or Ff7BattleCommand.Summon => ReadKernelAttack(option.Argument),
+            Ff7BattleCommand.EnemySkill => ReadKernelAttack(0x48 + option.Argument),
             Ff7BattleCommand.ControlledEnemy when ControlledEnemySlot(slot) is int enemy => ReadControlledEnemyAttacks(enemy).FirstOrDefault(attack => attack.Argument == option.Argument).Scene?.Data,
             _ => null
         };

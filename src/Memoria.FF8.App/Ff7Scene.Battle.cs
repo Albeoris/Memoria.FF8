@@ -37,6 +37,7 @@ internal sealed partial class Ff7Scene
     private List<Ff7BattleActorState>? orderedBattleTargets;
     private BattleTargetRow[] battleTargetRows = [];
     private Ff7BattleCommandOption? selectedBattleCommand;
+    private (Ff7BattleCommand Command, Ff7BattleSelection First)? firstBattleSelection;
     private DeferredBattleConfirmation? deferredBattleConfirmation;
     private (Ff7BattleCommand Command, string Name)? battleCommandPage;
     private const int PreviousGuestBattlePagePointer = -1;
@@ -202,6 +203,7 @@ internal sealed partial class Ff7Scene
             return;
         }
         battleInputOwner = readyPlayer;
+        firstBattleSelection = null;
         battleCommandOpenSoundPlayed = false;
         highlightedBattleCategory = null;
         if (readyPlayer is int ready && PresentationPreferences.CursorMemory && battleCursor.TryGetCommand(BattleCursorActor(battle, ready), out var remembered))
@@ -334,7 +336,7 @@ internal sealed partial class Ff7Scene
                 }
                 return;
             }
-            Ff7BattleCommandOption? current = RefreshBattleTargetOption(battle.Commands(owner), selected);
+            Ff7BattleCommandOption? current = RefreshBattleTargetOption(firstBattleSelection is null ? battle.Commands(owner) : ReadBattleMenu(battle, owner).Options, selected);
             if (current?.UnsupportedReason is not null)
             {
                 deferredBattleConfirmation = null;
@@ -450,6 +452,20 @@ internal sealed partial class Ff7Scene
                     bool displayed = previousPreview is not { } displayedPreview || displayedPreview.ActorId != preview.ActorId || displayedPreview.TargetIndex != targetSlot || displayedPreview.ForcePhysical != preview.ForcePhysical || displayedPreview == preview;
                     submitted = displayed && mixedCombat!.GuestAt(owner)!.SubmitSmartAttack(preview);
                 }
+                else if (firstBattleSelection is { } pending)
+                {
+                    submitted = pending.Command == current.Command && battle.SubmitDoubleCommand(owner, current.Command, pending.First, new(current.Argument, mask, useAll));
+                }
+                else if (battle.CanUseDoubleCommand(owner, current.Command))
+                {
+                    Ff7BattleSelection first = new(current.Argument, mask, useAll);
+                    IReadOnlyList<Ff7BattleCommandOption> choices = battle.SecondCommandOptions(owner, current.Command, first);
+                    firstBattleSelection = (current.Command, first);
+                    selectedBattleCommand = null;
+                    highlightedBattleArgument = choices.Any(choice => choice.Argument == first.Argument) ? first.Argument : choices.FirstOrDefault()?.Argument;
+                    highlightedBattleTarget = null;
+                    return;
+                }
                 else if (!CollectGuestMagicTarget(battle, owner, current, mask, useAll, out submitted))
                 {
                     submitted = current.Command == Ff7BattleCommand.Magic && battle.GuestMagicCastCounts(owner, current.Argument).Count > 1
@@ -464,6 +480,7 @@ internal sealed partial class Ff7Scene
             if (submitted)
             {
                 deferredBattleConfirmation = null;
+                firstBattleSelection = null;
                 if (PresentationPreferences.CursorMemory)
                 {
                     battleCursor.Remember(BattleCursorActor(battle, owner), BattleCategory(current), new(current.Argument, targetSlot, target.Identity, useAll));
@@ -474,6 +491,12 @@ internal sealed partial class Ff7Scene
             return;
         }
         BattleMenuView menu = ReadBattleMenu(battle, owner);
+        if (firstBattleSelection is { } firstChoice && (semanticInput.Cancel || !battle.CanUseDoubleCommand(owner, firstChoice.Command) || !battle.PlayerMenuCommands(owner).Any(option => option.Command == firstChoice.Command && option.Argument == firstChoice.First.Argument && (option.ValidTargets & firstChoice.First.Targets) != 0)))
+        {
+            highlightedBattleArgument = firstChoice.First.Argument;
+            firstBattleSelection = null;
+            return;
+        }
         if (menu.Groups.Length == 0)
         {
             return;
@@ -655,7 +678,7 @@ internal sealed partial class Ff7Scene
 
     private BattleMenuView ReadBattleMenu(Ff7BattleSession battle, int owner)
     {
-        IReadOnlyList<Ff7BattleCommandOption> options = battle.PlayerMenuCommands(owner);
+        IReadOnlyList<Ff7BattleCommandOption> options = firstBattleSelection is { } pending ? battle.SecondCommandOptions(owner, pending.Command, pending.First) : battle.PlayerMenuCommands(owner);
         CrossoverGuestHostActions? guest = mixedCombat?.GuestAt(owner);
         if (battleMenuView is not { } menu || !ReferenceEquals(menu.Options, options) || menu.Guest != guest)
         {
@@ -711,7 +734,7 @@ internal sealed partial class Ff7Scene
 
     internal static BattleMenuGroup HostBattleMenuGroup((Ff7BattleCommand Command, string Name) category, Ff7BattleCommandOption[] options)
     {
-        bool submenu = category.Command is Ff7BattleCommand.Magic or Ff7BattleCommand.Item or Ff7BattleCommand.Summon or Ff7BattleCommand.ControlledEnemy or Ff7BattleCommand.Throw or Ff7BattleCommand.Coin || category.Command == Ff7BattleCommand.Limit && options.Length > 1;
+        bool submenu = category.Command is Ff7BattleCommand.Magic or Ff7BattleCommand.EnemySkill or Ff7BattleCommand.Item or Ff7BattleCommand.Summon or Ff7BattleCommand.ControlledEnemy or Ff7BattleCommand.Throw or Ff7BattleCommand.Coin || category.Command == Ff7BattleCommand.Limit && options.Length > 1;
         string name = !submenu && options.Length == 1 ? options[0].DisplayName ?? category.Name : category.Name;
         return new(category, name, submenu, options);
     }
@@ -847,7 +870,7 @@ internal sealed partial class Ff7Scene
             { Command: 0x20, Argument: var slot } => battle.SceneAttackName(slot),
             { Command: (byte)Ff7BattleCommand.Item, Argument: var item } => BattleItemName(item),
             { Command: (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Summon, Argument: var spell } => BattleSpellName(spell),
-            { Command: (byte)Ff7BattleCommand.EnemySkill, ActorSlot: >= 4, Argument: var skill } => BattleSpellName(0x48 + skill),
+            { Command: (byte)Ff7BattleCommand.EnemySkill, Argument: var skill } => BattleSpellName(0x48 + skill),
             { Command: (byte)Ff7BattleCommand.Limit, Argument: var limit } => BattleLimitName(limit),
             _ => null
         };
@@ -895,6 +918,10 @@ internal sealed partial class Ff7Scene
         if (option.Command == Ff7BattleCommand.Summon)
         {
             return BattleSpellName(option.Argument);
+        }
+        if (option.Command == Ff7BattleCommand.EnemySkill)
+        {
+            return BattleSpellName(0x48 + option.Argument);
         }
         if (option.Command == Ff7BattleCommand.Magic)
         {
@@ -1120,6 +1147,7 @@ internal sealed partial class Ff7Scene
         highlightedBattleTarget = null;
         battleResults = null;
         battleInputOwner = null;
+        firstBattleSelection = null;
         battleCommandOpenSoundPlayed = false;
         battleMenuView = null;
         orderedBattleTargets?.Clear();

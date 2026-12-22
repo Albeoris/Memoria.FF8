@@ -55,10 +55,11 @@ internal static class Ff7NativeLinkedCommandEffects
             {
                 case 6:
                 case 8:
-                    commands ??= Ff7NativeBattleCommandGrants.Read(character, kernel).Select(grant => grant.Command).ToHashSet();
+                    // Enemy Skill dispatch reads its own ability bank, independent of the command's support flags.
+                    commands ??= Ff7NativeBattleCommandGrants.Read(character, kernel).Select(grant => grant.Command).Where(command => command != (byte)Ff7BattleCommand.EnemySkill).ToHashSet();
                     if (kind == 8)
                     {
-                        Add((byte)Ff7BattleCommand.Attack, 0, effect);
+                        Add((byte)(Ff7NativeBattleCommandGrants.ReadAttackReplacement(character, kernel) ?? Ff7BattleCommand.Attack), 0, effect);
                         Add((byte)Ff7BattleCommand.Item, 0, effect);
                         foreach (byte command in commands)
                         {

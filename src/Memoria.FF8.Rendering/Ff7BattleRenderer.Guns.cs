@@ -16,6 +16,12 @@ public sealed partial class Ff7BattleRenderer
         {
             switch (draw.Kind)
             {
+                case Ff7BattleSecondaryDrawKind.Trail:
+                    Ff7BattleTrailDraw trail = state.Trails[draw.Index];
+                    Vector4 start = TrailColor(trail.StartColor);
+                    Vector4 end = TrailColor(trail.EndColor);
+                    DrawTrailQuad(renderer, view, trail.Start.Base, trail.Start.Tip, trail.End.Base, trail.End.Tip, start, start, end, end);
+                    break;
                 case Ff7BattleSecondaryDrawKind.Electromag:
                     DrawElectromagSprite(renderer, state.ElectromagSprites[draw.Index], view);
                     break;
@@ -51,6 +57,8 @@ public sealed partial class Ff7BattleRenderer
                     throw new InvalidDataException("FFVII secondary packet has an unsupported draw kind.");
             }
         }
+
+        static Vector4 TrailColor(int rgb) => new((rgb & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb >> 16 & 255) / 255f, 1);
 
         void DrawMuzzle(Ff7BattleGunMuzzle muzzle)
         {
