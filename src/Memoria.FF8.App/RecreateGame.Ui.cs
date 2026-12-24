@@ -799,7 +799,7 @@ internal sealed partial class RecreateGame
             {
                 ApplyDisplaySettings();
             }
-            if (action.SubjectId == "Graphics backend" && uiPreferences.Graphics.Backend.ToString() != GraphicsHostReadiness.Backend)
+            if (action.SubjectId == "Graphics backend")
             {
                 RequestGraphicsRestartConfirmation(uiPreferences.Graphics.Backend);
             }

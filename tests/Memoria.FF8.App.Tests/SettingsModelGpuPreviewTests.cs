@@ -65,6 +65,24 @@ public sealed class SettingsModelGpuPreviewTests
         Assert.Equal(withFf8, ff8.IsSettingsModelAvailable(SettingsModelKind.BattleSquall));
         Assert.False(ff8.IsSettingsModelAvailable(SettingsModelKind.BattleCloud));
         Assert.True(ff7.IsSettingsModelAvailable(SettingsModelKind.BattleCloud));
+
+        using RenderTarget2D menu = device.CreateTarget(320, 180);
+        Assert.NotNull(ff7.DrawSettingsModel);
+        device.Device.SetRenderTarget(menu);
+        device.Device.Clear(Color.Magenta);
+        canvas.BeginFrame(TimeSpan.Zero);
+        batch.Begin(samplerState: SamplerState.PointClamp, blendState: BlendState.AlphaBlend);
+        canvas.PushClip(new(20, 10, 280, 160));
+        ff7.DrawSettingsModel(canvas, new(0, 0, 320, 180), SettingsModelKind.BattleCloud, 4, false, false);
+        canvas.PopClip();
+        batch.End();
+        device.Device.SetRenderTarget(null);
+        Color[] pixels = Read(menu);
+        Assert.Equal(320 * 180 - 280 * 160, pixels.Count(color => color == Color.Magenta));
+        Assert.Equal(Color.Magenta, pixels[10 * 320 + 19]);
+        Assert.NotEqual(Color.Magenta, pixels[10 * 320 + 20]);
+        Assert.NotEqual(Color.Magenta, pixels[169 * 320 + 299]);
+        Assert.Equal(Color.Magenta, pixels[169 * 320 + 300]);
     }
 
     private static Ff7Installation SelectedFf7Installation()
@@ -116,10 +134,13 @@ public sealed class SettingsModelGpuPreviewTests
         Assert.Equal(samples, preview.TargetSampleRequest);
         Assert.True(close.Count(IsModelColor) > on.Count(IsModelColor), "Closing in should visibly enlarge the original model.");
 
-        RenderTarget2D CaptureInBatch(int requestedSamples, bool closeUp = false)
+        void StartBatch()
         {
             device.Device.SetRenderTarget(callerTarget);
             device.Device.Clear(Color.Blue);
+            // Start the preview and control draws in fresh render passes. Clear opens a Vulkan render pass itself.
+            device.Device.SetRenderTarget(null);
+            device.Device.SetRenderTarget(callerTarget);
             device.Device.Viewport = callerViewport;
             device.Device.ScissorRectangle = callerClip;
             device.Device.BlendState = BlendState.AlphaBlend;
@@ -129,6 +150,22 @@ public sealed class SettingsModelGpuPreviewTests
             batch.Begin(rasterizerState: callerRasterizer);
             batch.Draw(pixel, new Rectangle(12, 12, 4, 4), Color.Red);
             batch.Draw(pixel, new Rectangle(0, 0, 4, 4), Color.Yellow);
+        }
+
+        Color[] FinishBatch(RenderTarget2D model)
+        {
+            batch.Draw(model, new Rectangle(12, 21, 30, 16), Color.White);
+            batch.Draw(pixel, new Rectangle(24, 12, 4, 4), Color.Lime);
+            batch.Draw(pixel, new Rectangle(10, 0, 4, 4), Color.Magenta);
+            batch.End();
+            device.Device.SetRenderTarget(null);
+            // Readback can interrupt a pending Direct3D 12 batch. Submit the menu before inspecting either target.
+            return Read(callerTarget);
+        }
+
+        RenderTarget2D CaptureInBatch(int requestedSamples, bool closeUp = false)
+        {
+            StartBatch();
             RenderTarget2D model = Capture(preview, kind, width, height, requestedSamples, shadows: false, closeUp, pose);
             Assert.Same(callerTarget, Assert.Single(device.Device.GetRenderTargets()).RenderTarget);
             Assert.Equal(callerViewport, device.Device.Viewport);
@@ -137,21 +174,15 @@ public sealed class SettingsModelGpuPreviewTests
             Assert.Same(DepthStencilState.None, device.Device.DepthStencilState);
             Assert.Same(callerRasterizer, device.Device.RasterizerState);
             Assert.Same(callerIndices, device.Device.Indices);
-            batch.Draw(model, new Rectangle(12, 21, 30, 16), Color.White);
-            batch.Draw(pixel, new Rectangle(24, 12, 4, 4), Color.Lime);
-            batch.Draw(pixel, new Rectangle(10, 0, 4, 4), Color.Magenta);
-            batch.End();
-            device.Device.SetRenderTarget(null);
-
-            // Readback can interrupt a pending Direct3D 12 batch. Submit the menu before inspecting either target.
-            Color[] outer = Read(callerTarget);
+            Color[] outer = FinishBatch(model);
             var background = SettingsModelAppearance.Background;
             Assert.Contains(new Color(background.R, background.G, background.B), outer);
             Assert.Contains(Color.Red, outer);
             Assert.Contains(Color.Lime, outer);
             Assert.Contains(Color.Blue, outer);
-            Assert.DoesNotContain(Color.Yellow, outer);
-            Assert.DoesNotContain(Color.Magenta, outer);
+            // Compare the entire frame, including both clip-edge markers, with a direct draw on the same backend.
+            StartBatch();
+            Assert.Equal(FinishBatch(model), outer);
             return model;
         }
     }

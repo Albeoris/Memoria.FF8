@@ -9,7 +9,7 @@ internal sealed partial class RecreateGame
 
     private async void RequestGraphicsRestartConfirmation(GraphicsBackend backend)
     {
-        if (graphicsRestartPromptOpen)
+        if (graphicsRestartPromptOpen || backend.ToString() == GraphicsHostReadiness.Backend)
         {
             return;
         }
