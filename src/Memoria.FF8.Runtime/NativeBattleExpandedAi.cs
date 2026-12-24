@@ -305,7 +305,7 @@ public static class NativeBattleExpandedAi
         {
             // The AI supplies the target. Command 4 reads the same physical, magic and recovery formulas as the player item lane.
             return (flags & 3) == 0 && ExpandedBattleActionRules.SupportsContacts(action) &&
-                (action.AttackType == 4 || SupportsMagicItem(action) || SupportsPhysicalItem(action));
+                (action.Extension is not null || action.AttackType == 4 || SupportsMagicItem(action) || SupportsPhysicalItem(action));
         }
         if (action.Command == 236)
         {

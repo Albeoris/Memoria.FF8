@@ -102,7 +102,10 @@ public sealed class ExpandedBattleEnemyItemTests
         byte[] turn = [2, 2, 3, 3, 0, 0, 22, 0, 2, 5, 201, 3, 24, 0, 11, 0, 38, 0, 17, 3, 24, 12, 7, 35, 0, 0, 0, 35, 0, 0, 0];
         NativeBattleAiDefinition ai = new([[0], turn, [0], [0], [0]], bank, 1, []);
         Assert.Equal(ExpandedAiAdmission.Supported, NativeBattleExpandedAi.Evaluate(ai, [item], 0));
-        Assert.False(NativeBattleExpandedAi.SupportsAction(item with { Power = 1 }));
+        // Magic items may deal damage and apply a status in the same contact.
+        Assert.True(NativeBattleExpandedAi.SupportsAction(item with { Power = 1 }));
+        Assert.False(NativeBattleExpandedAi.SupportsAction(item with { Power = 1, HitCount = 2 }));
+        Assert.False(NativeBattleExpandedAi.SupportsAction(item with { Statuses1 = 0 }));
         Assert.False(NativeBattleExpandedAi.SupportsAction(item with { TargetFlags = 0x16 }));
         Assert.False(NativeBattleExpandedAi.SupportsAction(item with { Statuses1 = 0x10000 }));
 

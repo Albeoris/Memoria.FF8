@@ -30,6 +30,7 @@ public sealed partial class GameAssets : IDisposable
     private long nativeDrawPointGeneration = -1;
     private (long Generation, NativeEquipmentStatBonuses? Policy) equipmentStatPolicy = (-1, null);
     private (long Generation, NativeElementalDefenseTable? Policy) elementalDefensePolicy = (-1, null);
+    private (long Generation, BattleFormulaRules? Rules, ImmutableDictionary<int, byte>? Items) combatStatPolicy = (-1, null, null);
     private (long Generation, NativeDevourRules? Policy) devourPolicy = (-1, null);
     private NativeEncounterTables? nativeEncounterTables;
 
@@ -154,12 +155,17 @@ public sealed partial class GameAssets : IDisposable
             [<= 1, <= 1] and var flags => (flags[0] != 0, flags[1] != 0),
             _ => throw new InvalidDataException("Guardian Force field recovery requires two boolean values.")
         };
-        BattleFormulaRules? combat = CombatFormulaResources.ReadRules(resources);
+        if (combatStatPolicy.Generation != generation)
+        {
+            BattleFormulaRules? rules = CombatFormulaResources.ReadRules(resources);
+            ImmutableDictionary<int, byte>? items = rules?.Revival?.Items == true ? BattleActionKernelReader.ReadRevivalItems(Read("main", "kernel.bin")) : null;
+            combatStatPolicy = (generation, rules, items);
+        }
         return definitions with
         {
-            EvasionRule = combat?.Evasion,
-            Revival = combat?.Revival,
-            RevivalItems = combat?.Revival?.Items == true ? BattleActionKernelReader.ReadRevivalItems(Read("main", "kernel.bin")) : null,
+            EvasionRule = combatStatPolicy.Rules?.Evasion,
+            Revival = combatStatPolicy.Rules?.Revival,
+            RevivalItems = combatStatPolicy.Items,
             SuppressGuardianRestRecovery = !rest,
             SuppressGuardianWalkingRecovery = !walking,
             FieldMagicRevivalDivisor = magicRevivalDivisor,

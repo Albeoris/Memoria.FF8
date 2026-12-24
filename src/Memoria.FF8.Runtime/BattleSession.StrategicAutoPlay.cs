@@ -1170,7 +1170,17 @@ public sealed partial class BattleSession
         BattleStatusPresentation removable = ReadRemovableRecoveryStatuses(target.Id, action);
         if (!target.IsAlive)
         {
-            return (removable.Saved & 1) != 0 ? target.MaximumHp * (native.AttackType == 6 ? 2.0 : 1.25) : 0;
+            if ((removable.Saved & 1) == 0)
+            {
+                return 0;
+            }
+            if (native.AttackType == 5 && definition.FormulaRules?.Revival is { } revival &&
+                (native.KernelSection == 1 && revival.Magic || native.KernelSection == 7 && revival.Items))
+            {
+                bool doubled = native.Command is 4 or 13 && actor.IsPlayer && (actor.NativePlayerStatRules?.NativeStatusPassiveFlags & 2) == 2;
+                return (double)target.MaximumHp + RevivedHp(native, target.MaximumHp, doubled);
+            }
+            return target.MaximumHp * (native.AttackType == 6 ? 2.0 : 1.25);
         }
         int missingHp = target.MaximumHp - target.CurrentHp;
         bool injured = urgentOnly && UsesRedGiantRecoveryPolicy

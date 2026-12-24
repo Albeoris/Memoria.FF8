@@ -22,7 +22,7 @@ public static class DevourRuleMods
         PropertyNameCaseInsensitive = false
     };
 
-    private sealed record Document([property: JsonRequired] int SchemaVersion, [property: JsonRequired] string SourcePath, [property: JsonRequired] string SourceSha256)
+    private sealed record Document([property: JsonRequired] int SchemaVersion, string? SourcePath, string? SourceSha256)
     {
         public NativeLimitMenu? LimitMenu { get; init; }
         public byte? TeachingActorModel { get; init; }
@@ -47,7 +47,19 @@ public static class DevourRuleMods
             {
                 throw new InvalidDataException("Devour requires a versioned CSV reference with its SHA-256.");
             }
-            byte[] data = VerifiedModTable.ReadCsv(catalog, file, document.SourcePath, document.SourceSha256, MaximumTableBytes);
+            byte[] data;
+            if (document.SourcePath is not null && document.SourceSha256 is not null)
+            {
+                data = VerifiedModTable.ReadCsv(catalog, file, document.SourcePath, document.SourceSha256, MaximumTableBytes);
+            }
+            else if (document is { SchemaVersion: 2, SourcePath: null, SourceSha256: null, LimitMenu: not null, TeachingActorModel: null, Levels: null })
+            {
+                data = [];
+            }
+            else
+            {
+                throw new InvalidDataException("A table requires both sourcePath and sourceSha256. A standalone Limit menu may omit both.");
+            }
             NativeDevourRules rules = ReadTable(data, document);
             prepared = (new EncodedResource(GameAssets.DevourRulesKey, Contract, catalog.Generation, $"{file.PackageId}:{file.RelativePath}", JsonSerializer.SerializeToUtf8Bytes(rules)), file.PackageId);
             return true;

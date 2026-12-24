@@ -33,6 +33,7 @@ public sealed record NativeDevourEnemyRule([property: JsonRequired] byte RewardI
 public sealed record NativeDevourRules([property: JsonRequired] NativeDevourChanceRule? Chance, [property: JsonRequired] ImmutableSortedDictionary<int, NativeDevourEnemyRule> Enemies, [property: JsonRequired] ImmutableSortedDictionary<int, byte> BlueMagicLearningCosts, [property: JsonRequired] LocalizedResultTemplate? InsufficientLearningStock)
 {
     // Schema 1 assigned the command pair implicitly. Keep this default for saved battle definitions.
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public NativeLimitMenu? LimitMenu { get; init; } = new(3, [new(7), new(15, "learned")]);
     public NativeLimitLevels? Levels { get; init; }
     public string? DisabledLearningText { get; init; }

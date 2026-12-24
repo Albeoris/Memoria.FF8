@@ -63,6 +63,37 @@ public sealed class DevourRuleModsTests : IDisposable
         Assert.Equal("gameplay/devour.json", failure.RelativePath);
     }
 
+    [Fact]
+    public void StandaloneMenuLeavesCombatRewardsTeachingAndCostsUnchanged()
+    {
+        string package = Path.Combine(root, "Mods", "Memoria", "limits");
+        Directory.CreateDirectory(Path.Combine(package, "gameplay"));
+        File.WriteAllText(Path.Combine(package, NativeModDescriptor.FileName), """{"id":"limits","name":"Limits","package":"Memoria","description":{"en":"Limit branches"}}""");
+        File.WriteAllText(Path.Combine(package, "gameplay", "devour.json"), """
+            {
+              "schemaVersion": 2,
+              "limitMenu": {
+                "actorModel": 2,
+                "branches": [
+                  { "command": 29, "condition": "unlearned" },
+                  { "command": 15, "condition": "learned" }
+                ]
+              }
+            }
+            """);
+        using ModRuntime runtime = new(root, prepare: _ => new(true, []), watch: false);
+        Publish(runtime);
+        Assert.True(DevourRuleMods.TryPrepare(runtime.Catalog, out var prepared, out ModDiagnostic? failure), failure?.Message);
+        using Stream content = prepared!.Value.Resource.Content.OpenRead();
+        NativeDevourRules rules = JsonSerializer.Deserialize<NativeDevourRules>(content)!;
+        Assert.Equal(2, rules.LimitMenu!.ActorModel);
+        Assert.Empty(rules.Enemies);
+        Assert.Empty(rules.BlueMagicLearningCosts);
+        Assert.Null(rules.Chance);
+        Assert.Null(rules.Teaching);
+        Assert.Null(rules.Levels);
+    }
+
     private void WritePackage(string csv)
     {
         string package = Path.Combine(root, "Mods", "Memoria", "limits");

@@ -322,7 +322,7 @@ The CSV accepts these semicolon-separated rows. Comments begin with `#`.
 
 ### Conditional Limit menus, teaching and selectable spell levels
 
-Schema version 2 uses the same descriptor, CSV and mount. Select each operation independently. For example, the following properties in the descriptor configure an actor's Blue Magic menu, successful Devour learning and an item cost per spell level.
+Schema version 2 uses the same descriptor and mount. Select each operation independently. A menu-only package can supply just `schemaVersion` and `limitMenu`, without a CSV. Teaching, level costs and reward changes use a verified table. For example, the following properties in the descriptor configure an actor's Blue Magic menu, successful Devour learning and an item cost per spell level.
 
 ```json
 {
