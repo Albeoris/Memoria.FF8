@@ -98,7 +98,7 @@ public sealed partial class GameAssets
         }
         IGameNativeMemorySource memory = ReadNativeMemory();
         byte[] kernel = resources.Read(new ResourceKey("main/kernel.bin"));
-        var actions = BattleActionKernelReader.ReadCatalogue(kernel, resources.Source.Language, NativeActionFormulaResources.Read(resources)).NativeActions;
+        var actions = BattleActionKernelReader.ReadCatalogue(kernel, resources.Source.Language, NativeActionFormulaResources.Read(resources), CombatFormulaResources.ReadExtensions(resources)).NativeActions;
         return new(character, weapon, memory, actions);
     }
 

@@ -512,6 +512,56 @@ public sealed class NativeBattleContactFlagTests
     }
 
     [Theory]
+    [InlineData((byte)1, 5, (byte)0x10, -1111)]
+    [InlineData((byte)1, 5, (byte)0x10, 120)]
+    [InlineData((byte)2, 6, (byte)0x20, -1111)]
+    [InlineData((byte)2, 6, (byte)0x20, 120)]
+    public void BarrierChargesExpireAfterLastReducedHitAndSurviveRestore(byte type, int bit, byte flash, short duration)
+    {
+        uint mask = 1u << bit;
+        BattleDefinition definition = new()
+        {
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            NativeDamageStages = new(null, null, null, null) { BarrierLimits = new(3, 3, 1) },
+            Combatants =
+            [
+                new() { Id = "actor", Name = "Actor", IsPlayer = true, ModelId = 1, Attack = 41, Magic = 47 },
+                new() { Id = "target", Name = "Target", MaximumHp = 10000, CurrentHp = 10000, Defense = 47, Spirit = 65, NativeStatus1 = mask }
+            ]
+        };
+        BattleSession session = new(definition, BattleAtbMode.Normal);
+        BattleSession unlimited = new(definition with { NativeDamageStages = null }, BattleAtbMode.Normal);
+        BattleNativeAction attack = Action(type, type == 1 ? (byte)0 : (byte)1) with { Power = 30, HitCount = 3 };
+        BattleCombatant target = session.Combatants[1];
+        target.NativeStatusTimers[bit] = duration;
+        NativeBattleContactPacket first = Resolve(session, attack);
+        Assert.False(first.Primary.BrokeBarrier);
+        Assert.Equal(Resolve(unlimited, attack).Primary.PresentedAmount, first.Primary.PresentedAmount);
+
+        target.NativeStatus1 |= mask;
+        target.NativeStatusTimers[bit] = duration;
+        BattleSession resumed = session.ForkForContinuation();
+        for (int hit = 2; hit <= 3; hit++)
+        {
+            NativeBattleContactPacket packet = Resolve(session, attack);
+            Assert.Equal(Resolve(unlimited, attack).Primary.PresentedAmount, packet.Primary.PresentedAmount);
+            Assert.Equal(flash, packet.Primary.Flags2 & 0x30);
+            Assert.Equal(hit == 3, packet.Primary.BrokeBarrier);
+            Assert.Equal(hit == 3 ? 0u : mask, target.NativeStatus1 & mask);
+            Assert.Equal(packet, Resolve(resumed, attack));
+        }
+        Assert.Equal(-1111, target.NativeStatusTimers[bit]);
+        Assert.Equal(default, target.NativeBarrierHits);
+        Assert.True(Resolve(session, attack).Primary.PresentedAmount > Resolve(unlimited, attack).Primary.PresentedAmount);
+        Assert.Equal(session.Capture().Random!.Indexes.ToArray(), unlimited.Capture().Random!.Indexes.ToArray());
+        target.NativeStatus1 |= mask;
+        Assert.False(Resolve(session, attack).Primary.BrokeBarrier);
+        Assert.NotEqual(default, target.NativeBarrierHits);
+        target.NativeStatus1 &= ~mask;
+        Assert.Equal(default, target.NativeBarrierHits);
+    }
+
+    [Theory]
     [InlineData(null, 4325)]
     [InlineData(2, 1730)]
     public void KamikazeScalesMaximumHpRatherThanCurrentHp(int? multiplier, int expected)
@@ -1300,6 +1350,65 @@ public sealed class NativeBattleContactFlagTests
             character[offset + 3] = 1;
         }
         return new(0, 1, character.ToImmutableArray(), new byte[12].ToImmutableArray(), Enumerable.Range(0, 57).Select(_ => new byte[60].ToImmutableArray()).ToImmutableArray(), Enumerable.Range(0, 19).Select(_ => new byte[8].ToImmutableArray()).ToImmutableArray(), new byte[20].ToImmutableArray(), 0, MagicSystemFixture.Create().Definitions) { NativeStatusPassiveFlags = passives };
+    }
+
+    [Theory]
+    [InlineData(BattleExtensionKind.Magic, "target.maxHp * power / 100", 1000)]
+    [InlineData(BattleExtensionKind.Physical, "actor.str * power + 2", 302)]
+    [Trait("Category", "GameplayRegression")]
+    public void NamedDamageUsesBoundKindAndExpression(BattleExtensionKind kind, string expression, int expected)
+    {
+        BattleSession session = WeaponContactSession(0, 5, 0, null, targetHp: 10_000);
+        BattleNativeAction action = Action(37, 0) with { Power = 10, Extension = new("test.action", kind, expression) };
+        NativeBattleContactPacket contact = Resolve(session, action);
+        Assert.Equal(expected, contact.Primary.PresentedAmount);
+        Assert.Equal(10_000 - expected, session.Combatants[1].CurrentHp);
+    }
+
+    [Theory]
+    [InlineData(false, 100)]
+    [InlineData(true, 200)]
+    [Trait("Category", "GameplayRegression")]
+    public void MissingHpFormulaReceivesTheSelectedPower(bool enabled, int expected)
+    {
+        BattleDefinition basis = FixedRecoverySession(false, null, false).Capture().Definition;
+        BattleFormulaRules? rules = enabled ? new() { MissingHpHealing = "power * (actor.maxHp - actor.hp)" } : null;
+        BattleSession session = new(basis with { FormulaRules = rules }, BattleAtbMode.Normal);
+        Assert.Equal(expected, Resolve(session, Action(25, 2)).Primary.PresentedAmount);
+        Assert.Equal(400 + expected, session.Combatants[1].CurrentHp);
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void CoverAppliesConfiguredFormulaToDamageBeforeCap()
+    {
+        BattleDefinition basis = WeaponContactSession(0, 5, 0, null, targetHp: 10_000).Capture().Definition;
+        BattleSession session = new(basis with { FormulaRules = new() { Cover = new("100", "amount * 90 / 100") } }, BattleAtbMode.Normal);
+        BattleNativeAction action = Action(27, 0) with { Command = 1, KernelSection = 4, Power = 9, Hit = 1 };
+        NativeBattleContactPacket contact = Resolve(session, action, new BattlePartyActorModel(new("protector")));
+        Assert.Equal(809, contact.Primary.PresentedAmount);
+    }
+
+    [Theory]
+    [InlineData(1, 33, true, 264)]
+    [InlineData(7, 25, true, 400)]
+    [InlineData(1, 33, false, 100)]
+    [InlineData(7, 25, false, 200)]
+    [Trait("Category", "GameplayRegression")]
+    public void RevivalReadsTheBoundRecordAndOnlyDoublesItems(int section, byte percent, bool enabled, int expected)
+    {
+        BattleDefinition basis = FixedRecoverySession(true, Rules(2), false).ReadDefinition();
+        BattleSession session = new(basis with
+        {
+            FormulaRules = enabled ? new() { Revival = new(Magic: true, Items: true) } : null,
+            NativeFieldBattleRules = 0,
+            Combatants = [basis.Combatants[0], basis.Combatants[1] with { CurrentHp = 0, NativeStatus0 = 1 }]
+        }, BattleAtbMode.Normal);
+        byte[] record = new byte[section == 1 ? 60 : 24];
+        record[section == 1 ? 15 : 12] = percent;
+        BattleNativeAction action = Action(5, 0) with { Command = section == 1 ? (byte)2 : (byte)4, KernelSection = section, RawRecord = [.. record] };
+        Assert.Equal(expected, Resolve(session, action).Primary.PresentedAmount);
+        Assert.Equal(expected, session.Combatants[1].CurrentHp);
     }
 
     private static BattleNativeAction Action(byte attackType, byte attackFlags)

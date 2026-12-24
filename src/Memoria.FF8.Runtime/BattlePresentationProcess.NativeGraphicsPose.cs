@@ -97,7 +97,7 @@ public sealed partial class BattlePresentationProcess
         }
         if (graphics.ActorModels.Get(owner).ResourceMagicId is ushort magic)
         {
-            return resources.NativeRenzokukenResources.Single(resource => resource.MagicId == magic).BindGraphicsResource(originalResource);
+            return resources.ReadTriggerSequence(model.ModelId4, magic).BindGraphicsResource(originalResource);
         }
         return model.UsesEntryAnimationBank ? ResolveNativeEntryAnimationResource((BattlePartyModelOwner)owner, originalResource) : originalResource;
     }

@@ -239,7 +239,7 @@ internal sealed partial class RecreateGame
                 return;
             }
         }
-        battleHud!.AdvancePresentation(elapsed);
+        battleHud!.AdvancePresentation(elapsed, presentationElapsed);
         ObserveScanAuthoringDialogues(active);
         if (ActiveBattle is null || battleHud is null)
         {
@@ -254,7 +254,7 @@ internal sealed partial class RecreateGame
         if (!options.ControlExclusive || options.IsDiagnosticGraphicalHost)
         {
             battleHud.SetNativeCommandButtons(duelOwned ? (ushort)0 : keyboard.HeldBattleCommandButtons);
-            active.SubmitNativeDuelInput(ReadDiagnosticDuelButtons(active, slotsOwned ? (ushort)0 : keyboard.HeldFieldButtons));
+            active.SubmitNativeDuelInput(ReadDiagnosticDuelButtons(active, slotsOwned ? (ushort)0 : keyboard.HeldDuelButtons));
         }
         ObserveDiagnosticDuelUi(active);
         SynchronizeBattleAudio();
@@ -390,6 +390,7 @@ internal sealed partial class RecreateGame
             battleHud.ExperienceCountSoundRequested += playing => fieldAudio?.SetBattleExperienceCountSound(playing);
             battleHud.SlotsSoundRequested += cue => fieldAudio?.PlayTripleTriadSound(cue);
             battleHud.NativeButtonBindingHint = keyboard.NativeButtonBindingPrompt;
+            battleHud.DuelButtonBindingHint = keyboard.DuelButtonBindingPrompt;
             slotsInputReleasePending = false;
             targetScanDismissal.Reset();
 
@@ -558,7 +559,7 @@ internal sealed partial class RecreateGame
                 GameWorld.ExecuteBattleCommand(debugBattle, input);
                 break;
             case BattleInputKind.Action:
-                debugBattle.QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId, input.DrawCast, input.MagicTargets.IsEmpty ? null : input.MagicTargets);
+                debugBattle.QueueAction(input);
                 break;
             case BattleInputKind.AdvanceTurn:
                 debugBattle.AdvanceTurn();

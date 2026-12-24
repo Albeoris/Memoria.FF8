@@ -68,6 +68,22 @@ public sealed class NativeBattleScanResultsTests
         Assert.Equal(pages, result.Count);
     }
 
+    [Theory]
+    [InlineData(0, "Magic C  ")]
+    [InlineData(3, "A B Magic C")]
+    public void TeachingLabelUsesEnemyModelAndPreservesOrdinaryTypeFlags(byte flags, string expected)
+    {
+        ScanResultTestSource source = new() { InfoFlags = flags };
+        source.Descriptor = source.Descriptor.WriteByte(0xBB, 38);
+        NativeDevourTeaching rule = new(3, ImmutableSortedDictionary<int, byte>.Empty.Add(22, 4), null, [.. Encoding.ASCII.GetBytes("Magic"), 0]);
+        NativeBattleScanResultServices services = source.Services with { DevourTeaching = rule };
+        NativeBattleScanResultMemory result = NativeBattleScanResults.BuildB68390(NativeBattleScanResultMemory.FromColdProcess(), OriginalOwner(3), services);
+        Assert.Equal(expected, source.Page(result, 1));
+        source.Descriptor = source.Descriptor.WriteByte(0xBB, 39);
+        result = NativeBattleScanResults.BuildB68390(NativeBattleScanResultMemory.FromColdProcess(), OriginalOwner(3), services);
+        Assert.Equal(flags == 0 ? 1u : 2u, result.Count);
+    }
+
     [Fact]
     public void ScanFormatsTheCurrentCombatantLevelAboveTheNativeByteRange()
     {

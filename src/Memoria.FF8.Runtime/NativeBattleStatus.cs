@@ -10,6 +10,8 @@ public sealed record NativeBattleStatusSnapshot(ushort Saved, uint Battle, short
     [JsonRequired]
     public NativeBattleStatusMirror Presentation { get; init; } = new(null, null);
     public byte[]? Resistances { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public NativeBattleBarrierHits BarrierHits { get; init; }
 
     [JsonInclude, JsonExtensionData]
     internal Dictionary<string, JsonElement>? UnrecognizedProperties { get; private set; }

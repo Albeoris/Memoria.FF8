@@ -192,10 +192,10 @@ public sealed record InputChord(Keys[] Keys, Buttons[] Buttons)
 }
 
 /// <summary>Host device preferences. Game-owned native configuration and saved game state remain separate.</summary>
-public sealed class ControlsProfile
+public sealed partial class ControlsProfile
 {
     private sealed record Binding(ControlAction Action, ControlDevice Device, InputChord Chord);
-    private sealed record Document(int Version, Binding[] Bindings, ControllerSettings? Controller = null, WorldCameraSettings? WorldCamera = null);
+    private sealed record Document(int Version, Binding[] Bindings, ControllerSettings? Controller = null, WorldCameraSettings? WorldCamera = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DuelBinding[]? Duel = null);
     private readonly Binding[] bindings;
     private readonly Binding[] matchingBindings;
     private readonly Binding[] guardianColumnDefaults;
@@ -213,8 +213,10 @@ public sealed class ControlsProfile
     public static IReadOnlyList<ControlActionDefinition> Definitions { get; } = Enum.GetValues<ControlAction>().Where(action => action is not (ControlAction.SkipMovie or ControlAction.GuardianFormSkip)).Select(action => new ControlActionDefinition(action, Label(action), action <= ControlAction.MoveRight ? "Movement" : action <= ControlAction.RotateRight ? "Original game" : "Memoria shortcuts")).ToArray();
     public static IReadOnlyList<Buttons> BindableButtons { get; } = [Buttons.A, Buttons.B, Buttons.X, Buttons.Y, Buttons.LeftShoulder, Buttons.RightShoulder, Buttons.LeftTrigger, Buttons.RightTrigger, Buttons.Back, Buttons.Start, Buttons.LeftStick, Buttons.RightStick, Buttons.DPadUp, Buttons.DPadDown, Buttons.DPadLeft, Buttons.DPadRight];
 
-    private ControlsProfile(IEnumerable<Binding> bindings, ControllerSettings? controller = null, WorldCameraSettings? worldCamera = null)
+    private ControlsProfile(IEnumerable<Binding> bindings, ControllerSettings? controller = null, WorldCameraSettings? worldCamera = null, DuelBinding[]? duel = null)
     {
+        duelBindings = duel ?? [];
+        ValidateDuelBindings();
         WorldCamera = worldCamera ?? new WorldCameraSettings();
         Controller = controller ?? new ControllerSettings();
         this.bindings = bindings.Where(binding => binding.Action is not (ControlAction.SkipMovie or ControlAction.GuardianFormSkip)).Select(binding => binding with { Chord = Normalize(binding.Chord, binding.Device) }).ToArray();
@@ -228,6 +230,7 @@ public sealed class ControlsProfile
         WorldCamera = worldCamera ?? source.WorldCamera;
         Controller = controller;
         bindings = source.bindings;
+        duelBindings = source.duelBindings;
         matchingBindings = source.matchingBindings;
         guardianColumnDefaults = source.guardianColumnDefaults;
         Validate();
@@ -283,12 +286,12 @@ public sealed class ControlsProfile
         {
             throw new InvalidOperationException("Already assigned to " + string.Join(", ", conflicts.Select(Label)) + ".");
         }
-        return new ControlsProfile(bindings.Where(binding => binding.Device != device || binding.Action != action && !Conflicts(binding, action, device, chord)).Append(new Binding(action, device, chord)), Controller, WorldCamera);
+        return new ControlsProfile(bindings.Where(binding => binding.Device != device || binding.Action != action && !Conflicts(binding, action, device, chord)).Append(new Binding(action, device, chord)), Controller, WorldCamera, duelBindings);
     }
 
     public ControlsProfile WithoutBinding(ControlAction action, ControlDevice device)
     {
-        return new ControlsProfile(bindings.Where(binding => binding.Action != action || binding.Device != device), Controller, WorldCamera);
+        return new ControlsProfile(bindings.Where(binding => binding.Action != action || binding.Device != device), Controller, WorldCamera, duelBindings);
     }
 
     public static bool IsDeveloperAction(ControlAction action) => action is ControlAction.DebugRoom or ControlAction.BattleDebug;
@@ -310,12 +313,12 @@ public sealed class ControlsProfile
             throw new InvalidOperationException("Default bindings conflict with " + string.Join(", ", conflicts.Select(Label)) + ". Review replacement before restoring.");
         }
         Binding[] defaults = CreateDefault().bindings.Where(binding => binding.Device == device && IsDeveloperAction(binding.Action) == developer).ToArray();
-        return new ControlsProfile(bindings.Where(binding => binding.Device != device || IsDeveloperAction(binding.Action) != developer && !defaults.Any(value => value.Chord.Same(binding.Chord))).Concat(defaults), Controller, WorldCamera);
+        return new ControlsProfile(bindings.Where(binding => binding.Device != device || IsDeveloperAction(binding.Action) != developer && !defaults.Any(value => value.Chord.Same(binding.Chord))).Concat(defaults), Controller, WorldCamera, developer ? duelBindings : OtherDuelBindings(device));
     }
 
     public ControlsProfile ResetControllerSettings() => new(this, new ControllerSettings());
 
-    public ControlsProfile Reset(ControlDevice device) => new(bindings.Where(binding => binding.Device != device).Concat(CreateDefault().bindings.Where(binding => binding.Device == device)), device == ControlDevice.Controller ? new ControllerSettings() : Controller, WorldCamera);
+    public ControlsProfile Reset(ControlDevice device) => new(bindings.Where(binding => binding.Device != device).Concat(CreateDefault().bindings.Where(binding => binding.Device == device)), device == ControlDevice.Controller ? new ControllerSettings() : Controller, WorldCamera, OtherDuelBindings(device));
 
     public static ControlsProfile CreateDefault()
     {
@@ -413,13 +416,13 @@ public sealed class ControlsProfile
             IEnumerable<Binding> camera = CreateDefault().bindings.Where(binding => IsWorldCameraAction(binding.Action));
             loaded = loaded.Concat(camera.Where(binding => !loaded.Any(existing => existing.Action == binding.Action && existing.Device == binding.Device || Conflicts(existing, binding.Action, binding.Device, binding.Chord)))).ToArray();
         }
-        return new ControlsProfile(loaded, document.Controller, document.WorldCamera ?? new WorldCameraSettings(Modern: false));
+        return new ControlsProfile(loaded, document.Controller, document.WorldCamera ?? new WorldCameraSettings(Modern: false), document.Duel);
     }
 
     public void Save(string path)
     {
         Validate();
-        AtomicFile.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(new Document(4, bindings, Controller, WorldCamera), JsonOptions));
+        AtomicFile.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(new Document(4, bindings, Controller, WorldCamera, duelBindings.Length == 0 ? null : duelBindings), JsonOptions));
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };

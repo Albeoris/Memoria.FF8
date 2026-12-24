@@ -344,7 +344,7 @@ public static class NativeBattleSequenceMachine
                         break;
                     case 0xAB:
                         int start = resource.SequenceStart(executingSequence);
-                        BattleNativeRenzokukenBlock physicalBlock = NativeBattleRenzokukenRules.ReadBlock(resource.SequenceSection.AsSpan(), origin, resource.AnimationFrames);
+                        BattleNativeRenzokukenBlock physicalBlock = NativeBattleRenzokukenRules.ReadBlock(resource.SequenceSection.AsSpan(), origin, resource.AnimationFrames, inputs.GunbladeAttackPoseDivisor);
                         BattleNativeRenzokukenBlock block = physicalBlock with { EndOffset = physicalBlock.EndOffset - start };
                         cues.Add(new(NativeBattleSequenceCueKind.TriggerWindow, sequence, origin - start) { TriggerWindow = block });
                         position = physicalBlock.EndOffset;

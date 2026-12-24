@@ -125,6 +125,7 @@ internal sealed class KeyboardInput
         }
     }
     public ushort HeldControlButtons { get; private set; }
+    internal ushort HeldDuelButtons { get; private set; }
     internal bool JourneyControlHeld { get; private set; }
     internal bool JourneyControlCancelled { get; private set; }
 
@@ -136,6 +137,19 @@ internal sealed class KeyboardInput
     public string NativeButtonBindingPrompt(ushort buttons)
     {
         return string.Join("+", NativeButtons.Where(binding => (buttons & binding.Mask) != 0).Select(binding => BindingPrompt(binding.Action)));
+    }
+
+    internal string DuelButtonBindingPrompt(ushort buttons) => DuelBindingText(buttons, prompt: true);
+
+    internal string DuelButtonBindingHint(ushort buttons) => DuelBindingText(buttons, prompt: false);
+
+    private string DuelBindingText(ushort buttons, bool prompt)
+    {
+        return string.Join("+", NativeButtons.Where(binding => (buttons & binding.Mask & 0xF0FF) != 0).Select(binding =>
+        {
+            (ControlAction source, ControlDevice device) = Profile.DuelPromptSource(binding.Action, LastInputDevice);
+            return BindingHint(source, prompt, device);
+        }));
     }
 
     internal Func<ushort, string> CaptureNativeButtonBindingPrompt()
@@ -168,9 +182,9 @@ internal sealed class KeyboardInput
 
     public string BindingHint(ControlAction action) => BindingHint(action, false);
 
-    private string BindingHint(ControlAction action, bool prompt)
+    private string BindingHint(ControlAction action, bool prompt, ControlDevice? device = null)
     {
-        var source = (Profile, Device: LastInputDevice, Presentation: ControllerPresentation);
+        var source = (Profile, Device: device ?? LastInputDevice, Presentation: ControllerPresentation);
         if (bindingHintSource != source)
         {
             bindingHints.Clear();
@@ -411,6 +425,23 @@ internal sealed class KeyboardInput
             }
         }
         HeldControlButtons = HeldFieldButtons;
+        HeldDuelButtons = (ushort)(HeldControlButtons & 0xF0FF);
+        if (active && Profile.HasDuelOverrides)
+        {
+            HeldDuelButtons = 0;
+            foreach (var match in effectiveMatches)
+            {
+                ControlAction button = Profile.DuelButton(match.Action, match.Device);
+                foreach ((ControlAction action, ushort mask) in NativeButtons)
+                {
+                    if (button == action)
+                    {
+                        HeldDuelButtons |= (ushort)(mask & 0xF0FF);
+                        break;
+                    }
+                }
+            }
+        }
         if (!ReferenceEquals(sustainedField, scriptedField) || deviceChanged || previousConnected != pad.IsConnected)
         {
             sustainedButtons = 0;

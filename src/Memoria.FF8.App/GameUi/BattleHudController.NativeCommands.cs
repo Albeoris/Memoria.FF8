@@ -190,7 +190,9 @@ public sealed partial class BattleHudController
     private BattleCombatant? NativeRenzokukenActor => FindLimitActor(static (battle, actor) => battle.GetNativeRenzokuken(actor) is not null);
     private bool NativeTimedLimitActive => NativeShotActor is not null || NativeDuelActor is not null || NativeRenzokukenActor is not null;
     public Func<ushort, string> NativeButtonBindingHint { get; set; } = new KeyboardInput().NativeButtonBindingHint;
-    private IReadOnlyList<string>? NativeDuelChoiceLabels => NativeDuelState is not null ? NativeDuelChoices.Select(choice => FormatBattleText(choice.Name) + "  " + string.Join(" ", choice.Buttons.Select(button => ButtonPromptText.Mark(NativeButtonBindingHint(button))))).ToArray() : null;
+    public Func<ushort, string>? DuelButtonBindingHint { get; set; }
+    internal string DuelPrompt(ushort button) => ButtonPromptText.Mark((DuelButtonBindingHint ?? NativeButtonBindingHint)(button));
+    private IReadOnlyList<string>? NativeDuelChoiceLabels => NativeDuelState is not null ? NativeDuelChoices.Select(choice => FormatBattleText(choice.Name) + "  " + string.Join(" ", choice.Buttons.Select(DuelPrompt))).ToArray() : null;
 
     private void PresentTimedLimitMessage()
     {
@@ -328,6 +330,7 @@ public sealed partial class BattleHudController
         nativeLimitFamilyChosen = false;
         selectingBlueMagicBranch = false;
         selectingBlueMagicSpells = false;
+        requestedLimitLevel = 0;
         nativeLimitSelectionActorId = actorId;
         nativeLimitCommandSelected = false;
         limitCommandReveal = 0;

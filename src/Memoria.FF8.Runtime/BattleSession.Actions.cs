@@ -26,10 +26,10 @@ public sealed partial class BattleSession
             QueueNativeMultiItem(input.ActorId!, multiItem);
             return;
         }
-        QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId, input.DrawCast, input.MagicTargets.IsEmpty ? null : input.MagicTargets, input.DrawCastTargetId, input.StrategicEmergencyCure, input.StrategicRecovery);
+        QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId, input.DrawCast, input.MagicTargets.IsEmpty ? null : input.MagicTargets, input.DrawCastTargetId, input.StrategicEmergencyCure, input.StrategicRecovery, input.LimitLevel);
     }
 
-    private void QueueAction(string actorId, string targetId, BattleAbility ability, int actionId, bool drawCast, IReadOnlyList<string>? magicTargets, string? drawCastTargetId, bool strategicEmergencyCure, bool strategicRecovery = false)
+    private void QueueAction(string actorId, string targetId, BattleAbility ability, int actionId, bool drawCast, IReadOnlyList<string>? magicTargets, string? drawCastTargetId, bool strategicEmergencyCure, bool strategicRecovery = false, byte? limitLevel = null)
     {
         if (ability is not (BattleAbility.Attack or BattleAbility.Magic or BattleAbility.Item or BattleAbility.Draw or BattleAbility.GuardianForce or BattleAbility.NativeCommand or BattleAbility.LimitBreak))
         {
@@ -61,7 +61,7 @@ public sealed partial class BattleSession
         }
         if (ability is BattleAbility.NativeCommand or BattleAbility.LimitBreak)
         {
-            QueueNativePlayerCommand(actorId, targetId, checked((byte)(actionId >> 16)), unchecked((ushort)actionId), 0, null, strategicEmergencyCure, strategicRecovery, ability == BattleAbility.LimitBreak);
+            QueueNativePlayerCommand(actorId, targetId, checked((byte)(actionId >> 16)), unchecked((ushort)actionId), 0, null, strategicEmergencyCure, strategicRecovery, ability == BattleAbility.LimitBreak, limitLevel);
             return;
         }
         if (ability == BattleAbility.Attack)

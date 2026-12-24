@@ -115,7 +115,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
         {
             throw new InvalidDataException("Guardian Force Boost requires its original resource timing and learned flags.");
         }
-        return new(action.RawRecord[128], action.RawRecord[129], learned, limitUiRandom ?? NativePlaytimeState.FromColdProcess().CreateBattleUiRandom(), NativeBattleUiServices.Initialize());
+        return new(action.RawRecord[128], action.RawRecord[129], learned, limitUiRandom ?? NativePlaytimeState.FromColdProcess().CreateBattleUiRandom(), NativeBattleUiServices.Initialize()) { Profile = guardianBoostProfile };
     }
 
     internal void SetGuardianBoostButtons(ushort buttons, bool pressed)

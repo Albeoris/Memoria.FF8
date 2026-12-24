@@ -116,7 +116,7 @@ public sealed partial class BattleSession
         {
             return "No compatible ammunition.";
         }
-        if (family.Family == BattleLimitFamily.BlueMagic && definition.LimitProgress is { BlueMagicFlags: 0 } && FindDevourLimitAction(actor) is null)
+        if (family.Family == BattleLimitFamily.BlueMagic && (CurrentBlueMagicFlags == 0 || !CanOpenBlueMagic(actor)) && !HasAvailableLimitBranch(actor))
         {
             return "No Blue Magic has been learned.";
         }

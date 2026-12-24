@@ -45,7 +45,7 @@ public sealed partial class BattleSession
             }
             return true;
         }
-        int damage = native.ActionId == 2 ? (NextRandomByte() % 5 + 5) * recipient.MaximumHp / 100 : hpCostAmount ?? recipient.MaximumHp / 10;
+        int damage = native.ActionId == 2 ? PoisonDamage(recipient) : hpCostAmount ?? recipient.MaximumHp / 10;
         if (native.ActionId == 2)
         {
             if (definition.Tuning.UsePoisonElementalAffinity)

@@ -7,8 +7,8 @@ public sealed record NativeDevourChanceRule([property: JsonRequired] double Maxi
 {
     public void Validate()
     {
-        double[] percentages = [MaximumTargetHpPercent, BaseChance, LowHpBonus, CrisisBonus, MinimumChance, MaximumChance];
-        if (percentages.Any(percent => !double.IsFinite(percent) || percent is < 0 or > 100) || MinimumChance > MaximumChance)
+        double[] percentages = [MaximumTargetHpPercent, BaseChance, CrisisBonus, MinimumChance, MaximumChance];
+        if (percentages.Any(percent => !double.IsFinite(percent) || percent is < 0 or > 100) || !double.IsFinite(LowHpBonus) || LowHpBonus < 0 || MinimumChance > MaximumChance)
         {
             throw new InvalidDataException("A Devour chance rule requires finite percentages and an ordered chance range.");
         }
@@ -32,14 +32,35 @@ public sealed record NativeDevourEnemyRule([property: JsonRequired] byte RewardI
 
 public sealed record NativeDevourRules([property: JsonRequired] NativeDevourChanceRule? Chance, [property: JsonRequired] ImmutableSortedDictionary<int, NativeDevourEnemyRule> Enemies, [property: JsonRequired] ImmutableSortedDictionary<int, byte> BlueMagicLearningCosts, [property: JsonRequired] LocalizedResultTemplate? InsufficientLearningStock)
 {
+    // Schema 1 assigned the command pair implicitly. Keep this default for saved battle definitions.
+    public NativeLimitMenu? LimitMenu { get; init; } = new(3, [new(7), new(15, "learned")]);
+    public NativeLimitLevels? Levels { get; init; }
+    public string? DisabledLearningText { get; init; }
+    public NativeDevourTeaching? Teaching { get; init; }
+
     public void Validate()
     {
+        LimitMenu?.Validate();
+        Levels?.Validate();
+        Teaching?.Validate();
         Chance?.Validate();
         if (Enemies is null || Enemies.Any(row => row.Key is < 0 or > 239 || row.Value is null || row.Value.ChanceFactor == ushort.MaxValue || row.Value.RewardItem != 0 && row.Value.RewardQuantity == 0) ||
-            BlueMagicLearningCosts is null || BlueMagicLearningCosts.Any(row => row.Key is < 1 or > 255 || row.Value == 0))
+            BlueMagicLearningCosts is null || BlueMagicLearningCosts.Any(row => row.Key is < 1 or > 255 || row.Value == 0 && string.IsNullOrWhiteSpace(DisabledLearningText)))
         {
             throw new InvalidDataException("Devour requires native enemy model IDs, bounded rewards, and nonzero Blue Magic learning quantities.");
         }
         InsufficientLearningStock?.Validate("n", "have", "item");
+    }
+}
+
+public sealed record NativeDevourTeaching([property: JsonRequired] byte ActorModel, [property: JsonRequired] ImmutableSortedDictionary<int, byte> Spells, string? Message, ImmutableArray<byte> ScanLabel)
+{
+    internal void Validate()
+    {
+        if (ActorModel > 10 || Spells is null || Spells.Count == 0 || Spells.Any(row => row.Key is < 0 or > 239 || row.Value >= 16) ||
+            Message is { Length: > 512 } || ScanLabel.IsDefault || ScanLabel.Length > 21 || !ScanLabel.IsEmpty && (ScanLabel[^1] != 0 || ScanLabel.AsSpan()[..^1].Contains((byte)0)))
+        {
+            throw new InvalidDataException("A Devour teaching rule requires an actor, enemy models, Blue Magic spell IDs and a bounded Scan label.");
+        }
     }
 }

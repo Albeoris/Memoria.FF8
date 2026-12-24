@@ -16,6 +16,8 @@ public sealed record BattleNativeDuelState(byte MoveSetId, BattleTargetRequest T
     public byte? Selection1D28DEF { get; init; }
     public ImmutableArray<ushort> InputRing { get; init; } = Enumerable.Repeat((ushort)0, 8).ToImmutableArray();
     public byte InputCursor { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public byte InputAgePolls { get; init; }
     public short AutomaticCountdown { get; init; } = 120;
     public ushort PreviousButtons { get; init; }
     public ushort PendingPulse { get; init; }

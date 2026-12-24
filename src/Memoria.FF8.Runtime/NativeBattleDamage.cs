@@ -25,6 +25,8 @@ public sealed record NativeBattleDamageStages(int? MagicPowerShift, BattleDamage
     public bool? HalveEnemyMagicDamage { get; init; }
     public int? LegacyGunbladeVitalityShift { get; init; }
     public int? LegacyGunbladeTimingBase { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public NativeBattleBarrierLimits BarrierLimits { get; init; }
 
     public void Validate()
     {

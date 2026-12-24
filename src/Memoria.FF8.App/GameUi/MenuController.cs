@@ -19,6 +19,7 @@ public sealed partial class MenuController
     private string weaponShopCharacterId = "";
     private string _gfId = "";
     private string _itemId = "";
+    internal string BattleOrderSource { get; private set; } = "";
     private int? nativeItemSlot;
     private string _magicId = "";
     private string _cardId = "";
@@ -494,6 +495,11 @@ public sealed partial class MenuController
             return;
         }
         UiView view = BuildView();
+        if (ScreenId is "item-battle-order" or "item-battle-position" && input is MenuInput.PageLeft or MenuInput.PageRight)
+        {
+            view.Key(input == MenuInput.PageLeft ? UiKey.PageUp : UiKey.PageDown);
+            return;
+        }
         if (view.FocusedElement is UiList { Orientation: UiOrientation.Horizontal } navigation &&
             (navigation.Id == "inventory-navigation" || navigation.Id == "commands" && ScreenId is "item" or "magic") &&
             input is MenuInput.Left or MenuInput.Right or MenuInput.Up or MenuInput.Down or MenuInput.Confirm)
@@ -683,6 +689,10 @@ public sealed partial class MenuController
         BeginClassicJunctionCategoryTransition(source);
         PrepareControlsScreen(screenId);
         InitializeScreenCursor(screenId, preserveClassicPicker);
+        if (screenId == "item-battle-position")
+        {
+            _selections[screenId] = _selections.GetValueOrDefault("item-battle-order");
+        }
         ScreenOpened?.Invoke(ScreenId);
         Message = "";
         _view = null;
@@ -1270,6 +1280,9 @@ public sealed partial class MenuController
             case "select-gf":
                 _gfId = action.SubjectId;
                 return;
+            case "select-battle-row":
+                BattleOrderSource = action.SubjectId;
+                return;
             case "select-item":
                 _itemId = action.SubjectId;
                 nativeItemSlot = action.NativeItemSlot;
@@ -1420,6 +1433,11 @@ public sealed partial class MenuController
             if (abilityShop is not null && Data.SupportedActions.Contains("ability-shop-close"))
             {
                 Push(abilityShop);
+            }
+            if (action.Kind == BattleItemArrangementMenu.Exchange && ScreenId == "item-battle-position")
+            {
+                _selections["item-battle-order"] = SelectedIndex;
+                BackCore(false);
             }
             if (action.Kind == "angelo-learn" && ScreenId == "status-angelo-warning")
             {

@@ -37,7 +37,7 @@ internal sealed partial class Ff7Scene
             guestSlotsCards = null;
             return false;
         }
-        guest.SetProcessButtons(sharedInput.HeldFieldButtons);
+        guest.SetProcessButtons(guest.DuelProcess is null ? sharedInput.HeldFieldButtons : sharedInput.HeldDuelButtons);
         if (guest.ProcessFailure is { } failure)
         {
             unavailableBattleCommand = new(Ff7BattleCommand.Magic, 0, 0, true, false) { DisplayName = guest.SlotsChoosing ? guest.ProcessSlotsName : guest.DuelProcess is not null ? GuestLimitText("ff7.guest-limit.duel", "Duel") : guest.ShotProcess is not null ? GuestLimitText("ff7.guest-limit.shot", "Shot") : GuestLimitText("ff7.menu.limit", "Limit"), UnsupportedReason = failure };
@@ -98,7 +98,12 @@ internal sealed partial class Ff7Scene
             return false;
         }
         string instruction = boost.Phase != 4 ? GuestLimitText("ff7.guest-limit.wait", "Wait") : boost.Window == 0 ? GuestLimitText("ff7.guest-limit.stop", "Stop") : GuestLimitText("ff7.guest-limit.press", "Press {0}", sharedInput.NativeButtonBindingHint(0x80));
-        DrawBattleChoices(canvas, theme, layout, textScale, GuestLimitText("ff7.guest-limit.boost", "GF BOOST {0}%", boost.DisplayPercent), [new(instruction)], 0);
+        UiRect panel = DrawBattleChoices(canvas, theme, layout, textScale, GuestLimitText("ff7.guest-limit.boost", "GF BOOST {0}%", boost.DisplayPercent), [new(instruction)], 0);
+        if (boost.CrossOpacity != 0)
+        {
+            float size = 28 * layout.Scale;
+            canvas.Text("X", size, new UiRect(panel.Right - size, panel.Bottom - size - 4 * layout.Scale, size, size), new UiColor(255, 96, 96, boost.CrossOpacity), UiAlignment.Center, UiTextFlow.SingleLine);
+        }
         return true;
     }
 
@@ -169,7 +174,7 @@ internal sealed partial class Ff7Scene
             {
                 string? reason = guest.DuelProcessChoiceUnsupportedReason(choice);
                 string? status = guest.ProcessCapabilityStatus(reason);
-                string controls = string.Join(" ", choice.Buttons.Select(sharedInput.NativeButtonBindingHint));
+                string controls = string.Join(" ", choice.Buttons.Select(sharedInput.DuelButtonBindingHint));
                 return new BattleChoiceRow(choice.Name, status is null ? controls : $"{controls} · {status}", Unsupported: status is null && reason is not null);
             }).ToArray();
             int hundredths = NativeBattleDuelRules.DisplayHundredths(duel.RemainingTimer);

@@ -8,7 +8,7 @@ public sealed partial class BattleSession
 
     private static NativeBattleStatusSnapshot CaptureNativeStatus(BattleCombatant actor)
     {
-        return new(actor.NativeStatus0, actor.NativeStatus1, actor.NativeStatusTimers.ToArray()) { Resistances = actor.MutableNativeStatusResistances.ToArray(), Presentation = actor.NativePresentationStatus };
+        return new(actor.NativeStatus0, actor.NativeStatus1, actor.NativeStatusTimers.ToArray()) { Resistances = actor.MutableNativeStatusResistances.ToArray(), Presentation = actor.NativePresentationStatus, BarrierHits = actor.NativeBarrierHits };
     }
 
     private static int GetNativeStatusResistance(BattleCombatant actor, int index)
@@ -54,7 +54,7 @@ public sealed partial class BattleSession
         }
     }
 
-    private static void RestoreNativeStatus(BattleCombatant actor, NativeBattleStatusSnapshot? snapshot)
+    private void RestoreNativeStatus(BattleCombatant actor, NativeBattleStatusSnapshot? snapshot)
     {
         if (snapshot is null)
         {
@@ -71,7 +71,9 @@ public sealed partial class BattleSession
         (snapshot.Presentation ?? throw new InvalidDataException("Native B92/B1C mirror owner is missing; migrate the standalone snapshot explicitly.")).Validate();
         actor.NativePresentationStatus = snapshot.Presentation;
         actor.NativeStatus0 = snapshot.Saved;
+        snapshot.BarrierHits.Validate(snapshot.Battle, definition.NativeDamageStages?.BarrierLimits ?? default);
         actor.NativeStatus1 = snapshot.Battle;
+        actor.NativeBarrierHits = snapshot.BarrierHits;
         snapshot.Timers.CopyTo(actor.NativeStatusTimers, 0);
         snapshot.Resistances.CopyTo(actor.MutableNativeStatusResistances, 0);
     }

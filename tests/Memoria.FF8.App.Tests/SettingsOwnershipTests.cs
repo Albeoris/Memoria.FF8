@@ -120,7 +120,7 @@ public sealed class SettingsOwnershipTests
             string page = device == ControlDevice.Keyboard ? "config-keyboard" : "config-controller";
             menus.Open(page);
             HashSet<string> player = [];
-            for (int group = 0; group < 4; group++)
+            for (int group = 0; group < MenuController.ControlsGroupCount; group++)
             {
                 player.UnionWith(menus.Entries.Where(entry => entry.Action?.Kind == "controls-select").Select(entry => entry.Action!.SubjectId));
                 menus.Execute(new("controls-group"));

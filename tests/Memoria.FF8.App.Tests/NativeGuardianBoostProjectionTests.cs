@@ -16,14 +16,28 @@ public sealed class NativeGuardianBoostProjectionTests
         using GameResourceHost host = new(directory, root, watch: false, resourceLanguage: "en", modLocations: new(mods!, [], mods!, mods!), compatibilityCatalogDirectory: Path.Combine(root, "Official"));
         NativeGuardianBoostProfile? profile = NativeGuardianBoostResources.Read(host.Resources);
         Assert.SkipUnless(profile is not null, "Fixture must include the authenticated Boost profile.");
-        Assert.Equal((byte)40, profile.Start);
+        if (profile.StepsPerSecond == 30)
+        {
+            Assert.Equal((byte)45, profile.Start);
+            Assert.Equal((short)15, profile.MinimumSafe);
+            Assert.Equal((short)14, profile.MinimumRed);
+            Assert.Equal((byte)10, profile.WarningSteps);
+            Assert.True(profile.FadeWarning);
+            Assert.Equal(new byte?[] { 12, 10, 10, 9, 9, 9, 9, 10 }, profile.Tiers.Select(tier => tier.WarningSteps).ToArray());
+        }
+        else
+        {
+            Assert.Equal(15, profile.StepsPerSecond);
+            Assert.Equal((byte)40, profile.Start);
+            Assert.Equal((short)4, profile.MinimumSafe);
+            Assert.Equal((short)6, profile.MinimumRed);
+            Assert.Equal(9, profile.Tiers.Length);
+            Assert.False(profile.FadeWarning);
+        }
         Assert.Equal((byte)40, profile.Reset);
         Assert.Equal((byte)250, profile.Maximum);
         Assert.Equal((byte)100, profile.Unused);
         Assert.True(profile.ShowBase);
-        Assert.Equal((short)4, profile.MinimumSafe);
-        Assert.Equal((short)6, profile.MinimumRed);
-        Assert.Equal(9, profile.Tiers.Length);
         using GameAssets game = new(directory, resources: host.Resources);
         using BattleAssets assets = new(directory, host.Resources, host);
         BattleDefinition definition = NativeBattleTestDefinitions.CreateTargetGuardianDefinition(game, assets, 0, 116, out NativeBattleGraphicsDefinition graphics);
@@ -43,14 +57,15 @@ public sealed class NativeGuardianBoostProjectionTests
         NativeBattleGuardianBoost before = Assert.IsType<NativeBattleGuardianBoost>(live.NativeGuardianBoost);
         Assert.Equal((byte)4, before.Phase);
         Assert.Equal((sbyte)1, before.Window);
-        Assert.Equal((ushort)40, before.DisplayPercent);
+        Assert.Equal((ushort)profile.Start, before.DisplayPercent);
+        Assert.Equal(profile.StepsPerSecond == 30 ? (byte?)12 : null, before.WarningSteps);
         Assert.Equal((ushort)0, before.Percent);
         Assert.True(live.PressNativeGuardianBoost());
         BattleSession restored = live.ForkForContinuation();
         Assert.True(restored.NativeGuardianBoost!.PendingPress);
         live.Tick();
         restored.Tick();
-        Assert.Equal((ushort)41, live.NativeGuardianBoost!.Percent);
+        Assert.Equal((ushort)(profile.Start + 1), live.NativeGuardianBoost!.Percent);
         Assert.Equal(live.NativeGuardianBoost, restored.NativeGuardianBoost);
         Assert.Equal(live.Capture().NativeBattleUiRandom, restored.Capture().NativeBattleUiRandom);
     }

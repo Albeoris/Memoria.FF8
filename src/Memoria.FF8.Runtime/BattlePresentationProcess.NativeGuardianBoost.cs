@@ -50,9 +50,8 @@ public sealed partial class BattlePresentationProcess
         {
             return;
         }
-        bool frame = ui.Frame33 ?? throw new InvalidDataException("Native56DD70 was called before its4A8E30 publication producer.");
-        bool logicFrame = frame && unchecked(ui.WindowPublicationCount - 1) % Cadence.UiWindowPublicationDivisor == 0;
-        AdvanceNativeGuardianBoostWidget(logicFrame, (ui.Flags942 & 1) != 0);
+        bool step = NativeBattleGuardianBoostRules.IsTimerStep(ui, Cadence, resources.GuardianBoostProfile);
+        AdvanceNativeGuardianBoostWidget(step, (ui.Flags942 & 1) != 0);
     }
 
     private void AdvanceNativeGuardianBoostWidget(bool frame, bool inputEnabled)

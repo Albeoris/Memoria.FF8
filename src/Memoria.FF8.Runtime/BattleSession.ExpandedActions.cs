@@ -22,7 +22,7 @@ public sealed partial class BattleSession
         }
         return action.Ability == BattleAbility.GuardianForce && native is { Command: 254, KernelSection: 2, HitCount: 1, TargetFlags: byte flags } &&
             action.Id is >= 0 and < 16 && native.ActionId == action.Id + 64 && native.KernelIndex == action.Id &&
-            native.AttackType is 11 or 15 or 20 or 29 && (flags & 0x30) == 0 ||
+            (native.AttackType is 11 or 15 or 20 or 29 || native.Extension is not null && ExpandedBattleActionRules.SupportsContacts(native)) && (flags & 0x30) == 0 ||
             ExpandedBattleActionRules.SupportsPlayerAction(action.Ability, native);
     }
 
@@ -151,6 +151,7 @@ public sealed partial class BattleSession
         {
             throw new NotSupportedException("Hosted ordinary Attack requires its installed native attack record.");
         }
+        command = ApplySelectedLimitLevel(actor, command);
         BattleActionDefinition? drawSpell = null;
         BattleActionDefinition? stockDraw = null;
         if (command.Ability == BattleAbility.Draw)
@@ -206,7 +207,7 @@ public sealed partial class BattleSession
         }
         bool miniMog = IsExpandedMiniMogAction(native);
         int? miniMogFailure = miniMog ? PrepareNativeMiniMog() : null;
-        if (command.Ability == BattleAbility.NativeCommand && IsExpandedTargetedSpecial(native))
+        if (command.Ability is BattleAbility.NativeCommand or BattleAbility.LimitBreak && IsExpandedTargetedSpecial(native))
         {
             // The expanded host prepares and applies the contact at the same callback, after windup revalidation.
             BattleNativeSpecialContext special = PrepareNativeSpecialTarget(actor, recipients.Single(), native.AttackType);
@@ -509,7 +510,7 @@ public sealed partial class BattleSession
         try
         {
             deferringExpandedImpacts = true;
-            NativeContactPlanResult produced = ExecuteHostedContactPlan(actor, command, reflectionAction, reflected, reflectionPlan);
+            NativeContactPlanResult produced = ExecuteHostedContactPlan(actor, command, reflectionAction, reflected, reflectionPlan, reflector: CreatePresentationModelOwner(reflector));
             return (command, ToHostedContacts(produced), hostedHeader);
         }
         finally
@@ -520,7 +521,7 @@ public sealed partial class BattleSession
         }
     }
 
-    private NativeContactPlanResult ExecuteHostedContactPlan(BattleCombatant actor, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native, (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[] plan, bool preliminary = false, Action<NativeMagicReflectionReceipt>? collectReflection = null)
+    private NativeContactPlanResult ExecuteHostedContactPlan(BattleCombatant actor, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native, (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[] plan, bool preliminary = false, Action<NativeMagicReflectionReceipt>? collectReflection = null, BattleModelOwner? reflector = null)
     {
         BattleModelRoster roster = ReadBattlePresentationRoster();
         _ = RequirePresentationModelOwner(roster, actor);
@@ -528,7 +529,7 @@ public sealed partial class BattleSession
         {
             _ = RequirePresentationModelOwner(roster, recipient);
         }
-        return ExecuteNativeContactPlan(actor, command, action, native, plan, preliminary, collectReflection: collectReflection);
+        return ExecuteNativeContactPlan(actor, command, action, native, plan, preliminary, collectReflection: collectReflection, reflector: reflector);
     }
 
     private static ImmutableArray<ExpandedBattleContact> ToHostedContacts(NativeContactPlanResult produced)
@@ -609,7 +610,7 @@ public sealed partial class BattleSession
         {
             return targets.Where(target => CanRebindExpandedEnemyLevel(target, ProjectNativeLevel(native, target.Level))).ToArray();
         }
-        if (ability == BattleAbility.NativeCommand && native is not null && IsExpandedTargetedSpecial(native))
+        if (ability is BattleAbility.NativeCommand or BattleAbility.LimitBreak && native is not null && IsExpandedTargetedSpecial(native))
         {
             return targets.Where(target => CanTargetExpandedSpecial(native, target)).ToArray();
         }

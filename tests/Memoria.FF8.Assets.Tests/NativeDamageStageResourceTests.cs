@@ -28,6 +28,22 @@ public sealed class NativeDamageStageResourceTests
         }
     }
 
+    [Fact]
+    public void BarrierLimitsComposePerStatusAndValidateOperands()
+    {
+        using InMemoryResourceSource source = new(new("fixture", GameDataEdition.Classic, []));
+        ResourceService resources = new(source);
+        byte[] protect = """{"schemaVersion":1,"stage":"ProtectCharges","value":255}"""u8.ToArray();
+        byte[] shell = """{"schemaVersion":1,"stage":"ShellCharges","value":0}"""u8.ToArray();
+        resources.Prepare(null, encodedResources: new[] { protect, shell }.Select(bytes => new EncodedResource(NativeActionFormulaResources.ValidateDamageStage(bytes), "json", 1, "fixture", bytes))).Commit();
+        Assert.Equal(new NativeBattleBarrierLimits(255, 0, null), NativeActionFormulaResources.ReadDamageStages(resources)!.BarrierLimits);
+        _ = NativeActionFormulaResources.ValidateDamageStage(protect, out string? requiredCapability);
+        Assert.Equal(NativeActionFormulaResources.BarrierChargesCapability, requiredCapability);
+        Assert.Throws<InvalidDataException>(() => NativeActionFormulaResources.ValidateDamageStage("""{"schemaVersion":1,"stage":"ReflectCharges","value":256}"""u8.ToArray()));
+        Assert.Throws<InvalidDataException>(() => NativeActionFormulaResources.ValidateDamageStage("""{"schemaVersion":1,"stage":"ShellCharges","value":-1}"""u8.ToArray()));
+        Assert.Throws<InvalidDataException>(() => new NativeBattleStatusBarrier(6, 28, 39, 2, 5120, 24, 362) { ImpactOnBreakOnly = true }.Validate());
+    }
+
     [Theory]
     [InlineData(-1)]
     [InlineData(128)]

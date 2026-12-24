@@ -7,11 +7,15 @@ namespace Memoria.FF8.App.Tests;
 [Collection("Installed compatibility profile")]
 public sealed class InstalledReflectBarrierTests
 {
-    [Fact]
-    public void CastingReflectAndFireShowsThenShattersTheTargetsBarrier()
+    [Theory]
+    [InlineData(false, 359)]
+    [InlineData(true, 359)]
+    [InlineData(true, 361)]
+    [InlineData(true, 362)]
+    public void InstalledStatusBarrierShattersOnItsSelectedContact(bool charged, int effect)
     {
-        string? profile = Environment.GetEnvironmentVariable("MEMORIA_FF8_REFLECT_PROFILE_ROOT");
-        Assert.SkipUnless(Directory.Exists(profile), "Configure a verified installed single-use reflection profile.");
+        string? profile = Environment.GetEnvironmentVariable(charged ? "MEMORIA_FF8_BARRIER_PROFILE_ROOT" : "MEMORIA_FF8_REFLECT_PROFILE_ROOT");
+        Assert.SkipUnless(Directory.Exists(profile), "Configure the optional installed barrier profile.");
         string directory = TestResources.GameDirectory;
         string mods = Path.Combine(profile!, "Mods");
         ModDirectories locations = new(mods, [], mods, mods);
@@ -33,37 +37,63 @@ public sealed class InstalledReflectBarrierTests
         session.SetCharacterVitals(vitals);
         BattleSession battle = world.PrepareBattleEntry(512, 0, 0, BattleAtbMode.Normal).Battle;
         battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true);
-        Assert.True(battle.ReadDefinition().Tuning.ConsumeReflectOnBounce);
-        NativeBattleStatusBarrier barrier = Assert.Single(assets.ReadNativeBattleGraphicsRules().StatusBarriers);
-        Assert.Equal((ushort)359, barrier.ImpactEffect);
-        BattlePartyModelOwner owner = battle.ReadBattlePresentationRoster().Owners.OfType<BattlePartyActorModel>().First();
-        const string caster = "party-0";
-        BattleCombatant actor = battle.Combatants.Single(combatant => combatant.Id == caster);
-        WaitForCommand();
-        battle.QueueAction(caster, caster, BattleAbility.Magic, reflect);
-        bool drawn = false;
-        for (int tick = 0; tick < 2000; tick++)
+        BattleDefinition definition = battle.ReadDefinition();
+        Assert.Equal(!charged, definition.Tuning.ConsumeReflectOnBounce);
+        if (charged)
         {
-            battle.Tick();
-            var graphics = battle.Presentation!.Graphics;
-            drawn |= graphics.ModuleDraws.Any(draw => draw is { Kind: NativeBattleModuleDrawKind.Defensive, Phase: 7, Scale: 5120, Variant: 0 });
-            if (drawn && battle.CanChoosePlayerCommand(caster))
+            Assert.Equal(new NativeBattleBarrierLimits(3, 3, 1), definition.NativeDamageStages!.BarrierLimits);
+        }
+        NativeBattleStatusBarrier barrier = Assert.Single(assets.ReadNativeBattleGraphicsRules().StatusBarriers, candidate => candidate.ImpactEffect == effect);
+        Assert.Equal(charged, barrier.ImpactOnBreakOnly);
+        Assert.Equal(effect == 359, barrier.ShowDome);
+        const string caster = "party-0";
+        WaitForCommand();
+        BattleCombatant actor;
+        uint mask = 1u << barrier.BattleStatusBit;
+        if (effect == 359)
+        {
+            BattlePartyModelOwner owner = battle.ReadBattlePresentationRoster().Owners.OfType<BattlePartyActorModel>().First();
+            actor = battle.Combatants.Single(combatant => combatant.Id == caster);
+            battle.QueueAction(caster, caster, BattleAbility.Magic, reflect);
+            bool drawn = false;
+            for (int tick = 0; tick < 2000; tick++)
             {
-                break;
+                battle.Tick();
+                var graphics = battle.Presentation!.Graphics;
+                drawn |= graphics.ModuleDraws.Any(draw => draw is { Kind: NativeBattleModuleDrawKind.Defensive, Phase: 7, Scale: 5120, Variant: 0 });
+                if (drawn && battle.CanChoosePlayerCommand(caster))
+                {
+                    break;
+                }
+            }
+            Assert.True(drawn, "Reflect must produce the persistent resident barrier draw before impact.");
+            Assert.NotEqual(0u, actor.NativeStatus1 & mask);
+            Assert.NotNull(battle.Presentation!.Graphics.ActorModels.Get(owner).StatusBarrierAngles);
+            battle.QueueAction(caster, caster, BattleAbility.Magic, fire);
+        }
+        else
+        {
+            // Begin on the last charge and stop the enemy so the physical contact is guaranteed.
+            actor = battle.Combatants.First(combatant => !combatant.IsPlayer && combatant.IsActive && combatant.IsAlive);
+            actor.NativeStatus1 |= mask | 8;
+            actor.NativeBarrierHits = effect == 361 ? new(2, 0, 0) : new(0, 2, 0);
+            if (effect == 361)
+            {
+                battle.QueueAttack(caster, actor.Id);
+            }
+            else
+            {
+                battle.QueueAction(caster, actor.Id, BattleAbility.Magic, fire);
             }
         }
-        Assert.True(drawn, "Reflect must produce the persistent resident barrier draw before impact.");
-        Assert.NotEqual(0u, actor.NativeStatus1 & 0x80);
-        Assert.NotNull(battle.Presentation!.Graphics.ActorModels.Get(owner).StatusBarrierAngles);
-        battle.QueueAction(caster, caster, BattleAbility.Magic, fire);
         BattleSession? restored = null;
         bool shards = false;
         for (int tick = 0; tick < 2000; tick++)
         {
             battle.Tick();
             restored?.Tick();
-            var graphics = battle.Presentation.Graphics;
-            shards |= graphics.PrimitiveFrame!.LastCommands.Any(item => item.Command.PilotGeometry?.Identity.Effect == 359);
+            var graphics = battle.Presentation!.Graphics;
+            shards |= graphics.PrimitiveFrame!.LastCommands.Any(item => item.Command.PilotGeometry?.Identity.Effect == effect);
             if (restored is null && shards)
             {
                 restored = battle.ForkForContinuation();
@@ -73,11 +103,14 @@ public sealed class InstalledReflectBarrierTests
                 break;
             }
         }
-        Assert.True(shards, "Actual reflector contact must publish the selected shatter mesh.");
+        Assert.True(shards, $"Expected shatter {effect} on {actor.Id}, status {actor.NativeStatus1:X8}, counters {actor.NativeBarrierHits}.");
         Assert.NotNull(restored);
-        Assert.Equal(0u, actor.NativeStatus1 & 0x80);
-        Assert.Single(battle.Events, entry => entry.Kind == "Reflect" && entry.TargetId == caster);
-        Assert.DoesNotContain(battle.Presentation.Graphics.ModuleDraws, draw => draw is { Kind: NativeBattleModuleDrawKind.Defensive, Phase: 7, Scale: 5120 });
+        Assert.Equal(0u, actor.NativeStatus1 & mask);
+        if (effect == 359)
+        {
+            Assert.Single(battle.Events, entry => entry.Kind == "Reflect" && entry.TargetId == caster);
+        }
+        Assert.DoesNotContain(battle.Presentation!.Graphics.ModuleDraws, draw => draw is { Kind: NativeBattleModuleDrawKind.Defensive, Phase: 7, Scale: 5120 });
         Assert.Equal(battle.Events, restored.Events);
         Assert.Equal(battle.Combatants.Select(combatant => combatant.CurrentHp), restored.Combatants.Select(combatant => combatant.CurrentHp));
 

@@ -269,6 +269,8 @@ public sealed record BattleDefinition
     public NativeItemStock[]? NativeItemInventory { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<byte> NativeBattleItemOrder { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<byte> ArrangedBattleItems { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeBattleGil? NativeGil { get; init; }
     public byte NativeSeed { get; init; }
@@ -291,6 +293,8 @@ public sealed record BattleDefinition
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte? EnemyHpLinearCoefficient { get; init; }
     public int? NativePrimaryDamageLimit { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BattleFormulaRules? FormulaRules { get; init; }
     public NativeBattleDamageStages? NativeDamageStages { get; init; }
     public NativeBattleDamagePreparation? NativeDamagePreparation { get; init; }
     public NativeBattleWeaponDamageRules? NativeWeaponDamage { get; init; }
@@ -581,7 +585,21 @@ public sealed partial class BattleCombatant
     private readonly IReadOnlyList<BattleNativeLimitFamilyDefinition>? nativeLimitFamilies;
     internal BattleCombatantDefinition SourceDefinition => definition;
     internal ushort NativeStatus0 { get; set; }
-    internal uint NativeStatus1 { get; set; }
+    private uint nativeStatus1;
+    internal uint NativeStatus1
+    {
+        get => nativeStatus1;
+        set
+        {
+            if ((nativeStatus1 & ~value & 0xE0) != 0)
+            {
+                NativeBarrierHits = NativeBarrierHits.RetainActive(value);
+            }
+            nativeStatus1 = value;
+        }
+    }
+
+    internal NativeBattleBarrierHits NativeBarrierHits { get; set; }
     internal bool ReceivedInvincibility { get; set; }
     internal short[] NativeStatusTimers { get; }
     internal byte[] MutableNativeStatusResistances { get; private set; }
@@ -761,6 +779,7 @@ public sealed partial class BattleCombatant
         MutableNativeStatusResistances = InitialNativeStatusResistances();
         NativeStatus0 = allocation?.Saved ?? (ushort)(definition.NativeStatus0 | definition.NativeRetainedStatusBits);
         NativeStatus1 = ReadInitialBattleStatuses(allocation);
+        NativeBarrierHits = default;
         Array.Fill(NativeStatusTimers, (short)-1111);
     }
     public int MaximumHp => GuardianFormVitals?.MaximumHitPoints ?? definition.MaximumHp;

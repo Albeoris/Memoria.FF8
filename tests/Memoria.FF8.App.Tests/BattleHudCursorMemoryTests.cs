@@ -604,6 +604,57 @@ public sealed class BattleHudCursorMemoryTests
         Assert.Equal(slots, battle.Capture().NativeItemInventory);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "GameplayRegression")]
+    public void ArrangedBattleItemsStayCompactForBothItemCommandsAndPreserveSelections(bool multiItem)
+    {
+        NativeItemStock[] slots = Enumerable.Repeat(new NativeItemStock(0, 0), NativeEconomy.ExtendedItemSlotCount).ToArray();
+        slots[4] = new(1, 2);
+        slots[21] = new(2, 1);
+        slots[35] = new(199, 1);
+        slots[202] = new(200, 0);
+        BattleSession battle = Create(definition => definition with
+        {
+            Combatants = definition.Combatants.Select(actor => actor.IsPlayer ? actor with
+            {
+                Abilities = [BattleAbility.Attack, BattleAbility.Item, BattleAbility.NativeCommand],
+                NativeCommands = [new(1, "Attack", 0x82, 0), new(4, "Item", 0x82, 0), new(13, "W-Item", 0x82, 0)]
+            } : actor).ToArray(),
+            Tuning = definition.Tuning with { MultiItemCommand = 13 },
+            ActionDefinitions = new[] { 200, 1, 199, 2 }.Select(id => BattleHudTestActions.WithNativeRecord(new(BattleAbility.Item, id, $"Item {id}", BattleActionEffect.Damage, 10, false))).ToArray(),
+            NativeItemInventory = slots,
+            ArrangedBattleItems = [199, 2, 200, 1, .. Enumerable.Range(3, 30).Select(id => (byte)id)]
+        });
+        List<BattleInput> inputs = [];
+        BattleHudController hud = Hud(battle, inputs.Add);
+        hud.SelectParty("first");
+        if (multiItem)
+        {
+            hud.Choose(hud.ChoiceLabels.ToList().IndexOf("W-Item"));
+            Assert.Equal(new[] { "Single", "Double" }, hud.ChoiceLabels);
+            hud.Choose(1);
+        }
+        else
+        {
+            OpenCommand(hud, BattleAbility.Item);
+        }
+        Assert.Equal(new[] { 199, 2, 1 }, hud.ActionChoices.Select(action => action.Id));
+        hud.Choose(0);
+        hud.SelectTarget("enemy", true);
+        if (multiItem)
+        {
+            Assert.Empty(inputs);
+            Assert.Equal(new[] { 2, 1 }, hud.ActionChoices.Select(action => action.Id));
+            hud.Choose(1);
+            hud.SelectTarget("enemy", true);
+            Assert.Equal(new[] { 199, 1 }, Assert.Single(inputs).MultiItem!.Picks.Select(pick => pick.ItemId));
+        }
+        Assert.Equal(199, Assert.Single(inputs).ActionId);
+        Assert.Equal(slots, battle.Capture().NativeItemInventory);
+    }
+
     [Fact]
     public void DepletedAcceptedItemFallsBackToFirstRemainingChoiceAndNavigatesFromIt()
     {

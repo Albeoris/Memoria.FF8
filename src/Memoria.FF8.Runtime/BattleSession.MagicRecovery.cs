@@ -27,7 +27,7 @@ public sealed partial class BattleSession
                 BattleStatusPresentation removable = ReadRemovableRecoveryStatuses(target.Id, action);
                 if (!target.IsAlive && (removable.Saved & 1) != 0)
                 {
-                    double revived = action.NativeAction is { } revive ? revive.AttackType == 6 ? target.MaximumHp : Math.Max(1, target.MaximumHp / definition.Tuning.BattleMinorRevivalDivisor) : action.Power == 0 ? Math.Max(1, target.MaximumHp / 8) : target.MaximumHp;
+                    double revived = action.NativeAction is { } revive ? RevivedHp(revive, target.MaximumHp) : action.Power == 0 ? Math.Max(1, target.MaximumHp / 8) : target.MaximumHp;
                     candidates.Add(new(action.Id, target.Id, target.Slot!.Value.Position, 0, 0, revived));
                     continue;
                 }
@@ -75,7 +75,7 @@ public sealed partial class BattleSession
                 {
                     return 0;
                 }
-                damage = native.AttackType == 32 ? -NativePercentageHealingPower(actor, power) * target.MaximumHp / 16 : native.AttackType == 25 ? -(actor.MaximumHp - ReadNativeRecoverSourceHp(actor)) : -50 * power;
+                damage = native.AttackType == 32 ? -NativePercentageHealingPower(actor, power) * target.MaximumHp / 16 : native.AttackType == 25 ? -MissingHpHealing(actor, target, power) : -50 * power;
                 if ((native.AttackFlags & 3) == 2 && (actor.IsPlayer))
                 {
                     uint passives = actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? throw new NotSupportedException("Native item healing requires the equipped character-ability flags.");

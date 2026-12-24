@@ -219,7 +219,7 @@ internal sealed partial class RecreateGame
         world!.SynchronizeBattlePresentation();
         if (ReferenceEquals(active, world.Battle))
         {
-            battleHud!.AdvancePresentation(elapsed);
+            battleHud!.AdvancePresentation(elapsed, presentationElapsed);
         }
         else
         {

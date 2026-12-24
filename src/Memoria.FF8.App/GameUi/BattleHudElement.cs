@@ -59,6 +59,19 @@ internal sealed partial class BattleHudElement : UiElement
         canvas.Text(value, size * Scale * controller.TextScale, Rect(x, y, width, 26), color ?? (muted ? theme.Muted : theme.Foreground), UiAlignment.Start, UiTextFlow.SingleLine);
     }
 
+    internal static UiColor LevelColor(NativeLimitLevelColor palette, double seconds)
+    {
+        int phase = (int)(seconds * 1000 % 600);
+        int weight = Math.Min(phase, 600 - phase);
+        byte Channel(int shift)
+        {
+            int start = (palette.Start >> shift) & 255;
+            int end = ((palette.End ?? palette.Start) >> shift) & 255;
+            return (byte)(start + (end - start) * weight / 300);
+        }
+        return new(Channel(16), Channel(8), Channel(0));
+    }
+
     protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
     {
         controller.BeginPresentationDraw();
@@ -172,6 +185,9 @@ internal sealed partial class BattleHudElement : UiElement
             : null;
         string ordinaryFirstCommand = revealingLimit is null ? string.Empty : controller.OrdinaryFirstCommandLabel;
         string? slotsLabel = controller.NativeSlotsLabel;
+        BattleLimitLevelChoice? level = controller.SelectedLimitLevel;
+        string? levelCaption = controller.LimitLevelCaption(level);
+        UiColor? levelColor = level?.Color is { } levelPalette ? LevelColor(levelPalette, controller.BattlePresentationSeconds) : null;
         if (actions.Count > 0)
         {
             float nameWidth = MeasureWidest(canvas, choices, fontSize, 4096);
@@ -218,14 +234,18 @@ internal sealed partial class BattleHudElement : UiElement
             fontSize *= fit;
             valueWidth *= fit;
         }
+        if (levelCaption is not null)
+        {
+            CommandWidth = Math.Min(maximumWidth, Math.Max(CommandWidth, 38 + MeasureCommand(canvas, levelCaption, fontSize)));
+        }
         int rows = controller.SelectingTarget ? controller.VisibleTargets.Count : choices.Count;
         float captionSize = UiTheme.DefaultCaptionFontSize * Scale * controller.TextScale;
         float captionContentHeight = Math.Max(theme.CaptionContentHeight(captionSize), captionSize * 0.75f) / Scale;
         float commandOffset = Math.Max(14, captionContentHeight) - 14;
-        CommandPanelHeight = session.Outcome != BattleOutcome.Active ? 76 + commandOffset : BattleHudLayout.CommandPanel(CommandWidth, rows, captionContentHeight, controller.SelectingNativeSlots ? 28 : 0).Height;
+        CommandPanelHeight = session.Outcome != BattleOutcome.Active ? 76 + commandOffset : BattleHudLayout.CommandPanel(CommandWidth, rows, captionContentHeight, controller.SelectingNativeSlots || levelCaption is not null ? 28 : 0).Height;
         CommandPanelY = Math.Min(516, 660 - CommandPanelHeight);
         CommandContentY = CommandPanelY + 14 + commandOffset;
-        if (controller.SelectingNativeSlots)
+        if (controller.SelectingNativeSlots || levelCaption is not null)
         {
             CommandContentY += 28;
         }
@@ -246,6 +266,10 @@ internal sealed partial class BattleHudElement : UiElement
         }
         else if (canAttack)
         {
+            if (levelCaption is not null)
+            {
+                ChoiceText(canvas, theme, levelCaption, 60, CommandContentY - 28, CommandWidth - 38, fontSize / controller.TextScale, false, levelColor);
+            }
             if (slotsLabel is not null)
             {
                 ChoiceText(canvas, theme, slotsLabel, 60, CommandContentY - 28, CommandWidth - 38, 20, false);
@@ -293,7 +317,7 @@ internal sealed partial class BattleHudElement : UiElement
                 if (values.Count > start + row)
                 {
                     float width = canvas.MeasureText(values[start + row], fontSize * Scale, 4096 * Scale).Width / Scale;
-                    ChoiceText(canvas, theme, values[start + row], valueLeft + Math.Max(0, valueWidth - width), y, Math.Min(valueWidth, width), fontSize / controller.TextScale, unavailable);
+                    ChoiceText(canvas, theme, values[start + row], valueLeft + Math.Max(0, valueWidth - width), y, Math.Min(valueWidth, width), fontSize / controller.TextScale, unavailable, start + row == controller.ChoiceIndex ? levelColor : null);
                 }
             }
         }

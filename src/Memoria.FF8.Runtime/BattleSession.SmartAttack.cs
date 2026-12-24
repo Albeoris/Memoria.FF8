@@ -295,7 +295,7 @@ public sealed partial class BattleSession
             bool rollsPhysicalHit = rollsCritical || definition.NativeDamageStages?.GunbladeChecksAccuracy == true;
             bool checkMaximumHit = definition.NativeDamageStages?.MaximumHitChecksAccuracy == true;
             int hit = native?.Hit ?? actor.Hit;
-            if (rollsPhysicalHit && !NativeBattleDamage.PhysicalHits(hit, actor.Luck, target.Evasion, target.Luck, NativeSavedStatusBits(actor), statuses, NativeBattleDamage.GuaranteesPhysicalHit(hit, statuses, checkMaximumHit) ? 0 : draw(), checkMaximumHit))
+            if (rollsPhysicalHit && !NativeBattleDamage.PhysicalHits(hit, actor.Luck, target.Evasion, PhysicalTargetLuck(target), NativeSavedStatusBits(actor), statuses, NativeBattleDamage.GuaranteesPhysicalHit(hit, statuses, checkMaximumHit) ? 0 : draw(), checkMaximumHit))
             {
                 return CompleteDamage(0);
             }

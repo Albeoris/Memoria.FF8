@@ -6,7 +6,15 @@ public sealed partial class BattleSession
 
     public bool HasExtendedItemInventory => nativeItems.Length == NativeEconomy.ExtendedItemSlotCount;
 
-    public int NativeItemDisplayRank(int itemId) => NativeBattleItemStockRules.DisplayRank(itemId, definition.NativeBattleItemOrder.IsDefaultOrEmpty ? null : definition.NativeBattleItemOrder);
+    public int NativeItemDisplayRank(int itemId)
+    {
+        if (!definition.ArrangedBattleItems.IsDefaultOrEmpty)
+        {
+            int rank = definition.ArrangedBattleItems.IndexOf(checked((byte)itemId));
+            return rank >= 0 ? rank : throw new InvalidDataException("A selectable battle item is missing from its arrangement.");
+        }
+        return NativeBattleItemStockRules.DisplayRank(itemId, definition.NativeBattleItemOrder.IsDefaultOrEmpty ? null : definition.NativeBattleItemOrder);
+    }
 
     private static NativeItemStock[] ExpandItemStocks(IEnumerable<BattleStock> stocks)
     {

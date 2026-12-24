@@ -170,7 +170,7 @@ public sealed partial class BattleHudController
         }
         if (command is BattleAbility.NativeCommand or BattleAbility.LimitBreak)
         {
-            return session.GetNativePlayerActionChoices(actor.Id, command == BattleAbility.LimitBreak, SelectedNativeCommand);
+            return session.GetNativePlayerActionChoices(actor.Id, command == BattleAbility.LimitBreak, SelectedNativeCommand, requestedLimitLevel);
         }
         if (command == BattleAbility.GuardianForce)
         {
@@ -470,7 +470,7 @@ public sealed partial class BattleHudController
         {
             return;
         }
-        if (NavigateMagicList(input))
+        if (NavigateLimitLevel(input) || NavigateMagicList(input))
         {
             return;
         }
@@ -620,6 +620,7 @@ public sealed partial class BattleHudController
             magicCastCount = 1;
             magicCastCountSelected = false;
             selectedDrawSourceId = null;
+            requestedLimitLevel = 0;
             PrepareNativeLimitChoices();
             SelectingAction = true;
             if (SelectedCommand is BattleAbility.Magic or BattleAbility.Item or BattleAbility.GuardianForce or BattleAbility.LimitBreak)
@@ -696,7 +697,7 @@ public sealed partial class BattleHudController
             }
             else
             {
-                (execute ?? throw new NotSupportedException("Battle action dispatcher is unavailable."))(WithMultiItemSelection(WithDrawTarget(WithMagicTargets(new BattleInput(BattleInputKind.Action, ActorId: actor.Id, TargetId: target.Id, Ability: SelectedCommand, ActionId: SelectedAction!.Id)))));
+                (execute ?? throw new NotSupportedException("Battle action dispatcher is unavailable."))(WithMultiItemSelection(WithDrawTarget(WithMagicTargets(new BattleInput(BattleInputKind.Action, ActorId: actor.Id, TargetId: target.Id, Ability: SelectedCommand, ActionId: SelectedAction!.Id) { LimitLevel = LimitLevelChoice(SelectedAction)?.Level }))));
             }
         }
         catch (Exception error) when (error is InvalidOperationException or NotSupportedException)

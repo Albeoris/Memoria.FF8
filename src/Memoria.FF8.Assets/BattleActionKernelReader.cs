@@ -8,15 +8,24 @@ internal static partial class BattleActionKernelReader
 {
     public static IReadOnlyList<BattleActionDefinition> Read(byte[] bytes, string language) => ReadCatalogue(bytes, language).Actions;
 
-    public static BattleActionCatalog ReadCatalogue(byte[] bytes, string language, IReadOnlyDictionary<byte, BattleActionFormula>? formulas = null)
+    public static BattleActionCatalog ReadCatalogue(byte[] bytes, string language, IReadOnlyDictionary<byte, BattleActionFormula>? formulas = null, IReadOnlyDictionary<(int Section, int Index), BattleDamageExtension>? extensions = null)
     {
         KernelData kernel = KernelData.ReadFromArray(bytes, NativeTextEncoding.Create(language));
         BattleNativeAction[] native = ReadNativeActions(bytes, kernel, out BattleNativeKernelRecord[] records);
-        if (formulas is not null)
+        if (formulas is not null || extensions is not null)
         {
             for (int index = 0; index < native.Length; index++)
             {
-                if (formulas.TryGetValue(native[index].AttackType, out BattleActionFormula? formula))
+                BattleNativeAction action = native[index];
+                if (extensions is not null && extensions.TryGetValue((action.KernelSection, action.KernelIndex), out BattleDamageExtension? extension))
+                {
+                    if (action.AttackType <= 36)
+                    {
+                        throw new InvalidDataException("A bound extension requires a custom action record.");
+                    }
+                    native[index] = action with { Extension = extension };
+                }
+                else if (formulas is not null && formulas.TryGetValue(action.AttackType, out BattleActionFormula? formula))
                 {
                     native[index] = native[index] with { Formula = formula };
                 }
@@ -28,6 +37,7 @@ internal static partial class BattleActionKernelReader
             BattleNativeAction action = native.Single(action => action.Command == 2 && action.KernelIndex == id);
             BattleActionEffect effect = action.AttackType switch
             {
+                _ when action.Extension is not null => BattleActionEffect.Damage,
                 2 when action.Power > 0 => BattleActionEffect.Damage,
                 2 => BattleActionEffect.Status,
                 3 when action.Power > 0 => BattleActionEffect.Heal,
@@ -45,6 +55,7 @@ internal static partial class BattleActionKernelReader
         {
             BattleActionEffect effect = action.AttackType switch
             {
+                _ when action.Extension is not null => BattleActionEffect.Damage,
                 4 when action.Power > 0 => BattleActionEffect.Heal,
                 4 => BattleActionEffect.RemoveStatus,
                 5 => BattleActionEffect.Revive,
@@ -64,6 +75,7 @@ internal static partial class BattleActionKernelReader
             BattleNativeAction action = native.Single(action => action.KernelSection == 2 && action.KernelIndex == id);
             BattleActionEffect effect = action.AttackType switch
             {
+                _ when action.Extension is not null => BattleActionEffect.Damage,
                 11 when action.Power == 0 => BattleActionEffect.Status,
                 11 or 15 or 20 or 29 => BattleActionEffect.Damage,
                 _ => BattleActionEffect.Native

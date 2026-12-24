@@ -79,7 +79,7 @@ public sealed partial class BattleSession
             resolvingNativeAction = command;
             nativeActionScratch = nativeActionScratch with { Command = 247, Action = reflected.ActionId };
             deferringExpandedImpacts = true;
-            NativeContactPlanResult produced = ExecuteHostedContactPlan(actor, command, action, reflected, plan);
+            NativeContactPlanResult produced = ExecuteHostedContactPlan(actor, command, action, reflected, plan, reflector: cast.Reflector);
             deferringExpandedImpacts = false;
             StageExpandedHostedInvocation(command, header, ToHostedContacts(produced), null);
         }

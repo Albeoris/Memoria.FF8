@@ -2,16 +2,54 @@ using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
 
-/// <summary>56DCE0/56DD70's widget6 input state. Timers advance only on the original widgetBYTE33 edge.</summary>
+/// <summary>56DCE0/56DD70's widget6 input state. The selected clock derives timer steps from UI publications.</summary>
 public sealed record NativeBattleGuardianBoost([property: JsonRequired] byte Phase, [property: JsonRequired] short Remaining, [property: JsonRequired] short WindowRemaining, [property: JsonRequired] sbyte Window, [property: JsonRequired] bool Enabled, [property: JsonRequired] byte InputGrace, [property: JsonRequired] ushort Percent, [property: JsonRequired] ushort DisplayPercent)
 {
     public ushort? ActionId { get; init; }
     public bool PendingPress { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte? WarningSteps { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FadeWarning { get; init; }
+
+    [JsonIgnore]
+    public byte CrossOpacity
+    {
+        get
+        {
+            if (Phase != 4 || !Enabled || WarningSteps is not byte warning)
+            {
+                return 0;
+            }
+            if (Window == 0)
+            {
+                return 255;
+            }
+            if (warning == 0 || WindowRemaining > warning)
+            {
+                return 0;
+            }
+            if (!FadeWarning)
+            {
+                return 255;
+            }
+            int level = Math.Min(3, 4 * Math.Max(1, warning - WindowRemaining + 1) / (warning + 1));
+            return level switch
+            {
+                0 => 64,
+                1 => 128,
+                2 => 192,
+                _ => 224
+            };
+        }
+    }
+
     [JsonRequired]
     public long ComponentSubframeTicks { get; init; }
     public static NativeBattleGuardianBoost Register(byte initialWindowFrames, byte durationFrames, bool enabled, NativeGuardianBoostProfile? profile = null)
     {
-        return new(0, checked((short)(15 * durationFrames)), checked((short)(15 * initialWindowFrames)), -1, enabled, 0, 0, profile is { ShowBase: true } ? profile.Start : (ushort)0);
+        int rate = profile?.StepsPerSecond ?? 15;
+        return new(0, checked((short)(rate * durationFrames)), checked((short)(rate * initialWindowFrames)), -1, enabled, 0, 0, profile is { ShowBase: true } ? profile.Start : (ushort)0);
     }
 
     public void Validate(NativeGuardianBoostProfile? profile = null)
@@ -28,6 +66,24 @@ public sealed record NativeBattleGuardianBoostStep(NativeBattleGuardianBoost Wid
 
 public static class NativeBattleGuardianBoostRules
 {
+    public static bool IsTimerStep(NativeBattleUiServices ui, NativeGuardianBoostProfile? profile) => IsTimerStep(ui, NativeBattleFrameCadence.Original, profile);
+
+    internal static bool IsTimerStep(NativeBattleUiServices ui, NativeBattleFrameCadence cadence, NativeGuardianBoostProfile? profile)
+    {
+        bool frame = ui.Frame33 ?? throw new InvalidDataException("A GF Boost update needs a published UI clock.");
+        int divisor = cadence.UiWindowPublicationDivisor;
+        if (profile is { StepsPerSecond: 30 })
+        {
+            if (divisor == 1)
+            {
+                // In original-rate battles the four UI polls share a publication. Use its midpoint, too.
+                return frame || ui.WindowPublicationCount != 0 && unchecked(ui.Counter - ui.LastPublication) == 2;
+            }
+            divisor /= 2;
+        }
+        return frame && unchecked(ui.WindowPublicationCount - 1) % divisor == 0;
+    }
+
     /// <summary>One56DD70 callback. InputEnabled is widgetBYTE30 bit0; Pressed is the original input mask80 edge.</summary>
     public static NativeBattleGuardianBoostStep Advance(NativeBattleGuardianBoost widget, bool frame33, bool inputEnabled, bool pressed, NativeBattleUiRandomState? random, NativeGuardianBoostProfile? profile = null)
     {
@@ -51,7 +107,7 @@ public static class NativeBattleGuardianBoostRules
             case 3:
                 int first = DrawWindow(ref random);
                 int second = DrawWindow(ref random);
-                widget = widget with { Phase = 4, Window = 1, WindowRemaining = Length(first + second, safe: true) };
+                widget = StartWindow(first + second, safe: true) with { Phase = 4 };
                 break;
             case 4:
                 if (frame33)
@@ -79,7 +135,7 @@ public static class NativeBattleGuardianBoostRules
                         {
                             duration += DrawWindow(ref random);
                         }
-                        widget = widget with { Window = window, WindowRemaining = Length(duration, window != 0) };
+                        widget = StartWindow(duration, window != 0);
                     }
                 }
                 break;
@@ -102,10 +158,18 @@ public static class NativeBattleGuardianBoostRules
         }
         return new(widget, random, recompute, unregister);
 
-        short Length(int seconds, bool safe)
+        NativeBattleGuardianBoost StartWindow(int seconds, bool safe)
         {
-            short stock = checked((short)(15 * seconds));
-            return profile?.WindowLength(stock, safe, widget.Percent) ?? stock;
+            short stock = checked((short)((profile?.StepsPerSecond ?? 15) * seconds));
+            // A press that crosses a tier affects the next roll only, including its warning.
+            (short length, byte? warning) = profile?.Window(stock, safe, widget.Percent) ?? (stock, null);
+            return widget with
+            {
+                Window = safe ? (sbyte)1 : (sbyte)0,
+                WindowRemaining = length,
+                WarningSteps = safe ? warning : widget.WarningSteps,
+                FadeWarning = profile is { FadeWarning: true }
+            };
         }
     }
 

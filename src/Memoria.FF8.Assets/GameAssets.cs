@@ -154,8 +154,12 @@ public sealed partial class GameAssets : IDisposable
             [<= 1, <= 1] and var flags => (flags[0] != 0, flags[1] != 0),
             _ => throw new InvalidDataException("Guardian Force field recovery requires two boolean values.")
         };
+        BattleFormulaRules? combat = CombatFormulaResources.ReadRules(resources);
         return definitions with
         {
+            EvasionRule = combat?.Evasion,
+            Revival = combat?.Revival,
+            RevivalItems = combat?.Revival?.Items == true ? BattleActionKernelReader.ReadRevivalItems(Read("main", "kernel.bin")) : null,
             SuppressGuardianRestRecovery = !rest,
             SuppressGuardianWalkingRecovery = !walking,
             FieldMagicRevivalDivisor = magicRevivalDivisor,

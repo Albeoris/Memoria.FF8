@@ -69,7 +69,9 @@ public static partial class MenuCatalog
         Add("junction-ability", "Junction · Ability", "Choose a passive ability slot.", true, PassiveSlots, c => [c.SystemText("ui.register.details.assigned.abilities", "Assigned abilities:"), .. (c.Character?.Abilities ?? []).Take(4)], MenuLayout.Junction);
         Add("junction-ability-choice", "Junction · Select Ability", "Choose a learned passive ability from the junctioned GFs.", true, c => PassiveChoices(c), c => [c.FormatSystemText("ui.register.details.selected.ability.slot", "Selected ability slot: {0}", c.AbilitySlot + 1)], MenuLayout.Junction);
 
-        Add("item", "Item", "Use and arrange inventory.", true, c => [Link(c, "item-use", c.SystemText("ui.register.entry.help.use", "Use"), c.SystemText("ui.register.entry.help.choose.an.item.and.character.target", "Choose an item and character target.")), Link(c, "item-rearrange", c.SystemText("ui.register.entry.help.rearrange", "Rearrange"), c.SystemText("ui.register.entry.help.exchange.two.inventory.positions", "Exchange two inventory positions.")), Action(c, "sort", c.SystemText("ui.register.entry.help.sort", "Sort"), c.SystemText("ui.register.entry.help.sort.inventory.in.the.original.item.order", "Sort inventory in the original item order."), "item-sort")], InventoryDetails, main: true);
+        Add("item", "Item", "Use and arrange inventory.", true, c => [Link(c, "item-use", c.SystemText("ui.register.entry.help.use", "Use"), c.SystemText("ui.register.entry.help.choose.an.item.and.character.target", "Choose an item and character target.")), Link(c, "item-rearrange", c.SystemText("ui.register.entry.help.rearrange", "Rearrange"), c.SystemText("ui.register.entry.help.exchange.two.inventory.positions", "Exchange two inventory positions.")), Action(c, "sort", c.SystemText("ui.register.entry.help.sort", "Sort"), c.SystemText("ui.register.entry.help.sort.inventory.in.the.original.item.order", "Sort inventory in the original item order."), "item-sort"), .. BattleItemOrderLink(c)], InventoryDetails, main: true);
+        Add("item-battle-order", "Item · Battle order", "Choose a battle item to move.", false, c => BattleItemOrderEntries(c, false));
+        Add("item-battle-position", "Item · Battle order", "Choose the destination of the battle item.", false, c => BattleItemOrderEntries(c, true));
         Add("item-use", "Item · Use", "Select an item.", true, ItemUseEntries, InventoryDetails);
         Add("item-target", "Item · Target", "Select the target character.", true, c => Targets(c, "item-use"), c => [c.FormatSystemText("ui.register.details.item", "Item: {0}", c.Item?.Name ?? c.SystemText("ui.register.value.unavailable", "Unavailable")), c.FormatSystemText("ui.register.details.quantity", "Quantity: {0}", c.Item?.Quantity.ToString() ?? "?"), c.Item?.Description ?? c.SystemText("ui.register.details.no.item.projection", "No item projection."), .. CharacterDetails(c)]);
         Add("item-forget", "Item · Forget Ability", "Choose the selected GF's ability to forget.", true, c => c.GuardianForce?.LearningChoices.Select(choice => Action(c, choice.Id, choice.Name, c.SystemText("ui.register.entry.help.use.one.amnesia.greens.to.forget.this.ability", "Use one Amnesia Greens to forget this ability."), "item-use", target: $"item-target-{c.GuardianForce.NativeId + 16}", value: choice.Id)).ToArray() ?? [], c => [c.FormatSystemText("ui.register.details.item", "Item: {0}", c.Item?.Name), c.FormatSystemText("ui.register.details.gf", "GF: {0}", c.GuardianForce?.Name)]);
@@ -186,6 +188,23 @@ public static partial class MenuCatalog
         Add("debug-interface", "Interface and translation", "Preview game screens and open the translation workbench.", false, c => c.DebugInterfaceEntries());
         Add("debug-diagnostics", "Diagnostics", "Record frame timings, run automation and edit developer shortcuts.", false, c => c.DebugDiagnosticEntries());
         Add("debug-room", "Debug Room", "Development, inspection and session tools.", false, c => c.DebugRoomEntries());
+    }
+
+    private static IEnumerable<MenuEntry> BattleItemOrderLink(MenuController controller)
+    {
+        if (controller.Data.SupportedActions.Contains(BattleItemArrangementMenu.Exchange))
+        {
+            yield return Link(controller, "item-battle-order", controller.SystemText("ui.item.battle-order", "Battle order"), controller.SystemText("ui.item.battle-order.help", "Change the order of items in battle."));
+        }
+    }
+
+    private static MenuEntry[] BattleItemOrderEntries(MenuController controller, bool destination)
+    {
+        string prompt = destination ? controller.SystemText("ui.item.battle-order.destination", "Choose the destination.") : controller.SystemText("ui.item.battle-order.source", "Choose a battle item to move.");
+        bool sourceInStock = controller.Data.BattleItemRows.Any(item => item.Id == controller.BattleOrderSource && item.Quantity > 0);
+        return controller.Data.BattleItemRows.Select(item => destination
+            ? Action(controller, item.Id, item.Name, prompt, BattleItemArrangementMenu.Exchange, controller.BattleOrderSource, item.Id) with { Enabled = sourceInStock || item.Quantity > 0 }
+            : new MenuEntry(item.Id, item.Name, prompt, "item-battle-position", new MenuAction("select-battle-row", item.Id))).ToArray();
     }
 
     private static MenuEntry Link(MenuController c, string destination, string label, string help) => new(destination, label, help, destination);

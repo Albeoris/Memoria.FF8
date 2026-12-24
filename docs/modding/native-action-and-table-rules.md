@@ -83,6 +83,7 @@ Place separate stage documents in `tables/damage-stages/`. Each uses `schemaVers
 | `MagicPowerShift` | `7` or `8` for the right shift after multiplying base magic damage by power, before applying variance. |
 | `ShellScale` | Right shift `1` with multiplier `1`, or shift `2` with multiplier `1` through `3`. The shift runs first. |
 | `ProtectScale` | The same operands for physical mitigation. |
+| `ProtectCharges`, `ShellCharges`, `ReflectCharges` | Independent [barrier charge limits](battle-barrier-charges.md) from 1 through 255. Zero gives unlimited uses. |
 | `Vit0SpiritShift` | Right shift `0` through `8` on the target's Spirit input to the magic damage calculation while Vit 0 is active. |
 | `DarksideMultiplier` | Multiplier `1` through `4` on the original Darkside command routes. |
 | `GuardianCurePower` | Add `value` from 1 through 32 to nonzero ordinary Cure formula power while the caster has the specified `guardianForce` (0 through 15) assigned in an original party slot. Distinct Guardian Force IDs can contribute independently. |
@@ -153,6 +154,7 @@ Use `tables/menu-rules.json` to select one or more independent operations.
 - `seeDExamLevelDivisor` divides Squall's level, rounding down, to determine the highest eligible new test. Rank A bypasses the requirement. Completed tests remain available for review.
 - `seeDRankPointCap` sets the point ceiling within rank A, from 3,100 through 3,199. It applies to field awards and field and world salary callbacks.
 - `wideWeaponRemodelPrice: true` reads unsigned big-endian price units from bytes 2 and 3 of each weapon recipe. Without this setting, only byte 3 supplies the price. Visibility and purchase eligibility use the full required funds. The quote and debit include the applicable shop discount.
+- `arrangeExtendedBattleItems: true` adds **Item → Battle order** for the extended inventory. The first explicit setting in package priority order wins. The default is off. Swap rows across four-item pages to set the order for Item and W-Item. The editor includes zero stock so that a future pickup can keep its place. Battle lists show only owned, usable items. The save retains the relative order of IDs 1–32 and absolute positions for defined IDs 199–214. Defined items from 215–254 fill the remaining trailing rows in ID order when the list is rebuilt. Earlier saves use their original ranks and append extras in ID order. Compatibility packages declare `native-extended-battle-item-arrangement-v1` and mount the document as `native-menu-rules-v1`.
 - `useMagazinePageLineSpacing: true` uses byte 25 of each selected 68-byte magazine page for the vertical distance between consecutive text lines. A zero value selects the standard 16 units. The same rule applies to inventory books and Tutorial reference pages. Font size, image placement and the distance between recipe ingredients keep their existing controls.
 - `weaponRemodelPriceMultiplier` multiplies the weapon recipe's base cost, from 1 through 655. The shop uses that amount for its quote, funds check and debit with or without Haggle.
 - `callShops` chooses present-day (`false`) or dream-world (`true`) availability for each supplied catalog ID from 0 to 19. Call Shop still requires a recorded visit.
@@ -187,3 +189,32 @@ A `growthBonus` object can apply different factors to shared experience and AP w
 A package can declare replacement item and spell identities in `tables/saved-stock-identities.json` using the `saved-stock-identities-v1` contract. The document has `schemaVersion` 1. Its optional `items` and `spells` objects each contain a `slots` dictionary. For example, `"items": { "slots": { "18": "my-mod/grenade" } }` assigns the item at slot 18 a stable identity. Declare an entry when a slot is repurposed. Keep its identity when changing its label, potency or price while maintaining its role. Earlier entries in effective package priority win per slot. Other contributors can own different slots.
 
 Gameplay saves retain these identities. When a slot changes identity in either direction, loading clears its stock. For spells this also clears junctions and use history, including saved dream-party banks. An undeclared slot carries its original identity. Loading into the same profile preserves stock and order. The spell contract addresses the stockable range 1–63.
+
+## Gunblade trigger windows
+
+The `native-gunblade-triggers-v1` contract reads `tables/gunblade-triggers.json`. The first document in effective package priority owns the profile for a new battle. The following example changes ordinary attacks and one four-hit Limit.
+
+```json
+{
+  "schemaVersion": 1,
+  "profile": {
+    "modelId": 0,
+    "attack": { "start": 16, "end": 23 },
+    "barLead": 6,
+    "promptLead": 2,
+    "effects": [
+      { "magicId": 160, "windows": [{ "start": 23, "end": 34, "contactPoseFrame": 6 }, { "start": 23, "end": 34, "contactPoseFrame": 6 }, { "start": 19, "end": 34, "contactPoseFrame": 6 }, { "start": 23, "end": 38, "contactPoseFrame": 7 }] }
+    ]
+  }
+}
+```
+
+`modelId` selects a party model from 0 through 15. The optional `attack` span applies to each contact of an AB sequence whose display operand is zero. Each entry in `effects` selects a distinct installed Limit by its one-based magic ID and supplies one window per AB contact, from 1 through 16. A hidden indicator still uses the selected Limit's windows. Use an empty array for an attack-only profile. Omitted attacks and effects keep the original 15–27 window.
+
+Each boundary is an inclusive integer tick relative to the original AB threshold for that hit. The clock advances four ticks per logical pose, or 60 ticks per second at a 30 Hz host rate. Choose `1 ≤ start < end ≤ 127` and a difference of at most 26 ticks. The hit resolves at `end`. The next Limit window starts no earlier than the tick after the previous hit. Limit windows must fit their animation. An early press consumes that hit's opportunity. Holding the button supplies no further presses.
+
+When moving a Limit window later, keep the hit presentation after input is resolved. The optional `contactPoseFrame` changes the pose frame comparison that publishes the hit in sequence 1. Use a one-based native pose frame from 1 through 127 within that strike's animation. The loader requires the corresponding pose comparison and B7 contact operation. Leaving the property out keeps the original script operand.
+
+`attackPoseDivisor` defaults to 1. Set it to 2 when supplying double-rate weapon attack animations. This converts the frame count of each ordinary attack pose back to native frames, rounding upward before summing the poses. It applies to all ordinary gunblade users in that resource set. The model selector still controls the critical window. Embedded Limit sequences already use native frame counts.
+
+`barLead` and `promptLead` are integer advances from 0 through 27 ticks. The former moves the indicator ahead of the sampled clock. The latter shows the prompt before the indicator enters the target. Neither value moves the actual acceptance window. At 30 Hz the selected trigger clock uses alternate pose publications and starts a fresh count for each selected actor sequence. `normalizeAllPoseClocks` defaults to false. Set it to true to apply the alternate publication clock to all gunblade users while retaining their separate window settings. An active widget retains its resolved windows on restore.

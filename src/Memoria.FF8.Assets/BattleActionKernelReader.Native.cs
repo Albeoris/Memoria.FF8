@@ -25,6 +25,22 @@ internal static partial class BattleActionKernelReader
     private static readonly Layout ZellLayout = new(32, 4, 6, 7, 12, 10, 11, 8, 13, 15, 26, 28, ElementPercent: 14);
     private static readonly Layout AngeloLayout = new(20, 2, 4, 5, 10, 8, 9, 6, 11, 13, 14, 16, ElementPercent: 12);
 
+    private const int FirstExtendedItem = 199;
+
+    private static int BattleItemId(int index)
+    {
+        const int firstFieldItem = NativeShopDefinitionReader.FirstFieldItemId;
+        return index < firstFieldItem ? index : FirstExtendedItem + index - firstFieldItem;
+    }
+
+    internal static ImmutableDictionary<int, byte> ReadRevivalItems(byte[] bytes)
+    {
+        return ReadRecords(bytes, 7, ItemLayout.Size)
+            .Select((row, index) => (row, index))
+            .Where(item => item.row[ItemLayout.Type] == 5)
+            .ToImmutableDictionary(item => BattleItemId(item.index), item => item.row[12]);
+    }
+
     private static BattleNativeAction[] ReadNativeActions(byte[] bytes, KernelData kernel, out BattleNativeKernelRecord[] records)
     {
         Dictionary<int, int> sizes = new() { [0] = 8, [1] = 60, [2] = 132, [3] = 20, [4] = 12, [5] = 24, [6] = 36, [7] = 24, [9] = 20, [10] = 16, [18] = 24, [19] = 16, [20] = 8, [21] = 24, [22] = 32, [23] = 4, [24] = 8, [25] = 20, [26] = 1, [27] = 16, [29] = 60 };
@@ -36,19 +52,18 @@ internal static partial class BattleActionKernelReader
         AddFamily(3, EnemyLayout, kernel.EnemyAttacks.Count, index => kernel.EnemyAttacks[index].Name, 8);
         AddFamily(5, SquallLayout, kernel.SquallLimits.Count, index => kernel.SquallLimits[index].Name, 249, dispatch: 250, character: CharacterForCommand(5), presentationInvocation: new(250, ushort.MaxValue, 0));
         // The extra action records are for item IDs 199–254. IDs 33–198 remain field-only.
-        const int firstExtendedItem = 199;
         int originalItemCount = NativeShopDefinitionReader.FirstFieldItemId;
         int extendedBattleItems = sections[7].Length - originalItemCount;
-        int extendedFieldItems = kernel.FieldItems.Count - (firstExtendedItem - originalItemCount);
-        if (sections[7].Length != kernel.BattleItems.Count || extendedBattleItems < 0 || extendedBattleItems > byte.MaxValue - firstExtendedItem || extendedBattleItems > extendedFieldItems)
+        int extendedFieldItems = kernel.FieldItems.Count - (FirstExtendedItem - originalItemCount);
+        if (sections[7].Length != kernel.BattleItems.Count || extendedBattleItems < 0 || extendedBattleItems > byte.MaxValue - FirstExtendedItem || extendedBattleItems > extendedFieldItems)
         {
             throw new InvalidDataException("Native battle item rows exceed their original and extended item domains.");
         }
         for (int index = 0; index < sections[7].Length; index++)
         {
             bool original = index < originalItemCount;
-            int item = original ? index : firstExtendedItem + index - originalItemCount;
-            if (!original && sections[7][index].AsSpan()[4..].IndexOfAnyExcept((byte)0) < 0)
+            int item = BattleItemId(index);
+            if (!original && !BattleAssets.IsDefinedBattleItem(sections[7][index].AsSpan()))
             {
                 continue;
             }

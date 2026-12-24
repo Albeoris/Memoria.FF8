@@ -132,6 +132,7 @@ public sealed partial class BattlePresentationProcess
                         RevealAffinities = this.resources.RevealScanAffinities,
                         HiddenHpModel = this.resources.ScanHiddenHpModel,
                         UseExpandedEnemyTypes = this.resources.UseExpandedEnemyTypes,
+                        DevourTeaching = this.resources.DevourTeaching,
                         ReserveByteRange = length =>
                         {
                             (allocationMemory, uint resource) = NativeBattlePresentationTaskStorage.ReserveByteRange(allocationMemory, current.Effect, nativeActionPackets.Roster, length);

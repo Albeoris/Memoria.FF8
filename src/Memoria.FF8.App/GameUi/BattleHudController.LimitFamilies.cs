@@ -10,20 +10,54 @@ public sealed partial class BattleHudController
     private bool selectingBlueMagicBranch;
     private bool selectingBlueMagicSpells;
 
+    private byte requestedLimitLevel;
+
     private IReadOnlyList<BattleActionDefinition>? BlueMagicBranchChoices()
     {
-        if (!selectingBlueMagicBranch || selectingBlueMagicSpells || SelectedActor is not { } actor || session.GetDevourLimitChoice(actor.Id) is not { } devour)
+        return selectingBlueMagicBranch && !selectingBlueMagicSpells && SelectedActor is { } actor ? session.GetNativeLimitBranches(actor.Id) : null;
+    }
+
+    private BattleLimitLevelChoice? LimitLevelChoice(BattleActionDefinition? action)
+    {
+        return SelectedCommand == BattleAbility.LimitBreak && SelectedActor is { } actor ? session.GetLimitLevelChoice(actor.Id, action?.NativeAction, requestedLimitLevel) : null;
+    }
+
+    internal BattleLimitLevelChoice? SelectedLimitLevel => SelectingAction && !SelectingTarget && SelectedCommand == BattleAbility.LimitBreak ? LimitLevelChoice(SelectedAction) : null;
+
+    internal string? LimitLevelCaption(BattleLimitLevelChoice? choice)
+    {
+        if (choice?.Label is not { Length: > 0 } label)
         {
             return null;
         }
-        string name = session.GetNativeLimitFamilies(actor.Id).Single(family => family.Family == BattleLimitFamily.BlueMagic).Name;
-        bool available = session.GetNativePlayerActionChoices(actor.Id, limits: true).Count != 0;
-        return [devour, new(BattleAbility.LimitBreak, -1, name, BattleActionEffect.Native, 0, false) { Available = available }];
+        return label.Replace("{n}", choice.Level.ToString(), StringComparison.Ordinal)
+            .Replace("{L1}", NativeButtonBindingHint(0x04), StringComparison.Ordinal)
+            .Replace("{R1}", NativeButtonBindingHint(0x08), StringComparison.Ordinal)
+            .Replace("{item}", choice.ItemName, StringComparison.Ordinal)
+            .Replace("{have}", choice.Owned.ToString(), StringComparison.Ordinal)
+            .Replace("{spell}", SelectedAction?.Name, StringComparison.Ordinal);
+    }
+
+    private bool NavigateLimitLevel(MenuInput input)
+    {
+        if (input is not (MenuInput.PageLeft or MenuInput.PageRight) || SelectedLimitLevel is not { } choice)
+        {
+            return false;
+        }
+        int next = choice.Level + (input == MenuInput.PageLeft ? -1 : 1);
+        if (next < 0 || next > choice.Maximum)
+        {
+            SoundRequested?.Invoke(MenuSound.Error);
+            return true;
+        }
+        requestedLimitLevel = checked((byte)next);
+        SoundRequested?.Invoke(MenuSound.Move);
+        return true;
     }
 
     private bool ConfirmBlueMagicLimitBranch(BattleCombatant actor)
     {
-        if (SelectedCommand != BattleAbility.LimitBreak || SelectingTarget || selectingBlueMagicSpells || session.GetDevourLimitChoice(actor.Id) is null)
+        if (SelectedCommand != BattleAbility.LimitBreak || SelectingTarget || selectingBlueMagicSpells || session.GetNativeLimitBranches(actor.Id) is not { Count: > 0 } branches)
         {
             return false;
         }
@@ -35,7 +69,7 @@ public sealed partial class BattleHudController
             }
             selectingBlueMagicBranch = true;
             SelectingAction = true;
-            actionIndex = 0;
+            actionIndex = Math.Max(0, branches.ToList().FindIndex(choice => choice.Available));
             session.OpenNativeActionMenu();
             SoundRequested?.Invoke(MenuSound.Confirm);
             return true;
@@ -50,6 +84,7 @@ public sealed partial class BattleHudController
             return true;
         }
         selectingBlueMagicSpells = true;
+        requestedLimitLevel = 0;
         actionIndex = 0;
         RestoreActionCursor();
         SoundRequested?.Invoke(MenuSound.Confirm);
@@ -65,7 +100,7 @@ public sealed partial class BattleHudController
         if (selectingBlueMagicSpells)
         {
             selectingBlueMagicSpells = false;
-            actionIndex = 1;
+            actionIndex = Math.Max(0, ActionChoices.ToList().FindIndex(choice => choice.Id == -1));
             SoundRequested?.Invoke(MenuSound.Cancel);
             return true;
         }

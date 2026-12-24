@@ -17,6 +17,7 @@ public sealed partial class BattleSession
         public bool FormulaStarted { get; set; }
         public bool ProtectMitigatesDamage { get; set; }
         public bool ShellMitigatesDamage { get; set; }
+        public bool BrokeBarrier { get; set; }
         public bool PrimaryCommitted { get; set; }
         public bool DiagnosticPreliminary { get; init; }
         public (int Before, int After)? DiagnosticHp { get; set; }
@@ -127,7 +128,7 @@ public sealed partial class BattleSession
         {
             saved &= 0xFFFE;
         }
-        NativeBattleContactHalf primary = NativeBattleContactHalf.FromScratch(contact.PrimaryOwner, contact.Sequence, contact.Flags, contact.HitFlags, saved, contact.Magnitude, battle, contact.CoverSource) with { ImmuneStatusIndex = contact.ImmuneStatusIndex };
+        NativeBattleContactHalf primary = NativeBattleContactHalf.FromScratch(contact.PrimaryOwner, contact.Sequence, contact.Flags, contact.HitFlags, saved, contact.Magnitude, battle, contact.CoverSource) with { ImmuneStatusIndex = contact.ImmuneStatusIndex, BrokeBarrier = contact.BrokeBarrier };
         if (contact.Magnitude > short.MaxValue && (contact.HitFlags & 1) == 0)
         {
             primary = primary with { ExtendedDamageAmount = contact.Magnitude };

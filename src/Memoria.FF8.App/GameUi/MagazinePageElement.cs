@@ -4,7 +4,7 @@ using Memoria.FF8.Ui;
 namespace Memoria.FF8.GameUi;
 
 /// <summary>Places original page objects in mmag coordinates; only the paper is procedural.</summary>
-internal sealed class MagazinePageElement(NativeMagazineLayout layout, string? fontFamily) : UiElement
+internal sealed class MagazinePageElement(NativeMagazineLayout layout, string? fontFamily, Func<int, string>? duelPrompt = null) : UiElement
 {
     private UiRect tintBounds;
 
@@ -64,6 +64,13 @@ internal sealed class MagazinePageElement(NativeMagazineLayout layout, string? f
         }
         foreach (NativeMagazineButton button in layout.Buttons)
         {
+            if (duelPrompt is not null)
+            {
+                var prompt = new MagazineButton(duelPrompt(button.ButtonBit));
+                prompt.Arrange(Map(button.X, button.Y, Math.Min(22, width - button.X), 12));
+                Children.Add(prompt);
+                continue;
+            }
             UiImage artwork = new() { Source = new UiImageSource(UiImageKind.MagazineButton, button.ButtonBit) };
             artwork.Arrange(Map(button.X, button.Y, 12, 12));
             Children.Add(artwork);
@@ -141,6 +148,15 @@ internal sealed class MagazinePageElement(NativeMagazineLayout layout, string? f
         canvas.Line(Bounds.X, Bounds.Y, Bounds.X, Bounds.Bottom - 1, theme.BorderLight, 2);
         canvas.Line(Bounds.X, Bounds.Bottom - 2, Bounds.Right - 1, Bounds.Bottom - 2, theme.BorderDark, 2);
         canvas.Line(Bounds.Right - 2, Bounds.Y, Bounds.Right - 2, Bounds.Bottom - 1, theme.BorderDark, 2);
+    }
+
+    private sealed class MagazineButton(string prompt) : UiElement
+    {
+        protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
+        {
+            float size = UiTextFit.FontSize(canvas, prompt, Bounds.Height * 0.9f, Bounds, wrap: false);
+            canvas.Text(prompt, size, Bounds, theme.Foreground, UiAlignment.Center, UiTextFlow.SingleLine);
+        }
     }
 
     private sealed class MagazineLine(string text, float fontSize, string? fontFamily) : UiElement

@@ -221,6 +221,11 @@ public static partial class SystemTextCatalog
         defaults["controls.group.interaction"] = "Interaction";
         defaults["controls.group.navigation"] = "Navigation";
         defaults["controls.group.shortcuts"] = "Shortcuts";
+        defaults["controls.group.duel"] = "Duel";
+        defaults["controls.duel.help"] = "Duel follows your normal bindings. Select two rows to swap their actions for Duel on this device.";
+        defaults["controls.duel.swap"] = "Choose another row to swap with {0}. Choose the same row to cancel.";
+        defaults["controls.duel.reset"] = "Reset Duel bindings";
+        defaults["controls.duel.reset.help"] = "Use the normal bindings for all Duel buttons on this device.";
         defaults["controls.owner.config"] = "Config";
         defaults["controls.owner.debug-room"] = "Debug Room";
         defaults["controls.owner.developer"] = "Debug shortcuts";
@@ -1783,7 +1788,7 @@ public static partial class SystemTextCatalog
         defaults["ui.controlsconflictdetails.details.new"] = "New: {0}";
         defaults["ui.controlsconflictdetails.details.replace.removes.only.conflicting.chords"] = "Replace removes only conflicting chords.";
         defaults["ui.controlsconflictdetails.details.restore"] = "Restore {0} ({1})";
-        defaults["ui.controlsentries.entry.help.choose.navigation.interaction.camera.and.battle.or.shortcuts"] = "Choose Navigation, Interaction, Camera and battle, or Shortcuts.";
+        defaults["ui.controlsentries.entry.help.choose.navigation.interaction.camera.and.battle.or.shortcuts"] = "Choose a binding group, including Duel.";
         defaults["ui.controlsentries.entry.help.global"] = "Global {0}: {1}";
         defaults["ui.controlsentries.entry.help.restore.this.owner.s.bindings.for.the.selected"] = "Restore this owner\u0027s bindings for the selected device only.";
         defaults["ui.controlsentries.entry.help.switch.keyboard.controller.while.retaining.the.selected.group"] = "Switch keyboard/controller while retaining the selected group and action.";

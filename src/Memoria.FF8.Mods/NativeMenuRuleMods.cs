@@ -8,6 +8,7 @@ namespace Memoria.FF8.Mods;
 public sealed record NativeMenuRuleMods(NativeMenuRules Rules, IReadOnlySet<string> PackageIds)
 {
     internal const string Contract = "native-menu-rules-v1";
+    internal const string ExtendedBattleItemArrangementCapability = "native-extended-battle-item-arrangement-v1";
     internal const string MagazineLineSpacingCapability = "native-magazine-line-spacing-v1";
     internal const string RefinementUnlockNotificationsCapability = "native-refinement-unlock-notices-v1";
     internal const string Path = "tables/menu-rules.json";
@@ -19,7 +20,7 @@ public sealed record NativeMenuRuleMods(NativeMenuRules Rules, IReadOnlySet<stri
         AllowDuplicateProperties = false
     };
 
-    private sealed record Document([property: JsonRequired] int SchemaVersion, int? SeeDExamLevelDivisor, int? SeeDRankPointCap, int? WeaponRemodelPriceMultiplier, bool? WideWeaponRemodelPrice, ShopWorld[]? CallShops, bool? RequireLearnedGuardianRefinementLevel, InformationUnlock[]? InformationUnlocks, SeeDRankUnlock? SeeDRankVisibility, bool? UseMagazinePageLineSpacing, RefinementUnlockDocument? RefinementUnlockNotification);
+    private sealed record Document([property: JsonRequired] int SchemaVersion, int? SeeDExamLevelDivisor, int? SeeDRankPointCap, int? WeaponRemodelPriceMultiplier, bool? WideWeaponRemodelPrice, ShopWorld[]? CallShops, bool? RequireLearnedGuardianRefinementLevel, InformationUnlock[]? InformationUnlocks, SeeDRankUnlock? SeeDRankVisibility, bool? UseMagazinePageLineSpacing, bool? ArrangeExtendedBattleItems, RefinementUnlockDocument? RefinementUnlockNotification);
     private sealed record RefinementUnlockDocument([property: JsonRequired] int MaximumNoticesPerGuardian, [property: JsonRequired] JsonElement Messages);
     private sealed record ShopWorld([property: JsonRequired] int Id, [property: JsonRequired] bool DreamWorld);
     private sealed record InformationUnlock([property: JsonRequired] int Id, [property: JsonRequired] int Requires);
@@ -41,6 +42,7 @@ public sealed record NativeMenuRuleMods(NativeMenuRules Rules, IReadOnlySet<stri
         int? price = null;
         bool? widePrice = null;
         bool? magazineSpacing = null;
+        bool? arrangeBattleItems = null;
         bool? refinementLevel = null;
         NativeRefinementUnlockRule? refinementUnlock = null;
         var shops = ImmutableSortedDictionary.CreateBuilder<int, bool>();
@@ -68,7 +70,7 @@ public sealed record NativeMenuRuleMods(NativeMenuRules Rules, IReadOnlySet<stri
                 }
                 byte[] bytes = file.ReadBytes();
                 Document? document = bytes.Length <= MaximumSize ? JsonSerializer.Deserialize<Document>(bytes, Json) : null;
-                if (document is not { SchemaVersion: 1 } || document is { SeeDExamLevelDivisor: null, SeeDRankPointCap: null, WeaponRemodelPriceMultiplier: null, WideWeaponRemodelPrice: null, RequireLearnedGuardianRefinementLevel: null, SeeDRankVisibility: null, UseMagazinePageLineSpacing: null, RefinementUnlockNotification: null }
+                if (document is not { SchemaVersion: 1 } || document is { SeeDExamLevelDivisor: null, SeeDRankPointCap: null, WeaponRemodelPriceMultiplier: null, WideWeaponRemodelPrice: null, RequireLearnedGuardianRefinementLevel: null, SeeDRankVisibility: null, UseMagazinePageLineSpacing: null, ArrangeExtendedBattleItems: null, RefinementUnlockNotification: null }
                     && (document.CallShops?.Length ?? 0) == 0 && (document.InformationUnlocks?.Length ?? 0) == 0
                     || document.CallShops is { } callShops && (callShops.Any(shop => shop is null) || callShops.Select(shop => shop.Id).Distinct().Count() != callShops.Length)
                     || document.InformationUnlocks is { } unlocks && (unlocks.Any(unlock => unlock is null) || unlocks.Select(unlock => unlock.Id).Distinct().Count() != unlocks.Length))
@@ -97,6 +99,7 @@ public sealed record NativeMenuRuleMods(NativeMenuRules Rules, IReadOnlySet<stri
                 price ??= document.WeaponRemodelPriceMultiplier;
                 widePrice ??= document.WideWeaponRemodelPrice;
                 magazineSpacing ??= document.UseMagazinePageLineSpacing;
+                arrangeBattleItems ??= document.ArrangeExtendedBattleItems;
                 refinementLevel ??= document.RequireLearnedGuardianRefinementLevel;
                 refinementUnlock ??= values.RefinementUnlockNotification;
                 foreach ((int id, bool dreamWorld) in shopsInDocument)
@@ -121,6 +124,7 @@ public sealed record NativeMenuRuleMods(NativeMenuRules Rules, IReadOnlySet<stri
             WeaponRemodelPriceMultiplier = price,
             WideWeaponRemodelPrice = widePrice ?? false,
             UseMagazinePageLineSpacing = magazineSpacing ?? false,
+            ArrangeExtendedBattleItems = arrangeBattleItems ?? false,
             CallShopDreamWorld = shops.ToImmutable(),
             RequireLearnedGuardianRefinementLevel = refinementLevel ?? false,
             RefinementUnlockNotification = refinementUnlock,

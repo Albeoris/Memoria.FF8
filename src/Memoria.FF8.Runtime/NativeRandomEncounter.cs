@@ -25,7 +25,7 @@ public sealed record NativeRandomEncounterState([property: JsonRequired] ushort 
     }
 }
 
-public readonly record struct NativeFieldEncounterInput(bool AcceptedMovement, short NativeMovementSpeed, byte AbilityFlags, bool BattleOff, bool MovieControlled, byte PendingScene, ushort FieldMode, bool ReturnTransition = false);
+public readonly record struct NativeFieldEncounterInput(bool AcceptedMovement, short NativeMovementSpeed, byte AbilityFlags, bool BattleOff, bool MovieControlled, byte PendingScene, ushort FieldMode, bool ReturnTransition = false, short FadeCounter = 0);
 public readonly record struct NativeWorldEncounterInput(int MovementMagnitude, int EntityType, byte GroundType, byte AbilityFlags, bool OrdinaryControl, bool TransitionPending);
 public readonly record struct NativeRandomEncounterResult(NativeRandomEncounterState State, ushort? Formation);
 
@@ -37,7 +37,7 @@ public static class NativeRandomEncounter
     {
         state.Validate();
         ValidateTables(random, definition.Formations, 4);
-        if (!input.AcceptedMovement || input.BattleOff || input.MovieControlled || input.ReturnTransition || input.PendingScene is 1 or 7 || input.FieldMode is 2 or 3 or 4 || (input.AbilityFlags & 8) != 0)
+        if (!input.AcceptedMovement || input.BattleOff || input.MovieControlled || input.ReturnTransition || input.PendingScene is 1 or 7 || (input.AbilityFlags & 8) != 0)
         {
             return new(state, null);
         }
@@ -53,6 +53,11 @@ public static class NativeRandomEncounter
         if (unchecked((byte)(random[index] + offset)) >= danger)
         {
             return new(next, null);
+        }
+        if (input.FieldMode is 3 or 4 || input.FieldMode == 2 && input.FadeCounter > 127)
+        {
+            // Keep the danger increment but retry this same roll on the next accepted step.
+            return new(state with { FieldStep = 256, FieldDanger = danger }, null);
         }
         byte formationIndex = unchecked((byte)(state.FieldFormationIndex + 1));
         byte roll = random[formationIndex];

@@ -1202,7 +1202,7 @@ public sealed class CompatibilityDistributionTests : IDisposable
             features = new object[]
             {
                 MakeFeature("first-feature", "First feature", "member-0", "rules/first.json", requiresResource),
-                MakeFeature("second-feature", "Second feature", "member-1", "rules/second.json")
+                MakeFeature(profiled ? "first-feature" : "second-feature", "Second feature", "member-1", "rules/second.json")
             }.Take(noticeOnly ? 0 : decodeAngelWing ? 1 : 2).Concat(includeNotice ? [new
             {
                 id = "behavioral-difference",

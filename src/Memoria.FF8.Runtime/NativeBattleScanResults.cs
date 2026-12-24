@@ -30,6 +30,7 @@ public sealed record NativeBattleScanResultServices(NativeBattleModelAliases Ali
     public bool RevealAffinities { get; init; }
     public byte? HiddenHpModel { get; init; }
     public bool UseExpandedEnemyTypes { get; init; }
+    public NativeDevourTeaching? DevourTeaching { get; init; }
 }
 
 public static class NativeBattleScanResults
@@ -88,7 +89,9 @@ public static class NativeBattleScanResults
             byte flags = services.ReadEnemyInfoFlags(actor);
             bool originalCategory = (flags & 3) != 0;
             int? label = services.UseExpandedEnemyTypes ? NativeEnemyTypeProjection.ScanLabel(flags, originalCategory) : null;
-            if (originalCategory || label.HasValue)
+            NativeDevourTeaching? teaching = services.DevourTeaching;
+            bool showTeaching = teaching is { ScanLabel.IsDefaultOrEmpty: false } && teaching.Spells.ContainsKey(descriptor.ReadByte(0xBB) - 16);
+            if (originalCategory || label.HasValue || showTeaching)
             {
                 List<ImmutableArray<byte>> slots = [];
                 if ((flags & 1) != 0)
@@ -98,6 +101,10 @@ public static class NativeBattleScanResults
                 if ((flags & 2) != 0)
                 {
                     slots.Add(services.ReadMiscText(0x63));
+                }
+                if (showTeaching)
+                {
+                    slots.Add(teaching!.ScanLabel);
                 }
                 slots.Add(services.ReadMiscText(label ?? 0x24));
                 while (slots.Count < 4)

@@ -24,6 +24,7 @@ public sealed record NativeMenuRules
     public int SeeDRankPointCap { get; init; } = OriginalSeeDRankPointCap;
     public bool WideWeaponRemodelPrice { get; init; }
     public bool UseMagazinePageLineSpacing { get; init; }
+    public bool ArrangeExtendedBattleItems { get; init; }
     public int? WeaponRemodelPriceMultiplier { get; init; }
     public ImmutableSortedDictionary<int, bool> CallShopDreamWorld { get; init; } = ImmutableSortedDictionary<int, bool>.Empty;
     public bool RequireLearnedGuardianRefinementLevel { get; init; }

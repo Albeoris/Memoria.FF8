@@ -162,7 +162,7 @@ public sealed partial class GameSession
         State = State with { NativeBattleMemory = memory with { MusicProcess = entry.MusicProcess }, GlobalSoundProcess = entry.SoundProcess };
     }
 
-    public void CommitBattleResult(BattleEncounterOccurrence encounter, NativeCharacterVitals vitals, NativeEconomy economy, NativeCardInventory? cards, NativeBattleVariableState? battleVariables = null, NativeSavedBattleFlags? savedBattleFlags = null, byte? savedBattleFlagsBefore = null, NativeCrtRandomState? crtRandom = null, NativeCrtRandomState? crtRandomBefore = null, byte savedBattleFlagsSetMask = 0, byte savedBattleFlagsClearMask = 0, NativeScannedModels? scannedModelsBefore = null, NativeScannedModels? scannedModelsAfter = null, byte? limitSpecialFlagsBefore = null, byte? limitSpecialFlagsAfter = null, byte limitSpecialSetMask = 0, byte? shotFlagsBefore = null, byte? shotFlagsAfter = null, byte shotFlagsSetMask = 0, NativeGlobalRandomChange? globalRandomChange = null, NativeKnownMagic? knownMagicBefore = null, NativeKnownMagic? knownMagicAfter = null, IReadOnlyList<BattleGuardianForceCounterChange>? guardianForceCounters = null, IReadOnlyList<BattleEnemyDefeat>? achievementDefeats = null, BattleOutcome? achievementOutcome = null, byte? achievementFormationFlags = null, BattleRewardPolicy achievementRewardPolicy = BattleRewardPolicy.NativeCombat, ChocoboRewardLedger? chocoboRewardsBefore = null, ChocoboRewardLedger? chocoboRewardsAfter = null, byte? nativeResult = null, BattleEnemyVariantRandom? enemyVariantRandom = null, IReadOnlyList<BattleGrantedDrop>? grantedDrops = null)
+    public void CommitBattleResult(BattleEncounterOccurrence encounter, NativeCharacterVitals vitals, NativeEconomy economy, NativeCardInventory? cards, NativeBattleVariableState? battleVariables = null, NativeSavedBattleFlags? savedBattleFlags = null, byte? savedBattleFlagsBefore = null, NativeCrtRandomState? crtRandom = null, NativeCrtRandomState? crtRandomBefore = null, byte savedBattleFlagsSetMask = 0, byte savedBattleFlagsClearMask = 0, NativeScannedModels? scannedModelsBefore = null, NativeScannedModels? scannedModelsAfter = null, byte? limitSpecialFlagsBefore = null, byte? limitSpecialFlagsAfter = null, byte limitSpecialSetMask = 0, byte? shotFlagsBefore = null, byte? shotFlagsAfter = null, byte shotFlagsSetMask = 0, NativeGlobalRandomChange? globalRandomChange = null, NativeKnownMagic? knownMagicBefore = null, NativeKnownMagic? knownMagicAfter = null, IReadOnlyList<BattleGuardianForceCounterChange>? guardianForceCounters = null, IReadOnlyList<BattleEnemyDefeat>? achievementDefeats = null, BattleOutcome? achievementOutcome = null, byte? achievementFormationFlags = null, BattleRewardPolicy achievementRewardPolicy = BattleRewardPolicy.NativeCombat, ChocoboRewardLedger? chocoboRewardsBefore = null, ChocoboRewardLedger? chocoboRewardsAfter = null, byte? nativeResult = null, BattleEnemyVariantRandom? enemyVariantRandom = null, IReadOnlyList<BattleGrantedDrop>? grantedDrops = null, NativeBlueMagicLearning? blueMagicLearning = null)
     {
         encounter.Validate();
         enemyVariantRandom?.Validate();
@@ -182,6 +182,11 @@ public sealed partial class GameSession
         ValidateNativeScanReceipt(scannedModelsBefore, scannedModelsAfter);
         ValidateNativeKnownMagicReceipt(knownMagicBefore, knownMagicAfter);
         NativeLimitProgress? limitProgress = ProjectNativeLimitLearning(limitSpecialFlagsBefore, limitSpecialFlagsAfter, limitSpecialSetMask);
+        if (blueMagicLearning is not null)
+        {
+            blueMagicLearning.Validate(limitProgress?.BlueMagicFlags);
+            limitProgress = limitProgress! with { BlueMagicFlags = blueMagicLearning.After };
+        }
         NativeShotAvailabilityState? shots = ProjectNativeShotLearning(shotFlagsBefore, shotFlagsAfter, shotFlagsSetMask);
         vitals.Validate();
         ValidateNativeGuardianForceCounterReceipt(guardianForceCounters, vitals);

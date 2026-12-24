@@ -11,6 +11,12 @@ public sealed partial class BattleHudController
     private int messageEventCursor;
     private bool collectedInitialMessages;
     private BattleEvent? activeBattleMessage;
+    private BattleEvent? blockedEscapeMessage;
+    private TimeSpan blockedEscapeElapsed;
+    private static readonly TimeSpan BlockedEscapeDuration = TimeSpan.FromSeconds(2);
+    private bool ShowingBlockedEscape => blockedEscapeMessage is not null && blockedEscapeElapsed < BlockedEscapeDuration;
+    private BattleEvent? DisplayedBattleMessage => ShowingBlockedEscape ? blockedEscapeMessage : activeBattleMessage;
+    private bool observedBlockedEscape;
     private TimeSpan battleMessageElapsed;
     private BattleEvent? formattedBattleMessageEvent;
     private DialogueDocument? formattedBattleMessage;
@@ -82,9 +88,9 @@ public sealed partial class BattleHudController
 
     public string? BattleMessage => BattleMessageDocument?.Text;
 
-    internal bool BattleMessageIsActionTitle => activeBattleMessage is { NativeMessageMode: 1 } message && CanPresentBattleMessage(message) && battleMessageElapsed >= BattlePresentationTiming.ElapsedForCallbacks(message.NativeMessageDelayFrames);
+    internal bool BattleMessageIsActionTitle => DisplayedBattleMessage is { NativeMessageMode: 1 } message && CanPresentBattleMessage(message) && battleMessageElapsed >= BattlePresentationTiming.ElapsedForCallbacks(message.NativeMessageDelayFrames);
 
-    internal bool BattleMessageVisible => !CommandMenuHidden || activeBattleMessage is { Kind: "StatusImmunityFeedback" } ||
+    internal bool BattleMessageVisible => !CommandMenuHidden || ShowingBlockedEscape || activeBattleMessage is { Kind: "StatusImmunityFeedback" } ||
         activeBattleMessage is { IsAutomaticActionTitle: true } && BattleMessageIsActionTitle;
 
     internal double BattlePresentationSeconds => battlePresentationSeconds;
@@ -98,7 +104,7 @@ public sealed partial class BattleHudController
     {
         get
         {
-            if (activeBattleMessage is not { } message || !CanPresentBattleMessage(message) || battleMessageElapsed < BattlePresentationTiming.ElapsedForCallbacks(message.NativeMessageDelayFrames))
+            if (DisplayedBattleMessage is not { } message || !CanPresentBattleMessage(message) || battleMessageElapsed < BattlePresentationTiming.ElapsedForCallbacks(message.NativeMessageDelayFrames))
             {
                 return battlePresentationSeconds < commandErrorUntil ? commandError : null;
             }
@@ -160,12 +166,37 @@ public sealed partial class BattleHudController
         commandErrorUntil = battlePresentationSeconds + 5;
     }
 
+    private void AdvanceBlockedEscapeMessage(TimeSpan elapsed)
+    {
+        if (session.Outcome != BattleOutcome.Active || !session.Escape.Held || !session.EscapeDisabled)
+        {
+            blockedEscapeMessage = null;
+            blockedEscapeElapsed = TimeSpan.Zero;
+            observedBlockedEscape = false;
+            return;
+        }
+        if (blockedEscapeMessage is null)
+        {
+            const int index = 4;
+            string text = resultTexts.Count == 0 ? "Can't escape!" : resultTexts.ElementAtOrDefault(index) ?? throw new NotSupportedException("Escape feedback requires global battle text 4.");
+            blockedEscapeMessage = new BattleEvent(session.Frame, "NativeText", null, null, 0, text) { NativeMessageMode = 3, NativeTextIdentity = BattleTextIdentity.Global(index) };
+        }
+        else if (blockedEscapeElapsed < BlockedEscapeDuration)
+        {
+            blockedEscapeElapsed += elapsed;
+        }
+    }
+
     public void AdvancePresentation(TimeSpan elapsed)
     {
-        if (elapsed < TimeSpan.Zero)
-        {
-            throw new ArgumentOutOfRangeException(nameof(elapsed));
-        }
+        AdvancePresentation(elapsed, elapsed);
+    }
+
+    internal void AdvancePresentation(TimeSpan elapsed, TimeSpan presentationElapsed)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(elapsed, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThan(presentationElapsed, TimeSpan.Zero);
+        AdvanceBlockedEscapeMessage(presentationElapsed);
         AdvanceResults(elapsed);
         RefreshNativeLimitSelection();
         PlayCommandCursorSound();
@@ -193,11 +224,19 @@ public sealed partial class BattleHudController
 
     private void ObserveBattleMessage()
     {
-        if (activeBattleMessage is not { } message || battleMessageElapsed < BattlePresentationTiming.ElapsedForCallbacks(message.NativeMessageDelayFrames) || ReferenceEquals(observedBattleMessage, message))
+        if (DisplayedBattleMessage is not { } message || battleMessageElapsed < BattlePresentationTiming.ElapsedForCallbacks(message.NativeMessageDelayFrames) ||
+            (ShowingBlockedEscape ? observedBlockedEscape : ReferenceEquals(observedBattleMessage, message)))
         {
             return;
         }
-        observedBattleMessage = message;
+        if (ShowingBlockedEscape)
+        {
+            observedBlockedEscape = true;
+        }
+        else
+        {
+            observedBattleMessage = message;
+        }
         if (BattleMessageDocument is { Binding: { } binding } document)
         {
             DialoguePresented?.Invoke(binding, "Battle/messages", messageOccurrenceSession + ":" + (++messageOccurrenceSequence).ToString(System.Globalization.CultureInfo.InvariantCulture), document.Text);

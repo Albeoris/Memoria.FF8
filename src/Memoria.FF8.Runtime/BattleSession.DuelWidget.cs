@@ -16,7 +16,7 @@ public sealed partial class BattleSession
         bool automatic = GetActor(actorId).IsAlive && (RequireNativeDuelProgress().Options978!.Value & 2) != 0;
         bool readsInput = state.WidgetPhase == 4 && automatic && state.AutomaticCountdown is 30 or 31 ||
             state.WidgetPhase is 3 or 4 && !automatic && state.PendingPulse != 0;
-        return new(actorId, state, automatic, readsInput ? GetNativeDuelChoices(actorId) : [], definition.Tuning.DuelManualLearnedMask);
+        return new(actorId, state, automatic, readsInput ? GetNativeDuelChoices(actorId) : [], definition.Tuning.DuelManualLearnedMask, definition.Tuning.DuelChordWindowPolls);
     }
 
     private void ApplyNativeDuelWidgetUpdate(NativeBattleDuelWidgetUpdated update)

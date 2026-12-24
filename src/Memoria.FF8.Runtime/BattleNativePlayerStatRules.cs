@@ -102,12 +102,14 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
         }
         int speed = Stat(5, 28, 4);
         int hit = (int)Math.Min(255, Math.Min(255, WeaponRecord[7] + (long)JunctionBonus(7)) * Percentage(7) / 100);
-        int evade = (int)Math.Min(255, Math.Min(255, (speed >> 2) + (long)JunctionBonus(6)) * Percentage(6) / 100);
+        int luck = Stat(8, 32, 5);
+        int baseEvasion = SavedDefinitions.EvasionRule?.Project(level, speed, luck, CharacterRecord[11]) ?? (speed >> 2);
+        int evade = (int)Math.Min(255, Math.Min(255, baseEvasion + (long)JunctionBonus(6)) * Percentage(6) / 100);
         ImmutableArray<int> defenses = ProjectElementalDefense(stocks);
         int elementSpell = MagicJunctions[9];
         byte hpSpell = MagicJunctions[0];
         ushort maximumHp = SavedDefinitions.CharacterMaximum(CharacterId, level, growth.HitPointBonus, hpSpell, StockQuantity(stocks, hpSpell), Abilities, EquippedWeapon);
-        return new BattleNativePlayerStatistics(maximumHp, Stat(1, 12, 0), Stat(2, 16, 1), Stat(3, 20, 2), Stat(4, 24, 3), speed, Stat(8, 32, 5), hit, evade, defenses, MagicRecords[elementSpell][32], MagicRecords[elementSpell][33] * Quantity(elementSpell) / 100);
+        return new BattleNativePlayerStatistics(maximumHp, Stat(1, 12, 0), Stat(2, 16, 1), Stat(3, 20, 2), Stat(4, 24, 3), speed, luck, hit, evade, defenses, MagicRecords[elementSpell][32], MagicRecords[elementSpell][33] * Quantity(elementSpell) / 100);
     }
 
     private ImmutableArray<int> ProjectElementalDefense(IReadOnlyList<NativeMagicStock> stocks)

@@ -41,7 +41,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
     private byte sourceBattleFlags;
     private ushort processButtons;
     private ushort previousProcessButtons;
-    private readonly Queue<ushort> pendingDuelPulses = new();
+    private readonly Queue<(ushort Pulse, ushort Held)> pendingDuelPulses = new();
     private long lastDuelInputTick = -1;
     private long processClock;
     private long processRemainder;
@@ -123,7 +123,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         processButtons = buttons;
         if (pulse != 0 && !processCancelling && duelCapabilitySelection is null && mixedDuel is { Phase: BattleNativeDuelPhase.Ready, WidgetPhase: 4 } && lastDuelInputTick != host.Tick)
         {
-            pendingDuelPulses.Enqueue(pulse);
+            pendingDuelPulses.Enqueue((pulse, buttons));
             lastDuelInputTick = host.Tick;
         }
     }
@@ -479,8 +479,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
             for (int poll = 0; poll < polls && mixedDuel is { WidgetClosed: false } duel; poll++)
             {
                 IReadOnlyList<BattleNativeDuelChoice> choices = DuelProcessChoices;
-                ushort rawPulse = pendingDuelPulses.TryDequeue(out ushort pending) ? pending : (ushort)0;
-                BattleNativeDuelState next = NativeBattleDuelRules.AdvanceWidget(duel, poll == polls - 1, rawPulse, automatic, choices, DrawDuelUiRandom);
+                (ushort rawPulse, ushort held) = pendingDuelPulses.TryDequeue(out var pending) ? pending : ((ushort)0, processButtons);
+                BattleNativeDuelState next = NativeBattleDuelRules.AdvanceWidget(duel with { PreviousButtons = held }, poll == polls - 1, rawPulse, automatic, choices, DrawDuelUiRandom, encounter.Tuning.DuelManualLearnedMask, encounter.Tuning.DuelChordWindowPolls);
                 if (!processCancelling && duel.Selection1D28DEF == 254 && next.Selection1D28DEF is byte selection && selection != 254)
                 {
                     if (selection == 255)
@@ -514,7 +514,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     private static BattleNativeDuelState ReopenDuelChoice(BattleNativeDuelState before, BattleNativeDuelState selected)
     {
-        return selected with { MoveSetId = before.MoveSetId, Selection1D28DEF = 254, Phase = BattleNativeDuelPhase.Ready, WidgetPhase = 4, WidgetRevealQ12 = before.WidgetRevealQ12, InputRing = before.InputRing, InputCursor = before.InputCursor, Ui = before.Ui };
+        return selected with { MoveSetId = before.MoveSetId, Selection1D28DEF = 254, Phase = BattleNativeDuelPhase.Ready, WidgetPhase = 4, WidgetRevealQ12 = before.WidgetRevealQ12, InputRing = before.InputRing, InputCursor = before.InputCursor, InputAgePolls = before.InputAgePolls, Ui = before.Ui };
     }
 
     private ushort DrawDuelUiRandom()

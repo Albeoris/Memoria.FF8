@@ -96,6 +96,12 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
 
     [JsonIgnore]
     public ImmutableArray<NativeCharacterStatPolicy> StatPolicies { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BattleEvasionRule? EvasionRule { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RevivalParameters? Revival { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableDictionary<int, byte>? RevivalItems { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RequireFieldMagicForSpell { get; init; }
@@ -193,6 +199,8 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
     public void Validate()
     {
         NativeCharacterStatPolicy.Validate(StatPolicies);
+        EvasionRule?.Validate();
+        Revival?.Validate();
         EquipmentStatBonuses?.Validate();
         ElementalDefense?.Validate();
         HealingStat?.Validate();

@@ -143,6 +143,14 @@ public sealed partial class ModPackageInstaller
         {
             throw new InvalidDataException($"A fixed Draw roll requires declared capability '{BattleDrawMods.FixedRollCapability}'.");
         }
+        foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == CombatFormulaResources.Contract))
+        {
+            CombatFormulaResources.Validate(file.ReadBytes());
+        }
+        foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == NativeGunbladeTriggerResources.Contract))
+        {
+            _ = NativeGunbladeTriggerResources.Validate(file.ReadBytes());
+        }
         foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == NativeActionFormulaResources.DamageStagesContract))
         {
             _ = NativeActionFormulaResources.ValidateDamageStage(file.ReadBytes(), out string? requiredCapability);

@@ -85,11 +85,19 @@ public sealed partial class BattleSession
     private static void ValidateNativeActionContract(BattleNativeAction action)
     {
         action.Formula?.TargetMissingHpPower?.Validate();
+        if (action.Extension is { } extension)
+        {
+            if (action.AttackType <= 36 || action.Formula is not null)
+            {
+                throw new InvalidDataException("A named damage extension must own a custom action record.");
+            }
+            extension.Validate();
+        }
         if (action.PresentationOnly && (action.Command != 0 || action.ActionId != 9 || action.MagicId != 0 || action.AttackType != 0 || action.Power != 0 || action.HitCount != 1 || action.Element != 0 || action.Statuses0 != 0 || action.Statuses1 != 0 || action.AttackFlags != 3 || action.DamagePresentation != 0))
         {
             throw new InvalidDataException("A presentation-only action requires the empty native control command without damage, status or effect payloads.");
         }
-        if (action.AttackType > 36 && action.Formula?.Damage != BattleActionDamageFormula.Magic)
+        if (action.AttackType > 36 && action.Extension is null && action.Formula?.Damage != BattleActionDamageFormula.Magic)
         {
             throw new NotSupportedException($"Native action {action.Command}/{action.ActionId} attack type {action.AttackType} requires its original invocation or persistent effect owner.");
         }
@@ -172,7 +180,7 @@ public sealed partial class BattleSession
         {
             return;
         }
-        if (native.AttackType > 36 && native.Formula is null)
+        if (native.AttackType > 36 && native.Extension is null && native.Formula is null)
         {
             throw new NotSupportedException($"Native attack type {native.AttackType} requires a selected action formula.");
         }
@@ -287,16 +295,16 @@ public sealed partial class BattleSession
                 {
                     MarkNativeContactFlags(0, 4);
                 }
-                int divisor = definition.Tuning.BattleMinorRevivalDivisor;
-                if (native.AttackType == 5 && native.Command is 4 or 13 && (actor.IsPlayer))
+                bool doubled = false;
+                if (native.AttackType == 5 && native.Command is 4 or 13 && actor.IsPlayer)
                 {
                     uint passiveFlags = actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? throw new NotSupportedException("Native item revival requires the equipped character-ability flags.");
                     if ((passiveFlags & 2) != 0)
                     {
-                        divisor = 4;
+                        doubled = true;
                     }
                 }
-                int revived = native.AttackType == 6 ? recipient.MaximumHp : Math.Max(1, recipient.MaximumHp / divisor);
+                int revived = RevivedHp(native, recipient.MaximumHp, doubled);
                 SetNativeContactDamage(-revived);
                 FinalizeNativeContactPresentation();
                 StoreNativeHealing(recipient, 1);
@@ -340,6 +348,7 @@ public sealed partial class BattleSession
             }
             damage = native.AttackType switch
             {
+                _ when native.Extension is { } extension => ExtensionDamage(extension, actor, recipient, preparedPower, vitality),
                 7 => percent,
                 18 => NativeKamikazeDamage(actor),
                 10 when redirectedWeaponSetup => ResolveRedirectedWeaponDamage(actor, recipient, native, vitality, power),
@@ -361,6 +370,7 @@ public sealed partial class BattleSession
                 if (damage != 0)
                 {
                     MarkNativeContactFlags(0x10, 0);
+                    SpendMitigationCharge(recipient, NativeStatusId.Protect);
                 }
                 damage = definition.NativeDamageStages?.ProtectScale?.Apply(damage) ?? (damage >> 1);
             }
@@ -404,6 +414,9 @@ public sealed partial class BattleSession
             }
             switch (native.AttackType)
             {
+                case > 36 when native.Extension is { } extension:
+                    damage = ExtensionDamage(extension, actor, recipient, preparedPower);
+                    break;
                 case 0:
                 case 12:
                 case 14:
@@ -429,7 +442,7 @@ public sealed partial class BattleSession
                         Log("Miss", actor.Id, recipient.Id, 0, $"{action.Name}: {recipient.Name} was unaffected.");
                         return;
                     }
-                    damage = native.AttackType == 32 ? (int)(-(long)NativePercentageHealingPower(actor, preparedPower) * recipient.MaximumHp / 16) : native.AttackType == 25 ? -(actor.MaximumHp - ReadNativeRecoverSourceHp(actor)) : -50 * preparedPower;
+                    damage = native.AttackType == 32 ? (int)(-(long)NativePercentageHealingPower(actor, preparedPower) * recipient.MaximumHp / 16) : native.AttackType == 25 ? -MissingHpHealing(actor, recipient, preparedPower) : -50 * preparedPower;
                     if ((native.AttackFlags & 3) == 2 && (actor.IsPlayer))
                     {
                         uint passiveFlags = actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? throw new NotSupportedException("Native item healing requires the equipped character-ability flags.");
@@ -647,8 +660,17 @@ public sealed partial class BattleSession
             : null;
     }
 
+    private int PhysicalTargetLuck(BattleCombatant target)
+    {
+        return definition.FormulaRules?.Evasion?.IgnoreTargetLuck == true ? 0 : target.Luck;
+    }
+
     private int ApplyNativeCoverScale(BattleCombatant attacker, int amount)
     {
+        if (definition.FormulaRules?.Cover is { } rule)
+        {
+            return Math.Sign(amount) * BattleExpression.Evaluate(rule.Damage, new(Amount: Math.Abs(amount)));
+        }
         BattleDamageShiftScale? scale = definition.NativeWeaponDamage?.CoveredAttackScale?.FirstOrDefault(rule => rule.Equipped.Matches(attacker))?.Scale ?? definition.NativeDamageStages?.CoverScale;
         return scale is null ? amount / 2 : Math.Sign(amount) * scale.Apply(Math.Abs(amount));
     }
@@ -746,7 +768,7 @@ public sealed partial class BattleSession
         uint targetStatus = NativeBattleStatusBits(recipient);
         bool checkMaximumHit = definition.NativeDamageStages?.MaximumHitChecksAccuracy == true;
         int draw = NativeBattleDamage.GuaranteesPhysicalHit(hit, targetStatus, checkMaximumHit) ? 0 : NextRandomByte();
-        return NativeBattleDamage.PhysicalHits(hit, actor.Luck, recipient.Evasion, recipient.Luck, NativeSavedStatusBits(actor), targetStatus, draw, checkMaximumHit);
+        return NativeBattleDamage.PhysicalHits(hit, actor.Luck, recipient.Evasion, PhysicalTargetLuck(recipient), NativeSavedStatusBits(actor), targetStatus, draw, checkMaximumHit);
     }
 
     private bool NativePhysicalCritical(BattleCombatant actor, BattleNativeAction native)
@@ -865,6 +887,7 @@ public sealed partial class BattleSession
             if ((statuses & 0x40) != 0)
             {
                 MarkNativeContactFlags(0x20, 0);
+                SpendMitigationCharge(recipient, NativeStatusId.Shell);
             }
         }
         return ApplySharedMagicTargetDefense(recipient, native, damage, statuses);

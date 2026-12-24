@@ -59,10 +59,11 @@ public sealed partial class BattleAssets : IDisposable
                 int end = name.IndexOf((byte)0);
                 return NativeTextEncoding.Create(resources.Source.Language).GetString(end < 0 ? name : name[..end]);
             }
-            BattleActionCatalog actionCatalog = BattleActionKernelReader.ReadCatalogue(kernel, resources.Source.Language, NativeActionFormulaResources.Read(resources));
+            BattleActionCatalog actionCatalog = BattleActionKernelReader.ReadCatalogue(kernel, resources.Source.Language, NativeActionFormulaResources.Read(resources), CombatFormulaResources.ReadExtensions(resources));
             ActionDefinitions = actionCatalog.Actions.Select(action => action.Ability == Memoria.FF8.Runtime.BattleAbility.GuardianForce ? action with { DisplayName = GuardianName(action.Id) } : action).ToArray();
             NativeActions = actionCatalog.NativeActions;
             NativePrimaryDamageLimit = NativeActionFormulaResources.ReadPrimaryDamageLimit(resources);
+            FormulaRules = CombatFormulaResources.ReadRules(resources);
             NativeDamageStages = NativeActionFormulaResources.ReadDamageStages(resources);
             NativeDamagePreparation = NativeDamagePreparationResources.Read(resources);
             NativeWeaponDamage = NativeActionFormulaResources.ReadWeaponDamage(resources);
@@ -95,6 +96,7 @@ public sealed partial class BattleAssets : IDisposable
     public IReadOnlyList<BattleNativeAction> NativeActions { get; }
     public IReadOnlyList<BattleNativeKernelRecord> NativeKernelRecords { get; }
     public int? NativePrimaryDamageLimit { get; }
+    public BattleFormulaRules? FormulaRules { get; }
     public NativeBattleDamageStages? NativeDamageStages { get; }
     public NativeBattleDamagePreparation? NativeDamagePreparation { get; }
     public NativeBattleWeaponDamageRules? NativeWeaponDamage { get; }

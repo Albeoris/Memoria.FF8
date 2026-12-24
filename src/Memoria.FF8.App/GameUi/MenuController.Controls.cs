@@ -19,14 +19,17 @@ public sealed partial class MenuController
     private ControlAction _controlsAction = ControlAction.Confirm;
     private bool _developerControls;
     private int _controlsGroup;
+    private const int DuelControlsGroup = 4;
+    private ControlAction? _duelSwapFrom;
     private bool _pendingBindingsReset;
-    private static readonly string[] ControlsGroups = ["Navigation", "Interaction", "Camera and battle", "Shortcuts"];
+    internal static int ControlsGroupCount => ControlsGroupActions.Length;
     private static readonly ControlAction[][] ControlsGroupActions =
     [
         [ControlAction.MoveUp, ControlAction.MoveDown, ControlAction.MoveLeft, ControlAction.MoveRight, ControlAction.UiTab, ControlAction.UiPageUp, ControlAction.UiPageDown, ControlAction.GuardianSwitchColumn],
         [ControlAction.Confirm, ControlAction.Cancel, ControlAction.Menu, ControlAction.Card, ControlAction.Select, ControlAction.Pause, ControlAction.HoldFieldButtons],
         [ControlAction.CameraLeft, ControlAction.CameraRight, ControlAction.RotateLeft, ControlAction.RotateRight, ControlAction.CameraUp, ControlAction.CameraDown, ControlAction.CameraCenter, ControlAction.BattleAdvanceTurn],
-        [ControlAction.SpeedToggle, ControlAction.QuickSave, ControlAction.QuickLoad, ControlAction.SaveMenu, ControlAction.LoadMenu, ControlAction.BattleInstantVictory, ControlAction.BattleInstantDefeat]
+        [ControlAction.SpeedToggle, ControlAction.QuickSave, ControlAction.QuickLoad, ControlAction.SaveMenu, ControlAction.LoadMenu, ControlAction.BattleInstantVictory, ControlAction.BattleInstantDefeat],
+        [.. ControlsProfile.DuelButtons]
     ];
     private readonly Dictionary<int, string> _controlsGroupSelection = [];
     private string ControlsOwnerName => _developerControls ? SystemText("controls.owner.developer", "Debug shortcuts") : SystemText("controls.owner.player", "Player bindings");
@@ -102,6 +105,7 @@ public sealed partial class MenuController
         }
         if (screenId is "config-keyboard" or "config-controller" or "debug-shortcuts")
         {
+            _duelSwapFrom = null;
             _developerControls = screenId == "debug-shortcuts";
             if (!_developerControls)
             {
@@ -112,14 +116,20 @@ public sealed partial class MenuController
 
     private void RememberControlsSelection()
     {
-        if (IsControlsBindingList && !_developerControls && SelectedEntry?.Action is { Kind: "controls-select" } action)
+        if (IsControlsBindingList && !_developerControls && SelectedEntry is { Action.Kind: "controls-select" or "controls-duel" } selected)
         {
-            _controlsGroupSelection[_controlsGroup] = action.SubjectId;
+            _controlsGroupSelection[_controlsGroup] = selected.Id;
         }
     }
 
     private void PrepareControlsSelection(string screenId, string entryId)
     {
+        if (screenId is "config-keyboard" or "config-controller" && entryId.StartsWith("duel-", StringComparison.Ordinal))
+        {
+            _controlsGroup = DuelControlsGroup;
+            _controlsGroupSelection[_controlsGroup] = entryId;
+            return;
+        }
         if (screenId is "config-keyboard" or "config-controller" && Enum.TryParse(entryId, out ControlAction action) && !ControlsProfile.IsDeveloperAction(action))
         {
             int group = Array.FindIndex(ControlsGroupActions, values => values.Contains(action));
@@ -137,6 +147,7 @@ public sealed partial class MenuController
         1 => SystemText("controls.group.interaction", "Interaction"),
         2 => SystemText("controls.group.camera-battle", "Camera and battle"),
         3 => SystemText("controls.group.shortcuts", "Shortcuts"),
+        DuelControlsGroup => SystemText("controls.group.duel", "Duel"),
         _ => throw new ArgumentOutOfRangeException(nameof(group))
     };
 
@@ -250,7 +261,25 @@ public sealed partial class MenuController
         List<MenuEntry> result = [new("device", FormatSystemText("ui.controlsentries.entry.label.device", "Device: {0}", ControlsDeviceName), SystemText("ui.controlsentries.entry.help.switch.keyboard.controller.while.retaining.the.selected.group", "Switch keyboard/controller while retaining the selected group and action."), Action: new("controls-switch-device"))];
         if (!_developerControls)
         {
-            result.Add(new("group", FormatSystemText("ui.controlsentries.entry.label.group", "Group: {0}", ControlsGroupLabel(_controlsGroup)), SystemText("ui.controlsentries.entry.help.choose.navigation.interaction.camera.and.battle.or.shortcuts", "Choose Navigation, Interaction, Camera and battle, or Shortcuts."), Action: new("controls-group")));
+            result.Add(new("group", FormatSystemText("ui.controlsentries.entry.label.group", "Group: {0}", ControlsGroupLabel(_controlsGroup)), SystemText("ui.controlsentries.entry.help.choose.navigation.interaction.camera.and.battle.or.shortcuts", "Choose a binding group, including Duel."), Action: new("controls-group")));
+        }
+        if (!_developerControls && _controlsGroup == DuelControlsGroup)
+        {
+            string hint = _duelSwapFrom is ControlAction first
+                ? FormatSystemText("controls.duel.swap", "Choose another row to swap with {0}. Choose the same row to cancel.", ControlsLabel(first))
+                : SystemText("controls.duel.help", "Duel follows your normal bindings. Select two rows to swap their actions for Duel on this device.");
+            foreach (ControlAction button in actions)
+            {
+                ControlAction source = CurrentControls.DuelSource(button, device);
+                string label = ControlsLabel(button);
+                if (button != source)
+                {
+                    label += " → " + ControlsLabel(source);
+                }
+                result.Add(new("duel-" + button, label, hint, Action: new("controls-duel", button.ToString()), Enabled: CanWriteControls));
+            }
+            result.Add(new("duel-reset", SystemText("controls.duel.reset", "Reset Duel bindings"), SystemText("controls.duel.reset.help", "Use the normal bindings for all Duel buttons on this device."), Action: new("controls-duel-reset"), Enabled: CanWriteControls));
+            return result;
         }
         result.AddRange(actions.Select(action => new MenuEntry(action.ToString(), ControlsLabel(action), FormatSystemText("ui.controlsentries.entry.help.global", "Global {0}: {1}", ControlsOwnerName, BindingText(action, device)), destination, new("controls-select", action.ToString(), Value: device.ToString()))));
         result.Add(new("reset", _developerControls ? SystemText("ui.controlsentries.entry.label.restore.debug.shortcuts", "Restore debug shortcuts...") : SystemText("ui.controlsentries.entry.label.restore.player.bindings", "Restore player bindings..."), SystemText("ui.controlsentries.entry.help.restore.this.owner.s.bindings.for.the.selected", "Restore this owner's bindings for the selected device only."), "config-controls-reset", new("controls-device", device.ToString())));
@@ -307,9 +336,10 @@ public sealed partial class MenuController
         return bindings.Length == 0 ? SystemText("ui.controlsbindingtext.details.unbound", "Unbound") : string.Join(" / ", bindings);
     }
 
-    private string CurrentBindingText(ControlAction action)
+    private string CurrentBindingText(ControlAction action) => CurrentBindingText(action, CurrentControlDevice);
+
+    private string CurrentBindingText(ControlAction action, ControlDevice device)
     {
-        ControlDevice device = CurrentControlDevice;
         IReadOnlyList<InputChord> bindings = CurrentControls.GetBindings(action, device);
         if (bindings.Count == 0)
         {
@@ -349,7 +379,28 @@ public sealed partial class MenuController
         }
         switch (action.Kind)
         {
+            case "controls-duel":
+                ControlAction button = Enum.Parse<ControlAction>(action.SubjectId);
+                if (_duelSwapFrom is ControlAction first)
+                {
+                    _duelSwapFrom = null;
+                    if (first != button)
+                    {
+                        WriteControls(() => CurrentControls.SwapDuelButtons(_controlsDevice, first, button));
+                    }
+                }
+                else
+                {
+                    _duelSwapFrom = button;
+                }
+                _view = null;
+                return true;
+            case "controls-duel-reset":
+                _duelSwapFrom = null;
+                WriteControls(() => CurrentControls.ResetDuelButtons(_controlsDevice));
+                return true;
             case "controls-switch-device":
+                _duelSwapFrom = null;
                 string? selectedAction = SelectedEntry?.Id;
                 _controlsDevice = _controlsDevice == ControlDevice.Keyboard ? ControlDevice.Controller : ControlDevice.Keyboard;
                 if (!_developerControls)
@@ -363,7 +414,8 @@ public sealed partial class MenuController
                 _view = null;
                 return true;
             case "controls-group":
-                _controlsGroup = (_controlsGroup + 1) % ControlsGroups.Length;
+                _duelSwapFrom = null;
+                _controlsGroup = (_controlsGroup + 1) % ControlsGroupCount;
                 _selections[ScreenId] = 1;
                 RememberSettingsEntry(1);
                 _view = null;
@@ -482,7 +534,8 @@ public sealed partial class MenuController
     {
         if (SelectedEntry?.Id == "group" && IsControlsBindingList)
         {
-            _controlsGroup = (_controlsGroup + direction + ControlsGroups.Length) % ControlsGroups.Length;
+            _duelSwapFrom = null;
+            _controlsGroup = (_controlsGroup + direction + ControlsGroupCount) % ControlsGroupCount;
             _selections[ScreenId] = 1;
             _view = null;
             return true;

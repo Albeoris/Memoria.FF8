@@ -101,6 +101,12 @@ public sealed partial class MenuController
         {
             return BuildSettingsActionRow(entry, index, labelColor: new UiColor(139, 226, 151));
         }
+        if (IsControlsBindingList && entry.Action is { Kind: "controls-duel" } duel)
+        {
+            ControlAction button = Enum.Parse<ControlAction>(duel.SubjectId);
+            ControlAction source = CurrentControls.DuelSource(button, _controlsDevice);
+            return BuildSettingsActionRow(entry, index, ControlsBindingText(source, _controlsDevice), labelColor: button == _duelSwapFrom ? new UiColor(255, 255, 123) : null);
+        }
         if (IsControlsBindingList && entry.Action is { Kind: "controls-select" } binding && Enum.TryParse(entry.Id, out ControlAction action))
         {
             return BuildSettingsActionRow(entry, index, ControlsBindingText(action, _controlsDevice) + " ›", () => OpenBindingOptions(binding));
@@ -150,7 +156,7 @@ public sealed partial class MenuController
         {
             Id = "group",
             Text = SystemText("settings.controls.group", "Binding group"),
-            Items = Enumerable.Range(0, ControlsGroups.Length).Select(ControlsGroupLabel).ToArray(),
+            Items = Enumerable.Range(0, ControlsGroupCount).Select(ControlsGroupLabel).ToArray(),
             SelectedIndex = _controlsGroup,
             ContentMeasured = true,
             FontSize = 17 * TextScale,
@@ -158,6 +164,7 @@ public sealed partial class MenuController
             FocusChanged = focused => SelectConfigRow(focused, 1),
             SelectionChanged = group =>
             {
+                _duelSwapFrom = null;
                 _controlsGroup = group;
                 _selections[ScreenId] = 1;
                 RememberSettingsEntry(1);

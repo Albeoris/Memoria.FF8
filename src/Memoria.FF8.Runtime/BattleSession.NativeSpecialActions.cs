@@ -128,7 +128,7 @@ public sealed partial class BattleSession
                 }
                 BattleNativeDevourEffect effect = definition.NativeDevourEffects[effectIndex];
                 ValidateNativeDevourGrowth(actor, effect);
-                QueueNativeSpecialText(actor, recipient, effect.Description ?? "");
+                QueueNativeSpecialText(actor, recipient, (effect.Description ?? "") + LearnDevourSpell(actor, recipient));
                 MarkNativeContactFlags(1, 0);
                 CommitNativeSpecialContact(actor, recipient, "Devour", devour.DevourOutcome ?? throw new InvalidDataException("Devour lacks its original outcome BYTE."), true);
                 if (enemyRule is { RewardItem: > 0, RewardQuantity: > 0 } && nativeRewardItems.Count < 24)

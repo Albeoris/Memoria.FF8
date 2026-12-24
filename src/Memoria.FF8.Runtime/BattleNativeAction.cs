@@ -46,6 +46,8 @@ public sealed record BattleNativeAction(byte Command, ushort ActionId, int Kerne
     public byte? CrisisLevel { get; init; }
     public int? CharacterId { get; init; }
     public int? SupplementalKernelIndex { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BattleDamageExtension? Extension { get; init; }
     public BattleActionFormula? Formula { get; init; }
     public required ushort MagicId { get; init; }
     public required byte AttackType { get; init; }
@@ -66,8 +68,8 @@ public sealed record BattleNativeAction(byte Command, ushort ActionId, int Kerne
     public required ImmutableArray<byte> RawRecord { get; init; }
     public required ImmutableArray<byte> SupplementalRecord { get; init; }
 
-    internal bool UsesPhysicalDamageFormula => AttackType is 1 or 7 or 9 or 10 or 18 or 34 or 36;
-    internal bool UsesMagicDamageFormula => AttackType is 2 or 8 or 11 or 15 or 20 or 22 or 26 or 33 || Formula?.Damage == BattleActionDamageFormula.Magic;
+    internal bool UsesPhysicalDamageFormula => Extension?.Kind == BattleExtensionKind.Physical || AttackType is 1 or 7 or 9 or 10 or 18 or 34 or 36;
+    internal bool UsesMagicDamageFormula => Extension?.Kind == BattleExtensionKind.Magic || AttackType is 2 or 8 or 11 or 15 or 20 or 22 or 26 or 33 || Formula?.Damage == BattleActionDamageFormula.Magic;
     internal bool UsesFixedDamageFormula => AttackType is 27 or 28 or 29 or 35;
     internal bool UsesPercentageDamageFormula => AttackType is 7 or 8 or 20;
     internal bool IgnoresImmunity => (Statuses1 & 0x4000000) != 0;

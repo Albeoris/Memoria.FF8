@@ -23,6 +23,11 @@ public sealed partial class BattleHudController
 
     internal string ChoiceValue(BattleActionDefinition action)
     {
+        if (LimitLevelChoice(action) is { } choice)
+        {
+            int remaining = action.Id == SelectedAction?.Id ? choice.Owned - choice.Level : choice.Owned;
+            return $"{FormatBattleText(choice.ItemName)} ×{remaining}";
+        }
         if (SelectedCommand == BattleAbility.GuardianForce)
         {
             return session.GuardianForces.FirstOrDefault(gf => gf.Id == action.Id)?.HitPoints.ToString() ?? "";

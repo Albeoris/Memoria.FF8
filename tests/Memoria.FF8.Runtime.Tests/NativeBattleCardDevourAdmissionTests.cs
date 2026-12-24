@@ -315,6 +315,134 @@ public sealed class NativeBattleCardDevourAdmissionTests
         Assert.Equal(target.CurrentHp == 0 && enemyFlags == 0 ? 8 : 0, contact.Flags2 & 8);
     }
 
+    [Theory]
+    [InlineData(true, false, 1)]
+    [InlineData(false, false, 1)]
+    [InlineData(true, true, 0)]
+    public void DevourTeachesOnSuccessfulContactThroughEitherCommandRoute(bool limit, bool immune, int expected)
+    {
+        BattleSession battle = Create(19, special: new(4, 4, immune ? [255, 255, 255] : [1, 1, 1], 10), keepOtherEnemy: true, devourRules: TeachingRules(), spells: 0);
+        battle = RestoreHosted(battle.CaptureForContinuation() with { NativeLimits = [new("party-0", 4)] });
+        Assert.False(battle.GetNativeLimitBranches("party-0")[0].Available);
+        if (limit)
+        {
+            battle.QueueAction("party-0", "enemy", BattleAbility.LimitBreak, 7 << 16 | 9);
+        }
+        else
+        {
+            battle.QueueNativePlayerCommand("party-0", "enemy", 7, 9);
+        }
+        Complete(battle);
+        NativeBlueMagicLearning? learning = battle.NativeScriptState.BlueMagicLearning;
+        Assert.Equal(expected, learning?.After ?? 0);
+        BattleSession resumed = RestoreHosted(battle.CaptureForContinuation() with { NativeLimits = [new("party-0", 4)] });
+        Assert.Equal(learning, resumed.NativeScriptState.BlueMagicLearning);
+        NativeBattleScriptState state = JsonSerializer.Deserialize<NativeBattleScriptState>(JsonSerializer.Serialize(resumed.NativeScriptState))!;
+        state.Validate();
+        Assert.Equal(learning, state.BlueMagicLearning);
+        Assert.Equal(!immune, resumed.GetNativeLimitBranches("party-0")[0].Available);
+        Assert.Equal(expected, resumed.GetNativePlayerActionChoices("party-0", true).Count);
+        if (!immune)
+        {
+            Assert.Equal(0, learning!.Before);
+            Assert.Equal("Spell", Assert.Single(resumed.GetNativePlayerActionChoices("party-0", true)).Name);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void AlternateCommandCanRequireAnEmptySpellListAndUnmappedSpellsRetainCrisis(int learned)
+    {
+        NativeDevourRules rules = TeachingRules() with
+        {
+            LimitMenu = new(3, [new(29, "unlearned"), new(15, "learned")]),
+            Levels = null
+        };
+        BattleSession battle = Create(17, keepOtherEnemy: true, devourRules: rules, spells: (ushort)learned);
+        battle = RestoreHosted(battle.CaptureForContinuation() with { NativeLimits = [new("party-0", 4)] });
+        IReadOnlyList<BattleActionDefinition> choices = battle.GetNativeLimitBranches("party-0");
+        Assert.Equal(learned == 0, choices[0].Available);
+        Assert.Equal(learned == 1, choices[1].Available);
+        if (learned != 0)
+        {
+            Assert.Throws<InvalidOperationException>(() => battle.QueueAction("party-0", "enemy", BattleAbility.LimitBreak, choices[0].Id));
+            BattleActionDefinition spell = Assert.Single(battle.GetNativePlayerActionChoices("party-0", true));
+            Assert.Equal((byte)4, spell.NativeAction!.CrisisLevel);
+            Assert.Null(battle.GetLimitLevelChoice("party-0", spell.NativeAction, 1));
+            return;
+        }
+        battle.QueueAction("party-0", "enemy", BattleAbility.LimitBreak, choices[0].Id);
+        Assert.Equal(29, Assert.Single(battle.QueuedActions).NativeAction!.Command);
+        Complete(battle);
+        Assert.Null(battle.NativeScriptState.BlueMagicLearning);
+    }
+
+    [Theory]
+    [InlineData(0, 3, 0)]
+    [InlineData(3, 3, 3)]
+    [InlineData(3, 1, 1)]
+    [InlineData(3, 0, 0)]
+    public void SelectedSpellRowSurvivesQueueAndSpendsOnlyWhenCast(int requested, int inventory, int spent)
+    {
+        BattleSession battle = Create(19, keepOtherEnemy: true, devourRules: TeachingRules(), spells: 1);
+        battle = RestoreHosted(battle.CaptureForContinuation() with { NativeLimits = [new("party-0", 4)] });
+        BattleInput input = new(BattleInputKind.Action, ActorId: "party-0", TargetId: "enemy-active", Ability: BattleAbility.LimitBreak, ActionId: 15 << 16) { LimitLevel = (byte)requested };
+        battle.QueueAction(input);
+        BattleNativeAction queued = Assert.Single(battle.QueuedActions).NativeAction!;
+        Assert.Equal((byte)(requested + 1), queued.CrisisLevel);
+        Assert.Equal(10 + requested, queued.Power);
+        Assert.Equal(requested == 3 ? 8u : 0u, queued.Statuses1);
+        Assert.Equal(3, Assert.Single(battle.Items).Count);
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
+        NativeItemStock[] stock = snapshot.NativeItemInventory!.ToArray();
+        stock[0] = new(109, (byte)inventory);
+        battle = RestoreHosted(snapshot with { NativeItemInventory = stock, Items = inventory == 0 ? [] : [new(109, inventory)] });
+        Complete(battle);
+        Assert.Equal(inventory - spent, battle.Items.Sum(item => item.Count));
+        BattleCombatant target = battle.Combatants.Single(actor => actor.Id == "enemy-active");
+        Assert.True(target.CurrentHp < 1000);
+        Assert.Equal(spent == 3 ? 8u : 0u, target.NativeStatus1 & 8u);
+        BattleSession resumed = RestoreHosted(battle.CaptureForContinuation());
+        StepHosted(resumed);
+        Assert.Equal(inventory - spent, resumed.Items.Sum(item => item.Count));
+    }
+
+    [Fact]
+    public void LearnedSpellJoinsSlotsProgressAtTheSingleResultCommit()
+    {
+        NativeCharacterVitals vitals = MagicSystemFixture.Create();
+        NativeEconomy economy = new()
+        {
+            Version = 1,
+            Rule = NativeEconomy.InitializationRule,
+            InitOutSha256 = vitals.InitOutSha256,
+            Items = Enumerable.Repeat(new NativeItemStock(0, 0), NativeEconomy.ItemSlotCount).ToArray(),
+            Gil = 0,
+            PastGil = 0,
+            EventBankGil72 = 0,
+            EventBankPastGil76 = 0
+        };
+        BattleEncounterOccurrence encounter = new("learn", 1, new string('A', 64), SceneKind.Field, 74, 0, new string('B', 64), null);
+        NativeLimitProgress limits = new(vitals.InitOutSha256, 1, 0, 0, 0, [0, 0, 0, 0, 0, 0, 0, 0]) { SpecialMagicFlags = 0 };
+        GameSession game = new(new GameState { Scene = SceneKind.Field, FieldId = 74, CharacterVitals = vitals, Economy = economy, PendingBattleEncounter = encounter, LimitProgress = limits });
+        Assert.Throws<InvalidDataException>(() => game.CommitBattleResult(encounter, vitals, economy, null, blueMagicLearning: new(0, 2)));
+        Assert.Equal(1, game.State.LimitProgress!.BlueMagicFlags);
+        game.CommitBattleResult(encounter, vitals, economy, null, limitSpecialFlagsBefore: 0, limitSpecialFlagsAfter: 2, limitSpecialSetMask: 2, blueMagicLearning: new(1, 3));
+        Assert.Equal(3, game.State.LimitProgress!.BlueMagicFlags);
+        Assert.Equal((byte)2, game.State.LimitProgress.SpecialMagicFlags);
+    }
+
+    private static NativeDevourRules TeachingRules()
+    {
+        return new(new(100, 100, 114, 0, 100, 100), ImmutableSortedDictionary<int, NativeDevourEnemyRule>.Empty, ImmutableSortedDictionary<int, byte>.Empty, null)
+        {
+            LimitMenu = new(3, [new(15, "learned"), new(7)]),
+            Teaching = new(3, ImmutableSortedDictionary<int, byte>.Empty.Add(22, 0), "Learned {spell}", []),
+            Levels = new(3, 3, ImmutableSortedDictionary<int, byte>.Empty.Add(0, 109), ImmutableSortedDictionary<int, NativeLimitLevelColor>.Empty, null)
+        };
+    }
+
     private static void Use(BattleSession battle, byte type)
     {
         int before = battle.Presentation!.NativeActionPackets.ActionCount;
@@ -336,7 +464,7 @@ public sealed class NativeBattleCardDevourAdmissionTests
     }
 
 
-    private static BattleSession Create(byte type, int actorHp = 1000, int targetHp = 1, NativeCardInventory? cards = null, BattleNativeEnemySpecial? special = null, ushort saved = 0, uint enemyFlags = 0, BattleStatusTimingPolicy? statusTimingPolicy = null, uint enemyBattleStatuses = 0, bool keepOtherEnemy = false, bool sharedGunblade = false, NativeDevourRules? devourRules = null)
+    private static BattleSession Create(byte type, int actorHp = 1000, int targetHp = 1, NativeCardInventory? cards = null, BattleNativeEnemySpecial? special = null, ushort saved = 0, uint enemyFlags = 0, BattleStatusTimingPolicy? statusTimingPolicy = null, uint enemyBattleStatuses = 0, bool keepOtherEnemy = false, bool sharedGunblade = false, NativeDevourRules? devourRules = null, ushort? spells = null)
     {
         byte command = type == 17 ? (byte)29 : (byte)7;
         ushort id = type == 17 ? (ushort)10 : (ushort)9;
@@ -356,15 +484,30 @@ public sealed class NativeBattleCardDevourAdmissionTests
         ];
         if ((saved & 4) != 0 || keepOtherEnemy)
         {
-            combatants = [.. combatants, new() { Id = "enemy-active", Name = "Active enemy", ModelId = 22, MaximumHp = 1000, CurrentHp = 1000, Speed = 1, NativeAi = ai }];
+            combatants = [.. combatants, new() { Id = "enemy-active", Name = "Active enemy", ModelId = 22, MaximumHp = 1000, CurrentHp = 1000, Speed = 1, NativeAi = ai, NativeStatusResistances = new byte[40] }];
+        }
+        BattleNativeAction[] nativeActions = [action];
+        if (spells.HasValue)
+        {
+            combatants[0] = combatants[0] with { ModelId = 3, Magic = 50, NativeLimit = new(3, 15, 0, 1, new byte[32].ToImmutableArray()) };
+            nativeActions = [action with { DispatchCommand = command, Name = command == 7 ? "Devour" : "Card" }, .. Enumerable.Range(1, 4).Select(row => action with
+            {
+                Command = 15, ActionId = 0, DispatchCommand = 15, KernelSection = 19, KernelIndex = 0, CharacterId = 3,
+                CrisisLevel = (byte)row, Name = "Spell", MagicId = 71, AttackType = 2, AttackFlags = 0x29, Power = (byte)(9 + row),
+                Hit = 255, StatusAttack = 200, Statuses1 = row == 4 ? 8u : 0u, SupplementalKernelIndex = row - 1, SupplementalRecord = [1]
+            })];
         }
         BattleSession battle = CreateHosted(new()
         {
             StatusTimingPolicy = statusTimingPolicy,
+            LimitProgress = spells.HasValue ? new(new string('A', 64), spells.Value, 0, 0, 0, [0, 0, 0, 0, 0, 0, 0, 0]) : null,
+            NativeLimitsDisabled = false,
+            NativeStatusRules = spells.HasValue ? new(0, Enumerable.Repeat((byte)30, 14).ToImmutableArray()) : null,
+            Items = spells.HasValue ? [new(109, 3)] : [],
             NativeDamageStages = sharedGunblade ? new(null, null, null, null) { GunbladeSharedPhysical = new(4, 410) } : null,
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
-            NativeActions = [action],
-            ActionDefinitions = [new(BattleAbility.NativeCommand, command << 16 | id, "Special", BattleActionEffect.Native, 0, false) { NativeAction = action }],
+            NativeActions = nativeActions,
+            ActionDefinitions = [new(BattleAbility.NativeCommand, command << 16 | id, "Special", BattleActionEffect.Native, 0, false) { NativeAction = nativeActions[0] }],
             NativeCards = cards ?? NativeCardInventory.CreateNewGame(),
             DevourRules = devourRules,
             NativeMessageSpeed = 1,

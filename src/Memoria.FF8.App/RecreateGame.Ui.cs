@@ -699,14 +699,16 @@ internal sealed partial class RecreateGame
             fieldSeconds = 0;
             return;
         }
-        if (action.Kind == "item-sort" && session.State.Scene is SceneKind.Field or SceneKind.WorldMap)
+        if (action.Kind is "item-sort" or BattleItemArrangementMenu.Exchange && session.State.Scene is SceneKind.Field or SceneKind.WorldMap)
         {
             if (session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Item) == true)
             {
                 throw new InvalidOperationException(NativeFieldMenuSeals.BlockedMessage);
             }
             NativeEconomy economy = session.State.Economy ?? throw new NotSupportedException("Item sorting requires the saved inventory.");
-            session.SetEconomy(economy.SortItems());
+            session.SetEconomy(action.Kind == BattleItemArrangementMenu.Exchange
+                ? BattleItemArrangementMenu.Apply(economy, resourceHost?.GameplayPolicy.MenuRules ?? NativeMenuRules.Original, liveMenuCatalog!.ExtendedBattleItems, action)
+                : economy.SortItems());
             if (session.State.Scene == SceneKind.Field)
             {
                 session.SetEventState(events!.Capture());

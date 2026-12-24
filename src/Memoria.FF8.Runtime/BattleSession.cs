@@ -1436,6 +1436,7 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("The selected primary damage limit must be between 1 and 65535.");
         }
+        source.FormulaRules?.Validate();
         source.NativeDamageStages?.Validate();
         source.NativeWeaponDamage?.Validate();
         if (source.NativeCommandVariants is { } variants)
@@ -1795,8 +1796,8 @@ public sealed partial class BattleSession
         bool expandedRenzokuken = renzokuken is not null && nativeQueuedCommand == 5 && actor.IsPlayer && !target.IsPlayer;
         bool expandedDuel = actor is { IsPlayer: true, NativeLimit.Command: 11 } && !target.IsPlayer &&
             (duel is not null && nativeAction is null && nativeQueuedCommand == 11 || IsDuelCallback(limitCallback) && IsExpandedDuelMove(nativeAction) && nativeQueuedCommand == nativeAction!.Command && actionId == (nativeAction.Command << 16 | nativeAction.ActionId));
-        bool expandedDevour = nativeAction is not null && IsDevourCommand(nativeAction) && OwnsDevourLimit(actor) && !target.IsPlayer;
-        if (ability == BattleAbility.LimitBreak && !expandedRenzokuken && !expandedDuel && (nativeAction is null || !SupportsPlayerLimitSelection(actorId) || !expandedShot && !expandedSlots && !expandedDevour && (!SupportsExpandedLimit(nativeAction) || actor.NativeLimit?.Command != nativeAction.Command) || nativeQueuedCommand != nativeAction.Command || actionId != (nativeAction.Command << 16 | nativeAction.ActionId) || !allowDefeatedTarget && !expandedShot && ExpandedActionTargets(actor, targetId, ability, actionId, targetRequest, nativeAction).Length == 0))
+        bool assignedLimitAction = nativeAction is not null && IsAssignedLimitAction(actor, nativeAction);
+        if (ability == BattleAbility.LimitBreak && !expandedRenzokuken && !expandedDuel && (nativeAction is null || !SupportsPlayerLimitSelection(actorId) || !expandedShot && !expandedSlots && !assignedLimitAction && (!SupportsExpandedLimit(nativeAction) || actor.NativeLimit?.Command != nativeAction.Command) || nativeQueuedCommand != nativeAction.Command || actionId != (nativeAction.Command << 16 | nativeAction.ActionId) || !allowDefeatedTarget && !expandedShot && ExpandedActionTargets(actor, targetId, ability, actionId, targetRequest, nativeAction).Length == 0))
         {
             throw new InvalidDataException("Saved expanded Limit lacks its installed command or logical recipients.");
         }

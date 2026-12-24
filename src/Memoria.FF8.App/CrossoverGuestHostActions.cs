@@ -82,6 +82,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
     private readonly CrossoverBattleRoster roster;
     private CrossoverFf8BattleKit kit;
     private readonly BattleAssets assets;
+    private readonly NativeGuardianBoostProfile? guardianBoostProfile;
     private readonly Ff7BattleSession host;
     private readonly CrossoverGunbladeHostAttack attack;
     private readonly CrossoverNativeMagicPresentation fireProgram;
@@ -103,6 +104,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         this.kit = kit;
         angelWing = saved?.AngelWingActive ?? (kit.Statuses.Battle & 0x2000000) != 0;
         this.assets = assets;
+        guardianBoostProfile = NativeGuardianBoostResources.Read(game.Resources);
         supportNames = new(() => Memoria.FF8.GameUi.LiveMenuCatalog.ReadInstalled(game));
         this.encounter = encounter;
         abilityCatalog = new((working, currentKit, limits, crisis) => CrossoverGuestAbilityCatalog.Read(assets, working, currentKit, limits, crisis, encounter.DrawPolicy.Rules, encounter.GuardianDamageLimits));

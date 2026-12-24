@@ -312,6 +312,21 @@ public sealed partial class MenuController
         Place(page, NativeMenuHeader(SystemText("ui.builditempage.nativemenuheader.item", "Item"), strip), 0);
         var body = Grid([1], [1, 1], 4);
         Place(page, body, 1);
+        if (ScreenId is "item-battle-order" or "item-battle-position")
+        {
+            UiList items = Commands(ItemListRowHeight, ItemListFontSize);
+            items.PageSize = BattleItemArrangementMenu.RowsPerPage;
+            items.FitPageRows = true;
+            items.WrapPages = true;
+            items.Images = Data.BattleItemRows.Select(item => item.Icon).ToList();
+            UiElement stock = InventoryQuantities(items, Data.BattleItemRows.Select(item => item.Name).ToList(), Data.BattleItemRows.Select(item => item.Quantity.ToString()).ToList());
+            Place(body, Panel(SystemText("ui.item.battle-order", "Battle order"), stock), 0);
+            string prompt = ScreenId == "item-battle-position"
+                ? FormatSystemText("ui.item.battle-order.move", "Move {0} to the selected position.", Data.BattleItemRows.FirstOrDefault(item => item.Id == BattleOrderSource)?.Name)
+                : SystemText("ui.item.battle-order.source", "Choose a battle item to move.");
+            Place(body, Panel(null, Label(prompt, 22, UiTextFlow.Wrap)), 0, 1);
+            return page;
+        }
         UiElement inventory;
         if (!rootPage && !targetPage)
         {

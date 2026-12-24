@@ -18,8 +18,8 @@ public sealed partial class BattleSession
         }
         // Commands that require another invocation process never enter this route.
         return action.KernelSection is 18 or 19 && action.HitCount > 0 && action.TargetFlags is byte flags && (flags & 0xB3) is 0 or 0x10 &&
-            (action.AttackType == 1 || action.HitCount == 1 && action.AttackType is 2 or 8 or 25 or 26) &&
-            ((action.Statuses1 & 0x10000) == 0 || action is { KernelSection: 19, AttackType: 2, Power: 0, HitCount: 1, Statuses0: 0, Statuses1: 0x10000 } && (flags & 0x70) == 0x50);
+            (action.AttackType == 1 || action.Extension is not null || action.HitCount == 1 && (action.AttackType is 2 or 8 or 25 or 26 || action is { KernelSection: 19, AttackType: 7 })) &&
+            ((action.Statuses1 & 0x10000) == 0 || action is { KernelSection: 19, AttackType: 1 or 2, HitCount: 1, Statuses0: 0, Statuses1: 0x10000 } && (flags & 0x70) == 0x50);
     }
 
     private BattleActionDefinition ExpandedLimitDefinition(BattleCombatant actor, BattleNativeAction native)
@@ -29,7 +29,7 @@ public sealed partial class BattleSession
             byte flags = (native.TargetFlags!.Value & 0x10) != 0 ? (byte)0x50 : (byte)0x40;
             return CreateNativePlayerActionChoice(BattleAbility.LimitBreak, native, flags, native.Name);
         }
-        if (!(IsDevourCommand(native) && OwnsDevourLimit(actor)) &&
+        if (!IsAssignedLimitAction(actor, native) &&
             (actor.NativeLimit?.Command != native.Command || !SupportsExpandedLimit(native) && !SupportsSlotsAction(native)))
         {
             throw new NotSupportedException("The expanded battle cannot execute this Limit's native invocation or contact contract.");

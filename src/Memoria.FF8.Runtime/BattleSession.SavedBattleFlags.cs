@@ -42,6 +42,14 @@ public sealed partial class BattleSession
 
     private void ValidateNativeSavedBattleFlagEffects()
     {
+        if (nativeScriptState.BlueMagicLearning is { } learning)
+        {
+            learning.Validate(definition.LimitProgress?.BlueMagicFlags);
+            if (definition.DevourRules?.Teaching is not { } teaching || (learning.After & ~learning.Before & ~teaching.Spells.Values.Aggregate(0, (mask, id) => mask | (1 << id))) != 0)
+            {
+                throw new InvalidDataException("Saved Blue Magic learning requires its installed teaching rules.");
+            }
+        }
         if (nativeScriptState.ShotFlagsBefore is byte shotBefore && definition.NativeShotAvailability?.Flags770 != shotBefore)
         {
             throw new InvalidDataException("Shot learning effects disagree with their battle-entry BYTE1CFE770 owner.");

@@ -70,7 +70,7 @@ public sealed partial class BattleSession
         return plan;
     }
 
-    private NativeContactPlanResult ExecuteNativeContactPlan(BattleCombatant actor, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native, (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[] plan, bool preliminary, NativeBattleActionProductionContext? context = null, Action<NativeMagicReflectionReceipt>? collectReflection = null)
+    private NativeContactPlanResult ExecuteNativeContactPlan(BattleCombatant actor, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native, (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[] plan, bool preliminary, NativeBattleActionProductionContext? context = null, Action<NativeMagicReflectionReceipt>? collectReflection = null, BattleModelOwner? reflector = null)
     {
         foreach (BattleCombatant recipient in combatants.Where(candidate => candidate.Slot is not null))
         {
@@ -118,7 +118,7 @@ public sealed partial class BattleSession
                         StoreNativeHealing(recipient, 1);
                         RecordNativeActionMemory(actor, recipient, command);
                         DispatchNativeActionCounter(recipient);
-                        if (definition.Tuning.ConsumeReflectOnBounce)
+                        if (definition.Tuning.ConsumeReflectOnBounce && definition.NativeDamageStages?.BarrierLimits.Reflect is null)
                         {
                             RemoveNativeStatuses(recipient, 0, 0x80, preservePermanent: false);
                         }
@@ -134,7 +134,8 @@ public sealed partial class BattleSession
                     try
                     {
                         SetEncounterContactPosition(contacts.Count);
-                        contacts.Add(ResolveInstalledNativeHitWithContact(actor, recipient, resolved, action, native, coverSource, preliminary));
+                        NativeBattleContactPacket contact = ResolveInstalledNativeHitWithContact(actor, recipient, resolved, action, native, coverSource, preliminary);
+                        contacts.Add(reflector is null ? contact : ResolveBarrierAfterReflection(reflector, contact));
                     }
                     finally
                     {

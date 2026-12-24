@@ -91,6 +91,10 @@ public sealed partial class BattleSession
         BattleCombatant[] candidates = population.Where(filter.Eligible).ToArray();
         if (allTargets == 0)
         {
+            if (candidates.Length == 0 && IsAiStatusCriterion(criterion))
+            {
+                return PickLivingAiStatusTarget(population, group);
+            }
             return PickAiTarget(candidates, filter.Side);
         }
 
@@ -102,6 +106,31 @@ public sealed partial class BattleSession
                 ? new BattlePreviousTarget.Actor(TargetActorReference(first))
                 : new NativeBattleTargetRequestAdapter.OriginalPreviousOperand(15);
         return new(new(new BattleTargetSelection.SideGroup(side), BattleTargetEligibility.SavedStatus, false, BattleTargetReplacement.None), previous);
+    }
+
+    private static bool IsAiStatusCriterion(byte criterion) => criterion <= 9 || criterion is >= 16 and <= 42 or 46 or 47;
+
+    private static bool MatchesAiTargetGroup(BattleCombatant candidate, byte group)
+    {
+        return group == 200 ? candidate.Side == BattleSide.Allies : group == 201 ? candidate.Side == BattleSide.Enemies : NativeModelId(candidate) == group;
+    }
+
+    private AiTargetSelection PickLivingAiStatusTarget(BattleCombatant[] population, byte group)
+    {
+        // Only the single-target status filter can retry. Preserve its model preference and physical slot order.
+        BattleCombatant[] living = population.Where(candidate => candidate.IsActive && (NativeSavedStatusBits(candidate) & 1) == 0)
+            .OrderBy(candidate => candidate.Slot!.Value.Position).ToArray();
+        BattleCombatant[] available = living.Where(candidate => MatchesAiTargetGroup(candidate, group)).ToArray();
+        if (available.Length == 0 && group is not (200 or 201))
+        {
+            BattleSide side = group < 16 ? BattleSide.Allies : BattleSide.Enemies;
+            available = living.Where(candidate => candidate.Side == side).ToArray();
+        }
+        if (available.Length == 0)
+        {
+            return EmptyAiTargets;
+        }
+        return SelectAiActor(available[NextRandomByte() % available.Length]);
     }
 
     private AiTargetSelection PickAiSide(BattleSide side, BattleCombatant? exclude = null)
@@ -181,7 +210,7 @@ public sealed partial class BattleSession
     {
         BattleCombatant[] range = actors.Where(candidate => (group == 200 ? candidate.Side == BattleSide.Allies : group != 201 || candidate.Side == BattleSide.Enemies) && (NativeSavedStatusBits(candidate) & 1) == 0).ToArray();
         Func<BattleCombatant, bool> matches;
-        if (criterion <= 9 || criterion is >= 16 and <= 42 or 46 or 47)
+        if (IsAiStatusCriterion(criterion))
         {
             matches = candidate => criterion < 16 ? (NativeSavedStatusBits(candidate) & (1u << criterion)) != 0 : (NativeBattleStatusBits(candidate) & (1u << (criterion - 16))) != 0;
         }
@@ -217,11 +246,7 @@ public sealed partial class BattleSession
         {
             return candidate.IsActive && (criterion == 0 || (NativeSavedStatusBits(candidate) & 1) == 0) && matches(candidate) != (comparison == 3);
         }
-        bool InGroup(BattleCombatant candidate)
-        {
-            return group == 200 ? candidate.Side == BattleSide.Allies : group == 201 ? candidate.Side == BattleSide.Enemies : NativeModelId(candidate) == group;
-        }
-        return (group == 200 ? BattleSide.Allies : group == 201 ? BattleSide.Enemies : null, candidate => InGroup(candidate) && Eligible(candidate));
+        return (group == 200 ? BattleSide.Allies : group == 201 ? BattleSide.Enemies : null, candidate => MatchesAiTargetGroup(candidate, group) && Eligible(candidate));
     }
 
     private static bool HasNativeRosterSlot(BattleCombatant actor) => actor.NativeActorIndex.HasValue;

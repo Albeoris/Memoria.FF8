@@ -8,6 +8,10 @@ public sealed record NativeBattleContactHalf(BattleModelOwner Recipient, byte Se
     public int? ExtendedDamageAmount { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte? ImmuneStatusIndex { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BrokeBarrier { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BattleModelOwner? BrokenReflector { get; init; }
     public int PresentedAmount => ExtendedDamageAmount ?? Amount6;
     public ushort ContactFlags => (ushort)(Flags2 | HitFlags << 8);
 
@@ -58,6 +62,10 @@ public sealed record NativeBattleContactPacket(NativeBattleContactHalf Primary, 
         if (Primary is null)
         {
             throw new InvalidDataException("A contact packet requires a primary recipient.");
+        }
+        if (Secondary is { BrokeBarrier: true } or { BrokenReflector: not null })
+        {
+            throw new InvalidDataException("A barrier break belongs to the primary contact.");
         }
         if (Secondary?.ImmuneStatusIndex is not null)
         {

@@ -13,6 +13,128 @@ public sealed class ExpandedHostedRenzokukenTests
     private const int CallbackBudget = 3200;
     private const int CrisisSelectionBudget = 64;
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Installed_gunblade_profile_routes_manual_edges_through_attack_and_each_limit_contact(bool managed)
+    {
+        string directory = TestResources.GameDirectory;
+        if (managed)
+        {
+            string? root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GUNBLADE_PROFILE_ROOT");
+            Assert.SkipUnless(Directory.Exists(root), "Configure the optional installed gunblade profile.");
+            string mods = Path.Combine(root!, "Mods");
+            using GameResourceHost installed = new(directory, applicationBaseDirectory: root, watch: false, modLocations: new(mods, [], mods, mods), compatibilityCatalogDirectory: Path.Combine(root, "Official"));
+            using GameAssets selected = new(directory, resources: installed.Resources, modelOverrides: installed);
+            VerifyInstalledGunbladeWindows(selected);
+            VerifyGunbladeProfile(installed, managed);
+            return;
+        }
+
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-trigger-windows-");
+        try
+        {
+            string mods = Path.Combine(temporary.FullName, "mods");
+            string package = Path.Combine(mods, "Memoria", "Triggers");
+            Directory.CreateDirectory(Path.Combine(package, "tables"));
+            File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"trigger-windows","name":"Triggers","package":"Fixtures","description":{"en":"Trigger windows."}}""");
+            File.WriteAllText(Path.Combine(package, NativeBattlePresentationRateResources.DocumentPath), """{"schemaVersion":1,"hostRate":30}""");
+            using GameAssets original = new(directory);
+            var effects = original.ReadNativeRenzokukenResources().Where(resource => resource.MagicId is 160 or 141 or 259 or 332 or 333).Select(resource => new { magicId = resource.MagicId, windows = resource.Timeline.InputThresholds.Select(_ => new { start = 23, end = 34, contactPoseFrame = 6 }) });
+            var profile = new { modelId = 0, attack = new { start = 16, end = 23 }, barLead = 6, promptLead = 2, effects };
+            File.WriteAllText(Path.Combine(package, NativeGunbladeTriggerResources.DocumentPath), System.Text.Json.JsonSerializer.Serialize(new { schemaVersion = 1, profile }));
+            using GameResourceHost resources = new(directory, applicationBaseDirectory: temporary.FullName, watch: false, modLocations: new(mods, [mods], mods, mods));
+            VerifyGunbladeProfile(resources, managed);
+        }
+        finally
+        {
+            temporary.Delete(true);
+        }
+    }
+
+    private static void VerifyInstalledGunbladeWindows(GameAssets selected)
+    {
+        NativeGunbladeTriggerProfile profile = Assert.IsType<NativeGunbladeTriggerProfile>(selected.ReadNativeBattleGraphicsRules().GunbladeTriggers);
+        var sequences = selected.ReadNativeRenzokukenResources();
+        Assert.Equal(16, sequences.Length);
+        Assert.Equal(sequences.Select(sequence => sequence.MagicId).Order(), profile.Effects.Select(effect => effect.MagicId).Order());
+        int contacts = 0;
+        foreach (BattleNativeRenzokukenResource sequence in sequences)
+        {
+            BattleNativeRenzokukenBlock block = new(sequence.ShowBar, sequence.Segments, sequence.Timeline);
+            NativeGunbladeTriggerPlan plan = Assert.IsType<NativeGunbladeTriggerPlan>(profile.Bind(profile.ModelId, sequence.MagicId, block));
+            Assert.Equal(sequence.Timeline.InputThresholds.Length, plan.Windows.Length);
+            BattleNativeRenzokukenResource timed = profile.BindContactFrames(sequence);
+            Assert.Equal(sequence.Timeline, timed.Timeline);
+            contacts += plan.Windows.Length;
+        }
+        Assert.Equal(99, contacts);
+    }
+
+    private static void VerifyGunbladeProfile(GameResourceHost resources, bool managed)
+    {
+        RunWorld(false, 4, (world, battle, process, caster, target) =>
+        {
+            Assert.Equal(30, process.HostRate);
+            battle.SetGunbladeMode(BattleGunbladeMode.Manual);
+            ushort magic = PrepareSelection(battle, caster, target, null);
+            int count = Assert.Single(battle.ReadDefinition().NativeRenzokukenResources, resource => resource.MagicId == magic).Timeline.InputThresholds.Length;
+            Queue(world, target);
+            PressAndDrain(true, count);
+            BattleCombatant enemy = battle.Combatants.First(IsAvailableEnemy);
+            caster.Atb = BattleSession.AtbMaximum;
+            world.ApplyBattleInput(new(BattleInputKind.Attack, ActorId: caster.Id, TargetId: enemy.Id));
+            PressAndDrain(false, 1);
+
+            void PressAndDrain(bool limit, int contacts)
+            {
+                List<int> pressed = [];
+                int first = battle.Events.Count;
+                for (int callback = 0; callback < CallbackBudget && !IsIdle(battle, process); callback++)
+                {
+                    try
+                    {
+                        world.ApplyBattleInput(new(BattleInputKind.Tick));
+                    }
+                    catch (InvalidDataException failure) when (process.TriggerWidget is { } trigger)
+                    {
+                        NativeBattleGraphicsModel model = process.Graphics.ActorModels.Get(trigger.Actor);
+                        throw new InvalidDataException($"Trigger {trigger.SourceMagicId} #{trigger.Input.ContactIndex} at {trigger.Input.PoseClock}+{trigger.Input.SubframeClock} with thresholds {string.Join(",", trigger.Block.Timeline.InputThresholds)}, pending {process.PendingTrigger?.ContactIndex}, pressed {string.Join(",", pressed)}, source {trigger.SourceSequence}, active {model.Sequence}/{model.SequenceFrame}, offset {model.SequenceState?.Offset46}. {failure.Message}", failure);
+                    }
+                    if (!battle.CanTriggerGunblade || process.TriggerWidget is not { } widget)
+                    {
+                        continue;
+                    }
+                    int offset = widget.Input.PoseClock + widget.Input.SubframeClock - widget.Block.Timeline.InputThresholds[widget.Input.ContactIndex];
+                    NativeGunbladeTriggerPlan plan = Assert.IsType<NativeGunbladeTriggerPlan>(widget.TriggerPlan);
+                    NativeGunbladeWindow window = plan.Windows[widget.Input.ContactIndex];
+                    if (!managed || !limit)
+                    {
+                        Assert.Equal(limit ? new NativeGunbladeWindow(23, 34) { ContactPoseFrame = 6 } : new NativeGunbladeWindow(16, 23), window);
+                    }
+                    bool accepts = offset >= window.Start && offset <= window.End;
+                    Assert.Equal(accepts, battle.GunbladeTriggerWindowOpen);
+                    if (limit)
+                    {
+                        Assert.Equal(accepts, battle.NativeRenzokukenTriggerWindowOpen);
+                        Assert.Equal(accepts, battle.NativeRenzokukenGauge?.TriggerWindowOpen ?? false);
+                    }
+                    // Each 30 Hz host tick can advance two UI polls. Aim past the default limit where possible.
+                    if (accepts && (!limit || offset >= Math.Min(28, window.End - 1)))
+                    {
+                        world.ApplyBattleInput(new(BattleInputKind.GunbladeTrigger));
+                        Assert.True(process.TriggerWidget!.PendingTrigger);
+                        Assert.False(battle.CanTriggerGunblade);
+                        pressed.Add(widget.Input.ContactIndex);
+                    }
+                }
+                Assert.True(IsIdle(battle, process));
+                Assert.Equal(Enumerable.Range(0, contacts), pressed);
+                Assert.Equal(contacts, battle.Events.Skip(first).Count(entry => entry.ActorId == Squall && entry.Kind == "GunbladeTrigger"));
+            }
+        }, resources: resources);
+    }
+
     [Fact]
     public void Installed_Renzokuken141_waits_for_its_own_visible_widget_close()
     {
@@ -853,10 +975,10 @@ public sealed class ExpandedHostedRenzokukenTests
     }
 
     private static void RunWorld(bool automatic, byte seed, Action<GameWorld, BattleSession, BattlePresentationProcess, BattleCombatant, BattleCombatant> run, byte? finisher = null,
-        ushort formation = ExpandedBattleInstalledEntry.Formation, int? targetModel = null, bool startInCrisis = true, bool indicator = true)
+        ushort formation = ExpandedBattleInstalledEntry.Formation, int? targetModel = null, bool startInCrisis = true, bool indicator = true, GameResourceHost? resources = null)
     {
         string directory = TestResources.GameDirectory;
-        using GameAssets game = new(directory);
+        using GameAssets game = new(directory, resources: resources?.Resources, modelOverrides: resources);
         using BattleAssets assets = new(directory);
         GameSession session = new(ExpandedBattleEffectMatrixTests.PrepareField(directory, game.ReadColdProcessNativeBattleMemory()) with { GlobalRandom = new(917) });
         session.SetExamTimer(session.ExamTimer!.SetRemaining(600));

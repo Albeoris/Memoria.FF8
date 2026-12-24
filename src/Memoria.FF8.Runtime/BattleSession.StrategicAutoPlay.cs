@@ -1321,7 +1321,7 @@ public sealed partial class BattleSession
                 5 or 6 => ForecastMagicHit(actor, target, native, actor.Magic, NativeMagicDamageSpirit(target, saved, statuses), statuses, 128),
                 21 => target.MaximumHp * native.Power / 16,
                 32 => target.MaximumHp * NativePercentageHealingPower(actor, native.Power) / 16,
-                25 => actor.MaximumHp - ReadNativeRecoverSourceHp(actor),
+                25 => MissingHpHealing(actor, target, native.Power),
                 _ => 0
             };
             return StrategicDamageScore(target, damage, damage >= target.CurrentHp ? 0.5 : 0);
@@ -1338,6 +1338,7 @@ public sealed partial class BattleSession
             int spirit = NativeMagicDamageSpirit(target, saved, statuses);
             int damage = native.AttackType switch
             {
+                _ when native.Extension is { } extension => ExtensionDamage(extension, actor, target, PrepareNativeFormulaOperands(actor, native).Power, previewRoll: 128),
                 7 or 8 or 20 => ReadNativePercentageDamage(actor, target, native, PrepareNativeFormulaOperands(actor, native).Power, action.Level).Damage,
                 11 or 15 => NativeBattleDamage.GuardianForce(native.AttackType == 15 ? 0 : spirit, native.Power, action.Level, native.LevelModifier ?? 0, native.PowerModifier ?? 0, action.DamagePercent, 128, varianceRadius: definition.NativeDamageStages?.DamageVarianceRadius),
                 26 when target.Level % Math.Max(1, (int)(native.Hit ?? 255)) == 0 => ForecastMagicHit(actor, target, native, actor.Magic, spirit, statuses, 128),

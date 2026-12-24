@@ -39,9 +39,15 @@ public sealed record BattleInput(BattleInputKind Kind, int Frames = 1, string? A
     public System.Collections.Immutable.ImmutableArray<string> MagicTargets { get; init; } = [];
     public BattleScanButton? ScanButton { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public byte? LimitLevel { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public BattleMultiItemSelection? MultiItem { get; init; }
     public void Validate()
     {
+        if (LimitLevel is byte level && (level > 3 || Kind != BattleInputKind.Action || Ability != BattleAbility.LimitBreak || (ActionId >> 16) != 15))
+        {
+            throw new InvalidDataException("A selectable spell level requires a Blue Magic Limit action and a level from zero to three.");
+        }
         if (DrawCast && (Kind != BattleInputKind.Action || Ability != BattleAbility.Draw))
         {
             throw new InvalidDataException("Draw Cast belongs only to an explicit Draw action input.");

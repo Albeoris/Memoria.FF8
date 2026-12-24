@@ -93,6 +93,13 @@ internal static class CompatibilityPackages
         NativeEffectPresentationPolicies.InnateStatusMissFeedbackCapability,
         NativeActionFormulaResources.TargetMissingHpPowerCapability,
         NativeActionFormulaResources.DamageVarianceCapability,
+        NativeActionFormulaResources.BarrierChargesCapability,
+        NativeMenuRuleMods.ExtendedBattleItemArrangementCapability,
+        CombatFormulaResources.Contract,
+        NativeGunbladeTriggerResources.Contract,
+        "native-duel-chords-v1",
+        "native-duel-button-bindings-v1",
+        "native-guardian-boost-warning-v1",
         BattleDrawMods.FixedRollCapability,
         BattleStatusTimingMods.ClassicWaitConfigCapability,
         BattleStatusTimingMods.EnemyStatusProtectionCapability,
@@ -311,6 +318,7 @@ internal static class CompatibilityPackages
         HashSet<string> available = files.Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
         HashSet<string> sections = release.Sections.Select(section => section.Id).ToHashSet(StringComparer.Ordinal);
         HashSet<string> featureIds = new(StringComparer.Ordinal);
+        HashSet<(string Profile, string Feature)> featureOwners = [];
         HashSet<string> usedPaths = new(StringComparer.Ordinal) { ManifestName, NativeModDescriptor.FileName };
         HashSet<string> claimedLibraries = new(StringComparer.Ordinal);
         HashSet<(string Profile, string Path)> libraryOwners = [];
@@ -318,7 +326,7 @@ internal static class CompatibilityPackages
         Dictionary<string, string> mountContracts = new(StringComparer.Ordinal);
         foreach (CompatibilityFeature feature in features)
         {
-            if (feature is null || !NativeModDescriptor.IsId(feature.Id) || !featureIds.Add(feature.Id)
+            if (feature is null || !NativeModDescriptor.IsId(feature.Id) || (feature.Profiles ?? profileIds).Any(id => !featureOwners.Add((id, feature.Id)))
                 || feature.Profiles is { } profiles && (profiles.Count is 0 or > 16 || profiles.Distinct(StringComparer.Ordinal).Count() != profiles.Count
                     || profiles.Any(id => release.ProfileAdmission?.SourceProfiles?.Any(profile => profile.Id == id) != true))
                 || feature.RequiresAll is null || feature.RequiresAll.Count == 0 && release.ProfileAdmission is null || feature.RequiresAll.Any(section => !sections.Contains(section))
@@ -344,6 +352,7 @@ internal static class CompatibilityPackages
             {
                 throw new InvalidDataException("A compatibility feature has invalid sections, selected resources or native payloads.");
             }
+            featureIds.Add(feature.Id);
             ReadTranslations(feature.Name, "name");
             claimedLibraries.UnionWith(feature.SourceLibraries ?? []);
             ReadTranslations(feature.Description, "description");

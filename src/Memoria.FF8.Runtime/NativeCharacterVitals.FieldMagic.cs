@@ -74,6 +74,10 @@ public sealed partial record NativeCharacterVitals
                     return this;
                 }
                 hp = type == 5 ? maximum / Definitions.FieldMagicRevivalDivisor : maximum;
+                if (type == 5 && Definitions.Revival?.Magic == true)
+                {
+                    hp = RevivalParameters.Restore(maximum, spell[15], Definitions.FieldMagicRevivalDivisor);
+                }
                 status = FieldMagicStatus(hp, maximum, status);
                 break;
             default:

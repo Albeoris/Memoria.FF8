@@ -108,7 +108,10 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
             return (economy, progress, false);
         }
         byte cost = requiredStock ?? 1;
-        ArgumentOutOfRangeException.ThrowIfZero(cost);
+        if (cost == 0)
+        {
+            return (economy, progress, false);
+        }
         if (slot < 0 || economy.Items[slot].Count < cost)
         {
             throw new InvalidOperationException("The selected Blue Magic item stack has fewer copies than the learning requirement.");
@@ -266,6 +269,11 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
                 return (vitals, economy, false);
             }
             hp = Type == 1 ? maximum / vitals.Definitions.FieldItemRevivalDivisor : maximum;
+            if (Type == 1 && vitals.Definitions.Revival?.Items == true)
+            {
+                byte percent = vitals.Definitions.RevivalItems?.GetValueOrDefault(itemId, Power) ?? Power;
+                hp = RevivalParameters.Restore(maximum, percent, vitals.Definitions.FieldItemRevivalDivisor);
+            }
             status = RecomputeStatus(hp, maximum, status);
         }
         if (hp == target.HitPoints.Minimum && status == target.Status)
@@ -310,6 +318,10 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         }
         int maximum = vitals.Definitions.GuardianForceMaximum(id, gf);
         int hp = Type == 3 ? gf.HitPoints == 0 ? 0 : Math.Min(maximum, gf.HitPoints + Power * 50) : gf.HitPoints != 0 ? gf.HitPoints : Type == 4 ? maximum / 8 : maximum;
+        if (Type == 4 && gf.HitPoints == 0 && vitals.Definitions.Revival?.GuardianItems == true)
+        {
+            hp = RevivalParameters.Restore(maximum, Power, 8);
+        }
         if (hp == gf.HitPoints)
         {
             return (vitals, economy, false);

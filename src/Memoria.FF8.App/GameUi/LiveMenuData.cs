@@ -59,6 +59,10 @@ public static class LiveMenuData
             if (!itemSealed && state.Scene is SceneKind.Field or SceneKind.WorldMap)
             {
                 result.SupportedActions.Add("item-sort");
+                if (result.MenuRules.ArrangeExtendedBattleItems && economy.Items.Length == NativeEconomy.ExtendedItemSlotCount && catalog is not null)
+                {
+                    BattleItemArrangementMenu.Populate(result, economy, catalog.ExtendedBattleItems, catalog.ItemName, catalog.ItemIcon);
+                }
             }
             bool restAllowed = NativeFieldItemContext.AllowsRest(state.Scene, state.WorldControls?.Menu209);
             for (int slot = 0; slot < economy.Items.Length; slot++)
@@ -662,6 +666,7 @@ public sealed partial class LiveMenuCatalog
 
     internal string StatRulesFingerprint { get; }
     private readonly KernelData kernel;
+    internal ImmutableArray<byte> ExtendedBattleItems { get; }
     private readonly ITextTermSource terms;
     private readonly BattlePlayerStatReader statistics;
     private readonly string[] guardianForceNames;
@@ -682,6 +687,7 @@ public sealed partial class LiveMenuCatalog
     {
         StatRulesFingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(kernelBytes));
         this.kernel = kernel;
+        ExtendedBattleItems = kernel.BattleItems.Count > NativeShopDefinitionReader.FirstFieldItemId ? BattleAssets.ReadExtendedBattleItemIds(kernelBytes) : [];
         this.terms = terms;
         statistics = new BattlePlayerStatReader(kernelBytes);
         this.guardianForceNames = guardianForceNames;

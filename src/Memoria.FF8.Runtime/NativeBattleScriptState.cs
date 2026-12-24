@@ -1,5 +1,16 @@
 namespace Memoria.FF8.Runtime;
 
+public sealed record NativeBlueMagicLearning([property: System.Text.Json.Serialization.JsonRequired] ushort Before, [property: System.Text.Json.Serialization.JsonRequired] ushort After)
+{
+    internal void Validate(ushort? original)
+    {
+        if (original != Before || Before == After || (After & Before) != Before)
+        {
+            throw new InvalidDataException("Blue Magic learning must add spells to the saved battle-entry flags.");
+        }
+    }
+}
+
 /// <summary>Allocation-independent battle script owners from487DF0, retained without replaying callbacks.</summary>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record NativeBattleScriptState
@@ -13,6 +24,7 @@ public sealed record NativeBattleScriptState
     public byte? SavedBattleFlagsAfter { get; init; }
     public byte SavedBattleFlagsSetMask { get; init; }
     public byte SavedBattleFlagsClearMask { get; init; }
+    public NativeBlueMagicLearning? BlueMagicLearning { get; init; }
     public byte? LimitSpecialFlagsBefore { get; init; }
     public byte? LimitSpecialFlagsAfter { get; init; }
     public byte LimitSpecialSetMask { get; init; }
@@ -46,6 +58,7 @@ public sealed record NativeBattleScriptState
 
     public void Validate()
     {
+        BlueMagicLearning?.Validate(BlueMagicLearning.Before);
         ValidateLimitSpecialEffect();
         if (Tasks is null)
         {

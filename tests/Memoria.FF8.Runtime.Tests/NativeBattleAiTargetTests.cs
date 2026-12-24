@@ -277,10 +277,64 @@ public sealed class NativeBattleAiTargetTests
         Assert.Equal(expected.Lane, restored.Random.Lane);
     }
 
-    [Fact]
-    public void EmptyRandomFilterFailsAtItsNonterminatingNativeBoundary()
+    [Theory]
+    [InlineData(200, 0, 1, 0)]
+    [InlineData(201, 0, 30, 3)]
+    [InlineData(9, 0, 16, 0)]
+    [InlineData(21, 0, 46, 3)]
+    [InlineData(200, 3, 1, 0)]
+    [Trait("Category", "GameplayRegression")]
+    public void EmptySingleStatusFilterPicksALivingActorOnTheRequestedSide(byte group, byte comparison, byte criterion, byte expected)
     {
-        Assert.Contains("no eligible physical slot", Assert.Throws<NotSupportedException>(() => Create([38, 0, 200, 0, 1])).Message);
+        BattleSession battle = Create([38, 0, group, comparison, criterion], partyStatus: comparison == 3 ? (ushort)2 : (ushort)0);
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
+        AssertPublishedRecipients(snapshot, expected);
+        BattleSession restored = RestoreHosted(snapshot);
+        AssertPublishedRecipients(restored.CaptureForContinuation(), expected);
+        StepHosted(battle);
+        StepHosted(restored);
+        Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void EmptyStatusFilterPrefersMatchingModelAndNeverDrawsKnockedOutActors()
+    {
+        BattleSession sameModel = Create([38, 0, 2, 0, 1], fullRosters: true);
+        AssertPublishedRecipients(sameModel.CaptureForContinuation(), 1);
+        BattleSession missingModel = Create([38, 0, 0, 0, 1], partyStatus: 1, partyHp: 0);
+        AssertPublishedRecipients(missingModel.CaptureForContinuation(), 1);
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void EmptyStatusFilterUsesOneDrawOverTheCompactLivingRosterInSlotOrder()
+    {
+        BattleSession battle = Create([38, 0, 200, 0, 30], fullRosters: true);
+        NativeBattleRandomState expected = NativeBattleRandomState.Initialize(0).Draw(out byte roll);
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
+        AssertPublishedRecipients(snapshot, (byte)(roll % 3));
+        expected = expected.Draw(out _);
+        Assert.Equal(expected.Indexes.ToArray(), snapshot.Random!.Indexes.ToArray());
+        Assert.Equal(expected.Lane, snapshot.Random.Lane);
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void EmptySingleStatusFilterDoesNotTargetTheOtherSideWhenItsRosterIsAbsent()
+    {
+        BattleSession battle = Create([38, 0, 200, 0, 1], configure: session => session.Combatants.Single(actor => actor.IsPlayer).IsActive = false);
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
+        Assert.Empty(snapshot.LogicalContinuation!.Operations.Operations.OfType<BattleSession.ExpandedHostedInvocation>());
+        Assert.Equal(0, snapshot.ReadFixturePresentation().NativeActionPackets!.ActionCount);
+        Assert.Equal(NativeBattleRandomState.Initialize(0).Indexes.ToArray(), snapshot.Random!.Indexes.ToArray());
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void EmptyNonStatusFilterKeepsItsOriginalFailureBoundary()
+    {
+        Assert.Contains("no eligible physical slot", Assert.Throws<NotSupportedException>(() => Create([38, 0, 200, 3, 203])).Message);
     }
 
     [Fact]

@@ -26,11 +26,12 @@ public static class NativeBattleDuelRules
             Ui = new(BattleTimedInputUiPhase.Opening),
             InputRing = Enumerable.Repeat((ushort)0, 8).ToImmutableArray(),
             InputCursor = 0,
+            InputAgePolls = 0,
             PendingPulse = 0
         };
     }
 
-    public static BattleNativeDuelState AdvanceWidget(BattleNativeDuelState state, bool frame33, ushort rawPulse, bool automatic, IReadOnlyList<BattleNativeDuelChoice> choices, Func<ushort> nextUiRandom, ushort manualLearnedMask = 0)
+    public static BattleNativeDuelState AdvanceWidget(BattleNativeDuelState state, bool frame33, ushort rawPulse, bool automatic, IReadOnlyList<BattleNativeDuelChoice> choices, Func<ushort> nextUiRandom, ushort manualLearnedMask = 0, int chordWindowPolls = 0)
     {
         if (state.WidgetClosed || state.Phase == BattleNativeDuelPhase.Opening)
         {
@@ -87,13 +88,56 @@ public static class NativeBattleDuelRules
             }
             return Select(state, learned[index]);
         }
+        if (chordWindowPolls > 0)
+        {
+            rawPulse &= 0xF0FF;
+            state = state with { InputAgePolls = (byte)Math.Min(byte.MaxValue, state.InputAgePolls + 1) };
+        }
         if (rawPulse != 0)
         {
-            byte cursor = (byte)((state.InputCursor + 1) & 7);
-            state = state with { InputCursor = cursor, InputRing = state.InputRing.SetItem(cursor, rawPulse) };
+            if (chordWindowPolls > 0 && state.InputAgePolls <= chordWindowPolls && TryCompleteChord(state, rawPulse, choices, out ushort chord))
+            {
+                state = state with { InputRing = state.InputRing.SetItem(state.InputCursor, chord) };
+            }
+            else
+            {
+                byte cursor = (byte)((state.InputCursor + 1) & 7);
+                state = state with { InputCursor = cursor, InputAgePolls = 0, InputRing = state.InputRing.SetItem(cursor, rawPulse) };
+            }
         }
         BattleNativeDuelChoice? match = choices.FirstOrDefault(choice => Matches(choice, state.InputRing, state.InputCursor, manualLearnedMask));
         return match is null ? state : Select(state, match);
+    }
+
+    private static bool TryCompleteChord(BattleNativeDuelState state, ushort pulse, IReadOnlyList<BattleNativeDuelChoice> choices, out ushort chord)
+    {
+        ushort previous = state.InputRing[state.InputCursor];
+        chord = (ushort)(previous | pulse);
+        if (previous == 0 || (previous & pulse) != 0 || (state.PreviousButtons & previous) != previous)
+        {
+            return false;
+        }
+        // Only fold an edge if the entire prefix ending here belongs to a currently offered move.
+        foreach (BattleNativeDuelChoice choice in choices)
+        {
+            for (int index = 0; index < choice.Buttons.Length; index++)
+            {
+                if (choice.Buttons[index] != chord)
+                {
+                    continue;
+                }
+                int offset = 1;
+                while (offset <= index && choice.Buttons[index - offset] == state.InputRing[(state.InputCursor - offset) & 7])
+                {
+                    offset++;
+                }
+                if (offset > index)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public static BattleNativeDuelState RequestWidgetClose(BattleNativeDuelState state)

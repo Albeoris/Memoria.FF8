@@ -8,11 +8,14 @@ public sealed record GameplaySaveEconomy([property: JsonRequired] NativeItemStoc
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SavedStockIdentity? ItemIdentities { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte[]? ExtendedBattleItemPositions { get; init; }
+
     public static GameplaySaveEconomy Capture(NativeEconomy source)
     {
         ArgumentNullException.ThrowIfNull(source);
         source.Validate();
-        return new(source.Items.ToArray(), source.ItemOrder?.ToArray(), source.Gil, source.PastGil, source.EventBankGil72, source.EventBankPastGil76) { ItemIdentities = source.ItemIdentities };
+        return new(source.Items.ToArray(), source.ItemOrder?.ToArray(), source.Gil, source.PastGil, source.EventBankGil72, source.EventBankPastGil76) { ItemIdentities = source.ItemIdentities, ExtendedBattleItemPositions = source.ExtendedBattleItemPositions?.ToArray() };
     }
 
     public NativeEconomy Restore(NativeEconomy installed)
@@ -43,7 +46,18 @@ public sealed record GameplaySaveEconomy([property: JsonRequired] NativeItemStoc
             Array.Resize(ref items, installed.Items.Length);
             Array.Fill(items, new NativeItemStock(0, 0), Items.Length, items.Length - Items.Length);
         }
-        NativeEconomy result = installed with { Items = items, ItemOrder = ItemOrder?.ToArray(), Gil = Gil, PastGil = PastGil, EventBankGil72 = EventBankGil, EventBankPastGil76 = EventBankPastGil };
+        byte[]? positions = ExtendedBattleItemPositions?.ToArray();
+        if (positions is not null)
+        {
+            for (int index = 0; index < positions.Length; index++)
+            {
+                if (changed.Contains((byte)(NativeBattleItemStockRules.FirstExtraItem + index)))
+                {
+                    positions[index] = 0;
+                }
+            }
+        }
+        NativeEconomy result = installed with { Items = items, ItemOrder = ItemOrder?.ToArray(), ExtendedBattleItemPositions = positions, Gil = Gil, PastGil = PastGil, EventBankGil72 = EventBankGil, EventBankPastGil76 = EventBankPastGil };
         result.Validate();
         return Items.Length < items.Length ? result.NormalizeExtendedInventory() : result;
     }
@@ -51,6 +65,7 @@ public sealed record GameplaySaveEconomy([property: JsonRequired] NativeItemStoc
     public void Validate()
     {
         ItemIdentities?.Validate(byte.MaxValue);
+        NativeBattleItemStockRules.ValidatePositions(ExtendedBattleItemPositions);
         if (Items is null || !NativeEconomy.IsSupportedItemSlotCount(Items.Length) || Items.Any(item => item is null) || ItemOrder is { } order && (order.Length != 32 || order.Any(rank => rank >= 32) || order.Distinct().Count() != 32))
         {
             throw new InvalidDataException("Gameplay economy requires complete inventory and a valid optional item-order permutation.");

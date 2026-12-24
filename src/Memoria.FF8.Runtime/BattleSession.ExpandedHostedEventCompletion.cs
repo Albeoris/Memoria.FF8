@@ -153,7 +153,7 @@ public sealed partial class BattleSession
                 StageExpandedHostedInternalContact(actor, 6);
             }
         }
-        if ((NativeSavedStatusBits(actor) & 3) == 2)
+        if ((NativeSavedStatusBits(actor) & 3) == 2 && ApplyPoisonAfterAction(actor))
         {
             StageExpandedHostedInternalContact(actor, 2);
         }

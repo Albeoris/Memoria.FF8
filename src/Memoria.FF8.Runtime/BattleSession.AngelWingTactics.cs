@@ -188,7 +188,7 @@ public sealed partial class BattleSession
         if (!target.IsAlive)
         {
             return (removable.Saved & 1) != 0
-                ? target.MaximumHp + (native.AttackType == 6 ? target.MaximumHp : Math.Max(1, target.MaximumHp / definition.Tuning.BattleMinorRevivalDivisor))
+                ? target.MaximumHp + RevivedHp(native, target.MaximumHp)
                 : 0;
         }
 
