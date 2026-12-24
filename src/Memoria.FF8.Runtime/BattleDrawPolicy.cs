@@ -37,8 +37,14 @@ public sealed record BattleDrawCastRule(
 {
     public static BattleDrawCastRule Original { get; } = new(255, 10, 150);
 
+    public bool ConsumeRandom { get; init; } = true;
+
     public void Validate()
     {
+        if (!ConsumeRandom && RandomMask != 0)
+        {
+            throw new InvalidDataException("A Draw Cast rule without a random draw requires a zero random mask.");
+        }
         if (RandomBias is < 0 or > 255 || Divisor is < 1 or > 256)
         {
             throw new InvalidDataException("A Draw Cast rule requires a bounded nonnegative bias and positive divisor.");

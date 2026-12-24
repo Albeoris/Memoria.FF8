@@ -43,7 +43,7 @@ internal sealed record CompatibilityDecode(string Contract, string Section)
     public string? DocumentSha256 { get; init; }
 }
 
-internal sealed record CompatibilityFeature(string Id, IReadOnlyDictionary<string, string> Name, IReadOnlyDictionary<string, string> Description, IReadOnlyList<string> RequiresAll, IReadOnlyList<CompatibilityResource>? RequiresResources, IReadOnlyList<CompatibilityMount>? Mount, bool DefaultEnabled, IReadOnlyList<CompatibilityDecode>? Decode = null, IReadOnlyList<string>? Covers = null, IReadOnlyDictionary<string, string>? Notice = null, bool ReviewedEquivalent = false, IReadOnlyList<string>? SourceLibraries = null);
+internal sealed record CompatibilityFeature(string Id, IReadOnlyDictionary<string, string> Name, IReadOnlyDictionary<string, string> Description, IReadOnlyList<string> RequiresAll, IReadOnlyList<CompatibilityResource>? RequiresResources, IReadOnlyList<CompatibilityMount>? Mount, bool DefaultEnabled, IReadOnlyList<CompatibilityDecode>? Decode = null, IReadOnlyList<string>? Covers = null, IReadOnlyDictionary<string, string>? Notice = null, bool ReviewedEquivalent = false, IReadOnlyList<string>? SourceLibraries = null, IReadOnlyList<string>? Profiles = null);
 
 internal sealed record CompatibilitySourceAttribution(string Source, IReadOnlyList<string> RequiresFeatures);
 
@@ -59,12 +59,16 @@ internal sealed record CompatibilityManifest(int SchemaVersion, string Kind, str
 internal sealed record InstalledCompatibility(CompatibilityRelease Release, CompatibilityManifest Manifest, NativeModDescriptor Descriptor, IReadOnlyDictionary<string, byte[]> Files)
 {
     public string? ReceiptRoot { get; init; }
+    internal CompatibilitySourceProfile? SourceProfile { get; init; }
+    internal IReadOnlySet<string>? VerifiedLibraries { get; init; }
+    internal IReadOnlyList<Guid> SubstitutedRequirements => SourceProfile?.SubstitutedRequirements ?? Release.ProfileAdmission?.SubstitutedRequirements ?? [];
 }
 
 internal static class CompatibilityPackages
 {
     internal const string FingerprintFormat = "hext-rva-write-le-v1";
     internal const string ProfileAdmissionContract = "junction-profile-admission-v1";
+    internal const string SourceProfilesCapability = "junction-source-profiles-v1";
     internal const string SourceLibrariesCapability = "junction-source-libraries-v1";
     internal const string SourceAttributionCapability = "junction-source-attribution-v1";
     internal const string DirectoryName = "Compatibility";
@@ -82,11 +86,14 @@ internal static class CompatibilityPackages
     private static readonly HashSet<string> Capabilities = new(StringComparer.Ordinal)
     {
         ProfileAdmissionContract,
+        SourceProfilesCapability,
         SourceLibrariesCapability,
         SourceAttributionCapability,
         StartupArtworkSlides.Contract,
         NativeEffectPresentationPolicies.InnateStatusMissFeedbackCapability,
         NativeActionFormulaResources.TargetMissingHpPowerCapability,
+        NativeActionFormulaResources.DamageVarianceCapability,
+        BattleDrawMods.FixedRollCapability,
         BattleStatusTimingMods.ClassicWaitConfigCapability,
         BattleStatusTimingMods.EnemyStatusProtectionCapability,
         NativeGameplayRules.Contract,
@@ -153,8 +160,8 @@ internal static class CompatibilityPackages
     internal static bool TryParentRange(string? text, out string minimum, out string maximum)
     {
         minimum = maximum = "";
-        Match match = Regex.Match(text ?? "", @"\A\[([0-9]{1,19}(?:\.[0-9]{1,9})?),([0-9]{1,19}(?:\.[0-9]{1,9})?)\]\z", RegexOptions.CultureInvariant);
-        if (!match.Success || RemoteModEntry.CompareRelease(match.Groups[1].Value, match.Groups[2].Value) is not <= 0)
+        Match match = Regex.Match(text ?? "", @"\A\[([0-9]{1,19}(?:\.[0-9]{1,9})?),(?:([0-9]{1,19}(?:\.[0-9]{1,9})?)\]|\))\z", RegexOptions.CultureInvariant);
+        if (!match.Success || match.Groups[2].Success && RemoteModEntry.CompareRelease(match.Groups[1].Value, match.Groups[2].Value) is not <= 0)
         {
             return false;
         }
@@ -178,16 +185,71 @@ internal static class CompatibilityPackages
         return parent.Format == ModFormat.Junction && parent.JunctionMetadata is { Id: var id, Version: { } version } && id == release.Parent.Id
             && TryParentRange(release.Parent.VersionRange, out string minimum, out string maximum)
             && Regex.IsMatch(version, @"\A[0-9]{1,19}(?:\.[0-9]{1,9})?\z", RegexOptions.CultureInvariant)
-            && RemoteModEntry.CompareRelease(version, minimum) is >= 0 && RemoteModEntry.CompareRelease(version, maximum) is <= 0
+            && RemoteModEntry.CompareRelease(version, minimum) is >= 0 && (maximum.Length == 0 || RemoteModEntry.CompareRelease(version, maximum) is <= 0)
             && OfficialModCatalog.TargetMatches(release.Target, edition, language)
             && release.TargetProfile == JunctionHext.ClassicEnglishNv
             && release.ExecutableSha256.Equals(NativeFieldRuntimeProfile.FF8EnExecutableHash, StringComparison.OrdinalIgnoreCase)
             && NuGetVersion.TryParse(EngineBuildMetadata.CompatibilityVersion, out NuGetVersion? engine)
             && TryEngineRange(release.Latest.EngineVersionRange, out VersionRange range) && range.Satisfies(engine)
             && release.RequiredCapabilities.All(Capabilities.Contains)
-            && (release.ProfileAdmission is not { } admission || version == minimum
-                && parent.JunctionArchiveSha256?.Equals(admission.ParentArchiveSha256, StringComparison.OrdinalIgnoreCase) == true
-                && admission.SubstitutedRequirements.All(parent.JunctionMetadata.RequiredMods.Contains));
+            && (release.ProfileAdmission is not { } admission || parent.JunctionArchiveSha256 is { } digest
+                && (admission.SourceProfiles is not null ? MatchSourceProfile(admission, parent) is not null
+                    : version == minimum && digest.Equals(admission.ParentArchiveSha256, StringComparison.OrdinalIgnoreCase)
+                        && admission.SubstitutedRequirements!.All(parent.JunctionMetadata.RequiredMods.Contains)));
+    }
+
+    internal static CompatibilitySourceProfile? MatchSourceProfile(CompatibilityProfileAdmission admission, ModPackage parent)
+    {
+        if (admission.SourceProfiles is null || parent.JunctionMetadata is null || parent.JunctionHextDocuments.Any(document =>
+            !document.IsComplete || document.SourceDigest is null || document.TargetProfile != JunctionHext.ClassicEnglishNv || document.Sections.Any(section => !section.IsValid)))
+        {
+            return null;
+        }
+        HashSet<string> digests = parent.JunctionHextDocuments.Select(document => document.SourceDigest!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return digests.Count != parent.JunctionHextDocuments.Count ? null : admission.SourceProfiles.SingleOrDefault(profile =>
+            digests.SetEquals(profile.HextSha256) && profile.SubstitutedRequirements.All(parent.JunctionMetadata.RequiredMods.Contains));
+    }
+
+    internal static InstalledCompatibility BindSources(InstalledCompatibility installed, ModPackage parent, IReadOnlyList<JunctionReplacement> libraries)
+    {
+        CompatibilityProfileAdmission admission = installed.Release.ProfileAdmission!;
+        if (admission.SourceProfiles is null)
+        {
+            return installed;
+        }
+        CompatibilitySourceProfile profile = MatchSourceProfile(admission, parent) ?? throw new InvalidDataException("The selected Junction patches have changed.");
+        HashSet<string> verified = new(StringComparer.OrdinalIgnoreCase);
+        long remaining = 128 * 1024 * 1024;
+        byte[] buffer = new byte[16384];
+        foreach (JunctionReplacement library in libraries)
+        {
+            if (!profile.LibrarySha256.TryGetValue(library.SourcePath.ToLowerInvariant(), out string? digest) || library.Length > remaining)
+            {
+                continue;
+            }
+            // LZS entries have no declared length. Bound the total decoded input for the selected profile.
+            using Stream bytes = library.OpenRead();
+            using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            int count;
+            while ((count = bytes.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining + 1))) > 0)
+            {
+                if (count > remaining)
+                {
+                    break;
+                }
+                remaining -= count;
+                hash.AppendData(buffer, 0, count);
+            }
+            if (count != 0)
+            {
+                break;
+            }
+            if (Convert.ToHexString(hash.GetHashAndReset()).Equals(digest, StringComparison.OrdinalIgnoreCase))
+            {
+                verified.Add(library.SourcePath);
+            }
+        }
+        return installed with { SourceProfile = profile, VerifiedLibraries = verified };
     }
 
     internal static IReadOnlyDictionary<string, JunctionHextSection> MatchSections(CompatibilityRelease release, ModPackage parent, bool includeConflictedEvidence = false)
@@ -251,10 +313,14 @@ internal static class CompatibilityPackages
         HashSet<string> featureIds = new(StringComparer.Ordinal);
         HashSet<string> usedPaths = new(StringComparer.Ordinal) { ManifestName, NativeModDescriptor.FileName };
         HashSet<string> claimedLibraries = new(StringComparer.Ordinal);
+        HashSet<(string Profile, string Path)> libraryOwners = [];
+        string[] profileIds = release.ProfileAdmission?.SourceProfiles?.Select(profile => profile.Id).ToArray() ?? [""];
         Dictionary<string, string> mountContracts = new(StringComparer.Ordinal);
         foreach (CompatibilityFeature feature in features)
         {
             if (feature is null || !NativeModDescriptor.IsId(feature.Id) || !featureIds.Add(feature.Id)
+                || feature.Profiles is { } profiles && (profiles.Count is 0 or > 16 || profiles.Distinct(StringComparer.Ordinal).Count() != profiles.Count
+                    || profiles.Any(id => release.ProfileAdmission?.SourceProfiles?.Any(profile => profile.Id == id) != true))
                 || feature.RequiresAll is null || feature.RequiresAll.Count == 0 && release.ProfileAdmission is null || feature.RequiresAll.Any(section => !sections.Contains(section))
                 || feature.RequiresAll.Distinct(StringComparer.Ordinal).Count() != feature.RequiresAll.Count
                 || feature.Covers is { } covers && (covers.Any(section => !feature.RequiresAll.Contains(section, StringComparer.Ordinal))
@@ -263,8 +329,8 @@ internal static class CompatibilityPackages
                     : feature.DefaultEnabled || feature.Mount is { Count: > 0 } || feature.Decode is { Count: > 0 } || feature.Covers is { Count: > 0 })
                 || feature.ReviewedEquivalent && feature.Notice is null
                 || feature.SourceLibraries is { } libraries && (release.ProfileAdmission is null || !contracts.Contains(SourceLibrariesCapability) || libraries.Count is 0 or > 64
-                    || libraries.Any(path => !IsLogicalPath(path) || path != path.ToLowerInvariant() || !path.EndsWith(".dll", StringComparison.Ordinal) || !claimedLibraries.Add(path)))
-                || feature.Mount is { } mounts && (mounts.Any(mount => mount is null || mount.Contract is DrawPointMods.DocumentContract or ProfileAdmissionContract or SourceLibrariesCapability or SourceAttributionCapability or BattleStatusTimingMods.ClassicWaitConfigCapability || !contracts.Contains(mount.Contract) || !IsLogicalPath(mount.Path)
+                    || libraries.Any(path => !IsLibraryPath(path) || (feature.Profiles ?? profileIds).Any(id => !libraryOwners.Add((id, path)))))
+                || feature.Mount is { } mounts && (mounts.Any(mount => mount is null || mount.Contract is DrawPointMods.DocumentContract or ProfileAdmissionContract or SourceProfilesCapability or SourceLibrariesCapability or SourceAttributionCapability or BattleStatusTimingMods.ClassicWaitConfigCapability or BattleDrawMods.FixedRollCapability or NativeActionFormulaResources.DamageVarianceCapability || !contracts.Contains(mount.Contract) || !IsLogicalPath(mount.Path)
                     || !mount.Path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || mount.Path is ManifestName or NativeModDescriptor.FileName || !available.Contains(mount.Path))
                     || mounts.Distinct().Count() != mounts.Count)
                 || feature.Decode is { } decoders && (decoders.Count > 8 || decoders.Any(decoder => decoder is null || !contracts.Contains(decoder.Contract)
@@ -279,6 +345,7 @@ internal static class CompatibilityPackages
                 throw new InvalidDataException("A compatibility feature has invalid sections, selected resources or native payloads.");
             }
             ReadTranslations(feature.Name, "name");
+            claimedLibraries.UnionWith(feature.SourceLibraries ?? []);
             ReadTranslations(feature.Description, "description");
             if (feature.Notice is { } notice)
             {
@@ -293,6 +360,10 @@ internal static class CompatibilityPackages
                 mountContracts[mount.Path] = mount.Contract;
                 usedPaths.Add(mount.Path);
             }
+        }
+        if (release.ProfileAdmission?.SourceProfiles is { } sources && sources.Any(source => libraryOwners.Any(owner => owner.Profile == source.Id && !source.LibrarySha256.ContainsKey(owner.Path))))
+        {
+            throw new InvalidDataException("A profile must pin each library used by its features.");
         }
         if (contracts.Contains(SourceAttributionCapability) != (manifest.SourceAttributions is not null) ||
             manifest.SourceAttributions is { } attributions && !ValidSourceAttributions(attributions, featureIds, claimedLibraries, release.ProfileAdmission))
@@ -330,7 +401,7 @@ internal static class CompatibilityPackages
             if (source.StartsWith(loadLibrary, StringComparison.Ordinal))
             {
                 string path = source[loadLibrary.Length..];
-                if (!IsLogicalPath(path) || path != path.ToLowerInvariant() || !path.EndsWith(".dll", StringComparison.Ordinal) || claimedLibraries.Contains(path))
+                if (!IsLibraryPath(path) || claimedLibraries.Contains(path))
                 {
                     return false;
                 }
@@ -475,10 +546,15 @@ internal static class CompatibilityPackages
         return new ReadOnlyDictionary<string, string>(values.ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal));
     }
 
+    internal static bool IsLibraryPath(string path)
+    {
+        return IsLogicalPath(path) && path == path.ToLowerInvariant() && path.EndsWith(".dll", StringComparison.Ordinal);
+    }
+
     internal static bool IsLogicalPath(string? path)
     {
-        return path is { Length: > 0 and <= 240 } && path == ModCatalogSnapshot.NormalizePath(path)
-            && !path.Contains(':') && !path.Any(char.IsControl) && path.Split('/').All(part => part is not ("" or "." or ".."));
+        return path is { Length: > 0 and <= 240 } && !string.IsNullOrWhiteSpace(path)
+            && !path.Contains(':') && !path.Contains('\\') && !path.Any(char.IsControl) && path.Split('/').All(part => part is not ("" or "." or ".."));
     }
 
     internal static bool CheckDigest(ReadOnlySpan<byte> content, string expected)

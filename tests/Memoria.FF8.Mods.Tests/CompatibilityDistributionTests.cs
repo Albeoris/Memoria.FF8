@@ -956,7 +956,113 @@ public sealed class CompatibilityDistributionTests : IDisposable
         }
     }
 
+    [Fact]
+    public void OpenProfileAcceptsRepackedUpdatesAndIsolatesChangesToNativeSources()
+    {
+        Guid substituted = Guid.NewGuid();
+        string parent = Path.Combine(Mods, "Junction", "profile.iroj");
+        Directory.CreateDirectory(Path.GetDirectoryName(parent)!);
+        const string extraPatch = "# New section\n400160 = CC\n";
+        string digest = Digest(Encoding.UTF8.GetBytes(ParentPatch));
+        string expanded = Digest(Encoding.UTF8.GetBytes(ParentPatch + extraPatch));
+        Dictionary<string, string> libraries = new() { ["content/implemented.dll"] = Digest([12]), ["optional/hidden.dll"] = Digest([23]) };
+        CompatibilityProfileAdmission admission = new(null, null)
+        {
+            SourceProfiles = [new("original", [digest], libraries, [substituted]), new("expanded", [expanded], libraries, [substituted])]
+        };
+        (CompatibilityRelease release, byte[] archive) = BuildArtifact("2.0.0", admission: admission);
+        Directory.CreateDirectory(Index);
+        File.WriteAllBytes(Path.Combine(Index, "compatibility-v2.json"), IndexDocument(2, release));
+        string archivePath = Path.Combine(root, "compatibility.zip");
+        File.WriteAllBytes(archivePath, archive);
+        ModPackageInstaller installer = new(ModPackageInstaller.StateDirectoryFor(Mods), Mods, "Classic/en/fixture");
+        installer.InstallCompatibility(archivePath, release, TestContext.Current.CancellationToken);
+        using ModRuntime runtime = OpenRuntime("Classic");
+
+        Check("2.12", ParentPatch, ModEffectiveStatus.JunctionCompatibilityBlocked);
+        Check("2.13", ParentPatch, ModEffectiveStatus.Active, 72);
+        Check("2.94", ParentPatch, ModEffectiveStatus.Active, 72, compress: true);
+        Check("2.94", ParentPatch + extraPatch, ModEffectiveStatus.Active, 73);
+        Check("3.0", ParentPatch + extraPatch, ModEffectiveStatus.Active, 73);
+        Check("3.0", ParentPatch, ModEffectiveStatus.Active, library: 92);
+        Assert.Contains(Assert.Single(runtime.Catalog.Packages).Compatibility!.Features, feature => feature.UnavailableReason?.Contains("does not match the reviewed input") == true);
+        Check("2.13", ParentPatch, ModEffectiveStatus.Active, 72);
+        // Once the last compatible parent is gone, the receipt is eligible for cleanup.
+        Check("3.0", ParentPatch + extraPatch + "400180 = AB\n", ModEffectiveStatus.JunctionCompatibilityBlocked);
+
+        void Check(string version, string hext, ModEffectiveStatus status, int? enabled = null, byte library = 12, bool compress = false)
+        {
+            string manifest = $"""
+                <ModInfo><ID>{ParentId}</ID><Version>{version}</Version>
+                    <Compatibility><Require ModID="{substituted}"/></Compatibility>
+                    <LoadLibrary>Content/Implemented.dll</LoadLibrary>
+                    <LoadLibrary>Optional/Hidden.dll</LoadLibrary>
+                    <ModFolder Folder="Content"/><ModFolder Folder="Optional"/>
+                </ModInfo>
+                """;
+            JunctionImporterTests.WriteArchive(parent, 0x10002, ("mod.xml", 0, Encoding.UTF8.GetBytes(manifest)), ("Content/Implemented.dll", compress ? 1 : 0, compress ? [1, library] : [library]),
+                ("Optional/Hidden.dll", 0, [23]), ("Content/example.bin", 0, Encoding.UTF8.GetBytes(version)), ("Content/hext/ff8/en_nv/fixture.hext", 0, Encoding.UTF8.GetBytes(hext)));
+            runtime.RequestRefresh();
+            Publish(runtime);
+            ModEffectiveStatus actual = Assert.Single(runtime.Catalog.Packages).Status;
+            Assert.True(status == actual, $"Expected {status} for {version} with library {library}, got {actual}. {string.Join(" ", runtime.Diagnostics.Select(item => item.Message))}");
+            Assert.DoesNotContain(runtime.Catalog.Files, file => file.RelativePath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal(status == ModEffectiveStatus.Active, runtime.Catalog.Files.Any(file => file.RelativePath == "example.bin"));
+            Assert.Equal(enabled == 72, Rules(runtime).AbilityPointCosts.ContainsKey(72));
+            Assert.Equal(enabled == 73, Rules(runtime).AbilityPointCosts.ContainsKey(73));
+        }
+    }
+
+    [Fact]
+    public async Task LegacyIndexBootstrapsTheCompleteFeedWithoutLosingOrChangingAPin()
+    {
+        (CompatibilityRelease first, _) = BuildArtifact("1.0.0");
+        (CompatibilityRelease next, _) = BuildArtifact("2.0.0");
+        byte[] legacy = IndexDocument(1, first);
+        using FixtureServer server = new(legacy, [], legacyOnly: true);
+        using HttpClient client = new(server);
+        CompatibilityCatalogSnapshot seeded = await OfficialModCatalog.RefreshCompatibilityAsync(Index, client, true, TestContext.Current.CancellationToken);
+        Assert.Null(seeded.Error);
+        Assert.Contains("compatibility-v2.json", server.RequestLog);
+        Assert.Contains("compatibility-v1.json", server.RequestLog);
+        string path = Path.Combine(Index, "compatibility-v2.json");
+        Assert.Equal(legacy, File.ReadAllBytes(path));
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-1));
+        using HttpClient changed = new(new FixtureServer(IndexDocument(2, first with { ManifestSha256 = Digest([99]) }), []));
+        CompatibilityCatalogSnapshot rejected = await OfficialModCatalog.RefreshCompatibilityAsync(Index, changed, true, TestContext.Current.CancellationToken);
+        Assert.NotNull(rejected.Error);
+        Assert.Equal(legacy, File.ReadAllBytes(path));
+        using HttpClient expanded = new(new FixtureServer(IndexDocument(2, first, next), []));
+        CompatibilityCatalogSnapshot updated = await OfficialModCatalog.RefreshCompatibilityAsync(Index, expanded, true, TestContext.Current.CancellationToken);
+        Assert.Null(updated.Error);
+        Assert.Equal(2, updated.Components.Count);
+        Assert.Equal(2, OfficialModCatalog.ReadCachedCompatibility(Index).Revision);
+    }
+
+    [Fact]
+    public void SourceProfileAdmissionRejectsAmbiguousSetsAndMixedTrustModels()
+    {
+        CompatibilitySourceProfile profile = new("original", [Digest([1])], new Dictionary<string, string>(), []);
+        CompatibilityProfileAdmission admission = new(null, null) { SourceProfiles = [profile] };
+        (CompatibilityRelease release, _) = BuildArtifact("1.0.0", admission: admission);
+        foreach (CompatibilityProfileAdmission invalid in new[]
+        {
+            admission with { SourceProfiles = [] },
+            admission with { ParentArchiveSha256 = Digest([2]) },
+            admission with { SourceProfiles = [profile, profile with { Id = "clone" }] },
+            admission with { SourceProfiles = [profile with { HextSha256 = [] }] },
+            admission with { SourceProfiles = [profile with { LibrarySha256 = new Dictionary<string, string> { ["../test.dll"] = Digest([1]) } }] },
+            new CompatibilityProfileAdmission(Digest([1]), [])
+        })
+        {
+            Assert.Throws<InvalidDataException>(() => OfficialModCatalog.ParseCompatibility(IndexDocument(1, release with { ProfileAdmission = invalid })));
+        }
+    }
+
     [Theory]
+    [InlineData("[2.13,)", true)]
+    [InlineData("[2.13,]", false)]
+    [InlineData("[2.13,2.14)", false)]
     [InlineData("[2.13,2.9]", true)]
     [InlineData("[2.9,2.13]", false)]
     [InlineData("[2.10,2.1]", true)]
@@ -1053,12 +1159,17 @@ public sealed class CompatibilityDistributionTests : IDisposable
     private static (CompatibilityRelease Release, byte[] Archive) BuildArtifact(string version, bool requiresResource = false, int secondCost = 36, bool decodeDrawPoints = false, bool sharedEvidence = false, bool evidenceOnly = false, bool includeNotice = false, bool noticeOnly = false, bool noticeIsEquivalent = false, bool decodeAngelWing = false, bool conflictNotice = false, CompatibilityProfileAdmission? admission = null, CompatibilitySourceAttribution[]? sourceAttributions = null)
     {
         OfficialModTarget target = new("FFVIII", admission is null ? ["Classic", "Remastered"] : ["Classic"], ["en"]);
-        CompatibilityParent parent = new("junction", ParentId, "[2.13,2.13]");
+        bool profiled = admission?.SourceProfiles is not null;
+        CompatibilityParent parent = new("junction", ParentId, profiled ? "[2.13,)" : "[2.13,2.13]");
         using MemoryStream patch = new(Encoding.UTF8.GetBytes(conflictNotice ? ConflictNoticePatch : decodeAngelWing ? AngelWingPatch : decodeDrawPoints ? DrawPatch : ParentPatch));
         JunctionHextDocument document = JunctionHext.Read(patch, "fixture.hext");
         CompatibilitySection[] sections = document.Sections.Take(conflictNotice ? 3 : 2).Select((section, index) => new CompatibilitySection("member-" + index, section.WriteFingerprint, section.DirectiveFingerprint, section.Context)).ToArray();
         string capability = decodeAngelWing ? "native-angel-wing-v1" : decodeDrawPoints ? "native-draw-point-definition-v1" : "native-gf-rules-v1";
         string[] requiredCapabilities = admission is null ? [capability] : [capability, CompatibilityPackages.ProfileAdmissionContract, CompatibilityPackages.SourceLibrariesCapability];
+        if (profiled)
+        {
+            requiredCapabilities = [.. requiredCapabilities, CompatibilityPackages.SourceProfilesCapability];
+        }
         if (sourceAttributions is not null)
         {
             requiredCapabilities = [.. requiredCapabilities, CompatibilityPackages.SourceAttributionCapability];
@@ -1131,6 +1242,7 @@ public sealed class CompatibilityDistributionTests : IDisposable
                 name = new { en = name },
                 description = new { en = "Synthetic feature." },
                 requiresAll = required,
+                profiles = profiled ? new[] { section == "member-0" ? "original" : "expanded" } : null,
                 sourceLibraries = admission is null || sourceAttributions is not null ? null : new[] { section == "member-0" ? "content/implemented.dll" : "optional/hidden.dll" },
                 covers = sharedEvidence && section == "member-0" ? new[] { section } : evidenceOnly && section == "member-1" ? [] : null,
                 mount = decodeDrawPoints || decodeAngelWing ? [] : new[] { new { contract = capability, path } },
@@ -1165,7 +1277,7 @@ public sealed class CompatibilityDistributionTests : IDisposable
         }
     }
 
-    private sealed class FixtureServer(byte[] catalog, byte[] archive, bool waitOnFirstArtifact = false) : HttpMessageHandler
+    private sealed class FixtureServer(byte[] catalog, byte[] archive, bool waitOnFirstArtifact = false, bool legacyOnly = false) : HttpMessageHandler
     {
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> requests = new();
 
@@ -1191,7 +1303,8 @@ public sealed class CompatibilityDistributionTests : IDisposable
                     throw;
                 }
             }
-            byte[]? body = request.RequestUri == OfficialModCatalog.CompatibilityFeed ? catalog : isArtifact ? archive : null;
+            Uri feed = legacyOnly ? new Uri(OfficialModCatalog.CompatibilityFeed, "compatibility-v1.json") : OfficialModCatalog.CompatibilityFeed;
+            byte[]? body = request.RequestUri == feed ? catalog : isArtifact ? archive : null;
             return body is null
                 ? new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request }
                 : new HttpResponseMessage(HttpStatusCode.OK) { RequestMessage = request, Content = new ByteArrayContent(body) };

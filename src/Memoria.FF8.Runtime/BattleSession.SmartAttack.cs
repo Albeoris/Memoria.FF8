@@ -257,7 +257,7 @@ public sealed partial class BattleSession
                 }
                 if (drawSource is not null)
                 {
-                    damage = NativeBattleDrawRules.ScaleCast(damage, draw(), definition.DrawPolicy?.Cast);
+                    damage = NativeBattleDrawRules.ScaleCast(damage, draw, definition.DrawPolicy?.Cast);
                 }
                 total += Math.Clamp(damage, (native.AttackFlags & 8) != 0 ? -60_000 : -9_999, NativePrimaryDamageLimit(native.AttackFlags));
             }

@@ -453,7 +453,7 @@ public sealed partial class BattleSession
                     break;
                 case 11:
                 case 15:
-                    damage = NativeBattleDamage.GuardianForce(spirit, preparedPower, action.Level, native.LevelModifier ?? 0, native.PowerModifier ?? 0, action.DamagePercent, NextRandomByte(), native.Command == 254 ? nativeActionScratch.GuardianBoostPercent ?? throw new NotSupportedException("Native GF formula lacks its4850A0 Boost byte.") : 100);
+                    damage = NativeBattleDamage.GuardianForce(spirit, preparedPower, action.Level, native.LevelModifier ?? 0, native.PowerModifier ?? 0, action.DamagePercent, NextRandomByte(), native.Command == 254 ? nativeActionScratch.GuardianBoostPercent ?? throw new NotSupportedException("Native GF formula lacks its4850A0 Boost byte.") : 100, definition.NativeDamageStages?.DamageVarianceRadius);
                     break;
                 case 26:
                     if (recipient.Level % (native.Hit ?? 255) != 0)
@@ -568,7 +568,7 @@ public sealed partial class BattleSession
         }
         if (command.DrawCast)
         {
-            damage = NativeBattleDrawRules.ScaleCast(damage, (byte)NextRandomByte(), definition.DrawPolicy?.Cast);
+            damage = NativeBattleDrawRules.ScaleCast(damage, () => (byte)NextRandomByte(), definition.DrawPolicy?.Cast);
         }
         if (native.Command is 1 or 12 or 28 or 243 or 248 or 251 or 253 && actor.IsBerserk)
         {
@@ -706,14 +706,15 @@ public sealed partial class BattleSession
     private int CalculateNativeGunbladeDamage(BattleCombatant actor, byte command, int vitality, int power, int randomByte, short timing)
     {
         int strength = EffectiveStat(actor, BattleStatId.Strength);
-        if (definition.NativeDamageStages?.GunbladeSharedPhysical is not { } shared)
+        NativeBattleDamageStages? stages = definition.NativeDamageStages;
+        if (stages?.GunbladeSharedPhysical is not { } shared)
         {
-            return NativeGunbladeAttack.Damage(strength, vitality, power, randomByte, timing, definition.NativeDamageStages?.LegacyGunbladeTimingBase ?? 2, 240, definition.NativeDamageStages?.PhysicalDefenseBase ?? 265);
+            return NativeGunbladeAttack.Damage(strength, vitality, power, randomByte, timing, stages?.LegacyGunbladeTimingBase ?? 2, null, stages?.PhysicalDefenseBase ?? 265, stages?.DamageVarianceRadius);
         }
-        int randomBase = ReadSharedPhysicalRandomBase(actor);
+        int? randomBase = ReadSharedPhysicalRandomBase(actor);
         return NativeGunbladeSharedPhysical.UsesTriggerTiming(command)
-            ? NativeGunbladeAttack.Damage(strength, vitality, power, randomByte, timing, shared.TimingBase, randomBase, definition.NativeDamageStages?.PhysicalDefenseBase ?? 265)
-            : NativeBattleDamage.Physical(strength, vitality, power, randomByte, randomBase: randomBase, defenseBase: definition.NativeDamageStages?.PhysicalDefenseBase ?? 265);
+            ? NativeGunbladeAttack.Damage(strength, vitality, power, randomByte, timing, shared.TimingBase, randomBase, stages.PhysicalDefenseBase ?? 265, stages.DamageVarianceRadius)
+            : NativeBattleDamage.Physical(strength, vitality, power, randomByte, randomBase: randomBase, defenseBase: stages.PhysicalDefenseBase ?? 265, varianceRadius: stages.DamageVarianceRadius);
     }
 
     private int NativeKamikazeDamage(BattleCombatant actor)
@@ -726,17 +727,17 @@ public sealed partial class BattleSession
         return actor.IsPlayer && actor.NativeActorIndex is >= 0 and < 3 && (NativeBattleStatusBits(actor) & 0x100) != 0;
     }
 
-    private int ReadSharedPhysicalRandomBase(BattleCombatant actor)
+    private int? ReadSharedPhysicalRandomBase(BattleCombatant actor)
     {
-        return HasNativePartyAura(actor) ? definition.NativeDamageStages?.SharedPhysicalAuraRandomBase ?? 240 : 240;
+        return HasNativePartyAura(actor) ? definition.NativeDamageStages?.SharedPhysicalAuraRandomBase : null;
     }
 
     private int CalculateNativePhysicalDamage(BattleCombatant actor, BattleNativeAction? native, int vitality, int power, int randomByte)
     {
         bool partyAura = HasNativePartyAura(actor);
         int powerPercent = partyAura && (native is null || native.AttackType is 1 or 9) ? definition.NativeDamageStages?.PhysicalAuraPowerPercent ?? 100 : 100;
-        int randomBase = native?.AttackType is 34 or 36 ? ReadSharedPhysicalRandomBase(actor) : 240;
-        return NativeBattleDamage.Physical(EffectiveStat(actor, BattleStatId.Strength), vitality, power, randomByte, powerPercent, randomBase, definition.NativeDamageStages?.PhysicalDefenseBase ?? 265);
+        int? randomBase = native?.AttackType is 34 or 36 ? ReadSharedPhysicalRandomBase(actor) : null;
+        return NativeBattleDamage.Physical(EffectiveStat(actor, BattleStatId.Strength), vitality, power, randomByte, powerPercent, randomBase, definition.NativeDamageStages?.PhysicalDefenseBase ?? 265, definition.NativeDamageStages?.DamageVarianceRadius);
     }
 
     private bool NativePhysicalActionHits(BattleCombatant actor, BattleCombatant recipient, BattleNativeAction native)
@@ -828,9 +829,9 @@ public sealed partial class BattleSession
         }
         if (definition.Tuning.HealingStat is { } healing)
         {
-            return (int)((long)healing.CureBase(actor.Magic, actor.Spirit, power) * (randomByte % 33 + 240) / 256);
+            return (int)((long)healing.CureBase(actor.Magic, actor.Spirit, power) * NativeBattleDamage.VarianceNumerator(randomByte, definition.NativeDamageStages?.DamageVarianceRadius) / 256);
         }
-        return NativeBattleDamage.Cure(actor.Magic, power, randomByte);
+        return NativeBattleDamage.Cure(actor.Magic, power, randomByte, definition.NativeDamageStages?.DamageVarianceRadius);
     }
 
     private int ReadGuardianWeaponPower(BattleCombatant actor, BattleNativeAction action)

@@ -131,6 +131,10 @@ public sealed partial class ModRuntime
                 HashSet<string> effectiveFeatures = new(StringComparer.Ordinal);
                 foreach (CompatibilityFeature feature in installed.Manifest.Features)
                 {
+                    if (feature.Profiles is { } profiles && (installed.SourceProfile is null || !profiles.Contains(installed.SourceProfile.Id, StringComparer.Ordinal)))
+                    {
+                        continue;
+                    }
                     if (!featureIds.Add(feature.Id))
                     {
                         throw new InvalidDataException($"Several compatibility adapters for '{package.Name}' declare feature '{feature.Id}'.");
@@ -146,7 +150,9 @@ public sealed partial class ModRuntime
                     string[] missing = feature.RequiresAll.Where(id => !requiredMatches.ContainsKey(id)).ToArray();
                     JunctionHextConflict? conflict = feature.Notice is not null && missing.Length == 0 ? package.JunctionHextConflicts.FirstOrDefault(conflict =>
                         present.Any(section => ReferenceEquals(section, conflict.First.Section) || ReferenceEquals(section, conflict.Second.Section))) : null;
+                    string? unverified = installed.VerifiedLibraries is { } verified ? sourceLibraries.FirstOrDefault(path => !verified.Contains(path)) : null;
                     string? libraryProblem = undeclared is not null ? $"The parent does not declare source library '{undeclared}'."
+                        : unverified is not null && selectedLibraries.Contains(unverified) ? $"Source library '{unverified}' does not match the reviewed input."
                         : sourceLibraries.All(selectedLibraries.Contains) ? null : "The parent options select only part of the required source libraries.";
                     string? reason = libraryProblem ?? (missing.Length > 0 ? $"Missing or blocked section requirements: {string.Join(", ", missing)}."
                         : conflict is not null ? DescribeCompatibilityConflict(conflict) : CheckCompatibilityResources(package, files, packages, feature, selectedResources));
@@ -226,6 +232,11 @@ public sealed partial class ModRuntime
                 }
                 foreach (CompatibilitySourceAttribution attribution in installed.Manifest.SourceAttributions ?? [])
                 {
+                    const string loadLibrary = "LoadLibrary ";
+                    if (installed.VerifiedLibraries is { } verified && attribution.Source.StartsWith(loadLibrary, StringComparison.Ordinal) && !verified.Contains(attribution.Source[loadLibrary.Length..]))
+                    {
+                        continue;
+                    }
                     string[] inactive = attribution.RequiresFeatures.Where(id => !effectiveFeatures.Contains(id)).ToArray();
                     if (inactive.Length == 0)
                     {

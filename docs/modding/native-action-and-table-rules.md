@@ -75,6 +75,7 @@ Place separate stage documents in `tables/damage-stages/`. Each uses `schemaVers
 | Stage | Value |
 | --- | --- |
 | `AverageElementDefense` | When 1, take the integer mean of the resistances to all elements of an attack, including any per-element Zombie modifiers. The default 0 uses the first selected element. |
+| `DamageVarianceRadius` | Integer radius from 0 through 127. Gunblade, magic, GF, both physical paths and curative magic use the numerator `256 - radius + byte % (2 × radius + 1)` over 256. The default radius of 16 gives 240–272. A radius of 10 gives 246–266. Even radius 0 consumes the usual variance byte. |
 | `PhysicalDefenseBase` | Integer from 255 through 511. The common physical and gunblade damage paths subtract the target's Vitality from this value. Default 265. |
 | `MagicDefenseBase` | Integer from 255 through 511. Common magic damage subtracts the target's Spirit from this value. Default 265. |
 | `MagicDoublesCasterStat` | Use twice the caster's Magic in the common magic factor (1), or Magic plus action power (0, default). The subsequent multiplication by power still applies. |
@@ -86,13 +87,15 @@ Place separate stage documents in `tables/damage-stages/`. Each uses `schemaVers
 | `DarksideMultiplier` | Multiplier `1` through `4` on the original Darkside command routes. |
 | `GuardianCurePower` | Add `value` from 1 through 32 to nonzero ordinary Cure formula power while the caster has the specified `guardianForce` (0 through 15) assigned in an original party slot. Distinct Guardian Force IDs can contribute independently. |
 | `PhysicalAuraPowerPercent` | Scale the ordinary physical formula's integer power term by `value` percent from 100 through 200 before applying variance. Applies to a caster with Aura in an original party slot. |
-| `SharedPhysicalAuraRandomBase` | Set the variance base from 240 through 511 for a party caster with Aura on the shared physical formula. The original amount is 240 plus the sampled byte modulo 33. |
+| `SharedPhysicalAuraRandomBase` | Set the variance base from 240 through 511 for a party caster with Aura on the shared physical formula. This overrides the lower bound from `DamageVarianceRadius` and retains its modulus. The default is 240 plus the sampled byte modulo 33. |
 | `KamikazeMaxHpMultiplier` | Set the maximum-HP damage multiplier from 1 through 5 for attack type 18. |
 | `GunbladeSharedPhysical` | Use the shared physical hit and critical rolls for a gunblade contact. `value` from 1 through 8 supplies the timing base. `multiplier` from 256 through 512 supplies the critical multiplier in units of 1/256 for the corresponding native commands. |
 | `LegacyGunbladeVitalityShift` | Apply an integer right shift from 0 through 8 to the target's Vitality when Vit 0 is active and the original gunblade formula is selected. |
 | `LegacyGunbladeTimingBase` | Set a timing base from 1 through 8 for the original gunblade formula. The default is 2. |
 
 The two legacy gunblade operands apply when the shared gunblade rule is absent. Each has its own package setting. Entering the shared formula uses its own timing base and the ordinary Vit 0 owner.
+
+The highest-priority contribution for each stage wins. The selected variance applies to ordinary Cure and to the [healing stat formula](gameplay-rules.md), including battle previews. A battle retains its selected stage on resume. Exact-profile adapters using `DamageVarianceRadius` declare `native-battle-damage-variance-v1` and mount the document through `native-battle-damage-stages-v1`.
 
 The shared gunblade formula also checks the retained Shot and Devour selector. A selector above 19 uses the physical target slot index as base damage and skips the damage variance roll. Normal hit, critical and mitigation processing still applies.
 

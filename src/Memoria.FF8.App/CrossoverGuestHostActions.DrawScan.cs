@@ -248,7 +248,7 @@ internal sealed partial class CrossoverGuestHostActions
     private Ff7BattleGuestPhysicalHit ApplyDrawCastScale(Ff7BattleGuestPhysicalHit description)
     {
         BattleDrawCastRule scale = encounter.DrawPolicy.Rules?.Cast ?? BattleDrawCastRule.Original;
-        return description with { Attack = description.Attack with { RandomScale = new(scale.RandomMask, scale.RandomBias, scale.Divisor) } };
+        return description with { Attack = description.Attack with { RandomScale = new(scale.RandomMask, scale.RandomBias, scale.Divisor) { SkipRandomRoll = !scale.ConsumeRandom } } };
     }
 
     internal static bool IsAvailableDrawSource(Ff7BattleAiActor actor)

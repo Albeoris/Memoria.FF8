@@ -12,6 +12,7 @@ public sealed record JunctionModPackage(string Name, string SourcePath, IReadOnl
     public IReadOnlyList<JunctionHextDocument> HextDocuments { get; init; } = [];
     public IReadOnlyList<JunctionHextDiagnostic> HextDiagnostics { get; init; } = [];
     public JunctionHextAnalysis HextAnalysis { get; init; } = new([], System.Collections.Frozen.FrozenSet<string>.Empty);
+    internal IReadOnlyList<JunctionReplacement> SelectedLibraryFiles { get; init; } = [];
     internal Func<JunctionHextAnalysis, string, JunctionManifestMetadata>? ResolveReviewed { get; init; }
 }
 
@@ -315,12 +316,19 @@ public static partial class JunctionModImporter
         }
         return new JunctionModPackage(name, sourcePath, Array.AsReadOnly(replacements.Values.ToArray()), selection.Diagnostics)
         {
+            SelectedLibraryFiles = metadata.SelectedLibraries.Count == 0 ? [] : SelectLibraries(sourceFiles, metadata.SelectedLibraries),
             Manifest = ResolveReviewed(analysis, sourcePath),
             HextDocuments = Array.AsReadOnly(hext.Values.ToArray()),
             HextDiagnostics = hextDiagnostics.AsReadOnly(),
             HextAnalysis = analysis,
             ResolveReviewed = reviewed.Count == 0 ? null : ResolveReviewed
         };
+    }
+
+    private static JunctionReplacement[] SelectLibraries(IReadOnlyList<JunctionReplacement> files, IReadOnlyList<string> libraries)
+    {
+        HashSet<string> paths = libraries.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return files.Where(file => paths.Contains(file.SourcePath)).ToArray();
     }
 
     internal static string NormalizePath(string value)

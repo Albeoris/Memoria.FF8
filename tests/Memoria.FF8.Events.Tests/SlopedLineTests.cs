@@ -51,6 +51,34 @@ internal static partial class Program
             return engine;
         }
 
+        foreach ((int slope, int lineHeight, bool blocked, bool contact) in new[] { (1, 48, false, true), (-1, -48, false, true), (1, 48, true, true), (1, -36, false, false), (0, 48, false, false) })
+        {
+            EventEngine step = Create(lineHeight, lineHeight);
+            int edge = blocked ? 28 : 300;
+            Vector3 Vertex(int x, int y) => new(x, y, slope * (x + 2));
+            WalkmeshTriangle triangle = new(Vertex(-240, -256), Vertex(-240, 256), Vertex(edge, 0), -1, -1, -1);
+            FieldCamera camera = new(Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, Vector3.Zero, Vector2.Zero, 256);
+            FieldAssets field = new(172, "slope", [], [], [], camera, new FieldWalkmesh([triangle]), []);
+            step.ResolveNativeTriangleHeight = (index, x, y) => FieldPartyTraceGeometry.ResolveTriangleHeight(field.Walkmesh, index, x, y);
+            step.ResolveNativePlayerMovement = query => NativePlayerMovementAdapter.Resolve(field, step.Scene, query);
+            FieldFixedPosition from = step.Scene.NativePlayerPosition!;
+            NativePlayerMovementResult probe = step.ProbeAutoPlayMovement(from, 0, Vector2.UnitX);
+            NativeJoinMovementProposal attempt = probe.Proposals[^1];
+            int height = slope * (attempt.FixedX / 4096 + 2);
+            FieldFixedPosition proposed = new(attempt.FixedX, attempt.FixedY, height * 4096);
+            Require(probe.Accepted == !blocked && attempt.FixedX > 0, "The slope fixture did not produce the expected movement attempt.");
+            step.Apply(new PlayerAction(PlayerActionKind.Move, Horizontal: 1));
+            Require(step.Scene.NativePlayerPosition == (blocked ? from : proposed), "SETLINE changed the player's movement acceptance or committed height.");
+            Require(step.Actors[1].LineContact == contact && step.Actors[1].NativeLineCrossingPending == contact, $"SETLINE used the wrong floor for slope {slope}, line {lineHeight}, attempted Z {height}, blocked {blocked}.");
+            Require(step.CrossesAutoPlayDoor(from, proposed, 1) == contact, "The route planner and live SETLINE query disagree on the destination floor.");
+            if (contact)
+            {
+                Require(step.LineCrossings.Single().Position.Z == height, "The line crossing reported the previous height.");
+            }
+            step.Apply(new PlayerAction(PlayerActionKind.Wait));
+            Require(CapturedVariables(step.Capture()).TryGetProperty("5000", out JsonElement marker) == contact && (!contact || marker.GetInt32() == 1), "SETLINE entry did not reach its touch script on the next update.");
+        }
+
         EventEngine engine = Create();
         engine.Apply(new PlayerAction(PlayerActionKind.Move, Horizontal: 1));
         JsonElement pending = engine.Capture();
@@ -168,6 +196,6 @@ internal static partial class Program
         JsonElement resumedDefault = competing.Capture().GetProperty("Fibers").EnumerateArray().Single(fiber => fiber.GetProperty("ScriptId").GetInt32() == 17);
         Require(competing.Capture().GetProperty("Actors")[1].GetProperty("NativeDoorScheduler").GetProperty("CurrentSlot").GetInt32() == 0 && resumedDefault.GetProperty("Stack")[0].GetInt32() == suspended.GetProperty("Stack")[0].GetInt32() - 1, "Crossing RET8 did not resume the lower default's selected WAIT once in its remaining native budget.");
         LineContactAndResume();
-        Console.WriteLine("Native SETLINE: sloped finite3D distance/currentZ, strict radius and integer side crossing; declared doors, atomic preflight, next-update local7/physicalslot2, gated pending clear and checkpoint restore; legacy coplanar line regression preserved.");
+        Console.WriteLine("SETLINE uses the proposed floor for ascending, descending and blocked steps. Radius, crossing, next-update entry and restore checks passed.");
     }
 }

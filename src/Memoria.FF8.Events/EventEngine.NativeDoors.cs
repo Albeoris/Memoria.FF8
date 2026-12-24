@@ -44,12 +44,23 @@ public sealed partial class EventEngine
         return ValidNativeSetLine(line, frame);
     }
 
+    private static (bool Contact, bool Crossing, Vector3 Closest) QueryDoorLine(Vector3 start, Vector3 end, Vector3 current, FieldFixedPosition proposal, int radius)
+    {
+        Vector3 proposed = new(proposal.X >> 12, proposal.Y >> 12, proposal.Z >> 12);
+        int distance = NativeInfDistance(start, end, proposed, out Vector3 closest);
+        if (distance < -1)
+        {
+            throw new NotSupportedException("Field line distance exceeds the supported signed range.");
+        }
+        bool contact = distance >= 0 && distance < (long)radius * radius;
+        return (contact, contact && NativeInfCrosses(start, end, current, proposed), closest);
+    }
+
     private IReadOnlyList<NativeLineContactChange> PrepareNativeDoorMovement(ActorState player, FieldFixedPosition proposal, int direction)
     {
         ValidatePendingNativeDoorEvents();
         FieldFixedPosition raw = ReadNativePartyPlayerPosition(player);
         Vector3 current = new(raw.X >> 12, raw.Y >> 12, raw.Z >> 12);
-        Vector3 proposed = new(proposal.X >> 12, proposal.Y >> 12, raw.Z >> 12);
         int radius = (ushort)player.PushRadius;
         if ((long)radius * radius > int.MaxValue)
         {
@@ -62,14 +73,8 @@ public sealed partial class EventEngine
             {
                 throw new NotSupportedException($"Native field{FieldId} door state lacks its fresh original endpoints and event schema; original movement preserved.");
             }
-            int distance = NativeInfDistance(line.LineStart!.Value, line.LineEnd!.Value, proposed, out Vector3 closest);
-            if (distance < -1)
-            {
-                throw new NotSupportedException($"Native field{FieldId} door distance overflow remains unsupported; original movement preserved.");
-            }
-            bool contact = distance != -1 && distance < radius * radius;
+            (bool contact, bool crossing, Vector3 closest) = QueryDoorLine(line.LineStart!.Value, line.LineEnd!.Value, current, proposal, radius);
             bool facing = contact && (current.X == closest.X && current.Y == closest.Y || InfFacingContact(current, closest, direction));
-            bool crossing = contact && NativeInfCrosses(line.LineStart.Value, line.LineEnd.Value, current, proposed);
             byte events = 0;
             if (contact && !line.LineContact)
             {

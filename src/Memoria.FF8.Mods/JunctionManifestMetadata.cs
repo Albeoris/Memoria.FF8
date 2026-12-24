@@ -53,6 +53,7 @@ public sealed record JunctionManifestMetadata
     public IReadOnlyList<JunctionBehavior> Behaviors { get; init; } = Array.Empty<JunctionBehavior>();
     public IReadOnlyList<JunctionSettingConstraint> SettingConstraints { get; init; } = Array.Empty<JunctionSettingConstraint>();
     public IReadOnlyList<Guid> RequiredMods { get; init; } = Array.Empty<Guid>();
+    internal IReadOnlyDictionary<Guid, string> RequirementLabels { get; init; } = new Dictionary<Guid, string>();
     public IReadOnlyDictionary<Guid, string> RequiredMinimumVersions { get; init; } = new Dictionary<Guid, string>();
     public IReadOnlyList<Guid> ForbiddenMods { get; init; } = Array.Empty<Guid>();
     public IReadOnlyList<Guid> Before { get; init; } = Array.Empty<Guid>();
@@ -61,7 +62,7 @@ public sealed record JunctionManifestMetadata
     internal IReadOnlyList<string> DeclaredLibraries { get; init; } = [];
     internal IReadOnlyList<string> SelectedLibraries { get; init; } = [];
     internal bool RequiresProfileAdmission { get; init; }
-    internal const string ProfileAdmissionMessage = "This Junction package requires a verified compatibility adapter for this exact archive before its resources can be used.";
+    internal const string ProfileAdmissionMessage = "This Junction package requires a verified compatibility adapter matching its version and patches before its resources can be used.";
 }
 
 public static partial class JunctionModImporter
@@ -76,6 +77,7 @@ public static partial class JunctionModImporter
         }
         List<JunctionSettingConstraint> settings = [];
         List<Guid> required = [];
+        Dictionary<Guid, string> labels = [];
         Dictionary<Guid, string> minimumVersions = [];
         List<Guid> forbidden = [];
         List<Guid> before = [];
@@ -99,6 +101,10 @@ public static partial class JunctionModImporter
                 RequireLeaf(requirement);
                 Guid target = ParseModId(RequiredAttribute(requirement, "ModID"));
                 (requirement.Name == "Require" ? required : forbidden).Add(target);
+                if (requirement.Name == "Require" && requirement.Value.Trim() is { Length: > 0 and <= 160 } label && !label.Any(char.IsControl))
+                {
+                    labels.TryAdd(target, label);
+                }
                 if (requirement.Attribute("MinVersion") is { } attribute)
                 {
                     string minimum = attribute.Value.Trim().Replace(',', '.');
@@ -143,6 +149,7 @@ public static partial class JunctionModImporter
             ContainsMusic = ReadInformationFlag(root, "ContainsMusic"),
             SettingConstraints = settings.AsReadOnly(),
             RequiredMods = Array.AsReadOnly(required.Distinct().ToArray()),
+            RequirementLabels = labels.AsReadOnly(),
             RequiredMinimumVersions = minimumVersions.AsReadOnly(),
             ForbiddenMods = Array.AsReadOnly(forbidden.Distinct().ToArray()),
             Before = Array.AsReadOnly(before.Distinct().ToArray()),

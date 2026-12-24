@@ -57,7 +57,7 @@ public sealed partial class BattleSession
         }
         else
         {
-            damage = NativeBattleDamage.Magic(magic, spirit, resolvedPower, roll, half, Difficulty, stages?.MagicPowerShift ?? 8, stages?.MagicDefenseBase ?? 265, stages?.MagicDoublesCasterStat == true);
+            damage = NativeBattleDamage.Magic(magic, spirit, resolvedPower, roll, half, Difficulty, stages?.MagicPowerShift ?? 8, stages?.MagicDefenseBase ?? 265, stages?.MagicDoublesCasterStat == true, stages?.DamageVarianceRadius);
         }
         if (scale is not null)
         {

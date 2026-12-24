@@ -17,6 +17,8 @@ public sealed record NativeBattleDamageStages(int? MagicPowerShift, BattleDamage
     public bool? GunbladeChecksAccuracy { get; init; }
     public bool? MaximumHitChecksAccuracy { get; init; }
     public bool? AverageElementDefense { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DamageVarianceRadius { get; init; }
     public int? PhysicalDefenseBase { get; init; }
     public int? MagicDefenseBase { get; init; }
     public bool? MagicDoublesCasterStat { get; init; }
@@ -29,7 +31,7 @@ public sealed record NativeBattleDamageStages(int? MagicPowerShift, BattleDamage
         if (MagicPowerShift is not (null or 7 or 8) || !IsSupportedMitigation(ShellScale) || !IsSupportedMitigation(ProtectScale) || !IsSupportedCoverScale(CoverScale) || Vit0SpiritShift is < 0 or > 8 || DarksideMultiplier is < 1 or > 4 ||
             AngelWingDamageMultiplier is < 1 or > 5 || StatusActionDamageMultiplier is { IsValid: false } ||
             PhysicalAuraPowerPercent is < 100 or > 200 || SharedPhysicalAuraRandomBase is < 240 or > 511 || KamikazeMaxHpMultiplier is < 1 or > 5 || GunbladeSharedPhysical is { IsValid: false } ||
-            PhysicalDefenseBase is < 255 or > 511 || MagicDefenseBase is < 255 or > 511 || LegacyGunbladeVitalityShift is < 0 or > 8 || LegacyGunbladeTimingBase is < 1 or > 8 ||
+            DamageVarianceRadius is < 0 or > 127 || PhysicalDefenseBase is < 255 or > 511 || MagicDefenseBase is < 255 or > 511 || LegacyGunbladeVitalityShift is < 0 or > 8 || LegacyGunbladeTimingBase is < 1 or > 8 ||
             GuardianCurePower is { } cure && (cure.Length is < 1 or > 16 || cure.Any(rule => rule is null || rule.GuardianForce is < 0 or > 15 || rule.AddPower is < 1 or > 32) || cure.Select(rule => rule.GuardianForce).Distinct().Count() != cure.Length) ||
             GuardianElementAttack is { } element && (element.Length is < 1 or > 16 || element.Any(rule => rule is null || !rule.IsValid) || element.Select(rule => rule.GuardianForce).Distinct().Count() != element.Length) ||
             GuardianActionPower is { } action && (action.Length is < 1 or > 16 || action.Any(rule => rule is null || !rule.IsValid) || action.Select(rule => rule.GuardianForce).Distinct().Count() != action.Length))
@@ -275,30 +277,36 @@ public static class NativeBattleDamage
         return chance != 0 && chance >= randomByte;
     }
 
-    public static int Physical(int strength, int vitality, int power, int randomByte, int powerPercent = 100, int randomBase = 240, int defenseBase = 265)
+    internal static int VarianceNumerator(int randomByte, int? varianceRadius, int? randomBase = null)
+    {
+        int radius = varianceRadius ?? 16;
+        return randomByte % (2 * radius + 1) + (randomBase ?? 256 - radius);
+    }
+
+    public static int Physical(int strength, int vitality, int power, int randomByte, int powerPercent = 100, int? randomBase = null, int defenseBase = 265, int? varianceRadius = null)
     {
         int basePower = power * ((defenseBase - vitality) * (strength + strength * strength / 16) / 256) / 16;
         if (powerPercent != 100)
         {
             basePower = basePower * powerPercent / 100;
         }
-        return (randomByte % 33 + randomBase) * basePower / 256;
+        return VarianceNumerator(randomByte, varianceRadius, randomBase) * basePower / 256;
     }
 
-    public static int Magic(int magic, int spirit, int power, int randomByte, bool enemy, BattleDifficulty difficulty = BattleDifficulty.Normal, int powerShift = 8, int defenseBase = 265, bool doubleCasterStat = false)
+    public static int Magic(int magic, int spirit, int power, int randomByte, bool enemy, BattleDifficulty difficulty = BattleDifficulty.Normal, int powerShift = 8, int defenseBase = 265, bool doubleCasterStat = false, int? varianceRadius = null)
     {
         int attackStat = magic + (doubleCasterStat ? magic : power);
-        int value = (randomByte % 33 + 240) * (power * ((defenseBase - spirit) * attackStat / 4) / (1 << powerShift)) / 256;
+        int value = VarianceNumerator(randomByte, varianceRadius) * (power * ((defenseBase - spirit) * attackStat / 4) / (1 << powerShift)) / 256;
         return enemy && difficulty.ReducesEnemyMagicDamage() ? value >> 1 : value;
     }
 
-    public static int GuardianForce(int spirit, int power, int level, int levelCoefficient, int constantPower, int damagePercent, int randomByte, int boostPercent = 100)
+    public static int GuardianForce(int spirit, int power, int level, int levelCoefficient, int constantPower, int damagePercent, int randomByte, int boostPercent = 100, int? varianceRadius = null)
     {
-        return (randomByte % 33 + 240) * ((damagePercent + 100) * (boostPercent * (power * ((265 - spirit) * (levelCoefficient * level / 10 + power + constantPower) / 8) / 256) / 100) / 100) / 256;
+        return VarianceNumerator(randomByte, varianceRadius) * ((damagePercent + 100) * (boostPercent * (power * ((265 - spirit) * (levelCoefficient * level / 10 + power + constantPower) / 8) / 256) / 100) / 100) / 256;
     }
 
-    public static int Cure(int magic, int power, int randomByte)
+    public static int Cure(int magic, int power, int randomByte, int? varianceRadius = null)
     {
-        return power * (randomByte % 33 + 240) * ((power + magic) / 2) / 256;
+        return power * VarianceNumerator(randomByte, varianceRadius) * ((power + magic) / 2) / 256;
     }
 }

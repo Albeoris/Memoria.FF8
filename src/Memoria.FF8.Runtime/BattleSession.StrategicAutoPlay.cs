@@ -1339,7 +1339,7 @@ public sealed partial class BattleSession
             int damage = native.AttackType switch
             {
                 7 or 8 or 20 => ReadNativePercentageDamage(actor, target, native, PrepareNativeFormulaOperands(actor, native).Power, action.Level).Damage,
-                11 or 15 => NativeBattleDamage.GuardianForce(native.AttackType == 15 ? 0 : spirit, native.Power, action.Level, native.LevelModifier ?? 0, native.PowerModifier ?? 0, action.DamagePercent, 128),
+                11 or 15 => NativeBattleDamage.GuardianForce(native.AttackType == 15 ? 0 : spirit, native.Power, action.Level, native.LevelModifier ?? 0, native.PowerModifier ?? 0, action.DamagePercent, 128, varianceRadius: definition.NativeDamageStages?.DamageVarianceRadius),
                 26 when target.Level % Math.Max(1, (int)(native.Hit ?? 255)) == 0 => ForecastMagicHit(actor, target, native, actor.Magic, spirit, statuses, 128),
                 27 => 100 * native.Power - (native.Hit ?? 255),
                 28 => target.CurrentHp - 1,

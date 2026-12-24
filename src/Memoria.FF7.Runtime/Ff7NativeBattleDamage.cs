@@ -32,13 +32,20 @@ public enum Ff7BattleDamageAffinity : byte
 
 public readonly record struct Ff7BattleDamageRandomScale(byte Mask, int Bias, int Divisor)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SkipRandomRoll { get; init; }
+
     internal int Scale(int amount, Ff7BattleRng random)
     {
+        if (SkipRandomRoll && Mask != 0)
+        {
+            throw new InvalidDataException("Damage scaling without a random draw requires a zero mask.");
+        }
         if (Bias is < 0 or > 255 || Divisor is < 1 or > 256)
         {
             throw new InvalidDataException("Random damage scaling requires a bounded nonnegative bias and positive divisor.");
         }
-        return BattleDamageRandomScaling.Scale(amount, random.NextByte(), Mask, Bias, Divisor);
+        return BattleDamageRandomScaling.Scale(amount, SkipRandomRoll ? (byte)0 : random.NextByte(), Mask, Bias, Divisor);
     }
 }
 

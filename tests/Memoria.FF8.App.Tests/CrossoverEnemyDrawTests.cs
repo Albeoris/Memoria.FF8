@@ -452,9 +452,11 @@ public sealed class CrossoverEnemyDrawTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Draw_cast_scales_signed_contact_before_the_host_cap_and_advances_rng_once(bool healing)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void Draw_cast_scales_signed_contact_before_the_host_cap_and_honors_random_policy(bool healing, bool consumeRandom)
     {
         byte[] kernel = new byte[3988];
         kernel.AsSpan(0xE1C, 256).Fill(40);
@@ -463,11 +465,12 @@ public sealed class CrossoverEnemyDrawTests
         Ff7BattleDamageActor stats = new(25, 30, 40, 0, 0, 0, 0, 0, 0);
         Ff7BattleActionVitals vitals = new(12000, 30000, 0, 0, 0);
         Ff7BattleDamageAction stock = new(0x26, 0, 255, Healing: healing) { FixedDamage = 12001, AlwaysHits = true };
-        BattleDrawCastRule rule = BattleDrawCastRule.Original;
-        Ff7BattleDamageAction draw = stock with { RandomScale = new(rule.RandomMask, rule.RandomBias, rule.Divisor) };
+        BattleDrawCastRule rule = consumeRandom ? BattleDrawCastRule.Original : new(0, 50, 150) { ConsumeRandom = false };
+        Ff7BattleDamageRandomScale scale = new(rule.RandomMask, rule.RandomBias, rule.Divisor) { SkipRandomRoll = !rule.ConsumeRandom };
+        Ff7BattleDamageAction draw = stock with { RandomScale = JsonSerializer.Deserialize<Ff7BattleDamageRandomScale>(JsonSerializer.Serialize(scale)) };
         Ff7BattleActionReceipt ordinary = Ff7NativeBattleActionResolver.ResolveGuestContact(stats, vitals, stats, vitals, stock, null, control);
         Ff7BattleActionReceipt drawn = Ff7NativeBattleActionResolver.ResolveGuestContact(stats, vitals, stats, vitals, draw, null, random);
-        int expected = NativeBattleDrawRules.ScaleCast(healing ? -12001 : 12001, control.NextByte());
+        int expected = NativeBattleDrawRules.ScaleCast(healing ? -12001 : 12001, consumeRandom ? control.NextByte() : (byte)0, rule);
         Assert.Equal(healing ? -9999 : 9999, ordinary.Damage.Damage);
         Assert.Equal(healing ? -4000 : 4000, expected);
         Assert.Equal(expected, drawn.Damage.Damage);

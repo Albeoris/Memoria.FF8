@@ -467,6 +467,51 @@ public sealed class NativeBattleContactFlagTests
     }
 
     [Theory]
+    [InlineData((byte)1, false)]
+    [InlineData((byte)36, false)]
+    [InlineData((byte)2, false)]
+    [InlineData((byte)11, false)]
+    [InlineData((byte)3, false)]
+    [InlineData((byte)3, true)]
+    public void SelectedVarianceRetainsFormulaOrderAndRandomConsumptionAfterRestore(byte type, bool useHealingStat)
+    {
+        NativeBattleRandomState initial = NativeBattleRandomState.ForecastPhase(0);
+        BattleDefinition definition = new()
+        {
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            NativeDamageStages = new(null, null, null, null) { DamageVarianceRadius = 10 },
+            Tuning = new() { HealingStat = useHealingStat ? new(1, 2, 1, 4, 7) : null },
+            InitialRandom = initial,
+            Combatants =
+            [
+                new() { Id = "actor", Name = "Actor", IsPlayer = true, ModelId = 1, Attack = 41, Magic = 47, Spirit = 31, Luck = 0 },
+                new() { Id = "target", Name = "Target", MaximumHp = 10000, CurrentHp = 5000, Defense = 47, Spirit = 65 }
+            ]
+        };
+        BattleSession session = new(definition, BattleAtbMode.Normal);
+        BattleSession resumed = session.ForkForContinuation();
+        bool physical = type is 1 or 36;
+        NativeBattleRandomState beforeVariance = physical ? initial.Draw(out _) : initial;
+        NativeBattleRandomState next = beforeVariance.Draw(out byte roll);
+        int numerator = roll % 21 + 246;
+        const byte power = 40;
+        int expected = type switch
+        {
+            1 or 36 => power * ((265 - (type == 36 ? 0 : 47)) * (41 + 41 * 41 / 16) / 256) / 16,
+            2 => power * ((265 - 65) * (power + 47) / 4) / 256,
+            11 => power * ((265 - 65) * power / 8) / 256,
+            3 when useHealingStat => -(power * (47 + 2 * 31) / 4 + 7),
+            3 => -power * ((power + 47) / 2),
+            _ => throw new ArgumentOutOfRangeException(nameof(type))
+        };
+        BattleNativeAction attack = Action(type, physical ? (byte)0 : (byte)1) with { Power = power };
+        NativeBattleContactPacket contact = Resolve(session, attack);
+        Assert.Equal(5000 - expected * numerator / 256, session.Combatants[1].CurrentHp);
+        Assert.Equal(contact, Resolve(resumed, attack));
+        Assert.Equal(next.Indexes.ToArray(), resumed.Capture().Random!.Indexes.ToArray());
+    }
+
+    [Theory]
     [InlineData(null, 4325)]
     [InlineData(2, 1730)]
     public void KamikazeScalesMaximumHpRatherThanCurrentHp(int? multiplier, int expected)

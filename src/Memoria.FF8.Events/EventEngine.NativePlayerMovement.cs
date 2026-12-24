@@ -4,7 +4,11 @@ namespace Memoria.FF8.Events;
 
 public sealed record NativePlayerMovementQuery(int ObjectId, int Triangle, int FixedX, int FixedY, int FixedZ, int Direction, short Speed, int Radius, byte? EarlyRetryState = null, Func<NativePlayerGroundProbe, bool>? HasActorCollision = null, int SpeedPercent = 100, int FastSpeed = 0, int StrideCount = 1);
 public sealed record NativePlayerGroundProbe(int FixedX, int FixedY, int NativeHeight, bool ActorCollision = false);
-public sealed record NativePlayerMovementResult(int FixedX, int FixedY, int FixedZ, int Triangle, int Direction, IReadOnlyList<NativeJoinMovementProposal> Proposals, IReadOnlyList<IReadOnlyList<NativePlayerGroundProbe>>? ProposalGroundProbes = null, bool Accepted = true);
+public sealed record NativePlayerMovementResult(int FixedX, int FixedY, int FixedZ, int Triangle, int Direction, IReadOnlyList<NativeJoinMovementProposal> Proposals, IReadOnlyList<IReadOnlyList<NativePlayerGroundProbe>>? ProposalGroundProbes = null, bool Accepted = true)
+{
+    /// <summary>Whole-unit floor height at the final attempted center when the player's committed position stays put.</summary>
+    public int? BlockedCenterHeight { get; init; }
+}
 public readonly record struct NativePlayerMovementEndpoint(int FixedX, int FixedY, int FixedZ, int Triangle, int Direction, bool Accepted);
 public sealed record NativeReleasedPlayerPlacement(FieldFixedPosition Position, int Triangle);
 
@@ -140,9 +144,19 @@ public sealed partial class EventEngine
         {
             throw new NotSupportedException("Native player movement requires all ordered original fan ground heights; original state preserved.");
         }
+        // SETLINE tests the last attempted center even when a fan blocks the XYZ commit.
+        int triggerZ = movement.FixedZ;
+        if (blocked && Scene.NativeDoorDriverVersion == 2)
+        {
+            if (movement.BlockedCenterHeight is not int height || height is < short.MinValue or > short.MaxValue)
+            {
+                throw new NotSupportedException("A blocked field step requires the attempted center height for SETLINE.");
+            }
+            triggerZ = height << 12;
+        }
         WalkmeshPosition position = new(new Vector3(movement.FixedX / 4096f, movement.FixedY / 4096f, movement.FixedZ / 4096f), movement.Triangle);
         PreparePartyTraceFollowers(position, movement.Direction, movement.FixedX != current.X || movement.FixedY != current.Y);
         NativeJoinMovementProposal trigger = movement.Proposals[^1];
-        return (position, new FieldFixedPosition(movement.FixedX, movement.FixedY, movement.FixedZ), movement.Direction, pushContacts, true, new FieldFixedPosition(trigger.FixedX, trigger.FixedY, current.Z), movement.Accepted);
+        return (position, new FieldFixedPosition(movement.FixedX, movement.FixedY, movement.FixedZ), movement.Direction, pushContacts, true, new FieldFixedPosition(trigger.FixedX, trigger.FixedY, triggerZ), movement.Accepted);
     }
 }

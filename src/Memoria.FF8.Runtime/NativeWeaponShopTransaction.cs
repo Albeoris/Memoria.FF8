@@ -238,7 +238,7 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
             {
                 if (material.ItemId >= counts.Length)
                 {
-                    throw new NotSupportedException("Native weapon recipe reads outside its retained two-hundred-byte inventory cache.");
+                    throw new NotSupportedException("Native weapon recipe reads outside its selected inventory cache.");
                 }
                 if (counts[material.ItemId] < material.Count)
                 {
@@ -347,6 +347,10 @@ public sealed record NativeWeaponShopTransaction([property: JsonRequired] int? R
             throw new InvalidDataException("Native weapon shop lost its actual constructor/cache/selection inputs.");
         }
         Definitions.Validate();
+        if (Definitions.ItemRecordCount > Counts.Length && Definitions.Recipes.Any(recipe => recipe.Materials.Any(material => material.ItemId >= Counts.Length)))
+        {
+            throw new InvalidDataException("Native weapon materials exceed the retained inventory cache.");
+        }
         if (ManagedWeapons?.Any(pair => pair.Key is < 0 or >= NativeCharacterVitals.ExtendedRecordCount || pair.Value is < 0 or >= 28) == true || Enumerable.Range(6, NativeCharacterVitals.ExtendedRecordCount - 6).Any(row => (RawArgument.HasValue || row >= NativeCharacterVitals.NativeRecordCount) && (EligibleMask & 1 << row) != 0 && ManagedWeapons?.ContainsKey(row) != true))
         {
             throw new InvalidDataException("Invalid equipped weapon in the shop.");

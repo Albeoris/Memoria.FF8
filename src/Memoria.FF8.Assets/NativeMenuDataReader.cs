@@ -71,20 +71,27 @@ public static class NativeMenuDataReader
         _ = ItemRecordCount(bytes);
     }
 
-    public static void ValidateWeaponRecipes(byte[] bytes)
+    internal static void ValidateWeaponRecipeLayout(byte[] bytes)
     {
         ArgumentNullException.ThrowIfNull(bytes);
         if (bytes.Length != 33 * 12)
         {
             throw new InvalidDataException("Native weapon recipes require thirty-three twelve-byte records.");
         }
+    }
+
+    public static void ValidateWeaponRecipes(byte[] bytes, int itemCount = 199)
+    {
+        ValidateWeaponRecipeLayout(bytes);
+        ArgumentOutOfRangeException.ThrowIfLessThan(itemCount, 199);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(itemCount, 256);
         for (int row = 0; row < 33; row++)
         {
             for (int slot = 0; slot < 4; slot++)
             {
-                if (bytes[row * 12 + 4 + slot * 2] >= 199)
+                if (bytes[row * 12 + 4 + slot * 2] >= itemCount)
                 {
-                    throw new InvalidDataException("Native weapon material lies outside the item domain.");
+                    throw new InvalidDataException($"Native weapon recipe {row} material {slot} lies outside the selected {itemCount}-record item domain.");
                 }
             }
         }

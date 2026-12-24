@@ -34,6 +34,20 @@ public sealed class JunctionPackageConflictTests : IDisposable
         Assert.True(error is InvalidDataException or NotSupportedException);
     }
 
+    [Fact]
+    public void MissingDependencyIdentifiesTheNamedPackageAndHighestMinimum()
+    {
+        Write("Owner", owner, $"<Compatibility><Require ModID='{target}' MinVersion='1.0'>Resource library</Require><Require ModID='{target}' MinVersion='1.1'/></Compatibility>");
+        using ModRuntime runtime = new(root, watch: false);
+        Publish(runtime);
+
+        Assert.Equal(ModEffectiveStatus.JunctionCompatibilityBlocked, Package(runtime, "Owner").Status);
+        ModDiagnostic issue = Assert.Single(runtime.Diagnostics, item => item.Code == "junction-dependency-missing");
+        Assert.Contains("Resource library", issue.Message);
+        Assert.Contains(target.ToString(), issue.Message);
+        Assert.Contains("1.1", issue.Message);
+    }
+
     [Theory]
     [InlineData("1.8", true)]
     [InlineData("1,8", true)]

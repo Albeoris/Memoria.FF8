@@ -92,7 +92,9 @@ public sealed partial class ModRuntime
                         JunctionArchiveSha256 = parentArchiveSha256,
                         JunctionHextLocalIndeterminateProfiles = localHext.IndeterminateProfiles
                     };
-                    InstalledCompatibility[] admissions = FindInstalledCompatibility(candidate, [], compatibilityIndex, profileAdmission: true).ToArray();
+                    InstalledCompatibility[] admissions = FindInstalledCompatibility(candidate, [], compatibilityIndex, profileAdmission: true)
+                        .Select(installed => CompatibilityPackages.BindSources(installed, candidate, imported.SelectedLibraryFiles)).ToArray();
+                    ValidateJunctionVersion(resourceRoot, metadataPath, metadataStamp);
                     if (admissions.Length > 0)
                     {
                         profileAdmissions.Add(id, admissions);
@@ -312,7 +314,7 @@ public sealed partial class ModRuntime
                     foreach (Guid required in package.JunctionMetadata?.RequiredMods ?? [])
                     {
                         ModPackage[]? candidates = identities.GetValueOrDefault(required);
-                        bool substituted = profileAdmissions.GetValueOrDefault(package.Id)?.Any(adapter => adapter.Release.ProfileAdmission!.SubstitutedRequirements.Contains(required)) == true;
+                        bool substituted = profileAdmissions.GetValueOrDefault(package.Id)?.Any(adapter => adapter.SubstitutedRequirements.Contains(required)) == true;
                         if (substituted && candidates?.Any(candidate => candidate.RequestedEnabled && candidate.Status is ModEffectiveStatus.Active or ModEffectiveStatus.NoUsableEntries) != true)
                         {
                             continue;
@@ -322,7 +324,9 @@ public sealed partial class ModRuntime
                         if (problem is not null)
                         {
                             rejected.Add(package.Id);
-                            notices.Add(new(substituted ? "junction-dependency-replacement-conflict" : "junction-dependency-" + problem, $"Required mod {required} is {problem}.", package.Id));
+                            string name = package.JunctionMetadata!.RequirementLabels.TryGetValue(required, out string? label) ? $"{label} ({required})" : required.ToString();
+                            string versionHint = !substituted && package.JunctionMetadata.RequiredMinimumVersions.TryGetValue(required, out string? version) ? $" Version {version} or later is required." : "";
+                            notices.Add(new(substituted ? "junction-dependency-replacement-conflict" : "junction-dependency-" + problem, $"Required mod {name} is {problem}.{versionHint}", package.Id));
                             changed = true;
                             break;
                         }

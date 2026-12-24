@@ -267,7 +267,7 @@ public sealed partial class GameAssets : IDisposable
         {
             return nativeWeaponShopDefinitions;
         }
-        return nativeWeaponShopDefinitions = NativeWeaponShopDefinitionReader.Read(ReadNativeMemory(), Read("main", "kernel.bin"), Read("menu", "mwepon.bin"), Read("menu", "mwepon.msg"), resources.Source.Language);
+        return nativeWeaponShopDefinitions = NativeWeaponShopDefinitionReader.Read(ReadNativeMemory(), Read("main", "kernel.bin"), Read("menu", "mwepon.bin"), Read("menu", "mwepon.msg"), resources.Source.Language, Read("menu", "mitem.bin"));
     }
 
     public NativeShotAvailabilityState ReadNewGameShotAvailability()

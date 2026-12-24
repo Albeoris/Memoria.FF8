@@ -82,7 +82,11 @@ public static class NativePlayerMovementAdapter
         }
         NativeJoinMovementProposal[] proposals = detailed.Proposals.Select(proposal => new NativeJoinMovementProposal(proposal.FixedX, proposal.FixedY, proposal.Direction)).ToArray();
         IReadOnlyList<NativePlayerGroundProbe>[] probes = detailed.Proposals.Select(proposal => (IReadOnlyList<NativePlayerGroundProbe>)proposal.FanProbes.Select(probe => new NativePlayerGroundProbe(probe.FixedX, probe.FixedY, probe.NativeHeight!.Value, probe.ActorCollision)).ToArray()).ToArray();
-        return (new(detailed.FixedX, detailed.FixedY, detailed.FixedZ, detailed.Triangle, detailed.Direction, proposals, ProposalGroundProbes: probes, Accepted: !blocked), projected);
+        NativePlayerMovementResult movement = new(detailed.FixedX, detailed.FixedY, detailed.FixedZ, detailed.Triangle, detailed.Direction, proposals, ProposalGroundProbes: probes, Accepted: !blocked)
+        {
+            BlockedCenterHeight = blocked ? detailed.CenterProbe?.NativeHeight : null
+        };
+        return (movement, projected);
     }
 
     private static bool IsStraightInteriorStep(FieldNativeMovementResult result, FieldNativeMovementRequest request)

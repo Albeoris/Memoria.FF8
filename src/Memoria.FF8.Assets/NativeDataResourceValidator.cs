@@ -185,7 +185,10 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
                 NativeMenuDataReader.ValidateShopPrices(bytes);
                 break;
             case "menu/mwepon.bin":
-                NativeMenuDataReader.ValidateWeaponRecipes(bytes);
+                NativeMenuDataReader.ValidateWeaponRecipeLayout(bytes);
+                byte[] weaponKernel = candidate.Read(new ResourceKey("main/kernel.bin"));
+                int itemCount = NativeWeaponShopDefinitionReader.MaterialItemCount(weaponKernel, NativeKernelDirectory.Read(weaponKernel), candidate.Read(new ResourceKey("menu/mitem.bin")));
+                NativeMenuDataReader.ValidateWeaponRecipes(bytes, itemCount);
                 break;
             case "menu/mwepon.msg":
                 NativeMenuDataReader.ValidateWeaponMessages(bytes);
@@ -319,9 +322,10 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
         }
         IGameNativeMemorySource memory = candidate.GetSource<IGameNativeMemorySource>() ?? throw new NotSupportedException("Native magazine pages require authenticated weapon and item icon definitions.");
         byte[] kernel = candidate.Read(new ResourceKey("main/kernel.bin"));
-        NativeWeaponShopDefinitions weapons = NativeWeaponShopDefinitionReader.Read(memory, kernel, candidate.Read(new ResourceKey("menu/mwepon.bin")), candidate.Read(new ResourceKey("menu/mwepon.msg")), candidate.Source.Language);
+        byte[] items = candidate.Read(new ResourceKey("menu/mitem.bin"));
+        NativeWeaponShopDefinitions weapons = NativeWeaponShopDefinitionReader.Read(memory, kernel, candidate.Read(new ResourceKey("menu/mwepon.bin")), candidate.Read(new ResourceKey("menu/mwepon.msg")), candidate.Source.Language, items);
         archive ??= MngrpArchive.Read(candidate.Read(new ResourceKey("menu/mngrp.bin")), candidate.Read(new ResourceKey("menu/mngrphd.bin")), NativeTextEncoding.Create(candidate.Source.Language));
-        NativeMagazineDataReader.ValidateInventoryPages(candidate.Read(new ResourceKey("menu/mmag.bin")), candidate.Read(new ResourceKey("menu/mitem.bin")), archive.GetSection<MngrpStringTableSection>(87).Table, weapons, KernelData.ReadFromArray(kernel, NativeTextEncoding.Create(candidate.Source.Language)).ZellLimits.Count, archive.GetSection<MngrpOpaqueSection>(7).Content, candidate.Read(new ResourceKey("tables/item-icon-kinds")));
+        NativeMagazineDataReader.ValidateInventoryPages(candidate.Read(new ResourceKey("menu/mmag.bin")), items, archive.GetSection<MngrpStringTableSection>(87).Table, weapons, KernelData.ReadFromArray(kernel, NativeTextEncoding.Create(candidate.Source.Language)).ZellLimits.Count, archive.GetSection<MngrpOpaqueSection>(7).Content, candidate.Read(new ResourceKey("tables/item-icon-kinds")));
         magazinesValidated = true;
     }
 

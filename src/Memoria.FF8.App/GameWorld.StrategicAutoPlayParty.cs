@@ -394,7 +394,7 @@ internal sealed partial class GameWorld
 
         strategicAutoPlayJunctionKernel ??= assets.ReadResource(new ResourceKey("main/kernel.bin"));
         NativeCharacterVitals prepared = StrategicAutoPlayParty.Prepare(vitals, EffectiveBattleAllyCount, strategicAutoPlayJunctionKernel, seedScan, usedActions, battleCount,
-            () => BattleResources.ActionDefinitions, row => vitals.IsMenuCharacterAvailable(row, session.State.WorldControls), BattleResources.ReadPlayerNativeStatRules, preferredStatusAttack);
+            () => BattleResources.ActionDefinitions, row => vitals.IsMenuCharacterAvailable(row, session.State.WorldControls), BattleResources.ReadPlayerNativeStatRules, preferredStatusAttack, BattleResources.NativeDamageStages?.DamageVarianceRadius);
         if (!ReferenceEquals(vitals, prepared))
         {
             session.SetCharacterVitals(prepared, updateFieldCheckpoints: true);
@@ -416,7 +416,7 @@ internal static partial class StrategicAutoPlayParty
 
     internal static NativeCharacterVitals Prepare(NativeCharacterVitals original, int partyCapacity, byte[] kernel, bool seedScan, IReadOnlySet<int>? usedActions = null, int completedBattles = 0,
         Func<IReadOnlyList<BattleActionDefinition>>? readActions = null, Func<int, bool>? canEquip = null,
-        Func<NativeCharacterVitals, int, int?, BattleNativePlayerStatRules>? readRules = null, ushort preferredStatusAttack = 0)
+        Func<NativeCharacterVitals, int, int?, BattleNativePlayerStatRules>? readRules = null, ushort preferredStatusAttack = 0, int? damageVarianceRadius = null)
     {
         NativeCharacterVitals party = original;
         if (seedScan)
@@ -449,7 +449,7 @@ internal static partial class StrategicAutoPlayParty
         int itemAbility = ResolveCommandAbility(party, 4);
         byte[] roster = [.. activeRows, .. Enumerable.Range(0, party.Records.Length).Where(party.IsRosterMember).Select(row => (byte)row).Except(activeRows)];
         TwoSummonerLoadout? summoners = activeRows.Length == 2 && readActions is not null && canEquip is not null
-            ? PlanTwoSummonerLoadout(party, activeRows, magicAbility, drawAbility, summonAbility, itemAbility, readActions, canEquip)
+            ? PlanTwoSummonerLoadout(party, activeRows, magicAbility, drawAbility, summonAbility, itemAbility, readActions, canEquip, damageVarianceRadius)
             : null;
         if (summoners is null)
         {

@@ -138,7 +138,7 @@ A native package can add `gameplay/battle-draw.json`. Use `schemaVersion` 1 and 
 | Rule | Values and scope |
 |---|---|
 | `quantity` | `numerator` 1–16 and `divisor` 1–256 scale the signed native battle Draw input, truncating toward zero. `maximum` is 1–100. `subtractSlotResistance` enables subtraction of the enemy Draw slot's resistance after division. With subtraction enabled, optional `subtractSlotResistanceBeforeDivision: true` moves the subtraction to the signed input before scaling. It defaults to `false`. The selected spell's Draw resistance always applies. Optional `assignedGuardianForce` (0–15) adds `assignedGuardianForceBonus` (−100 to 100) to the input when that GF is assigned. |
-| `cast` | The Draw Cast scale factor is the consumed random byte AND `randomMask` (0–255), plus `randomBias` (0–255). Apply that factor to signed damage or healing and divide by `divisor` (1–256). |
+| `cast` | Multiply signed Draw Cast damage or healing by `(byte & randomMask) + randomBias`, then divide by `divisor` (1–256), truncating toward zero. Mask and bias each range from 0 to 255. By default the scale consumes one random byte even with a zero mask. Setting `consumeRandom` to false requires a zero mask and skips this draw. |
 | `capStatJunctionStockAtLevel` | Limits projected stock for HP, Strength, Vitality, Magic, Spirit, Speed and Luck to the character’s level. A full-stock threshold is applied before the level limit. The direct Hit, Evasion, elemental and status bonuses use their normal quantities. Evasion still inherits part of Speed. |
 | `junctionFullStockAt` | A threshold from 1–100. Junction stats read the full-strength projection at or above this threshold. Actual stock is retained. |
 | `requireBattleMagicForSpell` | Require the caster's nonzero battle Magic to meet the stocked spell's kernel Draw resistance. |
@@ -149,9 +149,12 @@ A native package can add `gameplay/battle-draw.json`. Use `schemaVersion` 1 and 
 {
   "schemaVersion": 1,
   "quantity": { "numerator": 1, "divisor": 4, "maximum": 16, "subtractSlotResistance": true },
+  "cast": { "randomMask": 0, "randomBias": 138, "divisor": 150, "consumeRandom": false },
   "junctionFullStockAt": 95
 }
 ```
+
+This example applies a fixed 138/150 scale after the spell formula. Draw quantity, the spell’s own [damage variance](native-action-and-table-rules.md), and casts from stock retain their usual rolls. The same scale applies to previews and guest Draw Cast contacts. A battle retains its selected rule on resume. Exact-profile adapters that omit the scale roll declare `native-battle-draw-fixed-roll-v1` alongside `native-battle-draw-v1`.
 
 ## Battle status and clock timing
 

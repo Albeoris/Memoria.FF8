@@ -104,9 +104,22 @@ public sealed partial class ModPackageInstaller
 
     private static void ValidateCompatibilityContent(InstalledCompatibility installed)
     {
+        if (installed.Release.ProfileAdmission?.SourceProfiles is not { } profiles)
+        {
+            ValidateCompatibilityContent(installed, installed.Manifest.Features);
+            return;
+        }
+        foreach (CompatibilitySourceProfile profile in profiles)
+        {
+            ValidateCompatibilityContent(installed, installed.Manifest.Features.Where(feature => feature.Profiles is null || feature.Profiles.Contains(profile.Id, StringComparer.Ordinal)));
+        }
+    }
+
+    private static void ValidateCompatibilityContent(InstalledCompatibility installed, IEnumerable<CompatibilityFeature> features)
+    {
         string id = installed.Descriptor.RuntimePackageId;
         ModPackage package = new(id, installed.Descriptor.Name, ModFormat.Memoria, null, true, ModEffectiveStatus.Active, "") { Descriptor = installed.Descriptor };
-        ModCatalogSnapshot catalog = new(0, [package], installed.Manifest.Features.SelectMany(feature => feature.Mount ?? []).Distinct()
+        ModCatalogSnapshot catalog = new(0, [package], features.SelectMany(feature => feature.Mount ?? []).Distinct()
             .Select(mount => new ModFile(id, ModFormat.Memoria, mount.Contract == FieldScriptMods.Contract ? $"compatibility/{installed.Release.Id}/{mount.Path}" : mount.Path, 0, () => installed.Files[mount.Path])
             {
                 CompatibilityDescriptor = installed.Descriptor,
@@ -121,10 +134,22 @@ public sealed partial class ModPackageInstaller
             || !NativeMenuRuleMods.TryPrepare(catalog, out _, out diagnostics)
             || !NativeTutorialUnavailabilityMods.TryPrepare(catalog, out _, out diagnostics)
             || !FieldScriptMods.TryPrepare(catalog, out _, out diagnostics)
-            || !BattleDrawMods.TryPrepare(catalog, out _, out diagnostics)
+            || !BattleDrawMods.TryPrepare(catalog, out BattleDrawMods draw, out diagnostics)
             || !BattleStatusTimingMods.ValidateCompatibilityDocuments(catalog, out diagnostics))
         {
             throw new InvalidDataException(diagnostics[0].Message);
+        }
+        if (draw.Policy?.Cast is { ConsumeRandom: false } && !installed.Release.RequiredCapabilities.Contains(BattleDrawMods.FixedRollCapability, StringComparer.Ordinal))
+        {
+            throw new InvalidDataException($"A fixed Draw roll requires declared capability '{BattleDrawMods.FixedRollCapability}'.");
+        }
+        foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == NativeActionFormulaResources.DamageStagesContract))
+        {
+            _ = NativeActionFormulaResources.ValidateDamageStage(file.ReadBytes(), out string? requiredCapability);
+            if (requiredCapability is not null && !installed.Release.RequiredCapabilities.Contains(requiredCapability, StringComparer.Ordinal))
+            {
+                throw new InvalidDataException($"The damage stage requires declared capability '{requiredCapability}'.");
+            }
         }
         foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == StartupArtworkSlides.Contract))
         {

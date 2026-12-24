@@ -9,6 +9,28 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class AutoPlayMovementEndpointProviderTests
 {
+    [Theory]
+    [Trait("Category", "GameplayRegression")]
+    [InlineData(0, 20, 48, true, false)]
+    [InlineData(0, -20, -48, true, false)]
+    [InlineData(20, 0, 48, false, true)]
+    [InlineData(0, 0, 47, true, true)]
+    [InlineData(0, 0, 48, false, false)]
+    public void DoorPredictionUsesTheProposedFloorWhileGatewaysKeepTheApproachHeight(int fromHeight, int toHeight, int lineHeight, bool crossesDoor, bool crossesGateway)
+    {
+        EventEngine engine = Create();
+        Vector3 start = new(0, -20, lineHeight);
+        Vector3 end = new(0, 20, lineHeight);
+        typeof(ActorState).GetProperty(nameof(ActorState.LineStart))!.SetValue(engine.Actors[0], start);
+        typeof(ActorState).GetProperty(nameof(ActorState.LineEnd))!.SetValue(engine.Actors[0], end);
+        engine.InfGateways = [new(start, end, new FieldTransition(101, 0, 0, 0, 0))];
+        FieldFixedPosition from = new(-2 * 4096, 0, fromHeight * 4096);
+        FieldFixedPosition to = new(2 * 4096, 0, toHeight * 4096);
+
+        Assert.Equal(crossesDoor, engine.CrossesAutoPlayDoor(from, to, 0));
+        Assert.Equal(crossesGateway ? 0 : -1, engine.ProbeInfMovementGateway(from, to));
+    }
+
     [Fact]
     public void ExistingFullProviderAlsoServesEndpointQueriesWithoutACompanion()
     {

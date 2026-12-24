@@ -8,7 +8,7 @@ internal static partial class StrategicAutoPlayParty
     private sealed record OffensiveSummon(int Id, int Owner, int Element, int NeutralDamage);
 
     private static TwoSummonerLoadout? PlanTwoSummonerLoadout(NativeCharacterVitals party, byte[] activeRows, int magic, int draw, int summon, int item,
-        Func<IReadOnlyList<BattleActionDefinition>> readActions, Func<int, bool> canEquip)
+        Func<IReadOnlyList<BattleActionDefinition>> readActions, Func<int, bool> canEquip, int? damageVarianceRadius)
     {
         if (magic == 0 || draw == 0 || summon == 0 || item == 0 ||
             activeRows.Any(row => !canEquip(row) || !party.Records[row].HitPoints.IsPositive || (party.Records[row].Status & 5) != 0))
@@ -37,7 +37,7 @@ internal static partial class StrategicAutoPlayParty
             .Select(action => BattlePartyProjection.ProjectGuardianForceAction(party, action))
             .Where(action => action.Available)
             .Select(action => new OffensiveSummon(action.Id, Array.FindIndex(party.Records, record => (record.Junction.GuardianForces & (1 << action.Id)) != 0), action.Element,
-                NativeBattleDamage.GuardianForce(0, action.Power, action.Level, action.LevelPowerCoefficient, action.ConstantPower, action.DamagePercent, 128)))
+                NativeBattleDamage.GuardianForce(0, action.Power, action.Level, action.LevelPowerCoefficient, action.ConstantPower, action.DamagePercent, 128, varianceRadius: damageVarianceRadius)))
             .ToArray();
         bool CanAssign(OffensiveSummon candidate, int target) => candidate.Owner == target ||
             (candidate.Owner < 0 || !activeRows.Contains((byte)candidate.Owner) && canEquip(candidate.Owner));

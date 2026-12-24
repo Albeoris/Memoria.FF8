@@ -42,6 +42,11 @@ public static class NativeBattleDrawRules
         return (int)Math.Clamp(quantity, 0, rule.Maximum);
     }
 
+    internal static int ScaleCast(int damage, Func<byte> draw, BattleDrawCastRule? rule)
+    {
+        return ScaleCast(damage, rule?.ConsumeRandom == false ? (byte)0 : draw(), rule);
+    }
+
     public static int ScaleCast(int damage, byte random, BattleDrawCastRule? rule = null)
     {
         rule ??= BattleDrawCastRule.Original;

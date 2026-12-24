@@ -33,7 +33,7 @@ The launcher refreshes the catalog at startup and before **Retry**. Retry checks
 
 A Junction package can require a minimum version of another mod, exclude other active mods by GUID or constrain their options. These rules are checked when applying the active configuration. If a rule blocks an installed mod, the mod stays installed and **Installed** explains the conflict. After you resolve the conflict, the mod can activate using its existing enablement setting.
 
-Some Junction archives need a verified compatibility adapter for that exact download. **Download and check** shows this requirement in the download details. You can install the archive while waiting for a matching adapter. It stays inactive until the adapter and other requirements are available. An adapter for an older release cannot activate a different archive. Memoria never runs the DLLs inside the package.
+Some Junction archives need a verified compatibility adapter. **Download and check** shows this requirement in the download details. The mod stays inactive until a matching adapter and its other requirements are available. Some adapters match one exact archive. Others cover several releases with the same reviewed patches. A changed native library or data file can make a particular feature unavailable. Memoria never runs the DLLs inside the package.
 
 Packages needing multiple component choices, catalog-level installation requirements, delta patching, unsupported extraction directives or a change between archive and directory installation shapes are blocked with an explanation. The manager does not automatically adopt manual mods. Unsupported or ambiguous packages remain available for investigation without touching installed files.
 
