@@ -208,30 +208,27 @@ public sealed record LaunchOptions
             applicationPaths = applicationPaths with { Configuration = settingsDirectory };
         }
         LauncherSettings launcherSettings = LauncherSettings.Load(applicationPaths.LauncherSettings);
+        if (options.Ff7GameDirectory is null && launcherSettings.Ff7GameDirectory is { } directory && Path.IsPathFullyQualified(directory))
+        {
+            options = options with { Ff7GameDirectory = directory };
+        }
         if (options.IsolatedMods)
         {
             string root = options.ModsDirectory ?? throw new ArgumentException("--isolated-mods requires an explicit --mods-dir.");
             options = options with { ModLocations = new(root, [root], root, root) };
         }
-        if (options.ModsDirectory is null && !options.IsDiagnosticGraphicalHost && !options.ControlExclusive && !string.IsNullOrWhiteSpace(options.GameDirectory))
+        string? modGameDirectory = options.Ff7Debug && !Directory.Exists(options.GameDirectory) ? options.Ff7GameDirectory : options.GameDirectory;
+        if (options.ModsDirectory is null && !options.IsDiagnosticGraphicalHost && !options.ControlExclusive && !string.IsNullOrWhiteSpace(modGameDirectory))
         {
             string data = ApplicationInstallation.DataDirectory;
             string standalonePackage = ApplicationInstallation.ResolveModPackageDirectory(data);
             string package = applicationPaths.RecompLauncherData is null ? ApplicationInstallation.ConfiguredModPackageDirectory(standalonePackage) : standalonePackage;
-            ModDirectories locations = ApplicationInstallation.ResolveModDirectories(package, options.GameDirectory, applicationPaths, launcherSettings);
+            ModDirectories locations = ApplicationInstallation.ResolveModDirectories(package, modGameDirectory, applicationPaths, launcherSettings);
             if (!ApplicationInstallation.ModPathComparer.Equals(package, standalonePackage))
             {
                 locations = locations with { Discovery = locations.Discovery.Append(Path.Combine(standalonePackage, "Mods")).Distinct(ApplicationInstallation.ModPathComparer).ToArray() };
             }
             options = options with { ModLocations = locations };
-        }
-        if (options.Ff7GameDirectory is null)
-        {
-            string? directory = launcherSettings.Ff7GameDirectory;
-            if (!string.IsNullOrWhiteSpace(directory) && Path.IsPathFullyQualified(directory))
-            {
-                options = options with { Ff7GameDirectory = directory };
-            }
         }
         if (!ff7ResourceLanguageSpecified)
         {

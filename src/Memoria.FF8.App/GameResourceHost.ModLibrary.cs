@@ -35,6 +35,21 @@ internal sealed partial class GameResourceHost
     // Creation starts only local worker initialization. Network access begins with a catalog command.
     public IModLibraryService ModLibrary => modLibrary ??= CreateModLibrary();
 
+    internal static ModLibraryService CreateFf7ModLibrary(ModRuntime mods, string directory, string language)
+    {
+        string root = mods.PrimaryModsDirectory;
+        string identity = ModLibraryProfile.Identity(mods.LegacyModsDirectory, directory, ModLibraryProfile.Ff7Edition, language);
+        string profile = $"{ModLibraryProfile.Ff7Edition}/{language}/{identity}";
+        ModPackageInstaller Installer(string path) => ModLibraryProfile.CreateInstaller(path, directory, ModLibraryProfile.Ff7Edition, language, false, mods.PreferencesDirectory);
+        ModPackageInstaller installer = Installer(root);
+        ModPackageInstaller[] previous = mods.ModsDirectories
+            .Where(path => !ApplicationInstallation.ModPathComparer.Equals(path, root) && Directory.Exists(ModPackageInstaller.StateDirectoryFor(path)))
+            .Select(Installer).ToArray();
+        ModPackageInstaller[] installers = previous.Prepend(installer).OrderBy(item => item.ModsRoot, StringComparer.OrdinalIgnoreCase).ThenBy(item => item.ModsRoot, StringComparer.Ordinal).ToArray();
+        string cache = Path.Combine(ApplicationPaths.Current.Cache, "mod-library", identity);
+        return new ModLibraryService(cache, installer, mods, profile, false, openDownloadPage: OpenModDownloadPage, officialCacheDirectory: OfficialModCatalog.DefaultCacheDirectory, officialSupported: true, applyPendingChanges: token => ApplyLiveModInstallationsAsync(installers, token), previousInstallers: previous, officialDownloadsDirectory: ModLibraryProfile.OfficialDownloadsDirectory(mods.LegacyModsDirectory, ApplicationPaths.Current));
+    }
+
     private ModLibraryService CreateModLibrary()
     {
         ModPackageInstaller[] eligible = previousModInstallers.Prepend(modInstaller!)

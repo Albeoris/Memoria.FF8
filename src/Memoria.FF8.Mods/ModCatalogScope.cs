@@ -24,16 +24,15 @@ public sealed class ModCatalogScope(ModCatalogGame game, string? targetProfile)
 
     public bool Includes(OfficialModComponent component)
     {
-        // Official FFVII packages use the host installation profile for compatibility.
-        if (component.RuntimePackageId == ModRuntime.Ff7EnemyIntegrationPackageId || component.Target.Game == "FFVII" || component.Category == "FFVII")
+        if (OfficialModCatalog.IsFf7Component(component))
         {
-            return IncludesFf7;
+            return IncludesFf7 && (profile is not [ModLibraryProfile.Ff7Edition, var language, ..] || OfficialModCatalog.TargetMatches(component, ModLibraryProfile.Ff7Edition, language));
         }
         if (!IncludesFf8 || component.Target.Game != "FFVIII")
         {
             return false;
         }
-        return profile is not { Length: >= 2 } || OfficialModCatalog.TargetMatches(component.Target, profile[0], profile[1]);
+        return profile is not { Length: >= 2 } || OfficialModCatalog.TargetMatches(component, profile[0], profile[1]);
     }
 
     public bool Includes(RemoteModEntry entry) => entry.Official is { } component ? Includes(component) : IncludesSource(entry.SourceId);
@@ -59,18 +58,17 @@ public sealed class ModCatalogScope(ModCatalogGame game, string? targetProfile)
         {
             return Includes(package.Format);
         }
-        if (package.Id.Equals(ModRuntime.Ff7EnemyIntegrationPackageId, StringComparison.OrdinalIgnoreCase))
-        {
-            return IncludesFf7;
-        }
         if (package.Official is { } component)
         {
             return Includes(component);
         }
-        bool ff7 = package.HasFf7Gameplay || package.HasFf7Localization;
+        bool ff7 = HasFf7Content(package.Id, package.HasFf7Gameplay, package.HasFf7Localization);
         bool ff8 = !ff7 || package.HasLocalization || package.HasAdditionalFf8Content;
         return IncludesFf7 && ff7 || IncludesFf8 && ff8;
     }
+
+    internal static bool HasFf7Content(string packageId, bool hasFf7Gameplay, bool hasFf7Localization) =>
+        hasFf7Gameplay || hasFf7Localization || packageId.Equals(ModRuntime.Ff7EnemyIntegrationPackageId, StringComparison.OrdinalIgnoreCase);
 
     public IEnumerable<ModPackageView> VisiblePackages(IEnumerable<ModPackageView> packages)
     {

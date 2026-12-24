@@ -19,12 +19,12 @@ internal sealed partial class Ff7Game
     private bool previousSaveMousePressed;
     private bool choosingOriginalSaveDirectory;
 
-    private string Ff7SaveBankPreferencesPath => Path.Combine(new GlobalSettingsPaths(isolatedDirectory: launchOptions?.SettingsDirectory).DirectoryPath, "ff7-save-banks.json");
+    private string Ff7SaveBankPreferencesPath => Path.Combine(new GlobalSettingsPaths(isolatedDirectory: launchOptions.SettingsDirectory).DirectoryPath, "ff7-save-banks.json");
 
     private void InitializePlayerSaves()
     {
         string? originalDirectory = null;
-        bool useOriginalSaveBanks = launchOptions?.ControlExclusive != true && ApplicationPaths.Current.RecompLauncherData is null;
+        bool useOriginalSaveBanks = !launchOptions.ControlExclusive && ApplicationPaths.Current.RecompLauncherData is null;
         try
         {
             if (useOriginalSaveBanks && File.Exists(Ff7SaveBankPreferencesPath))
@@ -40,7 +40,7 @@ internal sealed partial class Ff7Game
         {
             scene.ShowNotice(exception.Message);
         }
-        playerSaves = new PlayerSaveStore(savePath, directory: launchOptions?.IsolatedPlayerSaveDirectory, originalDirectory: originalDirectory, discoverOriginalSaves: useOriginalSaveBanks, gameDirectory: installation.RootDirectory, game: SessionGame.Ff7, ff7ResourceLanguage: installation.Language) { ResolveFf7Installation = () => installation };
+        playerSaves = new PlayerSaveStore(savePath, directory: launchOptions.IsolatedPlayerSaveDirectory, originalDirectory: originalDirectory, discoverOriginalSaves: useOriginalSaveBanks, gameDirectory: installation.RootDirectory, game: SessionGame.Ff7, ff7ResourceLanguage: installation.Language) { ResolveFf7Installation = () => installation };
         playerSaves.SetQuickSaveCount(scene.PresentationPreferences.QuickSaveCount);
         scene.ConfigureQuickSaveRetention(playerSaves.PreviewQuickSaveCount, (count, confirmedRemovalCount) =>
             playerSaves.CommitQuickSaveCount(count, confirmedRemovalCount, () => scene.PersistQuickSaveRetention(count)));

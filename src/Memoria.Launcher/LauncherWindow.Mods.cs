@@ -12,6 +12,7 @@ using Avalonia.Threading;
 using Memoria.FF8;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Platform;
+using Memoria.FF8.Resources;
 using Memoria.Launcher.Controller;
 
 namespace Memoria.Launcher;
@@ -321,9 +322,23 @@ internal sealed partial class LauncherWindow
         RenderLauncherMods();
     }
 
+    internal sealed record LauncherModProfile(string Directory, string LocationOwner, string Language, GameDataEdition? Ff8Edition)
+    {
+        public string Edition => Ff8Edition?.ToString() ?? ModLibraryProfile.Ff7Edition;
+
+        public bool IsCompatible(ModFormat format) => Ff8Edition is { } edition ? ModCompatibility.IsCompatible(edition, format) : ModCompatibility.IsCompatibleWithFf7(format);
+    }
+
+    private string? SelectedModDirectory => selectedGame.SelectedIndex == 1 ? selectedFf7GameDirectory : (installations.SelectedItem as GameInstallation)?.Directory;
+    private string? SelectedModLanguage => selectedGame.SelectedIndex == 1 ? effectiveFf7ResourceLanguage : EffectiveResourceLanguage;
+    private string? SelectedModLocationOwner => selectedGame.SelectedIndex == 1 ? SelectedFf8ForCrossover ?? selectedFf7GameDirectory : SelectedModDirectory;
+
+    internal LauncherModProfile? SelectedModProfile => SelectedModDirectory is string directory && SelectedModLanguage is string language
+        ? new(directory, SelectedModLocationOwner ?? directory, language, selectedGame.SelectedIndex == 1 ? null : selectedResourceLanguages.Edition)
+        : null;
+
     private bool LauncherModCommandsAvailable => !updating && !maintenanceCleaning &&
-        (!busy || runningGame is not null && installations.SelectedItem is GameInstallation selected &&
-            LauncherCapabilities.PathComparer.Equals(runningGameDirectory, selected.Directory));
+        (!busy || runningGame is not null && LauncherCapabilities.PathComparer.Equals(runningGameDirectory, SelectedModDirectory));
 
     private async Task InitializeLauncherModsAsync(bool refresh = false)
     {
@@ -331,24 +346,19 @@ internal sealed partial class LauncherWindow
         {
             return;
         }
-        if (installations.SelectedItem is not GameInstallation selected)
+        if (SelectedModProfile is not { } selected)
         {
             await StopLauncherModLibraryAsync();
             RenderLauncherMods();
             return;
         }
-        if (EffectiveResourceLanguage is not { } language)
-        {
-            await StopLauncherModLibraryAsync();
-            RenderLauncherMods();
-            return;
-        }
-        var edition = GameInstallationSelection.ResolveEdition(selected.Directory);
+        string language = selected.Language;
+        string edition = selected.Edition;
         ApplicationPaths paths = ApplicationPaths.Current;
         ModDirectories locations;
         try
         {
-            locations = ApplicationInstallation.ResolveModDirectories(AppContext.BaseDirectory, selected.Directory, paths, LauncherSettings.Load(paths.LauncherSettings));
+            locations = ApplicationInstallation.ResolveModDirectories(AppContext.BaseDirectory, selected.LocationOwner, paths, LauncherSettings.Load(paths.LauncherSettings));
         }
         catch (ArgumentException exception)
         {
@@ -358,7 +368,7 @@ internal sealed partial class LauncherWindow
             return;
         }
         string root = locations.Primary;
-        string targetIdentity = ModLibraryProfile.Identity(locations.LegacyDefault, selected.Directory, edition.ToString(), language);
+        string targetIdentity = ModLibraryProfile.Identity(locations.LegacyDefault, selected.Directory, edition, language);
         string libraryIdentity = string.Join('\0', locations.Discovery.Prepend(root).Prepend(targetIdentity));
         if (libraryIdentity == launcherModIdentity && launcherModLibrary is not null)
         {
@@ -371,7 +381,7 @@ internal sealed partial class LauncherWindow
         }
         int initialization = ++launcherModInitialization;
         await StopLauncherModLibraryAsync(invalidateInitialization: false);
-        if (initialization != launcherModInitialization || !LauncherModCommandsAvailable || !Equals(installations.SelectedItem, selected))
+        if (initialization != launcherModInitialization || !LauncherModCommandsAvailable || SelectedModProfile != selected)
         {
             return;
         }
@@ -379,19 +389,19 @@ internal sealed partial class LauncherWindow
         {
             ModRuntime.ImportLocationPreferences(locations);
             string profile = $"{edition}/{language}/{targetIdentity}";
-            bool junction = ModCompatibility.IsCompatible(edition, ModFormat.Junction) && language.Equals("en", StringComparison.OrdinalIgnoreCase);
-            ModPackageInstaller installer = ModLibraryProfile.CreateInstaller(root, selected.Directory, edition.ToString(), language, junction, locations.Preferences);
+            bool junction = selected.IsCompatible(ModFormat.Junction) && language.Equals("en", StringComparison.OrdinalIgnoreCase);
+            ModPackageInstaller installer = ModLibraryProfile.CreateInstaller(root, selected.Directory, edition, language, junction, locations.Preferences);
             ModPackageInstaller[] previousInstallers = locations.Discovery
                 .Where(directory => !ApplicationInstallation.ModPathComparer.Equals(directory, root) && Directory.Exists(ModPackageInstaller.StateDirectoryFor(directory)))
-                .Select(directory => ModLibraryProfile.CreateInstaller(directory, selected.Directory, edition.ToString(), language, junction, locations.Preferences)).ToArray();
+                .Select(directory => ModLibraryProfile.CreateInstaller(directory, selected.Directory, edition, language, junction, locations.Preferences)).ToArray();
             ModPackageInstaller[] installers = previousInstallers.Prepend(installer).OrderBy(item => item.ModsRoot, StringComparer.OrdinalIgnoreCase).ThenBy(item => item.ModsRoot, StringComparer.Ordinal).ToArray();
             // Recover transactions that have exclusive access before opening the library.
             await Task.Run(() => RecoverLauncherModInstallations(installers, root));
-            if (initialization != launcherModInitialization || !LauncherModCommandsAvailable || !Equals(installations.SelectedItem, selected))
+            if (initialization != launcherModInitialization || !LauncherModCommandsAvailable || SelectedModProfile != selected)
             {
                 return;
             }
-            ModRuntime mods = new(ApplicationInstallation.DataDirectory, format => ModCompatibility.IsCompatible(edition, format), watch: false, edition: edition.ToString(), language: language, modLocations: locations, observePackagePublications: true);
+            ModRuntime mods = new(ApplicationInstallation.DataDirectory, selected.IsCompatible, watch: false, edition: edition, language: language, modLocations: locations, observePackagePublications: true);
             launcherMods = mods;
             mods.PreparePending(true);
             mods.CommitPending();
@@ -399,7 +409,7 @@ internal sealed partial class LauncherWindow
             string transferCache = Path.Combine(libraryCache, "launcher-" + targetIdentity);
             launcherModLibrary = new ModLibraryService(Path.Combine(libraryCache, targetIdentity), installer, launcherMods, profile, junction, openDownloadPage: OpenLauncherModDownloadPage, officialCacheDirectory: OfficialModCatalog.DefaultCacheDirectory, officialSupported: true, applyPendingChanges: cancellationToken => ApplyLauncherModChangesAsync(installers, mods, cancellationToken), previousInstallers: previousInstallers, officialDownloadsDirectory: Path.Combine(transferCache, "official-downloads"), refreshCatalogOnStartup: true, downloadsDirectory: Path.Combine(transferCache, "downloads"));
             launcherModIdentity = libraryIdentity;
-            launcherModTarget = (selected.Directory, new(edition.ToString(), language));
+            launcherModTarget = (selected.Directory, new(edition, language));
             launcherModTimer.Start();
             PollLauncherMods();
         }
@@ -559,13 +569,13 @@ internal sealed partial class LauncherWindow
             launcherModVisible = [];
             launcherModMissing = [];
             launcherModComplete.IsVisible = false;
-            launcherModRefresh.IsEnabled = LauncherModCommandsAvailable && installations.SelectedItem is not null;
+            launcherModRefresh.IsEnabled = LauncherModCommandsAvailable && SelectedModDirectory is not null;
             SetLauncherModIssues(new[] { launcherModInitializationError }.OfType<string>());
             launcherModSummary.Foreground = launcherModInitializationError is null ? LauncherMuted : LauncherProblem;
             launcherModSummary.Text = launcherModInitializationError is not null ? Ui.Get("Mods.LibraryOpenFailed")
-                : installations.SelectedItem is not GameInstallation selected ? Ui.Get("Mods.ChooseInstallation")
-                : runningGame is not null && !LauncherCapabilities.PathComparer.Equals(runningGameDirectory, selected.Directory) ? Ui.Get("Mods.OtherGameProfile")
-                : EffectiveResourceLanguage is null ? Ui.Get("Mods.ChooseSupportedInstallation")
+                : SelectedModDirectory is null ? Ui.Get("Mods.ChooseInstallation")
+                : runningGame is not null && !LauncherCapabilities.PathComparer.Equals(runningGameDirectory, SelectedModDirectory) ? Ui.Get("Mods.OtherGameProfile")
+                : SelectedModLanguage is null ? Ui.Get("Mods.ChooseSupportedInstallation")
                 : Ui.Get("Mods.LibraryOpening");
             RenderLauncherModDetails();
             return;
@@ -586,7 +596,7 @@ internal sealed partial class LauncherWindow
             {
                 RemoteModEntry? entry = entries.FirstOrDefault(entry => FindLauncherPackage(entry, [package]) is not null)
                     ?? snapshot.Installations.FirstOrDefault(item => item.PackageId == package.Package.Id)?.Entry;
-                return new LauncherModRow("installed:" + package.Package.Id, package.Package.Name, entry?.Description ?? package.Package.Descriptor?.DescriptionForLanguage(SelectedResourceLanguage) ?? "", entry?.Category ?? ModCatalogSource.FormatLabel(package.Package.Format), package, entry) { Job = LauncherEntryJob(entry, snapshot) };
+                return new LauncherModRow("installed:" + package.Package.Id, package.Package.Name, entry?.Description ?? package.Package.Descriptor?.DescriptionForLanguage(SelectedModLanguage) ?? "", entry?.Category ?? ModCatalogSource.FormatLabel(package.Package.Format), package, entry) { Job = LauncherEntryJob(entry, snapshot) };
             }).ToArray(),
             2 => jobs.OrderBy(LauncherJobGroup).ThenBy(job => job.Entry.Name, StringComparer.OrdinalIgnoreCase).ThenBy(job => job.Id).Select(job =>
                 new LauncherModRow("job:" + job.Id, job.Entry.Name, job.Entry.Description, job.Entry.Category, FindLauncherPackage(job.Entry, packages), job.Entry) { Job = job }).ToArray(),
@@ -872,7 +882,7 @@ internal sealed partial class LauncherWindow
         ModLibrarySnapshot? snapshot = launcherModLibrary?.View;
         var previousCard = launcherModRenderedCard;
         launcherModRenderedCard = selected is not null && selected.Key != LauncherMemoriaGroupKey && snapshot is not null
-            ? (selected, LauncherManagedMod(selected.Entry, snapshot), !LauncherModCommandsAvailable, snapshot.TargetSupported, snapshot.OfficialSupported, SelectedResourceLanguage)
+            ? (selected, LauncherManagedMod(selected.Entry, snapshot), !LauncherModCommandsAvailable, snapshot.TargetSupported, snapshot.OfficialSupported, SelectedModLanguage)
             : null;
         if (launcherModRenderedCard.HasValue && launcherModRenderedCard.Equals(previousCard))
         {
@@ -1008,7 +1018,7 @@ internal sealed partial class LauncherWindow
     private Control CreateLauncherModCard(ModPackageView? installed, RemoteModEntry? entry, ModLibraryJob? job, ModLibrarySnapshot snapshot, out string expandedDetails)
     {
         StackPanel body = new() { Spacing = 8 };
-        string description = entry?.Description ?? installed?.Package.Descriptor?.DescriptionForLanguage(SelectedResourceLanguage) ?? Ui.Get("Mods.FallbackDescription", installed?.Package.Format);
+        string description = entry?.Description ?? installed?.Package.Descriptor?.DescriptionForLanguage(SelectedModLanguage) ?? Ui.Get("Mods.FallbackDescription", installed?.Package.Format);
         string title = entry?.Name ?? installed!.Package.Name;
         ModLibraryInstallation? managed = LauncherManagedMod(entry, snapshot);
         string state = LauncherModStatusText(installed, entry, job, managed, snapshot);
@@ -1186,8 +1196,8 @@ internal sealed partial class LauncherWindow
         StackPanel rows = new() { Spacing = 6 };
         foreach (BehaviorModSetting setting in settings.Where(setting => setting.Parameter != "status/summary"))
         {
-            string label = setting.LabelForLanguage(SelectedResourceLanguage);
-            string description = setting.DescriptionForLanguage(SelectedResourceLanguage);
+            string label = setting.LabelForLanguage(SelectedModLanguage);
+            string description = setting.DescriptionForLanguage(SelectedModLanguage);
             if (setting.Control == "notice")
             {
                 string text = label + "\n" + description;

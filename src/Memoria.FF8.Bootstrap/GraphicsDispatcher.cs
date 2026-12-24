@@ -161,6 +161,7 @@ public static class GraphicsDispatcher
             await error.WriteLineAsync($"Graphics initialization: requested={requested} attempt={backend}; diagnostics={attempt}");
             bool ready = false;
             bool initializationFailure = false;
+            bool setupHandled = false;
             bool cancelled = false;
             int exitCode = 1;
             int finalProcessId = 0;
@@ -210,11 +211,15 @@ public static class GraphicsDispatcher
                 exitCode = completed.ExitCode;
                 if (graphical && !ready)
                 {
-                    failure = $"{backend} exited before graphics readiness (exit {exitCode}).";
-                    initializationFailure = ReadInitializationFailure(failurePath, process.Id, backend);
-                    if (exitCode == 0)
+                    (initializationFailure, setupHandled) = ReadStartupFailure(failurePath, process.Id, backend);
+                    setupHandled = setupHandled && exitCode == 0 && !initializationFailure;
+                    if (!setupHandled)
                     {
-                        exitCode = 1;
+                        failure = $"{backend} exited before graphics readiness (exit {exitCode}).";
+                        if (exitCode == 0)
+                        {
+                            exitCode = 1;
+                        }
                     }
                 }
             }
@@ -250,7 +255,7 @@ public static class GraphicsDispatcher
                 throw new OperationCanceledException(token);
             }
             attempts.Add(new(backend.ToString(), ready, exitCode, initializationFailure, failure, originalException is null ? null : ErrorIncident.Capture(originalException, "Graphics host attempt").Exception, ReadReceipt(readyPath), ReadReceipt(failurePath), Array.AsReadOnly(new[] { Path.Combine(attempt, "stdout.log"), Path.Combine(attempt, "stderr.log"), Path.Combine(attempt, "result.json"), readyPath, failurePath }.Where(File.Exists).ToArray())));
-            if (ready || !graphical)
+            if (ready || !graphical || setupHandled)
             {
                 string[]? restartArguments = ready && exitCode == 0 ? GraphicsRestart.ReadArguments(restartPath, restartToken, finalProcessId, args) : null;
                 if (graphical && exitCode != 0)
@@ -318,16 +323,20 @@ public static class GraphicsDispatcher
         return true;
     }
 
-    private static bool ReadInitializationFailure(string path, int processId, GraphicsBackend backend)
+    private static (bool GraphicsInitialization, bool SetupHandled) ReadStartupFailure(string path, int processId, GraphicsBackend backend)
     {
         if (!File.Exists(path))
         {
-            return false;
+            return default;
         }
         using StreamReader reader = OpenReceipt(path);
         using JsonDocument document = JsonDocument.Parse(reader.ReadToEnd());
         JsonElement root = document.RootElement;
-        return root.GetProperty("schemaVersion").GetInt32() == 1 && root.GetProperty("processId").GetInt32() == processId && root.GetProperty("backend").GetString() == backend.ToString() && root.GetProperty("graphicsInitialization").GetBoolean();
+        if (root.GetProperty("schemaVersion").GetInt32() != 1 || root.GetProperty("processId").GetInt32() != processId || root.GetProperty("backend").GetString() != backend.ToString())
+        {
+            return default;
+        }
+        return (root.GetProperty("graphicsInitialization").GetBoolean(), root.TryGetProperty("setupHandled", out JsonElement handled) && handled.ValueKind == JsonValueKind.True);
     }
 
     private static async Task CopyAsync(StreamReader source, TextWriter log, TextWriter console)

@@ -157,7 +157,7 @@ public static partial class OfficialModCatalog
 
     public static OfficialModCompatibilityIssue? CheckCompatibility(OfficialModComponent component, string? engineVersion, string edition, string language)
     {
-        if (!TargetMatches(component.Target, edition, language))
+        if (!TargetMatches(component, edition, language))
         {
             return new(OfficialModCompatibilityKind.WrongTarget);
         }
@@ -165,8 +165,24 @@ public static partial class OfficialModCatalog
         return component.Latest is null ? null : CheckEngineCompatibility(component.Latest.EngineVersionRange, engineVersion);
     }
 
+    internal static bool IsFf7Component(OfficialModComponent component) =>
+        component.RuntimePackageId.Equals(ModRuntime.Ff7EnemyIntegrationPackageId, StringComparison.OrdinalIgnoreCase) || component.Target.Game == "FFVII" || component.Category == "FFVII";
+
+    public static bool TargetMatches(OfficialModComponent component, string edition, string language)
+    {
+        // The shared catalog records FFVIII host editions even for FFVII components.
+        if (edition == ModLibraryProfile.Ff7Edition)
+        {
+            return IsFf7Component(component) && LanguageMatches(component.Target, language);
+        }
+        return TargetMatches(component.Target, edition, language);
+    }
+
     public static bool TargetMatches(OfficialModTarget target, string edition, string language) =>
-        target.Game == "FFVIII" && target.Editions.Contains(edition, StringComparer.OrdinalIgnoreCase) && (target.Languages.Contains("*") || target.Languages.Contains(language, StringComparer.OrdinalIgnoreCase));
+        target.Game == "FFVIII" && target.Editions.Contains(edition, StringComparer.OrdinalIgnoreCase) && LanguageMatches(target, language);
+
+    private static bool LanguageMatches(OfficialModTarget target, string language) =>
+        target.Languages.Contains("*") || target.Languages.Contains(language, StringComparer.OrdinalIgnoreCase);
 
     internal static string? EngineError(string required, string? engineVersion)
     {

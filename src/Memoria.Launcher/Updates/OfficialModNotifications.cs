@@ -104,13 +104,19 @@ internal sealed record OfficialModNotifications(string? Error, string ProfileSta
     public static OfficialModNotifications Create(OfficialCatalogSnapshot catalog, string profileStateDirectory, string? engineVersion, string edition, string language, IReadOnlyDictionary<string, ModPackageInstallResult> installed)
     {
         IEnumerable<OfficialModComponent> localOnly = installed.Values.Select(installation => installation.Official).OfType<OfficialModComponent>().Select(component => component with { Latest = null });
+        IEnumerable<OfficialModComponent> components = catalog.Components.Concat(localOnly);
+        if (edition == ModLibraryProfile.Ff7Edition)
+        {
+            ModCatalogScope scope = new(ModCatalogGame.Ff7, null);
+            components = components.Where(scope.Includes);
+        }
         var installations = installed.Values.ToLookup(installation => installation.Official?.CatalogId);
-        OfficialModNotice[] notices = catalog.Components.Concat(localOnly).Where(component => !component.IsLanguageDependency && component.LanguageOffers?.Count is not > 0).DistinctBy(component => component.CatalogId).Select(component =>
+        OfficialModNotice[] notices = components.Where(component => !component.IsLanguageDependency && component.LanguageOffers?.Count is not > 0).DistinctBy(component => component.CatalogId).Select(component =>
         {
             ModPackageInstallResult? installation = installations[component.CatalogId].FirstOrDefault();
             OfficialModCompatibilityIssue? compatibility = OfficialModCatalog.CheckCompatibility(component, engineVersion, edition, language);
             string? key = null;
-            if (component.Latest is { } latest && OfficialModCatalog.TargetMatches(component.Target, edition, language))
+            if (component.Latest is { } latest && OfficialModCatalog.TargetMatches(component, edition, language))
             {
                 if (installation is null)
                 {

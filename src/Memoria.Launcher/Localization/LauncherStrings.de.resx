@@ -981,14 +981,8 @@ Wenn die Update-Wiederherstellung fehlgeschlagen ist, behalte den Ordner .memori
   <data name="Ff7.Scope" xml:space="preserve">
     <value>Der Debug-Modus unterstützt den Einstieg in die Spielwelt und Memoria-Spielstände für Weltwechsel. Originale FFVII-Spielstände und das vollständige Spiel werden nicht unterstützt. Wähle im Originaltitelbildschirm „Neues Spiel“ oder „Fortsetzen“.</value>
   </data>
-  <data name="Ff7.SelectFf8First" xml:space="preserve">
-    <value>Wähle oben FINAL FANTASY VIII und dessen Installation aus, bevor du die gemeinsame Engine startest.</value>
-  </data>
   <data name="Ff7.SelectInstallation" xml:space="preserve">
     <value>Installationsordner von FINAL FANTASY VII auswählen</value>
-  </data>
-  <data name="Ff7.SharedEngineRequirements" xml:space="preserve">
-    <value>Für die gemeinsame Engine wird auch eine Installation von FINAL FANTASY VIII benötigt. Wähle sie oben aus, bevor du FFVII startest.</value>
   </data>
   <data name="Ff7.StartDebug" xml:space="preserve">
     <value>FFVII im Debug-Modus starten</value>
@@ -1000,7 +994,7 @@ Wenn die Update-Wiederherstellung fehlgeschlagen ist, behalte den Ordner .memori
     <value>Die konfigurierten Ressourcen sind nicht verfügbar: {0}</value>
   </data>
   <data name="Ff7.WorldSwitch" xml:space="preserve">
-    <value>Nutze die Weltwechsel-Funktion im Debug-Menü des Spiels an einem zulässigen Speicherpunkt.</value>
+    <value>FINAL FANTASY VII lässt sich eigenständig spielen. Um an einem Speicherpunkt im Debug-Menü die Welt zu wechseln, wähle zusätzlich eine Installation von FINAL FANTASY VIII aus.</value>
   </data>
   <data name="Maintenance.AccessibleTotal" xml:space="preserve">
     <value>Wartung, {0}</value>

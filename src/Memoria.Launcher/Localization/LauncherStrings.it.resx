@@ -981,14 +981,8 @@ Se il ripristino dell’aggiornamento non è riuscito, conserva la cartella .mem
   <data name="Ff7.Scope" xml:space="preserve">
     <value>La modalità debug supporta il percorso iniziale e i salvataggi di transizione di Memoria. I salvataggi originali e il gioco completo non sono supportati. Avvia FFVII e scegli Nuova partita o Continua nel titolo originale.</value>
   </data>
-  <data name="Ff7.SelectFf8First" xml:space="preserve">
-    <value>Scegli FINAL FANTASY VIII e la sua installazione qui sopra prima di avviare il motore condiviso.</value>
-  </data>
   <data name="Ff7.SelectInstallation" xml:space="preserve">
     <value>Seleziona la cartella di installazione di FINAL FANTASY VII</value>
-  </data>
-  <data name="Ff7.SharedEngineRequirements" xml:space="preserve">
-    <value>Il motore condiviso richiede anche un’installazione di FINAL FANTASY VIII. Selezionala qui sopra prima di avviare FFVII.</value>
   </data>
   <data name="Ff7.StartDebug" xml:space="preserve">
     <value>Avvia FFVII in modalità debug</value>
@@ -1000,7 +994,7 @@ Se il ripristino dell’aggiornamento non è riuscito, conserva la cartella .mem
     <value>Le risorse configurate non sono disponibili: {0}</value>
   </data>
   <data name="Ff7.WorldSwitch" xml:space="preserve">
-    <value>Cambia mondo dal menu di debug presso un punto di salvataggio compatibile.</value>
+    <value>Puoi giocare a FINAL FANTASY VII separatamente. Per cambiare mondo dal menu di debug in un punto di salvataggio, seleziona anche un’installazione di FINAL FANTASY VIII.</value>
   </data>
   <data name="Maintenance.AccessibleTotal" xml:space="preserve">
     <value>Manutenzione, {0}</value>

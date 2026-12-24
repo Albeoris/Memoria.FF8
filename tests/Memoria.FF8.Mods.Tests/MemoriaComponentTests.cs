@@ -107,6 +107,26 @@ public sealed class MemoriaComponentTests : IDisposable
         Assert.Equal(37, Find(runtime, Spirit).Value);
     }
 
+    [Fact]
+    public void StandaloneFf7LoadsBundledAndCustomEnemyRulesWithoutFf8OnlyComponents()
+    {
+        WriteBundledMeltdown();
+        string payload = Ff7EnemyExtensionMods.GuestBalancePath;
+        Write("BundledMods/Memoria/FF7EnemyIntegration/" + payload, File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Ff7GuestBalance.json")));
+        Write("Mods/Memoria/Custom/mod.ini", "enabled=1\npriority=5");
+        Write("Mods/Memoria/Custom/" + payload, """{"schemaVersion":1,"armorRanks":{"4":22}}""");
+        using ModRuntime runtime = new(root, ModCompatibility.IsCompatibleWithFf7, watch: false, edition: ModLibraryProfile.Ff7Edition, language: "ja");
+        Publish(runtime);
+        Assert.Equal(ModEffectiveStatus.Active, Assert.Single(runtime.InstalledPackages, package => package.Id == ModRuntime.Ff7EnemyIntegrationPackageId).Status);
+        Assert.Equal(ModEffectiveStatus.IncompatibleEdition, Assert.Single(runtime.InstalledPackages, package => package.Id == "Memoria/" + Meltdown).Status);
+        Assert.DoesNotContain(runtime.Catalog.Files, file => file.PackageId == "Memoria/" + Meltdown);
+        Assert.True(Ff7EnemyExtensionMods.TryPrepare(runtime.Catalog, out _, out var balance, out var diagnostics));
+        Assert.Empty(diagnostics);
+        Assert.NotNull(balance);
+        Assert.Equal(22, balance.ArmorRanks[4]);
+        Assert.Equal(25, balance.ArmorRanks[5]);
+    }
+
     private void WriteBundledMeltdown()
     {
         Write("BundledMods/Memoria/Meltdown/mod.json", """{"id":"memoria-meltdown","name":"Meltdown","package":"Memoria","description":{"en":"Status modifiers"}}""");

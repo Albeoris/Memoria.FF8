@@ -29,6 +29,48 @@ public sealed class OfficialModDistributionTests : IDisposable
     }
 
     [Fact]
+    public void StandaloneFf7RecognizesSharedEnemyIntegrationWithoutAcceptingFf8Components()
+    {
+        OfficialModComponent integration = Assert.Single(OfficialModCatalog.SeedComponents, component => component.RuntimePackageId == ModRuntime.Ff7EnemyIntegrationPackageId);
+        ModCatalogScope scope = new(ModCatalogGame.Ff7, "FFVII/ja/fixture");
+        Assert.True(scope.Includes(integration));
+        Assert.True(OfficialModCatalog.TargetMatches(integration with { Category = "Memoria" }, ModLibraryProfile.Ff7Edition, "ja"));
+        Assert.True(OfficialModCatalog.TargetMatches(integration, "Classic", "en"));
+        Assert.False(OfficialModCatalog.TargetMatches(integration, "Remastered", "en"));
+        Assert.False(scope.Includes(OfficialModCatalog.GirlNextDoor));
+        Assert.False(OfficialModCatalog.TargetMatches(OfficialModCatalog.GirlNextDoor, ModLibraryProfile.Ff7Edition, "en"));
+    }
+
+    [Fact]
+    public async Task StandaloneFf7HonorsTheOfficialPackageLanguageThroughInstallationAndDiscovery()
+    {
+        OfficialModTarget target = new("FFVIII", ["Classic"], ["fr"]);
+        OfficialModComponent component = new("fixture-seven", "Memoria", "Memoria/fixture-seven", "fixture-seven", "Seven", "Enemy adjustments", "FFVII", "memoria-native", "download", true, target, null);
+        var (archive, entry) = Package("1.0.0", component: component);
+        ModPackageInstaller installer = Installer("FFVII/fr/fixture");
+        ModPackageInstaller otherLanguage = Installer("FFVII/en/fixture");
+        Assert.True(new ModCatalogScope(ModCatalogGame.Ff7, "FFVII/fr/fixture").Includes(entry));
+        Assert.False(new ModCatalogScope(ModCatalogGame.Ff7, "FFVII/en/fixture").Includes(entry));
+        await Assert.ThrowsAsync<NotSupportedException>(() => otherLanguage.InspectAsync(archive, entry, Token));
+        var (otherArchive, otherEntry) = Package("1.0.1");
+        await Assert.ThrowsAsync<NotSupportedException>(() => installer.InspectAsync(otherArchive, otherEntry, Token));
+
+        ModPackageInstallPlan plan = await installer.InspectAsync(archive, entry, Token);
+        await installer.RequestInstallAsync(plan, cancellationToken: Token);
+        Assert.Empty(otherLanguage.RecoverAndApply());
+        Assert.True(Assert.Single(installer.RecoverAndApply()).Installed);
+        Assert.True(Assert.Single(installer.CompleteStartupApplications([plan.PackageId])).Installed);
+        using ModRuntime runtime = new(root, ModCompatibility.IsCompatibleWithFf7, watch: false, modsDirectory: Mods, edition: ModLibraryProfile.Ff7Edition, language: "fr");
+        Assert.True(runtime.PreparePending(force: true));
+        Assert.True(runtime.CommitPending());
+        Assert.Equal(ModEffectiveStatus.Active, Assert.Single(runtime.InstalledPackages, package => package.Id == plan.PackageId).Status);
+        using ModRuntime other = new(root, ModCompatibility.IsCompatibleWithFf7, watch: false, modsDirectory: Mods, edition: ModLibraryProfile.Ff7Edition, language: "en");
+        Assert.True(other.PreparePending(force: true));
+        Assert.True(other.CommitPending());
+        Assert.Equal(ModEffectiveStatus.IncompatibleEdition, Assert.Single(other.InstalledPackages, package => package.Id == plan.PackageId).Status);
+    }
+
+    [Fact]
     public async Task OptInBattlePolicyInstallsDisabledAndRetainsExplicitEnableOnUpdate()
     {
         OfficialModTarget target = new("FFVIII", ["Classic"], ["*"]);
@@ -647,7 +689,7 @@ public sealed class OfficialModDistributionTests : IDisposable
     {
         Directory.CreateDirectory(root);
         engineRange ??= Range;
-        OfficialModTarget target = new("FFVIII", ["Classic"], ["*"]);
+        OfficialModTarget target = component?.Target ?? new("FFVIII", ["Classic"], ["*"]);
         byte[] payload = Encoding.UTF8.GetBytes("fixture " + version);
         byte[] ini = "enabled = 0\n"u8.ToArray();
         component ??= new("fixture", "Memoria", "Memoria/fixture", "fixture", "Fixture", "Test artwork", "Items", "memoria-native", "download", true, target, null);

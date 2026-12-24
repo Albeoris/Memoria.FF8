@@ -5,7 +5,8 @@ namespace Memoria.FF8.GameUi;
 internal enum SettingsModelKind
 {
     BattleSquall,
-    FieldSquall
+    FieldSquall,
+    BattleCloud
 }
 
 public sealed partial class MenuController

@@ -13,6 +13,7 @@ internal sealed record Ff7MenuModServices(IModService Mods, IModLibraryService L
 internal sealed partial class Ff7Scene
 {
     private ModRuntime? enemyIntegrationMods;
+    private ModLibraryService? ff7ModLibrary;
     internal Func<Ff7MenuModServices>? ResolveMenuModServices { get; set; }
     private Ff7MenuModServices? menuModServices;
     private string? enemyIntegrationModsDirectory;
@@ -32,7 +33,7 @@ internal sealed partial class Ff7Scene
         bool initialLoad = enemyIntegrationMods is null;
         if (enemyIntegrationMods is null)
         {
-            enemyIntegrationMods = new ModRuntime(ApplicationInstallation.DataDirectory, format => format == ModFormat.Memoria, candidate =>
+            enemyIntegrationMods = new ModRuntime(ApplicationInstallation.DataDirectory, ModCompatibility.IsCompatibleWithFf7, candidate =>
             {
                 if (!Ff7EnemyExtensionMods.TryPrepare(candidate, out Ff7EnemyExtensionCatalog prepared, out Ff7GuestBalance? balance, out IReadOnlyList<ModDiagnostic> diagnostics))
                 {
@@ -47,7 +48,7 @@ internal sealed partial class Ff7Scene
                     enemyExtensionCatalog = prepared;
                     guestBalance = balance;
                 });
-            }, modsDirectory: enemyIntegrationModsDirectory, modLocations: enemyIntegrationModLocations, useReadGenerations: true);
+            }, modsDirectory: enemyIntegrationModsDirectory, modLocations: enemyIntegrationModLocations, useReadGenerations: true, edition: ModLibraryProfile.Ff7Edition, language: installation.Language);
         }
         UpdateEnemyIntegrationBridge(initialLoad);
         ApplyEnemyIntegration();
@@ -139,6 +140,13 @@ internal sealed partial class Ff7Scene
         }
     }
 
+    internal Ff7MenuModServices OpenFf7ModLibrary()
+    {
+        ModRuntime mods = enemyIntegrationMods ?? throw new InvalidOperationException("Initialize the FFVII mods before opening the library.");
+        ff7ModLibrary ??= GameResourceHost.CreateFf7ModLibrary(mods, installation.RootDirectory, installation.Language);
+        return new(mods, ff7ModLibrary, installation.Language);
+    }
+
     private void RegisterEnemyIntegrationMenu(MenuController menu)
     {
         if (enemyIntegrationMods is not null)
@@ -161,15 +169,14 @@ internal sealed partial class Ff7Scene
             menuModServices = services;
             menu.ConnectMods(services.Mods, sessionLocks: enemyIntegrationMods);
             menu.ConnectModLibrary(services.Library, () => !IsTitle && RequiresGuestBalance ? ModCatalogGame.CrossWorld : ModCatalogGame.Ff7);
-            if (identityFf8Directory is not null)
+            ModPreviewResourcesProfile profile = identityFf8Directory is not null
+                ? CatalogPreviewPresentation.CreateProfile(identityFf8Directory, null, services.ResourceLanguage)
+                : new ModPreviewResourcesProfile(string.Empty);
+            menu.ConnectModPreview(profile with
             {
-                ModPreviewResourcesProfile profile = CatalogPreviewPresentation.CreateProfile(identityFf8Directory, null, services.ResourceLanguage) with
-                {
-                    Ff7GameDirectory = installation.RootDirectory,
-                    Ff7ResourceLanguage = installation.Language
-                };
-                menu.ConnectModPreview(profile, mediaToolsDirectory, audioEnabled, audioOutput);
-            }
+                Ff7GameDirectory = installation.RootDirectory,
+                Ff7ResourceLanguage = installation.Language
+            }, mediaToolsDirectory, audioEnabled, audioOutput);
         };
         menu.Register(new()
         {

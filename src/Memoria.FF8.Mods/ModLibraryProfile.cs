@@ -6,6 +6,8 @@ namespace Memoria.FF8.Mods;
 
 public static class ModLibraryProfile
 {
+    public const string Ff7Edition = "FFVII";
+
     public static string Identity(string root, string gameDirectory, string edition, string language)
     {
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(root + "\0" + Path.GetFullPath(gameDirectory) + "\0" + edition + "\0" + language)))[..16].ToLowerInvariant();

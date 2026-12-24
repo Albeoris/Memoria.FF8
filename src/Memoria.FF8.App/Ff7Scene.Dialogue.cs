@@ -1,4 +1,5 @@
 using Memoria.FF7.Formats;
+using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
@@ -30,6 +31,7 @@ internal sealed partial class Ff7Scene
     private readonly MenuTheme standaloneMenuTheme = new();
     private SystemTextRenderer? dialogueText;
     private MonoGameUiCanvas? dialogueCanvas;
+    internal Ff7Installation MenuResources => Session?.CurrentResources ?? installation;
 
     public void ConfigureDialoguePresentation(Func<UiPreferences> preferences, SystemTextRenderer text, MonoGameUiCanvas canvas, Func<UiTheme>? theme = null, Action<UiPreferences>? setPreferences = null)
     {
@@ -44,7 +46,10 @@ internal sealed partial class Ff7Scene
     {
         UiPreferences preferences = UiPreferences.Load(new GlobalSettingsPaths(isolatedDirectory: settingsDirectory).UiPreferencesPath);
         ownedDialogueText = new SystemTextRenderer(device);
-        ownedDialogueCanvas = new MonoGameUiCanvas(device, batch, pixel, ownedDialogueText, gameDirectory, readCrossoverCardArt: ReadGuestCardArtwork);
+        ownedDialogueCanvas = new MonoGameUiCanvas(device, batch, pixel, ownedDialogueText, gameDirectory, readCrossoverCardArt: ReadGuestCardArtwork)
+        {
+            ReadFf7MenuResources = () => MenuResources
+        };
         ConfigureDialoguePresentation(() => preferences, ownedDialogueText, ownedDialogueCanvas, setPreferences: updated =>
         {
             updated.Save(new GlobalSettingsPaths(isolatedDirectory: settingsDirectory).UiPreferencesPath);

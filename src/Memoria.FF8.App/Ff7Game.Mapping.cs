@@ -13,12 +13,16 @@ internal sealed partial class Ff7Game
         {
             return;
         }
-        if (!scene.CanSave)
+        CrossoverMappingMenu menu;
+        try
         {
-            scene.ShowNotice("Available only where saving is allowed.");
+            menu = scene.CreateMappingMenu(launchOptions.GameDirectory, physicalInput.ReadKeyboard(), physicalInput.ReadMouse());
+        }
+        catch (Exception exception) when (GameInstallationCheck.IsInstallationError(exception))
+        {
+            scene.ShowNotice($"Cannot open Final Fantasy VIII. {exception.Message}", 8);
             return;
         }
-        CrossoverMappingMenu menu = scene.CreateMappingMenu(launchOptions!.GameDirectory, physicalInput.ReadKeyboard(), physicalInput.ReadMouse());
         menu.Confirmed += mappings =>
         {
             try

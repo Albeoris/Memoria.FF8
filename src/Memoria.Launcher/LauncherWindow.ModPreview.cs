@@ -21,7 +21,7 @@ internal sealed partial class LauncherWindow
 {
     private Control? CreateLauncherModPreview(ModPackageView? installed, ModLibraryJob? job)
     {
-        if (launcherModLibrary is not { } library || installations.SelectedItem is not GameInstallation game)
+        if (launcherModLibrary is not { } library || SelectedModLocationOwner is not string directory)
         {
             return null;
         }
@@ -31,7 +31,7 @@ internal sealed partial class LauncherWindow
             return null;
         }
         Button button = new() { Content = Ui.Get("Mods.PreviewChanges"), Margin = new Thickness(0, 0, 8, 0) };
-        button.Click += async (_, _) => await ShowLauncherModPreviewAsync(library, entry, installed?.Package, CreateLauncherPreviewProfile(game.Directory));
+        button.Click += async (_, _) => await ShowLauncherModPreviewAsync(library, entry, installed?.Package, CreateLauncherPreviewProfile(directory));
         return button;
     }
 

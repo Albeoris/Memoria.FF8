@@ -1179,7 +1179,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     {
                         nativeError ??= "Update this component to use it with the current engine.";
                     }
-                    if (!OfficialModCatalog.TargetMatches(nativeComponent.Target, edition, language))
+                    if (!OfficialModCatalog.TargetMatches(nativeComponent, edition, language))
                     {
                         nativeError ??= "This component is unavailable for the selected game edition or language.";
                     }
@@ -1236,7 +1236,12 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 bool nativeGameplayContentOnly = format == ModFormat.Memoria && descriptor is not null && packageFiles.Any(file => IsPortableNativeGameplayPath(file.Relative))
                     && packageFiles.All(file => IsPortableNativeGameplayPath(file.Relative) || file.Relative.Equals("mod.ini", StringComparison.OrdinalIgnoreCase)
                         || file.Relative.Equals(NativeModDescriptor.FileName, StringComparison.OrdinalIgnoreCase) || file.Relative.Equals("README.md", StringComparison.OrdinalIgnoreCase) || hasFf7Localization && file.Relative.Equals("NOTICE.md", StringComparison.OrdinalIgnoreCase));
+                bool hasFf7Gameplay = format == ModFormat.Memoria && packageFiles.Any(file => IsFf7Gameplay(file.Relative));
                 bool compatible = ((native?.Official is not null && nativeError is null) || isCompatible(format) || localizationOnly || presentation != PresentationPackageKind.None || fieldScenePresentationOnly || fieldSpringPresentationOnly || modelPresentationOnly || guardianFormContentOnly || nativeGameplayContentOnly) && nativeError is null && descriptorFailure is null;
+                if (edition == ModLibraryProfile.Ff7Edition && format == ModFormat.Memoria && native?.Official is null)
+                {
+                    compatible &= ModCatalogScope.HasFf7Content(id, hasFf7Gameplay, hasFf7Localization);
+                }
                 ModEffectiveStatus status = !compatible ? ModEffectiveStatus.IncompatibleEdition : !requested ? ModEffectiveStatus.Disabled : ModEffectiveStatus.Active;
                 var directBacking = DirectPackageBacking(modRoot, root);
                 identities.Add($"{id}\0{resourceRoot}\0{directBacking?.Revision}\0{explicitEnabled}\0{requested}\0{compatible}\0{priority}");
@@ -1294,7 +1299,6 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 {
                     discovered = Localization.Ff7Localization.Describe(discovered, notices);
                 }
-                bool hasFf7Gameplay = format == ModFormat.Memoria && selectedFiles.Any(file => IsFf7Gameplay(file.Relative));
                 if (hasFf7Gameplay || hasFf7Localization)
                 {
                     discovered = discovered with

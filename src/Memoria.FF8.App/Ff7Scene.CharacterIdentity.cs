@@ -8,9 +8,12 @@ internal sealed partial class Ff7Scene
     private string? identityFf8Directory;
     private Ff7CharacterPresentationIdentity characterIdentity = new([]);
 
-    public void ConfigureCharacterIdentity(string ff8Directory)
+    public void ConfigureCharacterIdentity(string? ff8Directory)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ff8Directory);
+        if (string.IsNullOrWhiteSpace(ff8Directory))
+        {
+            ff8Directory = null;
+        }
         if (!string.Equals(identityFf8Directory, ff8Directory, StringComparison.Ordinal))
         {
             ReplaceGuestEffectResources();

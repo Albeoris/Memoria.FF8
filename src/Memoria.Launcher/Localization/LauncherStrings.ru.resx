@@ -981,14 +981,8 @@ Memoria запишет текущую игру в отдельное сохра�
   <data name="Ff7.Scope" xml:space="preserve">
     <value>Режим отладки поддерживает начальный маршрут и сохранения Memoria для перехода между мирами. Оригинальные сохранения и полное прохождение не поддерживаются. Запустите FFVII и выберите новую игру или продолжение на оригинальном титульном экране.</value>
   </data>
-  <data name="Ff7.SelectFf8First" xml:space="preserve">
-    <value>Перед запуском общего движка выберите выше FINAL FANTASY VIII и укажите его установку.</value>
-  </data>
   <data name="Ff7.SelectInstallation" xml:space="preserve">
     <value>Выберите папку установки FINAL FANTASY VII</value>
-  </data>
-  <data name="Ff7.SharedEngineRequirements" xml:space="preserve">
-    <value>Общему движку также нужна установка FINAL FANTASY VIII. Выберите её выше перед запуском FFVII.</value>
   </data>
   <data name="Ff7.StartDebug" xml:space="preserve">
     <value>Запустить FFVII в режиме отладки</value>
@@ -1000,7 +994,7 @@ Memoria запишет текущую игру в отдельное сохра�
     <value>Настроенные ресурсы недоступны: {0}</value>
   </data>
   <data name="Ff7.WorldSwitch" xml:space="preserve">
-    <value>Чтобы сменить мир, воспользуйтесь меню отладки в разрешённой точке сохранения.</value>
+    <value>В FINAL FANTASY VII можно играть отдельно. Чтобы переключаться между мирами через меню отладки в точке сохранения, также укажите папку установки FINAL FANTASY VIII.</value>
   </data>
   <data name="Maintenance.AccessibleTotal" xml:space="preserve">
     <value>Обслуживание, {0}</value>

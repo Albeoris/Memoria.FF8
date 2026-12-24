@@ -163,7 +163,9 @@ internal sealed partial class RecreateGame
         scene.ConfigureFf7SystemTextLocalization(LocalizeUiResource, EffectiveUiLanguage);
         scene.ConfigureQuickSaveRetention(count => ff7PlayerSaves.PreviewQuickSaveCount(count), CommitQuickSaveRetention);
         scene.PerformanceTraceRequested += StartPerformanceTrace;
-        scene.ConfigureDialoguePresentation(() => uiPreferences, text, uiCanvas!, () => CreateUiTheme(), preferences =>
+        // A prepared scene can still be discarded. Follow the active world on the shared canvas.
+        uiCanvas!.ReadFf7MenuResources = () => ff7Scene?.MenuResources;
+        scene.ConfigureDialoguePresentation(() => uiPreferences, text, uiCanvas, () => CreateUiTheme(), preferences =>
         {
             bool backendChanged = uiPreferences.Graphics.Backend != preferences.Graphics.Backend;
             preferences.Save(UiPreferencesPath);

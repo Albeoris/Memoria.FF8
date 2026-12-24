@@ -22,7 +22,7 @@ internal sealed partial class Ff7Game
             using Ff7Session restored = Ff7Session.Restore(installation, saved.Ff7!);
             CombinedSessionCodec.Save(path, saved);
         });
-        if (launchOptions?.UpdateControlDirectory is string directory)
+        if (launchOptions.UpdateControlDirectory is string directory)
         {
             updateControls = new ControlQueue(directory, DispatchUpdateControl);
         }

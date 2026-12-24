@@ -5,6 +5,11 @@ namespace Memoria.FF8;
 
 internal static class PortableMessageBox
 {
+    internal static bool ShowSetupProblem(string message)
+    {
+        return SDL.ShowSimpleMessageBox(SDL.MessageBoxFlags.Warning, "Memoria — Game setup", message, IntPtr.Zero);
+    }
+
     internal static bool Confirm(string message, string title)
     {
         SDL.MessageBoxButtonData cancel = new() { ButtonID = 0, Text = "Cancel", Flags = SDL.MessageBoxButtonFlags.EscapekeyDefault };

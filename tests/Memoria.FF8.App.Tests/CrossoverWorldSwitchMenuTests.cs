@@ -1,3 +1,4 @@
+using System.Reflection;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
@@ -13,6 +14,83 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class CrossoverWorldSwitchMenuTests
 {
+    [Fact]
+    public void MissingFf8RejectsAMixedSlotAndAllowsLoadingANormalSlotFromTheSameMenu()
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF8_GRAPHICS_HOST_TEST") == "1", "Select the installed-game graphics host diagnostic.");
+        string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(ff7Root), "Select an installed FFVII game.");
+        string path = TestResources.FixturePath("App.Tests.CrossoverWorldSwitchMenuTests.SavePoint");
+        CombinedSessionSave source = Assert.IsType<CombinedSessionSave>(CrossoverSaveAdapter.ReadEnvelope(path));
+        CombinedSessionSave standalone = new() { ActiveGame = SessionGame.Ff7, Ff7 = source.Ff7 };
+        using GameAssets assets = new(TestResources.GameDirectory);
+        CombinedSessionSave mixed = CrossoverSaveAdapter.WithFf8(standalone, GameplaySaveSessionLoaderTests.Document(assets, world: false));
+        string directory = TestResources.ArtifactFile(Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        LaunchOptions options = new() { GameDirectory = string.Empty, Ff7GameDirectory = ff7Root, SettingsDirectory = directory, ControlDirectory = directory, ControlExclusive = true, MuteAudio = true, Width = 640, Height = 480, ResolutionSpecified = true, SavePath = Path.Combine(directory, "unused.ffsave"), CrossoverStatePath = path };
+        Ff7Installation installation = Ff7Installation.Discover(ff7Root!);
+        Ff7PcExecutableData native = Ff7PcExecutableData.Load(installation);
+        using Ff7Game host = new(installation, "", options.SavePath, new(native.FieldNearPlane, native.FieldFarPlane), null, options, standalone);
+        host.RunOneFrame();
+        const BindingFlags members = BindingFlags.Instance | BindingFlags.NonPublic;
+        T Field<T>(string name) => Assert.IsType<T>(typeof(Ff7Game).GetField(name, members)!.GetValue(host));
+        PlayerSaveStore store = Field<PlayerSaveStore>("playerSaves");
+        PlayerSaveMenu menu = Field<PlayerSaveMenu>("saveMenu");
+        Ff7Scene scene = Field<Ff7Scene>("scene");
+        Ff7Session original = Assert.IsType<Ff7Session>(scene.Session);
+        store.SaveFf7(1, mixed);
+        store.SaveFf7(2, standalone);
+        Action<InputFrame> input = typeof(Ff7Game).GetMethod("HandlePlayerSaveInput", members)!.CreateDelegate<Action<InputFrame>>(host);
+        input(default(InputFrame) with { LoadMenu = true });
+        menu.SelectSlot(1);
+        input(new InputFrame(0, 0, true, false, false, false));
+        Assert.True(menu.IsOpen);
+        Assert.Contains("Final Fantasy VIII", menu.Message);
+        Assert.Contains("restart", menu.Message);
+        Assert.DoesNotContain("--game-dir", menu.Message);
+        Assert.Same(original, scene.Session);
+        Assert.Null(scene.Error);
+        menu.SelectSlot(2);
+        input(new InputFrame(0, 0, true, false, false, false));
+        Assert.False(menu.IsOpen);
+        Assert.NotSame(original, scene.Session);
+        Assert.Equal(original.Field.Name, scene.Session?.Field.Name);
+        Assert.Null(scene.Error);
+    }
+
+    [Fact]
+    public void MissingFf8KeepsTheFf7MenuAndSessionOpenAtTheSavePoint()
+    {
+        string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(ff7Root), "Select an installed FFVII game.");
+        string path = TestResources.FixturePath("App.Tests.CrossoverWorldSwitchMenuTests.SavePoint");
+        CombinedSessionSave source = Assert.IsType<CombinedSessionSave>(CrossoverSaveAdapter.ReadEnvelope(path));
+        Ff7Installation installation = Ff7Installation.Discover(ff7Root!);
+        Ff7PcExecutableData native = Ff7PcExecutableData.Load(installation);
+        using GpuTestDevice device = new();
+        using SpriteBatch batch = new(device.Device);
+        using Ff7Scene scene = new(device.Device, installation, "", new(native.FieldNearPlane, native.FieldFarPlane), null, audioEnabled: false, isolatedSettingsDirectory: TestResources.ArtifactDirectory);
+        scene.ConfigureSharedDialogueDefaults(batch, "", TestResources.ArtifactDirectory);
+        scene.ConfigureCharacterIdentity(null);
+        scene.Continue(new CombinedSessionSave { ActiveGame = SessionGame.Ff7, Ff7 = source.Ff7 });
+        Ff7Session session = Assert.IsType<Ff7Session>(scene.Session);
+        scene.CheckWorldSwitchInstallation = () => GameInstallationCheck.RequireFf8(new LaunchOptions { GameDirectory = "" }, "Switching worlds requires Final Fantasy VIII.");
+        scene.WorldSwitchRequested += _ => Assert.Fail("The association editor must stay closed.");
+        scene.Update(new GameTime(), default);
+        scene.Update(new GameTime(), new KeyboardState(Keys.V));
+        MenuController menu = Assert.IsType<MenuController>(scene.ActivePlayerMenu);
+        menu.SelectEntry("main", "world");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Same(menu, scene.ActivePlayerMenu);
+        Assert.Contains("Final Fantasy VIII", menu.Message);
+        Assert.Same(session, scene.Session);
+        Assert.Null(scene.Error);
+        Assert.True(scene.CanSave);
+        menu.SelectEntry("main", "status");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("ff7-status", menu.ScreenId);
+    }
+
     [Fact]
     public void Ff7ReturnStillRequiresNativeSavePermission()
     {

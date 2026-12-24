@@ -1,4 +1,7 @@
 using Albeoris.Games.FF8.Imaging;
+using Memoria.FF7.Formats;
+using Memoria.FF7.Resources;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Ui;
@@ -17,12 +20,13 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
     private readonly HashSet<Albeoris.Games.FF8.Imaging.PixelImage> presentedTextureImages = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<UiImageSource, Albeoris.Games.FF8.Imaging.PixelImage> imageSources = [];
     private Albeoris.Games.FF8.Imaging.PixelImage? pointerSource;
+    private Ff7Installation? pointerInstallation;
+    internal Func<Ff7Installation?>? ReadFf7MenuResources { get; set; }
     private (long Generation, NativeMenuPointer Pointer)? preparedBattlePointer;
     internal IReadOnlyCollection<Albeoris.Games.FF8.Imaging.PixelImage> PresentedTextureImages => presentedTextureImages;
     private readonly Stack<Rectangle> clips = new();
     private SettingsModelPreviewHost? settingsModels;
     private SettingsBattleTexturePreview? settingsBattleTexture;
-    private IModelOverrideSource? settingsModelOverrides;
     private float settingsModelSeconds;
     private Texture2D? menuPointer;
     private Texture2D? weaponIconAtlas;
@@ -55,11 +59,21 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         TrimComparisonTextures();
     }
 
-    internal void ConnectSettingsModel(MenuController menu, IModelOverrideSource? modelOverrides = null)
+    internal void ConnectSettingsModel(MenuController menu, IModelOverrideSource? modelOverrides = null, Func<Ff7Installation>? readFf7Installation = null)
     {
-        settingsModelOverrides ??= modelOverrides;
-        menu.IsSettingsModelAvailable = kind => (settingsModels ??= new(device, gameDirectory, resources, settingsModelOverrides)).IsAvailable(kind);
-        menu.DrawSettingsModel = DrawSettingsModel;
+        menu.IsSettingsModelAvailable = kind => Models().IsAvailable(kind);
+        menu.DrawSettingsModel = (canvas, bounds, kind, samples, shadows, closeUp) => DrawSettingsModel(Models(), canvas, bounds, kind, samples, shadows, closeUp);
+
+        SettingsModelPreviewHost Models()
+        {
+            Ff7Installation? selected = readFf7Installation?.Invoke();
+            if (settingsModels is null || !ReferenceEquals(settingsModels.Ff7Installation, selected))
+            {
+                settingsModels?.Dispose();
+                settingsModels = selected is null ? new(device, gameDirectory, resources, modelOverrides) : new(device, selected);
+            }
+            return settingsModels;
+        }
     }
 
     internal void ConnectSettingsBattleTexture(MenuController menu)
@@ -86,7 +100,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         }
     }
 
-    private void DrawSettingsModel(IUiCanvas canvas, UiRect bounds, SettingsModelKind kind, int samples, bool shadows, bool closeUp)
+    private void DrawSettingsModel(SettingsModelPreviewHost models, IUiCanvas canvas, UiRect bounds, SettingsModelKind kind, int samples, bool shadows, bool closeUp)
     {
         Rectangle output = FillRectangleFor(canvas.OutputBounds(bounds));
         Rectangle clipped = Rectangle.Intersect(output, CurrentClip);
@@ -94,9 +108,8 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         {
             return;
         }
-        settingsModels ??= new(device, gameDirectory, resources, settingsModelOverrides);
         // Settings draw inside the host's deferred SpriteBatch. It binds its stream and shaders when submitted.
-        if (settingsModels.Render(kind, output.Width, output.Height, samples, shadows, closeUp, settingsModelSeconds) is { } preview)
+        if (models.Render(kind, output.Width, output.Height, samples, shadows, closeUp, settingsModelSeconds) is { } preview)
         {
             Rectangle source = new(clipped.X - output.X, clipped.Y - output.Y, clipped.Width, clipped.Height);
             batch.Draw(preview, clipped, source, Color.White);
@@ -407,16 +420,24 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         {
             return;
         }
-        if (menuPointer is null)
+        Ff7Installation? selected = ReadFf7MenuResources?.Invoke();
+        if (menuPointer is null || !ReferenceEquals(pointerInstallation, selected))
         {
-            NativeMenuPointer pointer = preparedBattlePointer is { } prepared && prepared.Generation == artwork.CatalogGeneration
-                ? prepared.Pointer
-                : NativeMenuPointer.Read(gameDirectory, resources);
-            preparedBattlePointer = null;
-            var image = pointer.Image;
+            PixelImage image = selected is null ? ReadFf8MenuPointer() : DecodeFf7MenuPointer(selected.ReadTexture("menu/btl_win_b_l.tex"));
+            Texture2D texture = new(device, image.Width, image.Height);
+            try
+            {
+                texture.SetData(image.Pixels.Select(color => Color.FromNonPremultiplied(color.R, color.G, color.B, color.A)).ToArray());
+            }
+            catch
+            {
+                texture.Dispose();
+                throw;
+            }
+            menuPointer?.Dispose();
+            menuPointer = texture;
+            pointerInstallation = selected;
             pointerSource = image;
-            menuPointer = new Texture2D(device, image.Width, image.Height);
-            menuPointer.SetData(image.Pixels.Select(color => Color.FromNonPremultiplied(color.R, color.G, color.B, color.A)).ToArray());
             ImageUploadCount++;
         }
         if (pointerSource is not null)
@@ -428,11 +449,39 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         SystemTextRenderer.DrawClipped(batch, menuPointer, position, Color.White, CurrentClip, scale);
     }
 
-    internal bool NeedsBattlePointer => menuPointer is null && (preparedBattlePointer is null || preparedBattlePointer.Value.Generation != artwork.CatalogGeneration);
+    internal static PixelImage DecodeFf7MenuPointer(PcTexture texture)
+    {
+        PixelImage atlas = Ff7TextureDecoder.Decode(texture, useColorKey: true, paletteOverride: 1);
+        if (atlas.Width != atlas.Height || atlas.Width % 256 != 0)
+        {
+            throw new InvalidDataException("The FFVII menu pointer requires an integral multiple of its 256 by 256 atlas.");
+        }
+        // The two hands share a row. The right-facing hand starts at (192, 16).
+        int scale = atlas.Width / 256;
+        PixelImage image = new(48 * scale, 26 * scale);
+        for (int row = 0; row < image.Height; row++)
+        {
+            atlas.Pixels.AsSpan((16 * scale + row) * atlas.Width + 192 * scale, image.Width).CopyTo(image.Pixels.AsSpan(row * image.Width));
+        }
+        return image;
+    }
+
+    private PixelImage ReadFf8MenuPointer()
+    {
+        NativeMenuPointer pointer = preparedBattlePointer is { } prepared && prepared.Generation == artwork.CatalogGeneration
+            ? prepared.Pointer
+            : NativeMenuPointer.Read(gameDirectory, resources);
+        preparedBattlePointer = null;
+        return pointer.Image;
+    }
+
+    private bool HasFf8MenuPointer => menuPointer is not null && pointerInstallation is null;
+
+    internal bool NeedsBattlePointer => !HasFf8MenuPointer && (preparedBattlePointer is null || preparedBattlePointer.Value.Generation != artwork.CatalogGeneration);
 
     internal void AdoptBattlePointer(long generation, NativeMenuPointer pointer)
     {
-        if (menuPointer is null && generation == artwork.CatalogGeneration)
+        if (!HasFf8MenuPointer && generation == artwork.CatalogGeneration)
         {
             preparedBattlePointer = (generation, pointer);
         }

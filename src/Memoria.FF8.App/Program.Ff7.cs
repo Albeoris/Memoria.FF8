@@ -2,8 +2,6 @@ using Memoria.FF7.Resources;
 using Memoria.FF8.Mods;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Rendering;
-using Memoria.FF8.Platform;
-using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Assets;
 
@@ -15,30 +13,25 @@ internal static partial class Program
 {
     private static int RunFf7(LaunchOptions options)
     {
-        string directory = options.Ff7GameDirectory ?? throw new ArgumentException("Select an FFVII installation in the launcher or supply --ff7-game-dir or MEMORIA_FF7_GAME_DIR alongside the primary FFVIII installation.");
         using SeventhHeavenMount mount = new();
-        Ff7Installation installation = mount.Open(options with { Ff7GameDirectory = directory });
+        (Ff7Installation installation, Ff7PcExecutableData native) = GameInstallationCheck.OpenFf7(options, mount);
         options = options with { Ff7GameDirectory = installation.RootDirectory, Ff7ResourceLanguage = installation.Language };
-        if (RecompLauncherEnvironment.IsActive)
-        {
-            using IResourceSource donor = GameDataSourceFactory.Open(options.GameDirectory, null, options.ResourceLanguage);
-            _ = GameDataResources.RequireNativeRuntimeProfile(new ResourceService(donor, options.ResourceLanguage));
-        }
-        Ff7PcExecutableData native = Ff7PcExecutableData.LoadForPlay(installation);
-        if (options.ValidateOnly)
-        {
-            Console.WriteLine($"Memoria - Final Fantasy VII | {installation.Language} | initial field={native.InitialField}");
-            return 0;
-        }
-        string mediaTools = MediaToolsInstallation.ResolveDirectoryAsync(options.MediaToolsDirectory, Console.Error.WriteLine).GetAwaiter().GetResult();
         CombinedSessionSave? envelope = null;
         if (options.CrossoverStatePath is string statePath)
         {
             using FileStream stream = File.OpenRead(statePath);
             envelope = CrossoverSaveAdapter.NormalizeMappings(CombinedSessionCodec.Read(stream));
+            GameInstallationCheck.CheckFf7Save(options, envelope);
         }
+        if (options.ValidateOnly)
+        {
+            Console.WriteLine($"Memoria - Final Fantasy VII | {installation.Language} | initial field={native.InitialField}");
+            return 0;
+        }
+        string mediaTools = ResolveStartupMediaTools(options);
         if (envelope?.Ff8Payload is { Length: > 0 })
         {
+            Directory.SetCurrentDirectory(options.GameDirectory);
             if (options.Ff7StartNewGame)
             {
                 using Ff7Session fresh = Ff7Session.NewGame(installation);
@@ -48,7 +41,7 @@ internal static partial class Program
         }
         using GameAssets? appearanceAssets = envelope?.Mappings.Length > 0 ? new GameAssets(options.GameDirectory) : null;
         IFf7ActorAppearance? appearance = Ff7AppearanceSelection.Create(envelope?.Mappings ?? [], installation, appearanceAssets);
-        using Ff7Game game = new(installation, mediaTools, options.ControlExclusive ? options.SavePath : options.CrossoverSavePath, new Ff7ProjectionDepth(native.FieldNearPlane, native.FieldFarPlane), null, envelope, appearance, options);
+        using Ff7Game game = new(installation, mediaTools, options.ControlExclusive ? options.SavePath : options.CrossoverSavePath, new Ff7ProjectionDepth(native.FieldNearPlane, native.FieldFarPlane), null, options, envelope, appearance);
         game.Run();
         return 0;
     }

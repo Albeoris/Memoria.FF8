@@ -4,14 +4,14 @@
 
 ## Requirements
 
-- Your own installed **English Steam 2013** copy of FINAL FANTASY VIII.
+- Your own installed copy of FINAL FANTASY VII (current Steam or GOG, or English Steam 2013) or FINAL FANTASY VIII (English Steam 2013 or English Remastered).
 - A writable directory for the extracted Memoria package and write access to your user data directory for the downloaded media tools.
 
 The release includes the .NET runtimes it needs. Remastered support is experimental. The English edition has a verified opening route from New Game into the classroom. See [Remastered resources](../developers/remastered-resources.md).
 
 ## Experimental FINAL FANTASY VII gameplay
 
-Keep your FINAL FANTASY VIII installation selected in the launcher. Switch to **FINAL FANTASY VII**, select your own installed copy, then choose **Start FFVII debug**. See [FFVII gameplay and setup](../developers/ff7-experiment.md) for the validated route and current limits.
+Switch to **FINAL FANTASY VII**, select your installed copy, then choose **Start FFVII debug**. You can play with FFVII alone. To switch worlds or load a save with FFVIII data, select your installation in the **FINAL FANTASY VIII** tab before launching FFVII. See [FFVII gameplay and setup](../developers/ff7-experiment.md) for the validated route and current limits.
 
 ## Launcher language
 
@@ -69,8 +69,10 @@ RecompLauncher currently distributes its macOS launcher for Apple Silicon. Memor
 
 1. In RecompLauncher, open **Settings → Developers** and turn on **Developer tools**. This section is available to verified developers and users who already have a developer-mode local build.
 2. Select **Add a build** and choose the extracted folder containing `recomplauncher.json`. Keep the `.app` bundle intact on macOS. Local builds are updated manually.
-3. Open the entry for your game in **Library**. In **Easy Setup**, choose your complete English Steam 2013 or English Remastered FFVIII installation. For FFVII, also select the folder for the edition you own. Choose **Final Fantasy VII (experimental)** for current Steam (app `3837340`) or GOG, then set **FFVII resource language**. Choose **Final Fantasy VII (English Steam 2013, experimental)** for Steam 2013 (app `39140`). That entry selects English automatically.
+3. Open the entry for your game in **Library**. In **Easy Setup**, choose its installation folder. For FFVIII, select English Steam 2013 or English Remastered. For FFVII, choose **Final Fantasy VII (experimental)** for current Steam (app `3837340`) or GOG, then set **FFVII resource language**. Choose **Final Fantasy VII (English Steam 2013, experimental)** for Steam 2013 (app `39140`). That entry selects English automatically.
 4. Press **Play** to start the selected game. The game page also offers VSync, the FPS counter, and music and sound effects volume. If Memoria offers to download optional FFmpeg tools, it asks for permission first.
+
+Both FFVII entries offer **Final Fantasy VIII for world travel and mixed saves** as an optional input. For those features, select the FFVIII folder containing `FF8_EN.exe` (Steam 2013) or `main.zzz` (Remastered), then restart FFVII. You can keep playing FFVII if the folder is missing.
 
 If you choose **Skip Easy Setup**, **Play** opens Memoria's native launcher so you can select the game and its installation folders there. If you have configured a game directory through custom launch options or the environment, **Play** uses that directory.
 
@@ -98,7 +100,7 @@ Under **Settings → Graphics backend**, **Auto** starts with Direct3D 12 on com
 
 The [terminal installer](#install-or-update-from-a-terminal) installs or updates Memoria in `~/Games/Memoria-FF8`, adds **Memoria FF8** to the applications menu and opens the launcher. It also creates a shortcut in your configured desktop folder when available. You can also use the launcher's **Updates** page to switch releases.
 
-If the launcher finds one compatible FFVIII installation, it selects it for you. If it finds several, choose the one you want. If it finds none, use **Browse**. Press **Play** and approve FFmpeg setup if prompted. The Linux package requires Vulkan graphics and working desktop and audio libraries.
+Select FFVII or FFVIII in the launcher. Choose the installation for that game or use **Browse** if it is missing. Start the game and approve FFmpeg setup if prompted. The Linux package requires Vulkan graphics and working desktop and audio libraries.
 
 ### Manual Linux installation
 
@@ -123,7 +125,7 @@ If startup reports a missing shared library, install the matching Linux runtime 
 
 ## Steam Deck
 
-Install your copy of FFVIII through Steam. Select **Steam → Power → Switch to Desktop** and make sure Steam is running with the account you want to use. Open **Konsole** and run the [terminal installer](#install-or-update-from-a-terminal).
+Install your copy of FFVII or FFVIII through Steam. Select **Steam → Power → Switch to Desktop** and make sure Steam is running with the account you want to use. Open **Konsole** and run the [terminal installer](#install-or-update-from-a-terminal).
 
 The installer opens the native Linux launcher and registers **Memoria FF8** in the KDE application menu and your configured desktop folder, if available. When Steam is running and the SteamOS helper is available, the installer also asks Steam to add **Memoria FF8** as a non-Steam game. If Steam was closed, open it and run `sh Data/Desktop/install-desktop.sh` from the package folder.
 
@@ -142,14 +144,14 @@ In the game, try **Borderless** window mode and choose frame rate limits that su
 
 ## macOS first launch
 
-The [terminal installer](#install-or-update-from-a-terminal) selects the stable Intel or Apple Silicon build, verifies its checksum and app signature, and installs or updates `~/Applications/Memoria.FF8.app`. In the launcher, select your local FFVIII PC installation, approve FFmpeg setup if prompted, then press **Play**. If macOS asks for approval, follow step 3 below.
+The [terminal installer](#install-or-update-from-a-terminal) selects the stable Intel or Apple Silicon build, verifies its checksum and app signature, and installs or updates `~/Applications/Memoria.FF8.app`. In the launcher, select your local FFVII or FFVIII PC installation and start the game. Approve FFmpeg setup if prompted. If macOS asks for approval, follow step 3 below.
 
 ### Manual macOS installation
 
 1. Use macOS 26 or later on a Metal-capable Mac. Download `Memoria-FF8-macos-x64.zip` for Intel or `Memoria-FF8-macos-arm64.zip` for Apple Silicon. The 0.10.3 bridge release uses `Memoria-FF8-osx-x64.tar.gz` and `Memoria-FF8-osx-arm64.tar.gz`.
 2. Extract the archive, move the complete `Memoria.FF8.app` to a writable location such as `~/Applications`, and open it.
 3. The app has an ad hoc integrity signature and ships without Apple Developer ID notarization. If macOS blocks the first launch, go to **System Settings → Privacy & Security → Open Anyway**, if offered. See [Apple's instructions](https://support.apple.com/en-us/102445).
-4. Select **FINAL FANTASY VIII** in the game selector, then use **Browse** to select your complete local FFVIII PC installation. Keep **Model resources** on **Same as game** for the first launch.
+4. Select your game in the game selector, then use **Browse** to select its complete PC installation. For FFVIII, keep **Model resources** on **Same as game** for the first launch.
 5. Approve [FFmpeg setup](#ffmpeg-setup) for the native prebuilt LGPL package. If that fails, the launcher can offer a source build. If prompted, install the Xcode Command Line Tools, then start setup again.
 6. After validation, press **Play**.
 

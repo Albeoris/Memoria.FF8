@@ -1008,6 +1008,7 @@ internal sealed partial class Ff7Scene : IDisposable
         guestEffectResources.Dispose();
         guestCardArtwork?.Dispose();
         mappedAppearanceAssets?.Dispose();
+        ff7ModLibrary?.Dispose();
         enemyIntegrationMods?.Dispose();
         DisposeDialoguePresentation();
         errorReporter?.Dispose();

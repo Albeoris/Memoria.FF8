@@ -33,7 +33,7 @@
 </p>
 
 > [!IMPORTANT]
-> This project ships **no game files**. You need your own legally acquired copy of a supported edition of *FINAL FANTASY VIII*. Experimental *FINAL FANTASY VII* gameplay also requires your own copy of *FINAL FANTASY VII*. Memoria is an independent fan project and is not affiliated with or endorsed by the games' rights holders.
+> This project ships **no game files**. You need your own legally acquired copy of the game you want to play. Each game runs independently. Switching worlds and loading saves containing both games require both installations. Memoria is an independent fan project and is not affiliated with or endorsed by the games' rights holders.
 
 Experimental FFVII supports the English Steam 2013 release and the current Steam/GOG release. The current release supports English, French, German, Spanish and Japanese.
 
@@ -77,7 +77,7 @@ Watch the [gameplay video](https://youtu.be/QnqDSBLkN58).
 
 Download the archive for your system and follow its setup guide. On Linux, Steam Deck and macOS, the same terminal command installs or updates to the current stable build. See [GitHub Releases](https://github.com/Albeoris/Memoria.FF8/releases) and [installation and first launch](docs/players/getting-started.md#choose-your-platform).
 
-In RecompLauncher, choose your English Steam 2013 or English Remastered FFVIII installation in Easy Setup. For FFVII, open the entry for your edition and select its installation folder as well. See the [RecompLauncher setup guide](docs/players/getting-started.md#recomplauncher) for local build setup.
+In RecompLauncher, open the entry for your game and edition, then select its installation folder in Easy Setup. When playing FFVII, you can leave the FFVIII folder empty until you want to use both worlds. See the [RecompLauncher setup guide](docs/players/getting-started.md#recomplauncher) for details.
 
 FFmpeg setup shows download progress and keeps waiting if the connection pauses. After 60 seconds without response headers or download data, it reports that the transfer may be stalled. Use **Cancel setup** to stop; closing the launcher cancels setup and waits for temporary files to be removed.
 

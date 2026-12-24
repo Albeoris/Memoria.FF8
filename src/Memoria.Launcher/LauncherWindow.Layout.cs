@@ -144,10 +144,11 @@ internal sealed partial class LauncherWindow
         Add(shell, launcherPages, 2);
         Content = shell;
 
-        selectedGame.SelectionChanged += (_, _) =>
+        selectedGame.SelectionChanged += async (_, _) =>
         {
             UpdateSelectedGamePresentation();
             ResetLauncherModGame();
+            await RecheckOfficialModSelectionAsync();
         };
         UpdateSelectedGamePresentation();
         SizeChanged += (_, _) => UpdateNavigationWidth();
@@ -353,6 +354,8 @@ internal sealed partial class LauncherWindow
         }
         play.IsVisible = !ff7;
         startFf7.IsVisible = ff7;
+        manageOfficialMods.Content = Ui.Get(ff7 ? "Core.Mods" : "Updates.AdvancedInGame");
+        UpdateManageModsAvailability();
         Title = ff7 ? Ui.Get("Core.Ff7Title") : "Memoria — FINAL FANTASY VIII";
     }
 

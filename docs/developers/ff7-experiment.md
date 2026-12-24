@@ -1,6 +1,6 @@
 # Experimental FINAL FANTASY VII gameplay
 
-The launcher's FINAL FANTASY VII tab configures a separate installed resource directory. Keep FINAL FANTASY VIII selected in its own tab, select the FINAL FANTASY VII installation, then choose **Start FFVII debug**. The shared engine opens the original FFVII title with New Game and Continue, bypassing the FFVIII startup presentation. The validated story route reaches the world map after leaving Midgar. Exhaustive autoplay deliberately stops at unreviewed interactions or area frontiers; installation detection does not certify full-game traversal or original-save compatibility.
+Select your installation in the launcher's FINAL FANTASY VII tab, then choose **Start FFVII debug**. The shared engine opens the FFVII title with New Game and Continue. The menu pointer and the anti-aliasing preview use FFVII's own menu atlas and Cloud's battle model. The validated story route reaches the world map after leaving Midgar. Exhaustive autoplay stops at unreviewed interactions or area frontiers.
 
 World presentation reads the original surface, underwater and snow resources and their story-dependent model profiles. World FPS supports 30, 60 and 120 FPS. The higher rates interpolate committed camera, placement, skeletal poses, vehicle tilt, propellers and particles while native simulation retains its original callback rate. Graphics settings, including MSAA, controls, audio, movement speed and fast-forward use the shared preferences. Config → Combat exposes the current FFVII game's encounter policy and random encounters independently of scripted battles.
 
@@ -12,13 +12,13 @@ Select **Resource language** in the FFVII tab or pass `--ff7-resource-language e
 
 Memoria verifies the SHA-256 of `ff7/resources/ff7_1.02/ff7_en` for current Steam/GOG and of the root `ff7_en.exe` for English Steam 2013. Both modules supply the same tables at the same virtual addresses. Both editions use the digital three-disc media handler. RecompLauncher has a separate entry for each edition because Easy Setup checks one file per input.
 
-For a source checkout, set both installation variables to your selected directories and run from the product directory:
+For a source checkout, set `MEMORIA_FF7_GAME_DIR` to your FFVII installation and run the following command from the product directory.
 
 ```powershell
-dotnet run --project src/Memoria.FF8.App -- --game-dir "$env:MEMORIA_FF8_GAME_DIR" --ff7-game-dir "$env:MEMORIA_FF7_GAME_DIR" --ff7-debug
+dotnet run --project src/Memoria.FF8.App -- --ff7-debug
 ```
 
-This uses your current shared settings and control profile. Add `--crossover-state '<combined save path>'` to resume a supported combined standalone instead of the title.
+This uses your current shared settings and control profile. To travel between worlds or load saves containing FFVIII progress or character mappings, also set `MEMORIA_FF8_GAME_DIR` or pass `--game-dir` with the FFVIII installation. Add `--crossover-state '<combined save path>'` to resume a combined session.
 
 Use `--crossover-save` to select the combined Memoria save destination, and `--crossover-state` to load a combined save. These saves preserve independent FFVII and FFVIII state payloads. They do not import original FFVII save files. The Debug Menu **World switch** requires the outgoing game's actual save permission. First FFVII entry starts its original New Game; subsequent visits resume its suspended session, while return to FFVIII restores its retained continuation. The shared save menu also lists FFVII-only Memoria slots: loading one from an eligible FFVIII session retains that session for the return trip and prepares FFVII before committing the switch. A failed destination load leaves the current world intact. Diagnostic snapshots do not enable World switch.
 

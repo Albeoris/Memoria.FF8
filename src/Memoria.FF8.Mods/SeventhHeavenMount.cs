@@ -20,7 +20,8 @@ public sealed class SeventhHeavenMount : IDisposable
         Ff7Installation installation = Ff7Installation.Discover(options.Ff7GameDirectory ?? throw new InvalidOperationException("Select a FINAL FANTASY VII installation before loading this world."), options.Ff7ResourceLanguage);
         if (catalog is null)
         {
-            using ModRuntime runtime = new(ApplicationInstallation.DataDirectory, watch: false, modsDirectory: options.ModsDirectory, modLocations: options.ModLocations, additionalBaseDirectories: options.ModLocations is null ? [options.GameDirectory] : null);
+            string modRoot = Directory.Exists(options.GameDirectory) ? options.GameDirectory : installation.RootDirectory;
+            using ModRuntime runtime = new(ApplicationInstallation.DataDirectory, watch: false, modsDirectory: options.ModsDirectory, modLocations: options.ModLocations, additionalBaseDirectories: options.ModLocations is null ? [modRoot] : null);
             catalog = runtime.ReadSeventhHeaven();
         }
         return Ff7Localization.Apply(Apply(installation, catalog), catalog);

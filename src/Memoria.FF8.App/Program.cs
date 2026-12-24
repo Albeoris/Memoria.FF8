@@ -36,6 +36,7 @@ internal static partial class Program
         }
 #endif
         Console.SetError(new ConsoleErrorWriter(Console.Error, !Console.IsErrorRedirected));
+        bool interactiveStartup = false;
         try
         {
             if (args is [FieldEditorWire.SaveCatalogSwitch, ..])
@@ -105,6 +106,7 @@ internal static partial class Program
             }
             FieldEditorStartup? editor = FieldEditorStartup.Parse(ref args);
             LaunchOptions options = PlayerStateLoader.Parse(args, deferStateLoad: editor is not null);
+            interactiveStartup = editor is null && !options.IsAchievementToolSession;
             if (editor is not null)
             {
                 options = options with { FieldEditorSessionDirectory = editor.Directory, FieldEditorFreshEntry = editor.FreshEntry, FieldEditorTargetField = editor.FieldId, Ff7GameDirectory = null };
@@ -117,6 +119,14 @@ internal static partial class Program
             if (options.RequestedGraphicsBackend is Memoria.FF8.Platform.GraphicsBackend requested && requested != Memoria.FF8.Platform.GraphicsBackend.Auto && requested.ToString() != GraphicsHostReadiness.Backend)
             {
                 throw new ArgumentException($"This executable is the {GraphicsHostReadiness.Backend} host, but {requested} was requested. Start Data/Memoria.FF8.exe to select a backend, or try Auto.");
+            }
+            if (editor is null && options.Ff7Debug)
+            {
+                return RunFf7(options);
+            }
+            if (RecompLauncherEnvironment.IsActive && editor is null)
+            {
+                GameInstallationCheck.RequireFf8(options, "Final Fantasy VIII could not start.");
             }
             if (!Directory.Exists(options.GameDirectory))
             {
@@ -143,10 +153,6 @@ internal static partial class Program
                 viewport.RunWithErrorCapture();
                 return 0;
             }
-            if (options.Ff7Debug)
-            {
-                return RunFf7(options);
-            }
             if (options.CrossoverStatePath is string crossoverPath)
             {
                 options = options with { StatePath = crossoverPath, InitialState = PlayerStateLoader.LoadConfigured(crossoverPath, options) };
@@ -157,14 +163,15 @@ internal static partial class Program
                 Console.WriteLine($"Memoria - Final Fantasy VIII | {session.State.Scene} | {session.State.FieldId}:{session.State.FieldName} | cwd={Environment.CurrentDirectory}");
                 return 0;
             }
-            string mediaDestination = MediaToolsInstallation.ResolveDirectory(options.MediaToolsDirectory);
-            string mediaTools = MediaToolsInstallation.ResolveDirectoryAsync(options.MediaToolsDirectory, Console.Error.WriteLine).GetAwaiter().GetResult();
-            mediaTools = MediaToolsInstallation.PrepareForStartup(mediaTools, message => PortableMessageBox.Confirm(message, "Memoria â€” optional FFmpeg installation"), Console.Error.WriteLine, mediaDestination);
-            options = options with { MediaToolsDirectory = mediaTools };
+            options = options with { MediaToolsDirectory = ResolveStartupMediaTools(options) };
             using IDisposable? backgroundWindow = DiagnosticBackgroundWindow.FromEnvironment(options);
             using var game = new RecreateGame(options, session, playerSession: true);
             game.RunWithErrorCapture();
             return 0;
+        }
+        catch (GameSetupException exception)
+        {
+            return ReportSetupProblem(exception.Message, interactiveStartup, PortableMessageBox.ShowSetupProblem, Environment.GetEnvironmentVariable("MEMORIA_FF8_HOST_FAILURE_FILE"), Console.Error);
         }
         catch (Exception exception)
         {
@@ -187,6 +194,40 @@ internal static partial class Program
                 File.Move(temporary, failurePath, true);
             }
             DiagnosticHostFailure.Write(exception, Environment.GetEnvironmentVariable("MEMORIA_FF8_OUTPUT_DIRECTORY"), Console.Error);
+            return 1;
+        }
+    }
+
+    private static string ResolveStartupMediaTools(LaunchOptions options)
+    {
+        string directory = MediaToolsInstallation.ResolveDirectoryAsync(options.MediaToolsDirectory, Console.Error.WriteLine).GetAwaiter().GetResult();
+        if (options.Ff7Debug && options.IsAchievementToolSession)
+        {
+            return directory;
+        }
+        string destination = MediaToolsInstallation.ResolveDirectory(options.MediaToolsDirectory);
+        return MediaToolsInstallation.PrepareForStartup(directory, message => PortableMessageBox.Confirm(message, "Memoria — optional FFmpeg installation"), Console.Error.WriteLine, destination);
+    }
+
+    internal static int ReportSetupProblem(string message, bool interactive, Func<string, bool> show, string? failurePath, TextWriter error)
+    {
+        error.WriteLine(message);
+        try
+        {
+            if (!interactive || !show(message))
+            {
+                return 1;
+            }
+            if (failurePath is not null)
+            {
+                var receipt = new { schemaVersion = 1, processId = Environment.ProcessId, backend = GraphicsHostReadiness.Backend, graphicsInitialization = false, setupHandled = true, message };
+                File.WriteAllText(failurePath, System.Text.Json.JsonSerializer.Serialize(receipt));
+            }
+            return 0;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or DllNotFoundException or EntryPointNotFoundException)
+        {
+            error.WriteLine(exception.Message);
             return 1;
         }
     }

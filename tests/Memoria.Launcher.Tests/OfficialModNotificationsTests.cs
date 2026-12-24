@@ -69,6 +69,20 @@ public sealed class OfficialModNotificationsTests : IDisposable
         Assert.Equal("1 new official mod available", result.Summary);
     }
 
+    [Fact]
+    public void Ff7DetailsExcludeFf8OnlyCatalogAndInstalledMods()
+    {
+        OfficialModComponent seven = Component("seven", "1.0.0") with { RuntimePackageId = ModRuntime.Ff7EnemyIntegrationPackageId };
+        OfficialModComponent eight = Component("eight", "1.0.0");
+        var installed = Inventory(Installed(Component("installed", "1.0.0"), "1.0.0"));
+        OfficialModNotifications result = OfficialModNotifications.Create(new(1, [seven, eight], DateTimeOffset.UtcNow, null), root, "1.0.0", ModLibraryProfile.Ff7Edition, "en", installed);
+
+        OfficialModNotice notice = Assert.Single(result.Notices);
+        Assert.Same(seven, notice.Component);
+        Assert.Null(notice.Compatibility);
+        Assert.NotNull(notice.AcknowledgementKey);
+    }
+
     private static OfficialModNotifications Build(string profile, IReadOnlyDictionary<string, ModPackageInstallResult> installed, IReadOnlyList<OfficialModComponent> components, long revision = 1, string? error = null)
     {
         return OfficialModNotifications.Create(new(revision, components, DateTimeOffset.UtcNow, error), profile, "1.0.0", "Classic", "en", installed);

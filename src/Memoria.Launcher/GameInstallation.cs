@@ -113,8 +113,12 @@ internal static class GameInstallationSelection
         return File.Exists(Path.Combine(path, "main.zzz")) || File.Exists(Path.Combine(path, "other.zzz")) || File.Exists(Path.Combine(path, "FFVIII_EN.exe.dat")) ? GameDataEdition.Remastered : GameDataEdition.Classic;
     }
 
-    public static ProcessStartInfo CreateStartInfo(string packageDirectory, string gameDirectory, bool achievementsLocalOnly = false, string? mediaToolsDirectory = null, Memoria.FF8.Platform.GraphicsBackend? graphicsBackend = null, Memoria.FF8.Platform.HostPlatform? hostPlatform = null, string? configurationDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, bool redirectOutput = true, string? ff7GameDirectory = null, bool ff7Debug = false, bool openModManager = false, string? ff7ResourceLanguage = null)
+    public static ProcessStartInfo CreateStartInfo(string packageDirectory, string? gameDirectory, bool achievementsLocalOnly = false, string? mediaToolsDirectory = null, Memoria.FF8.Platform.GraphicsBackend? graphicsBackend = null, Memoria.FF8.Platform.HostPlatform? hostPlatform = null, string? configurationDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, bool redirectOutput = true, string? ff7GameDirectory = null, bool ff7Debug = false, bool openModManager = false, string? ff7ResourceLanguage = null)
     {
+        if (!ff7Debug)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(gameDirectory);
+        }
         if (ff7Debug && string.IsNullOrWhiteSpace(ff7GameDirectory))
         {
             throw new ArgumentException("Select a FINAL FANTASY VII installation before starting its debug title.", nameof(ff7GameDirectory));
@@ -131,8 +135,16 @@ internal static class GameInstallationSelection
             StandardOutputEncoding = redirectOutput ? System.Text.Encoding.UTF8 : null,
             StandardErrorEncoding = redirectOutput ? System.Text.Encoding.UTF8 : null
         };
-        result.ArgumentList.Add("--game-dir");
-        result.ArgumentList.Add(Path.GetFullPath(gameDirectory));
+        if (!string.IsNullOrWhiteSpace(gameDirectory))
+        {
+            result.ArgumentList.Add("--game-dir");
+            result.ArgumentList.Add(Path.GetFullPath(gameDirectory));
+        }
+        else
+        {
+            result.Environment.Remove("MEMORIA_FF8_GAME_DIR");
+            result.Environment.Remove("FF8_GAME_DIRECTORY");
+        }
         result.Environment.Remove("MEMORIA_FF7_GAME_DIR");
         if (!string.IsNullOrWhiteSpace(ff7GameDirectory))
         {
@@ -153,7 +165,7 @@ internal static class GameInstallationSelection
             result.ArgumentList.Add("--open-mod-manager");
         }
         result.Environment.Remove("MEMORIA_FF8_MODEL_SOURCE_DIR");
-        if (!string.IsNullOrWhiteSpace(modelSourceDirectory))
+        if (!string.IsNullOrWhiteSpace(gameDirectory) && !string.IsNullOrWhiteSpace(modelSourceDirectory))
         {
             result.ArgumentList.Add("--model-source-dir");
             result.ArgumentList.Add(Path.GetFullPath(modelSourceDirectory));
@@ -171,7 +183,7 @@ internal static class GameInstallationSelection
             result.ArgumentList.Add("--graphics-backend");
             result.ArgumentList.Add(backend.ToString());
         }
-        if (GameResourceLanguages.Normalize(resourceLanguage) is string language)
+        if (!string.IsNullOrWhiteSpace(gameDirectory) && GameResourceLanguages.Normalize(resourceLanguage) is string language)
         {
             result.ArgumentList.Add("--resource-language");
             result.ArgumentList.Add(language);

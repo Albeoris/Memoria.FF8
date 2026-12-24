@@ -169,6 +169,27 @@ public sealed class GraphicsDispatcherTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true, 0, 0)]
+    [InlineData(false, 0, 1)]
+    [InlineData(true, 1, 1)]
+    public async Task OnlyAnAcknowledgedSetupDialogCanEndCleanlyBeforePresentation(bool matchingProcess, int childExit, int expected)
+    {
+        using StringWriter output = new();
+        using StringWriter error = new();
+        string processId = matchingProcess ? "$PID" : "0";
+        string body = $$"""
+            $receipt = @{schemaVersion=1; processId={{processId}}; backend=$Backend; graphicsInitialization=$false; setupHandled=$true}
+            [IO.File]::WriteAllText($env:MEMORIA_FF8_HOST_FAILURE_FILE, ($receipt | ConvertTo-Json -Compress))
+            exit {{childExit}}
+            """;
+        int result = await RunAsync(GraphicsBackend.Auto, backend => Child(backend, body), output, error);
+        Assert.Equal(expected, result);
+        Assert.Equal(expected, failures.Count);
+        Assert.DoesNotContain("Graphics ready:", output.ToString());
+        Assert.Equal(expected != 0, error.ToString().Contains("Host startup failed", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(23)]
     public async Task UnclassifiedExitBeforeFirstPresentationNeverTriggersAutoFallback(int childExit)

@@ -287,7 +287,7 @@ internal sealed partial class LauncherWindow
                 {
                     updateStatus.Text = Ui.Get("Updates.Saving");
                     await control.SaveAsync(() => process.HasExited);
-                    new UpdateResume(gameDirectory, control.SavePath, runningAchievementsLocalOnly).Write(root);
+                    new UpdateResume(gameDirectory, control.SavePath, runningAchievementsLocalOnly, launchFf7Debug).Write(root);
                     updateStatus.Text = Ui.Get("Updates.ClosingGame");
                     await control.RequestAsync("quit", () => process.HasExited);
                     using CancellationTokenSource exitTimeout = new(TimeSpan.FromSeconds(30));

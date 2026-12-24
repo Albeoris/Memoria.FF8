@@ -415,7 +415,7 @@ public sealed partial class ModPackageInstaller
 
     private void VerifyNativeCompatibility(Receipt receipt)
     {
-        if (!ValidNativeReceipt(receipt) || receipt.EngineVersionRange is null || !OfficialModCatalog.TargetMatches(receipt.Official!.Target, edition, language))
+        if (!ValidNativeReceipt(receipt) || receipt.EngineVersionRange is null || !OfficialModCatalog.TargetMatches(receipt.Official!, edition, language))
         {
             throw new NotSupportedException("This native package is unavailable for the selected game edition or language.");
         }
@@ -427,6 +427,6 @@ public sealed partial class ModPackageInstaller
 
     private bool MatchesTarget(Receipt receipt)
     {
-        return receipt.Official is { } official ? OfficialModCatalog.TargetMatches(official.Target, edition, language) : receipt.Target == targetProfile;
+        return receipt.Official is { } official ? OfficialModCatalog.TargetMatches(official, edition, language) : receipt.Target == targetProfile;
     }
 }

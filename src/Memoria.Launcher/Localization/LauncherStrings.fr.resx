@@ -981,14 +981,8 @@ Si la récupération de la mise à jour a échoué, conservez le dossier .memori
   <data name="Ff7.Scope" xml:space="preserve">
     <value>Le mode débogage prend en charge le parcours d’introduction et les sauvegardes de transition de Memoria. Les sauvegardes d’origine et le jeu complet ne sont pas pris en charge. Lancez FFVII pour ouvrir l’écran-titre d’origine, puis choisissez Nouvelle partie ou Continuer.</value>
   </data>
-  <data name="Ff7.SelectFf8First" xml:space="preserve">
-    <value>Choisissez FINAL FANTASY VIII et son installation ci-dessus avant de lancer le moteur partagé.</value>
-  </data>
   <data name="Ff7.SelectInstallation" xml:space="preserve">
     <value>Choisissez le dossier d’installation de FINAL FANTASY VII</value>
-  </data>
-  <data name="Ff7.SharedEngineRequirements" xml:space="preserve">
-    <value>Le moteur partagé nécessite aussi une installation de FINAL FANTASY VIII. Sélectionnez-la ci-dessus avant de lancer FFVII.</value>
   </data>
   <data name="Ff7.StartDebug" xml:space="preserve">
     <value>Lancer FFVII en mode débogage</value>
@@ -1000,7 +994,7 @@ Si la récupération de la mise à jour a échoué, conservez le dossier .memori
     <value>Les ressources configurées sont indisponibles : {0}</value>
   </data>
   <data name="Ff7.WorldSwitch" xml:space="preserve">
-    <value>Utilisez la commande de changement de monde du menu de débogage en jeu à un point de sauvegarde compatible.</value>
+    <value>Vous pouvez jouer à FINAL FANTASY VII seul. Pour changer de monde depuis le menu de débogage à un point de sauvegarde, sélectionnez aussi une installation de FINAL FANTASY VIII.</value>
   </data>
   <data name="Maintenance.AccessibleTotal" xml:space="preserve">
     <value>Maintenance, {0}</value>

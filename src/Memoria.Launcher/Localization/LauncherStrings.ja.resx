@@ -981,14 +981,8 @@ Memoria は現在のゲームを独立したセーブに保存し、再開しま
   <data name="Ff7.Scope" xml:space="preserve">
     <value>デバッグモードは冒頭のフィールドルートと Memoria のワールド間セーブに対応しています。オリジナルのセーブやゲーム全編には対応していません。FFVII を起動し、元のタイトル画面で「ニューゲーム」か「コンティニュー」を選択してください。</value>
   </data>
-  <data name="Ff7.SelectFf8First" xml:space="preserve">
-    <value>共通エンジンを起動する前に、上で FINAL FANTASY VIII とそのインストール先を選択してください。</value>
-  </data>
   <data name="Ff7.SelectInstallation" xml:space="preserve">
     <value>FINAL FANTASY VII のインストールフォルダーを選択</value>
-  </data>
-  <data name="Ff7.SharedEngineRequirements" xml:space="preserve">
-    <value>共通エンジンには FINAL FANTASY VIII も必要です。FFVII を起動する前に、上の欄でそのインストール先を選んでください。</value>
   </data>
   <data name="Ff7.StartDebug" xml:space="preserve">
     <value>FFVII をデバッグモードで開始</value>
@@ -1000,7 +994,7 @@ Memoria は現在のゲームを独立したセーブに保存し、再開しま
     <value>設定されたリソースを利用できません: {0}</value>
   </data>
   <data name="Ff7.WorldSwitch" xml:space="preserve">
-    <value>ワールドの切り替えは、利用可能なセーブ地点でゲーム内のデバッグメニューから行ってください。</value>
+    <value>FINAL FANTASY VII は単独でプレイできます。セーブポイントでデバッグメニューからワールドを切り替えるには、FINAL FANTASY VIII のインストール先も選択してください。</value>
   </data>
   <data name="Maintenance.AccessibleTotal" xml:space="preserve">
     <value>メンテナンス、{0}</value>

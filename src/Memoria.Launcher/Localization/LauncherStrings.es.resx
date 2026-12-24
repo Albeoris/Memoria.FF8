@@ -981,14 +981,8 @@ Si falló la recuperación de la actualización, conserva la carpeta .memoria-up
   <data name="Ff7.Scope" xml:space="preserve">
     <value>El modo de depuración admite el recorrido inicial y las partidas de transición de Memoria. No admite las partidas originales ni el juego completo. Inicia FFVII y elige Nueva partida o Continuar en la pantalla de título original.</value>
   </data>
-  <data name="Ff7.SelectFf8First" xml:space="preserve">
-    <value>Elige FINAL FANTASY VIII y su instalación arriba antes de iniciar el motor compartido.</value>
-  </data>
   <data name="Ff7.SelectInstallation" xml:space="preserve">
     <value>Selecciona la carpeta de instalación de FINAL FANTASY VII</value>
-  </data>
-  <data name="Ff7.SharedEngineRequirements" xml:space="preserve">
-    <value>El motor compartido también necesita una instalación de FINAL FANTASY VIII. Selecciónala arriba antes de iniciar FFVII.</value>
   </data>
   <data name="Ff7.StartDebug" xml:space="preserve">
     <value>Iniciar FFVII en modo de depuración</value>
@@ -1000,7 +994,7 @@ Si falló la recuperación de la actualización, conserva la carpeta .memoria-up
     <value>Los recursos configurados no están disponibles: {0}</value>
   </data>
   <data name="Ff7.WorldSwitch" xml:space="preserve">
-    <value>Cambia de mundo desde el menú de depuración en un punto de guardado compatible.</value>
+    <value>Puedes jugar a FINAL FANTASY VII por separado. Para cambiar de mundo desde el menú de depuración en un punto de guardado, selecciona también una instalación de FINAL FANTASY VIII.</value>
   </data>
   <data name="Maintenance.AccessibleTotal" xml:space="preserve">
     <value>Mantenimiento, {0}</value>

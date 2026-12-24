@@ -621,8 +621,16 @@ internal sealed partial class PlayerSaveMenu
     private void ReportFailure(Func<string> readAction, Exception exception, MenuSound cue = MenuSound.Cancel)
     {
         ConfirmOverwrite = false;
-        SetSystemMessage(() => FormatSystemText("save.reportfailure.failed", "{0} failed: {1}", readAction(), exception.Message));
-        Console.Error.WriteLine(exception);
+        if (exception is GameSetupException setup)
+        {
+            Message = setup.MenuMessage;
+            Console.Error.WriteLine(setup.Message);
+        }
+        else
+        {
+            SetSystemMessage(() => FormatSystemText("save.reportfailure.failed", "{0} failed: {1}", readAction(), exception.Message));
+            Console.Error.WriteLine(exception);
+        }
         SoundRequested?.Invoke(cue);
     }
 

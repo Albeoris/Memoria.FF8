@@ -48,7 +48,7 @@ internal sealed partial class LauncherWindow
         }
         await InitializeLauncherModsAsync(force);
         officialModCheck?.Cancel();
-        if (installations.SelectedItem is not GameInstallation selected)
+        if (SelectedModDirectory is null)
         {
             officialModNotifications = null;
             officialModDetails.IsEnabled = false;
@@ -57,7 +57,7 @@ internal sealed partial class LauncherWindow
             UpdateOfficialModOverview();
             return;
         }
-        if (SelectedResourceLanguage is not string language)
+        if (SelectedModProfile is not { } selected)
         {
             officialModNotifications = null;
             officialModDetails.IsEnabled = false;
@@ -79,9 +79,10 @@ internal sealed partial class LauncherWindow
             OfficialModNotifications result = await Task.Run(async () =>
             {
                 OfficialCatalogSnapshot catalog = await OfficialModCatalog.RefreshAsync(OfficialModCatalog.DefaultCacheDirectory, force: force, cancellationToken: check.Token);
-                string edition = GameInstallationSelection.ResolveEdition(selected.Directory).ToString();
+                string edition = selected.Edition;
+                string language = selected.Language;
                 ApplicationPaths paths = ApplicationPaths.Current;
-                ModDirectories locations = ApplicationInstallation.ResolveModDirectories(packageDirectory, selected.Directory, paths, LauncherSettings.Load(paths.LauncherSettings));
+                ModDirectories locations = ApplicationInstallation.ResolveModDirectories(packageDirectory, selected.LocationOwner, paths, LauncherSettings.Load(paths.LauncherSettings));
                 string profile = OfficialModNotifications.StateDirectory(paths.Configuration, locations.LegacyDefault, selected.Directory, edition, language);
                 string? engine = EngineBuildMetadata.ReadInstalledCompatibilityVersion(MacBundleUpdate.NormalizeRoot(packageDirectory));
                 Dictionary<string, ModPackageInstallResult> installed = new(StringComparer.OrdinalIgnoreCase);
@@ -156,7 +157,7 @@ internal sealed partial class LauncherWindow
 
     private async Task ManageOfficialModsAsync()
     {
-        if (runningGame is { HasExited: false } || await Task.Run(IsAnotherGameRunning))
+        if (selectedGame.SelectedIndex == 1 || runningGame is { HasExited: false } || await Task.Run(IsAnotherGameRunning))
         {
             launcherPages.SelectedIndex = 1;
             await InitializeLauncherModsAsync();

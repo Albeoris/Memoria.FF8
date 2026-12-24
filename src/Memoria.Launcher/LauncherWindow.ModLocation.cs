@@ -81,11 +81,11 @@ internal sealed partial class LauncherWindow
         launcherModBrowseLocation.IsEnabled = enabled;
 
         string? path = launcherModLocationSettings.ModLocation == ModInstallationLocation.Custom ? launcherModLocationSettings.CustomModsDirectory : null;
-        if (installations.SelectedItem is GameInstallation selected)
+        if (SelectedModLocationOwner is string directory)
         {
             try
             {
-                path = ApplicationInstallation.ResolveModDirectories(AppContext.BaseDirectory, selected.Directory, ApplicationPaths.Current, launcherModLocationSettings).Primary;
+                path = ApplicationInstallation.ResolveModDirectories(AppContext.BaseDirectory, directory, ApplicationPaths.Current, launcherModLocationSettings).Primary;
             }
             catch (Exception exception) when (exception is ArgumentException or IOException)
             {
@@ -125,7 +125,7 @@ internal sealed partial class LauncherWindow
             string settingsPath = LauncherSettings.DefaultPath;
             LauncherSettings settings = LauncherSettings.Load(settingsPath);
             LauncherSettings updated = settings.WithModLocation(location, customDirectory);
-            string gameDirectory = (installations.SelectedItem as GameInstallation)?.Directory ?? AppContext.BaseDirectory;
+            string gameDirectory = SelectedModLocationOwner ?? AppContext.BaseDirectory;
             ApplicationInstallation.ResolveModDirectories(AppContext.BaseDirectory, gameDirectory, ApplicationPaths.Current, updated);
             if (settings.ModLocation != updated.ModLocation || !ApplicationInstallation.ModPathComparer.Equals(settings.CustomModsDirectory, updated.CustomModsDirectory))
             {

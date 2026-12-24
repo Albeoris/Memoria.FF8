@@ -34,6 +34,38 @@ internal sealed partial class Ff7Scene
     internal bool IsPlayerMenuOpen => ActivePlayerMenu is not null;
     private bool CanUsePlayerMenuPhs => Session?.CanUseMenuPhs == true;
     private bool CanSwitchToFf8 => CanSave && WorldSwitchRequested is not null;
+    internal Action? CheckWorldSwitchInstallation { get; set; }
+
+    internal void RequestWorldSwitch()
+    {
+        if (!CanSwitchToFf8)
+        {
+            ShowNotice("Available only where saving is allowed.");
+            return;
+        }
+        try
+        {
+            CheckWorldSwitchInstallation?.Invoke();
+        }
+        catch (GameSetupException exception)
+        {
+            if ((ActiveDebugRoom ?? ActivePlayerMenu) is { } menu)
+            {
+                menu.PresentActionRejection(exception.MenuMessage);
+            }
+            else
+            {
+                ShowNotice(exception.MenuMessage, 8);
+            }
+            return;
+        }
+        CombinedSessionSave outgoing = Capture();
+        if (IsPlayerMenuOpen)
+        {
+            ClosePlayerMenu();
+        }
+        WorldSwitchRequested?.Invoke(outgoing);
+    }
 
     private string Ff8WorldMenuHelp(MenuController menu)
     {
@@ -117,7 +149,7 @@ internal sealed partial class Ff7Scene
         {
             menu.ReadEffectiveMsaaSamples = requested => GraphicsDeviceSettings.EffectiveSceneMsaaSamples(device, requested);
         }
-        dialogueCanvas?.ConnectSettingsModel(menu);
+        dialogueCanvas?.ConnectSettingsModel(menu, readFf7Installation: () => Session?.CurrentResources ?? installation);
         if (audioEnabled)
         {
             menu.PlaySettingsReferenceSound = audioOutput.PlayReferenceSample;
@@ -299,19 +331,15 @@ internal sealed partial class Ff7Scene
             }
             return;
         }
-        if (action.Kind == "ff7-world" && !CanSwitchToFf8)
+        if (action.Kind == "ff7-world")
         {
+            RequestWorldSwitch();
             return;
         }
-        CombinedSessionSave? outgoing = action.Kind == "ff7-world" ? Capture() : null;
         ClosePlayerMenu();
         if (action.Kind == "ff7-load")
         {
             ContinueRequested?.Invoke();
-        }
-        else if (outgoing is not null)
-        {
-            WorldSwitchRequested?.Invoke(outgoing);
         }
     }
 

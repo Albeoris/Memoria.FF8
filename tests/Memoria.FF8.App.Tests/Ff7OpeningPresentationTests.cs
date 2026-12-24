@@ -23,14 +23,23 @@ public sealed class Ff7OpeningPresentationTests
         Assert.Null(scene.Session);
     }
 
-    [Fact]
-    public void ControllerCancelDrawsTheSelectedTitleAndAcceptsTheNextMenuAction()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ControllerCancelDrawsTheSelectedTitleAndAcceptsTheNextMenuAction(bool withFf8)
     {
-        string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
-        Assert.SkipUnless(Directory.Exists(ff8), "Select the shared menu resources.");
+        string? ff8 = withFf8 ? Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR") : "";
+        Assert.SkipUnless(!withFf8 || Directory.Exists(ff8), "Select installed FFVIII resources.");
         Ff7Installation original = GameInstallation();
         string placeholder = original.GetRequired(Ff7ResourceRole.Window).Path;
-        Ff7Installation installation = original.WithReplacements(new Dictionary<string, string> { ["menu/buster_00.png"] = placeholder }, decodeTexture: _ => new PcTextureImage(4, 3, Enumerable.Repeat(0xFF007766u, 12).ToArray()));
+        Dictionary<string, string> replacements = new()
+        {
+            ["menu/buster_00.png"] = placeholder,
+            ["menu/btl_win_b_l_01.png"] = original.GetRequired(Ff7ResourceRole.MenuArchive).Path
+        };
+        Ff7Installation installation = original.WithReplacements(replacements, decodeTexture: path => path == placeholder
+            ? new PcTextureImage(4, 3, Enumerable.Repeat(0xFF007766u, 12).ToArray())
+            : new PcTextureImage(256, 256, Enumerable.Repeat(0xFFFF00FFu, 256 * 256).ToArray()));
         DirectoryInfo directory = Directory.CreateTempSubdirectory();
         try
         {
@@ -48,7 +57,9 @@ public sealed class Ff7OpeningPresentationTests
             device.Device.SetRenderTarget(target);
             scene.Draw(batch, new Rectangle(0, 0, 640, 480));
             Assert.Null(scene.Error);
-            Assert.Equal(new Color(0, 119, 102), GpuTestDevice.Read(target)[8 * 640 + 8]);
+            Color[] pixels = GpuTestDevice.Read(target);
+            Assert.Equal(new Color(0, 119, 102), pixels[8 * 640 + 8]);
+            Assert.Contains(Color.Magenta, pixels);
             Assert.False(continued);
             Tick(scene, 16, Keys.Down);
             Tick(scene, 16, Keys.Enter);

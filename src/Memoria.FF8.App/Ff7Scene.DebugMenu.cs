@@ -57,7 +57,7 @@ internal sealed partial class Ff7Scene
         {
             menu.ConnectWorldSwitch(
                 () => CanSwitchToFf8 ? null : DebugText("debug.ff7.switch.boundary", "Switch worlds from a place where saving is allowed."),
-                () => WorldSwitchRequested?.Invoke(Capture()),
+                RequestWorldSwitch,
                 () => DebugText("debug.ff7.switch.ff8", "Switch world: FFVIII"),
                 () => DebugText("ff7.menu.world.help", "Review associations and switch to the FFVIII world."));
         }
