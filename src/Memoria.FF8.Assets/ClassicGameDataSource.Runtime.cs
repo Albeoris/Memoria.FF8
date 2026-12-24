@@ -6,6 +6,9 @@ namespace Memoria.FF8.Assets;
 
 public sealed partial class ClassicGameDataSource : IGameRuntimeSource
 {
+    private const string MissingExecutableMessage = "FF8_EN.exe is missing from the selected Final Fantasy VIII folder. Select the English Steam 2013 folder containing FF8_EN.exe or the English Remastered folder containing main.zzz.";
+    private const string UnsupportedExecutableMessage = "The selected Final Fantasy VIII folder contains an unsupported FF8_EN.exe. Select an installation with the original English Steam 2013 executable.";
+
     private sealed class ClassicExecutableGeneration(string path)
     {
         private readonly object gate = new();
@@ -42,15 +45,15 @@ public sealed partial class ClassicGameDataSource : IGameRuntimeSource
                 {
                     if (hash is null)
                     {
-                        throw new FileNotFoundException("The selected Classic executable is missing.", path);
+                        throw new FileNotFoundException(MissingExecutableMessage, path);
                     }
-                    throw new NotSupportedException("Executable resources require an authenticated Classic source image.");
+                    throw new NotSupportedException(UnsupportedExecutableMessage);
                 }
                 using FileStream? stream = Open();
                 if (stream is null)
                 {
                     hashRead = true;
-                    throw new FileNotFoundException("The selected Classic executable is missing.", path);
+                    throw new FileNotFoundException(MissingExecutableMessage, path);
                 }
                 var selected = NativeExecutableMemory.OpenClassic(stream);
                 if (hashRead && selected.Hash != hash)
@@ -60,7 +63,7 @@ public sealed partial class ClassicGameDataSource : IGameRuntimeSource
                 hash = selected.Hash;
                 hashRead = true;
                 image = selected.Image;
-                return image ?? throw new NotSupportedException("Executable resources require an authenticated Classic source image.");
+                return image ?? throw new NotSupportedException(UnsupportedExecutableMessage);
             }
         }
 
@@ -94,7 +97,7 @@ public sealed partial class ClassicGameDataSource : IGameRuntimeSource
 
     public NativeFieldRuntimeProfile RequireNativeRuntimeProfile()
     {
-        return NativeRuntimeProfile ?? throw new NotSupportedException("Native runtime contracts require an authenticated Classic source image.");
+        return NativeRuntimeProfile ?? throw new NotSupportedException(NativeExecutableHash is null ? MissingExecutableMessage : UnsupportedExecutableMessage);
     }
 
     private ResourceContent? FindRuntimeResource(ResourceKey key)

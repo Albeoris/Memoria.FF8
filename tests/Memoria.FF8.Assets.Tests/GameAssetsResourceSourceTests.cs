@@ -75,6 +75,26 @@ public sealed class GameAssetsResourceSourceTests
     }
 
     [Fact]
+    public void MissingClassicExecutableIdentifiesTheRequiredFf8Folder()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ff8-missing-executable-");
+        try
+        {
+            using IResourceSource source = GameDataSourceFactory.Open(directory.FullName, null, null);
+            NotSupportedException error = Assert.Throws<NotSupportedException>(() => GameDataResources.RequireNativeRuntimeProfile(new ResourceService(source)));
+            Assert.Contains("FF8_EN.exe is missing", error.Message);
+            Assert.Contains("Final Fantasy VIII", error.Message);
+            Assert.Contains("main.zzz", error.Message);
+            Assert.Equal(error.Message, Assert.Throws<FileNotFoundException>(() => GameDataResources.ReadNativeExecutable(new ResourceService(source))).Message);
+            Assert.Equal(error.Message, Assert.Throws<FileNotFoundException>(() => GameDataResources.ReadNativeExecutable(directory.FullName)).Message);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [Fact]
     public void ClassicExecutableResourceRejectsUnauthenticatedBytes()
     {
         string directory = Path.Combine(Path.GetTempPath(), "ff8-executable-source-" + Guid.NewGuid().ToString("N"));
@@ -84,8 +104,11 @@ public sealed class GameAssetsResourceSourceTests
             File.WriteAllBytes(Path.Combine(directory, "FF8_EN.exe"), [0x4D, 0x5A, 1, 2]);
             using ClassicGameDataSource source = new(directory);
             Assert.Null(source.NativeRuntimeProfile);
-            Assert.Throws<NotSupportedException>(() => source.RequireNativeRuntimeProfile());
-            Assert.Throws<NotSupportedException>(() => GameDataResources.ReadNativeExecutable(new ResourceService(source)));
+            NotSupportedException error = Assert.Throws<NotSupportedException>(() => GameDataResources.RequireNativeRuntimeProfile(new ResourceService(source)));
+            Assert.Contains("unsupported FF8_EN.exe", error.Message);
+            Assert.Contains("English Steam 2013", error.Message);
+            Assert.Equal(error.Message, Assert.Throws<NotSupportedException>(() => GameDataResources.ReadNativeExecutable(new ResourceService(source))).Message);
+            Assert.Equal(error.Message, Assert.Throws<NotSupportedException>(() => GameDataResources.ReadNativeExecutable(directory)).Message);
         }
         finally
         {

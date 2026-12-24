@@ -88,6 +88,7 @@ public sealed record LaunchOptions
     {
         const string gameDirectoryPrefix = "--game-dir=";
         const string ff7DebugPrefix = "--ff7-debug=";
+        const string ff7ResourceLanguagePrefix = "--ff7-resource-language=";
         var options = new LaunchOptions();
         bool ff7ResourceLanguageSpecified = false;
         bool ff7DebugRequested = args.Any(argument => argument is "--ff7-debug" or "--ff7-new-game" || argument.StartsWith(ff7DebugPrefix, StringComparison.Ordinal));
@@ -102,17 +103,18 @@ public sealed record LaunchOptions
                 }
                 return args[index];
             }
-            string? Ff7LanguageValue()
+            string? Ff7LanguageValue(string value)
             {
                 ff7ResourceLanguageSpecified = true;
-                return NormalizeFf7ResourceLanguage(Value());
+                return NormalizeFf7ResourceLanguage(value);
             }
             options = argument switch
             {
                 "--game-dir" => options with { GameDirectory = Path.GetFullPath(Value()) },
                 _ when argument.StartsWith(gameDirectoryPrefix, StringComparison.Ordinal) => options with { GameDirectory = Path.GetFullPath(argument[gameDirectoryPrefix.Length..]) },
                 "--ff7-game-dir" => options with { Ff7GameDirectory = Path.GetFullPath(Value()) },
-                "--ff7-resource-language" => options with { Ff7ResourceLanguage = Ff7LanguageValue() },
+                "--ff7-resource-language" => options with { Ff7ResourceLanguage = Ff7LanguageValue(Value()) },
+                _ when argument.StartsWith(ff7ResourceLanguagePrefix, StringComparison.Ordinal) => options with { Ff7ResourceLanguage = Ff7LanguageValue(argument[ff7ResourceLanguagePrefix.Length..]) },
                 "--ff7-debug" => options with { Ff7Debug = true },
                 _ when argument.StartsWith(ff7DebugPrefix, StringComparison.Ordinal) => options with { Ff7Debug = true, Ff7GameDirectory = Path.GetFullPath(argument[ff7DebugPrefix.Length..]) },
                 "--ff7-new-game" => options with { Ff7Debug = true, Ff7StartNewGame = true },

@@ -53,6 +53,37 @@ public sealed class PlatformTests
     }
 
     [Fact]
+    public void RecompLauncherSteam2013Ff7TileOverridesTheSavedResourceLanguage()
+    {
+        DirectoryInfo settings = Directory.CreateTempSubdirectory("memoria-launch-");
+        try
+        {
+            string ff8 = Path.GetFullPath("Final Fantasy VIII");
+            string ff7 = Path.GetFullPath("Final Fantasy VII");
+            string settingsPath = (ApplicationPaths.Current with { Configuration = settings.FullName }).LauncherSettings;
+            new LauncherSettings { Ff7ResourceLanguage = "ja" }.Save(settingsPath);
+            LaunchOptions options = LaunchOptions.Parse([$"--game-dir={ff8}", $"--ff7-debug={ff7}", "--ff7-resource-language=en", "--settings-dir", settings.FullName]);
+            Assert.True(options.Ff7Debug);
+            Assert.Equal(ff8, options.GameDirectory);
+            Assert.Equal(ff7, options.Ff7GameDirectory);
+            Assert.Equal("en", options.Ff7ResourceLanguage);
+            Assert.Null(LaunchOptions.Parse(["--settings-dir", settings.FullName, "--ff7-resource-language=auto"]).Ff7ResourceLanguage);
+        }
+        finally
+        {
+            settings.Delete(true);
+        }
+    }
+
+    [Fact]
+    public void RecompLauncherInvalidInlineFf7LanguageUsesTheSameValidationAsASeparateValue()
+    {
+        ArgumentException separate = Assert.Throws<ArgumentException>(() => LaunchOptions.Parse(["--ff7-resource-language", "it"]));
+        ArgumentException inline = Assert.Throws<ArgumentException>(() => LaunchOptions.Parse(["--ff7-resource-language=it"]));
+        Assert.Equal(separate.Message, inline.Message);
+    }
+
+    [Fact]
     public void NativeLauncherPathResolvesOutsideTheGameBootstrapDirectory()
     {
         string root = Path.GetFullPath("Memoria install");
