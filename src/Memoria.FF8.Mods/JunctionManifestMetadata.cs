@@ -53,6 +53,7 @@ public sealed record JunctionManifestMetadata
     public IReadOnlyList<JunctionBehavior> Behaviors { get; init; } = Array.Empty<JunctionBehavior>();
     public IReadOnlyList<JunctionSettingConstraint> SettingConstraints { get; init; } = Array.Empty<JunctionSettingConstraint>();
     public IReadOnlyList<Guid> RequiredMods { get; init; } = Array.Empty<Guid>();
+    public IReadOnlyDictionary<Guid, string> RequiredMinimumVersions { get; init; } = new Dictionary<Guid, string>();
     public IReadOnlyList<Guid> ForbiddenMods { get; init; } = Array.Empty<Guid>();
     public IReadOnlyList<Guid> Before { get; init; } = Array.Empty<Guid>();
     public IReadOnlyList<Guid> After { get; init; } = Array.Empty<Guid>();
@@ -60,11 +61,12 @@ public sealed record JunctionManifestMetadata
     internal IReadOnlyList<string> DeclaredLibraries { get; init; } = [];
     internal IReadOnlyList<string> SelectedLibraries { get; init; } = [];
     internal bool RequiresProfileAdmission { get; init; }
+    internal const string ProfileAdmissionMessage = "This Junction package requires a verified compatibility adapter for this exact archive before its resources can be used.";
 }
 
 public static partial class JunctionModImporter
 {
-    private static JunctionManifestMetadata ReadManifestMetadata(XElement root)
+    private static JunctionManifestMetadata ReadManifestMetadata(XElement root, ManifestMode mode)
     {
         Guid? id = null;
         string? identity = ReadIdentityText(root, "ID");
@@ -74,6 +76,7 @@ public static partial class JunctionModImporter
         }
         List<JunctionSettingConstraint> settings = [];
         List<Guid> required = [];
+        Dictionary<Guid, string> minimumVersions = [];
         List<Guid> forbidden = [];
         List<Guid> before = [];
         List<Guid> after = [];
@@ -91,10 +94,23 @@ public static partial class JunctionModImporter
                 {
                     throw Unsupported(requirement);
                 }
-                RequireAttributes(requirement, "ModID");
+                bool allowMinimum = requirement.Name == "Require" && mode != ManifestMode.SeventhHeaven;
+                RequireAttributes(requirement, allowMinimum ? ["ModID", "MinVersion"] : ["ModID"]);
                 RequireLeaf(requirement);
                 Guid target = ParseModId(RequiredAttribute(requirement, "ModID"));
                 (requirement.Name == "Require" ? required : forbidden).Add(target);
+                if (requirement.Attribute("MinVersion") is { } attribute)
+                {
+                    string minimum = attribute.Value.Trim().Replace(',', '.');
+                    if (!JunctionModVersion.IsValid(minimum))
+                    {
+                        throw new InvalidDataException($"Invalid Junction minimum version for required mod {target}.");
+                    }
+                    if (!minimumVersions.TryGetValue(target, out string? previous) || JunctionModVersion.TryCompare(minimum, previous) > 0)
+                    {
+                        minimumVersions[target] = minimum;
+                    }
+                }
             }
         }
         foreach (XElement constraints in root.Elements("OrderConstraints"))
@@ -127,6 +143,7 @@ public static partial class JunctionModImporter
             ContainsMusic = ReadInformationFlag(root, "ContainsMusic"),
             SettingConstraints = settings.AsReadOnly(),
             RequiredMods = Array.AsReadOnly(required.Distinct().ToArray()),
+            RequiredMinimumVersions = minimumVersions.AsReadOnly(),
             ForbiddenMods = Array.AsReadOnly(forbidden.Distinct().ToArray()),
             Before = Array.AsReadOnly(before.Distinct().ToArray()),
             After = Array.AsReadOnly(after.Distinct().ToArray())

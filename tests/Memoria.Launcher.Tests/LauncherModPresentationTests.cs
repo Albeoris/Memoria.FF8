@@ -13,6 +13,7 @@ using Avalonia.Themes.Fluent;
 using Avalonia.VisualTree;
 using Memoria.FF8;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Mods.Tests;
 using Memoria.FF8.Platform;
 using Memoria.FF8.Resources;
 
@@ -247,6 +248,106 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
     }
 
     [Fact]
+    public async Task JunctionArchiveWithAnUndeclaredLibraryInAnInactiveFolderInstallsButRequiresAnAdapter()
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            string root = DistributionPaths.GetFullPath(Path.Combine(Path.GetTempPath(), "launcher-junction-" + Guid.NewGuid().ToString("N")));
+            string modsRoot = Path.Combine(root, "Mods");
+            Directory.CreateDirectory(root);
+            try
+            {
+                Guid dependency = Guid.NewGuid();
+                RemoteModEntry entry = new(RemoteModCatalogAdapter.SourceId, Guid.NewGuid(), "Example", "2.0") { Links = ["iroj://Url/https$example.test/package.iroj"] };
+                string manifest = $"""
+                    <ModInfo>
+                        <ID>{entry.Id}</ID><Name>{entry.Name}</Name><Version>{entry.Version}</Version>
+                        <LoadLibrary>Content/Extension.dll</LoadLibrary>
+                        <ModFolder Folder="Content"/>
+                        <ModFolder Folder="Optional"><ActiveWhen><Option>extras = 1</Option></ActiveWhen></ModFolder>
+                        <ConfigOption><Type>Bool</Type><ID>extras</ID><Default>0</Default><Option Value="0"/><Option Value="1"/></ConfigOption>
+                        <Compatibility><Require ModID="{dependency}" MinVersion="1.2">Dependency</Require></Compatibility>
+                    </ModInfo>
+                    """;
+                string archive = Path.Combine(root, "package.iroj");
+                IrosArchiveFixture.WriteArchive(archive, 0x10002,
+                    ("mod.xml", 0, Encoding.UTF8.GetBytes(manifest)),
+                    ("Content/Extension.dll", 0, [1]),
+                    ("Content/example.bin", 0, [2]),
+                    ("Optional/Extra.dll", 0, [3]));
+                byte[] payload = File.ReadAllBytes(archive);
+                using HttpClient client = new(new LivePackageHandler(_ => payload));
+                using ModRuntime mods = new(root, watch: false, modsDirectory: modsRoot);
+                Assert.True(mods.SetAutoEnableNewMods(true).Success);
+                ModPackageInstaller installer = new(ModPackageInstaller.StateDirectoryFor(modsRoot), modsRoot, "Classic/en/test");
+                await using ModLibraryService library = new(Path.Combine(root, "cache"), installer, mods, "Classic/en/test", true, client);
+                using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+                deadline.CancelAfter(TimeSpan.FromSeconds(15));
+                async Task<ModLibraryJob> WaitForJob(Func<ModLibraryJob, bool> ready)
+                {
+                    while (true)
+                    {
+                        if (library.View.Jobs.SingleOrDefault() is { } job)
+                        {
+                            Assert.Null(job.Error);
+                            if (ready(job))
+                            {
+                                return job;
+                            }
+                        }
+                        await Task.Delay(25, deadline.Token);
+                    }
+                }
+
+                library.Queue(entry);
+                ModLibraryJob checkedJob = await WaitForJob(job => job.CanInstall);
+                Assert.Contains("compatibility adapter", checkedJob.Details);
+                using (ModPreviewDocument preview = await library.OpenPreviewAsync(entry, null, deadline.Token))
+                {
+                    Assert.Equal("example.bin", Assert.Single(preview.PackageCatalog.Files).RelativePath);
+                }
+                Assert.Null(installer.GetStatus(entry));
+                library.Install(checkedJob.Id);
+                await WaitForJob(job => job.Phase == "Waiting to apply");
+                await library.StopAsync();
+                ModPackageInstallResult result = Assert.Single(installer.RecoverAndApply());
+                Assert.Null(result.Error);
+                mods.Refresh();
+                mods.PreparePending(true);
+                mods.CommitPending();
+                ModPackageView installed = Assert.Single(mods.View.Packages);
+                Assert.Equal(entry.Id, installed.Package.JunctionMetadata?.Id);
+                Assert.Equal(dependency, Assert.Single(installed.Package.JunctionMetadata!.RequiredMods));
+                Assert.Equal(ModEffectiveStatus.JunctionCompatibilityBlocked, installed.CommittedStatus);
+                Assert.Empty(mods.Catalog.Files);
+                Assert.Equal(result.PackageId, installed.Package.Id);
+                Assert.Null(Assert.Single(installer.CompleteStartupApplications([installed.Package.Id])).Error);
+                Assert.True(installer.GetStatus(entry)!.Installed);
+
+                LauncherWindow window = new();
+                try
+                {
+                    Set(window, "launcherMods", mods);
+                    Set(window, "launcherModLibrary", library);
+                    Get<TabControl>(window, "launcherModTabs").SelectedIndex = 0;
+                    Render(window);
+                    StackPanel details = Get<StackPanel>(window, "launcherModDetails");
+                    Assert.Contains(details.GetLogicalDescendants().OfType<TextBlock>(), text => text.Text?.Contains("compatibility adapter", StringComparison.OrdinalIgnoreCase) == true);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+            return true;
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task InstalledLocalJunctionArchiveOffersDeleteWithoutAnInstallerReceipt()
     {
         await fixture.Session.Dispatch(async () =>
@@ -259,23 +360,8 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
             {
                 string archive = Path.Combine(wrapper, "Local.iroj");
                 RemoteModEntry entry = new("external", Guid.NewGuid(), "Local archive", "1");
-                using (BinaryWriter writer = new(File.Create(archive)))
-                {
-                    byte[] name = Encoding.Unicode.GetBytes("mod.xml");
-                    byte[] manifest = Encoding.UTF8.GetBytes($"<ModInfo><ID>{entry.Id}</ID><Name>{entry.Name}</Name><Version>1</Version></ModInfo>");
-                    writer.Write(0x534f5249);
-                    writer.Write(0x10002);
-                    writer.Write(0);
-                    writer.Write(16);
-                    writer.Write(1);
-                    writer.Write((ushort)(20 + name.Length));
-                    writer.Write((ushort)name.Length);
-                    writer.Write(name);
-                    writer.Write(0);
-                    writer.Write(40L + name.Length);
-                    writer.Write(manifest.Length);
-                    writer.Write(manifest);
-                }
+                byte[] manifest = Encoding.UTF8.GetBytes($"<ModInfo><ID>{entry.Id}</ID><Name>{entry.Name}</Name><Version>1</Version></ModInfo>");
+                IrosArchiveFixture.WriteArchive(archive, 0x10002, ("mod.xml", 0, manifest));
                 string metadata = Path.Combine(wrapper, "download.json");
                 File.WriteAllText(metadata, "{}");
                 string settings = archive + ".ini";

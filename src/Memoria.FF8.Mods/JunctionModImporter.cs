@@ -100,7 +100,7 @@ public static partial class JunctionModImporter
         Dictionary<string, int> options = new(StringComparer.OrdinalIgnoreCase);
         HashSet<string> previews = new(StringComparer.OrdinalIgnoreCase);
         List<string> diagnostics = [];
-        JunctionManifestMetadata metadata = ReadManifestMetadata(root);
+        JunctionManifestMetadata metadata = ReadManifestMetadata(root, mode);
         List<string>? inertNativeDirectives = allowInertNativeDirectives ? [] : null;
         HashSet<string> nativeLibraries = new(StringComparer.OrdinalIgnoreCase);
         foreach (XElement element in root.Elements())
@@ -199,6 +199,7 @@ public static partial class JunctionModImporter
             return EvaluateOption(condition, options, seventhHeaven);
         }
         List<string> folders = [];
+        List<string> inactiveFolders = [];
         foreach (XElement folder in root.Elements("ModFolder"))
         {
             string prefix = NormalizePath(RequiredAttribute(folder, "Folder"));
@@ -206,6 +207,10 @@ public static partial class JunctionModImporter
             if (active)
             {
                 folders.Add(prefix);
+            }
+            else
+            {
+                inactiveFolders.Add(prefix);
             }
         }
         if (!root.Elements("ModFolder").Any())
@@ -218,12 +223,28 @@ public static partial class JunctionModImporter
             {
                 InertNativeDirectives = inertNativeDirectives.AsReadOnly(),
                 DeclaredLibraries = Array.AsReadOnly(nativeLibraries.ToArray()),
-                SelectedLibraries = Array.AsReadOnly(nativeLibraries.Where(library => folders.Any(folder => folder.Length == 0 || library.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase))).ToArray()),
+                SelectedLibraries = Array.AsReadOnly(nativeLibraries.Where(library => IsInFolder(library, folders)).ToArray()),
                 RequiresProfileAdmission = nativeLibraries.Count > 0 || inertNativeDirectives.Count > 0
             };
         }
-        IReadOnlyList<JunctionReplacement> resourceFiles = nativeLibraries.Count == 0 ? sourceFiles : sourceFiles.Where(file => !nativeLibraries.Contains(file.SourcePath)).ToArray();
+        IReadOnlyList<JunctionReplacement> resourceFiles = sourceFiles;
+        if (metadata.RequiresProfileAdmission)
+        {
+            // An inactive folder can contain spare DLLs without a LoadLibrary declaration.
+            // Keep them out of both resources and profile attribution. Any active mapping wins.
+            bool IsInactiveLibrary(string path)
+            {
+                return path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && !IsHextPayload(path)
+                    && IsInFolder(path, inactiveFolders) && !IsInFolder(path, folders);
+            }
+            resourceFiles = sourceFiles.Where(file => !nativeLibraries.Contains(file.SourcePath) && !IsInactiveLibrary(file.SourcePath)).ToArray();
+        }
         return new(metadata, options, previews, folders.AsReadOnly(), diagnostics.AsReadOnly(), resourceFiles);
+    }
+
+    private static bool IsInFolder(string path, IReadOnlyList<string> folders)
+    {
+        return folders.Any(folder => folder.Length == 0 || path.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase));
     }
 
     internal static bool IsExecutableContent(string path)
@@ -240,7 +261,7 @@ public static partial class JunctionModImporter
         JunctionManifestMetadata metadata = selection.Metadata;
         bool IsSelected(JunctionReplacement file)
         {
-            return selection.Folders.Any(folder => folder.Length == 0 || file.SourcePath.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase));
+            return IsInFolder(file.SourcePath, selection.Folders);
         }
         Dictionary<string, JunctionHextDocument> hext = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, ReviewedJunctionPayload> reviewed = ReadReviewedBehaviors(selection.ResourceFiles, IsSelected, hext);

@@ -25,6 +25,7 @@ public sealed class ModPackageInstallPlan
 
     internal ModPackageInstaller Installer { get; }
     internal Guid Token { get; }
+    internal bool RequiresProfileAdmission { get; init; }
     public RemoteModEntry Entry { get; }
     public string TargetProfile { get; }
     public string PackageId { get; }
@@ -249,6 +250,7 @@ public sealed partial class ModPackageInstaller
             return new(this, token, entry, targetProfile, format + "/" + Path.GetFileName(destination), version, destination, bytes)
             {
                 RequiredMods = package.Manifest.RequiredMods,
+                RequiresProfileAdmission = package.Manifest.RequiresProfileAdmission,
                 RequiresConfiguration = format == ModFormat.SeventhHeaven && package.Files.Count == 0,
                 VersionWarning = entry.CompareVersion(version) == 0 ? null : $"The catalog lists version {entry.Version}, but the downloaded package contains version {version}."
             };

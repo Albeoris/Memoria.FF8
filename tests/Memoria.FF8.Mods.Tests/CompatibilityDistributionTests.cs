@@ -146,14 +146,14 @@ public sealed class CompatibilityDistributionTests : IDisposable
                 <LoadLibrary>Content\Implemented.dll</LoadLibrary>
                 <LoadLibrary>Optional\Hidden.dll</LoadLibrary>
                 <FFNxConfig><ff8_fps_limiter>2</ff8_fps_limiter><use_external_sfx>true</use_external_sfx></FFNxConfig>
-                <Compatibility><Require ModID="{substituted}"/><Require ModID="{mandatory}"/><Forbid ModID="{forbidden}"/></Compatibility>
+                <Compatibility><Require ModID="{substituted}" MinVersion="1.8"/><Require ModID="{mandatory}"/><Forbid ModID="{forbidden}"/></Compatibility>
                 <ModFolder Folder="Content"/>
                 <ModFolder Folder="Optional"><ActiveWhen><Mod>{forbidden}</Mod></ActiveWhen></ModFolder>
             </ModInfo>
             """;
         JunctionImporterTests.WriteArchive(parent, 0x10002, ("mod.xml", 0, Encoding.UTF8.GetBytes(details)),
             ("Content/fixture.dll", 0, [0x4d, 0x5a]), ("Content/Implemented.dll", 0, [1]), ("Optional/Hidden.dll", 0, [2]),
-            ("Content/example.bin", 0, [8]), ("Content/hext/ff8/en_nv/fixture.hext", 0, Encoding.UTF8.GetBytes(ParentPatch)));
+            ("Optional/Undeclared.dll", 0, [3]), ("Content/example.bin", 0, [8]), ("Content/hext/ff8/en_nv/fixture.hext", 0, Encoding.UTF8.GetBytes(ParentPatch)));
         Assert.Throws<NotSupportedException>(() => JunctionModImporter.Open(parent));
         CompatibilityProfileAdmission admission = new(Digest(File.ReadAllBytes(parent)), [substituted]);
         (CompatibilityRelease release, byte[] archive) = BuildArtifact("1.0.0", admission: admission);

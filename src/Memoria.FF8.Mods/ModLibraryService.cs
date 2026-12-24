@@ -1091,6 +1091,10 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         if (state?.Plan is { } plan)
         {
             details = $"Version {plan.Version} · {plan.PackageId}. New installations follow your enablement preferences. Existing choices are preserved. Integrity: {(job.Entry.Official is null ? "local SHA-256" : "verified publisher SHA-256")}.";
+            if (plan.RequiresProfileAdmission)
+            {
+                details = JunctionManifestMetadata.ProfileAdmissionMessage + " " + details;
+            }
         }
         if (installedCache)
         {

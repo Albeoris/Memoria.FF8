@@ -118,7 +118,7 @@ public sealed partial class ModRuntime
                 if (requested && compatible && manifestMetadata.RequiresProfileAdmission && !profileAdmissions.ContainsKey(id))
                 {
                     status = ModEffectiveStatus.JunctionCompatibilityBlocked;
-                    notices.Add(new("junction-profile-admission-required", "This Junction package requires a verified compatibility adapter for this exact archive before its resources can be used.", id));
+                    notices.Add(new("junction-profile-admission-required", JunctionManifestMetadata.ProfileAdmissionMessage, id));
                 }
                 identities.Add(System.Text.Json.JsonSerializer.Serialize(manifestMetadata));
                 identities.Add($"{metadataPath}\0{metadataStamp.Length}\0{metadataStamp.LastWriteTicks}\0{name}");
@@ -325,6 +325,19 @@ public sealed partial class ModRuntime
                             notices.Add(new(substituted ? "junction-dependency-replacement-conflict" : "junction-dependency-" + problem, $"Required mod {required} is {problem}.", package.Id));
                             changed = true;
                             break;
+                        }
+                        if (package.JunctionMetadata!.RequiredMinimumVersions.TryGetValue(required, out string? minimum))
+                        {
+                            ModPackage dependency = candidates![0];
+                            string? installed = dependency.JunctionMetadata!.Version;
+                            if (JunctionModVersion.TryCompare(installed, minimum) is not >= 0)
+                            {
+                                rejected.Add(package.Id);
+                                string version = string.IsNullOrWhiteSpace(installed) ? "unknown" : installed;
+                                notices.Add(new("junction-dependency-version", $"Required mod {dependency.Name} ({required}) must be version {minimum} or later. Installed version is {version}.", package.Id));
+                                changed = true;
+                                break;
+                            }
                         }
                     }
                     if (rejected.Contains(package.Id))

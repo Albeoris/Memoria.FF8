@@ -22,6 +22,7 @@ public sealed class JunctionPackageConflictTests : IDisposable
     [InlineData("<Forbid ModID='invalid'/>")]
     [InlineData("<Forbid ModID=''/>")]
     [InlineData("<Forbid ModID='{0}' Versions='1.0'/>")]
+    [InlineData("<Forbid ModID='{0}' MinVersion='1.8'/>")]
     [InlineData("<Forbid ModID='{0}' Unknown='1'/>")]
     [InlineData("<Forbid ModID='{0}'><Nested/></Forbid>")]
     public void UnsupportedAndMalformedPackageForbidsAreRejected(string entry)
@@ -31,6 +32,54 @@ public sealed class JunctionPackageConflictTests : IDisposable
         Exception error = Assert.ThrowsAny<Exception>(() => JunctionModImporter.Open(path));
 
         Assert.True(error is InvalidDataException or NotSupportedException);
+    }
+
+    [Theory]
+    [InlineData("1.8", true)]
+    [InlineData("1,8", true)]
+    [InlineData("1.10", true)]
+    [InlineData("1.8.1", true)]
+    [InlineData("1.7", false)]
+    [InlineData("1..8", false)]
+    [InlineData(null, false)]
+    public void RequiredMinimumVersionUsesInclusiveComponentComparisonAndBlocksDependents(string? installedVersion, bool satisfied)
+    {
+        Write("Owner", owner, $"<Compatibility><Require ModID='{target}' MinVersion='1.8.0'>Library</Require><Require ModID='{target}' MinVersion='1.0'/></Compatibility>");
+        Write("Library", target, installedVersion is null ? "" : $"<Version>{installedVersion}</Version>");
+        Write("Dependent", Guid.NewGuid(), $"<Compatibility><Require ModID='{owner}'/></Compatibility>");
+        using ModRuntime runtime = new(root, watch: false);
+        Publish(runtime);
+
+        ModEffectiveStatus expected = satisfied ? ModEffectiveStatus.Active : ModEffectiveStatus.JunctionCompatibilityBlocked;
+        Assert.Equal(expected, Package(runtime, "Owner").Status);
+        Assert.Equal(expected, Package(runtime, "Dependent").Status);
+        Assert.Equal(ModEffectiveStatus.Active, Package(runtime, "Library").Status);
+        Assert.Equal(satisfied ? 3 : 1, runtime.Catalog.Files.Count);
+        if (!satisfied)
+        {
+            Assert.Contains(runtime.Diagnostics, diagnostic => diagnostic.Code == "junction-dependency-version" && diagnostic.PackageId == "Junction/Owner" && diagnostic.Message.Contains("1.8"));
+            Assert.Contains(runtime.Diagnostics, diagnostic => diagnostic.Code == "junction-dependency-inactive" && diagnostic.PackageId == "Junction/Dependent");
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("1..8")]
+    [InlineData("1.8-beta")]
+    public void InvalidRequiredMinimumVersionIsRejected(string minimum)
+    {
+        string path = Write("Owner", owner, $"<Compatibility><Require ModID='{target}' MinVersion='{minimum}'/></Compatibility>");
+
+        Assert.Throws<InvalidDataException>(() => JunctionModImporter.Open(path));
+    }
+
+    [Fact]
+    public void RequiredMinimumVersionIsSpecificToJunction()
+    {
+        string path = Write("Owner", owner, $"<Compatibility><Require ModID='{target}' MinVersion='1.8'/></Compatibility>");
+
+        Assert.Equal(target, Assert.Single(JunctionModImporter.Open(path).Manifest.RequiredMods));
+        Assert.Throws<NotSupportedException>(() => SeventhHeavenModImporter.Open(path));
     }
 
     [Fact]
