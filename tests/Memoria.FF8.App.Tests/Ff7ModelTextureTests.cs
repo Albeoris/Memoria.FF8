@@ -90,6 +90,21 @@ public sealed class Ff7ModelTextureTests
     }
 
     [Fact]
+    public void BillboardEmptyFramesPreserveVisibleQuads()
+    {
+        BattleBillboardQuad empty = new(0, 0, 0, 0, 1, 0, 0, 0, 0, 0);
+        BattleBillboardQuad visible = empty with { U = 0, Width = 2, Height = 1 };
+        Ff7BattleBillboardRenderer billboard = new([[empty, empty], [visible, visible, visible, empty]], [Indexed()], _ => 0);
+        Capture capture = new();
+        billboard.Draw(capture, 0, new(0, 0, 500), 320, 240, 256);
+        Assert.Empty(capture.Images);
+        billboard.Draw(capture, 1, new(0, 0, 500), 320, 240, 256);
+        Assert.Equal(6, capture.Images.Count);
+        Assert.Throws<InvalidDataException>(() => new Ff7BattleBillboardRenderer([[empty with { Height = 1 }]], [Indexed()], _ => 0));
+        Assert.Throws<InvalidDataException>(() => new Ff7BattleBillboardRenderer([[empty with { U = 3 }]], [Indexed()], _ => 0));
+    }
+
+    [Fact]
     public void WarmBillboardDrawsDoNotAllocate()
     {
         BattleBillboardQuad quad = new(0, 0, 0, 0, 0, 0, 0, 0, 2, 1);

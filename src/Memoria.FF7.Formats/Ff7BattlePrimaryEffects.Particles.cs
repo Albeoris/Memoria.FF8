@@ -58,7 +58,15 @@ public enum Ff7BattlePrimaryFamily
     Level4Suicide,
     Comet,
     Tornado,
-    Napalm
+    Napalm,
+    Fireball,
+    LightShell,
+    FlyingSickle,
+    SelfDestruct,
+    ColdBreath,
+    PoisonBreath,
+    Fascination,
+    Thunder
 }
 
 public sealed record Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily Family, ushort Targets, int Step, Ff7BattleCureKind CureKind = Ff7BattleCureKind.Cure, int NextTarget = 0, int Source = 0, byte Variant = 0) : Ff7BattlePrimaryCallback;
@@ -207,6 +215,30 @@ public static partial class Ff7BattlePrimaryEffects
                             break;
                         case Ff7BattlePrimaryFamily.Napalm:
                             InitializeNapalmTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Fireball:
+                            InitializeFireballTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.LightShell:
+                            InitializeLightShellTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.FlyingSickle:
+                            InitializeFlyingSickleTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.SelfDestruct:
+                            InitializeSelfDestructTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.ColdBreath:
+                            InitializeColdBreathTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.PoisonBreath:
+                            InitializePoisonBreathTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Fascination:
+                            InitializeFascinationTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Thunder:
+                            InitializeThunderTarget(group, next, pass, context);
                             break;
                         case Ff7BattlePrimaryFamily.Tranquilizer:
                             InitializeTranquilizerTarget(group, next, pass, context);

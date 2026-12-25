@@ -41,6 +41,10 @@ public sealed class Ff7BattleEscapeTests
                 renderer.Render(counter, 320, 240, frame with { PrimaryEffects = primary });
                 Assert.Equal(1, counter.Reads);
                 Color[] pixels = GpuTestDevice.Read(gpu.Target);
+                if (tick == 0)
+                {
+                    Assert.True(Changed(original, pixels) > 100, "The captured image must already distort the visible scene.");
+                }
                 if (tick == 20)
                 {
                     ripple = pixels;

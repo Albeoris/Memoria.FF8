@@ -37,6 +37,8 @@ public sealed partial class Ff7BattleSession
         {
             ModelMask = modelMask,
             QuakeEmissionTables = animations?.ActorResources?.QuakeEmissions is { } emissions ? () => emissions.Value : null,
+            ShadowFlareTables = animations?.ActorResources?.ShadowFlareTables is { } shadowflare ? () => shadowflare.Value : null,
+            BetaField = animations?.ActorResources?.BetaField is { } beta ? () => beta.Value : null,
             Ice3Tables = animations?.ActorResources?.Ice3Tables is { } ice ? () => ice.Value : null,
             ActorDeathResources = animations?.ActorResources?.Death,
             TargetMaskCenter = TargetMaskCenter,

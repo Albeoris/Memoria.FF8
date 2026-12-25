@@ -241,6 +241,7 @@ public sealed partial class Ff7BattleRenderer
         CrossoverNativeStageColor? guestStageColor = guestEffects.Select(effect => effect.StageColor).FirstOrDefault(color => color is not null);
         actorBounds.Clear();
         bool captureEscape = PrepareEscapeCapture(primary);
+        PreparePandoraCapture(primary);
         CameraView view = CameraView.Create(frame.Camera, width, height);
         ITriangleRenderer world = renderer;
         if (guestEffects.FirstOrDefault(effect => effect.NativeSceneProjection) is { Memory.PrimitiveProcess.Depth: { } sourceDepth } nativeScene)
@@ -646,11 +647,11 @@ public sealed partial class Ff7BattleRenderer
         DrawModel(renderer, ice, [], transform, view, BeginEffectMaterial(), Ff7BattleIceEffect.Opacity(frame), effectBlendMode: 1);
     }
 
-    private Ff7BattleBillboardRenderer LoadBillboard(string name, string[] textures, int frames, Func<ushort, int> selectPage, TriangleBlend blend = TriangleBlend.Replace, bool nativePageOrigin = false)
+    private Ff7BattleBillboardRenderer LoadBillboard(string name, string[] textures, int frames, Func<ushort, int> selectPage, TriangleBlend blend = TriangleBlend.Replace, bool nativePageOrigin = false, int? paletteOverride = null)
     {
         LgpArchive magic = MagicArchive();
         PcTexture[] pages = textures.Select(texture => ReadMagicTexture(magic, texture)).ToArray();
-        Ff7BattleBillboardRenderer renderer = new(BattleBillboard.Read(Read(magic, name)), pages, selectPage, blend, nativePageOrigin: nativePageOrigin);
+        Ff7BattleBillboardRenderer renderer = new(BattleBillboard.Read(Read(magic, name)), pages, selectPage, blend, paletteOverride, nativePageOrigin);
         if (renderer.FrameCount != frames)
         {
             throw new InvalidDataException($"FFVII battle billboard '{name}' differs from its native callback duration.");

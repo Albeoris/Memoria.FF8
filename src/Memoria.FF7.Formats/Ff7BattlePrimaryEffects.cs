@@ -6,6 +6,61 @@ namespace Memoria.FF7.Formats;
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Callback")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryTargetReaction), "TargetReaction")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryResourceRelease), "ResourceRelease")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryThunderController), "ThunderController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryThunderSweep), "ThunderSweep")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryThunderBeam), "ThunderBeam")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryThunderBlast), "ThunderBlast")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFascinationFade), "FascinationFade")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFascinationController), "FascinationController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFascinationFlight), "FascinationFlight")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFascinationSprite), "FascinationSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryPoisonBreathController), "PoisonBreathController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryPoisonBreathEmitter), "PoisonBreathEmitter")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryPoisonBreathSprite), "PoisonBreathSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryColdBreathController), "ColdBreathController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryColdBreathLayer), "ColdBreathLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySelfDestructController), "SelfDestructController")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySelfDestructBurst), "SelfDestructBurst")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFlyingSickleController), "FlyingSickleController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFlyingSickleFlight), "FlyingSickleFlight")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFlyingSickleSprite), "FlyingSickleSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryStigmaController), "StigmaController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryStigmaCamera), "StigmaCamera")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryStigmaShake), "StigmaShake")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryStigmaParticle), "StigmaParticle")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryStigmaModel), "StigmaModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryGoblinPunchInitializer), "GoblinPunchInitializer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryGoblinPunchController), "GoblinPunchController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryGoblinPunchSprite), "GoblinPunchSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryGoblinPunchLines), "GoblinPunchLines")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryGoblinPunchFlash), "GoblinPunchFlash")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryLightShellController), "LightShellController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryLightShellLayer), "LightShellLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFireballController), "FireballController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFireballFlight), "FireballFlight")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFireballFragment), "FireballFragment")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryPandoraController), "PandoraController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryPandoraStars), "PandoraStars")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryPandoraModel), "PandoraModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryPandoraShatter), "PandoraShatter")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryQuestionMarksInitializer), "QuestionMarksInitializer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryQuestionMarksController), "QuestionMarksController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryQuestionMarksEmitter), "QuestionMarksEmitter")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryQuestionMarksSpark), "QuestionMarksSpark")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryBetaController), "BetaController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryBetaLayer), "BetaLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDragonFangController), "DragonFangController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDragonFangLayer), "DragonFangLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryHomingController), "HomingController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryHomingFlight), "HomingFlight")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryHomingImpact), "HomingImpact")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryShadowFlareController), "ShadowFlareController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryShadowFlareEmitter), "ShadowFlareEmitter")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryShadowFlareParticle), "ShadowFlareParticle")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryShadowFlareBurst), "ShadowFlareBurst")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryMagicBreathInitializer), "MagicBreathInitializer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryMagicBreathController), "MagicBreathController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryMagicBreathBurst), "MagicBreathBurst")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryDragonForceController), "DragonForceController")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryDragonForceLayer), "DragonForceLayer")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryTrineController), "TrineController")]
@@ -182,6 +237,7 @@ namespace Memoria.FF7.Formats;
 [JsonDerivedType(typeof(Ff7BattlePrimaryBigGuardMesh), "BigGuardMesh")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryBigGuardSpark), "BigGuardSpark")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryFlameThrowerController), "FlameThrowerController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTwinFlameController), "TwinFlameController")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryFlameThrowerStream), "FlameThrowerStream")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryBadBreathInitializer), "BadBreathInitializer")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryBadBreathController), "BadBreathController")]
@@ -307,6 +363,32 @@ public sealed record Ff7BattlePrimaryScopeEmitter(Ff7BattleBraverPoint Source, F
 public sealed record Ff7BattlePrimaryScopeSprite(Ff7BattleBraverPoint Position, int Stage = 0) : Ff7BattlePrimaryCallback;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Packet")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryThunderModelDraw), "ThunderModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFascinationModelDraw), "FascinationModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFascinationSpriteDraw), "FascinationSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryPoisonBreathDraw), "PoisonBreath")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryColdBreathDraw), "ColdBreath")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySelfDestructDraw), "SelfDestruct")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFlyingSickleModelDraw), "FlyingSickleModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFlyingSickleSpriteDraw), "FlyingSickleSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryStigmaSpriteDraw), "StigmaSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryStigmaModelDraw), "StigmaModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryGoblinPunchSpriteDraw), "GoblinPunchSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryGoblinPunchLinesDraw), "GoblinPunchLines")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryLightShellDraw), "LightShell")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFireballMeshDraw), "FireballMesh")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFireballSpriteDraw), "FireballSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryPandoraModelDraw), "PandoraModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryPandoraLinesDraw), "PandoraLines")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryPandoraShatterDraw), "PandoraShatter")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryQuestionMarksModelDraw), "QuestionMarksModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryQuestionMarksSparkDraw), "QuestionMarksSpark")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryBetaDraw), "Beta")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDragonFangMeshDraw), "DragonFangMesh")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDragonFangSpriteDraw), "DragonFangSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryHomingDraw), "Homing")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryShadowFlareDraw), "ShadowFlare")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryMagicBreathDraw), "MagicBreath")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryDragonForceDraw), "DragonForce")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryTrineDraw), "Trine")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryEscapeDraw), "Escape")]
@@ -453,6 +535,8 @@ public sealed record Ff7BattlePrimaryContext(Func<int, int, Vector3, Vector3> Ac
     public ushort? ModelMask { get; init; }
     public Func<Ff7BattleQuakeEmissionTables>? QuakeEmissionTables { get; init; }
     public Func<Ff7BattleIce3Tables>? Ice3Tables { get; init; }
+    public Func<Ff7BattleBetaField>? BetaField { get; init; }
+    public Func<Ff7BattleShadowFlareTables>? ShadowFlareTables { get; init; }
     public Func<ushort, Vector3>? TargetMaskCenter { get; init; }
     public Func<int, int>? BaseCollisionRadius { get; init; }
     public Func<int, int>? ActorScale { get; init; }
@@ -482,6 +566,12 @@ public sealed record Ff7BattlePrimaryState
     public Ff7BattleSearchScopeBasis? BeamGunBasis { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public short BreakYaw { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleColdBreathState? ColdBreath { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleBraverPoint? BetaOffset { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public short DragonFangDecay { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public short TornadoYaw { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -675,24 +765,29 @@ public static partial class Ff7BattlePrimaryEffects
         return pass.Finish(state.Tick + 1);
     }
 
+    private static Ff7BattlePrimaryCallback? ReleaseWhenIdle(Ff7BattlePrimaryCallback callback, PrimaryPass pass, byte restoreStageFrames)
+    {
+        // The native packet buffer occupies one slot until the other callbacks drain.
+        for (int index = 0; index < pass.Slots.Length; index++)
+        {
+            if (index != pass.Cursor && pass.Slots[index] is not null and not Ff7BattlePrimaryResourceRelease)
+            {
+                return callback;
+            }
+        }
+        if (restoreStageFrames > 0)
+        {
+            pass.FadeTo(0, restoreStageFrames);
+        }
+        return null;
+    }
+
     private static Ff7BattlePrimaryCallback? Execute(Ff7BattlePrimaryCallback callback, PrimaryPass pass)
     {
         switch (callback)
         {
             case Ff7BattlePrimaryResourceRelease release:
-                // The native packet buffer occupies one slot until the other callbacks drain.
-                for (int index = 0; index < pass.Slots.Length; index++)
-                {
-                    if (index != pass.Cursor && pass.Slots[index] is not null and not Ff7BattlePrimaryResourceRelease)
-                    {
-                        return callback;
-                    }
-                }
-                if (release.RestoreStageFrames > 0)
-                {
-                    pass.FadeTo(0, release.RestoreStageFrames);
-                }
-                return null;
+                return ReleaseWhenIdle(release, pass, release.RestoreStageFrames);
             case Ff7BattlePrimaryAqualungInitializer:
             case Ff7BattlePrimaryAqualungController:
             case Ff7BattlePrimaryAqualungPair:
@@ -702,6 +797,7 @@ public static partial class Ff7BattlePrimaryEffects
             case Ff7BattlePrimaryBadBreathCloud:
                 return ExecuteBadBreath(callback, pass);
             case Ff7BattlePrimaryFlameThrowerController:
+            case Ff7BattlePrimaryTwinFlameController:
             case Ff7BattlePrimaryFlameThrowerStream:
                 return ExecuteFlameThrower(callback, pass);
             case Ff7BattlePrimaryBigGuardController:
@@ -757,6 +853,11 @@ public static partial class Ff7BattlePrimaryEffects
             case Ff7BattlePrimaryReviveController:
             case Ff7BattlePrimaryReviveEmitter:
             case Ff7BattlePrimaryReviveParticle:
+            case Ff7BattlePrimaryLife2Controller:
+            case Ff7BattlePrimaryLife2Fade:
+            case Ff7BattlePrimaryLife2Angel:
+            case Ff7BattlePrimaryLife2Mesh:
+            case Ff7BattlePrimaryLife2Spark:
                 return ExecuteReviveMagic(callback, pass);
             case Ff7BattlePrimaryQuakeController:
                 return ExecuteQuake(callback, pass);
@@ -780,12 +881,6 @@ public static partial class Ff7BattlePrimaryEffects
             case Ff7BattlePrimaryConfusionEmitter:
             case Ff7BattlePrimaryConfusionParticle:
                 return ExecuteConfusion(callback, pass);
-            case Ff7BattlePrimaryLife2Controller:
-            case Ff7BattlePrimaryLife2Fade:
-            case Ff7BattlePrimaryLife2Angel:
-            case Ff7BattlePrimaryLife2Mesh:
-            case Ff7BattlePrimaryLife2Spark:
-                return ExecuteReviveMagic(callback, pass);
             case Ff7BattlePrimaryQuakeInitializer:
             case Ff7BattlePrimaryQuakeLauncher:
             case Ff7BattlePrimaryQuakeRing:
@@ -928,6 +1023,78 @@ public static partial class Ff7BattlePrimaryEffects
             case Ff7BattlePrimaryDragonForceController:
             case Ff7BattlePrimaryDragonForceLayer:
                 return ExecuteDragonForce(callback, pass);
+            case Ff7BattlePrimaryMagicBreathInitializer:
+            case Ff7BattlePrimaryMagicBreathController:
+            case Ff7BattlePrimaryMagicBreathBurst:
+                return ExecuteMagicBreath(callback, pass);
+            case Ff7BattlePrimaryShadowFlareController:
+            case Ff7BattlePrimaryShadowFlareEmitter:
+            case Ff7BattlePrimaryShadowFlareParticle:
+            case Ff7BattlePrimaryShadowFlareBurst:
+                return ExecuteShadowFlare(callback, pass);
+            case Ff7BattlePrimaryHomingController:
+            case Ff7BattlePrimaryHomingFlight:
+            case Ff7BattlePrimaryHomingImpact:
+                return ExecuteHoming(callback, pass);
+            case Ff7BattlePrimaryDragonFangController:
+            case Ff7BattlePrimaryDragonFangLayer:
+                return ExecuteDragonFang(callback, pass);
+            case Ff7BattlePrimaryBetaController:
+            case Ff7BattlePrimaryBetaLayer:
+                return ExecuteBeta(callback, pass);
+            case Ff7BattlePrimaryQuestionMarksInitializer:
+            case Ff7BattlePrimaryQuestionMarksController:
+            case Ff7BattlePrimaryQuestionMarksEmitter:
+            case Ff7BattlePrimaryQuestionMarksSpark:
+                return ExecuteQuestionMarks(callback, pass);
+            case Ff7BattlePrimaryPandoraController:
+            case Ff7BattlePrimaryPandoraStars:
+            case Ff7BattlePrimaryPandoraModel:
+            case Ff7BattlePrimaryPandoraShatter:
+                return ExecutePandora(callback, pass);
+            case Ff7BattlePrimaryFireballController:
+            case Ff7BattlePrimaryFireballFlight:
+            case Ff7BattlePrimaryFireballFragment:
+                return ExecuteFireball(callback, pass);
+            case Ff7BattlePrimaryLightShellController:
+            case Ff7BattlePrimaryLightShellLayer:
+                return ExecuteLightShell(callback, pass);
+            case Ff7BattlePrimaryGoblinPunchInitializer:
+            case Ff7BattlePrimaryGoblinPunchController:
+            case Ff7BattlePrimaryGoblinPunchSprite:
+            case Ff7BattlePrimaryGoblinPunchLines:
+            case Ff7BattlePrimaryGoblinPunchFlash:
+                return ExecuteGoblinPunch(callback, pass);
+            case Ff7BattlePrimaryStigmaController:
+            case Ff7BattlePrimaryStigmaCamera:
+            case Ff7BattlePrimaryStigmaShake:
+            case Ff7BattlePrimaryStigmaParticle:
+            case Ff7BattlePrimaryStigmaModel:
+                return ExecuteStigma(callback, pass);
+            case Ff7BattlePrimaryFlyingSickleController:
+            case Ff7BattlePrimaryFlyingSickleFlight:
+            case Ff7BattlePrimaryFlyingSickleSprite:
+                return ExecuteFlyingSickle(callback, pass);
+            case Ff7BattlePrimarySelfDestructController:
+            case Ff7BattlePrimarySelfDestructBurst:
+                return ExecuteSelfDestruct(callback, pass);
+            case Ff7BattlePrimaryColdBreathController:
+            case Ff7BattlePrimaryColdBreathLayer:
+                return ExecuteColdBreath(callback, pass);
+            case Ff7BattlePrimaryPoisonBreathController:
+            case Ff7BattlePrimaryPoisonBreathEmitter:
+            case Ff7BattlePrimaryPoisonBreathSprite:
+                return ExecutePoisonBreath(callback, pass);
+            case Ff7BattlePrimaryFascinationFade:
+            case Ff7BattlePrimaryFascinationController:
+            case Ff7BattlePrimaryFascinationFlight:
+            case Ff7BattlePrimaryFascinationSprite:
+                return ExecuteFascination(callback, pass);
+            case Ff7BattlePrimaryThunderController:
+            case Ff7BattlePrimaryThunderSweep:
+            case Ff7BattlePrimaryThunderBeam:
+            case Ff7BattlePrimaryThunderBlast:
+                return ExecuteThunder(callback, pass);
             case Ff7BattlePrimaryElectromagController electromag:
                 return ExecuteElectromag(electromag, pass);
             case Ff7BattlePrimaryElectromagCore:
@@ -1125,6 +1292,9 @@ public static partial class Ff7BattlePrimaryEffects
         public Ff7BattleBubblePool Bubbles;
         public Ff7BattleSearchScopeBasis? BeamGunBasis;
         public short BreakYaw;
+        public Ff7BattleColdBreathState? ColdBreath;
+        public Ff7BattleBraverPoint? BetaOffset;
+        public short DragonFangDecay;
         public short TornadoYaw;
         public bool FlareDimmed;
         public bool HideScene;
@@ -1168,6 +1338,9 @@ public static partial class Ff7BattlePrimaryEffects
             Bubbles = state.Bubbles;
             BeamGunBasis = state.BeamGunBasis;
             BreakYaw = state.BreakYaw;
+            ColdBreath = state.ColdBreath;
+            BetaOffset = state.BetaOffset;
+            DragonFangDecay = state.DragonFangDecay;
             TornadoYaw = state.TornadoYaw;
             FlareDimmed = state.FlareDimmed;
             HideScene = state.HideScene;
@@ -1239,6 +1412,9 @@ public static partial class Ff7BattlePrimaryEffects
                 Slots = Slots,
                 BeamGunBasis = BeamGunBasis,
                 BreakYaw = BreakYaw,
+                ColdBreath = ColdBreath,
+                BetaOffset = BetaOffset,
+                DragonFangDecay = DragonFangDecay,
                 TornadoYaw = TornadoYaw,
                 FlareDimmed = FlareDimmed,
                 HideScene = HideScene,

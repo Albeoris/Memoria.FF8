@@ -827,6 +827,10 @@ public sealed partial class Ff7BattleSession
                 {
                     ScheduleActionScreenFade();
                 }
+                else if (instruction.Opcode == 0x94)
+                {
+                    ScheduleActorYawMotion(command.ActorSlot, instruction.Operands.Span);
+                }
                 else if (instruction.Opcode == 0xB9)
                 {
                     SetCameraEntry(instruction.Operands.Span[0]);
@@ -860,23 +864,14 @@ public sealed partial class Ff7BattleSession
                 {
                     active = active with { Motion = BeginApproach(active, 0, instruction.Operands.Span[0], doubleCenter: true)?.Advance() };
                 }
-                else if (instruction.Opcode is 0xD1 or 0x99)
+                else if (instruction.Opcode is 0xD0 or 0xD1 or 0x99)
                 {
-                    ReadOnlySpan<byte> operands = instruction.Operands.Span;
-                    byte delay = instruction.Opcode == 0x99 ? operands[0] : (byte)0;
-                    ReadOnlySpan<byte> approach = operands[^5..];
-                    active = active with { Motion = BeginApproach(active, BinaryPrimitives.ReadInt16LittleEndian(approach), approach[4], delay: delay)?.Advance() };
+                    active = active with { Motion = BeginActorApproach(active, instruction) };
                 }
                 else if (instruction.Opcode == 0xA8)
                 {
                     ReadOnlySpan<byte> operands = instruction.Operands.Span;
                     active = active with { Motion = BeginReturnMotion(active, operands[0], operands[1]).Advance() };
-                }
-                else if (instruction.Opcode == 0xD0)
-                {
-                    ReadOnlySpan<byte> operands = instruction.Operands.Span;
-                    short[] vertical = presentation.JumpDeltas(operands[2]);
-                    active = active with { Motion = BeginApproach(active, BinaryPrimitives.ReadInt16LittleEndian(operands), vertical.Length, vertical)?.Advance() };
                 }
                 else if (instruction.Opcode == 0xBD)
                 {

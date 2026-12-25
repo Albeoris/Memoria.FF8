@@ -11,7 +11,8 @@ public sealed record Ff7BattlePrimaryWaveOrb(Ff7BattleBraverPoint Source, short 
 public sealed record Ff7BattlePrimaryWaveCenter(Ff7BattleBraverPoint Position) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryWaveRing(Ff7BattleBraverPoint Position, bool Napalm = false) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryWaveExplosion(Ff7BattleBraverPoint Position) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryWaveFragment(Ff7BattleBraverPoint Position, Ff7BattleBraverPoint Velocity, int Frame, short Roll = 0, bool Napalm = false) : Ff7BattlePrimaryCallback;
+public abstract record Ff7BattlePrimaryBlastFragment(Ff7BattleBraverPoint Position, Ff7BattleBraverPoint Velocity, int Frame, short Roll) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryWaveFragment(Ff7BattleBraverPoint Position, Ff7BattleBraverPoint Velocity, int Frame, short Roll = 0, bool Napalm = false) : Ff7BattlePrimaryBlastFragment(Position, Velocity, Frame, Roll);
 public sealed record Ff7BattlePrimaryWaveMeshDraw(int Model, Ff7BattleBraverPoint Position, Ff7BattleSearchScopeBasis Basis, byte Alpha) : Ff7BattlePrimaryDraw;
 public sealed record Ff7BattlePrimaryWaveSpriteDraw(int Resource, Ff7BattleBraverPoint Position, int Frame, int Scale, byte Brightness, short Roll = 0) : Ff7BattlePrimaryDraw;
 
@@ -138,14 +139,7 @@ public static partial class Ff7BattlePrimaryEffects
                 pass.Emit(fragment.Napalm
                     ? new Ff7BattlePrimaryNapalmSpriteDraw(12, fragment.Position, fragment.Frame, 8192, weight, fragment.Roll)
                     : new Ff7BattlePrimaryWaveSpriteDraw(brightness == 8 ? 11 : 12, fragment.Position, fragment.Frame, 8192, weight, fragment.Roll));
-                Ff7BattleBraverPoint moved = Ff7BattleEffectMatrix.Add(fragment.Position, fragment.Velocity);
-                short vy = fragment.Velocity.Y;
-                if (moved.Y > 0)
-                {
-                    moved = moved with { Y = 0 };
-                    vy = (short)-vy;
-                }
-                return fragment.Age == 29 ? null : fragment with { Age = fragment.Age + 1, Position = moved, Velocity = fragment.Velocity with { Y = (short)(vy + 20) }, Roll = (short)(fragment.Roll + 512) };
+                return AdvanceBlastFragment(fragment, 30);
             default:
                 throw new NotSupportedException("FFVII Wave callback has no admitted executor.");
         }
@@ -157,12 +151,33 @@ public static partial class Ff7BattlePrimaryEffects
         Func<int> random = WaveRandom(pass);
         for (int spawn = 0; spawn < 20; spawn++)
         {
-            Ff7BattleBraverPoint lift = new(0, (short)(-350 + 2 * (random() % 100)), 0);
-            BattleRotationWords rotation = new((short)(random() % 800 - 400), 0, (short)(random() % 800 - 400));
-            Ff7BattleBraverPoint velocity = Ff7BattleEffectMatrix.Transform(lift, Ff7BattleEffectMatrix.RotateXyz(rotation));
+            Ff7BattleBraverPoint velocity = BlastVelocity(random);
             pass.Allocate(new Ff7BattlePrimaryWaveFragment(center, velocity, random() % 7, Napalm: napalm) { Owner = owner });
         }
         pass.PositionedSounds.Add(new(0x176, target, 0x40));
+    }
+
+    private static Ff7BattleBraverPoint BlastVelocity(Func<int> random)
+    {
+        Ff7BattleBraverPoint lift = new(0, (short)(-350 + 2 * (random() % 100)), 0);
+        BattleRotationWords rotation = new((short)(random() % 800 - 400), 0, (short)(random() % 800 - 400));
+        return Ff7BattleEffectMatrix.Transform(lift, Ff7BattleEffectMatrix.RotateXyz(rotation));
+    }
+
+    private static Ff7BattlePrimaryBlastFragment? AdvanceBlastFragment(Ff7BattlePrimaryBlastFragment fragment, int duration)
+    {
+        if (fragment.Age + 1 == duration)
+        {
+            return null;
+        }
+        Ff7BattleBraverPoint moved = Ff7BattleEffectMatrix.Add(fragment.Position, fragment.Velocity);
+        short vy = fragment.Velocity.Y;
+        if (moved.Y > 0)
+        {
+            moved = moved with { Y = 0 };
+            vy = (short)-vy;
+        }
+        return fragment with { Age = fragment.Age + 1, Position = moved, Velocity = fragment.Velocity with { Y = (short)(vy + 20) }, Roll = (short)(fragment.Roll + 512) };
     }
 
     private static void EmitBlastSparks(PrimaryPass pass, Ff7BattleBraverPoint center, int age, bool napalm)

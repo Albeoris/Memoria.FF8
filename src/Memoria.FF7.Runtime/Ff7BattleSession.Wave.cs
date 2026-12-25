@@ -31,6 +31,7 @@ public sealed partial class Ff7BattleSession
             AppendSounds(Ff7NativeBattleSound.Release(state.Sounds ?? Ff7BattleSoundState.Empty, release.Sound, release.QueueBank));
         }
         ApplyPrimaryCameraFocusY(primary.CameraFocusYDelta);
+        ApplyStigmaCamera(primary);
     }
 
     private void EmitPrimaryPositionedSound(Ff7BattlePrimaryPositionedSound cue)

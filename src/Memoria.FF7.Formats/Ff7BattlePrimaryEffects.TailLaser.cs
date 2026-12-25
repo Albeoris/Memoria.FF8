@@ -6,12 +6,24 @@ public abstract record Ff7BattleTailLaserCallback : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattleTailLaserStage(Ff7BattleBraverPoint Source, Ff7BattleBraverPoint Center, ushort Targets) : Ff7BattleTailLaserCallback;
 public sealed record Ff7BattleTailLaserSweep(Ff7BattleBraverPoint Source, Ff7BattleBraverPoint Sweep, ushort Targets) : Ff7BattleTailLaserCallback;
 public sealed record Ff7BattleTailLaserBeam(Ff7BattleBraverPoint Source, Ff7BattleBraverPoint End) : Ff7BattleTailLaserCallback;
-public sealed record Ff7BattleTailLaserFragment(Ff7BattleBraverPoint Position, Ff7BattleBraverPoint Velocity, int Frame, short Roll = 0) : Ff7BattleTailLaserCallback;
+public sealed record Ff7BattleTailLaserFragment(Ff7BattleBraverPoint Position, Ff7BattleBraverPoint Velocity, int Frame, short Roll = 0) : Ff7BattleTailLaserCallback
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Thunder { get; init; }
+}
 public sealed record Ff7BattleTailLaserImpact(int Target, Ff7BattleBraverPoint Position) : Ff7BattleTailLaserCallback;
 public sealed record Ff7BattleTailLaserBlast(Ff7BattleBraverPoint Position) : Ff7BattleTailLaserCallback;
-public sealed record Ff7BattleTailLaserSmoke(Ff7BattleBraverPoint Position) : Ff7BattleTailLaserCallback;
+public sealed record Ff7BattleTailLaserSmoke(Ff7BattleBraverPoint Position) : Ff7BattleTailLaserCallback
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Thunder { get; init; }
+}
 
-public sealed record Ff7BattleTailLaserSprite(int Resource, Ff7BattleBraverPoint Position, int Frame, int Scale, byte Brightness = 128, bool Additive = false, short Roll = 0, Ff7BattleSearchScopeBasis? Basis = null);
+public sealed record Ff7BattleTailLaserSprite(int Resource, Ff7BattleBraverPoint Position, int Frame, int Scale, byte Brightness = 128, bool Additive = false, short Roll = 0, Ff7BattleSearchScopeBasis? Basis = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Thunder { get; init; }
+}
 public sealed record Ff7BattleTailLaserSpriteDraw(Ff7BattleTailLaserSprite Sprite) : Ff7BattlePrimaryDraw;
 public sealed record Ff7BattleTailLaserMeshDraw(int Resource, Ff7BattleBraverPoint Position, Ff7BattleSearchScopeBasis Basis, byte ColorWeight) : Ff7BattlePrimaryDraw;
 
@@ -55,7 +67,7 @@ public static partial class Ff7BattlePrimaryEffects
                 return beam.Age == 3 ? null : beam with { Age = beam.Age + 1 };
             case Ff7BattleTailLaserFragment fragment:
                 int brightness = Math.Min(8, 15 - fragment.Age) << 4;
-                pass.Emit(new Ff7BattleTailLaserSpriteDraw(new(4, fragment.Position, fragment.Frame, 8192, (byte)brightness, brightness != 128, fragment.Roll)));
+                pass.Emit(new Ff7BattleTailLaserSpriteDraw(new(4, fragment.Position, fragment.Frame, 8192, (byte)brightness, brightness != 128, fragment.Roll) { Thunder = fragment.Thunder }));
                 Ff7BattleBraverPoint point = Ff7BattleEffectMatrix.Add(fragment.Position, fragment.Velocity);
                 short y = point.Y > 0 ? (short)-fragment.Velocity.Y : fragment.Velocity.Y;
                 return fragment.Age == 14 ? null : fragment with { Age = fragment.Age + 1, Position = point with { Y = Math.Min((short)0, point.Y) }, Velocity = fragment.Velocity with { Y = (short)(y + 20) }, Roll = (short)(fragment.Roll + 512) };
@@ -67,7 +79,7 @@ public static partial class Ff7BattlePrimaryEffects
                 pass.Emit(new Ff7BattleTailLaserMeshDraw(0, blast.Position, Ff7BattleEffectMatrix.Scale(TailLaserIdentity, spread, 8192, spread), weight));
                 return blast.Age == 29 ? null : blast with { Age = blast.Age + 1 };
             case Ff7BattleTailLaserSmoke smoke:
-                pass.Emit(new Ff7BattleTailLaserSpriteDraw(new(12, smoke.Position, Math.Min(smoke.Age, 7), 8192 + 192 * smoke.Age, (byte)(96 - 4 * smoke.Age), true)));
+                pass.Emit(new Ff7BattleTailLaserSpriteDraw(new(12, smoke.Position, Math.Min(smoke.Age, 7), 8192 + 192 * smoke.Age, (byte)(96 - 4 * smoke.Age), true) { Thunder = smoke.Thunder }));
                 return smoke.Age == 23 ? null : smoke with { Age = smoke.Age + 1 };
             default:
                 throw new InvalidDataException("Unknown FFVII Tail Laser callback.");
@@ -85,9 +97,7 @@ public static partial class Ff7BattlePrimaryEffects
         Ff7BattleBraverPoint next = sweep.Sweep with { X = (short)(sweep.Sweep.X - 546) };
         if ((sweep.Age & 1) == 0)
         {
-            int angle = random() % 4096;
-            Ff7BattleBraverPoint velocity = new((short)(SilkCosine(angle) * 100 >> 12), (short)(-random() % 200 - 100), (short)(SilkSine(angle) * 100 >> 12));
-            pass.Allocate(new Ff7BattleTailLaserFragment(next, velocity, 4 + random() % 16) { Owner = sweep.Owner });
+            SpawnLaserFragment(next, sweep.Owner, pass, false);
         }
         Ff7BattleBraverPoint smoke = new((short)(next.X + random() % 200 - 100), 0, (short)(next.Z + random() % 200 - 100));
         pass.SecondaryCallbacks.Add(new Ff7BattleTailLaserSecondarySprite(10, smoke));
@@ -117,14 +127,7 @@ public static partial class Ff7BattlePrimaryEffects
         Ff7BattleBraverPoint target = impact.Position;
         if (impact.Age == 0)
         {
-            for (int index = 0; index < 12; index++)
-            {
-                short pitch = (short)(-random() % 1024);
-                short yaw = (short)(index << 8);
-                Ff7BattleBraverPoint local = new((short)(SilkCosine(pitch) * 160 >> 12), (short)(SilkSine(pitch) * 160 >> 12), 0);
-                Ff7BattleBraverPoint velocity = Ff7BattleEffectMatrix.Transform(local, Ff7BattleEffectMatrix.RotateXyz(new(0, yaw, 0)));
-                pass.SecondaryCallbacks.Add(new Ff7BattleTailLaserSecondarySpark(target with { Y = 0 }, velocity, yaw, pitch));
-            }
+            SpawnLaserSparks(target, pass, false);
         }
         if (impact.Age < 12 && (impact.Age & 3) == 0)
         {
@@ -135,11 +138,7 @@ public static partial class Ff7BattlePrimaryEffects
         }
         if (impact.Age < 6)
         {
-            for (int index = 0; index < 2; index++)
-            {
-                Ff7BattleBraverPoint smoke = new((short)(target.X + random() % 1600 - 800), (short)(-random() % 500), (short)(target.Z + random() % 1600 - 800));
-                pass.Allocate(new Ff7BattleTailLaserSmoke(smoke) { Owner = impact.Owner });
-            }
+            SpawnLaserSmoke(target, impact.Owner, pass, false);
         }
         if (impact.Age >= 19)
         {
@@ -153,10 +152,41 @@ public static partial class Ff7BattlePrimaryEffects
         return impact.Age == 29 ? null : impact with { Age = impact.Age + 1 };
     }
 
-    private static Ff7BattleTailLaserSecondarySprite TailLaserFlash(Ff7BattleBraverPoint target, int resource, Func<int> random)
+    private static void SpawnLaserFragment(Ff7BattleBraverPoint point, int owner, PrimaryPass pass, bool thunder)
+    {
+        Func<int> random = TailLaserContext(pass).NextCrt;
+        int angle = random() % 4096;
+        Ff7BattleBraverPoint velocity = new((short)(SilkCosine(angle) * 100 >> 12), (short)(-random() % 200 - 100), (short)(SilkSine(angle) * 100 >> 12));
+        pass.Allocate(new Ff7BattleTailLaserFragment(point, velocity, 4 + random() % 16) { Owner = owner, Thunder = thunder });
+    }
+
+    private static void SpawnLaserSparks(Ff7BattleBraverPoint target, PrimaryPass pass, bool thunder)
+    {
+        Func<int> random = TailLaserContext(pass).NextCrt;
+        for (int index = 0; index < 12; index++)
+        {
+            short pitch = (short)(-random() % 1024);
+            short yaw = (short)(index << 8);
+            Ff7BattleBraverPoint local = new((short)(SilkCosine(pitch) * 160 >> 12), (short)(SilkSine(pitch) * 160 >> 12), 0);
+            Ff7BattleBraverPoint velocity = Ff7BattleEffectMatrix.Transform(local, Ff7BattleEffectMatrix.RotateXyz(new(0, yaw, 0)));
+            pass.SecondaryCallbacks.Add(new Ff7BattleTailLaserSecondarySpark(target with { Y = 0 }, velocity, yaw, pitch) { Thunder = thunder });
+        }
+    }
+
+    private static void SpawnLaserSmoke(Ff7BattleBraverPoint target, int owner, PrimaryPass pass, bool thunder)
+    {
+        Func<int> random = TailLaserContext(pass).NextCrt;
+        for (int index = 0; index < 2; index++)
+        {
+            Ff7BattleBraverPoint smoke = new((short)(target.X + random() % 1600 - 800), (short)(-random() % 500), (short)(target.Z + random() % 1600 - 800));
+            pass.Allocate(new Ff7BattleTailLaserSmoke(smoke) { Owner = owner, Thunder = thunder });
+        }
+    }
+
+    private static Ff7BattleTailLaserSecondarySprite TailLaserFlash(Ff7BattleBraverPoint target, int resource, Func<int> random, bool thunder = false)
     {
         Ff7BattleBraverPoint flash = new((short)(target.X + random() % 1200 - 600), (short)(target.Y - random() % 500 - 200), (short)(target.Z + random() % 1200 - 600));
-        return new(resource + random() % 2, flash);
+        return new(resource + random() % 2, flash) { Thunder = thunder };
     }
 
     private static Ff7BattlePrimaryContext TailLaserContext(PrimaryPass pass) => pass.Context ?? throw new InvalidOperationException("FFVII Tail Laser requires its original actor owners.");

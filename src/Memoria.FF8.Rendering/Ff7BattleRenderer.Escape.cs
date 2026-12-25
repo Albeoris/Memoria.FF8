@@ -44,6 +44,23 @@ public sealed partial class Ff7BattleRenderer
         return false;
     }
 
+    private static PixelImage CaptureBattleSurface(ITriangleRenderer renderer, CameraView view)
+    {
+        PixelBounds viewport = ViewportLayout.Fit(320, 240, view.Width, view.Height);
+        PixelBounds area = viewport with { Height = Math.Max(1, viewport.Height * 168 / 240) };
+        if (renderer is not IFramebufferCaptureRenderer capture || !capture.TryCaptureArgb(view.Width, view.Height, area, 320, 168, out uint[] pixels))
+        {
+            throw new NotSupportedException("This FFVII effect requires a readable battle framebuffer.");
+        }
+        PixelImage image = new(320, 168);
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            uint pixel = pixels[i];
+            image.Pixels[i] = new((byte)(pixel >> 16), (byte)(pixel >> 8), (byte)pixel, 255);
+        }
+        return image;
+    }
+
     private void DrawEscape(ITriangleRenderer renderer, Ff7BattlePrimaryEscapeDraw draw, CameraView view)
     {
         const int columns = Ff7BattlePrimaryEscapeDraw.Columns;
@@ -51,18 +68,7 @@ public sealed partial class Ff7BattleRenderer
         PixelBounds viewport = ViewportLayout.Fit(320, 240, view.Width, view.Height);
         if (escapeCapture is null)
         {
-            PixelBounds area = viewport with { Height = Math.Max(1, viewport.Height * 168 / 240) };
-            if (renderer is not IFramebufferCaptureRenderer capture || !capture.TryCaptureArgb(view.Width, view.Height, area, 320, 168, out uint[] pixels))
-            {
-                throw new NotSupportedException("FFVII Escape requires a readable battle framebuffer.");
-            }
-            PixelImage image = new(320, 168);
-            for (int i = 0; i < pixels.Length; i++)
-            {
-                uint pixel = pixels[i];
-                image.Pixels[i] = new((byte)(pixel >> 16), (byte)(pixel >> 8), (byte)pixel, 255);
-            }
-            escapeCapture = image;
+            escapeCapture = CaptureBattleSurface(renderer, view);
             if (draw.Frame != 0)
             {
                 // A cold resume needs the live arena for the capture, then the hidden scene behind the tiles.

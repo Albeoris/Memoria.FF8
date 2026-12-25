@@ -10,6 +10,24 @@ public sealed partial class Ff7BattleRenderer
     private Ff7BattleBillboardRenderer? gunSpark;
     private Ff7BattleBillboardRenderer? gunDust;
 
+    private void DrawTimedBillboard(ITriangleRenderer renderer, Ff7BattleTimedBillboard draw, CameraView view)
+    {
+        switch (draw.Bank)
+        {
+            case Ff7BattleBillboardBank.DragonFang:
+                DrawDragonFangSprite(renderer, draw.Resource, draw.Position, draw.Frame, draw.Resource >= 23 ? 12288 : 8192, (short)draw.Roll, 255, view);
+                break;
+            case Ff7BattleBillboardBank.ColdBreath:
+                DrawColdBreathBlast(renderer, draw, view);
+                break;
+            case Ff7BattleBillboardBank.Fireball:
+                DrawBlastSprite(renderer, view, FireballSprite(draw.Resource, false), draw.Position, draw.Frame, draw.Resource == 11 ? 8192 : 12288, 255, 0, 1);
+                break;
+            default:
+                throw new InvalidDataException("Unknown FFVII secondary billboard bank.");
+        }
+    }
+
     private void DrawSecondaryEffects(ITriangleRenderer renderer, Ff7BattleSecondaryState state, CameraView view)
     {
         for (int index = 0; index < state.DrawOrder.Count; index++)
@@ -31,6 +49,9 @@ public sealed partial class Ff7BattleRenderer
                     break;
                 case Ff7BattleSecondaryDrawKind.TailLaser:
                     DrawTailLaserSprite(renderer, state.TailLaserDraws[draw.Index], view);
+                    break;
+                case Ff7BattleSecondaryDrawKind.Billboard:
+                    DrawTimedBillboard(renderer, state.Billboards[draw.Index], view);
                     break;
                 case Ff7BattleSecondaryDrawKind.WaveSpark:
                     DrawWaveSpark(renderer, state.WaveSparks[draw.Index], view);

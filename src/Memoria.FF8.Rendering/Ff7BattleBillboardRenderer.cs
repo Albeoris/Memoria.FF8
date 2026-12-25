@@ -20,6 +20,7 @@ internal sealed class Ff7BattleBillboardRenderer
         for (int frame = 0; frame < frames.Length; frame++)
         {
             Quad[] quads = new Quad[billboard[frame].Count];
+            int count = 0;
             for (int index = 0; index < quads.Length; index++)
             {
                 BattleBillboardQuad source = billboard[frame][index];
@@ -40,13 +41,17 @@ internal sealed class Ff7BattleBillboardRenderer
                     source = source with { U = checked((short)(source.U - u)), V = checked((short)(source.V - v)) };
                 }
                 int palette = paletteOverride ?? ((source.Clut >> 6) - BinaryPrimitives.ReadInt32LittleEndian(texture.Header.Span[0xE0..]));
-                if ((uint)palette >= texture.Palettes.Count || (uint)source.U >= texture.Width || (uint)source.V >= texture.Height || source.Width == 0 || source.Height == 0 || source.U + source.Width > texture.Width || source.V + source.Height > texture.Height)
+                if ((uint)palette >= texture.Palettes.Count || (uint)source.U >= texture.Width || (uint)source.V >= texture.Height || (source.Width == 0) != (source.Height == 0) || source.U + source.Width > texture.Width || source.V + source.Height > texture.Height)
                 {
                     throw new InvalidDataException("FFVII battle billboard quad references data outside its original page.");
                 }
-                quads[index] = new(source.X, source.Y, source.U, source.V, source.Width, source.Height, page, palette, (ushort)(source.Flags & 3), blend);
+                // Zero-size entries keep their frame in the sequence but cover no pixels.
+                if (source.Width != 0)
+                {
+                    quads[count++] = new(source.X, source.Y, source.U, source.V, source.Width, source.Height, page, palette, (ushort)(source.Flags & 3), blend);
+                }
             }
-            frames[frame] = quads;
+            frames[frame] = count == quads.Length ? quads : quads[..count];
         }
     }
 

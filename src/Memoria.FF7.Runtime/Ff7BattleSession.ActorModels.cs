@@ -300,6 +300,9 @@ public sealed partial class Ff7BattleSession
                     case 0x93:
                         ScheduleActionScreenFade();
                         break;
+                    case 0x94:
+                        ScheduleActorYawMotion(previous.Slot, instruction.Operands.Span);
+                        break;
                     case 0x90:
                         ApplyActorPaletteColor(previous.Slot, instruction.Operands.Span);
                         break;
@@ -363,11 +366,12 @@ public sealed partial class Ff7BattleSession
                             ReplaceActorModel(model with { FacingYaw = TurnTowardTarget(source, previous.Slot) });
                         }
                         break;
+                    case 0xD0 when previous.LinkedAction:
                     case 0xD1 when previous.LinkedAction:
                         if (state.Action is { } parent)
                         {
-                            ReadOnlySpan<byte> operands = instruction.Operands.Span;
-                            Ff7BattleMotion? approach = BeginApproach(parent, BinaryPrimitives.ReadInt16LittleEndian(operands), operands[4], actor: previous.Slot)?.Advance();
+                            Ff7BattleMotion? approach = BeginActorApproach(parent, instruction, previous.Slot);
+                            fixedActorMotionAdvanced.Add(previous.Slot);
                             model = ActorModelState(previous.Slot);
                             ReplaceActorModel(model with { Position = approach?.Position ?? model.Position, Motion = approach });
                         }
@@ -636,7 +640,7 @@ public sealed partial class Ff7BattleSession
             {
                 throw new InvalidDataException("FFVII saved actor fade is invalid.");
             }
-            if (model.Motion is { } motion && (!model.LinkedAction && !motion.WrapHorizontalPosition || motion.Remaining is < 0 or > 255 || motion.VerticalSteps is not null))
+            if (model.Motion is { } motion && (!model.LinkedAction && !motion.WrapHorizontalPosition || !motion.HasValidSteps()))
             {
                 throw new InvalidDataException("FFVII saved linked actor motion is invalid.");
             }

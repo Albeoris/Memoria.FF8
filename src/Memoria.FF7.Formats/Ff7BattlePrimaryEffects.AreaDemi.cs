@@ -50,7 +50,7 @@ public static partial class Ff7BattlePrimaryEffects
         ValidateTargets(targets);
         Ff7BattleBraverPoint position = Ff7BattleBraverPoint.At(center(targets) - new Vector3(0, 1000, 0));
         PrimaryPass pass = new(state, null);
-        pass.Allocate(new Ff7BattlePrimaryAreaDemiController(Ff7BattleAreaDemiPhase.Completion, targets, position) { Owner = owner });
+        pass.Allocate(new Ff7BattlePrimaryResourceRelease { Owner = owner, RestoreStageFrames = 4 });
         pass.Allocate(new Ff7BattlePrimaryAreaDemiController(Ff7BattleAreaDemiPhase.Strike, targets, position) { Owner = owner });
         return pass.Finish(state.Tick, preserveReceipts: true);
     }
@@ -69,12 +69,7 @@ public static partial class Ff7BattlePrimaryEffects
         switch (controller.Phase)
         {
             case Ff7BattleAreaDemiPhase.Completion:
-                if (pass.Slots.Count(slot => slot is not null) > 1)
-                {
-                    return controller;
-                }
-                pass.FadeTo(0, 4);
-                return null;
+                return ReleaseWhenIdle(controller, pass, 4);
             case Ff7BattleAreaDemiPhase.Strike:
                 switch (age)
                 {

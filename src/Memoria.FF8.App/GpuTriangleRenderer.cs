@@ -352,22 +352,13 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         int outputWidth = nativeSampling.HasValue ? NativeBattlePcFramebufferCaptureState.Size : destinationWidth;
         int outputHeight = nativeSampling.HasValue ? NativeBattlePcFramebufferCaptureState.Size : destinationHeight;
         PrepareCentreCapture(outputWidth, outputHeight);
-        if (!TryRenderCentreCapture(sourceWidth, sourceHeight, sourceBounds, destinationWidth, destinationHeight, nativeSampling, centreCaptureTarget!))
+        if (!TryRenderCentreCapture(sourceWidth, sourceHeight, sourceBounds, destinationWidth, destinationHeight, nativeSampling, centreCaptureTarget!, readback: true))
         {
             colors = [];
             return false;
         }
-        try
-        {
-            using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.Readback) ?? default;
-            colors = ReadCentreCapture(centreCaptureTarget!);
-            return true;
-        }
-        catch (InvalidOperationException)
-        {
-            colors = [];
-            return false;
-        }
+        colors = captureColors;
+        return true;
     }
 
     private Color[] ReadCentreCapture(RenderTarget2D captureTarget)
@@ -395,8 +386,9 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
     }
 
-    private bool TryRenderCentreCapture(int sourceWidth, int sourceHeight, PixelBounds sourceBounds, int destinationWidth, int destinationHeight, Vector4? nativeSampling, RenderTarget2D captureTarget)
+    private bool TryRenderCentreCapture(int sourceWidth, int sourceHeight, PixelBounds sourceBounds, int destinationWidth, int destinationHeight, Vector4? nativeSampling, RenderTarget2D captureTarget, bool readback = false)
     {
+        ObjectDisposedException.ThrowIf(captureTarget.IsDisposed, captureTarget);
         Flush(FlushReason.Capture);
         UnbindTerrain();
         int outputWidth = captureTarget.Width;
@@ -441,6 +433,12 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             device.Textures[0] = null;
             centreCaptureEffect.Parameters["CurrentTexture"].SetValue((Texture2D?)null);
             device.SetRenderTarget(null);
+            if (readback)
+            {
+                // Native readback can end the graphics command list. Restore the scene bindings only after it finishes.
+                using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.Readback) ?? default;
+                ReadCentreCapture(captureTarget);
+            }
         }
         catch (InvalidOperationException)
         {

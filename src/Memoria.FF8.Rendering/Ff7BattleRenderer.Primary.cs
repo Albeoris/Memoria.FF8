@@ -239,6 +239,84 @@ public sealed partial class Ff7BattleRenderer
                 case Ff7BattlePrimaryDragonForceDraw dragonForce:
                     DrawDragonForce(renderer, dragonForce, view);
                     break;
+                case Ff7BattlePrimaryMagicBreathDraw magicBreath:
+                    DrawMagicBreath(renderer, magicBreath, view);
+                    break;
+                case Ff7BattlePrimaryShadowFlareDraw shadowFlare:
+                    DrawShadowFlare(renderer, shadowFlare, view);
+                    break;
+                case Ff7BattlePrimaryDragonFangMeshDraw dragonFangMesh:
+                    DrawDragonFangMesh(renderer, dragonFangMesh, view);
+                    break;
+                case Ff7BattlePrimaryDragonFangSpriteDraw dragonFangSprite:
+                    DrawDragonFangSprite(renderer, dragonFangSprite, view);
+                    break;
+                case Ff7BattlePrimaryHomingDraw homing:
+                    DrawHoming(renderer, homing, view);
+                    break;
+                case Ff7BattlePrimaryQuestionMarksModelDraw questionMarksModel:
+                    DrawQuestionMarks(renderer, questionMarksModel, view);
+                    break;
+                case Ff7BattlePrimaryQuestionMarksSparkDraw questionMarksSpark:
+                    DrawQuestionMarks(renderer, questionMarksSpark, view);
+                    break;
+                case Ff7BattlePrimaryBetaDraw beta:
+                    DrawBeta(renderer, beta, view);
+                    break;
+                case Ff7BattlePrimaryPandoraModelDraw pandoraModel:
+                    DrawPandoraModel(renderer, pandoraModel, view);
+                    break;
+                case Ff7BattlePrimaryPandoraLinesDraw pandoraLines:
+                    DrawPandoraLines(renderer, pandoraLines, view);
+                    break;
+                case Ff7BattlePrimaryPandoraShatterDraw pandoraShatter:
+                    DrawPandoraShatter(renderer, pandoraShatter, view);
+                    break;
+                case Ff7BattlePrimaryFireballMeshDraw fireballMesh:
+                    DrawFireballMesh(renderer, fireballMesh, view);
+                    break;
+                case Ff7BattlePrimaryFireballSpriteDraw fireballSprite:
+                    DrawFireballSprite(renderer, fireballSprite, view);
+                    break;
+                case Ff7BattlePrimaryLightShellDraw lightShell:
+                    DrawLightShell(renderer, lightShell, view);
+                    break;
+                case Ff7BattlePrimaryGoblinPunchSpriteDraw goblinSprite:
+                    DrawGoblinPunch(renderer, goblinSprite, view);
+                    break;
+                case Ff7BattlePrimaryGoblinPunchLinesDraw goblinLines:
+                    DrawGoblinPunch(renderer, goblinLines, view);
+                    break;
+                case Ff7BattlePrimaryStigmaSpriteDraw stigmaSprite:
+                    DrawStigmaSprite(renderer, stigmaSprite, view);
+                    break;
+                case Ff7BattlePrimaryStigmaModelDraw stigmaModel:
+                    DrawStigmaModel(renderer, stigmaModel, view);
+                    break;
+                case Ff7BattlePrimaryFlyingSickleModelDraw flyingSickleModel:
+                    DrawFlyingSickle(renderer, flyingSickleModel, view);
+                    break;
+                case Ff7BattlePrimaryFlyingSickleSpriteDraw flyingSickleSprite:
+                    DrawFlyingSickle(renderer, flyingSickleSprite, view);
+                    break;
+                case Ff7BattlePrimarySelfDestructDraw selfDestruct:
+                    DrawSelfDestruct(renderer, selfDestruct, view);
+                    break;
+                case Ff7BattlePrimaryColdBreathDraw coldBreath:
+                    DrawColdBreath(renderer, coldBreath, view);
+                    break;
+                case Ff7BattlePrimaryPoisonBreathDraw poisonBreath:
+                    DrawPoisonBreath(renderer, poisonBreath, view);
+                    break;
+                case Ff7BattlePrimaryFascinationModelDraw fascinationModel:
+                    DrawFascination(renderer, fascinationModel, view);
+                    break;
+                case Ff7BattlePrimaryFascinationSpriteDraw fascinationSprite:
+                    DrawFascination(renderer, fascinationSprite, view);
+                    break;
+                case Ff7BattlePrimaryThunderModelDraw thunderModel:
+                    DrawThunderModel(renderer, thunderModel, view);
+                    break;
                 case Ff7BattleElectromagMeshDraw electromagMesh:
                     DrawElectromagMesh(renderer, electromagMesh, view);
                     break;

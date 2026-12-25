@@ -36,14 +36,19 @@ public sealed class Ff7BattleSharedEffectTests
         Ff7BattleRenderer renderer = new(archive, formation.LocationId, magic, Ff7BattleCureResources.Load(installation), grenadeTexture: Ff7BattleGrenadeResources.Load(installation), shadow: Ff7BattleShadowResources.Load(installation, formation.LocationId), effectInstallation: installation);
         SceneCameraPlacement camera = new(new(150, -1100, -6500), new(0, -620, 0));
         Ff7BattleRng random = new(new byte[3988], new(new byte[8]));
+        Ff7BattleRngState seed = random.Capture();
         Ff7BattleQuakeEmissionTables emissions = Ff7PcExecutableData.LoadBattleQuakeEmissions(installation);
         Ff7BattleIce3Tables ice = Ff7PcExecutableData.LoadBattleIce3Tables(installation);
+        Ff7BattleBetaField betaField = Ff7PcExecutableData.LoadBattleBeta(installation);
+        Ff7BattleShadowFlareTables shadowFlare = Ff7PcExecutableData.LoadBattleShadowFlareTables(installation);
         Vector3 target = new(0, -450, 0);
         Ff7BattlePrimaryContext context = new((_, _, _) => target, _ => default, _ => 350, random.NextCrt, _ => 4, (actor, _) => actor == 0 ? new(-1000, -500, 300) : target, (_, _) => 0, ActorModel: _ => new())
         {
             ModelMask = 0x11,
             QuakeEmissionTables = () => emissions,
             Ice3Tables = () => ice,
+            BetaField = () => betaField,
+            ShadowFlareTables = () => shadowFlare,
             TargetMaskCenter = _ => default,
             BaseCollisionRadius = _ => 350,
             ActorScale = _ => 4096,
@@ -282,7 +287,7 @@ public sealed class Ff7BattleSharedEffectTests
             for (int model = 0; model < 8; model++)
             {
                 int resource = model;
-                Verify(meteor, $"Comet mesh {resource} multiple {multiple}", draw => draw is Ff7BattlePrimaryCometMeshDraw mesh && mesh.Resource == resource, sky);
+                Verify(meteor, $"Comet mesh {resource} multiple {multiple}", draw => draw is Ff7BattlePrimaryCometMeshDraw mesh && mesh.Resource == resource, resource < 4 ? sky : new(new(150, -2200, -3600), new(0, -500, 0)));
             }
             Verify(meteor, $"Comet sparks multiple {multiple}", draw => draw is Ff7BattlePrimaryCometSparkDraw, sky);
             Verify(meteor, $"Comet explosion multiple {multiple}", draw => draw is Ff7BattlePrimaryCometExplosionDraw, sky);
@@ -310,6 +315,137 @@ public sealed class Ff7BattleSharedEffectTests
         {
             Verify(dragonForce, $"Dragon Force {part}", draw => draw is Ff7BattlePrimaryDragonForceDraw packet && packet.Part == part);
         }
+        Verify(Ff7BattlePrimaryEffects.ScheduleMagicBreath(new(), 0, 0x10), "Magic Breath", draw => draw is Ff7BattlePrimaryMagicBreathDraw);
+        Ff7BattlePrimaryState shadow = Ff7BattlePrimaryEffects.ScheduleShadowFlare(new(), 0x10);
+        foreach (Ff7BattleShadowFlarePart part in Enum.GetValues<Ff7BattleShadowFlarePart>())
+        {
+            Verify(shadow, $"Shadow Flare {part}", draw => draw is Ff7BattlePrimaryShadowFlareDraw packet && packet.Part == part);
+        }
+        foreach (bool laser in new[] { true, false })
+        {
+            Ff7BattlePrimaryState homing = Ff7BattlePrimaryEffects.ScheduleHoming(new(), 0, 0x10, laser);
+            foreach (Ff7BattleHomingPart part in Enum.GetValues<Ff7BattleHomingPart>())
+            {
+                if (!laser || part != Ff7BattleHomingPart.Missile)
+                {
+                    Verify(homing, $"{(laser ? "Laser" : "Matra Magic")} {part}", draw => draw is Ff7BattlePrimaryHomingDraw packet && packet.Part == part);
+                }
+            }
+        }
+        for (int resource = 0; resource <= 20; resource++)
+        {
+            int layer = resource;
+            Verify(Ff7BattlePrimaryEffects.ScheduleDragonFang(new(), 0x10), $"Dragon Fang resource {layer}", draw => draw switch
+            {
+                Ff7BattlePrimaryDragonFangMeshDraw model => model.Model == layer,
+                Ff7BattlePrimaryDragonFangSpriteDraw sprite => sprite.Sprite == layer,
+                _ => false
+            }, new(new(150, -3600, -8500), new(0, -1300, 0)));
+        }
+        for (int resource = 21; resource <= 24; resource++)
+        {
+            VerifySecondary(new Ff7BattleTimedBillboard(Ff7BattleBillboardBank.DragonFang, new(0, -450, 0), resource, resource >= 23 ? 672 : 0), $"Dragon Fang arc {resource}");
+        }
+        VerifySecondary(new Ff7BattleWaveSpark(new(0, -450, 0), Napalm: true), "Napalm spark");
+        Ff7BattlePrimaryState questions = Ff7BattlePrimaryEffects.ScheduleQuestionMarks(new(), 0x10);
+        Verify(questions, "???? model", draw => draw is Ff7BattlePrimaryQuestionMarksModelDraw);
+        Verify(questions, "???? spark", draw => draw is Ff7BattlePrimaryQuestionMarksSparkDraw);
+        Ff7BattlePrimaryState beta = Ff7BattlePrimaryEffects.ScheduleBeta(new(), 0x10);
+        foreach (Ff7BattleBetaPart part in Enum.GetValues<Ff7BattleBetaPart>())
+        {
+            Verify(beta, $"Beta {part}", draw => draw is Ff7BattlePrimaryBetaDraw packet && packet.Part == part, new(new(150, -3600, -8500), new(0, -1350, 0)));
+        }
+        Ff7BattlePrimaryState pandora = Ff7BattlePrimaryEffects.SchedulePandora(new(), 0x10);
+        for (int index = 0; index < 6; index++)
+        {
+            int model = index;
+            Verify(pandora, $"Pandora's Box model {model}", draw => draw is Ff7BattlePrimaryPandoraModelDraw packet && packet.Model == model);
+        }
+        Verify(pandora, "Pandora's Box stars", draw => draw is Ff7BattlePrimaryPandoraLinesDraw);
+        Verify(pandora, "Pandora's Box shatter", draw => draw is Ff7BattlePrimaryPandoraShatterDraw { Frame: > 0 });
+        Ff7BattlePrimaryState fireball = Ff7BattlePrimaryEffects.ScheduleFireball(new(), 0, 0x10);
+        Verify(fireball, "Fireball shell", draw => draw is Ff7BattlePrimaryFireballMeshDraw);
+        Verify(fireball, "Fireball light", draw => draw is Ff7BattlePrimaryFireballSpriteDraw { Resource: 8 });
+        Verify(fireball, "Fireball debris", draw => draw is Ff7BattlePrimaryFireballSpriteDraw { Resource: 12, Brightness: 255 });
+        Verify(fireball, "Fireball fading debris", draw => draw is Ff7BattlePrimaryFireballSpriteDraw { Resource: 12, Brightness: < 255 });
+        for (int resource = 9; resource <= 11; resource++)
+        {
+            VerifySecondary(new Ff7BattleTimedBillboard(Ff7BattleBillboardBank.Fireball, new(0, -450, 0), resource), $"Fireball sprite {resource}");
+        }
+        Ff7BattlePrimaryState lightShell = Ff7BattlePrimaryEffects.ScheduleLightShell(new(), 0, 0x10);
+        for (int index = 0; index <= 17; index++)
+        {
+            if (index != 14)
+            {
+                int resource = index;
+                Verify(lightShell, $"Light Shell {resource}", draw => draw is Ff7BattlePrimaryLightShellDraw packet && packet.Resource == resource, resource == 12 ? new(new(0, 20, -2200), new(0, 200, 0)) : camera);
+            }
+        }
+        Ff7BattlePrimaryState punch = Ff7BattlePrimaryEffects.ScheduleGoblinPunch(new(), 0x10);
+        Verify(punch, "Goblin Punch flight", draw => draw is Ff7BattlePrimaryGoblinPunchSpriteDraw { Blast: false });
+        Verify(punch, "Goblin Punch blast", draw => draw is Ff7BattlePrimaryGoblinPunchSpriteDraw { Blast: true });
+        Verify(punch, "Goblin Punch lines", draw => draw is Ff7BattlePrimaryGoblinPunchLinesDraw);
+        Ff7BattlePrimaryState sickle = Ff7BattlePrimaryEffects.ScheduleFlyingSickle(new(), 0, 0x10);
+        Verify(sickle, "Flying Sickle launch", draw => draw is Ff7BattlePrimaryFlyingSickleSpriteDraw { Launch: true }, new(new(-1400, -600, -2800), new(-1400, -640, 300)));
+        Verify(sickle, "Flying Sickle hit", draw => draw is Ff7BattlePrimaryFlyingSickleSpriteDraw { Launch: false });
+        Verify(sickle, "Flying Sickle flight", draw => draw is Ff7BattlePrimaryFlyingSickleModelDraw);
+        Ff7BattlePrimaryState stigma = Ff7BattlePrimaryEffects.ScheduleStigma(new(), 4, 1, context with { JointPoint = (_, _) => new(2000, -500, -3500) });
+        foreach (Ff7BattleStigmaPart part in Enum.GetValues<Ff7BattleStigmaPart>())
+        {
+            if (part != Ff7BattleStigmaPart.Emitter)
+            {
+                SceneCameraPlacement eye = part is Ff7BattleStigmaPart.Beam or Ff7BattleStigmaPart.Rays
+                    ? new(new(8000, -1000, 1000), new(0, -500, 1000))
+                    : new(new(4000, -2000, 12000), new(0, -1000, -1000));
+                Verify(stigma, $"Stigma {part}", draw => draw is Ff7BattlePrimaryStigmaModelDraw mesh && mesh.Part == part || draw is Ff7BattlePrimaryStigmaSpriteDraw sprite && sprite.Part == part, eye);
+            }
+        }
+        Verify(Ff7BattlePrimaryEffects.ScheduleSelfDestruct(new(), 0, 0x10), "Self-destruct", draw => draw is Ff7BattlePrimarySelfDestructDraw);
+        Ff7BattlePrimaryState cold = Ff7BattlePrimaryEffects.ScheduleColdBreath(new(), 0, 0x10);
+        foreach (int resource in new[] { 0, 1, 2, 4 })
+        {
+            Verify(cold, $"Cold Breath {resource}", draw => draw is Ff7BattlePrimaryColdBreathDraw packet && packet.Resource == resource);
+        }
+        VerifySecondary(new Ff7BattleTimedBillboard(Ff7BattleBillboardBank.ColdBreath, new(0, -450, 0), 3), "Cold Breath blast");
+        foreach (byte selector in new byte[] { 0x09, 0x3C, 0x7A })
+        {
+            Ff7BattlePrimaryState poison = Ff7BattlePrimaryEffects.SchedulePoisonBreath(new(), 0, 0x10, selector);
+            for (int index = 0; index <= 2; index++)
+            {
+                int resource = index;
+                Verify(poison, $"Poison Breath {selector:X2} sprite {index}", draw => draw is Ff7BattlePrimaryPoisonBreathDraw sprite && sprite.Sprite == resource);
+            }
+        }
+        Verify(Ff7BattlePrimaryEffects.ScheduleFlameThrower(new(), 0, 0x10, blue: true), "Blue Flame", draw => draw is Ff7BattlePrimaryFlameThrowerDraw { Blue: true });
+        foreach (byte selector in new byte[] { 0x47, 0x61, 0x8B })
+        {
+            Ff7BattlePrimaryState twin = Ff7BattlePrimaryEffects.ScheduleTwinFlame(new(), 0, 0x10, selector, new(-1000, -500, 300), target);
+            Verify(twin, $"Twin flame {selector:X2}", draw => draw is Ff7BattlePrimaryFlameThrowerDraw { Blue: false });
+            if (selector == 0x61)
+            {
+                Verify(twin, "Twin blue flame", draw => draw is Ff7BattlePrimaryFlameThrowerDraw { Blue: true });
+            }
+        }
+        Ff7BattlePrimaryState fascination = Ff7BattlePrimaryEffects.ScheduleFascination(new(), 0, 0x10);
+        for (int index = 0; index <= 12; index++)
+        {
+            int resource = index;
+            Verify(fascination, $"Fascination {resource}", draw => draw is Ff7BattlePrimaryFascinationModelDraw mesh && mesh.Model == resource || draw is Ff7BattlePrimaryFascinationSpriteDraw sprite && sprite.Sprite == resource);
+        }
+        Ff7BattlePrimaryState thunder = Ff7BattlePrimaryEffects.ScheduleThunder(new(), 0, 0x10);
+        foreach (int resource in new[] { 0, 1, 2 })
+        {
+            Verify(thunder, $"Thunder model {resource}", draw => draw is Ff7BattlePrimaryThunderModelDraw mesh && mesh.Resource == resource);
+        }
+        foreach (int resource in new[] { 4, 12 })
+        {
+            Verify(thunder, $"Thunder sprite {resource}", draw => draw is Ff7BattleTailLaserSpriteDraw { Sprite.Thunder: true } sprite && sprite.Sprite.Resource == resource);
+        }
+        for (int resource = 5; resource <= 8; resource++)
+        {
+            VerifySecondary(new Ff7BattleTailLaserSecondarySprite(resource, new(0, -450, 0)) { Thunder = true }, $"Thunder blast {resource}");
+        }
+        VerifySecondary(new Ff7BattleTailLaserSecondarySpark(new(0, -450, 0), new(10, -5, 0), 0, 0) { Thunder = true }, "Thunder spark");
         VerifyReviveFade();
         Verify(Ff7BattlePrimaryEffects.ScheduleTranquilizer(new(), 0x10), "Tranquilizer", draw => draw is Ff7BattlePrimaryTranquilizerDraw);
         Verify(Ff7BattlePrimaryEffects.ScheduleCure(new(), 0x10, Ff7BattleCureKind.Howling), "Howling", draw => draw is Ff7BattlePrimaryCureDraw);
@@ -361,6 +497,30 @@ public sealed class Ff7BattleSharedEffectTests
 
         Assert.Empty(missingLayers);
 
+        void VerifySecondary(Ff7BattleSecondaryCallback callback, string layer)
+        {
+            Ff7BattleSecondaryState secondary = Ff7BattleSecondaryEffects.ScheduleCallbacks(new(), [callback]);
+            bool visible = false;
+            for (int age = 0; age < 40 && !secondary.IsIdle; age++)
+            {
+                secondary = Ff7BattleSecondaryEffects.Advance(secondary, (_, _, _) => target, _ => default, random.NextCrt);
+                if (!visible && secondary.DrawOrder.Count > 0)
+                {
+                    renderer.Render(gpu, 320, 240, new(camera, []) { SecondaryEffects = secondary });
+                    visible = !baseline.SequenceEqual(GpuTestDevice.Read(gpu.Target));
+                }
+            }
+            if (!visible)
+            {
+                missingLayers.Add(layer);
+            }
+            Assert.True(secondary.IsIdle);
+            secondary = Ff7BattleSecondaryEffects.Advance(secondary, (_, _, _) => target, _ => default, random.NextCrt);
+            Assert.Empty(secondary.DrawOrder);
+            renderer.Render(gpu, 320, 240, new(camera, []) { SecondaryEffects = secondary });
+            Assert.True(baseline.SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+        }
+
         void VerifyReviveFade()
         {
             Ff7BattlePrimaryState primary = Ff7BattlePrimaryEffects.ScheduleReviveMagic(new(), 0, 0x10, false);
@@ -387,6 +547,7 @@ public sealed class Ff7BattleSharedEffectTests
         void Verify(Ff7BattlePrimaryState state, string layer, Func<Ff7BattlePrimaryDraw, bool> matches, SceneCameraPlacement? viewpoint = null, bool transparent = false, Ff7BattleRenderer? arena = null, Ff7BattleStageFadeState? finalFade = null)
         {
             Ff7BattleRenderer active = arena ?? renderer;
+            random.Restore(seed);
             SceneCameraPlacement eye = viewpoint ?? camera;
             var background = baseline;
             if (viewpoint is not null || arena is not null)
@@ -394,17 +555,25 @@ public sealed class Ff7BattleSharedEffectTests
                 active.Render(gpu, 320, 240, new(eye, []));
                 background = GpuTestDevice.Read(gpu.Target);
             }
+            bool emitted = false;
             bool observed = false;
-            for (int tick = 0; tick < 160 && state.HasCallbacks; tick++)
+            var hidden = Array.Empty<Microsoft.Xna.Framework.Color>();
+            for (int tick = 0; tick < 260 && state.HasCallbacks; tick++)
             {
                 state = Ff7BattlePrimaryEffects.Advance(state, context);
                 if (observed && !transparent || !state.Draws.Any(matches))
                 {
                     continue;
                 }
-                Ff7BattlePrimaryState isolated = new() { Draws = state.Draws.Where(matches).ToArray() };
+                Ff7BattlePrimaryState isolated = new() { Draws = state.Draws.Where(matches).ToArray(), HideScene = state.HideScene };
+                emitted = true;
+                if (state.HideScene && hidden.Length == 0)
+                {
+                    active.Render(gpu, 320, 240, new(eye, []) { PrimaryEffects = new() { HideScene = true } });
+                    hidden = GpuTestDevice.Read(gpu.Target);
+                }
                 active.Render(gpu, 320, 240, new(eye, []) { PrimaryEffects = isolated });
-                int changed = background.Zip(GpuTestDevice.Read(gpu.Target)).Count(pair => pair.First.PackedValue != pair.Second.PackedValue);
+                int changed = (state.HideScene ? hidden : background).Zip(GpuTestDevice.Read(gpu.Target)).Count(pair => pair.First.PackedValue != pair.Second.PackedValue);
                 if (transparent)
                 {
                     Assert.Equal(0, changed);
@@ -413,7 +582,7 @@ public sealed class Ff7BattleSharedEffectTests
             }
             if (!observed)
             {
-                missingLayers.Add(layer);
+                missingLayers.Add(emitted ? layer : $"{layer} (no draws)");
             }
             Assert.False(state.HasCallbacks);
             state = Ff7BattlePrimaryEffects.Advance(state, context);

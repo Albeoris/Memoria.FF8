@@ -22,6 +22,16 @@ public sealed record Ff7BattleMotion(Ff7BattlePosition Position, Ff7BattlePositi
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public byte Delay { get; init; }
 
+    internal Ff7BattleMotion CopyForSnapshot()
+    {
+        return VerticalSteps is null ? this : this with { VerticalSteps = (short[])VerticalSteps.Clone() };
+    }
+
+    internal bool HasValidSteps()
+    {
+        return Remaining is >= 0 and <= 255 && (VerticalSteps is null || VerticalSteps.Length is 5 or 8 && Remaining <= VerticalSteps.Length);
+    }
+
     public Ff7BattleMotion Advance()
     {
         if (Delay != 0)
@@ -281,11 +291,32 @@ public sealed partial class Ff7BattleSession
         return animations!.Placement.Party(Layout, partyActorCount, slot, index, backRow);
     }
 
+    private Ff7BattleMotion? BeginActorApproach(Ff7BattleActionState action, BattleActionInstruction instruction, int? actor = null)
+    {
+        ReadOnlySpan<byte> operands = instruction.Operands.Span;
+        if (instruction.Opcode == 0xD0)
+        {
+            short[] vertical = animations!.JumpDeltas(operands[2]);
+            return BeginApproach(action, BinaryPrimitives.ReadInt16LittleEndian(operands), vertical.Length, vertical, actor)?.Advance();
+        }
+        byte delay = instruction.Opcode == 0x99 ? operands[0] : (byte)0;
+        ReadOnlySpan<byte> approach = operands[^5..];
+        return BeginApproach(action, BinaryPrimitives.ReadInt16LittleEndian(approach), approach[4], actor: actor, delay: delay)?.Advance();
+    }
+
     private Ff7BattleMotion? BeginApproach(Ff7BattleActionState action, int standoff, int steps, short[]? verticalSteps = null, int? actor = null, byte delay = 0, bool doubleCenter = false)
     {
         Ff7BattleQueuedCommand command = action.Command;
-        Ff7BattleActorState[] targets = state.Actors.Where(target => (command.TargetMask & 1 << target.Actor.Slot) != 0).ToArray();
-        if (targets.Length == 0 || steps == 0)
+        Span<int> targets = stackalloc int[Ff7NativeAtb.SlotCount];
+        int targetCount = 0;
+        foreach (Ff7BattleActorState recipient in state.Actors)
+        {
+            if ((command.TargetMask & 1 << recipient.Actor.Slot) != 0)
+            {
+                targets[targetCount++] = recipient.Actor.Slot;
+            }
+        }
+        if (targetCount == 0 || steps == 0)
         {
             return actor is null ? action.Motion : ActorModelState(actor.Value).Motion;
         }
@@ -295,8 +326,8 @@ public sealed partial class Ff7BattleSession
         {
             origin = motion.Position;
         }
-        bool multiple = targets.Length > 1 || state.ModelPrimaryTarget == 15;
-        int target = targets[0].Actor.Slot;
+        bool multiple = targetCount > 1 || state.ModelPrimaryTarget == 15;
+        int target = targets[0];
         Ff7BattleCameraPoint center = TargetRootCenter(command.TargetMask);
         if (doubleCenter)
         {
@@ -312,15 +343,14 @@ public sealed partial class Ff7BattleSession
             short radii = 0;
             short scales = 0;
             int yawSum = 0;
-            foreach (Ff7BattleActorState recipient in targets)
+            foreach (int slot in targets[..targetCount])
             {
-                int slot = recipient.Actor.Slot;
                 yawSum += HomePlacement(slot).Yaw;
                 radii = unchecked((short)(radii + animations.CollisionRadius(ActorModel(slot))));
                 scales = unchecked((short)(scales + GetActorScale(slot)));
             }
-            angle = yawSum / targets.Length;
-            distance += radii / targets.Length * (scales / targets.Length) >> 12;
+            angle = yawSum / targetCount;
+            distance += radii / targetCount * (scales / targetCount) >> 12;
         }
         else
         {

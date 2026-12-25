@@ -1246,6 +1246,10 @@ public sealed partial class Ff7BattleSession
         {
             throw new InvalidDataException("FFVII battle snapshot has an invalid presentation or action cursor.");
         }
+        if (snapshot.Action?.Motion is { } motion && !motion.HasValidSteps())
+        {
+            throw new InvalidDataException("FFVII action motion has invalid remaining steps.");
+        }
         if (snapshot.Action is { ResourceProjectilePending: true } projectile && (!projectile.Applied || projectile.Command.CommandId is not ((byte)Ff7BattleCommand.Coin or (byte)Ff7BattleCommand.Throw) || projectile.Command.CommandId == (byte)Ff7BattleCommand.Throw && projectile.Command.Argument is < 128 or >= 256))
         {
             throw new InvalidDataException("A saved FFVII resource projectile launch requires an applied Coin or Throw action.");
@@ -1313,7 +1317,7 @@ public sealed partial class Ff7BattleSession
             PendingMonsterCards = source.PendingMonsterCards?.ToArray(),
             GuestSlots = source.GuestSlots is null ? null : (Ff7BattleGuestSlotState[])source.GuestSlots.Clone(),
             GuestOriginStatuses = source.GuestOriginStatuses is null ? null : source.GuestOriginStatuses.Select(value => value with { Timers = value.Timers is null ? null : (short[])value.Timers.Clone() }).ToArray(),
-            Action = CopyActionPrimaryEffects(CopyActionReactions(source.Action is { Motion: { VerticalSteps: { } steps } motion } action ? action with { Motion = motion with { VerticalSteps = (short[])steps.Clone() } } : source.Action)),
+            Action = CopyActionPrimaryEffects(CopyActionReactions(source.Action is { Motion: { VerticalSteps: not null } motion } action ? action with { Motion = motion.CopyForSnapshot() } : source.Action)),
             Queue = queue with
             {
                 Slots = queue.Slots.Select(entry => entry is null ? null : entry with { Command = entry.Command with { Message = entry.Command.Message?.ToArray() } }).ToArray(),
@@ -1322,7 +1326,7 @@ public sealed partial class Ff7BattleSession
                 WriteSequences = (byte[])queue.WriteSequences.Clone()
             },
             Camera = source.Camera is null ? null : CopyCamera(source.Camera),
-            ActorModels = source.ActorModels.Select(model => model with { Joints = model.Joints?.ToArray() }).ToArray(),
+            ActorModels = source.ActorModels.Select(model => model with { Joints = model.Joints?.ToArray(), Motion = model.Motion?.CopyForSnapshot() }).ToArray(),
             ActorMotion = source.ActorMotion is null ? null : CopyActorMotion(source.ActorMotion),
             Messages = source.Messages is null ? null : source.Messages with { Pending = (Ff7BattleMessageEntry[])source.Messages.Pending.Clone() },
             Hitmarks = source.Hitmarks.ToArray(),

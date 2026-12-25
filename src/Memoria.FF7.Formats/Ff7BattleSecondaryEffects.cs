@@ -30,6 +30,7 @@ namespace Memoria.FF7.Formats;
 [JsonDerivedType(typeof(Ff7BattleTailLaserSecondarySprite), "TailLaserSprite")]
 [JsonDerivedType(typeof(Ff7BattleTailLaserSecondarySpark), "TailLaserSpark")]
 [JsonDerivedType(typeof(Ff7BattleReviveFade), "ReviveFade")]
+[JsonDerivedType(typeof(Ff7BattleTimedBillboard), "TimedBillboard")]
 [JsonDerivedType(typeof(Ff7BattleTrailEmitter), "TrailEmitter")]
 [JsonDerivedType(typeof(Ff7BattleTrailSegment), "TrailSegment")]
 public abstract record Ff7BattleSecondaryCallback
@@ -69,7 +70,8 @@ public enum Ff7BattleSecondaryDrawKind
     Electromag,
     Trail,
     SummonSpark,
-    Revive
+    Revive,
+    Billboard
 }
 public sealed record Ff7BattleSecondaryDraw(Ff7BattleSecondaryDrawKind Kind, int Index);
 
@@ -93,6 +95,7 @@ public sealed record Ff7BattleSecondaryState
     public IReadOnlyList<Ff7BattleElectromagSpriteDraw> ElectromagSprites { get; init; } = [];
     public IReadOnlyList<Ff7BattleTrailDraw> Trails { get; init; } = [];
     public IReadOnlyList<Ff7BattlePrimaryReviveModelDraw> ReviveModels { get; init; } = [];
+    public IReadOnlyList<Ff7BattleTimedBillboard> Billboards { get; init; } = [];
     public IReadOnlyList<Ff7BattleSecondaryDraw> DrawOrder { get; init; } = [];
     [JsonIgnore]
     public bool HasCallbacks
@@ -252,6 +255,7 @@ public static partial class Ff7BattleSecondaryEffects
         Ff7BattleOutputBuffer<Ff7BattleElectromagSpriteDraw> electromagSprites = default;
         Ff7BattleOutputBuffer<Ff7BattleTrailDraw> trails = default;
         Ff7BattleOutputBuffer<Ff7BattlePrimaryReviveModelDraw> reviveModels = default;
+        Ff7BattleOutputBuffer<Ff7BattleTimedBillboard> billboards = default;
         Ff7BattleOutputBuffer<Ff7BattleSummonSpark> summonSparks = default;
         for (int cursor = 0; cursor < Capacity; cursor++)
         {
@@ -327,6 +331,15 @@ public static partial class Ff7BattleSecondaryEffects
                     break;
                 case Ff7BattleTailLaserSecondary tailLaser:
                     slots[cursor] = ExecuteTailLaser(tailLaser, EmitTailLaser);
+                    break;
+                case Ff7BattleTimedBillboard billboard:
+                    if (!billboard.IsValid)
+                    {
+                        throw new InvalidDataException("Invalid FFVII secondary billboard sequence.");
+                    }
+                    drawOrder.Add(new(Ff7BattleSecondaryDrawKind.Billboard, billboards.Count));
+                    billboards.Add(billboard);
+                    slots[cursor] = billboard.Age + 1 == billboard.Duration ? null : billboard with { Age = billboard.Age + 1 };
                     break;
                 case Ff7BattleWaveSpark waveSpark:
                     slots[cursor] = ExecuteWaveSpark(waveSpark, EmitWaveSpark);
@@ -508,7 +521,7 @@ public static partial class Ff7BattleSecondaryEffects
 
             void Allocate(Ff7BattleSecondaryCallback callback) => Insert(slots, cursor, callback);
         }
-        return state with { Slots = slots, Muzzles = muzzles.Values, Casings = casings.Values, Sparks = sparks.Values, Dust = dust.Values, Hitmarks = hitmarks.Values, SoundIds = sounds.Values, ActorWrites = actorWrites.Values, ScreenPulses = screenPulses.Values, ScreenFadeOpacity = screenFadeOpacity, LimitPreparations = limitPreparations.Values, WaveSparks = waveSparks.Values, TailLaserDraws = tailLaserDraws.Values, ElectromagSprites = electromagSprites.Values, Trails = trails.Values, SummonSparks = summonSparks.Values, ReviveModels = reviveModels.Values, DrawOrder = drawOrder.Values };
+        return state with { Slots = slots, Muzzles = muzzles.Values, Casings = casings.Values, Sparks = sparks.Values, Dust = dust.Values, Hitmarks = hitmarks.Values, SoundIds = sounds.Values, ActorWrites = actorWrites.Values, ScreenPulses = screenPulses.Values, ScreenFadeOpacity = screenFadeOpacity, LimitPreparations = limitPreparations.Values, WaveSparks = waveSparks.Values, TailLaserDraws = tailLaserDraws.Values, ElectromagSprites = electromagSprites.Values, Trails = trails.Values, SummonSparks = summonSparks.Values, ReviveModels = reviveModels.Values, Billboards = billboards.Values, DrawOrder = drawOrder.Values };
 
         void EmitWhitePulse() => EmitScreenPulse(new(250, 250, 250));
 

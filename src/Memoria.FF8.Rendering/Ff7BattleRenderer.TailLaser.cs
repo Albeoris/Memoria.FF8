@@ -8,7 +8,7 @@ public sealed partial class Ff7BattleRenderer
 {
     private const string TailLaserPath = "ff7/data/battle/special/tele/";
     private readonly Ff7BattleEffectModel?[] tailLaserModels = new Ff7BattleEffectModel?[3];
-    private readonly Dictionary<(int Resource, bool Additive), Ff7BattleBillboardRenderer> tailLaserSprites = [];
+    private readonly Dictionary<(int Resource, bool Additive, bool Thunder), Ff7BattleBillboardRenderer> tailLaserSprites = [];
 
     private void DrawTailLaserMesh(ITriangleRenderer renderer, Ff7BattleTailLaserMeshDraw draw, CameraView view)
     {
@@ -31,10 +31,10 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawTailLaserSprite(ITriangleRenderer renderer, Ff7BattleTailLaserSprite draw, CameraView view)
     {
-        (int Resource, bool Additive) key = (draw.Resource, draw.Additive);
+        (int Resource, bool Additive, bool Thunder) key = (draw.Resource, draw.Additive, draw.Thunder);
         if (!tailLaserSprites.TryGetValue(key, out Ff7BattleBillboardRenderer? sprite))
         {
-            sprite = ReadTailLaserSprite(draw.Resource, draw.Additive);
+            sprite = ReadTailLaserSprite(draw.Resource, draw.Additive, draw.Thunder);
             tailLaserSprites.Add(key, sprite);
         }
         float scale = draw.Scale / 4096f;
@@ -59,7 +59,7 @@ public sealed partial class Ff7BattleRenderer
         });
     }
 
-    private Ff7BattleBillboardRenderer ReadTailLaserSprite(int resource, bool additive)
+    private Ff7BattleBillboardRenderer ReadTailLaserSprite(int resource, bool additive, bool thunder)
     {
         (string name, int frames, string? texture) = resource switch
         {
@@ -75,6 +75,16 @@ public sealed partial class Ff7BattleRenderer
             _ => throw new InvalidDataException("FFVII Tail Laser has an invalid original sprite descriptor.")
         };
         TriangleBlend blend = additive ? TriangleBlend.Add : TriangleBlend.Replace;
+        if (thunder)
+        {
+            string page = resource switch
+            {
+                4 or 5 or 6 or 11 => ThunderDirectory + "thunde02.tex",
+                7 or 8 or 12 => "thunde03.tex",
+                _ => throw new InvalidDataException("FFVII Thunder has an invalid sprite resource.")
+            };
+            return LoadBillboard(ThunderDirectory + name, [page], frames, _ => 0, blend);
+        }
         if (texture is not null)
         {
             return LoadBillboard(TailLaserPath + name, [texture], frames, _ => 0, blend);

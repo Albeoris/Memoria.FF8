@@ -10,6 +10,11 @@ internal static class NativeFlameThrowerTests
     {
         CheckStream(0x10, 1259, 40, 0x1FB40A99);
         CheckStream(0x30, 2395, 30, 0x1AA0BE31);
+        CheckStream(0x10, 1259, 40, 0x1FB40A99, blue: true);
+        CheckStream(0x10, 1259, 40, 0x1FB40A99, blue: true, sourceSelector: 9);
+        CheckTwinStream(0x61);
+        CheckTwinStream(0x8B);
+        CheckTwinStream(0x47);
         CheckDrain();
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(root))
@@ -18,7 +23,14 @@ internal static class NativeFlameThrowerTests
             return;
         }
         NativeSharedEffectTests.CheckInstalled(8, null, 478, 30, StreamAge, CheckInstalledStream, finish: CheckDamage);
-        NativeSceneEffectTests.CheckInstalled(Ff7Installation.Discover(root), 0x8A, 478, 30, StreamAge, [(740, 0x2C1), (740, 0x2C2), (844, 0x321), (982, 0x3CA)], [478, 506]);
+        Ff7Installation installation = Ff7Installation.Discover(root);
+        NativeSceneEffectTests.CheckInstalled(installation, 0x8A, 478, 30, StreamAge, [(740, 0x2C1), (740, 0x2C2), (844, 0x321), (982, 0x3CA)], [478, 506]);
+        NativeSceneEffectTests.CheckInstalled(installation, 0x60, 506, 30, StreamAge, [(652, 0x274), (671, 0x399), (701, 0x26B), (804, 0x300), (844, 0x322)], [478, 506]);
+        NativeSceneEffectTests.CheckInstalled(installation, 0x83, 506, 30, StreamAge, [(740, 0x2C8), (740, 0x2C9)], [478, 506], sourceSlot: 5);
+        NativeSceneEffectTests.CheckInstalled(installation, 0x61, 0, 30, StreamAge, [(740, 0x2C5)], [478, 506]);
+        NativeSceneEffectTests.CheckInstalled(installation, 0x61, 0, 30, StreamAge, [(740, 0x2CC)], [478, 506], sourceSlot: 5);
+        NativeSceneEffectTests.CheckInstalled(installation, 0x8B, 478, 30, StreamAge, [(268, 0x360)], [478, 506]);
+        NativeSceneEffectTests.CheckInstalled(installation, 0x47, 478, 30, StreamAge, [(468, 0x1A5)], [478, 506]);
     }
 
     private static void CheckInstalledStream(Ff7BattleSession battle, Ff7BattlePrimaryState primary, int age)
@@ -39,7 +51,7 @@ internal static class NativeFlameThrowerTests
         Check(battle.Actors[index].Actor.HitPoints < initial.Actors[index].Actor.HitPoints, "Flame Thrower did not damage its target.");
     }
 
-    private static void CheckStream(ushort mask, int expectedSprites, int end, uint finalSeed)
+    private static void CheckStream(ushort mask, int expectedSprites, int end, uint finalSeed, bool blue = false, int sourceSelector = 8)
     {
         List<(int Slot, int Selector)> joints = [];
         Ff7BattleRng random = new(new byte[3988], new(new byte[8]));
@@ -49,7 +61,7 @@ internal static class NativeFlameThrowerTests
             return slot == 0 ? new(-500, -200, 6200) : new(500, -300, 7400);
         }
         Ff7BattlePrimaryContext context = new((_, _, _) => throw new InvalidOperationException(), _ => default, _ => 0, random.NextCrt, JointPoint: Joint);
-        Ff7BattlePrimaryState state = Ff7BattlePrimaryEffects.ScheduleFlameThrower(new(), 0, mask, owner: 7);
+        Ff7BattlePrimaryState state = Ff7BattlePrimaryEffects.ScheduleFlameThrower(new(), 0, mask, owner: 7, blue: blue, sourceSelector: sourceSelector);
         int sprites = 0;
         for (int tick = 0; tick <= end; tick++)
         {
@@ -61,7 +73,7 @@ internal static class NativeFlameThrowerTests
             {
                 Check(state.SoundReleases[0] == new Ff7BattlePrimarySoundRelease(478, 15) && state.SoundReleases[1] == new Ff7BattlePrimarySoundRelease(506, 15), "Flame Thrower must release both sounds on bank 15.");
             }
-            Check(state.Draws.All(draw => draw is Ff7BattlePrimaryFlameThrowerDraw { Frame: >= 0 and < 10, Owner: 7 }), "Unexpected sprite page, owner or frame.");
+            Check(state.Draws.All(draw => draw is Ff7BattlePrimaryFlameThrowerDraw { Frame: >= 0 and < 10, Owner: 7 } packet && packet.Blue == blue), "Unexpected sprite palette, owner or frame.");
             sprites += state.Draws.Count;
             if (mask == 0x10 && tick == 0)
             {
@@ -78,7 +90,50 @@ internal static class NativeFlameThrowerTests
             }
         }
         Check(!state.HasCallbacks && sprites == expectedSprites && random.Capture().CrtSeed == finalSeed, $"Flame Thrower emitted {sprites} sprites, expected {expectedSprites}, seed {random.Capture().CrtSeed:X8}.");
-        Check(joints.SequenceEqual(mask == 0x10 ? [(4, 0), (0, 8)] : new[] { (4, 0), (0, 8), (5, 0), (0, 8) }), "Flame Thrower must sample target then source once per target.");
+        Check(joints.SequenceEqual(mask == 0x10 ? [(4, 0), (0, sourceSelector)] : new[] { (4, 0), (0, sourceSelector), (5, 0), (0, sourceSelector) }), "Flame Thrower must sample target then source once per target.");
+    }
+
+    private static void CheckTwinStream(byte selector)
+    {
+        int samples = 0;
+        int random = 0;
+        Vector3 Joint(int slot, int joint)
+        {
+            Check(selector != 0x47 && slot == 0 && joint == 8 + samples % 2, "Twin flames sampled the wrong live joint.");
+            samples++;
+            return new(joint == 8 ? -500 : -100, -200, 6200);
+        }
+        Vector3 Burner(int slot, int bone, Vector3 offset)
+        {
+            Check(selector == 0x47 && slot == 0 && bone == 2 && offset == new Vector3(samples % 2 == 0 ? -300 : 300, -400, -1061), "Twin Burner lost its bone-local nozzles.");
+            samples++;
+            return new(offset.X < 0 ? -500 : -100, -200, 6200);
+        }
+        Ff7BattlePrimaryContext context = new(Burner, _ => default, _ => 0, () => ++random * 97 & 32767, JointPoint: Joint);
+        Ff7BattlePrimaryState state = Ff7BattlePrimaryEffects.ScheduleTwinFlame(new(), 0, 0x70, selector, new(-500, -200, 6200), new(500, 0, 7400), owner: 7);
+        int sprites = 0;
+        for (int tick = 0; tick <= 41; tick++)
+        {
+            state = Ff7BattlePrimaryEffects.Advance(state, context);
+            Check(state.HasOwner(7) == (tick < 41) && state.ImpactTargets == (tick == 30 ? 0x70 : 0), $"Twin flames changed impact or retirement on pass {tick}.");
+            Check(state.SoundReleases.Count == (tick == 30 ? 2 : 0), "Twin flames must release one pair of sounds per controller.");
+            sprites += state.Draws.Count;
+            if (tick == 0)
+            {
+                Ff7BattlePrimaryFlameThrowerStream stream = state.Slots.OfType<Ff7BattlePrimaryFlameThrowerStream>().Single();
+                Check(stream.Particles.Count == 8 && stream.Particles[0] is { DeltaX: 1544, DeltaY: -299, DeltaZ: 140 } && stream.Particles[4] is { DeltaX: -128, DeltaY: -272, DeltaZ: 1409 }, $"Twin flames changed the first spread {stream.Particles[0]}, {stream.Particles[4]}.");
+                Check(stream.Particles.Take(4).All(particle => !particle.Blue) && stream.Particles.Skip(4).All(particle => particle.Blue == (selector == 0x61)), "Twin flames lost their independent palettes.");
+            }
+            if (tick == 10)
+            {
+                state = JsonSerializer.Deserialize<Ff7BattlePrimaryState>(JsonSerializer.SerializeToUtf8Bytes(state))!;
+            }
+            if (tick == 30)
+            {
+                Check(state.Draws[^1] is Ff7BattlePrimaryFlameThrowerDraw { X: 1066, Y: -896, Z: 6474, Frame: 7 } last && last.Blue == (selector == 0x61), $"Twin flames changed the last visible contact particle {state.Draws[^1]}.");
+            }
+        }
+        Check(samples == 36 && random == 1008 && sprites == 2431, $"Twin flames consumed {samples} joints, {random} draws and submitted {sprites} sprites.");
     }
 
     private static void CheckDrain()
