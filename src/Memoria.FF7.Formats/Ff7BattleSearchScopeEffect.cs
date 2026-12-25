@@ -71,7 +71,15 @@ public static class Ff7BattleSearchScopeEffect
 
     internal static Ff7BattleBraverPoint Normalize(Vector3 point)
     {
-        float length = (float)Math.Sqrt((float)((double)point.X * point.X + (double)point.Y * point.Y + (double)point.Z * point.Z));
+        (short x, short y, short z) = NormalizeComponents(point, out _);
+        return new(x, y, z);
+    }
+
+    internal static (short X, short Y, short Z) NormalizeComponents(Vector3 point, out int squaredLength)
+    {
+        float squared = (float)((double)point.X * point.X + (double)point.Y * point.Y + (double)point.Z * point.Z);
+        squaredLength = unchecked((int)squared);
+        float length = (float)Math.Sqrt(squared);
         if (length <= 0)
         {
             return new(0, 0, 0);

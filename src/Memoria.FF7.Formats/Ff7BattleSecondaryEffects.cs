@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Numerics;
 using System.Text.Json.Serialization;
 
@@ -10,6 +11,7 @@ namespace Memoria.FF7.Formats;
 [JsonDerivedType(typeof(Ff7BattleGunCasingCallback), "GunCasing")]
 [JsonDerivedType(typeof(Ff7BattleGunSparkCallback), "GunSpark")]
 [JsonDerivedType(typeof(Ff7BattleGunDustCallback), "GunDust")]
+[JsonDerivedType(typeof(Ff7BattleDelayedDustCallback), "DelayedDust")]
 [JsonDerivedType(typeof(Ff7BattleHitmarkOwnerCallback), "HitmarkOwner")]
 [JsonDerivedType(typeof(Ff7BattleHitmarkSpriteCallback), "HitmarkSprite")]
 [JsonDerivedType(typeof(Ff7BattleDelayedSoundCallback), "Sound")]
@@ -42,6 +44,7 @@ public sealed record Ff7BattleGunMuzzleCallback(int Actor, int Bone, short Offse
 public sealed record Ff7BattleGunCasingCallback(Ff7BattleBraverPoint Position, Ff7BattleBraverPoint Velocity, short Yaw, int Bounces = 0) : Ff7BattleSecondaryCallback;
 public sealed record Ff7BattleGunSparkCallback(Ff7BattleBraverPoint Position) : Ff7BattleSecondaryCallback;
 public sealed record Ff7BattleGunDustCallback(Ff7BattleBraverPoint Position, int MinimumScale, int MaximumScale) : Ff7BattleSecondaryCallback;
+public sealed record Ff7BattleDelayedDustCallback(int Actor, Ff7BattleBraverPoint Offset, byte Delay, short ScaleX, short ScaleY) : Ff7BattleSecondaryCallback;
 public sealed record Ff7BattleHitmarkOwnerCallback(int Target, Ff7BattleHitmarkDefinition Definition, Ff7BattleBraverPoint Anchor, int CollisionRadius, bool Flipped) : Ff7BattleSecondaryCallback;
 public sealed record Ff7BattleHitmarkSpriteCallback(int Target, Ff7BattleHitmarkCue Cue, Ff7BattleBraverPoint Anchor, int CollisionRadius, bool Flipped) : Ff7BattleSecondaryCallback;
 public sealed record Ff7BattleDelayedSoundCallback(ushort Sound, int Delay) : Ff7BattleSecondaryCallback;
@@ -134,6 +137,17 @@ internal struct Ff7BattleOutputBuffer<T>
 
 public static partial class Ff7BattleSecondaryEffects
 {
+    public static Ff7BattleSecondaryState ScheduleDust(Ff7BattleSecondaryState state, int actor, ReadOnlySpan<byte> operands)
+    {
+        ValidateActor(actor);
+        if (operands.Length != 11)
+        {
+            throw new InvalidDataException("FFVII delayed dust requires an offset, a delay and two scales.");
+        }
+        Ff7BattleBraverPoint offset = new(BinaryPrimitives.ReadInt16LittleEndian(operands), BinaryPrimitives.ReadInt16LittleEndian(operands[2..]), BinaryPrimitives.ReadInt16LittleEndian(operands[4..]));
+        return ScheduleCallback(state, new Ff7BattleDelayedDustCallback(actor, offset, operands[6], BinaryPrimitives.ReadInt16LittleEndian(operands[7..]), BinaryPrimitives.ReadInt16LittleEndian(operands[9..])));
+    }
+
     public static Ff7BattleSecondaryState ScheduleCallbacks(Ff7BattleSecondaryState state, IReadOnlyList<Ff7BattleSecondaryCallback> callbacks)
     {
         ArgumentNullException.ThrowIfNull(state);
@@ -210,16 +224,16 @@ public static partial class Ff7BattleSecondaryEffects
         return state with { Hitmarks = [.. state.Hitmarks, previous], DrawOrder = [.. state.DrawOrder, new(Ff7BattleSecondaryDrawKind.Hitmark, state.Hitmarks.Count)] };
     }
 
-    public static Ff7BattleSecondaryState Advance(Ff7BattleSecondaryState state, Func<int, int, Vector3, Vector3> actorPoint, Func<int, BattleRotationWords> actorRotation, Func<int> nextCrt, Func<int, (Vector3 Position, int CollisionRadius)>? actorHitmark = null, Func<Ff7BattleActorUvAnimationCallback, (byte Generation, ReadOnlyMemory<byte> Allocation, int Offset)>? actorUv = null)
+    public static Ff7BattleSecondaryState Advance(Ff7BattleSecondaryState state, Func<int, int, Vector3, Vector3> actorPoint, Func<int, BattleRotationWords> actorRotation, Func<int> nextCrt, Func<int, (Vector3 Position, int CollisionRadius)>? actorHitmark = null, Func<Ff7BattleActorUvAnimationCallback, (byte Generation, ReadOnlyMemory<byte> Allocation, int Offset)>? actorUv = null, Func<int, Vector3>? actorTranslation = null)
     {
         ArgumentNullException.ThrowIfNull(actorPoint);
         ArgumentNullException.ThrowIfNull(actorRotation);
         ArgumentNullException.ThrowIfNull(nextCrt);
         ArgumentNullException.ThrowIfNull(state);
-        return state.IsIdle ? state : AdvanceCallbacks(state, actorPoint, actorRotation, nextCrt, actorHitmark, actorUv);
+        return state.IsIdle ? state : AdvanceCallbacks(state, actorPoint, actorRotation, nextCrt, actorHitmark, actorUv, actorTranslation);
     }
 
-    private static Ff7BattleSecondaryState AdvanceCallbacks(Ff7BattleSecondaryState state, Func<int, int, Vector3, Vector3> actorPoint, Func<int, BattleRotationWords> actorRotation, Func<int> nextCrt, Func<int, (Vector3 Position, int CollisionRadius)>? actorHitmark, Func<Ff7BattleActorUvAnimationCallback, (byte Generation, ReadOnlyMemory<byte> Allocation, int Offset)>? actorUv)
+    private static Ff7BattleSecondaryState AdvanceCallbacks(Ff7BattleSecondaryState state, Func<int, int, Vector3, Vector3> actorPoint, Func<int, BattleRotationWords> actorRotation, Func<int> nextCrt, Func<int, (Vector3 Position, int CollisionRadius)>? actorHitmark, Func<Ff7BattleActorUvAnimationCallback, (byte Generation, ReadOnlyMemory<byte> Allocation, int Offset)>? actorUv, Func<int, Vector3>? actorTranslation)
     {
         Ff7BattleSecondaryCallback?[] slots = CopySlots(state);
         Ff7BattleOutputBuffer<Ff7BattleGunMuzzle> muzzles = default;
@@ -418,6 +432,18 @@ public static partial class Ff7BattleSecondaryEffects
                 case Ff7BattleGunSparkCallback spark:
                     drawOrder.Add(new(Ff7BattleSecondaryDrawKind.Spark, sparks.Count));
                     sparks.Add(new(spark.Position, (short)(nextCrt() & 1023)));
+                    slots[cursor] = null;
+                    break;
+                case Ff7BattleDelayedDustCallback sourceDust:
+                    if (sourceDust.Age < sourceDust.Delay)
+                    {
+                        slots[cursor] = sourceDust with { Age = sourceDust.Age + 1 };
+                        break;
+                    }
+                    Ff7BattleSearchScopeBasis dustBasis = Ff7BattleEffectMatrix.RotateYxz(actorRotation(sourceDust.Actor));
+                    Vector3 dustRoot = actorTranslation?.Invoke(sourceDust.Actor) ?? throw new InvalidOperationException("FFVII delayed dust requires the source actor translation.");
+                    Ff7BattleBraverPoint dustPosition = Ff7BattleEffectMatrix.Add(Ff7BattleBraverPoint.At(dustRoot), Ff7BattleEffectMatrix.Transform(sourceDust.Offset, dustBasis));
+                    Allocate(new Ff7BattleGunDustCallback(dustPosition, sourceDust.ScaleX, sourceDust.ScaleY));
                     slots[cursor] = null;
                     break;
                 case Ff7BattleGunDustCallback particle:

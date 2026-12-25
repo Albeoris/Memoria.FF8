@@ -27,8 +27,16 @@ internal sealed class Ff7BattleBillboardRenderer
                 PcTexture texture = pages[page];
                 if (nativePageOrigin)
                 {
-                    int u = BinaryPrimitives.ReadInt32LittleEndian(texture.Header.Span[0xD8..]);
-                    int v = BinaryPrimitives.ReadInt32LittleEndian(texture.Header.Span[0xDC..]);
+                    // TEX stores a VRAM origin in words and rows. The quad addresses texels within its selected page.
+                    int depth = source.TexturePage >> 7 & 3;
+                    if (depth == 3)
+                    {
+                        throw new InvalidDataException("FFVII battle billboard has a reserved texture page depth.");
+                    }
+                    int pageX = (source.TexturePage & 15) * 64;
+                    int pageY = (source.TexturePage & 16) * 16;
+                    int u = (BinaryPrimitives.ReadInt32LittleEndian(texture.Header.Span[0xE4..]) - pageX) << (2 - depth);
+                    int v = BinaryPrimitives.ReadInt32LittleEndian(texture.Header.Span[0xE8..]) - pageY;
                     source = source with { U = checked((short)(source.U - u)), V = checked((short)(source.V - v)) };
                 }
                 int palette = paletteOverride ?? ((source.Clut >> 6) - BinaryPrimitives.ReadInt32LittleEndian(texture.Header.Span[0xE0..]));
@@ -44,14 +52,18 @@ internal sealed class Ff7BattleBillboardRenderer
 
     public int FrameCount => frames.Length;
 
-    public void Draw(ITriangleRenderer renderer, int frame, Vector3 anchor, int width, int height, float focal, float scale = 1, int flip = 0, float brightness = 1, Func<Vector3, Vector3>? transform = null, float opacity = 1)
+    public void Draw(ITriangleRenderer renderer, int frame, Vector3 anchor, int width, int height, float focal, float scale = 1, int flip = 0, float brightness = 1, Func<Vector3, Vector3>? transform = null, float opacity = 1, float? verticalScale = null)
     {
         if ((uint)frame >= frames.Length)
         {
             throw new InvalidDataException("FFVII battle billboard continuation lies outside its original frames.");
         }
         float scaleX = (flip & 1) != 0 ? -scale : scale;
-        float scaleY = (flip & 2) != 0 ? -scale : scale;
+        float scaleY = verticalScale ?? scale;
+        if ((flip & 2) != 0)
+        {
+            scaleY = -scaleY;
+        }
         foreach (Quad quad in frames[frame])
         {
             PixelImage image = Image(quad.Page, quad.Palette);

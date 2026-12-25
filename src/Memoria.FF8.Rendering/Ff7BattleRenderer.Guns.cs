@@ -97,8 +97,10 @@ public sealed partial class Ff7BattleRenderer
                 IReadOnlyList<IReadOnlyList<BattleBillboardQuad>> frames = Enumerable.Range(0, 8).Select(frame => (IReadOnlyList<BattleBillboardQuad>)new BattleBillboardQuad[] { new(0, 0, -16, -32, (short)(frame * 32), 160, 0x3A, 0x7A07, 31, 31) }).ToArray();
                 gunDust = new(frames, [texture], _ => 0, TriangleBlend.Add);
             }
-            Vector3 anchor = OffsetTowardCamera(view.Transform(dust.Position.Position), -dust.MinimumScale / 16);
-            gunDust.Draw(renderer, dust.Frame, anchor, view.Width, view.Height, view.Focal, dust.MinimumScale / 4096f);
+            // These two saved scale fields are the signed X and Y diagonal entries.
+            int depthOffset = -dust.MinimumScale >> 4;
+            Vector3 anchor = OffsetTowardCamera(view.Transform(dust.Position.Position), -depthOffset);
+            gunDust.Draw(renderer, dust.Frame, anchor, view.Width, view.Height, view.Focal, dust.MinimumScale / 4096f, verticalScale: dust.MaximumScale / 4096f);
         }
     }
 }

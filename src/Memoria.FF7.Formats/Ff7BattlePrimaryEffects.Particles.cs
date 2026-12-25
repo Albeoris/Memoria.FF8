@@ -39,7 +39,11 @@ public enum Ff7BattlePrimaryFamily
     Remedy,
     Tranquilizer,
     Demi,
-    WhiteWind
+    WhiteWind,
+    Quake,
+    HpDrain,
+    MpDrain,
+    Needles
 }
 
 public sealed record Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily Family, ushort Targets, int Step, Ff7BattleCureKind CureKind = Ff7BattleCureKind.Cure, int NextTarget = 0, int Source = 0) : Ff7BattlePrimaryCallback;
@@ -142,6 +146,16 @@ public static partial class Ff7BattlePrimaryEffects
                             break;
                         case Ff7BattlePrimaryFamily.Demi:
                             InitializeDemiTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Quake:
+                            InitializeQuakeTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.HpDrain:
+                        case Ff7BattlePrimaryFamily.MpDrain:
+                            InitializeDrainTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Needles:
+                            InitializeNeedlesTarget(group, next, pass, context);
                             break;
                         case Ff7BattlePrimaryFamily.Tranquilizer:
                             InitializeTranquilizerTarget(group, next, pass, context);

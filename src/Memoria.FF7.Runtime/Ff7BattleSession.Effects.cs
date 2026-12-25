@@ -111,6 +111,12 @@ public sealed partial class Ff7BattleSession
             (Ff7BattleCommand.Magic, 0x1F) or (Ff7BattleCommand.Item, 0x20) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleIce2(EnsurePrimaryEffects(), targets), 29),
             (Ff7BattleCommand.Magic, 0x22) or (Ff7BattleCommand.Item, 0x22) or (Ff7BattleCommand.ControlledEnemy, 0x88) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleBolt2(EnsurePrimaryEffects(), targets), 12),
             (Ff7BattleCommand.Magic, 0x2A) or (Ff7BattleCommand.Item, 0x38) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleDemi(EnsurePrimaryEffects(), action.Command.ActorSlot, targets)),
+            (Ff7BattleCommand.Magic, 0x24) or (Ff7BattleCommand.ControlledEnemy, 0x85) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleQuake(EnsurePrimaryEffects(), targets), 71),
+            (Ff7BattleCommand.Item, 0x29) or (Ff7BattleCommand.ControlledEnemy, 0x17) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleDrain(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, Ff7BattlePrimaryFamily.HpDrain), 126),
+            (Ff7BattleCommand.Item, 0x2A) or (Ff7BattleCommand.ControlledEnemy, 0x41) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleDrain(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, Ff7BattlePrimaryFamily.MpDrain), 126),
+            (Ff7BattleCommand.Item, 0x30) or (Ff7BattleCommand.ControlledEnemy, 0x56) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleWind(EnsurePrimaryEffects(), targets, moving: false), 362),
+            (Ff7BattleCommand.ControlledEnemy, 0x55) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleWind(EnsurePrimaryEffects(), targets, moving: true), 362),
+            (Ff7BattleCommand.Item, 0x3B) or (Ff7BattleCommand.ControlledEnemy, 0x1F) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleNeedles(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 99),
             (Ff7BattleCommand.EnemySkill, 0x03) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleWhiteWind(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, ImpactAnchor), 129),
             (Ff7BattleCommand.EnemySkill, 0x04) or (Ff7BattleCommand.Item, 0x12) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleBigGuard(EnsurePrimaryEffects(), targets), 368),
             (Ff7BattleCommand.EnemySkill, 0x07) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleDeathForce(EnsurePrimaryEffects(), targets), 361),
@@ -119,6 +125,11 @@ public sealed partial class Ff7BattleSession
             (Ff7BattleCommand.EnemySkill, 0x0D) or (Ff7BattleCommand.Item, 0x31) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleAqualung(EnsurePrimaryEffects(), targets), 157),
             _ => action
         };
+    }
+
+    private Ff7BattleActionState StartSourceEffect(Ff7BattleActionState action, Ff7BattlePrimaryState primary, ushort sound)
+    {
+        return StartTargetEffect(action, primary, sound, fixedPan: Ff7NativeBattleSound.ActorPan(SoundScreenX(action.Command.ActorSlot)));
     }
 
     private Ff7BattleActionState StartTargetEffect(Ff7BattleActionState action, Ff7BattlePrimaryState primary, ushort? sound = null, byte? fixedPan = null)

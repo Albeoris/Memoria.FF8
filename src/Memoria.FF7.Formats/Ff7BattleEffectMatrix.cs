@@ -59,7 +59,8 @@ internal static partial class Ff7BattleEffectMatrix
     private static (float Sine, float Cosine) Trig(short angle)
     {
         double radians = angle * 0.087890625f * (Math.PI / 180);
-        return ((float)Math.Sin(radians), (float)Math.Cos(radians));
+        // The native rotation routines keep the sine argument in the FPU but reload a float for cosine.
+        return ((float)Math.Sin(radians), (float)Math.Cos((float)radians));
     }
 
     private static short Word(float value)

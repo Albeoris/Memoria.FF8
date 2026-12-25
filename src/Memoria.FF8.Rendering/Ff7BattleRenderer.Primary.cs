@@ -80,6 +80,24 @@ public sealed partial class Ff7BattleRenderer
                 case Ff7BattlePrimaryReviveParticleDraw reviveParticle:
                     DrawReviveParticle(renderer, reviveParticle, view);
                     break;
+                case Ff7BattlePrimaryQuakeDraw quake:
+                    DrawQuake(renderer, quake, view);
+                    break;
+                case Ff7BattlePrimaryNeedlesMeshDraw needlesMesh:
+                    DrawNeedlesMesh(renderer, needlesMesh, view);
+                    break;
+                case Ff7BattlePrimaryNeedlesSparkDraw needlesSpark:
+                    DrawNeedlesSpark(renderer, needlesSpark, view);
+                    break;
+                case Ff7BattlePrimaryDrainDraw drain:
+                    DrawDrain(renderer, drain, view);
+                    break;
+                case Ff7BattlePrimaryWindCloudDraw windCloud:
+                    DrawWindCloud(renderer, windCloud, view);
+                    break;
+                case Ff7BattlePrimaryWindSpiralDraw windSpiral:
+                    DrawWindSpiral(renderer, windSpiral, view);
+                    break;
                 case Ff7BattleElectromagMeshDraw electromagMesh:
                     DrawElectromagMesh(renderer, electromagMesh, view);
                     break;

@@ -291,6 +291,9 @@ public sealed partial class Ff7BattleSession
                     case 0xAD:
                         ScheduleActorGun(previous.Slot, instruction.Operands.Span);
                         break;
+                    case 0xB5:
+                        ScheduleActorDust(previous.Slot, instruction.Operands.Span);
+                        break;
                     case 0x91:
                         ScheduleActionScreenPulse(instruction.Operands.Span[0]);
                         break;

@@ -20,6 +20,7 @@ public static class BattleActionInstructions
             byte opcode = script.Span[offset];
             int operandCount = opcode switch
             {
+                0xB5 => 11,
                 0xCB => 8,
                 0x99 => 6,
                 0xAD or 0xC8 or 0xD1 => 5,

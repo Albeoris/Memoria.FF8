@@ -845,6 +845,10 @@ public sealed partial class Ff7BattleSession
                 {
                     ScheduleActorVerticalMotion(command.ActorSlot, instruction.Operands.Span);
                 }
+                else if (instruction.Opcode == 0xB5)
+                {
+                    ScheduleActorDust(command.ActorSlot, instruction.Operands.Span);
+                }
                 else if (instruction.Opcode == 0xCB)
                 {
                     Ff7BattleSecondaryState secondary = EnsureSecondaryEffects();

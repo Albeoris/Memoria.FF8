@@ -22,12 +22,12 @@ internal static class NativeSharedEffectTests
         CheckRoutes(Ff7BattleCommand.Magic, magic, items, sound, impactAge, age, verify, step, finish, fixedPan, setup, contactSound, perTargetSound, prepare);
     }
 
-    public static void CheckItem(ushort item, ushort sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, byte? fixedPan = null, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup = null, bool positioned = false)
+    public static void CheckItem(ushort item, ushort sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, byte? fixedPan = null, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup = null, bool positioned = false, bool sourcePan = false, ushort? contactSound = null, bool restoresMp = false)
     {
-        CheckRoutes(Ff7BattleCommand.Item, item, [item], sound, impactAge, age, verify, 0, finish, fixedPan, setup, null, positioned);
+        CheckRoutes(Ff7BattleCommand.Item, item, [item], sound, impactAge, age, verify, 0, finish, fixedPan, setup, contactSound, positioned, sourcePan: sourcePan, restoresMp: restoresMp);
     }
 
-    private static void CheckRoutes(Ff7BattleCommand bank, ushort skill, ushort[] items, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish, byte? fixedPan, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup, ushort? contactSound, bool perTargetSound = false, Action<Ff7BattleSnapshot>? prepare = null)
+    private static void CheckRoutes(Ff7BattleCommand bank, ushort skill, ushort[] items, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish, byte? fixedPan, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup, ushort? contactSound, bool perTargetSound = false, Action<Ff7BattleSnapshot>? prepare = null, bool sourcePan = false, bool restoresMp = false)
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(root))
@@ -113,6 +113,7 @@ internal static class NativeSharedEffectTests
             {
                 // The next presentation pass copies the current camera into its render slot before dispatch.
                 SceneCameraPlacement camera = battle.CameraOutput;
+                byte actorPan = sourcePan ? Ff7NativeBattleSound.ActorPan(battle.ActorProjectedScreenX(0)) : (byte)64;
                 long before = GC.GetAllocatedBytesForCurrentThread();
                 battle.Advance(waitForCommand: true);
                 long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
@@ -137,7 +138,7 @@ internal static class NativeSharedEffectTests
                         continue;
                     }
                     Vector3 origin = perTargetSound ? battle.PrimaryEffects!.PositionedSounds.Where(value => value.Sound == sound).ElementAt(entryIndex++).Point!.Position : TargetCenter(battle, targets);
-                    byte expected = fixedPan ?? Ff7NativeBattleSound.ProjectPointPan(camera, origin);
+                    byte expected = sourcePan ? actorPan : fixedPan ?? Ff7NativeBattleSound.ProjectPointPan(camera, origin);
                     Check(request.Pan == expected, $"{name} entry sound {sound} used pan {request.Pan} instead of {expected}.");
                     entries++;
                 }
@@ -165,7 +166,7 @@ internal static class NativeSharedEffectTests
                         if (contactSound is ushort impact)
                         {
                             Ff7BattlePrimaryPositionedSound cue = primary.PositionedSounds.Single(value => value.Sound == impact);
-                            byte pan = Ff7NativeBattleSound.ProjectPointPan(camera, cue.Point!.Position);
+                            byte pan = sourcePan ? actorPan : Ff7NativeBattleSound.ProjectPointPan(camera, cue.Point!.Position);
                             Check(requests.Count(value => value.Sound == impact && value.Pan == pan) == 1, $"{name} did not play its positioned sound at contact.");
                         }
                         remaining &= (ushort)~expected;
@@ -181,7 +182,8 @@ internal static class NativeSharedEffectTests
             Check(entries == expectedEntries && remaining == 0 && comparedNextPass && battle.Action is null, $"{name} did not finish cleanly after {ticks} ticks, entry sounds {entries}, pending mask {remaining:X}.");
             Ff7BattleSnapshot result = battle.Capture();
             Check(JsonSerializer.Serialize(result) == JsonSerializer.Serialize(restored!.Capture()), $"{name} diverged after JSON restoration.");
-            Check(result.Actors[0].Actor.MagicPoints == initial.Actors[0].Actor.MagicPoints - (command == Ff7BattleCommand.Item ? 0 : option.Cost), $"{name} spent incorrect MP.");
+            int mpChange = result.Actors[0].Actor.MagicPoints - initial.Actors[0].Actor.MagicPoints;
+            Check(restoresMp ? mpChange > 0 : mpChange == (command == Ff7BattleCommand.Item ? 0 : -option.Cost), $"{name} spent incorrect MP.");
             foreach (ushort inventoryItem in items)
             {
                 Check(result.Inventory.Single(slot => slot.ItemId == inventoryItem).Quantity == (command == Ff7BattleCommand.Item && argument == inventoryItem ? 1 : 2), $"{name} spent incorrect inventory.");

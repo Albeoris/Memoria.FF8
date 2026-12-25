@@ -49,6 +49,24 @@ public sealed class Ff7BattleSharedEffectTests
         };
         renderer.Render(gpu, 320, 240, new(camera, []));
         var baseline = GpuTestDevice.Read(gpu.Target);
+        List<string> missingLayers = [];
+        Verify(Ff7BattlePrimaryEffects.ScheduleWind(new(), 0x10, false), "Bird Wing cloud", draw => draw is Ff7BattlePrimaryWindCloudDraw);
+        Verify(Ff7BattlePrimaryEffects.ScheduleWind(new(), 0x10, false), "Bird Wing spiral", draw => draw is Ff7BattlePrimaryWindSpiralDraw);
+        Verify(Ff7BattlePrimaryEffects.ScheduleWind(new(), 0x10, true), "Great Gale", draw => draw is Ff7BattlePrimaryWindCloudDraw);
+        Verify(Ff7BattlePrimaryEffects.ScheduleQuake(new(), 0x10), "Quake", draw => draw is Ff7BattlePrimaryQuakeDraw, new(new(150, -2900, -1800), new(0, 0, 0)));
+        Verify(Ff7BattlePrimaryEffects.ScheduleNeedles(new(), 0, 0x10), "Needles flight", draw => draw is Ff7BattlePrimaryNeedlesMeshDraw { Model: 0 });
+        Verify(Ff7BattlePrimaryEffects.ScheduleNeedles(new(), 0, 0x10), "Needles fade", draw => draw is Ff7BattlePrimaryNeedlesMeshDraw { Model: 1 });
+        Verify(Ff7BattlePrimaryEffects.ScheduleNeedles(new(), 0, 0x10), "Needles spark", draw => draw is Ff7BattlePrimaryNeedlesSparkDraw);
+        PcTexture mpOrb = Ff7BattleEffectModel.Read(magic, "ff7/data/battle/special/kyuu2", "kyuu.rsd").Textures.Single();
+        bool transparentOrb = mpOrb.BytesPerPixel == 1 && !mpOrb.Pixels.Span.ContainsAnyExcept((byte)0) && new[] { 0, 3, 6, 9, 12 }.All(palette => mpOrb.Palettes[palette][0] == 0 && mpOrb.GetExternalImage(palette) is null);
+        foreach (Ff7BattlePrimaryFamily drain in new[] { Ff7BattlePrimaryFamily.HpDrain, Ff7BattlePrimaryFamily.MpDrain })
+        {
+            foreach (Ff7BattleDrainLayer layer in Enum.GetValues<Ff7BattleDrainLayer>())
+            {
+                bool transparent = drain == Ff7BattlePrimaryFamily.MpDrain && layer == Ff7BattleDrainLayer.Model && transparentOrb;
+                Verify(Ff7BattlePrimaryEffects.ScheduleDrain(new(), 0, 0x10, drain), $"{drain} {layer}", draw => draw is Ff7BattlePrimaryDrainDraw packet && packet.Layer == layer, transparent: transparent);
+            }
+        }
         Verify(Ff7BattlePrimaryEffects.ScheduleWhiteWind(new(), 0, 0x10, _ => target), "White Wind", draw => draw is Ff7BattlePrimaryRecoveryDraw { Family: Ff7BattlePrimaryFamily.WhiteWind });
         foreach (Ff7BattleDeathForcePart part in Enum.GetValues<Ff7BattleDeathForcePart>())
         {
@@ -110,6 +128,8 @@ public sealed class Ff7BattleSharedEffectTests
             Verify(time, model.ToString(), draw => draw is Ff7BattlePrimaryTimeMagicDraw clock && clock.Model == model);
         }
 
+        Assert.Empty(missingLayers);
+
         void VerifyReviveFade()
         {
             Ff7BattlePrimaryState primary = Ff7BattlePrimaryEffects.ScheduleReviveMagic(new(), 0, 0x10, false);
@@ -133,26 +153,41 @@ public sealed class Ff7BattleSharedEffectTests
             Assert.True(baseline.SequenceEqual(GpuTestDevice.Read(gpu.Target)));
         }
 
-        void Verify(Ff7BattlePrimaryState state, string layer, Func<Ff7BattlePrimaryDraw, bool> matches)
+        void Verify(Ff7BattlePrimaryState state, string layer, Func<Ff7BattlePrimaryDraw, bool> matches, SceneCameraPlacement? viewpoint = null, bool transparent = false)
         {
-            bool visible = false;
+            SceneCameraPlacement eye = viewpoint ?? camera;
+            var background = baseline;
+            if (viewpoint is not null)
+            {
+                renderer.Render(gpu, 320, 240, new(eye, []));
+                background = GpuTestDevice.Read(gpu.Target);
+            }
+            bool observed = false;
             for (int tick = 0; tick < 160 && state.HasCallbacks; tick++)
             {
                 state = Ff7BattlePrimaryEffects.Advance(state, context);
-                if (visible || !state.Draws.Any(matches))
+                if (observed && !transparent || !state.Draws.Any(matches))
                 {
                     continue;
                 }
                 Ff7BattlePrimaryState isolated = new() { Draws = state.Draws.Where(matches).ToArray() };
-                renderer.Render(gpu, 320, 240, new(camera, []) { PrimaryEffects = isolated });
-                visible = baseline.Zip(GpuTestDevice.Read(gpu.Target)).Count(pair => pair.First.PackedValue != pair.Second.PackedValue) > 8;
+                renderer.Render(gpu, 320, 240, new(eye, []) { PrimaryEffects = isolated });
+                int changed = background.Zip(GpuTestDevice.Read(gpu.Target)).Count(pair => pair.First.PackedValue != pair.Second.PackedValue);
+                if (transparent)
+                {
+                    Assert.Equal(0, changed);
+                }
+                observed = transparent || changed > 8;
             }
-            Assert.True(visible, $"No visible {layer} packets.");
+            if (!observed)
+            {
+                missingLayers.Add(layer);
+            }
             Assert.False(state.HasCallbacks);
             state = Ff7BattlePrimaryEffects.Advance(state, context);
             Assert.Empty(state.Draws);
-            renderer.Render(gpu, 320, 240, new(camera, []) { PrimaryEffects = state });
-            Assert.True(baseline.SequenceEqual(GpuTestDevice.Read(gpu.Target)), $"{layer} left pixels after callback retirement.");
+            renderer.Render(gpu, 320, 240, new(eye, []) { PrimaryEffects = state });
+            Assert.True(background.SequenceEqual(GpuTestDevice.Read(gpu.Target)), $"{layer} left pixels after callback retirement.");
         }
     }
 }

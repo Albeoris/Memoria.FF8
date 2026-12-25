@@ -6,6 +6,17 @@ namespace Memoria.FF7.Formats;
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Callback")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryTargetReaction), "TargetReaction")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryResourceRelease), "ResourceRelease")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWindInitializer), "WindInitializer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWindController), "WindController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWindCloud), "WindCloud")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWindSpiral), "WindSpiral")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDrainController), "DrainController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDrainOrb), "DrainOrb")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDrainParticle), "DrainParticle")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryNeedlesController), "NeedlesController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryNeedlesMesh), "NeedlesMesh")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryNeedlesSpark), "NeedlesSpark")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryQuakeController), "QuakeController")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryReviveInitializer), "ReviveInitializer")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryReviveController), "ReviveController")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryReviveEmitter), "ReviveEmitter")]
@@ -170,6 +181,12 @@ public sealed record Ff7BattlePrimaryScopeEmitter(Ff7BattleBraverPoint Source, F
 public sealed record Ff7BattlePrimaryScopeSprite(Ff7BattleBraverPoint Position, int Stage = 0) : Ff7BattlePrimaryCallback;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Packet")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWindCloudDraw), "WindCloud")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWindSpiralDraw), "WindSpiral")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDrainDraw), "Drain")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryNeedlesMeshDraw), "NeedlesMesh")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryNeedlesSparkDraw), "NeedlesSpark")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryQuakeDraw), "Quake")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryReviveModelDraw), "ReviveModel")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryReviveParticleDraw), "ReviveParticle")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryDeathForceDraw), "DeathForce")]
@@ -529,6 +546,21 @@ public static partial class Ff7BattlePrimaryEffects
             case Ff7BattlePrimaryReviveEmitter:
             case Ff7BattlePrimaryReviveParticle:
                 return ExecuteReviveMagic(callback, pass);
+            case Ff7BattlePrimaryQuakeController:
+                return ExecuteQuake(callback, pass);
+            case Ff7BattlePrimaryNeedlesController:
+            case Ff7BattlePrimaryNeedlesMesh:
+            case Ff7BattlePrimaryNeedlesSpark:
+                return ExecuteNeedles(callback, pass);
+            case Ff7BattlePrimaryDrainController:
+            case Ff7BattlePrimaryDrainOrb:
+            case Ff7BattlePrimaryDrainParticle:
+                return ExecuteDrain(callback, pass);
+            case Ff7BattlePrimaryWindInitializer:
+            case Ff7BattlePrimaryWindController:
+            case Ff7BattlePrimaryWindCloud:
+            case Ff7BattlePrimaryWindSpiral:
+                return ExecuteWind(callback, pass);
             case Ff7BattlePrimaryElectromagController electromag:
                 return ExecuteElectromag(electromag, pass);
             case Ff7BattlePrimaryElectromagCore:

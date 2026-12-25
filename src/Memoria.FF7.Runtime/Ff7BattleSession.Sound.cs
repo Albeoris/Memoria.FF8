@@ -110,7 +110,7 @@ public sealed partial class Ff7BattleSession
         {
             var script = animations.ActorUvAnimation(callback.Model, callback.Selector);
             return (ActorModelState(callback.Actor).UvAnimationGeneration, script.Allocation, script.Offset);
-        });
+        }, secondaryActorTranslation ??= slot => VisualPlacement(slot).Position);
         state = state with { SecondaryEffects = secondary, Sounds = before with { DueImpacts = [], PendingHitmarks = [], DueEffects = [] } };
         foreach (Ff7BattleActorModelWrite write in secondary.ActorWrites)
         {

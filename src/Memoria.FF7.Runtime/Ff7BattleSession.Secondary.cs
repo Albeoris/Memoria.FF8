@@ -7,6 +7,8 @@ namespace Memoria.FF7.Runtime;
 
 public sealed partial class Ff7BattleSession
 {
+    private Func<int, Vector3>? secondaryActorTranslation;
+
     public Ff7BattleSecondaryState? SecondaryEffects
     {
         get
@@ -51,6 +53,11 @@ public sealed partial class Ff7BattleSession
     private void ScheduleActionScreenFade()
     {
         state = state with { SecondaryEffects = Ff7BattleSecondaryEffects.ScheduleCallback(EnsureSecondaryEffects(), new Ff7BattleScreenFadeCallback()) };
+    }
+
+    private void ScheduleActorDust(int slot, ReadOnlySpan<byte> operands)
+    {
+        state = state with { SecondaryEffects = Ff7BattleSecondaryEffects.ScheduleDust(EnsureSecondaryEffects(), slot, operands) };
     }
 
     private void ScheduleActorGun(int slot, ReadOnlySpan<byte> operands)
@@ -141,10 +148,15 @@ public sealed partial class Ff7BattleSession
             {
                 continue;
             }
+            if (callback is Ff7BattleDelayedDustCallback dust && (dust.Actor < 0 || dust.Offset is null || dust.Age > dust.Delay))
+            {
+                throw new InvalidDataException("FFVII delayed dust lost its source, local offset or delay.");
+            }
             int actor = callback switch
             {
                 Ff7BattleActorUvAnimationCallback uvCallback => uvCallback.Actor,
                 Ff7BattleGunEmitter emitter => emitter.Actor,
+                Ff7BattleDelayedDustCallback sourceDust => sourceDust.Actor,
                 Ff7BattleTrailEmitter trail => trail.Actor,
                 Ff7BattleGunMuzzleCallback muzzle => muzzle.Actor,
                 Ff7BattleHitmarkOwnerCallback owner => owner.Target,
