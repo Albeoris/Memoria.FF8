@@ -50,9 +50,11 @@ internal sealed class Ff7BattleBillboardRenderer
         }
     }
 
+    public readonly record struct Axes(Vector3 Right, Vector3 Down);
+
     public int FrameCount => frames.Length;
 
-    public void Draw(ITriangleRenderer renderer, int frame, Vector3 anchor, int width, int height, float focal, float scale = 1, int flip = 0, float brightness = 1, Func<Vector3, Vector3>? transform = null, float opacity = 1, float? verticalScale = null)
+    public void Draw(ITriangleRenderer renderer, int frame, Vector3 anchor, int width, int height, float focal, float scale = 1, int flip = 0, float brightness = 1, Func<Vector3, Vector3>? transform = null, float opacity = 1, float? verticalScale = null, Axes? axes = null)
     {
         if ((uint)frame >= frames.Length)
         {
@@ -83,7 +85,11 @@ internal sealed class Ff7BattleBillboardRenderer
 
             CameraSpaceVertex Vertex(int x, int y, float u, float v)
             {
-                Vector3 position = transform is null ? anchor + new Vector3(x * 8 * scaleX, -y * 8 * scaleY, 0) : transform(new(x * 8 * scaleX, y * 8 * scaleY, 0));
+                float dx = x * 8 * scaleX;
+                float dy = y * 8 * scaleY;
+                Vector3 position = axes is { } basis
+                    ? anchor + basis.Right * dx + basis.Down * dy
+                    : transform is null ? anchor + new Vector3(dx, -dy, 0) : transform(new(dx, dy, 0));
                 return new(position, new(u, v), new(brightness, brightness, brightness, 1));
             }
 

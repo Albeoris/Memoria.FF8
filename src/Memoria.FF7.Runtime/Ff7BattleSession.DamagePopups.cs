@@ -63,9 +63,8 @@ public sealed partial class Ff7BattleSession
         return contacts is { Count: > 1 } ? [.. contacts] : null;
     }
 
-    private Ff7BattleActionState ScheduleIndexedReactions(Ff7BattleActionState action, ReadOnlySpan<byte> operands)
+    private static ImmutableArray<byte> OrderedReactionTargets(Ff7BattleActionState action)
     {
-        ImmutableArray<byte> targets;
         if (action.PendingDamagePopups is { } contacts)
         {
             ImmutableArray<byte>.Builder rows = ImmutableArray.CreateBuilder<byte>(contacts.Length);
@@ -73,13 +72,15 @@ public sealed partial class Ff7BattleSession
             {
                 rows.Add(checked((byte)hit.Target));
             }
-            targets = rows.MoveToImmutable();
+            return rows.MoveToImmutable();
         }
-        else if (action.PendingDisplayHit is { } hit)
-        {
-            targets = [checked((byte)hit.Target)];
-        }
-        else
+        return action.PendingDisplayHit is { } last ? [checked((byte)last.Target)] : [];
+    }
+
+    private Ff7BattleActionState ScheduleIndexedReactions(Ff7BattleActionState action, ReadOnlySpan<byte> operands)
+    {
+        ImmutableArray<byte> targets = OrderedReactionTargets(action);
+        if (targets.IsEmpty)
         {
             return action;
         }

@@ -164,6 +164,81 @@ public sealed partial class Ff7BattleRenderer
                 case Ff7BattlePrimaryIce3CloudDraw ice3Cloud:
                     DrawIce3Cloud(renderer, ice3Cloud, view);
                     break;
+                case Ff7BattlePrimaryMagicHammerDraw magicHammer:
+                    DrawMagicHammer(renderer, magicHammer, view);
+                    break;
+                case Ff7BattlePrimaryBarrageDraw barrage:
+                    DrawBarrage(renderer, barrage, view);
+                    break;
+                case Ff7BattlePrimaryAreaDemiDraw areaDemi:
+                    DrawAreaDemi(renderer, areaDemi, view);
+                    break;
+                case Ff7BattlePrimaryFrogSongDraw frogSong:
+                    DrawFrogSong(renderer, frogSong, view);
+                    break;
+                case Ff7BattlePrimaryIce3LensDraw ice3Lens:
+                    DrawIce3Lens(renderer, ice3Lens, view);
+                    break;
+                case Ff7BattlePrimaryIce3BurstDraw ice3Burst:
+                    DrawIce3Burst(renderer, ice3Burst, view);
+                    break;
+                case Ff7BattlePrimaryIce3SmokeDraw ice3Smoke:
+                    DrawIce3Smoke(renderer, ice3Smoke, view);
+                    break;
+                case Ff7BattlePrimaryShieldDraw shield:
+                    DrawShield(renderer, shield, view);
+                    break;
+                case Ff7BattlePrimaryLevel4SuicideDraw level4Suicide:
+                    DrawLevel4Suicide(renderer, level4Suicide, view);
+                    break;
+                case Ff7BattlePrimaryFreezeMeshDraw freezeMesh:
+                    DrawFreezeMesh(renderer, freezeMesh, view);
+                    break;
+                case Ff7BattlePrimaryFreezeSpriteDraw freezeSprite:
+                    DrawFreezeSprite(renderer, freezeSprite, view);
+                    break;
+                case Ff7BattlePrimaryFlareDraw flare:
+                    DrawFlare(renderer, flare, view);
+                    break;
+                case Ff7BattlePrimaryFullCureModelDraw fullCureModel:
+                    DrawFullCureModel(renderer, fullCureModel, view);
+                    break;
+                case Ff7BattlePrimaryFullCureLightDraw fullCureLight:
+                    DrawFullCureLight(renderer, fullCureLight, view);
+                    break;
+                case Ff7BattlePrimaryUltimaDraw ultima:
+                    DrawUltima(renderer, ultima, view);
+                    break;
+                case Ff7BattlePrimaryRemoveDraw remove:
+                    DrawRemove(renderer, remove, view);
+                    break;
+                case Ff7BattlePrimaryCometMeshDraw cometMesh:
+                    DrawCometMesh(renderer, cometMesh, view);
+                    break;
+                case Ff7BattlePrimaryCometSparkDraw cometSpark:
+                    DrawCometSpark(renderer, cometSpark, view);
+                    break;
+                case Ff7BattlePrimaryCometExplosionDraw cometExplosion:
+                    DrawCometExplosion(renderer, cometExplosion, view);
+                    break;
+                case Ff7BattlePrimaryTornadoDraw tornado:
+                    DrawTornado(renderer, tornado, view);
+                    break;
+                case Ff7BattlePrimaryEscapeDraw escape:
+                    DrawEscape(renderer, escape, view);
+                    break;
+                case Ff7BattlePrimaryNapalmMeshDraw napalmMesh:
+                    DrawNapalmMesh(renderer, napalmMesh, view);
+                    break;
+                case Ff7BattlePrimaryNapalmSpriteDraw napalmSprite:
+                    DrawNapalmSprite(renderer, napalmSprite, view);
+                    break;
+                case Ff7BattlePrimaryTrineDraw trine:
+                    DrawTrine(renderer, trine, view);
+                    break;
+                case Ff7BattlePrimaryDragonForceDraw dragonForce:
+                    DrawDragonForce(renderer, dragonForce, view);
+                    break;
                 case Ff7BattleElectromagMeshDraw electromagMesh:
                     DrawElectromagMesh(renderer, electromagMesh, view);
                     break;

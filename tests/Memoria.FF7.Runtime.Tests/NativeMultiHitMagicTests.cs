@@ -81,14 +81,25 @@ internal static class NativeMultiHitMagicTests
             {
                 Check(!battle.DamagePopups().Any(), "Numerical contact must wait for the presentation release.");
                 using Ff7Session cold = Ff7Session.Restore(installation, JsonSerializer.Deserialize<Ff7SessionSave>(JsonSerializer.Serialize(host.Capture()))!);
-                for (int tick = 0; tick < 2000 && battle.Capture().ReleasedDamagePopups is not { Length: 4 }; tick++)
+                var ordered = battle.Action!.PendingDamagePopups!.Value;
+                int shown = 0;
+                long lastTick = -1;
+                for (int tick = 0; tick < 2000 && battle.Action is not null; tick++)
                 {
                     battle.Advance(waitForCommand: true);
                     cold.Battle!.Advance(waitForCommand: true);
+                    Check(battle.DisplayedHit == cold.Battle.DisplayedHit, "Cold continuation changed a Comet2 popup or its release time.");
+                    if (battle.DisplayedHit is not { AttackId: Comet2 } displayed || displayed.Tick == lastTick)
+                    {
+                        continue;
+                    }
+                    Check(shown < ordered.Length && displayed == ordered[shown] with { Tick = displayed.Tick }, "Comet2 changed the order, targets or values of the damage rows.");
+                    Check(lastTick < 0 || displayed.Tick - lastTick == 32, "Comet2 must release one damage row every eight presentation updates.");
+                    Check(battle.DamagePopups().Single().Hit == displayed && cold.Battle.DamagePopups().Single().Hit == displayed, "Comet2 must display each released row once.");
+                    shown++;
+                    lastTick = displayed.Tick;
                 }
-                var releases = battle.Capture().ReleasedDamagePopups;
-                Check(releases is { Length: 4 } && releases.Value.SequenceEqual(cold.Battle!.Capture().ReleasedDamagePopups!.Value), "Cold continuation must retain all four popup releases, their targets, values and display timing.");
-                Check(releases!.Value.GroupBy(popup => popup.Hit.Target).All(group => group.Select(popup => popup.Sequence).SequenceEqual(Enumerable.Range(0, group.Count()))), "Repeated numbers on one target must advance through distinct display times.");
+                Check(shown == 4 && battle.Action is null && cold.Battle!.Action is null, "Comet2 must finish after four timed popups on both continuations.");
             }
             splitAcrossEnemies |= losses.All(loss => loss != 0);
         }

@@ -39,7 +39,7 @@ public sealed partial class Ff7BattleSession
 
     private static void ValidateSecondaryReceipts(Ff7BattlePrimaryState primary)
     {
-        if (primary.SecondaryCallbacks is null || primary.SecondaryCallbacks.Count > Ff7BattleSecondaryEffects.Capacity || primary.SecondaryCallbacks.Any(callback => callback is not { Age: 0 } || !(IsValidTailLaserSecondary(callback) || IsValidElectromagSecondary(callback) || callback is Ff7BattleReviveFade { Position: not null } or Ff7BattleGunDustCallback { Position: not null })))
+        if (primary.SecondaryCallbacks is null || primary.SecondaryCallbacks.Count > Ff7BattleSecondaryEffects.Capacity || primary.SecondaryCallbacks.Any(callback => callback is not { Age: 0 } || !(IsValidTailLaserSecondary(callback) || IsValidElectromagSecondary(callback) || callback is Ff7BattleReviveFade { Position: not null } or Ff7BattleGunDustCallback { Position: not null } or Ff7BattleWaveSpark { Position: not null, Napalm: true })))
         {
             throw new InvalidDataException("FFVII primary effect produced invalid secondary callbacks.");
         }

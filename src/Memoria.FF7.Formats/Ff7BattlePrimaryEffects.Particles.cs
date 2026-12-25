@@ -53,7 +53,12 @@ public enum Ff7BattlePrimaryFamily
     Break,
     Level5Death,
     Demi2,
-    Demi3
+    Demi3,
+    MagicHammer,
+    Level4Suicide,
+    Comet,
+    Tornado,
+    Napalm
 }
 
 public sealed record Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily Family, ushort Targets, int Step, Ff7BattleCureKind CureKind = Ff7BattleCureKind.Cure, int NextTarget = 0, int Source = 0, byte Variant = 0) : Ff7BattlePrimaryCallback;
@@ -187,6 +192,21 @@ public static partial class Ff7BattlePrimaryEffects
                         case Ff7BattlePrimaryFamily.Demi2:
                         case Ff7BattlePrimaryFamily.Demi3:
                             InitializeGreaterDemiTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.MagicHammer:
+                            InitializeMagicHammer(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Level4Suicide:
+                            InitializeLevel4Suicide(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Comet:
+                            InitializeCometTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Tornado:
+                            InitializeTornadoTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Napalm:
+                            InitializeNapalmTarget(group, next, pass, context);
                             break;
                         case Ff7BattlePrimaryFamily.Tranquilizer:
                             InitializeTranquilizerTarget(group, next, pass, context);

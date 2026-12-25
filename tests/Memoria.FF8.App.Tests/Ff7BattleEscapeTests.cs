@@ -1,0 +1,99 @@
+using System.Text.Json;
+using Memoria.FF7.Formats;
+using Memoria.FF7.Resources;
+using Memoria.FF7.Runtime;
+using Memoria.FF8.Rendering;
+using Microsoft.Xna.Framework;
+using Vector3 = System.Numerics.Vector3;
+using Vector4 = System.Numerics.Vector4;
+
+namespace Memoria.FF8.App.Tests;
+
+[Collection("GPU rendering")]
+public sealed class Ff7BattleEscapeTests
+{
+    [Fact]
+    public void CapturedSceneDistortsBreaksAndReleases()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(root), "Select the original FFVII installation.");
+        Ff7Installation installation = Ff7Installation.Discover(root!);
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
+        SceneFormation formation = SceneArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path).FindFormation(311)!;
+        Ff7BattleRenderer renderer = new(archive, formation.LocationId);
+        CaptureCounter counter = new(gpu);
+        SceneCameraPlacement camera = new(new(150, -1100, -6500), new(0, -620, 0));
+        Ff7BattleActorVisual actor = new(Ff7BattleRenderer.PartyModelPrefix(0), Vector3.Zero, 0, 0, 0) { ShadowSuppressed = true };
+        Ff7BattleRenderFrame frame = new(camera, [actor]);
+        Ff7BattleRng random = new(new byte[3988], new(new byte[8]));
+        Ff7BattlePrimaryState primary = Ff7BattlePrimaryEffects.ScheduleEscape(new(), random.NextCrt);
+        renderer.Render(counter, 320, 240, frame);
+        Color[] original = GpuTestDevice.Read(gpu.Target);
+        Color[]? ripple = null;
+        Ff7BattlePrimaryState? resumed = null;
+        for (int tick = 0; tick <= 65; tick++)
+        {
+            primary = Ff7BattlePrimaryEffects.Advance(primary);
+            if (tick is 0 or 20 or 34 or 60 or 65)
+            {
+                renderer.Render(counter, 320, 240, frame with { PrimaryEffects = primary });
+                Assert.Equal(1, counter.Reads);
+                Color[] pixels = GpuTestDevice.Read(gpu.Target);
+                if (tick == 20)
+                {
+                    ripple = pixels;
+                    Assert.True(Visible(pixels) > 100 && Changed(original, pixels) > 100);
+                }
+                if (tick == 34)
+                {
+                    Assert.True(Visible(pixels) > 100 && Changed(ripple!, pixels) > 100);
+                    resumed = JsonSerializer.Deserialize<Ff7BattlePrimaryState>(JsonSerializer.SerializeToUtf8Bytes(primary))!;
+                    Ff7BattleRenderer cold = new(archive, formation.LocationId);
+                    CaptureCounter copy = new(gpu);
+                    cold.Render(copy, 320, 240, frame with { PrimaryEffects = resumed });
+                    Assert.Equal(0, Changed(pixels, GpuTestDevice.Read(gpu.Target)));
+                    cold.Render(copy, 320, 240, frame with { PrimaryEffects = Ff7BattlePrimaryEffects.Advance(resumed) });
+                    Assert.Equal(1, copy.Reads);
+                }
+                if (tick >= 60)
+                {
+                    Assert.Equal(0, Visible(pixels));
+                }
+            }
+        }
+        Assert.False(primary.HasCallbacks);
+        renderer.Render(counter, 320, 240, frame with { PrimaryEffects = resumed });
+        Assert.Equal(2, counter.Reads);
+        renderer.Render(counter, 320, 240, frame);
+        Assert.Equal(0, Changed(original, GpuTestDevice.Read(gpu.Target)));
+
+        static int Visible(Color[] pixels) => pixels.Count(pixel => (pixel.PackedValue & 0x00FFFFFF) != 0);
+
+        static int Changed(Color[] a, Color[] b) => a.Zip(b).Count(pair => pair.First.PackedValue != pair.Second.PackedValue);
+    }
+
+    private sealed class CaptureCounter(GpuTriangleRenderer gpu) : ITriangleRenderer, IFramebufferCaptureRenderer
+    {
+        public int Reads { get; private set; }
+
+        public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1) => gpu.Begin(width, height, clearColor, clearDepth);
+
+        public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material) => gpu.Draw(a, b, c, material);
+
+        public void End() => gpu.End();
+
+        public bool TryCaptureArgb(out uint[] pixels)
+        {
+            Reads++;
+            return gpu.TryCaptureArgb(out pixels);
+        }
+
+        public bool TryCaptureArgb(int sourceWidth, int sourceHeight, Memoria.FF8.Runtime.PixelBounds sourceBounds, int destinationWidth, int destinationHeight, out uint[] pixels)
+        {
+            Reads++;
+            return gpu.TryCaptureArgb(sourceWidth, sourceHeight, sourceBounds, destinationWidth, destinationHeight, out pixels);
+        }
+    }
+}

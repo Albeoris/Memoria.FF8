@@ -45,24 +45,29 @@ public sealed partial class Ff7BattleRenderer
         }
         bool explosion = draw.Resource == 13;
         Ff7BattleBillboardRenderer sprite = waveSprites[draw.Resource - 11] ??= LoadBillboard(WavePath + (explosion ? "baku1.s" : "hahen1.s"), [WavePath + (explosion ? "energy02.tex" : "energy00.tex")], explosion ? 16 : 7, _ => 0, draw.Resource == 11 ? TriangleBlend.Replace : TriangleBlend.Add);
-        Vector3 anchor = view.Transform(draw.Position.Position);
-        float scale = draw.Scale / 4096f;
-        float brightness = draw.Brightness / 255f;
-        if (draw.Roll == 0)
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Brightness, draw.Roll, 1);
+    }
+
+    private static void DrawBlastSprite(ITriangleRenderer renderer, CameraView view, Ff7BattleBillboardRenderer sprite, Ff7BattleBraverPoint position, int frame, int scale, byte brightness, short roll, float opacity)
+    {
+        Ff7BattleBillboardRenderer.Axes? axes = null;
+        if (roll != 0)
         {
-            sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, scale, brightness: brightness);
-            return;
+            Matrix4x4 rotation = BattleRigidPose.Rotation(new(0, 0, roll));
+            Vector3 right = Vector3.TransformNormal(Vector3.UnitX, rotation);
+            Vector3 down = Vector3.TransformNormal(Vector3.UnitY, rotation);
+            axes = new(right with { Y = -right.Y }, down with { Y = -down.Y });
         }
-        Matrix4x4 rotation = BattleRigidPose.Rotation(new(0, 0, draw.Roll));
-        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, scale, brightness: brightness, transform: local =>
-        {
-            Vector3 rotated = Vector3.Transform(local, rotation);
-            return anchor + new Vector3(rotated.X, -rotated.Y, rotated.Z);
-        });
+        sprite.Draw(renderer, frame, view.Transform(position.Position), view.Width, view.Height, view.Focal, scale / 4096f, brightness: brightness / 255f, opacity: opacity, axes: axes);
     }
 
     private void DrawWaveSpark(ITriangleRenderer renderer, Ff7BattleWaveSparkDraw draw, CameraView view)
     {
+        if (draw.Napalm)
+        {
+            DrawNapalmSpark(renderer, draw, view);
+            return;
+        }
         if (waveSpark is null)
         {
             PcTexture atlas = grenadeTexture ?? throw new InvalidOperationException("FFVII Wave requires the original shared battle effect atlas.");

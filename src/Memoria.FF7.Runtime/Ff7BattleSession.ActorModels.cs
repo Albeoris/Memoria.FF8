@@ -590,6 +590,15 @@ public sealed partial class Ff7BattleSession
     {
         Ff7BattleActorModelState model = ActorModelState(write.Target);
         Ff7BattlePosition position = model.Position ?? Ff7BattlePosition.FromVector(VisualPlacement(write.Target).Position);
+        if (write.ActorScale is short scale && GetActorScale(write.Target) != scale)
+        {
+            Ff7BattleSizePresentation size = state.ActorSizePresentation ?? Ff7NativeBattleActorSize.Create();
+            state = state with { ActorSizePresentation = size with { Scales = size.Scales.SetItem(write.Target, scale) } };
+        }
+        if (write.WorldX is short x)
+        {
+            position = position with { X = x };
+        }
         if (write.WorldY is short y)
         {
             position = position with { Y = y };

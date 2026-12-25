@@ -174,15 +174,6 @@ public static partial class Ff7BattlePrimaryEffects
     private static Ff7BattleSearchScopeBasis DispelFacing(Ff7BattleDispelAnchor anchor, PrimaryPass pass)
     {
         SceneCameraPlacement camera = pass.Context?.ScriptCamera?.Invoke() ?? throw new InvalidOperationException("FFVII DeSpell requires the current camera script output.");
-        Ff7BattleBraverPoint direction = Ff7BattleSearchScopeEffect.Normalize((camera.Position - anchor.Position.Position) with { Y = 0 });
-        int cross = -direction.X;
-        int magnitude = (int)Math.Sqrt((cross * cross >> 12) * 4096);
-        int angle = (int)(Math.Atan2(magnitude, -direction.Z) * 2048 / Math.PI);
-        int axis = Ff7BattleSearchScopeEffect.Normalize(new(0, cross, 0)).Y;
-        int sine = axis * Ff7BattleSearchScopeEffect.Sine(angle) >> 12;
-        int cosine = Ff7BattleSearchScopeEffect.Sine(angle + 1024);
-        int square = axis * axis >> 12;
-        int vertical = square + ((4096 - square) * cosine >> 12);
-        return new(new((short)cosine, 0, (short)-sine), new(0, (short)vertical, 0), new((short)sine, 0, (short)cosine));
+        return Ff7BattleEffectMatrix.FaceCameraXZ(anchor.Position, camera);
     }
 }

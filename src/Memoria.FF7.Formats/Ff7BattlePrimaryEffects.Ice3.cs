@@ -5,12 +5,14 @@ namespace Memoria.FF7.Formats;
 
 public readonly record struct Ff7BattleIce3Wave(short Age, short Approach, short Pitch, short Yaw);
 public readonly record struct Ff7BattleIce3Ribbon(short Start, short Height, short Yaw, short Spin, short Segments, short Growth, short Limit, short Step, short Last, short Fade, short FadeDuration, short Radius, short HalfHeight, short Thickness, short Gradient);
-public sealed record Ff7BattleIce3Tables(int FaceCount, ImmutableArray<BattleRotationWords> Directions, ImmutableArray<Ff7BattleIce3Wave> Waves, ImmutableArray<Ff7BattleIce3Ribbon> Ribbons);
-public sealed record Ff7BattlePrimaryIce3Initializer(ushort Targets) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattleIce3Pattern(ImmutableArray<BattleRotationWords> Directions, ImmutableArray<Ff7BattleIce3Wave> Waves, ImmutableArray<Ff7BattleIce3Ribbon> Ribbons);
+public readonly record struct Ff7BattleIce3Flare(int Frame, int Distance, int Scale);
+public sealed record Ff7BattleIce3Tables(int FaceCount, Ff7BattleIce3Pattern Normal, Ff7BattleIce3Pattern Area, ImmutableArray<Ff7BattleIce3Flare> Flares, int SphereCount, int GroundCount);
+public sealed record Ff7BattlePrimaryIce3Initializer(ushort Targets, bool Area = false) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryIce3Intro(ushort Targets, Ff7BattleBraverPoint Position, ImmutableArray<ushort> Seeds) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryIce3Cloud(Ff7BattleBraverPoint Position, Ff7BattleIce3Ribbon Ribbon, int Segments, short Yaw) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryIce3Controller(ushort Targets, Ff7BattleBraverPoint Position, int Radius, bool Multiple, ImmutableArray<ushort> Seeds, int Wave = 0) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryIce3Spire(Ff7BattleBraverPoint Origin, BattleRotationWords Rotation, int Scale, int Distance, int Speed, int Last, bool Fading) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryIce3Controller(ushort Targets, Ff7BattleBraverPoint Position, int Radius, bool Multiple, ImmutableArray<ushort> Seeds, int Wave = 0, bool Area = false) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryIce3Spire(Ff7BattleBraverPoint Origin, BattleRotationWords Rotation, int Scale, int Distance, int Speed, int Last, bool Fading, bool Area) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryIce3Crystal(ushort Targets, Ff7BattleBraverPoint Position, int Scale, bool Multiple, ImmutableArray<ushort> Seeds) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryIce3Flash : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryIce3ModelDraw(Ff7BattleBraverPoint Position, Ff7BattleSearchScopeBasis Basis, int Resource, byte Weight) : Ff7BattlePrimaryDraw;
@@ -19,12 +21,16 @@ public sealed record Ff7BattlePrimaryIce3CloudDraw(Ff7BattleBraverPoint Position
 
 public static partial class Ff7BattlePrimaryEffects
 {
-    public static Ff7BattlePrimaryState ScheduleIce3(Ff7BattlePrimaryState state, ushort targets, int owner = 0)
+    public static Ff7BattlePrimaryState ScheduleIce3(Ff7BattlePrimaryState state, ushort targets, int owner = 0) => ScheduleIce3(state, targets, false, owner);
+
+    public static Ff7BattlePrimaryState ScheduleAreaIce3(Ff7BattlePrimaryState state, ushort targets, int owner = 0) => ScheduleIce3(state, targets, true, owner);
+
+    private static Ff7BattlePrimaryState ScheduleIce3(Ff7BattlePrimaryState state, ushort targets, bool area, int owner)
     {
         ValidateTargets(targets);
         PrimaryPass pass = new(state, null);
         pass.Allocate(new Ff7BattlePrimaryResourceRelease { Owner = owner });
-        pass.Allocate(new Ff7BattlePrimaryIce3Initializer(targets) { Owner = owner });
+        pass.Allocate(new Ff7BattlePrimaryIce3Initializer(targets, area) { Owner = owner });
         return pass.Finish(state.Tick, preserveReceipts: true);
     }
 
@@ -40,13 +46,7 @@ public static partial class Ff7BattlePrimaryEffects
             case Ff7BattlePrimaryIce3Intro intro:
                 if (age < 4)
                 {
-                    foreach (Ff7BattleIce3Ribbon ribbon in Ice3Tables(context).Ribbons)
-                    {
-                        if (ribbon.Start == age)
-                        {
-                            pass.Allocate(new Ff7BattlePrimaryIce3Cloud(intro.Position with { Y = ribbon.Height }, ribbon, ribbon.Segments, ribbon.Yaw) { Owner = intro.Owner });
-                        }
-                    }
+                    EmitIce3Ribbons(intro, intro.Position, Ice3Tables(context).Normal, pass);
                 }
                 if (age == 20)
                 {
@@ -64,7 +64,7 @@ public static partial class Ff7BattlePrimaryEffects
                 Ff7BattleBraverPoint delta = Ff7BattleEffectMatrix.Transform(new(0, (short)-spire.Distance, 0), rotation);
                 Ff7BattleSearchScopeBasis basis = Ff7BattleEffectMatrix.Scale(rotation, spire.Scale, spire.Scale, spire.Scale);
                 int weight = 128 - (spire.Fading ? Math.Max(0, age - spire.Last + 6) * 21 : 0);
-                pass.Emit(new Ff7BattlePrimaryIce3ModelDraw(Ff7BattleEffectMatrix.Add(spire.Origin, delta), basis, 0, ExpandEffectBrightness(weight)));
+                pass.Emit(new Ff7BattlePrimaryIce3ModelDraw(Ff7BattleEffectMatrix.Add(spire.Origin, delta), basis, spire.Area ? 6 : 0, ExpandEffectBrightness(weight)));
                 return age == spire.Last ? null : spire with { Age = age + 1, Distance = Math.Max(0, spire.Distance - spire.Speed) };
             case Ff7BattlePrimaryIce3Flash flash:
                 int level = 65535 - Math.Max(0, age - 1) * (65535 / 4);
@@ -96,6 +96,12 @@ public static partial class Ff7BattlePrimaryEffects
         Ff7BattlePrimaryContext context = pass.Context!;
         bool multiple = !BitOperations.IsPow2(initializer.Targets);
         Ff7BattleBraverPoint center = Ice3Center(context, initializer.Targets);
+        if (initializer.Area)
+        {
+            pass.Allocate(new Ff7BattlePrimaryIce3Area(initializer.Targets, center with { Y = -1536 }, []) { Owner = initializer.Owner });
+            pass.PositionedSounds.Add(new(163, -1, 64, Channel: 2, Point: center));
+            return;
+        }
         int draws = tables.FaceCount * (multiple ? 2 : 1);
         ImmutableArray<ushort>.Builder random = ImmutableArray.CreateBuilder<ushort>(draws);
         for (int i = 0; i < draws; i++)
@@ -128,6 +134,17 @@ public static partial class Ff7BattlePrimaryEffects
         pass.StageTransparency = (short)(age < 10 ? age * 204 : 2048);
     }
 
+    private static void EmitIce3Ribbons(Ff7BattlePrimaryCallback callback, Ff7BattleBraverPoint position, Ff7BattleIce3Pattern pattern, PrimaryPass pass)
+    {
+        foreach (Ff7BattleIce3Ribbon ribbon in pattern.Ribbons)
+        {
+            if (ribbon.Start == callback.Age)
+            {
+                pass.Allocate(new Ff7BattlePrimaryIce3Cloud(position with { Y = ribbon.Height }, ribbon, ribbon.Segments, ribbon.Yaw) { Owner = callback.Owner });
+            }
+        }
+    }
+
     private static Ff7BattlePrimaryIce3Cloud? AdvanceIce3Cloud(Ff7BattlePrimaryIce3Cloud cloud, PrimaryPass pass)
     {
         int age = cloud.Age;
@@ -144,7 +161,7 @@ public static partial class Ff7BattlePrimaryEffects
     private static Ff7BattlePrimaryIce3Controller? AdvanceIce3Controller(Ff7BattlePrimaryIce3Controller controller, PrimaryPass pass)
     {
         int age = controller.Age;
-        Ff7BattleIce3Tables tables = Ice3Tables(pass.Context!);
+        Ff7BattleIce3Pattern tables = controller.Area ? Ice3Tables(pass.Context!).Area : Ice3Tables(pass.Context!).Normal;
         if (controller.Wave < tables.Waves.Length && age == tables.Waves[controller.Wave].Age)
         {
             Ff7BattleIce3Wave wave = tables.Waves[controller.Wave];
@@ -155,7 +172,7 @@ public static partial class Ff7BattlePrimaryEffects
                 int distance = 4000 + pass.Context!.NextCrt() % 2000;
                 int approach = wave.Approach + (distance & 3);
                 BattleRotationWords rotation = new((short)(direction.X + wave.Pitch), (short)(direction.Y + wave.Yaw), 0);
-                pass.Allocate(new Ff7BattlePrimaryIce3Spire(controller.Position, rotation, scale, distance, distance / approach, fading ? approach + 6 : 24 - age, fading) { Owner = controller.Owner });
+                pass.Allocate(new Ff7BattlePrimaryIce3Spire(controller.Position, rotation, scale, distance, distance / approach, fading ? approach + 6 : 24 - age, fading, controller.Area) { Owner = controller.Owner });
             }
             controller = controller with { Wave = controller.Wave + 1 };
         }
@@ -169,7 +186,10 @@ public static partial class Ff7BattlePrimaryEffects
         }
         if (age == 26)
         {
-            pass.Allocate(new Ff7BattlePrimaryIce3Crystal(controller.Targets, controller.Position, controller.Radius * 4096 / 1000, controller.Multiple, controller.Seeds) { Owner = controller.Owner });
+            if (!controller.Area)
+            {
+                pass.Allocate(new Ff7BattlePrimaryIce3Crystal(controller.Targets, controller.Position, controller.Radius * 4096 / 1000, controller.Multiple, controller.Seeds) { Owner = controller.Owner });
+            }
             return null;
         }
         return controller with { Age = age + 1 };

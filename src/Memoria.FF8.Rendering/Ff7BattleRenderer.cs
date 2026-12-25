@@ -240,6 +240,7 @@ public sealed partial class Ff7BattleRenderer
         IReadOnlyList<CrossoverNativeEffectVisual> guestEffects = frame.GuestEffectLayers.Count > 0 ? frame.GuestEffectLayers : frame.GuestEffects is { } effectLayer ? [effectLayer] : [];
         CrossoverNativeStageColor? guestStageColor = guestEffects.Select(effect => effect.StageColor).FirstOrDefault(color => color is not null);
         actorBounds.Clear();
+        bool captureEscape = PrepareEscapeCapture(primary);
         CameraView view = CameraView.Create(frame.Camera, width, height);
         ITriangleRenderer world = renderer;
         if (guestEffects.FirstOrDefault(effect => effect.NativeSceneProjection) is { Memory.PrimitiveProcess.Depth: { } sourceDepth } nativeScene)
@@ -249,31 +250,34 @@ public sealed partial class Ff7BattleRenderer
         renderer.Begin(width, height, new Vector4(0, 0, 0, 1), 0);
         try
         {
-            if (!guestEffects.Any(effect => effect.HideArena))
+            if (primary?.HideScene != true || captureEscape)
             {
-                DrawArena(world, view, stageTint, guestStageColor, frame.SuppressArenaPrimitives.Count == 0 ? null : frame.SuppressArenaPrimitives);
-            }
-            foreach (Ff7BattleActorVisual actor in frame.Actors)
-            {
-                DrawActorShadow(world, actor, view);
-            }
-            foreach (CrossoverFf8BattleActorVisual shadowActor in guests)
-            {
-                CrossoverFf8BattleActorRenderer.DrawShadow(world, shadowActor, view.Transform, width, height, view.Focal);
-            }
-            foreach (Ff7BattleActorVisual actor in frame.Actors)
-            {
-                if (actor.ModelModifiers is not { Deferred: true })
+                if (!guestEffects.Any(effect => effect.HideArena))
                 {
-                    DrawActor(world, actor, view, frame.CaptureActorBounds);
+                    DrawArena(world, view, stageTint, guestStageColor, frame.SuppressArenaPrimitives.Count == 0 ? null : frame.SuppressArenaPrimitives);
                 }
-            }
-            foreach (CrossoverFf8BattleActorVisual actor in guests)
-            {
-                Vector4? bounds = CrossoverFf8BattleActorRenderer.DrawWithBounds(world, actor, view.Transform, width, height, view.Focal, frame.CaptureActorBounds && actor.HostSlot.HasValue);
-                if (actor.HostSlot is int slot && bounds is { } modelBounds)
+                foreach (Ff7BattleActorVisual actor in frame.Actors)
                 {
-                    actorBounds[slot] = modelBounds;
+                    DrawActorShadow(world, actor, view);
+                }
+                foreach (CrossoverFf8BattleActorVisual shadowActor in guests)
+                {
+                    CrossoverFf8BattleActorRenderer.DrawShadow(world, shadowActor, view.Transform, width, height, view.Focal);
+                }
+                foreach (Ff7BattleActorVisual actor in frame.Actors)
+                {
+                    if (actor.ModelModifiers is not { Deferred: true })
+                    {
+                        DrawActor(world, actor, view, frame.CaptureActorBounds);
+                    }
+                }
+                foreach (CrossoverFf8BattleActorVisual actor in guests)
+                {
+                    Vector4? bounds = CrossoverFf8BattleActorRenderer.DrawWithBounds(world, actor, view.Transform, width, height, view.Focal, frame.CaptureActorBounds && actor.HostSlot.HasValue);
+                    if (actor.HostSlot is int slot && bounds is { } modelBounds)
+                    {
+                        actorBounds[slot] = modelBounds;
+                    }
                 }
             }
             foreach (Ff7BattleHitmarkState hitmark in frame.Hitmarks ?? [])
@@ -349,11 +353,14 @@ public sealed partial class Ff7BattleRenderer
             {
                 DrawPrimaryEffects(renderer, primary, view);
             }
-            foreach (Ff7BattleActorVisual actor in frame.Actors)
+            if (primary?.HideScene != true)
             {
-                if (actor.ModelModifiers is { Deferred: true })
+                foreach (Ff7BattleActorVisual actor in frame.Actors)
                 {
-                    DrawActor(world, actor, view, frame.CaptureActorBounds);
+                    if (actor.ModelModifiers is { Deferred: true })
+                    {
+                        DrawActor(world, actor, view, frame.CaptureActorBounds);
+                    }
                 }
             }
             if (frame.SummonModel is { } summon)
@@ -844,7 +851,11 @@ public sealed partial class Ff7BattleRenderer
 
         public Vector3 Transform(Vector3 world)
         {
-            Vector3 relative = world - Position;
+            return TransformDirection(world - Position);
+        }
+
+        public Vector3 TransformDirection(Vector3 relative)
+        {
             float depth = Vector3.Dot(relative, Forward);
             return new(Vector3.Dot(relative, Right) + ProjectionShift.X * depth, Vector3.Dot(relative, Up) - ProjectionShift.Y * depth, depth);
         }

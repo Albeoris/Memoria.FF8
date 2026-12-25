@@ -5,7 +5,7 @@ using Memoria.FF7.Runtime;
 
 internal static class NativeSceneEffectTests
 {
-    public static void CheckInstalled(Ff7Installation installation, byte selector, ushort sound, int impactAge, Func<Ff7BattlePrimaryState, int?> getAge, (int FormationId, ushort AttackId)[] attacks, ushort[]? released = null, Func<Ff7BattleSession, bool>? checkResult = null, int maxTicks = 1200, bool sourcePan = false, ushort? sourceContactSound = null, int sourceSlot = 4, Action<Ff7BattleSession>? observe = null)
+    public static void CheckInstalled(Ff7Installation installation, byte selector, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> getAge, (int FormationId, ushort AttackId)[] attacks, ushort[]? released = null, Func<Ff7BattleSession, bool>? checkResult = null, int maxTicks = 1200, bool sourcePan = false, ushort? sourceContactSound = null, int sourceSlot = 4, Action<Ff7BattleSession>? observe = null)
     {
         using Ff7Session original = Ff7Session.NewGame(installation);
         IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
@@ -23,7 +23,7 @@ internal static class NativeSceneEffectTests
         }
     }
 
-    private static void CheckSceneAttack(ushort attackId, Func<Ff7BattleSnapshot?, Ff7BattleSession> open, byte selector, ushort sound, int impactAge, Func<Ff7BattlePrimaryState, int?> getAge, ushort[] released, Func<Ff7BattleSession, bool>? checkResult, int maxTicks, bool sourcePan, ushort? sourceContactSound, int sourceSlot, Action<Ff7BattleSession>? observe)
+    private static void CheckSceneAttack(ushort attackId, Func<Ff7BattleSnapshot?, Ff7BattleSession> open, byte selector, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> getAge, ushort[] released, Func<Ff7BattleSession, bool>? checkResult, int maxTicks, bool sourcePan, ushort? sourceContactSound, int sourceSlot, Action<Ff7BattleSession>? observe)
     {
         Ff7BattleSession initial = open(null);
         SceneBattleAttack attack = initial.Data.Attacks.Single(row => row.Id == attackId);
@@ -38,9 +38,14 @@ internal static class NativeSceneEffectTests
         int contacts = 0;
         List<ushort> releases = [];
         int previous = -1;
+        Span<byte> projectedPan = stackalloc byte[Ff7NativeAtb.SlotCount];
         for (int tick = 0; tick < maxTicks; tick++)
         {
             SceneCameraPlacement camera = battle.CameraOutput;
+            if (!sound.HasValue)
+            {
+                NativeSharedEffectTests.ReadProjectedPan(battle, projectedPan);
+            }
             byte actorPan = sourcePan && battle.Action is { } source ? Ff7NativeBattleSound.ActorPan(battle.ActorProjectedScreenX(source.Command.ActorSlot)) : (byte)64;
             battle.Advance(waitForCommand: true);
             observe?.Invoke(battle);
@@ -66,6 +71,16 @@ internal static class NativeSceneEffectTests
             if (battle.PrimaryEffects is { } primary && getAge(primary) is int age && previous != age)
             {
                 previous = age;
+                if (!sound.HasValue)
+                {
+                    foreach (Ff7BattlePrimaryPositionedSound effect in primary.PositionedSounds)
+                    {
+                        byte pan = effect.Actor >= 0
+                            ? projectedPan[effect.Actor]
+                            : Ff7NativeBattleSound.ProjectPointPan(camera, effect.Point!.Position);
+                        Check(requests.Any(value => value.Sound == effect.Sound && value.Pan == pan && value.ReleaseQueueBank is null), $"Scene attack {attackId:X} missed sound {effect.Sound} at age {age}.");
+                    }
+                }
                 if (restored is not null && !comparedNextPass)
                 {
                     Check(JsonSerializer.Serialize(primary) == JsonSerializer.Serialize(restored.PrimaryEffects), $"Scene attack {attackId:X} changed the first primary callback after restoration.");
@@ -90,7 +105,7 @@ internal static class NativeSceneEffectTests
                 break;
             }
         }
-        Check(restored is not null && comparedNextPass && battle.Action is null && contacts == 1 && entries == 1 && releases.SequenceEqual(released), $"Scene attack {attackId:X} did not complete. Last callback age {previous}, contacts {contacts}, sounds {entries}, releases {releases.Count}.");
+        Check(restored is not null && comparedNextPass && battle.Action is null && contacts == 1 && entries == (sound.HasValue ? 1 : 0) && releases.SequenceEqual(released), $"Scene attack {attackId:X} did not complete. Last callback age {previous}, contacts {contacts}, sounds {entries}, releases {releases.Count}.");
         bool resolved = checkResult is null ? battle.Actors[0].Actor.HitPoints < 9999 : checkResult(battle);
         Check(resolved, $"Scene attack {attackId:X} had an unexpected result. {battle.LastHit}, status {battle.Actors[0].Actor.Statuses:X}.");
         Check(JsonSerializer.Serialize(battle.Capture()) == JsonSerializer.Serialize(restored!.Capture()), $"Scene attack {attackId:X} restoration changed the final state.");

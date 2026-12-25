@@ -17,6 +17,8 @@ public sealed partial class Ff7BattleRenderer
         {
             0 => ice3Spire ??= Ff7BattleEffectModel.Read(MagicArchive(), Ice3Directory, "brizag_1.rsd", vertexScale: 25),
             1 => ice3Crystal ??= Ff7BattleEffectModel.Read(MagicArchive(), Ice3Directory, "brizag_2.rsd", vertexScale: 50),
+            6 => ice3AreaSpire ??= Ff7BattleEffectModel.Read(MagicArchive(), Ice3AreaDirectory, "brizag_1.rsd", vertexScale: 25),
+            7 => ice3Ring ??= Ff7BattleEffectModel.Read(MagicArchive(), Ice3AreaDirectory, "sonic.rsd", vertexScale: 100),
             _ => throw new InvalidDataException("FFVII Ice3 has an unknown model.")
         };
         Matrix4x4 transform = draw.Basis.Matrix * Matrix4x4.CreateTranslation(draw.Position.Position);

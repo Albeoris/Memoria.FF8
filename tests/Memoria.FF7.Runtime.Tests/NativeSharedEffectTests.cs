@@ -7,24 +7,24 @@ using Memoria.FF7.Runtime;
 
 internal static class NativeSharedEffectTests
 {
-    public static void CheckInstalled(ushort skill, ushort? item, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step = 0, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, Action<Ff7BattleSnapshot>? prepare = null, ushort? preferredTargets = null, ushort? expectedTargets = null)
+    public static void CheckInstalled(ushort skill, ushort? item, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step = 0, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, Action<Ff7BattleSnapshot>? prepare = null, ushort? preferredTargets = null, ushort? expectedTargets = null, bool restoresMp = false, bool verifyPointSounds = false, Func<Ff7BattlePrimaryState, ushort>? contactMask = null)
     {
-        CheckRoutes(Ff7BattleCommand.EnemySkill, skill, item is ushort id ? [id] : [], sound, impactAge, age, verify, step, finish, null, null, null, prepare: prepare, preferredTargets: preferredTargets, verifyPointSounds: sound is null, expectedTargets: expectedTargets);
+        CheckRoutes(Ff7BattleCommand.EnemySkill, skill, item is ushort id ? [id] : [], sound, impactAge, age, verify, step, finish, null, null, null, prepare: prepare, preferredTargets: preferredTargets, verifyPointSounds: sound is null || verifyPointSounds, expectedTargets: expectedTargets, restoresMp: restoresMp, contactMask: contactMask);
     }
 
-    public static void CheckMagic(ushort magic, ushort? item, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step = 0, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, byte? fixedPan = null, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup = null, ushort? contactSound = null, bool perTargetSound = false, Action<Ff7BattleSnapshot>? prepare = null, bool verifyPointSounds = false)
+    public static void CheckMagic(ushort magic, ushort? item, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step = 0, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, byte? fixedPan = null, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup = null, ushort? contactSound = null, bool perTargetSound = false, Action<Ff7BattleSnapshot>? prepare = null, bool verifyPointSounds = false, bool requiresContact = true, ushort? cachedSecond = null)
     {
-        CheckMagic(magic, item is ushort id ? [id] : [], sound, impactAge, age, verify, step, finish, fixedPan, setup, contactSound, perTargetSound, prepare, verifyPointSounds: verifyPointSounds);
+        CheckMagic(magic, item is ushort id ? [id] : [], sound, impactAge, age, verify, step, finish, fixedPan, setup, contactSound, perTargetSound, prepare, verifyPointSounds: verifyPointSounds, requiresContact: requiresContact, cachedSecond: cachedSecond);
     }
 
-    public static void CheckMagic(ushort magic, ushort[] items, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step = 0, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, byte? fixedPan = null, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup = null, ushort? contactSound = null, bool perTargetSound = false, Action<Ff7BattleSnapshot>? prepare = null, bool verifyPointSounds = false)
+    public static void CheckMagic(ushort magic, ushort[] items, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step = 0, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, byte? fixedPan = null, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup = null, ushort? contactSound = null, bool perTargetSound = false, Action<Ff7BattleSnapshot>? prepare = null, bool verifyPointSounds = false, bool requiresContact = true, ushort? cachedSecond = null)
     {
-        CheckRoutes(Ff7BattleCommand.Magic, magic, items, sound, impactAge, age, verify, step, finish, fixedPan, setup, contactSound, perTargetSound, prepare, verifyPointSounds: verifyPointSounds);
+        CheckRoutes(Ff7BattleCommand.Magic, magic, items, sound, impactAge, age, verify, step, finish, fixedPan, setup, contactSound, perTargetSound, prepare, verifyPointSounds: verifyPointSounds, requiresContact: requiresContact, cachedSecond: cachedSecond);
     }
 
-    public static void CheckItem(ushort item, ushort sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, byte? fixedPan = null, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup = null, bool positioned = false, bool sourcePan = false, ushort? contactSound = null, bool restoresMp = false, bool requiresContact = true)
+    public static void CheckItem(ushort item, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, byte? fixedPan = null, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup = null, bool positioned = false, bool sourcePan = false, ushort? contactSound = null, bool restoresMp = false, bool requiresContact = true)
     {
-        CheckRoutes(Ff7BattleCommand.Item, item, [item], sound, impactAge, age, verify, 0, finish, fixedPan, setup, contactSound, positioned, sourcePan: sourcePan, restoresMp: restoresMp, requiresContact: requiresContact);
+        CheckRoutes(Ff7BattleCommand.Item, item, [item], sound, impactAge, age, verify, 0, finish, fixedPan, setup, contactSound, positioned && sound.HasValue, sourcePan: sourcePan, restoresMp: restoresMp, requiresContact: requiresContact, verifyPointSounds: sound is null);
     }
 
     public static void CheckAll(ushort magic, ushort sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, byte? fixedPan = null)
@@ -32,7 +32,7 @@ internal static class NativeSharedEffectTests
         CheckRoutes(Ff7BattleCommand.Magic, magic, [], sound, impactAge, age, verify, 0, finish, fixedPan, null, null, linkedAll: true);
     }
 
-    private static void CheckRoutes(Ff7BattleCommand bank, ushort skill, ushort[] items, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish, byte? fixedPan, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup, ushort? contactSound, bool perTargetSound = false, Action<Ff7BattleSnapshot>? prepare = null, bool sourcePan = false, bool restoresMp = false, bool verifyPointSounds = false, ushort? preferredTargets = null, bool requiresContact = true, bool linkedAll = false, ushort? expectedTargets = null)
+    private static void CheckRoutes(Ff7BattleCommand bank, ushort skill, ushort[] items, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish, byte? fixedPan, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup, ushort? contactSound, bool perTargetSound = false, Action<Ff7BattleSnapshot>? prepare = null, bool sourcePan = false, bool restoresMp = false, bool verifyPointSounds = false, ushort? preferredTargets = null, bool requiresContact = true, bool linkedAll = false, ushort? expectedTargets = null, Func<Ff7BattlePrimaryState, ushort>? contactMask = null, ushort? cachedSecond = null)
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(root))
@@ -128,10 +128,15 @@ internal static class NativeSharedEffectTests
             ushort remaining = requiresContact ? expectedTargets ?? targets : (ushort)0;
             Ff7BattleSession? restored = null;
             bool comparedNextPass = false;
+            Span<byte> projectedPan = stackalloc byte[Ff7NativeAtb.SlotCount];
             while (ticks < 2400)
             {
                 // The next presentation pass copies the current camera into its render slot before dispatch.
                 SceneCameraPlacement camera = battle.CameraOutput;
+                if (verifyPointSounds)
+                {
+                    ReadProjectedPan(battle, projectedPan);
+                }
                 byte actorPan = sourcePan ? Ff7NativeBattleSound.ActorPan(battle.ActorProjectedScreenX(0)) : (byte)64;
                 long before = GC.GetAllocatedBytesForCurrentThread();
                 battle.Advance(waitForCommand: true);
@@ -146,6 +151,14 @@ internal static class NativeSharedEffectTests
                     Check(requests.SequenceEqual(restored.DrainSoundRequests()), $"{name} changed its sound requests after restoration.");
                 }
                 int entryIndex = 0;
+                if (cachedSecond is ushort second)
+                {
+                    Ff7BattleSoundReceipt[] pair = requests.Where(value => value.ReleaseQueueBank is null && (value.Sound == sound || value.Sound == second)).ToArray();
+                    if (pair.Length > 0)
+                    {
+                        Check(pair.Length == 2 && pair[0].Sound == sound && pair[1].Sound == second && pair[0].PlayCached && pair[1].PlayCached && pair[0].Pan == pair[1].Pan, $"{name} changed its cached sound pair.");
+                    }
+                }
                 foreach (Ff7BattleSoundReceipt request in requests)
                 {
                     if (command == Ff7BattleCommand.Magic && request.Sound == 496)
@@ -156,7 +169,16 @@ internal static class NativeSharedEffectTests
                     {
                         continue;
                     }
-                    Vector3 origin = perTargetSound ? battle.PrimaryEffects!.PositionedSounds.Where(value => value.Sound == sound).ElementAt(entryIndex++).Point!.Position : TargetCenter(battle, targets);
+                    ushort audibleTargets = targets;
+                    if (!requiresContact && battle.Action?.PendingDamagePopups is { } ordered)
+                    {
+                        audibleTargets = 0;
+                        foreach (Ff7BattleHit hit in ordered)
+                        {
+                            audibleTargets |= (ushort)(1 << hit.Target);
+                        }
+                    }
+                    Vector3 origin = perTargetSound ? battle.PrimaryEffects!.PositionedSounds.Where(value => value.Sound == sound).ElementAt(entryIndex++).Point!.Position : TargetCenter(battle, audibleTargets);
                     byte expected = sourcePan ? actorPan : fixedPan ?? Ff7NativeBattleSound.ProjectPointPan(camera, origin);
                     Check(request.Pan == expected, $"{name} entry sound {sound} used pan {request.Pan} instead of {expected}.");
                     entries++;
@@ -177,7 +199,9 @@ internal static class NativeSharedEffectTests
                         {
                             foreach (Ff7BattlePrimaryPositionedSound cue in primary.PositionedSounds)
                             {
-                                byte pan = Ff7NativeBattleSound.ProjectPointPan(camera, cue.Point!.Position);
+                                byte pan = cue.Actor >= 0
+                                    ? projectedPan[cue.Actor]
+                                    : Ff7NativeBattleSound.ProjectPointPan(camera, cue.Point!.Position);
                                 Check(requests.Count(value => value.Sound == cue.Sound && value.Pan == pan && value.ReleaseQueueBank is null) == 1, $"{name} missed sound {cue.Sound} at age {frame}.");
                             }
                         }
@@ -186,7 +210,13 @@ internal static class NativeSharedEffectTests
                             restored = Open(JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.SerializeToUtf8Bytes(battle.Capture()))!);
                         }
                     }
-                    if (primary.ImpactTargets != 0)
+                    if (contactMask is not null)
+                    {
+                        ushort expected = contactMask(primary);
+                        Check((expected & remaining) == expected && primary.ImpactTargets == expected, $"{name} contacted {primary.ImpactTargets:X} at {current}, expected {expected:X} within pending mask {remaining:X}.");
+                        remaining &= (ushort)~expected;
+                    }
+                    else if (primary.ImpactTargets != 0)
                     {
                         ushort expected = step == 0 ? remaining : (ushort)(remaining & -remaining);
                         Check(current == nextContact && primary.ImpactTargets == expected, $"{name} contacted {primary.ImpactTargets:X} at {current}, expected {expected:X} at {nextContact}.");
@@ -230,6 +260,16 @@ internal static class NativeSharedEffectTests
         int x = ((short)roots.Min(root => root.X) + (short)roots.Max(root => root.X)) / 2;
         int z = ((short)roots.Min(root => root.Z) + (short)roots.Max(root => root.Z)) / 2;
         return new(x, 0, z);
+    }
+
+    internal static void ReadProjectedPan(Ff7BattleSession battle, Span<byte> projectedPan)
+    {
+        // Positioned sounds run before this pass publishes its actor projections.
+        foreach (Ff7BattleActorState state in battle.Actors)
+        {
+            int slot = state.Actor.Slot;
+            projectedPan[slot] = Ff7NativeBattleSound.ActorPan(battle.ActorProjectedScreenX(slot));
+        }
     }
 
     private static void Check(bool success, string message)

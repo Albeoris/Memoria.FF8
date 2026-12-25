@@ -79,7 +79,7 @@ internal static class NativeWindTests
         Check(cloudPath == clouds && spiralPath == spirals, $"Wind path mismatch (moving={moving}), cloud {cloudPath:X8}, spiral {spiralPath:X8}.");
     }
 
-    private static void Accumulate(ref uint path, int tick, int frame, Ff7BattleWindSprite sprite)
+    private static void Accumulate(ref uint path, int tick, int frame, Ff7BattleCloudSprite sprite)
     {
         unchecked
         {

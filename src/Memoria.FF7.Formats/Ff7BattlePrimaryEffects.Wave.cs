@@ -9,9 +9,9 @@ public sealed record Ff7BattlePrimaryWaveOptionalFlash : Ff7BattlePrimaryCallbac
 public sealed record Ff7BattlePrimaryWaveBeam(Ff7BattleBraverPoint Source, short LengthScale) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryWaveOrb(Ff7BattleBraverPoint Source, short Length) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryWaveCenter(Ff7BattleBraverPoint Position) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryWaveRing(Ff7BattleBraverPoint Position) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryWaveRing(Ff7BattleBraverPoint Position, bool Napalm = false) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryWaveExplosion(Ff7BattleBraverPoint Position) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryWaveFragment(Ff7BattleBraverPoint Position, Ff7BattleBraverPoint Velocity, int Frame, short Roll = 0) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryWaveFragment(Ff7BattleBraverPoint Position, Ff7BattleBraverPoint Velocity, int Frame, short Roll = 0, bool Napalm = false) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryWaveMeshDraw(int Model, Ff7BattleBraverPoint Position, Ff7BattleSearchScopeBasis Basis, byte Alpha) : Ff7BattlePrimaryDraw;
 public sealed record Ff7BattlePrimaryWaveSpriteDraw(int Resource, Ff7BattleBraverPoint Position, int Frame, int Scale, byte Brightness, short Roll = 0) : Ff7BattlePrimaryDraw;
 
@@ -67,16 +67,7 @@ public static partial class Ff7BattlePrimaryEffects
                 {
                     Ff7BattleBraverPoint center = controller.Destination with { Y = 0 };
                     pass.Allocate(new Ff7BattlePrimaryWaveCenter(center) { Owner = controller.Owner });
-                    pass.Allocate(new Ff7BattlePrimaryWaveRing(center with { Y = -300 }) { Owner = controller.Owner });
-                    Func<int> random = WaveRandom(pass);
-                    for (int spawn = 0; spawn < 20; spawn++)
-                    {
-                        Ff7BattleBraverPoint lift = new(0, (short)(-350 + 2 * (random() % 100)), 0);
-                        BattleRotationWords rotation = new((short)(random() % 800 - 400), 0, (short)(random() % 800 - 400));
-                        Ff7BattleBraverPoint velocity = Ff7BattleEffectMatrix.Transform(lift, Ff7BattleEffectMatrix.RotateXyz(rotation));
-                        pass.Allocate(new Ff7BattlePrimaryWaveFragment(center, velocity, random() % 7) { Owner = controller.Owner });
-                    }
-                    pass.PositionedSounds.Add(new(0x176, controller.Target, 0x40));
+                    LaunchBlastFragments(pass, center, controller.Target, controller.Owner, napalm: false);
                 }
                 if (controller.Age == 35)
                 {
@@ -126,19 +117,7 @@ public static partial class Ff7BattlePrimaryEffects
                 int innerScale = 2048 + center.Age * 280;
                 Ff7BattleSearchScopeBasis inner = Ff7BattleEffectMatrix.Scale(Ff7BattleEffectMatrix.RotateXyz(new(0, (short)-spin, 0)), innerScale, innerScale, innerScale);
                 pass.Emit(new Ff7BattlePrimaryWaveMeshDraw(7, center.Position, inner, centerAlpha));
-                if (center.Age < 22)
-                {
-                    Func<int> random = WaveRandom(pass);
-                    int radius = center.Age * 80;
-                    for (int spawn = 0; spawn < 6; spawn++)
-                    {
-                        int angle = random() & 4095;
-                        short x = (short)(center.Position.X + (WaveCosine(angle) * radius >> 12));
-                        short z = (short)(center.Position.Z + (Ff7BattleSearchScopeEffect.Sine(angle) * radius >> 12));
-                        wave.Sparks.Add(new(x, -150, z));
-                    }
-                }
-                pass.CameraFocusYDelta = (short)(pass.CameraFocusYDelta + ((center.Age & 1) << 4) - 8);
+                EmitBlastSparks(pass, center.Position, center.Age, napalm: false);
                 if (center.Age > 14)
                 {
                     wave.Globals = wave.Globals with { CenterStrength = (short)(wave.Globals.CenterStrength - 1) };
@@ -147,14 +126,18 @@ public static partial class Ff7BattlePrimaryEffects
             case Ff7BattlePrimaryWaveRing ring:
                 int ringScale = ring.Age * 1500;
                 Ff7BattleSearchScopeBasis ringBasis = Ff7BattleEffectMatrix.Scale(WaveIdentity, ringScale, ringScale, ringScale);
-                pass.Emit(new Ff7BattlePrimaryWaveMeshDraw(6, ring.Position, ringBasis, Ff7BattleStageFade.Alpha((short)(ring.Age << 8))));
+                byte alpha = Ff7BattleStageFade.Alpha((short)(ring.Age << 8));
+                pass.Emit(ring.Napalm ? new Ff7BattlePrimaryNapalmMeshDraw(6, ring.Position, ringBasis, alpha) : new Ff7BattlePrimaryWaveMeshDraw(6, ring.Position, ringBasis, alpha));
                 return ring.Age == 14 ? null : ring with { Age = ring.Age + 1 };
             case Ff7BattlePrimaryWaveExplosion explosion:
                 pass.Emit(new Ff7BattlePrimaryWaveSpriteDraw(13, explosion.Position, explosion.Age, 8192, 255));
                 return explosion.Age == 15 ? null : explosion with { Age = explosion.Age + 1 };
             case Ff7BattlePrimaryWaveFragment fragment:
                 int brightness = fragment.Age < 22 ? 8 : 30 - fragment.Age;
-                pass.Emit(new Ff7BattlePrimaryWaveSpriteDraw(brightness == 8 ? 11 : 12, fragment.Position, fragment.Frame, 8192, ExpandEffectBrightness(brightness << 4), fragment.Roll));
+                byte weight = ExpandEffectBrightness(brightness << 4);
+                pass.Emit(fragment.Napalm
+                    ? new Ff7BattlePrimaryNapalmSpriteDraw(12, fragment.Position, fragment.Frame, 8192, weight, fragment.Roll)
+                    : new Ff7BattlePrimaryWaveSpriteDraw(brightness == 8 ? 11 : 12, fragment.Position, fragment.Frame, 8192, weight, fragment.Roll));
                 Ff7BattleBraverPoint moved = Ff7BattleEffectMatrix.Add(fragment.Position, fragment.Velocity);
                 short vy = fragment.Velocity.Y;
                 if (moved.Y > 0)
@@ -166,6 +149,45 @@ public static partial class Ff7BattlePrimaryEffects
             default:
                 throw new NotSupportedException("FFVII Wave callback has no admitted executor.");
         }
+    }
+
+    private static void LaunchBlastFragments(PrimaryPass pass, Ff7BattleBraverPoint center, int target, int owner, bool napalm)
+    {
+        pass.Allocate(new Ff7BattlePrimaryWaveRing(center with { Y = -300 }, napalm) { Owner = owner });
+        Func<int> random = WaveRandom(pass);
+        for (int spawn = 0; spawn < 20; spawn++)
+        {
+            Ff7BattleBraverPoint lift = new(0, (short)(-350 + 2 * (random() % 100)), 0);
+            BattleRotationWords rotation = new((short)(random() % 800 - 400), 0, (short)(random() % 800 - 400));
+            Ff7BattleBraverPoint velocity = Ff7BattleEffectMatrix.Transform(lift, Ff7BattleEffectMatrix.RotateXyz(rotation));
+            pass.Allocate(new Ff7BattlePrimaryWaveFragment(center, velocity, random() % 7, Napalm: napalm) { Owner = owner });
+        }
+        pass.PositionedSounds.Add(new(0x176, target, 0x40));
+    }
+
+    private static void EmitBlastSparks(PrimaryPass pass, Ff7BattleBraverPoint center, int age, bool napalm)
+    {
+        if (age < 22)
+        {
+            Func<int> random = WaveRandom(pass);
+            int radius = age * 80;
+            int count = napalm ? 4 : 6;
+            for (int spawn = 0; spawn < count; spawn++)
+            {
+                int angle = random() & 4095;
+                short x = (short)(center.X + (WaveCosine(angle) * radius >> 12));
+                short z = (short)(center.Z + (Ff7BattleSearchScopeEffect.Sine(angle) * radius >> 12));
+                if (napalm)
+                {
+                    pass.SecondaryCallbacks.Add(new Ff7BattleWaveSpark(new(x, -150, z), Napalm: true));
+                }
+                else
+                {
+                    pass.Wave.Sparks.Add(new(x, -150, z));
+                }
+            }
+        }
+        pass.CameraFocusYDelta = (short)(pass.CameraFocusYDelta + ((age & 1) << 4) - 8);
     }
 
     private static Func<int> WaveRandom(PrimaryPass pass)
