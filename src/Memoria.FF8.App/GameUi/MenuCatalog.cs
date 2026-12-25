@@ -74,7 +74,7 @@ public static partial class MenuCatalog
         Add("item-battle-position", "Item · Battle order", "Choose the destination of the battle item.", false, c => BattleItemOrderEntries(c, true));
         Add("item-use", "Item · Use", "Select an item.", true, ItemUseEntries, InventoryDetails);
         Add("item-target", "Item · Target", "Select the target character.", true, c => Targets(c, "item-use"), c => [c.FormatSystemText("ui.register.details.item", "Item: {0}", c.Item?.Name ?? c.SystemText("ui.register.value.unavailable", "Unavailable")), c.FormatSystemText("ui.register.details.quantity", "Quantity: {0}", c.Item?.Quantity.ToString() ?? "?"), c.Item?.Description ?? c.SystemText("ui.register.details.no.item.projection", "No item projection."), .. CharacterDetails(c)]);
-        Add("item-forget", "Item · Forget Ability", "Choose the selected GF's ability to forget.", true, c => c.GuardianForce?.LearningChoices.Select(choice => Action(c, choice.Id, choice.Name, c.SystemText("ui.register.entry.help.use.one.amnesia.greens.to.forget.this.ability", "Use one Amnesia Greens to forget this ability."), "item-use", target: $"item-target-{c.GuardianForce.NativeId + 16}", value: choice.Id)).ToArray() ?? [], c => [c.FormatSystemText("ui.register.details.item", "Item: {0}", c.Item?.Name), c.FormatSystemText("ui.register.details.gf", "GF: {0}", c.GuardianForce?.Name)]);
+        Add("item-forget", "Item · Forget Ability", "Choose the selected GF's ability to forget.", true, c => c.GuardianForce?.LearningChoices.Where(choice => !int.TryParse(choice.Id, out int ability) || ability < 256).Select(choice => Action(c, choice.Id, choice.Name, c.SystemText("ui.register.entry.help.use.one.amnesia.greens.to.forget.this.ability", "Use one Amnesia Greens to forget this ability."), "item-use", target: $"item-target-{c.GuardianForce.NativeId + 16}", value: choice.Id)).ToArray() ?? [], c => [c.FormatSystemText("ui.register.details.item", "Item: {0}", c.Item?.Name), c.FormatSystemText("ui.register.details.gf", "GF: {0}", c.GuardianForce?.Name)]);
         Add("item-rearrange", "Item · Rearrange", "Choose the item to move.", true, c => c.Data.Items.Select(i => new MenuEntry(i.Id, $"{i.Name}   {i.Quantity}", c.SystemText("ui.register.entry.help.choose.its.destination.position.next", "Choose its destination position next."), "item-position", new MenuAction("select-item", i.Id))).ToArray(), InventoryDetails);
         Add("item-position", "Item · Destination", "Choose the inventory position to exchange.", true, c => c.Data.Items.Select(i => Action(c, i.Id, i.Name, c.SystemText("ui.register.entry.help.exchange.the.fixture.item.positions", "Exchange the fixture item positions."), "item-move", target: i.Id)).ToArray(), c => [c.FormatSystemText("ui.register.details.moving", "Moving: {0}", c.Item?.Name), .. Boundary(c)]);
 
@@ -275,8 +275,13 @@ public static partial class MenuCatalog
             string help = transfer
                 ? c.FormatSystemText("ui.register.entry.help.transfer.from.to", "Transfer {0} from {1} to {2}.", force.Name, owner!.Name, c.Character?.Name)
                 : c.FormatSystemText("ui.register.entry.help.junction.to", "Junction {0} to {1}.", force.Name, c.Character?.Name);
-            bool enabled = !c.UsesClassicJunctionLayout || c.ClassicJunctionActionAvailable("junction-gf", force.Id) && (!transfer || c.ClassicJunctionActionAvailable("junction-gf-reassign", force.Id));
-            return new MenuEntry(force.Id, force.Name, c.ClassicJunctionText(74, help), Action: new MenuAction("junction-gf", force.Id), Enabled: enabled);
+            bool allowed = force.CanJunction(c.Character?.Id);
+            if (!allowed)
+            {
+                help = c.SystemText("guardian.roster.character.locked", "This Guardian Force is reserved for another character.");
+            }
+            bool enabled = allowed && (!c.UsesClassicJunctionLayout || c.ClassicJunctionActionAvailable("junction-gf", force.Id) && (!transfer || c.ClassicJunctionActionAvailable("junction-gf-reassign", force.Id)));
+            return new MenuEntry(force.Id, force.Name, allowed ? c.ClassicJunctionText(74, help) : help, Action: new MenuAction("junction-gf", force.Id), Enabled: enabled);
         }).ToArray();
     }
 
@@ -391,7 +396,7 @@ public static partial class MenuCatalog
         }
         if (kind == "item-use" && c.Item?.NativeFieldTargetsGuardianForce == true)
         {
-            return c.Data.GuardianForces.Select(gf => Action(c, gf.Id, c.FormatSystemText("ui.targets.entry.label.hp", "{0}   HP {1} / {2}", gf.Name, MenuController.Number(gf.CurrentHp), MenuController.Number(gf.MaximumHp)), c.SystemText("ui.targets.entry.help.use.the.selected.item.on.this.gf", "Use the selected item on this GF."), kind, target: $"item-target-{gf.NativeId + 16}")).ToArray();
+            return c.Data.GuardianForces.Where(gf => !c.Item.NativeFieldRenamesGuardian || gf.NativeId is < 16).Select(gf => Action(c, gf.Id, c.FormatSystemText("ui.targets.entry.label.hp", "{0}   HP {1} / {2}", gf.Name, MenuController.Number(gf.CurrentHp), MenuController.Number(gf.MaximumHp)), c.SystemText("ui.targets.entry.help.use.the.selected.item.on.this.gf", "Use the selected item on this GF."), kind, target: $"item-target-{gf.NativeId + 16}")).ToArray();
         }
         string help = TargetHelp();
         List<MenuEntry> entries = c.Data.Characters.Where(ch => kind != "item-use" || c.IsDemo || ch.NativeFieldItemTargetAllowed && (c.Item?.NativeFieldQuistisOnly != true || ch.NativeId == 3)).Select(ch => new MenuEntry(ch.Id, c.FormatSystemText("ui.targets.entry.label.hp.alternate", "{0}   HP {1}", ch.Name, MenuController.Hp(ch)), help, Action: new MenuAction(kind, TargetId: ch.Id), Enabled: CanTarget(ch))).ToList();

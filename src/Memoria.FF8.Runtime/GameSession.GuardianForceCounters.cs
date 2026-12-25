@@ -5,7 +5,7 @@ public sealed partial class GameSession
     private void ValidateNativeGuardianForceCounterReceipt(IReadOnlyList<BattleGuardianForceCounterChange>? changes, NativeCharacterVitals projected)
     {
         IReadOnlyList<NativeGuardianForceVital>? current = State.CharacterVitals?.GuardianForces;
-        if (current is null)
+        if (current is null || current.Count != projected.GuardianForces.Length)
         {
             throw new InvalidDataException("Native GF counter publication requires its current canonical saved bank.");
         }
@@ -16,7 +16,7 @@ public sealed partial class GameSession
         foreach (BattleGuardianForceCounterChange change in changes ?? [])
         {
             change.Validate();
-            if (current[change.Id].KillCount != change.KillsBefore || current[change.Id].DeathCount != change.DeathsBefore)
+            if ((uint)change.Id >= current.Count || current[change.Id].KillCount != change.KillsBefore || current[change.Id].DeathCount != change.DeathsBefore)
             {
                 throw new InvalidDataException("Native GF counter publication has a stale saved before owner.");
             }

@@ -66,9 +66,15 @@ public sealed partial class BattleSession
 
     private bool TryQueueExpandedPhoenixRecovery()
     {
-        if (TryQueueGuaranteedPhoenixRecovery())
+        bool enabled = AllowsAutomaticSummon(GuardianAutoSummon.Phoenix);
+        bool unowned = definition.MagicVitals?.GetAutomaticGuardianId(GuardianAutoSummon.Phoenix) is int id && guardianForces.GetValueOrDefault(id)?.Acquired != true;
+        if ((enabled || unowned) && TryQueueGuaranteedPhoenixRecovery())
         {
             return true;
+        }
+        if (!enabled)
+        {
+            return false;
         }
         // 486450 reaches 483270 after the death callbacks, with a KO party row and a capable enemy.
         // NG-005: Original483270 excludes encounter317.

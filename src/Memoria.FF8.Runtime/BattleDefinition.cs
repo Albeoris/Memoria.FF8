@@ -62,6 +62,8 @@ public sealed record BattleActionDefinition(BattleAbility Ability, int Id, strin
     public BattleNativeAction? NativeAction { get; init; }
     public bool? NativeGuardianBoostAvailable { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BattleGuardianSummon? GuardianSummon { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? GuardianForceSummonDamageLimit { get; init; }
 }
 public sealed record BattleStock(int Id, int Count);
@@ -571,7 +573,7 @@ public sealed record BattleSnapshot
     public BattleGuardianForceVital[] GuardianForces { get; init; } = [];
     public BattleGuardianForceCast[] GuardianForceCasts { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public ushort SummonedGuardianForceMask { get; init; }
+    public uint SummonedGuardianForceMask { get; init; }
 }
 
 public sealed partial class BattleCombatant

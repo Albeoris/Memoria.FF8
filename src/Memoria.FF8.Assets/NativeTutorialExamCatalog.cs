@@ -77,7 +77,7 @@ public sealed class NativeTutorialExamCatalog
         int[] absent = [89, 91, 93, 95, 97, 99, 101, 103, 105, 107, 109, 111, 113, 115, 117, 119, 121, 124];
         if (progress.Party is NativeCharacterVitals party)
         {
-            HashSet<int> learned = Enumerable.Range(0, 16).Where(gf => (party.GuardianForces[gf].Flags & 1) != 0).SelectMany(gf => party.GuardianForceAbilities(gf).Where(ability => ability.Learned).Select(ability => ability.Ability)).ToHashSet();
+            HashSet<int> learned = Enumerable.Range(0, party.GuardianForces.Length).Where(party.IsGuardianAvailable).SelectMany(gf => party.GuardianForceAbilities(gf).Where(ability => ability.Learned).Select(ability => ability.Ability)).ToHashSet();
             for (int index = 0; index < abilities.Length; index++)
             {
                 bool available = learned.Contains(abilities[index]);

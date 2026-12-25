@@ -179,6 +179,10 @@ public sealed partial class MenuController
                 case "gf":
                     for (int id = 0; id < 16; id++)
                     {
+                        if (draft.IsHiddenGuardian(id))
+                        {
+                            continue;
+                        }
                         bool available = (draft.GuardianForces.GuardianForces[id].Flags & 1) != 0;
                         entries.Add(NgAction(id.ToString(CultureInfo.InvariantCulture), (available ? "[x] " : "[ ] ") + NgGuardian(id), NgText("gf.help", "Confirm toggles initial ownership. Config opens this GF's abilities without granting it."), "ng-gf-availability"));
                     }

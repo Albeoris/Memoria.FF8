@@ -216,6 +216,7 @@ internal sealed partial class Ff7Scene
             CharacterNameOverrides = envelope.CharacterNameOverrides,
             GuestExperienceRemainders = envelope.GuestExperienceRemainders,
             GuardianExperienceRemainders = envelope.GuardianExperienceRemainders,
+            AdditionalGuardianExperienceRemainders = envelope.AdditionalGuardianExperienceRemainders,
             TurnBasedBattle = envelope.TurnBasedBattle,
             EnemyIntegration = envelope.EnemyIntegration
         });

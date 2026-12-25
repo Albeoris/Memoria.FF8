@@ -378,6 +378,7 @@ internal sealed partial class RecreateGame
                 EnsureLiveMenuCatalog();
             }
             battleHud = new BattleHudController(active, (actor, target) => ApplyBattleCommand(new BattleInput(BattleInputKind.Attack, ActorId: actor, TargetId: target)), OpenBattleDebug, () => ApplyBattleCommand(new BattleInput(BattleInputKind.AdvanceTurn)), CompleteBattleResult, input => ApplyBattleCommand(input), () => debugBattle is null && world?.IsDiagnosticBattle != true && world?.IsEffectComponentPreview != true ? world!.PreviewBattleRewards() : null, ReadBattleRewardGuardianForceName, id => liveMenuCatalog?.ItemName(id) ?? $"Item {id}", id => liveMenuCatalog?.CardName(id) ?? $"Card {id}", world?.Events.Scene.Names);
+            battleHud.GuardianPortrait = id => session.State.CharacterVitals.GuardianPortraitId(id);
             battleHud.ConfigureResults(PresentationBattleResources.ReadNativeGlobalBattleMessages(), id => liveMenuCatalog?.ItemDescription(id) ?? "", id => liveMenuCatalog?.AbilityName(id) ?? $"Ability {id}", id => liveMenuCatalog?.MagicName(id) ?? $"Magic {id}", EffectiveUiLanguage);
             if (resourceHost is not null)
             {
@@ -674,7 +675,7 @@ internal sealed partial class RecreateGame
             currentVitals = session.State.CharacterVitals ?? throw new NotSupportedException("Battle laboratory requires the current native GF owner.");
             currentEconomy = session.State.Economy ?? throw new NotSupportedException("Battle laboratory requires the current native item owner.");
         }
-        BattleActionDefinition[] actions = BattlePartyProjection.CreateActions(currentVitals, PresentationBattleResources.ActionDefinitions);
+        BattleActionDefinition[] actions = BattlePartyProjection.CreateActions(currentVitals, PresentationBattleResources.ActionDefinitions, nativeActions: PresentationBattleResources.NativeActions, pocket: session.State.PocketStation);
         BattleStock[] items = currentEconomy.Items.Where(stock => stock.ItemId > 0 && stock.Count > 0).Select(stock => new BattleStock(stock.ItemId, stock.Count)).ToArray();
         BattleDefinition initial = BattleDebugDefaults.Create(currentParty, lastEnemy ?? catalog.Enemies.First(), stageId, world?.Battle, actions, items) with { LimitProgress = session.State.LimitProgress, NativeShotAvailability = session.State.ShotAvailability, NativeSavedBattleFlags = session.State.SavedBattleFlags?.Value, NativeSavedBattleFlagsKnownMask = session.State.SavedBattleFlags?.EffectiveKnownMask ?? 0 };
         battleDebugPresets ??= new BattleDebugPresets(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.SavePath))!, "battle-presets.json"));

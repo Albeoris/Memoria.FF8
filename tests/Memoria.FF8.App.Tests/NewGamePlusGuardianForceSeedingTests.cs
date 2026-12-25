@@ -6,6 +6,24 @@ namespace Memoria.FF8.App.Tests;
 public sealed class NewGamePlusGuardianForceSeedingTests
 {
     [Fact]
+    public void AdditionalProgressWaitsForUnlockInTheNewCampaign()
+    {
+        GameState source = CompletedSaveFixture.State();
+        GameState native = CompletedSaveFixture.State();
+        GuardianDefinition addition = new() { Id = "demo/extra", Name = "Extra", Effects = [new(GuardianEffectKind.Native)] };
+        NativeCharacterVitals characters = source.CharacterVitals!.WithGuardianRoster([addition]).AcquireGuardianForce(16);
+        characters.GuardianForces[16] = characters.GuardianForces[16] with { Experience = 1234 };
+        source = source with { CharacterVitals = characters };
+        NewGamePlusDraft draft = new(source, native, new());
+        GameState started = draft.ApplyTo(native);
+        Assert.Equal(16, started.NewGamePlus!.InitialGuardianForces.Length);
+        Assert.Equal(16, started.NewGamePlus.InitialGuardianForceTemplates.Length);
+        NativeCharacterVitals pending = started.CharacterVitals!.WithGuardianRoster([addition]);
+        Assert.False(pending.IsGuardianAvailable(16));
+        Assert.Equal(1234u, pending.GuardianForces[16].Experience);
+    }
+
+    [Fact]
     public void StoredCharacterLevelUsesSourceCurveThenTheTargetExperienceThreshold()
     {
         GameState source = CompletedSaveFixture.State();

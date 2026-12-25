@@ -97,7 +97,7 @@ public sealed partial class GameSession : IEventServices
     public GameState State
     {
         get => state;
-        private set => state = ChocoboRewardTransactions.Reconcile(value);
+        private set => state = UpdateGuardianUnlocks(ChocoboRewardTransactions.Reconcile(value), state);
     }
 
     public void BeginMovieAcceleration()

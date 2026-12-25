@@ -14,23 +14,24 @@ public sealed partial class BattlePresentationProcess
         return boost.Window != 0;
     }
 
-    private NativeBattleGraphicsState RegisterNativeGuardianBoost(NativeBattleGraphicsState graphics, ushort actionId)
+    private NativeBattleGraphicsState RegisterNativeGuardianBoost(NativeBattleGraphicsState graphics, NativeBattleActionHeaderSlot header)
     {
-        NativeBattleGuardianBoost widget = CreateNativeGuardianBoost(actionId);
+        NativeBattleGuardianBoost widget = CreateNativeGuardianBoost(header);
         if (HasBattleEntry)
         {
-            BindHostedGuardianBoostWidget(actionId);
+            BindHostedGuardianBoostWidget(header.Action);
         }
         nativeGuardianBoost = widget;
         //4B9AD0 overwrites the single callback6 registration, including an earlier trigger callback.
         return graphics with { TriggerWidget = null };
     }
 
-    private NativeBattleGuardianBoost CreateNativeGuardianBoost(ushort actionId)
+    private NativeBattleGuardianBoost CreateNativeGuardianBoost(NativeBattleActionHeaderSlot header)
     {
-        if (actionId is < 64 or >= 80)
+        ushort actionId = header.Action;
+        if (actionId is < 64 or >= 64 + NativeCharacterVitals.MaximumGuardianForceCount)
         {
-            throw new InvalidDataException("Native56DCE0 requires its original GF action64..79.");
+            throw new InvalidDataException("Boost requires a valid GF action.");
         }
         if (!resources.GuardianBoost.TryGetValue(actionId, out var profile))
         {
@@ -40,7 +41,14 @@ public sealed partial class BattlePresentationProcess
         {
             throw new NotSupportedException("Native GF Boost requires its actual4A7080 battle UI random owner.");
         }
-        return NativeBattleGuardianBoost.Register(profile.First, profile.Second, profile.Enabled, resources.GuardianBoostProfile) with { ActionId = actionId };
+        BattleNativeAction attack = header.PresentationData?.SummonEffect is { } effect && profile.GuardianSummon is { } summon
+            ? summon.Attacks.First(candidate => candidate.SummonEffect == effect)
+            : profile.NativeAction!;
+        // A non-GF source has no Boost timing bytes. Open one second at animation entry, before the first hit.
+        (byte delay, byte duration) = attack is { KernelSection: 2, RawRecord.Length: 132 }
+            ? (attack.RawRecord[128], attack.RawRecord[129])
+            : ((byte)0, (byte)1);
+        return NativeBattleGuardianBoost.Register(delay, duration, profile.NativeGuardianBoostAvailable!.Value, resources.GuardianBoostProfile) with { ActionId = actionId };
     }
 
     private void AdvanceNativeGuardianBoost()

@@ -6,7 +6,17 @@ namespace Memoria.FF8.Runtime;
 /// <summary>Logical provenance of48D200's DWORD12; this is not the executable's transient text pointer value.</summary>
 public sealed record NativeBattleActionDataReference([property: JsonRequired] uint ProducerAddress, [property: JsonRequired] ushort Argument, string? FormattedText = null);
 
-public sealed record NativeBattleActionPresentationData(byte Element, byte StatusAttack, uint BattleStatuses, byte Command, byte? MagicPromptPointerLow = null);
+public sealed record NativeBattleActionPresentationData(byte Element, byte StatusAttack, uint BattleStatuses, byte Command, byte? MagicPromptPointerLow = null)
+{
+    public GuardianEffect? SummonEffect { get; init; }
+    public bool SplitOnDefeat { get; init; }
+    public bool ImmediateGuardianContacts { get; init; }
+
+    internal bool ShouldSplit(NativeBattleContactHalf contact)
+    {
+        return (contact.HitFlags & 4) == 0 && (!SplitOnDefeat || contact.SplitOnImpact);
+    }
+}
 
 /// <summary>Only the fields actually written by48D200 before48E830 publishes a20-byte physical header.</summary>
 public sealed record NativeBattleActionHeaderPreparation([property: JsonRequired] BattleModelOwner Source, [property: JsonRequired] byte Command, [property: JsonRequired] byte Sequence, [property: JsonRequired] sbyte CameraChoice, [property: JsonRequired] ushort Action, [property: JsonRequired] ushort Effect, NativeBattleActionDataReference? Data)

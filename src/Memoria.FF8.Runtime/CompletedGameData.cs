@@ -75,7 +75,7 @@ public sealed record CompletedGameData
                 Portraits = SaveSummary.CapturePartyPortraits(state),
                 InitializationIdentity = characters.InitOutSha256,
                 ContentIdentity = characters.KernelSha256,
-                GuardianForceTemplates = characters.ResolveGuardianForceTemplates(),
+                GuardianForceTemplates = characters.WithoutAdditionalGuardianForces().ResolveGuardianForceTemplates(),
                 EmbeddedGuardianForceDocuments = characters.GuardianForceProfile is { } profile ? profile.AppliedLayers.Select(layer => layer.Document.DocumentId).Concat(profile.LocalDocuments.Select(document => document.DocumentId)).Concat(profile.ExcludedDocuments).Distinct(StringComparer.Ordinal).ToImmutableArray() : []
             }
         };

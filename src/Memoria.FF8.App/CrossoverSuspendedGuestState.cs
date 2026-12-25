@@ -122,13 +122,14 @@ internal sealed class CrossoverSuspendedGuestState
         RequireRevision(expectedRevision);
         GameplaySaveComponentDocument current = Read();
         NativeCharacterVitals reset = ReadFieldVitals(() => initial, assets).ResetGuardianForceProgress(ids, initial);
+        GameplaySaveCharacters projected = GameplaySaveCharacters.Capture(reset);
         GameplaySaveGuardianForce[] guardians = current.Characters.GuardianForces.ToArray();
-        foreach (int id in ids)
+        foreach (int id in ids.Where(id => id < guardians.Length))
         {
             guardians[id] = guardians[id] with { Experience = reset.GuardianForces[id].Experience, HitPoints = reset.GuardianForces[id].HitPoints };
         }
-        NativeCharacterVital[] characters = current.Characters.Records.Select((record, row) => record with { GuardianForceCompatibility = reset.Records[row].GuardianForceCompatibility }).ToArray();
-        Commit(expectedRevision, current with { Characters = current.Characters with { GuardianForces = guardians, Records = characters } });
+        NativeCharacterVital[] characters = current.Characters.Records.Select((record, row) => record with { GuardianForceCompatibility = projected.Records[row].GuardianForceCompatibility }).ToArray();
+        Commit(expectedRevision, current with { Characters = current.Characters with { GuardianForces = guardians, AdditionalGuardianForces = projected.AdditionalGuardianForces, Records = characters } });
     }
 
     public CombinedSessionSave Capture(CombinedSessionSave metadata)

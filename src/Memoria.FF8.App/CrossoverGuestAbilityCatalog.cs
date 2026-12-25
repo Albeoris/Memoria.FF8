@@ -9,18 +9,19 @@ internal sealed record CrossoverGuestAbility(ushort Key, byte Command, string Ca
     public int? AbilityLevel { get; init; }
     public int DamagePercent { get; init; }
     public int? GuardianForceDamageLimit { get; init; }
+    public bool? NativeGuardianBoostAvailable { get; init; }
     public int? MagicStockCapacity { get; init; }
 }
 
 internal static class CrossoverGuestAbilityCatalog
 {
-    public static IReadOnlyList<CrossoverGuestAbility> Read(BattleAssets assets, NativeCharacterVitals vitals, CrossoverFf8BattleKit kit, GameplaySaveLimitProgress? limits, byte crisisLevel, BattleDrawPolicy? drawPolicy = null, CrossoverGuardianDamageLimits? guardianDamageLimits = null)
+    public static IReadOnlyList<CrossoverGuestAbility> Read(BattleAssets assets, NativeCharacterVitals vitals, CrossoverFf8BattleKit kit, GameplaySaveLimitProgress? limits, byte crisisLevel, BattleDrawPolicy? drawPolicy = null, CrossoverGuardianDamageLimits? guardianDamageLimits = null, NativePocketStationState? pocket = null)
     {
         ArgumentNullException.ThrowIfNull(assets);
-        return Read(assets.NativeActions, assets.ActionDefinitions, assets.ReadNativeCommand, vitals, kit, limits, crisisLevel, drawPolicy, guardianDamageLimits);
+        return Read(assets.NativeActions, assets.ActionDefinitions, assets.ReadNativeCommand, vitals, kit, limits, crisisLevel, drawPolicy, guardianDamageLimits, pocket);
     }
 
-    internal static IReadOnlyList<CrossoverGuestAbility> Read(IReadOnlyList<BattleNativeAction> nativeActions, IReadOnlyList<BattleActionDefinition> actionDefinitions, Func<byte, BattleNativeCommandBinding> readCommand, NativeCharacterVitals vitals, CrossoverFf8BattleKit kit, GameplaySaveLimitProgress? limits, byte crisisLevel, BattleDrawPolicy? drawPolicy = null, CrossoverGuardianDamageLimits? guardianDamageLimits = null)
+    internal static IReadOnlyList<CrossoverGuestAbility> Read(IReadOnlyList<BattleNativeAction> nativeActions, IReadOnlyList<BattleActionDefinition> actionDefinitions, Func<byte, BattleNativeCommandBinding> readCommand, NativeCharacterVitals vitals, CrossoverFf8BattleKit kit, GameplaySaveLimitProgress? limits, byte crisisLevel, BattleDrawPolicy? drawPolicy = null, CrossoverGuardianDamageLimits? guardianDamageLimits = null, NativePocketStationState? pocket = null)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(crisisLevel, 4);
         List<CrossoverGuestAbility> choices = [];
@@ -44,16 +45,28 @@ internal static class CrossoverGuestAbilityCatalog
         }
         if (kit.Commands.Contains((byte)3))
         {
-            foreach (int id in vitals.Records[kit.RecordRow].Junction.GuardianForceAssignments)
+            int[] assigned = vitals.Records[kit.RecordRow].Junction.GuardianForceAssignments.Where(vitals.IsGuardianAvailable).ToArray();
+            IReadOnlyList<BattleActionDefinition> definitions = assigned.Any(id => vitals.GetGuardianDefinition(id) is not null)
+                ? BattlePartyProjection.CreateActions(vitals, actionDefinitions, nativeActions: nativeActions, pocket: pocket)
+                : actionDefinitions;
+            foreach (int id in assigned)
             {
                 NativeGuardianForceVital gf = vitals.GuardianForces[id];
-                if ((gf.Flags & 1) == 0)
-                {
-                    continue;
-                }
-                BattleActionDefinition definition = BattlePartyProjection.ProjectGuardianForceAction(vitals, actionDefinitions.Single(action => action.Ability == BattleAbility.GuardianForce && action.Id == id), guardianDamageLimits?.Default, guardianDamageLimits?.Learned);
+                BattleActionDefinition definition = BattlePartyProjection.ProjectGuardianForceAction(vitals, definitions.Single(action => action.Ability == BattleAbility.GuardianForce && action.Id == id), guardianDamageLimits?.Default, guardianDamageLimits?.Learned);
                 BattleNativeAction action = definition.NativeAction ?? throw new InvalidDataException("The assigned GF has no original action record.");
-                choices.Add(Choice(action, "GF", gf.HitPoints) with { Name = definition.DisplayName ?? definition.Name, AbilityLevel = definition.Level, DamagePercent = definition.DamagePercent, GuardianForceDamageLimit = definition.GuardianForceSummonDamageLimit, RuleUnsupportedReason = gf.HitPoints == 0 ? "This Guardian Force is knocked out." : null });
+                string? refusal = definition.GuardianSummon switch
+                {
+                    { Attacks.Length: > 1, Mode: GuardianEffectMode.Random } => "This mixed battle cannot select a random Guardian Force attack.",
+                    { Attacks.Length: > 1 } => "This mixed battle cannot dispatch multiple attacks from one Guardian Force charge.",
+                    _ => null
+                };
+                choices.Add(new(Key(action.Command, action.ActionId), action.Command, "GF", definition.DisplayName ?? definition.Name, action, gf.HitPoints, gf.HitPoints == 0 ? "This Guardian Force is knocked out." : refusal)
+                {
+                    AbilityLevel = definition.Level,
+                    DamagePercent = definition.DamagePercent,
+                    GuardianForceDamageLimit = definition.GuardianForceSummonDamageLimit,
+                    NativeGuardianBoostAvailable = definition.NativeGuardianBoostAvailable
+                });
             }
         }
         foreach (byte command in kit.Commands.Distinct().Where(command => command is not (0 or 1 or 2 or 3 or 4 or 12)))

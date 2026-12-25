@@ -244,7 +244,7 @@ public sealed partial class MenuController
         {
             bool card = ScreenId == "card-detail";
             var summary = Grid([1], [1, 5], 8);
-            Place(summary, Artwork(card ? UiImageKind.Card : UiImageKind.GuardianForcePortrait, card ? Card?.NativeId : GuardianForce?.NativeId), 0, 0);
+            Place(summary, Artwork(card ? UiImageKind.Card : UiImageKind.GuardianForcePortrait, card ? Card?.NativeId : GuardianForce?.PortraitId), 0, 0);
             Place(summary, Label(card ? Card?.Name ?? "--" : GuardianForce?.Name ?? "--", 28), 0, 1);
             Place(content, Panel(null, summary), 0);
         }
@@ -292,7 +292,7 @@ public sealed partial class MenuController
             button.Children.Add(tile);
             Place(tile, Label(entry.Label, 14), 0);
             bool guardianForce = CurrentScreen.Layout == MenuLayout.GuardianForceGrid;
-            int? nativeId = guardianForce ? Data.GuardianForces.FirstOrDefault(force => force.Id == entry.Id)?.NativeId : Data.Cards.FirstOrDefault(card => card.Id == entry.Id)?.NativeId;
+            int? nativeId = guardianForce ? Data.GuardianForces.FirstOrDefault(force => force.Id == entry.Id)?.PortraitId : Data.Cards.FirstOrDefault(card => card.Id == entry.Id)?.NativeId;
             Place(tile, Artwork(guardianForce ? UiImageKind.GuardianForcePortrait : UiImageKind.Card, nativeId), 1);
             string detail = CurrentScreen.Layout == MenuLayout.GuardianForceGrid ? FormatSystemText("ui.buildcollection.detail.lv.template", "Lv  {0}", Number(Data.GuardianForces.FirstOrDefault(force => force.Id == entry.Id)?.Level)) : FormatSystemText("ui.buildcollection.detail.x.template", "x{0}", (Data.Cards.FirstOrDefault(card => card.Id == entry.Id)?.Quantity.ToString() ?? "--"));
             Place(tile, Label(detail, 20), 2);
@@ -502,7 +502,7 @@ public sealed partial class MenuController
         {
             return new UiImageSource(UiImageKind.CharacterPortrait, characterNativeId);
         }
-        if (action.Kind is "junction-gf" or "select-gf" && Data.GuardianForces.FirstOrDefault(force => force.Id == action.SubjectId)?.NativeId is { } forceId)
+        if (action.Kind is "junction-gf" or "select-gf" && Data.GuardianForces.FirstOrDefault(force => force.Id == action.SubjectId)?.PortraitId is { } forceId)
         {
             return new UiImageSource(UiImageKind.GuardianForcePortrait, forceId);
         }

@@ -39,8 +39,8 @@ internal static partial class StrategicAutoPlayParty
             .Select(action => new OffensiveSummon(action.Id, Array.FindIndex(party.Records, record => (record.Junction.GuardianForces & (1 << action.Id)) != 0), action.Element,
                 NativeBattleDamage.GuardianForce(0, action.Power, action.Level, action.LevelPowerCoefficient, action.ConstantPower, action.DamagePercent, 128, varianceRadius: damageVarianceRadius)))
             .ToArray();
-        bool CanAssign(OffensiveSummon candidate, int target) => candidate.Owner == target ||
-            (candidate.Owner < 0 || !activeRows.Contains((byte)candidate.Owner) && canEquip(candidate.Owner));
+        bool CanAssign(OffensiveSummon candidate, int target) => party.CanAssignGuardian(target, candidate.Id) && (candidate.Owner == target ||
+            (candidate.Owner < 0 || !activeRows.Contains((byte)candidate.Owner) && canEquip(candidate.Owner)));
         var assignment = (from left in candidates
                           where CanAssign(left, first)
                           from right in candidates

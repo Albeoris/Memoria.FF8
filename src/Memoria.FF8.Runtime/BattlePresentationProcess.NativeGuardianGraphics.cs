@@ -69,9 +69,9 @@ public sealed partial class BattlePresentationProcess
             }
             services?.AdmitVisualEntry(header);
             graphics = InvokeNativeOriginalEffect(graphics);
-            if (header.Command == 0xFE)
+            if (header.Command == 0xFE && header.PresentationData?.ImmediateGuardianContacts != true)
             {
-                graphics = RegisterNativeGuardianBoost(graphics, header.Action);
+                graphics = RegisterNativeGuardianBoost(graphics, header);
             }
             phase = 4;
         }

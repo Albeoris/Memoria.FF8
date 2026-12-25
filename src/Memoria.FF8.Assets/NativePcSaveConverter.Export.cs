@@ -22,6 +22,10 @@ public static partial class NativePcSaveConverter
     {
         ArgumentNullException.ThrowIfNull(state);
         RequireBattleLoadoutExportConsent(state, false);
+        if (state.CharacterVitals?.CaptureAdditionalGuardianForces().Length > 0)
+        {
+            throw new NotSupportedException("Exporting a modified Guardian Force roster requires a reviewed original-game projection and confirmation of discarded progress.");
+        }
         if (state.CharacterVitals is { } vitals && (vitals.GuardianForceProfile is not null || vitals.GuardianForceRecoveryProfile is not null || !vitals.GuardianForceRecoveryProgression.IsDefaultOrEmpty || vitals.GuardianForceOpaqueBaseline || !vitals.MenuDefinitions.Templates.IsDefault || vitals.GuardianForces.Any(gf => gf.Progression is not null)))
         {
             if (vitals.MenuDefinitions.SourceTemplates.IsDefault)
@@ -153,7 +157,7 @@ public static partial class NativePcSaveConverter
                 }
                 D(start + 80, character.Junction.Commands);
                 D(start + 84, character.Junction.Abilities);
-                W(start + 88, character.Junction.GuardianForces);
+                W(start + 88, checked((ushort)character.Junction.GuardianForces));
                 block[Main + start + 90] = character.NativeByte90 ?? block[Main + start + 90];
                 Copy(start + 92, character.Junction.MagicJunctions);
                 for (int gf = 0; gf < 16; gf++)

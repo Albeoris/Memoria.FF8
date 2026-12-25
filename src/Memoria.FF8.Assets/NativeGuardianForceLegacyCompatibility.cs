@@ -23,13 +23,18 @@ public static class NativeGuardianForceLegacyCompatibility
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(targetSource);
         NativeCharacterVitals current = state.CharacterVitals ?? throw new NotSupportedException("GF export requires initialized characters.");
-        current = current.ForOriginalSaveExport();
+        List<NativeGuardianForceLegacyLoss> losses = [];
+        if (current.CaptureAdditionalGuardianForces().Length != 0)
+        {
+            losses.Add(new(-1, null, "Roster", "The original game supports only its sixteen Guardian Forces. Additional Guardians, their progress and assignments, and changes to the roster remain in the Memoria save."));
+        }
+        current = current.WithoutAdditionalGuardianForces(forExport: true).ForOriginalSaveExport();
+        targetSource = targetSource.WithoutAdditionalGuardianForces(forExport: true);
         targetSource.Validate();
         if (targetSource.MenuDefinitions.Learning.Any(rules => rules.Length != 21))
         {
             throw new NotSupportedException("Select the original target game's source definitions with twenty-one GF learning slots.");
         }
-        List<NativeGuardianForceLegacyLoss> losses = [];
         NativeCharacterVitals projected = current.DeepCopy() with
         {
             MenuDefinitions = targetSource.MenuDefinitions with

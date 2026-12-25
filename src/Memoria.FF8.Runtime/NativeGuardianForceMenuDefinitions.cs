@@ -119,6 +119,10 @@ public sealed record NativeGuardianForceMenuDefinitions([property: JsonRequired]
 
     internal void ValidateTemplates(ImmutableArray<ImmutableArray<GuardianForceAbilityTemplate>> templates)
     {
+        if (templates.Length == 16 && Learning.Length > 16)
+        {
+            templates = templates.AddRange(Templates.Skip(16));
+        }
         if (templates == Templates)
         {
             Validate();
@@ -156,13 +160,13 @@ public sealed record NativeGuardianForceMenuDefinitions([property: JsonRequired]
         {
             throw new InvalidDataException("Canonical GF initialization must select distinct original rows.");
         }
-        if (!InitialStates.IsDefault && (InitialStates.Length != 16 || InitialStates.Any(entry => entry is null || entry.LearnedBank is null || entry.AbilityProgress.IsDefault || entry.AbilityProgress.Length != 21)))
+        if (!InitialStates.IsDefault && (InitialStates.Length != Learning.Length || InitialStates.Any(entry => entry is null || entry.LearnedBank is null || entry.AbilityProgress.IsDefault || entry.AbilityProgress.Length != 21)))
         {
             throw new InvalidDataException("GF initialization baselines require sixteen complete original states.");
         }
         if (!Templates.IsDefault)
         {
-            if (Templates.Length != 16 || Templates.Select((row, id) => (row, id)).Any(group => group.row.IsDefault || group.row.Select(entry => entry.Ability).Distinct().Count() != group.row.Length || group.row.Any(entry => entry is null || entry.Ability <= 0 || entry.Ability >= NativeGuardianForceAbilityExtension.EndAbility || entry.SupportedCondition && !IsAvailableAbility(entry.Ability) && !IsInheritedLearningTarget(group.id, entry.Ability) || entry.RequiredPoints < 0 || entry.RequiredLevel is < 1 or > 100 || entry.PrerequisiteAbility == entry.Ability || entry.ExcludedAbility == entry.Ability || entry.PrerequisiteAbility is int prerequisite && !group.row.Any(candidate => candidate.Ability == prerequisite) || entry.ExcludedAbility is int excluded && !group.row.Any(candidate => candidate.Ability == excluded))))
+            if (Templates.Length != Learning.Length || Templates.Select((row, id) => (row, id)).Any(group => group.row.IsDefault || group.row.Select(entry => entry.Ability).Distinct().Count() != group.row.Length || group.row.Any(entry => entry is null || entry.Ability <= 0 || entry.Ability >= NativeGuardianForceAbilityExtension.EndAbility || entry.SupportedCondition && !IsAvailableAbility(entry.Ability) && !IsInheritedLearningTarget(group.id, entry.Ability) || entry.RequiredPoints < 0 || entry.RequiredLevel is < 1 or > 100 || entry.PrerequisiteAbility == entry.Ability || entry.ExcludedAbility == entry.Ability || entry.PrerequisiteAbility is int prerequisite && !group.row.Any(candidate => candidate.Ability == prerequisite) || entry.ExcludedAbility is int excluded && !group.row.Any(candidate => candidate.Ability == excluded))))
             {
                 throw new InvalidDataException("Managed GF templates require unique supported abilities and valid learning references.");
             }
@@ -171,7 +175,7 @@ public sealed record NativeGuardianForceMenuDefinitions([property: JsonRequired]
                 uint occupied = 0;
                 foreach (GuardianForceAbilityTemplate entry in Templates[id].Where(entry => entry.NativeLearningSlots != 0))
                 {
-                    if (Learning.IsDefault || Learning.Length != 16 || Learning[id].IsDefault || Learning[id].Length != 21 || (entry.NativeLearningSlots & ~0x1FFFFFu) != 0)
+                    if (Learning.IsDefault || Learning.Length is < 16 or > NativeCharacterVitals.MaximumGuardianForceCount || Learning[id].IsDefault || Learning[id].Length != 21 || (entry.NativeLearningSlots & ~0x1FFFFFu) != 0)
                     {
                         throw new InvalidDataException("Native GF learning bindings require their complete source table.");
                     }
@@ -225,7 +229,7 @@ public sealed record NativeGuardianForceMenuDefinitions([property: JsonRequired]
                 }
             }
         }
-        if (Learning.IsDefault || Learning.Length != 16 || Learning.Any(row => row.IsDefault || row.Length != 21 || row.Any(rule => rule is null || rule.Ability >= 128 && !IsAvailableAbility(rule.Ability) || rule.Requirement is >= 101 and <= 121 && rule.Exclusion != 255 && rule.Exclusion >= 21)) || AbilityPoints.IsDefault || AbilityPoints.Length != 116 || CommandAbilityCommands.IsDefault || CommandAbilityCommands.Length != 19 || PartyAbilityFlags.IsDefault || PartyAbilityFlags.Length != 5)
+        if (Learning.IsDefault || Learning.Length is < 16 or > NativeCharacterVitals.MaximumGuardianForceCount || Learning.Any(row => row.IsDefault || row.Length != 21 || row.Any(rule => rule is null || rule.Ability >= 128 && !IsAvailableAbility(rule.Ability) || rule.Requirement is >= 101 and <= 121 && rule.Exclusion != 255 && rule.Exclusion >= 21)) || AbilityPoints.IsDefault || AbilityPoints.Length != 116 || CommandAbilityCommands.IsDefault || CommandAbilityCommands.Length != 19 || PartyAbilityFlags.IsDefault || PartyAbilityFlags.Length != 5)
         {
             throw new InvalidDataException("Native GF menu requires the actual sixteen kernel learning tables, AP requirements and command mappings.");
         }

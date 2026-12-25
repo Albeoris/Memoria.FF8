@@ -4,7 +4,7 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
-    private string JunctionGfFocusId => Data.GuardianForces.FirstOrDefault() is { } force ? "gf-portrait-" + force.Id : "slot-HP";
+    private string JunctionGfFocusId => Data.GuardianForces.FirstOrDefault(force => force.CanJunction(Character?.Id)) is { } force ? "gf-portrait-" + force.Id : "slot-HP";
 
     private MenuCharacter? JunctionAdjacentCharacter(int direction)
     {
@@ -38,11 +38,14 @@ public sealed partial class MenuController
                 return;
             }
             const float gap = 3;
-            float ownerHeight = Math.Min(20, bounds.Height);
-            float size = Math.Max(0, Math.Min(bounds.Height - ownerHeight, (bounds.Width - gap * (count - 1)) / count));
+            int rows = count > 16 && bounds.Height >= 110 ? 2 : 1;
+            int columns = (count + rows - 1) / rows;
+            float rowHeight = (bounds.Height - gap * (rows - 1)) / rows;
+            float ownerHeight = Math.Min(20, rowHeight);
+            float size = Math.Max(0, Math.Min(rowHeight - ownerHeight, (bounds.Width - gap * (columns - 1)) / columns));
             for (int index = 0; index < count; index++)
             {
-                Children[index].Arrange(new UiRect(bounds.X + index * (size + gap), bounds.Y, size, ownerHeight + size));
+                Children[index].Arrange(new UiRect(bounds.X + index % columns * (size + gap), bounds.Y + index / columns * (rowHeight + gap), size, ownerHeight + size));
             }
         }
     }

@@ -107,7 +107,7 @@ public sealed partial class BattleSession
         nativeItems = initialItems.ToArray();
         foreach (BattleGuardianForceVital gf in this.definition.GuardianForces)
         {
-            if (gf.Id is < 0 or >= 16 || gf.Acquired && gf.HitPoints > gf.MaximumHitPoints || !guardianForces.TryAdd(gf.Id, gf))
+            if (gf.Id is < 0 or >= NativeCharacterVitals.MaximumGuardianForceCount || gf.Acquired && gf.HitPoints > gf.MaximumHitPoints || !guardianForces.TryAdd(gf.Id, gf))
             {
                 throw new InvalidDataException("Invalid battle GF HP owner.");
             }
@@ -1505,7 +1505,7 @@ public sealed partial class BattleSession
                 throw new InvalidDataException("Invalid battle combatant state.");
             }
 
-            if (saved.GuardianForceCompatibility is { Length: not 16 })
+            if (saved.GuardianForceCompatibility is { Length: < 16 or > NativeCharacterVitals.MaximumGuardianForceCount })
             {
                 throw new InvalidDataException("Saved GF compatibility requires sixteen native WORDs.");
             }

@@ -290,10 +290,11 @@ public sealed partial class BattlePresentationProcess
         {
             throw new InvalidOperationException("A reached timed-input selection must commit before the next presentation callback.");
         }
+        // An invalid handoff must leave the logical owner's streams untouched.
+        ImportSharedState(host.ReadSharedState());
         advancing = true;
         try
         {
-            ImportSharedState(host.ReadSharedState());
             SetGunbladeMode(host.ReadGunbladeMode());
             long? actionToken = ActiveActionToken;
             BattleModelRoster? rosterAtReceipts = null;

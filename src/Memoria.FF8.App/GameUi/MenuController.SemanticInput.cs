@@ -1,3 +1,5 @@
+using Memoria.FF8.Ui;
+
 namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
@@ -11,11 +13,15 @@ public sealed partial class MenuController
         {
             return;
         }
-        if (HandleStatusContentWheel(x, y, delta))
+        if (NavigateGuardianGrid(delta > 0 ? MenuInput.PageUp : MenuInput.PageDown) || HandleStatusContentWheel(x, y, delta))
         {
             return;
         }
-        if (IsCatalogOverlayScreen)
+        if (IsRosterScreen)
+        {
+            BuildView().Key(delta > 0 ? UiKey.PageUp : UiKey.PageDown);
+        }
+        else if (IsCatalogOverlayScreen)
         {
             HandleCatalogWorkspaceWheel(x, y, delta);
         }

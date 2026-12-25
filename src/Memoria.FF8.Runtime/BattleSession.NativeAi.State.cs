@@ -22,6 +22,10 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Native GF acquisition has no original saved GF record.");
         }
+        if (definition.MagicVitals?.IsGuardianRemoved(id) == true)
+        {
+            return;
+        }
         nativeScriptState = nativeScriptState with { AcquiredGuardianForces = [.. nativeScriptState.AcquiredGuardianForces, id] };
         AcquireGuardianForceInBattle(id);
     }

@@ -22,6 +22,8 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
     private string? cardFontFamily;
     private PixelImage? silverCrest;
     private PixelImage? meteor;
+    private PixelImage? moomba;
+    private readonly Dictionary<int, PixelImage> guardianPortraits = [];
     private readonly Dictionary<int, PixelImage> timerDigits = [];
     private readonly Dictionary<(int Id, int Owner, int Modifier, bool Grayscale), PixelImage> cardFaces = [];
     private readonly Dictionary<int, PixelImage> hostImages = [];
@@ -120,6 +122,8 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             magazines = null;
             tutorials = null;
             cards = null;
+            guardianPortraits.Clear();
+            moomba = null;
             tripleTriad = null;
             cardBack = null;
             cardFaces.Clear();
@@ -140,8 +144,8 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             UiImageKind.CharacterPortrait => Portraits.GetCharacterPortrait(source.Id),
             UiImageKind.CharacterPortraitGrayscale => TrackGrayscale(Portraits.GetCharacterPortrait(source.Id)),
             UiImageKind.HostArtwork => hostImages.GetValueOrDefault(source.Id) ?? throw new InvalidOperationException($"Host artwork {source.Id} is not registered."),
-            UiImageKind.GuardianForcePortrait => Portraits.GetGuardianForcePortrait(source.Id),
-            UiImageKind.GuardianForcePortraitGrayscale => TrackGrayscale(Portraits.GetGuardianForcePortrait(source.Id)),
+            UiImageKind.GuardianForcePortrait => ReadGuardianPortrait(source.Id),
+            UiImageKind.GuardianForcePortraitGrayscale => TrackGrayscale(ReadGuardianPortrait(source.Id)),
             UiImageKind.AngeloPortrait => Portraits.AngeloPortrait,
             UiImageKind.ChocoboPortrait => Portraits.ChocoboPortrait,
             UiImageKind.GrieverPortrait => Portraits.GrieverPortrait,
@@ -164,6 +168,44 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             UiImageKind.EnemyPortrait => ReadEnemyPortrait(source.Id),
             _ => throw new NotSupportedException($"Unsupported menu artwork kind {source.Kind}.")
         };
+    }
+
+    private PixelImage ReadGuardianPortrait(int portrait)
+    {
+        return portrait switch
+        {
+            16 => Portraits.AngeloPortrait,
+            17 => Portraits.ChocoboPortrait,
+            128 => moomba ??= ReadMoombaPortrait() ?? Portraits.GetIcon(221),
+            >= 18 => ReadGuardianCardPortrait(portrait - 18),
+            _ => Portraits.GetGuardianForcePortrait(portrait)
+        };
+    }
+
+    private PixelImage? ReadMoombaPortrait()
+    {
+        using GameAssets assets = new(gameDirectory, resources: resources);
+        ChocoboWorldPresentationAssets? companion = assets.ReadChocoboWorldPresentationAssets();
+        return companion?.DisplayData is null ? null : ChocoboJourneyNativeDisplay.MoombaPortrait(companion);
+    }
+
+    private PixelImage ReadGuardianCardPortrait(int cardId)
+    {
+        if (!guardianPortraits.TryGetValue(cardId, out PixelImage? image))
+        {
+            PixelImage card = (cards ??= CardArtwork.Load(gameDirectory, resources)).GetFront(cardId);
+            // Crop the colored card frame, including its light inner edge, at the selected resolution.
+            int border = 3 * card.Width / CardArtwork.ArtworkSize;
+            int size = card.Width - 2 * border;
+            image = new PixelImage(size, size);
+            for (int row = 0; row < size; row++)
+            {
+                card.Pixels.AsSpan((row + border) * card.Width + border, size).CopyTo(image.Pixels.AsSpan(row * size, size));
+            }
+            resources?.RegisterTextureImageDependencies(image, [card]);
+            guardianPortraits.Add(cardId, image);
+        }
+        return image;
     }
 
     private PixelImage ReadEnemyPortrait(int modelId)

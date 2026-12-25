@@ -54,7 +54,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestOrdinar
         NativePocketStationState pocket = encounter.PocketStation ?? throw new InvalidDataException("MiniMog lost its source PocketStation state.");
         NativeCharacterVitals vitals = encounter.Working;
         CrossoverGuestGuardianProgress progress = encounter.GuardianProgress;
-        foreach (int id in vitals.Records[recipient.kit.RecordRow].Junction.GuardianForceAssignments)
+        foreach (int id in vitals.Records[recipient.kit.RecordRow].Junction.GuardianForceAssignments.Where(vitals.IsGuardianAvailable))
         {
             ushort before = progress.GuardianHp(vitals, id);
             ushort maximum = vitals.Definitions.GuardianForceMaximum(id, vitals.GuardianForces[id]);

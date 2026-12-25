@@ -9,7 +9,7 @@ internal sealed record CrossoverGuestGuardianCharge(int Caster, ushort Ability, 
 
 internal sealed record CrossoverGuestDrawnGuardian(int Id, int OriginRow, int FormationId, int SourceSlot);
 
-internal sealed record CrossoverGuestGuardianProgress(ImmutableArray<BattleGuardianForceCompatibilityChange> Affinity, ImmutableArray<BattleGuardianForceChange> HitPoints, ImmutableArray<BattleGuardianForceCounterChange> Counters, ushort Summoned = 0)
+internal sealed record CrossoverGuestGuardianProgress(ImmutableArray<BattleGuardianForceCompatibilityChange> Affinity, ImmutableArray<BattleGuardianForceChange> HitPoints, ImmutableArray<BattleGuardianForceCounterChange> Counters, uint Summoned = 0)
 {
     public static CrossoverGuestGuardianProgress Empty { get; } = new([], [], []);
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -21,7 +21,7 @@ internal sealed record CrossoverGuestGuardianProgress(ImmutableArray<BattleGuard
     {
         foreach (CrossoverGuestDrawnGuardian draw in Drawn.IsDefault ? [] : Drawn)
         {
-            if (draw is null || (uint)draw.Id >= vitals.GuardianForces.Length || !guestRows.Contains(draw.OriginRow) || draw.FormationId < 0 || draw.SourceSlot is < 4 or > 9 || (vitals.GuardianForces[draw.Id].Flags & 1) != 0)
+            if (draw is null || vitals.IsGuardianRemoved(draw.Id) || !guestRows.Contains(draw.OriginRow) || draw.FormationId < 0 || draw.SourceSlot is < 4 or > 9 || (vitals.GuardianForces[draw.Id].Flags & 1) != 0)
             {
                 throw new InvalidDataException("A mixed battle Guardian Force Draw requires an unacquired original row, a guest, and an enemy source.");
             }
@@ -31,7 +31,7 @@ internal sealed record CrossoverGuestGuardianProgress(ImmutableArray<BattleGuard
         NativeGuardianForceVital[] guardians = vitals.GuardianForces.ToArray();
         foreach (BattleGuardianForceCompatibilityChange change in Affinity)
         {
-            if (!guestRows.Contains(change.Row) || change.After.Length != 16 || characters[change.Row].GuardianForceCompatibility is not { Length: 16 } before || !before.SequenceEqual(change.Before))
+            if (!guestRows.Contains(change.Row) || change.After.Length != guardians.Length || characters[change.Row].GuardianForceCompatibility is not { } before || !before.SequenceEqual(change.Before))
             {
                 throw new InvalidDataException("Mixed battle compatibility has a different saved character owner.");
             }
@@ -48,6 +48,10 @@ internal sealed record CrossoverGuestGuardianProgress(ImmutableArray<BattleGuard
         foreach (BattleGuardianForceCounterChange change in Counters)
         {
             change.Validate();
+            if (vitals.IsGuardianRemoved(change.Id))
+            {
+                throw new InvalidDataException("A mixed battle Guardian Force counter has no saved owner.");
+            }
             NativeGuardianForceVital gf = guardians[change.Id];
             if (gf.KillCount != change.KillsBefore || gf.DeathCount != change.DeathsBefore)
             {
@@ -70,7 +74,13 @@ internal sealed record CrossoverGuestGuardianProgress(ImmutableArray<BattleGuard
 
     public bool GuardianAcquired(NativeCharacterVitals vitals, int id)
     {
-        return (uint)id < vitals.GuardianForces.Length && ((vitals.GuardianForces[id].Flags & 1) != 0 || !Drawn.IsDefaultOrEmpty && Drawn.Any(draw => draw.Id == id));
+        return vitals.IsGuardianAvailable(id) || !vitals.IsGuardianRemoved(id) && !Drawn.IsDefaultOrEmpty && Drawn.Any(draw => draw.Id == id);
+    }
+
+    public bool AllowsAutomaticSummon(NativeCharacterVitals vitals, GuardianAutoSummon kind)
+    {
+        return vitals.GetAutomaticGuardianId(kind) is not int id ||
+            GuardianAcquired(vitals, id) && GuardianHp(vitals, id) != 0 && !vitals.GuardianForces[id].AutoSummonDisabled;
     }
 
     public CrossoverGuestGuardianProgress WithDrawnGuardian(CrossoverGuestDrawnGuardian draw)
@@ -109,8 +119,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
 
     private CrossoverGuestGuardianBoost ReadGuardianBoost(BattleNativeAction action)
     {
-        int id = action.ActionId - 64;
-        BattleActionDefinition definition = BattlePartyProjection.ProjectGuardianForceAction(encounter.Working, assets.ActionDefinitions.Single(choice => choice.Ability == BattleAbility.GuardianForce && choice.Id == id));
+        ushort key = CrossoverGuestAbilityCatalog.Key(action.Command, action.ActionId);
+        CrossoverGuestAbility definition = ReadNativeAbilities().Single(choice => choice.Key == key);
         if (action.RawRecord.Length < 130 || definition.NativeGuardianBoostAvailable is not bool learned)
         {
             throw new InvalidDataException("Guardian Force Boost requires its original resource timing and learned flags.");
@@ -138,7 +148,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
 
     public bool IsGuardianForceAbility(ushort ability)
     {
-        return ability is >= 0xFE40 and <= 0xFE4F;
+        return ability >= 0xFE40 && ability - 0xFE40 < encounter.Working.GuardianForces.Length;
     }
 
     private static int GuardianId(ushort ability) => (ability & 255) - 64;
@@ -154,11 +164,11 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
         {
             return "A Guardian Force is already being summoned.";
         }
-        if ((encounter.GuardianProgress.Summoned & (1 << id)) != 0)
+        if ((encounter.GuardianProgress.Summoned & (1u << id)) != 0)
         {
             return "This Guardian Force has already been summoned in this battle.";
         }
-        return encounter.GuardianProgress.Compatibility(encounter.Working, kit.RecordRow) is { Length: 16 } ? null : "Summoning requires this character's saved Guardian Force compatibility.";
+        return encounter.GuardianProgress.Compatibility(encounter.Working, kit.RecordRow)?.Length == encounter.Working.GuardianForces.Length ? null : "Summoning requires this character's saved Guardian Force compatibility.";
     }
 
     public bool StartGuardianForceCharge(ushort ability, ushort targets, bool group)
@@ -279,8 +289,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
             return;
         }
         CrossoverGuestGuardianProgress progress = encounter.GuardianProgress;
-        int[] acquired = Enumerable.Range(0, 16).Where(id => progress.GuardianAcquired(encounter.Working, id)).ToArray();
-        if (acquired.Length != 0 && progress.Compatibility(encounter.Working, kit.RecordRow) is { Length: 16 } before)
+        int[] acquired = Enumerable.Range(0, encounter.Working.GuardianForces.Length).Where(id => progress.GuardianAcquired(encounter.Working, id)).ToArray();
+        if (acquired.Length != 0 && progress.Compatibility(encounter.Working, kit.RecordRow) is { } before)
         {
             ushort[] after = before.ToArray();
             NativeBattleGuardianForceRules.ApplyAffinity(action, after, acquired);
@@ -294,7 +304,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
         }
         if (action.Command == 254 && encounter.GuardianOncePerBattle)
         {
-            progress = progress with { Summoned = (ushort)(progress.Summoned | (1 << (action.ActionId - 64))) };
+            progress = progress with { Summoned = progress.Summoned | (1u << (action.ActionId - 64)) };
         }
         encounter.GuardianProgress = progress;
     }

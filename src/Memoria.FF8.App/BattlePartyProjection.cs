@@ -9,17 +9,41 @@ namespace Memoria.FF8;
 /// <summary>Projects the player's saved combatants into the shared battle roster.</summary>
 internal static class BattlePartyProjection
 {
-    public static BattleActionDefinition[] CreateActions(NativeCharacterVitals vitals, IReadOnlyList<BattleActionDefinition> installed, GuardianForceRules? rules = null)
+    public static BattleActionDefinition[] CreateActions(NativeCharacterVitals vitals, IReadOnlyList<BattleActionDefinition> installed, GuardianForceRules? rules = null, IReadOnlyList<BattleNativeAction>? nativeActions = null, NativePocketStationState? pocket = null)
     {
         vitals.Validate();
-        return installed.Select(action =>
+        List<BattleActionDefinition> actions = new(installed.Count);
+        foreach (BattleActionDefinition action in installed)
         {
             if (action.Ability != BattleAbility.GuardianForce)
             {
-                return action with { Statuses = action.Statuses?.ToArray() };
+                actions.Add(action with { Statuses = action.Statuses?.ToArray() });
+                continue;
             }
-            return ProjectGuardianForceAction(vitals, action, rules);
-        }).ToArray();
+            actions.Add(Project(action));
+        }
+        for (int id = 16; id < vitals.GuardianForces.Length; id++)
+        {
+            actions.Add(Project(new(BattleAbility.GuardianForce, id, $"GF {id}", BattleActionEffect.Native, 0, false)));
+        }
+        return actions.ToArray();
+
+        BattleActionDefinition Project(BattleActionDefinition owner)
+        {
+            int id = owner.Id;
+            if (vitals.GetGuardianDefinition(id) is { } configured)
+            {
+                owner = owner with { DisplayName = configured.Name ?? owner.DisplayName };
+                if (!configured.Removed && !configured.Effects.IsDefaultOrEmpty)
+                {
+                    IReadOnlyList<BattleNativeAction> catalog = nativeActions ?? throw new InvalidDataException("Configured GF attacks require the installed battle action catalog.");
+                    ImmutableArray<BattleNativeAction> attacks = configured.Effects.Select(effect => GuardianEffectRules.Resolve(id, configured, effect, catalog, pocket)).ToImmutableArray();
+                    owner = GuardianEffectRules.Project(owner, attacks[0]) with { GuardianSummon = new(configured.Mode, attacks) };
+                }
+            }
+            BattleActionDefinition projected = ProjectGuardianForceAction(vitals, owner, rules);
+            return vitals.IsGuardianAvailable(id) ? projected : projected with { Available = false };
+        }
     }
 
     internal static BattleActionDefinition ProjectGuardianForceAction(NativeCharacterVitals vitals, BattleActionDefinition action, GuardianForceRules? rules = null)

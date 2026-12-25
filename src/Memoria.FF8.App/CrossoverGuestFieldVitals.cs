@@ -169,7 +169,7 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery, IFf7Gu
         int basicCommand = (rules.NativeStatusPassiveFlags.GetValueOrDefault() & 1) != 0 ? 12 : 1;
         ImmutableArray<string>.Builder commands = ImmutableArray.CreateBuilder<string>();
         commands.Add(catalog.CommandName(basicCommand) ?? (basicCommand == 12 ? "Mug" : localize("fallback.command.attack", "Attack")));
-        bool supportsSummon = character.Junction.GuardianForceAssignments.Any(id => NativeAbilityMenuMetadata.SupportsSummon(id, guardianForms, catalog.FindGuardianForm)) && vitals.JunctionLearnedAbilities(row).Contains(21);
+        bool supportsSummon = character.Junction.GuardianForceAssignments.Any(id => vitals.IsGuardianAvailable(id) && NativeAbilityMenuMetadata.SupportsSummon(id, guardianForms, catalog.FindGuardianForm)) && vitals.JunctionLearnedAbilities(row).Contains(21);
         for (int slot = 0; slot < NativeCharacterJunction.EquippedCommandCount; slot++)
         {
             int command = unchecked((byte)(character.Junction.Commands >> (8 * slot)));

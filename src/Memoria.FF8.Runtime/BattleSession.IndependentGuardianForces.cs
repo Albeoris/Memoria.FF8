@@ -91,6 +91,17 @@ public sealed partial class BattleSession
 
     private byte IndependentSupportLevel(BattleNativeAction action)
     {
+        GuardianAutoSummon trigger = action switch
+        {
+            { Command: 245, ActionId: 0 } => GuardianAutoSummon.Odin,
+            { Command: 245, ActionId: 1 } => GuardianAutoSummon.Phoenix,
+            { Command: 245, ActionId: >= 7 and <= 10 } => GuardianAutoSummon.Gilgamesh,
+            _ => GuardianAutoSummon.None
+        };
+        if (definition.MagicVitals?.GetAutomaticGuardianId(trigger) is int id && guardianForces.GetValueOrDefault(id)?.Acquired == true)
+        {
+            return checked((byte)FindAction(BattleAbility.GuardianForce, id).Level);
+        }
         return definition.GuaranteesPhoenixRecovery && action is { Command: 245, ActionId: 1 } && !HasAcquiredGuardianForce ? (byte)1 : IndependentGuardianLevel();
     }
 

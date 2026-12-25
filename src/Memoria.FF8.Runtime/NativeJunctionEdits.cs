@@ -72,7 +72,7 @@ public static class NativeJunctionEdits
             NativeCharacterJunction junction = next.Records[row].Junction;
             foreach (int gf in junction.GuardianForceAssignments)
             {
-                if ((next.GuardianForces[gf].Flags & 1) == 0 || !guardianForces.Add(gf))
+                if (!next.CanAssignGuardian(row, gf) || !guardianForces.Add(gf))
                 {
                     throw new InvalidOperationException("Junction edits require acquired GFs with unique ownership.");
                 }

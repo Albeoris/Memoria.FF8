@@ -22,11 +22,11 @@ internal static partial class Program
             return SyntheticObjects([1], [[(Jsm.Opcode.LBL, 0), (Jsm.Opcode.RET, 8)], main.ToArray()]);
         }
         JsonElement Fiber(JsonElement snapshot) => snapshot.GetProperty("Fibers").EnumerateArray().Single(item => item.GetProperty("ScriptId").GetInt32() == 1);
-        EventEngine Create(byte[] program)
+        EventEngine Create(byte[] program, NativeCharacterVitals? characters = null)
         {
             GameSession session = GameSession.CreateColdProcess();
             session.StartNewGame();
-            session.Restore(session.State with { CharacterVitals = initial.DeepCopy(), WorldControls = NativeWorldControlState.CreateNewGame(), InputConfiguration = assets.ReadNewGameInputConfiguration() });
+            session.Restore(session.State with { CharacterVitals = (characters ?? initial).DeepCopy(), WorldControls = NativeWorldControlState.CreateNewGame(), InputConfiguration = assets.ReadNewGameInputConfiguration() });
             EventEngine engine = new(session);
             engine.LoadField(159, program, [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
             engine.Step();
@@ -68,6 +68,10 @@ internal static partial class Program
             int id = guardianForceIds[index];
             int subject = GameNames.GuardianForceSubject(id);
             byte[] program = SyntheticProgram((Jsm.Opcode.LBL, 0), (Jsm.Opcode.PSHN_L, argument), (Jsm.Opcode.MENUNAME, 0), (Jsm.Opcode.PSHN_L, 777), (Jsm.Opcode.POPM_W, 384), (Jsm.Opcode.RET, 0));
+            NativeCharacterVitals suppressed = initial.WithGuardianRoster([new() { Id = "test/hidden", NativeId = id, Removed = true }]);
+            EventEngine hidden = Create(program, suppressed);
+            hidden.Step();
+            Require(hidden.CurrentDialogue is null && hidden.PendingNameSubject is null && !hidden.AcquiredGuardianForces!.Contains(id) && CapturedVariables(hidden.Capture()).GetProperty("384").GetInt32() == 777, $"Removed GF {id} interrupted or replayed the naming script.");
             EventEngine named = Create(program);
             JsonNode expectedVitals = JsonNode.Parse(named.Capture().GetProperty("CharacterVitals").GetRawText())!;
             JsonNode expectedGuardianForce = expectedVitals["GuardianForces"]![id]!;

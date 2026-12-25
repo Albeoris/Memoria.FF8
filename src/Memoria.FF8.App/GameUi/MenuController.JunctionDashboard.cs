@@ -216,10 +216,10 @@ public sealed partial class MenuController
             junctionScroll = new UiScrollPanel
             {
                 Id = "junction-scroll",
-                ContentHeight = (junctionViewportWidth < 850 ? 1580 : 850) * TextScale,
+                ContentHeight = ((junctionViewportWidth < 850 ? 1580 : 850) + ExtraGuardianRowHeight) * TextScale,
                 OffsetChanged = offset => junctionScrollOffset = offset
             };
-            UiGrid scrollContent = JunctionRows([junctionViewportWidth < 850 ? 116 * TextScale : 76 * TextScale, 0], [1], 8);
+            UiGrid scrollContent = JunctionRows([((junctionViewportWidth < 850 ? 116 : 76) + ExtraGuardianRowHeight) * TextScale, 0], [1], 8);
             Place(scrollContent, BuildJunctionGfs(), 0);
             Place(scrollContent, dashboard, 1);
             junctionScroll.Children.Add(scrollContent);
@@ -286,10 +286,12 @@ public sealed partial class MenuController
         return header;
     }
 
+    private int ExtraGuardianRowHeight => Data.GuardianForces.Count > 16 && junctionViewportWidth < 1120 ? 56 : 0;
+
     private UiElement BuildJunctionGfs()
     {
         JunctionGuardianPortraitRow portraits = new() { Id = "junction-gf-portraits" };
-        foreach (MenuGuardianForce force in Data.GuardianForces.Take(16))
+        foreach (MenuGuardianForce force in Data.GuardianForces)
         {
             string id = force.Id;
             bool assigned = Character?.GuardianForceIds.Contains(id) == true;
@@ -304,9 +306,10 @@ public sealed partial class MenuController
             Place(content, new UiImage
             {
                 Id = "gf-image-" + id,
-                Source = force.NativeId is int nativeId ? new UiImageSource(UiImageKind.GuardianForcePortrait, nativeId, Opacity: assigned ? (byte)255 : (byte)128) : null
+                Source = force.PortraitId is int portraitId ? new UiImageSource(UiImageKind.GuardianForcePortrait, portraitId, Opacity: assigned ? (byte)255 : force.CanJunction(Character?.Id) ? (byte)128 : (byte)55) : null
             }, 1);
             UiButton button = JunctionButton("gf-portrait-" + id, "", () => ActivateGuardian(id));
+            button.Enabled = force.CanJunction(Character?.Id);
             button.DrawBackground = false;
             button.SuppressSelection = true;
             button.Hover = () =>

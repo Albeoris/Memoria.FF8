@@ -1,0 +1,141 @@
+using System.Collections.Immutable;
+
+namespace Memoria.FF8.Runtime;
+
+public sealed partial class GameSession
+{
+    private ImmutableArray<GuardianDefinition> selectedGuardianRoster;
+    private ImmutableArray<GuardianDefinition> appliedGuardianRoster;
+
+    public void SynchronizeGuardianRoster(ImmutableArray<GuardianDefinition> definitions)
+    {
+        if (State.CharacterVitals is not { } vitals || HasActiveBattle || State.PendingBattleEncounter is not null)
+        {
+            return;
+        }
+        if (selectedGuardianRoster == definitions && appliedGuardianRoster == vitals.GuardianDefinitions)
+        {
+            return;
+        }
+        if (!definitions.IsEmpty || !vitals.GuardianDefinitions.IsEmpty)
+        {
+            NativeCharacterVitals next = vitals.WithGuardianRoster(definitions);
+            next.Validate();
+            State = ReplaceGuardianRoster(State, next);
+        }
+        selectedGuardianRoster = definitions;
+        appliedGuardianRoster = State.CharacterVitals!.GuardianDefinitions;
+    }
+
+    private static GameState ReplaceGuardianRoster(GameState source, NativeCharacterVitals characters)
+    {
+        var checkpoints = UpdateCharacterVitalsCheckpoints(source, characters);
+        return source with
+        {
+            CharacterVitals = characters,
+            EventState = checkpoints.EventState,
+            DepartingFieldState = checkpoints.DepartingFieldState
+        };
+    }
+
+    private static GameState UpdateGuardianUnlocks(GameState source, GameState? previous)
+    {
+        if (source.CharacterVitals is not { GuardianDefinitions.IsEmpty: false } vitals || source.Battle is not null || source.PendingBattleEncounter is not null)
+        {
+            return source;
+        }
+        if (previous is { Battle: null, PendingBattleEncounter: null } && ReferenceEquals(previous.CharacterVitals, vitals) &&
+            previous.SavedBattleFlags == source.SavedBattleFlags && previous.PocketStation == source.PocketStation && ReferenceEquals(previous.ChocoboRewards, source.ChocoboRewards))
+        {
+            return source;
+        }
+        NativeCharacterVitals next = vitals.ReconcileGuardianUnlocks(source);
+        return ReferenceEquals(next, vitals) ? source : ReplaceGuardianRoster(source, next);
+    }
+}
+
+public sealed partial record NativeCharacterVitals
+{
+    internal NativeCharacterVitals ReconcileGuardianUnlocks(GameState state)
+    {
+        NativeCharacterVitals current = this;
+        int odin = -1;
+        int gilgamesh = -1;
+        bool Flag(byte bit)
+        {
+            return state.SavedBattleFlags is { } flags && (flags.EffectiveKnownMask & flags.Value & bit) != 0;
+        }
+
+        for (int id = 16; id < GuardianForces.Length; id++)
+        {
+            GuardianDefinition definition = GetGuardianDefinition(id)!;
+            if (definition.Unlock == GuardianUnlock.Odin)
+            {
+                odin = id;
+            }
+            if (definition.Unlock == GuardianUnlock.Gilgamesh)
+            {
+                gilgamesh = id;
+            }
+            if (current.IsGuardianAvailable(id))
+            {
+                continue;
+            }
+
+            bool unlocked = definition.Unlock switch
+            {
+                GuardianUnlock.Always => true,
+                GuardianUnlock.Odin => Flag(2) && !Flag(8),
+                GuardianUnlock.Gilgamesh => Flag(8),
+                GuardianUnlock.Phoenix => Flag(4),
+                GuardianUnlock.Boko => (state.PocketStation?.Flags & 1) == 1,
+                GuardianUnlock.MiniMog => state.ChocoboRewards.AcquiredUniqueRewardIds.Contains(ChocoboRewardCatalog.MogsAmulet) ||
+                    state.PocketStation is { } pocket && (pocket.Flags & 12) == 12 || GuardianForces.Take(16).Any(gf => gf.HasLearnedAbility(38)),
+                GuardianUnlock.Moomba => state.ChocoboRewards.AcquiredUniqueRewardIds.Contains("friendship"),
+                GuardianUnlock.Angelo => Records.Any(record => record.CharacterId == 4 && (record.MemberFlags & 1) != 0),
+                _ => throw new InvalidDataException("Unknown Guardian Force unlock condition.")
+            };
+            if (unlocked)
+            {
+                current = current.AcquireGuardianForce(id);
+                NativeGuardianForceVital guardian = current.GuardianForces[id];
+                ushort maximum = current.Definitions.GuardianForceMaximum(id, guardian);
+                current.GuardianForces[id] = guardian with { HitPoints = maximum, MaximumHitPoints = maximum };
+            }
+        }
+
+        if (odin >= 0 && current.IsGuardianAvailable(odin) && Flag(8))
+        {
+            current = current.DeepCopy();
+            NativeGuardianForceVital original = current.GuardianForces[odin];
+            current.GuardianForces[odin] = original with { Flags = (byte)(original.Flags & ~1) };
+            bool inherited = gilgamesh >= 0 && current.IsGuardianAvailable(gilgamesh) && !IsGuardianAvailable(gilgamesh);
+            if (inherited)
+            {
+                NativeGuardianForceVital successor = current.GuardianForces[gilgamesh] with { Experience = original.Experience };
+                ushort maximum = current.Definitions.GuardianForceMaximum(gilgamesh, successor);
+                current.GuardianForces[gilgamesh] = successor with { HitPoints = Math.Min(original.HitPoints, maximum), MaximumHitPoints = maximum };
+            }
+            for (int row = 0; row < current.Records.Length; row++)
+            {
+                NativeCharacterVital character = current.Records[row];
+                uint mask = character.Junction.GuardianForces;
+                if (inherited && character.GuardianForceCompatibility is { } affinity)
+                {
+                    affinity[gilgamesh] = affinity[odin];
+                }
+                if ((mask & (1u << odin)) != 0)
+                {
+                    mask &= ~(1u << odin);
+                    if (inherited && current.CanAssignGuardian(row, gilgamesh))
+                    {
+                        mask |= 1u << gilgamesh;
+                    }
+                    current.Records[row] = character with { Junction = character.Junction with { GuardianForces = mask } };
+                }
+            }
+            current = current.ReconcileGuardianForceJunctions();
+        }
+        return current;
+    }
+}

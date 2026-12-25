@@ -59,7 +59,9 @@ public sealed partial class BattleSession
         }
         // The separate graphics waves share one turn and its post-action status effects.
         bool continuesAngelWingTurn = !hostedEvent.Command.AngelWingCasts.IsEmpty && candidate.actions.Any(command => command.ActorId == actor.Id && !command.AngelWingCasts.IsEmpty);
-        if (receipt.Callback == 0x47DE70 && !continuesAngelWingTurn && hostedEvent.Command.NativeItemFollowup is null)
+        int nextGuardianAttack = hostedEvent.NextGuardianAttack;
+        bool continuesGuardian = receipt.Callback == 0x47DE70 && candidate.StageFollowingGuardianAttack(hostedEvent.Command, ref nextGuardianAttack);
+        if (receipt.Callback == 0x47DE70 && !continuesGuardian && !continuesAngelWingTurn && hostedEvent.Command.NativeItemFollowup is null)
         {
             candidate.PrepareExpandedHostedAftercare(actor, hostedEvent.Command, hostedEvent.CostedAction);
         }
@@ -70,8 +72,9 @@ public sealed partial class BattleSession
         if (hasAftercare)
         {
             candidate.ValidateExpandedHostedInvocations(roster);
-            candidate.StageExpandedHostedCompletion(hostedEvent.Command, 0x47E120, receipt.Owner, hostedEvent.Command.ExpandedAiCallback is not null);
-            nextEvent = nextEvent with { Callback = 0x47E120 };
+            uint callback = continuesGuardian ? 0x47DE70u : 0x47E120u;
+            candidate.StageExpandedHostedCompletion(hostedEvent.Command, callback, receipt.Owner, hostedEvent.Command.ExpandedAiCallback is not null);
+            nextEvent = nextEvent with { Callback = callback, NextGuardianAttack = nextGuardianAttack };
         }
         else
         {

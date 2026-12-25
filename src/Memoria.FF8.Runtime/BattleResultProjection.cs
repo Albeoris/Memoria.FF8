@@ -26,6 +26,13 @@ public static partial class BattleResultProjection
         result.Validate();
         sourceVitals.Validate();
         sourceEconomy.Validate();
+        int guardianCount = sourceVitals.GuardianForces.Length;
+        if (result.GuardianForceChanges.Any(change => change.Id >= guardianCount) || result.GuardianForceCounterChanges.Any(change => change.Id >= guardianCount) ||
+            result.GuardianForceCompatibilityChanges.Any(change => change.Before.Length != guardianCount) || result.NativeScriptEffects.AcquiredGuardianForces.Any(id => id >= guardianCount) ||
+            result.RewardEligibleGuardianForceIds.Any(id => id >= guardianCount) || result.EnemyDefeats.Any(defeat => defeat.GuardianForceId >= guardianCount))
+        {
+            throw new InvalidDataException("A battle result references Guardian Forces outside the admitted roster.");
+        }
         byte[] nativeRows = sourceVitals.GetBattlePartyRows(NativeBattleSlots.AllyCount);
         byte[] party = nativeRows;
         if (admittedBattle is not null)
@@ -286,6 +293,6 @@ public static partial class BattleResultProjection
     public static int[] EligibleGuardianForces(NativeCharacterVitals vitals, IReadOnlyList<byte>? battleRows = null, bool includeDefeatedGuardians = false)
     {
         // Native494D40 includes an active actor when KO is clear OR Petrify is clear. Each living junctioned GF gets full AP.
-        return (battleRows ?? vitals.CombatParty).Where(row => row != 255 && ((vitals.Records[row].Status & 1) == 0 || (vitals.Records[row].Status & 4) == 0)).SelectMany(row => vitals.Records[row].Junction.GuardianForceAssignments).Distinct().Where(id => includeDefeatedGuardians || vitals.GuardianForces[id].HitPoints > 0).Order().ToArray();
+        return (battleRows ?? vitals.CombatParty).Where(row => row != 255 && ((vitals.Records[row].Status & 1) == 0 || (vitals.Records[row].Status & 4) == 0)).SelectMany(row => vitals.Records[row].Junction.GuardianForceAssignments).Distinct().Where(id => vitals.IsGuardianAvailable(id) && (includeDefeatedGuardians || vitals.GuardianForces[id].HitPoints > 0)).Order().ToArray();
     }
 }

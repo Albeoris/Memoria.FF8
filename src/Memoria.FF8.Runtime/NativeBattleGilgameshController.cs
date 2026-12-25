@@ -186,7 +186,7 @@ public static partial class NativeBattleGilgameshController
                     if (task.ReadWord(12) == 16)
                     {
                         BattleContactCursor zantetsukenFirst = Header.FirstContact;
-                        zantetsukenContacts = Enumerable.Range(0, Header.ReadContactCount()).Select(index => inputs.Packets.ReadContact(zantetsukenFirst.Advance(index)).Primary).Select(contact => new NativeBattleGilgameshZantetsukenContactRow(contact.Recipient, contact.HitFlags)).ToImmutableArray();
+                        zantetsukenContacts = Enumerable.Range(0, Header.ReadContactCount()).Select(index => inputs.Packets.ReadContact(zantetsukenFirst.Advance(index)).Primary).Select(contact => new NativeBattleGilgameshZantetsukenContactRow(contact.Recipient, contact.HitFlags) { SkipSplit = Header.PresentationData?.ShouldSplit(contact) == false }).ToImmutableArray();
                     }
                     NativeBattleGilgameshZantetsukenStep zantetsuken = NativeBattleGilgameshZantetsukenAttack.Advance(Frame, address, ZantetsukenInputs(zantetsukenContacts));
                     Frame = zantetsuken.Frame;

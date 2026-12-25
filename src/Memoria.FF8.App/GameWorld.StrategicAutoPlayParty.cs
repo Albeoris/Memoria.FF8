@@ -41,7 +41,7 @@ internal sealed partial class GameWorld
         if (!prepared.JunctionMagicSlotAvailable(survivor, 2))
         {
             int guardian = Enumerable.Range(0, prepared.GuardianForces.Length)
-                .Where(id => (prepared.GuardianForces[id].Flags & 1) != 0 && prepared.GuardianForces[id].HasLearnedAbility(3))
+                .Where(id => prepared.CanAssignGuardian(survivor, id) && prepared.GuardianForces[id].HasLearnedAbility(3))
                 .OrderByDescending(id => prepared.GuardianForces[id].HasLearnedAbility(46))
                 .ThenByDescending(id => prepared.GuardianForces[id].HasLearnedAbility(45))
                 .FirstOrDefault(-1);
@@ -592,18 +592,24 @@ internal static partial class StrategicAutoPlayParty
         }
         foreach (int id in acquired)
         {
-            ushort mask = (ushort)(1 << id);
+            uint mask = 1u << id;
             int current = Array.FindIndex(party.Records, record => (record.Junction.GuardianForces & mask) != 0);
             bool hasStrength = guardians[id].HasLearnedAbility(StrengthJunction);
             bool hasMagic = magicAbility != 0 && guardians[id].HasLearnedAbility(magicAbility);
             bool hasDraw = drawAbility != 0 && guardians[id].HasLearnedAbility(drawAbility);
-            int destination = roster.Where(row => counts[row] < capacities[row])
-                .OrderByDescending(row => activeRows.Contains(row) && hasMagic && !magic[row])
+            int destination = roster.Where(row => party.CanAssignGuardian(row, id))
+                .OrderByDescending(row => counts[row] < capacities[row])
+                .ThenByDescending(row => activeRows.Contains(row) && hasMagic && !magic[row])
                 .ThenByDescending(row => activeRows.Contains(row) && hasDraw && !draw[row])
                 .ThenByDescending(row => activeRows.Contains(row) && hasStrength && !strength[row])
                 .ThenBy(row => counts[row])
                 .ThenBy(row => row != current)
-                .First();
+                .Select(row => (int)row)
+                .FirstOrDefault(-1);
+            if (destination < 0)
+            {
+                continue;
+            }
             counts[destination]++;
             strength[destination] |= hasStrength;
             magic[destination] |= hasMagic;

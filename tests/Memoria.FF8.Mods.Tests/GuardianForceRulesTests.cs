@@ -88,6 +88,44 @@ public sealed class GuardianForceRulesTests : IDisposable
         Assert.Equal(GuardianForceRules.PayloadPath, error.RelativePath);
     }
 
+    [Fact]
+    public void PackageRosterUsesStableIdentitiesAcrossRefreshAndDisable()
+    {
+        WritePackage("roster", """{"schemaVersion":1,"oncePerBattle":true}""");
+        string path = Path.Combine(root, "Mods", "Memoria", "roster", GuardianRosterDocument.PayloadPath);
+        File.WriteAllText(path, """
+            {"schemaVersion":1,"guardians":[
+              {"id":"demo/chimera","name":"Chimera","effects":[{"kind":"Native","variant":3},{"kind":"Phoenix"}]},
+              {"id":"demo/hidden","nativeId":4,"removed":true}
+            ]}
+            """);
+        using ModRuntime runtime = new(root, watch: false);
+        Publish(runtime);
+        GuardianForceRules rules = Selected(runtime.Catalog);
+        Assert.True(rules.OncePerBattle);
+        Assert.Equal(2, rules.Roster.Length);
+        Assert.Equal("demo/chimera", rules.Roster[0].Id);
+        Assert.Equal(2, rules.Roster[0].Effects.Length);
+        Assert.True(rules.Roster[1].Removed);
+        Assert.True(runtime.SetEnabled("Memoria/roster", false).Success);
+        Publish(runtime);
+        Assert.Empty(Selected(runtime.Catalog).Roster);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"demo/extra","name":"Example","effects":[]}""")]
+    [InlineData("""{"id":"demo/extra","name":"Example","effects":[{"kind":"Gilgamesh","variant":11}]}""")]
+    [InlineData("""{"id":"demo/extra","nativeId":17}""")]
+    [InlineData("""{"id":"demo/extra","nativeId":0,"character":12}""")]
+    [InlineData("""{"id":"demo/extra","nativeId":0,"abilities":[91,91]}""")]
+    [InlineData("""{"id":"demo/extra","nativeId":0},{"id":"demo/extra","nativeId":1}""")]
+    [InlineData("""{"id":"demo/first","nativeId":0},{"id":"demo/second","nativeId":0}""")]
+    [InlineData("""{"id":"demo/first","nativeId":0,"autoSummon":"Phoenix"},{"id":"demo/second","nativeId":1,"autoSummon":"Phoenix"}""")]
+    public void InvalidRosterCannotBindAnAmbiguousSlotOrEffect(string entries)
+    {
+        Assert.Throws<InvalidDataException>(() => GuardianRosterDocument.Parse($$"""{"schemaVersion":1,"guardians":[{{entries}}]}"""));
+    }
+
     private static GuardianForceRules Selected(ModCatalogSnapshot catalog)
     {
         Assert.True(GuardianForceRules.TryPrepare(catalog, out GuardianForceRules rules, out IReadOnlyList<ModDiagnostic> diagnostics), string.Join(Environment.NewLine, diagnostics));

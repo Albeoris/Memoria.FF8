@@ -8,8 +8,12 @@ public static class NativeJunctionMenuInput
 {
     public static bool IsMenuAction(PlayerActionKind kind) => kind is PlayerActionKind.ExchangeJunctions or PlayerActionKind.ApplyJunctionEdit or PlayerActionKind.JunctionGuardianForce or PlayerActionKind.ReassignGuardianForce or PlayerActionKind.SetJunctionCommand or PlayerActionKind.SetJunctionAbility or PlayerActionKind.SelectGuardianForceLearning or PlayerActionKind.ToggleGuardianForcePassiveAbility or PlayerActionKind.SetJunctionMagic or PlayerActionKind.RemoveJunctions or PlayerActionKind.AutoJunction or PlayerActionKind.RemoveAllMagicJunctions or PlayerActionKind.ReassignJunctionMagic;
 
-    public static void Validate(PlayerAction action)
+    public static void Validate(PlayerAction action, int guardianCount = 16)
     {
+        if (guardianCount is < 16 or > NativeCharacterVitals.MaximumGuardianForceCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(guardianCount));
+        }
         if (!IsMenuAction(action.Kind))
         {
             throw new ArgumentException("Expected a junction or GF learning action.", nameof(action));
@@ -41,7 +45,7 @@ public static class NativeJunctionMenuInput
         }
         if (action.Kind == PlayerActionKind.ReassignGuardianForce)
         {
-            if ((uint)action.Value >= NativeCharacterVitals.ExtendedRecordCount || action.Quantity is not (>= 0 and < NativeCharacterVitals.ExtendedRecordCount) || action.Quantity == action.Value || !int.TryParse(action.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int guardianForce) || (uint)guardianForce >= 16u || action.Frames != 1 || action.Horizontal != 0 || action.Vertical != 0 || action.CameraHorizontal != 0 || action.WorldButtons != 0 || action.WaitWhilePlayable)
+            if ((uint)action.Value >= NativeCharacterVitals.ExtendedRecordCount || action.Quantity is not (>= 0 and < NativeCharacterVitals.ExtendedRecordCount) || action.Quantity == action.Value || !int.TryParse(action.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int guardianForce) || (uint)guardianForce >= guardianCount || action.Frames != 1 || action.Horizontal != 0 || action.Vertical != 0 || action.CameraHorizontal != 0 || action.WorldButtons != 0 || action.WaitWhilePlayable)
             {
                 throw new ArgumentException("GF reassignment requires a destination character, a different confirmed owner, a GF and one ordinary menu action.", nameof(action));
             }
@@ -49,7 +53,7 @@ public static class NativeJunctionMenuInput
         }
         if (action.Kind == PlayerActionKind.ToggleGuardianForcePassiveAbility)
         {
-            if ((uint)action.Value >= 16u || !int.TryParse(action.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int passive) || !NativeCharacterVitals.IsGuardianForcePassiveAbility(passive) || action.Quantity is not null || action.Frames != 1 || action.Horizontal != 0 || action.Vertical != 0 || action.CameraHorizontal != 0 || action.WorldButtons != 0 || action.WaitWhilePlayable)
+            if ((uint)action.Value >= guardianCount || !int.TryParse(action.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int passive) || !NativeCharacterVitals.IsGuardianForcePassiveAbility(passive) || action.Quantity is not null || action.Frames != 1 || action.Horizontal != 0 || action.Vertical != 0 || action.CameraHorizontal != 0 || action.WorldButtons != 0 || action.WaitWhilePlayable)
             {
                 throw new ArgumentException("Passive input requires an explicit GF, supported passive and one ordinary menu action.", nameof(action));
             }
@@ -65,7 +69,7 @@ public static class NativeJunctionMenuInput
             }
             return;
         }
-        if ((uint)action.Value >= (learning ? 16u : NativeCharacterVitals.ExtendedRecordCount) || !int.TryParse(action.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int choice) || choice < 0 || choice >= (action.Kind == PlayerActionKind.JunctionGuardianForce ? 16 : action.Kind is PlayerActionKind.SetJunctionMagic or PlayerActionKind.ReassignJunctionMagic ? NativeMagicStock.MaximumSpellId + 1 : NativeGuardianForceAbilityExtension.EndAbility) || action.Kind == PlayerActionKind.SetJunctionCommand && action.Quantity is not (>= 0 and < 3) || action.Kind == PlayerActionKind.SetJunctionAbility && action.Quantity is not (>= 0 and < 4) || action.Kind is PlayerActionKind.SetJunctionMagic or PlayerActionKind.ReassignJunctionMagic && action.Quantity is not (>= 0 and < 19) || action.Kind is PlayerActionKind.JunctionGuardianForce or PlayerActionKind.SelectGuardianForceLearning && action.Quantity is not null || action.Frames != 1 || action.Horizontal != 0 || action.Vertical != 0 || action.CameraHorizontal != 0)
+        if ((uint)action.Value >= (learning ? guardianCount : NativeCharacterVitals.ExtendedRecordCount) || !int.TryParse(action.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int choice) || choice < 0 || choice >= (action.Kind == PlayerActionKind.JunctionGuardianForce ? guardianCount : action.Kind is PlayerActionKind.SetJunctionMagic or PlayerActionKind.ReassignJunctionMagic ? NativeMagicStock.MaximumSpellId + 1 : NativeGuardianForceAbilityExtension.EndAbility) || action.Kind == PlayerActionKind.SetJunctionCommand && action.Quantity is not (>= 0 and < 3) || action.Kind == PlayerActionKind.SetJunctionAbility && action.Quantity is not (>= 0 and < 4) || action.Kind is PlayerActionKind.SetJunctionMagic or PlayerActionKind.ReassignJunctionMagic && action.Quantity is not (>= 0 and < 19) || action.Kind is PlayerActionKind.JunctionGuardianForce or PlayerActionKind.SelectGuardianForceLearning && action.Quantity is not null || action.Frames != 1 || action.Horizontal != 0 || action.Vertical != 0 || action.CameraHorizontal != 0)
         {
             throw new ArgumentException("Menu input requires explicit native row/GF, numeric choice, valid slot and one ordinary menu action.", nameof(action));
         }
@@ -73,7 +77,7 @@ public static class NativeJunctionMenuInput
 
     public static NativeCharacterVitals Apply(NativeCharacterVitals vitals, PlayerAction action, Func<NativeCharacterVitals, int, int, NativeCharacterVitals>? autoJunction = null)
     {
-        Validate(action);
+        Validate(action, vitals.GuardianForces.Length);
         if (action.Kind == PlayerActionKind.ApplyJunctionEdit)
         {
             return NativeJunctionEdits.Apply(vitals, JsonSerializer.Deserialize<NativeJunctionEditPlan>(action.Text!)!);

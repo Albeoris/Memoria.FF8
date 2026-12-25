@@ -29,7 +29,7 @@ public sealed partial record NativeCharacterVitals
     public IReadOnlyList<NativeGuardianForceAbility> GuardianForceAbilities(int id)
     {
         Validate();
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)id, 16u);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)id, (uint)GuardianForces.Length);
         NativeGuardianForceVital gf = GuardianForces[id];
         SortedDictionary<int, NativeGuardianForceAbility> result = [];
         ImmutableArray<GuardianForceAbilityTemplate> templates = ResolveGuardianForceTemplates()[id];
@@ -60,6 +60,10 @@ public sealed partial record NativeCharacterVitals
         {
             int position = display.FindIndex(entry => entry.Ability > extra.Ability);
             display.Insert(position < 0 ? display.Count : position, extra);
+        }
+        if (GetGuardianDefinition(id) is { PassiveAbility: > 0 } guardian)
+        {
+            display.Add(new(guardian.PassiveAbility, true, -1, 0, 0));
         }
         return display;
     }
@@ -113,7 +117,7 @@ public sealed partial record NativeCharacterVitals
     public NativeCharacterVitals SelectGuardianForceLearning(int id, int ability)
     {
         Validate();
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)id, 16u);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)id, (uint)GuardianForces.Length);
         if ((GuardianForces[id].Flags & 1) == 0 || !GuardianForceAbilities(id).Any(entry => entry.Ability == ability && !entry.Learned))
         {
             throw new InvalidOperationException("Only an acquired GF's available unlearned ability can be selected.");
@@ -128,7 +132,7 @@ public sealed partial record NativeCharacterVitals
     public NativeCharacterVitals AwardGuardianForceAbilityPoints(int id, ushort points)
     {
         Validate();
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)id, 16u);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)id, (uint)GuardianForces.Length);
         if (points == 0 || (GuardianForces[id].Flags & 1) == 0)
         {
             return this;
@@ -278,9 +282,9 @@ public sealed partial record NativeCharacterVitals
     {
         Validate();
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)row, (uint)Records.Length);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)id, 16u);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)id, (uint)GuardianForces.Length);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)expectedOwner, (uint)Records.Length);
-        ushort mask = (ushort)(1 << id);
+        uint mask = 1u << id;
         if (row == expectedOwner || (Records[expectedOwner].Junction.GuardianForces & mask) == 0 || Records.Where((record, index) => index != expectedOwner).Any(record => (record.Junction.GuardianForces & mask) != 0))
         {
             throw new InvalidOperationException("GF reassignment requires the confirmed current owner and a different destination character.");
@@ -292,19 +296,19 @@ public sealed partial record NativeCharacterVitals
     {
         Validate();
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)row, (uint)Records.Length);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)id, 16u);
-        if ((GuardianForces[id].Flags & 1) == 0)
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)id, (uint)GuardianForces.Length);
+        if (!CanAssignGuardian(row, id))
         {
-            throw new InvalidOperationException("An unacquired GF cannot be junctioned.");
+            throw new InvalidOperationException("The selected GF is unavailable to this character.");
         }
-        ushort mask = (ushort)(1 << id);
+        uint mask = 1u << id;
         bool remove = (Records[row].Junction.GuardianForces & mask) != 0;
         if (Records.Where((record, index) => index != row).Any(record => (record.Junction.GuardianForces & mask) != 0))
         {
             throw new InvalidOperationException("Remove this GF from its current character before junctioning it to another character.");
         }
         NativeCharacterVital[] records = Records.ToArray();
-        records[row] = records[row] with { Junction = records[row].Junction with { GuardianForces = remove ? (ushort)(records[row].Junction.GuardianForces & ~mask) : (ushort)(records[row].Junction.GuardianForces | mask) } };
+        records[row] = records[row] with { Junction = records[row].Junction with { GuardianForces = remove ? records[row].Junction.GuardianForces & ~mask : records[row].Junction.GuardianForces | mask } };
         NativeCharacterVitals result = this with { Records = records };
         IReadOnlySet<int> learned = result.JunctionLearnedAbilities(row);
         NativeCharacterJunction junction = records[row].Junction;

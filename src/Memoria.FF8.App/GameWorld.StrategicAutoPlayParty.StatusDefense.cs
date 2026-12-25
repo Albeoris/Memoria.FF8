@@ -54,7 +54,7 @@ internal static partial class StrategicAutoPlayParty
         for (int gf = 0; gf < saved.GuardianForces.Length; gf++)
         {
             NativeGuardianForceVital guardian = saved.GuardianForces[gf];
-            if ((guardian.Flags & 1) == 0 || !guardian.HasLearnedAbility(13) && !guardian.HasLearnedAbility(16) && !guardian.HasLearnedAbility(17))
+            if (!saved.CanAssignGuardian(row, gf) || !guardian.HasLearnedAbility(13) && !guardian.HasLearnedAbility(16) && !guardian.HasLearnedAbility(17))
             {
                 continue;
             }

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Memoria.FF8.Events;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.GameUi;
 
@@ -34,7 +35,7 @@ public static class NativeJunctionMenuProjection
             "junction-magic" => new PlayerAction(PlayerActionKind.SetJunctionMagic, Id(action.TargetId, "character-"), MagicSpell(action), Quantity: Enumerable.Range(0, 19).Single(slot => LiveMenuData.JunctionSlotName(slot) == action.Value)),
             _ => throw new ArgumentException("Unsupported junction menu input.", nameof(action))
         };
-        NativeJunctionMenuInput.Validate(result);
+        NativeJunctionMenuInput.Validate(result, NativeCharacterVitals.MaximumGuardianForceCount);
         return result;
 
         static string MagicSpell(MenuAction action)

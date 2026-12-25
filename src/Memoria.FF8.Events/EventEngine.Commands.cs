@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Albeoris.Games.FF8.Jsm;
 using Memoria.FF8.Runtime;
 
@@ -1036,6 +1036,11 @@ public sealed partial class EventEngine
                 break;
             case Jsm.Opcode.MENUNAME:
                 int nativeNameArgument = fiber.Stack.Peek();
+                if (TryNativeGuardianForceName(nativeNameArgument, out _, out int candidateGuardian) && services.CharacterVitals!.IsGuardianRemoved(candidateGuardian))
+                {
+                    args = Pop(fiber, 1);
+                    break;
+                }
                 int namingSubject = NativeNamingSubject(nativeNameArgument);
                 string defaultName = NameDefault(namingSubject);
                 if (TryNativeGuardianForceName(nativeNameArgument, out int namingMenuId, out int namingGuardianForce))

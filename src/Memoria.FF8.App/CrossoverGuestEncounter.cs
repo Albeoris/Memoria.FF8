@@ -213,7 +213,7 @@ internal sealed class CrossoverGuestEncounter
             }
         }
         GuardianCharge = saved?.GuardianCharge;
-        if (GuardianCharge is { } charge && (!slots.Contains(charge.Caster) || charge.Tick < 0 || charge.Tick > host.Tick || charge.Remaining > charge.Initial || charge.Queued && charge.Remaining != 0 || charge.Ability is < 0xFE40 or > 0xFE4F || charge.Targets == 0 || (charge.Targets & ~0x3F7) != 0))
+        if (GuardianCharge is { } charge && (!slots.Contains(charge.Caster) || charge.Tick < 0 || charge.Tick > host.Tick || charge.Remaining > charge.Initial || charge.Queued && charge.Remaining != 0 || charge.Ability < 0xFE40 || charge.Ability - 0xFE40 >= origin.GuardianForces.Length || charge.Targets == 0 || (charge.Targets & ~0x3F7) != 0))
         {
             throw new InvalidDataException("A mixed battle Guardian Force charge has a different caster or target occurrence.");
         }

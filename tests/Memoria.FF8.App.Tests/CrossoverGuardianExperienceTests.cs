@@ -41,6 +41,28 @@ public sealed class CrossoverGuardianExperienceTests
     }
 
     [Fact]
+    public void Fractional_guest_experience_follows_the_package_identity_across_a_guardian_reorder()
+    {
+        GuardianDefinition extra = new() { Id = "tests/echo", Name = "Echo", Effects = [new(GuardianEffectKind.Native)] };
+        NativeCharacterVitals vitals = Party().WithGuardianRoster([extra]).AcquireGuardianForce(16);
+        vitals.Records[0] = vitals.Records[0] with { Junction = vitals.Records[0].Junction with { GuardianForces = 1u << 16 } };
+        vitals.GuardianForces[16] = vitals.GuardianForces[16] with { Experience = 9500, HitPoints = 1 };
+        GameplaySaveComponentDocument document = CompletedSaveFixture.Document() with { NewGamePlusRewards = null };
+        GameplayTuning tuning = new() { ExperienceMultiplier = 0 };
+        CrossoverGuestBattleRewards first = CrossoverGuestBattleRewards.Project(new(0, 1, 0, []), false, document, tuning, vitals, [0], guardianConversion: Conversion());
+        Assert.Empty(first.GuardianExperienceRemainders!);
+        Assert.Equal(0.25m, first.AdditionalGuardianExperienceRemainders![extra.Id]);
+        Assert.Equal((ushort)1, first.Experience.GuardianForces[16]);
+
+        vitals.GuardianForces[16] = vitals.GuardianForces[16] with { Experience = 9501 };
+        NativeCharacterVitals reordered = vitals.WithGuardianRoster([extra with { Id = "tests/other" }, extra]);
+        CrossoverGuardianExperience conversion = Conversion() with { AdditionalRemainders = first.AdditionalGuardianExperienceRemainders };
+        CrossoverGuestBattleRewards next = CrossoverGuestBattleRewards.Project(new(0, 3, 0, []), false, document, tuning, reordered, [0], guardianConversion: conversion);
+        Assert.Equal((ushort)4, next.Experience.GuardianForces[17]);
+        Assert.Empty(next.AdditionalGuardianExperienceRemainders!);
+    }
+
+    [Fact]
     public void Repeated_single_point_shares_cross_the_same_bands_as_a_single_reward()
     {
         NativeCharacterVitals vitals = Party();

@@ -57,7 +57,7 @@ public sealed partial class BattlePresentationProcess
             throw new InvalidOperationException("Hosted Boost requires the current active action and its header.");
         }
         NativeBattleActionHeaderSlot header = nativeActionPackets.ReadHeader(invocation.Header);
-        if (header.Command != 254 || header.Action is < 64 or >= 80 || header.Source is not BattlePartyModelOwner caster || !graphics.ActorModels.Contains(caster))
+        if (header.Command != 254 || header.Action is < 64 or >= 64 + NativeCharacterVitals.MaximumGuardianForceCount || header.Source is not BattlePartyModelOwner caster || !graphics.ActorModels.Contains(caster))
         {
             throw new InvalidDataException("Hosted Boost requires the active Guardian Force header and its party caster.");
         }

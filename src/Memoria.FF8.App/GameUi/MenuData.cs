@@ -160,6 +160,10 @@ public sealed class MenuGuardianForce
     public string Id { get; set; } = "";
     public int? NativeId { get; set; }
     public string Name { get; set; } = "";
+    public int? Portrait { get; init; }
+    public int? PortraitId => Portrait ?? NativeId;
+    public ImmutableHashSet<string>? EligibleCharacters { get; init; }
+    public bool CanJunction(string? character) => EligibleCharacters is null || character is not null && EligibleCharacters.Contains(character);
     public MenuGuardianForceOwner? Owner { get; set; }
     public int? Level { get; set; }
     public int? CurrentHp { get; set; }
@@ -196,6 +200,7 @@ public sealed class MenuItem
     public bool NativeFieldUseSupported { get; set; }
     public bool NativeFieldBattleUse { get; set; }
     public bool NativeFieldNameConfirmation { get; set; }
+    public bool NativeFieldRenamesGuardian { get; init; }
     public int? NativeFieldNameSubject { get; set; }
     public bool NativeFieldTargetsGuardianForce { get; set; }
     public bool NativeFieldQuistisOnly { get; set; }

@@ -45,9 +45,19 @@ public sealed partial class BattleSession
     private ImmutableArray<ExpandedBattleContact> ResolveExpandedGuardianContacts(ExpandedHostedInvocation invocation, byte percent, ImmutableArray<BattleDiagnosticNativeContact> proof)
     {
         ushort actionId = invocation.Header.Action;
-        BattleNativeAction native = FindInstalledNativeAction(254, actionId);
-        ValidateNativeActionContract(native);
         BattleActionDefinition action = FindAction(BattleAbility.GuardianForce, actionId - 64);
+        BattleNativeAction native;
+        if (action.GuardianSummon is { } summon)
+        {
+            native = summon.Attacks.FirstOrDefault(attack => attack.MatchesInstalledContract(invocation.Command.NativeAction))
+                ?? throw new InvalidDataException("A charged GF must retain its selected attack until the Boost callback.");
+            action = GuardianEffectRules.Project(action, native);
+        }
+        else
+        {
+            native = FindInstalledNativeAction(254, actionId);
+        }
+        ValidateNativeActionContract(native);
         BattleActionPresentation command = invocation.Command with { NativeAction = native };
         BattleCombatant caster = GetActor(command.ActorId);
 

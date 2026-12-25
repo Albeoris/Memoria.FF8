@@ -57,6 +57,67 @@ public sealed class CrossoverGuestAbilityCatalogTests
         Assert.Empty(CrossoverGuestAbilityCatalog.Read(actions, [], Binding, unusedVitals, kit, limits, 0));
     }
 
+    [Theory]
+    [InlineData(GuardianEffectMode.Random, "random")]
+    [InlineData(GuardianEffectMode.Sequential, "multiple")]
+    public void Guest_guardians_with_multiple_attack_records_do_not_silently_dispatch_the_first(GuardianEffectMode mode, string reason)
+    {
+        GuardianDefinition extra = new() { Id = "tests/echo", Name = "Echo", Mode = mode, Effects = [new(GuardianEffectKind.Native), new(GuardianEffectKind.Native, 1)] };
+        NativeCharacterVitals vitals = GuardianForceAbilityEditorTests.Source().WithGuardianRoster([extra]).AcquireGuardianForce(16);
+        vitals.GuardianForces[16] = vitals.GuardianForces[16] with { HitPoints = 9 };
+        vitals.Records[0] = vitals.Records[0] with { Junction = vitals.Records[0].Junction with { GuardianForces = 1u << 16 } };
+        CrossoverFf8BattleKit kit = Kit(0, 5) with { Commands = [3] };
+        BattleNativeAction source = Action(254, 64, 0) with { CrisisLevel = null, KernelSection = 2, TargetFlags = 0x40 };
+        CrossoverGuestAbility choice = Assert.Single(CrossoverGuestAbilityCatalog.Read([source, source with { ActionId = 65 }], [], Binding, vitals, kit, null, 0));
+        Assert.Contains(reason, choice.RuleUnsupportedReason);
+    }
+
+    [Fact]
+    public void Guest_automatic_support_uses_current_guardian_hp_and_the_saved_passive()
+    {
+        GuardianDefinition extra = new() { Id = "tests/echo", Name = "Echo", AutoSummon = GuardianAutoSummon.Odin, Effects = [new(GuardianEffectKind.Odin)] };
+        NativeCharacterVitals vitals = GuardianForceAbilityEditorTests.Source().WithGuardianRoster([extra]).AcquireGuardianForce(16);
+        vitals.GuardianForces[16] = vitals.GuardianForces[16] with { HitPoints = 9 };
+        CrossoverGuestGuardianProgress progress = CrossoverGuestGuardianProgress.Empty;
+        Assert.True(progress.AllowsAutomaticSummon(vitals, GuardianAutoSummon.Odin));
+        progress = progress.WithGuardianHp(vitals, 16, 0);
+        Assert.False(progress.AllowsAutomaticSummon(vitals, GuardianAutoSummon.Odin));
+        Assert.True(progress.AllowsAutomaticSummon(vitals, GuardianAutoSummon.Gilgamesh));
+        progress = progress.WithGuardianHp(vitals, 16, 1);
+        Assert.True(progress.AllowsAutomaticSummon(vitals, GuardianAutoSummon.Odin));
+        vitals.GuardianForces[16] = vitals.GuardianForces[16] with { AutoSummonDisabled = true };
+        Assert.False(progress.AllowsAutomaticSummon(vitals, GuardianAutoSummon.Odin));
+    }
+
+    [Fact]
+    public void A_managed_guardian_retains_its_own_guest_command_and_settlement_records()
+    {
+        NativeCharacterVitals original = GuardianForceAbilityEditorTests.Source();
+        GuardianDefinition extra = new() { Id = "tests/echo", Name = "Echo", Effects = [new(GuardianEffectKind.Native)] };
+        NativeCharacterVitals vitals = original.WithGuardianRoster([extra]).AcquireGuardianForce(16);
+        vitals.Records[0] = vitals.Records[0] with { Junction = vitals.Records[0].Junction with { GuardianForces = 1u << 16 } };
+        vitals.GuardianForces[16] = vitals.GuardianForces[16] with { HitPoints = 9 };
+        CrossoverFf8BattleKit kit = Kit(0, 5) with { Commands = [3] };
+        BattleNativeAction source = Action(254, 64, 0) with { CrisisLevel = null, KernelSection = 2, TargetFlags = 0x40 };
+        CrossoverGuestAbility choice = Assert.Single(CrossoverGuestAbilityCatalog.Read([source], [], Binding, vitals, kit, null, 0));
+        Assert.Equal((ushort)0xFE50, choice.Key);
+        Assert.Equal("Echo", choice.Name);
+        Assert.Equal(9, choice.Stock);
+        Assert.Null(choice.RuleUnsupportedReason);
+
+        ushort[] before = vitals.Records[0].GuardianForceCompatibility!;
+        ushort[] after = before.ToArray();
+        NativeBattleGuardianForceRules.ApplyAffinity(choice.NativeAction!, after, [16]);
+        CrossoverGuestGuardianProgress changes = new([new(0, before, after)], [new(16, 9, 7)], [new(16, 0, 1, 0, 0)], 1u << 16);
+        NativeCharacterVitals settled = changes.Apply(vitals, [0]);
+        NativeCharacterVitals resumed = GameplaySaveCharacters.Capture(settled).Restore(original);
+        Assert.Equal(7, resumed.GuardianForces[16].HitPoints);
+        Assert.Equal((ushort?)1, resumed.GuardianForces[16].KillCount);
+        Assert.Equal(2900, resumed.Records[0].GuardianForceCompatibility![16]);
+        Assert.Equal(before[0], resumed.Records[0].GuardianForceCompatibility![0]);
+        Assert.Equal(vitals.GuardianForces[0].HitPoints, resumed.GuardianForces[0].HitPoints);
+    }
+
     [Fact]
     public void Guardian_choices_retain_knocked_out_junctions_as_unavailable()
     {

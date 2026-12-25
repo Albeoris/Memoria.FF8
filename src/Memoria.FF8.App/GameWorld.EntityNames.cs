@@ -22,7 +22,7 @@ internal sealed partial class GameWorld
         int mask = 0;
         if (session.State.CharacterVitals is { } vitals)
         {
-            for (int id = 0; id < vitals.GuardianForces.Length; id++)
+            for (int id = 0; id < 16; id++)
             {
                 if ((vitals.GuardianForces[id].Flags & 1) != 0)
                 {

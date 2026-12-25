@@ -428,8 +428,7 @@ internal sealed partial class RecreateGame
     private string ReadGuardianResetName(int id)
     {
         EnsureLiveMenuCatalog();
-        int subject = GameNames.GuardianForceSubject(id);
-        return events?.Scene.Names.GetValueOrDefault(subject) ?? liveMenuCatalog?.GuardianForceName(id) ?? GameNames.DefaultName(subject);
+        return LiveMenuData.GuardianForceName(session.State, id, events?.Scene.Names, liveMenuCatalog);
     }
 
     private void ResetGuardianForceProgress(IReadOnlyCollection<int> ids)
@@ -455,6 +454,10 @@ internal sealed partial class RecreateGame
         targets.Add(new DebugNameTarget(2, world.Events.Scene.Names.GetValueOrDefault(2, "Angelo"), "Character"));
         foreach (int identity in Enumerable.Range(0, 16))
         {
+            if (session.State.CharacterVitals?.IsGuardianRemoved(identity) == true)
+            {
+                continue;
+            }
             int subject = GameNames.GuardianForceSubject(identity);
             targets.Add(new DebugNameTarget(subject, world.Events.Scene.Names.GetValueOrDefault(subject, GameNames.DefaultName(subject)), "GF"));
         }

@@ -30,6 +30,7 @@ public sealed partial class BattleSession
         public bool CommittingSecondary { get; set; }
         public bool EncounterRedirectedDamage { get; set; }
         public bool PrimaryDeathCallbackClearsKoMirror { get; set; }
+        public bool SplitOnImpact { get; set; }
         public bool SecondaryDeathCallbackClearsKoMirror { get; set; }
     }
 
@@ -128,7 +129,7 @@ public sealed partial class BattleSession
         {
             saved &= 0xFFFE;
         }
-        NativeBattleContactHalf primary = NativeBattleContactHalf.FromScratch(contact.PrimaryOwner, contact.Sequence, contact.Flags, contact.HitFlags, saved, contact.Magnitude, battle, contact.CoverSource) with { ImmuneStatusIndex = contact.ImmuneStatusIndex, BrokeBarrier = contact.BrokeBarrier };
+        NativeBattleContactHalf primary = NativeBattleContactHalf.FromScratch(contact.PrimaryOwner, contact.Sequence, contact.Flags, contact.HitFlags, saved, contact.Magnitude, battle, contact.CoverSource) with { ImmuneStatusIndex = contact.ImmuneStatusIndex, BrokeBarrier = contact.BrokeBarrier, SplitOnImpact = contact.SplitOnImpact };
         if (contact.Magnitude > short.MaxValue && (contact.HitFlags & 1) == 0)
         {
             primary = primary with { ExtendedDamageAmount = contact.Magnitude };
@@ -249,6 +250,8 @@ public sealed partial class BattleSession
         }
         else if (target == contact.Recipient)
         {
+            // Enemy death callbacks can clear the KO mirror before the graphics packet is published.
+            contact.SplitOnImpact = contact.Action.SplitOnDefeat && !target.IsPlayer && contact.Magnitude > 0;
             FinalizeNativeContactPresentation();
             contact.Flags |= flags;
             if (!target.IsPlayer && flags != 0)

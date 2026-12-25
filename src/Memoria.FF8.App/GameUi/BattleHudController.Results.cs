@@ -39,6 +39,7 @@ public sealed partial class BattleHudController
     private long resultAgeSubticks = 16 * TimeSpan.TicksPerSecond;
     private long itemTransitionSubticks;
     private int resultItem;
+    internal Func<int, int> GuardianPortrait { get; set; } = id => id;
     private readonly BattleResultPager resultGuardianForcePager = new(16);
     private (BattleGuardianForceRewardPresentation Growth, int? AbilityId)[] resultGuardianForceRows = [];
     private bool itemAcknowledged;

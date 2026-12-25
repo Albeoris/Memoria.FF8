@@ -85,9 +85,9 @@ public sealed partial class BattlePresentationProcess
                 graphics = graphics with { Flags = graphics.Flags | 0x20 };
             }
             graphics = InvokeNativeOriginalEffect(graphics);
-            if (header.Command == 0xFE)
+            if (header.Command == 0xFE && header.PresentationData?.ImmediateGuardianContacts != true)
             {
-                graphics = RegisterNativeGuardianBoost(graphics, header.Action);
+                graphics = RegisterNativeGuardianBoost(graphics, header);
             }
             return (graphics with { ActionGraphics = context with { CastingWatchdog8E = 0 } }, 6, false);
         }

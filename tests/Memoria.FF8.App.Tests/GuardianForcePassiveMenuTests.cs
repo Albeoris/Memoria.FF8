@@ -130,7 +130,7 @@ public sealed class GuardianForcePassiveMenuTests
     [Theory]
     [InlineData("77", "gf-0")]
     [InlineData("83", "gf-0")]
-    [InlineData("79", "gf-16")]
+    [InlineData("79", "gf-32")]
     [InlineData("79", "character-0")]
     public void PassiveProjectionRejectsUnsupportedOrLostIdentities(string ability, string owner)
     {

@@ -96,7 +96,7 @@ public static partial class NativePcSaveConverter
         ushort EW(int address) => ReadWord(block, Event + address);
         uint ED(int address) => ReadDWord(block, Event + address);
         ushort module = W(3312) == 2 ? (ushort)2 : (ushort)1;
-        NativeCharacterVitals vitals = ReadCharacters(block, characterDefaults, translated?.Learned);
+        NativeCharacterVitals vitals = ReadCharacters(block, characterDefaults.WithoutAdditionalGuardianForces(), translated?.Learned).RestoreAdditionalGuardianForces(characterDefaults, []);
         NativeEconomy economy = defaults.Economy ?? throw new InvalidDataException("Original save import requires initialized inventory definitions.");
         if (translated?.Items is { } extendedItems && extendedItems.Length != economy.Items.Length)
         {

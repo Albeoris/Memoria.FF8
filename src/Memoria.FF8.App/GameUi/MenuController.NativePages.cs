@@ -4,25 +4,90 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
+    private const int GuardianGridSize = 16;
+    private const int GuardianGridColumns = 8;
+
+    private bool NavigateGuardianGrid(MenuInput input)
+    {
+        if (ScreenId != "gf" || Entries.Count <= GuardianGridSize)
+        {
+            return false;
+        }
+        int count = Entries.Count;
+        int current = SelectedIndex;
+        int next;
+        switch (input)
+        {
+            case MenuInput.PageLeft:
+            case MenuInput.PageRight:
+            case MenuInput.PageUp:
+            case MenuInput.PageDown:
+                int pages = (count + GuardianGridSize - 1) / GuardianGridSize;
+                int direction = input is MenuInput.PageLeft or MenuInput.PageUp ? -1 : 1;
+                int page = (current / GuardianGridSize + pages + direction) % pages;
+                next = Math.Min(count - 1, page * GuardianGridSize + current % GuardianGridSize);
+                break;
+            case MenuInput.Left:
+            case MenuInput.Right:
+                next = current + (input == MenuInput.Left ? -1 : 1);
+                break;
+            case MenuInput.Up:
+            case MenuInput.Down:
+                int rowCount = (count + GuardianGridColumns - 1) / GuardianGridColumns;
+                int row = (current / GuardianGridColumns + rowCount + (input == MenuInput.Up ? -1 : 1)) % rowCount;
+                next = Math.Min(count - 1, row * GuardianGridColumns + current % GuardianGridColumns);
+                break;
+            default:
+                return false;
+        }
+        Select(next, count);
+        return true;
+    }
+
+    private UiElement GuardianGridPager()
+    {
+        var pager = Grid([1], [1, 6, 1], 2);
+        UiButton Arrow(string id, string text, MenuInput input) => new() { Id = id, Text = text, TextInset = 0, PointerSize = 0, FontSize = 27, DrawBackground = false, Focusable = false, Click = () => NavigateGuardianGrid(input) };
+        Place(pager, Arrow("gf-previous", "‹", MenuInput.PageLeft), 0);
+        Place(pager, Label($"{SelectedIndex + 1} / {Entries.Count}   ·   {SelectedEntry?.Label}", 23), 0, 1);
+        Place(pager, Arrow("gf-next", "›", MenuInput.PageRight), 0, 2);
+        return pager;
+    }
+
+    private UiLabel GuardianTileLabel(string text, float size)
+    {
+        return new() { Text = text, FontSize = size * TextScale, FitTextToBounds = true, TextFlow = UiTextFlow.SingleLine, VerticalTextAlignment = UiAlignment.Center, HorizontalAlignment = UiAlignment.Center };
+    }
+
     private UiElement BuildNativeGuardianForce()
     {
-        var page = NativeCollectionPage(SystemText("ui.buildnativeguardianforce.nativecollectionpage.gf", "GF"), ScreenId is "gf-learn" or "gf-abilities" ? Label(ScreenId == "gf-learn" ? SystemText("ui.buildnativeguardianforce.label.learn", "Learn") : SystemText("ui.buildnativeguardianforce.label.abilities", "Abilities"), 28) : null);
+        var page = NativeCollectionPage(SystemText("ui.buildnativeguardianforce.nativecollectionpage.gf", "GF"), ScreenId == "gf" && Entries.Count > GuardianGridSize ? GuardianGridPager() : ScreenId is "gf-learn" or "gf-abilities" ? Label(ScreenId == "gf-learn" ? SystemText("ui.buildnativeguardianforce.label.learn", "Learn") : SystemText("ui.buildnativeguardianforce.label.abilities", "Abilities"), 28) : null);
         if (ScreenId == "gf")
         {
-            var tiles = new UiGrid { Columns = 8, Rows = 2, Gap = 8 };
-            int first = SelectedIndex / 16 * 16;
-            for (int index = first; index < Math.Min(first + 16, Entries.Count); index++)
+            IReadOnlyList<MenuEntry> entries = Entries;
+            bool extended = entries.Count > GuardianGridSize;
+            int rows = Math.Max(2, (entries.Count + GuardianGridColumns - 1) / GuardianGridColumns);
+            var tiles = new UiGrid { Columns = GuardianGridColumns, Rows = rows, Gap = extended ? 4 : 8 };
+            for (int index = 0; index < entries.Count; index++)
             {
                 int selected = index;
-                MenuEntry entry = Entries[index];
+                MenuEntry entry = entries[index];
                 MenuGuardianForce? force = Data.GuardianForces.FirstOrDefault(gf => gf.Id == entry.Id);
                 var button = new UiButton { Id = entry.Id, DrawBackground = false, HighlightSelection = false, PointerSize = 20 * TextScale, Enabled = entry.Enabled, Click = () => Activate(selected) };
-                var tile = Grid([4, 1], [1], 0);
-                tile.Margin = new UiThickness(35, 12, 0, 8);
-                Place(tile, Artwork(UiImageKind.GuardianForcePortrait, force?.NativeId), 0);
-                Place(tile, Label(FormatSystemText("ui.buildnativeguardianforce.label.lv", "Lv {0}", Number(force?.Level)), 21), 1);
+                var tile = Grid(extended ? [4, 1, 1] : [4, 1], [1], 0);
+                tile.Margin = extended ? new UiThickness(5, 4, 5, 4) : new UiThickness(35, 12, 0, 8);
+                UiImage portrait = Artwork(UiImageKind.GuardianForcePortrait, force?.PortraitId);
+                if (extended)
+                {
+                    button.PointerSize = 14 * Math.Min(1.25f, TextScale);
+                    portrait.Margin = new UiThickness(16, 0, 0, 0);
+                    Place(tile, GuardianTileLabel(entry.Label, 17), 1);
+                }
+                Place(tile, portrait, 0);
+                string level = FormatSystemText("ui.buildnativeguardianforce.label.lv", "Lv {0}", Number(force?.Level));
+                Place(tile, extended ? GuardianTileLabel(level, 16) : Label(level, 21), extended ? 2 : 1);
                 button.Children.Add(tile);
-                Place(tiles, button, (index - first) / 8, (index - first) % 8);
+                Place(tiles, button, index / GuardianGridColumns, index % GuardianGridColumns);
             }
             Place(page, Panel(SystemText("ui.buildnativeguardianforce.panel.g.f", "G.F."), tiles), 2);
             return page;
@@ -32,7 +97,7 @@ public sealed partial class MenuController
         var body = Grid([1], elementalDefense is null ? [1, 1.9f] : [1, 1.2f, 0.7f], 3);
         var summary = Grid([2.1f, 1.5f, 1.5f], [1], 8);
         var identity = Grid([1], [1, 1.9f], 8);
-        Place(identity, Artwork(UiImageKind.GuardianForcePortrait, GuardianForce?.NativeId), 0, 0);
+        Place(identity, Artwork(UiImageKind.GuardianForcePortrait, GuardianForce?.PortraitId), 0, 0);
         Place(identity, Readouts([GuardianForce?.Name ?? "--", FormatSystemText("ui.buildnativeguardianforce.details.lv", "Lv    {0}", Number(GuardianForce?.Level)), FormatSystemText("ui.buildnativeguardianforce.details.hp", "HP    {0}/{1}", Number(GuardianForce?.CurrentHp), Number(GuardianForce?.MaximumHp))], 25), 0, 1);
         Place(summary, identity, 0);
         Place(summary, Readouts([FormatSystemText("ui.buildnativeguardianforce.details.current.exp", "Current EXP    {0}", Number(GuardianForce?.Experience)), FormatSystemText("ui.buildnativeguardianforce.details.next.level", "Next LEVEL    {0}", Number(GuardianForce?.NextLevelExperience))], 24), 1);

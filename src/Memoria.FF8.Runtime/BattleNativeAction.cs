@@ -38,6 +38,12 @@ public sealed record BattleActionFormula(BattleActionDamageFormula Damage, Battl
 /// <summary>Original kernel inputs for the shared48FE20/4922B0 action consumer, with their exact source record.</summary>
 public sealed record BattleNativeAction(byte Command, ushort ActionId, int KernelSection, int KernelIndex)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public GuardianEffect? SummonEffect { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? SummonAffinity { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SplitOnDefeat { get; init; }
     public bool PresentationOnly { get; init; }
     public bool PresentationSecondarySource { get; init; }
     public byte? DispatchCommand { get; init; }

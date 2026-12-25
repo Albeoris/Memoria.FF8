@@ -197,7 +197,7 @@ public sealed partial class GameSession
         return true;
     }
 
-    public GuardianForceAbilityPreparedApply PrepareGuardianForceAbilities(GuardianForceAbilityApplyPreview preview, string sourceRevision = "", long modGeneration = 0)
+    public GuardianForceAbilityPreparedApply PrepareGuardianForceAbilities(GuardianForceAbilityApplyPreview preview, string sourceRevision = "", long modGeneration = 0, ImmutableArray<GuardianDefinition> roster = default)
     {
         ArgumentNullException.ThrowIfNull(preview);
         if (!CanApplyGuardianForceAbilities(out string? reason))
@@ -209,6 +209,10 @@ public sealed partial class GameSession
             throw new InvalidOperationException("The GF review is stale. Recompute and review the current playthrough before applying.");
         }
         NativeCharacterVitals vitals = preview.Vitals.DeepCopy();
+        if (!roster.IsDefault && (!roster.IsEmpty || !vitals.GuardianDefinitions.IsEmpty))
+        {
+            vitals = vitals.WithGuardianRoster(roster).ReconcileGuardianUnlocks(State);
+        }
         vitals.Validate();
         var checkpoints = UpdateCharacterVitalsCheckpoints(State, vitals);
         GameState prepared = State with

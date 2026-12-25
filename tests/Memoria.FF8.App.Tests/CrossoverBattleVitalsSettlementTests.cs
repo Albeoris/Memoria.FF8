@@ -53,10 +53,10 @@ public sealed class CrossoverBattleVitalsSettlementTests(ITestOutputHelper outpu
         CrossoverSuspendedGuestState guests = new(envelope);
         NativeCharacterVitals edited = guests.ReadFieldVitals(game.ReadNewGameCharacterVitals, game).DeepCopy();
         int row = edited.FindPhysicalRow(0);
-        Assert.Equal(0, edited.Records[row].Junction.GuardianForces);
+        Assert.Equal(0u, edited.Records[row].Junction.GuardianForces);
         edited.Records[row] = edited.Records[row] with { Junction = edited.Records[row].Junction with { GuardianForces = 1 } };
         guests.Commit(guests.Revision, guests.Read() with { Characters = GameplaySaveCharacters.Capture(edited) });
-        Assert.Equal(0, CrossoverSaveAdapter.ReadFf8(envelope).Characters.Records[row].Junction.GuardianForces);
+        Assert.Equal(0u, CrossoverSaveAdapter.ReadFf8(envelope).Characters.Records[row].Junction.GuardianForces);
 
         CombinedSessionSave admitted = guests.Capture(envelope) with { GuestExperienceRemainders = ImmutableDictionary<int, decimal>.Empty.Add(0, 0.95m) };
         using CrossoverMixedBattleResources resources = new(ff8Root!, null, null);

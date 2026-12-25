@@ -14,7 +14,7 @@ public sealed partial class BattleSession
         }
         BattleActionDefinition action = FindAction(BattleAbility.GuardianForce, guardianForceId);
         return actor.IsPlayer && actor.EquipmentIds.Contains(guardianForceId) && action.Available &&
-            SupportsExpandedAction(action) && actor.GuardianForceCompatibility is { Count: 16 } && definition.NativeBattleSpeed is not null &&
+            SupportsExpandedAction(action) && actor.GuardianForceCompatibility is { Count: >= 16 and <= NativeCharacterVitals.MaximumGuardianForceCount } bank && guardianForceId < bank.Count && definition.NativeBattleSpeed is not null &&
             CanNativeBattleActorAct(actor) && (actor.NativeStatus0 & 0x35) == 0 && (actor.NativeStatus1 & 0x14000) == 0;
     }
 
@@ -49,7 +49,7 @@ public sealed partial class BattleSession
             BattleCombatant[] candidates = summoning ? ExpandedGuardianForceTargetGroup(action) : [];
             if (summoning && candidates.Length != 0)
             {
-                BattleCombatant target = candidates[0];
+                BattleCombatant target = candidates.FirstOrDefault(candidate => candidate.Id == cast.Command.TargetId) ?? candidates[0];
                 actions.Enqueue(cast.Command with { TargetId = target.Id });
                 Log("GuardianForceReady", actor.Id, target.Id, cast.Command.ActionId, "GF charge completed.");
             }
@@ -68,11 +68,54 @@ public sealed partial class BattleSession
         return candidates.Where(candidate => candidate.IsActive && !candidate.Untargetable && HasValidTargetLifeState(action, candidate)).ToArray();
     }
 
+    private BattleActionPresentation? SelectGuardianAttackTargets(BattleCombatant actor, BattleActionPresentation command, BattleActionDefinition action)
+    {
+        BattleNativeAction native = action.NativeAction!;
+        BattleCombatant[] candidates = ExpandedGuardianForceTargetGroup(action);
+        if (RestrictsInvincibilityRecipients && GrantsInvincibility(native))
+        {
+            candidates = candidates.Where(target => CanReceiveInvincibility(target, native)).ToArray();
+        }
+        if (candidates.Length == 0)
+        {
+            return null;
+        }
+        byte flags = native.TargetFlags!.Value;
+        BattleCombatant target = native.SummonEffect is { Kind: GuardianEffectKind.Angelo } && (flags & 0x30) == 0x10
+            ? candidates[NextRandomByte() % candidates.Length]
+            : candidates.FirstOrDefault(candidate => candidate.Id == command.TargetId) ?? candidates[0];
+        BattleTargetRequest request = CreatePlayerTargetRequest(actor, target, flags);
+        if (RestrictsInvincibilityRecipients && GrantsInvincibility(native) && request.Selection is BattleTargetSelection.SideGroup)
+        {
+            request = new(new BattleTargetSelection.Explicit(candidates.Select(TargetActorReference).ToImmutableArray()), request.Eligibility, request.AllowsKnockedOutAllies, request.Replacement);
+        }
+        return command with { TargetId = target.Id, TargetRequest = request };
+    }
+
+    private bool StageFollowingGuardianAttack(BattleActionPresentation command, ref int next)
+    {
+        if (command.Ability != BattleAbility.GuardianForce || FindAction(command.Ability, command.ActionId).GuardianSummon is not { Mode: GuardianEffectMode.Sequential } summon)
+        {
+            return false;
+        }
+        BattleCombatant actor = GetActor(command.ActorId);
+        while (next < summon.Attacks.Length && actor.IsAlive && enemies.Any(IsNativeBattleCapable))
+        {
+            int start = expandedOperationCursor.Operations.Length;
+            CommitExpandedActionAtIndex(command, next++);
+            if (expandedOperationCursor.Operations.Length > start)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void ValidateExpandedGuardianForceCharge(BattleCombatant actor, BattleGuardianForceCast cast)
     {
         BattleAttackCommand command = cast.Command;
         BattleActionDefinition action = FindAction(BattleAbility.GuardianForce, command.ActionId);
-        if (!actor.IsPlayer || !actor.Abilities.Contains(BattleAbility.GuardianForce) || actor.GuardianForceCompatibility is not { Count: 16 } ||
+        if (!actor.IsPlayer || !actor.Abilities.Contains(BattleAbility.GuardianForce) || actor.GuardianForceCompatibility is not { Count: >= 16 and <= NativeCharacterVitals.MaximumGuardianForceCount } bank || command.ActionId >= bank.Count ||
             definition.NativeBattleSpeed is null || !SupportsExpandedAction(action) || !byId.ContainsKey(command.TargetId) ||
             command.NativeQueuedCommand != 254 ||
             guardianForceCasts.Values.Count(other => other.Command.ActionId == command.ActionId) != 1)

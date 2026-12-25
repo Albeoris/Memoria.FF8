@@ -13,6 +13,26 @@ public sealed record GameplaySaveGuardianForceIdentity(string KernelSha256, stri
     public bool CompleteBehavior { get; init; }
 }
 
+public sealed record AdditionalGuardianForceProgress([property: JsonRequired] string Id, [property: JsonRequired] GameplaySaveGuardianForce Guardian, [property: JsonRequired] int? AssignedRow, [property: JsonRequired] ushort[] Compatibility)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AutoDisabled { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? NativeId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GuardianDefinition? Definition { get; init; }
+
+    internal void Validate(int recordCount)
+    {
+        if (!SavedStockIdentity.IsNamespaced(Id) || Guardian is null || AssignedRow is int row && (uint)row >= recordCount || Compatibility is null || Compatibility.Length != recordCount || NativeId is < 0 or >= 16 || Definition is not null && (Definition.Id != Id || Definition.NativeId != NativeId))
+        {
+            throw new InvalidDataException("A saved Guardian Force requires its identity, character ownership and compatibility records.");
+        }
+        Definition?.Validate();
+        Guardian.Validate();
+    }
+}
+
 /// <summary>Character progression without installed stat tables, model data or native allocation identities.</summary>
 public sealed record GameplaySaveCharacters
 {
@@ -53,6 +73,9 @@ public sealed record GameplaySaveCharacters
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GameplaySaveGuardianForceIdentity? GuardianForceIdentity { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AdditionalGuardianForceProgress[]? AdditionalGuardianForces { get; init; }
+
     public static GameplaySaveCharacters Capture(NativeCharacterVitals source)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -61,6 +84,8 @@ public sealed record GameplaySaveCharacters
             throw new InvalidOperationException("Gameplay character saves require the selected original GF definitions.");
         }
         source.Validate();
+        AdditionalGuardianForceProgress[] additions = source.CaptureAdditionalGuardianForces();
+        source = source.WithoutAdditionalGuardianForces();
         source = GameplaySaveGuardianForceAdapter.PrepareCapture(source.WithoutPartyAbilityJunctions(), out GameplaySaveGuardianForceRecovery? recovery);
         GameplaySaveCharacters result = new()
         {
@@ -81,6 +106,7 @@ public sealed record GameplaySaveCharacters
             Magic = GameplaySaveMagic.Capture(source.MagicSystem) with { SpellIdentities = source.SpellIdentities },
             GuardianForceIntent = GameplaySaveGuardianForceIntent.Capture(source),
             PendingGuardianForceRecovery = recovery,
+            AdditionalGuardianForces = additions.Length == 0 ? null : additions,
             GuardianForceIdentity = GameplaySaveGuardianForceProfiles.Capture(source)
         };
         result.Validate();
@@ -92,6 +118,8 @@ public sealed record GameplaySaveCharacters
     {
         ArgumentNullException.ThrowIfNull(installed);
         installed.Validate();
+        NativeCharacterVitals installedGuardians = installed;
+        installed = installed.WithoutAdditionalGuardianForces();
         Validate();
         GameplaySaveCharacters detached = GameplaySaveCodec.Detach(this);
         detached = detached.Magic.TransferStock(detached, installed.SpellIdentities);
@@ -129,7 +157,7 @@ public sealed record GameplaySaveCharacters
                 restored.GuardianForces[id] = guardian with { Learning = 0, LastProjection = guardian.LastProjection is null ? null : guardian.LastProjection with { Learning = 0 } };
             }
         }
-        return restored;
+        return restored.RestoreAdditionalGuardianForces(installedGuardians, detached.AdditionalGuardianForces ?? []);
     }
 
     public void Validate()
@@ -157,7 +185,7 @@ public sealed record GameplaySaveCharacters
         }
         foreach (NativeCharacterVital record in Records)
         {
-            if (record is null || record.HitPoints is null || record.HitPoints.Minimum != record.HitPoints.Maximum || record.CharacterId > 10 || record.Junction is null || record.StatBonuses is not { Length: 6 } || record.MagicInventory is not { Length: 32 } || record.MagicInventory.Any(stock => stock is null) || record.GuardianForceCompatibility is { Length: not 16 })
+            if (record is null || record.HitPoints is null || record.HitPoints.Minimum != record.HitPoints.Maximum || record.CharacterId > 10 || record.Junction is null || record.Junction.GuardianForces > ushort.MaxValue || record.StatBonuses is not { Length: 6 } || record.MagicInventory is not { Length: 32 } || record.MagicInventory.Any(stock => stock is null) || record.GuardianForceCompatibility is { Length: not 16 })
             {
                 throw new InvalidDataException("Gameplay character records require exact HP, junctions, inventory and bounded saved arrays.");
             }
@@ -172,6 +200,19 @@ public sealed record GameplaySaveCharacters
                 throw new InvalidDataException("Gameplay GF progression is missing.");
             }
             gf.Validate();
+        }
+        if (AdditionalGuardianForces is { } additions)
+        {
+            HashSet<string> identities = new(StringComparer.Ordinal);
+            HashSet<int> nativeIds = [];
+            foreach (AdditionalGuardianForceProgress addition in additions)
+            {
+                if (addition is null || !identities.Add(addition.Id) || addition.NativeId is int native && !nativeIds.Add(native))
+                {
+                    throw new InvalidDataException("A saved Guardian Force extension is absent or duplicated.");
+                }
+                addition.Validate(Records.Length);
+            }
         }
         Magic.Validate();
         GuardianForceIntent?.Validate();

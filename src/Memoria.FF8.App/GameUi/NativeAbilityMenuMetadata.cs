@@ -30,6 +30,7 @@ public static class NativeAbilityMenuMetadata
             >= 39 and < 58 => new UiImageSource(UiImageKind.Icon, 218),
             >= 58 and < 78 => new UiImageSource(UiImageKind.Icon, 219),
             >= 78 and < 83 => new UiImageSource(UiImageKind.Icon, 220),
+            >= 257 and <= 260 => new UiImageSource(UiImageKind.Icon, 221),
             >= 83 and < 92 => new UiImageSource(UiImageKind.Icon, 221),
             >= 92 and < 116 => new UiImageSource(UiImageKind.Icon, 222),
             _ => null

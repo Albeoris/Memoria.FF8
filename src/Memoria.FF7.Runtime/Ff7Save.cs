@@ -266,6 +266,8 @@ public sealed record CombinedSessionSave
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ImmutableDictionary<int, decimal>? GuardianExperienceRemainders { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableDictionary<string, decimal>? AdditionalGuardianExperienceRemainders { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Ff7MixedCombatBinding? MixedCombat { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Ff7MixedCombatBinding[]? MixedCombatBindings { get; init; }
@@ -305,7 +307,8 @@ public sealed record CombinedSessionSave
         {
             throw new InvalidDataException("A guest experience remainder must be a fraction of one point for an FFVIII character.");
         }
-        if (GuardianExperienceRemainders?.Any(pair => pair.Key is < 0 or > 15 || pair.Value is <= 0 or >= 1) == true)
+        if (GuardianExperienceRemainders?.Any(pair => pair.Key is < 0 or > 15 || pair.Value is <= 0 or >= 1) == true ||
+            AdditionalGuardianExperienceRemainders?.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || pair.Value is <= 0 or >= 1) == true)
         {
             throw new InvalidDataException("A Guardian Force experience remainder must be a fraction of one point for an FFVIII Guardian Force.");
         }

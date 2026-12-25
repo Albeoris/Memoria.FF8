@@ -9,6 +9,11 @@ internal sealed class NewGamePlusDraft
     private readonly GameState source;
     private GameState native;
     private NativeCharacterVitals guardianForces;
+    internal bool IsHiddenGuardian(int id)
+    {
+        return native.CharacterVitals!.IsGuardianRemoved(id);
+    }
+
     private NativeCharacterVitals magic;
     private NativeEconomy items;
     private NativeCardInventory cards;
@@ -81,13 +86,13 @@ internal sealed class NewGamePlusDraft
 
     private NativeCharacterVitals SeedGuardianForces(NewGamePlusPreset preset)
     {
-        NativeCharacterVitals nativeGfs = native.CharacterVitals!.DeepCopy();
+        NativeCharacterVitals nativeGfs = native.CharacterVitals!.WithoutAdditionalGuardianForces().DeepCopy();
         nativeGfs = nativeGfs.ApplyGuardianForceTemplates(nativeGfs.ResolveGuardianForceTemplates());
         if (preset == NewGamePlusPreset.Native)
         {
             return nativeGfs;
         }
-        NativeCharacterVitals result = source.CharacterVitals!.DeepCopy();
+        NativeCharacterVitals result = source.CharacterVitals!.WithoutAdditionalGuardianForces().DeepCopy();
         result = result.ApplyGuardianForceTemplates(result.ResolveGuardianForceTemplates());
         ImmutableArray<ImmutableArray<GuardianForceAbilityTemplate>> templates = result.ResolveGuardianForceTemplates();
         ImmutableArray<ImmutableArray<GuardianForceAbilityTemplate>> nativeTemplates = nativeGfs.ResolveGuardianForceTemplates();
@@ -444,7 +449,7 @@ internal sealed class NewGamePlusDraft
     internal GameState ApplyTo(GameState cold)
     {
         NewGamePlusDefinition definition = ResolveDefinition();
-        NativeCharacterVitals result = cold.CharacterVitals!.WithGuestBattleRecords().DeepCopy();
+        NativeCharacterVitals result = cold.CharacterVitals!.WithoutAdditionalGuardianForces().WithGuestBattleRecords().DeepCopy();
         result = result with { GuardianForces = guardianForces.GuardianForces.ToArray(), GuardianForceProfile = FreezeGuardianForces().GuardianForceProfile, MenuDefinitions = result.MenuDefinitions with { SourceTemplates = guardianForces.ResolveGuardianForceTemplates() } };
         result = result.ApplyGuardianForceTemplates(guardianForces.ResolveGuardianForceTemplates());
         result = result with { ExtendedRosterEnabled = definition.RequiresExpandedRoster, NewGamePlusPermanentGuests = (ushort)Characters.Where(character => character.CharacterId >= 6 && character.AvailableFromStart).Aggregate(0, (mask, character) => mask | (1 << character.CharacterId)), MaximumCharacterLevel = LevelRules.MaximumCharacterLevel };
@@ -468,6 +473,19 @@ internal sealed class NewGamePlusDraft
             NativeGuardianForceVital gf = result.GuardianForces[id];
             ushort hp = result.Definitions.GuardianForceMaximum(id, gf);
             result.GuardianForces[id] = gf with { HitPoints = hp, MaximumHitPoints = hp };
+        }
+        if (GuardianForcePreset != NewGamePlusPreset.Native)
+        {
+            // Additional guardians keep their progress but wait for the new campaign's unlock conditions.
+            result = result with
+            {
+                InactiveGuardians = source.CharacterVitals!.CaptureAdditionalGuardianForces().Where(entry => entry.NativeId is null).Select(entry => entry with
+                {
+                    Definition = null,
+                    AssignedRow = null,
+                    Guardian = entry.Guardian with { Flags = (byte)(entry.Guardian.Flags & ~1) }
+                }).ToImmutableArray()
+            };
         }
         result.Validate();
         definition = definition with { RunIdentity = Guid.NewGuid().ToString("N"), StartingChoicesApplied = true, InitializedCharacters = result.Records.Select(record => record.CharacterId).ToImmutableArray(), InitializedGuardianForces = Enumerable.Range(0, 16).Select(id => (byte)id).ToImmutableArray() };

@@ -32,8 +32,8 @@ public sealed partial class MenuController
     private char? _nameHighSurrogate;
     private int _namePage;
     private bool _nameKeyboard;
-    public bool IsNamingScreen => ScreenId is "debug-names" or "debug-name-input" or "name-input" or AppearanceNameEditor;
-    public bool IsEditingName => IsOpen && (ScreenId == AppearanceNameEditor ? _nameOptions is not null : ScreenId is "debug-name-input" or "name-input" && _nameTarget is not null);
+    public bool IsNamingScreen => ScreenId is "debug-names" or "debug-name-input" or "name-input" or RosterName or AppearanceNameEditor;
+    public bool IsEditingName => IsOpen && (ScreenId == AppearanceNameEditor ? _nameOptions is not null : ScreenId is "debug-name-input" or "name-input" or RosterName && _nameTarget is not null);
     public bool IsNamePrompt => IsEditingName && ScreenId == "name-input";
     internal bool NamingControllerConnected { get; set; }
     internal bool IsTypingName => IsEditingName && _nameKeyboard && SelectedIndex < NameCells;
@@ -101,7 +101,7 @@ public sealed partial class MenuController
             Entries = c => c._readNames?.Invoke().Select(target => new MenuEntry(target.Subject.ToString(CultureInfo.InvariantCulture), c.FormatSystemText("debug.names.target", "{0} · {1}", c.DebugNameCategory(target.Category), target.Name), SystemText("ui.registernamingscreens.entry.help.edit.this.name.in.the.current.game", "Edit this name in the current game."), Action: new MenuAction("name-edit", target.Subject.ToString(CultureInfo.InvariantCulture)))).ToArray() ?? [],
             Details = _ => [SystemText("ui.registernamingscreens.details.characters.and.guardian.forces", "Characters and Guardian Forces"), SystemText("ui.registernamingscreens.details.select.a.name.to.edit.it", "Select a name to edit it."), SystemText("ui.registernamingscreens.details.confirm.applies.to.the.current.game", "Confirm applies to the current game."), SystemText("ui.registernamingscreens.details.cancel.discards.the.draft", "Cancel discards the draft."), SystemText("ui.registernamingscreens.details.save.the.game.to.keep.your.changes", "Save the game to keep your changes.")]
         });
-        foreach (string id in new[] { "debug-name-input", "name-input", AppearanceNameEditor })
+        foreach (string id in new[] { "debug-name-input", "name-input", RosterName, AppearanceNameEditor })
         {
             Register(new MenuScreenDefinition
             {
@@ -522,7 +522,12 @@ public sealed partial class MenuController
                     {
                         throw new ArgumentException("The name is outside the selected prompt's resource contract.");
                     }
-                    if (IsNamePrompt)
+                    if (ScreenId == RosterName)
+                    {
+                        rosterDraft = rosterDraft! with { Name = name };
+                        Back();
+                    }
+                    else if (IsNamePrompt)
                     {
                         _acceptName!(name);
                         Close();

@@ -18,7 +18,7 @@ public sealed partial record NativeCharacterVitals
     {
         get
         {
-            if (!MenuDefinitions.Extensions.IsDefaultOrEmpty || !MenuDefinitions.RemovedAbilities.IsDefault || GuardianForceOpaqueBaseline || GuardianForceRecoveryProfile is not null || !GuardianForceRecoveryProgression.IsDefaultOrEmpty || GuardianForceProfile is not null || !MenuDefinitions.Templates.IsDefault && (MenuDefinitions.SourceTemplates.IsDefault || !MenuDefinitions.Templates.SelectMany((row, id) => row.Select(entry => (id, entry))).SequenceEqual(MenuDefinitions.SourceTemplates.SelectMany((row, id) => row.Select(entry => (id, entry))))))
+            if (!GuardianDefinitions.IsEmpty || !InactiveGuardians.IsEmpty || !MenuDefinitions.Extensions.IsDefaultOrEmpty || !MenuDefinitions.RemovedAbilities.IsDefault || GuardianForceOpaqueBaseline || GuardianForceRecoveryProfile is not null || !GuardianForceRecoveryProgression.IsDefaultOrEmpty || GuardianForceProfile is not null || !MenuDefinitions.Templates.IsDefault && (MenuDefinitions.SourceTemplates.IsDefault || !MenuDefinitions.Templates.SelectMany((row, id) => row.Select(entry => (id, entry))).SequenceEqual(MenuDefinitions.SourceTemplates.SelectMany((row, id) => row.Select(entry => (id, entry))))))
             {
                 return true;
             }
@@ -52,7 +52,7 @@ public sealed partial record NativeCharacterVitals
         {
             return MenuDefinitions.Templates;
         }
-        return Enumerable.Range(0, 16).Select(id =>
+        return Enumerable.Range(0, GuardianForces.Length).Select(id =>
         {
             ImmutableArray<NativeGuardianForceLearningRule> rules = MenuDefinitions.Learning[id];
             List<GuardianForceAbilityTemplate> entries = [];
@@ -91,6 +91,11 @@ public sealed partial record NativeCharacterVitals
 
     public NativeCharacterVitals ApplyGuardianForceTemplates(ImmutableArray<ImmutableArray<GuardianForceAbilityTemplate>> templates)
     {
+        if (templates.Length == 16 && !GuardianDefinitions.IsEmpty && templates != MenuDefinitions.Templates)
+        {
+            NativeCharacterVitals native = WithoutAdditionalGuardianForces().ApplyGuardianForceTemplates(templates);
+            return native.WithGuardianRoster(GuardianDefinitions, CaptureAdditionalGuardianForces());
+        }
         templates = templates.Select(row => row.Select(entry => entry.NativeLearningSlots != 0 && (entry.RequiredLevel != 1 || entry.PrerequisiteAbility is not null || entry.ExcludedAbility is not null || !entry.SupportedCondition) ? entry with { NativeLearningSlots = 0 } : entry).ToImmutableArray()).ToImmutableArray();
         NativeGuardianForceMenuDefinitions menu = MenuDefinitions with
         {
@@ -102,7 +107,7 @@ public sealed partial record NativeCharacterVitals
         {
             MenuDefinitions = menu
         };
-        for (int id = 0; id < 16; id++)
+        for (int id = 0; id < GuardianForces.Length; id++)
         {
             result.ApplyGuardianForceTemplate(id, previous[id], templates[id]);
         }

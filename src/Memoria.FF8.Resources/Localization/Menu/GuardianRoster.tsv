@@ -1,0 +1,78 @@
+id	en	fr	de	it	es	ja	ru
+guardian.roster.abilities.help	Cycle each ability between absent, learned and learnable with AP.	Choisissez entre absente, acquise et à apprendre avec des PDC.	Wähle zwischen nicht verfügbar, erlernt und mit AP erlernbar.	Scegli fra assente, appresa e da apprendere con AP.	Elige entre ausente, aprendida y disponible con PH.	なし・習得済み・APで習得を切り替えます。	Выберите состояние способности. Она может отсутствовать, быть изученной или изучаться за AP.
+guardian.roster.abilities	Abilities	Capacités	Fähigkeiten	Abilità	Habilidades	アビリティ	Способности
+guardian.roster.add.help	Choose a portrait, abilities and a sequence of battle effects.	Choisissez un portrait, des capacités et une suite d'effets de combat.	Wähle Porträt, Fähigkeiten und eine Abfolge von Kampfeffekten.	Scegli ritratto, abilità e sequenza degli effetti in battaglia.	Elige un retrato, habilidades y una secuencia de efectos de combate.	肖像、アビリティ、バトル効果の順番を選びます。	Выберите портрет, способности и порядок боевых эффектов.
+guardian.roster.add	Create Guardian Force	Créer une G-Force	Guardian Force erstellen	Crea Guardian Force	Crear G. F.	G.F.を作成	Создать стража
+guardian.roster.anyone	Any character	Tous les personnages	Alle Charaktere	Qualsiasi personaggio	Cualquier personaje	全員	Любой персонаж
+guardian.roster.append	Add effect	Ajouter un effet	Effekt hinzufügen	Aggiungi effetto	Añadir efecto	効果を追加	Добавить эффект
+guardian.roster.apply.help	Keep these edits in the draft and return to the roster.	Conservez les modifications et revenez à la liste.	Änderungen im Entwurf behalten und zur Liste zurückkehren.	Mantieni le modifiche nella bozza e torna alla lista.	Guarda estos cambios en el borrador y vuelve a la lista.	変更を下書きに反映して一覧に戻ります。	Сохранить изменения в черновике и вернуться к списку.
+guardian.roster.apply	Apply to roster	Valider la fiche	Übernehmen	Applica	Aplicar	一覧に反映	Применить
+guardian.roster.auto.help	The player can switch this passive on or off in the GF menu.	Le joueur peut activer ou désactiver ce soutien dans le menu G-Force.	Im GF-Menü kann diese Fähigkeit ein- und ausgeschaltet werden.	Puoi attivare o disattivare questa abilità nel menu GF.	Se puede activar o desactivar en el menú G. F.	G.F.メニューで自動支援を切り替えられます。	Игрок сможет включать и выключать эту способность в меню стража.
+guardian.roster.auto	Automatic support	Soutien automatique	Automatische Hilfe	Aiuto automatico	Apoyo automático	自動支援	Автопризыв
+guardian.roster.availability	Availability	Disponibilité	Verfügbarkeit	Disponibilità	Disponibilidad	使用可否	Доступность
+guardian.roster.available	Learn with AP	À apprendre	Mit AP erlernen	Apprendi con AP	Aprender con PH	APで習得	Изучить за AP
+guardian.roster.character.help	Choose who can junction this GF.	Qui peut associer cette G-Force ?	Wer kann diese GF koppeln?	Chi può abbinare questo GF?	Elige quién puede enlazar este G. F.	このG.F.をジャンクションできるキャラクターを選びます。	Выберите, кто может привязать этого стража.
+guardian.roster.character.locked	This Guardian Force is reserved for another character.	Cette G-Force est réservée à un autre personnage.	Diese GF ist einem anderen Charakter vorbehalten.	Questo GF è riservato a un altro personaggio.	Este G. F. está reservado para otro personaje.	別のキャラクター専用のG.F.です。	Этот страж доступен только другому персонажу.
+guardian.roster.character	Junction	Association	Kopplung	Junction	Enlace	ジャンクション	Привязка
+guardian.roster.create.help	Design new GFs or change the original roster. Open existing packages under My projects.	Créez ou modifiez des G-Forces. Retrouvez vos mods dans Mes projets.	Erstelle oder ändere GFs. Vorhandene Pakete stehen unter Meine Projekte.	Crea o modifica i GF. Apri i pacchetti esistenti in I miei progetti.	Crea o modifica G. F. Abre paquetes existentes en Mis proyectos.	G.F.を作成・変更します。既存のパッケージはマイプロジェクトから開けます。	Добавляйте новых стражей или меняйте исходных. Открыть готовый мод можно в разделе «Мои проекты».
+guardian.roster.create	Create a Guardian Force mod	Créer un mod de G-Forces	GF-Mod erstellen	Crea mod dei GF	Crear mod de G. F.	G.F.MODを作成	Создать мод со стражами
+guardian.roster.custom	Custom	Personnalisé	Eigene Werte	Personalizzato	Personalizado	カスタム	Свой вариант
+guardian.roster.damage.help	Use the original effect or choose a damage power.	Utilisez l'effet d'origine ou choisissez la puissance.	Originaleffekt verwenden oder Angriffsstärke wählen.	Usa l'effetto originale o scegli la potenza.	Usa el efecto original o elige la potencia.	元の効果を使うか、攻撃の威力を選びます。	Оставьте исходный эффект или выберите силу атаки.
+guardian.roster.damage	Zantetsuken	Zantetsuken	Zantetsuken	Zantetsuken	Zantetsuken	斬鉄剣	Дзантэцукэн
+guardian.roster.delete.help	Remove this change from the package. Save the package to publish the change.	Retirez cette modification puis enregistrez le paquet.	Änderung entfernen und das Paket danach speichern.	Rimuovi la modifica e salva il pacchetto.	Quita el cambio y guarda el paquete.	この変更を削除します。反映にはパッケージの保存が必要です。	Убрать запись из проекта. Чтобы изменения вступили в силу, сохраните пакет.
+guardian.roster.delete	Delete entry	Supprimer la fiche	Eintrag löschen	Elimina voce	Eliminar entrada	項目を削除	Удалить запись
+guardian.roster.discard.help	Changes on this screen will be lost.	Les modifications de cet écran seront perdues.	Die Änderungen auf diesem Bildschirm gehen verloren.	Le modifiche in questa schermata andranno perse.	Se perderán los cambios de esta pantalla.	この画面での変更は失われます。	Изменения на этом экране будут потеряны.
+guardian.roster.discard	Discard changes	Annuler les modifications	Änderungen verwerfen	Annulla modifiche	Descartar cambios	変更を破棄	Отменить изменения
+guardian.roster.done	Done	Terminé	Fertig	Fine	Listo	完了	Готово
+guardian.roster.earlier	Move earlier	Avancer	Nach vorne	Sposta prima	Adelantar	前へ移動	Переместить выше
+guardian.roster.edit.help	Edit the selected Guardian Force.	Modifiez la G-Force choisie.	Gewählte GF bearbeiten.	Modifica il GF selezionato.	Edita el G. F. seleccionado.	選んだG.F.を編集します。	Изменить выбранного стража.
+guardian.roster.edited	Edited	Modifié	Geändert	Modificato	Modificado	編集済み	Изменён
+guardian.roster.effect.help	Use this effect at the selected position.	Insérez cet effet à l'emplacement choisi.	Diesen Effekt an der gewählten Stelle einsetzen.	Usa l'effetto nella posizione selezionata.	Usa este efecto en la posición seleccionada.	選択位置にこの効果を使用します。	Использовать этот эффект на выбранной позиции.
+guardian.roster.effects.help	Combine up to 16 effects and choose their order.	Combinez jusqu'à 16 effets et choisissez leur ordre.	Bis zu 16 Effekte kombinieren und ihre Reihenfolge festlegen.	Combina fino a 16 effetti e scegli l'ordine.	Combina hasta 16 efectos y elige su orden.	最大16個の効果を組み合わせて順番を指定します。	Объедините до 16 эффектов и задайте их порядок.
+guardian.roster.effects	Battle effects	Effets de combat	Kampfeffekte	Effetti in battaglia	Efectos de combate	バトル効果	Боевые эффекты
+guardian.roster.empty	Create a new GF or adapt one of the original sixteen.	Créez une G-Force ou modifiez l'une des seize d'origine.	Neue GF erstellen oder eine der 16 ursprünglichen GFs anpassen.	Crea un GF o modifica uno dei sedici originali.	Crea un G. F. o modifica uno de los dieciséis originales.	新たにG.F.を作るか、元の16体から選んで編集します。	Создайте нового стража или измените одного из шестнадцати исходных.
+guardian.roster.growth.help	Use another GF's HP and experience curve.	Reprenez la progression en HP et EXP d'une autre G-Force.	HP- und EXP-Kurve einer anderen GF verwenden.	Usa la curva HP ed ESP di un altro GF.	Usa la curva de VIT y EXP de otro G. F.	ほかのG.F.のHPと経験値の成長曲線を使います。	Использовать кривую роста HP и опыта другого стража.
+guardian.roster.growth	Growth	Progression	Entwicklung	Crescita	Crecimiento	成長	Развитие
+guardian.roster.keep	Keep editing	Continuer	Weiter bearbeiten	Continua	Seguir editando	編集を続ける	Продолжить правку
+guardian.roster.later	Move later	Reculer	Nach hinten	Sposta dopo	Retrasar	後へ移動	Переместить ниже
+guardian.roster.learned	Learned	Acquise	Erlernt	Appresa	Aprendida	習得済み	Изучено
+guardian.roster.mode.help	Play every effect in order or choose one at random per summon.	À chaque invocation, jouez tous les effets dans l'ordre ou un seul au hasard.	Bei jedem Aufruf alle Effekte der Reihe nach oder einen zufälligen ausführen.	A ogni invocazione esegui tutti gli effetti in ordine o uno a caso.	En cada invocación usa todos los efectos en orden o uno al azar.	召喚ごとにすべてを順番に、またはランダムに1つ再生します。	При каждом призыве применяются все эффекты по порядку либо один случайный.
+guardian.roster.mode	Playback	Exécution	Wiedergabe	Esecuzione	Ejecución	再生方法	Порядок
+guardian.roster.name.help	Enter up to 20 characters.	Saisissez jusqu'à 20 caractères.	Bis zu 20 Zeichen eingeben.	Inserisci fino a 20 caratteri.	Introduce hasta 20 caracteres.	20文字以内で入力してください。	Введите до 20 символов.
+guardian.roster.name	Name	Nom	Name	Nome	Nombre	名前	Имя
+guardian.roster.native	Original	D'origine	Original	Originale	Original	元の設定	Как в оригинале
+guardian.roster.new	New Guardian	Nouvelle G-Force	Neue GF	Nuovo GF	Nuevo G. F.	新規G.F.	Новый страж
+guardian.roster.none	None	Aucun	Keine	Nessuno	Ninguno	なし	Нет
+guardian.roster.one.learned	Choose another starting ability first.	Choisissez d'abord une autre capacité initiale.	Zuerst eine andere Startfähigkeit wählen.	Scegli prima un'altra abilità iniziale.	Elige primero otra habilidad inicial.	先に別の初期アビリティを選んでください。	Сначала выберите другую начальную способность.
+guardian.roster.original.help	Change an existing GF or remove it while the package is active.	Modifiez ou retirez une G-Force tant que le paquet est actif.	Eine vorhandene GF ändern oder bei aktivem Paket entfernen.	Modifica o rimuovi un GF finché il pacchetto è attivo.	Modifica o retira un G. F. mientras el paquete esté activo.	パッケージの有効中に既存のG.F.を変更または除外します。	Изменить существующего стража или убрать его, пока включён пакет.
+guardian.roster.original	Edit an original GF	Modifier une G-Force	Original-GF bearbeiten	Modifica GF originale	Editar G. F. original	既存G.F.を編集	Изменить исходного стража
+guardian.roster.passive.angelo	Auto-Angelo	Auto-Angel	Auto-Angel	Auto-Angelo	Auto-Ángelo	オートアンジェロ	Авто-Анжело
+guardian.roster.passive.gilgamesh	Auto-Gilgamesh	Auto-Gilgamesh	Auto-Gilgamesch	Auto-Gilgamesh	Auto-Gilgamesh	オートギルガメッシュ	Авто-Гильгамеш
+guardian.roster.passive.help	Allow automatic support while this GF is conscious.	Soutien automatique si la G-Force est consciente.	Automatische Hilfe, wenn diese GF kampffähig ist.	Aiuto automatico finché il GF è cosciente.	Apoyo automático mientras el G. F. esté consciente.	戦闘可能なときに自動で支援します。	Разрешить автопризыв, пока страж в сознании.
+guardian.roster.passive.odin	Auto-Odin	Auto-Odin	Auto-Odin	Auto-Odino	Auto-Odín	オートオーディン	Авто-Один
+guardian.roster.passive.phoenix	Auto-Phoenix	Auto-Phénix	Auto-Phönix	Auto-Fenice	Auto-Fénix	オートフェニックス	Авто-Феникс
+guardian.roster.portrait.help	Use a GF portrait or artwork from your card collection.	Utilisez un portrait ou une image de carte.	Verwende ein GF-Porträt oder ein Kartenbild.	Usa un ritratto o l'immagine di una carta.	Elige un retrato o una ilustración de carta.	G.F.の肖像またはカードの絵を選びます。	Выберите портрет стража или иллюстрацию с карты.
+guardian.roster.portrait	Portrait	Portrait	Porträt	Ritratto	Retrato	肖像	Портрет
+guardian.roster.random	Random	Aléatoire	Zufällig	Casuale	Aleatorio	ランダム	Случайный
+guardian.roster.removed	Removed	Retirée	Entfernt	Rimosso	Retirado	除外	Исключён
+guardian.roster.remove	Remove effect	Retirer l'effet	Effekt entfernen	Rimuovi effetto	Quitar efecto	効果を削除	Убрать эффект
+guardian.roster.replace	Replace	Remplacer	Ersetzen	Sostituisci	Reemplazar	置き換え	Заменить
+guardian.roster.save.help	Write this roster to a mod package. New packages start disabled.	Enregistrez la liste dans un paquet. Les nouveaux paquets sont désactivés.	Diese Liste im Mod-Paket speichern. Neue Pakete sind zunächst deaktiviert.	Salva la lista in un pacchetto. I nuovi pacchetti sono disattivati.	Guarda la lista en un paquete de mod. Los nuevos se crean desactivados.	一覧をパッケージに保存します。新規パッケージの初期状態は無効です。	Записать список в пакет мода. Новые пакеты изначально выключены.
+guardian.roster.saved	Saved. Check Installed Mods for activation and load order.	Enregistré. Vérifiez l'activation et la priorité dans Mods installés.	Gespeichert. Aktivierung und Reihenfolge unter Installierte Mods prüfen.	Salvato. Verifica attivazione e ordine in Mod installate.	Guardado. Revisa la activación y el orden en Mods instalados.	保存しました。導入済みMODで有効化と順序を確認できます。	Сохранено. Включение и порядок загрузки можно проверить в разделе «Установленные моды».
+guardian.roster.save	Save package	Enregistrer le paquet	Paket speichern	Salva pacchetto	Guardar paquete	パッケージ保存	Сохранить пакет
+guardian.roster.sequential	In order	Dans l'ordre	Der Reihe nach	In ordine	En orden	順番に	По порядку
+guardian.roster.start	From the start	Dès le début	Von Anfang an	Dall'inizio	Desde el inicio	最初から	С начала игры
+guardian.roster.step.help	Replace, reorder or remove this effect.	Remplacez, déplacez ou retirez cet effet.	Effekt ersetzen, verschieben oder entfernen.	Sostituisci, sposta o rimuovi questo effetto.	Reemplaza, mueve o quita el efecto.	効果を置き換え、移動、削除できます。	Заменить эффект, переместить его или убрать.
+guardian.roster.subtitle	Guardians, effects and abilities	G-Forces, effets et capacités	GFs, Effekte und Fähigkeiten	GF, effetti e abilità	G. F., efectos y habilidades	G.F.、効果、アビリティ	Стражи, эффекты и способности
+guardian.roster.taken	Another GF already controls this trigger.	Une autre G-Force utilise déjà ce déclencheur.	Eine andere GF verwendet diesen Auslöser.	Questo evento è già usato da un altro GF.	Otro G. F. ya usa esta condición.	別のG.F.で使用中の条件です。	Этот вид автопризыва уже назначен другому стражу.
+guardian.roster.title	Guardian Forces	G-Forces	Guardian Forces	Guardian Force	Guardianes de la Fuerza	ガーディアンフォース	Стражи
+guardian.roster.unlock.angelo	Angelo	Angel	Angel	Angelo	Ángelo	アンジェロ	Анжело
+guardian.roster.unlock.boko	Boko	Boko	Boko	Boko	Boko	ボコ	Боко
+guardian.roster.unlock.gilgamesh	Gilgamesh	Gilgamesh	Gilgamesch	Gilgamesh	Gilgamesh	ギルガメッシュ	Гильгамеш
+guardian.roster.unlock.help	Choose the existing event or reward that unlocks this GF.	Choisissez l'événement ou la récompense qui débloque la G-Force.	Wähle das Ereignis oder die Belohnung, die diese GF freischaltet.	Scegli l'evento o la ricompensa che sblocca il GF.	Elige el evento o premio que desbloquea este G. F.	入手条件となる既存のイベントや報酬を選びます。	Выберите событие или награду, которые открывают доступ к стражу.
+guardian.roster.unlock.minimog	MiniMog	MiniMog	MiniMog	MiniMog	MiniMog	コモーグリ	МиниМог
+guardian.roster.unlock.moomba	Moomba	Moomba	Moomba	Mumba	Mumba	ムンバ	Мумба
+guardian.roster.unlock.odin	Odin	Odin	Odin	Odino	Odín	オーディン	Один
+guardian.roster.unlock.phoenix	Phoenix	Phénix	Phönix	Fenice	Fénix	フェニックス	Феникс
+guardian.roster.unlock	Acquisition	Obtention	Erhalt	Acquisizione	Obtención	入手条件	Получение
+guardian.roster.unsaved	Unsaved	Non enregistré	Ungespeichert	Non salvato	Sin guardar	未保存	Не сохранено

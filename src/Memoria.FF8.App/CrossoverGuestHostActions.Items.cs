@@ -284,7 +284,7 @@ internal sealed partial class CrossoverGuestHostActions
     private BattleNativeAction? FindItemAction(ushort item)
     {
         BattleNativeAction? original = assets.NativeActions.SingleOrDefault(action => action.Command == 4 && action.ActionId == item);
-        bool guardianAcquired = item == PhoenixPinion ? HasAcquiredSupportGuardian : encounter.Working.GuardianForces.Any(gf => (gf.Flags & 1) != 0);
+        bool guardianAcquired = item == PhoenixPinion ? HasAcquiredSupportGuardian : Enumerable.Range(0, encounter.Working.GuardianForces.Length).Any(encounter.Working.IsGuardianAvailable);
         if (original is not { KernelSection: 7, AttackType: 14, HitCount: 1 } || !guardianAcquired)
         {
             return original;

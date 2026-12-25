@@ -13,7 +13,7 @@ public static partial class NativeBattleEffect187Controller
         for (int index = 0; index < header.ReadContactCount(); index++)
         {
             NativeBattleContactPacket contact = packets.ReadContact(first.Advance(index));
-            if ((contact.Primary.HitFlags & 4) != 0)
+            if (header.PresentationData is { } data ? !data.ShouldSplit(contact.Primary) : (contact.Primary.HitFlags & 4) != 0)
             {
                 continue;
             }

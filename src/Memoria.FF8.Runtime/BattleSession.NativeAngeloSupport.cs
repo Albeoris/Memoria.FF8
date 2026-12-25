@@ -19,6 +19,10 @@ public sealed partial class BattleSession
 
     private bool NativeAngeloDisabled()
     {
+        if (!AllowsAutomaticSummon(GuardianAutoSummon.Angelo))
+        {
+            return true;
+        }
         if ((definition.NativeSavedBattleFlagsKnownMask & 0x10) == 0)
         {
             throw new NotSupportedException("Native Angelo support requires the actual saved1CFE97A bit0x10.");

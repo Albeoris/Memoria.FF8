@@ -16,6 +16,12 @@ public sealed partial class BattleSession
         {
             return false;
         }
+        if (action.Ability == BattleAbility.GuardianForce && action.GuardianSummon is { } summon)
+        {
+            return action.Id is >= 0 and < NativeCharacterVitals.MaximumGuardianForceCount && !summon.Attacks.IsDefaultOrEmpty &&
+                summon.Attacks.All(attack => attack is { Command: 254, HitCount: > 0, TargetFlags: not null, SummonEffect: { } source } &&
+                    attack.ActionId == action.Id + 64 && GuardianEffectRules.IsValid(source));
+        }
         if (action.Ability == BattleAbility.Item && native.AttackType == 14)
         {
             return SupportsExpandedIndependentGuardianItem(native);
@@ -106,8 +112,29 @@ public sealed partial class BattleSession
 
     private void CommitExpandedAction(BattleActionPresentation command)
     {
+        CommitExpandedActionAtIndex(command, 0);
+    }
+
+    private void CommitExpandedActionAtIndex(BattleActionPresentation command, int guardianAttackIndex)
+    {
         RequireOrdinaryExpandedHostedCommand(command);
         BattleCombatant actor = GetActor(command.ActorId);
+        BattleActionPresentation owner = command;
+        BattleActionDefinition? guardianAttack = null;
+        if (command.Ability == BattleAbility.GuardianForce && FindAction(command.Ability, command.ActionId) is { GuardianSummon: { } summon } guardian)
+        {
+            int index = summon.Mode == GuardianEffectMode.Random && summon.Attacks.Length > 1 ? NextRandomByte() * summon.Attacks.Length / 256 : guardianAttackIndex;
+            guardianAttack = GuardianEffectRules.Project(guardian, summon.Attacks[index]);
+            if (SelectGuardianAttackTargets(actor, command, guardianAttack) is not { } selected)
+            {
+                if (guardianAttackIndex == 0)
+                {
+                    FinishTargetlessAction(actor, command);
+                }
+                return;
+            }
+            command = selected;
+        }
         BattleCombatant target = GetActor(command.TargetId);
         if (!command.AngelWingCasts.IsEmpty)
         {
@@ -179,10 +206,14 @@ public sealed partial class BattleSession
 
         int? independentFailure = command.IndependentGuardian?.FailureMessage;
         BattleActionDefinition action = graphicAction is null
-            ? stockDraw ?? drawSpell ?? ExpandedActionDefinition(actor, command)
+            ? guardianAttack ?? stockDraw ?? drawSpell ?? ExpandedActionDefinition(actor, command)
             : new(BattleAbility.EnemyAbility, graphicAction.ActionId, graphicAction.Name!, BattleActionEffect.Native, 0, false) { NativeAction = graphicAction };
         if (command.IndependentGuardian is { Action: { } child } independent)
         {
+            if (child is { Command: 245, ActionId: 0 or 10 })
+            {
+                child = GuardianEffectRules.ApplyZantetsukenDamage(child, AutomaticSummonDamage(child.ActionId == 0 ? GuardianAutoSummon.Odin : GuardianAutoSummon.Gilgamesh));
+            }
             action = action with { Name = child.Name ?? action.Name, Level = independent.Level, NativeAction = child };
         }
         BattleNativeAction originalNative = action.NativeAction!;
@@ -226,14 +257,14 @@ public sealed partial class BattleSession
         bool hostedSilence = NativeMagicInvocationSilenced(actor, command, originalNative);
         bool failedSpecial = (independentFailure.HasValue || miniMogFailure.HasValue || NativeSpecialInvocationFailed(command, originalNative));
         NativeBattleActionHeaderPreparation hostedHeader = BuildExpandedActionHeaderPreparation(command, originalNative, miniMogFailure.HasValue);
-        bool hostedGuardian = command.Ability == BattleAbility.GuardianForce && hostedHeader is { Command: 254 };
+        bool hostedGuardian = command.Ability == BattleAbility.GuardianForce && hostedHeader is { Command: 254 } && GuardianEffectRules.UsesBoost(native);
         if (hostedGuardian)
         {
-            if (hostedHeader.Source is not BattlePartyModelOwner || originalNative is not { Command: 254, KernelSection: 2 })
+            if (hostedHeader.Source is not BattlePartyModelOwner || originalNative.Command != 254 || hostedHeader.Action != command.ActionId + 64)
             {
                 throw new InvalidDataException("Hosted Guardian Force requires its original command and a current party caster.");
             }
-            if (nativeBattleUiRandom is null || native.KernelSection != 2 || native.KernelIndex != hostedHeader.Action - 64 || native.RawRecord.Length != 132 ||
+            if (nativeBattleUiRandom is null || guardianAttack is null && (native.KernelSection != 2 || native.KernelIndex != hostedHeader.Action - 64 || native.RawRecord.Length != 132) ||
                 FindAction(BattleAbility.GuardianForce, hostedHeader.Action - 64).NativeGuardianBoostAvailable is null)
             {
                 throw new NotSupportedException("Native Guardian Force requires its installed Boost profile and battle UI random owner.");
@@ -289,7 +320,7 @@ public sealed partial class BattleSession
         ReserveExpandedAiInvocation(resolved, hostedHeader);
         resolvingNativeAction = formulaCommand;
         expandedRecoverSourceHp = native.AttackType == 25 ? actor.CurrentHp : null;
-        if (!producingExpandedAiCallback && command.NativeLimitCallback is not (NativeLimitCallback.ShotEffect or NativeLimitCallback.ShotEnding))
+        if (guardianAttackIndex == 0 && !producingExpandedAiCallback && command.NativeLimitCallback is not (NativeLimitCallback.ShotEffect or NativeLimitCallback.ShotEnding))
         {
             BeginNativeReactionBatch();
         }
@@ -340,12 +371,15 @@ public sealed partial class BattleSession
             (reflectedCommand, reflectedContacts, reflectedHeader) = ResolveExpandedReflection(actor, resolved, action, produced.Reflection, reflected);
             resolvingNativeAction = resolved;
             nativeAffinityAction = HasNativeAffinityAction(actor, resolved, native) ? native : null;
-            CompleteNativeActionOwners(actor, resolved, hostedSilence);
+            if (guardianAttackIndex == 0)
+            {
+                CompleteNativeActionOwners(actor, resolved, hostedSilence);
+            }
             if (command.NativeDraw is { Failed: false, Selection: >= 64 })
             {
                 RefreshNativeEnemyDrawSlots();
             }
-            if (phoenixPinion || automaticPhoenix)
+            if (phoenixPinion || automaticPhoenix || native.SummonEffect is { Kind: GuardianEffectKind.Phoenix })
             {
                 phoenixRevival = ResolveExpandedPhoenixRevival(actor, resolved);
                 if (strategicPhoenix && HasNativePhoenixRevival(phoenixRevival.Value.Contacts))
@@ -399,8 +433,12 @@ public sealed partial class BattleSession
         {
             StageExpandedHostedInvocation(revival.Command, revival.Header, revival.Contacts, null);
         }
-        if (!producingExpandedAiCallback)
+        if (!producingExpandedAiCallback && guardianAttackIndex == 0)
         {
+            if (guardianAttack is not null)
+            {
+                command = owner;
+            }
             // Contact preparation has consumed the special result into the staged invocation.
             ActiveAction = command with { Phase = BattleActionPhase.Recovery, MagicReservationId = null, NativeSpecial = null };
         }

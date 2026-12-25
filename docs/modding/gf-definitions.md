@@ -1,0 +1,76 @@
+# Create and edit Guardian Forces
+
+[Documentation](../README.md) / Modding
+
+With Classic resources, open **Mods → Workshop → Guardian Forces → Create a Guardian Force mod**. Choose **Create Guardian Force** or select an original GF. Pick a name, portrait, growth curve, character restriction, acquisition rule and abilities. Open **Battle effects**, add attacks and choose **In order** or **Random**. Confirm the changes with **Apply to roster**, save the package and enable it under **Mods**. Open an existing project from **My projects**.
+
+Each summon has one charge, one HP pool and one owner for experience. Random mode picks one entry per summon. Sequential mode processes the entries in order while the caster and opposing side can still fight. The attacks use the effects installed with the selected game. The original items and commands remain available independently.
+
+## Authoring a package
+
+A [native package](behaviors.md) can provide `gameplay/gf-definitions.json` starting with engine compatibility version 0.9.43. This example creates a GF that uses one of two original attacks, changes the attack of native GF 3 and hides native GF 4.
+
+```json
+{
+  "schemaVersion": 1,
+  "guardians": [
+    {
+      "id": "example/tempest",
+      "name": "Tempest",
+      "portrait": 0,
+      "growthSource": 3,
+      "learned": [20, 21, 22, 23, 91],
+      "abilities": [1, 4, 83],
+      "mode": "Random",
+      "effects": [
+        { "kind": "Native", "variant": 0 },
+        { "kind": "Native", "variant": 8 }
+      ]
+    },
+    {
+      "id": "example/change-siren",
+      "nativeId": 3,
+      "effects": [{ "kind": "Boko" }]
+    },
+    { "id": "example/hide-brothers", "nativeId": 4, "removed": true }
+  ]
+}
+```
+
+A roster supports the original 16 slots and up to 16 new definitions across all active packages. Use stable lowercase `publisher/name` keys with letters, digits and hyphens. Never reuse a key for a different guardian. Each key, native target and automatic trigger has one owner. Conflicting definitions fail validation. Save the game outside battle before changing a package.
+
+| Property | Meaning |
+| --- | --- |
+| `id`, `nativeId` | Required stable key and optional original target from 0 to 15. Omit the target to add a GF. |
+| `removed` | Hides an original GF, blocks acquisition and Draw, suppresses the naming prompt and clears its active assignments. Earlier ownership survives in the original save projection. |
+| `name`, `portrait` | Name up to 20 text elements, required for new GFs. Portraits 0–15 use the original GF art, 16 Angelo, 17 Boko, 18–127 the installed cards in order and 128 the Chocobo World Moomba sprite with a GF icon fallback. |
+| `character` | Optional character identity from 0 to 10. For example, 4 restricts assignment to Rinoa. Exchanging junctions leaves personal GFs with their owner. |
+| `growthSource` or `growth` | Choose one native curve from 0 to 15 or supply the five byte values `experienceStep`, `experienceFraction`, `hitPointLinear`, `hitPointDivisor`, `hitPointConstant`. A new GF defaults to curve 0. |
+| `compatibility`, `summonAffinity` | New GF starting charge value 1000–6000, default 3000. Lower means faster. Affinity change per summon from −5000 to 5000, default 100. |
+| `learned`, `abilities` | Initially known and AP-learnable ability IDs 1–115, each listed once. New GFs default to Magic, GF, Draw, Item and Boost. Native targets inherit their current list when both arrays are empty. Use [GF abilities and rules](gf-abilities.md) to change original templates or AP costs. |
+| `unlock` | New GFs default to `Always`. The selectors below read saved events and rewards on activation and during play. |
+| `autoSummon` | `None` by default. Choose `Odin`, `Gilgamesh`, `Phoenix` or `Angelo` to give the GF an independent learned party toggle. The existing trigger conditions still apply. |
+| `mode`, `effects` | `Sequential` by default or `Random`. Include 1–16 actions for new GFs. Omit the list to retain a native attack. |
+| `damagePower` | Optional 1–255 for Zantetsuken. The attack deals damage and splits only enemies defeated by that hit. Omission retains its original behavior. |
+
+## Summons and acquisition
+
+Each effect takes a `kind` and an optional integer `variant` that defaults to zero. A `Native` effect selects one of the original 16 attacks by index, independent of any roster edits. The other kinds share their names with the following unlock selectors.
+
+| Kind | Attack variants | Unlock condition |
+| --- | --- | --- |
+| Odin | 0, Zantetsuken | Odin acquired before the story replacement |
+| Gilgamesh | 7, 8, 9 and 10 for the four swords | Gilgamesh replaces Odin. If both definitions are present the successor inherits the assignment, EXP, current HP up to its maximum and character compatibility. |
+| Phoenix | 0, Rebirth Flame including revival | Phoenix Pinion used |
+| Boko | 0, current Chocobo World attack | Boko befriended |
+| MiniMog | 0, Moogle Dance | Mog’s Amulet recorded, MiniMog learned or PocketStation Mog available |
+| Moomba | 0, single-target attack | Friendship recorded |
+| Angelo | 0–3, the four Combine attacks | Rinoa joins the roster |
+
+## Progress and compatibility
+
+Use a **Memoria save** to keep the additional GFs, compatibility, progress and settings. Existing saves load without manual conversion. When enabling the package, Memoria checks story flags, PocketStation data, inventory and the recorded reward history. A spent item may leave no evidence in an original game save. In that case the corresponding unlock must be earned again.
+
+Disabling the package restores the original automatic summon behavior. Additional GF progress remains dormant. Re-enabling the package restores progress by key and resets its automatic toggles to enabled. Use the GF learning page to turn individual automatic summons off. A manual GF command is separate from those toggles.
+
+Export to the original format retains the original 16 rows. Review the export warning before confirming. Keep the Memoria save to retain the additional progress. Guest battles in FFVII use the capabilities of the destination battle host and explain unavailable operations in the command menu.

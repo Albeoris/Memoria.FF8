@@ -33,6 +33,10 @@ internal sealed partial class GameWorld
         GameplayTuningPolicy policy = GameplayPolicy;
         if (!session.HasActiveBattle)
         {
+            if (modelOverrides is GameResourceHost guardianHost)
+            {
+                session.SynchronizeGuardianRoster(guardianHost.GuardianRules.Roster);
+            }
             ImmutableDictionary<int, byte> costs = (modelOverrides as GameResourceHost)?.GuardianRules.AbilityPointCosts ?? ImmutableDictionary<int, byte>.Empty;
             session.SetGuardianForceAbilityPointCosts(costs, policy.DrawPolicy);
         }

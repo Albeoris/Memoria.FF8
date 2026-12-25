@@ -98,7 +98,7 @@ public sealed partial class EventEngine
         }
         if (NativeJunctionMenuInput.IsMenuAction(action.Kind))
         {
-            NativeJunctionMenuInput.Validate(action);
+            NativeJunctionMenuInput.Validate(action, services.CharacterVitals?.GuardianForces.Length ?? 16);
         }
         if (action.CameraHorizontal != 0 || action.HasOrbitInput || action.CameraSettings is not null)
         {

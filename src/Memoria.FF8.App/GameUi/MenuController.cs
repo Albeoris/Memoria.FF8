@@ -427,6 +427,11 @@ public sealed partial class MenuController
         {
             return;
         }
+        if (IsRosterScreen && input is MenuInput.PageLeft or MenuInput.PageRight)
+        {
+            BuildView().Key(input == MenuInput.PageLeft ? UiKey.PageUp : UiKey.PageDown);
+            return;
+        }
         if (NavigateGuardianEditor(input))
         {
             return;
@@ -464,7 +469,7 @@ public sealed partial class MenuController
         {
             return;
         }
-        if (NavigateClassicJunction(input))
+        if (NavigateGuardianGrid(input) || NavigateClassicJunction(input))
         {
             return;
         }
@@ -708,7 +713,7 @@ public sealed partial class MenuController
     private void BackCore(bool playSound)
     {
         CancelSliderRepeat();
-        if (CancelMainPartyReorder())
+        if (RequestRosterExit() || CancelMainPartyReorder())
         {
             return;
         }
@@ -1128,7 +1133,7 @@ public sealed partial class MenuController
         {
             return;
         }
-        if (ExecuteAppearanceAction(action) || ExecuteLanguageAction(action) || ExecuteNewGamePlus(action) || ExecuteGuardianForceReset(action) || ExecuteTitleMusicAction(action))
+        if (ExecuteRoster(action) || ExecuteAppearanceAction(action) || ExecuteLanguageAction(action) || ExecuteNewGamePlus(action) || ExecuteGuardianForceReset(action) || ExecuteTitleMusicAction(action))
         {
             return;
         }

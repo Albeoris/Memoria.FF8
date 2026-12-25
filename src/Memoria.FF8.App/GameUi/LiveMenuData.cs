@@ -89,6 +89,7 @@ public static class LiveMenuData
                     Description = catalog?.ItemDescription(item.ItemId) ?? Text("projection.item.effect-unavailable", "Item effect unavailable; using, discarding and refining are unsupported."),
                     NativeFieldUseSupported = canUseInMenu && !revivalBlocked && definition is not null && (definition.SupportsNameUse && (definition.Type != 13 || state.PocketStation?.ChocoboName is not null || names?.ContainsKey(GameNames.BokoSubject) == true || SavedName(state, GameNames.BokoSubject) is not null) || definition.SupportsBattleUse && state.CharacterVitals?.DreamEnabled == false && !MenuBattleTimerBlocked(state) || definition.SupportsCharacterUse || definition.SupportsGuardianForceUse || definition.SupportsInventoryUse || definition.SupportsRestUse && restAllowed || definition.CanLearnBlueMagic(state.LimitProgress) && state.CharacterVitals?.DreamEnabled == false),
                     NativeFieldBattleUse = definition?.SupportsBattleUse == true,
+                    NativeFieldRenamesGuardian = definition?.Type == 11,
                     NativeFieldNameConfirmation = definition?.Type is 12 or 13,
                     NativeFieldNameSubject = definition?.Type switch { 12 => 2, 13 => GameNames.BokoSubject, _ => null },
                     NativeFieldTargetsGuardianForce = definition is not null && (definition.SupportsGuardianForceUse || definition.Type == 11),
@@ -378,17 +379,20 @@ public static class LiveMenuData
             for (int id = 0; !reuseGuardianForces && id < vitals.GuardianForces.Length; id++)
             {
                 NativeGuardianForceVital native = vitals.GuardianForces[id];
-                if ((native.Flags & 1) == 0)
+                if (!vitals.IsGuardianAvailable(id))
                 {
                     continue;
                 }
-                int ownerRow = Enumerable.Range(0, vitals.Records.Length).FirstOrDefault(row => (vitals.Records[row].Junction.GuardianForces & (1 << id)) != 0, -1);
+                GuardianDefinition? definition = vitals.GetGuardianDefinition(id);
+                int ownerRow = Enumerable.Range(0, vitals.Records.Length).FirstOrDefault(row => (vitals.Records[row].Junction.GuardianForces & (1u << id)) != 0, -1);
                 int level = NativeStatDefinitions.Level(native.Experience, vitals.Definitions.GuardianForces[id]);
-                string AbilityName(int ability, string original, string key) => NativeAbilityMenuMetadata.CommandName(ability, catalog?.AbilityName(ability) ?? Format(key, original, ability), NativeAbilityMenuMetadata.SupportsSummon(id, state.GameplayPreferences.GuardianFormsEnabled, catalog?.FindGuardianForm), Text);
+                string AbilityName(int ability, string original, string key) => ability is >= 257 and <= 260 ? Text("guardian.roster.passive." + ((GuardianAutoSummon)(ability - 256)).ToString().ToLowerInvariant(), vitals.GuardianPassiveName(ability)) : NativeAbilityMenuMetadata.CommandName(ability, catalog?.AbilityName(ability) ?? Format(key, original, ability), NativeAbilityMenuMetadata.SupportsSummon(id, state.GameplayPreferences.GuardianFormsEnabled, catalog?.FindGuardianForm), Text);
                 MenuGuardianForce guardianForce = new()
                 {
                     Id = $"gf-{id}",
                     NativeId = id,
+                    Portrait = vitals.GuardianPortraitId(id),
+                    EligibleCharacters = definition?.Character is null ? null : Enumerable.Range(0, vitals.Records.Length).Where(row => vitals.CanAssignGuardian(row, id)).Select(row => $"character-{row}").ToImmutableHashSet(StringComparer.Ordinal),
                     Owner = ownerRow < 0 ? null : new MenuGuardianForceOwner($"character-{ownerRow}", vitals.Records[ownerRow].CharacterId, CharacterName(state, vitals.Records[ownerRow].CharacterId, names, catalog)),
                     Name = GuardianForceName(state, id, names, catalog),
                     Level = level,
@@ -408,7 +412,7 @@ public static class LiveMenuData
                     {
                         guardianForce.Abilities.Add(AbilityName(entry.Ability, "Learned ability {0}", "fallback.learned-ability.name"));
                     }
-                    guardianForce.LearningChoices.Add(new MenuAbilityChoice(entry.Ability.ToString(System.Globalization.CultureInfo.InvariantCulture), AbilityName(entry.Ability, "Ability {0}", "fallback.ability.name"), entry.Learned, entry.Progress, entry.RequiredPoints) { Icon = NativeAbilityMenuMetadata.Icon(entry.Ability), Description = catalog?.ReadBonusAbilityDescription(entry.Ability, state.GameplayPreferences.Tuning.LevelBasedStatBonuses && (vitals.Definitions.SuppressedLevelUpBonusFlags & BattleNativeCharacterGrowth.LevelUpAbilityBonusFlag(entry.Ability)) == 0, ownerLevel, ownerPolicy) ?? Text("projection.ability.description-unavailable", "Ability description unavailable."), IsPassive = NativeCharacterVitals.IsGuardianForcePassiveAbility(entry.Ability), PassiveEnabled = entry.Learned && NativeCharacterVitals.IsGuardianForcePassiveAbility(entry.Ability) && vitals.GuardianForcePassiveAbilityEnabled(id, entry.Ability), PassiveAvailable = entry.Learned && native.HitPoints > 0 });
+                    guardianForce.LearningChoices.Add(new MenuAbilityChoice(entry.Ability.ToString(System.Globalization.CultureInfo.InvariantCulture), AbilityName(entry.Ability, "Ability {0}", "fallback.ability.name"), entry.Learned, entry.Progress, entry.RequiredPoints) { Icon = NativeAbilityMenuMetadata.Icon(entry.Ability), Description = entry.Ability is >= 257 and <= 260 ? Text("guardian.roster.passive.help", "Allow automatic support while this GF is conscious.") : catalog?.ReadBonusAbilityDescription(entry.Ability, state.GameplayPreferences.Tuning.LevelBasedStatBonuses && (vitals.Definitions.SuppressedLevelUpBonusFlags & BattleNativeCharacterGrowth.LevelUpAbilityBonusFlag(entry.Ability)) == 0, ownerLevel, ownerPolicy) ?? Text("projection.ability.description-unavailable", "Ability description unavailable."), IsPassive = NativeCharacterVitals.IsGuardianForcePassiveAbility(entry.Ability), PassiveEnabled = entry.Learned && NativeCharacterVitals.IsGuardianForcePassiveAbility(entry.Ability) && vitals.GuardianForcePassiveAbilityEnabled(id, entry.Ability), PassiveAvailable = entry.Learned && native.HitPoints > 0 });
                     if (entry.Ability == native.Learning && !entry.Learned)
                     {
                         guardianForce.AbilityPoints = entry.Progress;
@@ -620,8 +624,25 @@ public static class LiveMenuData
         return named ?? Nonempty(catalog?.CharacterName(identity)) ?? GameNames.DefaultName(subject);
     }
 
+    internal static int GuardianPortraitId(this NativeCharacterVitals? vitals, int id)
+    {
+        GuardianDefinition? definition = vitals?.GetGuardianDefinition(id);
+        return definition?.Portrait ?? definition?.GrowthSource ?? (id < 16 ? id : 128);
+    }
+
     internal static string GuardianForceName(GameState state, int id, IReadOnlyDictionary<int, string>? names, LiveMenuCatalog? catalog)
     {
+        if (state.CharacterVitals?.GetGuardianDefinition(id) is { } definition)
+        {
+            if (id >= 16)
+            {
+                return definition.Name!;
+            }
+            if (!string.IsNullOrWhiteSpace(definition.Name))
+            {
+                return Nonempty(names?.GetValueOrDefault(GameNames.GuardianForceSubject(id))) ?? definition.Name;
+            }
+        }
         int subject = GameNames.GuardianForceSubject(id);
         return Nonempty(names?.GetValueOrDefault(subject)) ?? SavedName(state, subject) ?? catalog?.GuardianForceName(id) ?? GameNames.DefaultName(subject);
     }

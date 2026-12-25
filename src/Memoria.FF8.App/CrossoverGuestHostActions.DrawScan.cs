@@ -258,7 +258,7 @@ internal sealed partial class CrossoverGuestHostActions
 
     private bool CanDrawSelection(int slot, Ff7EnemyDrawSlot selection)
     {
-        return selection.IsGuardianForce ? !encounter.GuardianProgress.GuardianAcquired(encounter.Working, selection.MagicId - 64) : encounter.CanDraw(slot, selection.MagicId);
+        return selection.IsGuardianForce ? !encounter.Working.IsGuardianRemoved(selection.MagicId - 64) && !encounter.GuardianProgress.GuardianAcquired(encounter.Working, selection.MagicId - 64) : encounter.CanDraw(slot, selection.MagicId);
     }
 
     private bool OperationAvailable(ushort ability, int target)

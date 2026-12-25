@@ -13,6 +13,53 @@ namespace Memoria.FF8.App.Tests;
 public sealed class JunctionDashboardInteractionTests
 {
     [Theory]
+    [InlineData((int)JunctionMenuLayout.Classic, MenuPresentation.Classic)]
+    [InlineData((int)JunctionMenuLayout.Dashboard, MenuPresentation.Classic)]
+    [InlineData((int)JunctionMenuLayout.Dashboard, MenuPresentation.Vector)]
+    public void ExpandedRosterJunctionAndPassiveAreSharedByEveryEntryPoint(int layoutValue, MenuPresentation presentation)
+    {
+        using Fixture fixture = new();
+        JunctionMenuLayout layout = (JunctionMenuLayout)layoutValue;
+        GuardianDefinition extra = new() { Id = "test/dawn", Name = "Dawn", Portrait = 109, Effects = [new(GuardianEffectKind.Native, 2)], AutoSummon = GuardianAutoSummon.Odin, Abilities = [1] };
+        fixture.Vitals = fixture.Vitals.WithGuardianRoster([extra, extra with { Id = "test/rinoa", Name = "Rinoa only", AutoSummon = GuardianAutoSummon.None, Character = 4 }]).AcquireGuardianForce(16).AcquireGuardianForce(17);
+        fixture.Refresh();
+        Assert.False(fixture.Data.GuardianForces.Single(gf => gf.NativeId == 17).CanJunction("character-0"));
+        Assert.True(fixture.Data.GuardianForces.Single(gf => gf.NativeId == 17).CanJunction("character-4"));
+        fixture.Menu.Presentation = presentation;
+        fixture.Menu.ConnectPreferences(() => new UiPreferences { CustomJunctionLayout = layout });
+        fixture.Menu.Open();
+        fixture.Menu.SelectEntry("main", "junction");
+        fixture.Menu.Navigate(MenuInput.Confirm);
+        fixture.Menu.ChooseCharacter("character-0");
+        if (layout == JunctionMenuLayout.Classic)
+        {
+            fixture.Menu.Navigate(MenuInput.Confirm);
+            fixture.Menu.Navigate(MenuInput.Confirm);
+            fixture.Menu.SelectEntry("junction-gf", "gf-16");
+        }
+        else
+        {
+            fixture.Menu.SelectEntry("junction-dashboard", "gf-portrait-gf-16");
+        }
+        fixture.Menu.BuildView();
+        fixture.Apply();
+        Assert.NotEqual(0u, fixture.Vitals.Records[0].Junction.GuardianForces & (1u << 16));
+        fixture.Menu.Open("gf");
+        fixture.Menu.SelectEntry("gf", "gf-16");
+        fixture.Menu.Navigate(MenuInput.Confirm);
+        fixture.Menu.SelectEntry("gf-learn", "1");
+        fixture.Apply();
+        Assert.Equal("1", fixture.Menu.GuardianForce!.LearningAbilityId);
+        fixture.Menu.SelectEntry("gf-learn", "257");
+        fixture.Menu.Navigate(MenuInput.Alternate);
+        Assert.False(fixture.Vitals.GuardianForcePassiveAbilityEnabled(16, 257));
+        fixture.Menu.Open("ability");
+        fixture.Menu.SelectEntry("ability", "gf-16-passive-257");
+        fixture.Apply();
+        Assert.True(fixture.Vitals.GuardianForcePassiveAbilityEnabled(16, 257));
+    }
+
+    [Theory]
     [MemberData(nameof(InstalledJunctionLayouts))]
     public void CommittedGuardianJunctionPlaysTheInstalledEffect(GameDataEdition edition, int layoutValue)
     {

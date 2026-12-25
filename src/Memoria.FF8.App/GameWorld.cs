@@ -197,6 +197,10 @@ internal sealed partial class GameWorld : IDisposable
         {
             clock.ResolveGameFile = resolveGameFile;
         }
+        if (modelOverrides is GameResourceHost guardianHost)
+        {
+            session.SynchronizeGuardianRoster(guardianHost.GuardianRules.Roster);
+        }
         Events = new EventEngine(session);
         Events.ResolveNativeMenuRules = () => GameplayPolicy.MenuRules;
         Events.ResolveNameDefault = ReadNameDefault;

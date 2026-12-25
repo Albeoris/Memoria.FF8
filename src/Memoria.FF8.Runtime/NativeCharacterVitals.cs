@@ -119,7 +119,7 @@ public sealed partial record NativeCharacterVitals
             throw new InvalidDataException("Character vitals require a supported maximum character level.");
         }
         static bool Hash(string value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
-        if (Version != 1 || Rule != InitializationRule || !Hash(InitOutSha256) || !Hash(KernelSha256) || Records is null || !IsValidRosterShape(Records, CombatParty, ExtendedRosterEnabled, DreamEnabled, ExtendedRosterPartyBeforeDream) || Records.Any(record => record is null || record.HitPoints is null || record.CharacterId > 10 || record.StatBonuses is not { Length: 6 } || record.MagicInventory is not { Length: 32 } || record.MagicInventory.Any(stock => stock is null) || record.GuardianForceCompatibility is { Length: not 16 }))
+        if (Version != 1 || Rule != InitializationRule || !Hash(InitOutSha256) || !Hash(KernelSha256) || Records is null || !IsValidRosterShape(Records, CombatParty, ExtendedRosterEnabled, DreamEnabled, ExtendedRosterPartyBeforeDream) || Records.Any(record => record is null || record.HitPoints is null || record.CharacterId > 10 || record.StatBonuses is not { Length: 6 } || record.MagicInventory is not { Length: 32 } || record.MagicInventory.Any(stock => stock is null) || record.GuardianForceCompatibility is { } compatibility && compatibility.Length != GuardianForces?.Length))
         {
             throw new InvalidDataException("Native character vitals lack their original initialization, valid character records or combat slots.");
         }
@@ -137,7 +137,7 @@ public sealed partial record NativeCharacterVitals
         {
             throw new InvalidDataException("A retained legacy GF bank must belong to a row awaiting recovery.");
         }
-        if (Definitions is null || MenuDefinitions is null && !awaitingGuardianForceDefinitions || GuardianForces is not { Length: 16 } || GuardianForces.Any(row => row is null || row.LearnedBank is null || row.AbilityProgress.IsDefault || row.AbilityProgress.Length != 21 || row.ForgottenAbilities > 0xFFFFFF) || DreamWeapons is not { Length: 3 } || JunctionPartyBackup is not { Length: 6 })
+        if (Definitions is null || MenuDefinitions is null && !awaitingGuardianForceDefinitions || GuardianForces is not { Length: >= 16 and <= MaximumGuardianForceCount } || GuardianForces.Length != Definitions.GuardianForces.Length || GuardianForces.Length != 16 + GuardianDefinitions.Count(entry => !entry.NativeId.HasValue) || GuardianForces.Any(row => row is null || row.LearnedBank is null || row.AbilityProgress.IsDefault || row.AbilityProgress.Length != 21 || row.ForgottenAbilities > 0xFFFFFF) || DreamWeapons is not { Length: 3 } || JunctionPartyBackup is not { Length: 6 })
         {
             throw new InvalidDataException("Native saved-stat owner lacks current GF records, dream weapons or immutable kernel inputs.");
         }
@@ -329,10 +329,14 @@ public sealed partial record NativeCharacterVitals
         {
             throw new NotSupportedException("Native GF acquisition requires an owned saved GF row.");
         }
+        if (IsGuardianRemoved(id))
+        {
+            return this;
+        }
         NativeGuardianForceVital[] rows = GuardianForces.ToArray();
         rows[id] = rows[id] with { Flags = (byte)(rows[id].Flags | 1) };
         NativeCharacterVitals result = (this with { GuardianForces = rows }).DeepCopy();
-        if (!MenuDefinitions.Templates.IsDefault && (MenuDefinitions.SourceTemplates.IsDefault || !MenuDefinitions.Templates[id].SequenceEqual(MenuDefinitions.SourceTemplates[id])))
+        if (!MenuDefinitions.Templates.IsDefault && (MenuDefinitions.SourceTemplates.IsDefault || id >= MenuDefinitions.SourceTemplates.Length || !MenuDefinitions.Templates[id].SequenceEqual(MenuDefinitions.SourceTemplates[id])))
         {
             ImmutableArray<GuardianForceAbilityTemplate> templates = MenuDefinitions.Templates[id];
             result.ApplyGuardianForceTemplate(id, templates, templates);

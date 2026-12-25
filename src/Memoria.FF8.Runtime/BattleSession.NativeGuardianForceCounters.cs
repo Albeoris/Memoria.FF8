@@ -4,7 +4,7 @@ public sealed record BattleGuardianForceCounterChange(int Id, ushort? KillsBefor
 {
     public void Validate()
     {
-        if (Id is < 0 or >= 16 || (KillsBefore is null) != (KillsAfter is null) || (DeathsBefore is null) != (DeathsAfter is null) || KillsBefore == KillsAfter && DeathsBefore == DeathsAfter)
+        if (Id is < 0 or >= NativeCharacterVitals.MaximumGuardianForceCount || (KillsBefore is null) != (KillsAfter is null) || (DeathsBefore is null) != (DeathsAfter is null) || KillsBefore == KillsAfter && DeathsBefore == DeathsAfter)
         {
             throw new InvalidDataException("Native GF counter receipt lacks its exact before/after WORD owners.");
         }

@@ -22,9 +22,9 @@ public sealed class BattlePresentationResources
         NativeDefensiveResources = source.NativeDefensiveResources;
         NativeActionCameraRules = source.NativeActionCameraRules;
         GuardianBoost = source.ActionDefinitions.Where(action => action.Ability == BattleAbility.GuardianForce &&
-                action.Id is >= 0 and < 16 && action.NativeGuardianBoostAvailable.HasValue &&
-                action.NativeAction is { KernelSection: 2, RawRecord.Length: 132 } native && native.KernelIndex == action.Id)
-            .ToImmutableDictionary(action => checked((ushort)(action.Id + 64)), action => (action.NativeAction!.RawRecord[128], action.NativeAction.RawRecord[129], action.NativeGuardianBoostAvailable!.Value));
+                action.Id is >= 0 and < NativeCharacterVitals.MaximumGuardianForceCount && action.NativeGuardianBoostAvailable.HasValue &&
+                (action.GuardianSummon is not null || action.NativeAction is { KernelSection: 2, RawRecord.Length: 132 } native && native.KernelIndex == action.Id))
+            .ToImmutableDictionary(action => checked((ushort)(action.Id + 64)));
         GuardianBoostProfile = source.GuardianBoostProfile;
         EncounterId = source.EncounterId;
         StageId = source.StageId;
@@ -121,7 +121,7 @@ public sealed class BattlePresentationResources
     internal ImmutableDictionary<int, ushort> GuardianCinematics { get; }
     internal ImmutableArray<NativeBattleDefensiveResource> NativeDefensiveResources { get; }
     internal NativeBattleActionCameraRules? NativeActionCameraRules { get; }
-    internal ImmutableDictionary<ushort, (byte First, byte Second, bool Enabled)> GuardianBoost { get; }
+    internal ImmutableDictionary<ushort, BattleActionDefinition> GuardianBoost { get; }
     internal NativeGuardianBoostProfile? GuardianBoostProfile { get; }
     internal int? EncounterId { get; }
     internal double? EncounterElevation { get; }

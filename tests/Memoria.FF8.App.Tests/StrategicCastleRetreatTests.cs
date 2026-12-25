@@ -143,7 +143,7 @@ public sealed class StrategicCastleRetreatTests
         }
         Assert.InRange(actions, 1, 7);
         NativeCharacterVitals prepared = Assert.IsType<NativeCharacterVitals>(session.State.CharacterVitals);
-        Assert.NotEqual(0, prepared.Records[2].Junction.GuardianForces & 1);
+        Assert.NotEqual(0u, prepared.Records[2].Junction.GuardianForces & 1);
         Assert.Equal(44, prepared.Records[2].Junction.MagicJunctions[0]);
         Assert.Equal(28, prepared.Records[2].Junction.MagicJunctions[3]);
         Assert.Equal(26, prepared.Records[2].Junction.MagicJunctions[2]);
@@ -347,12 +347,12 @@ public sealed class StrategicCastleRetreatTests
         world.EnsureField();
         Assert.True(world.Events.CanOpenFieldMenu);
         Assert.True(world.PrepareStrategicAutoPlayParty(false, saved.StrategicCombatActions));
-        Assert.NotEqual(0, session.State.CharacterVitals!.Records[0].Junction.GuardianForces & 2);
+        Assert.NotEqual(0u, session.State.CharacterVitals!.Records[0].Junction.GuardianForces & 2);
         Assert.True(world.TryPrepareStrategicFinalMagic(includeReserves: true));
-        Assert.Equal(0, session.State.CharacterVitals!.Records[0].Junction.GuardianForces & 2);
-        Assert.NotEqual(0, session.State.CharacterVitals!.Records[4].Junction.GuardianForces & 2);
+        Assert.Equal(0u, session.State.CharacterVitals!.Records[0].Junction.GuardianForces & 2);
+        Assert.NotEqual(0u, session.State.CharacterVitals!.Records[4].Junction.GuardianForces & 2);
         Assert.True(world.PrepareStrategicAutoPlayParty(false, saved.StrategicCombatActions));
-        Assert.NotEqual(0, session.State.CharacterVitals!.Records[0].Junction.GuardianForces & 2);
+        Assert.NotEqual(0u, session.State.CharacterVitals!.Records[0].Junction.GuardianForces & 2);
 
         int preparations = 0;
         while (preparations < 32 && world.TryPrepareStrategicFinalMagic(includeReserves: false))
@@ -360,8 +360,8 @@ public sealed class StrategicCastleRetreatTests
             preparations++;
         }
         Assert.True(preparations < 32);
-        Assert.NotEqual(0, session.State.CharacterVitals!.Records[0].Junction.GuardianForces & 2);
-        Assert.Equal(0, session.State.CharacterVitals!.Records[4].Junction.GuardianForces & 2);
+        Assert.NotEqual(0u, session.State.CharacterVitals!.Records[0].Junction.GuardianForces & 2);
+        Assert.Equal(0u, session.State.CharacterVitals!.Records[4].Junction.GuardianForces & 2);
         Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
     }
 
@@ -535,9 +535,9 @@ public sealed class StrategicCastleRetreatTests
         Assert.True(saved.CastleWardLoadoutPrepared);
         Assert.True(world.Events.Frame > startFrame);
         NativeCharacterVitals after = session.State.CharacterVitals!;
-        Assert.NotEqual(0, after.Records[0].Junction.GuardianForces & 1 << 5);
+        Assert.NotEqual(0u, after.Records[0].Junction.GuardianForces & 1 << 5);
         Assert.Equal(23, after.Records[0].Junction.MagicJunctions[0]);
-        Assert.NotEqual(0, after.Records[1].Junction.GuardianForces & 1 << 3);
+        Assert.NotEqual(0u, after.Records[1].Junction.GuardianForces & 1 << 3);
         Assert.True(after.GetMagicMaximumHitPoints(0) > original.CharacterVitals!.GetMagicMaximumHitPoints(0));
         Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
     }

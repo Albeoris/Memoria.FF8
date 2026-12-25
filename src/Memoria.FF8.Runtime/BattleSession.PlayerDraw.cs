@@ -239,18 +239,28 @@ public sealed partial class BattleSession
         return text;
     }
 
+    private NativeBattleDrawSlot FilterGuardianDrawSlot(NativeBattleDrawSlot slot)
+    {
+        int id = slot.Id - 64;
+        if (id >= 0 && (definition.MagicVitals?.IsGuardianRemoved(id) == true || guardianForces.TryGetValue(id, out BattleGuardianForceVital? gf) && gf.Acquired))
+        {
+            return slot with { Id = 0 };
+        }
+        return slot;
+    }
+
     private void ResetNativeDrawAllocation(BattleCombatant actor)
     {
         if (actor.NativeTemplate?.NativeDrawTables is not { } tables)
         {
-            actor.RestoreDrawSlots(actor.NativeDrawSlots.Select(slot => slot.Id >= 64 && guardianForces.TryGetValue(slot.Id - 64, out BattleGuardianForceVital? gf) && gf.Acquired ? slot with { Id = 0 } : slot).ToArray());
+            actor.RestoreDrawSlots(actor.NativeDrawSlots.Select(FilterGuardianDrawSlot).ToArray());
             return;
         }
         if (tables.Length != 3 || actor.NativeAi is null)
         {
             throw new InvalidDataException("Native enemy Draw refresh requires three original DAT banks and its current level band.");
         }
-        NativeBattleDrawSlot[] slots = tables[actor.NativeAi.LevelBand].Select(slot => slot.Id >= 64 && guardianForces.TryGetValue(slot.Id - 64, out BattleGuardianForceVital? gf) && gf.Acquired ? slot with { Id = 0 } : slot).ToArray();
+        NativeBattleDrawSlot[] slots = tables[actor.NativeAi.LevelBand].Select(FilterGuardianDrawSlot).ToArray();
         actor.RestoreDrawSlots(slots);
     }
 

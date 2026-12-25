@@ -122,6 +122,6 @@ public sealed class DiagnosticVictoryHoldTests
 
     private static void AdvanceNativeCallback(BattleSession battle)
     {
-        DetachedExpandedAiFixture.InvokeBattle(battle, "AdvanceNativeHostTime");
+        DetachedExpandedAiFixture.InvokeBattle(battle, "AdvanceNativeHostTime", NativeBattleFrameCadence.Original);
     }
 }

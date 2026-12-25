@@ -52,6 +52,8 @@ public sealed record NativeGuardianForceOpaqueBytes([property: JsonRequired] byt
 public sealed record NativeGuardianForceVital([property: JsonRequired] uint Experience, [property: JsonRequired] byte Flags, [property: JsonRequired] ushort HitPoints, [property: JsonRequired] NativeGuardianForceLearnedBank LearnedBank, [property: JsonRequired] ushort? MaximumHitPoints, [property: JsonRequired] ImmutableArray<byte> AbilityProgress, [property: JsonRequired] byte Learning, [property: JsonRequired] uint ForgottenAbilities)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AutoSummonDisabled { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool MoveFindDisabled { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool EncHalfDisabled { get; init; }
@@ -221,7 +223,7 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
         {
             throw new InvalidDataException("Character status abilities require all twenty kernel flag records.");
         }
-        if (Characters.IsDefault || Characters.Length != 11 || MagicHitPoints.IsDefault || MagicHitPoints.Length is < NativeMagicStock.OriginalKernelRecordCount or > NativeMagicStock.MaximumKernelRecordCount || CharacterPassives.IsDefault || CharacterPassives.Length != 19 || GuardianForces.IsDefault || GuardianForces.Length != 16 || GuardianForceModifiers.IsDefault || GuardianForceModifiers.Length != 9 || Characters.Concat(GuardianForces).Any(curve => curve is null || curve.HitPointDivisor == 0) || CharacterPassives.Concat(GuardianForceModifiers).Any(modifier => modifier is null))
+        if (Characters.IsDefault || Characters.Length != 11 || MagicHitPoints.IsDefault || MagicHitPoints.Length is < NativeMagicStock.OriginalKernelRecordCount or > NativeMagicStock.MaximumKernelRecordCount || CharacterPassives.IsDefault || CharacterPassives.Length != 19 || GuardianForces.IsDefault || GuardianForces.Length is < 16 or > NativeCharacterVitals.MaximumGuardianForceCount || GuardianForceModifiers.IsDefault || GuardianForceModifiers.Length != 9 || Characters.Concat(GuardianForces).Any(curve => curve is null || curve.HitPointDivisor == 0) || CharacterPassives.Concat(GuardianForceModifiers).Any(modifier => modifier is null))
         {
             throw new InvalidDataException("Native saved-stat definitions require the eleven character, magic, passive and sixteen GF kernel tables.");
         }

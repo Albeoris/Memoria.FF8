@@ -79,7 +79,7 @@ internal sealed partial class BattleHudElement
         {
             if (turn.GuardianForceId is int id)
             {
-                UiImageSource? guardianPortrait = id is >= 0 and < 16 ? new UiImageSource(UiImageKind.GuardianForcePortrait, id) : null;
+                UiImageSource? guardianPortrait = id is >= 0 and < 32 ? new UiImageSource(UiImageKind.GuardianForcePortrait, controller.GuardianPortrait(id)) : null;
                 return (controller.GuardianForceDisplayName(id), guardianPortrait, true);
             }
             return (name, null, true);
@@ -90,7 +90,7 @@ internal sealed partial class BattleHudElement
         }
         if (actor.IsPlayer && session.GetGuardianForm(actor.Id) is { } form)
         {
-            return (session.ReadGuardianFormDisplayName(actor.Id) ?? controller.GuardianForceDisplayName(form.GuardianForceId), form.GuardianForceId is >= 0 and < 16 ? new UiImageSource(UiImageKind.GuardianForcePortrait, form.GuardianForceId) : null, true);
+            return (session.ReadGuardianFormDisplayName(actor.Id) ?? controller.GuardianForceDisplayName(form.GuardianForceId), form.GuardianForceId is >= 0 and < 32 ? new UiImageSource(UiImageKind.GuardianForcePortrait, controller.GuardianPortrait(form.GuardianForceId)) : null, true);
         }
         if (actor.IsPlayer)
         {

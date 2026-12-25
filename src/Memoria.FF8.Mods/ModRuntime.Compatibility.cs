@@ -26,6 +26,7 @@ public sealed partial class ModRuntime
             || path.Equals(BattleStatusTimingMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(CommandSelectionMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(AngelWingMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
+            || path.Equals(GuardianRosterDocument.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(GuardianForceRules.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(VibrationProfileMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.StartsWith("ff7/Localization/", StringComparison.OrdinalIgnoreCase) && (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))

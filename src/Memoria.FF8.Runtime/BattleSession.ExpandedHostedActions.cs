@@ -38,6 +38,7 @@ public sealed partial class BattleSession
     {
         internal HostedDuelPoll? DuelPoll { get; init; }
         internal HostedRenzokukenOwner? Renzokuken { get; init; }
+        internal int NextGuardianAttack { get; init; } = 1;
         internal bool ExecutesPlayerCommand { get; init; } = true;
         internal BattleNativeAction? CostedAction { get; init; }
     }

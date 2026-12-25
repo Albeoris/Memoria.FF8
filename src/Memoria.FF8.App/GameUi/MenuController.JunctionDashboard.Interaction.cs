@@ -187,7 +187,7 @@ public sealed partial class MenuController
         Place(transfer, new UiImage
         {
             Id = "junction-transfer-guardian",
-            Source = force?.NativeId is int nativeId ? new UiImageSource(UiImageKind.GuardianForcePortrait, nativeId) : null
+            Source = force?.PortraitId is int nativeId ? new UiImageSource(UiImageKind.GuardianForcePortrait, nativeId) : null
         }, 0, 2);
         Place(transfer, new JunctionTransferArrow(), 0, 3);
         UiImage recipientPortrait = Portrait(Character);

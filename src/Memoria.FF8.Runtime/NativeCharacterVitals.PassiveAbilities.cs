@@ -7,7 +7,7 @@ public sealed partial record NativeCharacterVitals
 
     public static bool IsGuardianForcePassiveAbility(int ability)
     {
-        return ability is >= FirstPartyAbility and <= LastPartyAbility;
+        return ability is >= FirstPartyAbility and <= LastPartyAbility or >= 257 and <= 260;
     }
 
     private static bool GuardianForcePassiveAbilityDisabled(NativeGuardianForceVital gf, int ability)
@@ -26,12 +26,16 @@ public sealed partial record NativeCharacterVitals
     public bool GuardianForcePassiveAbilityEnabled(int id, int ability)
     {
         Validate();
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)id, 16u);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)id, (uint)GuardianForces.Length);
         if (!IsGuardianForcePassiveAbility(ability))
         {
             throw new ArgumentOutOfRangeException(nameof(ability), "The ability is not a supported GF passive.");
         }
         NativeGuardianForceVital gf = GuardianForces[id];
+        if (ability > 256)
+        {
+            return IsGuardianAvailable(id) && GetGuardianDefinition(id)?.PassiveAbility == ability && !gf.AutoSummonDisabled;
+        }
         return (gf.Flags & 1) != 0 && gf.HasLearnedAbility(ability) && !GuardianForcePassiveAbilityDisabled(gf, ability);
     }
 
@@ -47,6 +51,10 @@ public sealed partial record NativeCharacterVitals
 
     private bool HasLivingGuardianForceWithPassive(int ability)
     {
+        if (ability > 256)
+        {
+            return Enumerable.Range(0, GuardianForces.Length).Any(id => GuardianForces[id].HitPoints > 0 && GuardianForcePassiveAbilityEnabled(id, ability));
+        }
         return GuardianForces.Any(gf => (gf.Flags & 1) != 0 && gf.HitPoints > 0 && gf.HasLearnedAbility(ability) && !GuardianForcePassiveAbilityDisabled(gf, ability));
     }
 
@@ -54,7 +62,7 @@ public sealed partial record NativeCharacterVitals
     {
         GuardianForcePassiveAbilityEnabled(id, ability);
         NativeGuardianForceVital gf = GuardianForces[id];
-        if ((gf.Flags & 1) == 0 || !gf.HasLearnedAbility(ability))
+        if (!IsGuardianAvailable(id) || !(ability > 256 ? GetGuardianDefinition(id)?.PassiveAbility == ability : gf.HasLearnedAbility(ability)))
         {
             throw new InvalidOperationException("Only an acquired GF's learned passive can be toggled.");
         }
@@ -95,6 +103,7 @@ public sealed partial record NativeCharacterVitals
     {
         return ability switch
         {
+            >= 257 and <= 260 => gf with { AutoSummonDisabled = !enabled },
             78 => gf with { AlertDisabled = !enabled },
             79 => gf with { MoveFindDisabled = !enabled },
             80 => gf with { EncHalfDisabled = !enabled },

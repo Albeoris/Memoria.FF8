@@ -107,7 +107,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         guardianBoostProfile = NativeGuardianBoostResources.Read(game.Resources);
         supportNames = new(() => Memoria.FF8.GameUi.LiveMenuCatalog.ReadInstalled(game));
         this.encounter = encounter;
-        abilityCatalog = new((working, currentKit, limits, crisis) => CrossoverGuestAbilityCatalog.Read(assets, working, currentKit, limits, crisis, encounter.DrawPolicy.Rules, encounter.GuardianDamageLimits));
+        abilityCatalog = new((working, currentKit, limits, crisis) => CrossoverGuestAbilityCatalog.Read(assets, working, currentKit, limits, crisis, encounter.DrawPolicy.Rules, encounter.GuardianDamageLimits, encounter.PocketStation));
         graphicsRules = game.ReadNativeBattleGraphicsRules();
         this.attack = attack;
         attack.RequestTriggerVibration = encounter.QueueTriggerVibration;
@@ -451,7 +451,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         CrossoverGuestAbility choice = ReadAngeloSupportAbility(ability) ?? ReadOriginAbilities().Single(choice => choice.Key == ability && choice.NativeAction is not null);
         BattleNativeAction sourceAction = NativeAbility(ability);
         BattleNativeAction mechanics = ProcessActive ? sourceAction with { Statuses1 = sourceAction.Statuses1 & ~0x2000000u } : sourceAction;
-        bool lethalGuardian = mechanics is { Command: 245, Statuses1: 0x10000 };
+        bool lethalGuardian = mechanics is { Command: 245 or 254, Statuses1: 0x10000 };
         bool search = mechanics is { Command: 240, ActionId: 14, AttackType: 23 };
         BattleNativeAction projected = lethalGuardian ? mechanics with { Statuses1 = 0 } : search ? mechanics with { AttackType = 35, Power = 0 } : mechanics;
         Ff7BattleGuestPhysicalHit description = DescribeOriginAction(projected, choice.AbilityLevel, choice.DamagePercent, choice.GuardianForceDamageLimit);
@@ -598,7 +598,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         }
         else
         {
-            if (original.Command == 254)
+            if (original is { Command: 254, KernelSection: 2 })
             {
                 program = program with { GuardianBoost = ReadGuardianBoost(original) };
             }

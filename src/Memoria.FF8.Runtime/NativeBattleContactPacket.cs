@@ -10,6 +10,8 @@ public sealed record NativeBattleContactHalf(BattleModelOwner Recipient, byte Se
     public byte? ImmuneStatusIndex { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool BrokeBarrier { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SplitOnImpact { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BattleModelOwner? BrokenReflector { get; init; }
     public int PresentedAmount => ExtendedDamageAmount ?? Amount6;

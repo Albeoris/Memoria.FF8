@@ -606,7 +606,7 @@ public sealed partial class BattleSession
         }
         int maximum = NativeBattleDamage.HitPointLimit(native.AttackFlags);
         int damageLimit = actor.IsPlayer && command.Ability == BattleAbility.GuardianForce && action.Ability == BattleAbility.GuardianForce &&
-            native is { Command: 254, KernelSection: 2 } && native.KernelIndex == action.Id && native.ActionId == action.Id + 64 &&
+            native.Command == 254 && (native.SummonEffect is not null || native.KernelSection == 2 && native.KernelIndex == action.Id) && native.ActionId == action.Id + 64 &&
             action.GuardianForceSummonDamageLimit is int summonLimit
             ? summonLimit
             : NativePrimaryDamageLimit(native.AttackFlags);

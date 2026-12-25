@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Numerics;
+using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
@@ -37,6 +38,48 @@ internal sealed partial class ChocoboJourneyNativeDisplay(ChocoboWorldPresentati
             displayedRevision = Revision(play);
         }
         return rows;
+    }
+
+    internal static PixelImage? MoombaPortrait(ChocoboWorldPresentationAssets assets)
+    {
+        const int side = ChocoboWorldPresentationResource.FrameSize;
+        const ChocoboPixelRole role = ChocoboPixelRole.Moomba;
+        ChocoboJourneyNativeDisplay display = new(assets);
+        display.Sprite(92, role: role);
+        int left = side;
+        int top = side;
+        int right = -1;
+        int bottom = -1;
+        for (int i = 0; i < display.pixelRoles.Length; i++)
+        {
+            if (display.pixelRoles[i] == role)
+            {
+                left = Math.Min(left, i % side);
+                right = Math.Max(right, i % side);
+                top = Math.Min(top, i / side);
+                bottom = Math.Max(bottom, i / side);
+            }
+        }
+        if (right < left)
+        {
+            return null;
+        }
+        Span<Microsoft.Xna.Framework.Color> pixels = stackalloc Microsoft.Xna.Framework.Color[side * side];
+        ChocoboJourneyColorizer.RenderScene(display.rows, display.PixelRoles, display.SunRows, new() { Custom = true }, 0, pixels);
+        PixelImage image = new(right - left + 1, bottom - top + 1);
+        for (int y = top; y <= bottom; y++)
+        {
+            for (int x = left; x <= right; x++)
+            {
+                int index = y * side + x;
+                if (display.pixelRoles[index] == role)
+                {
+                    var color = pixels[index];
+                    image.Pixels[(y - top) * image.Width + x - left] = new(color.R, color.G, color.B, 255);
+                }
+            }
+        }
+        return image;
     }
 
     private void LoadChannels(ChocoboWorldPlayState play)

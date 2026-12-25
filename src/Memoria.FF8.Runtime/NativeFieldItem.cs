@@ -61,7 +61,7 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         int subject;
         if (Type == 11)
         {
-            if (target is < 16 or > 31 || (vitals.GuardianForces[target - 16].Flags & 1) == 0)
+            if (target is < 16 or > 31 || !vitals.IsGuardianAvailable(target - 16))
             {
                 throw new InvalidOperationException("Rename Card requires an acquired Guardian Force target.");
             }
@@ -142,12 +142,12 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         {
             throw new InvalidOperationException("The current native menu context forbids revival items.");
         }
-        bool guardian = SupportsGuardianForceUse && row is >= 16 and < 32;
+        bool guardian = SupportsGuardianForceUse && row >= 16 && row - 16 < vitals.GuardianForces.Length;
         if ((!SupportsCharacterUse || (uint)row >= vitals.Records.Length) && !guardian || itemId is <= 0 or > 255 || vitals.InitOutSha256 != economy.InitOutSha256)
         {
             throw new NotSupportedException("Field item requires its original supported character record and matching saved owners.");
         }
-        if (guardian ? (vitals.GuardianForces[row - 16].Flags & 1) == 0 : !vitals.IsRosterMember(row) || vitals.DreamEnabled && !vitals.CombatParty.Contains((byte)row))
+        if (guardian ? !vitals.IsGuardianAvailable(row - 16) : !vitals.IsRosterMember(row) || vitals.DreamEnabled && !vitals.CombatParty.Contains((byte)row))
         {
             throw new InvalidOperationException("The selected item target is absent from the original native menu mask.");
         }
@@ -157,7 +157,7 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
             NativeCharacterVitals current = vitals;
             NativeEconomy groupInventory = economy;
             bool changed = false;
-            IEnumerable<int> targets = guardian ? Enumerable.Range(0, 16).Where(id => (vitals.GuardianForces[id].Flags & 1) != 0).Select(id => id + 16) : Enumerable.Range(0, vitals.Records.Length).Where(id => vitals.IsRosterMember(id) && (!vitals.DreamEnabled || vitals.CombatParty.Contains((byte)id)));
+            IEnumerable<int> targets = guardian ? Enumerable.Range(0, vitals.GuardianForces.Length).Where(vitals.IsGuardianAvailable).Select(id => id + 16) : Enumerable.Range(0, vitals.Records.Length).Where(id => vitals.IsRosterMember(id) && (!vitals.DreamEnabled || vitals.CombatParty.Contains((byte)id)));
             foreach (int groupTarget in targets)
             {
                 var result = single.Use(current, economy, itemId, groupTarget, context: context);
@@ -182,15 +182,15 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         }
         if (Type == 16)
         {
-            ushort[] compatibility = target.GuardianForceCompatibility?.ToArray() ?? throw new NotSupportedException("Compatibility item use requires the original sixteen saved compatibility WORDs.");
-            if (Power != 255 && (Power >= 16 || (vitals.GuardianForces[Power].Flags & 1) == 0 || compatibility[Power] == 1000))
+            ushort[] compatibility = target.GuardianForceCompatibility?.ToArray() ?? throw new NotSupportedException("Compatibility item use requires the saved Guardian Force compatibility values.");
+            if (Power != 255 && (Power >= vitals.GuardianForces.Length || !vitals.IsGuardianAvailable(Power) || compatibility[Power] == 1000))
             {
                 return (vitals, economy, false);
             }
             bool changed = false;
-            for (int id = 0; id < 16; id++)
+            for (int id = 0; id < vitals.GuardianForces.Length; id++)
             {
-                if (Power == 255 && (vitals.GuardianForces[id].Flags & 1) == 0)
+                if (Power == 255 && !vitals.IsGuardianAvailable(id))
                 {
                     continue;
                 }
@@ -395,10 +395,10 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         }
         if ((TargetFlags & 4) != 0)
         {
-            for (int id = 0; id < 16; id++)
+            for (int id = 0; id < vitals.GuardianForces.Length; id++)
             {
                 NativeGuardianForceVital gf = next.GuardianForces[id];
-                if ((gf.Flags & 1) == 0 || (context.MenuFlags & 0x40) != 0 && gf.HitPoints == 0)
+                if (!vitals.IsGuardianAvailable(id) || (context.MenuFlags & 0x40) != 0 && gf.HitPoints == 0)
                 {
                     continue;
                 }

@@ -51,6 +51,11 @@ public sealed partial class MenuController
 
     private string GfResetText(string key, string fallback) => SystemText("debug.gf-reset." + key, fallback);
 
+    private string GuardianResetName(NativeCharacterVitals vitals, int id)
+    {
+        return id < 16 ? readGuardianResetName!(id) : vitals.GetGuardianDefinition(id)!.Name!;
+    }
+
     private IReadOnlyList<MenuEntry> GuardianForceResetEntries()
     {
         if (readGuardianResetVitals?.Invoke() is not { } vitals)
@@ -60,9 +65,13 @@ public sealed partial class MenuController
         List<MenuEntry> entries = [];
         for (int id = 0; id < vitals.GuardianForces.Length; id++)
         {
+            if (vitals.IsGuardianRemoved(id))
+            {
+                continue;
+            }
             NativeGuardianForceVital guardian = vitals.GuardianForces[id];
             string key = id.ToString(CultureInfo.InvariantCulture);
-            string label = (guardianResetSelected.Contains(id) ? "[x] " : "[ ] ") + readGuardianResetName!(id);
+            string label = (guardianResetSelected.Contains(id) ? "[x] " : "[ ] ") + GuardianResetName(vitals, id);
             int level = NativeStatDefinitions.Level(guardian.Experience, vitals.Definitions.GuardianForces[id]);
             string help = FormatSystemText("debug.gf-reset.status", "Level {0} · EXP {1}. Select to toggle.", level, guardian.Experience);
             entries.Add(new(key, label, help, Action: new("gf-reset-toggle", key)));
@@ -89,15 +98,15 @@ public sealed partial class MenuController
         {
             title = guardianResetAll ? GfResetText("all", "Reset all") : GfResetText("selected", "Reset selected");
             details = GfResetText("review", "Set EXP to 0 and level to 1. Restore starting compatibility with every character. Learned abilities and AP are kept.");
-            if (!guardianResetAll)
+            if (!guardianResetAll && readGuardianResetVitals?.Invoke() is { } current)
             {
-                details = string.Join(", ", guardianResetPending.Select(readGuardianResetName!)) + "\n\n" + details;
+                details = string.Join(", ", guardianResetPending.Select(id => GuardianResetName(current, id))) + "\n\n" + details;
             }
         }
         else if (readGuardianResetVitals?.Invoke() is { } vitals)
         {
             commands.Images = Entries.Select(entry => int.TryParse(entry.Id, out int id)
-                ? (UiImageSource?)new UiImageSource((vitals.GuardianForces[id].Flags & 1) != 0 ? UiImageKind.GuardianForcePortrait : UiImageKind.GuardianForcePortraitGrayscale, id)
+                ? (UiImageSource?)new UiImageSource((vitals.GuardianForces[id].Flags & 1) != 0 ? UiImageKind.GuardianForcePortrait : UiImageKind.GuardianForcePortraitGrayscale, vitals.GuardianPortraitId(id))
                 : null).ToArray();
         }
         if (Message.Length > 0)
@@ -125,7 +134,7 @@ public sealed partial class MenuController
         }
         switch (action.Kind)
         {
-            case "gf-reset-toggle" when ScreenId == GuardianForceResetScreen && int.TryParse(action.SubjectId, out int id) && (uint)id < vitals.GuardianForces.Length:
+            case "gf-reset-toggle" when ScreenId == GuardianForceResetScreen && int.TryParse(action.SubjectId, out int id) && !vitals.IsGuardianRemoved(id):
                 if (!guardianResetSelected.Add(id))
                 {
                     guardianResetSelected.Remove(id);
@@ -134,7 +143,7 @@ public sealed partial class MenuController
                 return true;
             case "gf-reset-review" when ScreenId == GuardianForceResetScreen:
                 guardianResetAll = action.SubjectId == "all";
-                guardianResetPending = guardianResetAll ? Enumerable.Range(0, vitals.GuardianForces.Length).ToArray() : guardianResetSelected.Order().ToArray();
+                guardianResetPending = guardianResetAll ? Enumerable.Range(0, vitals.GuardianForces.Length).Where(id => !vitals.IsGuardianRemoved(id)).ToArray() : guardianResetSelected.Order().ToArray();
                 if (guardianResetPending.Length > 0)
                 {
                     Push(GuardianForceResetReview);

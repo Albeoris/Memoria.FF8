@@ -75,6 +75,17 @@ public sealed partial class BattleSession
         {
             sequence = repeatedSequence;
         }
+        if (native.SummonEffect is { } summon)
+        {
+            sequence = summon.Kind switch
+            {
+                GuardianEffectKind.Odin or GuardianEffectKind.Gilgamesh => 0,
+                GuardianEffectKind.Moomba => 11,
+                GuardianEffectKind.Angelo => ResolveNativeDispatchSequence(actor, 19, 0, (ushort)summon.Variant),
+                GuardianEffectKind.Native when summon.Variant == 6 => 11,
+                _ => 14
+            };
+        }
         ushort action = original == 14 ? checked((ushort)(native.ActionId + 101)) : native.ActionId;
         ushort effect = original is 0 or 1 or 12 or 28 ? (ushort)0 : native.MagicId;
         sbyte camera = -1;
@@ -178,7 +189,12 @@ public sealed partial class BattleSession
     private static NativeBattleActionPresentationData ReadPresentationData(BattleNativeAction native, byte command, bool hasMagicPrompt)
     {
         byte? magicPrompt = hasMagicPrompt && native.KernelSection == 1 ? unchecked((byte)(0x8E + 60 * native.KernelIndex)) : null;
-        return new(native.Element, native.StatusAttack, native.Statuses1, command, magicPrompt);
+        return new(native.Element, native.StatusAttack, native.Statuses1, command, magicPrompt)
+        {
+            SummonEffect = native.SummonEffect,
+            SplitOnDefeat = native.SplitOnDefeat,
+            ImmediateGuardianContacts = native.SummonEffect is not null && !GuardianEffectRules.UsesBoost(native)
+        };
     }
 
     private byte ResolveNativeDispatchSequence(BattleCombatant actor, byte command, byte supplied, ushort action)

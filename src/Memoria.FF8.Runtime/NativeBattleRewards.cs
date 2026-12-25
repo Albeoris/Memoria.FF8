@@ -39,7 +39,7 @@ public sealed record BattleEnemyDefeat([property: JsonRequired] int Slot, [prope
         {
             throw new InvalidDataException("Individual experience requires its observed active slot levels.");
         }
-        if (SharedExperience is { ResourceId: < 0 } or { ModelId: < 0 or > 239 } || SharedExperience is not null && NativeCommand is 7 or 29 || Slot is < 0 or >= ExpandedBattleFormation.MaximumRewardSlots || AllocationId is not null && string.IsNullOrWhiteSpace(AllocationId) || Level is < 1 or > GameplayLevelRules.HighestLevel || !Enum.IsDefined(Credit) || KillerRow is >= NativeCharacterVitals.ExtendedRecordCount || GuardianForceId is >= 16 || DropSelection is < -1 or > 3 || Credit == BattleDefeatCredit.Unattributed && (KillerRow is not null || GuardianForceId is not null) || Credit == BattleDefeatCredit.Character && (KillerRow is null || GuardianForceId is not null) || Credit == BattleDefeatCredit.GuardianForce && (KillerRow is null || GuardianForceId is null))
+        if (SharedExperience is { ResourceId: < 0 } or { ModelId: < 0 or > 239 } || SharedExperience is not null && NativeCommand is 7 or 29 || Slot is < 0 or >= ExpandedBattleFormation.MaximumRewardSlots || AllocationId is not null && string.IsNullOrWhiteSpace(AllocationId) || Level is < 1 or > GameplayLevelRules.HighestLevel || !Enum.IsDefined(Credit) || KillerRow is >= NativeCharacterVitals.ExtendedRecordCount || GuardianForceId is >= NativeCharacterVitals.MaximumGuardianForceCount || DropSelection is < -1 or > 3 || Credit == BattleDefeatCredit.Unattributed && (KillerRow is not null || GuardianForceId is not null) || Credit == BattleDefeatCredit.Character && (KillerRow is null || GuardianForceId is not null) || Credit == BattleDefeatCredit.GuardianForce && (KillerRow is null || GuardianForceId is null))
         {
             throw new InvalidDataException("Enemy defeat fact lacks its observed level, credit or selected reward branch.");
         }
@@ -296,7 +296,7 @@ public static class NativeBattleRewardDistribution
             else if (defeat.Credit == BattleDefeatCredit.GuardianForce)
             {
                 byte id = defeat.GuardianForceId!.Value;
-                if (!vitals.Records[defeat.KillerRow!.Value].Junction.GuardianForceAssignments.Contains(id))
+                if (id >= vitals.GuardianForces.Length || !vitals.IsGuardianAvailable(id) || !vitals.Records[defeat.KillerRow!.Value].Junction.GuardianForceAssignments.Contains(id))
                 {
                     throw new InvalidDataException("GF defeat credit requires its actual junctioned summoner.");
                 }
@@ -342,7 +342,7 @@ public static class NativeBattleRewardDistribution
                     characters[row] = newGamePlusRewards is null ? unchecked((ushort)subtotal) : subtotal;
                 }
             }
-            int[] assigned = character.Junction.GuardianForceAssignments.ToArray();
+            int[] assigned = character.Junction.GuardianForceAssignments.Where(vitals.IsGuardianAvailable).ToArray();
             if ((character.Status & 5) == 5)
             {
                 if (tuning.GuardianExperienceBelowOwnerLevel)

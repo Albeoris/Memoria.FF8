@@ -67,7 +67,12 @@ public sealed class GuardianForceRulePublicationTests
             Assert.Equal(10, Boost(session.State.CharacterVitals!).RequiredPoints);
             Assert.Equal(9, Boost(session.State.CharacterVitals!).Progress);
             Assert.Equal(nativeDescription, menu.AbilityDescription(boost));
-            Assert.True(Boost(GameplaySaveCharacters.Capture(learned).Restore(original)).Learned);
+            GameplaySaveCharacters learnedSave = GameplaySaveCharacters.Capture(learned);
+            Assert.Equal(oldSave.GuardianForceIdentity!.DefinitionFingerprints![boost], learnedSave.GuardianForceIdentity!.DefinitionFingerprints![boost]);
+            Assert.True(Boost(learnedSave.Restore(original)).Learned);
+            NativeCharacterVitals retained = GameplaySaveCharacters.Capture(partial).Restore(original);
+            Assert.Equal(199, Boost(retained).Progress);
+            Assert.True(Boost(retained.AwardGuardianForceAbilityPoints(0, 1)).Learned);
         }
         finally
         {

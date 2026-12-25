@@ -498,7 +498,7 @@ internal sealed partial class GameWorld
     private BattleActionDefinition[] CreateBattleActions()
     {
         NativeCharacterVitals vitals = session.State.CharacterVitals ?? throw new NotSupportedException("Battle actions require the canonical GF owner.");
-        return BattlePartyProjection.CreateActions(vitals, BattleResources.ActionDefinitions, (modelOverrides as GameResourceHost)?.GuardianRules);
+        return BattlePartyProjection.CreateActions(vitals, BattleResources.ActionDefinitions, (modelOverrides as GameResourceHost)?.GuardianRules, BattleResources.NativeActions, session.State.PocketStation);
     }
 
     internal BattleDefinition BindExpandedEnemyLevels(BattleDefinition definition)

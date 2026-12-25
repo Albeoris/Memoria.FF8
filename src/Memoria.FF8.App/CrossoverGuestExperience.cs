@@ -20,16 +20,22 @@ internal sealed record CrossoverGuestExperience(Ff7GuestExperienceCurve Curve, F
 
 internal sealed record CrossoverGuardianExperience(Ff7GuardianExperienceCurve Curve, Ff7NativeGrowth Growth, ImmutableDictionary<int, decimal> Remainders)
 {
-    internal static CrossoverGuardianExperience? Create(Ff7GuardianExperienceCurve? curve, Ff7BattleSession host, ImmutableDictionary<int, decimal>? remainders)
+    internal ImmutableDictionary<string, decimal> AdditionalRemainders { get; init; } = ImmutableDictionary<string, decimal>.Empty;
+
+    internal static CrossoverGuardianExperience? Create(Ff7GuardianExperienceCurve? curve, Ff7BattleSession host, ImmutableDictionary<int, decimal>? remainders, ImmutableDictionary<string, decimal>? additions)
     {
-        return curve is null ? null : new(curve, host.CharacterGrowth, remainders ?? ImmutableDictionary<int, decimal>.Empty);
+        return curve is null ? null : new(curve, host.CharacterGrowth, remainders ?? ImmutableDictionary<int, decimal>.Empty)
+        {
+            AdditionalRemainders = additions ?? ImmutableDictionary<string, decimal>.Empty
+        };
     }
 
     internal (ushort Points, decimal Remainder) Award(int id, NativeCharacterVitals vitals, int assigned, uint reward, decimal multiplier)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(assigned, 1);
         CrossoverExperienceCurve curve = new(Growth, Curve.CharacterId, 0, Curve.BaseExperience);
-        return curve.Award(vitals.Definitions.GuardianForces[id], vitals.GuardianForces[id].Experience, GameplayLevelRules.DefaultMaximumLevel, Remainders.GetValueOrDefault(id), reward, multiplier, assigned);
+        decimal remainder = id < 16 ? Remainders.GetValueOrDefault(id) : AdditionalRemainders.GetValueOrDefault(vitals.GetGuardianDefinition(id)!.Id);
+        return curve.Award(vitals.Definitions.GuardianForces[id], vitals.GuardianForces[id].Experience, GameplayLevelRules.DefaultMaximumLevel, remainder, reward, multiplier, assigned);
     }
 }
 

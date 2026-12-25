@@ -240,11 +240,13 @@ public sealed partial class MenuController
         bool picking = ScreenId == "junction-gf";
         IReadOnlyList<MenuEntry> entries = picking ? Entries : _screens["junction-gf"].Entries(this);
         int selected = Math.Clamp(picking ? SelectedIndex : _selections.GetValueOrDefault("junction-gf"), 0, Math.Max(0, entries.Count - 1));
-        var equipped = Grid(Enumerable.Repeat(1f, 8).ToArray(), [1, 1], 1);
-        MenuGuardianForce[] junctioned = Data.GuardianForces.Where(force => Character?.GuardianForceIds.Contains(force.Id) == true).Take(16).ToArray();
+        MenuGuardianForce[] junctioned = Data.GuardianForces.Where(force => Character?.GuardianForceIds.Contains(force.Id) == true).ToArray();
+        int columns = junctioned.Length > 16 ? 3 : 2;
+        int rows = Math.Max(8, (junctioned.Length + columns - 1) / columns);
+        var equipped = Grid(Enumerable.Repeat(1f, rows).ToArray(), Enumerable.Repeat(1f, columns).ToArray(), 1);
         for (int index = 0; index < junctioned.Length; index++)
         {
-            Place(equipped, ClassicJunctionDisplay(junctioned[index].Name, 27), index % 8, index / 8);
+            Place(equipped, ClassicJunctionDisplay(junctioned[index].Name, columns == 2 ? 27 : 18), index % rows, index / rows);
         }
         AddClassicJunctionSection(page, "classic-junction-gf", equipped, 0, 141, 440, 282);
 
@@ -265,9 +267,10 @@ public sealed partial class MenuController
 
     private void BuildClassicJunctionGuardianInspection(UiAnchorPanel page)
     {
-        const int rowsPerColumn = 11;
-        MenuAbilityChoice[] learned = GuardianForce?.LearningChoices.Where(ability => ability.Learned).Take(rowsPerColumn * 2).ToArray() ?? [];
-        var grid = Grid(Enumerable.Repeat(1f, rowsPerColumn).ToArray(), [1, 1], 3);
+        MenuAbilityChoice[] learned = GuardianForce?.LearningChoices.Where(ability => ability.Learned).ToArray() ?? [];
+        int columns = learned.Length <= 22 ? 2 : 3;
+        int rowsPerColumn = Math.Max(11, (learned.Length + columns - 1) / columns);
+        var grid = Grid(Enumerable.Repeat(1f, rowsPerColumn).ToArray(), Enumerable.Repeat(1f, columns).ToArray(), 3);
         for (int index = 0; index < learned.Length; index++)
         {
             MenuAbilityChoice ability = learned[index];

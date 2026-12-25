@@ -51,6 +51,19 @@ internal sealed partial class RecreateGame
             },
             action => keyboard.BindingPrompt(action), ReviewGuardianDraft, ApplyGuardianDraft, SaveGuardianDraft);
         gameMenus!.GuardianEditorEditionSupported = resourceHost.NativeGameplayModsSupported;
+        gameMenus.ConnectGuardianRoster(new GuardianRosterServices(resourceHost.Mods.PrimaryModsDirectory, () => resourceHost.Mods.InstalledPackages, () =>
+        {
+            resourceHost.Mods.Refresh();
+            resourceHost.Pump(true);
+        }, id =>
+        {
+            EnsureLiveMenuCatalog();
+            return liveMenuCatalog!.CharacterName(id) ?? GameNames.DefaultName(GameNames.CharacterSubject(id));
+        }, id =>
+        {
+            EnsureLiveMenuCatalog();
+            return liveMenuCatalog!.CardName(id) ?? id.ToString();
+        }, effect => GuardianRosterServices.AttackName(effect, PresentationBattleResources.NativeActions, session.State.PocketStation)));
         gameMenus.ConnectGuardianPackageOwnership(ReviewGuardianPackageOwnership, ReviewRemoveMissingGuardianLayer);
         gameMenus.ConnectGuardianRecovery(ReviewRecoveredGuardianLayers);
         gameMenus.ConnectGuardianModReview(() => guardianPendingModReview?.FormatConsequences(LocalizeGuardianEditorText).ToArray(), AcceptGuardianModReview);
@@ -316,7 +329,11 @@ internal sealed partial class RecreateGame
         }
         try
         {
-            GuardianForceAbilityPreparedApply prepared = session.PrepareGuardianForceAbilities(preview, guardianSourceRevision, catalog.Generation);
+            if (!GuardianForceRules.TryPrepare(catalog, out GuardianForceRules rules, out IReadOnlyList<ModDiagnostic> ruleErrors))
+            {
+                return new(false, Diagnostics: ruleErrors);
+            }
+            GuardianForceAbilityPreparedApply prepared = session.PrepareGuardianForceAbilities(preview, guardianSourceRevision, catalog.Generation, rules.Roster);
             return new(true, Diagnostics: GuardianForceAbilityProfileCoordinator.MissingLayerDiagnostics(catalog, context.Current?.GuardianForceProfile).AddRange(composed.Outcomes.Where(outcome => outcome.Status is not ("Applied" or "AlreadySatisfied")).Select(outcome => new ModDiagnostic("Memoria.GuardianForceConflict", outcome.Message, outcome.PackageId, GuardianForceAbilityMods.PayloadPath))), Commit: () =>
             {
                 session.CommitPreparedGuardianForceAbilities(prepared);
@@ -357,6 +374,7 @@ internal sealed partial class RecreateGame
         {
             return;
         }
+        session.SynchronizeGuardianRoster(resourceHost.GuardianRules.Roster);
         GuardianForceAbilityProfile? profile = session.State.CharacterVitals.GuardianForceProfile;
         if (ReferenceEquals(profile, synchronizedGuardianProfile) && ReferenceEquals(resourceHost.GuardianForceMods, synchronizedGuardianMods))
         {
