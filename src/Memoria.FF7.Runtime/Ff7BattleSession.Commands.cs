@@ -712,7 +712,9 @@ public sealed partial class Ff7BattleSession
         {
             BeginSourceModel(active);
             BeginSoundAction();
-            cameraTargetRows = [];
+            presentationRows = [];
+            // Selection effects must still be able to point at a target knocked out by this action.
+            Ff7BattleAiMasks initialMasks = Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType);
             BeginDamagePopupCapture(command);
             if (command.CommandId == (byte)Ff7BattleCommand.Summon)
             {
@@ -737,11 +739,11 @@ public sealed partial class Ff7BattleSession
             if (animations is not null && (command.CommandId is (byte)Ff7BattleCommand.DoubleCut or (byte)Ff7BattleCommand.FourCut || IsTifaStrike(command)) && capturedDamageContacts is { Count: > 1 } strikes)
             {
                 active = active with { RemainingStrikes = [.. strikes.Skip(1)] };
-                cameraTargetRows = [strikes[0].Target];
+                presentationRows = [new(strikes[0].Target, !strikes[0].Damage.Missed)];
                 strikes.RemoveRange(1, strikes.Count - 1);
             }
-            command = command with { TargetMask = BeginCameraAction(command) };
-            active = active with { Command = command };
+            active = BeginActionPresentation(active, command, (ushort)(initialMasks.Targetable & ~initialMasks.KnockedOut));
+            command = active.Command;
             Ff7BattleHit? hit = active.RemainingStrikes is not null ? capturedDamageContacts![0] : state.LastHit is { } current && current.Tick == Tick ? current : null;
             active = active with { Applied = true, PendingDisplayHit = hit, PendingDamagePopups = FinishDamagePopupCapture(), ResourceProjectilePending = hit is not null && command.CommandId is (byte)Ff7BattleCommand.Coin or (byte)Ff7BattleCommand.Throw };
         }
@@ -902,14 +904,14 @@ public sealed partial class Ff7BattleSession
                 {
                     active = active with { Motion = null };
                 }
-                else if (instruction.Opcode == 0xEC && command.TargetMask != 0)
+                else if (instruction.Opcode == 0xEC && command.CanStartEffect)
                 {
                     state = state with { Action = active };
                     Ff7BattleActionState beforeEffect = active;
                     active = StartEffect(active);
                     EffectEntrySound(beforeEffect, active);
                 }
-                else if (instruction.Opcode == 0xD6 && command.TargetMask != 0)
+                else if (instruction.Opcode == 0xD6 && command.CanStartEffect)
                 {
                     active = active with { DelayedEffectFrames = instruction.Operands.Span[0] };
                 }
@@ -933,7 +935,7 @@ public sealed partial class Ff7BattleSession
                 {
                     active = StartResourceProjectile(active);
                 }
-                else if (instruction.Opcode == 0xEB && command is { CommandId: (byte)Ff7BattleCommand.Item, TargetMask: not 0 })
+                else if (instruction.Opcode == 0xEB && command.CommandId == (byte)Ff7BattleCommand.Item && command.CanStartEffect)
                 {
                     Ff7BattleActionState beforeEffect = active;
                     active = StartItemEffect(active);
@@ -1315,6 +1317,8 @@ public sealed partial class Ff7BattleSession
         Replace(source with { Defending = (command.IsAutomaticAction || command.HostAutoPotionInventorySlot.HasValue) && source.Defending, LimitGauge = limitGauge, AllUses = allUses, QuadraMagicUses = SpendQuadraMagicUse(command, source), Actor = source.Actor with { MagicPoints = sourceVitals.Mp } });
         if (additional == 5)
         {
+            // A paid escape attempt has an effect even though it produces no damage or camera rows.
+            resolved = command with { TargetlessEffect = true };
             bool escapeAllowed = Ff7NativeBattleEscape.IsAllowed(Formation, (state.RequestFlags & 8) != 0);
             state = state with { EscapeSpellPending = escapeAllowed, EscapeBlocked = !escapeAllowed };
             if (!escapeAllowed && systemMessages is not null)
@@ -1361,10 +1365,10 @@ public sealed partial class Ff7BattleSession
         }
         if (additional is 0x18 or 0x1A)
         {
-            List<int>? primaryRows = cameraTargetRows;
-            cameraTargetRows = null;
+            List<PresentationRow>? primaryRows = presentationRows;
+            presentationRows = null;
             ResolveSecondaryAttack(command, additional, record!.AdditionalEffectModifier);
-            cameraTargetRows = primaryRows;
+            presentationRows = primaryRows;
         }
         QueueAddedCut(command, action.LinkedMateriaEffects);
     }
@@ -1432,7 +1436,7 @@ public sealed partial class Ff7BattleSession
         {
             Replace(source with { Actor = source.Actor with { HitPoints = result.Source.Hp, MagicPoints = result.Source.Mp, Statuses = result.Source.Statuses } });
         }
-        cameraTargetRows?.Add(targetSlot);
+        presentationRows?.Add(new(targetSlot, !result.Damage.Missed));
         CaptureImpactPresentation(command, targetSlot, source, result, action, record);
         if (requestPlayerTheft && result.PlayerTheftAdmitted)
         {

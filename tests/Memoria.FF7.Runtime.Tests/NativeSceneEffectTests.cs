@@ -18,7 +18,7 @@ internal static class NativeSceneEffectTests
         {
             SceneFormation formation = scenes.FindFormation(formationId)!;
             Ff7BattleCameraScriptResources cameras = Ff7BattleCameraResources.LoadScripts(installation, Ff7NativeAtb.ResolveLayout(formation.Layout, formation.BattleFlags, false));
-            Ff7BattleSession Open(Ff7BattleSnapshot? snapshot) => new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: snapshot, animations: animations, cameraScripts: cameras);
+            Ff7BattleSession Open(Ff7BattleSnapshot? snapshot) => new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: snapshot, animations: animations, cameraScripts: cameras, installation: installation);
             CheckSceneAttack(attackId, Open, selector, sound, impactAge, getAge, released ?? [], checkResult, maxTicks, sourcePan, sourceContactSound, sourceSlot, observe);
         }
     }

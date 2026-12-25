@@ -8,6 +8,8 @@ public sealed record Ff7BattleActorModelResources(Ff7BattleActorDeathResources D
     public Ff7BattleSummonModelResources? SummonModels { get; init; }
     public Ff7BattleSummonSounds? SummonSounds { get; init; }
     public Ff7BattleLimitAnimationResources? LimitAnimations { get; init; }
+    public Lazy<Ff7BattleQuakeEmissionTables>? QuakeEmissions { get; init; }
+    public Lazy<Ff7BattleIce3Tables>? Ice3Tables { get; init; }
 }
 
 public sealed partial class Ff7PcExecutableData
@@ -26,7 +28,9 @@ public sealed partial class Ff7PcExecutableData
         {
             SummonModels = LoadSummonModels(installation),
             SummonSounds = ReadSummonSounds(image),
-            LimitAnimations = LoadBattleLimitAnimations(installation)
+            LimitAnimations = LoadBattleLimitAnimations(installation),
+            QuakeEmissions = new(() => LoadBattleQuakeEmissions(installation)),
+            Ice3Tables = new(() => LoadBattleIce3Tables(installation))
         };
     }
 }

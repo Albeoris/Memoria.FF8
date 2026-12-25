@@ -12,6 +12,39 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class Ff7BattleShadowTests
 {
+    [Theory]
+    [InlineData(300, false)]
+    [InlineData(311, true)]
+    public void FirstArenaPartUsesOriginalGroundDepthAndRestoresIt(int formationId, bool enabled)
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(root), "Select original FFVII resources.");
+        Ff7Installation installation = Ff7Installation.Discover(root!);
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
+        SceneFormation formation = SceneArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path).FindFormation(formationId)!;
+        Ff7BattleShadowResources shadow = Ff7BattleShadowResources.Load(installation, formation.LocationId);
+        Assert.Equal(enabled, shadow.GroundDepthEnabled);
+        Ff7BattleRenderer renderer = new(archive, formation.LocationId, shadow: shadow);
+        SceneCameraPlacement camera = SceneBattleData.Read(formation).Cameras[0];
+        Capture stage = new();
+        renderer.RenderArena(stage, 640, 480, camera);
+        Capture frame = new();
+        renderer.Render(frame, 640, 480, new(camera, []));
+        Assert.NotEmpty(stage.Draws);
+        Assert.Equal(stage.Draws, frame.Draws);
+        TriangleDepthComparison expected = enabled ? TriangleDepthComparison.GreaterEqual : TriangleDepthComparison.Always;
+        Assert.Equal(expected, stage.Draws[0].Material.DepthComparison);
+        Assert.Equal(enabled, stage.Draws[0].Material.DepthWrite);
+        Assert.Contains(stage.Draws, draw => draw.Material.DepthComparison == TriangleDepthComparison.GreaterEqual && draw.Material.DepthWrite);
+        Ff7BattleArenaGeometry geometry = renderer.CaptureArenaGeometry();
+        TriangleMaterial first = Assert.IsType<NativeBattleForeignRenderMaterial>(geometry.Faces[0].Surface.Material).Material;
+        TriangleMaterial next = Assert.IsType<NativeBattleForeignRenderMaterial>(geometry.Faces.First(face => face.Id.Part > 0).Surface.Material).Material;
+        Assert.Equal(expected, first.DepthComparison);
+        Assert.Equal(enabled, first.DepthWrite);
+        Assert.Equal(TriangleDepthComparison.GreaterEqual, next.DepthComparison);
+        Assert.True(next.DepthWrite);
+    }
+
     [Fact]
     public void OriginalHostShadowUsesItsResourceHeaderGroundAndSharedDepthBeforeBodies()
     {

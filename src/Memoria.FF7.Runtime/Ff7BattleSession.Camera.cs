@@ -22,7 +22,8 @@ public sealed partial class Ff7BattleSession
 {
     private readonly Ff7BattleCameraScriptResources? cameraScripts;
     private bool cameraAdvanced;
-    private List<int>? cameraTargetRows;
+    private readonly record struct PresentationRow(int Target, bool Hit);
+    private List<PresentationRow>? presentationRows;
 
     public SceneCameraPlacement CameraOutput => state.Camera?.Output.ToPlacement() ?? Data.Cameras[0];
     public SceneCameraPlacement RenderCameraOutput => state.Action?.Summon?.CameraView?.ToPlacement() ?? state.Camera?.RenderOutput.ToPlacement() ?? Data.Cameras[0];
@@ -85,10 +86,15 @@ public sealed partial class Ff7BattleSession
         deferredActorSubmissions.Clear();
         actorDeferAfterSubmission.Clear();
         fixedActorMotionAdvanced.Clear();
-        state = state with { RenderStageFade = state.StageFade ?? new() };
-        if (state.Camera is { } camera)
+        Ff7BattleStageFadeState fade = state.StageFade ?? new();
+        Ff7BattleCameraPresentation? camera = state.Camera;
+        if (camera is not null && camera.RenderOutput != camera.Output)
         {
-            state = state with { Camera = camera with { RenderOutput = camera.Output } };
+            camera = camera with { RenderOutput = camera.Output };
+        }
+        if (!ReferenceEquals(camera, state.Camera) || state.RenderStageFade != fade)
+        {
+            state = state with { Camera = camera, RenderStageFade = fade };
         }
     }
 
@@ -228,25 +234,37 @@ public sealed partial class Ff7BattleSession
         }
     }
 
-    private ushort BeginCameraAction(Ff7BattleQueuedCommand command)
+    private Ff7BattleActionState BeginActionPresentation(Ff7BattleActionState action, Ff7BattleQueuedCommand command, ushort livingTargets)
     {
-        int[] rows = cameraTargetRows?.ToArray() ?? [];
-        cameraTargetRows = null;
-        state = state with { ModelPrimaryTarget = Ff7NativeBattleCamera.InitialTarget(rows) ?? state.ModelPrimaryTarget };
+        // The camera addresses ordered rows, including repeated hits and misses.
+        // Effects also use the row count and a separate mask of successful hits.
+        List<PresentationRow> contacts = presentationRows ?? throw new InvalidOperationException("FFVII action presentation requires the resolved contacts.");
+        presentationRows = null;
+        int[] rows = contacts.Count == 0 ? [] : new int[contacts.Count];
         ushort mask = 0;
-        foreach (int row in rows)
+        ushort hits = 0;
+        for (int index = 0; index < rows.Length; index++)
         {
-            mask |= (ushort)(1 << row);
+            PresentationRow row = contacts[index];
+            rows[index] = row.Target;
+            ushort bit = (ushort)(1 << row.Target);
+            mask |= bit;
+            if (row.Hit)
+            {
+                hits |= bit;
+            }
         }
+        action = action with { Command = command with { TargetMask = mask }, EffectRowCount = rows.Length, EffectHitMask = hits, LivingTargetsAtStart = livingTargets };
+        state = state with { ModelPrimaryTarget = Ff7NativeBattleCamera.InitialTarget(rows) ?? state.ModelPrimaryTarget };
         if (state.Camera is not { } camera)
         {
-            return mask;
+            return action;
         }
         Ff7BattleActionCameras pair = CameraSelection(command, rows.Length > 1);
         short selected = unchecked((short)(rows.Length > 1 ? pair.MultipleTargets : pair.SingleTarget));
         Ff7BattleCameraScriptState scripts = Ff7NativeBattleCameraScripts.Start(camera.Scripts, selected) with { TargetRows = rows };
         state = state with { Camera = camera with { Scripts = scripts, Attacker = command.ActorSlot, Target = Ff7NativeBattleCamera.InitialTarget(rows) ?? camera.Target, TargetMask = mask } };
-        return mask;
+        return action;
     }
 
     private Ff7BattleActionCameras CameraSelection(Ff7BattleQueuedCommand command, bool multiple)

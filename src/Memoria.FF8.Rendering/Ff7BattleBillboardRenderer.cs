@@ -7,7 +7,7 @@ namespace Memoria.FF8.Rendering;
 
 internal sealed class Ff7BattleBillboardRenderer
 {
-    private readonly IReadOnlyList<Quad>[] frames;
+    private readonly Quad[][] frames;
     private readonly PcTexture[] pages;
     private readonly Dictionary<(int Page, int Palette), PixelImage> images = [];
     private readonly bool useColorKey;
@@ -16,7 +16,7 @@ internal sealed class Ff7BattleBillboardRenderer
     {
         this.pages = pages;
         this.useColorKey = useColorKey;
-        frames = new IReadOnlyList<Quad>[billboard.Count];
+        frames = new Quad[billboard.Count][];
         for (int frame = 0; frame < frames.Length; frame++)
         {
             Quad[] quads = new Quad[billboard[frame].Count];

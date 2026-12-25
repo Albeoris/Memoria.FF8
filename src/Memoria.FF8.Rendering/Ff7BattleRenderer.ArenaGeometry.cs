@@ -14,14 +14,29 @@ public sealed record Ff7BattleArenaGeometry(ImmutableArray<Ff7BattleArenaFace> F
 public sealed partial class Ff7BattleRenderer
 {
     private static readonly ConditionalWeakTable<Ff7BattleArenaResources, Ff7BattleArenaGeometry> ArenaGeometry = new();
+    private static readonly ConditionalWeakTable<Ff7BattleArenaResources, Ff7BattleArenaGeometry> ArenaGeometryWithoutGroundDepth = new();
 
     /// <summary>Original stage primitives in host world coordinates, with stable source identities and resolved materials.</summary>
-    public Ff7BattleArenaGeometry CaptureArenaGeometry() => ArenaGeometry.GetValue(arena, _ => BuildArenaGeometry());
+    public Ff7BattleArenaGeometry CaptureArenaGeometry() => (groundDepthEnabled ? ArenaGeometry : ArenaGeometryWithoutGroundDepth).GetValue(arena, _ => BuildArenaGeometry());
+
+    private Ff7ModelMaterialState BeginArenaMaterial()
+    {
+        return new() { Cull = true, DepthTest = groundDepthEnabled, DepthWrite = groundDepthEnabled };
+    }
+
+    private void EndArenaPart(Ff7ModelMaterialState material, int index)
+    {
+        if (index == 0 && !groundDepthEnabled)
+        {
+            material.DepthTest = true;
+            material.DepthWrite = true;
+        }
+    }
 
     private Ff7BattleArenaGeometry BuildArenaGeometry()
     {
         ImmutableArray<Ff7BattleArenaFace>.Builder faces = ImmutableArray.CreateBuilder<Ff7BattleArenaFace>();
-        Ff7ModelMaterialState material = new() { Cull = true };
+        Ff7ModelMaterialState material = BeginArenaMaterial();
         for (int partIndex = 0; partIndex < arena.Geometry.Count; partIndex++)
         {
             PcPolygonModel model = arena.Geometry[partIndex].Polygon;
@@ -56,8 +71,22 @@ public sealed partial class Ff7BattleRenderer
                     return new((argb >> 16 & 255) / 255f, (argb >> 8 & 255) / 255f, (argb & 255) / 255f, (argb >> 24) / 255f * state.VertexAlpha / 255f);
                 }
             }
+            EndArenaPart(material, partIndex);
         }
         return new(faces.ToImmutable());
+    }
+
+    private void DrawArena(ITriangleRenderer renderer, CameraView view, ModelColorBlend? stageTint = null, CrossoverNativeStageColor? guestStageColor = null, IReadOnlySet<NativeBattleArenaPrimitiveId>? suppressed = null)
+    {
+        Ff7ModelMaterialState material = BeginArenaMaterial();
+        int[] offsets = PrepareArenaCameraPositions(view);
+        for (int partIndex = 0; partIndex < arena.Geometry.Count; partIndex++)
+        {
+            PcPolygonModel model = arena.Geometry[partIndex].Polygon;
+            ReadOnlyMemory<Vector3> positions = arenaCameraPositions.AsMemory(offsets[partIndex], model.Vertices.Count);
+            DrawModel(renderer, model, arenaTextures, Matrix4x4.Identity, view, material, colorBlend: stageTint, guestStageColor: guestStageColor, arenaPart: partIndex, suppressedArenaPrimitives: suppressed, cameraPositions: positions);
+            EndArenaPart(material, partIndex);
+        }
     }
 
     /// <summary>Submits only the original arena into an independently selected render target and camera.</summary>
@@ -70,11 +99,7 @@ public sealed partial class Ff7BattleRenderer
         renderer.Begin(width, height, new Vector4(0, 0, 0, 1), 0);
         try
         {
-            Ff7ModelMaterialState material = new() { Cull = true };
-            foreach (Ff7BattleArenaPart part in arena.Geometry)
-            {
-                DrawModel(renderer, part.Polygon, arenaTextures, Matrix4x4.Identity, view, material);
-            }
+            DrawArena(renderer, view);
         }
         finally
         {

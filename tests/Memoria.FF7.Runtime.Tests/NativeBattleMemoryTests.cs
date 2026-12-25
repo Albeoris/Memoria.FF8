@@ -24,7 +24,8 @@ internal static class NativeBattleMemoryTests
         using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
         using LgpArchive magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
         Ff7BattleAnimationResources animations = new(archive, Ff7PcExecutableData.LoadBattlePlacement(installation), magic, Ff7PcExecutableData.LoadBattleJumpDeltas(installation), Ff7PcExecutableData.LoadBattleHitmarks(installation), Ff7PcExecutableData.LoadBattleActorModelResources(installation));
-        Ff7Progress progress = original.Progress with { Party = [0, 1, 2], Inventory = [new(0x0E, 2)] };
+        ushort[] particleItems = [0x0E, 0x0C, 0x10, 0x3E, 0x27, 0x24, 0x25, 0x23, 0x2B, 0x1D, 0x18, 0x1F];
+        Ff7Progress progress = original.Progress with { Party = [0, 1, 2], Inventory = particleItems.Select(id => new Ff7InventorySlot(id, 2)).ToArray() };
         Ff7BattleSession Open(int id, Ff7BattleSnapshot? snapshot = null) => new(formations[id], progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: snapshot, animations: animations, installation: installation);
 
         WeakReference[] references = new WeakReference[16];
@@ -33,10 +34,10 @@ internal static class NativeBattleMemoryTests
         {
             references[index] = RunEncounter(Open, scenes[index % scenes.Length]);
         }
-        WeakReference[] particles = new WeakReference[4];
+        WeakReference[] particles = new WeakReference[particleItems.Length];
         for (int index = 0; index < particles.Length; index++)
         {
-            particles[index] = RunParticleEffect(Open);
+            particles[index] = RunParticleEffect(Open, particleItems[index]);
         }
         GC.Collect();
         GC.WaitForPendingFinalizers();
@@ -61,27 +62,33 @@ internal static class NativeBattleMemoryTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference RunParticleEffect(Func<int, Ff7BattleSnapshot?, Ff7BattleSession> open)
+    private static WeakReference RunParticleEffect(Func<int, Ff7BattleSnapshot?, Ff7BattleSession> open, ushort item)
     {
         Ff7BattleSnapshot snapshot = open(300, null).Capture();
         snapshot.Actors[0] = snapshot.Actors[0] with { Gauge = ushort.MaxValue, AwaitingTurn = true };
         Ff7BattleSession battle = open(300, snapshot with { Intro = null });
-        Check(battle.Submit(0, Ff7BattleCommand.Item, 0x0E, 1), "Could not dispatch the particle lifetime check.");
+        Ff7BattleCommandOption option = battle.Commands(0).Single(candidate => candidate.Command == Ff7BattleCommand.Item && candidate.Argument == item);
+        ushort targets = (ushort)(option.ValidTargets & (option.DefaultsToEnemies ? 0x3F0 : 7));
+        if (option.SelectSingle)
+        {
+            targets = (ushort)(targets & -targets);
+        }
+        Check(battle.Submit(0, Ff7BattleCommand.Item, item, targets), $"Could not dispatch the particle lifetime check for {item:X2}.");
         WeakReference? packet = null;
         for (int tick = 0; tick < 600; tick++)
         {
             battle.Advance(waitForCommand: true);
             battle.DrainSoundRequests();
-            if (packet is null && battle.PrimaryEffects?.Draws.OfType<Ff7BattlePrimaryTranquilizerDraw>().FirstOrDefault() is { } drop)
+            if (packet is null && battle.Action is { PrimaryEffectStarted: true } && battle.PrimaryEffects is { Draws.Count: > 0 } primary)
             {
-                packet = new(drop);
+                packet = new(primary.Draws[0]);
             }
             if (packet is not null && battle.Action is null && battle.PrimaryEffects?.HasCallbacks != true)
             {
                 return packet;
             }
         }
-        throw new InvalidOperationException("The monitored effect did not emit and retire its particle callbacks.");
+        throw new InvalidOperationException($"Item {item:X2} did not emit and retire its particle callbacks.");
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -124,6 +131,14 @@ internal static class NativeBattleMemoryTests
             SearchScopeCounter = 45
         };
         Ff7BattlePrimaryState idle = Ff7BattlePrimaryEffects.Advance(previous);
+        Ff7BattleStageFadeState stage = previous.StageFade;
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int pass = 0; pass < 4096; pass++)
+        {
+            Check(ReferenceEquals(stage, idle.ResolveStageFade(stage)), "Unchanged stage fade lost its owner.");
+        }
+        long stageBytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        Check(stageBytes == 0, $"Repeated stage fade reads allocated {stageBytes} bytes.");
         Check(idle.Tick == 16 && idle.StageRed == 7 && idle.SearchScopeCounter == 45 && ReferenceEquals(previous.Slots, idle.Slots), "An idle pass must advance the clock and preserve persistent state without copying the empty callback array.");
         Check(idle.Hitmarks.Count == 0 && idle.TargetReactions.Count == 0 && idle.SoundIds.Count == 0 && idle.SoundReleases.Count == 0 && idle.CameraFocusYDelta == 0 && idle.ImpactTargets == 0, "A finished callback must not repeat visual or audio receipts on the next empty pass.");
     }

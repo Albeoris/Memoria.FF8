@@ -104,6 +104,12 @@ public sealed record Ff7BattleActionState(Ff7BattleQueuedCommand Command, long S
     public bool BeamGunStarted { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool PrimaryEffectStarted { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int EffectRowCount { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ushort EffectHitMask { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ushort LivingTargetsAtStart { get; init; }
     public bool BigBomberStarted { get; init; }
     public bool LaserCannonStarted { get; init; }
     public bool CrossSlashStarted { get; init; }

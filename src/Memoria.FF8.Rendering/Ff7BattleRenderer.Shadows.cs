@@ -45,7 +45,11 @@ public sealed partial class Ff7BattleRenderer
         {
             return;
         }
-        Ff7BattleShadowResources resource = shadow!;
+        DrawGroundShadow(renderer, shadow!, shape, actor.ModelModifiers?.Alpha ?? 255, view);
+    }
+
+    private static void DrawGroundShadow(ITriangleRenderer renderer, Ff7BattleShadowResources resource, Matrix4x4 shape, int alpha, CameraView view)
+    {
         int count = resource.Vertices.Length;
         if (count == 0)
         {
@@ -60,7 +64,7 @@ public sealed partial class Ff7BattleRenderer
                 vertices[index] = view.Transform(Vector3.Transform(resource.Vertices[index], shape));
             }
             // The PC shadow callback replaces the material color with black and alpha 0x60.
-            Vector4 color = new(0, 0, 0, (96 * (actor.ModelModifiers?.Alpha ?? 255) / 255) / 255f);
+            Vector4 color = new(0, 0, 0, (96 * alpha / 255) / 255f);
             foreach (Ff7BattleShadowFace face in resource.Faces)
             {
                 BattleFloorShadowSubmission.DrawCameraSpace(renderer, vertices[face.A], vertices[face.B], vertices[face.C], color, color, color, view.Width, view.Height, view.Focal, TriangleBlend.Alpha);

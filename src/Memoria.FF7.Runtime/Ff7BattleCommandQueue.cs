@@ -28,6 +28,10 @@ public sealed record Ff7BattleQueuedCommand(byte Priority, int ActorSlot, byte C
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool MagicSelectionConfirmed { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TargetlessEffect { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool CanStartEffect => TargetMask != 0 || TargetlessEffect;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool GuestPresentationConfirmed { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool GuestAttack { get; init; }

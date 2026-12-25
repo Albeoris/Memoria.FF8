@@ -59,6 +59,7 @@ public sealed partial class Ff7BattleRenderer
 
     private readonly LgpArchive archive;
     private readonly Ff7BattleArenaResources arena;
+    private readonly bool groundDepthEnabled;
     private readonly LgpArchive? magicArchive;
     private readonly PcTexture? cureTexture;
     private readonly PcTexture? grenadeTexture;
@@ -108,6 +109,7 @@ public sealed partial class Ff7BattleRenderer
         this.grenadeTexture = grenadeTexture;
         this.shadow = shadow;
         this.arena = arena;
+        groundDepthEnabled = shadow?.GroundDepthEnabled ?? (effectInstallation is null || arena.LocationId < 0 || Ff7PcExecutableData.LoadBattleGroundDepthEnabled(effectInstallation, arena.LocationId));
         this.resourceCache = resourceCache;
         arenaTextures = arena.Textures.Select(entry => entry.Texture).ToArray();
     }
@@ -247,16 +249,9 @@ public sealed partial class Ff7BattleRenderer
         renderer.Begin(width, height, new Vector4(0, 0, 0, 1), 0);
         try
         {
-            Ff7ModelMaterialState material = new() { Cull = true };
             if (!guestEffects.Any(effect => effect.HideArena))
             {
-                int[] offsets = PrepareArenaCameraPositions(view);
-                for (int partIndex = 0; partIndex < arena.Geometry.Count; partIndex++)
-                {
-                    PcPolygonModel model = arena.Geometry[partIndex].Polygon;
-                    ReadOnlyMemory<Vector3> positions = arenaCameraPositions.AsMemory(offsets[partIndex], model.Vertices.Count);
-                    DrawModel(world, model, arenaTextures, Matrix4x4.Identity, view, material, colorBlend: stageTint, guestStageColor: guestStageColor, arenaPart: partIndex, suppressedArenaPrimitives: frame.SuppressArenaPrimitives.Count == 0 ? null : frame.SuppressArenaPrimitives, cameraPositions: positions);
-                }
+                DrawArena(world, view, stageTint, guestStageColor, frame.SuppressArenaPrimitives.Count == 0 ? null : frame.SuppressArenaPrimitives);
             }
             foreach (Ff7BattleActorVisual actor in frame.Actors)
             {
@@ -830,7 +825,7 @@ public sealed partial class Ff7BattleRenderer
 
     private readonly record struct ModelColorBlend(byte Red, byte Green, byte Blue, byte OriginalWeight);
 
-    private readonly record struct CameraView(Vector3 Position, Vector3 Right, Vector3 Up, Vector3 Forward, int Width, int Height, float Focal, Vector2 ProjectionShift)
+    private readonly record struct CameraView(Vector3 Position, Vector3 Right, Vector3 Up, Vector3 Forward, int Width, int Height, float Focal, Vector2 ProjectionShift, int NativeFocal)
     {
         public static CameraView Create(SceneCameraPlacement camera, int width, int height)
         {
@@ -842,9 +837,9 @@ public sealed partial class Ff7BattleRenderer
                 Vector2 scale = new(projection.Width / 320f, projection.Height / (float)CrossoverNativeSpriteRenderer.NativeDrawHeight);
                 Vector2 centerOffset = new(projection.X + projection.Width / 2f - width / 2f, projection.Y + projection.Height / 2f - height / 2f);
                 float focal = nativeFocal * scale.X;
-                return new(basis.Position, basis.Right, basis.Up * (scale.Y / scale.X), basis.Forward, width, height, focal, (camera.ScreenOffset * scale + centerOffset) / focal);
+                return new(basis.Position, basis.Right, basis.Up * (scale.Y / scale.X), basis.Forward, width, height, focal, (camera.ScreenOffset * scale + centerOffset) / focal, nativeFocal);
             }
-            return new(basis.Position, basis.Right, basis.Up, basis.Forward, width, height, nativeFocal * height / 240f, camera.ScreenOffset / nativeFocal);
+            return new(basis.Position, basis.Right, basis.Up, basis.Forward, width, height, nativeFocal * height / 240f, camera.ScreenOffset / nativeFocal, nativeFocal);
         }
 
         public Vector3 Transform(Vector3 world)

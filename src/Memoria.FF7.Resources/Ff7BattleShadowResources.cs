@@ -10,10 +10,12 @@ public sealed record Ff7BattleShadowFace(int A, int B, int C);
 public sealed record Ff7BattleShadowResources(ImmutableArray<Vector3> Vertices, ImmutableArray<Ff7BattleShadowFace> Faces)
 {
     public float GroundHeight { get; init; } = -4;
+    public bool? GroundDepthEnabled { get; init; }
 
     public static Ff7BattleShadowResources Load(Ff7Installation installation, int locationId)
     {
-        return Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleShadow).Path)) with { GroundHeight = Ff7PcExecutableData.LoadBattleShadowGroundHeight(installation, locationId) };
+        bool depth = Ff7PcExecutableData.LoadBattleGroundDepthEnabled(installation, locationId);
+        return Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleShadow).Path)) with { GroundDepthEnabled = depth, GroundHeight = depth ? -10 : -4 };
     }
 
     public static Ff7BattleShadowResources Read(ReadOnlySpan<byte> data)

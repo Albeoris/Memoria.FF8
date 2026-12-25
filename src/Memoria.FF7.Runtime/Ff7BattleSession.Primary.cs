@@ -24,8 +24,20 @@ public sealed partial class Ff7BattleSession
 
     private Ff7BattlePrimaryContext PrimaryContext()
     {
-        return primaryContext ??= new(SecondaryActorPoint, slot => new(0, (short)VisualPlacement(slot).Yaw, 0), CollisionRadius, random.NextCrt, slot => animations!.BoneCount(ActorModel(slot)), JointPoint, (slot, selector) => animations!.JointSelector(ActorModel(slot), selector), PrimaryWeaponPoint, LiveActorModelOutput, slot => (short)VisualPlacement(slot).Position.Z, slot => (short)HomePlacement(slot).Position.Z)
+        if (primaryContext is not null)
         {
+            return primaryContext;
+        }
+        ushort modelMask = 0;
+        foreach (Ff7BattleActorModelState model in state.ActorModels)
+        {
+            modelMask |= (ushort)(1 << model.Slot);
+        }
+        return primaryContext = new(SecondaryActorPoint, slot => new(0, (short)VisualPlacement(slot).Yaw, 0), CollisionRadius, random.NextCrt, slot => animations!.BoneCount(ActorModel(slot)), JointPoint, (slot, selector) => animations!.JointSelector(ActorModel(slot), selector), PrimaryWeaponPoint, LiveActorModelOutput, slot => (short)VisualPlacement(slot).Position.Z, slot => (short)HomePlacement(slot).Position.Z)
+        {
+            ModelMask = modelMask,
+            QuakeEmissionTables = animations?.ActorResources?.QuakeEmissions is { } emissions ? () => emissions.Value : null,
+            Ice3Tables = animations?.ActorResources?.Ice3Tables is { } ice ? () => ice.Value : null,
             ActorDeathResources = animations?.ActorResources?.Death,
             TargetMaskCenter = TargetMaskCenter,
             BaseCollisionRadius = slot => animations!.CollisionRadius(ActorModel(slot)),
@@ -126,7 +138,7 @@ public sealed partial class Ff7BattleSession
         }
         AdvanceActorFades();
         Ff7BattlePrimaryState primary = Ff7BattlePrimaryEffects.Advance(EnsurePrimaryEffects(), PrimaryContext());
-        state = state with { PrimaryEffects = primary, StageFade = primary.StageFade, SearchScopeScaleCounter = primary.SearchScopeCounter, SilkDirection = primary.SilkLines.Direction };
+        state = state with { PrimaryEffects = primary, StageFade = primary.ResolveStageFade(state.StageFade), SearchScopeScaleCounter = primary.SearchScopeCounter, SilkDirection = primary.SilkLines.Direction };
         foreach (Ff7BattleActorModelWrite write in primary.ActorWrites)
         {
             ApplyActorModelWrite(write);

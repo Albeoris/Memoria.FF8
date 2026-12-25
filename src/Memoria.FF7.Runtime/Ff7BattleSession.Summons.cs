@@ -92,7 +92,7 @@ public sealed partial class Ff7BattleSession
         if (odin && !applied)
         {
             // The alternate replaces all presentation contacts from the unsuccessful pass.
-            cameraTargetRows?.Clear();
+            presentationRows?.Clear();
             capturedDamageContacts?.Clear();
             BeginSoundAction();
             selected = 0x61;

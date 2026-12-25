@@ -7,27 +7,32 @@ using Memoria.FF7.Runtime;
 
 internal static class NativeSharedEffectTests
 {
-    public static void CheckInstalled(ushort skill, ushort? item, ushort sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step = 0, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null)
+    public static void CheckInstalled(ushort skill, ushort? item, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step = 0, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, Action<Ff7BattleSnapshot>? prepare = null, ushort? preferredTargets = null, ushort? expectedTargets = null)
     {
-        CheckRoutes(Ff7BattleCommand.EnemySkill, skill, item is ushort id ? [id] : [], sound, impactAge, age, verify, step, finish, null, null, null);
+        CheckRoutes(Ff7BattleCommand.EnemySkill, skill, item is ushort id ? [id] : [], sound, impactAge, age, verify, step, finish, null, null, null, prepare: prepare, preferredTargets: preferredTargets, verifyPointSounds: sound is null, expectedTargets: expectedTargets);
     }
 
-    public static void CheckMagic(ushort magic, ushort? item, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step = 0, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, byte? fixedPan = null, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup = null, ushort? contactSound = null, bool perTargetSound = false, Action<Ff7BattleSnapshot>? prepare = null)
+    public static void CheckMagic(ushort magic, ushort? item, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step = 0, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, byte? fixedPan = null, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup = null, ushort? contactSound = null, bool perTargetSound = false, Action<Ff7BattleSnapshot>? prepare = null, bool verifyPointSounds = false)
     {
-        CheckMagic(magic, item is ushort id ? [id] : [], sound, impactAge, age, verify, step, finish, fixedPan, setup, contactSound, perTargetSound, prepare);
+        CheckMagic(magic, item is ushort id ? [id] : [], sound, impactAge, age, verify, step, finish, fixedPan, setup, contactSound, perTargetSound, prepare, verifyPointSounds: verifyPointSounds);
     }
 
-    public static void CheckMagic(ushort magic, ushort[] items, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step = 0, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, byte? fixedPan = null, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup = null, ushort? contactSound = null, bool perTargetSound = false, Action<Ff7BattleSnapshot>? prepare = null)
+    public static void CheckMagic(ushort magic, ushort[] items, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step = 0, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, byte? fixedPan = null, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup = null, ushort? contactSound = null, bool perTargetSound = false, Action<Ff7BattleSnapshot>? prepare = null, bool verifyPointSounds = false)
     {
-        CheckRoutes(Ff7BattleCommand.Magic, magic, items, sound, impactAge, age, verify, step, finish, fixedPan, setup, contactSound, perTargetSound, prepare);
+        CheckRoutes(Ff7BattleCommand.Magic, magic, items, sound, impactAge, age, verify, step, finish, fixedPan, setup, contactSound, perTargetSound, prepare, verifyPointSounds: verifyPointSounds);
     }
 
-    public static void CheckItem(ushort item, ushort sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, byte? fixedPan = null, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup = null, bool positioned = false, bool sourcePan = false, ushort? contactSound = null, bool restoresMp = false)
+    public static void CheckItem(ushort item, ushort sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, byte? fixedPan = null, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup = null, bool positioned = false, bool sourcePan = false, ushort? contactSound = null, bool restoresMp = false, bool requiresContact = true)
     {
-        CheckRoutes(Ff7BattleCommand.Item, item, [item], sound, impactAge, age, verify, 0, finish, fixedPan, setup, contactSound, positioned, sourcePan: sourcePan, restoresMp: restoresMp);
+        CheckRoutes(Ff7BattleCommand.Item, item, [item], sound, impactAge, age, verify, 0, finish, fixedPan, setup, contactSound, positioned, sourcePan: sourcePan, restoresMp: restoresMp, requiresContact: requiresContact);
     }
 
-    private static void CheckRoutes(Ff7BattleCommand bank, ushort skill, ushort[] items, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish, byte? fixedPan, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup, ushort? contactSound, bool perTargetSound = false, Action<Ff7BattleSnapshot>? prepare = null, bool sourcePan = false, bool restoresMp = false)
+    public static void CheckAll(ushort magic, ushort sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish = null, byte? fixedPan = null)
+    {
+        CheckRoutes(Ff7BattleCommand.Magic, magic, [], sound, impactAge, age, verify, 0, finish, fixedPan, null, null, linkedAll: true);
+    }
+
+    private static void CheckRoutes(Ff7BattleCommand bank, ushort skill, ushort[] items, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> age, Action<Ff7BattleSession, Ff7BattlePrimaryState, int> verify, int step, Action<Ff7BattleSession, Ff7BattleSnapshot, ushort>? finish, byte? fixedPan, Action<Ff7BattleSnapshot, Ff7BattleCommand, ushort, ushort>? setup, ushort? contactSound, bool perTargetSound = false, Action<Ff7BattleSnapshot>? prepare = null, bool sourcePan = false, bool restoresMp = false, bool verifyPointSounds = false, ushort? preferredTargets = null, bool requiresContact = true, bool linkedAll = false, ushort? expectedTargets = null)
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(root))
@@ -50,6 +55,11 @@ internal static class NativeSharedEffectTests
         Ff7CharacterState caster = original.Progress.Characters.Single(character => character.Id == 0);
         byte[] record = caster.NativeRecord.ToArray();
         record.AsSpan(64, 64).Fill(byte.MaxValue);
+        if (linkedAll)
+        {
+            record[28] = 3;
+            BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(68), 0x17);
+        }
         if (bank != Ff7BattleCommand.Item)
         {
             BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(64), bank == Ff7BattleCommand.Magic ? 0x49u : 0x2Cu | (1u << (8 + skill)));
@@ -73,7 +83,7 @@ internal static class NativeSharedEffectTests
 
         void Execute(Ff7BattleCommand command, ushort argument)
         {
-            string name = $"{command} {argument:X2}";
+            string name = linkedAll ? $"All + {command} {argument:X2}" : $"{command} {argument:X2}";
             Ff7BattleSnapshot initial = Open().Capture() with { Intro = null };
             Ff7BattleActorState source = initial.Actors[0];
             initial.Actors[0] = source with { AwaitingTurn = true, Gauge = ushort.MaxValue, Actor = source.Actor with { MagicPoints = 999, MaxMagicPoints = 999 } };
@@ -89,7 +99,16 @@ internal static class NativeSharedEffectTests
             Ff7BattleSession battle = Open(initial);
             Ff7BattleCommandOption option = battle.Commands(0).Single(candidate => candidate.Command == command && candidate.Argument == argument);
             ushort targets = (ushort)(option.ValidTargets & (option.DefaultsToEnemies ? 0x3F0 : 7));
-            if (option.SelectSingle)
+            if (preferredTargets is ushort selected)
+            {
+                Check(selected != 0 && (selected & targets) == selected, $"Invalid selected targets {selected:X} for {name} with mask {targets:X}.");
+                targets = selected;
+            }
+            else if (linkedAll)
+            {
+                Check(option.GroupUses == 1 && BitOperations.PopCount(targets) > 1, $"{name} requires a linked All charge and multiple valid targets.");
+            }
+            else if (option.SelectSingle)
             {
                 targets = (ushort)(targets & -targets);
             }
@@ -98,7 +117,7 @@ internal static class NativeSharedEffectTests
                 setup(initial, command, argument, targets);
                 battle = Open(initial);
             }
-            Check(battle.Submit(0, command, argument, targets), $"Could not submit {name}.");
+            Check(battle.Submit(0, command, argument, targets, group: linkedAll), $"Could not submit {name}.");
 
             int entries = 0;
             int previousTick = -1;
@@ -106,7 +125,7 @@ internal static class NativeSharedEffectTests
             int ticks = 0;
             long allocated = 0;
             long peak = 0;
-            ushort remaining = targets;
+            ushort remaining = requiresContact ? expectedTargets ?? targets : (ushort)0;
             Ff7BattleSession? restored = null;
             bool comparedNextPass = false;
             while (ticks < 2400)
@@ -154,6 +173,14 @@ internal static class NativeSharedEffectTests
                     if (current is int frame)
                     {
                         verify(battle, primary, frame);
+                        if (verifyPointSounds)
+                        {
+                            foreach (Ff7BattlePrimaryPositionedSound cue in primary.PositionedSounds)
+                            {
+                                byte pan = Ff7NativeBattleSound.ProjectPointPan(camera, cue.Point!.Position);
+                                Check(requests.Count(value => value.Sound == cue.Sound && value.Pan == pan && value.ReleaseQueueBank is null) == 1, $"{name} missed sound {cue.Sound} at age {frame}.");
+                            }
+                        }
                         if (restored is null && frame >= impactAge / 2)
                         {
                             restored = Open(JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.SerializeToUtf8Bytes(battle.Capture()))!);
@@ -183,12 +210,16 @@ internal static class NativeSharedEffectTests
             Ff7BattleSnapshot result = battle.Capture();
             Check(JsonSerializer.Serialize(result) == JsonSerializer.Serialize(restored!.Capture()), $"{name} diverged after JSON restoration.");
             int mpChange = result.Actors[0].Actor.MagicPoints - initial.Actors[0].Actor.MagicPoints;
+            if (linkedAll)
+            {
+                Check(result.Actors[0].AllUses?.GetValueOrDefault((byte)argument) == 0, $"{name} did not debit its linked All charge.");
+            }
             Check(restoresMp ? mpChange > 0 : mpChange == (command == Ff7BattleCommand.Item ? 0 : -option.Cost), $"{name} spent incorrect MP.");
             foreach (ushort inventoryItem in items)
             {
                 Check(result.Inventory.Single(slot => slot.ItemId == inventoryItem).Quantity == (command == Ff7BattleCommand.Item && argument == inventoryItem ? 1 : 2), $"{name} spent incorrect inventory.");
             }
-            finish?.Invoke(battle, initial, targets);
+            finish?.Invoke(battle, initial, expectedTargets ?? targets);
             Console.WriteLine($"{name} advanced {ticks} ticks at {allocated / ticks} B/tick, largest tick {peak} B.");
         }
     }

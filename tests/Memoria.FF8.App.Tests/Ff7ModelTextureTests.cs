@@ -90,6 +90,25 @@ public sealed class Ff7ModelTextureTests
     }
 
     [Fact]
+    public void WarmBillboardDrawsDoNotAllocate()
+    {
+        BattleBillboardQuad quad = new(0, 0, 0, 0, 0, 0, 0, 0, 2, 1);
+        Ff7BattleBillboardRenderer billboard = new([[quad, quad]], [Indexed()], _ => 0);
+        Capture capture = new();
+        billboard.Draw(capture, 0, new(0, 0, 500), 320, 240, 256);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int frame = 0; frame < 4096; frame++)
+        {
+            capture.Vertices.Clear();
+            capture.Images.Clear();
+            billboard.Draw(capture, 0, new(0, 0, 500), 320, 240, 256);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Equal(0, allocated);
+        Assert.Equal(12, capture.Vertices.Count);
+    }
+
+    [Fact]
     public void LargerBillboardImageKeepsTheOriginalTextureCoordinates()
     {
         PcTexture texture = Indexed();
@@ -130,8 +149,10 @@ public sealed class Ff7ModelTextureTests
 
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
         {
-            Images.Add(Assert.IsType<PixelImage>(material.Texture));
-            Vertices.AddRange([a, b, c]);
+            Images.Add(material.Texture ?? throw new InvalidOperationException("Billboard has no texture."));
+            Vertices.Add(a);
+            Vertices.Add(b);
+            Vertices.Add(c);
         }
 
         public void End()

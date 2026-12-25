@@ -33,12 +33,17 @@ public sealed class Ff7BattleSharedEffectTests
         using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
         using LgpArchive magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
         SceneFormation formation = SceneArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path).FindFormation(311)!;
-        Ff7BattleRenderer renderer = new(archive, formation.LocationId, magic, Ff7BattleCureResources.Load(installation), effectInstallation: installation);
+        Ff7BattleRenderer renderer = new(archive, formation.LocationId, magic, Ff7BattleCureResources.Load(installation), shadow: Ff7BattleShadowResources.Load(installation, formation.LocationId), effectInstallation: installation);
         SceneCameraPlacement camera = new(new(150, -1100, -6500), new(0, -620, 0));
         Ff7BattleRng random = new(new byte[3988], new(new byte[8]));
+        Ff7BattleQuakeEmissionTables emissions = Ff7PcExecutableData.LoadBattleQuakeEmissions(installation);
+        Ff7BattleIce3Tables ice = Ff7PcExecutableData.LoadBattleIce3Tables(installation);
         Vector3 target = new(0, -450, 0);
-        Ff7BattlePrimaryContext context = new((_, _, _) => target, _ => default, _ => 350, random.NextCrt, _ => 4, (actor, _) => actor == 0 ? new(-1000, -500, 300) : target, (_, _) => 0)
+        Ff7BattlePrimaryContext context = new((_, _, _) => target, _ => default, _ => 350, random.NextCrt, _ => 4, (actor, _) => actor == 0 ? new(-1000, -500, 300) : target, (_, _) => 0, ActorModel: _ => new())
         {
+            ModelMask = 0x11,
+            QuakeEmissionTables = () => emissions,
+            Ice3Tables = () => ice,
             TargetMaskCenter = _ => default,
             BaseCollisionRadius = _ => 350,
             ActorScale = _ => 4096,
@@ -79,6 +84,117 @@ public sealed class Ff7BattleSharedEffectTests
         Verify(Ff7BattlePrimaryEffects.ScheduleReviveMagic(new(), 0, 0x10, false), "Life model", draw => draw is Ff7BattlePrimaryReviveModelDraw);
         Verify(Ff7BattlePrimaryEffects.ScheduleReviveMagic(new(), 0, 0x10, false), "Life sprite", draw => draw is Ff7BattlePrimaryReviveParticleDraw);
         Verify(Ff7BattlePrimaryEffects.ScheduleReviveMagic(new(), 4, 7, true), "Heartless Angel", draw => draw is Ff7BattlePrimaryReviveParticleDraw);
+        Verify(Ff7BattlePrimaryEffects.ScheduleConfusion(new(), 0, 0x10), "Confu actor", draw => draw is Ff7BattlePrimaryConfusionDraw { Basis: null });
+        Verify(Ff7BattlePrimaryEffects.ScheduleConfusion(new(), 0, 0x10), "Confu spiral", draw => draw is Ff7BattlePrimaryConfusionDraw { Basis: not null });
+        Verify(Ff7BattlePrimaryEffects.ScheduleLife2(new(), 0, 0x10, false), "Life2 mesh", draw => draw is Ff7BattlePrimaryLife2MeshDraw);
+        Verify(Ff7BattlePrimaryEffects.ScheduleLife2(new(), 0, 0x10, false), "Life2 sparks", draw => draw is Ff7BattlePrimaryLife2SparkDraw);
+        Verify(Ff7BattlePrimaryEffects.ScheduleLife2(new(), 0, 0x10, true), "Angel Whisper", draw => draw is Ff7BattlePrimaryReviveModelDraw);
+        SceneCameraPlacement overhead = new(new(150, -2900, -1800), new(0, 0, 0));
+        SceneFormation groundFormation = SceneArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path).FindFormation(300)!;
+        Ff7BattleRenderer groundRenderer = new(archive, groundFormation.LocationId, magic, Ff7BattleCureResources.Load(installation), shadow: Ff7BattleShadowResources.Load(installation, groundFormation.LocationId), effectInstallation: installation);
+        foreach (ushort mask in new ushort[] { 0x10, 0x30 })
+        {
+            foreach (Ff7BattleQuakeLayer layer in Enum.GetValues<Ff7BattleQuakeLayer>())
+            {
+                bool multiple = mask == 0x30;
+                if (layer != Ff7BattleQuakeLayer.Smoke && (multiple || layer is Ff7BattleQuakeLayer.Light or Ff7BattleQuakeLayer.Ground))
+                {
+                    Verify(Ff7BattlePrimaryEffects.ScheduleQuake2(new(), mask), $"Quake2 {layer} {mask:X}", draw => draw is Ff7BattlePrimaryQuakeLayerDraw packet && packet.Layer == layer, overhead, arena: groundRenderer);
+                }
+                if (multiple || layer is not (Ff7BattleQuakeLayer.Smoke or Ff7BattleQuakeLayer.Flash))
+                {
+                    Verify(Ff7BattlePrimaryEffects.ScheduleQuake3(new(), mask), $"Quake3 {layer} {mask:X}", draw => draw is Ff7BattlePrimaryQuakeLayerDraw packet && packet.Layer == layer, overhead);
+                }
+            }
+        }
+        for (byte variety = 0; variety < 8; variety++)
+        {
+            Verify(Ff7BattlePrimaryEffects.ScheduleGreens(new(), 0, 0x10, variety), $"Greens {variety} flight", draw => draw is Ff7BattlePrimaryGreensDraw { Translucent: false });
+            Verify(Ff7BattlePrimaryEffects.ScheduleGreens(new(), 0, 0x10, variety), $"Greens {variety} landing", draw => draw is Ff7BattlePrimaryGreensDraw { Translucent: true }, overhead);
+        }
+        Verify(Ff7BattlePrimaryEffects.ScheduleEchoScreen(new(), 0x10), "Echo Screen", draw => draw is Ff7BattlePrimaryItemMistDraw { Anchor: not null });
+        Verify(Ff7BattlePrimaryEffects.ScheduleSmokeBomb(new()), "Smoke Bomb", draw => draw is Ff7BattlePrimaryItemMistDraw { Anchor: null });
+        Verify(Ff7BattlePrimaryEffects.ScheduleDeathMagic(new(), 0, 0x10, 0x10), "Death actor", draw => draw is Ff7BattlePrimaryDeathMagicDraw { Brightness: 0 });
+        Verify(Ff7BattlePrimaryEffects.ScheduleDeathMagic(new(), 0, 0x10, 0x10), "Death smoke", draw => draw is Ff7BattlePrimaryDeathMagicDraw { Brightness: > 0 });
+        foreach (bool area in new[] { false, true })
+        {
+            ushort mask = area ? (ushort)0x30 : (ushort)0x10;
+            Ff7BattlePrimaryState bolt = Ff7BattlePrimaryEffects.ScheduleBolt3(new(), mask, area, context.TargetMaskCenter);
+            foreach (int resource in area ? new[] { 1, 2, 6 } : new[] { 1, 2, 4, 5 })
+            {
+                Verify(bolt, $"Bolt3 mesh {resource} {mask:X}", draw => draw is Ff7BattlePrimaryBolt3MeshDraw packet && packet.Resource == resource);
+            }
+            foreach (int resource in area ? new[] { 0, 3, 4, 5 } : new[] { 0, 3 })
+            {
+                Verify(bolt, $"Bolt3 sprite {resource} {mask:X}", draw => draw is Ff7BattlePrimaryBolt3SpriteDraw packet && packet.Resource == resource);
+            }
+        }
+        Verify(Ff7BattlePrimaryEffects.ScheduleDeathSentence(new(), 0x10, false), "Death Sentence", draw => draw is Ff7BattlePrimaryDeathSentenceDraw { PointerSlot: -1 });
+        Verify(Ff7BattlePrimaryEffects.ScheduleDeathSentence(new(), 0x10, true, 0x11), "Roulette", draw => draw is Ff7BattlePrimaryDeathSentenceDraw { PointerSlot: >= 0 });
+        foreach (Ff7BattlePrimaryFamily family in new[] { Ff7BattlePrimaryFamily.Bio, Ff7BattlePrimaryFamily.Bio2, Ff7BattlePrimaryFamily.Bio3, Ff7BattlePrimaryFamily.Bio3Area })
+        {
+            Ff7BattlePrimaryState bio = Ff7BattlePrimaryEffects.ScheduleBio(new(), 0x10, family, context.TargetMaskCenter);
+            Verify(bio, $"{family} vapor", draw => draw is Ff7BattlePrimaryBioSpriteDraw { Bubble: false });
+            if (family != Ff7BattlePrimaryFamily.Bio3)
+            {
+                Verify(bio, $"{family} bubbles", draw => draw is Ff7BattlePrimaryBioSpriteDraw { Bubble: true });
+            }
+            if (family is Ff7BattlePrimaryFamily.Bio2 or Ff7BattlePrimaryFamily.Bio3)
+            {
+                for (int index = 0; index < 4; index++)
+                {
+                    Verify(bio, $"{family} mesh {index}", draw => draw is Ff7BattlePrimaryBioGridDraw grid && grid.Index == index);
+                }
+            }
+            if (family is Ff7BattlePrimaryFamily.Bio3 or Ff7BattlePrimaryFamily.Bio3Area)
+            {
+                Verify(bio, $"{family} model", draw => draw is Ff7BattlePrimaryBioModelDraw);
+            }
+        }
+        foreach (Ff7BattleBreakLayer layer in Enum.GetValues<Ff7BattleBreakLayer>())
+        {
+            Verify(Ff7BattlePrimaryEffects.ScheduleBreak(new(), 0x10), $"Break {layer}", draw => draw is Ff7BattlePrimaryBreakDraw packet && packet.Layer == layer, overhead);
+        }
+        foreach (bool area in new[] { false, true })
+        {
+            ushort mask = area ? (ushort)0x30 : (ushort)0x10;
+            Ff7BattlePrimaryState fire = Ff7BattlePrimaryEffects.ScheduleFire3(new(), mask, area);
+            foreach (int resource in area ? new[] { 0, 3 } : new[] { 2, 3 })
+            {
+                Verify(fire, $"Fire3 mesh {resource} {mask:X}", draw => draw is Ff7BattlePrimaryFire3MeshDraw packet && packet.Resource == resource);
+            }
+            Verify(fire, $"Fire3 light {mask:X}", draw => draw is Ff7BattlePrimaryFire3LightDraw { Particle: false });
+            Verify(fire, $"Fire3 particles {mask:X}", draw => draw is Ff7BattlePrimaryFire3LightDraw { Particle: true });
+        }
+        foreach (Ff7ChocobucklePart part in Enum.GetValues<Ff7ChocobucklePart>())
+        {
+            Verify(Ff7BattlePrimaryEffects.ScheduleChocobuckle(new(), 0, 0x10), $"Chocobuckle {part}", draw => draw is Ff7BattlePrimaryChocobuckleDraw packet && packet.Kind == part);
+        }
+        Ff7BattlePrimaryState level5 = Ff7BattlePrimaryEffects.ScheduleLevel5Death(new(), 0x10);
+        Verify(level5, "L5 Death model", draw => draw is Ff7BattlePrimaryLevel5DeathDraw { Model: true });
+        Verify(level5, "L5 Death sprite", draw => draw is Ff7BattlePrimaryLevel5DeathDraw { Model: false });
+        SceneCameraPlacement close = new(new(150, -1100, -3500), new(0, -620, 0));
+        foreach (bool third in new[] { false, true })
+        {
+            Ff7BattlePrimaryState gravity = Ff7BattlePrimaryEffects.ScheduleGreaterDemi(new(), 0, 0x10, third);
+            foreach (Ff7BattleGravityLayer layer in Enum.GetValues<Ff7BattleGravityLayer>())
+            {
+                if (third || layer != Ff7BattleGravityLayer.Streak)
+                {
+                    Verify(gravity, $"Demi{(third ? 3 : 2)} {layer}", draw => draw is Ff7BattlePrimaryGravityDraw packet && packet.Layer == layer, close);
+                }
+            }
+        }
+        foreach (ushort mask in new ushort[] { 0x10, 0x30 })
+        {
+            Ff7BattlePrimaryState ice3 = Ff7BattlePrimaryEffects.ScheduleIce3(new(), mask);
+            Verify(ice3, $"Ice3 model {mask:X}", draw => draw is Ff7BattlePrimaryIce3ModelDraw);
+            Verify(ice3, $"Ice3 shards {mask:X}", draw => draw is Ff7BattlePrimaryIce3ShardsDraw);
+            if (mask == 0x30)
+            {
+                Verify(ice3, $"Ice3 cloud {mask:X}", draw => draw is Ff7BattlePrimaryIce3CloudDraw);
+            }
+        }
         VerifyReviveFade();
         Verify(Ff7BattlePrimaryEffects.ScheduleTranquilizer(new(), 0x10), "Tranquilizer", draw => draw is Ff7BattlePrimaryTranquilizerDraw);
         Verify(Ff7BattlePrimaryEffects.ScheduleCure(new(), 0x10, Ff7BattleCureKind.Howling), "Howling", draw => draw is Ff7BattlePrimaryCureDraw);
@@ -153,13 +269,14 @@ public sealed class Ff7BattleSharedEffectTests
             Assert.True(baseline.SequenceEqual(GpuTestDevice.Read(gpu.Target)));
         }
 
-        void Verify(Ff7BattlePrimaryState state, string layer, Func<Ff7BattlePrimaryDraw, bool> matches, SceneCameraPlacement? viewpoint = null, bool transparent = false)
+        void Verify(Ff7BattlePrimaryState state, string layer, Func<Ff7BattlePrimaryDraw, bool> matches, SceneCameraPlacement? viewpoint = null, bool transparent = false, Ff7BattleRenderer? arena = null)
         {
+            Ff7BattleRenderer active = arena ?? renderer;
             SceneCameraPlacement eye = viewpoint ?? camera;
             var background = baseline;
-            if (viewpoint is not null)
+            if (viewpoint is not null || arena is not null)
             {
-                renderer.Render(gpu, 320, 240, new(eye, []));
+                active.Render(gpu, 320, 240, new(eye, []));
                 background = GpuTestDevice.Read(gpu.Target);
             }
             bool observed = false;
@@ -171,7 +288,7 @@ public sealed class Ff7BattleSharedEffectTests
                     continue;
                 }
                 Ff7BattlePrimaryState isolated = new() { Draws = state.Draws.Where(matches).ToArray() };
-                renderer.Render(gpu, 320, 240, new(eye, []) { PrimaryEffects = isolated });
+                active.Render(gpu, 320, 240, new(eye, []) { PrimaryEffects = isolated });
                 int changed = background.Zip(GpuTestDevice.Read(gpu.Target)).Count(pair => pair.First.PackedValue != pair.Second.PackedValue);
                 if (transparent)
                 {
@@ -186,7 +303,7 @@ public sealed class Ff7BattleSharedEffectTests
             Assert.False(state.HasCallbacks);
             state = Ff7BattlePrimaryEffects.Advance(state, context);
             Assert.Empty(state.Draws);
-            renderer.Render(gpu, 320, 240, new(eye, []) { PrimaryEffects = state });
+            active.Render(gpu, 320, 240, new(eye, []) { PrimaryEffects = state });
             Assert.True(background.SequenceEqual(GpuTestDevice.Read(gpu.Target)), $"{layer} left pixels after callback retirement.");
         }
     }

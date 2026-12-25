@@ -2,22 +2,32 @@ using System.Numerics;
 
 namespace Memoria.FF7.Formats;
 
-public sealed record Ff7BattlePrimaryReviveInitializer(int Source, ushort Targets, bool Heartless) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryReviveInitializer(int Source, ushort Targets, bool Heartless, bool Life2 = false) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryReviveController(ushort Targets, Ff7BattleBraverPoint Origin, short Yaw) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryReviveEmitter(Ff7BattleBraverPoint Position, int Radius, bool Group, ushort Clut) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryReviveParticle(short X, short Y, short Z, short StepX, short StepY, short StepZ, int Acceleration, int Scale, bool Group, ushort Clut) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryReviveParticleDraw(short X, short Y, short Z, int Scale, int Frame, ushort Clut) : Ff7BattlePrimaryDraw;
-public sealed record Ff7BattlePrimaryReviveModelDraw(Ff7BattleBraverPoint Position, short Yaw, int ScriptAge, int FadeOut = -1) : Ff7BattlePrimaryDraw;
-public sealed record Ff7BattleReviveFade(Ff7BattleBraverPoint Position, short Yaw) : Ff7BattleSecondaryCallback;
+public sealed record Ff7BattlePrimaryReviveModelDraw(Ff7BattleBraverPoint Position, short Yaw, int ScriptAge, int FadeOut = -1, int? Transparency = null) : Ff7BattlePrimaryDraw;
+public sealed record Ff7BattleReviveFade(Ff7BattleBraverPoint Position, short Yaw, short Life2Step = 0) : Ff7BattleSecondaryCallback;
 
 public static partial class Ff7BattlePrimaryEffects
 {
     public static Ff7BattlePrimaryState ScheduleReviveMagic(Ff7BattlePrimaryState state, int source, ushort targets, bool heartless, int owner = 0)
     {
-        ValidateTargets(targets);
+        return ScheduleRevive(state, new(source, targets, heartless) { Owner = owner });
+    }
+
+    public static Ff7BattlePrimaryState ScheduleLife2(Ff7BattlePrimaryState state, int source, ushort targets, bool descending, int owner = 0)
+    {
+        return ScheduleRevive(state, new(source, targets, descending, Life2: true) { Owner = owner });
+    }
+
+    private static Ff7BattlePrimaryState ScheduleRevive(Ff7BattlePrimaryState state, Ff7BattlePrimaryReviveInitializer initializer)
+    {
+        ValidateTargets(initializer.Targets);
         PrimaryPass pass = new(state, null);
-        pass.Allocate(new Ff7BattlePrimaryResourceRelease { Owner = owner });
-        pass.Allocate(new Ff7BattlePrimaryReviveInitializer(source, targets, heartless) { Owner = owner });
+        pass.Allocate(new Ff7BattlePrimaryResourceRelease { Owner = initializer.Owner });
+        pass.Allocate(initializer);
         return pass.Finish(state.Tick, preserveReceipts: true);
     }
 
@@ -26,6 +36,19 @@ public static partial class Ff7BattlePrimaryEffects
         int age = callback.Age;
         switch (callback)
         {
+            case Ff7BattlePrimaryReviveInitializer { Life2: true } initializer:
+                InitializeLife2(initializer, pass);
+                return null;
+            case Ff7BattlePrimaryLife2Controller controller:
+                return AdvanceLife2Controller(controller, pass);
+            case Ff7BattlePrimaryLife2Fade fade:
+                return AdvanceLife2Fade(fade, pass);
+            case Ff7BattlePrimaryLife2Angel angel:
+                return AdvanceLife2Angel(angel, pass);
+            case Ff7BattlePrimaryLife2Mesh mesh:
+                return AdvanceLife2Mesh(mesh, pass);
+            case Ff7BattlePrimaryLife2Spark spark:
+                return AdvanceLife2Spark(spark, pass);
             case Ff7BattlePrimaryReviveInitializer initializer:
                 InitializeRevive(initializer, pass);
                 return null;
@@ -139,6 +162,14 @@ public static partial class Ff7BattleSecondaryEffects
         {
             model = null;
             return null;
+        }
+        if (fade.Life2Step != 0)
+        {
+            short y = (short)(fade.Position.Y + (fade.Age + 1) * fade.Life2Step);
+            // The stage controller writes the angel slot again after its fade on the final three passes.
+            int? transparency = fade.Age >= 12 ? 4096 - ((fade.Age - 12) << 9) + 4096 / 14 : null;
+            model = new(fade.Position with { Y = y }, fade.Yaw, 26 + fade.Age, fade.Age, transparency);
+            return fade with { Age = fade.Age + 1 };
         }
         // The ascent stops with the primary controller. The final three draws keep that position.
         int ascent = Math.Min(13, fade.Age + 1) * 42;

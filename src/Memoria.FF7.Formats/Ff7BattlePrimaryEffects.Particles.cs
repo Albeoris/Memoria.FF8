@@ -43,10 +43,20 @@ public enum Ff7BattlePrimaryFamily
     Quake,
     HpDrain,
     MpDrain,
-    Needles
+    Needles,
+    Greens,
+    EchoScreen,
+    Bio,
+    Bio2,
+    Bio3,
+    Bio3Area,
+    Break,
+    Level5Death,
+    Demi2,
+    Demi3
 }
 
-public sealed record Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily Family, ushort Targets, int Step, Ff7BattleCureKind CureKind = Ff7BattleCureKind.Cure, int NextTarget = 0, int Source = 0) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily Family, ushort Targets, int Step, Ff7BattleCureKind CureKind = Ff7BattleCureKind.Cure, int NextTarget = 0, int Source = 0, byte Variant = 0) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryCureController(int Target, Ff7BattleCureKind Kind, int PreviousBone = 0) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryCureParticle(Ff7BattleCureKind Kind, Ff7BattleCureParticle Particle) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryBoltController(int Target, Ff7BattleBoltStrike Strike) : Ff7BattlePrimaryCallback;
@@ -156,6 +166,27 @@ public static partial class Ff7BattlePrimaryEffects
                             break;
                         case Ff7BattlePrimaryFamily.Needles:
                             InitializeNeedlesTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Greens:
+                            InitializeGreensTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.EchoScreen:
+                            InitializeEchoScreenTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Bio:
+                        case Ff7BattlePrimaryFamily.Bio2:
+                        case Ff7BattlePrimaryFamily.Bio3:
+                            InitializeBioTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Break:
+                            InitializeBreakTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Level5Death:
+                            InitializeLevel5Death(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Demi2:
+                        case Ff7BattlePrimaryFamily.Demi3:
+                            InitializeGreaterDemiTarget(group, next, pass, context);
                             break;
                         case Ff7BattlePrimaryFamily.Tranquilizer:
                             InitializeTranquilizerTarget(group, next, pass, context);

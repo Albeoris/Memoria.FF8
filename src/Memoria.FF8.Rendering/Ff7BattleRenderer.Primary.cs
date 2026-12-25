@@ -98,6 +98,72 @@ public sealed partial class Ff7BattleRenderer
                 case Ff7BattlePrimaryWindSpiralDraw windSpiral:
                     DrawWindSpiral(renderer, windSpiral, view);
                     break;
+                case Ff7BattlePrimaryGreensDraw greens:
+                    DrawGreens(renderer, greens, view);
+                    break;
+                case Ff7BattlePrimaryConfusionDraw confusion:
+                    DrawConfusion(renderer, confusion, view);
+                    break;
+                case Ff7BattlePrimaryLife2MeshDraw life2Mesh:
+                    DrawLife2Mesh(renderer, life2Mesh, view);
+                    break;
+                case Ff7BattlePrimaryLife2SparkDraw life2Spark:
+                    DrawLife2Spark(renderer, life2Spark, view);
+                    break;
+                case Ff7BattlePrimaryQuakeLayerDraw quakeLayer:
+                    DrawQuakeLayer(renderer, quakeLayer, view);
+                    break;
+                case Ff7BattlePrimaryItemMistDraw itemMist:
+                    DrawItemMist(renderer, itemMist, view);
+                    break;
+                case Ff7BattlePrimaryDeathMagicDraw deathMagic:
+                    DrawDeathMagic(renderer, deathMagic, view);
+                    break;
+                case Ff7BattlePrimaryBolt3MeshDraw bolt3Mesh:
+                    DrawBolt3Mesh(renderer, bolt3Mesh, view);
+                    break;
+                case Ff7BattlePrimaryBolt3SpriteDraw bolt3Sprite:
+                    DrawBolt3Sprite(renderer, bolt3Sprite, view);
+                    break;
+                case Ff7BattlePrimaryBioSpriteDraw bioSprite:
+                    DrawBioSprite(renderer, bioSprite, view);
+                    break;
+                case Ff7BattlePrimaryBioGridDraw bioGrid:
+                    DrawBioGrid(renderer, bioGrid, view);
+                    break;
+                case Ff7BattlePrimaryBioModelDraw bioModel:
+                    DrawBioModel(renderer, bioModel, view);
+                    break;
+                case Ff7BattlePrimaryDeathSentenceDraw deathSentence:
+                    DrawDeathSentence(renderer, deathSentence, view);
+                    break;
+                case Ff7BattlePrimaryBreakDraw petrification:
+                    DrawBreak(renderer, petrification, view);
+                    break;
+                case Ff7BattlePrimaryFire3MeshDraw fire3Mesh:
+                    DrawFire3Mesh(renderer, fire3Mesh, view);
+                    break;
+                case Ff7BattlePrimaryFire3LightDraw fire3Light:
+                    DrawFire3Light(renderer, fire3Light, view);
+                    break;
+                case Ff7BattlePrimaryChocobuckleDraw chocobuckle:
+                    DrawChocobuckle(renderer, chocobuckle, view);
+                    break;
+                case Ff7BattlePrimaryLevel5DeathDraw level5Death:
+                    DrawLevel5Death(renderer, level5Death, view);
+                    break;
+                case Ff7BattlePrimaryGravityDraw gravity:
+                    DrawGreaterDemi(renderer, gravity, view);
+                    break;
+                case Ff7BattlePrimaryIce3ModelDraw ice3Model:
+                    DrawIce3Model(renderer, ice3Model, view);
+                    break;
+                case Ff7BattlePrimaryIce3ShardsDraw ice3Shards:
+                    DrawIce3Shards(renderer, ice3Shards, view);
+                    break;
+                case Ff7BattlePrimaryIce3CloudDraw ice3Cloud:
+                    DrawIce3Cloud(renderer, ice3Cloud, view);
+                    break;
                 case Ff7BattleElectromagMeshDraw electromagMesh:
                     DrawElectromagMesh(renderer, electromagMesh, view);
                     break;
