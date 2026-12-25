@@ -65,7 +65,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
     private CatalogIdentity? lastIdentity;
     private CatalogIdentity? pendingIdentity;
 
-    public ModRuntime(string? applicationBaseDirectory = null, Func<ModFormat, bool>? isCompatible = null, Func<ModCatalogSnapshot, ModPreparationResult>? prepare = null, bool watch = true, TimeSpan? debounce = null, IEnumerable<string>? additionalBaseDirectories = null, string? modsDirectory = null, Func<string, bool>? junctionPackageAllowed = null, Func<string, string?>? nativeRootUnavailable = null, string edition = "Classic", string language = "en", Func<string, bool>? obsoleteBundledPackage = null, ModDirectories? modLocations = null, string? remasteredGameDirectory = null, bool useReadGenerations = false, Func<string, bool>? ownsDiscoveryCapture = null, string? compatibilityCatalogDirectory = null, bool observePackagePublications = false)
+    public ModRuntime(string? applicationBaseDirectory = null, Func<ModFormat, bool>? isCompatible = null, Func<ModCatalogSnapshot, ModPreparationResult>? prepare = null, bool watch = true, TimeSpan? debounce = null, IEnumerable<string>? additionalBaseDirectories = null, string? modsDirectory = null, Func<string, bool>? junctionPackageAllowed = null, Func<string, string?>? nativeRootUnavailable = null, string edition = "Classic", string language = "en", Func<string, bool>? obsoleteBundledPackage = null, ModDirectories? modLocations = null, string? remasteredGameDirectory = null, bool useReadGenerations = false, Func<string, bool>? ownsDiscoveryCapture = null, string? compatibilityCatalogDirectory = null, bool observePackagePublications = false, string? classicGameDirectory = null)
     {
         if (modsDirectory is null && modLocations is null && ApplicationInstallation.ResolveManagedModDirectories(ApplicationPaths.Current) is { } managedMods)
         {
@@ -91,6 +91,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
         this.observePackagePublications = useReadGenerations || observePackagePublications;
         this.ownsDiscoveryCapture = ownsDiscoveryCapture;
         this.compatibilityCatalogDirectory = compatibilityCatalogDirectory ?? OfficialModCatalog.DefaultCacheDirectory;
+        enemyOpcodeReview = new(classicGameDirectory, language, this.compatibilityCatalogDirectory);
         ReadLocalizationPreferences();
         this.isCompatible = isCompatible ?? (_ => true);
         this.junctionPackageAllowed = junctionPackageAllowed;

@@ -957,6 +957,70 @@ public sealed class CompatibilityDistributionTests : IDisposable
     }
 
     [Fact]
+    public void UnusedOpcodeNoticeFollowsEffectiveEnemyScriptsAndRestoresWarningsAcrossRestarts()
+    {
+        Guid substituted = Guid.NewGuid();
+        string parent = Path.Combine(Mods, "Junction", "profile.iroj");
+        Directory.CreateDirectory(Path.GetDirectoryName(parent)!);
+        string manifest = $"""
+            <ModInfo><ID>{ParentId}</ID><Version>2.13</Version>
+                <Compatibility><Require ModID="{substituted}"/></Compatibility>
+                <ModFolder Folder="Content"/>
+            </ModInfo>
+            """;
+        JunctionImporterTests.WriteArchive(parent, 0x10002, ("mod.xml", 0, Encoding.UTF8.GetBytes(manifest)), ("Content/example.bin", 0, [8]),
+            ("Content/hext/ff8/en_nv/fixture.hext", 0, Encoding.UTF8.GetBytes(ParentPatch)));
+        string digest = Digest(Encoding.UTF8.GetBytes(ParentPatch));
+        CompatibilityProfileAdmission admission = new(null, null)
+        {
+            SourceProfiles = [new("original", [digest], new Dictionary<string, string>(), [substituted])]
+        };
+        (CompatibilityRelease release, byte[] archive) = BuildArtifact("2.0.0", admission: admission, includeNotice: true, noticeOnly: true, noticeIsEquivalent: true, unusedEnemyOpcode: new(digest, 34));
+        Directory.CreateDirectory(Index);
+        File.WriteAllBytes(Path.Combine(Index, "compatibility-v2.json"), IndexDocument(2, release));
+        string archivePath = Path.Combine(root, "compatibility.zip");
+        File.WriteAllBytes(archivePath, archive);
+        ModPackageInstaller installer = new(ModPackageInstaller.StateDirectoryFor(Mods), Mods, "Classic/en/fixture");
+        installer.InstallCompatibility(archivePath, release, TestContext.Current.CancellationToken);
+
+        EnemyOpcodeReviewTests.WriteBattleArchive(root);
+        Check(reachable: false);
+        string overlay = Path.Combine(Mods, "Junction", "overlay.iroj");
+        JunctionImporterTests.WriteArchive(overlay, 0x10002, ("mod.xml", 0, Encoding.UTF8.GetBytes("<ModInfo><ModFolder Folder=\"Content\"/></ModInfo>")),
+            ("Content/direct/battle/c0m042.dat.chunk.8", 0, EnemyOpcodeReviewTests.Script(34)));
+        Check(reachable: true);
+        Check(reachable: true);
+        File.Delete(overlay);
+        Check(reachable: false);
+
+        void Check(bool reachable)
+        {
+            using ModRuntime runtime = new(root, watch: false, modsDirectory: Mods, compatibilityCatalogDirectory: Index, classicGameDirectory: root);
+            Publish(runtime);
+            ModPackage package = Assert.Single(runtime.Catalog.Packages, package => package.JunctionMetadata?.Id == ParentId);
+            Assert.Equal(ModEffectiveStatus.Active, package.Status);
+            ModCompatibilityState state = Assert.IsType<ModCompatibilityState>(package.Compatibility);
+            CompatibilityFeatureState notice = Assert.Single(state.Features);
+            Assert.True(notice.IsNotice);
+            Assert.Equal(3, notice.Sources.Count);
+            Assert.True(notice.IsReviewedEquivalent != reachable, state.Message);
+            Assert.Equal(reachable ? CompatibilitySupport.Partial : CompatibilitySupport.Full, state.Support);
+            if (reachable)
+            {
+                Assert.Contains("Probe (c0m042.dat)", state.Message);
+                Assert.Contains("opcode 34 (0x22)", state.Message);
+                Assert.Contains("callback 1 (turn), offset +0x2", state.Message);
+                Assert.Contains("команда 34", notice.NoticeTranslations!["ru"]);
+                Assert.Contains(runtime.Diagnostics, item => item.PackageId == package.Id && item.Message == state.Message);
+            }
+            else
+            {
+                Assert.Null(state.Message);
+            }
+        }
+    }
+
+    [Fact]
     public void OpenProfileAcceptsRepackedUpdatesAndIsolatesChangesToNativeSources()
     {
         Guid substituted = Guid.NewGuid();
@@ -1156,7 +1220,7 @@ public sealed class CompatibilityDistributionTests : IDisposable
         File.WriteAllText(Path.Combine(Mods, "Junction", "fixture-parent", "mod.xml"), $"<ModInfo><ID>{ParentId}</ID><Name>Fixture parent</Name><Version>2.13</Version><ModFolder Folder=\"Content\" /></ModInfo>");
     }
 
-    private static (CompatibilityRelease Release, byte[] Archive) BuildArtifact(string version, bool requiresResource = false, int secondCost = 36, bool decodeDrawPoints = false, bool sharedEvidence = false, bool evidenceOnly = false, bool includeNotice = false, bool noticeOnly = false, bool noticeIsEquivalent = false, bool decodeAngelWing = false, bool conflictNotice = false, CompatibilityProfileAdmission? admission = null, CompatibilitySourceAttribution[]? sourceAttributions = null)
+    private static (CompatibilityRelease Release, byte[] Archive) BuildArtifact(string version, bool requiresResource = false, int secondCost = 36, bool decodeDrawPoints = false, bool sharedEvidence = false, bool evidenceOnly = false, bool includeNotice = false, bool noticeOnly = false, bool noticeIsEquivalent = false, bool decodeAngelWing = false, bool conflictNotice = false, CompatibilityProfileAdmission? admission = null, CompatibilitySourceAttribution[]? sourceAttributions = null, UnusedEnemyOpcode? unusedEnemyOpcode = null)
     {
         OfficialModTarget target = new("FFVIII", admission is null ? ["Classic", "Remastered"] : ["Classic"], ["en"]);
         bool profiled = admission?.SourceProfiles is not null;
@@ -1169,6 +1233,10 @@ public sealed class CompatibilityDistributionTests : IDisposable
         if (profiled)
         {
             requiredCapabilities = [.. requiredCapabilities, CompatibilityPackages.SourceProfilesCapability];
+        }
+        if (unusedEnemyOpcode is not null)
+        {
+            requiredCapabilities = [.. requiredCapabilities, CompatibilityPackages.UnusedEnemyOpcodeCapability];
         }
         if (sourceAttributions is not null)
         {
@@ -1205,10 +1273,11 @@ public sealed class CompatibilityDistributionTests : IDisposable
                 MakeFeature(profiled ? "first-feature" : "second-feature", "Second feature", "member-1", "rules/second.json")
             }.Take(noticeOnly ? 0 : decodeAngelWing ? 1 : 2).Concat(includeNotice ? [new
             {
+                unusedEnemyOpcode,
                 id = "behavioral-difference",
                 name = new { en = "Difference", fr = "Différence" },
                 description = new { en = "Selected behavior differs.", fr = "Description locale." },
-                requiresAll = sections.Select(section => section.Id).ToArray(),
+                requiresAll = unusedEnemyOpcode is null ? sections.Select(section => section.Id).ToArray() : [],
                 mount = Array.Empty<object>(),
                 defaultEnabled = false,
                 reviewedEquivalent = noticeIsEquivalent,

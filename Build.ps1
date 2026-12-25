@@ -508,7 +508,8 @@ try {
             $env:MEMORIA_FF8_APP_PATH = $previousAppPath
         }
         Invoke-DotNet @('run', '--project', 'tests/Memoria.FF8.Ui.Tests', '-c', $Configuration)
-        Invoke-DotNet @('run', '--project', 'tests/Memoria.FF8.Assets.Tests', '-c', $Configuration, '--', '--filter-class', '*FieldPoseInterpolationTests', '--filter-class', '*FieldRenderInterpolationTests')
+        Invoke-DotNet @('run', '--project', 'tests/Memoria.FF8.Assets.Tests', '-c', $Configuration, '--', '--filter-class', '*FieldPoseInterpolationTests', '--filter-class', '*FieldRenderInterpolationTests', '--filter-class', '*EnemySetAddrTests')
+        Invoke-DotNet @('run', '--project', 'tests/Memoria.FF8.Mods.Tests', '-c', $Configuration, '--', '--filter-method', '*EnemyOpcodeReviewTests.*', '--filter-method', '*CompatibilityDistributionTests.UnusedOpcodeNoticeFollowsEffectiveEnemyScriptsAndRestoresWarningsAcrossRestarts')
         Invoke-DotNet @('run', '--project', 'tests/Memoria.FF8.Runtime.Tests', '-c', $Configuration)
         Invoke-DotNet @('run', '--project', 'tests/Memoria.FF8.Platform.Tests', '-c', $Configuration, '--', '--filter-class', '*SteamAchievementBackendTests')
     }

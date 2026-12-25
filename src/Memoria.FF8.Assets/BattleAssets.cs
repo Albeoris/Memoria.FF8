@@ -231,13 +231,17 @@ public sealed partial class BattleAssets : IDisposable
         {
             throw new InvalidDataException("Original enemy name lies outside its information section.");
         }
-        ReadOnlySpan<byte> name = bytes.AsSpan(offset, 24);
+        return DecodeEnemyName(bytes.AsSpan(offset, 24), resources.Source.Language);
+    }
+
+    private static string DecodeEnemyName(ReadOnlySpan<byte> name, string language)
+    {
         int end = name.IndexOf((byte)0);
         if (end < 0)
         {
             throw new InvalidDataException("Original enemy name has no terminator.");
         }
-        return NativeTextEncoding.Create(resources.Source.Language).GetString(name[..end]);
+        return NativeTextEncoding.Create(language).GetString(name[..end]);
     }
 
     public int ReadEnemyAbilityPoints(int modelId)

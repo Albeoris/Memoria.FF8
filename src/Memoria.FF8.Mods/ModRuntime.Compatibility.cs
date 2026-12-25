@@ -10,6 +10,7 @@ public sealed partial class ModRuntime
     internal const string CompatibilityBehavior = "compatibility";
     private const string CompatibilityPreferencePrefix = "compatibility.";
     private readonly string compatibilityCatalogDirectory;
+    private readonly EnemyOpcodeReview enemyOpcodeReview;
     private static readonly NativeModDescriptor LegacyGameplayDescriptor = NativeModDescriptor.Read("""{"id":"reviewed-junction-rules","kind":"compatibility","name":"Reviewed Junction behavior","package":"Compatibility","description":{"en":"Native rules for reviewed imported contributions."}}"""u8.ToArray());
     private long compatibilityProgressRevision;
     internal long CompatibilityProgressRevision => Interlocked.Read(ref compatibilityProgressRevision);
@@ -90,6 +91,7 @@ public sealed partial class ModRuntime
                 }
             }
         }
+        Lazy<ModCatalogSnapshot> enemySelection = new(() => new(0, packages, JunctionEncodedResources.SelectEnemyFiles(OrderFiles(files.Where(JunctionEncodedResources.IsEnemyFile), packages).ToArray(), language)));
         Lazy<IReadOnlyDictionary<ResourceKey, EncodedResource>> selectedResources = new(() =>
         {
             ModCatalogSnapshot resources = new(0, packages, OrderFiles(files, packages));
@@ -108,6 +110,7 @@ public sealed partial class ModRuntime
             }
 
             List<CompatibilityFeatureState> states = [];
+            string? opcodeWarning = null;
             IReadOnlyDictionary<string, bool> preferences = ModConfiguration.ReadBooleans(ConfigurationPath(package.RootDirectory, ModFormat.Junction), CompatibilityPreferencePrefix);
             List<CompatibilityRelease> installedReleases = [];
             List<string> receiptRoots = [];
@@ -148,6 +151,20 @@ public sealed partial class ModRuntime
                     IReadOnlyDictionary<string, JunctionHextSection> requiredMatches = feature.Notice is null ? matches : evidence.Value;
                     JunctionHextSection[] present = feature.RequiresAll.Where(requiredMatches.ContainsKey).Select(id => requiredMatches[id]).ToArray();
                     string[] missing = feature.RequiresAll.Where(id => !requiredMatches.ContainsKey(id)).ToArray();
+                    if (feature.UnusedEnemyOpcode is { } requirement)
+                    {
+                        if (!package.RequestedEnabled || package.Status is not (ModEffectiveStatus.Active or ModEffectiveStatus.NoUsableEntries))
+                        {
+                            continue;
+                        }
+                        JunctionHextDocument? document = package.JunctionHextDocuments.SingleOrDefault(document => document.TargetProfile == installed.Release.TargetProfile
+                            && document.IsComplete && string.Equals(document.SourceDigest, requirement.DocumentSha256, StringComparison.OrdinalIgnoreCase));
+                        if (document is null || package.IsJunctionHextProfileIndeterminate(document.TargetProfile))
+                        {
+                            continue;
+                        }
+                        present = document.Sections.ToArray();
+                    }
                     JunctionHextConflict? conflict = feature.Notice is not null && missing.Length == 0 ? package.JunctionHextConflicts.FirstOrDefault(conflict =>
                         present.Any(section => ReferenceEquals(section, conflict.First.Section) || ReferenceEquals(section, conflict.Second.Section))) : null;
                     string? unverified = installed.VerifiedLibraries is { } verified ? sourceLibraries.FirstOrDefault(path => !verified.Contains(path)) : null;
@@ -157,11 +174,28 @@ public sealed partial class ModRuntime
                     string? reason = libraryProblem ?? (missing.Length > 0 ? $"Missing or blocked section requirements: {string.Join(", ", missing)}."
                         : conflict is not null ? DescribeCompatibilityConflict(conflict) : CheckCompatibilityResources(package, files, packages, feature, selectedResources));
                     IReadOnlyDictionary<string, string>? notice = null;
+                    bool equivalent = feature.ReviewedEquivalent && conflict is null;
                     if ((reason is null || conflict is not null && libraryProblem is null) && feature.Notice is not null)
                     {
-                        notice = CompatibilityPackages.Translations(feature.Notice);
+                        if (feature.UnusedEnemyOpcode is { } check)
+                        {
+                            if (conflict is null)
+                            {
+                                notice = enemyOpcodeReview.Warning(check, feature.Name, package, enemySelection);
+                                if (notice is not null)
+                                {
+                                    equivalent = false;
+                                    opcodeWarning ??= notice["en"];
+                                }
+                            }
+                            else
+                            {
+                                notice = new Dictionary<string, string> { ["en"] = reason! };
+                            }
+                        }
+                        notice ??= CompatibilityPackages.Translations(feature.Notice);
                         reason ??= notice["en"];
-                        if (feature.ReviewedEquivalent && conflict is null)
+                        if (equivalent)
                         {
                             covered.UnionWith(present);
                         }
@@ -204,7 +238,7 @@ public sealed partial class ModRuntime
                     {
                         SourceHeadings = present.Select(section => section.Heading).ToArray(),
                         IsNotice = feature.Notice is not null,
-                        IsReviewedEquivalent = feature.ReviewedEquivalent && notice is not null && conflict is null,
+                        IsReviewedEquivalent = equivalent && notice is not null,
                         NoticeTranslations = notice
                     });
                     if (reason is null)
@@ -301,7 +335,7 @@ public sealed partial class ModRuntime
             bool partial = blockedProfile || failed.Count > 0 || notices.Any(notice => notice.PackageId == package.Id && notice.Code == "Junction.DestinationResourceUnsupported")
                 || !package.JunctionHextDocuments.All(document => document.IsComplete)
                 || states.Any(feature => feature.UnavailableReason is not null && !feature.IsReviewedEquivalent) || installedReleases.Count == 0 && covered.Count == 0;
-            string? message = failed.Count > 0 ? failed[0] : partial
+            string? message = failed.Count > 0 ? failed[0] : opcodeWarning is not null ? opcodeWarning : partial
                 ? pendingDirectives.Length > 0
                     ? "Some imported patch sections or native directives have no available compatibility implementation."
                     : "Some imported patch sections have no available compatibility implementation."

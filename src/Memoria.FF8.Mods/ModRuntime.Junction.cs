@@ -164,7 +164,7 @@ public sealed partial class ModRuntime
                             Copy(destination);
                             return destination.ToArray();
                         }
-                        previous = new(stamp, new ModFile(id, format, replacement.RelativePath, ++fileRevision, Read, Copy, ResolveSegment) { Ff7Condition = replacement.Ff7Condition });
+                        previous = new(stamp, new ModFile(id, format, replacement.RelativePath, ++fileRevision, Read, Copy, ResolveSegment) { Ff7Condition = replacement.Ff7Condition, JunctionMember = replacement.SourcePath });
                         fileEntries[key] = previous;
                     }
                     identities.AddFile(previous.File.Revision);

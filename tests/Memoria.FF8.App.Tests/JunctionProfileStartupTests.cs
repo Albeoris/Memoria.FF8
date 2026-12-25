@@ -11,7 +11,7 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class JunctionProfileStartupTests
 {
-    private sealed record Profile(string Mods, string Catalog, string PackageId, string[] ActiveFeatures, int? DamageVarianceRadius, BattleDrawCastRule? DrawCast, int RecipeIndex, int MaterialSlot, int ItemId);
+    private sealed record Profile(string Mods, string Catalog, string PackageId, string[] ActiveFeatures, int? DamageVarianceRadius, BattleDrawCastRule? DrawCast, int RecipeIndex, int MaterialSlot, int ItemId, string[]? ReviewedNotices = null);
 
     [Theory]
     [InlineData("App.Tests.JunctionProfileStartupTests.1")]
@@ -31,6 +31,12 @@ public sealed class JunctionProfileStartupTests
         ModPackage? package = host.Mods.Catalog.Packages.SingleOrDefault(entry => entry.Id == profile.PackageId);
         Assert.True(package?.Status == ModEffectiveStatus.Active, $"{profile.PackageId} ({host.Mods.View.Outcome}) {package?.Compatibility?.Message}\n" + string.Join("\n", host.Mods.Diagnostics.Take(20)));
         ModCompatibilityState adapter = Assert.IsType<ModCompatibilityState>(package!.Compatibility);
+        foreach (string id in profile.ReviewedNotices ?? [])
+        {
+            CompatibilityFeatureState reviewed = Assert.Single(adapter.Features, feature => feature.Id == id);
+            Assert.True(reviewed.IsNotice && reviewed.IsReviewedEquivalent, reviewed.UnavailableReason);
+            Assert.NotEmpty(reviewed.Sources);
+        }
         Assert.NotEmpty(profile.ActiveFeatures);
         Assert.Equal(profile.ActiveFeatures.Order(StringComparer.Ordinal), adapter.Features.Where(feature => feature.EffectiveEnabled).Select(feature => feature.Id).Order(StringComparer.Ordinal));
         ModFile[] files = host.Mods.Catalog.Files.Where(file => file.PackageId == profile.PackageId).ToArray();

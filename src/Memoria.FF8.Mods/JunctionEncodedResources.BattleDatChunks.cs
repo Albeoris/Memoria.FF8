@@ -39,22 +39,44 @@ public static partial class JunctionEncodedResources
         return new(key, section, language);
     }
 
-    private static void PrepareBattleDatChunks(ModCatalogSnapshot catalog, IResourceSource installed, string? language, Dictionary<ResourceKey, EncodedResource> selected, HashSet<ResourceKey> encountered, List<ModDiagnostic> failures)
+    private sealed record BattleDatSelection(ResourceKey Key, ModFile? Full, (ModFile File, BattleDatChunk? Chunk)[] Applied);
+
+    internal static bool IsEnemyFile(ModFile file)
     {
-        string targetLanguage = GameResourceLanguages.Normalize(language) ?? installed.Descriptor.Language;
-        ModFile[] files = catalog.Files.Where(file => file.Format == ModFormat.Junction).ToArray();
+        return file.Format == ModFormat.Junction && file.RelativePath.Contains("c0m", StringComparison.OrdinalIgnoreCase)
+            && (Address(file.RelativePath) ?? ParseBattleDatChunk(file.RelativePath)?.Key) is { } key && NativeDataResourceFiles.Classify(key) == NativeDataResourceKind.Enemy;
+    }
+
+    internal static ModFile[] SelectEnemyFiles(ModFile[] files, string language)
+    {
+        Dictionary<ResourceKey, ModFile> models = SelectFullModels(files);
+        HashSet<ModFile> winners = models.Values.ToHashSet();
+        foreach (BattleDatSelection selection in SelectBattleDatChunks(files, GameResourceLanguages.Normalize(language) ?? "en", models))
+        {
+            winners.UnionWith(selection.Applied.Select(item => item.File));
+        }
+        return files.Where(winners.Contains).ToArray();
+    }
+
+    private static Dictionary<ResourceKey, ModFile> SelectFullModels(ModFile[] files)
+    {
+        return files.Select(file => (File: file, Key: Address(file.RelativePath, previewBattleWeapons: true)))
+            .Where(item => item.Key is ResourceKey key && key.Path.StartsWith("battle/", StringComparison.Ordinal))
+            .DistinctBy(item => item.Key!.Value).ToDictionary(item => item.Key!.Value, item => item.File);
+    }
+
+    private static IEnumerable<BattleDatSelection> SelectBattleDatChunks(ModFile[] files, string targetLanguage, Dictionary<ResourceKey, ModFile>? fullModels = null)
+    {
         var groups = files.Select(file => (File: file, Chunk: ParseBattleDatChunk(file.RelativePath)))
             .Where(item => item.Chunk is not null && (item.Chunk.Language is null || item.Chunk.Language == targetLanguage))
             .GroupBy(item => item.Chunk!.Key).ToArray();
         if (groups.Length == 0)
         {
-            return;
+            yield break;
         }
         Dictionary<string, int> priority = files.Select(file => file.PackageId).Distinct(StringComparer.OrdinalIgnoreCase)
             .Select((id, rank) => (id, rank)).ToDictionary(item => item.id, item => item.rank, StringComparer.OrdinalIgnoreCase);
-        Dictionary<ResourceKey, ModFile> fullModels = files.Select(file => (File: file, Key: Address(file.RelativePath, previewBattleWeapons: true)))
-            .Where(item => item.Key is ResourceKey key && key.Path.StartsWith("battle/", StringComparison.Ordinal))
-            .DistinctBy(item => item.Key!.Value).ToDictionary(item => item.Key!.Value, item => item.File);
+        fullModels ??= SelectFullModels(files);
         foreach (var group in groups)
         {
             ResourceKey key = group.Key;
@@ -66,6 +88,16 @@ public static partial class JunctionEncodedResources
             {
                 continue;
             }
+            yield return new(key, full, applied);
+        }
+    }
+
+    private static void PrepareBattleDatChunks(ModCatalogSnapshot catalog, IResourceSource installed, string? language, Dictionary<ResourceKey, EncodedResource> selected, HashSet<ResourceKey> encountered, List<ModDiagnostic> failures)
+    {
+        string targetLanguage = GameResourceLanguages.Normalize(language) ?? installed.Descriptor.Language;
+        ModFile[] files = catalog.Files.Where(file => file.Format == ModFormat.Junction).ToArray();
+        foreach (var (key, full, applied) in SelectBattleDatChunks(files, targetLanguage))
+        {
             encountered.Add(key);
             ModFile owner = applied.Length == 0 ? full! : applied[0].File;
             ModFile failureOwner = full ?? owner;

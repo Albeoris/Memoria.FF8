@@ -85,7 +85,7 @@ public sealed class JunctionBattleDatChunkTests
 
     private static ModFile File(string id, string path, byte[] bytes) => new(id, ModFormat.Junction, path, 1, () => bytes);
 
-    private static byte[] Dat(byte[][] sections)
+    internal static byte[] Dat(byte[][] sections)
     {
         int offset = (sections.Length + 2) * sizeof(int);
         using MemoryStream bytes = new();

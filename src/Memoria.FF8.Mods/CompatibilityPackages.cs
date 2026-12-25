@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Platform;
@@ -43,7 +44,12 @@ internal sealed record CompatibilityDecode(string Contract, string Section)
     public string? DocumentSha256 { get; init; }
 }
 
-internal sealed record CompatibilityFeature(string Id, IReadOnlyDictionary<string, string> Name, IReadOnlyDictionary<string, string> Description, IReadOnlyList<string> RequiresAll, IReadOnlyList<CompatibilityResource>? RequiresResources, IReadOnlyList<CompatibilityMount>? Mount, bool DefaultEnabled, IReadOnlyList<CompatibilityDecode>? Decode = null, IReadOnlyList<string>? Covers = null, IReadOnlyDictionary<string, string>? Notice = null, bool ReviewedEquivalent = false, IReadOnlyList<string>? SourceLibraries = null, IReadOnlyList<string>? Profiles = null);
+internal sealed record UnusedEnemyOpcode(string DocumentSha256, [property: JsonRequired] byte Opcode);
+internal sealed record CompatibilityFeature(string Id, IReadOnlyDictionary<string, string> Name, IReadOnlyDictionary<string, string> Description, IReadOnlyList<string> RequiresAll, IReadOnlyList<CompatibilityResource>? RequiresResources, IReadOnlyList<CompatibilityMount>? Mount, bool DefaultEnabled, IReadOnlyList<CompatibilityDecode>? Decode = null, IReadOnlyList<string>? Covers = null, IReadOnlyDictionary<string, string>? Notice = null, bool ReviewedEquivalent = false, IReadOnlyList<string>? SourceLibraries = null, IReadOnlyList<string>? Profiles = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UnusedEnemyOpcode? UnusedEnemyOpcode { get; init; }
+}
 
 internal sealed record CompatibilitySourceAttribution(string Source, IReadOnlyList<string> RequiresFeatures);
 
@@ -70,6 +76,7 @@ internal static class CompatibilityPackages
     internal const string ProfileAdmissionContract = "junction-profile-admission-v1";
     internal const string SourceProfilesCapability = "junction-source-profiles-v1";
     internal const string SourceLibrariesCapability = "junction-source-libraries-v1";
+    internal const string UnusedEnemyOpcodeCapability = "junction-unused-enemy-opcode-v1";
     internal const string SourceAttributionCapability = "junction-source-attribution-v1";
     internal const string DirectoryName = "Compatibility";
     internal const string ManifestName = "compatibility.json";
@@ -89,6 +96,7 @@ internal static class CompatibilityPackages
         SourceProfilesCapability,
         SourceLibrariesCapability,
         SourceAttributionCapability,
+        UnusedEnemyOpcodeCapability,
         StartupArtworkSlides.Contract,
         NativeEffectPresentationPolicies.InnateStatusMissFeedbackCapability,
         NativeActionFormulaResources.TargetMissingHpPowerCapability,
@@ -336,9 +344,14 @@ internal static class CompatibilityPackages
                 || (feature.Notice is null ? feature.Mount is not { Count: > 0 } && feature.Decode is not { Count: > 0 }
                     : feature.DefaultEnabled || feature.Mount is { Count: > 0 } || feature.Decode is { Count: > 0 } || feature.Covers is { Count: > 0 })
                 || feature.ReviewedEquivalent && feature.Notice is null
+                || feature.UnusedEnemyOpcode is { } check && (!contracts.Contains(UnusedEnemyOpcodeCapability) || !feature.ReviewedEquivalent
+                    || feature.RequiresAll.Count > 0 || feature.RequiresResources is { Count: > 0 } || feature.SourceLibraries is not null
+                    || !OfficialModCatalog.IsDigest(check.DocumentSha256) || check.Opcode is 0 or > 61
+                    || release.ProfileAdmission?.SourceProfiles is not { } reviewProfiles
+                    || reviewProfiles.Any(source => (feature.Profiles is null || feature.Profiles.Contains(source.Id)) && !source.HextSha256.Contains(check.DocumentSha256, StringComparer.OrdinalIgnoreCase)))
                 || feature.SourceLibraries is { } libraries && (release.ProfileAdmission is null || !contracts.Contains(SourceLibrariesCapability) || libraries.Count is 0 or > 64
                     || libraries.Any(path => !IsLibraryPath(path) || (feature.Profiles ?? profileIds).Any(id => !libraryOwners.Add((id, path)))))
-                || feature.Mount is { } mounts && (mounts.Any(mount => mount is null || mount.Contract is DrawPointMods.DocumentContract or ProfileAdmissionContract or SourceProfilesCapability or SourceLibrariesCapability or SourceAttributionCapability or BattleStatusTimingMods.ClassicWaitConfigCapability or BattleDrawMods.FixedRollCapability or NativeActionFormulaResources.DamageVarianceCapability || !contracts.Contains(mount.Contract) || !IsLogicalPath(mount.Path)
+                || feature.Mount is { } mounts && (mounts.Any(mount => mount is null || mount.Contract is DrawPointMods.DocumentContract or ProfileAdmissionContract or SourceProfilesCapability or SourceLibrariesCapability or SourceAttributionCapability or UnusedEnemyOpcodeCapability or BattleStatusTimingMods.ClassicWaitConfigCapability or BattleDrawMods.FixedRollCapability or NativeActionFormulaResources.DamageVarianceCapability || !contracts.Contains(mount.Contract) || !IsLogicalPath(mount.Path)
                     || !mount.Path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || mount.Path is ManifestName or NativeModDescriptor.FileName || !available.Contains(mount.Path))
                     || mounts.Distinct().Count() != mounts.Count)
                 || feature.Decode is { } decoders && (decoders.Count > 8 || decoders.Any(decoder => decoder is null || !contracts.Contains(decoder.Contract)

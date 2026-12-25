@@ -401,7 +401,7 @@ internal sealed partial class LauncherWindow
             {
                 return;
             }
-            ModRuntime mods = new(ApplicationInstallation.DataDirectory, selected.IsCompatible, watch: false, edition: edition, language: language, modLocations: locations, observePackagePublications: true);
+            ModRuntime mods = new(ApplicationInstallation.DataDirectory, selected.IsCompatible, watch: false, edition: edition, language: language, modLocations: locations, observePackagePublications: true, classicGameDirectory: edition == "Classic" ? selected.Directory : null);
             launcherMods = mods;
             mods.PreparePending(true);
             mods.CommitPending();

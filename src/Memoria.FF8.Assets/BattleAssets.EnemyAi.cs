@@ -53,39 +53,61 @@ public sealed partial class BattleAssets
         return Enumerable.Range(0, 4).Select(slot => (int)bytes[information + 260 + band * 8 + 2 * slot]).Where(id => id >= 64).Select(id => id - 64).ToArray();
     }
 
+    private static (Range[] Callbacks, int TextIndices, int Text) ReadEnemyAiCallbacks(byte[] bytes, int section, int end)
+    {
+        if (section < 0 || end < section || end > bytes.Length || end - section < 16 || BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(section)) != 3)
+        {
+            throw new InvalidDataException("Enemy AI requires its original bounded script/text directory.");
+        }
+        int script = ReadOffset(section, 4);
+        int textIndices = ReadOffset(section, 8);
+        int text = ReadOffset(section, 12);
+        if (script < section + 16 || script > textIndices - 20 || textIndices > text || (text - textIndices) % 2 != 0)
+        {
+            throw new InvalidDataException("Enemy AI script/text offsets are not ordered within their native section.");
+        }
+        Range[] callbacks = new Range[5];
+        int start = ReadOffset(script, 0);
+        for (int index = 0; index < callbacks.Length; index++)
+        {
+            int finish = index == 4 ? textIndices : ReadOffset(script, 4 * (index + 1));
+            if (start < script + 20 || finish < start || finish > textIndices)
+            {
+                throw new InvalidDataException("Enemy AI callback exceeds its original script bank.");
+            }
+            callbacks[index] = start..finish;
+            start = finish;
+        }
+        return (callbacks, textIndices, text);
+
+        int ReadOffset(int origin, int index)
+        {
+            int relative = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(origin + index));
+            if ((uint)relative > end - origin)
+            {
+                throw new InvalidDataException("Enemy AI offset exceeds its original section.");
+            }
+            return origin + relative;
+        }
+    }
+
     public NativeBattleAiDefinition ReadEnemyAi(int modelId, int level, bool includeDeathLifecycle = false)
     {
         byte[] bytes = Read($"c0m{modelId:000}.dat");
         int sections = bytes.Length >= 16 ? BinaryPrimitives.ReadInt32LittleEndian(bytes) : 0;
         if (sections is not (2 or 11))
         {
-            throw new NotSupportedException("Enemy AI requires its original eleven-section monster directory.");
+            throw new NotSupportedException("Enemy AI requires its original two- or eleven-section monster directory.");
         }
         int information = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(sections == 11 ? 28 : 4));
         int section = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(sections == 11 ? 32 : 8));
         int end = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(sections == 11 ? 36 : 12));
-        if (information < 0 || information > bytes.Length - 246 || section < 0 || end > bytes.Length || end - section < 16 || BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(section)) != 3)
+        if (information < 0 || information > bytes.Length - 246)
         {
-            throw new InvalidDataException("Enemy AI requires its original bounded script/text directory.");
+            throw new InvalidDataException("Enemy AI requires its original bounded information section.");
         }
-        int script = checked(section + BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(section + 4)));
-        int textIndices = checked(section + BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(section + 8)));
-        int text = checked(section + BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(section + 12)));
-        if (script < section + 16 || script > textIndices - 20 || textIndices > text || text > end || (text - textIndices) % 2 != 0)
-        {
-            throw new InvalidDataException("Enemy AI script/text offsets are not ordered within their native section.");
-        }
-        byte[][] scripts = new byte[5][];
-        for (int index = 0; index < scripts.Length; index++)
-        {
-            int start = checked(script + BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(script + 4 * index)));
-            int finish = index == 4 ? textIndices : checked(script + BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(script + 4 * (index + 1))));
-            if (start < script + 20 || finish < start || finish > textIndices)
-            {
-                throw new InvalidDataException("Enemy AI callback exceeds its original script bank.");
-            }
-            scripts[index] = bytes.AsSpan(start, finish - start).ToArray();
-        }
+        (Range[] callbacks, int textIndices, int text) = ReadEnemyAiCallbacks(bytes, section, end);
+        byte[][] scripts = Array.ConvertAll(callbacks, range => bytes[range]);
         int loadedEnd = sections == 11 ? BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(40)) : end;
         (string[] texts, byte[][] nameBuffers, string[] displayNames) = DecodeEnemyTextBank(bytes, textIndices, text, end, loadedEnd);
         NativeBattleAiAbility[] abilities = new NativeBattleAiAbility[48];
