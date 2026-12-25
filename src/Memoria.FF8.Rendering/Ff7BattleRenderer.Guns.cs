@@ -17,11 +17,28 @@ public sealed partial class Ff7BattleRenderer
             case Ff7BattleBillboardBank.DragonFang:
                 DrawDragonFangSprite(renderer, draw.Resource, draw.Position, draw.Frame, draw.Resource >= 23 ? 12288 : 8192, (short)draw.Roll, 255, view);
                 break;
+            case Ff7BattleBillboardBank.GrandSpark:
+                DrawGrandSpark(renderer, draw, view);
+                break;
+            case Ff7BattleBillboardBank.SouthernCross:
+                DrawSouthernCrossBurst(renderer, draw, view);
+                break;
+            case Ff7BattleBillboardBank.BadMouth:
+                DrawBadMouthBurst(renderer, draw, view);
+                break;
+            case Ff7BattleBillboardBank.UltimaBeam:
+                DrawUltimaBeamBurst(renderer, draw, view);
+                break;
+            case Ff7BattleBillboardBank.WaterWave:
+                DrawWaveSpark(renderer, draw.Position, draw.Frame, true, view);
+                break;
             case Ff7BattleBillboardBank.ColdBreath:
                 DrawColdBreathBlast(renderer, draw, view);
                 break;
             case Ff7BattleBillboardBank.Fireball:
-                DrawBlastSprite(renderer, view, FireballSprite(draw.Resource, false), draw.Position, draw.Frame, draw.Resource == 11 ? 8192 : 12288, 255, 0, 1);
+            case Ff7BattleBillboardBank.FireShell:
+            case Ff7BattleBillboardBank.Gas:
+                DrawFireballBurst(renderer, draw, view);
                 break;
             default:
                 throw new InvalidDataException("Unknown FFVII secondary billboard bank.");

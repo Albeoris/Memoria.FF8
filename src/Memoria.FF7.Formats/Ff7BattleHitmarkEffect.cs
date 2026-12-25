@@ -2,7 +2,24 @@ using System.Numerics;
 
 namespace Memoria.FF7.Formats;
 
-public sealed record Ff7BattleHitmarkCue(int Frame, int Sprite, int OffsetX, int OffsetY, int Scale, int Palette, int FrameCount);
+public sealed record Ff7BattleHitmarkCue(int Frame, int Sprite, int OffsetX, int OffsetY, int Scale, int Palette, int FrameCount)
+{
+    internal Ff7BattleHitmarkCue Scaled(int factor, bool flipped)
+    {
+        if (factor == 4096)
+        {
+            return this;
+        }
+        // The script mirrors X before the signed shift. The renderer applies that mirror at draw time.
+        int x = (flipped ? -OffsetX : OffsetX) * factor >> 12;
+        return this with
+        {
+            OffsetX = flipped ? -x : x,
+            OffsetY = OffsetY * factor >> 12,
+            Scale = Math.Min(Scale * factor >> 12, short.MaxValue)
+        };
+    }
+}
 public sealed record Ff7BattleHitmarkDefinition(int Id, IReadOnlyList<Ff7BattleHitmarkCue> Cues)
 {
     public int FrameCount => Cues.Count == 0 ? 0 : Cues.Max(cue => cue.Frame + cue.FrameCount);

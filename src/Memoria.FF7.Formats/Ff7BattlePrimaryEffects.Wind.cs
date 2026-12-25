@@ -25,10 +25,7 @@ public static partial class Ff7BattlePrimaryEffects
     public static Ff7BattlePrimaryState ScheduleWind(Ff7BattlePrimaryState state, ushort targets, bool moving, int owner = 0)
     {
         ValidateTargets(targets);
-        PrimaryPass pass = new(state, null);
-        pass.Allocate(new Ff7BattlePrimaryResourceRelease { Owner = owner });
-        pass.Allocate(new Ff7BattlePrimaryWindInitializer(targets, moving) { Owner = owner });
-        return pass.Finish(state.Tick, preserveReceipts: true);
+        return ScheduleWithRelease(state, new Ff7BattlePrimaryWindInitializer(targets, moving) { Owner = owner });
     }
 
     private static Ff7BattlePrimaryCallback? ExecuteWind(Ff7BattlePrimaryCallback callback, PrimaryPass pass)

@@ -28,10 +28,7 @@ public static partial class Ff7BattlePrimaryEffects
     private static Ff7BattlePrimaryState ScheduleStatusMagic(Ff7BattlePrimaryState state, ushort targets, Ff7BattlePrimaryFamily family, int owner)
     {
         ValidateTargets(targets);
-        PrimaryPass pass = new(state, null);
-        pass.Allocate(new Ff7BattlePrimaryResourceRelease { Owner = owner });
-        pass.Allocate(new Ff7BattlePrimaryTargetGroup(family, targets, 1) { Owner = owner });
-        return pass.Finish(state.Tick, preserveReceipts: true);
+        return ScheduleWithRelease(state, new Ff7BattlePrimaryTargetGroup(family, targets, 1) { Owner = owner });
     }
 
     public static Ff7BattlePrimaryState ScheduleBerserk(Ff7BattlePrimaryState state, ushort targets, int owner = 0)

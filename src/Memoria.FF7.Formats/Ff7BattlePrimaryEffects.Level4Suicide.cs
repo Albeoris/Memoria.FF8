@@ -37,10 +37,7 @@ public static partial class Ff7BattlePrimaryEffects
         {
             throw new ArgumentOutOfRangeException(nameof(source));
         }
-        PrimaryPass pass = new(state, null);
-        pass.Allocate(new Ff7BattlePrimaryResourceRelease { Owner = owner });
-        pass.Allocate(new Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily.Level4Suicide, targets, 1, Source: source) { Owner = owner });
-        return pass.Finish(state.Tick, preserveReceipts: true);
+        return ScheduleWithRelease(state, new Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily.Level4Suicide, targets, 1, Source: source) { Owner = owner });
     }
 
     private static void InitializeLevel4Suicide(Ff7BattlePrimaryTargetGroup group, int target, PrimaryPass pass, Ff7BattlePrimaryContext context)

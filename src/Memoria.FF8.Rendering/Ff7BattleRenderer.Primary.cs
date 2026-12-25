@@ -317,6 +317,99 @@ public sealed partial class Ff7BattleRenderer
                 case Ff7BattlePrimaryThunderModelDraw thunderModel:
                     DrawThunderModel(renderer, thunderModel, view);
                     break;
+                case Ff7BattlePrimaryBigWaveDraw bigWave:
+                    DrawBigWave(renderer, bigWave, view);
+                    break;
+                case Ff7BattlePrimaryEyeFlashDraw eyeFlash:
+                    DrawEyeFlash(renderer, eyeFlash, view);
+                    break;
+                case Ff7BattlePrimaryJammerModelDraw jammerModel:
+                    DrawJammerModel(renderer, jammerModel, view);
+                    break;
+                case Ff7BattlePrimaryJammerSpriteDraw jammerSprite:
+                    DrawJammerSprite(renderer, jammerSprite, view);
+                    break;
+                case Ff7BattlePrimaryGrandSparkModelDraw grandSparkModel:
+                    DrawGrandSpark(renderer, grandSparkModel, view);
+                    break;
+                case Ff7BattlePrimaryGrandSparkSpriteDraw grandSparkSprite:
+                    DrawGrandSpark(renderer, grandSparkSprite, view);
+                    break;
+                case Ff7BattlePrimaryGrandSparkFlashDraw grandSparkFlash:
+                    DrawGrandSpark(renderer, grandSparkFlash, view);
+                    break;
+                case Ff7BattlePrimaryPollenDraw pollen:
+                    DrawPollen(renderer, pollen, view);
+                    break;
+                case Ff7BattlePrimarySandgunDraw sandgun:
+                    DrawSandgun(renderer, sandgun, view);
+                    break;
+                case Ff7BattlePrimarySmokeBulletSpriteDraw smokeBulletSprite:
+                    DrawSmokeBullet(renderer, smokeBulletSprite, view);
+                    break;
+                case Ff7BattlePrimarySmokeBulletCloudDraw smokeBulletCloud:
+                    DrawSmokeBullet(renderer, smokeBulletCloud, view);
+                    break;
+                case Ff7BattlePrimaryUltrasoundDraw ultrasound:
+                    DrawUltrasound(renderer, ultrasound, view);
+                    break;
+                case Ff7BattlePrimaryUltimaBeamModelDraw ultimaBeamModel:
+                    DrawUltimaBeamModel(renderer, ultimaBeamModel, view);
+                    break;
+                case Ff7BattlePrimaryUltimaBeamSpriteDraw ultimaBeamSprite:
+                    DrawUltimaBeamSprite(renderer, ultimaBeamSprite, view);
+                    break;
+                case Ff7BattlePrimaryUltimaBeamFlashDraw ultimaBeamFlash:
+                    DrawUltimaBeamFlash(renderer, ultimaBeamFlash, view);
+                    break;
+                case Ff7BattlePrimaryPetrifiedFrogModelDraw petrifiedFrogModel:
+                    DrawPetrifiedFrog(renderer, petrifiedFrogModel, view);
+                    break;
+                case Ff7BattlePrimaryPetrifiedFrogSpriteDraw petrifiedFrogSprite:
+                    DrawPetrifiedFrog(renderer, petrifiedFrogSprite, view);
+                    break;
+                case Ff7BattlePrimarySouthernCrossDraw southernCross:
+                    DrawSouthernCross(renderer, southernCross, view);
+                    break;
+                case Ff7BattlePrimaryHarrierModelDraw harrierModel:
+                    DrawHarrier(renderer, harrierModel, view);
+                    break;
+                case Ff7BattlePrimaryHarrierSpriteDraw harrierSprite:
+                    DrawHarrier(renderer, harrierSprite, view);
+                    break;
+                case Ff7BattlePrimaryHarrierLaunchDraw harrierLaunch:
+                    DrawHarrier(renderer, harrierLaunch, view);
+                    break;
+                case Ff7BattlePrimaryAutumnLeavesDraw autumnLeaves:
+                    DrawAutumnLeaves(renderer, autumnLeaves, view);
+                    break;
+                case Ff7BattlePrimaryEruptionDraw eruption:
+                    DrawEruption(renderer, eruption, view);
+                    break;
+                case Ff7BattlePrimaryGrudgeDraw grudge:
+                    DrawGrudge(renderer, grudge, view);
+                    break;
+                case Ff7BattlePrimaryBadMouthDraw badMouth:
+                    DrawBadMouth(renderer, badMouth, view);
+                    break;
+                case Ff7BattlePrimaryStoneStareModelDraw stoneStareModel:
+                    DrawStoneStareModel(renderer, stoneStareModel, view);
+                    break;
+                case Ff7BattlePrimaryStoneStareSpriteDraw stoneStareSprite:
+                    DrawStoneStareSprite(renderer, stoneStareSprite, view);
+                    break;
+                case Ff7BattlePrimaryStoneStareFractureDraw stoneStareFracture:
+                    DrawStoneStareFracture(renderer, stoneStareFracture, view);
+                    break;
+                case Ff7BattlePrimaryGoldCoinDraw goldCoin:
+                    DrawGeyser(renderer, goldCoin, view);
+                    break;
+                case Ff7BattlePrimaryGeyserFlashDraw geyserFlash:
+                    DrawGeyser(renderer, geyserFlash, view);
+                    break;
+                case Ff7BattlePrimaryRockTossDraw rockToss:
+                    DrawRockToss(renderer, rockToss, view);
+                    break;
                 case Ff7BattleElectromagMeshDraw electromagMesh:
                     DrawElectromagMesh(renderer, electromagMesh, view);
                     break;

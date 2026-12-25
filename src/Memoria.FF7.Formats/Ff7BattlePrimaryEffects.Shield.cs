@@ -22,10 +22,7 @@ public static partial class Ff7BattlePrimaryEffects
     public static Ff7BattlePrimaryState ScheduleShield(Ff7BattlePrimaryState state, ushort targets, int owner = 0)
     {
         ValidateTargets(targets);
-        PrimaryPass pass = new(state, null);
-        pass.Allocate(new Ff7BattlePrimaryResourceRelease { Owner = owner });
-        pass.Allocate(new Ff7BattlePrimaryShieldController(BitOperations.TrailingZeroCount(targets), Distances: []) { Owner = owner });
-        return pass.Finish(state.Tick, preserveReceipts: true);
+        return ScheduleWithRelease(state, new Ff7BattlePrimaryShieldController(BitOperations.TrailingZeroCount(targets), Distances: []) { Owner = owner });
     }
 
     private static Ff7BattlePrimaryCallback? ExecuteShield(Ff7BattlePrimaryCallback callback, PrimaryPass pass)

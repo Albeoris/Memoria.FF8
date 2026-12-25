@@ -30,8 +30,9 @@ public static partial class Ff7BattlePrimaryEffects
             SoundReleases = state.SoundReleases.ToArray(),
             Hitmarks = state.Hitmarks.ToArray(),
             TargetReactions = state.TargetReactions.ToArray(),
-            Bubbles = state.Bubbles with { Particles = state.Bubbles.Particles.ToArray() },
-            SilkLines = state.SilkLines with { Slots = state.SilkLines.Slots.ToArray() }
+            Bubbles = ReferenceEquals(state.Bubbles.Particles, Ff7BattleBubblePool.EmptyParticles) ? state.Bubbles : state.Bubbles with { Particles = state.Bubbles.Particles.ToArray() },
+            SilkLines = ReferenceEquals(state.SilkLines.Slots, Ff7BattleSilkLinePool.EmptySlots) ? state.SilkLines : state.SilkLines with { Slots = state.SilkLines.Slots.ToArray() },
+            Sandgun = state.Sandgun.Segments.Count == 0 ? state.Sandgun : state.Sandgun with { Segments = state.Sandgun.Segments.ToArray() }
         };
     }
 }

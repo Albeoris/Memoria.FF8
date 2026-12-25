@@ -41,6 +41,7 @@ public sealed partial class Ff7BattleSession
             BetaField = animations?.ActorResources?.BetaField is { } beta ? () => beta.Value : null,
             Ice3Tables = animations?.ActorResources?.Ice3Tables is { } ice ? () => ice.Value : null,
             ActorDeathResources = animations?.ActorResources?.Death,
+            Hitmarks = animations?.Hitmarks,
             TargetMaskCenter = TargetMaskCenter,
             BaseCollisionRadius = slot => animations!.CollisionRadius(ActorModel(slot)),
             ActorScale = slot => GetActorScale(slot),
@@ -155,7 +156,7 @@ public sealed partial class Ff7BattleSession
         }
         foreach (Ff7BattlePrimaryHitmark hitmark in primary.Hitmarks)
         {
-            StartHitmark(hitmark.Target, hitmark.Style);
+            StartHitmark(hitmark.Target, hitmark.Style, hitmark.Scale);
         }
         foreach (ushort sound in primary.SoundIds)
         {
@@ -348,7 +349,36 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        if (primary.Slots is not { Count: Ff7BattlePrimaryEffects.Capacity } || primary.Draws is null || primary.SoundIds is null || primary.SoundReleases is null || primary.SoundReleases.Any(release => release is null || release.QueueBank is < 0 or > 15) || primary.Hitmarks is null || primary.TargetReactions is null || primary.Bubbles?.Particles is not { Count: 200 } || primary.Bubbles.Particles.Any(particle => particle is { Age: < 0 or > 24 }) || primary.WaveGlobals is null || primary.EnergyBallGlobals is null || primary.WaveSparks is null || primary.PositionedSounds is null || primary.WaveSparks.Count > Ff7BattleSecondaryEffects.Capacity || primary.PositionedSounds.Any(cue => cue is null || cue.Actor != -1 && snapshot.Actors.All(actor => actor.Actor.Slot != cue.Actor) || (!cue.RawPan && cue.FallbackPan > 127 || cue.RawPan && cue.Actor != -1) || cue.Channel is < 1 or > 5) || primary.Tick < -1 || primary.Slots.Any(callback => callback is { Age: < 0 } || callback is { Owner: < -1 }) || primary.Draws.Any(draw => draw is null || draw.Slot is < 0 or >= Ff7BattlePrimaryEffects.Capacity) || primary.SilkLines?.Slots is not { Count: 200 } || primary.SilkLines.Direction is not (-1 or 1) || primary.SilkLines.Slots.Any(line => line is { Age: < 0 or > 9 }))
+        if (primary.Slots is not { Count: Ff7BattlePrimaryEffects.Capacity } || primary.Tick < -1 ||
+            primary.Slots.Any(callback => callback is { Age: < 0 } or { Owner: < -1 }) ||
+            primary.Draws is null || primary.Draws.Any(draw => draw is null || draw.Slot is < 0 or >= Ff7BattlePrimaryEffects.Capacity))
+        {
+            throw new InvalidDataException("FFVII primary presentation has invalid native slots or draw receipts.");
+        }
+        if (primary.StoneStare is { } stone && (stone.Velocities.IsDefault || stone.Velocities.Length != 128 || stone.ShatterAge is < 0 or > 150) ||
+            primary.BadMouth is { } mouth && (mouth.Parts.IsDefault || mouth.Parts.Length != 128))
+        {
+            throw new InvalidDataException("FFVII battle fracture lost its shared trajectory.");
+        }
+        foreach (Ff7BattlePrimaryDraw draw in primary.Draws)
+        {
+            if (draw is Ff7BattlePrimaryStoneStareFractureDraw shards && (shards.Step is < 0 or >= 150 || shards.Velocities.IsDefault || shards.Velocities.Length != 128) ||
+                draw is Ff7BattlePrimaryBadMouthDraw { Resource: 8 } debris && (debris.Parts.IsDefault || debris.Parts.Length != 128))
+            {
+                throw new InvalidDataException("FFVII battle fracture has an incomplete draw packet.");
+            }
+        }
+        if (primary.SoundIds is null || primary.SoundReleases is null || primary.SoundReleases.Any(release => release is null || release.QueueBank is < 0 or > 15) ||
+            primary.PositionedSounds is null || primary.PositionedSounds.Any(cue => cue is null || cue.Channel is < 1 or > 5 ||
+                (cue.RawPan ? cue.Actor != -1 : cue.FallbackPan > 127) || cue.Actor != -1 && snapshot.Actors.All(actor => actor.Actor.Slot != cue.Actor)))
+        {
+            throw new InvalidDataException("FFVII primary presentation has an invalid sound owner, pan or channel.");
+        }
+        if (primary.Hitmarks is null || primary.Hitmarks.Any(hit => hit is null || hit.Scale is <= 0 or > short.MaxValue) || primary.TargetReactions is null ||
+            primary.WaveGlobals is null || primary.EnergyBallGlobals is null || primary.WaveSparks is not { Count: <= Ff7BattleSecondaryEffects.Capacity } ||
+            primary.Bubbles?.Particles is not { Count: 200 } || primary.Bubbles.Particles.Any(particle => particle is { Age: < 0 or > 24 }) ||
+            primary.SilkLines is not { Slots.Count: 200, Direction: -1 or 1 } || primary.SilkLines.Slots.Any(line => line is { Age: < 0 or > 9 }) ||
+            primary.Sandgun is not { Segments.Count: <= 500, Direction: -1 or 1 } || primary.Sandgun.Segments.Any(segment => segment.Remaining is < 0 or > 8))
         {
             throw new InvalidDataException("FFVII primary presentation has invalid native slots or callback state.");
         }

@@ -10,7 +10,6 @@ public sealed partial class Ff7BattleRenderer
 {
     private const string PandoraDirectory = "ff7/data/battle/blue/nanntoka/";
     private Ff7BattleEffectModel?[]? pandoraModels;
-    private Vector3[]? pandoraPositions;
     private PixelImage? pandoraCapture;
     private Ff7BattlePandoraGrid? pandoraGrid;
 
@@ -55,19 +54,7 @@ public sealed partial class Ff7BattleRenderer
         };
         pandoraModels ??= new Ff7BattleEffectModel?[6];
         Ff7BattleEffectModel model = pandoraModels[draw.Model] ??= Ff7BattleEffectModel.Read(MagicArchive(), PandoraDirectory, descriptor, vertexScale: multiplier);
-        int count = model.Mesh.Vertices.Count;
-        if (pandoraPositions is null || pandoraPositions.Length < count)
-        {
-            pandoraPositions = new Vector3[count];
-        }
-        Matrix4x4 transform = draw.Basis.Matrix;
-        transform.Translation = draw.Position.Position;
-        for (int i = 0; i < count; i++)
-        {
-            Vector3 point = Vector3.Transform(model.Mesh.Vertices[i], transform);
-            pandoraPositions[i] = point with { Y = -point.Y };
-        }
-        DrawModel(renderer, model.Mesh, model.Textures, Matrix4x4.Identity, view, BeginEffectMaterial(), colorBlend: new(0, 0, 0, draw.Weight), cameraPositions: pandoraPositions.AsMemory(0, count), effectBlendMode: draw.Model == 4 ? 1 : null);
+        DrawCameraEffectModel(renderer, view, model, draw.Basis.Matrix, draw.Position.Position with { Y = -draw.Position.Y }, draw.Weight, draw.Model == 4 ? 1 : null);
     }
 
     private static void DrawPandoraLines(ITriangleRenderer renderer, Ff7BattlePrimaryPandoraLinesDraw draw, CameraView view)

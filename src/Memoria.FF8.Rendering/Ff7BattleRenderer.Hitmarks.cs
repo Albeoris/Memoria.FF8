@@ -8,6 +8,17 @@ public sealed partial class Ff7BattleRenderer
 {
     private readonly Dictionary<(int Sprite, int Palette), Ff7BattleBillboardRenderer> hitmarks = [];
 
+    private Ff7BattleBillboardRenderer LoadSharedHitmarkBillboard(string name, int frameCount, TriangleBlend blend = TriangleBlend.Add)
+    {
+        PcTexture atlas = grenadeTexture ?? throw new InvalidOperationException("FFVII battle impacts require the original shared hitmark atlas.");
+        IReadOnlyList<IReadOnlyList<BattleBillboardQuad>> frames = BattleBillboard.Read(Read(MagicArchive(), name));
+        if (frames.Count != frameCount)
+        {
+            throw new InvalidDataException($"FFVII battle impact {name} has an unexpected frame count.");
+        }
+        return new(frames, [atlas], _ => 0, blend);
+    }
+
     private void DrawHitmark(ITriangleRenderer renderer, Ff7BattleHitmarkState state, CameraView view)
     {
         if (state.Completed || state.Anchor is not { } point)

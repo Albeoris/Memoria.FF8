@@ -3,11 +3,11 @@ using System.Numerics;
 
 namespace Memoria.FF7.Formats;
 
-public sealed record Ff7BattlePrimaryBadBreathInitializer(ushort Targets) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryBadBreathController(ushort Targets, Ff7BattleBraverPoint Center) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryBadBreathInitializer(ushort Targets, bool Shady = false) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryBadBreathController(ushort Targets, Ff7BattleBraverPoint Center, bool Shady = false) : Ff7BattlePrimaryCallback;
 public readonly record struct Ff7BattleBadBreathSprite(Ff7BattleBraverPoint Position, int Scale);
-public sealed record Ff7BattlePrimaryBadBreathCloud(ImmutableArray<Ff7BattleBadBreathSprite> Sprites) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryBadBreathDraw(ImmutableArray<Ff7BattleBadBreathSprite> Sprites, int Frame) : Ff7BattlePrimaryDraw;
+public sealed record Ff7BattlePrimaryBadBreathCloud(ImmutableArray<Ff7BattleBadBreathSprite> Sprites, bool Shady = false) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryBadBreathDraw(ImmutableArray<Ff7BattleBadBreathSprite> Sprites, int Frame, bool Shady = false) : Ff7BattlePrimaryDraw;
 
 public static partial class Ff7BattlePrimaryEffects
 {
@@ -16,10 +16,13 @@ public static partial class Ff7BattlePrimaryEffects
     public static Ff7BattlePrimaryState ScheduleBadBreath(Ff7BattlePrimaryState state, ushort targets, int owner = 0)
     {
         ValidateTargets(targets);
-        PrimaryPass pass = new(state, null);
-        pass.Allocate(new Ff7BattlePrimaryResourceRelease { Owner = owner });
-        pass.Allocate(new Ff7BattlePrimaryBadBreathInitializer(targets) { Owner = owner });
-        return pass.Finish(state.Tick, preserveReceipts: true);
+        return ScheduleWithRelease(state, new Ff7BattlePrimaryBadBreathInitializer(targets) { Owner = owner });
+    }
+
+    public static Ff7BattlePrimaryState ScheduleShadyBreath(Ff7BattlePrimaryState state, ushort targets, int owner = 0)
+    {
+        ValidateTargets(targets);
+        return Schedule(state, new Ff7BattlePrimaryBadBreathInitializer(targets, Shady: true) { Owner = owner });
     }
 
     private static Ff7BattlePrimaryCallback? ExecuteBadBreath(Ff7BattlePrimaryCallback callback, PrimaryPass pass)
@@ -29,14 +32,14 @@ public static partial class Ff7BattlePrimaryEffects
             case Ff7BattlePrimaryBadBreathInitializer initializer:
                 Func<ushort, Vector3> targetCenter = pass.Context?.TargetMaskCenter ?? throw new InvalidOperationException("FFVII Bad Breath requires the selected actors' root bounds.");
                 Ff7BattleBraverPoint center = Ff7BattleBraverPoint.At(targetCenter(initializer.Targets));
-                pass.Allocate(new Ff7BattlePrimaryBadBreathController(initializer.Targets, center) { Owner = initializer.Owner });
+                pass.Allocate(new Ff7BattlePrimaryBadBreathController(initializer.Targets, center, initializer.Shady) { Owner = initializer.Owner });
                 return null;
 
             case Ff7BattlePrimaryBadBreathController controller:
                 if (controller.Age is >= 2 and <= 32)
                 {
                     Func<int> random = pass.Context?.NextCrt ?? throw new InvalidOperationException("FFVII Bad Breath requires the presentation random stream.");
-                    pass.Allocate(new Ff7BattlePrimaryBadBreathCloud(CreateBadBreathSprites(controller.Center, random)) { Owner = controller.Owner });
+                    pass.Allocate(new Ff7BattlePrimaryBadBreathCloud(CreateBadBreathSprites(controller.Center, random), controller.Shady) { Owner = controller.Owner });
                 }
                 if (controller.Age == 40)
                 {
@@ -49,7 +52,7 @@ public static partial class Ff7BattlePrimaryEffects
                 {
                     throw new InvalidDataException("Invalid FFVII Bad Breath sprite group.");
                 }
-                pass.Emit(new Ff7BattlePrimaryBadBreathDraw(cloud.Sprites, cloud.Age));
+                pass.Emit(new Ff7BattlePrimaryBadBreathDraw(cloud.Sprites, cloud.Age, cloud.Shady));
                 return cloud.Age + 1 == BadBreathFrames ? null : cloud with { Age = cloud.Age + 1 };
 
             default:

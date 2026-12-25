@@ -46,8 +46,14 @@ public sealed record Ff7BattleGunCasingCallback(Ff7BattleBraverPoint Position, F
 public sealed record Ff7BattleGunSparkCallback(Ff7BattleBraverPoint Position) : Ff7BattleSecondaryCallback;
 public sealed record Ff7BattleGunDustCallback(Ff7BattleBraverPoint Position, int MinimumScale, int MaximumScale) : Ff7BattleSecondaryCallback;
 public sealed record Ff7BattleDelayedDustCallback(int Actor, Ff7BattleBraverPoint Offset, byte Delay, short ScaleX, short ScaleY) : Ff7BattleSecondaryCallback;
-public sealed record Ff7BattleHitmarkOwnerCallback(int Target, Ff7BattleHitmarkDefinition Definition, Ff7BattleBraverPoint Anchor, int CollisionRadius, bool Flipped) : Ff7BattleSecondaryCallback;
-public sealed record Ff7BattleHitmarkSpriteCallback(int Target, Ff7BattleHitmarkCue Cue, Ff7BattleBraverPoint Anchor, int CollisionRadius, bool Flipped) : Ff7BattleSecondaryCallback;
+public sealed record Ff7BattleHitmarkOwnerCallback(int Target, Ff7BattleHitmarkDefinition Definition, Ff7BattleBraverPoint Anchor, int CollisionRadius, bool Flipped, int Scale = 4096) : Ff7BattleSecondaryCallback;
+public sealed record Ff7BattleHitmarkSpriteCallback(int Target, Ff7BattleHitmarkCue Cue, Ff7BattleBraverPoint Anchor, int CollisionRadius, bool Flipped) : Ff7BattleSecondaryCallback
+{
+    public Ff7BattleHitmarkCue Cue { get; } = Cue ?? throw new InvalidDataException("A hitmark sprite requires its source cue.");
+
+    [JsonIgnore]
+    public Ff7BattleHitmarkDefinition Sprite { get; } = new(-1, [Cue.Frame == 0 ? Cue : Cue with { Frame = 0 }]);
+}
 public sealed record Ff7BattleDelayedSoundCallback(ushort Sound, int Delay) : Ff7BattleSecondaryCallback;
 public sealed record Ff7BattleDelayedScreenPulseCallback(byte Remaining) : Ff7BattleSecondaryCallback;
 public sealed record Ff7BattleDelayedActorHitmarkCallback(int Actor, Ff7BattleHitmarkDefinition Definition, int Delay) : Ff7BattleSecondaryCallback;
@@ -77,7 +83,8 @@ public sealed record Ff7BattleSecondaryDraw(Ff7BattleSecondaryDrawKind Kind, int
 
 public sealed record Ff7BattleSecondaryState
 {
-    public IReadOnlyList<Ff7BattleSecondaryCallback?> Slots { get; init; } = new Ff7BattleSecondaryCallback?[Ff7BattleSecondaryEffects.Capacity];
+    private static readonly IReadOnlyList<Ff7BattleSecondaryCallback?> EmptySlots = Array.AsReadOnly(new Ff7BattleSecondaryCallback?[Ff7BattleSecondaryEffects.Capacity]);
+    public IReadOnlyList<Ff7BattleSecondaryCallback?> Slots { get; init; } = EmptySlots;
     public IReadOnlyList<Ff7BattleGunMuzzle> Muzzles { get; init; } = [];
     public IReadOnlyList<Ff7BattleGunCasing> Casings { get; init; } = [];
     public IReadOnlyList<Ff7BattleGunSpark> Sparks { get; init; } = [];
@@ -198,11 +205,15 @@ public static partial class Ff7BattleSecondaryEffects
         return Schedule(state, new Ff7BattleDelayedActorHitmarkCallback(actor, definition, delay));
     }
 
-    public static Ff7BattleSecondaryState ScheduleHitmark(Ff7BattleSecondaryState state, int target, Ff7BattleHitmarkDefinition definition, Vector3 frozenAnchor, int collisionRadius, bool flipped = false)
+    public static Ff7BattleSecondaryState ScheduleHitmark(Ff7BattleSecondaryState state, int target, Ff7BattleHitmarkDefinition definition, Vector3 frozenAnchor, int collisionRadius, bool flipped = false, int scale = 4096)
     {
         ValidateActor(target);
         ArgumentNullException.ThrowIfNull(definition);
-        return Schedule(state, new Ff7BattleHitmarkOwnerCallback(target, definition, Ff7BattleBraverPoint.At(frozenAnchor), collisionRadius, flipped));
+        if (scale is <= 0 or > short.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(scale));
+        }
+        return Schedule(state, new Ff7BattleHitmarkOwnerCallback(target, definition, Ff7BattleBraverPoint.At(frozenAnchor), collisionRadius, flipped, scale));
     }
 
     public static Ff7BattleSecondaryState ImportHitmark(Ff7BattleSecondaryState state, Ff7BattleHitmarkState previous)
@@ -339,7 +350,7 @@ public static partial class Ff7BattleSecondaryEffects
                     }
                     drawOrder.Add(new(Ff7BattleSecondaryDrawKind.Billboard, billboards.Count));
                     billboards.Add(billboard);
-                    slots[cursor] = billboard.Age + 1 == billboard.Duration ? null : billboard with { Age = billboard.Age + 1 };
+                    slots[cursor] = billboard.Advance();
                     break;
                 case Ff7BattleWaveSpark waveSpark:
                     slots[cursor] = ExecuteWaveSpark(waveSpark, EmitWaveSpark);
@@ -477,19 +488,22 @@ public static partial class Ff7BattleSecondaryEffects
                     }
                     break;
                 case Ff7BattleHitmarkOwnerCallback owner:
-                    foreach (Ff7BattleHitmarkCue cue in owner.Definition.Cues)
+                    bool pending = false;
+                    IReadOnlyList<Ff7BattleHitmarkCue> cues = owner.Definition.Cues;
+                    for (int i = 0; i < cues.Count; i++)
                     {
+                        Ff7BattleHitmarkCue cue = cues[i];
+                        pending |= cue.Frame > owner.Age;
                         if (cue.Frame == owner.Age)
                         {
-                            Allocate(new Ff7BattleHitmarkSpriteCallback(owner.Target, cue, owner.Anchor, owner.CollisionRadius, owner.Flipped));
+                            Allocate(new Ff7BattleHitmarkSpriteCallback(owner.Target, cue.Scaled(owner.Scale, owner.Flipped), owner.Anchor, owner.CollisionRadius, owner.Flipped));
                         }
                     }
-                    slots[cursor] = owner.Definition.Cues.Any(cue => cue.Frame > owner.Age) ? owner with { Age = owner.Age + 1 } : null;
+                    slots[cursor] = pending ? owner with { Age = owner.Age + 1 } : null;
                     break;
                 case Ff7BattleHitmarkSpriteCallback sprite:
-                    Ff7BattleHitmarkDefinition definition = new(-1, [sprite.Cue with { Frame = 0 }]);
                     drawOrder.Add(new(Ff7BattleSecondaryDrawKind.Hitmark, hitmarks.Count));
-                    hitmarks.Add(new(sprite.Target, definition, sprite.Age, sprite.Anchor, sprite.CollisionRadius, sprite.Flipped));
+                    hitmarks.Add(new(sprite.Target, sprite.Sprite, sprite.Age, sprite.Anchor, sprite.CollisionRadius, sprite.Flipped));
                     slots[cursor] = sprite.Age + 1 >= sprite.Cue.FrameCount ? null : sprite with { Age = sprite.Age + 1 };
                     break;
                 case Ff7BattleDelayedSoundCallback sound:

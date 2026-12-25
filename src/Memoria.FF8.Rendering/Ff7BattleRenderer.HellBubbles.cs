@@ -51,23 +51,6 @@ public sealed partial class Ff7BattleRenderer
         }
         Vector3 anchor = OffsetTowardCamera(view.Transform(draw.Position.Position), -1000);
         float scale = 8 * draw.Scale / 4096f;
-        Vector4 color = new(new Vector3(Math.Min(255, draw.Brightness * 2) / 255f), 1);
-        TriangleMaterial material = new(bubbleRibbon, TriangleBlend.Add, TriangleDepthComparison.GreaterEqual, false, Sampler: TriangleSampler.PointClamp);
-        CameraSpaceVertex Vertex(int x, int y, int u, int v) => new(anchor + new Vector3(x * scale, -y * scale, 0), new((u + 0.5f) / bubbleRibbon.Width, (v + 0.5f) / bubbleRibbon.Height), color);
-        for (int segment = 0; segment < 32; segment++)
-        {
-            int v0 = segment * 240 / 32;
-            int v1 = (segment + 1) * 240 / 32;
-            int x0 = Sine(draw.Angle + segment * 256);
-            int x1 = Sine(draw.Angle + (segment + 1) * 256);
-            CameraSpaceVertex a = Vertex(x0 - 120, v0 - 120, 0, v0);
-            CameraSpaceVertex b = Vertex(x0 + 120, v0 - 120, 240, v0);
-            CameraSpaceVertex c = Vertex(x1 - 120, v1 - 120, 0, v1);
-            CameraSpaceVertex d = Vertex(x1 + 120, v1 - 120, 240, v1);
-            CameraSpaceTriangleSubmission.Draw(renderer, a, b, c, view.Width, view.Height, view.Focal, material);
-            CameraSpaceTriangleSubmission.Draw(renderer, b, d, c, view.Width, view.Height, view.Focal, material);
-        }
-
-        static int Sine(int angle) => (int)(Math.Sin(angle * 0.087890625f * (Math.PI / 180)) * 4096) * 8 >> 12;
+        DrawEffectRibbon(renderer, view, bubbleRibbon, anchor, scale, draw.Brightness, draw.Angle, 256, 240, 32);
     }
 }

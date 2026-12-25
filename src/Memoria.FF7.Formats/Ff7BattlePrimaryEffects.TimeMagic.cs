@@ -25,10 +25,7 @@ public static partial class Ff7BattlePrimaryEffects
     public static Ff7BattlePrimaryState ScheduleHaste(Ff7BattlePrimaryState state, ushort targets, int owner = 0)
     {
         ValidateTargets(targets);
-        PrimaryPass pass = new(state, null);
-        pass.Allocate(new Ff7BattlePrimaryResourceRelease { Owner = owner });
-        pass.Allocate(new Ff7BattlePrimaryHasteGroup(targets) { Owner = owner });
-        return pass.Finish(state.Tick, preserveReceipts: true);
+        return ScheduleWithRelease(state, new Ff7BattlePrimaryHasteGroup(targets) { Owner = owner });
     }
 
     public static Ff7BattlePrimaryState ScheduleSlow(Ff7BattlePrimaryState state, ushort targets, Vector3 center, SceneCameraPlacement camera, int owner = 0)
@@ -46,10 +43,7 @@ public static partial class Ff7BattlePrimaryEffects
     public static Ff7BattlePrimaryState ScheduleStop(Ff7BattlePrimaryState state, ushort targets, int owner = 0)
     {
         ValidateTargets(targets);
-        PrimaryPass pass = new(state, null);
-        pass.Allocate(new Ff7BattlePrimaryResourceRelease { Owner = owner });
-        pass.Allocate(new Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily.Stop, targets, 1) { Owner = owner });
-        return pass.Finish(state.Tick, preserveReceipts: true);
+        return ScheduleWithRelease(state, new Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily.Stop, targets, 1) { Owner = owner });
     }
 
     private static Ff7BattlePrimaryCallback? ExecuteTimeMagic(Ff7BattlePrimaryCallback callback, PrimaryPass pass)

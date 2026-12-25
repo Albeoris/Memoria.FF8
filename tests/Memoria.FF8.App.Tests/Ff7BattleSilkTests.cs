@@ -30,7 +30,10 @@ public sealed class Ff7BattleSilkTests
         Ff7BattlePrimaryState state = Ff7BattlePrimaryEffects.ScheduleSilk(new(), 1, 4, 0);
         for (int frame = 0; frame < 50; frame++)
         {
+            Ff7BattleSilkLinePool previous = state.SilkLines;
+            Ff7BattleSilkLine?[] frozen = previous.Slots.ToArray();
             state = Ff7BattlePrimaryEffects.Advance(state, context);
+            Assert.Equal(frozen, previous.Slots);
             if (frame is not (0 or 9 or 18 or 25 or 36 or 39))
             {
                 continue;

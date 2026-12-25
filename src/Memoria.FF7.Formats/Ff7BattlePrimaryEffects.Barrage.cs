@@ -12,10 +12,7 @@ public static partial class Ff7BattlePrimaryEffects
     public static Ff7BattlePrimaryState ScheduleBarrage(Ff7BattlePrimaryState state, ushort targets, bool shrapnel, int owner = 0)
     {
         ValidateTargets(targets);
-        PrimaryPass pass = new(state, null);
-        pass.Allocate(new Ff7BattlePrimaryResourceRelease { Owner = owner });
-        pass.Allocate(new Ff7BattlePrimaryBarrageInitializer(targets, shrapnel) { Owner = owner });
-        return pass.Finish(state.Tick, preserveReceipts: true);
+        return ScheduleWithRelease(state, new Ff7BattlePrimaryBarrageInitializer(targets, shrapnel) { Owner = owner });
     }
 
     private static Ff7BattlePrimaryCallback? ExecuteBarrage(Ff7BattlePrimaryCallback callback, PrimaryPass pass)

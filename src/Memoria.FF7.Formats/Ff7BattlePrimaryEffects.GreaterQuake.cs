@@ -38,10 +38,7 @@ public static partial class Ff7BattlePrimaryEffects
     private static Ff7BattlePrimaryState ScheduleGreaterQuake(Ff7BattlePrimaryState state, ushort targets, bool third, int owner)
     {
         ValidateTargets(targets);
-        PrimaryPass pass = new(state, null);
-        pass.Allocate(new Ff7BattlePrimaryResourceRelease { Owner = owner });
-        pass.Allocate(new Ff7BattlePrimaryQuakeInitializer(targets, third) { Owner = owner });
-        return pass.Finish(state.Tick, preserveReceipts: true);
+        return ScheduleWithRelease(state, new Ff7BattlePrimaryQuakeInitializer(targets, third) { Owner = owner });
     }
 
     private static Ff7BattlePrimaryCallback? ExecuteGreaterQuake(Ff7BattlePrimaryCallback callback, PrimaryPass pass)

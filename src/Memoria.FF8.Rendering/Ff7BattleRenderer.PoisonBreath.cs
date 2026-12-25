@@ -36,13 +36,7 @@ public sealed partial class Ff7BattleRenderer
         }
         if (sprite == 2)
         {
-            PcTexture atlas = grenadeTexture ?? throw new InvalidOperationException("FFVII Liquid poison requires the shared hitmark atlas.");
-            IReadOnlyList<IReadOnlyList<BattleBillboardQuad>> frames = BattleBillboard.Read(Read(MagicArchive(), liquidPath + "jo_c03.s"));
-            if (frames.Count != 8)
-            {
-                throw new InvalidDataException("FFVII Liquid poison requires eight original impact frames.");
-            }
-            return new(frames, [atlas], _ => 0, TriangleBlend.Add);
+            return LoadSharedHitmarkBillboard(liquidPath + "jo_c03.s", 8);
         }
         return sprite switch
         {

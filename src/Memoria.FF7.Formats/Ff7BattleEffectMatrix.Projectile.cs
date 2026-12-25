@@ -2,6 +2,11 @@ namespace Memoria.FF7.Formats;
 
 internal static partial class Ff7BattleEffectMatrix
 {
+    public static Ff7BattleBraverPoint ApplyEighthDrag(Ff7BattleBraverPoint velocity)
+    {
+        return new((short)(velocity.X - velocity.X / 8), (short)(velocity.Y - velocity.Y / 8), (short)(velocity.Z - velocity.Z / 8));
+    }
+
     public static short ProjectileYaw(Ff7BattleBraverPoint source, Ff7BattleBraverPoint end)
     {
         return (short)(int)((double)(float)Math.Atan2(end.X - source.X, end.Z - source.Z) * (180 / Math.PI) * 11.377778f);

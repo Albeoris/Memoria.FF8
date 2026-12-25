@@ -5,7 +5,8 @@ namespace Memoria.FF7.Formats;
 public sealed record Ff7BattleBubbleParticle(short Radius, short Angle, int Age = 0);
 public sealed record Ff7BattleBubblePool
 {
-    public IReadOnlyList<Ff7BattleBubbleParticle?> Particles { get; init; } = new Ff7BattleBubbleParticle?[200];
+    internal static readonly IReadOnlyList<Ff7BattleBubbleParticle?> EmptyParticles = Array.AsReadOnly(new Ff7BattleBubbleParticle?[200]);
+    public IReadOnlyList<Ff7BattleBubbleParticle?> Particles { get; init; } = EmptyParticles;
     public short RibbonBrightness { get; init; }
     public short RibbonScale { get; init; } = 2560;
     public short CloudBrightness { get; init; }

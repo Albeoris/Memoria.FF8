@@ -5,9 +5,10 @@ using Memoria.FF7.Runtime;
 
 internal static class NativeSceneEffectTests
 {
-    public static void CheckInstalled(Ff7Installation installation, byte selector, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> getAge, (int FormationId, ushort AttackId)[] attacks, ushort[]? released = null, Func<Ff7BattleSession, bool>? checkResult = null, int maxTicks = 1200, bool sourcePan = false, ushort? sourceContactSound = null, int sourceSlot = 4, Action<Ff7BattleSession>? observe = null, byte? fixedPan = null, Func<Ff7BattleSession, bool>? restoreWhen = null)
+    public static void CheckInstalled(Ff7Installation installation, byte selector, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> getAge, (int FormationId, ushort AttackId)[] attacks, ushort[]? released = null, Func<Ff7BattleSession, bool>? checkResult = null, int maxTicks = 1200, bool sourcePan = false, ushort? sourceContactSound = null, int sourceSlot = 4, Action<Ff7BattleSession>? observe = null, byte? fixedPan = null, Func<Ff7BattleSession, bool>? restoreWhen = null, ushort expectedTargets = 1, Action<Ff7BattleSnapshot>? prepare = null, Action<Ff7Progress>? configureParty = null, Ff7BattleSystemMessages? messages = null)
     {
         using Ff7Session original = Ff7Session.NewGame(installation);
+        configureParty?.Invoke(original.Progress);
         IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
         SceneArchive scenes = SceneArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path);
         Ff7PcExecutableData executable = Ff7PcExecutableData.Load(installation);
@@ -18,18 +19,19 @@ internal static class NativeSceneEffectTests
         {
             SceneFormation formation = scenes.FindFormation(formationId)!;
             Ff7BattleCameraScriptResources cameras = Ff7BattleCameraResources.LoadScripts(installation, Ff7NativeAtb.ResolveLayout(formation.Layout, formation.BattleFlags, false));
-            Ff7BattleSession Open(Ff7BattleSnapshot? snapshot) => new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: snapshot, animations: animations, cameraScripts: cameras, installation: installation);
-            CheckSceneAttack(attackId, Open, selector, sound, impactAge, getAge, released ?? [], checkResult, maxTicks, sourcePan, sourceContactSound, sourceSlot, observe, fixedPan, restoreWhen);
+            Ff7BattleSession Open(Ff7BattleSnapshot? snapshot) => new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: snapshot, animations: animations, cameraScripts: cameras, installation: installation, systemMessages: messages);
+            CheckSceneAttack(attackId, Open, selector, sound, impactAge, getAge, released ?? [], checkResult, maxTicks, sourcePan, sourceContactSound, sourceSlot, observe, fixedPan, restoreWhen, expectedTargets, prepare);
         }
     }
 
-    private static void CheckSceneAttack(ushort attackId, Func<Ff7BattleSnapshot?, Ff7BattleSession> open, byte selector, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> getAge, ushort[] released, Func<Ff7BattleSession, bool>? checkResult, int maxTicks, bool sourcePan, ushort? sourceContactSound, int sourceSlot, Action<Ff7BattleSession>? observe, byte? fixedPan, Func<Ff7BattleSession, bool>? restoreWhen)
+    private static void CheckSceneAttack(ushort attackId, Func<Ff7BattleSnapshot?, Ff7BattleSession> open, byte selector, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> getAge, ushort[] released, Func<Ff7BattleSession, bool>? checkResult, int maxTicks, bool sourcePan, ushort? sourceContactSound, int sourceSlot, Action<Ff7BattleSession>? observe, byte? fixedPan, Func<Ff7BattleSession, bool>? restoreWhen, ushort expectedTargets, Action<Ff7BattleSnapshot>? prepare)
     {
         Ff7BattleSession initial = open(null);
         SceneBattleAttack attack = initial.Data.Attacks.Single(row => row.Id == attackId);
         Check(attack.Data.AttackEffect == selector, "The original scene selector changed.");
         Ff7BattleSnapshot start = initial.Capture() with { Intro = null };
         start.Actors[0] = start.Actors[0] with { Actor = start.Actors[0].Actor with { HitPoints = 9999, MaxHitPoints = 9999 } };
+        prepare?.Invoke(start);
         Ff7BattleCommandQueueState queue = Ff7BattleCommandQueue.Enqueue(start.Queue, new(2, sourceSlot, 0x20, (ushort)attack.Slot, 1, attack.Id));
         Ff7BattleSession battle = open(start with { Queue = queue });
         Ff7BattleSession? restored = null;
@@ -88,7 +90,7 @@ internal static class NativeSceneEffectTests
                 }
                 if (primary.ImpactTargets != 0)
                 {
-                    Check(age == impactAge && primary.ImpactTargets == 1, $"Scene attack {attackId:X} hit {primary.ImpactTargets:X} at {age}.");
+                    Check(age == impactAge && primary.ImpactTargets == expectedTargets, $"Scene attack {attackId:X} hit {primary.ImpactTargets:X} at {age}.");
                     if (sourceContactSound is ushort impact)
                     {
                         Check(requests.Count(value => value.Sound == impact && value.Pan == actorPan && value.ReleaseQueueBank is null) == 1, $"Scene attack {attackId:X} missed the source sound at contact.");

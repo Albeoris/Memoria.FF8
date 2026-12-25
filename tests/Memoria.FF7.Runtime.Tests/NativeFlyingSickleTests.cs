@@ -17,7 +17,27 @@ internal static class NativeFlyingSickleTests
             return;
         }
         Ff7Installation installation = Ff7Installation.Discover(root);
+        CheckLaunchPage(installation);
         NativeSceneEffectTests.CheckInstalled(installation, 0x22, 131, 17, Age, [(97, 0x1FC), (437, 0x1FC), (673, 0x1FC)], sourcePan: true);
+    }
+
+    private static void CheckLaunchPage(Ff7Installation installation)
+    {
+        const string directory = "ff7/data/battle/special/kama/";
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
+        PcTexture texture = archive.ReadTexture(archive.Find(directory + "kama03.tex").Single());
+        IReadOnlyList<IReadOnlyList<BattleBillboardQuad>> frames = BattleBillboard.Read(archive.ReadEntry(archive.Find(directory + "hassya.s").Single()));
+        Check(texture is { Width: 256, Height: 256, BytesPerPixel: 1 } && texture.Palettes.All(palette => palette[0] == 0) && frames.Count == 8, "Unexpected Flying Sickle launch page.");
+        Check(texture.Pixels.Span[..32768].ContainsAnyExcept((byte)0), "Flying Sickle lost its upper texture region.");
+        foreach (IReadOnlyList<BattleBillboardQuad> frame in frames)
+        {
+            BattleBillboardQuad quad = frame.Single();
+            Check(quad is { V: >= 128, Width: > 0, Height: > 0, TexturePage: 0x2D }, "Flying Sickle launch no longer references the lower page.");
+            for (int row = quad.V; row < quad.V + quad.Height; row++)
+            {
+                Check(!texture.Pixels.Span.Slice(row * texture.Width + quad.U, quad.Width).ContainsAnyExcept((byte)0), "Flying Sickle launch has visible texels.");
+            }
+        }
     }
 
     private static int? Age(Ff7BattlePrimaryState state) => state.Slots.OfType<Ff7BattlePrimaryFlyingSickleController>().SingleOrDefault()?.Age - 1;

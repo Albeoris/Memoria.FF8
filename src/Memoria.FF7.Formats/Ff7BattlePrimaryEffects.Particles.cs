@@ -66,7 +66,23 @@ public enum Ff7BattlePrimaryFamily
     ColdBreath,
     PoisonBreath,
     Fascination,
-    Thunder
+    Thunder,
+    EyeFlash,
+    RedEyeFlash,
+    BlueEyeFlash,
+    GrandSpark,
+    Pollen,
+    BoltBall,
+    Sandgun,
+    SmokeBullet,
+    Ultrasound,
+    PetrifiedFrog,
+    Harrier,
+    WaterWave,
+    StoneStare,
+    BadMouth,
+    Geyser,
+    RockToss
 }
 
 public sealed record Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily Family, ushort Targets, int Step, Ff7BattleCureKind CureKind = Ff7BattleCureKind.Cure, int NextTarget = 0, int Source = 0, byte Variant = 0) : Ff7BattlePrimaryCallback;
@@ -240,6 +256,47 @@ public static partial class Ff7BattlePrimaryEffects
                         case Ff7BattlePrimaryFamily.Thunder:
                             InitializeThunderTarget(group, next, pass, context);
                             break;
+                        case Ff7BattlePrimaryFamily.EyeFlash:
+                        case Ff7BattlePrimaryFamily.RedEyeFlash:
+                        case Ff7BattlePrimaryFamily.BlueEyeFlash:
+                            InitializeEyeFlashTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.GrandSpark:
+                            InitializeGrandSparkTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Pollen:
+                            InitializePollenTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.BoltBall:
+                            InitializeGreaterDemiTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Sandgun:
+                            InitializeSandgunTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.SmokeBullet:
+                            InitializeSmokeBulletTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Ultrasound:
+                            InitializeUltrasoundTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.PetrifiedFrog:
+                            InitializePetrifiedFrogTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Harrier:
+                            InitializeHarrierTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.StoneStare:
+                            InitializeStoneStareTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.BadMouth:
+                            InitializeBadMouthTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Geyser:
+                            InitializeGeyserTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.RockToss:
+                            InitializeRockTossTarget(group, next, pass, context);
+                            break;
                         case Ff7BattlePrimaryFamily.Tranquilizer:
                             InitializeTranquilizerTarget(group, next, pass, context);
                             break;
@@ -273,6 +330,9 @@ public static partial class Ff7BattlePrimaryEffects
                             break;
                         case Ff7BattlePrimaryFamily.BeamGun:
                             InitializeBeamGunTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.WaterWave:
+                            InitializeWaveTarget(group.Source, next, group.Owner, pass, pass.Wave, water: true);
                             break;
                         case Ff7BattlePrimaryFamily.Wave:
                             InitializeWaveTarget(group.Source, next, group.Owner, pass, pass.Wave);

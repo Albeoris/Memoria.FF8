@@ -16,7 +16,7 @@ public sealed partial class Ff7BattleSession
         state = state with { SecondaryEffects = Ff7BattleSecondaryEffects.ScheduleActorHitmark(secondary, actor, animations.Hitmarks[operands[1]], operands[0]) };
     }
 
-    private void StartHitmark(int target, int effect)
+    private void StartHitmark(int target, int effect, int scale = 4096)
     {
         if (animations is null || effect == -1)
         {
@@ -28,6 +28,6 @@ public sealed partial class Ff7BattleSession
             throw new NotSupportedException($"FFVII impact effect {effect:X4} has no original hitmark definition.");
         }
         Ff7BattleSecondaryState secondary = EnsureSecondaryEffects();
-        state = state with { SecondaryEffects = Ff7BattleSecondaryEffects.ScheduleHitmark(secondary, target, animations.Hitmarks[index], ImpactAnchor(target), CollisionRadius(target), (effect & 0x100) != 0) };
+        state = state with { SecondaryEffects = Ff7BattleSecondaryEffects.ScheduleHitmark(secondary, target, animations.Hitmarks[index], ImpactAnchor(target), CollisionRadius(target), (effect & 0x100) != 0, scale) };
     }
 }

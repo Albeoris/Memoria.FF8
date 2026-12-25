@@ -18,10 +18,7 @@ public static partial class Ff7BattlePrimaryEffects
         {
             throw new ArgumentOutOfRangeException(nameof(source));
         }
-        PrimaryPass pass = new(state, null);
-        pass.Allocate(new Ff7BattlePrimaryResourceRelease { Owner = owner });
-        pass.Allocate(new Ff7BattlePrimaryDeathMagicInitializer(source, targets, hitMask) { Owner = owner });
-        return pass.Finish(state.Tick, preserveReceipts: true);
+        return ScheduleWithRelease(state, new Ff7BattlePrimaryDeathMagicInitializer(source, targets, hitMask) { Owner = owner });
     }
 
     private sealed partial class PrimaryPass

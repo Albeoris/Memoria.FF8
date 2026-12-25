@@ -11,10 +11,7 @@ public static partial class Ff7BattlePrimaryEffects
     public static Ff7BattlePrimaryState ScheduleMagicBreath(Ff7BattlePrimaryState state, int source, ushort targets, int owner = 0)
     {
         ValidateTargets(targets);
-        PrimaryPass pass = new(state, null);
-        pass.Allocate(new Ff7BattlePrimaryResourceRelease { Owner = owner });
-        pass.Allocate(new Ff7BattlePrimaryMagicBreathInitializer(source, targets) { Owner = owner });
-        return pass.Finish(state.Tick, preserveReceipts: true);
+        return ScheduleWithRelease(state, new Ff7BattlePrimaryMagicBreathInitializer(source, targets) { Owner = owner });
     }
 
     private static Ff7BattlePrimaryCallback? ExecuteMagicBreath(Ff7BattlePrimaryCallback callback, PrimaryPass pass)

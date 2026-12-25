@@ -6,8 +6,8 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff7BattleRenderer
 {
-    private readonly Ff7BattleBillboardRenderer?[] gravitySprites = new Ff7BattleBillboardRenderer?[6];
-    private readonly PcTexture?[] gravityTextures = new PcTexture?[2];
+    private Ff7BattleBillboardRenderer?[]? gravitySprites;
+    private PcTexture?[]? gravityTextures;
 
     private void DrawGreaterDemi(ITriangleRenderer renderer, Ff7BattlePrimaryGravityDraw draw, CameraView view)
     {
@@ -17,14 +17,15 @@ public sealed partial class Ff7BattleRenderer
             return;
         }
 
-        int bank = draw.Third ? 1 : 0;
+        int bank = draw.BoltBall ? 2 : draw.Third ? 1 : 0;
         int offset = draw.Layer switch
         {
             Ff7BattleGravityLayer.Trail => 0,
             Ff7BattleGravityLayer.Orb or Ff7BattleGravityLayer.Ring => 1,
-            Ff7BattleGravityLayer.Lightning => 2,
+            Ff7BattleGravityLayer.Lightning or Ff7BattleGravityLayer.Charge => 2,
             _ => throw new InvalidDataException("Unknown FFVII gravity sprite.")
         };
+        gravitySprites ??= new Ff7BattleBillboardRenderer?[9];
         Ff7BattleBillboardRenderer sprites = gravitySprites[3 * bank + offset] ??= LoadGravitySprite(bank, offset);
         int frame = draw.Layer switch
         {
@@ -64,15 +65,23 @@ public sealed partial class Ff7BattleRenderer
 
     private Ff7BattleBillboardRenderer LoadGravitySprite(int bank, int offset)
     {
-        string directory = bank == 0 ? "ff7/data/battle/magic/grav2/" : "ff7/data/battle/magic/grav3_1/";
-        string texture = directory + (bank == 0 ? "gravir0" : "gravig0");
+        string directory = bank switch
+        {
+            0 => "ff7/data/battle/magic/grav2/",
+            1 => "ff7/data/battle/magic/grav3_1/",
+            2 => "ff7/data/battle/special/dengeki/",
+            _ => throw new InvalidDataException("Unknown FFVII gravity resource bank.")
+        };
+        string texture = directory + (bank == 1 ? "gravig0" : "gravir0");
         if (offset == 2)
         {
             return LoadBillboard(directory + "elec_4.s", [texture + "0.tex", texture + "1.tex", texture + "2.tex"], 12, page => page - 0x2C, TriangleBlend.AlphaAdd);
         }
 
         LgpArchive archive = MagicArchive();
-        PcTexture page = gravityTextures[bank] ??= ReadMagicTexture(archive, bank == 0 ? texture + "3.tex" : "gravig03.tex");
+        gravityTextures ??= new PcTexture?[3];
+        PcTexture page = gravityTextures[bank] ??= ReadMagicTexture(archive, bank == 1 ? "gravig03.tex" : texture + "3.tex");
+        TriangleBlend blend = bank == 2 ? TriangleBlend.AlphaAdd : TriangleBlend.Alpha;
         if (offset == 0)
         {
             IReadOnlyList<IReadOnlyList<BattleBillboardQuad>> trail = BattleBillboard.Read(Read(archive, directory + "grav_2.s"));
@@ -80,11 +89,11 @@ public sealed partial class Ff7BattleRenderer
             {
                 throw new InvalidDataException("FFVII gravity magic requires five trail frames.");
             }
-            return new(trail, [page], _ => 0, TriangleBlend.Alpha);
+            return new(trail, [page], _ => 0, blend);
         }
-        BattleBillboardQuad orb = new(0, 0, -64, -64, 0, 64, 0x4F, 0x78C8, 127, 127);
+        BattleBillboardQuad orb = new(0, 0, -64, -64, 0, 64, bank == 2 ? (ushort)0x2F : (ushort)0x4F, 0x78C8, 127, 127);
         BattleBillboardQuad spark = new(0, 0, -16, -16, 128, 64, 0x2F, 0x7948, 31, 31);
-        return new([[orb], [spark]], [page], _ => 0, TriangleBlend.Alpha);
+        return new([[orb], [spark]], [page], _ => 0, blend);
     }
 
     private static void DrawGravityStreaks(ITriangleRenderer renderer, Ff7BattlePrimaryGravityDraw draw, CameraView view)

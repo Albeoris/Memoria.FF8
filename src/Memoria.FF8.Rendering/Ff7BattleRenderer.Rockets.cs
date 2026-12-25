@@ -32,12 +32,17 @@ public sealed partial class Ff7BattleRenderer
         Vector4 color = new(128 / 255f, 64 / 255f, 32 / 255f, 1);
         foreach (Ff7BattleBraverPoint point in state.Points)
         {
-            Vector3 anchor = view.Transform(point.Position);
-            float pixel = anchor.Z / 512;
-            CameraSpaceVertex a = new(anchor, Vector2.Zero, color);
-            CameraSpaceVertex b = new(anchor + new Vector3(pixel, 0, 0), Vector2.Zero, color);
-            CameraSpaceVertex c = new(anchor + new Vector3(0, -pixel, 0), Vector2.Zero, color);
-            CameraSpaceTriangleSubmission.Draw(renderer, a, b, c, view.Width, view.Height, view.Focal, material);
+            DrawBattlePoint(renderer, view, point.Position, color, material);
         }
+    }
+
+    private static void DrawBattlePoint(ITriangleRenderer renderer, CameraView view, Vector3 position, Vector4 color, in TriangleMaterial material)
+    {
+        Vector3 anchor = view.Transform(position);
+        float pixel = anchor.Z / 512;
+        CameraSpaceVertex a = new(anchor, Vector2.Zero, color);
+        CameraSpaceVertex b = new(anchor + new Vector3(pixel, 0, 0), Vector2.Zero, color);
+        CameraSpaceVertex c = new(anchor + new Vector3(0, -pixel, 0), Vector2.Zero, color);
+        CameraSpaceTriangleSubmission.Draw(renderer, a, b, c, view.Width, view.Height, view.Focal, material);
     }
 }

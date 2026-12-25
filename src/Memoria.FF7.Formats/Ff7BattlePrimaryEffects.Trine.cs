@@ -10,10 +10,7 @@ public static partial class Ff7BattlePrimaryEffects
     public static Ff7BattlePrimaryState ScheduleTrine(Ff7BattlePrimaryState state, ushort targets, int owner = 0)
     {
         ValidateTargets(targets);
-        PrimaryPass pass = new(state, null);
-        pass.Allocate(new Ff7BattlePrimaryResourceRelease { Owner = owner });
-        pass.Allocate(new Ff7BattlePrimaryTrineController(targets) { Owner = owner });
-        return pass.Finish(state.Tick, preserveReceipts: true);
+        return ScheduleWithRelease(state, new Ff7BattlePrimaryTrineController(targets) { Owner = owner });
     }
 
     private static Ff7BattlePrimaryCallback? ExecuteTrine(Ff7BattlePrimaryTrineController controller, PrimaryPass pass)
